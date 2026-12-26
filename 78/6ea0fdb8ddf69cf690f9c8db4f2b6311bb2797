@@ -1,0 +1,13 @@
+Ladybird treats an empty mask URL on a CSS box as a transparent
+layer. Chrome 159.0.8154.113, Firefox 151.0 and WebKit 26.5 all hid
+the box for both shorthands and the longhand, and when intersecting
+an opaque gradient with an empty URL.
+
+Blink retains the mask bounds for a CSS box in CSSMaskPainter::
+MaskBoundingBox(). WebKit applies the mask with destination-in in
+MaskPainter::paintMaskImages(). Gecko uses a transparent black mask
+for an unresolved image in CreateAndPaintMaskSurface().
+
+The root background propagates to the canvas. With an empty mask URL
+and a red background on every element, Ladybird, Firefox and WebKit
+painted the canvas red. Chrome left it white.
