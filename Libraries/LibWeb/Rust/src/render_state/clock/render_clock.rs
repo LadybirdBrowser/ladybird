@@ -4,21 +4,103 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-//! What the render clock's thread keeps of the contexts it hands display ticks and pointer moves on for, and what it
-//! makes of the messages of the render clock channel. `Web::Compositor::RenderClock` owns it, and only reaches it on
-//! the clock thread.
+//! The render clock: a thread of its own that asks the compositor for display ticks for the contexts that are armed,
+//! and hands each tick it is delivered to what the context was armed with, without passing through the main thread.
+//! There is one per process. A compositor reconnect swaps its channel, not its thread.
 
 use super::hover::{PendingPointer, PointerAnswer};
 use super::{ClockTicks, FfiScrollOffset};
-use crate::css::ffi_support::ArcRef;
+use crate::render_state::DocumentHost;
+use crate::stage_thread::StageThread;
 use libcompositing_rust::display_list::commands::CompositorContextId;
 use libcompositing_rust::ipc_types::{Web_AsyncScrollNodeKind, Web_CompositorScrollOffset};
 use libcompositing_rust::ipc_types::{render_clock_client, render_clock_server};
 use libgfx_rust::FloatPoint;
-use libipc_rust::Misbehavior;
-use libipc_rust::cpp_connection::{FfiThreadSafeMessagePoster, RawMessage, ThreadSafeMessagePoster};
+use libipc_rust::connection::CallId;
+use libipc_rust::transport_handle_ffi::{FfiTransportHandle, transport_handle_from_ffi};
+use libipc_rust::{Connection, DispatcherSlot, Endpoint, Misbehavior};
+use std::cell::RefCell;
 use std::collections::HashMap;
-use std::sync::Arc;
+use std::ffi::c_void;
+use std::io;
+use std::ptr::NonNull;
+use std::rc::Rc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, OnceLock};
+
+thread_local! {
+    /// The clock, which only its own thread reaches.
+    static CLOCK: RefCell<RenderClock> = RefCell::default();
+}
+
+/// Whether a test ticks the lanes by hand, whose pointer moves then arm no context.
+static IS_TICKED_BY_HAND: AtomicBool = AtomicBool::new(false);
+
+fn is_ticked_by_hand() -> bool {
+    IS_TICKED_BY_HAND.load(Ordering::SeqCst)
+}
+
+fn clock_thread() -> &'static StageThread {
+    static CLOCK_THREAD: OnceLock<StageThread> = OnceLock::new();
+    CLOCK_THREAD.get_or_init(|| StageThread::spawn("RenderClock", || {}))
+}
+
+fn post_to_clock(job: impl FnOnce(&mut RenderClock) + Send + 'static) {
+    clock_thread().post(|| CLOCK.with_borrow_mut(job));
+}
+
+/// As above, but a test that ticks by hand waits for the job, and then finds what it did.
+fn hand_to_clock(job: impl FnOnce(&mut RenderClock) + Send + 'static) {
+    if is_ticked_by_hand() {
+        clock_thread().run(|| CLOCK.with_borrow_mut(job));
+    } else {
+        post_to_clock(job);
+    }
+}
+
+unsafe extern "C" {
+    fn web_dedicated_worker_thread_link_ref(link: *mut c_void);
+    fn web_dedicated_worker_thread_link_unref(link: *mut c_void);
+    fn web_dedicated_worker_thread_link_heard_of_display_tick(link: *mut c_void, ticked: bool);
+}
+
+/// A reference to the `Web::HTML::DedicatedWorkerThreadLink` of a worker.
+#[derive(PartialEq, Eq)]
+struct WorkerLink(NonNull<c_void>);
+
+// SAFETY: Any thread may hold a reference to a link, and the clock's thread is the one that tells it of ticks.
+unsafe impl Send for WorkerLink {}
+
+// SAFETY (of every call below): The value owns a reference to the link.
+impl WorkerLink {
+    /// # Safety
+    ///
+    /// `link` must be live.
+    unsafe fn retain(link: NonNull<c_void>) -> Self {
+        unsafe { web_dedicated_worker_thread_link_ref(link.as_ptr()) };
+        Self(link)
+    }
+
+    fn hear_of_display_tick(self, ticked: bool) {
+        unsafe { web_dedicated_worker_thread_link_heard_of_display_tick(self.0.as_ptr(), ticked) };
+    }
+}
+
+impl Drop for WorkerLink {
+    fn drop(&mut self) {
+        unsafe { web_dedicated_worker_thread_link_unref(self.0.as_ptr()) };
+    }
+}
+
+struct WaitingWorkers {
+    links: Vec<WorkerLink>,
+    request: CallId,
+}
+
+struct Channel {
+    connection: Arc<Connection<render_clock_client::Endpoint, render_clock_server::Endpoint>>,
+    dispatcher: Rc<DispatcherSlot<render_clock_client::Endpoint, render_clock_server::Endpoint>>,
+}
 
 struct ArmedContext {
     maximum_frames_per_second: f64,
@@ -30,33 +112,15 @@ struct PointerLane {
     ticks: Arc<ClockTicks>,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum LanesAreTicked {
-    ByDisplayTicks,
-    ByHandForATest,
-}
-
 #[derive(Default)]
-pub struct RenderClockLanes {
-    channel_to_compositor: Option<ThreadSafeMessagePoster>,
+struct RenderClock {
+    channel: Option<Channel>,
     armed_contexts: HashMap<CompositorContextId, ArmedContext>,
     pointer_lanes: HashMap<CompositorContextId, PointerLane>,
+    workers_waiting_for_display_tick: HashMap<CompositorContextId, WaitingWorkers>,
 }
 
-impl RenderClockLanes {
-    fn replace_channel(&mut self, channel_to_compositor: ThreadSafeMessagePoster) {
-        // A new channel starts with nothing armed: the contexts armed on the previous one were armed for a Compositor
-        // that is gone.
-        self.drop_channel();
-        self.channel_to_compositor = Some(channel_to_compositor);
-    }
-
-    fn drop_channel(&mut self) {
-        self.armed_contexts.clear();
-        self.pointer_lanes.clear();
-        self.channel_to_compositor = None;
-    }
-
+impl RenderClock {
     fn arm_lane(
         &mut self,
         context_id: CompositorContextId,
@@ -99,41 +163,75 @@ impl RenderClockLanes {
     fn forget_context(&mut self, context_id: CompositorContextId) {
         self.armed_contexts.remove(&context_id);
         self.pointer_lanes.remove(&context_id);
+        if let Some(workers) = self.workers_waiting_for_display_tick.remove(&context_id) {
+            self.cancel_request(workers.request);
+            for link in workers.links {
+                link.hear_of_display_tick(false);
+            }
+        }
     }
 
-    fn pointer_moved(
-        &mut self,
-        context_id: CompositorContextId,
-        pointer: PendingPointer,
-        lanes_are_ticked: LanesAreTicked,
-    ) {
+    fn cancel_request(&self, request: CallId) {
+        if let Some(channel) = &self.channel {
+            channel.connection.cancel_call(request);
+        }
+    }
+
+    fn wait_for_display_tick(&mut self, context_id: CompositorContextId, link: WorkerLink) {
+        if let Some(workers) = self.workers_waiting_for_display_tick.get_mut(&context_id) {
+            workers.links.push(link);
+            return;
+        }
+        let request = render_clock_server::messages::RequestWorkerDisplayTick { context_id };
+        let request = self.channel.as_ref().and_then(|channel| {
+            let on_tick = move |tick: Result<_, _>| end_wait_for_display_tick(context_id, tick.is_ok());
+            channel.connection.call(request, on_tick).ok()
+        });
+        match request {
+            Some(request) => {
+                let links = vec![link];
+                self.workers_waiting_for_display_tick
+                    .insert(context_id, WaitingWorkers { links, request });
+            }
+            None => link.hear_of_display_tick(false),
+        }
+    }
+
+    fn stop_waiting_for_display_tick(&mut self, link: &WorkerLink) {
+        let mut waiting = std::mem::take(&mut self.workers_waiting_for_display_tick);
+        waiting.retain(|_, workers| {
+            workers.links.retain(|waiting_link| waiting_link != link);
+            if workers.links.is_empty() {
+                self.cancel_request(workers.request);
+            }
+            !workers.links.is_empty()
+        });
+        self.workers_waiting_for_display_tick = waiting;
+    }
+
+    fn pointer_moved(&mut self, context_id: CompositorContextId, pointer: PendingPointer) {
         let Some(lane) = self.pointer_lanes.get(&context_id) else {
             return;
         };
         let answer = lane.ticks.pointer_moved(pointer);
-        self.arm_lane_for_pointer_answer(context_id, answer, lanes_are_ticked);
+        self.arm_lane_for_pointer_answer(context_id, answer);
     }
 
-    fn pointer_rests_on_moving_content(&mut self, context_id: CompositorContextId, lanes_are_ticked: LanesAreTicked) {
+    fn pointer_rests_on_moving_content(&mut self, context_id: CompositorContextId) {
         let Some(lane) = self.pointer_lanes.get(&context_id) else {
             return;
         };
         let answer = lane.ticks.pointer_rests_on_moving_content();
-        self.arm_lane_for_pointer_answer(context_id, answer, lanes_are_ticked);
+        self.arm_lane_for_pointer_answer(context_id, answer);
     }
 
-    fn arm_lane_for_pointer_answer(
-        &mut self,
-        context_id: CompositorContextId,
-        answer: PointerAnswer,
-        lanes_are_ticked: LanesAreTicked,
-    ) {
+    fn arm_lane_for_pointer_answer(&mut self, context_id: CompositorContextId, answer: PointerAnswer) {
         match answer {
             PointerAnswer::Moves => return,
             PointerAnswer::Ticks => {}
         }
         // A test ticks the lanes by hand.
-        if lanes_are_ticked == LanesAreTicked::ByHandForATest {
+        if is_ticked_by_hand() {
             return;
         }
         // A context armed for ticks already asked for the next one.
@@ -155,11 +253,13 @@ impl RenderClockLanes {
     }
 
     fn request_clock_tick(&self, context_id: CompositorContextId, maximum_frames_per_second: f64) {
-        if let Some(channel_to_compositor) = &self.channel_to_compositor {
-            let _ = channel_to_compositor.try_post(render_clock_server::messages::RequestClockTick {
-                context_id,
-                maximum_frames_per_second,
-            });
+        if let Some(channel) = &self.channel {
+            let _ = channel
+                .connection
+                .post(render_clock_server::messages::RequestClockTick {
+                    context_id,
+                    maximum_frames_per_second,
+                });
         }
     }
 
@@ -167,9 +267,8 @@ impl RenderClockLanes {
         &self,
         context_id: CompositorContextId,
         scroll_offsets: &[Web_CompositorScrollOffset],
-        lanes_are_ticked: LanesAreTicked,
     ) {
-        if lanes_are_ticked == LanesAreTicked::ByHandForATest {
+        if is_ticked_by_hand() {
             return;
         }
         let Some(lane) = self.pointer_lanes.get(&context_id) else {
@@ -215,46 +314,79 @@ fn scrollers_of(scroll_offsets: &[Web_CompositorScrollOffset]) -> Vec<FfiScrollO
         .collect()
 }
 
-struct MessagesFromCompositor<'a> {
-    lanes: &'a mut RenderClockLanes,
-    lanes_are_ticked: LanesAreTicked,
+/// Takes up a channel to the compositor, in place of the previous one and with nothing armed: the contexts armed on
+/// that were armed for a compositor that is gone.
+fn replace_channel(end: <render_clock_client::Endpoint as Endpoint>::End) -> io::Result<()> {
+    drop_channel();
+    let (connection, dispatcher) = DispatcherSlot::take_up(end, || clock_thread().post(dispatch_arrived_messages))?;
+    let dispatcher = Rc::new(dispatcher);
+    CLOCK.with_borrow_mut(|clock| clock.channel = Some(Channel { connection, dispatcher }));
+    Ok(())
 }
 
-impl render_clock_client::Stub for MessagesFromCompositor<'_> {
+fn drop_channel() {
+    let RenderClock {
+        channel,
+        workers_waiting_for_display_tick,
+        ..
+    } = CLOCK.take();
+    for link in workers_waiting_for_display_tick
+        .into_values()
+        .flat_map(|workers| workers.links)
+    {
+        link.hear_of_display_tick(false);
+    }
+    if let Some(channel) = channel {
+        channel.dispatcher.close();
+    }
+}
+
+fn dispatch_arrived_messages() {
+    let dispatcher = CLOCK.with_borrow(|clock| clock.channel.as_ref().map(|channel| Rc::clone(&channel.dispatcher)));
+    if let Some(dispatcher) = dispatcher {
+        dispatcher.dispatch_arrived(&mut MessagesFromCompositor);
+    }
+}
+
+fn end_wait_for_display_tick(context_id: CompositorContextId, ticked: bool) {
+    let workers = CLOCK.with_borrow_mut(|clock| clock.workers_waiting_for_display_tick.remove(&context_id));
+    for link in workers.into_iter().flat_map(|workers| workers.links) {
+        link.hear_of_display_tick(ticked);
+    }
+}
+
+struct MessagesFromCompositor;
+
+impl render_clock_client::Handler for MessagesFromCompositor {
     fn clock_tick(&mut self, tick: render_clock_client::messages::ClockTick) -> Result<(), Misbehavior> {
-        self.lanes
-            .clock_tick(tick.context_id, tick.frame_time_nanoseconds, &tick.scroll_offsets);
+        CLOCK.with_borrow_mut(|clock| {
+            clock.clock_tick(tick.context_id, tick.frame_time_nanoseconds, &tick.scroll_offsets);
+        });
         Ok(())
     }
 
     fn pointer_moved(&mut self, moved: render_clock_client::messages::PointerMoved) -> Result<(), Misbehavior> {
-        self.lanes.pointer_moved(
-            moved.context_id,
-            PendingPointer {
-                position: Some(FloatPoint {
-                    x: moved.position.x as f32,
-                    y: moved.position.y as f32,
-                }),
-                buttons: moved.buttons,
-                scrolled_since_frame: moved.scrolled_since_frame,
-                input_event_id: moved.input_event_id,
-            },
-            self.lanes_are_ticked,
-        );
+        let pointer = PendingPointer {
+            position: Some(FloatPoint {
+                x: moved.position.x as f32,
+                y: moved.position.y as f32,
+            }),
+            buttons: moved.buttons,
+            scrolled_since_frame: moved.scrolled_since_frame,
+            input_event_id: moved.input_event_id,
+        };
+        CLOCK.with_borrow_mut(|clock| clock.pointer_moved(moved.context_id, pointer));
         Ok(())
     }
 
     fn pointer_left(&mut self, left: render_clock_client::messages::PointerLeft) -> Result<(), Misbehavior> {
-        self.lanes.pointer_moved(
-            left.context_id,
-            PendingPointer {
-                position: None,
-                buttons: 0,
-                scrolled_since_frame: false,
-                input_event_id: left.input_event_id,
-            },
-            self.lanes_are_ticked,
-        );
+        let pointer = PendingPointer {
+            position: None,
+            buttons: 0,
+            scrolled_since_frame: false,
+            input_event_id: left.input_event_id,
+        };
+        CLOCK.with_borrow_mut(|clock| clock.pointer_moved(left.context_id, pointer));
         Ok(())
     }
 
@@ -262,8 +394,7 @@ impl render_clock_client::Stub for MessagesFromCompositor<'_> {
         &mut self,
         rests: render_clock_client::messages::PointerRestsOnMovingContent,
     ) -> Result<(), Misbehavior> {
-        self.lanes
-            .pointer_rests_on_moving_content(rests.context_id, self.lanes_are_ticked);
+        CLOCK.with_borrow_mut(|clock| clock.pointer_rests_on_moving_content(rests.context_id));
         Ok(())
     }
 
@@ -271,111 +402,97 @@ impl render_clock_client::Stub for MessagesFromCompositor<'_> {
         &mut self,
         runs_out: render_clock_client::messages::DisplayListCoverageRunsOut,
     ) -> Result<(), Misbehavior> {
-        self.lanes
-            .display_list_coverage_runs_out(runs_out.context_id, &runs_out.scroll_offsets, self.lanes_are_ticked);
+        CLOCK.with_borrow(|clock| clock.display_list_coverage_runs_out(runs_out.context_id, &runs_out.scroll_offsets));
         Ok(())
     }
-}
 
-fn lanes_are_ticked(by_hand_for_a_test: bool) -> LanesAreTicked {
-    if by_hand_for_a_test {
-        LanesAreTicked::ByHandForATest
-    } else {
-        LanesAreTicked::ByDisplayTicks
+    /// The main thread learns that the compositor went away on its own connection.
+    fn peer_disconnected(&mut self) {
+        drop_channel();
     }
 }
 
-/// The lanes of the process's render clock, which lives as long as the process.
-#[unsafe(no_mangle)]
-pub extern "C" fn render_clock_lanes_create() -> *mut RenderClockLanes {
-    Box::into_raw(Box::default())
+/// Hands the ticks that hear of the pointer moves over the context a move, as the compositor hands them those over a
+/// page's context, from the lane of the document around a same-process iframe's. Any thread may call it, and it ignores
+/// a context that has no lane.
+pub(super) fn hand_pointer_move(context_id: CompositorContextId, pointer: PendingPointer) {
+    hand_to_clock(move |clock| clock.pointer_moved(context_id, pointer));
 }
 
+/// Takes up a channel to the compositor, and waits until it exists.
+///
 /// # Safety
 ///
-/// `channel_to_compositor` must hold one reference to a live `IPC::ThreadSafeMessagePoster`, which the caller gives up.
+/// `end` must be the end of a render clock channel, which the caller gives up.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn render_clock_lanes_replace_channel(
-    lanes: &mut RenderClockLanes,
-    channel_to_compositor: FfiThreadSafeMessagePoster,
-) {
-    // SAFETY: The caller gives up the reference the poster holds.
-    lanes.replace_channel(unsafe { ThreadSafeMessagePoster::adopt(channel_to_compositor) });
+pub unsafe extern "C" fn render_clock_attach(end: FfiTransportHandle) {
+    // SAFETY: Guaranteed by the caller.
+    let end = unsafe { transport_handle_from_ffi(end) };
+    if let Err(error) = clock_thread().run(|| replace_channel(end.into())) {
+        ak::dbgln!("Failed to attach the render clock to the compositor: {error}");
+    }
 }
 
+/// Hands the pointer moves over the context to the ticks of `host`'s document from now on, until another document's
+/// take their place or the channel is lost, and arms the context for them where they ask for it. With `tick_now_at`,
+/// ticks them at once at that frame time, where no display tick drives them already. A context is armed until it
+/// declines a tick or the channel is lost. A tick that arrives for a context that is not armed is dropped.
 #[unsafe(no_mangle)]
-pub extern "C" fn render_clock_lanes_drop_channel(lanes: &mut RenderClockLanes) {
-    lanes.drop_channel();
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn render_clock_lanes_arm_lane(
-    lanes: &mut RenderClockLanes,
+pub extern "C" fn render_clock_arm_lane(
+    host: &DocumentHost,
     context_id: u64,
     maximum_frames_per_second: f64,
-    ticks: ArcRef<'_, ClockTicks>,
-    ticks_now: bool,
-    tick_now_at: i64,
+    tick_now_at: Option<&i64>,
 ) {
-    lanes.arm_lane(
-        CompositorContextId(context_id),
-        maximum_frames_per_second,
-        ticks.to_arc(),
-        ticks_now.then_some(tick_now_at),
-    );
+    assert!(maximum_frames_per_second.is_finite() && maximum_frames_per_second > 0.0);
+    let ticks = Arc::clone(host.clock_ticks());
+    let context_id = CompositorContextId(context_id);
+    let tick_now_at = tick_now_at.copied();
+    hand_to_clock(move |clock| clock.arm_lane(context_id, maximum_frames_per_second, ticks, tick_now_at));
 }
 
+/// Disarms the context, which is destroyed, and lets go of the ticks its pointer moves went to.
 #[unsafe(no_mangle)]
-pub extern "C" fn render_clock_lanes_forget_context(lanes: &mut RenderClockLanes, context_id: u64) {
-    lanes.forget_context(CompositorContextId(context_id));
+pub extern "C" fn render_clock_forget_context(context_id: u64) {
+    post_to_clock(move |clock| clock.forget_context(CompositorContextId(context_id)));
 }
 
+/// The link hears of the context's next display tick, or of a refusal where none can come.
+///
+/// # Safety
+///
+/// `link` must be a live `Web::HTML::DedicatedWorkerThreadLink`.
 #[unsafe(no_mangle)]
-pub extern "C" fn render_clock_lanes_disarm_all(lanes: &mut RenderClockLanes) {
-    lanes.armed_contexts.clear();
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn render_clock_lanes_pointer_moved(
-    lanes: &mut RenderClockLanes,
-    context_id: u64,
-    has_position: bool,
-    x: f32,
-    y: f32,
-    buttons: u32,
-    scrolled_since_frame: bool,
-    input_event_id: u64,
-    lanes_are_ticked_by_hand_for_a_test: bool,
-) {
-    lanes.pointer_moved(
-        CompositorContextId(context_id),
-        PendingPointer {
-            position: has_position.then_some(FloatPoint { x, y }),
-            buttons,
-            scrolled_since_frame,
-            input_event_id,
-        },
-        lanes_are_ticked(lanes_are_ticked_by_hand_for_a_test),
-    );
+pub unsafe extern "C" fn render_clock_wait_for_display_tick(context_id: u64, link: NonNull<c_void>) {
+    // SAFETY: Guaranteed by the caller.
+    let link = unsafe { WorkerLink::retain(link) };
+    post_to_clock(move |clock| clock.wait_for_display_tick(CompositorContextId(context_id), link));
 }
 
 /// # Safety
 ///
-/// `message` must be one `IPC::RawMessage::hand_to_rust()` made.
+/// `link` must be a live `Web::HTML::DedicatedWorkerThreadLink`.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn render_clock_lanes_handle_message(
-    lanes: &mut RenderClockLanes,
-    message: RawMessage<'_>,
-    lanes_are_ticked_by_hand_for_a_test: bool,
-) {
-    let mut stub = MessagesFromCompositor {
-        lanes,
-        lanes_are_ticked: lanes_are_ticked(lanes_are_ticked_by_hand_for_a_test),
-    };
-    // SAFETY: The caller hands over a message of the render clock channel.
-    unsafe {
-        message.hand_to(|bytes, attachments, reply_to| {
-            render_clock_client::dispatch(&mut stub, bytes, attachments, reply_to)
-        });
-    };
+pub unsafe extern "C" fn render_clock_stop_waiting_for_display_tick(link: NonNull<c_void>) {
+    // SAFETY: Guaranteed by the caller.
+    let link = unsafe { WorkerLink::retain(link) };
+    post_to_clock(move |clock| clock.stop_waiting_for_display_tick(&link));
+}
+
+/// Has a test tick the lanes by hand from now on, or no longer.
+#[unsafe(no_mangle)]
+pub extern "C" fn render_clock_set_ticked_by_hand_for_testing(is_ticked_by_hand: bool) {
+    IS_TICKED_BY_HAND.store(is_ticked_by_hand, Ordering::SeqCst);
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn render_clock_is_ticked_by_hand_for_testing() -> bool {
+    is_ticked_by_hand()
+}
+
+/// Disarms every context, whose ticks a test injects itself from now on. No display tick reaches them after this
+/// returns.
+#[unsafe(no_mangle)]
+pub extern "C" fn render_clock_disarm_all_for_testing() {
+    clock_thread().run(|| CLOCK.with_borrow_mut(|clock| clock.armed_contexts.clear()));
 }

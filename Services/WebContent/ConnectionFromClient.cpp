@@ -618,8 +618,7 @@ void ConnectionFromClient::connect_to_compositor_process(IPC::ChannelEnd<Composi
     m_last_key_before_compositor_connection = max(m_last_key_before_compositor_connection, last_keyboard_dispatch_id);
     m_last_keyboard_scroll_result_id = m_last_key_before_compositor_connection;
     m_compositor_connection = MUST(Web::Compositor::CompositorConnection::create(end, *this));
-    if (auto result = Web::Compositor::RenderClock::the().attach(render_clock_end); result.is_error())
-        dbgln("Failed to attach the render clock to the compositor: {}", result.error());
+    Web::Compositor::attach_render_clock(render_clock_end);
     m_compositor_connection->present_frames();
     dispatch_ready_input();
 }

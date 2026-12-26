@@ -511,7 +511,6 @@ generate_rust_ffi_headers(
         Layout/TreeBuilderRustFFI.h
         Layout/LayoutRustFFI.h
         Compositor/CompositorRustFFI.h
-        Compositor/RenderClockRustFFI.h
         Animations/RustFFI.h
         DOM/RustFFI.h
         DOM/Attr.h

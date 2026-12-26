@@ -13,7 +13,6 @@
 #include <LibWeb/Compositor/CompositorConnection.h>
 #include <LibWeb/Compositor/CompositorHost.h>
 #include <LibWeb/Compositor/CompositorRustFFI.h>
-#include <LibWeb/Compositor/RenderClock.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/Layout/LayoutRustFFI.h>
 
@@ -61,7 +60,7 @@ CompositorContextHandle::~CompositorContextHandle()
     if (auto* connection = m_host.compositor_connection()) {
         RustFFI::compositor_connection_destroy_context(connection, m_context_id.value());
         // A connection attached the render clock, whose lanes of the context hear of it no more.
-        RenderClock::the().forget_context(m_context_id);
+        RustFFI::render_clock_forget_context(m_context_id.value());
     }
     m_host.context_was_destroyed(m_context_id);
 }

@@ -1934,37 +1934,7 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
         Path::new("Animations/RustFFI.h"),
     );
 
-    // The lanes of the render clock - namespace Web::Compositor::RustFFI, layered on the layout header for the ticks
-    // the lanes hand on.
-    let mut render_clock_config = base_config.clone();
-    render_clock_config.namespaces = Some(vec!["Web".to_string(), "Compositor".to_string(), "RustFFI".to_string()]);
-    for (rust_name, cpp_name) in [
-        ("ArcRef", "Web::Layout::RustFFI::ArcRef"),
-        ("ClockTicks", "Web::Layout::RustFFI::ClockTicks"),
-        ("FfiThreadSafeMessagePoster", "IPC::FfiThreadSafeMessagePoster"),
-        ("RawMessage", "IPC::FfiRawMessage"),
-    ] {
-        render_clock_config
-            .export
-            .rename
-            .insert(rust_name.to_string(), cpp_name.to_string());
-    }
-    render_clock_config.includes.extend(
-        [
-            "LibIPC/RawMessage.h",
-            "LibIPC/ThreadSafeMessagePoster.h",
-            "LibWeb/Layout/LayoutRustFFI.h",
-        ]
-        .map(String::from),
-    );
-    generate_ffi_header(
-        render_clock_config,
-        &[manifest_dir.join("src/render_state/clock/render_clock.rs")],
-        out_dir,
-        Path::new("Compositor/RenderClockRustFFI.h"),
-    );
-
-    // What C++ calls of the connection to the compositor - namespace Web::Compositor::RustFFI.
+    // What C++ calls of the connection to the compositor and of the render clock - namespace Web::Compositor::RustFFI.
     let mut compositor_config = base_config.clone();
     compositor_config.namespaces = Some(vec!["Web".to_string(), "Compositor".to_string(), "RustFFI".to_string()]);
     expose_shared_abi_types_as_cpp_types(&mut compositor_config);
@@ -1972,6 +1942,7 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
     for (rust_name, cpp_name) in [
         ("Span", "AK::ReadonlySpan"),
         ("FfiTransportHandle", "LadybirdIPCTransportHandle"),
+        ("DocumentHost", "Web::Layout::RustFFI::DocumentHost"),
     ] {
         compositor_config
             .export
@@ -1979,14 +1950,20 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
             .insert(rust_name.to_string(), cpp_name.to_string());
         compositor_config.export.exclude.push(rust_name.to_string());
     }
-    compositor_config
-        .includes
-        .extend(["AK/Span.h", "LibIPC/TransportHandleFFI.h"].map(String::from));
+    compositor_config.includes.extend(
+        [
+            "AK/Span.h",
+            "LibIPC/TransportHandleFFI.h",
+            "LibWeb/Layout/LayoutRustFFI.h",
+        ]
+        .map(String::from),
+    );
     generate_ffi_header(
         compositor_config,
         &[
             manifest_dir.join("src/compositor/ffi.rs"),
             manifest_dir.join("src/compositor/ffi_for_testing.rs"),
+            manifest_dir.join("src/render_state/clock/render_clock.rs"),
         ],
         out_dir,
         Path::new("Compositor/CompositorRustFFI.h"),

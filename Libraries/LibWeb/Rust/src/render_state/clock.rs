@@ -31,7 +31,6 @@ use super::{DocumentHost, RenderState};
 use crate::animations::snapshot::ScrollProgress;
 use crate::animations::timeline::ScrollTimelineSnapshot;
 use crate::css::css_pixels::{CssPixelPoint, CssPixelRect, CssPixels};
-use crate::css::ffi_support::OwnedArc;
 use crate::css::style::animations::AnimationTimelineSamples;
 use crate::css::style::engine_sample::{DependentRestyle, NeedsHost, TickShownRecords};
 use crate::css::style::tree::StyleNodeID;
@@ -1977,19 +1976,6 @@ impl ClockRecorder {
         self.structural_epoch_on_screen = None;
         self.presented = TickPresented::LeftToHost;
     }
-}
-
-/// Gives up the reference `ticks` holds.
-#[unsafe(no_mangle)]
-pub extern "C" fn clock_ticks_release(ticks: OwnedArc<ClockTicks>) {
-    drop(ticks);
-}
-
-/// A reference to the ticks the render clock hands the lanes of `host`'s document, which the caller releases with
-/// `clock_ticks_release`.
-#[unsafe(no_mangle)]
-pub extern "C" fn document_host_clock_ticks(host: &DocumentHost) -> *const ClockTicks {
-    Arc::into_raw(Arc::clone(host.clock_ticks()))
 }
 
 /// Drops the plan of the lane of the frame `host`'s document presented last, for the rendering update with the serial
