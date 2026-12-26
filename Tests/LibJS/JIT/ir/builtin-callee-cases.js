@@ -23,7 +23,7 @@ if (lookup(plain, "a") !== 1 || lookup(interned, "a") !== 2) throw new Error("wr
 // CHECK-FUNCTION: lookup
 // CHECK-PASS: graph building
 // CHECK: ShapeSwitch
-// CHECK-COUNT-2: CallIntrinsic MapPrototypeGet
+// CHECK-COUNT-2: CallIntrinsic MapLookup
 // CHECK-COUNT-0: CallNative
 
 // Object.prototype.toString and Function.prototype.toString next to a method of a class.

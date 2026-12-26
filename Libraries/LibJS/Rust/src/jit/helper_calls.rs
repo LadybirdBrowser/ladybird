@@ -12,6 +12,7 @@
 use crate::layout_forward::RawNativeFunctionPointer;
 use ak::Utf16String;
 use libjs_abi::Builtin;
+use libjs_abi::helper_call::NO_COLLECTION;
 use libjs_jit::ir::DateGetter;
 use libjs_jit::snapshot::{HelperCall, HelperOperand, HelperResult, Intrinsic};
 use libjs_jit::snapshot::{RegExpFlag, TemporalField};
@@ -206,6 +207,8 @@ struct StringResult(u64);
 struct ValueResult(u64);
 #[repr(transparent)]
 struct LookupResult(u64);
+#[repr(transparent)]
+struct EntryResult(u64);
 
 impl ValueResult {
     const DECLINED: Self = Self(Value::EMPTY.0);
@@ -213,6 +216,16 @@ impl ValueResult {
 
 impl LookupResult {
     const DECLINED: Self = Self(Value::EMPTY.0);
+}
+
+impl EntryResult {
+    const DECLINED: Self = Self(NO_COLLECTION);
+}
+
+impl From<Option<Value>> for EntryResult {
+    fn from(value: Option<Value>) -> Self {
+        Self(value.unwrap_or(Value::EMPTY).0)
+    }
 }
 
 const fn same(a: &str, b: &str) -> bool {
@@ -259,6 +272,7 @@ const fn helper_takes(call: Option<&HelperCall>, (parameters, result): (&[&str],
         HelperResult::String => "StringResult",
         HelperResult::Value => "ValueResult",
         HelperResult::Lookup => "LookupResult",
+        HelperResult::Entry => "EntryResult",
     };
     if !same(result, result_type) || parameters.is_empty() || !same(parameters[0], "&Vm") {
         return false;
@@ -423,15 +437,17 @@ jit_intrinsics! {
         RegExpPrototypeSymbolSplit: native(regexp_prototype::SYMBOL_SPLIT_FUNCTION) helper(regexp_symbol_split);
         RegExpPrototypeSymbolMatchAll: native(regexp_prototype::SYMBOL_MATCH_ALL_FUNCTION)
             helper(regexp_symbol_match_all);
-        MapPrototypeGet: native(map_prototype::GET_FUNCTION) helper(map_get);
-        MapPrototypeHas: native(map_prototype::HAS_FUNCTION) helper(map_has);
+        MapLookup: helper(map_lookup);
+        MapPrototypeGet: native(map_prototype::GET_FUNCTION) helper(map_lookup);
+        MapPrototypeHas: native(map_prototype::HAS_FUNCTION) helper(map_lookup);
         MapPrototypeSet: native(map_prototype::SET_FUNCTION) helper(map_set);
         MapPrototypeDelete: native(map_prototype::DELETE_FUNCTION) helper(map_delete);
         SetPrototypeHas: native(set_prototype::HAS_FUNCTION) helper(set_has);
         SetPrototypeAdd: native(set_prototype::ADD_FUNCTION) helper(set_add);
         SetPrototypeDelete: native(set_prototype::DELETE_FUNCTION) helper(set_delete);
-        WeakMapPrototypeGet: native(weak_map_prototype::GET_FUNCTION) helper(weak_map_get);
-        WeakMapPrototypeHas: native(weak_map_prototype::HAS_FUNCTION) helper(weak_map_has);
+        WeakMapLookup: helper(weak_map_lookup);
+        WeakMapPrototypeGet: native(weak_map_prototype::GET_FUNCTION) helper(weak_map_lookup);
+        WeakMapPrototypeHas: native(weak_map_prototype::HAS_FUNCTION) helper(weak_map_lookup);
         WeakMapPrototypeSet: native(weak_map_prototype::SET_FUNCTION) helper(weak_map_set);
         WeakSetPrototypeHas: native(weak_set_prototype::HAS_FUNCTION) helper(weak_set_has);
         WeakSetPrototypeAdd: native(weak_set_prototype::ADD_FUNCTION) helper(weak_set_add);
@@ -2176,26 +2192,14 @@ fn map(value: u64) -> Option<Gc<Map>> {
     this_object::<Map>(value)
 }
 
-/// `map.get(key)`, or the empty value if the `this` value is no Map.
+/// The value of the entry of a Map with the key `key`, if the `this` value is a Map.
 #[jit_abi]
-extern "C" fn map_get(_vm: &Vm, map_value: u64, key: u64) -> LookupResult {
+extern "C" fn map_lookup(_vm: &Vm, map_value: u64, key: u64) -> EntryResult {
     let Some(map) = map(map_value) else {
-        return LookupResult::DECLINED;
+        return EntryResult::DECLINED;
     };
-    LookupResult(
-        map.map_get(canonicalize_keyed_collection_key(Value::from_bits(key)))
-            .unwrap_or(Value::UNDEFINED)
-            .0,
-    )
-}
-
-/// `map.has(key)`, or the empty value if the `this` value is no Map.
-#[jit_abi]
-extern "C" fn map_has(_vm: &Vm, map_value: u64, key: u64) -> LookupResult {
-    let Some(map) = map(map_value) else {
-        return LookupResult::DECLINED;
-    };
-    LookupResult(Value::from_bool(map.map_has(canonicalize_keyed_collection_key(Value::from_bits(key)))).0)
+    map.map_get(canonicalize_keyed_collection_key(Value::from_bits(key)))
+        .into()
 }
 
 /// `map.set(key, value)`, or the empty value for an incompatible receiver.
@@ -2249,27 +2253,17 @@ extern "C" fn set_delete(vm: &Vm, set_value: u64, value: u64) -> ValueResult {
     ValueResult(Value::from_bool(set.set_remove(vm, canonicalize_keyed_collection_key(Value::from_bits(value)))).0)
 }
 
-/// `weak_map.get(key)`, or the empty value if the `this` value is no WeakMap.
+/// The value of the entry of a WeakMap with the key `key`, if the `this` value is a WeakMap.
 #[jit_abi]
-extern "C" fn weak_map_get(_vm: &Vm, weak_map_value: u64, key: u64) -> LookupResult {
+extern "C" fn weak_map_lookup(_vm: &Vm, weak_map_value: u64, key: u64) -> EntryResult {
     let Some(weak_map) = this_object::<WeakMap>(weak_map_value) else {
-        return LookupResult::DECLINED;
+        return EntryResult::DECLINED;
     };
     let key = Value::from_bits(key);
     if !can_be_held_weakly(key) {
-        return LookupResult(Value::UNDEFINED.0);
+        return None.into();
     }
-    LookupResult(weak_map.weak_map_get(key.as_cell()).unwrap_or(Value::UNDEFINED).0)
-}
-
-/// `weak_map.has(key)`, or the empty value if the `this` value is no WeakMap.
-#[jit_abi]
-extern "C" fn weak_map_has(_vm: &Vm, weak_map_value: u64, key: u64) -> LookupResult {
-    let Some(weak_map) = this_object::<WeakMap>(weak_map_value) else {
-        return LookupResult::DECLINED;
-    };
-    let key = Value::from_bits(key);
-    LookupResult(Value::from_bool(can_be_held_weakly(key) && weak_map.weak_map_has(key.as_cell())).0)
+    weak_map.weak_map_get(key.as_cell()).into()
 }
 
 /// `weak_map.set(key, value)`, or the empty value if the `this` value is no WeakMap or the key cannot be held weakly,

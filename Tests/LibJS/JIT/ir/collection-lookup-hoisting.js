@@ -15,9 +15,9 @@ if (countHits(map, 1, 4) !== 2) throw new Error("wrong count");
 
 // CHECK-FUNCTION: countHits
 // CHECK-PASS: loop invariant code motion
-// CHECK: CallIntrinsic MapPrototypeHas
+// CHECK: CallIntrinsic MapLookup
 // CHECK: loop:
-// CHECK-NOT: CallIntrinsic MapPrototypeHas
+// CHECK-NOT: CallIntrinsic MapLookup
 // CHECK: Return
 
 function countMembers(set, weakSet, weakMap, key, n) {
@@ -40,7 +40,7 @@ if (countMembers(set, weakSet, weakMap, key, 4) !== 4) throw new Error("wrong me
 // CHECK-PASS: loop invariant code motion
 // CHECK: CallIntrinsic SetPrototypeHas
 // CHECK: CallIntrinsic WeakSetPrototypeHas
-// CHECK: CallIntrinsic WeakMapPrototypeGet
+// CHECK: CallIntrinsic WeakMapLookup
 // CHECK: loop:
 // CHECK-NOT: CallIntrinsic
 // CHECK: Return
