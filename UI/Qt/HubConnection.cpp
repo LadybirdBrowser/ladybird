@@ -57,8 +57,9 @@ HubConnection* HubConnection::the_if_connected()
     return s_the;
 }
 
-void HubConnection::did_initialize()
+void HubConnection::did_initialize(Optional<URL::URL> new_tab_page_override)
 {
+    m_new_tab_page_override = move(new_tab_page_override);
     m_did_initialize = true;
     set_peer_owns_this_process(true);
 }
@@ -547,6 +548,17 @@ void HubConnection::pip_set_video_size(u64 view_id, Gfx::IntSize video_size)
 void HubConnection::pip_close(u64 view_id)
 {
     Application::the().close_picture_in_picture_window(view_id);
+}
+
+void HubConnection::new_tab_page_override_changed(Optional<URL::URL> url)
+{
+    if (m_new_tab_page_override == url)
+        return;
+    m_new_tab_page_override = move(url);
+    for (auto* widget : QApplication::topLevelWidgets()) {
+        if (auto* window = as_if<BrowserWindow>(widget))
+            window->new_tab_page_url_changed();
+    }
 }
 
 void HubConnection::extension_shortcuts_changed(Vector<String> shortcuts, Vector<String> private_shortcuts)

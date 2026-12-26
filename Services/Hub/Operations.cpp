@@ -169,6 +169,7 @@ void hub_initialize(void* reply)
     auto const& options = Application::browser_options();
 
     InitialState state;
+    state.new_tab_page_override = Application::extension_registry().new_tab_page_override();
     state.settings_json = Application::settings().serialized();
     state.user_agent = Application::the().user_agent_string();
     state.navigator_compatibility_mode = Application::the().navigator_compatibility_mode();

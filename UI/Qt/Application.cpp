@@ -806,7 +806,7 @@ ErrorOr<void> Application::connect_to_hub(Main::Arguments const& arguments)
         return {};
     }
     auto state = initial_state.release_value();
-    m_hub_connection->did_initialize();
+    m_hub_connection->did_initialize(move(state.new_tab_page_override));
 
     m_settings = adopt_own(*new WebView::Settings(WebView::Settings::create_from_json(state.settings_json)));
     create_session_store(state.data_directory, state.persists_sessions);
@@ -1728,12 +1728,7 @@ void Application::offer_to_restore_unexpectedly_closed_tabs()
 
     auto restore_tabs = [window = QPointer<BrowserWindow>(&window), unit_ids = AK::move(unit_ids)] {
         // A window that still shows only the new tab page it opened with is taken over by the tabs restored first.
-        QPointer<Tab> new_tab_page;
-        if (window && window->tab_count() == 1) {
-            auto* tab = window->tab_at(0);
-            if (tab->view().url() == Application::settings().new_tab_page_url() && !tab->view().can_navigate_back())
-                new_tab_page = tab;
-        }
+        QPointer<Tab> new_tab_page = window ? window->only_new_tab_page() : nullptr;
 
         // NB: The units are listed most recently closed first, and reopening them oldest first keeps their order.
         for (size_t i = unit_ids.size(); i > 0; --i) {

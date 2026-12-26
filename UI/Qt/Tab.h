@@ -110,6 +110,7 @@ public:
     void ensure_loaded();
 
     URL::URL url() const;
+    bool is_new_tab_page() const;
 
     // The Hub keeps a discarded tab's state under the ID of its last view.
     Optional<u64> last_view_id() const { return is_loaded() ? Optional<u64> { view().view_id() } : m_deferred_tab->discarded_tab_state_id; }
