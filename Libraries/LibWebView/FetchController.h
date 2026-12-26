@@ -55,10 +55,9 @@ enum class StartedInBrowserUI : u8 {
 // web-accessible.
 struct ExtensionNavigationAccess {
     enum class Scope : u8 {
-        // Any fetch other than a navigation's loads no extension's files.
         None,
         WebAccessibleResources,
-        // A navigation that an extension's page starts, or a traversal to an entry that held one.
+        // A navigation or worker script load started by an extension, or a traversal to one of its pages.
         OneExtension,
         // A navigation that the user starts from the browser's UI.
         EveryExtension,

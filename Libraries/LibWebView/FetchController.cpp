@@ -362,9 +362,12 @@ void NetworkLoader::load_extension_resource(Web::Fetch::Engine::NetworkLoadReque
         return;
     }
 
+    // NB: An extension's own pages must load while its background page starts, so those navigations wait for no listener.
+    auto waits_for_listeners = access != ExtensionResourceAccess::All || !request.is_navigation_request();
+
     // NB: A fetch that was stopped before this load started has closed its requester already, and nothing would retire
     //     the event of the load. A load that waits for no listener has no event, so it goes on.
-    if (access != ExtensionResourceAccess::All && m_requester_closed) {
+    if (waits_for_listeners && m_requester_closed) {
         Core::deferred_invoke([on_complete = move(on_complete)] {
             on_complete(false, {}, "The load was stopped"sv, {});
         });
@@ -389,10 +392,7 @@ void NetworkLoader::load_extension_resource(Web::Fetch::Engine::NetworkLoadReque
             on_complete(true, {}, {}, {});
         });
     };
-    // NB: The extension's blocking listeners may cancel a navigation to its web-accessible files, as they may cancel a
-    //     page's request for one. A navigation that may load every file comes from the extension or the browser's UI:
-    //     the extension's own pages must load while its background page starts, so they wait for no listener.
-    if (access == ExtensionResourceAccess::All) {
+    if (!waits_for_listeners) {
         load(true);
         return;
     }
