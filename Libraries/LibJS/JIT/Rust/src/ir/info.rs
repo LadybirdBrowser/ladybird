@@ -381,12 +381,12 @@ impl Op<'_> {
             // NB: The elements kind of a typed array never changes.
             Op::CheckElements {
                 kind: ElementsKind::TypedArray(_),
-            } => OpInfo::check(ExitKind::BadElements, I::TAGGED),
+            } => OpInfo::check(ExitKind::BadElements, I::OBJECT),
             Op::CheckElements { .. } => {
-                OpInfo::check(ExitKind::BadElements, I::TAGGED).with_properties(P::reading(Locations::ELEMENT_COUNTS))
+                OpInfo::check(ExitKind::BadElements, I::OBJECT).with_properties(P::reading(Locations::ELEMENT_COUNTS))
             }
             Op::CheckTypedArray => OpInfo::check(ExitKind::BadElements, I::TAGGED),
-            Op::CheckArray => OpInfo::check(ExitKind::BadType, I::TAGGED),
+            Op::CheckArray => OpInfo::check(ExitKind::BadType, I::OBJECT),
             // NB: The class of an object never changes.
             Op::CheckDate => OpInfo::check(ExitKind::BadType, I::TAGGED),
             Op::LoadDateValue => OpInfo::pure(I::POINTER).with_properties(P::reading(Locations::DATES)),
@@ -645,7 +645,7 @@ impl Op<'_> {
             // NB: It reads the shapes and the indexed properties of the
             //     prototypes too.
             Op::CheckAppendableArray => {
-                OpInfo::check(ExitKind::SlowPath, I::TAGGED).with_properties(P::reading(Locations::ALL))
+                OpInfo::check(ExitKind::SlowPath, I::OBJECT).with_properties(P::reading(Locations::ALL))
             }
             Op::LoadElementsLength | Op::LoadElementsCapacity => {
                 OpInfo::pure(I::POINTER).with_properties(P::reading(Locations::ELEMENT_COUNTS))
@@ -800,7 +800,6 @@ impl BranchCondition {
             | BranchCondition::Undefined
             | BranchCondition::Object
             | BranchCondition::NonNegativeInt32
-            | BranchCondition::ElementsKind(_)
             | BranchCondition::Int32Value
             | BranchCondition::Int32OrBoolean
             | BranchCondition::Double
@@ -822,7 +821,9 @@ impl BranchCondition {
             | BranchCondition::ArrayWithRealmArrayPrototypeAndNoNamedProperties
             | BranchCondition::HoldsValidWatchpointSet
             | BranchCondition::ResolvedString => &[Repr::Pointer],
-            BranchCondition::Shape(_) | BranchCondition::PropertyIteratorCacheValid => &[Repr::Tagged, Repr::Pointer],
+            BranchCondition::ElementsKind(_)
+            | BranchCondition::Shape(_)
+            | BranchCondition::PropertyIteratorCacheValid => &[Repr::Tagged, Repr::Pointer],
             BranchCondition::Float64(_) => &[Repr::Float64, Repr::Float64],
             BranchCondition::TaggedEquals { .. } | BranchCondition::IdentityComparable => &[Repr::Tagged, Repr::Tagged],
         }

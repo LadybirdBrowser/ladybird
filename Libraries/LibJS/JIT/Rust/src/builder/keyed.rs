@@ -167,7 +167,7 @@ impl<'a> GraphBuilder<'a, '_> {
         self.block = outside;
         let next = BranchCondition::Int32(Comparison::StrictlyEquals);
         let next_index = self.branch_to_slow_path(slow_paths, next, &[index, length], true);
-        let array = self.emit_checked(Op::CheckAppendableArray, &[object], None);
+        let array = self.emit_checked(Op::CheckAppendableArray, &[object, address], None);
         let array_address = self.cell_address(array);
         let capacity = self.emit(Op::LoadElementsCapacity, &[array_address], Some(Repr::Int32));
         // NB: Lengths above i32::MAX are negative as int32 values, which an

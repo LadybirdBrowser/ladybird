@@ -143,8 +143,9 @@ pub enum BranchCondition {
     Object,
     /// The input is a tagged value: is it an int32 that is not negative?
     NonNegativeInt32,
-    /// The input is a tagged value: is it an object whose elements are of
-    /// this kind, like `Op::CheckElements` checks?
+    /// Input 0 is a tagged value and input 1 its `CellAddress`: is it an
+    /// object whose elements are of this kind, like `Op::CheckElements`
+    /// checks?
     ElementsKind(ElementsKind),
     /// The `Repr::Int32` input 0, as an unsigned number, is below the
     /// `Repr::Int32` input 1: is it an index within that count, like
@@ -839,6 +840,7 @@ define_ops! {
         /// Exits with `ExitKind::BadElements` unless input 0 is an object with
         /// elements of `kind`. An array without indexed storage qualifies
         /// as packed with zero capacity. For `ElementsKind::Holey`, packed ones qualify too.
+        /// Input 1 is the `CellAddress` of input 0.
         CheckElements {
             kind: ElementsKind,
         },
@@ -846,7 +848,8 @@ define_ops! {
         /// of any kind.
         CheckTypedArray,
         /// Exits with `ExitKind::BadType` unless input 0 is an object with
-        /// the magical length property of an array.
+        /// the magical length property of an array. Input 1 is its
+        /// `CellAddress`.
         CheckArray,
         /// Exits with `ExitKind::BadType` unless input 0 is a Date object,
         /// one with a `[[DateValue]]` internal slot, of any realm.
@@ -984,7 +987,8 @@ define_ops! {
         /// is known to be initialized (not the empty value) from here on. Exits
         /// with `ExitKind::Uninitialized` where it is not.
         CheckInitialized,
-        /// The address of the cell in the tagged input 0, as a `Repr::Pointer`.
+        /// The address of the cell in the tagged input 0, as a `Repr::Pointer`,
+        /// or any address in the heap region if it holds none.
         /// Nodes accessing an object take it as an extra input, so that one
         /// decoding of the tagged value serves all of them.
         CellAddress,
@@ -1411,7 +1415,8 @@ define_ops! {
         /// extensible array with a writable length, no proxy target, with packed
         /// indexed storage or none yet, whose prototype chain is the realm's
         /// default one (`%Array.prototype%` and `%Object.prototype%`, without
-        /// indexed properties). The node's value is input 0, refined.
+        /// indexed properties). Input 1 is the `CellAddress` of input 0. The
+        /// node's value is input 0, refined.
         CheckAppendableArray,
         /// The number of indexed elements of the object at the `Repr::Pointer`
         /// input 0 (its array-like size), as a `Repr::Int32`.

@@ -1798,7 +1798,6 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
                 }
             }
             Op::CellAddress => {
-                // NB: Only objects get their cell addresses taken.
                 let (output, input) = (self.output(node_id), self.input(node_id, 0));
                 self.emit_unbox_cell(output, input);
             }

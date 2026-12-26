@@ -15,9 +15,8 @@ jit.compile(fill);
 
 // CHECK-FUNCTION: fill
 // CHECK-PASS: frame initialization
-// CHECK: BranchElementsKind Holey
-// CHECK: [[ADDRESS:v[0-9]+]]:pointer = CellAddress
-// CHECK-NEXT: [[LENGTH:v[0-9]+]]:int32 = LoadElementsLength ([[ADDRESS]])
+// CHECK: BranchElementsKind Holey ({{v[0-9]+}}, [[ADDRESS:v[0-9]+]])
+// CHECK: [[LENGTH:v[0-9]+]]:int32 = LoadElementsLength ([[ADDRESS]])
 // CHECK-NEXT: BranchIndexInBounds ([[INDEX:v[0-9]+]], [[LENGTH]])
 // CHECK-NOT: cold
 // CHECK: [[CAPACITY:v[0-9]+]]:int32 = LoadElementsCapacity ([[ADDRESS]])

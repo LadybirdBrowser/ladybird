@@ -251,7 +251,8 @@ impl GraphBuilder<'_, '_> {
         let object = self.read(base)?;
         let index = self.read_value(property)?;
         let index = self.int32(index);
-        let object = self.emit_checked(Op::CheckElements { kind }, &[object], None);
+        let address = self.cell_address(object);
+        let object = self.emit_checked(Op::CheckElements { kind }, &[object, address], None);
         let address = self.cell_address(object);
         let (storage, bound) = self.element_storage_and_bound(kind, address);
         let index = self.emit_checked(Op::CheckBounds, &[index, bound], Some(Repr::Int32));

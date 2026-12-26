@@ -675,7 +675,7 @@ impl<'a> GraphBuilder<'a, '_> {
         // NB: Arrays have a magical length, which is their length. Their elements of these kinds are own data
         //     properties, which a Get reads without running code.
         let kind = ElementsKind::Holey;
-        let object = self.branch_to_slow_path(&mut slow_paths, BranchCondition::ElementsKind(kind), &[object], true);
+        let object = self.branch_unless_elements_kind(&mut slow_paths, object, kind);
         let address = self.cell_address(object);
         let address = self.branch_to_slow_path(&mut slow_paths, BranchCondition::MagicalLength, &[address], true);
         let length = self.emit(Op::LoadElementsLength, &[address], Some(Repr::Int32));
@@ -871,7 +871,8 @@ impl<'a> GraphBuilder<'a, '_> {
         }
         self.embed(self.runtime.array_prototype);
         self.embed(self.runtime.object_prototype);
-        let receiver = self.emit_checked(Op::CheckAppendableArray, &[receiver], Some(Repr::Tagged));
+        let address = self.cell_address(receiver);
+        let receiver = self.emit_checked(Op::CheckAppendableArray, &[receiver, address], Some(Repr::Tagged));
         let array = self.cell_address(receiver);
         let length = self.emit(Op::LoadElementsLength, &[array], Some(Repr::Int32));
         let capacity = self.emit(Op::LoadElementsCapacity, &[array], Some(Repr::Int32));
@@ -946,7 +947,8 @@ impl<'a> GraphBuilder<'a, '_> {
         let mut slow_paths = self.start_slow_paths(Some(Repr::Tagged))?;
         self.embed(self.runtime.array_prototype);
         self.embed(self.runtime.object_prototype);
-        let receiver = self.emit_checked(Op::CheckAppendableArray, &[receiver], Some(Repr::Tagged));
+        let address = self.cell_address(receiver);
+        let receiver = self.emit_checked(Op::CheckAppendableArray, &[receiver, address], Some(Repr::Tagged));
         let array = self.cell_address(receiver);
         let length = self.emit(Op::LoadElementsLength, &[array], Some(Repr::Int32));
         let zero = self.int32_constant(0);
@@ -2636,13 +2638,11 @@ impl<'a> GraphBuilder<'a, '_> {
                 }
                 (Some(operand), HelperOperand::PackedElements) => {
                     let value = self.read(operand)?;
-                    let condition = BranchCondition::ElementsKind(ElementsKind::Packed);
-                    self.branch_to_slow_path(&mut slow_paths, condition, &[value], true)
+                    self.branch_unless_elements_kind(&mut slow_paths, value, ElementsKind::Packed)
                 }
                 (Some(operand), HelperOperand::PackedArrayWithoutNamedProperties) => {
                     let value = self.read(operand)?;
-                    let condition = BranchCondition::ElementsKind(ElementsKind::Packed);
-                    let object = self.branch_to_slow_path(&mut slow_paths, condition, &[value], true);
+                    let object = self.branch_unless_elements_kind(&mut slow_paths, value, ElementsKind::Packed);
                     let address = self.cell_address(object);
                     self.embed(self.runtime.array_prototype);
                     self.branch_to_slow_path(

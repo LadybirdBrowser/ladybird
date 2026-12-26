@@ -38,7 +38,7 @@ if (reverseHoley() !== 4 || holeyArray.join() !== "4,3,,1" || 2 in holeyArray) t
 
 // CHECK-FUNCTION: reverseHoley
 // CHECK-PASS: frame initialization
-// CHECK: BranchElementsKind Packed ({{v[0-9]+|#0x[0-9a-f]+}}) -> {{b[0-9]+}}, [[COLD:b[0-9]+]]
+// CHECK: BranchElementsKind Packed ({{v[0-9]+|#0x[0-9a-f]+}}, {{v[0-9]+|#pointer:0x[0-9a-f]+}}) -> {{b[0-9]+}}, [[COLD:b[0-9]+]]
 // CHECK: CallIntrinsic ArrayPrototypeReverse
 // CHECK: [[COLD]] <- {{b[0-9]+}} cold:
 // CHECK: CallNative {{@e1:[0-9]+}} without inlined frames

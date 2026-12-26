@@ -1754,7 +1754,7 @@ fn checks_before_a_load(checks: &[(Op<'static>, Option<usize>)]) -> (Graph<'stat
     for (op, checked) in checks {
         let input = checked.map_or(object, |index| nodes[index]);
         let mut inputs = vec![input];
-        if matches!(op, Op::CheckShape { .. }) {
+        if matches!(op, Op::CheckShape { .. } | Op::CheckElements { .. }) {
             let address = node(&mut graph, Op::CellAddress, vec![input], Some(Repr::Pointer));
             graph.blocks[0].body.push(address);
             inputs.push(address);
