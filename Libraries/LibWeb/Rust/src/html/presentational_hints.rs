@@ -1089,8 +1089,6 @@ pub(crate) const BODY: ElementSteps = ElementSteps {
                 | ak::fly_string_raw!("marginheight")
                 | ak::fly_string_raw!("marginwidth")
                 | ak::fly_string_raw!("topmargin")
-                | ak::fly_string_raw!("rightmargin")
-                | ak::fly_string_raw!("bottommargin")
                 | ak::fly_string_raw!("leftmargin")
         )
     }),
@@ -1099,6 +1097,8 @@ pub(crate) const BODY: ElementSteps = ElementSteps {
 };
 
 fn body_presentational_hints(element: Element<'_>, hints: &mut PresentationalHints) {
+    let mut margin_width = None;
+    let mut margin_height = None;
     for (name, field) in attribute_fields(element) {
         let value = field.units();
         match name {
@@ -1120,53 +1120,45 @@ fn body_presentational_hints(element: Element<'_>, hints: &mut PresentationalHin
                     hints.set_encoding_parsed_url_image(property_id::BACKGROUND_IMAGE, field);
                 }
             }
+            // INTEROP: leftmargin and topmargin set both sides of their axis. Like
+            //          Chromium and WebKit, use the last valid attribute on each axis.
+            ak::fly_string_raw!("marginwidth") | ak::fly_string_raw!("leftmargin") => {
+                margin_width = parse_non_negative_integer_units(value).or(margin_width);
+            }
+            ak::fly_string_raw!("marginheight") | ak::fly_string_raw!("topmargin") => {
+                margin_height = parse_non_negative_integer_units(value).or(margin_height);
+            }
             _ => {}
         }
     }
 
     // https://html.spec.whatwg.org/multipage/rendering.html#the-page
-    // For each property in the table below, given a body element, the first attribute that exists maps to the pixel
-    // length property on the body element. If none of the attributes for a property are found, or if the value of the
-    // attribute that was found cannot be parsed successfully, then a default value of 8px is expected to be used for
-    // that property instead.
     // If the body element's node document's node navigable is a child navigable, and the container of that navigable
     // is a frame or iframe element, then the container frame element of the body element is that frame or iframe
     // element. Otherwise, there is no container frame element.
     // NB: The default of 8px is the margin of the user agent style sheet.
     // AD-HOC: The container of the navigable is taken as the container frame element, whatever element it is.
-    for (property, body_attribute, other_body_attribute, container_attribute) in [
+    for (margin, container_attribute, properties) in [
         (
-            property_id::MARGIN_TOP,
-            ak::fly_string_raw!("marginheight"),
-            ak::fly_string_raw!("topmargin"),
-            ak::fly_string_raw!("marginheight"),
+            margin_width,
+            ak::fly_string_raw!("marginwidth"),
+            [property_id::MARGIN_LEFT, property_id::MARGIN_RIGHT],
         ),
         (
-            property_id::MARGIN_BOTTOM,
+            margin_height,
             ak::fly_string_raw!("marginheight"),
-            ak::fly_string_raw!("bottommargin"),
-            ak::fly_string_raw!("marginheight"),
-        ),
-        (
-            property_id::MARGIN_LEFT,
-            ak::fly_string_raw!("marginwidth"),
-            ak::fly_string_raw!("leftmargin"),
-            ak::fly_string_raw!("marginwidth"),
-        ),
-        (
-            property_id::MARGIN_RIGHT,
-            ak::fly_string_raw!("marginwidth"),
-            ak::fly_string_raw!("rightmargin"),
-            ak::fly_string_raw!("marginwidth"),
+            [property_id::MARGIN_TOP, property_id::MARGIN_BOTTOM],
         ),
     ] {
-        match attribute(element, body_attribute).or_else(|| attribute(element, other_body_attribute)) {
-            Some(value) => {
-                if let Some(margin) = parse_non_negative_integer(&code_units(value.units())) {
-                    hints.set(property, px_value(f64::from(margin)));
-                }
+        if let Some(margin) = margin {
+            let value = px_value(f64::from(margin));
+            for property in properties {
+                hints.set(property, value.clone());
             }
-            None => hints.set_navigable_container_pixel_length(property, container_attribute),
+        } else {
+            for property in properties {
+                hints.set_navigable_container_pixel_length(property, container_attribute);
+            }
         }
     }
 }
