@@ -45,6 +45,9 @@ const ADDRESS_SCRATCH: Gpr = X16;
 const VALUE_SCRATCH: Gpr = X17;
 const FP_SCRATCH: Fpr = D31;
 
+/// Whether the machine converts doubles to int32 values like JavaScript does (FEAT_JSCVT), which all Apple silicon does.
+pub(super) const HAS_JSCVT: bool = cfg!(target_feature = "jsconv");
+
 /// The macro assembler for AArch64. Wraps an `Assembler`, which stays
 /// available for architecture specific code.
 ///
@@ -1403,6 +1406,22 @@ impl PortableMacroAssembler for MacroAssembler<'_> {
 
     fn truncate_double_to_int64(&mut self, dst: Gpr, src: Fpr) {
         self.assembler.fcvtzs(W64, dst, src);
+    }
+
+    fn branch_double_to_int32_modular(&mut self, dst: Gpr, src: Fpr, large: Label) -> bool {
+        if HAS_JSCVT {
+            self.assembler.fjcvtzs(dst, src);
+            return false;
+        }
+        // NB: The conversion saturates, and subtracting 1 from the smallest int64 or -1 from the largest one overflows.
+        //     NaN gives 0, like ToInt32.
+        self.assembler.fcvtzs(W64, dst, src);
+        const V: u32 = 1;
+        self.assembler.cmp_imm(W64, dst, 1, false);
+        self.assembler.ccmn_imm(W64, dst, 1, V, Cond::Vc);
+        self.assembler.b_cond(Cond::Vs, large);
+        self.assembler.mov(W32, dst, dst);
+        true
     }
 
     fn branch_double(&mut self, condition: DoubleCondition, lhs: Fpr, rhs: Fpr, target: Label) {
