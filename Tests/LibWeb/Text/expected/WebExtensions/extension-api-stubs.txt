@@ -120,6 +120,18 @@ pageAction.getTitle(): resolves "Basic page"
 pageAction.onClicked: true
 storage.managed.get(): rejects Managed storage manifest not found
 storage.managed.onChanged: true
+chrome.storage.managed.get: {}, lastError: undefined
+managed defaults: {"list":["a"],"enabled":false}, copied: true
+chrome.storage.managed.get(["key"]): resolves {}
+chrome.storage.managed.getKeys(): resolves []
+browser.storage.managed.getKeys(): rejects Managed storage manifest not found
+chrome.storage.managed.getBytesInUse(["key"]): resolves 0
+browser.storage.managed.getBytesInUse(): resolves 0
+chrome.storage.managed.getBytesInUse({}): rejects Incorrect argument types for storage.StorageArea.getBytesInUse.
+chrome.storage.managed.set({"key":true}): rejects This is a read-only store.
+browser.storage.managed.remove("key"): rejects storage.managed is read-only
+chrome.storage.managed.clear(): rejects This is a read-only store.
+chrome.storage.managed.get("key"): resolves {}
 runtime.setUninstallURL("https://example.com/goodbye"): resolves undefined
 runtime.setUninstallURL(""): resolves undefined
 runtime.setUninstallURL("ftp://example.com/"): rejects url must have the scheme http or https

@@ -187,6 +187,34 @@
 
     report(`storage.managed.get(): ${await settle(browser.storage.managed.get())}`);
     report(`storage.managed.onChanged: ${isEvent(browser.storage.managed.onChanged)}`);
+    const managed = chrome.storage.managed;
+    await new Promise(resolve =>
+        managed.get(null, items => {
+            report(
+                `chrome.storage.managed.get: ${JSON.stringify(items)}, lastError: ${chrome.runtime.lastError?.message}`
+            );
+            resolve();
+        })
+    );
+    const defaults = { list: ["a"], enabled: false };
+    const settings = await managed.get(defaults).catch(() => null);
+    report(`managed defaults: ${JSON.stringify(settings)}, copied: ${settings?.list !== defaults.list}`);
+    for (const [area, method, ...args] of [
+        [managed, "get", ["key"]],
+        [managed, "getKeys"],
+        [browser.storage.managed, "getKeys"],
+        [managed, "getBytesInUse", ["key"]],
+        [browser.storage.managed, "getBytesInUse"],
+        [managed, "getBytesInUse", {}],
+        [managed, "set", { key: true }],
+        [browser.storage.managed, "remove", "key"],
+        [managed, "clear"],
+        [managed, "get", "key"],
+    ]) {
+        const name = area === managed ? "chrome" : "browser";
+        const result = await settle(Promise.resolve().then(() => area[method](...args)));
+        report(`${name}.storage.managed.${method}(${args.map(arg => JSON.stringify(arg)).join()}): ${result}`);
+    }
     for (const url of ["https://example.com/goodbye", "", "ftp://example.com/"])
         report(`runtime.setUninstallURL("${url}"): ${await settle(browser.runtime.setUninstallURL(url))}`);
     await new Promise(resolve =>

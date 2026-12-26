@@ -2226,7 +2226,47 @@
         return [copy];
     }
 
-    function buildStorage() {
+    // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/storage/managed
+    // No policies are configured. Chromium sees an empty, read-only area in that case, while
+    // Firefox reports the missing managed storage manifest for get() and getKeys().
+    function buildManagedStorage(isChrome) {
+        const method = (name, count, perform) =>
+            stubFunction(takesCallbacks, atMostArguments(`storage.StorageArea.${name}`, count, perform));
+        const checkManifest = () => {
+            if (!isChrome) throw new ErrorConstructor("Managed storage manifest not found");
+        };
+        const readOnly = () => {
+            throw new ErrorConstructor(isChrome ? "This is a read-only store." : "storage.managed is read-only");
+        };
+        return {
+            get: method("get", 1, args => {
+                const keys = storageKeys("get", args);
+                checkManifest();
+                // As with the other areas, the caller gets a copy of the defaults.
+                return keys.length === 2 ? JSONParse(serialize(keys[1])) : {};
+            }),
+            getKeys: method("getKeys", 0, () => {
+                checkManifest();
+                return [];
+            }),
+            getBytesInUse: method("getBytesInUse", 1, args => {
+                storageKeys("getBytesInUse", args);
+                return 0;
+            }),
+            set: method("set", 1, args => {
+                normalizeStorageSetArguments(args);
+                readOnly();
+            }),
+            remove: method("remove", 1, args => {
+                storageKeys("remove", args);
+                readOnly();
+            }),
+            clear: method("clear", 0, readOnly),
+            onChanged: makeEvent().event,
+        };
+    }
+
+    function buildStorage(isChrome) {
         const storage = { onChanged: onStorageChanged.event };
         for (let i = 0; i < storageAreaNames.length; ++i) {
             const areaName = storageAreaNames[i];
@@ -2266,14 +2306,7 @@
             for (let j = 0; j < constants.length; ++j) area[constants[j][0]] = constants[j][1];
             storage[areaName] = area;
         }
-        // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/storage/managed
-        // NB: A stub. No policy manages the storage of an extension.
-        storage.managed = {
-            get: stubFunction(takesCallbacks, () => {
-                throw new ErrorConstructor("Managed storage manifest not found");
-            }),
-            onChanged: makeEvent().event,
-        };
+        storage.managed = buildManagedStorage(isChrome);
         return storage;
     }
 
@@ -3193,7 +3226,7 @@
         for (let i = 0; i < inertTabsEvents.length; ++i) tabs[inertTabsEvents[i]] = makeEvent().event;
         const api = { runtime, i18n, extension };
         // NB: Only an extension with the storage permission has the storage API.
-        if (bootstrap.storage !== null) api.storage = buildStorage();
+        if (bootstrap.storage !== null) api.storage = buildStorage(isChrome);
         if (isContentScript) {
             // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/userScripts_legacy/onBeforeScript
             // NB: Only the content scripts of an extension of Manifest V2 whose manifest names the API script of the
