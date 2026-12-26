@@ -9,11 +9,13 @@
 #include <AK/ByteBuffer.h>
 #include <AK/HashMap.h>
 #include <AK/Utf16String.h>
+#include <LibFetch/ServiceWorker/ResponseBodyReader.h>
 #include <LibGC/Root.h>
 #include <LibIPC/ChannelEnd.h>
 #include <LibIPC/ConnectionFromClient.h>
 #include <LibIPC/ReplyScope.h>
 #include <LibJS/Forward.h>
+#include <LibRequests/Forward.h>
 #include <LibWeb/Compositor/CompositorConnection.h>
 #include <LibWeb/Forward.h>
 #include <LibWeb/HTML/Scripting/ScriptAbortHandle.h>
@@ -134,10 +136,14 @@ private:
     void run_transform_init(u64 transform_id, Web::HTML::SerializedTransferRecord options_record);
     Web::HTML::DedicatedWorkerGlobalScope* dedicated_worker_global_scope();
     void begin_closing();
+    void cancel_script_body_read();
+    void read_script_body(Web::HTML::WorkerScriptBody, Function<void(Optional<Core::ImmutableBytes>)>);
     void release_agent_state();
     void finish_shutdown();
 
     RefPtr<WorkerHost> m_worker_host;
+    RefPtr<Requests::Request> m_script_request;
+    RefPtr<Web::ServiceWorker::ResponseBodyReader> m_script_body_reader;
     RefPtr<ServiceWorkerHost> m_service_worker_host;
     Function<void()> m_request_server_died_callback_for_testing;
     bool m_shutdown_finished { false };

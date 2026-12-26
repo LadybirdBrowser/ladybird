@@ -6,7 +6,6 @@
 
 #pragma once
 
-#include <AK/ByteBuffer.h>
 #include <AK/Function.h>
 #include <AK/NonnullRefPtr.h>
 #include <AK/Optional.h>
@@ -19,10 +18,11 @@
 #include <LibFetch/Fetch/Infrastructure/HTTP/Requests.h>
 #include <LibFetch/Fetch/Infrastructure/HTTP/Responses.h>
 #include <LibFetch/ServiceWorker/FetchEventTypes.h>
+#include <LibRequests/Forward.h>
 #include <LibURL/URL.h>
+#include <LibWebCommon/HTML/WorkerAgentTypes.h>
 #include <LibWebView/Export.h>
 #include <LibWebView/Forward.h>
-#include <LibWebView/ServiceWorkerNavigationBody.h>
 #include <LibWebView/ServiceWorkerRegistry.h>
 
 namespace WebView {
@@ -33,7 +33,7 @@ class WEBVIEW_API SharedWorkerScriptFetch
 public:
     struct Callbacks {
         Function<void(u64 policy_index, String effective_directive, URL::URL resource)> report_violation;
-        Function<void(NonnullRefPtr<Web::Fetch::Infrastructure::Response const>, Optional<ByteBuffer> body_bytes)> process_response_consume_body;
+        Function<void(NonnullRefPtr<Web::Fetch::Infrastructure::Response const>, Optional<Web::HTML::WorkerScriptBody> body_bytes)> process_response_consume_body;
     };
 
     static NonnullRefPtr<SharedWorkerScriptFetch> start(BrowsingSession&, WebWorkerClient&, NonnullRefPtr<Web::Fetch::Infrastructure::Request>, Callbacks);
@@ -46,7 +46,7 @@ private:
 
     void handle_fetch(Web::Fetch::Infrastructure::Request const&, Function<void(RefPtr<Web::Fetch::Infrastructure::Response>)> on_complete);
     void process_response(NonnullRefPtr<Web::Fetch::Infrastructure::Response const>, Web::Fetch::Engine::LocalBodyPresentation);
-    void process_response_consume_body(NonnullRefPtr<Web::Fetch::Infrastructure::Response const>, Optional<ByteBuffer> body_bytes);
+    void process_response_consume_body(NonnullRefPtr<Web::Fetch::Infrastructure::Response const>, Optional<Web::HTML::WorkerScriptBody> body_bytes);
     void report_violation(Web::ContentSecurityPolicy::RequestViolation const&);
 
     WeakPtr<BrowsingSession> m_session;
@@ -54,8 +54,8 @@ private:
     Callbacks m_callbacks;
     RefPtr<FetchController> m_fetch;
     Optional<ServiceWorkerRegistry::HubFetchEventId> m_fetch_event;
-    RefPtr<ServiceWorkerNavigationBody> m_service_worker_response_body;
-    ByteBuffer m_service_worker_response_body_bytes;
+    Optional<IPC::ChannelEnd<ServiceWorkerResponseBodySinkEndpoint>> m_service_worker_response_body;
+    RefPtr<Requests::Request> m_leased_request;
     bool m_cancelled { false };
 };
 

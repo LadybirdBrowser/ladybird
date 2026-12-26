@@ -4,15 +4,18 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+#include <LibFetch/Fetch/Engine/NetworkTransportHandle.h>
 #include <LibFetch/Fetch/Fetching/RemoteClientContext.h>
 #include <LibFetch/Fetch/Infrastructure/ClientContextSnapshot.h>
 #include <LibFetch/Fetch/Infrastructure/HTTP/Requests.h>
 #include <LibFetch/HTML/Scripting/RemoteEnvironmentSettings.h>
+#include <LibWebCommon/Fetch/Infrastructure/HTTP/Statuses.h>
 #include <LibWebCommon/HTML/PolicyContainers.h>
 #include <LibWebView/BlobURLStore.h>
 #include <LibWebView/BrowsingSession.h>
 #include <LibWebView/CanonicalEnvironmentSettingsObject.h>
 #include <LibWebView/FetchController.h>
+#include <LibWebView/RequestServerManager.h>
 #include <LibWebView/ServiceWorkerNavigationBody.h>
 #include <LibWebView/SharedWorkerScriptFetch.h>
 #include <LibWebView/WebContentClient.h>
@@ -57,7 +60,7 @@ NonnullRefPtr<SharedWorkerScriptFetch> SharedWorkerScriptFetch::start(BrowsingSe
         if (auto fetch = weak_fetch.strong_ref())
             fetch->handle_fetch(*request, move(on_complete));
     };
-    script_fetch->m_fetch = WebView::fetch(session, move(request), move(network_loader), FetchController::ResponseBody::Delivered, FetchController::ManualRedirects::NotProcessed,
+    script_fetch->m_fetch = WebView::fetch(session, move(request), move(network_loader), FetchController::ResponseBody::LeftInRequestServer, FetchController::ManualRedirects::NotProcessed,
         {
             .process_response = move(process_response),
             .on_violation = move(on_violation),
@@ -87,9 +90,12 @@ void SharedWorkerScriptFetch::cancel()
 
     if (auto session = m_session.strong_ref(); session && m_fetch_event.has_value())
         session->service_worker_registry->cancel_hub_fetch_event(*m_fetch_event);
-    m_service_worker_response_body = nullptr;
-    if (m_fetch)
-        m_fetch->cancel();
+    m_service_worker_response_body.clear();
+    if (m_leased_request && m_leased_request->has_transfer_lease())
+        m_leased_request->stop();
+    m_leased_request = nullptr;
+    if (auto fetch = move(m_fetch))
+        fetch->cancel();
 }
 
 void SharedWorkerScriptFetch::report_violation(Web::ContentSecurityPolicy::RequestViolation const& violation)
@@ -108,14 +114,17 @@ void SharedWorkerScriptFetch::handle_fetch(Web::Fetch::Infrastructure::Request c
     if (m_cancelled || !session || !inside_settings)
         return;
 
-    m_service_worker_response_body = nullptr;
+    m_service_worker_response_body.clear();
     m_fetch_event = session->service_worker_registry->handle_fetch_of_worker_script(*inside_settings, request, [weak_this = make_weak_ptr(), served_origin = request.current_url().origin(), on_complete = move(on_complete)](Web::ServiceWorker::FetchEventResult result) {
         auto self = weak_this.strong_ref();
         if (!self || self->m_cancelled)
             return;
         self->m_fetch_event = {};
         auto session = self->m_session.strong_ref();
-        on_complete(response_from_fetch_event_result(result, served_origin, session ? session->blob_url_store.ptr() : nullptr, self->m_service_worker_response_body));
+        auto response = response_from_fetch_event_result(result, served_origin, session ? session->blob_url_store.ptr() : nullptr);
+        if (auto* response_with_body = result.get_pointer<Web::ServiceWorker::FetchEventResponseWithBody>())
+            self->m_service_worker_response_body = move(response_with_body->body);
+        on_complete(move(response));
     });
 }
 
@@ -124,27 +133,46 @@ void SharedWorkerScriptFetch::process_response(NonnullRefPtr<Web::Fetch::Infrast
     if (m_cancelled)
         return;
 
-    if (response->is_network_error()) {
+    auto const& transport = response->network_transport();
+    if (transport.has_value() && transport->handle->transfer_lease().has_value())
+        m_leased_request = transport->handle->request();
+
+    auto status = response->unsafe_response()->status();
+    if (response->is_network_error() || !Web::Fetch::Infrastructure::is_ok_status(status) || Web::Fetch::Infrastructure::is_null_body_status(status)) {
         process_response_consume_body(move(response), {});
         return;
     }
 
-    if (m_service_worker_response_body) {
-        m_service_worker_response_body->read_to_end(
-            [weak_this = make_weak_ptr(), response](ReadonlyBytes bytes) {
-                auto self = weak_this.strong_ref();
-                if (!self || self->m_cancelled)
-                    return;
-                auto& body_bytes = self->m_service_worker_response_body_bytes;
-                if (bytes.size() > maximum_worker_script_size - body_bytes.size() || body_bytes.try_append(bytes).is_error())
-                    self->process_response_consume_body(response, {});
-            },
-            [weak_this = make_weak_ptr(), response](bool succeeded) {
-                auto self = weak_this.strong_ref();
-                if (!self || self->m_cancelled)
-                    return;
-                self->process_response_consume_body(response, succeeded ? move(self->m_service_worker_response_body_bytes) : Optional<ByteBuffer> {});
-            });
+    if (m_service_worker_response_body.has_value()) {
+        process_response_consume_body(move(response), m_service_worker_response_body.release_value());
+        return;
+    }
+
+    if (m_leased_request) {
+        auto lease = *m_leased_request->transfer_lease();
+        auto site = network_isolation_top_level_site(*m_worker->inside_settings());
+        auto client_id = m_worker->request_server_site_bindings().client_id_for(site);
+        auto server = RequestServerManager::the().instance_for_client(lease.source_client_id);
+        if (!server || server->is_retired() || !client_id.has_value() || RequestServerManager::the().instance_for_client(*client_id) != server) {
+            process_response_consume_body(move(response), {});
+            return;
+        }
+
+        Web::HTML::NavigationResponseBodyHandle handle {
+            .request_server_client_id = lease.source_client_id,
+            .request_server_request_id = lease.source_request_id,
+            .request_server_top_level_site = move(site),
+            .devtools_request_id = {},
+        };
+        auto designation = server->control_client().designate_request_adopter(lease, *client_id, Requests::RequestControlClient::BodyOnly::Yes);
+        designation->when_resolved([weak_this = make_weak_ptr(), response, handle = move(handle)](Empty) mutable {
+            if (auto self = weak_this.strong_ref(); self && !self->m_cancelled)
+                self->process_response_consume_body(move(response), move(handle));
+        });
+        designation->when_rejected([weak_this = make_weak_ptr(), response](Error&) {
+            if (auto self = weak_this.strong_ref(); self && !self->m_cancelled)
+                self->process_response_consume_body(response, {});
+        });
         return;
     }
 
@@ -153,17 +181,32 @@ void SharedWorkerScriptFetch::process_response(NonnullRefPtr<Web::Fetch::Infrast
         auto self = weak_this.strong_ref();
         if (!self || self->m_cancelled)
             return;
-        if (body_bytes.has_value())
-            self->m_fetch->did_read_response_body(*response->unsafe_response());
-        self->process_response_consume_body(move(response), move(body_bytes));
+        if (!body_bytes.has_value()) {
+            self->process_response_consume_body(move(response), {});
+            return;
+        }
+        self->m_fetch->did_read_response_body(*response->unsafe_response());
+        Core::AnonymousBuffer buffer;
+        if (!body_bytes->is_empty()) {
+            auto allocation = Core::AnonymousBuffer::create_with_size(body_bytes->size());
+            if (allocation.is_error()) {
+                self->process_response_consume_body(move(response), {});
+                return;
+            }
+            buffer = allocation.release_value();
+            body_bytes->bytes().copy_to({ buffer.data<u8>(), buffer.size() });
+        }
+        self->process_response_consume_body(move(response), move(buffer));
     });
 }
 
-void SharedWorkerScriptFetch::process_response_consume_body(NonnullRefPtr<Web::Fetch::Infrastructure::Response const> response, Optional<ByteBuffer> body_bytes)
+void SharedWorkerScriptFetch::process_response_consume_body(NonnullRefPtr<Web::Fetch::Infrastructure::Response const> response, Optional<Web::HTML::WorkerScriptBody> body_bytes)
 {
     NonnullRefPtr protect = *this;
     auto steps = move(m_callbacks.process_response_consume_body);
-    cancel();
+    // The source request must live until RequestServer reports the transfer or the worker closes.
+    if (!m_leased_request || !body_bytes.has_value())
+        cancel();
     steps(move(response), move(body_bytes));
 }
 

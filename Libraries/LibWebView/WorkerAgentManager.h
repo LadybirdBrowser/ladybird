@@ -150,7 +150,7 @@ private:
 
     struct WorkerAgent;
     void run_a_shared_worker(BrowsingSession&, WorkerAgent&, Web::HTML::WorkerAgentStartRequest, Web::HTML::SerializedEnvironmentSettingsObject outside_settings, bool has_process_to_itself);
-    void process_shared_worker_script_response(Web::HTML::WorkerAgentId, NonnullRefPtr<Web::Fetch::Infrastructure::Response const>, Optional<ByteBuffer> body_bytes);
+    void process_shared_worker_script_response(Web::HTML::WorkerAgentId, NonnullRefPtr<Web::Fetch::Infrastructure::Response const>, Optional<Web::HTML::WorkerScriptBody> body_bytes);
     void run_a_shared_worker_from_a_main_script_response(WorkerAgent&, Web::HTML::WorkerScriptResponse);
     void worker_did_finish_loading_script(Web::HTML::WorkerAgentId);
     void worker_did_fail_loading_script(Web::HTML::WorkerAgentId);
@@ -173,8 +173,7 @@ private:
         Web::HTML::SerializedEnvironmentSettingsObject outside_settings;
     };
 
-    struct ScriptFetch {
-        NonnullRefPtr<SharedWorkerScriptFetch> fetch;
+    struct PendingStart {
         Web::HTML::WorkerAgentStartRequest start_request;
         Web::HTML::SerializedEnvironmentSettingsObject outside_settings;
         bool has_process_to_itself { false };
@@ -192,7 +191,8 @@ private:
         bool closing { false };
         SharedWorkerKey shared_worker_key;
         Vector<Owner> owners;
-        Optional<ScriptFetch> script_fetch;
+        RefPtr<SharedWorkerScriptFetch> script_fetch;
+        Optional<PendingStart> pending_start;
         // The owner that started the worker, whose outside settings are the client of the worker's script fetch, until
         // that fetch completes or the owner goes away.
         Optional<Owner> outside_settings_owner;
