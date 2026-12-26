@@ -19,10 +19,8 @@ class QLineEdit;
 
 namespace Ladybird {
 
-struct BookmarkItem;
-
 // A drop-down of the bookmark folders to pick from, the Bookmarks Bar first.
-QComboBox* create_bookmark_folder_picker(QWidget* parent, ReadonlySpan<BookmarkItem> folders, Optional<String const&> selected_folder_id = {}, Optional<String const&> excluded_folder_id = {});
+QComboBox* create_bookmark_folder_picker(QWidget* parent, ReadonlySpan<WebView::BookmarkItem> folders, Optional<String const&> selected_folder_id = {}, Optional<String const&> excluded_folder_id = {});
 
 // A row with a field of a bookmark or a folder, and its label above it.
 QWidget* create_bookmark_field_row(QWidget* parent, QString const& label_text, QWidget* field);
@@ -38,7 +36,7 @@ public:
         EditFolder,
     };
 
-    BookmarkDialog(QWidget* parent, Type, Optional<URL::URL const&> url = {}, Optional<String const&> title = {}, Optional<String const&> selected_folder_id = {}, ReadonlySpan<BookmarkItem> folders = {}, Optional<String const&> excluded_folder_id = {});
+    BookmarkDialog(QWidget* parent, Type, Optional<URL::URL const&> url = {}, Optional<String const&> title = {}, Optional<String const&> selected_folder_id = {}, ReadonlySpan<WebView::BookmarkItem> folders = {}, Optional<String const&> excluded_folder_id = {});
 
     QString url() const;
     QString title() const;

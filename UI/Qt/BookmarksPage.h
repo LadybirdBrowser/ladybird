@@ -7,14 +7,14 @@
 #pragma once
 
 #include <AK/Weakable.h>
-#include <UI/Qt/BookmarkStore.h>
+#include <LibWebView/BookmarkStore.h>
 #include <UI/Qt/WebUIPage.h>
 
 namespace Ladybird {
 
 class BookmarksPage final
     : public WebUIPage
-    , public BookmarkStoreObserver
+    , public WebView::BookmarkStoreObserver
     , public Weakable<BookmarksPage> {
 public:
     explicit BookmarksPage(u64 web_ui_id);

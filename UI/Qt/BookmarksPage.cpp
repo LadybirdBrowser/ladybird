@@ -7,8 +7,8 @@
 #include <AK/ByteString.h>
 #include <LibCore/File.h>
 #include <LibCore/Promise.h>
+#include <LibWebView/BookmarkStore.h>
 #include <UI/Qt/Application.h>
-#include <UI/Qt/BookmarkStore.h>
 #include <UI/Qt/Bookmarks.h>
 #include <UI/Qt/BookmarksPage.h>
 #include <UI/Qt/CardDialog.h>
@@ -35,7 +35,7 @@ static Vector<String> item_ids(JsonObject const& object)
 
 BookmarksPage::BookmarksPage(u64 web_ui_id)
     : WebUIPage(web_ui_id)
-    , BookmarkStoreObserver(Application::bookmark_store())
+    , WebView::BookmarkStoreObserver(Application::bookmark_store())
 {
 }
 
@@ -101,7 +101,7 @@ void BookmarksPage::new_folder(JsonValue const& data)
     }
 
     Application::the().display_add_bookmark_folder_dialog({}, target_folder_id)->when_resolved([](Application::BookmarkDialogResult result) {
-        auto& folder = result.data.get<BookmarkItem::Folder>();
+        auto& folder = result.data.get<WebView::BookmarkItem::Folder>();
         Application::bookmark_store().add_folder(move(folder.title), result.target_folder_id);
     });
 }
