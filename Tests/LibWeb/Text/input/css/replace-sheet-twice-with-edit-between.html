@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<div id="target"></div>
+<script>
+    test(() => {
+        const sheet = new CSSStyleSheet();
+        sheet.replaceSync("#a { color: red; } #b { color: red; } #c { color: red; }");
+        document.adoptedStyleSheets = [sheet];
+        println(`At first: ${getComputedStyle(target).color}`);
+
+        // No style update runs between these.
+        sheet.replaceSync("#a { color: blue; }");
+        sheet.insertRule("#target { color: rgb(255, 0, 0); }", 1);
+        sheet.replaceSync("#c { color: blue; }");
+        println(`Replaced after an insertion: ${getComputedStyle(target).color}`);
+
+        sheet.insertRule("#target { color: rgb(0, 128, 0); }", 1);
+        println(`Inserted: ${getComputedStyle(target).color}`);
+        sheet.insertRule("#target { color: rgb(255, 0, 0) !important; }", 0);
+        sheet.deleteRule(0);
+        println(`Inserted and deleted another: ${getComputedStyle(target).color}`);
+        document.adoptedStyleSheets = [];
+        println(`Without the sheet: ${getComputedStyle(target).color}`);
+
+        sheet.replaceSync("#a { color: red; } #b { color: red; }");
+        document.adoptedStyleSheets = [sheet];
+        println(`Replaced: ${getComputedStyle(target).color}`);
+
+        // Nor between these.
+        sheet.replaceSync("#a { color: blue; }");
+        sheet.deleteRule(0);
+        sheet.replaceSync("#target { color: rgb(0, 128, 0); }");
+        println(`Replaced after a deletion: ${getComputedStyle(target).color}`);
+        document.adoptedStyleSheets = [];
+    });
+</script>
