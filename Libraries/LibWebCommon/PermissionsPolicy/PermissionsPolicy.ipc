@@ -1,0 +1,11 @@
+// Copyright (c) 2026-present, the Ladybird developers.
+
+#include <LibWebCommon/PermissionsPolicy/PermissionsPolicy.h>
+
+[ExistingCpp]
+struct Web::PermissionsPolicy::Allowlist {
+    bool is_the_special_value_star;
+    Vector<String> expressions;
+    Optional<URL::Origin> self_origin;
+    Optional<URL::Origin> src_origin;
+}

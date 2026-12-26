@@ -118,15 +118,11 @@ WEBCOMMON_API ErrorOr<PolicyDirective> decode_policy_directive(IPC::Decoder&);
 namespace IPC {
 
 template<>
-WEBCOMMON_API ErrorOr<void> encode(Encoder&, Web::PermissionsPolicy::Allowlist const&);
-
-template<>
-WEBCOMMON_API ErrorOr<Web::PermissionsPolicy::Allowlist> decode(Decoder&);
-
-template<>
 WEBCOMMON_API ErrorOr<void> encode(Encoder&, Web::PermissionsPolicy::PermissionsPolicy const&);
 
 template<>
 WEBCOMMON_API ErrorOr<Web::PermissionsPolicy::PermissionsPolicy> decode(Decoder&);
 
 }
+
+#include <LibWebCommon/PermissionsPolicy/PermissionsPolicyCodecs.h>

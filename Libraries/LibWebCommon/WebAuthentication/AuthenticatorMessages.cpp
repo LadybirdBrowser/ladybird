@@ -57,37 +57,6 @@ ErrorOr<Web::WebAuthentication::MakeCredentialRequest> IPC::decode(Decoder& deco
 }
 
 template<>
-ErrorOr<void> IPC::encode(Encoder& encoder, Web::WebAuthentication::MakeCredentialResponse const& message)
-{
-    TRY(encoder.encode(message.client_data_json));
-    TRY(encoder.encode(message.credential_id));
-    TRY(encoder.encode(message.attestation_object));
-    TRY(encoder.encode(message.authenticator_data));
-    TRY(encoder.encode(message.public_key));
-    TRY(encoder.encode(message.public_key_algorithm));
-    TRY(encoder.encode(message.transports));
-    TRY(encoder.encode(message.authenticator_attachment));
-    TRY(encoder.encode(message.is_resident_key));
-    return {};
-}
-
-template<>
-ErrorOr<Web::WebAuthentication::MakeCredentialResponse> IPC::decode(Decoder& decoder)
-{
-    Web::WebAuthentication::MakeCredentialResponse message;
-    message.client_data_json = TRY(decoder.decode<ByteBuffer>());
-    message.credential_id = TRY(decoder.decode<ByteBuffer>());
-    message.attestation_object = TRY(decoder.decode<ByteBuffer>());
-    message.authenticator_data = TRY(decoder.decode<ByteBuffer>());
-    message.public_key = TRY(decoder.decode<Optional<ByteBuffer>>());
-    message.public_key_algorithm = TRY(decoder.decode<i32>());
-    message.transports = TRY(decoder.decode<Vector<String>>());
-    message.authenticator_attachment = TRY(decoder.decode<Web::WebAuthentication::AuthenticatorAttachment>());
-    message.is_resident_key = TRY(decoder.decode<bool>());
-    return message;
-}
-
-template<>
 ErrorOr<void> IPC::encode(Encoder& encoder, Web::WebAuthentication::GetAssertionRequest const& message)
 {
     TRY(encoder.encode(message.challenge));
@@ -109,30 +78,5 @@ ErrorOr<Web::WebAuthentication::GetAssertionRequest> IPC::decode(Decoder& decode
     message.user_verification = TRY(decode_enum(decoder, Web::WebAuthentication::UserVerificationRequirement::Discouraged));
     message.timeout = TRY(decoder.decode<Optional<u32>>());
     message.is_conditional = TRY(decoder.decode<bool>());
-    return message;
-}
-
-template<>
-ErrorOr<void> IPC::encode(Encoder& encoder, Web::WebAuthentication::GetAssertionResponse const& message)
-{
-    TRY(encoder.encode(message.client_data_json));
-    TRY(encoder.encode(message.credential_id));
-    TRY(encoder.encode(message.authenticator_data));
-    TRY(encoder.encode(message.signature));
-    TRY(encoder.encode(message.user_handle));
-    TRY(encoder.encode(message.authenticator_attachment));
-    return {};
-}
-
-template<>
-ErrorOr<Web::WebAuthentication::GetAssertionResponse> IPC::decode(Decoder& decoder)
-{
-    Web::WebAuthentication::GetAssertionResponse message;
-    message.client_data_json = TRY(decoder.decode<ByteBuffer>());
-    message.credential_id = TRY(decoder.decode<ByteBuffer>());
-    message.authenticator_data = TRY(decoder.decode<ByteBuffer>());
-    message.signature = TRY(decoder.decode<ByteBuffer>());
-    message.user_handle = TRY(decoder.decode<Optional<ByteBuffer>>());
-    message.authenticator_attachment = TRY(decoder.decode<Web::WebAuthentication::AuthenticatorAttachment>());
     return message;
 }

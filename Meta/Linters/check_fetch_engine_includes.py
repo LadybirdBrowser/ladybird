@@ -40,9 +40,13 @@ GENERATED_HEADERS = {
     "LibWebCommon/Bindings/PerformanceNavigationTiming.h",
     "LibWebCommon/Bindings/SecurityPolicyViolationEvent.h",
     "LibWebCommon/Bindings/ServiceWorker.h",
+    "LibWebCommon/ContentSecurityPolicy/Directives/SerializedDirectiveCodecs.h",
+    "LibWebCommon/ContentSecurityPolicy/SerializedPolicyCodecs.h",
     "LibWebCommon/Export.h",
     "LibWebCommon/HTML/CORSSettingAttributeCodecs.h",
+    "LibWebCommon/HTML/SerializedPolicyContainerCodecs.h",
     "LibWebCommon/MixedContent/ProhibitsMixedSecurityContextsCodecs.h",
+    "LibWebCommon/PermissionsPolicy/PermissionsPolicyCodecs.h",
     "LibWebCommon/UpgradeInsecureRequests/InsecureRequestsPolicyCodecs.h",
     "LibWebCommon/WebDriver/BiDiCodecs.h",
 }

@@ -1,0 +1,12 @@
+// Copyright (c) 2026-present, the Ladybird developers.
+
+#include <LibWebCommon/ContentSecurityPolicy/SerializedPolicy.h>
+
+[ExistingCpp]
+struct Web::ContentSecurityPolicy::SerializedPolicy {
+    Vector<Web::ContentSecurityPolicy::Directives::SerializedDirective> directives;
+    Web::Bindings::SecurityPolicyViolationEventDisposition disposition;
+    Web::ContentSecurityPolicy::PolicySource source;
+    URL::Origin self_origin;
+    String pre_parsed_policy_string;
+}

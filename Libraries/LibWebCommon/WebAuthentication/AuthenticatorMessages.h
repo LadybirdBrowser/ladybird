@@ -117,18 +117,10 @@ template<>
 WEBCOMMON_API ErrorOr<Web::WebAuthentication::MakeCredentialRequest> decode(Decoder&);
 
 template<>
-WEBCOMMON_API ErrorOr<void> encode(Encoder&, Web::WebAuthentication::MakeCredentialResponse const&);
-template<>
-WEBCOMMON_API ErrorOr<Web::WebAuthentication::MakeCredentialResponse> decode(Decoder&);
-
-template<>
 WEBCOMMON_API ErrorOr<void> encode(Encoder&, Web::WebAuthentication::GetAssertionRequest const&);
 template<>
 WEBCOMMON_API ErrorOr<Web::WebAuthentication::GetAssertionRequest> decode(Decoder&);
 
-template<>
-WEBCOMMON_API ErrorOr<void> encode(Encoder&, Web::WebAuthentication::GetAssertionResponse const&);
-template<>
-WEBCOMMON_API ErrorOr<Web::WebAuthentication::GetAssertionResponse> decode(Decoder&);
-
 }
+
+#include <LibWebCommon/WebAuthentication/AuthenticatorMessagesCodecs.h>

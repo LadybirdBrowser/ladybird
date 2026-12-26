@@ -497,27 +497,6 @@ ErrorOr<PolicyDirective> decode_policy_directive(IPC::Decoder& decoder)
 namespace IPC {
 
 template<>
-ErrorOr<void> encode(Encoder& encoder, Web::PermissionsPolicy::Allowlist const& allowlist)
-{
-    TRY(encoder.encode(allowlist.is_the_special_value_star));
-    TRY(encoder.encode(allowlist.expressions));
-    TRY(encoder.encode(allowlist.self_origin));
-    TRY(encoder.encode(allowlist.src_origin));
-    return {};
-}
-
-template<>
-ErrorOr<Web::PermissionsPolicy::Allowlist> decode(Decoder& decoder)
-{
-    return Web::PermissionsPolicy::Allowlist {
-        .is_the_special_value_star = TRY(decoder.decode<bool>()),
-        .expressions = TRY(decoder.decode<Vector<String>>()),
-        .self_origin = TRY(decoder.decode<Optional<URL::Origin>>()),
-        .src_origin = TRY(decoder.decode<Optional<URL::Origin>>()),
-    };
-}
-
-template<>
 ErrorOr<void> encode(Encoder& encoder, Web::PermissionsPolicy::PermissionsPolicy const& policy)
 {
     for (auto value : policy.inherited_policy)

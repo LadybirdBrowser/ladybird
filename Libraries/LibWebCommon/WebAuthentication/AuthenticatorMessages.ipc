@@ -1,0 +1,26 @@
+// Copyright (c) 2026-present, the Ladybird developers.
+
+#include <LibWebCommon/WebAuthentication/AuthenticatorMessages.h>
+
+[ExistingCpp]
+struct Web::WebAuthentication::MakeCredentialResponse {
+    ByteBuffer client_data_json;
+    ByteBuffer credential_id;
+    ByteBuffer attestation_object;
+    ByteBuffer authenticator_data;
+    Optional<ByteBuffer> public_key;
+    i32 public_key_algorithm;
+    Vector<String> transports;
+    Web::WebAuthentication::AuthenticatorAttachment authenticator_attachment;
+    bool is_resident_key;
+}
+
+[ExistingCpp]
+struct Web::WebAuthentication::GetAssertionResponse {
+    ByteBuffer client_data_json;
+    ByteBuffer credential_id;
+    ByteBuffer authenticator_data;
+    ByteBuffer signature;
+    Optional<ByteBuffer> user_handle;
+    Web::WebAuthentication::AuthenticatorAttachment authenticator_attachment;
+}
