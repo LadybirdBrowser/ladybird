@@ -7,6 +7,7 @@
 #pragma once
 
 #include <LibHTTP/NetworkIsolationKey.h>
+#include <LibRequests/Request.h>
 #include <LibRequests/RequestClient.h>
 #include <LibWebView/Application.h>
 #include <LibWebView/PartitionedRequestServerClient.h>
@@ -50,6 +51,18 @@ public:
         // Request only holds its client weakly. Keep it alive to receive completion or disconnection.
         m_client = TRY(Application::request_server_client(*session));
         return *m_client;
+    }
+
+    // Only a request that's bound to the site it's for has cookies and HTTP credentials.
+    RefPtr<Requests::Request> start_request(ByteString const& method, URL::URL const& url, HTTP::HeaderList const& headers, ReadonlyBytes body, HTTP::CacheMode cache_mode, HTTP::Cookie::IncludeCredentials include_credentials)
+    {
+        Optional<HTTP::NetworkIsolationKey> key;
+        if (include_credentials == HTTP::Cookie::IncludeCredentials::Yes)
+            key = first_party_network_isolation_key(url);
+        auto client = this->client(key);
+        if (client.is_error())
+            return nullptr;
+        return client.value()->start_request(method, url, HTTP::Cookie::SameSiteContext::same_site(), headers, body, cache_mode, include_credentials, Requests::RequestClient::TransferLease::No, {}, Requests::RequestClient::CacheMissNotification::No, 0, move(key));
     }
 
 private:

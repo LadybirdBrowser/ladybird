@@ -2282,20 +2282,18 @@ void Application::prompt_for_credentials(ViewImplementation& view, NonnullRefPtr
 
 bool Application::request_server_client_may_use_cookies_in(int client_id, Optional<HTTP::Cookie::PartitionContext> const& context) const
 {
-    auto instance = RequestServerManager::the().instance_for_client(client_id);
-    if (m_unrestricted_request_server_clients.contains(client_id)) {
-        // NB: Every RequestServer has a client of the UI process, and knows its ID. The one of a site makes requests
-        //     under that site alone.
-        return instance && (!instance->site().has_value() || (context.has_value() && context->top_level_site == *instance->site()));
-    }
-
-    if (instance && instance->has_navigation_client(client_id))
-        return context.has_value() && instance->navigation_client_may_use_cookies_under(client_id, context->top_level_site);
+    // NB: The UI process makes requests with cookies only through clients that are bound to a site.
+    if (m_unrestricted_request_server_clients.contains(client_id))
+        return false;
 
     // NB: A bound client makes a request without a context for a document under a top-level document with an opaque
     //     origin. That is a third-party context of no site, which has no cookies.
     if (!context.has_value())
         return false;
+
+    auto instance = RequestServerManager::the().instance_for_client(client_id);
+    if (instance && instance->has_navigation_client(client_id))
+        return instance->navigation_client_may_use_cookies_under(client_id, context->top_level_site);
 
     bool may_use_cookies = false;
     auto check_bindings = [&](RequestServerSiteBindings& bindings) {

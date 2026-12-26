@@ -261,12 +261,9 @@ bool hub_web_ui_consume_user_activation(u64 web_ui_id)
 static Requests::Request* start_request(RequestOptions options, URL::URL const& url, HTTP::HeaderList const& headers, ReadonlyBytes body, WebView::IsPrivate is_private)
 {
     WebView::UIRequestSession session(is_private);
-    auto client = session.client();
-    if (client.is_error())
-        return nullptr;
     auto cache_mode = options.no_store ? HTTP::CacheMode::NoStore : HTTP::CacheMode::Default;
     auto credentials = options.include_credentials ? HTTP::Cookie::IncludeCredentials::Yes : HTTP::Cookie::IncludeCredentials::No;
-    auto request = client.value()->start_request(ByteString(options.method), url, HTTP::Cookie::SameSiteContext::same_site(), headers, body, cache_mode, credentials);
+    auto request = session.start_request(ByteString(options.method), url, headers, body, cache_mode, credentials);
     if (!request)
         return nullptr;
     request->set_buffered_request_finished_callback(
