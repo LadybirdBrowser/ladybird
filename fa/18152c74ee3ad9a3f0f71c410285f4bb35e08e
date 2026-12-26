@@ -1,0 +1,8 @@
+Ladybird looks up loaded modules by specifier and attributes. Gecko
+uses a LoadedModuleMap with ModuleRequestHasher in GetImportedModule.
+In WebKit, AbstractModuleRecord::hostResolveImportedModule looks up
+a specifier and module type in m_loadedModules. In V8, the engine
+Blink uses, SourceTextModule::ResolveImport indexes the array from
+requested_modules() by module request index. All three avoid a scan
+for each star export. Ladybird also serves requests from scripts
+and WebAssembly modules that have no source-text request index.
