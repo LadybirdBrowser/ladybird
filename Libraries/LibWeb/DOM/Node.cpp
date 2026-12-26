@@ -2234,6 +2234,7 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
         .main_thread_task_generation = [] { return HTML::main_thread_event_loop().task_generation(); },
         .select_step = RustDOMHooks::select_step,
         .show_picker = web_page_show_picker,
+        .close_input_picker = web_page_close_input_picker,
         .request_select_dropdown = web_page_request_select_dropdown,
         .close_select_dropdown = web_page_close_select_dropdown,
         .select_type_ahead = RustDOMHooks::select_type_ahead,

@@ -41,8 +41,7 @@ constexpr auto TOP_PAGE = R"HTML(<!doctype html>
     onclick = () => {
         frameInput = document.querySelector("iframe").contentWindow.input;
         document.querySelector("iframe").remove();
-        // The frame's document is destroyed in a task of its own.
-        setTimeout(() => next.showPicker(), 100);
+        next.showPicker();
     };
 </script>)HTML"sv;
 
@@ -52,6 +51,46 @@ constexpr auto FRAME = R"HTML(<!doctype html>
     window.input = document.querySelector("input");
     onclick = () => input.showPicker();
     requestAnimationFrame(() => requestAnimationFrame(() => parent.postMessage("ready", "*")));
+</script>)HTML"sv;
+
+constexpr auto FRAME_WITH_DETACHED_INPUT = R"HTML(<!doctype html>
+<script>
+    window.input = document.createElement("input");
+    input.type = "color";
+    onclick = () => input.showPicker();
+    requestAnimationFrame(() => requestAnimationFrame(() => parent.postMessage("ready", "*")));
+</script>)HTML"sv;
+
+constexpr auto PAGE_WITH_SELECT_IN_FRAME = R"HTML(<!doctype html>
+<style>body { margin: 0 } html { height: 100% } iframe { border: 0; width: 400px; height: 400px }</style>
+<iframe src="/frame"></iframe>
+<input id="next">
+<script>
+    onmessage = () => document.title = "ready";
+    next.type = location.search.slice(1);
+    onclick = () => {
+        document.querySelector("iframe").remove();
+        next.showPicker();
+        document.title = `open: ${next.matches(":open")}`;
+    };
+</script>)HTML"sv;
+
+constexpr auto FRAME_WITH_SELECT = R"HTML(<!doctype html>
+<select><option>One<option>Two</select>
+<script>
+    onclick = () => document.querySelector("select").showPicker();
+    requestAnimationFrame(() => requestAnimationFrame(() => parent.postMessage("ready", "*")));
+</script>)HTML"sv;
+
+constexpr auto PAGE_WITH_TWO_INPUTS = R"HTML(<!doctype html>
+<style>html { height: 100% }</style>
+<input id="first">
+<input id="next" type="color">
+<script>
+    const firstInput = document.querySelector("#first");
+    firstInput.type = location.search.slice(1);
+    onclick = () => (firstInput.isConnected && firstInput.type !== "text" ? firstInput : next).showPicker();
+    requestAnimationFrame(() => requestAnimationFrame(() => document.title = "ready"));
 </script>)HTML"sv;
 
 void click(WebView::ViewImplementation& view, Web::DevicePixelPoint position)
@@ -106,7 +145,7 @@ TEST_CASE(a_color_picker_closes_with_its_frame_after_its_input_is_gone)
 {
     Test::HeadlessTestEnvironment environment { "TestColorPickerOfCollectedInput"sv };
     auto app = TRY_OR_FAIL(environment.create_application<TestApplication>());
-    Test::PageServer server { [](StringView path) { return Test::PageResponse { .body = path == "/frame"sv ? FRAME : TOP_PAGE }; } };
+    Test::PageServer server { [](StringView path) { return Test::PageResponse { .body = path == "/frame"sv ? FRAME_WITH_DETACHED_INPUT : TOP_PAGE }; } };
 
     auto view = Test::create_view();
     bool shows_picker = false;
@@ -121,7 +160,6 @@ TEST_CASE(a_color_picker_closes_with_its_frame_after_its_input_is_gone)
         (() => {
             const frame = document.querySelector("iframe").contentWindow;
             const input = new WeakRef(frame.input);
-            frame.input.remove();
             delete frame.input;
             const timer = setInterval(() => {
                 internals.gc();
@@ -136,4 +174,64 @@ TEST_CASE(a_color_picker_closes_with_its_frame_after_its_input_is_gone)
     EXPECT(shows_picker);
     view->run_javascript("document.querySelector('iframe').remove()"_string);
     EXPECT(Test::spin_until([&] { return !shows_picker; }));
+}
+
+TEST_CASE(a_picker_closes_when_its_input_goes_or_changes_type)
+{
+    Test::HeadlessTestEnvironment environment { "TestPickerOfRemovedInput"sv };
+    auto app = TRY_OR_FAIL(environment.create_application());
+    Test::PageServer server { [](StringView) { return Test::PageResponse { .body = PAGE_WITH_TWO_INPUTS }; } };
+
+    for (auto type : { "color"sv, "date"sv, "file"sv }) {
+        for (auto script : { "input.remove()"sv, "input.type = 'text'"sv }) {
+            auto view = Test::create_view();
+            StringView shown_picker;
+            view->on_request_color_picker = [&](u64, auto) { shown_picker = "color"sv; };
+            view->on_request_date_picker = [&](auto&, auto&, auto&, auto&) { shown_picker = "date"sv; };
+            view->on_request_file_picker = [&](auto&, auto) { shown_picker = "file"sv; };
+            view->on_withdraw_color_picker = [&] { shown_picker = {}; };
+            view->on_withdraw_date_picker = [&] { shown_picker = {}; };
+            view->on_withdraw_file_picker = [&] { shown_picker = {}; };
+            view->load_from_browser_ui(server.url("localhost"sv, MUST(String::formatted("/?{}", type))));
+            VERIFY(Test::spin_until([&] { return view->title() == "ready"sv; }));
+            click(*view, { 200, 200 });
+            VERIFY(Test::spin_until([&] { return shown_picker == type; }));
+
+            view->run_javascript(MUST(String::formatted("{{ const input = firstInput; {}; document.title = `open: ${{input.matches(':open')}}`; }}", script)));
+            VERIFY(Test::spin_until([&] { return view->title().starts_with("open"sv); }));
+            if (type == "file"sv && script == "input.remove()"sv) {
+                EXPECT_EQ(shown_picker, "file"sv);
+                continue;
+            }
+            EXPECT_EQ(view->title(), "open: false"sv);
+            EXPECT(Test::spin_until([&] { return shown_picker.is_empty(); }));
+            click(*view, { 200, 200 });
+            EXPECT(Test::spin_until([&] { return shown_picker == "color"sv; }));
+        }
+    }
+}
+
+TEST_CASE(a_drop_down_of_a_removed_frame_does_not_block_other_pickers)
+{
+    Test::HeadlessTestEnvironment environment { "TestPickerAfterSelectOfRemovedFrame"sv };
+    auto app = TRY_OR_FAIL(environment.create_application());
+    Test::PageServer server { [](StringView path) { return Test::PageResponse { .body = path == "/frame"sv ? FRAME_WITH_SELECT : PAGE_WITH_SELECT_IN_FRAME }; } };
+
+    for (auto type : { "color"sv, "date"sv, "file"sv }) {
+        auto view = Test::create_view();
+        StringView shown_picker;
+        view->on_request_select_dropdown = [&](auto, auto, auto) { shown_picker = "select"sv; };
+        view->on_close_select_dropdown = [&] { shown_picker = {}; };
+        view->on_request_color_picker = [&](u64, auto) { shown_picker = "color"sv; };
+        view->on_request_date_picker = [&](auto&, auto&, auto&, auto&) { shown_picker = "date"sv; };
+        view->on_request_file_picker = [&](auto&, auto) { shown_picker = "file"sv; };
+        view->load_from_browser_ui(server.url("localhost"sv, MUST(String::formatted("/?{}", type))));
+        VERIFY(Test::spin_until([&] { return view->title() == "ready"sv; }));
+        click(*view, { 200, 200 });
+        VERIFY(Test::spin_until([&] { return shown_picker == "select"sv; }));
+
+        click(*view, { 600, 500 });
+        EXPECT(Test::spin_until([&] { return shown_picker == type; }));
+        EXPECT(Test::spin_until([&] { return view->title() == "open: true"sv; }));
+    }
 }

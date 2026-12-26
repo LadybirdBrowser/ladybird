@@ -71,6 +71,7 @@ void web_page_schedule_translation_rescan(DOM::Node* document);
 
 // Defined in Bindings/Rust/src/page/pickers.rs.
 bool web_page_show_picker(DOM::Node* input, DOM::RustFFI::InputPicker);
+void web_page_close_input_picker(DOM::Node* input, bool even_a_file_picker);
 bool web_page_request_select_dropdown(DOM::Node* element, ReadonlySpan<DOM::RustFFI::SelectPickerItem>);
 void web_page_close_select_dropdown(DOM::Node* element);
 void web_page_close_picker_of_destroyed_document(DOM::Node&);

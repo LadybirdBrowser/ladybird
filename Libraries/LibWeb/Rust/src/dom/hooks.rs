@@ -515,6 +515,8 @@ pub struct ElementStepHooks {
     pub select_step: extern "C" fn(select: RawNodeRef, step: SelectStep) -> bool,
     /// See [`show_picker`].
     pub show_picker: extern "C" fn(input: RawNodeRef, picker: InputPicker) -> bool,
+    /// See [`close_input_picker`].
+    pub close_input_picker: extern "C" fn(input: RawNodeRef, even_a_file_picker: bool),
     /// See [`request_select_dropdown`].
     pub request_select_dropdown:
         unsafe extern "C" fn(select: RawNodeRef, items: ak::Span<'_, SelectPickerItem>) -> bool,
@@ -1811,6 +1813,15 @@ pub enum InputPicker {
 #[inline]
 pub(crate) fn show_picker(main_thread: &mut MainThread<'_>, input: NodeRef, picker: InputPicker) -> bool {
     (hooks(main_thread).element_steps.show_picker)(input, picker)
+}
+
+/// Has the page close the color or date picker that it shows for `input`, if any, without an answer, and also a file
+/// picker if `even_a_file_picker` says so.
+///
+/// Runs no script, and leaves the tree as it is.
+#[inline]
+pub(crate) fn close_input_picker(main_thread: &mut MainThread<'_>, input: NodeRef, even_a_file_picker: bool) {
+    (hooks(main_thread).element_steps.close_input_picker)(input, even_a_file_picker);
 }
 
 /// Has the page close the drop-down box of `element`, a select or an input element, where it shows one, without a

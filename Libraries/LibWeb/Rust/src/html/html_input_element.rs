@@ -39,6 +39,7 @@ use crate::html::input_state::INPUT_FACT_HAS_DATE_PICKER;
 use crate::html::input_state::INPUT_FACT_HAS_SELECTABLE_TEXT;
 use crate::html::input_state::facts;
 use crate::html::input_state::type_state;
+use crate::html::pickers::close_picker_of_removed_input;
 use crate::html::radio_button_group::RadioButtonGroupMembership;
 use crate::html::radio_button_group::update_radio_button_group_registration_if_needed;
 use crate::html::text_control::SELECTION_DIRECTION_NONE;
@@ -141,6 +142,7 @@ pub(crate) fn removing_steps(
     _old_root: NodeRef,
 ) {
     close_data_list_suggestions(main_thread, input);
+    close_picker_of_removed_input(main_thread, input);
     update_radio_button_group_registration_if_needed(main_thread, input);
 }
 
