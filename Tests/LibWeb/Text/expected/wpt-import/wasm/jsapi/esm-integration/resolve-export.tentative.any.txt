@@ -1,0 +1,9 @@
+Harness status: OK
+
+Found 4 tests
+
+4 Pass
+Pass	ResolveExport on invalid re-export from WebAssembly
+Pass	WebAssembly import of an export missing from a JavaScript module fails to link
+Pass	WebAssembly import of an export missing from a WebAssembly module fails to link
+Pass	WebAssembly import of an ambiguous star export fails to link
