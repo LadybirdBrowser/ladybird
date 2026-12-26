@@ -16,6 +16,8 @@ use crate::runtime::value::same_value;
 pub struct ValueTraitsKey(pub Value);
 
 impl Hash for ValueTraitsKey {
+    // OPTIMIZATION: Inlined, the state of the hasher stays in registers.
+    #[inline(always)]
     fn hash<H: Hasher>(&self, state: &mut H) {
         let value = self.0;
         assert!(!value.is_empty());
