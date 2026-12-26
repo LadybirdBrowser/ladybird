@@ -1,0 +1,24 @@
+XML clipPath: SVGClipPathElement
+Fragment: SVGClipPathElement, prefixed: SVGClipPathElement
+HTML clipPath: SVGClipPathElement
+XML clippath: SVGElement
+Fragment: SVGElement, prefixed: SVGElement
+HTML clipPath: SVGClipPathElement
+XML ClipPath: SVGElement
+Fragment: SVGElement, prefixed: SVGElement
+HTML clipPath: SVGClipPathElement
+XML defs: SVGDefsElement
+Fragment: SVGDefsElement, prefixed: SVGDefsElement
+HTML defs: SVGDefsElement
+XML DEFS: SVGElement
+Fragment: SVGElement, prefixed: SVGElement
+HTML defs: SVGDefsElement
+XML foreignObject: SVGForeignObjectElement
+Fragment: SVGForeignObjectElement, prefixed: SVGForeignObjectElement
+HTML foreignObject: SVGForeignObjectElement
+XML foreignobject: SVGElement
+Fragment: SVGElement, prefixed: SVGElement
+HTML foreignObject: SVGForeignObjectElement
+XML FOREIGNOBJECT: SVGElement
+Fragment: SVGElement, prefixed: SVGElement
+HTML foreignObject: SVGForeignObjectElement

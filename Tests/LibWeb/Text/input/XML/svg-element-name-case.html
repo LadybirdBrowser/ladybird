@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const svg = "http://www.w3.org/2000/svg";
+        const names = ["clipPath", "clippath", "ClipPath", "defs", "DEFS", "foreignObject", "foreignobject", "FOREIGNOBJECT"];
+        const markup = names.map(name => `<${name}/>`).join("");
+        const parser = new DOMParser();
+        const xml = parser.parseFromString(`<svg xmlns="${svg}">${markup}</svg>`, "image/svg+xml");
+        const html = parser.parseFromString(`<svg>${markup}</svg>`, "text/html");
+        const fragment = xml.createElementNS(svg, "svg");
+        fragment.innerHTML = markup;
+
+        for (const [index, name] of names.entries()) {
+            const element = xml.documentElement.children[index];
+            const prefixed = document.createElementNS(svg, `s:${name}`);
+            const inHTML = html.querySelector("svg").children[index];
+            println(`XML ${element.localName}: ${element.constructor.name}`);
+            println(`Fragment: ${fragment.children[index].constructor.name}, prefixed: ${prefixed.constructor.name}`);
+            println(`HTML ${inHTML.localName}: ${inHTML.constructor.name}`);
+        }
+    });
+</script>

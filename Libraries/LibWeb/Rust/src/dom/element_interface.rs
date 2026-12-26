@@ -8,20 +8,9 @@
 //! creating an element with that name makes.
 //! https://html.spec.whatwg.org/multipage/dom.html#elements-in-the-dom%3Aelement-interface
 
-use ak::Utf16StringUnits;
-
 use super::node_class::NodeClassId;
 use super::shadow_root::is_valid_custom_element_name;
 use super::strings::FlyStringField;
-
-/// The units of `name`, if it is stored a byte per code unit. A name stored as UTF-16 has a code unit above U+00FF,
-/// so it is none of the names here.
-fn byte_units(name: &FlyStringField) -> Option<&[u8]> {
-    match name.units() {
-        Utf16StringUnits::Ascii(units) | Utf16StringUnits::Latin1(units) => Some(units),
-        Utf16StringUnits::Utf16(_) => None,
-    }
-}
 
 fn html_element_interface_for_known_name(local_name: &FlyStringField) -> Option<NodeClassId> {
     Some(match local_name.raw_identity() {
@@ -184,6 +173,8 @@ pub(crate) fn svg_element_interface(local_name: &FlyStringField) -> NodeClassId 
         ak::fly_string_raw!("animateMotion") => NodeClassId::SVGAnimateMotionElement,
         ak::fly_string_raw!("animateTransform") => NodeClassId::SVGAnimateTransformElement,
         ak::fly_string_raw!("circle") => NodeClassId::SVGCircleElement,
+        ak::fly_string_raw!("clipPath") => NodeClassId::SVGClipPathElement,
+        ak::fly_string_raw!("defs") => NodeClassId::SVGDefsElement,
         ak::fly_string_raw!("desc") => NodeClassId::SVGDescElement,
         ak::fly_string_raw!("ellipse") => NodeClassId::SVGEllipseElement,
         ak::fly_string_raw!("feBlend") => NodeClassId::SVGFEBlendElement,
@@ -211,6 +202,7 @@ pub(crate) fn svg_element_interface(local_name: &FlyStringField) -> NodeClassId 
         ak::fly_string_raw!("feSpotLight") => NodeClassId::SVGFESpotLightElement,
         ak::fly_string_raw!("feTurbulence") => NodeClassId::SVGFETurbulenceElement,
         ak::fly_string_raw!("filter") => NodeClassId::SVGFilterElement,
+        ak::fly_string_raw!("foreignObject") => NodeClassId::SVGForeignObjectElement,
         ak::fly_string_raw!("line") => NodeClassId::SVGLineElement,
         ak::fly_string_raw!("linearGradient") => NodeClassId::SVGLinearGradientElement,
         ak::fly_string_raw!("marker") => NodeClassId::SVGMarkerElement,
@@ -238,19 +230,11 @@ pub(crate) fn svg_element_interface(local_name: &FlyStringField) -> NodeClassId 
         ak::fly_string_raw!("view") => NodeClassId::SVGViewElement,
         ak::fly_string_raw!("a") => NodeClassId::SVGAElement,
         ak::fly_string_raw!("image") => NodeClassId::SVGImageElement,
-        _ => match byte_units(local_name) {
-            // FIXME: Support SVG's mixedCase tag names properly.
-            Some(local_name) if local_name.eq_ignore_ascii_case(b"clipPath") => NodeClassId::SVGClipPathElement,
-            Some(local_name) if local_name.eq_ignore_ascii_case(b"defs") => NodeClassId::SVGDefsElement,
-            Some(local_name) if local_name.eq_ignore_ascii_case(b"foreignObject") => {
-                NodeClassId::SVGForeignObjectElement
-            }
 
-            // https://svgwg.org/svg2-draft/types.html#ElementsInTheSVGDOM
-            // Elements in the SVG namespace whose local name does not match an element defined in any
-            // specification supported by the software must nonetheless implement the SVGElement interface.
-            _ => NodeClassId::SVGElement,
-        },
+        // https://svgwg.org/svg2-draft/types.html#ElementsInTheSVGDOM
+        // Elements in the SVG namespace whose local name does not match an element defined in any
+        // specification supported by the software must nonetheless implement the SVGElement interface.
+        _ => NodeClassId::SVGElement,
     }
 }
 
