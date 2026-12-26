@@ -249,47 +249,7 @@ pub(crate) fn normalize_local_date_and_time_string(value: &[u16]) -> Vec<u16> {
 
 /// https://html.spec.whatwg.org/multipage/common-microsyntaxes.html#valid-time-string
 pub(crate) fn is_valid_time_string(value: &[u16]) -> bool {
-    // A string is a valid time string representing an hour hour, a minute minute, and a second second if it consists
-    // of the following components in the given order:
-
-    // 1. Two ASCII digits, representing hour, in the range 0 ≤ hour ≤ 23
-    // 2. A U+003A COLON character (:)
-    // 3. Two ASCII digits, representing minute, in the range 0 ≤ minute ≤ 59
-    // 4. If second is nonzero, or optionally if second is zero:
-    //     1. A U+003A COLON character (:)
-    //     2. Two ASCII digits, representing the integer part of second, in the range 0 ≤ s ≤ 59
-    //     3. If second is not an integer, or optionally if second is an integer:
-    //         1. A U+002E FULL STOP character (.)
-    //         2. One, two, or three ASCII digits, representing the fractional part of second
-    let parts: smallvec::SmallVec<[&[u16]; 3]> = split(value, b':').take(4).collect();
-    if parts.len() != 2 && parts.len() != 3 {
-        return false;
-    }
-    let is_two_digits = |part: &[u16]| part.len() == 2 && is_ascii_digit(part[0]) && is_ascii_digit(part[1]);
-    if !is_two_digits(parts[0]) || two_digit_value(parts[0]) > 23 {
-        return false;
-    }
-    if !is_two_digits(parts[1]) || two_digit_value(parts[1]) > 59 {
-        return false;
-    }
-    if let Some(&seconds) = parts.get(2) {
-        if seconds.len() < 2 || !is_ascii_digit(seconds[0]) || !is_ascii_digit(seconds[1]) {
-            return false;
-        }
-        if two_digit_value(seconds) > 59 {
-            return false;
-        }
-        if seconds.len() > 2 {
-            let mut fractional = split(seconds, b'.');
-            let (Some(_), Some(fraction), None) = (fractional.next(), fractional.next(), fractional.next()) else {
-                return false;
-            };
-            if fraction.is_empty() || fraction.len() > 3 || !fraction.iter().all(|&unit| is_ascii_digit(unit)) {
-                return false;
-            }
-        }
-    }
-    true
+    parse_a_time_string(value).is_some()
 }
 
 /// A position in a string being parsed.
