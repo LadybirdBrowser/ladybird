@@ -1,3 +1,2 @@
-all sources added: true
-excess source refused: true
+excess sources refused: true
 existing playback still audible: true
