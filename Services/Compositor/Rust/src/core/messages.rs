@@ -56,9 +56,9 @@ use libcompositing_rust::ipc_types::compositor_web_content_server::messages::{
     CommitPlaceholderCanvas, ConnectToImageDecoder, CreateCanvas2dContext, CreateSnapshot, CreateWebglContext,
     CreateWebglContextResponse, DecodeStillImage, DecodeStillImageResponse, DestroyCanvas2dContext, DestroyContext,
     DestroyWebglContext, DiscardPixelsOfStillImagesForTesting, DiscardPixelsOfStillImagesForTestingResponse,
-    GetPlaceholderCanvasPixels, GetPlaceholderCanvasPixelsResponse, HurryRenderingOpportunity, ImageDecoderIsInUse,
-    ImageDecoderIsInUseResponse, InvalidateKeyboardScrollState, InvalidateKeyboardScrollStateResponse,
-    InvalidateWheelEventListenerState, PrepareRemoteDescendantsForScreenshot,
+    DragImageForTesting, DragImageForTestingResponse, GetPlaceholderCanvasPixels, GetPlaceholderCanvasPixelsResponse,
+    HurryRenderingOpportunity, ImageDecoderIsInUse, ImageDecoderIsInUseResponse, InvalidateKeyboardScrollState,
+    InvalidateKeyboardScrollStateResponse, InvalidateWheelEventListenerState, PrepareRemoteDescendantsForScreenshot,
     PrepareRemoteDescendantsForScreenshotResponse, PresentFrame, RasterizeDisplayList, RasterizeDisplayListResponse,
     RasterizeDisplayListWithoutReply, ReadBackCanvas2dPixels, ReadBackCanvas2dPixelsResponse, ReleasePlaceholderCanvas,
     ReleaseSnapshot, ReleaseVideoFrameHold, RemoveVideoSink, RequestRenderingOpportunity, ReserveCanvasIds,
@@ -66,10 +66,11 @@ use libcompositing_rust::ipc_types::compositor_web_content_server::messages::{
     ScreenshotFrameReady, ScrollStateForTesting, ScrollStateForTestingResponse,
     SetDelayBeforeDecodingStillImagesSmallerForTesting, SetImageAnimationStartTime, SetParentContext, ShowDragImage,
     StillImagePixelsForTesting, StillImagePixelsForTestingResponse, StillImagesAwaitPixelsForTesting,
-    StillImagesAwaitPixelsForTestingResponse, StopCanvasCapture, StopPresentingToClient, TakeInputTraceForTesting,
-    TakeInputTraceForTestingResponse, TakePendingAsyncScrollUpdates, TakePendingAsyncScrollUpdatesResponse,
-    TakeWheelEventFromMainThread, TakeWheelEventFromMainThreadResponse, UpdateCanvas2dStream, UpdateDisplayList,
-    UpdateScrollState, UpdateVisualContextTree, WebglClearDrawingBuffer, WebglCommands, WebglCommandsFromSharedBuffer,
+    StillImagesAwaitPixelsForTestingResponse, StopCanvasCapture, StopPresentingToClient, SynchronizeForTesting,
+    SynchronizeForTestingResponse, TakeInputTraceForTesting, TakeInputTraceForTestingResponse,
+    TakePendingAsyncScrollUpdates, TakePendingAsyncScrollUpdatesResponse, TakeWheelEventFromMainThread,
+    TakeWheelEventFromMainThreadResponse, UpdateCanvas2dStream, UpdateDisplayList, UpdateScrollState,
+    UpdateVisualContextTree, WebglClearDrawingBuffer, WebglCommands, WebglCommandsFromSharedBuffer,
     WebglDrainCommandBuffer, WebglDrainCommandBufferResponse, WebglPresentCanvas, WebglReadBackDrawingBuffer,
     WebglReadBackDrawingBufferResponse, WebglReadBufferSubData, WebglReadBufferSubDataResponse, WebglReadPixels,
     WebglReadPixelsResponse, WebglSetCommandBuffer, WebglSyncCall, WebglSyncCallResponse, WheelEventCanceled,
@@ -1091,6 +1092,29 @@ impl compositor_web_content_server::Stub for MessagesFromWebContent<'_> {
             message.input_event_id,
         );
         Ok(())
+    }
+
+    fn drag_image_for_testing(
+        &mut self,
+        message: DragImageForTesting,
+    ) -> Result<DragImageForTestingResponse, Misbehavior> {
+        let is_owned = self.context_is_owned_by_sender(message.context_id)?;
+        let image = is_owned
+            .then(|| self.core.drag_image_for_testing(self.client_id, message.context_id))
+            .flatten();
+        Ok(DragImageForTestingResponse {
+            pixel_color: image
+                .as_ref()
+                .and_then(|(_, snapshot)| self.core.color_of_pixel_for_testing(snapshot, message.pixel)),
+            rect: image.map(|(rect, _)| rect),
+        })
+    }
+
+    fn synchronize_for_testing(
+        &mut self,
+        _: SynchronizeForTesting,
+    ) -> Result<SynchronizeForTestingResponse, Misbehavior> {
+        Ok(SynchronizeForTestingResponse)
     }
 
     fn update_scroll_state(&mut self, message: UpdateScrollState) -> Result<(), Misbehavior> {

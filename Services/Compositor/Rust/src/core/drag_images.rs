@@ -8,7 +8,9 @@
 
 use super::*;
 use crate::overlays::DragImage;
-use libgfx_rust::{FloatRect, FloatSize};
+use libcompositing_rust::ipc_types::{Gfx_AlphaType, Web_Bindings_PredefinedColorSpace};
+use libcore_rust::anonymous_buffer::AnonymousBuffer;
+use libgfx_rust::{Color, FloatRect, FloatSize, IntPoint, IntRect};
 
 // A client keeps the snapshots of the drags of its pages, which are few.
 const MAXIMUM_SNAPSHOTS_PER_CLIENT: usize = 16;
@@ -177,5 +179,20 @@ impl CompositorCore {
         let outermost_context = self.context_if_present(outermost_context_id)?.borrow();
         let image = outermost_context.drag_image().filter(|image| image.client == client)?;
         Some((image.rect()?, image.snapshot.clone()))
+    }
+
+    /// None for a pixel outside the surface.
+    pub fn color_of_pixel_for_testing(&self, surface: &Rc<PaintingSurface>, pixel: IntPoint) -> Option<Color> {
+        let mapping = AnonymousBuffer::create(size_of::<u32>()).ok()?.map_read_write().ok()?;
+        self.raster.read_back_surface(
+            surface,
+            IntRect::new(pixel.x, pixel.y, 1, 1),
+            Gfx_AlphaType::Premultiplied,
+            Web_Bindings_PredefinedColorSpace::Srgb,
+            &mapping,
+        )?;
+        let mut bgra = [0; size_of::<u32>()];
+        mapping.copy_to(0, &mut bgra).ok()?;
+        Some(Color(u32::from_le_bytes(bgra)))
     }
 }

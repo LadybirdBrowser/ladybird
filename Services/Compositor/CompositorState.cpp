@@ -391,22 +391,6 @@ bool CompositorState::stage_rasterization(ConnectionFromWebContent& client, u64 
     return true;
 }
 
-Optional<Gfx::FloatRect> CompositorState::drag_image_for_testing(ConnectionFromWebContent& client, Web::CompositorContextId context_id, Gfx::IntPoint pixel, Optional<Gfx::Color>& pixel_color)
-{
-    Gfx::FloatRect rect;
-    auto const* snapshot_surface = RustFFI::compositor_core_drag_image_for_testing(m_core, client.web_content_client_id().value(), context_id.value(), &rect);
-    if (!snapshot_surface)
-        return {};
-    auto snapshot = adopt_ref(const_cast<Gfx::PaintingSurface&>(*snapshot_surface));
-    if (snapshot->rect().contains(pixel)) {
-        if (auto bitmap = Gfx::Bitmap::create(Gfx::BitmapFormat::BGRA8888, Gfx::AlphaType::Premultiplied, snapshot->size()); !bitmap.is_error()) {
-            snapshot->read_into_bitmap(*bitmap.value());
-            pixel_color = bitmap.value()->get_pixel(pixel.x(), pixel.y());
-        }
-    }
-    return rect;
-}
-
 CompositorState::StagedRasterization* CompositorState::staged_rasterization(WebContentClientId client, u64 token)
 {
     auto staged = m_staged_rasterizations.find(client);

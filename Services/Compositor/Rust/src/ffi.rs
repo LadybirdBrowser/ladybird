@@ -14,14 +14,13 @@ use crate::core::{CompositorCore, ContextOwnerCheckResult};
 use crate::host::{ClientWorkQueueHost, FfiClientWorkQueueHost, FfiCompositorCoreHost, Host, WebContentClientId};
 use crate::prepared_web_content::PreparedWebContentMessage;
 use crate::raster_host::{FfiRasterHost, NativeHandle, RasterHost};
-use crate::surfaces::painting_surface::PaintingSurface;
 use ak::time::MonotonicTime;
 use libcompositing_rust::display_list::commands::CompositorContextId;
 use libcompositing_rust::ipc_types::compositor_control_client::messages::GpuDeviceReported;
 use libcompositing_rust::ipc_types::{Gfx_DrmRenderNode, Gfx_GpuDeviceIdentity, compositor_web_content_server};
 use libcore_rust::anonymous_buffer::AnonymousBuffer;
+use libgfx_rust::IntSize;
 use libgfx_rust::image_frame::ImageFrameHandle;
-use libgfx_rust::{FloatRect, IntSize};
 use libipc_rust::cpp_connection::{FfiReceivedMessageBytes, RawAttachment, RawMessage};
 use std::ffi::c_void;
 use std::rc::Rc;
@@ -240,25 +239,6 @@ pub extern "C" fn compositor_core_forget_web_content_client(
     now_nanoseconds: i64,
 ) {
     core.forget_web_content_client(WebContentClientId(web_content_client_id), time(now_nanoseconds));
-}
-
-/// The rect of the drag image that the client shows over the outermost context that the context is nested in, and its
-/// snapshot, with one reference that the caller takes over. Answers null where the client shows none there.
-#[unsafe(no_mangle)]
-pub extern "C" fn compositor_core_drag_image_for_testing(
-    core: &CompositorCore,
-    web_content_client_id: u64,
-    context_id: u64,
-    rect: &mut FloatRect,
-) -> *const PaintingSurface {
-    let Some((image_rect, snapshot)) = core.drag_image_for_testing(
-        WebContentClientId(web_content_client_id),
-        CompositorContextId(context_id),
-    ) else {
-        return std::ptr::null();
-    };
-    *rect = image_rect;
-    PaintingSurface::into_ffi(snapshot)
 }
 
 #[unsafe(no_mangle)]

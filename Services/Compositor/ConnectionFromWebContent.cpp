@@ -113,13 +113,4 @@ void ConnectionFromWebContent::stage_rasterization(u64 token, Vector<Compositing
         did_misbehave("WebContent staged a rasterization under a token in use, or with a typeface or an image frame it has not registered");
 }
 
-Messages::CompositorWebContentServer::DragImageForTestingResponse ConnectionFromWebContent::drag_image_for_testing(Web::CompositorContextId context_id, Gfx::IntPoint pixel)
-{
-    if (!context_is_owned_by_this_connection(context_id))
-        return { {}, {} };
-    Optional<Gfx::Color> pixel_color;
-    auto rect = m_compositor_state.drag_image_for_testing(*this, context_id, pixel, pixel_color);
-    return { rect, pixel_color };
-}
-
 }
