@@ -28,6 +28,7 @@ struct ExtensionHistoryPage {
     i64 visit_count { 0 };
     i64 typed_count { 0 };
     i64 last_visit_time_in_milliseconds;
+    Optional<String> favicon {};
 };
 
 struct ExtensionHistoryVisit {
@@ -37,13 +38,23 @@ struct ExtensionHistoryVisit {
     HistoryVisitTransition transition;
 };
 
-// What the Hub asks the UI to find in the history for history.search(): at most max_results pages whose URL or title
-// contain each word of the text, last visited in the range, both ends included, the most recently visited first.
+// Both history.search() and topSites.get() run on the UI's history worker. Only history.search()
+// takes a text query and a time range. Only topSites.get() can request icons.
 struct ExtensionHistorySearch {
-    String text;
-    i64 visited_since_in_milliseconds;
-    i64 visited_until_in_milliseconds;
+    enum class Order : u8 {
+        LastVisit,
+        MostVisits,
+        MostVisitsPerDomain,
+    };
+
+    String text {};
+    i64 visited_since_in_milliseconds { 0 };
+    i64 visited_until_in_milliseconds { 0 };
     u32 max_results { 0 };
+    Order order { Order::LastVisit };
+    bool with_favicons { false };
+
+    WEBVIEW_API Vector<HistoryEntry> find_in(HistoryStore&) const;
 };
 
 }
@@ -53,6 +64,7 @@ struct ExtensionHistorySearch {
 // sessions here.
 // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/history
 // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/bookmarks
+// https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/topSites
 namespace WebView::ExtensionPlaces {
 
 void handle_request(Extension const&, ExtensionAPIReply reply, StringView namespace_name, StringView function_name, StringView arguments_json);
@@ -69,8 +81,8 @@ struct UI {
 
 WEBVIEW_API void set_ui(UI);
 
-// Only the fields of the history entry used by history.search() and history.onVisited.
-WEBVIEW_API ExtensionHistoryPage history_page(HistoryEntry const&);
+// Include the stored favicon only when requested by topSites.get().
+WEBVIEW_API ExtensionHistoryPage history_page(HistoryEntry const&, bool with_favicon = false);
 
 // The tabs that were closed outside private windows changed, which fires sessions.onChanged.
 WEBVIEW_API void closed_tabs_changed();

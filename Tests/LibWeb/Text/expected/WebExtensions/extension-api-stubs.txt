@@ -5,6 +5,7 @@ commands: object
 windows: object
 idle: object
 management: object
+topSites: undefined
 privacy: object
 browserAction: object
 theme.getCurrent(): resolves {"colors":null,"images":null,"properties":null}
