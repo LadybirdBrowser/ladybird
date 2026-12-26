@@ -235,10 +235,14 @@ fn download_request(options: &Map<String, Value>, downloads: &ExtensionDownloads
         None | Some("GET") => {}
         Some(_) => return Err("method is not supported".to_owned()),
     }
-    for key in ["headers", "body"] {
-        if options.get(key).is_some_and(|value| !value.is_null()) {
-            return Err(format!("{key} is not supported"));
+    if let Some(headers) = options.get("headers").filter(|value| !value.is_null()) {
+        let headers = headers.as_array().ok_or("headers is not an array")?;
+        if !headers.is_empty() {
+            return Err("Custom download headers are not supported".to_owned());
         }
+    }
+    if optional_string(options, "body")?.is_some_and(|body| !body.is_empty()) {
+        return Err("A download request body is not supported".to_owned());
     }
     if optional_bool(options, "allowHttpErrors")? == Some(true) {
         return Err("allowHttpErrors is not supported".to_owned());
@@ -993,7 +997,10 @@ mod tests {
                 "private browsing access not allowed",
             ),
             (json!({ "url": "data:,x", "method": "POST" }), "method is not supported"),
-            (json!({ "url": "data:,x", "headers": [] }), "headers is not supported"),
+            (
+                json!({ "url": "data:,x", "headers": [{ "name": "X-Test", "value": "v" }] }),
+                "Custom download headers are not supported",
+            ),
             (
                 json!({ "url": "data:,x", "filename": "../x" }),
                 "filename must not contain back-references (..)",
