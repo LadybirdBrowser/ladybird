@@ -20,10 +20,12 @@ use libgc_api::Trace;
 use libgfx_rust::path::PathVertex;
 use libwebcommon_rust::infra::strings::strip_leading_and_trailing_ascii_whitespace;
 
+use smallvec::SmallVec;
+
 use super::attribute_parser::{
     TRANSFORM_ROTATE, TRANSFORM_SCALE, TRANSFORM_SKEW_X, TRANSFORM_SKEW_Y, TRANSFORM_TRANSLATE, Transform,
     animation_transform, parse_svg_clock_value_in_milliseconds, parse_svg_number, parse_svg_number_percentage,
-    parse_svg_transform, transform_matrix,
+    parse_svg_transform, transform_matrix, units_input,
 };
 use super::parser::{Input, Parser};
 use super::path_parser::parse_utf16_path;
@@ -44,7 +46,7 @@ use crate::animations::timing::{FillMode, PlaybackDirection, SpecifiedEffectTimi
 use crate::css::calc::ANGLE_UNIT_NAMES;
 use crate::css::property_metadata::property_id;
 use crate::css::retained_fly_string::RetainedUtf16FlyString;
-use crate::css::style_compute::{LENGTH_UNIT_CANONICAL_PX_RATIOS, px_length_unit};
+use crate::css::style_compute::{LENGTH_UNIT_CANONICAL_PX_RATIOS, LENGTH_UNIT_NAMES, px_length_unit};
 use crate::css::style_value::{
     RetainedStyleValueData, RetainedStyleValueDataList, StyleValueBox, StyleValueData, TransformationPayload,
 };
@@ -860,7 +862,7 @@ fn update_animation(main_thread: &mut MainThread<'_>, element: NodeRef) {
             }
         }
         NodeClassId::SVGAnimateElement => animate_keyframes(main_thread, element, target, property_id),
-        NodeClassId::SVGAnimateMotionElement => motion_keyframes(main_thread, element, target),
+        NodeClassId::SVGAnimateMotionElement => motion_keyframes(main_thread, element),
         NodeClassId::SVGSetElement => set_keyframes(main_thread, element, target, property_id),
         _ => Vec::new(),
     };
@@ -1783,35 +1785,42 @@ fn value_keyframes(
 }
 
 // https://svgwg.org/specs/animations/#AnimateMotionElement
-fn parse_coordinate_pair_as_translation(
-    main_thread: &MainThread<'_>,
-    target: NodeRef,
-    coordinate_pair: &[u16],
-) -> Option<StyleValueArc> {
-    // For ‘animateMotion’, the specified values for ‘from’, ‘by’, ‘to’ and ‘values’ consists of x, y coordinate pairs,
-    // with a single comma and/or white space separating the x coordinate from the y coordinate.
-    let is_space = |unit: u16| matches!(unit, 0x09 | 0x0A | 0x0C | 0x0D | 0x20);
-    let is_separator = |unit: u16| unit == u16::from(b',') || is_space(unit);
-    let coordinate_pair = strip_leading_and_trailing_ascii_whitespace(coordinate_pair);
-    let x_length = coordinate_pair
-        .iter()
-        .position(|&unit| is_separator(unit))
-        .unwrap_or(coordinate_pair.len());
-    let (x, mut y) = coordinate_pair.split_at(x_length);
-    y = &y[y.iter().position(|&unit| !is_space(unit)).unwrap_or(y.len())..];
-    if y.first() == Some(&u16::from(b',')) {
-        y = &y[1..];
-        y = &y[y.iter().position(|&unit| !is_space(unit)).unwrap_or(y.len())..];
-    }
-    if x.is_empty() || y.is_empty() || y.iter().any(|&unit| is_separator(unit)) {
-        return None;
+fn parse_coordinate_pair_as_translation(coordinate_pair: Utf16StringUnits<'_>) -> Option<StyleValueArc> {
+    // Each coordinate represents a <length>.
+    fn coordinate(parser: &mut Parser<'_>) -> Option<StyleValueData> {
+        let value = parser.parse_number_as_f64().ok()?;
+        if parser.consume_specific(b"%") {
+            return Some(StyleValueData::Percentage { value });
+        }
+        let mut suffix = SmallVec::<[u8; 8]>::new();
+        while let Some(letter) = parser.current_ascii().filter(u8::is_ascii_alphabetic) {
+            suffix.push(letter);
+            parser.consume();
+        }
+        let unit = if suffix.is_empty() {
+            px_length_unit()
+        } else {
+            LENGTH_UNIT_NAMES
+                .iter()
+                .position(|name| name.as_bytes().eq_ignore_ascii_case(&suffix))? as u8
+        };
+        Some(StyleValueData::Length { value, unit })
     }
 
-    // Each coordinate represents a <length>.
-    // NB: Parse the coordinates as a translate value the way a presentation attribute is parsed, which takes a number
-    //     as a length in user units.
-    let translation = [x, &[u16::from(b' ')], y].concat();
-    parse_for_target(main_thread, target, property_id::TRANSLATE, &translation)
+    let mut parser = Parser::new(units_input(coordinate_pair));
+    parser.parse_whitespace();
+    // For ‘animateMotion’, the specified values for ‘from’, ‘by’, ‘to’ and ‘values’ consists of x, y coordinate pairs,
+    // with a single comma and/or white space separating the x coordinate from the y coordinate.
+    let x = coordinate(&mut parser)?;
+    if !parser.matches_comma_whitespace() {
+        return None;
+    }
+    parser.parse_optional_comma_whitespace();
+    let y = coordinate(&mut parser)?;
+    parser.parse_whitespace();
+    parser
+        .done()
+        .then(|| transformation(property_id::TRANSLATE, transform_function::TRANSLATE, [x, y]))
 }
 
 fn translation(x: f32, y: f32) -> StyleValueArc {
@@ -1981,7 +1990,7 @@ fn keyframes_along_motion_path(
 }
 
 // https://svgwg.org/specs/animations/#AnimateMotionElement
-fn motion_keyframes(main_thread: &MainThread<'_>, element: NodeRef, target: NodeRef) -> Vec<ProcessedKeyframe> {
+fn motion_keyframes(main_thread: &MainThread<'_>, element: NodeRef) -> Vec<ProcessedKeyframe> {
     // Regarding the definition of the motion path, the ‘mpath’ element overrides the ‘path’ attribute, which overrides
     // ‘values’, which overrides ‘from’, ‘by’ and ‘to’.
     // FIXME: Take the motion path from the values attribute.
@@ -1998,10 +2007,7 @@ fn motion_keyframes(main_thread: &MainThread<'_>, element: NodeRef, target: Node
         return keyframes_along_motion_path(main_thread, element, &vertices);
     }
 
-    let translation_of = |name| {
-        attribute_value(main_thread, element, name)
-            .map(|value| parse_coordinate_pair_as_translation(main_thread, target, &code_units(value)))
-    };
+    let translation_of = |name| attribute_value(main_thread, element, name).map(parse_coordinate_pair_as_translation);
     let from_translation = match translation_of(ak::fly_string_raw!("from")) {
         Some(None) => return Vec::new(),
         from_translation => from_translation.flatten(),

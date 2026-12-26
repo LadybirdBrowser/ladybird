@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<svg id="svg">
+    <g><animateMotion to="10, -20" dur="2s"/></g>
+    <g><animateMotion to="10px 20px" dur="2s"/></g>
+    <g><animateMotion from="1e1,20" to="4 6" dur="2s"/></g>
+    <g><animateMotion to="10-20" dur="2s"/></g>
+    <g><animateMotion to="10.5.5" dur="2s"/></g>
+    <g><animateMotion from="10e-1+20" to="3,4" dur="2s"/></g>
+    <g><animateMotion from="4 8" by="10+20," dur="2s"/></g>
+    <g><animateMotion to="10 , 20 , " dur="2s"/></g>
+    <g><animateMotion to="10,,20" dur="2s"/></g>
+    <g><animateMotion to="10,20,," dur="2s"/></g>
+    <g><animateMotion to="10 20 30" dur="2s"/></g>
+    <g><animateMotion to="10/**/,20" dur="2s"/></g>
+    <g><animateMotion to="10,calc(20px)" dur="2s"/></g>
+    <g><animateMotion to="10px-20" dur="2s"/></g>
+    <g><animateMotion to="10px 20px," dur="2s"/></g>
+</svg>
+<script>
+    asyncTest(async done => {
+        await new Promise(resolve => window.addEventListener("load", resolve));
+        await new Promise(requestAnimationFrame);
+        svg.pauseAnimations();
+        svg.setCurrentTime(1);
+        for (const motion of document.querySelectorAll("animateMotion")) {
+            const { e, f } = motion.parentNode.getCTM();
+            const attributes = ["from", "to", "by"]
+                .filter(name => motion.hasAttribute(name))
+                .map(name => `${name}="${motion.getAttribute(name)}"`);
+            println(`${attributes.join(" ")} => ${e}, ${f}`);
+        }
+        done();
+    });
+</script>

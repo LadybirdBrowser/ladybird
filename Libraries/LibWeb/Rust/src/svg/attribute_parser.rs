@@ -428,7 +428,7 @@ pub fn parse_svg_integer(input: &[u16]) -> Option<i32> {
     parse_integer(Input::Utf16(input))
 }
 
-fn units_input(input: ak::Utf16StringUnits<'_>) -> Input<'_> {
+pub(super) fn units_input(input: ak::Utf16StringUnits<'_>) -> Input<'_> {
     match input {
         ak::Utf16StringUnits::Ascii(units) | ak::Utf16StringUnits::Latin1(units) => Input::Latin1(units),
         ak::Utf16StringUnits::Utf16(units) => Input::Utf16(units),
