@@ -355,26 +355,37 @@
         call(MapPrototypeSet, tabsEvents, `${namespace}.${eventName}`, tabsEvent);
     }
 
+    function callListener(listener, argumentsForListener) {
+        try {
+            ReflectApply(listener, undefined, argumentsForListener());
+        } catch (exception) {
+            report(exception);
+        }
+    }
+
     function callListeners(listeners, argumentsForListener) {
-        call(MapPrototypeForEach, listeners, (value, listener) => {
-            try {
-                ReflectApply(listener, undefined, argumentsForListener());
-            } catch (exception) {
-                report(exception);
-            }
-        });
+        call(MapPrototypeForEach, listeners, (value, listener) => callListener(listener, argumentsForListener));
+    }
+
+    // When the arguments have already been decoded, give the original to the last listener.
+    // The item's onclick, if any, is the first listener of a menu click.
+    function dispatchClonedEvent(event, args, onclick = undefined) {
+        const listeners = event.snapshot();
+        const count = call(MapPrototypeGetSize, listeners) + (onclick === undefined ? 0 : 1);
+        let remaining = count;
+        const next = () => (--remaining === 0 ? args : call(structuredCloneFunction, globalObject, args));
+        if (onclick !== undefined) callListener(onclick, next);
+        callListeners(listeners, next);
+        return count > 0;
     }
 
     let handlingClick = false;
     function dispatchClick(id, event, args, onclick) {
         const previous = handlingClick;
         handlingClick = true;
-        let hasListeners = onclick !== undefined;
+        let hasListeners = false;
         try {
-            if (onclick !== undefined) callListeners(new MapConstructor([[onclick, true]]), () => args);
-            const listeners = event.snapshot();
-            hasListeners ||= call(MapPrototypeGetSize, listeners) > 0;
-            callListeners(listeners, () => args);
+            hasListeners = dispatchClonedEvent(event, args, onclick);
         } finally {
             handlingClick = previous;
             if (id !== 0) reply(id, hasListeners, false, null, null);

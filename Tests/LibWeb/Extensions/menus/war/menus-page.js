@@ -12,11 +12,14 @@ const describe = async promise => {
 const request = () => describe(browser.permissions.request({ permissions: ["cookies"] }));
 browser.browserAction.onClicked.addListener(async () => parent.postMessage({ action: await request() }, "*"));
 
-const onclick = name => () => {
+const onclick = name => info => {
+    info.modifiers.push("edited");
     if (name === "page") request().then(result => parent.postMessage({ itemRequest: result }, "*"));
     parent.postMessage({ onclick: name }, "*");
 };
 
+// Neither the item's onclick nor an earlier listener should change the event below.
+browser.menus.onClicked.addListener((info, tab) => (tab.id = "edited"));
 browser.menus.onClicked.addListener((info, tab) => {
     if (info.menuItemId === "box" || info.menuItemId === "page")
         request().then(result => parent.postMessage({ menuRequest: result }, "*"));
