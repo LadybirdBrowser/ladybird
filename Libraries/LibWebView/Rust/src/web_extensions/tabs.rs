@@ -1355,7 +1355,7 @@ impl TabAccess {
                     .cloned()
                     .unwrap_or(json!(WINDOW_ID_CURRENT));
                 let window = windows::find_window(&window_id, tabs, windows, caller)?;
-                let populate = optional_bool(highlight_info, "populate")?.unwrap_or(false);
+                let populate = optional_bool(highlight_info, "populate")?.unwrap_or(true);
                 let indices = match highlight_info.get("tabs") {
                     Some(Value::Array(indices)) if indices.is_empty() => return Err("No highlighted tab.".to_owned()),
                     Some(Value::Array(indices)) if indices.len() <= MAX_TAB_IDS => indices.clone(),
