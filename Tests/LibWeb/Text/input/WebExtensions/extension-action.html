@@ -32,6 +32,7 @@
         // NB: The extensions go away after the test, and so does the popup that it opens.
         let pageAction = null;
         try {
+            println(`initial toolbar state: ${JSON.parse(await internals.extensionActionState(id)).enabled}`);
             await run("values");
             await printState("state");
             println(`click while disabled: "${await internals.clickExtensionAction(id)}"`);

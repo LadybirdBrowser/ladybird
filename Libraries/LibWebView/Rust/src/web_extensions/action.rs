@@ -139,7 +139,6 @@ pub struct ActionState {
     // The title and the popup of the manifest.
     manifest_title: String,
     manifest_popup: Option<String>,
-    // NB: A page action shows for no tab until the extension shows it.
     manifest_enabled: bool,
     overrides: Overrides<Values>,
 }
@@ -379,7 +378,9 @@ impl ActionState {
             base_url: extension.base_url(),
             manifest_title: toolbar::action_title(&extension.manifest, extension.display_name()),
             manifest_popup: popup::popup_url_path(extension).ok(),
-            manifest_enabled: namespace != "pageAction",
+            // Page actions start hidden. An MV3 action can also start disabled until the extension enables it.
+            manifest_enabled: namespace != "pageAction"
+                && !extension.manifest.browser_action.as_ref()?.default_disabled,
             overrides: Overrides::default(),
         })
     }

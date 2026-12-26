@@ -8,6 +8,7 @@
         "scripts": ["background.js"]
     },
     "action": {
+        "default_state": "disabled",
         "default_title": "Action"
     },
     "options_ui": {
