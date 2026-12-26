@@ -20,7 +20,7 @@ use libcompositing_rust::display_list::window::RecordedWindow;
 use libcompositing_rust::font_description::FontDescription;
 use libcompositing_rust::ipc_types::compositor_web_content_server::{self, messages::*};
 use libcompositing_rust::ipc_types::{
-    Compositing_Canvas2DCommandStreamSegment, Core_AnonymousBuffer, SharedDisplayList,
+    Compositing_Canvas2DCommandStreamSegment, Core_AnonymousBuffer, Gfx_ShareableBitmap, SharedDisplayList,
 };
 use libcompositing_rust::scrolling::{CompositorContextId, DisplayList, KeyboardScrollState, ScrollStateSnapshot};
 use libcompositing_rust::visual_context::VisualContextTree;
@@ -32,8 +32,8 @@ use std::sync::Arc;
 pub enum PreparedWebContentMessage {
     DisplayList(Box<PreparedDisplayListUpdate>),
     VisualContextTree(Box<PreparedVisualContextUpdate>),
-    RasterizeDisplayList(Box<PreparedRasterization>),
-    RasterizeDisplayListWithoutReply(Box<PreparedRasterization>),
+    RasterizeDisplayList(Gfx_ShareableBitmap, Box<PreparedRasterization>),
+    RasterizeDisplayListWithoutReply(Gfx_ShareableBitmap, Box<PreparedRasterization>),
     CreateSnapshot(Box<PreparedSnapshot>),
     Canvas2dStream(
         Vec<FontDescription>,
@@ -66,36 +66,38 @@ impl PreparedWebContentMessage {
             },
             RasterizeDisplayList::MESSAGE_ID => |decoder, _, _, mapper| {
                 let message: RasterizeDisplayList = decoder.decode()?;
-                Ok(Self::RasterizeDisplayList(Box::new(PreparedRasterization::new(
-                    message.token,
-                    message.fonts,
-                    message.display_list,
-                    message.visual_context_tree,
-                    message.scroll_offsets,
-                    None,
-                    mapper,
-                ))))
-            },
-            RasterizeDisplayListWithoutReply::MESSAGE_ID => |decoder, _, _, mapper| {
-                let message: RasterizeDisplayListWithoutReply = decoder.decode()?;
-                Ok(Self::RasterizeDisplayListWithoutReply(Box::new(
-                    PreparedRasterization::new(
-                        message.token,
+                Ok(Self::RasterizeDisplayList(
+                    message.target_bitmap,
+                    Box::new(PreparedRasterization::new(
                         message.fonts,
                         message.display_list,
                         message.visual_context_tree,
                         message.scroll_offsets,
                         None,
                         mapper,
-                    ),
-                )))
+                    )),
+                ))
+            },
+            RasterizeDisplayListWithoutReply::MESSAGE_ID => |decoder, _, _, mapper| {
+                let message: RasterizeDisplayListWithoutReply = decoder.decode()?;
+                Ok(Self::RasterizeDisplayListWithoutReply(
+                    message.target_bitmap,
+                    Box::new(PreparedRasterization::new(
+                        message.fonts,
+                        message.display_list,
+                        message.visual_context_tree,
+                        message.scroll_offsets,
+                        None,
+                        mapper,
+                    )),
+                ))
             },
             CreateSnapshot::MESSAGE_ID => |decoder, _, _, mapper| {
                 let message: CreateSnapshot = decoder.decode()?;
                 Ok(Self::CreateSnapshot(Box::new(PreparedSnapshot {
+                    token: message.token,
                     size: message.size,
                     rasterization: PreparedRasterization::new(
-                        message.token,
                         message.fonts,
                         message.display_list,
                         message.visual_context_tree,
@@ -309,7 +311,6 @@ impl PreparedVisualContextUpdate {
 }
 
 pub struct PreparedRasterization {
-    pub token: u64,
     pub fonts: Vec<FontDescription>,
     pub rasterization: Result<Rasterization, RasterizationFailure>,
 }
@@ -330,13 +331,13 @@ pub struct Rasterization {
 }
 
 pub struct PreparedSnapshot {
+    pub token: u64,
     pub size: IntSize,
     pub rasterization: PreparedRasterization,
 }
 
 impl PreparedRasterization {
     fn new(
-        token: u64,
         fonts: Vec<FontDescription>,
         display_list: SharedDisplayList,
         tree: Arc<VisualContextTree>,
@@ -397,11 +398,7 @@ impl PreparedRasterization {
                 root_group_color: properties.root_group_color,
             })
         })();
-        Self {
-            token,
-            fonts,
-            rasterization,
-        }
+        Self { fonts, rasterization }
     }
 }
 

@@ -49,6 +49,7 @@ fn expose_shared_abi_types_as_cpp_types(config: &mut cbindgen::Config) {
         ("IntPoint", "Gfx::IntPoint"),
         ("FloatPoint", "Gfx::FloatPoint"),
         ("IntSize", "Gfx::IntSize"),
+        ("RawSharedMemoryHandle", "Core::Handle::NativeType"),
         ("FloatSize", "Gfx::FloatSize"),
         ("FloatVector3", "Gfx::FloatVector3"),
         ("IntRect", "Gfx::IntRect"),

@@ -16,6 +16,19 @@ impl From<SharedMemoryHandle> for File {
     }
 }
 
+impl File {
+    pub fn into_shared_memory(self) -> Result<SharedMemoryHandle, DecodeError> {
+        let Self(handle) = self;
+        #[cfg(windows)]
+        if handle.is_socket() {
+            return Err(DecodeError::InvalidValue("anonymous buffer handle"));
+        }
+        #[cfg(windows)]
+        let handle = SharedMemoryHandle::from(std::fs::File::from(handle));
+        Ok(handle)
+    }
+}
+
 /// `Core::AnonymousBuffer` goes as its size and a descriptor of its shared memory, or as nothing for a buffer that
 /// holds nothing. The size that arrives is the sender's claim, which mapping the buffer checks.
 impl Encode for AnonymousBuffer {
@@ -46,13 +59,7 @@ impl Decode for AnonymousBuffer {
             return Ok(Self::empty());
         }
         let size = decoder.decode()?;
-        let File(handle) = decoder.decode()?;
-        #[cfg(windows)]
-        if handle.is_socket() {
-            return Err(DecodeError::InvalidValue("anonymous buffer handle"));
-        }
-        #[cfg(windows)]
-        let handle = SharedMemoryHandle::from(std::fs::File::from(handle));
+        let handle = decoder.decode::<File>()?.into_shared_memory()?;
         Ok(Self {
             shared_memory: Some((size, handle)),
         })

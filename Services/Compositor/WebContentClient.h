@@ -37,8 +37,6 @@ private:
     virtual void did_misbehave(StringView message_name, StringView reason) override;
     void did_misbehave(StringView reason);
 
-    virtual void stage_rasterization(u64 token, Optional<Gfx::ShareableBitmap> target_bitmap) override;
-
     virtual ErrorOr<OwnPtr<IPC::MessageBuffer>> handle_raw(IPC::RawMessage&) override { VERIFY_NOT_REACHED(); }
 
     CompositorState& m_compositor_state;

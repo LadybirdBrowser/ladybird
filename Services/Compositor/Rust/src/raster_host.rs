@@ -309,19 +309,10 @@ pub struct FfiRasterHost {
     /// Arguments: the context, and what it draws. The host lets go of what it kept for the context that it no longer
     /// draws.
     pub set_drawn_resources: unsafe extern "C" fn(*mut c_void, u64, *const FfiDrawnResources<'_>),
-    /// Writes the painter that paints into the snapshot, or else into the target bitmap of the staged rasterization, with the
-    /// resources given, until `finish_staged_rasterization`. Answers false for a target that cannot be painted
-    /// into.
-    pub begin_staged_rasterization: unsafe extern "C" fn(
-        *mut c_void,
-        u64,
-        u64,
-        *const PaintingSurface,
-        *const DrawnResources,
-        *mut FfiRasterPainter,
-    ) -> bool,
-    /// Ends the painting that began, flushes it into the target, and drops what was staged.
-    pub finish_staged_rasterization: unsafe extern "C" fn(*mut c_void, u64, u64),
+    /// Arguments: the surface, what the painting of the whole of it draws, and where the painter and what keeps it
+    /// until the painting ends are written.
+    pub begin_rasterization:
+        unsafe extern "C" fn(*const PaintingSurface, *const DrawnResources, *mut FfiRasterPainter, *mut FfiCppObject),
 
     /// Arguments: the size of the surface, whether it has alpha, whether it is in memory rather than on the GPU, and
     /// the color space of its pixels. Answers a new surface with one reference that the caller takes over, or null
@@ -1010,36 +1001,24 @@ impl RasterHost {
         unsafe { (self.0.set_drawn_resources)(self.host(), context_id.0, &raw const resources) };
     }
 
-    /// Drops what the client staged under the token, without painting it.
-    pub fn discard_staged_rasterization(&self, client: u64, token: u64) {
-        // SAFETY: The host outlives this.
-        unsafe { (self.0.finish_staged_rasterization)(self.host(), client, token) };
-    }
-
-    /// Paints into `snapshot`, or else into the target bitmap of a staged rasterization, through a painter, which
-    /// `paint` drives, and drops what was staged. Answers whether the target was painted.
-    pub fn rasterize_staged(
+    /// Paints what no context shows into the surface, through a painter, which `paint` drives. A surface in memory is
+    /// painted on the CPU, so its pixels match those of any other process that rasterizes the same.
+    pub fn rasterize(
         &self,
-        client: u64,
-        token: u64,
-        snapshot: Option<&Rc<PaintingSurface>>,
+        surface: &Rc<PaintingSurface>,
         resources: &DrawnResources,
         paint: impl FnOnce(&mut FfiRasterPainter),
-    ) -> bool {
+    ) {
         let mut painter = std::mem::MaybeUninit::<FfiRasterPainter>::uninit();
-        let snapshot = snapshot.map_or(std::ptr::null(), Rc::as_ptr);
-        // SAFETY: The host outlives this, the snapshot and the resources outlive the painting, and the host writes the painter
-        // where it answers true.
-        let began = unsafe {
-            (self.0.begin_staged_rasterization)(self.host(), client, token, snapshot, resources, painter.as_mut_ptr())
+        let mut painting = FfiCppObject::default();
+        // SAFETY: The surface and the resources outlive the painting, which the host hands over with its painter.
+        let painting = unsafe {
+            (self.0.begin_rasterization)(Rc::as_ptr(surface), resources, painter.as_mut_ptr(), &raw mut painting);
+            paint(painter.assume_init_mut());
+            CppObject::adopt(painting)
         };
-        if began {
-            // SAFETY: The host wrote the painter.
-            paint(unsafe { painter.assume_init_mut() });
-        }
-        // SAFETY: The host outlives this.
-        unsafe { (self.0.finish_staged_rasterization)(self.host(), client, token) };
-        began
+        drop(painting);
+        self.flush(surface);
     }
 
     pub fn create_canvas_2d_surface(
