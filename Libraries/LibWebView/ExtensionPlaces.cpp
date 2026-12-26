@@ -234,17 +234,23 @@ void handle_request(Extension const& extension, ExtensionAPIReply reply, StringV
         return Request { move(reply), extension.id() };
     };
     if (namespace_name == "bookmarks"sv) {
-        if (auto error = extension.bookmarks_check(function_name, arguments_json); error.has_value()) {
-            reject(error.release_value());
-            return;
-        }
+        auto edit = extension.bookmarks_request(function_name, arguments_json);
+        if (edit.is_error())
+            return reject(edit.release_error());
         auto done = [request = begin(), function = MUST(String::from_utf8(function_name)), arguments = MUST(String::from_utf8(arguments_json))](IPC::ReplyOr<String> items) {
             request.did_receive_reply();
             if (items.is_error())
                 return request.reply("The bookmarks are not available"_string, {});
             respond(request, Extension::bookmarks_result(function, arguments, items.value()));
         };
-        if (s_ui->read_bookmarks)
+        if (edit.value().has_value()) {
+            if (s_ui->edit_bookmarks)
+                s_ui->edit_bookmarks(*edit.value(), move(done));
+            else if (is_test_mode())
+                done(edit_bookmarks(bookmarks_for_testing(extension), *edit.value()));
+            else
+                done(IPC::ReplyError::PeerDisconnected);
+        } else if (s_ui->read_bookmarks)
             s_ui->read_bookmarks(move(done));
         else if (is_test_mode())
             done(bookmarks_for_testing(extension).serialize_items().serialized());

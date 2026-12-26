@@ -267,14 +267,18 @@ Optional<BookmarkItem const&> BookmarkStore::find_bookmark_by_url(URL::URL const
 }
 
 template<typename ListType>
-static Optional<CopyConst<ListType, BookmarkItem>&> find_item_by_id_impl(ListType& items, StringView id)
+static Optional<CopyConst<ListType, BookmarkItem>&> find_item_by_id_impl(ListType& items, StringView id, BookmarkPosition* position = nullptr, Optional<String const&> parent_id = {})
 {
-    for (auto& item : items) {
-        if (item.id == id)
+    for (size_t index = 0; index < items.size(); ++index) {
+        auto& item = items[index];
+        if (item.id == id) {
+            if (position)
+                *position = { parent_id.copy(), index };
             return item;
+        }
 
         if (item.is_folder()) {
-            if (auto found = find_item_by_id_impl(item.folder().children, id); found.has_value())
+            if (auto found = find_item_by_id_impl(item.folder().children, id, position, item.id); found.has_value())
                 return found;
         }
     }
@@ -282,9 +286,9 @@ static Optional<CopyConst<ListType, BookmarkItem>&> find_item_by_id_impl(ListTyp
     return {};
 }
 
-Optional<BookmarkItem const&> BookmarkStore::find_item_by_id(StringView id) const
+Optional<BookmarkItem const&> BookmarkStore::find_item_by_id(StringView id, BookmarkPosition* position) const
 {
-    return find_item_by_id_impl(m_items, id);
+    return find_item_by_id_impl(m_items, id, position);
 }
 
 Optional<BookmarkItem&> BookmarkStore::find_mutable_item_by_id(StringView id)
@@ -302,19 +306,22 @@ static Vector<BookmarkItem>& find_target_folder(Vector<BookmarkItem>& items, Opt
     return items;
 }
 
-void BookmarkStore::append_item(BookmarkItem item, Optional<String const&> target_folder_id)
+String BookmarkStore::insert_item(BookmarkItem item, Optional<String const&> target_folder_id, Optional<size_t> index)
 {
     auto& folder = find_target_folder(m_items, target_folder_id);
+    auto at = min(index.value_or(folder.size()), folder.size());
     // A folder that disappeared while the dialog was open falls back to the root.
-    BookmarkPosition position { &folder == &m_items ? Optional<String> {} : target_folder_id.copy(), folder.size() };
-    folder.append(move(item));
+    BookmarkPosition position { &folder == &m_items ? Optional<String> {} : target_folder_id.copy(), at };
+    auto id = item.id;
+    folder.insert(at, move(item));
 
     persist_bookmarks();
-    notify_change({ BookmarkChange::Kind::Created, folder.last(), move(position) });
+    notify_change({ BookmarkChange::Kind::Created, folder[at], move(position) });
     notify_observers();
+    return id;
 }
 
-void BookmarkStore::add_bookmark(URL::URL url, Optional<String> title, Optional<String> favicon_hash, Optional<String const&> target_folder_id, bool favicon_is_site_fallback)
+String BookmarkStore::add_bookmark(URL::URL url, Optional<String> title, Optional<String> favicon_hash, Optional<String const&> target_folder_id, bool favicon_is_site_fallback, Optional<size_t> index)
 {
     if (favicon_hash.has_value())
         cache_favicon(*favicon_hash);
@@ -331,10 +338,10 @@ void BookmarkStore::add_bookmark(URL::URL url, Optional<String> title, Optional<
         },
     };
 
-    append_item(move(item), target_folder_id);
+    return insert_item(move(item), target_folder_id, index);
 }
 
-String BookmarkStore::add_folder(Optional<String> title, Optional<String const&> target_folder_id)
+String BookmarkStore::add_folder(Optional<String> title, Optional<String const&> target_folder_id, Optional<size_t> index)
 {
     BookmarkItem item {
         .id = generate_random_uuid(),
@@ -346,9 +353,7 @@ String BookmarkStore::add_folder(Optional<String> title, Optional<String const&>
         },
     };
 
-    auto id = item.id;
-    append_item(move(item), target_folder_id);
-    return id;
+    return insert_item(move(item), target_folder_id, index);
 }
 
 void BookmarkStore::import_items(JsonArray const& items_array)

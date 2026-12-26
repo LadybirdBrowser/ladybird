@@ -6,6 +6,7 @@
 
 #include <AK/JsonObject.h>
 #include <AK/JsonValue.h>
+#include <LibURL/Parser.h>
 #include <LibWebView/BookmarkStore.h>
 #include <LibWebView/ExtensionPlaces.h>
 
@@ -66,6 +67,54 @@ String bookmark_change_json(BookmarkChange const& change)
         break;
     }
     return object.serialized();
+}
+
+static ErrorOr<JsonObject, String> edited_item(BookmarkStore const& store, StringView id)
+{
+    BookmarkPosition position;
+    auto item = store.find_item_by_id(id, &position);
+    if (!item.has_value())
+        return "Bookmark not found"_string;
+    return bookmark_json(*item, position, true);
+}
+
+static ErrorOr<JsonObject, String> apply_edit(BookmarkStore& store, JsonObject const& edit)
+{
+    if (edit.get_string("operation"sv) != "create"sv)
+        return "Unknown bookmark operation"_string;
+    // The parent could have disappeared by the time the UI gets the request. Do not fall back to the toolbar.
+    auto parent = edit.get_string("parentId"sv);
+    if (parent.has_value() && parent->is_empty())
+        parent.clear();
+    if (parent.has_value()) {
+        auto folder = store.find_item_by_id(*parent);
+        if (!folder.has_value() || !folder->is_folder())
+            return "Bookmark folder not found"_string;
+    }
+    auto title = edit.get_string("title"sv).copy();
+    auto index = edit.get_integer<size_t>("index"sv);
+    if (auto text = edit.get_string("url"sv); text.has_value()) {
+        auto url = URL::Parser::basic_parse(*text);
+        if (!url.has_value())
+            return "Invalid bookmark URL"_string;
+        return edited_item(store, store.add_bookmark(url.release_value(), move(title), {}, parent, false, index));
+    }
+    return edited_item(store, store.add_folder(move(title), parent, index));
+}
+
+String edit_bookmarks(BookmarkStore& store, String const& edit_json)
+{
+    auto edit = JsonValue::from_string(edit_json);
+    JsonObject error;
+    if (edit.is_error() || !edit.value().is_object()) {
+        error.set("error"sv, "Invalid bookmark edit"sv);
+    } else {
+        auto result = apply_edit(store, edit.value().as_object());
+        if (!result.is_error())
+            return result.value().serialized();
+        error.set("error"sv, result.release_error());
+    }
+    return error.serialized();
 }
 
 }
