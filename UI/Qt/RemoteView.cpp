@@ -908,7 +908,7 @@ void RemoteView::open_url_in_new_window(URL::URL const& url, WebView::IsPrivate 
 
 void RemoteView::load_navigation_error_page(StringView input)
 {
-    auto message = MUST(String::formatted("Failed to load \"{}\"", input));
+    auto message = MUST(String::formatted("Failed to load \"{}\"", escape_html_entities(input)));
 
     StringBuilder builder;
     builder.appendff(WebView::ERROR_HTML_HEADER, ""sv, WebView::ERROR_SVG, message);

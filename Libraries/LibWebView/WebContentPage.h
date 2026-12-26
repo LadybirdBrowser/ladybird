@@ -114,6 +114,10 @@ public:
         Web::HTML::EmbedderPolicy embedder_policy;
         // The extension of the process hosting the source.
         RefPtr<Extension> hosted_extension;
+        bool is_page_of_the_browser { false };
+
+        // Only the user and the browser's own pages open the browser's pages, such as about:settings.
+        bool may_navigate_to(URL::URL const&) const;
     };
     // The source whose active document is the navigable's, if the page hosts it and the fetch client is its environment.
     static Optional<SourceOfNavigation> source_of_navigation(CanonicalNavigable const&, WebContentPage&, Web::HTML::SerializedEnvironmentSettingsObject const& fetch_client);

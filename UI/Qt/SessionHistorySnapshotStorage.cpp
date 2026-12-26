@@ -580,7 +580,7 @@ ErrorOr<SessionHistorySnapshotStatements> prepare_session_history_snapshot_state
                 initiator_origin_host, initiator_origin_port, initiator_origin_domain,
                 referrer_kind, referrer_url, referrer_policy, resource_kind, resource_string,
                 about_base_url, navigable_target_name, ever_populated, reload_pending, user_agent_initiated,
-                held_local_file_content)
+                held_local_file_content, is_browser_html)
             VALUES (
                 :history_id, :entry_ordinal, :step, :url, :document_state_namespace_id, :document_state_local_id,
                 :classic_state, :navigation_state,
@@ -592,7 +592,7 @@ ErrorOr<SessionHistorySnapshotStatements> prepare_session_history_snapshot_state
                 :initiator_origin_host, :initiator_origin_port, :initiator_origin_domain,
                 :referrer_kind, :referrer_url, :referrer_policy, :resource_kind, :resource_string,
                 :about_base_url, :navigable_target_name, :ever_populated, :reload_pending, :user_agent_initiated,
-                :held_local_file_content);
+                :held_local_file_content, :is_browser_html);
         )#"sv)),
         .insert_used_step = TRY(database.prepare_statement(
             "INSERT INTO SessionUsedSteps (tab_id, step_ordinal, step) VALUES (:tab_id, :step_ordinal, :step);"sv)),
@@ -645,7 +645,7 @@ ErrorOr<SessionHistorySnapshotStatements> prepare_session_history_snapshot_state
                 initiator_origin_host, initiator_origin_port, initiator_origin_domain,
                 referrer_kind, referrer_url, referrer_policy, resource_kind, resource_string,
                 about_base_url, navigable_target_name, ever_populated, reload_pending, user_agent_initiated,
-                held_local_file_content
+                held_local_file_content, is_browser_html
             FROM SessionEntries
             INNER JOIN SessionHistories ON SessionEntries.history_id = SessionHistories.id
             WHERE SessionHistories.tab_id = :tab_id;
@@ -839,7 +839,7 @@ ErrorOr<void> validate_session_history_snapshot_storable(WebView::SessionHistory
     return WebView::validate_snapshot_is_restorable(snapshot.entries, snapshot.used_steps, snapshot.current_used_step_index);
 }
 
-static ErrorOr<void> store_history_entries(Database::Database& database, SessionHistorySnapshotStatements const& statements, i64 tab_id, i64 history_id, Vector<Web::HTML::SessionHistoryEntryDescriptor> const& entries, HashTable<Web::HTML::CrossProcessId> const& document_states_holding_local_file_content)
+static ErrorOr<void> store_history_entries(Database::Database& database, SessionHistorySnapshotStatements const& statements, i64 tab_id, i64 history_id, Vector<Web::HTML::SessionHistoryEntryDescriptor> const& entries, HashTable<Web::HTML::CrossProcessId> const& document_states_holding_local_file_content, HashTable<Web::HTML::CrossProcessId> const& document_states_with_browser_html)
 {
     i64 entry_ordinal = 0;
     for (auto const& entry : entries) {
@@ -891,6 +891,7 @@ static ErrorOr<void> store_history_entries(Database::Database& database, Session
             TRY(bind("reload_pending"sv, document_state.reload_pending));
             TRY(bind("user_agent_initiated"sv, document_state.user_agent_initiated == Web::HTML::UserAgentInitiated::Yes));
             TRY(bind("held_local_file_content"sv, document_states_holding_local_file_content.contains(document_state.id)));
+            TRY(bind("is_browser_html"sv, document_states_with_browser_html.contains(document_state.id)));
             return {};
         }));
         ++entry_ordinal;
@@ -916,7 +917,7 @@ static ErrorOr<void> store_history_entries(Database::Database& database, Session
                 TRY(bind("child_history_id"sv, child_history_id));
                 return {};
             }));
-            TRY(store_history_entries(database, statements, tab_id, child_history_id, nested_history.entries, document_states_holding_local_file_content));
+            TRY(store_history_entries(database, statements, tab_id, child_history_id, nested_history.entries, document_states_holding_local_file_content, document_states_with_browser_html));
             ++nested_ordinal;
         }
         ++entry_ordinal;
@@ -946,7 +947,10 @@ ErrorOr<void> store_session_history_snapshot(Database::Database& database, Sessi
     HashTable<Web::HTML::CrossProcessId> document_states_holding_local_file_content;
     for (auto id : snapshot.document_states_holding_local_file_content)
         document_states_holding_local_file_content.set(id);
-    TRY(store_history_entries(database, statements, tab_id, root_history_id, snapshot.entries, document_states_holding_local_file_content));
+    HashTable<Web::HTML::CrossProcessId> document_states_with_browser_html;
+    for (auto id : snapshot.document_states_with_browser_html)
+        document_states_with_browser_html.set(id);
+    TRY(store_history_entries(database, statements, tab_id, root_history_id, snapshot.entries, document_states_holding_local_file_content, document_states_with_browser_html));
 
     return {};
 }
@@ -981,6 +985,7 @@ struct EntryRow {
     bool reload_pending { false };
     bool user_agent_initiated { false };
     bool held_local_file_content { false };
+    bool is_browser_html { false };
 };
 
 struct PolicyContainerRow {
@@ -1338,6 +1343,8 @@ struct HistoryTreeLoadState {
     HashTable<i64> unvisited_histories;
     Vector<Web::HTML::CrossProcessId> document_states_holding_local_file_content;
     HashTable<Web::HTML::CrossProcessId> seen_document_states_holding_local_file_content;
+    Vector<Web::HTML::CrossProcessId> document_states_with_browser_html;
+    HashTable<Web::HTML::CrossProcessId> seen_document_states_with_browser_html;
 };
 
 }
@@ -1359,10 +1366,13 @@ static ErrorOr<Vector<Web::HTML::SessionHistoryEntryDescriptor>> load_history_en
     for (auto& row : entry_rows) {
         auto container = containers.take(row.entry_ordinal);
         auto held_local_file_content = row.held_local_file_content;
+        auto is_browser_html = row.is_browser_html;
         entries.unchecked_append(TRY(build_entry(move(row), move(container))));
         auto document_state_id = entries.last().document_state.id;
         if (held_local_file_content && state.seen_document_states_holding_local_file_content.set(document_state_id) == HashSetResult::InsertedNewEntry)
             state.document_states_holding_local_file_content.append(document_state_id);
+        if (is_browser_html && state.seen_document_states_with_browser_html.set(document_state_id) == HashSetResult::InsertedNewEntry)
+            state.document_states_with_browser_html.append(document_state_id);
     }
     if (!containers.is_empty())
         return Error::from_string_literal("Session history policy container references a missing entry");
@@ -1467,6 +1477,7 @@ ErrorOr<WebView::SessionHistorySnapshot> load_session_history_snapshot(Database:
             row.reload_pending = TRY(result_row.read_bool("reload_pending"sv));
             row.user_agent_initiated = TRY(result_row.read_bool("user_agent_initiated"sv));
             row.held_local_file_content = TRY(result_row.read_bool("held_local_file_content"sv));
+            row.is_browser_html = TRY(result_row.read_bool("is_browser_html"sv));
             return row;
         }));
 
@@ -1525,6 +1536,7 @@ ErrorOr<WebView::SessionHistorySnapshot> load_session_history_snapshot(Database:
 
         snapshot.entries = TRY(load_history_entry_tree(state, *root_history_id, 0));
         snapshot.document_states_holding_local_file_content = move(state.document_states_holding_local_file_content);
+        snapshot.document_states_with_browser_html = move(state.document_states_with_browser_html);
         if (!state.unvisited_histories.is_empty())
             return Error::from_string_literal("Session history has an unreachable nested history");
     }

@@ -411,7 +411,7 @@ static void insert_minimal_entry(Database::Database& database, SessionHistorySna
         static_cast<i64>(0), absent_text, absent_text, absent_text, absent_port, absent_text,
         static_cast<i64>(0), absent_text, static_cast<i64>(0),
         static_cast<i64>(0), absent_text,
-        absent_text, String {}, ever_populated, false, false, false);
+        absent_text, String {}, ever_populated, false, false, false, false);
 }
 
 static i32 count_tab_rows(Database::Database& database, StringView table, i64 tab_id)
@@ -631,6 +631,28 @@ TEST_CASE(snapshot_round_trip_preserves_document_states_holding_local_file_conte
     EXPECT(loaded.document_states_holding_local_file_content == snapshot.document_states_holding_local_file_content);
 }
 
+TEST_CASE(snapshot_round_trip_preserves_document_states_with_browser_html)
+{
+    auto database = make_database();
+    auto statements = prepare_snapshot_tables(*database);
+
+    insert_tab_row(*database, 44);
+
+    WebView::SessionHistorySnapshot snapshot;
+    snapshot.entries.append(make_entry(0, "about:srcdoc"sv, 1, 0x11, 0x22, "keyA"sv, "idA"sv, {}));
+    snapshot.entries.append(make_entry(1, "https://a.example/"sv, 2, 0x33, 0x44, "keyB"sv, "idB"sv, {}));
+    snapshot.entries.append(make_entry(2, "about:srcdoc#again"sv, 1, 0x55, 0x66, "keyC"sv, "idC"sv, {}));
+    snapshot.used_steps = { 0, 1, 2 };
+    snapshot.current_used_step_index = 2;
+    snapshot.document_states_with_browser_html = { snapshot.entries[0].document_state.id };
+
+    TRY_OR_FAIL(store_session_history_snapshot(*database, statements, 44, snapshot));
+
+    auto loaded = TRY_OR_FAIL(load_session_history_snapshot(*database, statements, 44, 2));
+    EXPECT(loaded.document_states_with_browser_html == snapshot.document_states_with_browser_html);
+    EXPECT(loaded.document_states_holding_local_file_content.is_empty());
+}
+
 // A database from before the user_agent_initiated column gains it with every entry saved there as No.
 TEST_CASE(snapshot_entries_saved_before_the_user_agent_initiated_column_load_as_no)
 {
@@ -651,6 +673,7 @@ TEST_CASE(snapshot_entries_saved_before_the_user_agent_initiated_column_load_as_
 
     // Take the database back to the baseline schema, keeping the entry's row.
     TRY_OR_FAIL(database->execute_raw(R"#(
+        ALTER TABLE SessionEntries DROP COLUMN is_browser_html;
         ALTER TABLE SessionEntries DROP COLUMN held_local_file_content;
         DROP TABLE SessionUpgradeInsecureNavigations;
         ALTER TABLE SessionPolicyContainers DROP COLUMN insecure_requests_policy;
@@ -672,7 +695,7 @@ TEST_CASE(snapshot_entries_saved_before_the_user_agent_initiated_column_load_as_
     )#"sv));
 
     auto migrated_statements = prepare_snapshot_tables(*database);
-    EXPECT_EQ(TRY_OR_FAIL(database->schema_version("Sessions"sv)), Optional<u32> { 14u });
+    EXPECT_EQ(TRY_OR_FAIL(database->schema_version("Sessions"sv)), Optional<u32> { 15u });
 
     auto loaded = TRY_OR_FAIL(load_session_history_snapshot(*database, migrated_statements, 42, 0));
     EXPECT_EQ(loaded.entries.size(), 1uz);
@@ -701,6 +724,7 @@ TEST_CASE(snapshot_policy_containers_saved_before_the_insecure_requests_policy_l
 
     // Take the database back to the schema before the insecure requests policy, keeping the container's row.
     TRY_OR_FAIL(database->execute_raw(R"#(
+        ALTER TABLE SessionEntries DROP COLUMN is_browser_html;
         ALTER TABLE SessionEntries DROP COLUMN held_local_file_content;
         DROP TABLE SessionUpgradeInsecureNavigations;
         ALTER TABLE SessionPolicyContainers DROP COLUMN insecure_requests_policy;
@@ -709,7 +733,7 @@ TEST_CASE(snapshot_policy_containers_saved_before_the_insecure_requests_policy_l
     )#"sv));
 
     auto migrated_statements = prepare_snapshot_tables(*database);
-    EXPECT_EQ(TRY_OR_FAIL(database->schema_version("Sessions"sv)), Optional<u32> { 14u });
+    EXPECT_EQ(TRY_OR_FAIL(database->schema_version("Sessions"sv)), Optional<u32> { 15u });
 
     auto loaded = TRY_OR_FAIL(load_session_history_snapshot(*database, migrated_statements, 27, 0));
     auto const* container = loaded.entries[0].document_state.history_policy_container.get_pointer<Web::HTML::SerializedPolicyContainer>();
