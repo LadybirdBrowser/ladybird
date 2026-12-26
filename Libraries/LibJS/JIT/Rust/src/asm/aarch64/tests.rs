@@ -387,6 +387,89 @@ fn loads_and_stores() {
     });
 }
 
+/// Emits two accesses of `load_store_pairing()`, with `between` between them.
+fn access_twice(
+    a: &mut Assembler,
+    (op, rt, base, offset): (MemOp, u8, Gpr, i32),
+    between: impl FnOnce(&mut Assembler),
+    (op2, rt2, base2, offset2): (MemOp, u8, Gpr, i32),
+) {
+    a.load_store_pairing(op, rt, MemOperand::Offset(base, offset));
+    between(a);
+    a.load_store_pairing(op2, rt2, MemOperand::Offset(base2, offset2));
+}
+
+#[test]
+fn neighboring_accesses_become_pairs() {
+    use MemOp::*;
+    let twice = |a: &mut Assembler, first, second| access_twice(a, first, |_| {}, second);
+    assert_encodings!(Assembler, disassembler::aarch64, {
+        "stp x1, x2, [x0, #0x8]" => |a| twice(&mut a, (StrX, 1, X0, 8), (StrX, 2, X0, 16));
+        "stp x2, x1, [x0, #0x8]" => |a| twice(&mut a, (StrX, 1, X0, 16), (StrX, 2, X0, 8));
+        "stp x1, x1, [x0]" => |a| twice(&mut a, (StrX, 1, X0, 0), (StrX, 1, X0, 8));
+        "stp x0, xzr, [x0]" => |a| twice(&mut a, (StrX, 0, X0, 0), (StrX, 31, X0, 8));
+        "stp w1, w2, [x0, #0x4]" => |a| twice(&mut a, (StrW, 1, X0, 4), (StrW, 2, X0, 8));
+        "stp d1, d2, [sp, #0x8]" => |a| twice(&mut a, (StrD, 1, SP, 8), (StrD, 2, SP, 16));
+        "ldp x1, x2, [x0, #0x8]" => |a| twice(&mut a, (LdrX, 1, X0, 8), (LdrX, 2, X0, 16));
+        "ldp x2, x1, [x0, #0x8]" => |a| twice(&mut a, (LdrX, 1, X0, 16), (LdrX, 2, X0, 8));
+        // The last load may replace the base.
+        "ldp x1, x0, [x0, #0x8]" => |a| twice(&mut a, (LdrX, 1, X0, 8), (LdrX, 0, X0, 16));
+        "ldp w1, w2, [x0, #0x4]" => |a| twice(&mut a, (LdrW, 1, X0, 4), (LdrW, 2, X0, 8));
+        // A double is no base, whatever its number.
+        "ldp d0, d1, [x0]" => |a| twice(&mut a, (LdrD, 0, X0, 0), (LdrD, 1, X0, 8));
+        "stp x1, x2, [x0, #0x1f8]" => |a| twice(&mut a, (StrX, 1, X0, 504), (StrX, 2, X0, 512));
+        "stp x1, x2, [x0, #-0x100]" => |a| twice(&mut a, (StrX, 1, X0, -256), (StrX, 2, X0, -248));
+        // The third access starts a pair of its own.
+        "stp x1, x2, [x0]; stp x3, x4, [x0, #0x10]" => |a| {
+            twice(&mut a, (StrX, 1, X0, 0), (StrX, 2, X0, 8));
+            twice(&mut a, (StrX, 3, X0, 16), (StrX, 4, X0, 24));
+        };
+    });
+}
+
+#[test]
+fn accesses_that_must_not_become_pairs() {
+    use MemOp::*;
+    let twice = |a: &mut Assembler, first, second| access_twice(a, first, |_| {}, second);
+    assert_encodings!(Assembler, disassembler::aarch64, {
+        // The second load uses what the first one loaded.
+        "ldr x0, [x0, #0x8]; ldr x2, [x0, #0x10]" => |a| twice(&mut a, (LdrX, 0, X0, 8), (LdrX, 2, X0, 16));
+        "ldr w0, [x0, #0x4]; ldr w2, [x0, #0x8]" => |a| twice(&mut a, (LdrW, 0, X0, 4), (LdrW, 2, X0, 8));
+        // Both load into one register.
+        "ldr x1, [x0, #0x8]; ldr x1, [x0, #0x10]" => |a| twice(&mut a, (LdrX, 1, X0, 8), (LdrX, 1, X0, 16));
+        "ldr d1, [x0, #0x8]; ldr d1, [x0, #0x10]" => |a| twice(&mut a, (LdrD, 1, X0, 8), (LdrD, 1, X0, 16));
+        // Different bases, distances, sizes, register classes and directions.
+        "str x1, [x0, #0x8]; str x2, [x3, #0x10]" => |a| twice(&mut a, (StrX, 1, X0, 8), (StrX, 2, X3, 16));
+        "str x1, [x0, #0x8]; str x2, [x0, #0x18]" => |a| twice(&mut a, (StrX, 1, X0, 8), (StrX, 2, X0, 24));
+        "str x1, [x0, #0x8]; str x2, [x0, #0x8]" => |a| twice(&mut a, (StrX, 1, X0, 8), (StrX, 2, X0, 8));
+        "str x1, [x0, #0x8]; str w2, [x0, #0x10]" => |a| twice(&mut a, (StrX, 1, X0, 8), (StrW, 2, X0, 16));
+        "str x1, [x0, #0x8]; str d2, [x0, #0x10]" => |a| twice(&mut a, (StrX, 1, X0, 8), (StrD, 2, X0, 16));
+        "str x1, [x0, #0x8]; ldr x2, [x0, #0x10]" => |a| twice(&mut a, (StrX, 1, X0, 8), (LdrX, 2, X0, 16));
+        "strh w1, [x0]; strh w2, [x0, #0x2]" => |a| twice(&mut a, (Strh, 1, X0, 0), (Strh, 2, X0, 2));
+        // Offsets that pairs do not have.
+        "str x1, [x0, #0x200]; str x2, [x0, #0x208]" => |a| twice(&mut a, (StrX, 1, X0, 512), (StrX, 2, X0, 520));
+        "stur x1, [x0, #0x4]; stur x2, [x0, #0xc]" => |a| twice(&mut a, (StrX, 1, X0, 4), (StrX, 2, X0, 12));
+        // Something comes between them.
+        "str x1, [x0]; nop; str x2, [x0, #0x8]" => |a| access_twice(&mut a, (StrX, 1, X0, 0), |a| a.nop(), (StrX, 2, X0, 8));
+        "str x1, [x0]; str x2, [x0, #0x8]" => |a| {
+            let between = |a: &mut Assembler| {
+                let label = a.new_label();
+                a.bind(label);
+            };
+            access_twice(&mut a, (StrX, 1, X0, 0), between, (StrX, 2, X0, 8));
+        };
+        "str x1, [x0]; str x2, [x0, #0x8]" => |a| {
+            let between = |a: &mut Assembler| assert_eq!(a.offset(), 4);
+            access_twice(&mut a, (StrX, 1, X0, 0), between, (StrX, 2, X0, 8));
+        };
+        // Other users of the assembler get what they ask for.
+        "str x1, [x0]; str x2, [x0, #0x8]" => |a| {
+            a.str(W64, X1, MemOperand::Offset(X0, 0));
+            a.str(W64, X2, MemOperand::Offset(X0, 8));
+        };
+    });
+}
+
 #[test]
 #[should_panic(expected = "not encodable")]
 fn unencodable_load_offset_is_rejected() {
