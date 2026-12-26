@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const sheet = new CSSStyleSheet();
+        for (const selector of [
+            "::part(tab).active",
+            "::part(tab)#selected",
+            "::part(tab)[selected]",
+            "::part(tab):first-child",
+            "::part(tab):nth-of-type(3)",
+            "::part(tab):hover",
+            "::part(tab):not(:disabled)",
+            "::part(tab):is(:hover, :focus)",
+            "::part(tab):state(open)::before",
+        ]) {
+            sheet.replaceSync(`${selector} { color: red }`);
+            const supported = CSS.supports(`selector(${selector})`);
+            println(`${selector}: ${sheet.cssRules.length} rules, supported ${supported}`);
+        }
+    });
+</script>
