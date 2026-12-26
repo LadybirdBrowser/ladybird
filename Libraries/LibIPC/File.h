@@ -50,6 +50,9 @@ public:
     [[nodiscard]] Core::Handle take_handle() const;
 
 #if defined(AK_OS_WINDOWS)
+    // A handle to memory with these bytes that no process can change, not even one that receives the handle.
+    static ErrorOr<File> create_immutable(ReadonlyBytes);
+
     static File adopt_attachment(Attachment);
     [[nodiscard]] Attachment take_attachment() const;
 #endif
