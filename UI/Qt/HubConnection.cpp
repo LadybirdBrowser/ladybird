@@ -493,6 +493,11 @@ void HubConnection::extension_bookmarks_read(IPC::Reply<String> reply)
     reply(Application::bookmark_store().serialize_items().serialized());
 }
 
+void HubConnection::extension_bookmarks_edit(String edit_json, IPC::Reply<String> reply)
+{
+    reply(WebView::ExtensionPlaces::edit_bookmarks(Application::bookmark_store(), edit_json));
+}
+
 void HubConnection::app_display_error_dialog(String message)
 {
     Application::the().display_error_dialog(message);

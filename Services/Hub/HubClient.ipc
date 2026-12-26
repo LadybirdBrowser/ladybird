@@ -536,6 +536,7 @@ endpoint HubClient
     extension_add_history_visit(WebView::ExtensionHistoryVisit visit) => async (bool recorded)
     extension_remove_history_entry(URL::URL url) => async (bool success)
     extension_bookmarks_read() => async (String items_json)
+    extension_bookmarks_edit(String edit_json) => async (String result_json)
     extension_read_closed_tabs() => async (String closed_tabs_json)
     extension_restore_closed_tab(Optional<u64> closed_tab_id) => async (Optional<String> error, u64 tab_id)
     app_display_error_dialog(String message) =|
