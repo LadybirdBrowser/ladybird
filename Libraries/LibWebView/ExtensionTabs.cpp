@@ -2489,7 +2489,7 @@ static void handle_request(WebContentPage& page, Extension const& extension, Can
             reject(MUST(String::from_utf8(Extension::no_message_receiver_error)));
             return;
         }
-        page.send_extension_message_to_content_scripts(extension, document_id, sender_url, move(call->reply), view->traversable(), action.frame_id, action.string);
+        page.send_extension_message_to_content_scripts(extension, document_id, sender_url, move(call->reply), view->traversable(), action);
         return;
     }
     // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/connect
@@ -2499,7 +2499,7 @@ static void handle_request(WebContentPage& page, Extension const& extension, Can
             reject(MUST(String::from_utf8(Extension::no_message_receiver_error)));
             return;
         }
-        ExtensionPorts::connect_to_tab(extension, { page, document_id, {} }, sender_url, call->reply, view->traversable(), action.frame_id, action.string);
+        ExtensionPorts::connect_to_tab(extension, { page, document_id, {} }, sender_url, call->reply, view->traversable(), action);
         return;
     }
     // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/executeScript

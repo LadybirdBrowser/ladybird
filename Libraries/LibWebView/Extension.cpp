@@ -1441,6 +1441,8 @@ ExtensionTabsAction Extension::handle_tabs_request(StringView function_name, Str
         action.load_replace = ffi_action->load_replace;
         if (ffi_action->frame_id >= 0)
             action.frame_id = static_cast<u64>(ffi_action->frame_id);
+        for (size_t i = 0; i < ffi_action->document_id_count; ++i)
+            action.document_ids.append({ ffi_action->document_ids[i * 2], ffi_action->document_ids[i * 2 + 1] });
         if (ffi_action->tab_id_count > 0)
             action.tab_ids.append(ffi_action->tab_ids, ffi_action->tab_id_count);
         action.all_frames = ffi_action->all_frames;

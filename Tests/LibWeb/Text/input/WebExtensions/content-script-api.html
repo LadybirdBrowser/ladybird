@@ -38,10 +38,17 @@
             });
 
         const frameUrl = await page("frame", "frame.contentscript.localhost", "frame");
+        const nextUrl = await page("next", "frame.contentscript.localhost", "next");
         const topUrl = await page(
             "top",
             "top.contentscript.localhost",
-            `<script>opener.postMessage({ url: location.href, script: "page", lines: [\`page: browser \${typeof browser}, chrome keys [\${Object.keys(globalThis.chrome ?? {}).join()}]\`] }, "*")<\/script><iframe src="${frameUrl}"></iframe>`
+            `<script>
+                opener.postMessage({ url: location.href, script: "page", lines: [\`page: browser \${typeof browser}, chrome keys [\${Object.keys(globalThis.chrome ?? {}).join()}]\`] }, "*");
+                addEventListener("message", event => {
+                    if (event.source === opener && event.data === "navigate")
+                        document.querySelector("iframe").src = "${nextUrl}";
+                });
+            <\/script><iframe src="${frameUrl}"></iframe>`
         );
         const fromScript = (url, script) => waitFor(message => message?.url === url && message.script === script);
 
@@ -54,10 +61,23 @@
         println(
             `distinct documents: ${typeof topReport.documentId === "string" && typeof frameReport.documentId === "string" && topReport.documentId !== frameReport.documentId}`
         );
+        // Navigate the frame. An address for the old document must not reach its replacement.
+        popup.postMessage("navigate", "*");
+        const nextReport = await fromScript(nextUrl, "api");
+        println(`new document after navigation: ${nextReport.documentId !== frameReport.documentId}`);
+
         const iframe = document.createElement("iframe");
         iframe.src = "moz-extension://c0ffee00-0000-4000-8000-000000000001/war/content-messaging-page.html";
         const answers = waitFor(message => Array.isArray(message));
-        iframe.onload = () => iframe.contentWindow.postMessage({ tabId: topReport.tabId }, "*");
+        iframe.onload = () =>
+            iframe.contentWindow.postMessage(
+                {
+                    tabId: topReport.tabId,
+                    documentId: nextReport.documentId,
+                    oldDocumentId: frameReport.documentId,
+                },
+                "*"
+            );
         document.body.appendChild(iframe);
         for (const line of await answers) println(line);
         popup.close();

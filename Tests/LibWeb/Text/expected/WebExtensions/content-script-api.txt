@@ -19,11 +19,17 @@ port: from a content script, sender tab object
 port and message from same document: true
 frame sender: url true, frameId true
 distinct documents: true
+new document after navigation: true
 to the top frame: {"answer":"top","fromExtensionPage":true,"senderId":true,"senderDocumentId":"string"}
 to the frame: {"answer":"frame","fromExtensionPage":true,"senderId":true,"senderDocumentId":"string"}
 to the frame, only to frame 0: undefined
+to the frame's document: {"answer":"frame","fromExtensionPage":true,"senderId":true,"senderDocumentId":"string"}
+to the frame's document, answered by top: undefined
+to the frame's document in frame 0: error: Could not establish connection. Receiving end does not exist.
+to the replaced document: error: Could not establish connection. Receiving end does not exist.
 to a tab without content scripts: error: Could not establish connection. Receiving end does not exist.
 to no tab: error: Invalid tab ID: 1125899906842624
 port to the top frame: {"answer":"top","message":"hello","name":"to the top frame","fromExtensionPage":true,"senderDocumentId":"string"}
-port to a document: documentId is not supported
+port to a document: frame
+port to a missing document: Could not establish connection. Receiving end does not exist.
 port to a tab without content scripts: Could not establish connection. Receiving end does not exist.

@@ -54,6 +54,7 @@ class ExtensionSidebar;
 class ExtensionsUI;
 struct ExtensionInstallPrompt;
 struct ExtensionPermissionPrompt;
+struct ExtensionTabsAction;
 class ExternalURLHandler;
 class FaviconStore;
 class FetchController;

@@ -4002,6 +4002,9 @@ pub struct FfiTabsAction {
     pub opener_tab_id: u64,
     /// The frame that DeliverMessage sends to, or -1 for every frame.
     pub frame_id: i64,
+    /// Pairs of namespace and local IDs. DeliverMessage and Connect may name one specific document.
+    pub document_ids: *const u64,
+    pub document_id_count: usize,
     /// The URL that Create and Update load, or empty.
     pub url: FfiBytes,
     /// Whether Create and Update make the tab active: 1 if so, 0 if not, and -1 if Update leaves it as it is.
@@ -4230,6 +4233,8 @@ pub unsafe extern "C" fn web_extensions_extension_handle_tabs_request(
             set_opener: false,
             opener_tab_id: 0,
             frame_id: -1,
+            document_ids: std::ptr::null(),
+            document_id_count: 0,
             url: FfiBytes::from_slice(&[]),
             active: -1,
             muted: -1,
@@ -4544,21 +4549,27 @@ pub unsafe extern "C" fn web_extensions_extension_handle_tabs_request(
             Ok(tabs::Action::SendMessage {
                 tab_id,
                 frame_id,
+                document_id,
                 message_json,
             }) => {
                 action.kind = FfiTabsActionKind::DeliverMessage;
                 action.tab_id = *tab_id;
                 action.frame_id = frame_id.map_or(-1, |id| id as i64);
+                action.document_ids = document_id.as_slice().as_flattened().as_ptr();
+                action.document_id_count = document_id.as_slice().len();
                 action.string = FfiBytes::from_slice(message_json.as_bytes());
             }
             Ok(tabs::Action::Connect {
                 tab_id,
                 frame_id,
+                document_id,
                 name_json,
             }) => {
                 action.kind = FfiTabsActionKind::Connect;
                 action.tab_id = *tab_id;
                 action.frame_id = frame_id.map_or(-1, |id| id as i64);
+                action.document_ids = document_id.as_slice().as_flattened().as_ptr();
+                action.document_id_count = document_id.as_slice().len();
                 action.string = FfiBytes::from_slice(name_json.as_bytes());
             }
             Ok(tabs::Action::Inject { tab_id, injection }) => {

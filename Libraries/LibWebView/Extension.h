@@ -375,6 +375,7 @@ struct ExtensionTabsAction {
     bool bypass_cache { false };
     bool load_replace { false };
     Optional<u64> frame_id;
+    Vector<Web::HTML::CrossProcessId> document_ids;
     Vector<u64> tab_ids;
     // For ExecuteScript, InsertCSS and RemoveCSS: the scripts or the style sheets, with the extension's URL for code,
     // and the frames that they go into. With all_frames, they go into every frame of the tab that the extension has the host
