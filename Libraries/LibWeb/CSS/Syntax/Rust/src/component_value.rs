@@ -252,7 +252,6 @@ pub fn trim_whitespace(mut values: &[ComponentValue]) -> &[ComponentValue] {
 #[derive(Clone, Copy)]
 pub enum ComponentSerializationMode {
     Normalized,
-    PreserveNumericSource,
     Retokenize,
 }
 
@@ -431,9 +430,6 @@ fn url_source_is_closed(source: &ParserSource) -> bool {
 }
 
 fn serialize_component(sink: &mut TextSink, value: &ComponentValue, mode: ComponentSerializationMode) -> bool {
-    if matches!(mode, ComponentSerializationMode::PreserveNumericSource) && is_numeric(value) {
-        return append_original_source(sink, &value.original_source_text);
-    }
     if matches!(mode, ComponentSerializationMode::Retokenize)
         && (is_numeric(value)
             || matches!(
@@ -475,12 +471,7 @@ fn serialize_component(sink: &mut TextSink, value: &ComponentValue, mode: Compon
                 serialize_an_identifier(sink, &StringUnits::Utf16(name));
                 sink.push_ascii("(");
             }
-            let nested_mode = if matches!(mode, ComponentSerializationMode::PreserveNumericSource) {
-                ComponentSerializationMode::Normalized
-            } else {
-                mode
-            };
-            if !serialize_component_values_into(sink, values, nested_mode) {
+            if !serialize_component_values_into(sink, values, mode) {
                 return false;
             }
             if matches!(mode, ComponentSerializationMode::Retokenize) {
@@ -513,12 +504,7 @@ fn serialize_component(sink: &mut TextSink, value: &ComponentValue, mode: Compon
             } else {
                 sink.push_ascii(normalized_opening);
             }
-            let nested_mode = if matches!(mode, ComponentSerializationMode::PreserveNumericSource) {
-                ComponentSerializationMode::Normalized
-            } else {
-                mode
-            };
-            if !serialize_component_values_into(sink, values, nested_mode) {
+            if !serialize_component_values_into(sink, values, mode) {
                 return false;
             }
             if matches!(mode, ComponentSerializationMode::Retokenize) {
@@ -787,10 +773,6 @@ mod tests {
         assert_eq!(
             serialize(&values, ComponentSerializationMode::Normalized).as_deref(),
             Some("a b 1PX url(\"value\") [x 2PX]")
-        );
-        assert_eq!(
-            serialize(&values, ComponentSerializationMode::PreserveNumericSource).as_deref(),
-            Some("a b 1.00PX url(\"value\") [x 2PX]")
         );
         assert_eq!(
             serialize(&values, ComponentSerializationMode::Retokenize).as_deref(),

@@ -6832,34 +6832,7 @@ pub(crate) fn parse_css_value_with_utf16_source(
     if collect_arbitrary_substitution_function_presence(values, &mut substitution_presence).is_err() {
         return ParseOutcome::Invalid;
     }
-    if property_id == property_id::CUSTOM {
-        return parse_css_value_after_substitution_scan(context, property_id, values, source, substitution_presence);
-    }
-    if substitution_presence.has_any() {
-        thread_local! {
-            static UNRESOLVED_SOURCE: std::cell::Cell<Vec<u16>> = const { std::cell::Cell::new(Vec::new()) };
-        }
-        // NB: An unresolved value copies the text that it keeps, thus the text is made in the memory of the last one.
-        let mut unresolved_source = UNRESOLVED_SOURCE.take();
-        crate::css::serialize::serialize_component_values_into_utf16(
-            values,
-            crate::css::parser::component_value::ComponentSerializationMode::PreserveNumericSource,
-            &mut unresolved_source,
-        );
-        let outcome = parse_css_value_after_substitution_scan(
-            context,
-            property_id,
-            values,
-            &unresolved_source,
-            substitution_presence,
-        );
-        // NB: The thread keeps the memory for the next value, but not the memory of one very large value.
-        if unresolved_source.capacity() <= 4096 {
-            UNRESOLVED_SOURCE.set(unresolved_source);
-        }
-        return outcome;
-    }
-    parse_css_value_after_substitution_scan(context, property_id, values, &[], substitution_presence)
+    parse_css_value_after_substitution_scan(context, property_id, values, source, substitution_presence)
 }
 
 /// Parse a property value using the grammars which have been ported to Rust.
@@ -6905,7 +6878,7 @@ pub(crate) enum FontDescriptorKind {
 
 // INTEROP: As in Chromium and WebKit, keep the text between the first and last
 //          non-whitespace tokens so setProperty() discards boundary comments only.
-fn custom_property_source<'a>(source: &'a [u16], tokens: &[ParserToken]) -> &'a [u16] {
+fn declaration_value_source<'a>(source: &'a [u16], tokens: &[ParserToken]) -> &'a [u16] {
     let mut significant = tokens
         .iter()
         .filter(|token| !matches!(token.kind, ParserTokenKind::Whitespace));
@@ -6959,11 +6932,7 @@ pub fn parse_css_value_from_source(
     let mut source_utf16 = Vec::with_capacity(source.len());
     source.append_to(&mut source_utf16);
     let tokens = tokenize_for_parser(source_utf16.as_slice());
-    let source = if property_id == property_id::CUSTOM {
-        custom_property_source(&source_utf16, &tokens)
-    } else {
-        source_utf16.as_slice()
-    };
+    let source = declaration_value_source(&source_utf16, &tokens);
     match consume_a_list_of_component_values(tokens) {
         Ok(values) => parse_css_value_with_utf16_source(context, property_id, &values, source),
         Err(()) => ParseOutcome::NotHandled,
@@ -8583,7 +8552,7 @@ mod tests {
         };
         let unresolved_payload: &crate::css::style_value::UnresolvedPayload = unresolved_payload;
         let source_text = unresolved_payload.source_text();
-        assert_eq!(retained_utf16(source_text), utf16("attr( foo )"));
+        assert_eq!(retained_utf16(source_text), utf16("attr(    foo    )"));
     }
 
     #[test]
