@@ -340,7 +340,17 @@ impl IncrementalDocumentParser {
 
     fn set_encoding(&self, sniffed: SniffedEncoding) {
         let encoding = Encoding::for_label(sniffed.encoding.as_bytes()).expect("the sniffed encoding is an encoding");
-        *self.decoder.borrow_mut() = Some(StreamingDecoder::new(encoding, false, false));
+        // NB: The prescan may finish after we decoded an ASCII prefix. A U+FEFF at the start of
+        //     the next chunk is part of the text even if we need to switch decoders.
+        if self
+            .decoder
+            .borrow()
+            .as_ref()
+            .is_none_or(|decoder| decoder.encoding() != encoding)
+        {
+            let ignore_bom = self.decoded_byte_count.get() != 0;
+            *self.decoder.borrow_mut() = Some(StreamingDecoder::new(encoding, false, ignore_bom));
+        }
 
         // https://html.spec.whatwg.org/multipage/parsing.html#determining-the-character-encoding
         // The document's character encoding must immediately be set to the value returned from this algorithm, at the
