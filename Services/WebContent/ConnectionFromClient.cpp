@@ -104,6 +104,7 @@
 #include <LibWebCommon/HTML/SelectedFile.h>
 #include <LibWebCommon/Infra/Strings.h>
 #include <LibWebCommon/Loader/UserAgent.h>
+#include <LibWebCommon/Page/Screenshot.h>
 #include <LibWebCommon/WebDriver/Error.h>
 #include <LibWebCommon/WebExtensions/MatchPatternSet.h>
 #include <LibWebCommon/WebView/AccessibilityNodeData.h>
@@ -2934,6 +2935,29 @@ void ConnectionFromClient::take_document_screenshot(Web::PageId page_id, Composi
         return;
 
     page->queue_screenshot_task(request_id, {}, from_the_viewport ? Web::ScreenshotOrigin::Viewport : Web::ScreenshotOrigin::Document);
+}
+
+void ConnectionFromClient::take_tab_screenshot(Web::PageId page_id, Compositing::ScreenshotRequestId request_id, Web::HTML::CrossProcessId document_id)
+{
+    auto client = page(page_id);
+    if (!client.has_value())
+        return;
+    auto& page = client->page();
+    auto document = page.local_top_level_document();
+    if (!document || document->id() != document_id || !document->is_fully_active()) {
+        page.cancel_screenshot(request_id);
+        return;
+    }
+
+    // A background tab has no rendering opportunities. Paint it for the capture without making it visible.
+    auto& navigable = *page.local_traversable();
+    auto viewport = page.enclosing_device_rect(navigable.viewport_rect()).to_type<int>();
+    if (viewport.is_empty() || viewport.width() > Web::maximum_screenshot_dimension || viewport.height() > Web::maximum_screenshot_dimension) {
+        page.cancel_screenshot(request_id);
+        return;
+    }
+    Web::HTML::PaintConfig paint_config { .canvas_fill_rect = viewport };
+    navigable.render_screenshot(request_id, viewport.size(), paint_config, [](auto) { });
 }
 
 void ConnectionFromClient::take_dom_node_screenshot(Web::PageId page_id, Compositing::ScreenshotRequestId request_id, Web::UniqueNodeID node_id)

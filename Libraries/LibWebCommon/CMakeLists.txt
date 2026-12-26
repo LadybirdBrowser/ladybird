@@ -59,6 +59,7 @@ set(SOURCES
     Page/DragEvent.cpp
     Page/InputEvent.cpp
     Page/InputTrace.cpp
+    Page/Screenshot.cpp
     Permissions/Permissions.cpp
     PermissionsPolicy/PermissionsPolicy.cpp
     PixelUnits.cpp

@@ -1,0 +1,9 @@
+{
+    "manifest_version": 2,
+    "name": "Tab capture",
+    "version": "1.0",
+    "browser_action": {},
+    "permissions": ["activeTab"],
+    "optional_permissions": ["<all_urls>"],
+    "web_accessible_resources": ["page.html", "page.js"]
+}
