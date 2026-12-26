@@ -10,6 +10,7 @@
 //! `hasOwnProperty` and `in` (`ProbeHasProperty`).
 
 use super::super::Codegen;
+use super::super::target_of_probe_answer;
 use super::megamorphic::MegamorphicKey;
 use super::property::AdditionEntryFields;
 use super::property::CacheProbe;
@@ -341,6 +342,26 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         self.masm.bind(done);
     }
 
+    /// Ends a `ProbeHasProperty` that knows its answer: goes where a branch on
+    /// that answer goes, or puts it in the output and goes to `done`.
+    fn emit_probe_answer(&mut self, node: NodeId, answer: bool, done: Label) {
+        let target = target_of_probe_answer(
+            self.graph,
+            self.allocation,
+            self.landing_blocks,
+            self.block,
+            node,
+            answer,
+        );
+        if let Some(target) = target {
+            self.masm.jump(self.label(target));
+            return;
+        }
+        let answer = if answer { value::TRUE } else { value::FALSE };
+        self.masm.move_imm64(self.output(node), answer);
+        self.masm.jump(done);
+    }
+
     /// For a probe of a for-in loop's key at an index (whose inputs 2 and 3
     /// are the loop's property iterator cache and that index): goes to `hit`
     /// with the property's value in `output` (or `true`, unless `load`) where
@@ -378,8 +399,7 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         self.masm.load32(offset, &cached_offset);
         self.masm.branch32_imm(Condition::Equal, offset, -1, miss);
         if !load {
-            self.masm.move_imm64(output, value::TRUE);
-            self.masm.jump(hit);
+            self.emit_probe_answer(node, true, hit);
             return;
         }
         self.masm.load64(
@@ -634,7 +654,7 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         //     known to be no int32 names none.
         let key_tag = self.graph.known_tag(self.graph.node(node).inputs[1]);
         if key_tag.is_none_or(|tag| tag == value::INT32_TAG) {
-            self.emit_has_element(key, &registers, output, probe, done);
+            self.emit_has_element(node, key, &registers, probe, done);
         }
         self.emit_load_compressed_cell(
             registers.shape,
@@ -653,8 +673,7 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
                 layout.property_lookup_cache_entry_type_get_own_property as i32,
                 absent,
             );
-            self.masm.move_imm64(output, value::TRUE);
-            self.masm.jump(done);
+            self.emit_probe_answer(node, true, done);
             self.masm.bind(absent);
             // NB: Plain objects have the own string-keyed properties of their
             //     shapes. Their prototypes may have it, which `in` leaves to
@@ -664,8 +683,7 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
                 self.emit_load_class(scratch, registers.object);
                 self.masm
                     .branch64_imm(Condition::NotEqual, scratch, object_class as i64, probe);
-                self.masm.move_imm64(output, value::FALSE);
-                self.masm.jump(done);
+                self.emit_probe_answer(node, false, done);
             } else {
                 self.masm.jump(probe);
             }
@@ -675,10 +693,10 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
 
     /// For an int32 `key` that is not negative and the index of an element
     /// that the packed or holey storage of the object in the object register
-    /// has (no hole), puts true in `output` and jumps to `done`. Branches to
+    /// has (no hole), ends the probe `node` with true. Branches to
     /// `probe` for other int32 keys, and continues for other keys. Clobbers
     /// the shape register and the scratch register.
-    fn emit_has_element(&mut self, key: Gpr, registers: &CacheRegisters, output: Gpr, probe: Label, done: Label) {
+    fn emit_has_element(&mut self, node: NodeId, key: Gpr, registers: &CacheRegisters, probe: Label, done: Label) {
         let scratch = self.pinned.scratch;
         let layout = self.runtime.layout;
         let (address, elements) = (registers.object, registers.shape);
@@ -730,8 +748,7 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         //     looks up in the prototype chain.
         self.masm
             .branch64_imm(Condition::Equal, scratch, value::EMPTY as i64, probe);
-        self.masm.move_imm64(output, value::TRUE);
-        self.masm.jump(done);
+        self.emit_probe_answer(node, true, done);
         self.masm.bind(not_index);
     }
 }

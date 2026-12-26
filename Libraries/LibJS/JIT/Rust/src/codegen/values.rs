@@ -150,6 +150,12 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
     /// the object's address in `dst` otherwise.
     pub(super) fn unbox_object_input_or_branch(&mut self, dst: Gpr, node: NodeId, index: usize, fail: Label) {
         self.branch_unless_input_has_tag(node, index, value::OBJECT_TAG, fail);
+        // OPTIMIZATION: The code embeds the address of an object it embeds.
+        let constant = self.graph.constant_value(self.graph.node(node).inputs[index]);
+        if let Some(cell) = constant.and_then(|value| self.cell_encoding.cell_of_value(value)) {
+            self.move_cell(dst, cell);
+            return;
+        }
         self.emit_unbox_cell(dst, self.input(node, index));
     }
 

@@ -850,6 +850,43 @@ fn fused_probe_branch(graph: &Graph, allocation: &Allocation, block: BlockId) ->
     (!allocation.is_live_in(failure, probe)).then_some((control, failure, success))
 }
 
+/// Where the code of `probe` in `block` may go where it knows that the result
+/// is `answer`, true or false, if `fused_probe_branch()` is about that probe:
+/// the target for that of the branch on whether the result is true that is
+/// all there is at the target for success, if the result is not live into it.
+fn target_of_probe_answer(
+    graph: &Graph,
+    allocation: &Allocation,
+    landing_blocks: &[BlockId],
+    block: BlockId,
+    probe: NodeId,
+    answer: bool,
+) -> Option<BlockId> {
+    let (control, _, success) = fused_probe_branch(graph, allocation, block)?;
+    if graph.node(control).inputs[0] != probe {
+        return None;
+    }
+    let success = landing_blocks[success.index()];
+    let data = graph.block(success);
+    if !data.phis.is_empty() || !data.body.is_empty() || !allocation.block_end_moves(success).is_empty() {
+        return None;
+    }
+    let branch = graph.node(data.control?);
+    let Op::Branch {
+        condition: BranchCondition::TaggedEquals { equal },
+        if_true,
+        if_false,
+    } = branch.op
+    else {
+        return None;
+    };
+    if branch.inputs[0] != probe || graph.constant_value(branch.inputs[1]) != Some(value::TRUE) {
+        return None;
+    }
+    let target = if answer == equal { if_true } else { if_false };
+    (!allocation.is_live_in(target, probe)).then_some(target)
+}
+
 /// What the code of a comparison does with its result.
 #[derive(Clone, Copy)]
 enum ComparisonUse {
