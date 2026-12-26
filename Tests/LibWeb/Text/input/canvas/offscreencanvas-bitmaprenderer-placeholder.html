@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<body></body>
+<script>
+    function makeBitmap(width, height, color) {
+        const canvas = new OffscreenCanvas(width, height);
+        const context = canvas.getContext("2d");
+        context.fillStyle = color;
+        context.fillRect(0, 0, width, height);
+        return canvas.transferToImageBitmap();
+    }
+
+    // The dimensions of the canvas and the color of its last pixel.
+    function describe(canvas) {
+        const { width, height } = canvas;
+        const context = new OffscreenCanvas(width, height).getContext("2d");
+        context.drawImage(canvas, 0, 0);
+        return `${width}x${height} ${context.getImageData(width - 1, height - 1, 1, 1).data.join(",")}`;
+    }
+
+    // Commits happen in a rendering update after the change, and the dimensions follow in a task of their own.
+    async function waitUntilPlaceholderShows(canvas, expected) {
+        while (describe(canvas) !== expected)
+            await new Promise(resolve => requestAnimationFrame(resolve));
+        return expected;
+    }
+
+    function handleCommand(canvas, { bitmap, width, transferToImageBitmap }) {
+        const context = canvas.getContext("bitmaprenderer");
+        if (bitmap !== undefined)
+            context.transferFromImageBitmap(bitmap);
+        if (width !== undefined)
+            canvas.width = width;
+        if (transferToImageBitmap)
+            canvas.transferToImageBitmap();
+    }
+
+    async function runChecks(label, sendCommandTo) {
+        const placeholder = document.createElement("canvas");
+        placeholder.width = 10;
+        placeholder.height = 6;
+        document.body.appendChild(placeholder);
+        const send = sendCommandTo(placeholder.transferControlToOffscreen());
+
+        send({ bitmap: makeBitmap(10, 6, "rgb(0, 255, 0)") });
+        println(`${label}: bitmap: ${await waitUntilPlaceholderShows(placeholder, "10x6 0,255,0,255")}`);
+        send({ bitmap: makeBitmap(20, 30, "rgb(0, 0, 255)") });
+        println(`${label}: larger bitmap: ${await waitUntilPlaceholderShows(placeholder, "20x30 0,0,255,255")}`);
+        send({ bitmap: null });
+        println(`${label}: null: ${await waitUntilPlaceholderShows(placeholder, "10x6 0,0,0,0")}`);
+        send({ width: 12 });
+        println(`${label}: resized while blank: ${await waitUntilPlaceholderShows(placeholder, "12x6 0,0,0,0")}`);
+        send({ bitmap: makeBitmap(5, 5, "rgb(255, 0, 0)") });
+        println(`${label}: smaller bitmap: ${await waitUntilPlaceholderShows(placeholder, "5x5 255,0,0,255")}`);
+        send({ transferToImageBitmap: true });
+        println(`${label}: transferToImageBitmap: ${await waitUntilPlaceholderShows(placeholder, "5x5 0,0,0,0")}`);
+        placeholder.remove();
+    }
+
+    promiseTest(async () => {
+        await runChecks("Window", canvas => command => handleCommand(canvas, command));
+        await runChecks("Worker", canvas => {
+            const source = `${handleCommand.toString()}
+                let canvas;
+                onmessage = event => {
+                    if (event.data.canvas)
+                        canvas = event.data.canvas;
+                    else
+                        handleCommand(canvas, event.data);
+                };`;
+            const worker = new Worker(URL.createObjectURL(new Blob([source], { type: "application/javascript" })));
+            worker.postMessage({ canvas }, [canvas]);
+            return command => worker.postMessage(command, command.bitmap ? [command.bitmap] : []);
+        });
+    });
+</script>

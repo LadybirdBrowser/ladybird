@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    async function runChecks() {
+        const results = [];
+
+        function outcome(f) {
+            try {
+                return `${f()}`;
+            } catch (error) {
+                return error.name;
+            }
+        }
+
+        function makeBitmap(width, height, color) {
+            const canvas = new OffscreenCanvas(width, height);
+            const context = canvas.getContext("2d");
+            context.fillStyle = color;
+            context.fillRect(0, 0, width, height);
+            return canvas.transferToImageBitmap();
+        }
+
+        // The size of an ImageBitmap and the color of its last pixel.
+        function describe(bitmap) {
+            const { width, height } = bitmap;
+            const context = new OffscreenCanvas(width, height).getContext("2d");
+            context.drawImage(bitmap, 0, 0);
+            return `${width}x${height} ${context.getImageData(width - 1, height - 1, 1, 1).data.join(",")}`;
+        }
+
+        // The colors that drawImage(canvas, 0, 0) gives the last pixel of an area of the size, and the pixel after it.
+        function drawn(canvas, width, height) {
+            const context = new OffscreenCanvas(width + 1, height + 1).getContext("2d");
+            context.drawImage(canvas, 0, 0);
+            const colorAt = (x, y) => context.getImageData(x, y, 1, 1).data.join(",");
+            return `${colorAt(width - 1, height - 1)} then ${colorAt(width, height)}`;
+        }
+
+        const canvas = new OffscreenCanvas(4, 3);
+        const context = canvas.getContext("bitmaprenderer");
+        results.push(`context: ${context}`);
+        results.push(`canvas is owner: ${context.canvas === canvas}`);
+        results.push(`same context on second call: ${canvas.getContext("bitmaprenderer") === context}`);
+        for (const contextType of ["2d", "webgl", "webgl2"])
+            results.push(`${contextType} after bitmaprenderer: ${canvas.getContext(contextType)}`);
+        const canvas2D = new OffscreenCanvas(4, 3);
+        canvas2D.getContext("2d");
+        results.push(`bitmaprenderer after 2d: ${canvas2D.getContext("bitmaprenderer")}`);
+        results.push(`transfer of a canvas with a context: ${outcome(() => structuredClone(canvas, { transfer: [canvas] }))}`);
+
+        results.push(`blank: ${describe(await createImageBitmap(canvas))}`);
+        results.push(`blank convertToBlob: ${describe(await createImageBitmap(await canvas.convertToBlob()))}`);
+        results.push(`blank transferToImageBitmap: ${describe(canvas.transferToImageBitmap())}`);
+
+        const bitmap = makeBitmap(2, 5, "rgb(0, 255, 0)");
+        context.transferFromImageBitmap(bitmap);
+        results.push(`bitmap after the transfer: ${bitmap.width}x${bitmap.height}`);
+        results.push(`transfer of a detached bitmap: ${outcome(() => context.transferFromImageBitmap(bitmap))}`);
+        results.push(`dimensions of the canvas: ${canvas.width}x${canvas.height}`);
+        results.push(`drawImage: ${drawn(canvas, 2, 5)}`);
+        results.push(`createImageBitmap: ${describe(await createImageBitmap(canvas))}`);
+        const blob = await canvas.convertToBlob();
+        results.push(`convertToBlob: ${blob.type} ${describe(await createImageBitmap(blob))}`);
+
+        canvas.width = 7;
+        results.push(`the bitmap survives a resize: ${canvas.width}x${canvas.height}, ${describe(await createImageBitmap(canvas))}`);
+
+        results.push(`transferToImageBitmap: ${describe(canvas.transferToImageBitmap())}`);
+        results.push(`second transferToImageBitmap: ${describe(canvas.transferToImageBitmap())}`);
+
+        context.transferFromImageBitmap(makeBitmap(3, 3, "rgb(0, 0, 255)"));
+        results.push(`next bitmap: ${describe(await createImageBitmap(canvas))}`);
+        context.transferFromImageBitmap(null);
+        results.push(`null: ${describe(await createImageBitmap(canvas))}`);
+        canvas.height = 6;
+        results.push(`a blank bitmap is resized: ${describe(await createImageBitmap(canvas))}`);
+
+        context.transferFromImageBitmap(makeBitmap(3, 3, "rgb(0, 0, 255)"));
+        canvas.width = 0;
+        results.push(`drawImage with a zero dimension: ${outcome(() => drawn(canvas, 3, 3))}`);
+        results.push(`convertToBlob with a zero dimension: ${await canvas.convertToBlob().then(() => "resolved", error => error.name)}`);
+        return results;
+    }
+
+    promiseTest(async () => {
+        for (const line of await runChecks())
+            println(`Window: ${line}`);
+
+        const workerSource = `${runChecks.toString()}; runChecks().then(results => postMessage(results), error => postMessage(["FAIL: " + error]));`;
+        const worker = new Worker(URL.createObjectURL(new Blob([workerSource], { type: "application/javascript" })));
+        const results = await new Promise(resolve => { worker.onmessage = event => resolve(event.data); });
+        for (const line of results)
+            println(`Worker: ${line}`);
+    });
+</script>

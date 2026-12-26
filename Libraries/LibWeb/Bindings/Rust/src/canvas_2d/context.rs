@@ -18,7 +18,9 @@ use libcompositing_rust::display_list::canvas_2d_recorder::{AlphaType, ColorSpac
 use libcompositing_rust::display_list::commands::{Canvas2DShadow, CanvasId};
 use libgfx_rust::image_frame::ImageFrameHandle;
 use libgfx_rust::path::Path;
-use libgfx_rust::{AffineTransform, Color, CompositingAndBlendingOperator, FloatRect, IntRect, IntSize, WindingRule};
+use libgfx_rust::{
+    AffineTransform, Color, CompositingAndBlendingOperator, FloatRect, IntRect, IntSize, ScalingMode, WindingRule,
+};
 use libjs_rust::api::{DeferGc, ForeignCellSlot, Gc, GcRefCell, GcRefMut, Realm, Trace, Visitor, Vm};
 
 use libweb_rust::canvas_values::{CanvasFontMetrics, CanvasParsedFont, CanvasStyleValue, parse_color};
@@ -90,8 +92,28 @@ impl<K: CanvasKind> Wrappable for RenderingContext2D<K> {
 
 /// The backing storage of a context: the recorder of the commands of its context in the Compositor. Dropping it
 /// destroys that context.
-struct BackingStorage {
+pub(crate) struct BackingStorage {
     recorder: CanvasRecorder,
+}
+
+impl BackingStorage {
+    /// The backing storage of a canvas that shows the frame, if the page of the canvas has a Compositor.
+    pub(crate) fn showing_frame(canvas: Canvas, frame: &ImageFrameHandle) -> Option<Self> {
+        let size = frame.size();
+        let mut recorder = Recorder::new(canvas.create_transport()?);
+        if !recorder.create_context(size, true, false, ColorSpace::Srgb) {
+            return None;
+        }
+        let rect = IntRect::new(0, 0, size.width, size.height).to_float();
+        recorder.prepare_to_record();
+        recorder.draw_image_frame(frame, rect, rect, ScalingMode::NearestNeighbor, &Compositing::default());
+        recorder.present();
+        Some(Self { recorder })
+    }
+
+    pub(crate) fn canvas_id(&self) -> Option<CanvasId> {
+        self.recorder.canvas_id()
+    }
 }
 
 impl Drop for BackingStorage {

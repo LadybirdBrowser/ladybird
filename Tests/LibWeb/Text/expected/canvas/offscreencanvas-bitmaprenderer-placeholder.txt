@@ -1,0 +1,12 @@
+Window: bitmap: 10x6 0,255,0,255
+Window: larger bitmap: 20x30 0,0,255,255
+Window: null: 10x6 0,0,0,0
+Window: resized while blank: 12x6 0,0,0,0
+Window: smaller bitmap: 5x5 255,0,0,255
+Window: transferToImageBitmap: 5x5 0,0,0,0
+Worker: bitmap: 10x6 0,255,0,255
+Worker: larger bitmap: 20x30 0,0,255,255
+Worker: null: 10x6 0,0,0,0
+Worker: resized while blank: 12x6 0,0,0,0
+Worker: smaller bitmap: 5x5 255,0,0,255
+Worker: transferToImageBitmap: 5x5 0,0,0,0

@@ -1,0 +1,50 @@
+Window: context: [object ImageBitmapRenderingContext]
+Window: canvas is owner: true
+Window: same context on second call: true
+Window: 2d after bitmaprenderer: null
+Window: webgl after bitmaprenderer: null
+Window: webgl2 after bitmaprenderer: null
+Window: bitmaprenderer after 2d: null
+Window: transfer of a canvas with a context: InvalidStateError
+Window: blank: 4x3 0,0,0,0
+Window: blank convertToBlob: 4x3 0,0,0,0
+Window: blank transferToImageBitmap: 4x3 0,0,0,0
+Window: bitmap after the transfer: 0x0
+Window: transfer of a detached bitmap: InvalidStateError
+Window: dimensions of the canvas: 4x3
+Window: drawImage: 0,255,0,255 then 0,0,0,0
+Window: createImageBitmap: 2x5 0,255,0,255
+Window: convertToBlob: image/png 2x5 0,255,0,255
+Window: the bitmap survives a resize: 7x3, 2x5 0,255,0,255
+Window: transferToImageBitmap: 2x5 0,255,0,255
+Window: second transferToImageBitmap: 2x5 0,0,0,0
+Window: next bitmap: 3x3 0,0,255,255
+Window: null: 7x3 0,0,0,0
+Window: a blank bitmap is resized: 7x6 0,0,0,0
+Window: drawImage with a zero dimension: InvalidStateError
+Window: convertToBlob with a zero dimension: IndexSizeError
+Worker: context: [object ImageBitmapRenderingContext]
+Worker: canvas is owner: true
+Worker: same context on second call: true
+Worker: 2d after bitmaprenderer: null
+Worker: webgl after bitmaprenderer: null
+Worker: webgl2 after bitmaprenderer: null
+Worker: bitmaprenderer after 2d: null
+Worker: transfer of a canvas with a context: InvalidStateError
+Worker: blank: 4x3 0,0,0,0
+Worker: blank convertToBlob: 4x3 0,0,0,0
+Worker: blank transferToImageBitmap: 4x3 0,0,0,0
+Worker: bitmap after the transfer: 0x0
+Worker: transfer of a detached bitmap: InvalidStateError
+Worker: dimensions of the canvas: 4x3
+Worker: drawImage: 0,255,0,255 then 0,0,0,0
+Worker: createImageBitmap: 2x5 0,255,0,255
+Worker: convertToBlob: image/png 2x5 0,255,0,255
+Worker: the bitmap survives a resize: 7x3, 2x5 0,255,0,255
+Worker: transferToImageBitmap: 2x5 0,255,0,255
+Worker: second transferToImageBitmap: 2x5 0,0,0,0
+Worker: next bitmap: 3x3 0,0,255,255
+Worker: null: 7x3 0,0,0,0
+Worker: a blank bitmap is resized: 7x6 0,0,0,0
+Worker: drawImage with a zero dimension: InvalidStateError
+Worker: convertToBlob with a zero dimension: IndexSizeError
