@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<link rel="match" href="../../expected/svg/green-square-100-ref.html" />
+<svg width="100" height="100">
+    <defs>
+        <filter id="invalid" filterUnits="userSpaceOnUse" x="0" y="0" width="100" height="100">
+            <feMorphology operator="unknown" radius="5" />
+        </filter>
+        <filter id="uppercase" filterUnits="userSpaceOnUse" x="0" y="0" width="100" height="100">
+            <feMorphology operator="DILATE" radius="5" />
+        </filter>
+        <filter id="empty" filterUnits="userSpaceOnUse" x="0" y="0" width="100" height="100">
+            <feMorphology operator="" radius="5" />
+        </filter>
+        <filter id="dilate" filterUnits="userSpaceOnUse" x="0" y="0" width="100" height="100" color-interpolation-filters="sRGB">
+            <feMorphology operator="dilate" radius="5" />
+        </filter>
+    </defs>
+    <rect width="100" height="100" fill="green" />
+    <g fill="red">
+        <rect x="10" y="20" width="6" height="60" filter="url(#invalid)" />
+        <rect x="30" y="20" width="6" height="60" filter="url(#uppercase)" />
+        <rect x="50" y="20" width="6" height="60" filter="url(#empty)" />
+        <rect x="67" y="20" width="16" height="60" />
+    </g>
+    <rect x="70" y="20" width="10" height="60" fill="green" filter="url(#dilate)" />
+</svg>
