@@ -3365,9 +3365,9 @@ fn result_of_empty_root(
     }
 }
 
-/// Lays out the absolutely positioned boxes whose containing block is the root of `body_run`, against the root's
-/// final sizes and box sides `root_in_own_frame`. Returns whether there were any.
-fn lay_out_abspos_contained_by_run_root(
+/// Lays out the absolutely positioned boxes whose containing block is the root of the fragments `body_run` builds,
+/// against the root's final sizes and box sides `root_in_own_frame`. Returns whether there were any.
+pub(super) fn lay_out_abspos_contained_by_run_root(
     body_run: &FormattingContextRun,
     root_in_own_frame: used_values::RootInputCells,
     own_frame: geometry::Frame,
