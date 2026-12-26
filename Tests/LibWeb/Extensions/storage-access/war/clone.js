@@ -74,9 +74,25 @@
         await local.remove(["label", "fake", "json", "card"]);
         lines.push(`remaining icon: ${await describe((await local.get()).__proto__)}`);
         let removed;
-        local.onChanged.addListener(items => (removed = items.__proto__.oldValue));
+        local.onChanged.addListener(items => {
+            if (Object.hasOwn(items, "__proto__")) removed = items.__proto__.oldValue;
+        });
         await local.clear();
         lines.push(`removed icon: ${await describe(removed)}, ${await local.getBytesInUse()} bytes left`);
+
+        // A write of undefined replaces a value. JSON alone won't tell a missing key from an undefined one.
+        const describeKey = items => (Object.hasOwn(items, "key") ? String(items.key) : "absent");
+        for (const name of ["local", "sync", "session"]) {
+            const area = browser.storage[name];
+            const missing = await area.get({ key: undefined });
+            await area.set({ key: "old" });
+            await area.set({ key: undefined });
+            const values = [missing, await area.get(), await area.get("key"), await area.get({ key: "fallback" })];
+            lines.push(
+                `${name} undefined: ${(await area.getKeys()).includes("key")}, ${values.map(describeKey).join(", ")}`
+            );
+            await area.remove("key");
+        }
     }
     parent.postMessage(lines, "*");
 })().catch(error => parent.postMessage([String(error)], "*"));

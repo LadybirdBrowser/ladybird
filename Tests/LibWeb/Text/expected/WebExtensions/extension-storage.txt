@@ -1,5 +1,5 @@
-onChanged in local: {"a":{"newValue":1},"b":{"newValue":{"c":[true,null]}}}
-local.onChanged: {"a":{"newValue":1},"b":{"newValue":{"c":[true,null]}}}
+onChanged in local: {"a":{"newValue":1},"b":{"newValue":{"c":[true,null]}},"u":{}}
+local.onChanged: {"a":{"newValue":1},"b":{"newValue":{"c":[true,null]}},"u":{}}
 set: undefined
 set without a change: undefined
 get(): {"a":1,"b":{"c":[true,null]}}
@@ -14,7 +14,7 @@ getBytesInUse with [object Object]: TypeError
 remove with null: TypeError
 remove with mixed keys: TypeError
 getBytesInUse("a"): 39
-getKeys(): ["a","b"]
+getKeys(): ["a","b","u"]
 session getKeys(): []
 onChanged in local: {"a":{"oldValue":1}}
 local.onChanged: {"a":{"oldValue":1}}
@@ -30,9 +30,9 @@ onChanged in session: {"s":{"newValue":"session"}}
 session set: undefined
 local after the other areas: {"b":{"c":[true,null]}}
 chrome callback: {"b":{"c":[true,null]}}, lastError: undefined
-onChanged in local: {"b":{"oldValue":{"c":[true,null]}}}
-local.onChanged: {"b":{"oldValue":{"c":[true,null]}}}
+onChanged in local: {"b":{"oldValue":{"c":[true,null]}},"u":{}}
+local.onChanged: {"b":{"oldValue":{"c":[true,null]}},"u":{}}
 remove the rest: undefined
 onChanged in sync: {"s":{"oldValue":"sync"}}
 onChanged in session: {"s":{"oldValue":"session"}}
-background page saw: ["local: a, b","local: a","sync: s","session: s","local: b","sync: s","session: s"]
+background page saw: ["local: a, b, u","local: a","sync: s","session: s","local: b, u","sync: s","session: s"]
