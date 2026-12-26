@@ -171,6 +171,10 @@ fn accessor_entry(cache: &PropertyLookupCache, object: Gc<Object>) -> Option<&Pr
     entries.iter().find(|entry| entry.shape.get() == Some(shape))
 }
 
+// NB: The interpreter pushes the frames of getters like those of calls without arguments, and has their length in
+//     call_length().
+const _: () = assert!(op::GetById::LENGTH as usize == core::mem::offset_of!(op::Call, arguments));
+
 #[inline(always)]
 pub fn get_by_id_cached_accessor(
     vm: &Vm,

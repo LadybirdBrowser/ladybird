@@ -3,8 +3,9 @@
 
 # Typed Flap bytecode semantics for the JavaScript interpreter.
 
+# NB: 7 is what a Call takes up before its arguments, which are a byte each, and what a GetById takes up. The assertion
+#     at get_by_id_cached_accessor() in the runtime checks that.
 inline fn call_length(count: u32) -> u32 {
-    # NB: 7 is what a Call takes up before its arguments, which are a byte each. Any call breaks if it goes out of date.
     let length: u32 = count + 7;
     length
 }
@@ -3008,6 +3009,26 @@ handler GetById(
         call_slow_path(get_by_id_cached_accessor);
     };
 
+    # Calls of getters that are ECMAScript functions run in an inline frame, like those of a Call without arguments.
+    let invoke_ecmascript_getter = |getter: FunctionObject, flags: u16, property_cache: PropertyLookupCache| @cold {
+        guard flags has OBJECT_FLAG_IS_ECMASCRIPT_FUNCTION_OBJECT else invoke_accessor_slow;
+        # The JIT learns the getter of an own property from the slow path.
+        if property_cache.prototype == 0 {
+            guard property_cache.getter == getter else invoke_accessor_slow;
+        }
+        let function: Object = alias(getter);
+        let ecmascript_getter: ECMAScriptFunctionObject = alias(getter);
+        let shared_data = ecmascript_getter.shared_data;
+        let metadata = shared_data.asm_call_metadata;
+        guard metadata has SHARED_FUNCTION_INSTANCE_DATA_ASM_CALL_METADATA_CAN_INLINE_CALL else invoke_accessor_slow;
+        guard metadata lacks SHARED_FUNCTION_INSTANCE_DATA_ASM_CALL_METADATA_FUNCTION_ENVIRONMENT_NEEDED else invoke_accessor_slow;
+        let getter_realm = function.shape.realm;
+        let realm_vm = current_vm();
+        guard getter_realm == realm_vm.current_realm else invoke_accessor_slow;
+        let no_arguments: Sequence<u8> = alias(pb);
+        enter_ecmascript_function_call(function, shared_data.executable, metadata, dst, base, 0, no_arguments, invoke_accessor_slow);
+    };
+
     let invoke_accessor = |accessor_value: Value, receiver_object: Object, property_cache: PropertyLookupCache| @cold {
         let accessor: Accessor = unbox_object(accessor_value);
         let getter = accessor.getter;
@@ -3021,7 +3042,7 @@ handler GetById(
         };
         let function: Object = alias(getter);
         let flags = function.flags;
-        guard flags has OBJECT_FLAG_IS_RAW_NATIVE_FUNCTION else invoke_accessor_slow;
+        guard flags has OBJECT_FLAG_IS_RAW_NATIVE_FUNCTION else invoke_ecmascript_getter(getter, flags, property_cache);
 
         if flags has OBJECT_FLAG_IS_DIRECT_GETTER_FUNCTION {
             # The JIT learns the getter of an own property from the slow path.
@@ -3786,13 +3807,12 @@ inline fn enter_ecmascript_function_call(
     metadata: u64,
     dst: out Operand,
     this_value: in Operand,
-    argument_count: u8,
+    actual_argument_count: u32,
     argument_operand_indices: Sequence<u8>,
     slow: Label
 ) {
     let ecmascript_function: ECMAScriptFunctionObject = alias(function);
     # NB: This form keeps the extra arguments case on the fallthrough path.
-    let actual_argument_count = call_argument_count(argument_count);
     let mut formal_count: u32 = u32(metadata);
     if actual_argument_count > formal_count {
         formal_count = actual_argument_count;
@@ -4055,7 +4075,8 @@ handler Call(
     };
     let enter_function = |js_callee: Object, executable: Executable, call_metadata: u64| {
         let argument_operand_indices = &arguments;
-        enter_ecmascript_function_call(js_callee, executable, call_metadata, dst, this_value, argument_count, argument_operand_indices, slow);
+        let actual_argument_count = call_argument_count(argument_count);
+        enter_ecmascript_function_call(js_callee, executable, call_metadata, dst, this_value, actual_argument_count, argument_operand_indices, slow);
     };
     let callee_value = load(callee);
     let mut use_cache: i32 = 0;
