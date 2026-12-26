@@ -1,5 +1,5 @@
 diff --git a/include/curl/curlver.h b/include/curl/curlver.h
-index f233afb..06024dc 100644
+index 8d96f10..c915265 100644
 --- a/include/curl/curlver.h
 +++ b/include/curl/curlver.h
 @@ -57,6 +57,9 @@
@@ -12,48 +12,284 @@ index f233afb..06024dc 100644
  #define LIBCURL_VERSION_NUM 0x081800
  
  /*
+diff --git a/lib/conncache.c b/lib/conncache.c
+index 520b47b..ea2a5b4 100644
+--- a/lib/conncache.c
++++ b/lib/conncache.c
+@@ -30,6 +30,7 @@
+ #include "progress.h"
+ #include "multiif.h"
+ #include "curl_trc.h"
++#include "connect.h"
+ #include "cshutdn.h"
+ #include "conncache.h"
+ #include "curl_share.h"
+@@ -590,6 +591,7 @@ CURLcode Curl_cpool_add(struct Curl_easy *data,
+   switch(cpool_check_limits(data, max_total, conn, max_host, bundle, pnow)) {
+   case CPOOL_LIMIT_DEST:
+     infof(data, "No more connections allowed to host");
++    Curl_peer_link(&data->state.awaited_dest, Curl_conn_get_destination(conn));
+     result = CURLE_NO_CONNECTION_AVAILABLE;
+     goto out;
+   case CPOOL_LIMIT_TOTAL:
+diff --git a/lib/cshutdn.c b/lib/cshutdn.c
+index 0a78f0f..4ca2e7a 100644
+--- a/lib/cshutdn.c
++++ b/lib/cshutdn.c
+@@ -222,6 +222,9 @@ void Curl_cshutdn_terminate(struct Curl_easy *admin,
+                             bool do_shutdown)
+ {
+   bool done;
++  /* Other connections leave the pool when a transfer ends, which offers their
++     place to a pending one, or they were idle and in nobody's way. */
++  bool frees_place = (bool)conn->bits.connect_only;
+ 
+   /* there must be a connection to close */
+   DEBUGASSERT(conn);
+@@ -249,7 +252,7 @@ void Curl_cshutdn_terminate(struct Curl_easy *admin,
+     Curl_multi_ev_conn_done(admin->multi, admin, conn);
+   Curl_conn_free(admin, conn);
+ 
+-  if(admin->multi) {
++  if(admin->multi && frees_place) {
+     CURL_TRC_M(admin, "[SHUTDOWN] trigger multi connchanged");
+     Curl_multi_connchanged(admin->multi);
+   }
 diff --git a/lib/multi.c b/lib/multi.c
-index aa6d6bb..d8fc4d6 100644
+index aa6d6bb..a297d3e 100644
 --- a/lib/multi.c
 +++ b/lib/multi.c
-@@ -2574,8 +2574,9 @@ static CURLMcode multistate_connecting(struct Curl_easy *data,
+@@ -79,7 +79,14 @@ static CURLMcode add_next_timeout(const struct curltime *pnow,
+ static void multi_timeout(struct Curl_multi *multi,
+                           timediff_t *pexire_offset_us,
+                           int *timeout_ms);
++static bool multi_ischanged(struct Curl_multi *multi, bool clear);
+ static void multi_schedule_pending(struct Curl_multi *multi);
++static void multi_schedule_pending_for(struct Curl_multi *multi,
++                                       struct Curl_peer *dest,
++                                       bool can_multiplex);
++static void multi_offer_place(struct Curl_multi *multi,
++                              struct Curl_peer *dest, bool is_stream,
++                              bool skip_pipewait, uint32_t after_mid);
+ static void multi_xfer_bufs_free(struct Curl_multi *multi);
+ #ifdef DEBUGBUILD
+ static void multi_xfer_tbl_dump(struct Curl_multi *multi);
+@@ -744,19 +751,34 @@ static CURLcode multi_done(struct Curl_easy *data,
+   if(conn) {
+     /* Detach connection and decide what to do with it. */
+     struct multi_done_ctx mdctx;
++    struct Curl_peer *dest = NULL;
++    bool is_unknown = !conn->httpversion_seen;
++    bool is_stream, is_usable;
++
++    Curl_peer_link(&dest, Curl_conn_get_destination(conn));
+ 
+     /* Inform connection filters that this transfer is done and they
+      * need to give up any references to `data`. */
+     Curl_conn_ev_data_done(data, premature);
+     Curl_detach_connection(data);
++    is_stream = CONN_INUSE(conn);
++    is_usable = !is_stream ||
++      (!conn->bits.close && (conn->attached_xfers <
++                             Curl_conn_get_max_concurrent(data, conn)));
+     Curl_dnscache_prune(data, pnow);
+ 
+     memset(&mdctx, 0, sizeof(mdctx));
+     mdctx.premature = premature;
+     Curl_cpool_return(data, conn, multi_done_locked, &mdctx, pnow);
+ 
+-    if(data->multi)
+-      multi_schedule_pending(data->multi);
++    if(data->multi) {
++      /* Transfers may still wait to learn if the connection can multiplex. */
++      if(is_unknown)
++        multi_schedule_pending_for(data->multi, dest, FALSE);
++      if(is_usable)
++        multi_offer_place(data->multi, dest, is_stream, FALSE, 0);
++    }
++    Curl_peer_unlink(&dest);
+   }
+ 
+   /* flush the netrc cache */
+@@ -873,8 +895,18 @@ CURLMcode Curl_multi_remove_handle(struct Curl_multi *multi,
+   data->mid = UINT32_MAX;
+   data->master_mid = UINT32_MAX;
+ 
+-  /* A pending transfer *might* be able to run now. */
+-  multi_schedule_pending(multi);
++  /* Another pending transfer may use the place that this one was offered, or
++     that it left alone to wait for a connection that can multiplex. */
++  if(data->state.offered_dest)
++    multi_offer_place(multi, data->state.offered_dest,
++                      (bool)data->state.offered_stream, FALSE, 0);
++  else if(data->state.awaits_multiplex)
++    multi_offer_place(multi, data->state.awaited_dest, FALSE, FALSE, 0);
++  data->state.awaits_multiplex = FALSE;
++  Curl_peer_unlink(&data->state.offered_dest);
++  Curl_peer_unlink(&data->state.awaited_dest);
++  if(multi_ischanged(multi, TRUE))
++    multi_schedule_pending(multi);
+   mresult = Curl_update_timer(multi);
+   if(mresult)
+     return mresult;
+@@ -2374,7 +2406,25 @@ static CURLMcode multistate_connect(struct Curl_multi *multi,
+      be entered from SETUP and from PENDING. */
+   bool connected;
+   CURLMcode mresult = CURLM_OK;
+-  CURLcode result = Curl_connect(data, &connected);
++  CURLcode result;
++  struct Curl_peer *offered_dest = data->state.offered_dest;
++  bool offered_stream = (bool)data->state.offered_stream;
++
++  data->state.offered_dest = NULL;
++  Curl_peer_unlink(&data->state.awaited_dest);
++  data->state.awaits_multiplex = FALSE;
++  result = Curl_connect(data, &connected);
++  if(result && offered_dest) {
++    /* The transfer did not use the place it was offered. Offer it to the next
++       one, unless it is gone because yet another transfer took it. */
++    bool is_gone = !offered_stream && !data->state.awaits_multiplex &&
++      data->state.awaited_dest &&
++      Curl_peer_same_destination(data->state.awaited_dest, offered_dest);
++    if(!is_gone)
++      multi_offer_place(multi, offered_dest, offered_stream,
++                        (bool)data->state.awaits_multiplex, data->mid);
++  }
++  Curl_peer_unlink(&offered_dest);
+   if(result == CURLE_NO_CONNECTION_AVAILABLE) {
+     /* There was no connection available. We will go to the pending state and
+        wait for an available connection. */
+@@ -2386,8 +2436,6 @@ static CURLMcode multistate_connect(struct Curl_multi *multi,
+     *resultp = CURLE_OK;
+     return mresult;
+   }
+-  else
+-    multi_schedule_pending(data->multi);
+ 
+   if(!result) {
+     /* after the connect has been sent off, go WAITCONNECT unless the
+@@ -2427,20 +2475,25 @@ static CURLcode is_finished(struct Curl_multi *multi,
+       /* No attempt to disconnect connections must be made before this -
+          connection detach and termination happens only here */
+ 
+-      /* Check if we can move pending requests to send pipe */
+-      multi_schedule_pending(multi); /* connection */
+-
+       if(data->conn) {
+         if(stream_error) {
+           /* Do not attempt to send data over a connection that timed out */
+           bool dead_connection = result == CURLE_OPERATION_TIMEDOUT;
+           struct connectdata *conn = data->conn;
++          struct Curl_peer *dest = NULL;
++          bool is_unknown = !conn->httpversion_seen;
++
++          Curl_peer_link(&dest, Curl_conn_get_destination(conn));
+ 
+           /* This is where we make sure that the conn pointer is reset.
+              We do not have to do this in every case block above where a
+              failure is detected */
+           Curl_detach_connection(data);
+           Curl_conn_close(data, conn, dead_connection);
++          if(is_unknown)
++            multi_schedule_pending_for(multi, dest, FALSE);
++          multi_offer_place(multi, dest, FALSE, FALSE, 0);
++          Curl_peer_unlink(&dest);
+         }
+       }
+       else if(data->mstate == MSTATE_CONNECT) {
+@@ -2574,9 +2627,12 @@ static CURLMcode multistate_connecting(struct Curl_easy *data,
    if(!Curl_xfer_recv_is_paused(data)) {
      *result = Curl_conn_connect(data, FALSE, &connected);
      if(connected && !*result) {
 -      if(!data->conn->bits.reuse && Curl_conn_is_multiplex(data->conn)) {
 -        /* new connection, can multiplex, wake pending handles */
+-        multi_schedule_pending(data->multi);
 +      if(!data->conn->bits.reuse) {
 +        /* new connection, wake pending handles: they can multiplex over it,
 +           or they stop waiting for it now that it is known that they cannot */
-         multi_schedule_pending(data->multi);
++        multi_schedule_pending_for(data->multi,
++                                   Curl_conn_get_destination(data->conn),
++                                   Curl_conn_is_multiplex(data->conn));
        }
        multistate(data, MSTATE_PROTOCONNECT);
-@@ -3965,51 +3966,26 @@ static void move_pending_to_connect(struct Curl_multi *multi,
+       return CURLM_CALL_MULTI_PERFORM;
+@@ -2710,7 +2766,7 @@ static CURLMcode multistate_did(struct Curl_multi *multi,
+                                 struct Curl_easy *data)
+ {
+   DEBUGASSERT(data->conn);
+-  if(data->conn->bits.multiplex)
++  if(data->conn->bits.multiplex && !data->conn->bits.reuse)
+     /* Check if we can move pending requests to send pipe */
+     multi_schedule_pending(multi); /* multiplexed */
+ 
+@@ -2925,7 +2981,8 @@ static CURLMcode multi_runsingle(struct Curl_multi *multi,
+       goto out;
+     }
+ 
+-    if(data->mstate >= MSTATE_CONNECT &&
++    if(!result && /* a failed transfer has no connection to time out */
++       data->mstate >= MSTATE_CONNECT &&
+        data->mstate < MSTATE_COMPLETED &&
+        (Curl_is_connecting(data) ||
+         (data->conn && data->conn->connect_start_ms >= 0)) &&
+@@ -3965,51 +4022,72 @@ static void move_pending_to_connect(struct Curl_multi *multi,
    Curl_multi_mark_dirty(data); /* make it run */
  }
  
 -/* multi_schedule_pending() moves a handle from PENDING back into the process
 -   list and change state to CONNECT.
--
++/* TRUE if a PENDING transfer may proceed because of a connection to `dest`,
++   which can be any connection when their total number is limited. */
++static bool multi_awaits(const struct Curl_easy *data, struct Curl_peer *dest)
++{
++  return data->multi->max_total_connections || !data->state.awaited_dest ||
++         Curl_peer_same_destination(data->state.awaited_dest, dest);
++}
+ 
 -   We do not move all transfers because that can be a significant amount.
 -   Since this is tried every now and then doing too many too often becomes a
 -   performance problem.
-+/* multi_schedule_pending() moves all handles from PENDING back into the
-+   process list and changes their state to CONNECT.
++/* Moves the first PENDING transfer after `after_mid` that waits for `dest` to
++   CONNECT. Only one can use the place that a transfer leaves, be it a
++   connection or a stream. Moving all of them would make each transfer that
++   ends as expensive as the queue is long. It offers the place to the next one
++   if it cannot use it, since the transfers may need different connections. If
++   it rather waits to learn if a connection can multiplex, so do the others
++   with CURLOPT_PIPEWAIT, which `skip_pipewait` leaves out. */
++static void multi_offer_place(struct Curl_multi *multi,
++                              struct Curl_peer *dest, bool is_stream,
++                              bool skip_pipewait, uint32_t after_mid)
++{
++  uint32_t mid = after_mid;
  
 -   When there is a change for connection limits like max host connections etc,
 -   this likely only allows one new transfer. When there is a pipewait change,
 -   it can potentially allow hundreds of new transfers.
--
++  /* `mid` 0 is the admin handle and never PENDING */
++  while(Curl_uint32_bset_next(&multi->pending, mid, &mid)) {
++    struct Curl_easy *data = Curl_multi_get_easy(multi, mid);
++    if(data && multi_awaits(data, dest) &&
++       !(skip_pipewait && data->set.pipewait)) {
++      Curl_peer_link(&data->state.offered_dest, dest);
++      data->state.offered_stream = is_stream;
++      move_pending_to_connect(multi, data);
++      return;
++    }
++  }
++}
+ 
 -   We could consider an improvement where we store the queue reason and allow
 -   more pipewait rechecks than others. */
-+   Moving a single handle is not enough. The handles wait for different
-+   connections, so that handle can go right back to PENDING, while another one
-+   that could proceed stays there with nothing left to wake it. */
- static void multi_schedule_pending(struct Curl_multi *multi)
+-static void multi_schedule_pending(struct Curl_multi *multi)
++/* Moves the PENDING transfers that waited to learn if a connection to `dest`
++   can multiplex to CONNECT, or all that wait for `dest` when it can. */
++static void multi_schedule_pending_for(struct Curl_multi *multi,
++                                       struct Curl_peer *dest,
++                                       bool can_multiplex)
  {
 -  uint32_t mid = multi->last_pending_mid;
--
++  uint32_t mid = 0;
+ 
 -  if(mid) {
 -    while(Curl_uint32_bset_next(&multi->pending, mid, &mid)) {
 -      struct Curl_easy *data = Curl_multi_get_easy(multi, mid);
@@ -69,7 +305,18 @@ index aa6d6bb..d8fc4d6 100644
 -    /* found no pending transfers with `mid` larger than `last_pending_mid`.
 -     * Start at the beginning of the pending set again. */
 -    multi->last_pending_mid = 0;
--  }
++  while(Curl_uint32_bset_next(&multi->pending, mid, &mid)) {
++    struct Curl_easy *data = Curl_multi_get_easy(multi, mid);
++    if(data && (can_multiplex || data->state.awaits_multiplex) &&
++       multi_awaits(data, dest))
++      move_pending_to_connect(multi, data);
+   }
++}
++
++/* multi_schedule_pending() moves all handles from PENDING back into the
++   process list and changes their state to CONNECT. */
++static void multi_schedule_pending(struct Curl_multi *multi)
++{
 +  uint32_t mid;
  
    if(Curl_uint32_bset_first(&multi->pending, &mid)) {
@@ -103,3 +350,51 @@ index 6a0bf51..44c2f73 100644
    uint32_t last_resolv_id; /* id of the last DNS resolve operation */
    BIT(ipv6_works);
    BIT(multiplexing);           /* multiplexing wanted */
+diff --git a/lib/url.c b/lib/url.c
+index 699bd5c..f784143 100644
+--- a/lib/url.c
++++ b/lib/url.c
+@@ -268,6 +268,8 @@ CURLcode Curl_close(struct Curl_easy **datap)
+ 
+   /* Close down all open SSL info and sessions */
+   Curl_ssl_close_all(data);
++  Curl_peer_unlink(&data->state.awaited_dest);
++  Curl_peer_unlink(&data->state.offered_dest);
+   Curl_peer_unlink(&data->state.origin);
+   Curl_peer_unlink(&data->state.initial_origin);
+ #ifndef CURL_DISABLE_RTSP
+@@ -2354,6 +2356,9 @@ static CURLcode url_find_or_create_conn(struct Curl_easy *data,
+       /* There is a connection that *might* become usable for multiplexing
+          "soon", and we wait for that */
+       infof(data, "Waiting on connection to negotiate possible multiplexing.");
++      Curl_peer_link(&data->state.awaited_dest,
++                     Curl_conn_get_destination(needle));
++      data->state.awaits_multiplex = TRUE;
+       result = CURLE_NO_CONNECTION_AVAILABLE;
+       goto out;
+     }
+diff --git a/lib/urldata.h b/lib/urldata.h
+index fdebd3c..caaa1bd 100644
+--- a/lib/urldata.h
++++ b/lib/urldata.h
+@@ -592,6 +592,10 @@ struct UrlState {
+ 
+   curl_off_t last_conn_id; /* The last assigned connection or -1 */
+   uint32_t last_cpid; /* last connection pool id used */
++  struct Curl_peer *awaited_dest; /* when PENDING, the destination that needs
++                                     to have a connection, NULL for any */
++  struct Curl_peer *offered_dest; /* the destination that this transfer was
++                                     offered a place at */
+ 
+ #if defined(USE_HTTP2) || defined(USE_HTTP3)
+   int weight; /* shallow copy of data->set */
+@@ -602,6 +606,9 @@ struct UrlState {
+   uint8_t httpreq; /* Curl_HttpReq; what kind of HTTP request (if any)
+                             is this */
+ 
++  BIT(awaits_multiplex); /* when PENDING, waits to learn if a connection can
++                            multiplex and not for a place */
++  BIT(offered_stream); /* the offered place is on a connection in use */
+   BIT(really_alive); /* transfer is really alive in multi, passed INIT */
+   BIT(this_is_a_follow); /* this is a followed Location: request */
+   BIT(errorbuf); /* Set to TRUE if the error buffer is already filled in.
