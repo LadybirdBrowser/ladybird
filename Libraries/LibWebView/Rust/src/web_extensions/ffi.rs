@@ -1973,8 +1973,13 @@ pub unsafe extern "C" fn web_extensions_extension_downloads_request(
             Ok(downloads::Outcome::Result(value)) => (FfiDownloadsAnswerKind::Result, value.to_string(), false),
             Ok(downloads::Outcome::Start(request)) => (
                 FfiDownloadsAnswerKind::Start,
-                serde_json::json!({ "url": request.url, "filename": request.filename, "incognito": request.incognito })
-                    .to_string(),
+                serde_json::json!({
+                    "url": request.url,
+                    "filename": request.filename,
+                    "incognito": request.incognito,
+                    "allowHttpErrors": request.allow_http_errors,
+                })
+                .to_string(),
                 request.save_as,
             ),
             Ok(downloads::Outcome::Pause(id)) => (FfiDownloadsAnswerKind::Pause, id.to_string(), false),

@@ -33,6 +33,26 @@
 
 namespace WebView::ExtensionDownloads {
 
+// https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/downloads/InterruptReason
+static StringView interruption_reason(FileDownloader::Download const& download)
+{
+    if (!download.http_error_status.has_value())
+        return download.url.scheme().is_one_of("http"sv, "https"sv) ? "NETWORK_FAILED"sv : "FILE_FAILED"sv;
+    switch (*download.http_error_status) {
+    case 204:
+    case 205:
+    case 404:
+        return "SERVER_BAD_CONTENT"sv;
+    case 402:
+    case 407:
+        return "SERVER_UNAUTHORIZED"sv;
+    case 403:
+        return "SERVER_FORBIDDEN"sv;
+    default:
+        return "SERVER_FAILED"sv;
+    }
+}
+
 // Tells the extensions of the downloads they started, as the file downloader tells of them.
 class Observer final : public FileDownloaderObserver {
 public:
@@ -72,7 +92,7 @@ public:
             break;
         case FileDownloader::DownloadStatus::Failed:
             state = Extension::DownloadState::Interrupted;
-            error = download.url.scheme().is_one_of("http"sv, "https"sv) ? "NETWORK_FAILED"sv : "FILE_FAILED"sv;
+            error = interruption_reason(download);
             break;
         }
         auto delta = extension->download_changed(download.id, state, error, download.destination.string(), download.mime_type, download.downloaded_size, download.total_size);
@@ -111,7 +131,7 @@ static bool file_exists(StringView path)
 }
 
 // The call gets its ID before the file downloader reports progress.
-static void start(WebContentPage& page, Extension const& extension, ExtensionAPIReply const& reply, URL::URL const& url, LexicalPath const& path, FileDownloader::MayReplaceDestination may_replace_destination, BrowsingSession& session)
+static void start(WebContentPage& page, Extension const& extension, ExtensionAPIReply const& reply, URL::URL const& url, LexicalPath const& path, FileDownloader::MayReplaceDestination may_replace_destination, FileDownloader::HTTPResponsePolicy response_policy, BrowsingSession& session)
 {
     // NB: Rust allowed a private download only for an extension that runs in private windows, and the session that it
     //     goes to must still be there.
@@ -158,7 +178,7 @@ static void start(WebContentPage& page, Extension const& extension, ExtensionAPI
 
     auto id = bytes.has_value()
         ? file_downloader.start_download(session, url, path, bytes->size(), may_replace_destination)
-        : file_downloader.download_file(session, url, path, may_replace_destination);
+        : file_downloader.download_file(session, url, path, may_replace_destination, response_policy);
     auto download = file_downloader.download(id);
     if (!download.has_value()) {
         respond_error("The download could not be started"sv);
@@ -244,6 +264,9 @@ void handle_request(WebContentPage& page, Extension const& extension, ExtensionA
     }
 
     auto request = MUST(JsonValue::from_string(answer.value)).as_object();
+    auto response_policy = request.get_bool("allowHttpErrors"sv).value_or(false)
+        ? FileDownloader::HTTPResponsePolicy::AllowErrors
+        : FileDownloader::HTTPResponsePolicy::RequireContent;
     auto is_private = request.get_bool("incognito"sv).value_or(false) ? IsPrivate::Yes : IsPrivate::No;
     auto url = URL::Parser::basic_parse(request.get_string("url"sv).value_or({}));
     if (!url.has_value()) {
@@ -278,7 +301,7 @@ void handle_request(WebContentPage& page, Extension const& extension, ExtensionA
         };
         auto save = adopt_ref(*new SaveAs(move(reply)));
         auto promise = Application::the().path_for_downloaded_file(file_name);
-        promise->when_resolved([save, page = NonnullRefPtr { page }, extension = NonnullRefPtr { extension }, url = *url, weak_session = session->make_weak_ptr()](LexicalPath const& path) {
+        promise->when_resolved([save, page = NonnullRefPtr { page }, extension = NonnullRefPtr { extension }, url = *url, response_policy, weak_session = session->make_weak_ptr()](LexicalPath const& path) {
             if (!extension->is_loaded()) {
                 save->reply("The extension is not loaded"_string, {});
                 return;
@@ -296,7 +319,7 @@ void handle_request(WebContentPage& page, Extension const& extension, ExtensionA
             }
             // A file at a path the user chose was there when the user chose to replace it.
             auto may_replace_destination = FileSystem::exists(path.string()) ? FileDownloader::MayReplaceDestination::Yes : FileDownloader::MayReplaceDestination::No;
-            start(*page, *extension, save->reply, url, path, may_replace_destination, *session);
+            start(*page, *extension, save->reply, url, path, may_replace_destination, response_policy, *session);
         });
         promise->when_rejected([save, extension = NonnullRefPtr { extension }](Error const&) {
             if (extension->is_loaded())
@@ -311,7 +334,7 @@ void handle_request(WebContentPage& page, Extension const& extension, ExtensionA
         respond_error("The downloads directory is not available"_string);
         return;
     }
-    start(page, extension, reply, *url, path.release_value(), FileDownloader::MayReplaceDestination::No, *session);
+    start(page, extension, reply, *url, path.release_value(), FileDownloader::MayReplaceDestination::No, response_policy, *session);
 }
 
 void private_session_did_end(u64 private_session_id)

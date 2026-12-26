@@ -19,8 +19,8 @@ use liburl_rust::RustUrl;
 
 use super::record::Record;
 use super::{
-    Action, Download, DownloadCredentials, DownloadId, DownloadOptions, DownloadSameSiteContext, DownloadStatus,
-    Downloads, Host, NewDownload, RequestId, Session, WakeId,
+    Action, Download, DownloadCredentials, DownloadId, DownloadOptions, DownloadResponsePolicy,
+    DownloadSameSiteContext, DownloadStatus, Downloads, Host, NewDownload, RequestId, Session, WakeId,
 };
 use crate::ffi_bytes::{FfiBytes, OnBytes};
 use crate::rust_panic::abort_on_panic;
@@ -106,6 +106,7 @@ pub struct FfiDownload<'a> {
     /// Null if there is none.
     pub error: FfiBytes,
     pub is_detached: bool,
+    pub http_error_status: Option<&'a u32>,
     pub can_resume: bool,
     pub can_retry: bool,
     pub bytes_per_second: Option<&'a u64>,
@@ -128,6 +129,7 @@ impl<'a> From<&'a Download> for FfiDownload<'a> {
             total_size: download.total_size.as_ref(),
             error: optional_text(download.error.as_deref()),
             is_detached: download.is_detached,
+            http_error_status: download.http_error_status.as_ref(),
             can_resume: download.can_resume,
             can_retry: download.can_retry,
             bytes_per_second: download.bytes_per_second.as_ref(),
@@ -326,6 +328,7 @@ pub struct FfiNewDownload<'a> {
     pub total_size: Option<&'a u64>,
     pub may_replace_destination: bool,
     pub can_issue_own_requests: bool,
+    pub response_policy: DownloadResponsePolicy,
     pub can_restart_from_zero: bool,
     pub same_site_context: DownloadSameSiteContext,
     pub retry_credentials: Option<&'a DownloadCredentials>,
@@ -352,6 +355,7 @@ pub unsafe extern "C" fn webview_downloads_add(downloads: &FfiDownloads, downloa
             total_size: download.total_size.copied(),
             may_replace_destination: download.may_replace_destination,
             can_issue_own_requests: download.can_issue_own_requests,
+            response_policy: download.response_policy,
             can_restart_from_zero: download.can_restart_from_zero,
             same_site_context: download.same_site_context,
             retry_credentials: download.retry_credentials.copied(),

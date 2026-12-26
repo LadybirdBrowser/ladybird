@@ -51,6 +51,8 @@ pub struct DownloadRequest {
     pub filename: Option<String>,
     /// Whether the user picks where the file goes.
     pub save_as: bool,
+    /// Whether to save the body even for an HTTP error.
+    pub allow_http_errors: bool,
     /// Whether the download is one of the private session.
     pub incognito: bool,
 }
@@ -244,9 +246,7 @@ fn download_request(options: &Map<String, Value>, downloads: &ExtensionDownloads
     if optional_string(options, "body")?.is_some_and(|body| !body.is_empty()) {
         return Err("A download request body is not supported".to_owned());
     }
-    if optional_bool(options, "allowHttpErrors")? == Some(true) {
-        return Err("allowHttpErrors is not supported".to_owned());
-    }
+    let allow_http_errors = optional_bool(options, "allowHttpErrors")?.unwrap_or(false);
     if downloads.active_count() >= MAX_ACTIVE_DOWNLOADS {
         return Err("Too many downloads are in progress".to_owned());
     }
@@ -258,6 +258,7 @@ fn download_request(options: &Map<String, Value>, downloads: &ExtensionDownloads
         url: url.to_owned(),
         filename,
         save_as,
+        allow_http_errors,
         incognito,
     })
 }
@@ -962,6 +963,7 @@ mod tests {
                 url: "blob:moz-extension://x/y".to_owned(),
                 filename: Some("b.html".to_owned()),
                 save_as: true,
+                allow_http_errors: false,
                 incognito: false,
             }))
         );
