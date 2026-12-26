@@ -562,6 +562,7 @@ public:
     static Optional<String> history_visited_event(StringView page_json);
     // The arguments of history.onVisitRemoved for the URLs, a JSON array, or for all history.
     static String history_visit_removed_event(bool all_history, StringView urls_json);
+    static void for_each_bookmark_event(StringView change_json, Function<void(StringView name, String const& arguments)> const&);
     // The error of a call of the function of the bookmarks API with the arguments, if it has one before the bookmarks
     // are read.
     Optional<String> bookmarks_check(StringView function_name, StringView arguments_json) const;
