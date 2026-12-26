@@ -63,7 +63,7 @@ public:
     virtual Optional<URL::URL> active_document_url() const override { return m_replicated_state.active_document_url; }
     virtual Optional<URL::Origin> active_document_origin() const override { return m_replicated_state.active_document_origin; }
     SandboxingFlagSet active_document_sandboxing_flag_set() const { return m_replicated_state.active_document_sandboxing_flag_set; }
-    virtual bool active_document_is_fully_active() const override { return m_replicated_state.active_document_is_fully_active; }
+    bool active_document_is_fully_active() const { return m_replicated_state.active_document_is_fully_active; }
     virtual bool active_window_has_sticky_activation() const override { return m_replicated_state.active_window_has_sticky_activation; }
     virtual bool active_document_is_completely_loaded() const override { return m_replicated_state.active_document_is_completely_loaded; }
     virtual bool active_document_is(DOM::Document const&) const override { return false; }
@@ -73,7 +73,7 @@ public:
     virtual OpenerPolicy const& active_document_opener_policy() const override { return m_replicated_state.opener_policy; }
     virtual bool active_browsing_context_is_auxiliary() const override { return m_replicated_state.active_browsing_context_is_auxiliary; }
     GC::Ptr<WindowProxy> active_browsing_context_opener_window_proxy() const;
-    virtual GC::Ptr<Navigable> active_browsing_context_opener_navigable() const override;
+    GC::Ptr<Navigable> active_browsing_context_opener_navigable() const;
     GC::Ptr<Navigable> active_browsing_context_one_permitted_sandboxed_navigator() const;
     virtual ReplicatedContainerState container_state() const override;
 

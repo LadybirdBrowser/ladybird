@@ -653,6 +653,10 @@ pub struct ElementStepHooks {
     pub create_a_new_browsing_context_and_document: extern "C" fn(embedder: RawNodeRef) -> NonNull<NodeCell>,
     /// See [`inform_the_navigation_api_about_aborting_navigation`].
     pub inform_the_navigation_api_about_aborting_navigation: extern "C" fn(navigable: RawLocalNavigableRef),
+    /// See [`has_transient_activation`].
+    pub has_transient_activation: extern "C" fn(window: NonNull<c_void>) -> bool,
+    /// See [`consume_user_activation`].
+    pub consume_user_activation: extern "C" fn(window: NonNull<c_void>),
 }
 
 /// The registered table, which C++ sets once, before any node exists, and never changes after that.
@@ -950,6 +954,16 @@ pub(crate) fn inform_the_navigation_api_about_aborting_navigation(
     (hooks(main_thread)
         .element_steps
         .inform_the_navigation_api_about_aborting_navigation)(navigable);
+}
+
+/// https://html.spec.whatwg.org/multipage/interaction.html#transient-activation
+pub(crate) fn has_transient_activation(main_thread: &mut MainThread<'_>, window: NonNull<c_void>) -> bool {
+    (hooks(main_thread).element_steps.has_transient_activation)(window)
+}
+
+/// https://html.spec.whatwg.org/multipage/interaction.html#consume-user-activation
+pub(crate) fn consume_user_activation(main_thread: &mut MainThread<'_>, window: NonNull<c_void>) {
+    (hooks(main_thread).element_steps.consume_user_activation)(window);
 }
 
 /// Registers the DOM's callbacks.

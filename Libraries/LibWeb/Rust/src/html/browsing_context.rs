@@ -45,6 +45,13 @@ impl BrowsingContextMember {
         self.0.get().map(BrowsingContextRef)
     }
 
+    fn set(&self, browsing_context: Option<BrowsingContextRef>) {
+        match browsing_context {
+            Some(browsing_context) => self.0.set(browsing_context.0),
+            None => self.0.clear(),
+        }
+    }
+
     pub(crate) fn clear(&self) {
         self.0.clear();
     }
@@ -139,7 +146,7 @@ impl BrowsingContextRef {
     }
 
     /// https://html.spec.whatwg.org/multipage/document-sequences.html#opener-browsing-context
-    fn opener_navigable(self) -> Option<NavigableRef> {
+    pub(super) fn opener_navigable(self) -> Option<NavigableRef> {
         let window_proxy = self.core().opener_browsing_context_window_proxy.get()?;
         // SAFETY: The browsing context keeps the WindowProxy alive.
         let navigable: Option<NavigableRef> = unsafe { web_html_window_proxy_navigable(window_proxy) }.into();
@@ -171,6 +178,11 @@ impl BrowsingContextRef {
     }
 
     /// https://html.spec.whatwg.org/multipage/document-sequences.html#is-auxiliary
+    pub(super) fn is_auxiliary(self) -> bool {
+        self.core().is_auxiliary.get()
+    }
+
+    /// https://html.spec.whatwg.org/multipage/document-sequences.html#is-auxiliary
     pub fn set_is_auxiliary(self, is_auxiliary: bool) {
         self.core().is_auxiliary.set(is_auxiliary);
     }
@@ -178,6 +190,11 @@ impl BrowsingContextRef {
     /// https://html.spec.whatwg.org/multipage/browsers.html#popup-sandboxing-flag-set
     pub fn set_popup_sandboxing_flag_set(self, popup_sandboxing_flag_set: SandboxingFlagSet) {
         self.core().popup_sandboxing_flag_set.set(popup_sandboxing_flag_set);
+    }
+
+    /// https://html.spec.whatwg.org/multipage/browsers.html#one-permitted-sandboxed-navigator
+    pub(super) fn set_the_one_permitted_sandboxed_navigator(self, navigator: Option<BrowsingContextRef>) {
+        self.core().the_one_permitted_sandboxed_navigator.set(navigator);
     }
 
     /// The node navigable of the active document of the one permitted sandboxed navigator.

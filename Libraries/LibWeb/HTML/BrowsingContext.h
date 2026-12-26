@@ -58,7 +58,6 @@ public:
     void set_browsing_context_group_id(Optional<u64> id) { m_browsing_context_group_id = id; }
 
     // https://html.spec.whatwg.org/multipage/browsers.html#one-permitted-sandboxed-navigator
-    void set_the_one_permitted_sandboxed_navigator(GC::Ptr<BrowsingContext> browsing_context) { m_core.the_one_permitted_sandboxed_navigator = browsing_context; }
     Optional<CrossProcessId> one_permitted_sandboxed_navigator_navigable_id() const;
 
     bool has_navigable_been_destroyed() const;

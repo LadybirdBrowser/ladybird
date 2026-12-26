@@ -9,14 +9,18 @@
 #include <LibURL/URL.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/HTML/LocalNavigable.h>
+#include <LibWeb/HTML/LocalTraversableNavigable.h>
 #include <LibWeb/HTML/Navigable.h>
 #include <LibWeb/HTML/NavigableContainer.h>
 #include <LibWeb/HTML/PreparedNavigationDescriptor.h>
 #include <LibWeb/HTML/RemoteNavigable.h>
 #include <LibWeb/HTML/SourceSnapshotParams.h>
+#include <LibWeb/HTML/TokenizedFeatures.h>
 #include <LibWeb/HTML/UserNavigationInvolvement.h>
 #include <LibWeb/Page/Page.h>
 #include <LibWeb/WebIDL/DOMException.h>
+#include <LibWebCommon/HTML/ActivateTab.h>
+#include <LibWebCommon/HTML/WebViewHints.h>
 
 namespace Web::HTML {
 
@@ -311,10 +315,72 @@ void web_html_local_navigable_reload(HTML::LocalNavigable* navigable)
     navigable->reload();
 }
 
-HTML::Navigable* web_html_local_navigable_choose_a_navigable(HTML::LocalNavigable* navigable, size_t raw_name, bool no_opener, ActivateTab activate_tab)
+bool web_html_local_navigable_should_block_pop_ups(HTML::LocalNavigable* navigable)
 {
-    auto name = Utf16String::from_raw(raw_name);
-    return navigable->choose_a_navigable(name, no_opener ? HTML::TokenizedFeature::NoOpener::Yes : HTML::TokenizedFeature::NoOpener::No, static_cast<HTML::ActivateTab>(activate_tab)).navigable.ptr();
+    return navigable->page().should_block_pop_ups();
+}
+
+struct RequestedWebView {
+    AK_ALLOC_WITH_KMALLOC;
+
+public:
+    PageClient::NewWebViewResult new_web_view;
+    GC::Root<Page> page;
+};
+
+void* web_html_local_navigable_request_a_new_web_view(HTML::LocalNavigable* navigable, size_t raw_name, bool no_opener, ActivateTab activate_tab, FfiWebViewHints const* ffi_hints, HTML::WindowType* window_type)
+{
+    auto device_pixels = [](i32 const* value) -> Optional<DevicePixels> {
+        if (!value)
+            return {};
+        return DevicePixels { *value };
+    };
+    HTML::WebViewHints hints;
+    hints.popup = ffi_hints->popup;
+    hints.width = device_pixels(ffi_hints->width);
+    hints.height = device_pixels(ffi_hints->height);
+    hints.screen_x = device_pixels(ffi_hints->screen_x);
+    hints.screen_y = device_pixels(ffi_hints->screen_y);
+
+    auto new_web_view = navigable->page().client().page_did_request_new_web_view(static_cast<HTML::ActivateTab>(activate_tab), hints, navigable->id(), Utf16String::from_raw(raw_name), no_opener ? HTML::TokenizedFeature::NoOpener::Yes : HTML::TokenizedFeature::NoOpener::No, navigable->active_document()->base_url());
+    if (!new_web_view.page)
+        return nullptr;
+
+    *window_type = new_web_view.window_type;
+    GC::Root<Page> page { new_web_view.page };
+    return new RequestedWebView { move(new_web_view), move(page) };
+}
+
+HTML::LocalNavigable* web_html_create_a_new_top_level_traversable(void* requested_web_view, HTML::BrowsingContext* opener, HTML::SandboxingFlagSet popup_sandboxing_flags)
+{
+    auto web_view = adopt_own(*static_cast<RequestedWebView*>(requested_web_view));
+    return HTML::LocalTraversableNavigable::create_for_new_web_view(move(web_view->new_web_view), opener, popup_sandboxing_flags).ptr();
+}
+
+void web_html_local_navigable_set_is_created_by_web_content(HTML::LocalNavigable* navigable, bool is_created_by_web_content)
+{
+    as<HTML::LocalTraversableNavigable>(*navigable).set_is_created_by_web_content(is_created_by_web_content);
+}
+
+size_t web_html_navigable_target_name(HTML::Navigable* navigable)
+{
+    return Utf16String { navigable->target_name() }.to_raw_leaked();
+}
+
+void web_html_navigable_for_each_top_level_navigable_in_browsing_context_group(HTML::Navigable* navigable, void* context, ReceiveNavigable receive)
+{
+    for (auto const& top_level_navigable : HTML::top_level_navigables_in_browsing_context_group(navigable->browsing_context_group_id()))
+        receive(context, top_level_navigable.ptr());
+}
+
+bool web_html_remote_navigable_active_browsing_context_is_auxiliary(HTML::Navigable* navigable)
+{
+    return as<HTML::RemoteNavigable>(*navigable).active_browsing_context_is_auxiliary();
+}
+
+HTML::Navigable* web_html_remote_navigable_active_browsing_context_opener_navigable(HTML::Navigable* navigable)
+{
+    return as<HTML::RemoteNavigable>(*navigable).active_browsing_context_opener_navigable().ptr();
 }
 
 bool web_html_remote_navigable_active_document_is_fully_active(HTML::Navigable* navigable)

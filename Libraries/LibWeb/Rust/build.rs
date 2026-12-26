@@ -683,6 +683,7 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
         "LibWeb/MediaClient/PlaybackManagerField.h".to_string(),
         "LibWebCommon/DOM/NodeType.h".to_string(),
         "LibWebCommon/HTML/CrossProcessId.h".to_string(),
+        "LibWebCommon/HTML/WindowType.h".to_string(),
     ];
     dom_config.export.include = vec![
         "NodeCore".to_string(),
@@ -856,6 +857,7 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
         ("PolicyContainerField", "RefPtr<Web::HTML::PolicyContainer>"),
         ("SandboxingFlagSet", "Web::HTML::SandboxingFlagSet"),
         ("CrossProcessId", "Web::HTML::CrossProcessId"),
+        ("WindowType", "Web::HTML::WindowType"),
         ("CacheMode", "HTTP::CacheMode"),
         ("StyleNodeField", "Web::CSS::StyleNodeID"),
         ("TreeScopeField", "Web::CSS::TreeScopeID"),

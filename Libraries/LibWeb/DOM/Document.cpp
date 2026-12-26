@@ -3230,14 +3230,6 @@ Vector<GC::Root<HTML::Navigable>> Document::ancestor_navigables() const
     return navigables;
 }
 
-// https://html.spec.whatwg.org/multipage/document-sequences.html#inclusive-ancestor-navigables
-Vector<GC::Root<HTML::Navigable>> Document::inclusive_ancestor_navigables() const
-{
-    Vector<GC::Root<HTML::Navigable>> navigables;
-    RustFFI::rust_dom_document_inclusive_ancestor_navigables(this, &navigables, HTML::append_navigable);
-    return navigables;
-}
-
 // https://html.spec.whatwg.org/multipage/document-sequences.html#document-tree-child-navigables
 Vector<GC::Root<HTML::Navigable>> Document::document_tree_child_navigables() const
 {
