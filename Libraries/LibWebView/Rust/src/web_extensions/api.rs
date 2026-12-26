@@ -612,7 +612,7 @@ fn arguments_limit(namespace: &str, function: &str) -> Option<usize> {
         (
             "tabs",
             "duplicate" | "goBack" | "goForward" | "getZoom" | "setZoom" | "getZoomSettings" | "setZoomSettings"
-            | "warmup" | "detectLanguage",
+            | "warmup" | "detectLanguage" | "captureVisibleTab" | "captureTab",
         ) => Some(SMALL_ARGUMENTS_LENGTH),
         ("tabs", "discard" | "move" | "moveInSuccession" | "highlight" | "ungroup" | "hide" | "show") => {
             Some(MAX_TABS_REMOVE_ARGUMENTS_LENGTH)

@@ -371,6 +371,11 @@ pub enum Action {
     Remove(Vec<u64>),
     /// tabs.detectLanguage() asks the page for the language it uses for translation.
     DetectLanguage(u64),
+    /// Capture the viewport as a PNG, or as a JPEG with the given quality.
+    Capture {
+        tab_id: u64,
+        jpeg_quality: Option<u8>,
+    },
     /// tabs.reload()
     Reload {
         tab_id: u64,
@@ -495,6 +500,7 @@ pub struct TabAccess {
     has_search_permission: bool,
     pub(super) session_values: Option<sessions::Values>,
     host_permissions: MatchPatternSet,
+    has_all_urls: bool,
     has_active_tab_permission: bool,
     /// The tabs that the user invoked the extension in, with the activeTab permission, by the origin that each showed
     /// then, see grant_active_tab().
@@ -747,6 +753,7 @@ impl TabAccess {
             has_search_permission: false,
             session_values: None,
             host_permissions: MatchPatternSet::default(),
+            has_all_urls: false,
             has_active_tab_permission: false,
             active_tabs: HashMap::new(),
             uuid: uuid.to_owned(),
@@ -763,6 +770,7 @@ impl TabAccess {
         // NB: The manifest parser left out each host permission that is not a valid match pattern.
         self.host_permissions =
             MatchPatternSet::parse(manifest.permissions.hosts.iter().map(String::as_str)).unwrap_or_default();
+        self.has_all_urls = manifest.permissions.hosts.iter().any(|host| host == "<all_urls>");
         self.has_tabs_permission = manifest.permissions.has("tabs");
         self.has_tab_hide_permission = manifest.permissions.has("tabHide");
         self.has_cookies_permission = manifest.permissions.has("cookies");
@@ -818,6 +826,13 @@ impl TabAccess {
         self.active_tabs
             .get(&tab_id)
             .is_some_and(|origin| web_origin(page_url).as_ref() == Some(origin))
+    }
+
+    /// Only captureVisibleTab() accepts a grant of activeTab in place of <all_urls>.
+    /// Limit <all_urls> to web pages and the extension's own documents.
+    pub fn may_capture_tab(&self, tab_id: u64, url: &str, visible_only: bool) -> bool {
+        (self.has_all_urls && (url.starts_with(&self.own_base_url) || web_origin(url).is_some()))
+            || (visible_only && self.has_active_tab(tab_id, url))
     }
 
     /// Whether the extension has host access to the URL, in the tab with the ID if it is in one: with a host permission
@@ -1562,6 +1577,30 @@ impl TabAccess {
                 find(tab_id_of(id)?)?;
                 Ok(Action::Result("null".to_owned()))
             }
+            // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/captureVisibleTab
+            // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/captureTab
+            ("captureVisibleTab" | "captureTab", [id, quality]) => {
+                let tab_id = if function == "captureTab" || id.is_null() {
+                    tab_or_current(id)?
+                } else {
+                    let window = windows::find_window(id, tabs, windows, caller)?;
+                    tabs.iter()
+                        .find(|tab| tab.active && tab.window_id == window.id)
+                        .ok_or("The window has no active tab")?
+                        .id
+                };
+                let jpeg_quality = if quality.is_null() {
+                    None
+                } else {
+                    Some(
+                        quality
+                            .as_u64()
+                            .filter(|quality| *quality <= 100)
+                            .ok_or("Invalid image quality")? as u8,
+                    )
+                };
+                Ok(Action::Capture { tab_id, jpeg_quality })
+            }
             // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/detectLanguage
             ("detectLanguage", [id]) => Ok(Action::DetectLanguage(tab_or_current(id)?)),
             ("reload", [id, reload_properties]) => {
@@ -1613,8 +1652,9 @@ impl TabAccess {
             (
                 "query" | "get" | "getCurrent" | "create" | "update" | "remove" | "reload" | "sendMessage"
                 | "executeScript" | "insertCSS" | "removeCSS" | "discard" | "duplicate" | "goBack" | "goForward"
-                | "getZoom" | "setZoom" | "getZoomSettings" | "setZoomSettings" | "warmup" | "detectLanguage" | "move"
-                | "moveInSuccession" | "highlight" | "ungroup" | "hide" | "show",
+                | "getZoom" | "setZoom" | "getZoomSettings" | "setZoomSettings" | "warmup" | "detectLanguage"
+                | "captureVisibleTab" | "captureTab" | "move" | "moveInSuccession" | "highlight" | "ungroup" | "hide"
+                | "show",
                 _,
             ) => Err("Wrong number of arguments".to_owned()),
             _ => Err(format!("tabs.{function}() is not supported")),

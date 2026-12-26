@@ -3891,6 +3891,7 @@ pub enum FfiTabsActionKind {
     Reload,
     DeliverMessage,
     DetectLanguage,
+    Capture,
     ExecuteScript,
     InsertCss,
     RemoveCss,
@@ -3938,6 +3939,8 @@ pub struct FfiTabsAction {
     pub auto_discardable: i8,
     /// The zoom factor that SetZoom sets, or 0 for the default one.
     pub zoom: f64,
+    /// 0..=100 for JPEG, -1 for PNG.
+    pub jpeg_quality: i8,
     pub zoom_is_per_tab: bool,
     pub bypass_cache: bool,
     pub load_replace: bool,
@@ -4188,6 +4191,7 @@ pub unsafe extern "C" fn web_extensions_extension_handle_tabs_request(
             auto_discardable: -1,
             zoom: 0.0,
             zoom_is_per_tab: false,
+            jpeg_quality: -1,
             bypass_cache: false,
             load_replace: false,
             tab_ids: std::ptr::null(),
@@ -4457,6 +4461,11 @@ pub unsafe extern "C" fn web_extensions_extension_handle_tabs_request(
                 action.kind = FfiTabsActionKind::SetZoom;
                 action.tab_id = *tab_id;
                 action.zoom = *zoom;
+            }
+            Ok(tabs::Action::Capture { tab_id, jpeg_quality }) => {
+                action.kind = FfiTabsActionKind::Capture;
+                action.tab_id = *tab_id;
+                action.jpeg_quality = jpeg_quality.map_or(-1, |quality| quality as i8);
             }
             Ok(tabs::Action::DetectLanguage(tab_id)) => {
                 action.kind = FfiTabsActionKind::DetectLanguage;
@@ -5290,6 +5299,24 @@ pub unsafe extern "C" fn web_extensions_bookmarks_result(
         // SAFETY: The caller passes a callback that is safe to call with `ctx`, and the string outlives the call.
         unsafe { on_answer(ctx, is_error, FfiBytes::from_slice(string.as_bytes())) };
     });
+}
+
+/// Whether the extension can capture the document that the tab displays.
+///
+/// # Safety
+/// `url` must lend its bytes for the call.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_extensions_extension_may_capture_tab(
+    extension: &FfiExtension,
+    tab_id: u64,
+    url: FfiBytes,
+    visible_only: bool,
+) -> bool {
+    abort_on_panic(|| {
+        // SAFETY: The caller lends the bytes.
+        let url = unsafe { url.to_string_lossy() };
+        extension.tabs.may_capture_tab(tab_id, &url, visible_only)
+    })
 }
 
 /// Whether a host permission of the extension grants the host of the URL.

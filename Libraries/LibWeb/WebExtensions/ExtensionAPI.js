@@ -2105,12 +2105,25 @@
     }
 
     // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/captureVisibleTab
-    function refuseCapture() {
-        const hosts = bootstrap.permissions.hosts;
-        for (let i = 0; i < hosts.length; ++i) {
-            if (hosts[i] === "<all_urls>") throw new ErrorConstructor("The browser cannot capture tabs");
-        }
-        throw new ErrorConstructor("Missing activeTab permission");
+    function captureArguments(name, isChrome) {
+        const method = `tabs.${name}`;
+        return atMostArguments(method, 2, args => {
+            let id = args[0];
+            let options = args[1];
+            if (isPlainObject(id) && options == null) {
+                options = id;
+                id = null;
+            }
+            if (id != null && !NumberIsInteger(id))
+                throw new TypeErrorConstructor(`Incorrect argument types for ${method}.`);
+            if (options != null) queryObject([options], method, ["format", "quality"], "options");
+            const format = options?.format ?? (isChrome ? "jpeg" : "png");
+            const quality = options?.quality ?? 92;
+            if (format !== "jpeg" && format !== "png") throw new TypeErrorConstructor("Invalid image format");
+            if (!NumberIsInteger(quality) || quality < 0 || quality > 100)
+                throw new TypeErrorConstructor("Image quality must be an integer from 0 to 100");
+            return [id ?? null, format === "jpeg" ? quality : null];
+        });
     }
 
     // The arguments of a function that takes one, which the Hub reads as null if it is left out.
@@ -3477,10 +3490,9 @@
             warmup: byTabId("warmup", nothing, isChrome),
             detectLanguage: byTabId("detectLanguage"),
             // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/captureVisibleTab
-            // NB: The browser gives extensions no pictures of pages. Nothing grants activeTab, so an extension without
-            //     the permission for every host is refused as one that the user did not invoke.
-            captureTab: stubFunction(takesCallbacks, refuseCapture),
-            captureVisibleTab: stubFunction(takesCallbacks, refuseCapture),
+            captureVisibleTab: tabsFunction("captureVisibleTab", captureArguments("captureVisibleTab", isChrome)),
+            // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/captureTab
+            captureTab: tabsFunction("captureTab", captureArguments("captureTab", isChrome)),
             // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/toggleReaderMode
             // NB: The browser has no reader mode, so no tab can be placed into it.
             toggleReaderMode: stubFunction(isChrome, () => {

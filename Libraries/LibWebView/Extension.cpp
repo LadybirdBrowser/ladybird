@@ -966,6 +966,14 @@ bool Extension::has_host_permission(URL::URL const& url) const
     return m_extension && FFI::web_extensions_extension_has_host_permission(m_extension, bytes_of(serialized_url.bytes_as_string_view()));
 }
 
+bool Extension::may_capture_tab(ViewImplementation const& tab, bool visible_only) const
+{
+    if (!m_extension || !may_run_in(tab.is_private()) || tab.deferred_first_load().has_value())
+        return false;
+    auto url = tab.url().serialize();
+    return FFI::web_extensions_extension_may_capture_tab(m_extension, tab.view_id(), bytes_of(url.bytes_as_string_view()), visible_only);
+}
+
 bool Extension::web_request_holds_at_start(StringView event_name, URL::URL const& url, StringView resource_type, IsPrivate is_private) const
 {
     auto serialized_url = url.serialize();
@@ -1343,6 +1351,11 @@ ExtensionTabsAction Extension::handle_tabs_request(StringView function_name, Str
             break;
         case FFI::FfiTabsActionKind::Remove:
             action.kind = ExtensionTabsAction::Kind::Remove;
+            break;
+        case FFI::FfiTabsActionKind::Capture:
+            action.kind = ExtensionTabsAction::Kind::Capture;
+            if (ffi_action->jpeg_quality >= 0)
+                action.jpeg_quality = static_cast<u8>(ffi_action->jpeg_quality);
             break;
         case FFI::FfiTabsActionKind::DetectLanguage:
             action.kind = ExtensionTabsAction::Kind::DetectLanguage;

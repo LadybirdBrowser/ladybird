@@ -6,7 +6,6 @@
 
 #include <AK/Base64.h>
 #include <AK/JsonObject.h>
-#include <AK/MemoryStream.h>
 #include <LibGfx/Bitmap.h>
 #include <LibGfx/ImageFormats/JPEGWriter.h>
 #include <LibGfx/ImageFormats/PNGWriter.h>
@@ -160,27 +159,12 @@ static Response encode_a_canvas_as_base64(Gfx::Bitmap const& canvas, Optional<St
     // 3. Let file be a serialization of the bitmap as a file for canvas with type and quality.
     // https://html.spec.whatwg.org/multipage/canvas.html#a-serialisation-of-the-bitmap-as-a-file
     // NB: A type that is not supported serializes the bitmap as image/png.
-    ByteBuffer file;
-    if (type.has_value() && *type == "image/jpeg"sv) {
-        AllocatingMemoryStream stream;
-        Gfx::JPEGEncoderOptions options;
-        if (quality.has_value())
-            options.quality = static_cast<u8>(clamp(*quality, 0.0, 1.0) * 100);
-        if (Gfx::JPEGWriter::encode(stream, canvas, options).is_error())
-            return unable_to_capture_screen("Failed to serialize the screenshot"sv);
-        auto data = stream.read_until_eof();
-        if (data.is_error())
-            return unable_to_capture_screen("Failed to serialize the screenshot"sv);
-        file = data.release_value();
-    } else {
-        auto encoded = Gfx::PNGWriter::encode(canvas);
-        if (encoded.is_error())
-            return unable_to_capture_screen("Failed to serialize the screenshot"sv);
-        file = encoded.release_value();
-    }
+    Optional<u8> jpeg_quality;
+    if (type.has_value() && *type == "image/jpeg"sv)
+        jpeg_quality = quality.has_value() ? static_cast<u8>(clamp(*quality, 0.0, 1.0) * 100) : Gfx::JPEGEncoderOptions {}.quality;
 
     // 4. Let encoded string be the forgiving-base64 encode of file.
-    auto encoded_string = encode_base64(file);
+    auto encoded_string = encode_screenshot_as_base64(canvas, jpeg_quality);
     if (encoded_string.is_error())
         return unable_to_capture_screen("Failed to serialize the screenshot"sv);
 

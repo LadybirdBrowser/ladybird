@@ -18,7 +18,11 @@
 #include <AK/Weakable.h>
 #include <LibCore/EventLoop.h>
 #include <LibCore/Timer.h>
+#include <LibGfx/Bitmap.h>
+#include <LibGfx/ShareableBitmap.h>
+#include <LibThreading/ThreadPool.h>
 #include <LibUnicode/Locale.h>
+#include <LibWebCommon/Page/Screenshot.h>
 #include <LibWebView/Application.h>
 #include <LibWebView/CanonicalNavigable.h>
 #include <LibWebView/CanonicalTraversable.h>
@@ -1607,6 +1611,68 @@ struct PendingCall : public RefCounted<PendingCall> {
     }
 };
 
+// Ask for a fresh frame of this document. The backing store can still display the previous page
+// during a navigation, and a background tab may not have a backing store at all.
+static void capture_tab(NonnullRefPtr<PendingCall> const& call, ViewImplementation& tab, bool visible_only, Optional<u8> jpeg_quality)
+{
+    if (!call->extension->may_capture_tab(tab, visible_only)) {
+        call->respond(visible_only ? "Missing activeTab permission"_string : "Missing <all_urls> permission"_string);
+        return;
+    }
+    if (!tab.page().is_open()) {
+        call->respond("Cannot capture a tab without a page"_string);
+        return;
+    }
+
+    // Bound the number of framebuffers waiting for the compositor or the image encoder.
+    static NeverDestroyed<HashMap<u64, size_t>> pending;
+    auto& count = pending->ensure(call->extension->load_serial());
+    if (count >= 4) {
+        call->respond("Too many pending tab captures"_string);
+        return;
+    }
+    ++count;
+    auto document_id = tab.traversable().active_document().id();
+    auto finish = [call, tab = tab.make_weak_ptr(), document_id, visible_only](Optional<String> result) {
+        auto serial = call->extension->load_serial();
+        if (--pending->find(serial)->value == 0)
+            pending->remove(serial);
+        // The tab, its document and the permissions may have changed while the frame was being encoded.
+        if (!tab || !tab->has_traversable() || tab->traversable().active_document().id() != document_id
+            || !call->extension->may_capture_tab(*tab, visible_only) || !result.has_value()) {
+            call->respond("The tab could not be captured"_string);
+            return;
+        }
+        call->respond({}, move(result));
+    };
+    auto timer = Core::Timer::create_single_shot(AK::Duration::from_seconds(15), {});
+    auto request_id = Application::the().request_screenshot(tab.page(), [timer, jpeg_quality, finish](Optional<Gfx::ShareableBitmap> frame) mutable {
+        timer->stop();
+        if (!frame.has_value() || !frame->bitmap()) {
+            finish({});
+            return;
+        }
+        // Keep image compression off the Hub's event loop. Only the bitmap goes to the encoder.
+        Threading::ThreadPool::the().submit([frame = frame.release_value(), jpeg_quality, event_loop = Core::EventLoop::current_weak(), finish = move(finish)] mutable {
+            Optional<String> result;
+            auto encoded = Web::encode_screenshot_as_base64(*frame.bitmap(), jpeg_quality);
+            if (!encoded.is_error() && encoded.value().bytes().size() <= 32 * MiB) {
+                auto mime = jpeg_quality.has_value() ? "image/jpeg"sv : "image/png"sv;
+                result = MUST(String::formatted("\"data:{};base64,{}\"", mime, encoded.value()));
+            }
+            event_loop->deferred_invoke([finish = move(finish), result = move(result)] mutable {
+                finish(move(result));
+            });
+        });
+    });
+    timer->on_timeout = [request_id, finish = move(finish)] {
+        Application::the().cancel_screenshot(request_id);
+        finish({});
+    };
+    timer->start();
+    tab.page().async_take_tab_screenshot(request_id, document_id);
+}
+
 // Has the UI of the window pin the tab that tabs.create() opened, then move it to the index, and answers with the tab.
 static void place_created_tab(NonnullRefPtr<PendingCall> const& call, u64 view_id, u64 window_key, bool pinned, Optional<u32> index)
 {
@@ -2078,6 +2144,9 @@ static void handle_request(WebContentPage& page, Extension const& extension, Can
         });
         return;
     }
+    case ExtensionTabsAction::Kind::Capture:
+        capture_tab(call, *view_of_tab(action.tab_id), function_name == "captureVisibleTab"sv, action.jpeg_quality);
+        return;
     // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/detectLanguage
     case ExtensionTabsAction::Kind::DetectLanguage:
         view_of_tab(action.tab_id)->page_translation().request_language([call](Optional<String> language) {

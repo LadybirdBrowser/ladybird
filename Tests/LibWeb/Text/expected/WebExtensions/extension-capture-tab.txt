@@ -1,0 +1,13 @@
+before click: true
+after click: data:image/png, size: true, color: blue
+named tab with activeTab: true
+callback: data:image/jpeg, size: true, color: blue
+unknown window: true
+bad format: true
+bad quality: true
+granted: true
+named tab: data:image/png, size: true, color: blue
+own page: data:image/png, size: true, color: blue
+other tab: data:image/jpeg, size: true, color: red
+removed: true
+after removal: true
