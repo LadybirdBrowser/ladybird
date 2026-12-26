@@ -8,13 +8,14 @@ browser.runtime.onMessage.addListener(message => {
         popupRan = true;
         return Promise.resolve();
     }
-    // The extension did not request the permissions for these namespaces.
+    // The manifest lacks the permissions or keys for these namespaces.
     if (message === "background")
         return Promise.resolve({
             importedValue,
             hasImportMeta: typeof import.meta.url === "string",
             popupRan,
             dns: typeof browser.dns,
+            omnibox: typeof browser.omnibox,
             tabGroups: typeof browser.tabGroups,
             contextualIdentities: typeof browser.contextualIdentities,
         });

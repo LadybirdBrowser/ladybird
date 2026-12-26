@@ -3187,6 +3187,10 @@
             TemplateType: ["basic", "image", "list", "progress"],
             PermissionLevel: ["granted", "denied"],
         },
+        omnibox: {
+            DescriptionStyleType: ["url", "match", "dim"],
+            OnInputEnteredDisposition: ["currentTab", "newForegroundTab", "newBackgroundTab"],
+        },
         "privacy.network": {
             IPHandlingPolicy: [
                 "default",
@@ -3490,6 +3494,25 @@
                 onMoved: makeEvent().event,
                 onRemoved: makeEvent().event,
                 onUpdated: makeEvent().event,
+            };
+        }
+
+        // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/omnibox
+        // The address bar does not invoke extension keywords yet. Extensions such as Sidebery
+        // register their listeners when the background page starts.
+        const keyword = manifest.omnibox?.keyword;
+        if (typeof keyword === "string" && keyword.length > 0) {
+            api.omnibox = {
+                setDefaultSuggestion(suggestion) {
+                    const description = suggestion?.description;
+                    if (typeof description !== "string" || description.length === 0)
+                        throw new TypeErrorConstructor("The suggestion needs a non-empty description");
+                },
+                onInputStarted: makeEvent().event,
+                onInputChanged: makeEvent().event,
+                onInputEntered: makeEvent().event,
+                onInputCancelled: makeEvent().event,
+                onDeleteSuggestion: makeEvent().event,
             };
         }
 

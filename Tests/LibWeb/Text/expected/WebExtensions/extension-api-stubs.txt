@@ -27,6 +27,10 @@ tabGroups.get(): rejects No group with id: 42
 tabGroups.move(): rejects No group with id: 42
 tabGroups.update(): rejects No group with id: 42
 tabGroups events: true
+omnibox suggestion: undefined
+missing description: TypeError
+omnibox events: true
+omnibox disposition: newBackgroundTab
 notifications events: true
 contextMenus.onClicked: true
 commands.getAll(): resolves [{"name":"lock","description":"Lock the extension","shortcut":""}]
