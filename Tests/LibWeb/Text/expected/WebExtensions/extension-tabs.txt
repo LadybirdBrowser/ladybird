@@ -45,6 +45,7 @@ discard none: undefined
 discard missing: error: Invalid tab ID: 999999
 discard active: undefined, discarded: false, warmup: undefined
 language of second page: und
+declared language without body text: fr
 language after going back: es
 history length after loadReplace: 2
 back after loadReplace: ID first
