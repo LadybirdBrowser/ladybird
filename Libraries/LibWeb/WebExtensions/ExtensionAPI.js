@@ -2110,12 +2110,14 @@
     }
 
     // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/extensionTypes/InjectDetails
-    function tabInjectionArguments(method) {
+    function tabInjectionArguments(method, cloneResult = false) {
         const keys = ["code", "file", "allFrames", "frameId", "matchAboutBlank", "runAt", "cssOrigin"];
         return atMostArguments(method, 2, args => {
             const normalized = normalizeTabArguments(args);
             const details = queryObject([normalized[1]], method, keys, "details");
-            return [normalized[0], injectionSource(details)];
+            const source = injectionSource(details);
+            if (cloneResult) source.cloneResult = true;
+            return [normalized[0], source];
         });
     }
 
@@ -2598,11 +2600,24 @@
         return hubDetails;
     }
 
+    // A structured clone is a string even when the script returned null or undefined. A null on the wire
+    // means serialization failed, which rejects the call even for scripting.executeScript().
+    function decodeScriptResult(value) {
+        if (value === null) throw new ErrorConstructor("The script result could not be cloned");
+        return decodeMessage(value);
+    }
+
+    function tabScriptResults(results) {
+        for (let i = 0; i < results.length; ++i) results[i] = decodeScriptResult(results[i]);
+        return results;
+    }
+
     // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/scripting/InjectionResult
     // NB: The Hub gives the message of what the scripts of a frame threw, which its result has as an Error.
-    function scriptingResults(results) {
+    function scriptingResults(results, isChrome) {
         for (let i = 0; i < results.length; ++i) {
             if (typeof results[i].error === "string") results[i].error = new ErrorConstructor(results[i].error);
+            else if (!isChrome) results[i].result = decodeScriptResult(results[i].result);
         }
         return results;
     }
@@ -2654,7 +2669,7 @@
     }
 
     // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/scripting
-    function buildScripting() {
+    function buildScripting(isChrome) {
         const scriptingFunction = hubFunctions("scripting");
         const scriptArguments = scriptingInjectionArguments("scripting.executeScript");
         // Check the whole batch before registering or updating any scripts.
@@ -2706,7 +2721,10 @@
                 } catch (error) {
                     return new PromiseConstructor((resolve, reject) => reject(error));
                 }
-                return call(PromisePrototypeThen, request("scripting", "executeScript", [details]), scriptingResults);
+                details.cloneResult = !isChrome;
+                return call(PromisePrototypeThen, request("scripting", "executeScript", [details]), results =>
+                    scriptingResults(results, isChrome)
+                );
             }),
             insertCSS: scriptingFunction("insertCSS", scriptingInjectionArguments("scripting.insertCSS"), nothing),
             removeCSS: scriptingFunction("removeCSS", scriptingInjectionArguments("scripting.removeCSS"), nothing),
@@ -3920,7 +3938,11 @@
             // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/executeScript
             // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/insertCSS
             // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/removeCSS
-            executeScript: tabsFunction("executeScript", tabInjectionArguments("tabs.executeScript")),
+            executeScript: tabsFunction(
+                "executeScript",
+                tabInjectionArguments("tabs.executeScript", !isChrome),
+                isChrome ? null : tabScriptResults
+            ),
             insertCSS: tabsFunction("insertCSS", tabInjectionArguments("tabs.insertCSS")),
             removeCSS: tabsFunction("removeCSS", tabInjectionArguments("tabs.removeCSS")),
         };
@@ -4010,7 +4032,7 @@
         // NB: Only an extension with the alarms permission has the alarms API.
         if (bootstrap.alarms === true) api.alarms = buildAlarms();
         // NB: Only an extension with the scripting permission has the scripting API.
-        if (hasPermission("scripting")) api.scripting = buildScripting();
+        if (hasPermission("scripting")) api.scripting = buildScripting(isChrome);
         if (bootstrap.manifest.manifest_version === 2) api.contentScripts = buildContentScripts(isChrome);
         const userScriptsKey = bootstrap.manifest.user_scripts;
         if (bootstrap.manifest.manifest_version === 2 && typeof userScriptsKey === "object" && userScriptsKey !== null)

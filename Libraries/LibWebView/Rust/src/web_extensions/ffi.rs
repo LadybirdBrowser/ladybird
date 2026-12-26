@@ -4095,6 +4095,7 @@ pub struct FfiTabsAction {
     pub is_in_main_world: bool,
     pub is_user_style_sheet: bool,
     pub is_of_scripting_api: bool,
+    pub clone_result: bool,
     /// Whether Create resolves with the window of the tab, as windows.create() does from a window that no UI reported, or
     /// Search opens a new window from such a window.
     pub opens_window: bool,
@@ -4313,6 +4314,7 @@ pub unsafe extern "C" fn web_extensions_extension_handle_tabs_request(
             is_in_main_world: false,
             is_user_style_sheet: false,
             is_of_scripting_api: false,
+            clone_result: false,
             opens_window: false,
             allow_scripts_to_close: false,
             pinned: -1,
@@ -4647,6 +4649,7 @@ pub unsafe extern "C" fn web_extensions_extension_handle_tabs_request(
                 action.is_in_main_world = injection.world == ContentScriptWorld::Main;
                 action.is_user_style_sheet = injection.is_user_style_sheet;
                 action.is_of_scripting_api = injection.is_of_scripting_api;
+                action.clone_result = injection.clone_result;
             }
         }
         // SAFETY: The caller passes a callback for `ctx`.

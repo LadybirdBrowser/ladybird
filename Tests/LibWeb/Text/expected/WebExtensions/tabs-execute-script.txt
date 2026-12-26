@@ -6,9 +6,12 @@ code: ["Injected top"]
 all frames: ["top.executescript.localhost","frame.executescript.localhost"]
 frame 0: ["top.executescript.localhost"]
 no such frame: error: Frame not found: 9007199254740992
-not JSON: [null]
+undefined: true
+cloned result: true
+uncloneable result: error: The script result could not be cloned
 page globals: ["undefined"]
 enums: [["linux","undefined","undefined"]]
+cloned without toJSON: [{}], hash [""]
 result that navigates: [1]
 relative file: [2]
 set testId: [null]

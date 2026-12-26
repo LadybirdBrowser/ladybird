@@ -481,6 +481,8 @@ pub struct Injection {
     pub is_user_style_sheet: bool,
     /// Whether it is of the scripting API, which names the frame of each result, and takes a throw as a result.
     pub is_of_scripting_api: bool,
+    /// The browser namespace returns a structured clone of the value. The chrome namespace takes JSON.
+    pub clone_result: bool,
 }
 
 /// Which parts of a tab changed, for tabs.onUpdated.
@@ -1084,6 +1086,7 @@ impl TabAccess {
             world: ContentScriptWorld::Isolated,
             is_user_style_sheet,
             is_of_scripting_api: false,
+            clone_result: optional_bool(details, "cloneResult")?.unwrap_or(false),
         })
     }
 
@@ -2521,6 +2524,7 @@ mod tests {
                     world: ContentScriptWorld::Isolated,
                     is_user_style_sheet: false,
                     is_of_scripting_api: false,
+                    clone_result: false,
                 }
             })
         );
@@ -2545,6 +2549,7 @@ mod tests {
                     world: ContentScriptWorld::Isolated,
                     is_user_style_sheet: true,
                     is_of_scripting_api: false,
+                    clone_result: false,
                 }
             })
         );

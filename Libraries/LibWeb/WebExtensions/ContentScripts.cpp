@@ -35,7 +35,7 @@ bool web_bindings_wrapper_world_origin_is_decided(GC::ForeignCell& wrapper_world
 void web_bindings_decide_wrapper_world_origin(GC::ForeignCell& wrapper_world, URL::FFI::FfiOrigin const*);
 void web_bindings_restrict_compilation_in_wrapper_world(GC::ForeignCell& wrapper_world, bool allows_eval, bool allows_wasm);
 // Defined in Bindings/Rust/src/html/running_scripts.rs.
-void web_html_run_a_classic_script_for_settled_json_result(Web::HTML::ClassicScript&, bool wants_result, u64 context, void (*on_settled)(u64 context, bool threw, FlatPtr string));
+void web_html_run_a_classic_script_for_settled_json_result(Web::HTML::ClassicScript&, bool wants_result, bool clone_result, u64 context, void (*on_settled)(u64 context, bool threw, FlatPtr string));
 }
 
 namespace Web::WebExtensions {
@@ -78,9 +78,10 @@ struct DocumentStyleSheets {
     Vector<InsertedStyleSheet> sheets;
 };
 
-enum class WantsResult : u8 {
-    No,
-    Yes,
+enum class ScriptResult : u8 {
+    Ignore,
+    JSON,
+    StructuredClone,
 };
 
 struct AwaitedResult {
@@ -294,12 +295,12 @@ static CSS::CascadeOrigin cascade_origin_of(ContentInjection const& injection)
 
 // Runs the script of the document, and calls the callback once with the message of what it threw, or else with what its
 // result settled to as JSON if it wants the result, unless the document stops being active before.
-static void run_script_for_settled_result(DOM::Document& document, HTML::ClassicScript& script, WantsResult wants_result, ContentInjectionCallback callback)
+static void run_script_for_settled_result(DOM::Document& document, HTML::ClassicScript& script, ScriptResult format, ContentInjectionCallback callback)
 {
     static u64 next_serial = 1;
     auto serial = next_serial++;
     awaited_results().set(serial, { document.id(), move(callback) });
-    web_html_run_a_classic_script_for_settled_json_result(script, wants_result == WantsResult::Yes, serial, [](u64 serial, bool threw, FlatPtr string) {
+    web_html_run_a_classic_script_for_settled_json_result(script, format != ScriptResult::Ignore, format == ScriptResult::StructuredClone, serial, [](u64 serial, bool threw, FlatPtr string) {
         auto result = Utf16String::adopt_raw(string).to_utf8();
         if (auto awaited = awaited_results().take(serial); awaited.has_value())
             awaited->callback(threw ? ContentInjectionOutcome::Threw : ContentInjectionOutcome::Done, move(result));
@@ -310,19 +311,20 @@ static void inject_now(DOM::Document& document, ContentInjection const& injectio
 {
     switch (injection.kind) {
     case ContentInjectionKind::Script: {
-        // NB: The scripts run in order, and the result is that of the last one, as JSON. A result that has none, such
-        //     as undefined, is null. A script that throws keeps the others from running.
+        // The scripts run in order. Only the last result crosses back to the extension, either as JSON or as
+        // a JSON string containing a structured clone. A script that throws keeps the others from running.
         for (size_t index = 0; index < injection.files.size(); ++index) {
             auto script = create_script(document, injection.extension_uuid, injection.extension_load_serial, injection.api_bootstrap_json, injection.files[index]);
             if (!script)
                 break;
             if (index + 1 == injection.files.size()) {
-                run_script_for_settled_result(document, *script, WantsResult::Yes, move(callback));
+                auto format = injection.clone_result ? ScriptResult::StructuredClone : ScriptResult::JSON;
+                run_script_for_settled_result(document, *script, format, move(callback));
                 return;
             }
             auto outcome = ContentInjectionOutcome::Done;
             Optional<String> message;
-            run_script_for_settled_result(document, *script, WantsResult::No, [&](ContentInjectionOutcome script_outcome, Optional<String> script_message) {
+            run_script_for_settled_result(document, *script, ScriptResult::Ignore, [&](ContentInjectionOutcome script_outcome, Optional<String> script_message) {
                 outcome = script_outcome;
                 message = move(script_message);
             });

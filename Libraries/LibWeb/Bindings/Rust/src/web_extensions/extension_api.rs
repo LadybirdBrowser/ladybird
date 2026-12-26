@@ -466,10 +466,29 @@ fn include_reply_property(value: Value) -> bool {
 }
 
 fn encode_message(vm: &Vm, _context: &CppCell) -> ThrowCompletionOr<Value> {
-    let value = vm.argument(0);
-    let is_reply = vm.argument(1).to_boolean();
-    let content_script_request = vm.argument(2).to_boolean();
-    let realm = vm.current_realm().expect("a native function runs in a realm");
+    encode_message_value(
+        vm,
+        vm.argument(0),
+        vm.argument(1).to_boolean(),
+        vm.argument(2).to_boolean(),
+    )
+}
+
+/// Use the same filter as for message replies. For example, an accessor on a returned object is
+/// skipped without calling it. Undefined here signals a failure to serialize the result.
+pub(crate) fn encode_script_result(vm: &Vm, value: Value) -> Value {
+    encode_message_value(vm, value, true, false).unwrap_or(Value::UNDEFINED)
+}
+
+fn encode_message_value(
+    vm: &Vm,
+    value: Value,
+    is_reply: bool,
+    content_script_request: bool,
+) -> ThrowCompletionOr<Value> {
+    let realm = vm
+        .current_realm()
+        .expect("messages and script results are encoded in a realm");
     if value.is_symbol() {
         return Err(
             Exception::Dom("InvalidStateError", Utf16String::from_utf8("An exception was thrown"))

@@ -160,6 +160,7 @@ impl TabAccess {
                 world,
                 is_user_style_sheet,
                 is_of_scripting_api: true,
+                clone_result: optional_bool(details, "cloneResult")?.unwrap_or(false),
             },
         })
     }
