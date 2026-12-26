@@ -2110,12 +2110,14 @@ impl LayoutNodeArena {
             .collect()
     }
 
+    #[track_caller]
     pub(crate) fn free_subtree(&mut self, root: NodeSlotId) -> FreedSubtree {
         self.remove_subtree(root, SubtreeRemoval::AlreadyDetached)
     }
 
     /// Collect the subtree once, while all rows still have their original links.
     /// Detachment, freeing and the host callbacks consume the same rows in tree order.
+    #[track_caller]
     pub(super) fn remove_subtree(&mut self, root: NodeSlotId, removal: SubtreeRemoval) -> FreedSubtree {
         assert!(!root.is_invalid(), "invalid layout node arena slot ID");
         let mut rows = Vec::new();
@@ -2241,6 +2243,7 @@ impl LayoutNodeArena {
         self.data(row).kind.get()
     }
 
+    #[track_caller]
     fn free_unlinked_slot(&mut self, id: NodeSlotId) {
         *self.searchable_text = None;
         let index = id.slot_index();

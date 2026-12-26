@@ -309,6 +309,8 @@ pub(crate) struct PaintableRowStore {
     previous_fragment_ownership: CowVec<Option<Arc<FragmentOwnershipFilter>>, PAINTABLE_SLOTS_PER_CHUNK>,
     committed_side_data: CowColumn<CommittedSideData, PAINTABLE_SLOTS_PER_CHUNK>,
     pub(crate) paint_change_stamps: CowColumn<PaintChangeStamps, PAINTABLE_SLOTS_PER_CHUNK>,
+    /// Where each row was last reset, for the message of a panic on a read of a row that's no longer there.
+    reset_sites: CowColumn<Option<&'static std::panic::Location<'static>>, PAINTABLE_SLOTS_PER_CHUNK>,
     pub(crate) paint_generations: PaintGenerations,
     // NB: Boxed, as most rows have no record, and a row holds no more than a pointer for one.
     visual_context_records: CowColumn<Option<Box<HeldVisualContextRecord>>, PAINTABLE_SLOTS_PER_CHUNK>,
@@ -557,6 +559,7 @@ impl PaintableRowStore {
             self.ink_overflow.release_chunk_if_default(chunk);
             self.committed_side_data.release_chunk_if_default(chunk);
             self.paint_change_stamps.release_chunk_if_default(chunk);
+            self.reset_sites.release_chunk_if_all(chunk, |_| true);
             self.visual_context_records.release_chunk_if_default(chunk);
             self.visual_context_node_handles.release_chunk_if_default(chunk);
             self.stacking_context_entries.release_chunk_if_default(chunk);
@@ -588,6 +591,7 @@ impl PaintableRowStore {
                 row.svg_filter_bounds.as_deref().map_or(0, size_of_val)
             })
             + self.paint_change_stamps.heap_size(&mut report.sizer, |_, _| 0)
+            + self.reset_sites.heap_size(&mut report.sizer, |_, _| 0)
             + self.stacking_context_entries.heap_size(&mut report.sizer, |_, _| 0)
             + self.unique_node_ids.ids.row_bytes()
             + crate::heap_size::vec_bytes(&self.ink_overflow_requests)
@@ -781,6 +785,7 @@ impl LayoutNodeArena {
             ink_overflow_stamp: store.ink_overflow_stamp,
             hit_test_items_stamp: store.hit_test_items_stamp,
             paint_change_stamps: store.paint_change_stamps.publish(),
+            reset_sites: store.reset_sites.publish(),
             nodes,
             paint_facts,
             rows: store.rows.publish(),
@@ -851,6 +856,7 @@ impl LayoutNodeArena {
             store.visual_context_node_handles.grow_to(index + 1);
             store.stacking_context_entries.grow_to(index + 1);
             store.paint_change_stamps.grow_to(index + 1);
+            store.reset_sites.grow_to(index + 1);
         }
         if store.previous_fragment_ownership.len() <= index {
             store.previous_fragment_ownership.resize_with_default(index + 1);
@@ -883,7 +889,9 @@ impl LayoutNodeArena {
         self.notify_committed_box_changed(layout_node);
     }
 
+    #[track_caller]
     fn reset_paintable_row(&mut self, id: NodeSlotId) {
+        let reset_site = std::panic::Location::caller();
         // A surviving box's absolute rect can depend on this row as its containing block.
         self.clear_absolute_rect_memo();
         self.forget_ink_overflow_of_row_being_reset(id);
@@ -928,6 +936,7 @@ impl LayoutNodeArena {
         }
         store.committed_side_data.set(index, CommittedSideData::default());
         store.paint_change_stamps.set(index, PaintChangeStamps::default());
+        store.reset_sites.set(index, Some(reset_site));
         self.notify_committed_box_changed(id);
     }
 
@@ -1126,6 +1135,7 @@ impl LayoutNodeArena {
             .request_full_rebuild(scope);
     }
 
+    #[track_caller]
     pub(crate) fn free_paintable_row(&mut self, id: NodeSlotId) {
         // An image can publish its map before layout populates its row.
         self.paintable_rows.image_map_areas.forget(id);
@@ -1136,6 +1146,7 @@ impl LayoutNodeArena {
 
     /// Clear a box's committed link and paintable row. Its caller invalidates any
     /// ancestor whose geometry depends on the box.
+    #[track_caller]
     pub(crate) fn clear_committed_box(&mut self, id: NodeSlotId) {
         self.clear_committed_fragment_link(id);
         if self.paintable_row_is_populated(id) {
