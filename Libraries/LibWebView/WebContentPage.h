@@ -104,6 +104,10 @@ public:
         WeakPtr<BrowsingSession> session;
         MayReadLocalFile may_read_local_file;
         RefPtr<Extension> hosted_extension;
+        bool is_page_of_the_browser { false };
+
+        // Only the user and the browser's own pages open the browser's pages, such as about:settings.
+        bool may_navigate_to(URL::URL const&) const;
 
         // https://html.spec.whatwg.org/multipage/browsing-the-web.html#snapshotting-source-snapshot-params
         // allows downloading: false if sourceDocument's active sandboxing flag set has the sandboxed downloads browsing

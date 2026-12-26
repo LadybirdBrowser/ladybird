@@ -269,6 +269,42 @@ TEST_CASE(renderer_origin_claims)
     outln("PASS: renderers cannot start a navigation as another origin");
 }
 
+TEST_CASE(renderer_reuses_the_id_of_a_finished_navigation)
+{
+    Test::HeadlessTestEnvironment environment { "TestRendererReusesNavigationId"sv };
+
+    auto app = TRY_OR_FAIL(environment.create_application<TestApplication>());
+
+    auto view = Test::create_view();
+    auto& stub = static_cast<WebContentClientStub&>(view->page().client());
+    auto& traversable = view->traversable();
+
+    view->load_html("<!DOCTYPE html><title>loaded</title>"sv);
+    auto navigation_id = traversable.ongoing_navigation().get<Utf16String>();
+    VERIFY(Test::spin_until([&] { return view->title() == "loaded"sv; }));
+    VERIFY(Test::spin_until([&] { return !traversable.navigation_with_id(navigation_id); }));
+    VERIFY(traversable.active_session_history_entry()->document_state->is_browser_html);
+
+    auto const& document = traversable.active_document();
+    Web::HTML::NavigationStartRequest request {
+        .document_resource = {},
+        .request_referrer_policy = Web::ReferrerPolicy::ReferrerPolicy::EmptyString,
+        .initiator_origin = document.origin(),
+        .initiator_base_url = {},
+        .source_snapshot_params = source_snapshot_of(document),
+        .target_snapshot_params = {},
+        .csp_navigation_type = Web::ContentSecurityPolicy::Directives::NavigationType::Other,
+        .history_handling = Web::HTML::HistoryHandlingBehavior::Replace,
+        .user_involvement = Web::HTML::UserNavigationInvolvement::None,
+        .checked_if_unloading_is_canceled = true,
+    };
+    stub.did_request_navigation_start(view->page().id(), traversable.id(), URL::about_blank(), navigation_id, move(request));
+    auto navigation = traversable.navigation_with_id(navigation_id);
+    VERIFY(navigation);
+    VERIFY(navigation->history_entry);
+    EXPECT(!navigation->history_entry->document_state->is_browser_html);
+}
+
 TEST_CASE(renderer_download_permission_claims)
 {
     Test::HeadlessTestEnvironment environment { "TestRendererDownloadPermissionClaims"sv };

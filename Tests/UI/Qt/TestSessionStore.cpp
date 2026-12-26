@@ -79,6 +79,7 @@ static SessionTabId open_tab(SessionStore& store, SessionWindowId window, String
 // Takes the schema back to SESSIONS_SCHEMA_DOCUMENT_POLICY_VERSION, so every migration after it runs again.
 static void rewind_sessions_schema_to_version_4(Database::Database& database)
 {
+    MUST(database.execute_raw("ALTER TABLE SessionEntries DROP COLUMN is_browser_html;"sv));
     MUST(database.execute_raw("ALTER TABLE SessionEntries DROP COLUMN held_local_file_content;"sv));
     MUST(database.execute_raw("DROP TABLE SessionUpgradeInsecureNavigations;"sv));
     MUST(database.execute_raw("ALTER TABLE SessionPolicyContainers DROP COLUMN insecure_requests_policy;"sv));
@@ -111,7 +112,7 @@ TEST_CASE(fresh_database_migrates_to_the_latest_schema)
     for (auto table : { "Sessions"sv, "SessionTabs"sv, "SessionUsedSteps"sv, "SessionHistories"sv, "SessionNestedHistories"sv, "SessionEntries"sv, "SessionUpgradeInsecureNavigations"sv })
         EXPECT(TRY_OR_FAIL(database->table_exists(table)));
 
-    EXPECT_EQ(TRY_OR_FAIL(database->schema_version("Sessions"sv)), Optional<u32> { 14u });
+    EXPECT_EQ(TRY_OR_FAIL(database->schema_version("Sessions"sv)), Optional<u32> { 15u });
 }
 
 TEST_CASE(deleting_a_session_cascades_through_its_tabs)
@@ -158,7 +159,7 @@ TEST_CASE(version_4_database_migrates_to_the_latest_schema)
     rewind_sessions_schema_to_version_4(*database);
 
     EXPECT_EQ(TRY_OR_FAIL(SessionStore::migrate_schema(*database)), Database::MigrationOutcome::Success);
-    EXPECT_EQ(TRY_OR_FAIL(database->schema_version("Sessions"sv)), Optional<u32> { 14u });
+    EXPECT_EQ(TRY_OR_FAIL(database->schema_version("Sessions"sv)), Optional<u32> { 15u });
     EXPECT(TRY_OR_FAIL(database->table_exists("SessionUpgradeInsecureNavigations"sv)));
     EXPECT_EQ(select_i64(*database, "SELECT pinned FROM SessionTabs WHERE id = 2;"_string), 0);
     EXPECT_EQ(select_i64(*database, "SELECT COUNT(*) FROM Sessions WHERE id = 1 AND width IS NULL;"_string), 1);
@@ -176,6 +177,7 @@ TEST_CASE(version_12_local_file_roots_migrate_to_held_local_file_content)
         store->update_tab_state({ .tab_id = tab, .history = snapshot, .url = parse_url("https://b.example/"sv) });
         store->flush_dirty_state();
     }
+    TRY_OR_FAIL(database->execute_raw("ALTER TABLE SessionEntries DROP COLUMN is_browser_html;"sv));
     TRY_OR_FAIL(database->execute_raw("ALTER TABLE SessionEntries DROP COLUMN held_local_file_content;"sv));
     TRY_OR_FAIL(database->execute_raw("ALTER TABLE SessionEntries ADD COLUMN local_file_root_path TEXT;"sv));
     TRY_OR_FAIL(database->execute_raw("ALTER TABLE SessionEntries ADD COLUMN local_file_root_scope INTEGER;"sv));
@@ -183,7 +185,7 @@ TEST_CASE(version_12_local_file_roots_migrate_to_held_local_file_content)
     TRY_OR_FAIL(database->execute_raw("UPDATE SchemaVersions SET version = 12 WHERE store = 'Sessions';"sv));
 
     EXPECT_EQ(TRY_OR_FAIL(SessionStore::migrate_schema(*database)), Database::MigrationOutcome::Success);
-    EXPECT_EQ(TRY_OR_FAIL(database->schema_version("Sessions"sv)), Optional<u32> { 14u });
+    EXPECT_EQ(TRY_OR_FAIL(database->schema_version("Sessions"sv)), Optional<u32> { 15u });
     EXPECT_EQ(select_i64(*database, "SELECT held_local_file_content FROM SessionEntries WHERE url = 'file:///tmp/a.html';"_string), 1);
     EXPECT_EQ(select_i64(*database, "SELECT held_local_file_content FROM SessionEntries WHERE url = 'https://b.example/';"_string), 0);
 }
@@ -200,6 +202,7 @@ TEST_CASE(version_13_file_entries_migrate_to_held_local_file_content)
         store->update_tab_state({ .tab_id = tab, .history = snapshot, .url = parse_url("https://d.example/"sv) });
         store->flush_dirty_state();
     }
+    TRY_OR_FAIL(database->execute_raw("ALTER TABLE SessionEntries DROP COLUMN is_browser_html;"sv));
     TRY_OR_FAIL(database->execute_raw("UPDATE SessionEntries SET held_local_file_content = 0;"sv));
     TRY_OR_FAIL(database->execute_raw("UPDATE SessionEntries SET origin_kind = 2, origin_scheme = NULL WHERE url = 'file:///tmp/a.html';"sv));
     TRY_OR_FAIL(database->execute_raw("UPDATE SessionEntries SET origin_kind = 3, origin_scheme = 'resource' WHERE url = 'file:///tmp/b.pdf';"sv));
@@ -208,12 +211,29 @@ TEST_CASE(version_13_file_entries_migrate_to_held_local_file_content)
     TRY_OR_FAIL(database->execute_raw("UPDATE SchemaVersions SET version = 13 WHERE store = 'Sessions';"sv));
 
     EXPECT_EQ(TRY_OR_FAIL(SessionStore::migrate_schema(*database)), Database::MigrationOutcome::Success);
-    EXPECT_EQ(TRY_OR_FAIL(database->schema_version("Sessions"sv)), Optional<u32> { 14u });
+    EXPECT_EQ(TRY_OR_FAIL(database->schema_version("Sessions"sv)), Optional<u32> { 15u });
     EXPECT_EQ(select_i64(*database, "SELECT held_local_file_content FROM SessionEntries WHERE url = 'file:///tmp/a.html';"_string), 1);
     EXPECT_EQ(select_i64(*database, "SELECT held_local_file_content FROM SessionEntries WHERE url = 'file:///tmp/b.pdf';"_string), 1);
     EXPECT_EQ(select_i64(*database, "SELECT held_local_file_content FROM SessionEntries WHERE url = 'file:///tmp/c.html';"_string), 1);
     EXPECT_EQ(select_i64(*database, "SELECT held_local_file_content FROM SessionEntries WHERE url = 'file:///tmp/missing.html';"_string), 0);
     EXPECT_EQ(select_i64(*database, "SELECT held_local_file_content FROM SessionEntries WHERE url = 'https://d.example/';"_string), 0);
+}
+
+TEST_CASE(version_14_entries_migrate_to_no_browser_html)
+{
+    auto database = create_session_database();
+    {
+        auto store = TRY_OR_FAIL(SessionStore::create(*database));
+        auto tab = TRY_OR_FAIL(store->tab_opened({ .window_id = {}, .initial_url = parse_url("about:blank"sv), .insertion_index = {}, .is_active = SessionStore::IsActive::No }));
+        store->update_tab_state({ .tab_id = tab, .history = make_snapshot({ "about:srcdoc"sv, "https://a.example/"sv }), .url = parse_url("https://a.example/"sv) });
+        store->flush_dirty_state();
+    }
+    TRY_OR_FAIL(database->execute_raw("ALTER TABLE SessionEntries DROP COLUMN is_browser_html;"sv));
+    TRY_OR_FAIL(database->execute_raw("UPDATE SchemaVersions SET version = 14 WHERE store = 'Sessions';"sv));
+
+    EXPECT_EQ(TRY_OR_FAIL(SessionStore::migrate_schema(*database)), Database::MigrationOutcome::Success);
+    EXPECT_EQ(TRY_OR_FAIL(database->schema_version("Sessions"sv)), Optional<u32> { 15u });
+    EXPECT_EQ(select_i64(*database, "SELECT COUNT(*) FROM SessionEntries WHERE is_browser_html = 0;"_string), 2);
 }
 
 TEST_CASE(pushed_tab_state_flushes_to_rows)
@@ -291,6 +311,22 @@ TEST_CASE(a_changed_set_of_document_states_holding_local_file_content_alone_repl
     store->update_tab_state({ .tab_id = tab, .history = snapshot, .url = parse_url("file:///tmp/a.html"sv) });
     store->flush_dirty_state();
     EXPECT_EQ(select_i64(*database, "SELECT COUNT(*) FROM SessionEntries WHERE held_local_file_content = 1;"_string), 1);
+}
+
+TEST_CASE(a_changed_set_of_document_states_with_browser_html_alone_replaces_a_pending_push)
+{
+    auto database = create_session_database();
+    auto store = TRY_OR_FAIL(SessionStore::create(*database));
+
+    auto tab = TRY_OR_FAIL(store->tab_opened({ .window_id = {}, .initial_url = parse_url("about:blank"sv), .insertion_index = {}, .is_active = SessionStore::IsActive::No }));
+
+    auto snapshot = make_snapshot({ "about:srcdoc"sv });
+    store->update_tab_state({ .tab_id = tab, .history = snapshot, .url = parse_url("about:srcdoc"sv) });
+
+    snapshot.document_states_with_browser_html.append(snapshot.entries[0].document_state.id);
+    store->update_tab_state({ .tab_id = tab, .history = snapshot, .url = parse_url("about:srcdoc"sv) });
+    store->flush_dirty_state();
+    EXPECT_EQ(select_i64(*database, "SELECT COUNT(*) FROM SessionEntries WHERE is_browser_html = 1;"_string), 1);
 }
 
 TEST_CASE(a_changed_insecure_requests_policy_alone_replaces_a_pending_push)

@@ -80,6 +80,8 @@ public:
     // back to the entry may load every file of that extension again.
     // FIXME: Keep this in the session history that is saved and restored, as held_local_file_content is.
     Optional<String> held_extension_uuid;
+    // Whether the document is HTML that the browser itself wrote, such as an error page.
+    bool is_browser_html { false };
 
 private:
     explicit CanonicalDocumentState(Web::HTML::CrossProcessId);

@@ -1106,6 +1106,8 @@ void ViewImplementation::load(Web::HTML::PreparedNavigationDescriptor navigation
         if (!source.has_value() || source->may_read_local_file == MayReadLocalFile::No)
             return;
     }
+    if (source.has_value() && !source->may_navigate_to(navigation.url))
+        return;
 
     if (on_before_browser_initiated_navigation)
         on_before_browser_initiated_navigation();
@@ -1149,6 +1151,8 @@ void ViewImplementation::open_url_in_new_tab(URL::URL const& url, Web::HTML::Act
 
 void ViewImplementation::open_navigation_in_new_tab(WebContentPage::NavigationFromPage navigation, Web::HTML::ActivateTab activate_tab)
 {
+    if (!navigation.source.may_navigate_to(navigation.descriptor.url))
+        return;
     if (!is_url_handled_internally(navigation.descriptor.url)) {
         handle_external_url_from_user_input(navigation.descriptor.url);
         return;
@@ -1164,6 +1168,8 @@ void ViewImplementation::open_navigation_in_new_tab(WebContentPage::NavigationFr
 
 void ViewImplementation::open_navigation_in_new_window(WebContentPage::NavigationFromPage navigation, IsPrivate is_private)
 {
+    if (!navigation.source.may_navigate_to(navigation.descriptor.url))
+        return;
     if (!is_url_handled_internally(navigation.descriptor.url)) {
         handle_external_url_from_user_input(navigation.descriptor.url);
         return;
@@ -1194,7 +1200,10 @@ void ViewImplementation::load_html(StringView html)
 
     prepare_for_navigation_after_crash();
     m_last_stopped_navigation.clear();
-    traversable().navigate(URL::about_srcdoc(), Utf16String::from_utf8(html));
+    auto navigation = traversable().prepare_navigation(URL::about_srcdoc(), Utf16String::from_utf8(html));
+    if (!m_page_source_pending)
+        m_navigation_id_of_browser_html = navigation.navigation_id;
+    traversable().begin_navigation(move(navigation));
     if (traversable().has_uncommitted_navigation())
         set_loading_state(true);
 }
@@ -5526,6 +5535,7 @@ SessionHistorySnapshot ViewImplementation::session_history_snapshot() const
         .used_steps = session_history.used_steps(),
         .current_used_step_index = session_history.current_used_step_index(),
         .document_states_holding_local_file_content = session_history.document_states_holding_local_file_content(),
+        .document_states_with_browser_html = session_history.document_states_with_browser_html(),
     };
 }
 

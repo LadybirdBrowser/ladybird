@@ -525,6 +525,8 @@ public:
     void get_source();
     bool can_view_source() const;
     void did_start_showing_page_source();
+    // Whether the navigation loads HTML that the browser itself wrote, such as an error page, and not a page's source.
+    bool is_navigation_to_browser_html(Utf16String const& navigation_id) const { return m_navigation_id_of_browser_html == navigation_id; }
 
     bool can_report_website_issue() const;
     void report_website_issue();
@@ -1374,6 +1376,8 @@ protected:
     // document state, which a fragment navigation keeps and history traversal brings back.
     bool m_page_source_pending { false };
     Optional<Web::HTML::CrossProcessId> m_page_source_document_state;
+
+    Optional<Utf16String> m_navigation_id_of_browser_html;
 
     size_t m_crash_count = 0;
     RefPtr<Core::Timer> m_repeated_crash_timer;

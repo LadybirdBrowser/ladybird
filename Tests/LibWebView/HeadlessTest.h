@@ -32,7 +32,7 @@ class HeadlessApplication : public WebView::Application {
 public:
     explicit HeadlessApplication(Optional<ByteString> ladybird_binary_path);
 
-private:
+protected:
     virtual void create_platform_options(WebView::BrowserOptions&, WebView::RequestServerOptions&, WebView::WebContentOptions&) override;
     virtual Core::EventLoop& create_platform_event_loop() override { return Core::EventLoop::current(); }
     virtual bool should_coordinate_browser_process() const override { return false; }
