@@ -1,0 +1,11 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script>
+    promiseTest(async () => {
+        const frame = document.createElement("iframe");
+        frame.src = "moz-extension://c0ffee00-0000-4000-8000-000000000001/war/tab-arguments.html";
+        const results = new Promise(resolve => addEventListener("message", event => resolve(event.data), { once: true }));
+        document.body.appendChild(frame);
+        for (const line of await results) println(line);
+    });
+</script>
