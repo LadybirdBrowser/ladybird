@@ -79,7 +79,7 @@ const CONTEXTS: [(&str, u16); 8] = [
     ("video", 1 << 7),
 ];
 
-/// "all" stands for every context of a page, and for BUTTON_CONTEXT.
+/// "all" stands for every context of a page and both action buttons.
 const ALL_CONTEXTS: u16 = (1 << 8) - 1;
 
 /// The context of the menu of the extension's toolbar button, which "all" stands for too, as in other browsers. Its name
@@ -90,13 +90,14 @@ const BUTTON_CONTEXT: u16 = 1 << 8;
 const TAB_CONTEXT: u16 = 1 << 9;
 const BOOKMARK_CONTEXT: u16 = 1 << 10;
 const TOOLS_CONTEXT: u16 = 1 << 11;
+const PAGE_ACTION_CONTEXT: u16 = 1 << 12;
 
 /// The most top-level items of the extension that the menu of its toolbar button shows, as other browsers show.
 const MAX_BUTTON_TOP_LEVEL_ITEMS: usize = 6;
 
 /// The contexts that the other browser takes, but that no menu of this browser is for, so an item for them alone is
 /// never shown.
-const OTHER_CONTEXTS: [&str; 5] = ["action", "browser_action", "page_action", "password", "launcher"];
+const OTHER_CONTEXTS: [&str; 4] = ["action", "browser_action", "password", "launcher"];
 
 #[derive(Clone, Debug)]
 struct Item {
@@ -125,6 +126,7 @@ pub enum MenuLocation<'a> {
     #[default]
     Page,
     Button,
+    PageAction,
     Tab,
     Tools,
     Bookmark(&'a str),
@@ -169,6 +171,7 @@ impl MenuContext<'_> {
     fn contexts(&self) -> u16 {
         match self.location {
             MenuLocation::Button => return BUTTON_CONTEXT,
+            MenuLocation::PageAction => return PAGE_ACTION_CONTEXT,
             MenuLocation::Tab => return TAB_CONTEXT,
             MenuLocation::Tools => return TOOLS_CONTEXT,
             MenuLocation::Bookmark(_) => return BOOKMARK_CONTEXT,
@@ -329,8 +332,9 @@ impl Tree {
 }
 
 impl ExtensionMenus {
-    /// An item for another kind of toolbar button is valid too, but no menu shows it. The host is that of the URLs of the
-    /// extension's pages.
+    /// The menus of an extension whose toolbar button is for the context of the name: "action" in Manifest V3, and
+    /// "browser_action" before it. A page action has a menu of its own.
+    /// The host is that of the URLs of the extension's pages.
     pub fn new(button_context: &'static str, extension_host: &str, flavor: ExtensionFlavor) -> Self {
         Self {
             items: Vec::new(),
@@ -458,7 +462,9 @@ impl ExtensionMenus {
             for context in contexts {
                 let name = context.as_str().unwrap_or_default();
                 if name == "all" {
-                    item.contexts |= ALL_CONTEXTS | BUTTON_CONTEXT;
+                    item.contexts |= ALL_CONTEXTS | BUTTON_CONTEXT | PAGE_ACTION_CONTEXT;
+                } else if name == "page_action" {
+                    item.contexts |= PAGE_ACTION_CONTEXT;
                 } else if name == self.button_context {
                     item.contexts |= BUTTON_CONTEXT;
                 } else if name == "tab" {
@@ -729,7 +735,8 @@ impl ExtensionMenus {
         while let Some(index) = stack.pop() {
             let item = &self.items[index];
             if shows(item) {
-                if context.location == MenuLocation::Button && item.parent.is_none() {
+                if matches!(context.location, MenuLocation::Button | MenuLocation::PageAction) && item.parent.is_none()
+                {
                     if shown_top_level_items == MAX_BUTTON_TOP_LEVEL_ITEMS {
                         continue;
                     }
@@ -783,6 +790,7 @@ impl ExtensionMenus {
             MenuLocation::Tools => contexts.push("tools_menu"),
             MenuLocation::Bookmark(_) => contexts.push("bookmark"),
             MenuLocation::Button => contexts.extend([self.button_context, "all"]),
+            MenuLocation::PageAction => contexts.extend(["page_action", "all"]),
             MenuLocation::Page => {
                 for (name, bit) in CONTEXTS {
                     if mask & bit != 0 {

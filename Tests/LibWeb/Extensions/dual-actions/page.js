@@ -28,6 +28,18 @@
         parent.postMessage({ lines, shown }, "*");
         return;
     }
+    for (const [title, contexts] of [
+        ["Toolbar", ["browser_action"]],
+        ["Page", ["page_action"]],
+        ["Both", ["browser_action", "page_action"]],
+        ["All", ["all"]],
+    ])
+        await new Promise(resolve => browser.menus.create({ id: title, title, contexts }, resolve));
+    browser.menus.onShown.addListener((info, tab) => {
+        if (tab.id === tabId) parent.postMessage({ shownMenu: info }, "*");
+    });
+    browser.menus.onClicked.addListener(info => parent.postMessage({ clickedItem: info.menuItemId }, "*"));
+
     const clicks = [];
     chrome.pageAction.onClicked.addListener(tab => {
         clicks.push(["page", tab.id === tabId]);

@@ -2458,8 +2458,8 @@ void WindowToolbar::update_extensions_button()
             click_extension_action(extension_id, mouse_button, kind);
         };
         button->setContextMenuPolicy(Qt::CustomContextMenu);
-        QObject::connect(button, &QToolButton::customContextMenuRequested, this, [this, extension_id = action.extension_id](QPoint const&) {
-            show_extension_button_menu(extension_id);
+        QObject::connect(button, &QToolButton::customContextMenuRequested, this, [this, extension_id = action.extension_id, kind = action.button](QPoint const&) {
+            show_extension_button_menu(extension_id, kind);
         });
         bar_layout->addWidget(button, 0, Qt::AlignVCenter);
         m_extension_buttons.append(button);
@@ -2477,7 +2477,7 @@ void WindowToolbar::click_extension_action(String const& extension_id, Qt::Mouse
 
 // NB: The menu belongs to the toolbar, as the buttons are made again whenever an extension changes, as when its icon is
 //     decoded, and its actions name the extension by its ID.
-void WindowToolbar::show_extension_button_menu(String const& extension_id)
+void WindowToolbar::show_extension_button_menu(String const& extension_id, WebView::ExtensionButton button)
 {
     auto* menu = new QMenu(this);
     menu->setAttribute(Qt::WA_DeleteOnClose);
@@ -2498,7 +2498,7 @@ void WindowToolbar::show_extension_button_menu(String const& extension_id)
     if (m_tab && m_tab->is_loaded()) {
         auto& view = m_tab->view();
         auto request_id = allocate_browser_menu_request_id();
-        auto response = HubConnection::the().send_sync_but_allow_failure<Messages::HubServer::ExtensionButtonMenuItems>(view.view_id(), request_id, extension_id);
+        auto response = HubConnection::the().send_sync_but_allow_failure<Messages::HubServer::ExtensionButtonMenuItems>(view.view_id(), request_id, extension_id, button);
         add_extension_menus(*menu, view, ExtensionMenuLocation::Button, response ? response->take_menus() : Vector<WebView::ExtensionMenu> {}, request_id);
     }
     menu->popup(QCursor::pos());
