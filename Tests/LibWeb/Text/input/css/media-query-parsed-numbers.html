@@ -1,0 +1,20 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        for (const condition of [
+            "(color: -0)",
+            "(grid: -0)",
+            "(grid: calc(1 - 1))",
+            "(color: calc(2 * 3))",
+            "(color-index: max(1, 2))",
+            "(monochrome >= calc(3 + 2))",
+            "(resolution: 1.00DPPX)",
+            "(min-resolution: 096DPI)",
+            "(0DPCM < resolution < 2X)",
+            "(resolution: calc(6x / 2))",
+        ]) {
+            println(`${condition} -> ${matchMedia(condition).media}`);
+        }
+    });
+</script>
