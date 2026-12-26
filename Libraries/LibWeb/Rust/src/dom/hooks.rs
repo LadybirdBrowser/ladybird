@@ -1978,9 +1978,6 @@ pub(crate) fn issue_speculative_fetch(
 #[repr(u8)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ImageRequestStep {
-    /// The shared resource request for the URL that the string parses to, for the node document of the img element and
-    /// the crossorigin attribute state that the number is, or 0 where the string does not parse.
-    SharedResourceRequestForUrl,
     /// Removes the callbacks with the id of the number from the shared resource request.
     RemoveCallbacks,
     /// The list of available images of the document, which it owns.

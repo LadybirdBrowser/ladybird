@@ -16,6 +16,7 @@ use crate::dom::node_ref::{NodeRef, RawNodeRef};
 use crate::dom::qualified_name::QualifiedNameImpl;
 use crate::dom::strings::BorrowedString;
 use crate::html::hyperlink::{href_or_xlink_href_value, svg_href_after_change};
+use crate::html::image::CORS_SETTING_NO_CORS;
 use crate::html::image_provider::{image_data_of_shared_resource_request, shared_resource_request_for_url};
 use crate::stage::MainThread;
 use crate::svg::use_element::{ensure_svg_fe_image_state, svg_fe_image_state};
@@ -61,7 +62,7 @@ fn process_href(main_thread: &mut MainThread<'_>, fe_image: NodeRef, href: Optio
         return;
     };
 
-    let resource_request = shared_resource_request_for_url(fe_image.document(), &url);
+    let resource_request = shared_resource_request_for_url(fe_image.document(), &url, CORS_SETTING_NO_CORS);
     ensure_svg_fe_image_state(main_thread, fe_image).set(resource_request);
     // SAFETY: The element is live, and keeps its resource request alive.
     unsafe { web_svg_fe_image_element_fetch(fe_image, resource_request) };

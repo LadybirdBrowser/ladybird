@@ -38,7 +38,11 @@ use crate::svg::svg_svg_element::active_view_box;
 crate::stage::main_thread_ffi_entries!(without_host);
 
 unsafe extern "C" {
-    fn web_html_shared_resource_request_for_url(document: RawNodeRef, url: *const c_void) -> NonNull<c_void>;
+    fn web_html_shared_resource_request_for_url(
+        document: RawNodeRef,
+        url: *const c_void,
+        cors_setting: u8,
+    ) -> NonNull<c_void>;
     /// Registers `element` as a client of `image_data`, if it is not null, and remembers that in `registered`.
     fn web_html_register_image_client(element: RawNodeRef, registered: *mut usize, image_data: *mut c_void);
     /// Unregisters `element` from what `registered` remembers.
@@ -145,12 +149,12 @@ pub(crate) unsafe fn image_data_of_shared_resource_request(request: NonNull<c_vo
     })
 }
 
-/// The C++ HTML::SharedResourceRequest of `document` for `url` with the crossorigin state No CORS, which is created if
-/// the document has none.
-pub(crate) fn shared_resource_request_for_url(document: NodeRef, url: &Url) -> NonNull<c_void> {
+/// The C++ HTML::SharedResourceRequest of `document` for `url` with the crossorigin state `cors_setting`, which is
+/// created if the document has none.
+pub(crate) fn shared_resource_request_for_url(document: NodeRef, url: &Url, cors_setting: u8) -> NonNull<c_void> {
     let url = RustUrl::from_url(url);
     // SAFETY: The document is live, and the URL lives for the call.
-    unsafe { web_html_shared_resource_request_for_url(document, (&raw const url).cast()) }
+    unsafe { web_html_shared_resource_request_for_url(document, (&raw const url).cast(), cors_setting) }
 }
 
 /// The state of the C++ HTML::SharedResourceRequest at `request`.

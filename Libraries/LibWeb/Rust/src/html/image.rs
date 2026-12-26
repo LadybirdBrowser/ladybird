@@ -25,13 +25,14 @@ use std::rc::Rc;
 
 use ak::Utf16StringUnits;
 use libgc_api::{Trace, Visitor};
+use liburl_rust::Url;
 
 use crate::css::css_pixels::{CssPixelSize, CssPixels};
 use crate::css::style::bridge::ElementBoxKind;
 use crate::dom::attributes::changed_attribute_value;
 use crate::dom::bindings::main_thread_and_node;
 use crate::dom::cssom_view::{forced_read, host_of, layout_node};
-use crate::dom::document::{UpdateLayoutReason, is_fully_active, update_layout_if_needed_for_node};
+use crate::dom::document::{UpdateLayoutReason, is_fully_active, serialized_url, update_layout_if_needed_for_node};
 use crate::dom::document_load_event_delayer::DocumentLoadEventDelayer;
 use crate::dom::element_objects::{PayloadClass, RustPayload, payload_class};
 use crate::dom::hooks;
@@ -62,8 +63,8 @@ use crate::html::html_image_element::{
     update_image_document_zoom_if_needed,
 };
 use crate::html::image_provider::{
-    image_data_of_shared_resource_request, register_image_client, shared_resource_request_is_fetching, shown_image_of,
-    unregister_image_client,
+    image_data_of_shared_resource_request, register_image_client, shared_resource_request_for_url,
+    shared_resource_request_is_fetching, shown_image_of, unregister_image_client,
 };
 use crate::html::lazy_loading_element::{
     is_lazy, start_intersection_observing_a_lazy_loading_element, stop_intersection_observing_a_lazy_loading_element,
@@ -207,7 +208,7 @@ pub(super) const IMAGE_SHOWS_AT_NATURAL_SIZE: u8 = 1 << 3;
 pub(super) const IMAGE_IS_CHILD_OF_PICTURE: u8 = 1 << 4;
 
 /// The state of the crossorigin attribute that requests no CORS, as C++'s HTML::CORSSettingAttribute::NoCORS has it.
-const CORS_SETTING_NO_CORS: u8 = 0;
+pub(crate) const CORS_SETTING_NO_CORS: u8 = 0;
 
 /// https://html.spec.whatwg.org/multipage/images.html#image-request
 pub(super) struct ImageRequest {
@@ -430,22 +431,12 @@ impl Image<'_> {
         self.core.pending_request()
     }
 
-    /// Sets the current URL of `request` to `url`, with the shared resource request for it, for the node document and
-    /// the crossorigin attribute state of the img element, if it parses.
-    fn set_current_url(self, main_thread: &mut MainThread<'_>, request: &ImageRequest, url: &ak::Utf16String) {
-        request.current_url.replace(url.clone());
-        let shared_resource_request = hooks::image_request_step(
-            main_thread,
-            self.img,
-            ImageRequestStep::SharedResourceRequestForUrl,
-            core::ptr::null_mut(),
-            url.raw_identity(),
-            f64::from(self.core.cors_setting.get()),
-            None,
-        );
-        if shared_resource_request != 0 {
-            self.set_shared_resource_request(main_thread, request, shared_resource_request as *mut c_void);
-        }
+    /// Gives `request` the shared resource request for `url`, for the node document and the crossorigin attribute state
+    /// of the img element.
+    fn share_resource_request(self, main_thread: &mut MainThread<'_>, request: &ImageRequest, url: &Url) {
+        let shared_resource_request =
+            shared_resource_request_for_url(self.img.document(), url, self.core.cors_setting.get());
+        self.set_shared_resource_request(main_thread, request, shared_resource_request.as_ptr());
     }
 
     fn set_shared_resource_request(
@@ -822,11 +813,12 @@ fn update_the_image_data_once_fully_active(
         // 2. Let urlString be the result of encoding-parsing-and-serializing a URL given selected source, relative to
         //    element's node document.
         // 3. If urlString is failure, then abort this inner set of steps.
-        if let Some(url_string) = image
+        if let Some(url) = image
             .img
             .document_object()
-            .encoding_parse_and_serialize_url(selected_source.as_units())
+            .encoding_parse_url(selected_source.as_units())
         {
+            let url_string = serialized_url(&url);
             // 4. Let key be a tuple consisting of urlString, element's crossorigin attribute's mode, and, if that mode
             //    is not No CORS, element's node document's origin.
             // 5. If the list of available images contains an entry for key:
@@ -839,7 +831,7 @@ fn update_the_image_data_once_fully_active(
             // AD-HOC: Invalidate synchronously here. The image data is already available, so a paint taken before
             //         the task below runs must still reflect it (otherwise, reftest screenshots can capture the old
             //         image).
-            if use_available_image(main_thread, image, LoadEventDelay::Keep, &url_string, 1.0) {
+            if use_available_image(main_thread, image, LoadEventDelay::Keep, &url, &url_string, 1.0) {
                 image.core.update_that_owes_error_event.set(0);
                 // 6. Queue an element task on the DOM manipulation task source given element and the following steps:
                 let mut state = continuation_state(update_the_image_data_count, flags);
@@ -890,7 +882,7 @@ fn available_image_task(main_thread: &mut MainThread<'_>, image: Image<'_>, stat
     // 2. Set the current request's current URL to urlString.
     let url_string = state_string(state.url);
     let current_request = image.current_request();
-    image.set_current_url(main_thread, &current_request, &url_string);
+    current_request.current_url.replace(url_string.clone());
 
     // 3. If maybe omit events is not set or previousURL is not equal to urlString, then fire an event named load at
     //    element.
@@ -968,10 +960,10 @@ fn rest_of_update_the_image_data(main_thread: &mut MainThread<'_>, image: Image<
     // 14. Let urlString be the result of encoding-parsing-and-serializing a URL given selected source, relative to
     //     element's node document.
     // 15. If urlString is failure:
-    let Some(url_string) = image
+    let Some(url) = image
         .img
         .document_object()
-        .encoding_parse_and_serialize_url(selected_source.as_units())
+        .encoding_parse_url(selected_source.as_units())
     else {
         // 1. Abort the image request for the current request and the pending request.
         image.abort_current_and_pending_requests();
@@ -1004,12 +996,20 @@ fn rest_of_update_the_image_data(main_thread: &mut MainThread<'_>, image: Image<
         // 5. Return.
         return;
     };
+    let url_string = serialized_url(&url);
     image.core.update_that_owes_error_event.set(0);
 
     // INTEROP: The cache shortcut in step 7 cannot handle responsive images because their source is not selected until
     //          step 10. Reuse an already decoded selected source here so that replacing an img element does not make
     //          the image disappear while the higher-layer cache processes the same resource again.
-    if use_available_image(main_thread, image, LoadEventDelay::Stop, &url_string, pixel_density) {
+    if use_available_image(
+        main_thread,
+        image,
+        LoadEventDelay::Stop,
+        &url,
+        &url_string,
+        pixel_density,
+    ) {
         let mut task_state = continuation_state(state.update_the_image_data_count, state.flags);
         task_state.url = raw(&url_string);
         task_state.previous_url = raw(&previous_url);
@@ -1071,12 +1071,12 @@ fn rest_of_update_the_image_data(main_thread: &mut MainThread<'_>, image: Image<
     //     selected pixel density.
     let image_request = image.core.new_request();
     let resource_from_navigation_response = image.core.resource_from_navigation_response.get();
+    image_request.current_url.replace(url_string.clone());
     if let Some(resource) = resource_from_navigation_response {
         image.core.resource_from_navigation_response.clear();
-        image_request.current_url.replace(url_string.clone());
         image.set_shared_resource_request(main_thread, &image_request, resource.as_ptr());
     } else {
-        image.set_current_url(main_thread, &image_request, &url_string);
+        image.share_resource_request(main_thread, &image_request, &url);
     }
     image_request.set_current_pixel_density(pixel_density);
 
@@ -1226,7 +1226,7 @@ fn no_selected_source_task(main_thread: &mut MainThread<'_>, image: Image<'_>, s
 
     // 1. Change the current request's current URL to the empty string.
     let current_request = image.current_request();
-    image.set_current_url(main_thread, &current_request, &ak::Utf16String::default());
+    current_request.current_url.replace(ak::Utf16String::default());
 
     // 2. If all of the following conditions are true:
     //    - element has a src attribute or it uses srcset or picture; and
@@ -1253,7 +1253,7 @@ fn invalid_selected_source_task(main_thread: &mut MainThread<'_>, image: Image<'
     // 1. Change the current request's current URL to selected source.
     let selected_source = state_string(state.selected_source);
     let current_request = image.current_request();
-    image.set_current_url(main_thread, &current_request, &selected_source);
+    current_request.current_url.replace(selected_source.clone());
 
     // 2. If maybe omit events is not set or previousURL is not equal to selected source, then fire an event named error
     //    at element.
@@ -1442,13 +1442,15 @@ enum LoadEventDelay {
     Stop,
 }
 
-/// Where the list of available images has an entry for `url_string`, makes the current request a completely available
-/// one with its image data, as step 7.5 of "update the image data" does, and answers whether it did.
+/// Where the list of available images has an entry for `url_string`, the serialization of `url`, makes the current
+/// request a completely available one with its image data, as step 7.5 of "update the image data" does, and answers
+/// whether it did.
 /// https://html.spec.whatwg.org/multipage/images.html#update-the-image-data
 fn use_available_image(
     main_thread: &mut MainThread<'_>,
     image: Image<'_>,
     load_event_delay: LoadEventDelay,
+    url: &Url,
     url_string: &ak::Utf16String,
     pixel_density: f64,
 ) -> bool {
@@ -1478,6 +1480,7 @@ fn use_available_image(
     current_request.set_state(IMAGE_REQUEST_STATE_COMPLETELY_AVAILABLE);
     current_request.set_current_pixel_density(pixel_density);
     image.core.current_request.replace(Some(Rc::clone(&current_request)));
+    image.share_resource_request(main_thread, &current_request, url);
     image.register_with_decoded_image_data();
     retire_lazy_load_continuation(main_thread, image);
 
@@ -1519,13 +1522,14 @@ fn react_to_changes_in_the_environment(main_thread: &mut MainThread<'_>, image: 
     // 7. ⌛ Let urlString be the result of encoding-parsing-and-serializing a URL given selected source, relative to the
     //       element's node document.
     // 8. ⌛ If urlString is failure, then return.
-    let Some(url_string) = image
+    let Some(url) = image
         .img
         .document_object()
-        .encoding_parse_and_serialize_url(selected_source.as_units())
+        .encoding_parse_url(selected_source.as_units())
     else {
         return;
     };
+    let url_string = serialized_url(&url);
 
     // 9. ⌛ Let corsAttributeState be the state of the element's crossorigin content attribute.
     // 10. ⌛ Let origin be the img element's node document's origin.
@@ -1537,7 +1541,8 @@ fn react_to_changes_in_the_environment(main_thread: &mut MainThread<'_>, image: 
     // 13. ⌛ Let image request be a new image request whose current URL is urlString and whose current pixel density
     //        is selected pixel density.
     let image_request = image.core.new_request();
-    image.set_current_url(main_thread, &image_request, &url_string);
+    image_request.current_url.replace(url_string.clone());
+    image.share_resource_request(main_thread, &image_request, &url);
     image_request.set_current_pixel_density(pixel_density);
 
     // 14. ⌛ Set the element's pending request to image request.
@@ -1561,7 +1566,7 @@ fn react_to_changes_in_the_environment(main_thread: &mut MainThread<'_>, image: 
     // 17. If the list of available images contains an entry for key:
     //     1. Set image request's image data to that of the entry.
     let document = image.img.document();
-    let key = image.available_image_key(main_thread, url_string.clone(), cors_attribute_state, document);
+    let key = image.available_image_key(main_thread, url_string, cors_attribute_state, document);
     let image_data = image.with_available_images(main_thread, document, |images| images.get(&key));
     if !image_data.is_null() {
         image_request.set_image_data(image_data);
