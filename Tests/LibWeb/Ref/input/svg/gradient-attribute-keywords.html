@@ -1,0 +1,18 @@
+<!DOCTYPE html>
+<link rel="match" href="../../expected/svg/green-square-100-ref.html" />
+<svg width="100" height="100">
+    <linearGradient id="units" gradientUnits="userSpaceOnUse extra" x2="2">
+        <stop offset="0.5" stop-color="green" />
+        <stop offset="0.5" stop-color="red" />
+    </linearGradient>
+    <linearGradient id="spread" spreadMethod="repeat extra" x1="-0.5" x2="0">
+        <stop offset="0.5" stop-color="red" />
+        <stop offset="0.5" stop-color="green" />
+    </linearGradient>
+    <linearGradient id="units-space" gradientUnits=" userSpaceOnUse " href="#units" />
+    <linearGradient id="spread-space" spreadMethod=" repeat " href="#spread" />
+    <rect width="100" height="25" fill="url(#units)" />
+    <rect y="25" width="100" height="25" fill="url(#spread)" />
+    <rect y="50" width="100" height="25" fill="url(#units-space)" />
+    <rect y="75" width="100" height="25" fill="url(#spread-space)" />
+</svg>
