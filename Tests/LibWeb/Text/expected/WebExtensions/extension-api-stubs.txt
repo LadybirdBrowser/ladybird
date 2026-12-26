@@ -16,6 +16,13 @@ get default store: rejects Invalid contextual identity: firefox-default
 remove unknown container: rejects Invalid contextual identity: firefox-container-1
 create container: rejects Contextual identities are currently disabled
 contextualIdentities events: true
+tabGroups.query(): resolves []
+tabGroups.query(color): resolves []
+invalid group color: rejects silver is not a tab group color
+tabGroups.get(): rejects No group with id: 42
+tabGroups.move(): rejects No group with id: 42
+tabGroups.update(): rejects No group with id: 42
+tabGroups events: true
 notifications.create(): resolves "notification-1"
 notifications.onClosed: ["notification-1",true]
 chrome notification closes in browser: ["from-chrome",true]
@@ -30,6 +37,7 @@ commands.getAll(): resolves [{"name":"lock","description":"Lock the extension","
 commands.update(): rejects Unknown command "x"
 commands.onCommand: true
 windows.WINDOW_ID_NONE: -1, WINDOW_ID_CURRENT: -2
+no group: true, color: blue
 chrome.theme.getCurrent(window): resolves {"colors":null,"images":null,"properties":null}
 theme.getCurrent(unknown window): rejects Invalid window ID: 999999999
 windows.getCurrent(): the tab's window true, normal, normal, incognito false

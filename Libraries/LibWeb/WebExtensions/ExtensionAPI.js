@@ -1808,12 +1808,16 @@
         return [target || null, args[1], null];
     }
 
-    function normalizeTabQuery(args) {
+    function queryObject(args, method, keys, parameter = "queryInfo") {
         const query = args[0];
         if (args.length !== 1 || query === null || typeof query !== "object" || ArrayIsArray(query))
-            throw new TypeErrorConstructor("Incorrect argument types for tabs.query.");
-        checkPropertyNames(query, bootstrap.tabQueryKeys, "queryInfo", "tabs.query");
-        return [query];
+            throw new TypeErrorConstructor(`Incorrect argument types for ${method}.`);
+        checkPropertyNames(query, keys, parameter, method);
+        return query;
+    }
+
+    function normalizeTabQuery(args) {
+        return [queryObject(args, "tabs.query", bootstrap.tabQueryKeys)];
     }
 
     // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/update
@@ -2551,11 +2555,8 @@
             });
             api.contextualIdentities = {
                 query: stubFunction(isChrome, args => {
-                    const details = args[0];
-                    if (args.length !== 1 || details === null || typeof details !== "object" || ArrayIsArray(details))
-                        throw new TypeErrorConstructor("Incorrect argument types for contextualIdentities.query.");
-                    checkPropertyNames(details, ["name"], "details", "contextualIdentities.query");
-                    if (details.name != null && typeof details.name !== "string")
+                    const { name } = queryObject(args, "contextualIdentities.query", ["name"], "details");
+                    if (name != null && typeof name !== "string")
                         throw new TypeErrorConstructor("The name is not a string");
                     return [];
                 }),
@@ -2568,6 +2569,45 @@
                 onCreated: makeEvent().event,
                 onUpdated: makeEvent().event,
                 onRemoved: makeEvent().event,
+            };
+        }
+
+        // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabGroups
+        // Every tab has TAB_GROUP_ID_NONE. Tree Style Tab subscribes to group events even when
+        // there are no groups.
+        if (hasPermission("tabGroups")) {
+            const missingGroup = stubFunction(takesCallbacks, args => {
+                const id = args[0];
+                if (!NumberIsInteger(id) || id < 0)
+                    throw new TypeErrorConstructor("The group ID is not a non-negative integer");
+                throw new ErrorConstructor(`No group with id: ${id}`);
+            });
+            api.tabGroups = {
+                TAB_GROUP_ID_NONE: -1,
+                query: stubFunction(takesCallbacks, args => {
+                    const { color, collapsed, title, windowId } = queryObject(args, "tabGroups.query", [
+                        "color",
+                        "collapsed",
+                        "title",
+                        "windowId",
+                    ]);
+                    if (color != null && !call(ArrayPrototypeIncludes, schemaEnums.tabGroups.Color, color))
+                        throw new TypeErrorConstructor(`${color} is not a tab group color`);
+                    if (collapsed != null && typeof collapsed !== "boolean")
+                        throw new TypeErrorConstructor("collapsed is not a boolean");
+                    if (title != null && typeof title !== "string")
+                        throw new TypeErrorConstructor("The title is not a string");
+                    if (windowId != null && (!NumberIsInteger(windowId) || windowId < windowIdCurrent))
+                        throw new TypeErrorConstructor("Invalid window ID");
+                    return [];
+                }),
+                get: missingGroup,
+                move: missingGroup,
+                update: missingGroup,
+                onCreated: makeEvent().event,
+                onMoved: makeEvent().event,
+                onRemoved: makeEvent().event,
+                onUpdated: makeEvent().event,
             };
         }
 
