@@ -638,8 +638,16 @@ pub(crate) fn get_trusted_type_compliant_input(
     document_type: DocumentType,
     options_from_author: bool,
 ) -> WebIdlResult<(Utf16String, SetHTMLUnsafeOptionsOrTrustedHTMLParserOptions)> {
-    let sink = Utf16String::from_utf8(sink);
     let input = TrustedTypeOrString::from(input);
+
+    // OPTIMIZATION: Where no require-trusted-types-for directive was ever made, no sink requires Trusted Types, and the
+    //               algorithm returns stringified input and the options as they are.
+    // SAFETY: The service only reads a flag.
+    if !unsafe { web_bindings_a_require_trusted_types_for_directive_was_made() } {
+        return Ok((input.stringified(), options));
+    }
+
+    let sink = Utf16String::from_utf8(sink);
 
     // 1. Let compliantOptions be options.
     let mut compliant_options = options;
