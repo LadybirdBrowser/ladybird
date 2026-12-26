@@ -1,0 +1,30 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script src="message-queue.js"></script>
+<script>
+    promiseTest(async () => {
+        // Use an area of our own so even an accidental clear() cannot affect another test.
+        const { id, uuid } = JSON.parse(await internals.loadTestExtension("storage-access"));
+        const { nextMessage } = messageQueue();
+        const iframe = document.createElement("iframe");
+        iframe.src = `moz-extension://${uuid}/war/storage-page.html`;
+        document.body.appendChild(iframe);
+        await nextMessage(message => message.answer === "ready");
+        const call = async (method, ...args) => {
+            iframe.contentWindow.postMessage(["local", method, ...args], "*");
+            const { answer } = await nextMessage(message => message.answer !== undefined);
+            println(`${method}(${args.map(arg => JSON.stringify(arg)).join(", ")}): ${answer}`);
+        };
+
+        await call("set", { a: 1, b: 2 });
+        await call("clear", "a");
+        await call("set", { a: 3 }, { b: 4 });
+        await call("getKeys", "a");
+        await call("remove", "a", "b");
+        await call("get", "a", null);
+        await call("get");
+        await call("clear");
+        await call("getKeys");
+        await internals.unloadExtension(id);
+    });
+</script>

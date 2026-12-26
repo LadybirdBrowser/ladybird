@@ -1913,6 +1913,16 @@
         };
     }
 
+    // Validate the argument count before normalization drops extra arguments. A null or undefined callback
+    // can stand in for an omitted one.
+    function atMostArguments(method, count, normalize) {
+        return args => {
+            if (args.length === count + 1 && args[count] == null) args.length = count;
+            if (args.length > count) throw new TypeErrorConstructor(`Incorrect argument types for ${method}.`);
+            return normalize ? normalize(args) : args;
+        };
+    }
+
     function firstArgument(args) {
         return [args[0] ?? null];
     }
@@ -2109,21 +2119,19 @@
     // A missing key selects every item for the two reads. Only get() takes an object of defaults.
     function storageKeys(method, args) {
         const keys = args[0];
-        if (args.length <= 1) {
-            if (keys == null && method !== "remove") return [null];
-            if (typeof keys === "string") return [keys];
-            if (ArrayIsArray(keys)) {
-                const names = [];
-                for (let i = 0, count = keys.length; i < count; ++i) {
-                    const key = keys[i];
-                    if (typeof key !== "string") throw new TypeErrorConstructor("A storage key must be a string");
-                    call(ArrayPrototypePush, names, key);
-                }
-                return [names];
+        if (keys == null && method !== "remove") return [null];
+        if (typeof keys === "string") return [keys];
+        if (ArrayIsArray(keys)) {
+            const names = [];
+            for (let i = 0, count = keys.length; i < count; ++i) {
+                const key = keys[i];
+                if (typeof key !== "string") throw new TypeErrorConstructor("A storage key must be a string");
+                call(ArrayPrototypePush, names, key);
             }
-            // NB: Send the keys apart from the defaults, as undefined still names a key to get but JSON omits it.
-            if (method === "get" && keys !== null && typeof keys === "object") return [ObjectKeys(keys), keys];
+            return [names];
         }
+        // NB: Send the keys apart from the defaults, as undefined still names a key to get but JSON omits it.
+        if (method === "get" && keys !== null && typeof keys === "object") return [ObjectKeys(keys), keys];
         throw new TypeErrorConstructor(`Incorrect argument types for storage.StorageArea.${method}.`);
     }
 
@@ -2147,18 +2155,21 @@
         for (let i = 0; i < storageAreaNames.length; ++i) {
             const areaName = storageAreaNames[i];
             const hubFunction = hubFunctions(`storage.${areaName}`);
+            const storageFunction = (name, count, normalize, result) =>
+                hubFunction(name, atMostArguments(`storage.StorageArea.${name}`, count, normalize), result);
             const area = {
-                get: hubFunction("get", args => storageKeys("get", args)),
-                getBytesInUse: hubFunction("getBytesInUse", args => storageKeys("getBytesInUse", args)),
-                getKeys: hubFunction("getKeys", () => []),
-                set: hubFunction("set", normalizeStorageSetArguments),
-                remove: hubFunction("remove", args => storageKeys("remove", args)),
-                clear: hubFunction("clear", () => []),
+                get: storageFunction("get", 1, args => storageKeys("get", args)),
+                getBytesInUse: storageFunction("getBytesInUse", 1, args => storageKeys("getBytesInUse", args)),
+                getKeys: storageFunction("getKeys", 0),
+                set: storageFunction("set", 1, normalizeStorageSetArguments),
+                remove: storageFunction("remove", 1, args => storageKeys("remove", args)),
+                clear: storageFunction("clear", 0),
                 // https://developer.chrome.com/docs/extensions/reference/api/storage#method-StorageArea-setAccessLevel
                 // NB: The Hub keeps the level, and refuses the calls of content scripts to an area that is not open to
                 //     them, and the call of a content script to set the level.
-                setAccessLevel: hubFunction(
+                setAccessLevel: storageFunction(
                     "setAccessLevel",
+                    1,
                     args => {
                         const options = args[0];
                         const level = options !== null && typeof options === "object" ? options.accessLevel : undefined;

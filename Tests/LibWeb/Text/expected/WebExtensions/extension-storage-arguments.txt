@@ -1,0 +1,9 @@
+set({"a":1,"b":2}): resolved undefined
+clear("a"): rejected: Incorrect argument types for storage.StorageArea.clear.
+set({"a":3}, {"b":4}): rejected: Incorrect argument types for storage.StorageArea.set.
+getKeys("a"): rejected: Incorrect argument types for storage.StorageArea.getKeys.
+remove("a", "b"): rejected: Incorrect argument types for storage.StorageArea.remove.
+get("a", null): resolved {"a":1}
+get(): resolved {"a":1,"b":2}
+clear(): resolved undefined
+getKeys(): resolved []
