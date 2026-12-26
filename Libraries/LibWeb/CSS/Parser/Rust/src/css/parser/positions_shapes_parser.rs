@@ -1303,11 +1303,15 @@ fn parse_shape(context: &ParseContext, property: u16, arguments: &[ComponentValu
             }
             commands.push(command);
         } else if named("arc") {
-            let options = find_identifier(rest, 0, &["of", "cw", "ccw", "large", "small", "rotate"])?;
-            let (relative, end_point) = parse_command_end_point(context, property, &rest[..options])?;
+            // INTEROP: Firefox and WebKit require the radii immediately after the arc endpoint.
+            let of = find_identifier(rest, 0, &["of"])?;
+            let (relative, end_point) = parse_command_end_point(context, property, &rest[..of])?;
             let mut command = ShapeCommand::new(ShapeCommandKind::Arc, relative);
-            let mut tokens = TokenStream::new(&rest[options..]);
-            let mut radii = None;
+            let mut tokens = TokenStream::new(&rest[of + 1..]);
+            let horizontal = parse_length_percentage(context, property, &mut tokens)?;
+            let vertical = parse_length_percentage(context, property, &mut tokens);
+            command.arc_has_one_radius = vertical.is_none();
+            let vertical = vertical.unwrap_or_else(|| horizontal.clone());
             let (mut sweep, mut size, mut rotation) = (None, None, None);
             loop {
                 tokens.discard_whitespace();
@@ -1316,20 +1320,7 @@ fn parse_shape(context: &ParseContext, property: u16, arguments: &[ComponentValu
                 }
                 let option = tokens.consume_a_token().ident()?;
                 let is = |expected: &str| equals_ascii_case_insensitive(option, expected.as_bytes());
-                if is("of") && radii.is_none() {
-                    let horizontal = parse_length_percentage(context, property, &mut tokens)?;
-                    let mut after_first = tokens.clone();
-                    let vertical = parse_length_percentage(context, property, &mut after_first);
-                    command.arc_has_one_radius = vertical.is_none();
-                    let vertical = match vertical {
-                        Some(vertical) => {
-                            tokens = after_first;
-                            vertical
-                        }
-                        None => horizontal.clone(),
-                    };
-                    radii = Some(shape_point(horizontal, vertical));
-                } else if (is("cw") || is("ccw")) && sweep.is_none() {
+                if (is("cw") || is("ccw")) && sweep.is_none() {
                     sweep = Some(is("cw"));
                 } else if (is("large") || is("small")) && size.is_none() {
                     size = Some(is("large"));
@@ -1352,7 +1343,7 @@ fn parse_shape(context: &ParseContext, property: u16, arguments: &[ComponentValu
                 unit: crate::css::calc::canonical_unit_code(&crate::css::calc::ANGLE_UNIT_CANONICAL_RATIOS),
             });
             points.push(end_point);
-            points.push(radii?);
+            points.push(shape_point(horizontal, vertical));
             points.push(shape_point(rotation.clone(), rotation));
             commands.push(command);
         } else {

@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const { style } = document.createElement("div");
+        for (const property of ["clip-path", "offset-path"]) {
+            for (const arc of [
+                "to center cw of 10px",
+                "by 0 1px large of 10px 20px cw",
+                "to 10px 20px rotate 30deg of 10px",
+                "to center of 10px cw",
+                "by 0 1px of 10px 20px large cw",
+                "to 10px 20px of 10px rotate 30deg",
+                "to center of 10px rotate 30deg ccw small",
+                "to center of 10px of 20px",
+                "to center cw",
+            ]) {
+                const value = `shape(from 0 0, arc ${arc})`;
+                style.cssText = "";
+                style.setProperty(property, value);
+                println(`${property} arc ${arc} -> ${CSS.supports(property, value)}, ${!!style.getPropertyValue(property)}`);
+            }
+        }
+    });
+</script>
