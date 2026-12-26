@@ -244,9 +244,6 @@ impl TabAccess {
                 if incognito == Some(true) && !self.private_browsing_allowed {
                     return Err("Extension does not have permission for incognito mode".to_owned());
                 }
-                if optional_string(object, "cookieStoreId")?.is_some_and(|id| id != "firefox-default") {
-                    return Err("Contextual identities are currently disabled".to_owned());
-                }
                 if optional_string(object, "titlePreface")?.is_some() {
                     return Err("titlePreface is not supported".to_owned());
                 }
@@ -276,6 +273,13 @@ impl TabAccess {
                         Some(id)
                     }
                 };
+                if let Some(store) = optional_string(object, "cookieStoreId")?.filter(|id| !id.is_empty()) {
+                    if tab_id.is_none() {
+                        self.check_cookie_store(store, is_private)?;
+                    } else if store != super::cookies::store_id(is_private) {
+                        return Err("`cookieStoreId` must match the tab's cookieStoreId".to_owned());
+                    }
+                }
                 if tab_id.is_some() && !urls.is_empty() {
                     return Err("`tabId` may not be used in conjunction with `url`".to_owned());
                 }
