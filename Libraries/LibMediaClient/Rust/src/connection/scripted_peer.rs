@@ -7,15 +7,15 @@
 // The media server of the unit tests, which have no C++ side: the other end of each connection that the client of the
 // test's thread makes, which the test speaks through.
 
-use super::{CancellableWaitStart, ServerEnd};
+use super::ServerEnd;
 use crate::client::Client;
 use crate::ipc_types::{media_client, media_server};
 use core::ffi::c_void;
-use libipc_rust::Attachment;
 use libipc_rust::transport::Transport;
 use libipc_rust::wire::{
     Decode, Decoder, EndpointMessage, MessageHeader, SyncMessage, decode_message_header, set_request_id,
 };
+use libipc_rust::{Attachment, CancellableWaitStart};
 use std::cell::RefCell;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -69,7 +69,8 @@ impl ScriptedCanceller {
     }
 }
 
-pub(super) fn begin_cancellable_wait(
+#[unsafe(no_mangle)]
+extern "C" fn ladybird_ipc_begin_cancellable_wait(
     context: *mut c_void,
     cancel: unsafe extern "C" fn(context: *mut c_void),
 ) -> CancellableWaitStart {
@@ -83,13 +84,14 @@ pub(super) fn begin_cancellable_wait(
         .replace(RegisteredWait { context, cancel });
     assert!(replaced_wait.is_none());
     if canceller.is_cancelled.load(Ordering::Acquire) {
-        end_cancellable_wait();
+        ladybird_ipc_end_cancellable_wait();
         return CancellableWaitStart::AlreadyCancelled;
     }
     CancellableWaitStart::MayWait
 }
 
-pub(super) fn end_cancellable_wait() {
+#[unsafe(no_mangle)]
+extern "C" fn ladybird_ipc_end_cancellable_wait() {
     let canceller = CANCELLER.with_borrow(Clone::clone).unwrap();
     let ended_wait = canceller.wait.lock().unwrap().take();
     assert!(ended_wait.is_some());

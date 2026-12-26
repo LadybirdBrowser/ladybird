@@ -601,3 +601,17 @@ OwnPtr<IPC::Message> ConnectionBase::wait_for_matching_message(Function<bool(Mes
 }
 
 }
+
+// Called by Rust/src/cancellable_wait.rs.
+extern "C" IPC::SyncRequestCanceller::WaitStart ladybird_ipc_begin_cancellable_wait(void* context, void (*cancel)(void* context));
+extern "C" void ladybird_ipc_end_cancellable_wait();
+
+IPC::SyncRequestCanceller::WaitStart ladybird_ipc_begin_cancellable_wait(void* context, void (*cancel)(void* context))
+{
+    return IPC::SyncRequestCanceller::begin_wait_on_this_thread(context, cancel);
+}
+
+void ladybird_ipc_end_cancellable_wait()
+{
+    IPC::SyncRequestCanceller::end_wait_on_this_thread();
+}
