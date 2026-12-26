@@ -13,6 +13,7 @@ set(TEST_SOURCES
     TestGCIncrementalSweep.cpp
     TestGCRustAPI.cpp
     TestGCThreads.cpp
+    TestGCTimer.cpp
     TestGCTypeIsolation.cpp
     TestGCVisitor.cpp
     TestMember.cpp
