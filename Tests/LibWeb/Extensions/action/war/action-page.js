@@ -233,6 +233,11 @@ const commands = {
         return lines;
     },
     async listen(tabId) {
+        browser.action.onUserSettingsChanged.addListener(details => (details.isOnToolbar = "edited"));
+        chrome.action.onUserSettingsChanged.addListener(async details => {
+            const settings = await browser.action.getUserSettings();
+            parent.postMessage({ details, settings }, "*");
+        });
         const request = () => describe(browser.permissions.request({ permissions: ["cookies"] }));
         let first = true;
         browser.action.onClicked.addListener(async (tab, info) => {

@@ -20,6 +20,11 @@ enabled: false, true
 state: {"title":"Tab","badgeText":"7","badgeBackgroundColor":[255,0,0,255],"badgeTextColor":[1,2,3,255],"enabled":false,"hasOptionsPage":true,"popup":null}
 click while disabled: ""
 without a click: error: permissions.request may only be called from a user input handler
+pin false: ""
+onUserSettingsChanged: {"isOnToolbar":false}, current: {"isOnToolbar":false}
+pin false: ""
+pin true: ""
+onUserSettingsChanged: {"isOnToolbar":true}, current: {"isOnToolbar":true}
 click: ""
 onClicked: tab true, button 0
 request: true, error: permissions.request may only be called from a user input handler

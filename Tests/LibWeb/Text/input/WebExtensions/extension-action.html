@@ -38,6 +38,17 @@
             println(`click while disabled: "${await internals.clickExtensionAction(id)}"`);
             await run("enable");
             await run("listen");
+            const pin = async pinned => println(`pin ${pinned}: "${await internals.setExtensionPinned(id, pinned)}"`);
+            const pinChange = async () => {
+                const { details, settings } = await nextMessage(message => message.settings);
+                println(`onUserSettingsChanged: ${JSON.stringify(details)}, current: ${JSON.stringify(settings)}`);
+            };
+            await pin(false);
+            await pinChange();
+            // The redundant unpin must not send a second notification.
+            await pin(false);
+            await pin(true);
+            await pinChange();
             await internals.answerNextExtensionPermissionPrompt(id, "allow");
             await click();
             const other = document.createElement("iframe");

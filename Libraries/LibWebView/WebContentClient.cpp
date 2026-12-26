@@ -1255,6 +1255,11 @@ void WebContentClient::did_request_extension_change_for_testing(Web::PageId page
             answer(ExtensionIdle::set_idle_time_for_testing(argument));
             return;
         }
+        if (action.is_one_of("pin-action"sv, "unpin-action"sv)) {
+            auto result = Application::extension_registry().set_pinned_to_toolbar(argument, action == "pin-action"sv);
+            answer(result.is_error() ? result.release_error() : String {});
+            return;
+        }
         if (action.is_one_of("click-action"sv, "action-state"sv, "omnibox"sv)) {
             auto view = view_id.has_value() ? ViewImplementation::find_view_by_id(*view_id) : Optional<ViewImplementation&> {};
             if (!view.has_value()) {
