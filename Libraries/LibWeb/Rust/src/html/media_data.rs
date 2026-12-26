@@ -1645,11 +1645,8 @@ fn should_be_kept_alive(main_thread: &mut MainThread<'_>, element: NodeRef) -> b
     //     element. Document observers learn that the document stopped being fully active while it unloads, when it is
     //     still its navigable's active document, and pause the element then. Nothing reconsiders the element after the
     //     unload, so it must stop keeping itself alive as soon as the observers are told.
-    if !step(
-        main_thread,
-        element,
-        MediaStep::NodeDocumentIsFullyActiveForItsObservers,
-    ) {
+    if !is_fully_active(element.document()) || !element.document_core().observers_consider_document_fully_active().get()
+    {
         return false;
     }
 

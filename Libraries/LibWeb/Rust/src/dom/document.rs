@@ -39,6 +39,7 @@ use super::cssom_view::forced_read;
 use super::cssom_view::layout_node;
 use super::cssom_view::viewport_and_page_facts;
 use super::cssom_view::viewport_rect;
+use super::document_load_event_delayer::web_dom_document_report_navigable_state_to_remote_container;
 use super::element::as_element;
 use super::element_core::ELEMENT_STYLE_IS_STYLE_QUERY_CONTAINER;
 use super::element_factory::ElementRegistry;
@@ -103,6 +104,7 @@ use crate::html::navigable_container::url_matches_about_blank;
 use crate::html::navigable_container::url_matches_about_srcdoc;
 use crate::html::parser::utf16_view_from_ffi;
 use crate::html::presentational_hints::has_attribute;
+use crate::html::script::web_dom_document_schedule_html_parser_end_check;
 use crate::html::the_end::release_service_worker_jobs;
 use crate::layout::CommittedRect;
 use crate::layout::FfiLayoutUpdateInputs;
@@ -1040,6 +1042,45 @@ pub(crate) fn abort_pending_navigation_parser_for_open(main_thread: &mut MainThr
     // NB: The parser that the hold kept from starting will not start, so the hold has nothing left to hold.
     release_held_parser_start(main_thread, document);
     release_service_worker_jobs(document.cell());
+}
+
+/// https://html.spec.whatwg.org/multipage/parsing.html#ready-for-post-load-tasks
+pub(crate) fn set_ready_for_post_load_tasks(document: NodeRef, ready: bool) {
+    let core = document.document_core();
+    core.set_is_ready_for_post_load_tasks(ready);
+    if ready {
+        core.opened_contents_still_loading().set(false);
+        did_change_whether_it_delays_its_container(document);
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn rust_dom_document_set_ready_for_post_load_tasks(document: EntryNode<'_>, ready: bool) {
+    let (_, document) = document.enter();
+    set_ready_for_post_load_tasks(document, ready);
+}
+
+pub(crate) fn did_change_whether_it_delays_its_container(document: NodeRef) {
+    if let Some(navigable) = node_navigable(document) {
+        // SAFETY: The documents are live.
+        unsafe {
+            if let Some(container) = navigable.container() {
+                web_dom_document_schedule_html_parser_end_check(container.document().cell().into());
+            } else {
+                web_dom_document_report_navigable_state_to_remote_container(document);
+            }
+        }
+    }
+}
+
+pub(crate) fn reset_load_completion_for_open(document: NodeRef) {
+    let container_document = node_navigable(document)
+        .and_then(|navigable| navigable.container())
+        .map(NodeRef::document);
+    if container_document.is_none_or(|document| document.document_core().load_event_still_needed()) {
+        set_ready_for_post_load_tasks(document, false);
+    }
+    document.document_core().opened_contents_still_loading().set(true);
 }
 
 /// https://html.spec.whatwg.org/multipage/document-sequences.html#node-navigable

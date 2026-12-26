@@ -20,7 +20,7 @@ use crate::html::script::web_dom_document_schedule_html_parser_end_check;
 
 unsafe extern "C" {
     fn web_dom_document_did_change_number_of_things_delaying_the_load_event(document: RawNodeRef, number: usize);
-    fn web_dom_document_report_navigable_state_to_remote_container(document: RawNodeRef);
+    pub(super) fn web_dom_document_report_navigable_state_to_remote_container(document: RawNodeRef);
     fn web_dom_document_increment_number_of_pending_style_sheet_requests(document: RawNodeRef);
     fn web_dom_document_decrement_number_of_pending_style_sheet_requests(document: RawNodeRef);
 }

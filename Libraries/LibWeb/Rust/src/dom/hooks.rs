@@ -1629,8 +1629,6 @@ pub enum MediaStep {
     FireChangeAtTextTracks,
     /// Whether the node document of the element has completely loaded: its readiness is "complete".
     NodeDocumentIsCompletelyLoaded,
-    /// Whether the node document of the element is fully active, and its observers have not yet been told otherwise.
-    NodeDocumentIsFullyActiveForItsObservers,
     /// Queues a microtask that runs the synchronous section of the removing steps of the element.
     AwaitStableStateAfterRemoval,
     /// Creates or removes the media controls of the element as it now needs.

@@ -2178,6 +2178,15 @@ pub fn document_abort_pending_navigation_parser_for_open(cx: impl OnMainThread, 
     crate::dom::document::abort_pending_navigation_parser_for_open(&mut main_thread, document);
 }
 
+/// https://html.spec.whatwg.org/multipage/parsing.html#ready-for-post-load-tasks
+pub fn document_set_ready_for_post_load_tasks(cx: impl OnMainThread, this: &NodeCell, ready: bool) {
+    crate::dom::document::set_ready_for_post_load_tasks(node(cx, this), ready);
+}
+
+pub fn document_reset_load_completion_for_open(cx: impl OnMainThread, this: &NodeCell) {
+    crate::dom::document::reset_load_completion_for_open(node(cx, this));
+}
+
 pub fn document_set_ready_to_run_scripts_unless_parser_start_is_held(cx: impl OnMainThread, this: &NodeCell) {
     let (mut main_thread, document) = main_thread_and_node(cx, this);
     crate::dom::document::set_ready_to_run_scripts_unless_parser_start_is_held(&mut main_thread, document);

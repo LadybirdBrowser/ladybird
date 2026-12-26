@@ -12,6 +12,8 @@
 
 //! Making documents active, and completely finishing their loading.
 
+use libhttp_rust::cache::CacheMode;
+
 use super::document_lifecycle::DocumentLifecycleOperation as Operation;
 use super::document_lifecycle::run;
 use super::event_loop::task::TaskSource;
@@ -67,8 +69,13 @@ pub(crate) fn make_active(main_thread: &mut MainThread<'_>, document: NodeRef) {
     // 4. Set window's relevant settings object's execution ready flag.
     run(main_thread, document, Operation::SetExecutionReadyFlag);
 
-    run(main_thread, document, Operation::ReportDeferredFinishedLoading);
-    run(main_thread, document, Operation::TellObserversDocumentBecameActive);
+    let core = document.document_core();
+    if core.needs_to_call_page_did_load().replace(false) {
+        run(main_thread, document, Operation::ReportDeferredFinishedLoading);
+    }
+    if !core.observers_consider_document_fully_active().replace(true) {
+        run(main_thread, document, Operation::TellObserversDocumentBecameActive);
+    }
 }
 
 #[unsafe(no_mangle)]
@@ -94,7 +101,9 @@ pub(crate) fn completely_finish_loading(main_thread: &mut MainThread<'_>, docume
 
         // NB: The requests of this document no longer use the cache mode of its navigation, and neither do the
         //     navigations of its child navigables, which a process that hosts one reads from its container's state.
-        run(main_thread, document, Operation::ReportContainerStateOfChildNavigables);
+        if core.navigation_cache_mode().get() != CacheMode::Default {
+            run(main_thread, document, Operation::ReportContainerStateOfChildNavigables);
+        }
     }
 
     begin_timelines_once_loaded(document);

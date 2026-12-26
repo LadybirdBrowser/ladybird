@@ -26,6 +26,7 @@ libcompositing_rust = { path = "../../LibCompositing/Rust" }
 libgc_api = { path = "../../LibGC/RustAPI" }
 libcore_rust = { path = "../../LibCore/Rust" }
 libgfx_rust = { path = "../../LibGfx/Rust", default-features = false }
+libhttp_rust = { path = "../../LibHTTP/Rust" }
 libimagedecoderclient_rust = { path = "../../LibImageDecoderClient/Rust" }
 libipc_rust = { path = "../../LibIPC/Rust" }
 libjs_abi = { path = "../../LibJS/ABI" }

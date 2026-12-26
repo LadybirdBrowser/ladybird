@@ -438,11 +438,6 @@ HTML::LocalNavigable* web_html_create_and_initialize_a_child_navigable(Node* nod
     return navigable.ptr();
 }
 
-bool web_html_document_is_loading_for_a_history_traversal(Node* document)
-{
-    return as<Document>(*document).is_loading_for_a_history_traversal();
-}
-
 void web_html_navigable_container_content_navigable_changed(Node* container)
 {
     container->publish_dom_paint_facts();

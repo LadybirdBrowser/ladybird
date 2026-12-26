@@ -174,11 +174,9 @@ enum class TheEndOperation : u8 {
     ReleaseServiceWorkerJobs,
     EnableClientMessageQueue,
     InvokeWebDriverBiDiDOMContentLoaded,
-    SetReadyForPostLoadTasks,
     SetLoadEventStartTime,
     LogLoadStatsEvent,
     InvokeWebDriverBiDiLoadComplete,
-    ClearDuringLoadingNavigationId,
     SetLoadEventEndTime,
     SetPageShowing,
     QueueNavigationTimingEntry,
@@ -305,8 +303,7 @@ void web_html_the_end_run(DOM::Document& document, TheEndOperation operation)
         WebExtensions::queue_idle_content_scripts(document);
         return;
     case TheEndOperation::ReleaseServiceWorkerJobs:
-        if (document.has_service_worker_jobs_waiting_for_dom_content_loaded())
-            document.page().client().page_did_dispatch_dom_content_loaded_for_service_worker_jobs(relevant_settings_object(document).id());
+        document.page().client().page_did_dispatch_dom_content_loaded_for_service_worker_jobs(relevant_settings_object(document).id());
         return;
     case TheEndOperation::EnableClientMessageQueue:
         ServiceWorker::enable_client_message_queue(relevant_settings_object(document));
@@ -318,9 +315,6 @@ void web_html_the_end_run(DOM::Document& document, TheEndOperation operation)
         if (auto navigable = document.navigable())
             navigable->page().client().page_did_dispatch_dom_content_loaded(navigable->id(), document);
         return;
-    case TheEndOperation::SetReadyForPostLoadTasks:
-        document.set_ready_for_post_load_tasks(true);
-        return;
     case TheEndOperation::SetLoadEventStartTime:
         document.load_timing_info().load_event_start_time = current_high_resolution_time_of(relevant_window(document));
         return;
@@ -329,9 +323,6 @@ void web_html_the_end_run(DOM::Document& document, TheEndOperation operation)
         return;
     case TheEndOperation::InvokeWebDriverBiDiLoadComplete:
         invoke_webdriver_bidi_navigation_event(document, "browsingContext.load"sv);
-        return;
-    case TheEndOperation::ClearDuringLoadingNavigationId:
-        document.set_during_loading_navigation_id_for_webdriver_bidi({});
         return;
     case TheEndOperation::SetLoadEventEndTime:
         document.load_timing_info().load_event_end_time = current_high_resolution_time_of(relevant_window(document));

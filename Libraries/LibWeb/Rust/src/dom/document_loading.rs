@@ -14,8 +14,10 @@ use crate::dom::entry_node::EntryNode;
 use encoding_rs::Encoding;
 
 use super::bindings;
+use super::document::set_ready_for_post_load_tasks;
 use super::element_factory::create_element_in_html_namespace;
 use super::node::NodeCell;
+use super::node_core::DocumentLifecycleFlag;
 use super::node_objects::create_text;
 use super::node_ref::NodeRef;
 use super::pre_insert::PreInsertValidity;
@@ -25,16 +27,12 @@ use crate::encoding_detection::get_an_xml_encoding;
 use crate::encoding_detection::run_bom_sniff;
 use crate::encoding_detection::standardized_encoding;
 use crate::encoding_sniffing::sniff_encoding_of_document;
+use crate::html::document_activation::completely_finish_loading;
 use crate::html::parser;
 use crate::html::xml_parser::XmlScriptingSupport;
 use crate::html::xml_parser::parse_document;
 use crate::stage::MainThread;
 use crate::stage::OnMainThread;
-
-unsafe extern "C" {
-    /// Completely finishes loading `document`, unless the end steps of a parser still do.
-    fn web_dom_document_finish_loading_xml_error_document(document: &NodeCell);
-}
 
 fn create_element(main_thread: &mut MainThread<'_>, document: NodeRef, local_name: &str) -> NodeRef {
     create_element_in_html_namespace(main_thread, document, &ak::Utf16FlyString::from_utf8(local_name))
@@ -82,8 +80,27 @@ fn convert_to_xml_error_document(main_thread: &mut MainThread<'_>, document: Nod
     remove_all_children(main_thread, document, false);
     append(main_thread, document, html_element);
 
-    // SAFETY: The document is live.
-    unsafe { web_dom_document_finish_loading_xml_error_document(document.cell()) };
+    finish_loading_xml_error_document(main_thread, document);
+}
+
+fn finish_loading_xml_error_document(main_thread: &mut MainThread<'_>, document: NodeRef) {
+    let core = document.document_core();
+    if core.is_ready_for_post_load_tasks() {
+        return;
+    }
+
+    // NB: The XML parser stops parsing at an error the way it does at the end of its input, so the end steps it started
+    //     may still be running. They completely finish loading the document, and doing it here too would fire a second
+    //     load event at the document's container.
+    if core.parser_end_state().get().is_some() {
+        return;
+    }
+
+    if !core.has_lifecycle_flag(DocumentLifecycleFlag::IsCompletelyLoaded) {
+        completely_finish_loading(main_thread, document);
+    }
+
+    set_ready_for_post_load_tasks(document, true);
 }
 
 /// https://www.rfc-editor.org/rfc/rfc7303#section-3.2

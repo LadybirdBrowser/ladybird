@@ -61,7 +61,6 @@ unsafe extern "C" {
         target_name: usize,
         parent: RawLocalNavigableRef,
     ) -> RawLocalNavigableRef;
-    fn web_html_document_is_loading_for_a_history_traversal(document: RawNodeRef) -> bool;
     /// Updates what `container` paints, for a change of its content navigable.
     fn web_html_navigable_container_content_navigable_changed(container: RawNodeRef);
     /// Has the UI process append the session history traversal steps for the creation of `navigable`, the content
@@ -254,8 +253,7 @@ pub(super) fn create_new_child_navigable(main_thread: &mut MainThread<'_>, eleme
     //         session history, and the document's load event waits until then.
     state
         .content_navigable_may_be_restored
-        // SAFETY: The document is live.
-        .set(unsafe { web_html_document_is_loading_for_a_history_traversal(element.document()) });
+        .set(element.document_core().is_loading_for_a_history_traversal());
 
     // 10. Let historyEntry be navigable's active session history entry.
     // 11. Let traversable be parentNavigable's traversable navigable.
