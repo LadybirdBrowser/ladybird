@@ -4733,7 +4733,13 @@
     // The API of the extension's toolbar button, whose state the Hub keeps.
     function buildAction(namespaceName, isChrome) {
         const hubFunction = hubFunctions(namespaceName);
-        const getter = name => hubFunction(name);
+        const getter = (name, takesCallback = true) =>
+            hubFunction(
+                name,
+                actionDetails(namespaceName, name, [], firstArgument, takesCallback),
+                null,
+                takesCallback
+            );
         const setter = name =>
             hubFunction(name, atMostArguments(`${namespaceName}.${name}`, 1, firstArgument), nothing);
         const propertySetter = (name, key, normalize, takesCallback = true) =>
@@ -4764,19 +4770,31 @@
         if (namespaceName === "pageAction") {
             action.show = setter("show");
             action.hide = setter("hide");
-            action.isShown = getter("isShown");
+            action.isShown = getter("isShown", isChrome);
             return action;
         }
         action.getBadgeText = getter("getBadgeText");
         action.setBadgeText = propertySetter("setBadgeText", "text");
         action.getBadgeBackgroundColor = getter("getBadgeBackgroundColor");
         action.setBadgeBackgroundColor = propertySetter("setBadgeBackgroundColor", "color", badgeColorDetailsForHub);
-        action.getBadgeTextColor = getter("getBadgeTextColor");
+        action.getBadgeTextColor = getter("getBadgeTextColor", isChrome);
         action.setBadgeTextColor = propertySetter("setBadgeTextColor", "color", badgeColorDetailsForHub, isChrome);
         action.enable = setter("enable");
         action.disable = setter("disable");
-        action.isEnabled = getter("isEnabled");
-        action.getUserSettings = hubFunction("getUserSettings", () => []);
+        // Firefox accepts an optional details object and Chromium accepts an optional tab ID.
+        const enabledMethod = `${namespaceName}.isEnabled`;
+        const enabledArguments = atMostArguments(
+            enabledMethod,
+            1,
+            args => {
+                if (args[0] != null && typeof args[0] !== "number")
+                    queryObject(args, enabledMethod, ["tabId", "windowId"], "details");
+                return firstArgument(args);
+            },
+            isChrome
+        );
+        action.isEnabled = hubFunction("isEnabled", enabledArguments, null, isChrome);
+        action.getUserSettings = hubFunction("getUserSettings", atMostArguments(`${namespaceName}.getUserSettings`, 0));
         // FIXME: Fire onUserSettingsChanged as the user puts the button in the toolbar or takes it out.
         if (namespaceName === "action") action.onUserSettingsChanged = makeEvent().event;
         return action;

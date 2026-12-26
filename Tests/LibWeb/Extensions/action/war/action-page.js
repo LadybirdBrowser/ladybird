@@ -76,6 +76,19 @@ const commands = {
         lines.push(`extra tab to enable: ${await rejected(() => chrome.action.enable(tabId, tabId))}`);
         return lines;
     },
+    async "invalid queries"(tabId) {
+        const action = browser.action;
+        const lines = [];
+        for (const name of ["getTitle", "getPopup", "getBadgeText", "getBadgeBackgroundColor", "getBadgeTextColor"]) {
+            const typo = await rejected(() => action[name]({ tabID: tabId }));
+            const extra = await rejected(() => action[name]({}, { tabId }));
+            const missing = await rejected(() => action[name]());
+            lines.push(`${name} rejected typo: ${typo}, extra argument: ${extra}, missing details: ${missing}`);
+        }
+        lines.push(`invalid target: ${await rejected(() => action.isEnabled({ tabID: tabId }))}`);
+        lines.push(`target for user settings: ${await rejected(() => chrome.action.getUserSettings({ tabId }))}`);
+        return lines;
+    },
     async enable(tabId) {
         await browser.action.enable(tabId);
         return [];
