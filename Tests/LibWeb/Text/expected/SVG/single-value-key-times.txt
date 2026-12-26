@@ -1,0 +1,10 @@
+linear, keyTimes=null, keySplines=null: 10px
+linear, keyTimes=0, keySplines=null: 3px
+linear, keyTimes=0;1, keySplines=null: 3px
+linear, keyTimes=bad, keySplines=null: 3px
+discrete, keyTimes=0, keySplines=null: 10px
+discrete, keyTimes=0;1, keySplines=null: 3px
+spline, keyTimes=null, keySplines=null: 3px
+spline, keyTimes=null, keySplines=0 0 1 1: 3px
+spline, keyTimes=null, keySplines=: 3px
+paced, keyTimes=bad, keySplines=null: 10px

@@ -1710,14 +1710,6 @@ fn value_keyframes(
         return Vec::new();
     };
 
-    // NB: A single value holds for the entire duration, as with a set element.
-    if values.len() == 1 {
-        return vec![
-            keyframe(0.0, [(property_id, last_value.clone())]),
-            keyframe(1.0, [(property_id, last_value)]),
-        ];
-    }
-
     let calc_mode = calc_mode(main_thread, element);
 
     // If the interpolation mode is 'paced', the ‘keyTimes’ attribute is ignored.
@@ -1748,9 +1740,18 @@ fn value_keyframes(
         //     interval.
         key_splines = attribute_value(main_thread, element, ak::fly_string_raw!("keySplines"))
             .and_then(|key_splines| parse_key_splines(&code_units(key_splines), values.len() - 1));
-        if key_splines.is_none() {
+        // INTEROP: Chromium and WebKit require at least one spline even for a single value.
+        if key_splines.as_ref().is_none_or(Vec::is_empty) {
             return Vec::new();
         }
+    }
+
+    // NB: A single value holds for the entire duration, as with a set element.
+    if values.len() == 1 {
+        return vec![
+            keyframe(0.0, [(property_id, last_value.clone())]),
+            keyframe(1.0, [(property_id, last_value)]),
+        ];
     }
 
     // discrete
