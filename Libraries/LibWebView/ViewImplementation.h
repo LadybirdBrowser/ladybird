@@ -333,6 +333,7 @@ public:
     void set_has_system_focus(bool);
 
     void load_from_browser_ui(URL::URL const&, Web::Bindings::NavigationHistoryBehavior = Web::Bindings::NavigationHistoryBehavior::Auto);
+    void load_for_extension(URL::URL const&);
 
     // Shown by about:certificate so only the user, never a web page, can answer it.
     struct CertificateWarning {
@@ -1015,6 +1016,8 @@ protected:
     void for_each_process_that_discarding_ends(Function<void(WebContentClient&)> const&) const;
     Optional<URL::URL const&> browser_ui_load_url() const;
     void update_displayed_url();
+    // Nothing draws in a new tab, nor in a crashed one until another document is active in it.
+    bool page_can_draw() const;
     void did_start_navigation();
     void did_finish_navigation();
     void did_end_uncommitted_navigation(StringView reason);
@@ -1085,6 +1088,12 @@ protected:
     void update_audibility();
     void update_capture(CaptureDevice);
 
+    // Whether the address bar shows the URL of a navigation while it's pending, over a page that can still draw.
+    enum class ShowPendingURL : u8 {
+        No,
+        Yes,
+    };
+
     // A navigation to make again on reload: one the user stopped before its document was activated, or one a crash cut
     // short. It's made again from the source it was first made from, when it has one (a javascript: URL has none).
     struct NavigationToRetry {
@@ -1092,8 +1101,9 @@ protected:
         Optional<Web::HTML::PreparedNavigationDescriptor> navigation;
         // Whether the user started the navigation to retry in the browser's UI, which the retry is then too.
         StartedInBrowserUI started_in_browser_ui { StartedInBrowserUI::No };
+        ShowPendingURL show_pending_url { ShowPendingURL::No };
     };
-    void load(Web::HTML::PreparedNavigationDescriptor, Optional<WebContentPage::SourceOfNavigation>, StartedInBrowserUI);
+    void load(Web::HTML::PreparedNavigationDescriptor, Optional<WebContentPage::SourceOfNavigation>, StartedInBrowserUI, ShowPendingURL);
     Optional<NavigationToRetry> navigation_to_retry_for_ongoing_navigation() const;
     void retry_navigation(NavigationToRetry, Web::Bindings::NavigationHistoryBehavior);
 
@@ -1138,10 +1148,12 @@ protected:
     IsPrivate m_is_private { IsPrivate::No };
     NonnullRefPtr<BrowsingSession> m_session;
 
-    // A load the browser's UI started, whose URL the address bar shows while it is the ongoing navigation.
+    // A load the browser's UI carries out, for the user or for a page. While it is the ongoing navigation, a crash of the
+    // tab's process is taken for a failure to load its URL.
     struct BrowserUILoad {
         Utf16String navigation_id;
         URL::URL url;
+        ShowPendingURL show_pending_url;
     };
     Optional<BrowserUILoad> m_browser_ui_load;
     URL::URL m_displayed_url { URL::about_blank() };

@@ -569,6 +569,55 @@ TEST_CASE(a_browser_navigation_reports_its_final_url_before_committing)
     }
 }
 
+TEST_CASE(only_a_pending_navigation_that_the_user_started_changes_the_displayed_url)
+{
+    TestFixture fixture { "TestDisplayedURL"sv };
+    IGNORE_USE_IN_ESCAPING_LAMBDA unsigned pending_requests = 0;
+    Test::PageServer server { [&](StringView path) {
+        if (path == "/pending"sv) {
+            ++pending_requests;
+            return Test::PageResponse { .hold = true };
+        }
+        return Test::PageResponse { .body = "<!DOCTYPE html><a style='position:fixed;inset:0' href='/pending'>link</a>"sv };
+    } };
+    auto page = server.url("127.0.0.1"sv, "/page"sv);
+    auto pending = server.url("127.0.0.1"sv, "/pending"sv);
+    auto view = fixture.create_view();
+    load_page(*view, page);
+
+    for (auto modifiers : { Web::UIEvents::Mod_None, static_cast<Web::UIEvents::KeyModifier>(Web::UIEvents::Mod_PlatformCtrl | Web::UIEvents::Mod_Alt) }) {
+        auto requests_before_click = pending_requests;
+        for (auto type : { Web::MouseEvent::Type::MouseDown, Web::MouseEvent::Type::MouseUp }) {
+            view->enqueue_input_event(Web::MouseEvent {
+                .type = type,
+                .position = { 100, 100 },
+                .screen_position = { 100, 100 },
+                .button = Web::UIEvents::MouseButton::Primary,
+                .buttons = type == Web::MouseEvent::Type::MouseDown ? Web::UIEvents::MouseButton::Primary : Web::UIEvents::MouseButton::None,
+                .modifiers = modifiers,
+                .click_count = 1,
+                .browser_data = nullptr,
+            });
+        }
+        spin_until("the request for the link"sv, [&] { return pending_requests > requests_before_click; });
+        EXPECT_EQ(view->displayed_url(), page);
+    }
+
+    auto requests_before_load = pending_requests;
+    view->load_for_extension(pending);
+    spin_until("the request of an extension"sv, [&] { return pending_requests > requests_before_load; });
+    EXPECT_EQ(view->displayed_url(), page);
+
+    requests_before_load = pending_requests;
+    view->load_from_browser_ui(pending);
+    spin_until("the request of the browser's UI"sv, [&] { return pending_requests > requests_before_load; });
+    EXPECT_EQ(view->displayed_url(), pending);
+
+    auto new_tab = fixture.create_view();
+    new_tab->load(new_tab->traversable().prepare_navigation(pending));
+    EXPECT_EQ(new_tab->displayed_url(), pending);
+}
+
 TEST_CASE(a_single_word_host_offer_needs_both_the_lookup_and_the_matching_commit)
 {
     auto host = URL::Parser::basic_parse("http://db/"sv).value();
