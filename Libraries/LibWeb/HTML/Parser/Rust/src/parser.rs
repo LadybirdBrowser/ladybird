@@ -826,9 +826,14 @@ impl<'run> TreeBuilder<'run> {
                 break;
             }
             let is_character = token.token_type == TokenType::Character;
+            // INTEROP: Browsers ignore nulls in HTML data before they can change the insertion
+            //          mode, consume the initial newline of a pre or listing, or close an element.
+            if is_character && token.code_point == 0 && self.should_process_token_using_html_rules(&token) {
+                self.parse_error("U+0000 character token in HTML content");
+                continue;
+            }
             if self.next_line_feed_can_be_ignored {
-                // INTEROP: Ignored null characters after <pre> or <listing> do not count as the first token.
-                self.next_line_feed_can_be_ignored = is_character && token.code_point == 0;
+                self.next_line_feed_can_be_ignored = false;
                 if is_character && token.code_point == '\n' as u32 {
                     continue;
                 }
@@ -1404,11 +1409,6 @@ impl<'run> TreeBuilder<'run> {
     // https://html.spec.whatwg.org/multipage/parsing.html#parsing-main-inbody
     fn handle_in_body(&mut self, token: &mut Token) {
         if token.token_type == TokenType::Character {
-            if token.code_point == 0 {
-                // Parse error. Ignore the token.
-                self.parse_error("U+0000 character token in in body insertion mode");
-                return;
-            }
             self.reconstruct_the_active_formatting_elements();
             self.insert_character(token.code_point);
             if !token.is_parser_whitespace() {
@@ -2433,11 +2433,6 @@ impl<'run> TreeBuilder<'run> {
     // https://html.spec.whatwg.org/multipage/parsing.html#parsing-main-intabletext
     fn handle_in_table_text(&mut self, token: &mut Token) {
         if token.token_type == TokenType::Character {
-            if token.code_point == 0 {
-                // Parse error. Ignore the token.
-                self.parse_error("U+0000 character token in in table text insertion mode");
-                return;
-            }
             if !token.is_parser_whitespace() {
                 self.pending_table_text_contains_non_whitespace = true;
             }
