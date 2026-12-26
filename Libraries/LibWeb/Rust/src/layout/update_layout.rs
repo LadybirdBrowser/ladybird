@@ -10,7 +10,7 @@
 
 use super::commit::{CommitNotifications, FfiCommitMessageKind};
 use super::committed_layout_reads::CommittedRect;
-use super::formatting_context::{FfiLayoutHostCallbacks, LayoutStageFacts, lay_out_boundary, lay_out_root};
+use super::formatting_context::{FfiLayoutHostCallbacks, LayoutStageFacts, lay_out_boundaries, lay_out_root};
 use super::host_tables::ShellFacts;
 use super::layout_changes::{LayoutChange, LayoutWrite};
 use super::layout_node_arena::{OwedImageResources, sync_enrolled_content_for_layout};
@@ -1025,9 +1025,7 @@ impl LayoutRoundJob {
                 // NB: A build whose changes left no box to lay out again lays nothing out.
                 if !planned.is_empty() {
                     sync_enrolled_content_for_layout(state.arena_mut());
-                    for boundary in planned {
-                        answer.commits.push(lay_out_boundary(state, boundary, stage));
-                    }
+                    lay_out_boundaries(state, planned, stage, &mut answer.commits);
                 }
                 answer.end = LayoutRoundEnd::PartialLayout;
                 return answer;

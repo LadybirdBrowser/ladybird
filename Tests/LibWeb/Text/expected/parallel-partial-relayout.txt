@@ -1,0 +1,7 @@
+PARTIAL BlockContainer<SECTION>#block | PARTIAL Box<SECTION>#flex | PARTIAL Box<SECTION>#grid | PARTIAL BlockContainer<ARTICLE>#flow | PARTIAL SVGSVGBox<svg>
+120, 130, 140, 50, 40
+Overflow: 150, 150, SVG height: 60
+20, 30, 40, 50, 40
+Overflow: 100, 50, SVG height: 10
+140, 150, 160, 50, 40
+Overflow: 170, 170, SVG height: 70

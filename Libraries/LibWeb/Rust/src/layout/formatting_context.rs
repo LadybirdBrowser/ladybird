@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+use super::partial_relayout::PlannedBoundary;
 use super::*;
 
 pub(super) const CALC_NUMERIC_KIND_LENGTH: u8 = 4;
@@ -4349,34 +4350,60 @@ pub(crate) fn lay_out_root(
         &facts,
     );
     super::layout_node_arena::sync_enrolled_content_for_layout(state.arena_mut());
-    LayoutStageJob {
-        kind: LayoutStageKind::Root {
-            should_collect_devtools_layout_data,
-            document_element_to_measure: measures_content_inline_size.then_some(facts.root_layout_node),
-        },
+    state.arena_mut().clear_partial_relayout_escape();
+    prepare_layout_stage(state);
+    let input = LayoutStageInput {
+        arena: state.arena(),
+        scratch: state.layout_scratch(),
         root,
         stage,
-    }
-    .run(state)
+    };
+    let output = compute_root_layout(input, should_collect_devtools_layout_data, measures_content_inline_size);
+    let content_inline_size =
+        measures_content_inline_size.then(|| measure_content_inline_size(input, &output, facts.root_layout_node));
+    let notifications = output.commit(state.arena_mut(), root);
+    state.arena_mut().note_content_inline_size(content_inline_size);
+    finish_layout_stage(state);
+    state.arena_mut().clear_pending_rebuilt_subtree_roots();
+    notifications
 }
 
-/// Lays out one partial relayout boundary over the arena and layout scratch of `state`, in the
-/// containing block the planner found it still has, and commits its fragments. Answers what
-/// committing them owes the host. Enrolled content is not synced here: the caller syncs once
-/// ahead of a batch of boundaries.
-pub(crate) fn lay_out_boundary(
+/// The planner removes nested roots and rules out dependencies between boundaries.
+/// Compute their fragments against the same committed tree, then publish the results
+/// and host notifications in the order the planner gave us.
+pub(crate) fn lay_out_boundaries(
     state: &mut super::ArenaHandle,
-    boundary: super::partial_relayout::PlannedBoundary,
+    boundaries: Vec<PlannedBoundary>,
     stage: LayoutStageFacts,
-) -> commit::CommitNotifications {
-    LayoutStageJob {
-        kind: LayoutStageKind::Boundary {
-            containing_block: boundary.containing_block(),
-        },
-        root: boundary.root(),
-        stage,
+    commits: &mut Vec<commit::CommitNotifications>,
+) {
+    prepare_layout_stage(state);
+    let findings = run_state::HostFindingsSink::default();
+    let pass = LayoutPass::new(state.arena(), state.layout_scratch(), &findings, stage).forking_runs();
+    let outputs = if parallel_layout::boundaries_have_enough_work_to_fork(&pass, &boundaries) {
+        parallel_layout::lay_out_in_parallel(
+            &pass,
+            boundaries,
+            |boundary| boundary.root(),
+            compute_subtree_layout_fragments,
+        )
+    } else {
+        Err(boundaries)
+    };
+    let outputs = outputs.unwrap_or_else(|boundaries| {
+        boundaries
+            .into_iter()
+            .map(|boundary| compute_subtree_layout_fragments(pass, boundary))
+            .collect()
+    });
+    for (root, output) in outputs {
+        let arena = state.arena_mut();
+        commits.push(output.commit(arena, root));
+        // SVG content boxes would need layout instead of an overflow update.
+        debug_assert!(!node_facts::kind_is_svg_box(arena.data(root).kind.get()));
+        arena.request_fragment_overflow_recalculation_of_containing_block(root);
     }
-    .run(state)
+    finish_layout_stage(state);
 }
 
 /// What every layout stage of a round reads besides the arena: the document's viewport and quirks
@@ -4408,93 +4435,31 @@ struct LayoutStageOutput {
     max_content_inline_size: Option<CssPixels>,
 }
 
-/// One layout stage: computes the fragments of the whole document from its viewport, or of one
-/// partial relayout boundary in the containing block the planner found it still has.
-struct LayoutStageJob {
-    kind: LayoutStageKind,
-    root: NodeSlotId,
-    stage: LayoutStageFacts,
-}
-
-#[derive(Clone, Copy)]
-enum LayoutStageKind {
-    Root {
-        should_collect_devtools_layout_data: bool,
-        /// The box of the document element, or the invalid slot if it has none, where the stage measures the inline
-        /// size of the document's content, as for a page that is as big as its content.
-        document_element_to_measure: Option<NodeSlotId>,
-    },
-    Boundary {
-        containing_block: NodeSlotId,
-    },
-}
-
-impl LayoutStageJob {
-    /// Runs the stage over the arena and layout scratch of `state`, commits the fragments it
-    /// computed, and settles the arena-local bookkeeping every stage owes its caller: cache
-    /// maintenance, and the reset of the update flags the committed subtree satisfied. Answers what
-    /// committing them owes the host.
-    fn run(self, state: &mut super::ArenaHandle) -> commit::CommitNotifications {
-        let Self { kind, root, stage } = self;
-        prepare_layout_stage(state, kind);
-        let input = LayoutStageInput {
-            arena: state.arena(),
-            scratch: state.layout_scratch(),
-            root,
-            stage,
-        };
-        let mut content_inline_size = None;
-        let output = match kind {
-            LayoutStageKind::Root {
-                should_collect_devtools_layout_data,
-                document_element_to_measure,
-            } => {
-                let output = compute_root_layout(
-                    input,
-                    should_collect_devtools_layout_data,
-                    document_element_to_measure.is_some(),
-                );
-                content_inline_size = document_element_to_measure
-                    .map(|document_element| measure_content_inline_size(input, &output, document_element));
-                output
-            }
-            LayoutStageKind::Boundary { containing_block } => compute_subtree_layout_fragments(input, containing_block),
-        };
-        let mut notifications = commit::commit_replacing(root, state.arena_mut(), &output.fragments);
+impl LayoutStageOutput {
+    fn commit(self, arena: &mut LayoutNodeArena, root: Node) -> commit::CommitNotifications {
+        let mut notifications = commit::commit_replacing(root, arena, &self.fragments);
         let super::run_state::HostFindings {
             messages,
             document_svg_root_natural_size,
             container_length_reads,
-        } = output.host_findings;
+        } = self.host_findings;
         if let Some((root_box, natural_size)) = document_svg_root_natural_size {
-            state
-                .arena_mut()
-                .note_document_svg_root_natural_size(root_box, natural_size);
+            arena.note_document_svg_root_natural_size(root_box, natural_size);
         }
-        state
-            .arena_mut()
-            .note_container_bases_read_by_committed_layout(container_length_reads);
+        arena.note_container_bases_read_by_committed_layout(container_length_reads);
         notifications.prepend_layout_messages(messages);
-        if matches!(kind, LayoutStageKind::Root { .. }) {
-            state.arena_mut().note_content_inline_size(content_inline_size);
-        }
-        let (arena, scratch) = state.arena_mut_and_layout_scratch();
-        scratch.layout_trace.hand_back_to(&mut arena.layout_trace);
-        scratch.end_layout_pass(arena);
         arena.reset_layout_update_flags_in_subtree(root);
-        arena.leave_active_layout_pass();
-        arena.mark_container_length_readers_whose_bases_moved_for_layout();
-        match kind {
-            // NB: The full pass covered every subtree the last build rebuilt.
-            LayoutStageKind::Root { .. } => arena.clear_pending_rebuilt_subtree_roots(),
-            LayoutStageKind::Boundary { .. } => {
-                // SVG content boxes would need layout instead of an overflow update.
-                debug_assert!(!node_facts::kind_is_svg_box(arena.data(root).kind.get()));
-                arena.request_fragment_overflow_recalculation_of_containing_block(root);
-            }
-        }
         notifications
     }
+}
+
+/// Settles what the commits of a stage leave to its end.
+fn finish_layout_stage(state: &mut super::ArenaHandle) {
+    let (arena, scratch) = state.arena_mut_and_layout_scratch();
+    scratch.layout_trace.hand_back_to(&mut arena.layout_trace);
+    scratch.end_layout_pass(arena);
+    arena.leave_active_layout_pass();
+    arena.mark_container_length_readers_whose_bases_moved_for_layout();
 }
 
 /// The full layout stage: computes the fragments of the document from its viewport, without the
@@ -4530,7 +4495,7 @@ fn compute_root_layout(
         None,
         Some(fragment_tree::RunFragmentBuilder::new_entry_accumulator(&pass, root)),
         |entry_run_state, pass| {
-            let _trace = scratch.layout_trace.pass(None);
+            let _trace = pass.layout_trace().pass(None);
             let entry_fragments = entry_run_state
                 .fragments()
                 .expect("an entry pass accumulates fragments");
@@ -4670,13 +4635,9 @@ fn measure_content_inline_size(
     widened_to_positioned_boxes(&output.fragments)
 }
 
-/// Brings the arena up to date for a stage before the stage borrows it: a root stage covers whatever kept pending
-/// updates from a partial relayout, and the stage's memos take the arena's memo invalidations.
-fn prepare_layout_stage(state: &mut super::ArenaHandle, kind: LayoutStageKind) {
+/// Apply pending invalidations once before the pass borrows the arena and the memo tables.
+fn prepare_layout_stage(state: &mut super::ArenaHandle) {
     let (arena, scratch) = state.arena_mut_and_layout_scratch();
-    if matches!(kind, LayoutStageKind::Root { .. }) {
-        arena.clear_partial_relayout_escape();
-    }
     arena.mark_container_length_readers_whose_bases_moved_for_layout();
     scratch.apply_memo_invalidations(arena);
     scratch.layout_trace.take_over_from(&mut arena.layout_trace);
@@ -4714,15 +4675,11 @@ fn finish_entry_pass(
 
 /// The partial layout stage: computes the fragments of one partial relayout boundary in place,
 /// without the host, in the containing block the planner found the boundary still has.
-fn compute_subtree_layout_fragments(input: LayoutStageInput<'_>, containing_block: NodeSlotId) -> LayoutStageOutput {
-    let LayoutStageInput {
-        arena,
-        scratch,
-        root,
-        stage,
-    } = input;
-    let host_findings_outside_runs = super::run_state::HostFindingsSink::default();
-    let pass = LayoutPass::new(arena, scratch, &host_findings_outside_runs, stage).forking_runs();
+fn compute_subtree_layout_fragments(pass: LayoutPass<'_>, boundary: PlannedBoundary) -> (Node, LayoutStageOutput) {
+    let root = boundary.root();
+    let containing_block = boundary.containing_block();
+    let host_findings_outside_runs = run_state::HostFindingsSink::default();
+    let pass = pass.noting_host_findings_in(&host_findings_outside_runs);
 
     // NB: Either way, the boundary root's own geometry lies in the frame of its containing block.
     let pass = if containing_block.is_invalid() {
@@ -4739,7 +4696,7 @@ fn compute_subtree_layout_fragments(input: LayoutStageInput<'_>, containing_bloc
     } else {
         (root, containing_block)
     };
-    RunState::with_root_building_fragments(
+    let output = RunState::with_root_building_fragments(
         pass,
         entry_root,
         entry_root_containing_block,
@@ -4748,7 +4705,7 @@ fn compute_subtree_layout_fragments(input: LayoutStageInput<'_>, containing_bloc
             &pass, entry_root,
         )),
         |entry_run_state, pass| {
-            let _trace = scratch.layout_trace.pass(Some(root));
+            let _trace = pass.layout_trace().pass(Some(root));
             let entry_fragments = entry_run_state
                 .fragments()
                 .expect("an entry pass accumulates fragments");
@@ -4773,7 +4730,8 @@ fn compute_subtree_layout_fragments(input: LayoutStageInput<'_>, containing_bloc
                 false,
             )
         },
-    )
+    );
+    (root, output)
 }
 
 fn layout_subtree_with_frozen_root_geometry(run: &FormattingContextRun<'_>) {

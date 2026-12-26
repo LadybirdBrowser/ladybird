@@ -1494,6 +1494,8 @@ pub(crate) struct LayoutNodeArena {
     verifies_reused_layouts: bool,
     /// How many layouts were committed, full and partial.
     layout_commit_count: u64,
+    /// How many layout passes ended. A partial relayout is one pass, which commits each of its boundaries.
+    layout_pass_count: u64,
     /// Per slot, which fragment held the box's committed link when a commit last met it.
     committed_link_holders: ForkVec<CommittedLinkHolder>,
     /// The boxes whose committed links a full commit met at the top of its pass, which no fragment holds.
@@ -1748,6 +1750,7 @@ impl LayoutNodeArena {
             forces_parallel_layout: false,
             verifies_reused_layouts: false,
             layout_commit_count: 0,
+            layout_pass_count: 0,
             committed_link_holders: ForkVec::default(),
             pass_level_committed_links: Vec::new(),
             links_held_apart_from_their_containing_blocks: Default::default(),
@@ -1865,6 +1868,14 @@ impl LayoutNodeArena {
         self.layout_commit_count += 1;
     }
 
+    pub(crate) fn layout_pass_count(&self) -> u64 {
+        self.layout_pass_count
+    }
+
+    pub(crate) fn note_layout_pass_ended(&mut self) {
+        self.layout_pass_count += 1;
+    }
+
     /// What writes did to the boxes the layout stage's run memos hold entries of since the stage last took it.
     pub(crate) fn take_memo_invalidations(&mut self) -> super::memo_invalidations::MemoInvalidations {
         for state in self.text_slots.released_states.take_rows() {
@@ -1893,7 +1904,7 @@ impl LayoutNodeArena {
                 self.data(id).fragment_cache_epoch == validity.fragment_cache_epoch
             },
             |box_, entry| entry.holds_committed_fragments(self, box_),
-            self.layout_commit_count(),
+            self.layout_pass_count(),
         );
     }
 
