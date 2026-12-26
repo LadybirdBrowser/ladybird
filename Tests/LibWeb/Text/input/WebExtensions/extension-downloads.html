@@ -110,6 +110,8 @@
         println(`by filename: ${await search({ orderBy: ["filename"], query: [token] })}`);
         println(`by size: ${await search({ orderBy: ["fileSize", "-id"], query: [token], limit: 2 })}`);
         println(`bad order: ${await search({ orderBy: ["-size"] })}`);
+        println(`search non-finite limit: ${await search({ limit: Infinity })}`);
+        println(`erase non-finite size: ${await call(page, "erase", { id: first, totalBytes: NaN })}`);
         println(`search with limit 0: ${(await call(page, "search", { id: first, limit: 0 })).length}`);
         const removed = await call(page, "erase", { query: [token, "blob", "-(1).txt"], orderBy: null });
         println(`erase: ${JSON.stringify(removed) === JSON.stringify([first])}`);

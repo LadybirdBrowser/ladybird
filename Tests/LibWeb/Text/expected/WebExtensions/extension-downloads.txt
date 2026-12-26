@@ -40,6 +40,8 @@ last match: <token>-blob (1).txt
 by filename: <token>-blob (1).txt, <token>-blob.txt, <token>-data.txt
 by size: <token>-blob (1).txt, <token>-blob.txt
 bad order: error: Invalid orderBy field size
+search non-finite limit: error: The limit is not a number
+erase non-finite size: error: The totalBytes is not a number
 search with limit 0: 1
 erase: true
 onErased: true
