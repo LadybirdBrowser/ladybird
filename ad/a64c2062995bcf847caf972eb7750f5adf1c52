@@ -1,0 +1,15 @@
+Ladybird animates a CSS property with <animate> and <set> only if the
+target has a presentation attribute for it, and never animates
+transform, transform-origin, text-overflow, or white-space that way.
+
+A test of 16 properties gives the same results in Chrome 159, Firefox
+151, and WebKit 26.5: They animate fill, letter-spacing, font-stretch,
+x on a rect, and r on a circle. They don’t animate translate,
+rotate, scale, transform, transform-origin, text-overflow, white-space,
+margin-left, background-color, x on a circle, or r on a rect.
+
+In the source, Blink looks the name up with SVGElement’s
+CssPropertyIdForSVGAttributeName(), and Gecko has a list of properties
+in SMILCSSProperty::IsPropertyAnimatable(). Firefox also animates clip,
+font, marker, and text-decoration-line. Chrome and WebKit don’t animate
+marker or text-decoration-line, and neither does Ladybird.
