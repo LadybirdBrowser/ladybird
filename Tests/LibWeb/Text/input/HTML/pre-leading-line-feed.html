@@ -1,0 +1,16 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const parser = new DOMParser();
+        const container = document.createElement("div");
+        for (const tag of ["pre", "listing"]) {
+            for (const prefix of ["\0\n", "\0\0\r\n", "\0&#10;", "\0&NewLine;", "\0\n\n", "\0 \n", "\0<!--c-->\n", "&#0;\n"]) {
+                const markup = `<${tag}>${prefix}text</${tag}>`;
+                const doc = parser.parseFromString(markup, "text/html");
+                container.innerHTML = markup;
+                println(JSON.stringify([tag, prefix, doc.body.textContent, container.textContent]));
+            }
+        }
+    });
+</script>
