@@ -1,0 +1,16 @@
+When nothing fits on a line beside a float, Ladybird moves the line down
+to the next place where the space beside the floats changes, and tries
+again there. That’s usually the bottom edge of the float.
+
+Blink does the same: InlineLayoutAlgorithm::Layout() tries each layout
+opportunity that the exclusion space gives it, in order. Gecko breaks
+before the first frame of the line, and nsBlockFrame then reflows the
+line at the next band (LineReflowStatus::RedoNextBand). In WebKit,
+InlineFormattingUtils::logicalTopForNextLine() returns the bottom of the
+nearest float that kept content off the line.
+
+Compared by running 22 cases (one or more floats, on either side, with
+different heights, and lines that grow after they’ve moved) in Chrome
+159.0.8154.113, Firefox 151.0, and WebKit 26.5: All three agree, and
+Ladybird now matches them, but for 1px in the text’s own position, which
+comes from the font.
