@@ -31,3 +31,9 @@ rejected deleteUrl with inherited properties
 after invalid calls: true
 null callback: 2
 undefined callback: 1
+rejected deleteAll with an extra argument
+pages before deleteAll: 2
+deleteAll (populated): undefined
+cleared: true, URLs: 0, pages left: 0
+deleteAll (empty): undefined
+cleared: true, URLs: 0, pages left: 0

@@ -909,15 +909,15 @@ Vector<String> HistoryStore::remove_entries_for_same_site(URL::URL const& url)
     return m_storage->remove_entries_for_same_site(*site_key);
 }
 
-void HistoryStore::remove_entries_accessed_since(UnixDateTime since)
+bool HistoryStore::remove_entries_accessed_since(UnixDateTime since)
 {
     if (m_is_disabled)
-        return;
+        return true;
 
     dbgln_if(WEBVIEW_HISTORY_DEBUG, "[History] Removing {} history entries accessed since {}",
         m_storage->name(),
         since.seconds_since_epoch());
-    m_storage->remove_entries_accessed_since(since);
+    return m_storage->remove_entries_accessed_since(since);
 }
 
 HistoryStore::RecordedVisit HistoryStore::TransientStorage::record_visit(String const& url, Optional<String> const& title, UnixDateTime visited_at, HistoryVisitTransition transition)
@@ -1207,7 +1207,7 @@ Vector<String> HistoryStore::TransientStorage::remove_entries_for_same_site(Stri
     return removed_urls;
 }
 
-void HistoryStore::TransientStorage::remove_entries_accessed_since(UnixDateTime since)
+bool HistoryStore::TransientStorage::remove_entries_accessed_since(UnixDateTime since)
 {
     m_entries.remove_all_matching([&](auto const&, auto const& entry) {
         return entry.last_visited_time >= since;
@@ -1215,6 +1215,7 @@ void HistoryStore::TransientStorage::remove_entries_accessed_since(UnixDateTime 
     m_omnibox_engagements.remove_all_matching([&](auto const& engagement) {
         return engagement.last_used_time >= since;
     });
+    return true;
 }
 
 // NB: The stores of the UI thread and of the autocomplete thread share it.
@@ -1602,10 +1603,14 @@ Vector<String> HistoryStore::PersistedStorage::remove_entries_for_same_site(Stri
     return urls_to_remove;
 }
 
-void HistoryStore::PersistedStorage::remove_entries_accessed_since(UnixDateTime since)
+bool HistoryStore::PersistedStorage::remove_entries_accessed_since(UnixDateTime since)
 {
-    warn_of_store_delete_failure("history"sv, m_database->try_execute_statement(m_statements.delete_entries_accessed_since, {}, since));
-    warn_of_store_delete_failure("history"sv, m_database->try_execute_statement(m_statements.delete_omnibox_engagements_used_since, {}, since));
+    auto result = m_database->transaction([&]() -> ErrorOr<void> {
+        TRY(m_database->try_execute_statement(m_statements.delete_entries_accessed_since, {}, since));
+        return m_database->try_execute_statement(m_statements.delete_omnibox_engagements_used_since, {}, since);
+    });
+    warn_of_store_delete_failure("history"sv, result);
+    return !result.is_error();
 }
 
 }

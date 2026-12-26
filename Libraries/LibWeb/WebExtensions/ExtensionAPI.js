@@ -4345,6 +4345,7 @@
                     ),
                     nothing
                 ),
+                deleteAll: historyFunction("deleteAll", atMostArguments("history.deleteAll", 0), nothing),
                 deleteUrl: historyFunction(
                     "deleteUrl",
                     objectArgument("history.deleteUrl", ["url"], "details", details => details.url),

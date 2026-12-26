@@ -158,6 +158,7 @@ private:
     virtual void extension_history_search(WebView::ExtensionHistorySearch search, IPC::Reply<Vector<WebView::ExtensionHistoryPage>> reply) override;
     virtual void extension_add_history_visit(WebView::ExtensionHistoryVisit visit, IPC::Reply<bool> reply) override;
     virtual void extension_remove_history_entry(URL::URL url, IPC::Reply<bool> reply) override;
+    virtual void extension_clear_history(IPC::Reply<bool> reply) override;
     virtual void extension_bookmarks_read(IPC::Reply<String> reply) override;
     virtual void extension_bookmarks_edit(String edit_json, IPC::Reply<String> reply) override;
     virtual void extension_read_closed_sessions(u64 max_results, IPC::Reply<String> reply) override;

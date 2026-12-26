@@ -1,9 +1,10 @@
 <!doctype html>
 <script src="../include.js"></script>
 <script>
-    promiseTest(async () => {
+    promiseTest(() => httpTestServer().withLock("extension-history", runTest));
+
+    async function runTest() {
         const { id, uuid } = JSON.parse(await internals.loadTestExtension("top-sites"));
-        // Other tests can add pages too. Recognize this test's visits by their URL.
         const token = uniqueID();
         const host = `sites-${token}.example`;
         const pages = [
@@ -35,5 +36,5 @@
                 await internals.changeHistoryForTesting("history-remove", JSON.stringify({ url }));
             await internals.unloadExtension(id);
         }
-    });
+    }
 </script>
