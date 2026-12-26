@@ -1,0 +1,17 @@
+(.host) => top level: 1, nested: 1
+(.root) to (.host) => top level: 1, nested: 1
+(::part(label)) => top level: 0, nested: 0
+(.root) to (::part(label)) => top level: 0, nested: 0
+(.host::part(label):hover) => top level: 0, nested: 0
+(.root) to (.host::part(label):hover) => top level: 0, nested: 0
+(::slotted(span)) => top level: 0, nested: 0
+(.root) to (::slotted(span)) => top level: 0, nested: 0
+(slot::slotted(.label)) => top level: 0, nested: 0
+(.root) to (slot::slotted(.label)) => top level: 0, nested: 0
+(.host, ::part(label)) => top level: 0, nested: 0
+(.root) to (.host, ::part(label)) => top level: 0, nested: 0
+(.host, ::slotted(*)) => top level: 0, nested: 0
+(.root) to (.host, ::slotted(*)) => top level: 0, nested: 0
+(:is(.host, ::part(label))) => top level: 1, nested: 1
+(.root) to (:is(.host, ::part(label))) => top level: 1, nested: 1
+ordinary style rules: 2
