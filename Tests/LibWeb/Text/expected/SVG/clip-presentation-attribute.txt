@@ -1,0 +1,11 @@
+svg: rect(1px, 10px, 15px, 0px)
+g: rect(1px, 2px, 3px, 4px)
+rect(0, 10, 15, 1) => rect(0px, 10px, 15px, 1px)
+rect(1em 2em 3em 4em) => rect(10px, 20px, 30px, 40px)
+rect(auto, 2px, 3px, auto) => rect(auto, 2px, 3px, auto)
+rect(0px 10px 15px) => auto
+rect(1%, 2%, 3%, 4%) => auto
+rect(0 10 15 1) !important => auto
+inherit => rect(1px, 10px, 15px, 0px)
+style: rect(2px, 2px, 2px, 2px)
+removed: auto
