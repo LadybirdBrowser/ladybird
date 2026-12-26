@@ -1,0 +1,5 @@
+Ladybird gives the same results as Chrome 159.0.8154.113, Firefox 151.0,
+and WebKit 26.5 in both tests: UNPACK_IMAGE_HEIGHT and
+UNPACK_SKIP_IMAGES don’t affect 2D uploads from a buffer or an array,
+and S3TC data uploads correctly from any offset in a pixel unpack
+buffer. Chrome and WebKit use ANGLE too, in versions with these fixes.
