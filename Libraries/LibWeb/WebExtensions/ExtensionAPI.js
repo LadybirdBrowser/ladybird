@@ -4677,11 +4677,15 @@
     const HEX_BYTES = [];
     for (let i = 0; i < 256; ++i) HEX_BYTES[i] = (i < 16 ? "0" : "") + call(NumberPrototypeToString, i, 16);
 
-    // The bitmap of the image at the path, which is a file of the extension, relative to this page.
+    // An icon can be an extension file relative to this page or an inline image. Tab Center Reborn
+    // uses data: URLs to supply SVG icons in the colors of the current theme.
     async function loadIconBitmap(path) {
         if (typeof path !== "string") throw new TypeErrorConstructor("The path is not a string");
         const url = new URLConstructor(path, globalObject.location.href).href;
-        if (!call(StringPrototypeStartsWith, url, bootstrap.baseURL))
+        if (
+            !call(StringPrototypeStartsWith, url, bootstrap.baseURL) &&
+            !call(RegExpPrototypeExec, /^data:image\//i, url)
+        )
             throw new ErrorConstructor("The icon's path is not a file of the extension");
         let response;
         try {
@@ -4694,7 +4698,7 @@
         // NB: An image element decodes an SVG image as every image of a page is, with no scripts and no resources of its
         //     own, and the canvas rasterizes it at the size that the icon is drawn at. A page with no document has no
         //     image element, and gets the error of createImageBitmap() for an SVG image.
-        if (blob.type !== "image/svg+xml" || ImageConstructor === undefined)
+        if (!call(RegExpPrototypeExec, /^image\/svg\+xml(?:;|$)/i, blob.type) || ImageConstructor === undefined)
             return await call(createImageBitmapFunction, globalObject, blob);
         const image = new ImageConstructor();
         image.src = url;
@@ -4766,7 +4770,7 @@
                     const path = new URLConstructor(icon, bootstrap.baseURL).href;
                     image = await iconImageForHub(path, true);
                 } catch {
-                    // Show the notification without an icon if the extension file cannot be loaded.
+                    // Show the notification without an icon if its image cannot be loaded.
                 }
             }
             requestArgs[2] = image;
