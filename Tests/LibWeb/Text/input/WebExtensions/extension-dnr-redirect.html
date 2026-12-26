@@ -72,6 +72,26 @@
         });
         const result = await navigate((await echo("subscribe")) + query);
         println(`extension page and query: ${result === page + query}`);
+
+        // As in Firefox, an invalid substitution leaves the request alone. The extension
+        // has host access, and its lower-priority block would match the same request.
+        const block = { id: 1, action: { type: "block" }, condition: { urlFilter: token } };
+        const request = () => fetch(source).then(
+            response => response.url === source ? "original" : "redirected",
+            () => "blocked"
+        );
+        await update("updateSessionRules", [block]);
+        println(`block alone: ${await request()}`);
+        await update("updateSessionRules", [
+            block,
+            {
+                id: 2,
+                priority: 2,
+                action: { type: "redirect", redirect: { regexSubstitution: "/relative" } },
+                condition: { regexFilter: `^http://.+/${token}/.+$` },
+            },
+        ]);
+        println(`invalid redirect above block: ${await request()}`);
         await unload();
     });
 </script>
