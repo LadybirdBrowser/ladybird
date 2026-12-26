@@ -209,7 +209,8 @@ public:
     // other origins. The user may let the tabs of all origins of a site share processes, which then go by site.
     void note_hosted_document(CanonicalDocument const&);
     bool has_hosted_only_tabs_like(CanonicalDocument const&) const;
-    bool has_hosted_only_tabs_unlike(CanonicalDocument const&) const;
+    // Whether it has hosted a document already, other than tabs like this one and about:blank documents.
+    bool has_hosted_documents_unlike(CanonicalDocument const&) const;
     void register_embedded_page(Web::PageId page_id, CanonicalTraversable&);
     void unregister_embedded_page(Web::PageId page_id);
     Optional<Web::PageId> page_id_for_traversable(CanonicalTraversable const&) const;

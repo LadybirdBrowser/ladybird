@@ -1,0 +1,4 @@
+page is in the process of its opener: false
+blob is in the process of its opener: false
+sandboxedPage is in the process of its opener: false
+sandboxedBlob is in the process of its opener: false
