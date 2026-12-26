@@ -27,7 +27,7 @@ namespace Ladybird {
 
 class WebContentView;
 
-// Everything about bookmarks: they are a feature of this application, of which the Hub knows nothing.
+// Bookmarks live in the UI. The Hub gets the tree and its edits for extensions.
 class Bookmarks final
     : public BookmarkStoreObserver
     , public WebView::SettingsObserver {
@@ -60,6 +60,7 @@ public:
 
 private:
     virtual void bookmarks_changed() override;
+    virtual void bookmark_changed(BookmarkChange const&) override;
 
     virtual void appearance_changed() override;
     virtual void tab_settings_changed() override;

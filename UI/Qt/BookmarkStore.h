@@ -54,12 +54,36 @@ struct BookmarkItem {
     Folder& folder() { return data.get<Folder>(); }
 };
 
+struct BookmarkPosition {
+    Optional<String> parent_id;
+    size_t index { 0 };
+
+    bool operator==(BookmarkPosition const&) const = default;
+};
+
+struct BookmarkChange {
+    enum class Kind {
+        Created,
+        Changed,
+        Moved,
+        Removed,
+    };
+
+    Kind kind;
+    BookmarkItem const& item;
+    BookmarkPosition position {};
+    BookmarkPosition old_position {};
+    bool title_changed { false };
+    bool url_changed { false };
+};
+
 class BookmarkStoreObserver {
 public:
     explicit BookmarkStoreObserver(BookmarkStore&);
     virtual ~BookmarkStoreObserver();
 
     virtual void bookmarks_changed() { }
+    virtual void bookmark_changed(BookmarkChange const&) { }
 
 private:
     WeakPtr<BookmarkStore> m_bookmark_store;
@@ -112,6 +136,8 @@ private:
 
     JsonValue serialize_store() const;
     void persist_bookmarks();
+    void append_item(BookmarkItem, Optional<String const&> target_folder_id);
+    void notify_change(BookmarkChange const&);
     void notify_observers();
 
     ByteString m_bookmarks_path;

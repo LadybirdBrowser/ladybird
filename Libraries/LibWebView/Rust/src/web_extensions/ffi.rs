@@ -5388,6 +5388,32 @@ pub unsafe extern "C" fn web_extensions_history_visit_removed_event(
     });
 }
 
+/// Reports the events of an edit to the bookmarks, as the name and the JSON of the arguments of each.
+///
+/// # Safety
+/// The UI lends the JSON for the call, and `on_event` must be safe to call with `ctx`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_extensions_bookmark_events(
+    change_json: FfiBytes,
+    ctx: *mut c_void,
+    on_event: unsafe extern "C" fn(ctx: *mut c_void, name: FfiBytes, arguments: FfiBytes),
+) {
+    abort_on_panic(|| {
+        // SAFETY: The caller lends the bytes.
+        let change_json = unsafe { change_json.to_string_lossy() };
+        bookmarks::events(&change_json, |name, arguments| {
+            // SAFETY: The caller accepts the strings, which outlive the callback.
+            unsafe {
+                on_event(
+                    ctx,
+                    FfiBytes::from_slice(name.as_bytes()),
+                    FfiBytes::from_slice(arguments.as_bytes()),
+                );
+            };
+        });
+    });
+}
+
 /// Checks a call of the function of the bookmarks API with the arguments, a JSON array, before the Hub asks the UI for
 /// the bookmarks. Calls `on_error` with the error of the call, if it has one.
 ///

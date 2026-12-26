@@ -557,6 +557,7 @@ impl Handler for Rc<Service> {
         pause_active_downloads => PauseActiveDownloads,
         cancel_unresumable_downloads => CancelUnresumableDownloads,
         window_did_report => WindowDidReport,
+        bookmark_changed => BookmarkChanged,
         history_page_visited => HistoryPageVisited,
         history_pages_removed => HistoryPagesRemoved,
         closed_tabs_changed => ClosedTabsChanged,

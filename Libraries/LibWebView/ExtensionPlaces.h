@@ -59,6 +59,9 @@ WEBVIEW_API void set_ui(UI);
 // The tabs that were closed outside private windows changed, which fires sessions.onChanged.
 WEBVIEW_API void closed_tabs_changed();
 
+// An edit to one bookmark or folder, with its position in the UI for additions, removals and moves.
+WEBVIEW_API void bookmark_changed(String const& change_json);
+
 // The UI recorded a visit of the page, which fires history.onVisited.
 WEBVIEW_API void history_page_visited(ExtensionHistoryPage const&);
 // The most URLs of removed pages that the UI tells of at once. For more, it tells that all history was removed, which
@@ -67,11 +70,7 @@ static constexpr size_t max_removed_history_urls = 100'000;
 // The UI removed the pages with the URLs from the history, or all of it, which fires history.onVisitRemoved.
 WEBVIEW_API void history_pages_removed(bool all_history, Vector<String> const& urls);
 
-// Plays the part of the UI for tests, which have none, with a history of its own that only tests reach. With
-// "history-visit", it records a visit of the page of the JSON {url, title, time}, as the UI records the visits of
-// pages; with "history-remove", it removes the page with the URL of the JSON {url}; with "bookmarks-set", the
-// bookmarks become the items of the JSON; with "sessions-close", it records a closed tab of the JSON {extension, url,
-// time} for the extension with that ID, which it cannot reopen. It answers with an empty string, or an error.
+// Plays the part of the UI for tests. See changeHistoryForTesting in Internals.idl.
 String play_ui_for_testing(StringView action, StringView json);
 
 }
