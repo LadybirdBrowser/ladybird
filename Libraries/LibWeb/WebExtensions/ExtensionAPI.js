@@ -4266,7 +4266,6 @@
             };
         }
         // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/sessions
-        // NB: Only closed tabs are kept, so no closed window is listed or restored.
         if (hasPermission("sessions")) {
             const sessionsFunction = hubFunctions("sessions");
             const allArguments = args => args;

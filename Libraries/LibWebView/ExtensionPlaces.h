@@ -63,9 +63,9 @@ struct UI {
     Function<void(URL::URL const&, Function<void(IPC::ReplyOr<bool>)>)> remove_history_entry;
     Function<void(Function<void(IPC::ReplyOr<String>)>)> read_bookmarks;
     Function<void(String const&, Function<void(IPC::ReplyOr<String>)>)> edit_bookmarks;
-    Function<void(Function<void(IPC::ReplyOr<String>)>)> read_closed_tabs;
+    Function<void(u64 max_results, Function<void(IPC::ReplyOr<String>)>)> read_closed_sessions;
     Function<void(u64 window_key, u64 closed_tab_id, Function<void(IPC::ReplyOr<bool>)>)> forget_closed_tab;
-    Function<void(Optional<u64> closed_tab_id, Function<void(Optional<String> error, u64 tab_id)>)> restore_closed_tab;
+    Function<void(Optional<u64> closed_session_id, Function<void(Optional<String> error, u64 tab_id, bool was_window)>)> restore_closed_session;
 };
 
 WEBVIEW_API void set_ui(UI);
@@ -73,8 +73,8 @@ WEBVIEW_API void set_ui(UI);
 // Only the fields of the history entry used by history.search() and history.onVisited.
 WEBVIEW_API ExtensionHistoryPage history_page(HistoryEntry const&);
 
-// The tabs that were closed outside private windows changed, which fires sessions.onChanged.
-WEBVIEW_API void closed_tabs_changed();
+// A change to the list of closed tabs and windows fires sessions.onChanged.
+WEBVIEW_API void closed_sessions_changed();
 
 // The UI holds only the former view ID or window key. Keep the values with each extension
 // so unloading it or revoking its sessions permission also releases the saved values.

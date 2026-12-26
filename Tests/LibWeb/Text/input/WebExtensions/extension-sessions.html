@@ -1,8 +1,8 @@
 <!doctype html>
 <script src="../include.js"></script>
 <script>
-    // An extension with the sessions permission lists the 25 most recently closed tabs and hears of each change. It sees
-    // the URL of a closed tab only with host access to it. Nothing reopens a tab in the test runner.
+    // An extension with the sessions permission lists the most recently closed tabs and windows and hears of each
+    // change. It sees a closed tab's URL and title only with host access, including within a closed window.
     promiseTest(async () => {
         // NB: Each copy of this test loads an extension of its own, which sees only the tabs closed for it.
         const { id: extension, uuid } = JSON.parse(await internals.loadTestExtension("sessions"));
@@ -85,6 +85,52 @@
         const current = await forget(-2, first);
         if (!current.error) await nextMessage(message => message.changed);
         println(`current window: ${current.error ?? current.result}`);
+
+        // Stand in for a UI that reports the new window and then answers restore() with its active tab.
+        const replacement = JSON.parse(
+            await internals.reportWindowForTesting(
+                JSON.stringify({ window: other.window, tabs: [other.tabs[0], "new"], current: 1 })
+            )
+        );
+        const closeWindow = async () => {
+            const answer = await internals.changeHistoryForTesting(
+                "sessions-close",
+                JSON.stringify({
+                    extension,
+                    time: 2500,
+                    maximized: true,
+                    restoreAs: replacement.tabs[1],
+                    tabs: [
+                        { url: "https://hidden.test/", title: "Hidden", pinned: true },
+                        { url: "https://page.seen.sessions.test/", title: "Visible", active: true },
+                    ],
+                })
+            );
+            if (answer !== "") throw new Error(answer);
+            await nextMessage(message => message.changed);
+        };
+        await closeWindow();
+        const latest = (await call("getRecentlyClosed", { maxResults: 1 })).result;
+        const closed = latest[0].window;
+        println(`closed window: ${latest.length} result, ${latest[0].lastModified}, ${closed.state}, ${closed.tabs.length} tabs`);
+        for (const tab of closed.tabs)
+            println(`tab ${tab.index}: ${tab.url} ${tab.title}, active ${tab.active}, pinned ${tab.pinned}`);
+        println(`forget window as tab: ${(await forget(windowId, closed.sessionId)).error}`);
+        await close("https://newer.seen.sessions.test/", 2800);
+        const mixed = (await call("getRecentlyClosed", { maxResults: 2 })).result;
+        println(`mixed: ${mixed[0].tab.title}, same window ID ${mixed[1].window.sessionId === closed.sessionId}`);
+        const restored = await call("restore", closed.sessionId);
+        if (!restored.error) await nextMessage(message => message.changed);
+        const win = restored.result.window;
+        println(`restored window: ${win.id === otherWindow}, tabs in order ${win.tabs.every((tab, i) => tab.id === replacement.tabs[i]) && win.tabs.length === 2}`);
+        const after = (await call("getRecentlyClosed")).result;
+        println(`entry gone: ${!after.some(entry => entry.window?.sessionId === closed.sessionId)}`);
+
+        await closeWindow();
+        const newest = await call("restore");
+        if (!newest.error) await nextMessage(message => message.changed);
+        println(`restored latest window: ${newest.result.window.id === otherWindow}`);
+        await call("tabs.remove", replacement.tabs[1]);
         await call("tabs.remove", other.tabs[0]);
 
         await close("https://old.seen.sessions.test/", 3000, 0);

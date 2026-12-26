@@ -1627,7 +1627,7 @@ bool BrowserWindow::close_tab(int index, SessionStore::KeepForReopening keep_for
     }
     Application::the().update_reopen_recently_closed_actions();
     if (auto* hub = HubConnection::the_if_connected(); hub && is_private() == WebView::IsPrivate::No)
-        hub->async_closed_tabs_changed();
+        hub->async_closed_sessions_changed();
     tab->deleteLater();
 
     if (m_tabs_container->count() == 0) {
@@ -3169,7 +3169,7 @@ void BrowserWindow::closeEvent(QCloseEvent* event)
             m_tabs_container->tab(i)->clear_session_tab_id();
         Application::the().update_reopen_recently_closed_actions();
         if (auto* hub = HubConnection::the_if_connected(); hub && is_private() == WebView::IsPrivate::No)
-            hub->async_closed_tabs_changed();
+            hub->async_closed_sessions_changed();
     }
 }
 

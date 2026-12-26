@@ -5,7 +5,7 @@
  */
 
 //! The sessions API. The Hub keeps each extension's values for tabs and windows.
-//! The UI keeps the tabs that were closed outside private windows, so the Hub checks
+//! The UI keeps closed tabs and windows outside private browsing, so the Hub checks
 //! a call here, asks the UI, and builds the answer here from what the UI gave.
 //! https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/sessions
 
@@ -27,7 +27,7 @@ pub(super) enum Target {
     ClosedWindow(u64),
 }
 
-/// Charge both open and recently closed tabs to the same quota, independent of storage.session.
+/// Charge both open and recently closed tabs and windows to the same quota, independent of storage.session.
 /// FIXME: Persist values across restarts.
 #[derive(Debug, Default)]
 pub(super) struct Values {
@@ -128,8 +128,8 @@ impl Values {
 /// The most sessions that sessions.getRecentlyClosed() answers with, and its default, as in the other browser.
 pub const MAX_SESSION_RESULTS: u64 = 25;
 
-/// The longest JSON of closed tabs that the Hub reads from the UI.
-pub const MAX_CLOSED_TABS_JSON_LENGTH: usize = 4 * 1024 * 1024;
+/// The longest JSON of closed sessions that the Hub reads from the UI.
+pub const MAX_CLOSED_SESSIONS_JSON_LENGTH: usize = 4 * 1024 * 1024;
 
 /// The most session IDs that an extension holds at once. Past it, the IDs that it was given before stop working.
 const MAX_SESSION_IDS: usize = 1024;
@@ -140,45 +140,48 @@ const MAX_SESSION_ID_LENGTH: usize = 64;
 /// A call of the sessions API, which the UI answers.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Request {
-    /// sessions.getRecentlyClosed(): lists the closed tabs, at most this many.
+    /// sessions.getRecentlyClosed(): lists the closed sessions, at most this many.
     GetRecentlyClosed { max_results: u64 },
-    /// sessions.restore(): reopens the closed tab with the ID of the UI, or the most recently closed tab.
-    Restore { closed_tab_id: Option<u64> },
+    /// sessions.restore(): reopens a tab or window by its UI ID, or the most recently closed one.
+    Restore { closed_session_id: Option<u64> },
     /// sessions.forgetClosedTab(): remove just this entry from the given window, or the current one.
-    ForgetClosedTab { window_id: Option<u64>, closed_tab_id: u64 },
+    ForgetClosedTab {
+        window_id: Option<u64>,
+        closed_session_id: u64,
+    },
 }
 
-/// The session IDs that an extension was given, which stand for the IDs of the UI's closed tabs. They are random, so
+/// The session IDs that an extension was given, which stand for the IDs of the UI's closed sessions. They are random, so
 /// that they say nothing of the UI's IDs, which outlive the run, and other extensions are given other IDs.
 #[derive(Default)]
 pub struct SessionIds {
-    closed_tab_ids: HashMap<String, u64>,
+    closed_session_ids: HashMap<String, u64>,
     session_ids: HashMap<u64, String>,
 }
 
 impl SessionIds {
-    /// Makes room for the IDs of an answer with the closed tabs with these IDs before it is built, so that no ID of the
-    /// answer stops working while it is built. Past the cap, only the IDs of the closed tabs in the answer are kept.
-    fn make_room_for(&mut self, closed_tab_ids: &[u64]) {
-        if self.session_ids.len() + closed_tab_ids.len() <= MAX_SESSION_IDS {
+    /// Makes room for the IDs of an answer with the closed sessions with these IDs before it is built, so that no ID of the
+    /// answer stops working while it is built. Past the cap, only the IDs of the closed sessions in the answer are kept.
+    fn make_room_for(&mut self, closed_session_ids: &[u64]) {
+        if self.session_ids.len() + closed_session_ids.len() <= MAX_SESSION_IDS {
             return;
         }
         self.session_ids
-            .retain(|closed_tab_id, _| closed_tab_ids.contains(closed_tab_id));
+            .retain(|closed_session_id, _| closed_session_ids.contains(closed_session_id));
         let session_ids = &self.session_ids;
-        self.closed_tab_ids
-            .retain(|_, closed_tab_id| session_ids.contains_key(closed_tab_id));
+        self.closed_session_ids
+            .retain(|_, closed_session_id| session_ids.contains_key(closed_session_id));
     }
 
-    fn session_id_of(&mut self, closed_tab_id: u64) -> Result<String, String> {
-        if let Some(session_id) = self.session_ids.get(&closed_tab_id) {
+    fn session_id_of(&mut self, closed_session_id: u64) -> Result<String, String> {
+        if let Some(session_id) = self.session_ids.get(&closed_session_id) {
             return Ok(session_id.clone());
         }
         let mut random = [0u8; 16];
-        getrandom::fill(&mut random).map_err(|_| "The closed tabs are not available".to_owned())?;
+        getrandom::fill(&mut random).map_err(|_| "The closed sessions are not available".to_owned())?;
         let session_id: String = random.iter().map(|byte| format!("{byte:02x}")).collect();
-        self.session_ids.insert(closed_tab_id, session_id.clone());
-        self.closed_tab_ids.insert(session_id.clone(), closed_tab_id);
+        self.session_ids.insert(closed_session_id, session_id.clone());
+        self.closed_session_ids.insert(session_id.clone(), closed_session_id);
         Ok(session_id)
     }
 }
@@ -206,12 +209,14 @@ pub fn request(function: &str, arguments: &[Value], ids: &SessionIds) -> Result<
         }
         // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/sessions/restore
         "restore" => match arguments {
-            [] | [Value::Null] => Ok(Request::Restore { closed_tab_id: None }),
+            [] | [Value::Null] => Ok(Request::Restore {
+                closed_session_id: None,
+            }),
             // NB: No ID that the Hub gives out is empty, so an empty ID names no closed tab.
             [Value::String(session_id)] if !session_id.is_empty() && session_id.len() <= MAX_SESSION_ID_LENGTH => {
-                match ids.closed_tab_ids.get(session_id) {
-                    Some(&closed_tab_id) => Ok(Request::Restore {
-                        closed_tab_id: Some(closed_tab_id),
+                match ids.closed_session_ids.get(session_id) {
+                    Some(&closed_session_id) => Ok(Request::Restore {
+                        closed_session_id: Some(closed_session_id),
                     }),
                     None => Err(format!("Could not restore object using sessionId {session_id}.")),
                 }
@@ -233,82 +238,109 @@ pub fn request(function: &str, arguments: &[Value], ids: &SessionIds) -> Result<
             if session_id.is_empty() || session_id.len() > MAX_SESSION_ID_LENGTH {
                 return Err("Invalid sessionId.".to_owned());
             }
-            let closed_tab_id = *ids
-                .closed_tab_ids
+            let closed_session_id = *ids
+                .closed_session_ids
                 .get(session_id)
                 .ok_or_else(|| format!("Could not find closed tab using sessionId {session_id}."))?;
             Ok(Request::ForgetClosedTab {
                 window_id,
-                closed_tab_id,
+                closed_session_id,
             })
         }
         _ => Err(format!("sessions.{function}() is not supported")),
     }
 }
 
-/// The answer of sessions.getRecentlyClosed() from the JSON of the closed tabs that the UI gave, most recently closed
-/// first. The UI gives the key of the window a tab was closed from if it is still open. As for an open tab,
-/// `sees_url` tells whether the extension sees the URL and title.
+// A closed tab has no activeTab grant. Apply the same visibility check to every tab in a closed window.
+fn closed_tab(tab: &Value, active: bool, sees_url: &impl Fn(&str) -> bool) -> Map<String, Value> {
+    let mut result = Map::new();
+    result.insert("active".to_owned(), json!(active));
+    result.insert("highlighted".to_owned(), json!(false));
+    result.insert("hidden".to_owned(), json!(false));
+    result.insert(
+        "pinned".to_owned(),
+        json!(tab.get("pinned").and_then(Value::as_bool).unwrap_or(false)),
+    );
+    result.insert("incognito".to_owned(), json!(false));
+    if let Some(url) = tab.get("url").and_then(Value::as_str)
+        && sees_url(url)
+    {
+        result.insert("url".to_owned(), json!(url));
+        let title = tab
+            .get("title")
+            .and_then(Value::as_str)
+            .filter(|title| !title.is_empty())
+            .unwrap_or(url);
+        result.insert("title".to_owned(), json!(tabs::bounded_title(title)));
+    }
+    result
+}
+
+/// The UI lists tabs closed individually and whole windows, most recently closed first.
+/// A window has one restorable session ID, and counts as one result regardless of its tab count.
 // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/sessions/Session
 pub fn recently_closed_result(
-    closed_tabs_json: &str,
+    closed_sessions_json: &str,
     max_results: u64,
     ids: &mut SessionIds,
     windows: &[Window],
     sees_url: impl Fn(&str) -> bool,
 ) -> Result<Value, String> {
-    if closed_tabs_json.len() > MAX_CLOSED_TABS_JSON_LENGTH {
-        return Err("The closed tabs are not available".to_owned());
+    if closed_sessions_json.len() > MAX_CLOSED_SESSIONS_JSON_LENGTH {
+        return Err("The closed sessions are not available".to_owned());
     }
-    let Ok(Value::Array(closed_tabs)) = serde_json::from_str::<Value>(closed_tabs_json) else {
-        return Err("The closed tabs are not available".to_owned());
+    let Ok(Value::Array(entries)) = serde_json::from_str::<Value>(closed_sessions_json) else {
+        return Err("The closed sessions are not available".to_owned());
     };
-    let closed_tabs: Vec<(u64, &Value)> = closed_tabs
+    let entries: Vec<(u64, &Value)> = entries
         .iter()
-        .filter_map(|closed_tab| Some((closed_tab.get("id")?.as_u64()?, closed_tab)))
+        .filter_map(|entry| Some((entry.get("id")?.as_u64()?, entry)))
         .take(usize::try_from(max_results).unwrap_or(usize::MAX))
         .collect();
-    let closed_tab_ids: Vec<u64> = closed_tabs.iter().map(|(closed_tab_id, _)| *closed_tab_id).collect();
-    ids.make_room_for(&closed_tab_ids);
+    ids.make_room_for(&entries.iter().map(|(id, _)| *id).collect::<Vec<_>>());
     let mut sessions = Vec::new();
-    for (closed_tab_id, closed_tab) in closed_tabs {
-        let mut tab = Map::new();
-        tab.insert("sessionId".to_owned(), json!(ids.session_id_of(closed_tab_id)?));
-        if let Some(key) = closed_tab.get("window").and_then(Value::as_u64)
-            && let Some(window) = windows
+    for (id, entry) in entries {
+        let session_id = ids.session_id_of(id)?;
+        let last_modified = entry.get("closedAt").and_then(Value::as_i64).unwrap_or(0);
+        if let Some(tabs) = entry.get("tabs").and_then(Value::as_array) {
+            let tabs: Vec<_> = tabs
                 .iter()
-                .find(|window| window.key == Some(key) && !window.is_private)
-        {
-            tab.insert("windowId".to_owned(), json!(window.id));
+                .enumerate()
+                .map(|(index, tab)| {
+                    let active = tab.get("active").and_then(Value::as_bool).unwrap_or(false);
+                    let mut tab = closed_tab(tab, active, &sees_url);
+                    tab.insert("index".to_owned(), json!(index));
+                    tab
+                })
+                .collect();
+            let maximized = entry.get("maximized").and_then(Value::as_bool).unwrap_or(false);
+            sessions.push(json!({
+                "lastModified": last_modified,
+                "window": {
+                    "sessionId": session_id,
+                    "focused": false,
+                    "incognito": false,
+                    "type": "normal",
+                    "state": if maximized { "maximized" } else { "normal" },
+                    "alwaysOnTop": false,
+                    "tabs": tabs,
+                },
+            }));
+        } else {
+            let mut tab = closed_tab(entry, false, &sees_url);
+            tab.insert("sessionId".to_owned(), json!(session_id));
+            if let Some(key) = entry.get("window").and_then(Value::as_u64)
+                && let Some(window) = windows
+                    .iter()
+                    .find(|window| window.key == Some(key) && !window.is_private)
+            {
+                tab.insert("windowId".to_owned(), json!(window.id));
+            }
+            if let Some(index) = entry.get("index").and_then(Value::as_u64) {
+                tab.insert("index".to_owned(), json!(index));
+            }
+            sessions.push(json!({ "lastModified": last_modified, "tab": tab }));
         }
-        if let Some(index) = closed_tab.get("index").and_then(Value::as_u64) {
-            tab.insert("index".to_owned(), json!(index));
-        }
-        // NB: As in the other browser, a closed tab is neither active nor highlighted, and only tabs outside private
-        //     windows are kept.
-        tab.insert("active".to_owned(), json!(false));
-        tab.insert("highlighted".to_owned(), json!(false));
-        tab.insert("hidden".to_owned(), json!(false));
-        tab.insert(
-            "pinned".to_owned(),
-            json!(closed_tab.get("pinned").and_then(Value::as_bool).unwrap_or(false)),
-        );
-        tab.insert("incognito".to_owned(), json!(false));
-        if let Some(url) = closed_tab.get("url").and_then(Value::as_str)
-            && sees_url(url)
-        {
-            tab.insert("url".to_owned(), json!(url));
-            let title = closed_tab
-                .get("title")
-                .and_then(Value::as_str)
-                .filter(|title| !title.is_empty())
-                .unwrap_or(url);
-            tab.insert("title".to_owned(), json!(tabs::bounded_title(title)));
-        }
-        sessions.push(json!({
-            "lastModified": closed_tab.get("closedAt").and_then(Value::as_i64).unwrap_or(0),
-            "tab": tab,
-        }));
     }
     Ok(Value::Array(sessions))
 }
@@ -338,7 +370,9 @@ mod tests {
         assert!(request("getRecentlyClosed", &[json!(5)], &ids).is_err());
         assert_eq!(
             request("restore", &[], &ids),
-            Ok(Request::Restore { closed_tab_id: None })
+            Ok(Request::Restore {
+                closed_session_id: None
+            })
         );
         assert!(request("restore", &[json!("7")], &ids).is_err());
         assert!(request("restore", &[json!("")], &ids).is_err());
@@ -358,7 +392,9 @@ mod tests {
         assert_ne!(session_id, other_sessions[0]["tab"]["sessionId"].as_str().unwrap());
         assert_eq!(
             request("restore", &[json!(session_id)], &ids),
-            Ok(Request::Restore { closed_tab_id: Some(7) })
+            Ok(Request::Restore {
+                closed_session_id: Some(7)
+            })
         );
         assert!(request("restore", &[json!(session_id)], &other_ids).is_err());
         // The same closed tab keeps its ID.
@@ -380,7 +416,7 @@ mod tests {
         let first = recently_closed_result(CLOSED_TABS, 1, &mut ids, &[], |_| true).unwrap();
         assert_eq!(first.as_array().unwrap().len(), 1);
         assert!(recently_closed_result("{}", 25, &mut ids, &[], |_| true).is_err());
-        let too_long = format!("[{}]", " ".repeat(MAX_CLOSED_TABS_JSON_LENGTH));
+        let too_long = format!("[{}]", " ".repeat(MAX_CLOSED_SESSIONS_JSON_LENGTH));
         assert!(recently_closed_result(&too_long, 25, &mut ids, &[], |_| true).is_err());
     }
 

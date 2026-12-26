@@ -2468,7 +2468,7 @@ ErrorOr<Optional<ClosedSessionUnit>> SessionStore::take_most_recently_closed()
     return take_closed_unit(closed_units.last().session_id);
 }
 
-Vector<RecentlyClosedSessionUnit> SessionStore::recently_closed_units(size_t limit) const
+Vector<RecentlyClosedSessionUnit> SessionStore::recently_closed_units(size_t limit, IncludeWindowTabs include_window_tabs) const
 {
     Vector<RecentlyClosedSessionUnit> units;
     auto const& closed_units = m_transient_storage.closed_units();
@@ -2489,6 +2489,15 @@ Vector<RecentlyClosedSessionUnit> SessionStore::recently_closed_units(size_t lim
             .pinned = unit.tabs[active_tab_index].pinned,
             .title = unit.tabs[active_tab_index].data.title,
         });
+        if (include_window_tabs == IncludeWindowTabs::Yes && unit.kind == UnitKind::ClosedWindow) {
+            auto& window = units.last();
+            window.maximized = unit.geometry.has_value() && unit.geometry->maximized;
+            window.tabs.ensure_capacity(unit.tabs.size());
+            for (size_t j = 0; j < unit.tabs.size(); ++j) {
+                auto const& tab = unit.tabs[j];
+                window.tabs.unchecked_append({ tab.active_url, tab.data.title, index_as_i64(j) == active_tab_index, tab.pinned });
+            }
+        }
     }
     return units;
 }

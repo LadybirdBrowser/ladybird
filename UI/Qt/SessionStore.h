@@ -105,6 +105,14 @@ struct RecentlyClosedSessionUnit {
     Optional<i64> source_tab_index;
     bool pinned { false };
     String title {};
+    struct Tab {
+        URL::URL url;
+        String title;
+        bool active;
+        bool pinned;
+    };
+    Vector<Tab> tabs {};
+    bool maximized { false };
 };
 
 // What startup recovery does with the windows the last run left open.
@@ -247,7 +255,11 @@ public:
     bool has_closed_units() const;
     ErrorOr<Optional<ClosedSessionUnit>> take_most_recently_closed();
     // The closed units, most recently closed first.
-    Vector<RecentlyClosedSessionUnit> recently_closed_units(size_t limit) const;
+    enum class IncludeWindowTabs {
+        No,
+        Yes,
+    };
+    Vector<RecentlyClosedSessionUnit> recently_closed_units(size_t limit, IncludeWindowTabs = IncludeWindowTabs::No) const;
     ErrorOr<Optional<ClosedSessionUnit>> take_closed_unit(SessionWindowId);
     ErrorOr<bool> forget_closed_tab(SessionWindowId source_window_id, SessionWindowId unit_id);
     ErrorOr<void> remove_entries_accessed_since(UnixDateTime);

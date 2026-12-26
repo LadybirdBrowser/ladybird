@@ -43,13 +43,13 @@ ConnectionFromUI::ConnectionFromUI(FFI::Service const& service)
         .remove_history_entry = [this](auto const& url, auto on_done) { FFI::async_extension_remove_history_entry(m_service, url, m_extension_requests.track(move(on_done))); },
         .read_bookmarks = [this](auto on_done) { FFI::async_extension_bookmarks_read(m_service, m_extension_requests.track(move(on_done))); },
         .edit_bookmarks = [this](auto const& edit, auto on_done) { FFI::async_extension_bookmarks_edit(m_service, edit, m_extension_requests.track(move(on_done))); },
-        .read_closed_tabs = [this](auto on_done) { FFI::async_extension_read_closed_tabs(m_service, m_extension_requests.track(move(on_done))); },
+        .read_closed_sessions = [this](auto max_results, auto on_done) { FFI::async_extension_read_closed_sessions(m_service, max_results, m_extension_requests.track(move(on_done))); },
         .forget_closed_tab = [this](auto window_key, auto closed_tab_id, auto on_done) { FFI::async_extension_forget_closed_tab(m_service, window_key, closed_tab_id, m_extension_requests.track(move(on_done))); },
-        .restore_closed_tab = [this](auto closed_tab_id, auto on_done) { FFI::async_extension_restore_closed_tab(m_service, closed_tab_id, m_extension_requests.track([on_done = move(on_done)](IPC::ReplyOr<Messages::HubClient::ExtensionRestoreClosedTabResponse> reply) {
-                                                                             if (reply.is_error())
-                                                                                 return on_done("The closed tabs are not available"_string, 0);
-                                                                             on_done(reply.value().take_error(), reply.value().tab_id());
-                                                                         })); },
+        .restore_closed_session = [this](auto id, auto on_done) { FFI::async_extension_restore_closed_session(m_service, id, m_extension_requests.track([on_done = move(on_done)](IPC::ReplyOr<Messages::HubClient::ExtensionRestoreClosedSessionResponse> reply) {
+                                                                      if (reply.is_error())
+                                                                          return on_done("The closed sessions are not available"_string, 0, false);
+                                                                      on_done(reply.value().take_error(), reply.value().tab_id(), reply.value().was_window());
+                                                                  })); },
     });
 
     // NB: The UI reads the gamepads.

@@ -256,7 +256,7 @@ endpoint HubServer
     history_page_visited(WebView::ExtensionHistoryPage page, bool title_changed) =|
     history_title_changed(String url, String title) =|
     history_pages_removed(bool all_history, Vector<String> urls) =|
-    closed_tabs_changed() =|
+    closed_sessions_changed() =|
     extension_keep_session_values(u64 source, bool is_window) =|
     extension_release_session_values(u64 source, bool is_window, Optional<u64> destination) =|
     update_settings(u64 change_id, ByteString changes_json) =|

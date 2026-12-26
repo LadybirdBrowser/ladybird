@@ -517,7 +517,8 @@ interface Internals {
     // "history-visit" with {url, title, time, typed} records a visit. "history-title" with {url, title} changes its title.
     // "history-remove" with {url} removes the page.
     // "bookmarks-set" takes {extension, items}.
-    // "sessions-close" with {extension, url, time} records a closed tab for the extension with that ID.
+    // "sessions-close" records {extension, url, title?, time} or a window with tabs instead of url.
+    // An optional restoreAs gives the view ID the test UI will use for the reopened tab or window.
     // "sessions-keep-values" with {source, window?} saves a tab or window's extension values before close.
     // "sessions-release-values" with {source, window?, destination?} restores or forgets those values.
     // Resolves with the empty string, or with why it could not.

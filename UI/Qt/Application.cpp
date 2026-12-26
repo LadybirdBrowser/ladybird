@@ -2001,7 +2001,7 @@ Tab* Application::reopen_recently_closed_tab(BrowserWindow* target_window, Optio
 
     update_reopen_recently_closed_actions();
     if (auto* hub = HubConnection::the_if_connected(); hub && is_private == WebView::IsPrivate::No)
-        hub->async_closed_tabs_changed();
+        hub->async_closed_sessions_changed();
     return tab_to_activate;
 }
 
@@ -3770,7 +3770,7 @@ void Application::on_recently_closed_entries_changed() const
     // NB: Only the closed tabs outside private windows are told of, as only those are given to extensions.
     // NB: The Hub may be gone by the time a window or tab closes during shutdown.
     if (auto* hub = HubConnection::the_if_connected())
-        hub->async_closed_tabs_changed();
+        hub->async_closed_sessions_changed();
 }
 
 }

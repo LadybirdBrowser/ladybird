@@ -561,7 +561,7 @@ impl Handler for Rc<Service> {
         history_page_visited => HistoryPageVisited,
         history_title_changed => HistoryTitleChanged,
         history_pages_removed => HistoryPagesRemoved,
-        closed_tabs_changed => ClosedTabsChanged,
+        closed_sessions_changed => ClosedSessionsChanged,
         extension_keep_session_values => ExtensionKeepSessionValues,
         extension_release_session_values => ExtensionReleaseSessionValues,
         update_settings => UpdateSettings,

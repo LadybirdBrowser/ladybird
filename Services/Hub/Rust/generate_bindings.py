@@ -115,7 +115,7 @@ EXTENSION_PLACES_METHODS = {
     "history_page_visited",
     "history_title_changed",
     "history_pages_removed",
-    "closed_tabs_changed",
+    "closed_sessions_changed",
     "extension_keep_session_values",
     "extension_release_session_values",
 }
