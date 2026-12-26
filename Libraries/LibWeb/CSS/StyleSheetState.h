@@ -86,6 +86,7 @@ public:
     ReadonlySpan<GC::Member<DOM::Node>> owning_documents_or_shadow_roots() const;
     void invalidate_owners();
     GC::Ptr<DOM::Document> owning_document() const;
+    GC::Ptr<DOM::Document> document_for_parsing() const;
     void set_disabled(bool);
     void for_each_owning_style_scope(Function<void(StyleScope const&)> const&) const;
 

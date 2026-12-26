@@ -356,7 +356,7 @@ RENDER_STATE_ALLOWED = {
         CSS_PARSER_CRATE,
     ),
     f"{RENDER_STATE_CRATE}/src/css/custom_properties.rs:COMPARED_STORES": "per-thread memo of comparing immutable stores; a thread without one only walks their values again",
-    f"{CSS_PARSER_CRATE}/src/css/parser/stylesheet_cache.rs:PARSE_DEPENDENCIES": "per-thread record of the parse running on this thread; scoped to that parse",
+    f"{CSS_PARSER_CRATE}/src/css/parser/stylesheet_cache.rs:DEPENDS_ON_VIEWPORT_SIZE": "viewport dependency scoped to the current parse on this thread",
     f"{CSS_PARSER_CRATE}/src/css/style_value.rs:VALUES": "built-once keyword values, and a replay-only table of the same name",
     f"{CSS_PARSER_CRATE}/src/css/parser/value_parser.rs:LISTS": "built-once immutable lists of initial background values",
     f"{RENDER_STATE_CRATE}/src/painting/recording_slot.rs:RECORDING_HOLD": "a test's hold on the next recording that flies, behind a mutex; only internals arms it",
