@@ -583,6 +583,12 @@ impl PortableMacroAssembler for MacroAssembler<'_> {
 
     // OPTIMIZATION: A 16-bit immediate after an operand-size prefix stalls the legacy decoders for a few cycles, which
     //               a store of the low half of a register avoids.
+    fn store_imm8_in_table(&mut self, table: u64, index: Gpr, imm: u8) {
+        self.move_imm64(SCRATCH, table);
+        self.assembler
+            .mov8_mi(&Address::indexed(SCRATCH, index, Scale::One, 0), imm);
+    }
+
     fn store_imm16(&mut self, address: &StoreAddress, imm: u16) {
         let address = &self.store_target(address);
         self.assembler.mov_ri32(SCRATCH, u32::from(imm));

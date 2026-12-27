@@ -122,8 +122,6 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
             .card_table
             .wrapping_sub(self.runtime.heap_region_base >> shift);
         self.masm.shr64_imm(scratch, slot, shift);
-        self.masm.add64_imm(scratch, scratch, table as i64);
-        self.masm
-            .store_imm8(&StoreAddress::outside_heap(Address::new(scratch, 0)), 1);
+        self.masm.store_imm8_in_table(table, scratch, 1);
     }
 }

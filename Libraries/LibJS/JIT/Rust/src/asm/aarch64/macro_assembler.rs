@@ -757,6 +757,13 @@ impl PortableMacroAssembler for MacroAssembler<'_> {
         self.store_imm32_with(MemOp::Strb, address, u32::from(imm));
     }
 
+    fn store_imm8_in_table(&mut self, table: u64, index: Gpr, imm: u8) {
+        self.mov_imm(W64, ADDRESS_SCRATCH, table);
+        // NB: The address needs no scratch register, and the immediate goes in the other one.
+        let address = Address::indexed(ADDRESS_SCRATCH, index, Scale::One, 0);
+        self.store_imm32_with(MemOp::Strb, &address, u32::from(imm));
+    }
+
     fn store_imm16(&mut self, address: &StoreAddress, imm: u16) {
         let address = &self.store_target(address);
         self.store_imm32_with(MemOp::Strh, address, u32::from(imm));
