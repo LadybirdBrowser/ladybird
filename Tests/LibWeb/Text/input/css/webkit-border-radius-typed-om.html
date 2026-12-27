@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<body>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        for (const [property, value] of [
+            ["-webkit-border-radius", "1px 2px 1px"],
+            ["-WEBKIT-border-radius", "1px 2px"],
+            ["-webkit-border-radius", "1px 2px / 3px 4px"],
+            ["border-radius", "1px 2px"],
+        ]) {
+            const source = document.createElement("div");
+            source.style.setProperty(property, value);
+            const typed = CSSStyleValue.parse(property, value);
+            for (const [method, item] of [
+                ["parse", typed],
+                ["parseAll", CSSStyleValue.parseAll(property, value)[0]],
+                ["get", source.attributeStyleMap.get(property)],
+                ["getAll", source.attributeStyleMap.getAll(property)[0]],
+            ]) {
+                const copy = document.createElement("div");
+                copy.style.setProperty(property, String(item));
+                println(property + " " + value + " " + method + ": " + item + " -> " + copy.style.borderRadius);
+            }
+
+            const direct = document.createElement("div");
+            direct.attributeStyleMap.set(property, typed);
+            println("direct: " + direct.style.borderRadius);
+        }
+
+        const source = document.createElement("div");
+        source.style.borderRadius = "1px 2px";
+        document.body.appendChild(source);
+        println("standard: " + source.attributeStyleMap.get("border-radius"));
+        println("prefixed: " + source.attributeStyleMap.get("-webkit-border-radius"));
+        println("computed standard: " + source.computedStyleMap().get("border-radius"));
+        println("computed prefixed: " + source.computedStyleMap().get("-webkit-border-radius"));
+    });
+</script>

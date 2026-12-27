@@ -243,7 +243,10 @@ impl CSSStyleValue {
         // NB: For CSSStyleValue itself, we use the source value we were created from.
         self.source_value
             .as_ref()
-            .map(|source_value| source_value.serialize(self.serialization_mode))
+            .map(|source_value| match &self.associated_property {
+                Some(name) => source_value.serialize_for_property(self.serialization_mode, name),
+                None => source_value.serialize(self.serialization_mode),
+            })
             .unwrap_or_default()
     }
 

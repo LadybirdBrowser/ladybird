@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<div id="target"></div>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const element = document.getElementById("target");
+        const style = element.style;
+        const computed = getComputedStyle(element);
+        const alias = "-webkit-border-radius";
+
+        function roundTrip(value) {
+            const copy = document.createElement("div").style;
+            copy.setProperty(alias, value);
+            return copy.borderRadius;
+        }
+        for (const declaration of [
+            "border-radius: 1px 2px",
+            "border-radius: 1px 2px 1px 2px",
+            "border-radius: 2% 5px",
+            "border-radius: calc(2% + 1px) 5px",
+            "border-radius: 1px",
+            "border-radius: 1px 2px 3px",
+            "border-radius: 1px / 2px",
+            "border-radius: 1px 2px / 3px 4px",
+            "-webkit-border-radius: 1px 2px",
+        ]) {
+            style.cssText = declaration;
+            println(declaration);
+            for (const [label, source] of [["specified", style], ["computed", computed]]) {
+                const value = roundTrip(source.getPropertyValue("-Webkit-Border-Radius"));
+                const attribute = roundTrip(source.webkitBorderRadius);
+                println(`  ${label}: ${source.borderRadius}, round trip: ${value}, ${attribute}`);
+            }
+        }
+
+        style.cssText = "border-radius: 1px 2px";
+        const value = style.getPropertyValue(alias);
+        const removed = style.removeProperty("-WebKit-Border-Radius");
+        println(`removed: ${removed === value}, remaining: ${style.length}, round trip: ${roundTrip(removed)}`);
+    });
+</script>
