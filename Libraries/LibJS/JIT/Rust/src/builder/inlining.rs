@@ -1607,16 +1607,6 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
         else {
             return Ok(None);
         };
-        if let Some(index) = self.constant_inlinable_function(*callee) {
-            let call = InlinedCallSite::new(
-                index,
-                InlineValue::Operand(*this_value),
-                self.inline_operands(arguments),
-                *argument_count,
-                *dst,
-            );
-            return self.inline_call(call);
-        }
         let Some(index) = self.constant_inlinable_function(*this_value) else {
             return Ok(None);
         };
