@@ -58,13 +58,20 @@ impl EntryFacts {
     }
 }
 
-/// The compound of `selector` an element matching it is the subject of: its first, or the one
-/// left of a pseudo-element no element stands for.
+/// The compound that supplies the subject's dispatch keys.
 pub(super) fn subject_compound(selector: Selector<'_>) -> Selector<'_> {
-    let first = selector.first_compound();
-    let transparent = matches!(compound_target(&first), CompoundTarget::Transparent);
-    match (transparent, selector.left()) {
-        (true, Some((Combinator::PseudoElement, left))) => left,
+    let Some((Combinator::PseudoElement, left)) = selector.left() else {
+        return selector;
+    };
+    match compound_target(&selector.first_compound()) {
+        CompoundTarget::Transparent => left,
+        // NB: The backing element supplies the state, but the rule still needs
+        //     to be found when matching the element assigned to the slot.
+        CompoundTarget::Backed { .. }
+            if matches!(compound_target(&left.first_compound()), CompoundTarget::Slotted { .. }) =>
+        {
+            left
+        }
         _ => selector,
     }
 }

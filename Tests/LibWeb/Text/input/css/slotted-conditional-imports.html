@@ -1,0 +1,16 @@
+<!DOCTYPE html>
+<style>
+    @import url("data:text/css,:root%7B--button:yes%7D") supports(selector(::slotted(input)::file-selector-button));
+    @import url("data:text/css,:root%7B--details:yes%7D") supports(selector(::slotted(details)::details-content));
+    @import url("data:text/css,:root%7B--placeholder:yes%7D") supports(selector(::slotted(input)::placeholder));
+    @import url("data:text/css,:root%7B--selection:yes%7D") supports(selector(::slotted(*)::selection));
+    @import url("data:text/css,:root%7B--hover:yes%7D") supports(selector(::slotted(*):is(:hover)));
+</style>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const style = getComputedStyle(document.documentElement);
+        for (const name of ["button", "details", "placeholder", "selection", "hover"])
+            println(`${name} imported: ${style.getPropertyValue("--" + name) === "yes"}`);
+    });
+</script>

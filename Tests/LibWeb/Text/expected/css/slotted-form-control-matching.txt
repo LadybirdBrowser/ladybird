@@ -1,0 +1,12 @@
+::slotted(input)::file-selector-button: 1 rules, matched true
+::slotted(input)::file-selector-button:not(:focus): 1 rules, matched true
+::slotted(input)::file-selector-button:focus: 1 rules, matched false
+::slotted(.missing)::file-selector-button:not(:focus): 1 rules, matched false
+::slotted(details)::details-content: 1 rules, matched true
+::slotted(details)::details-content:not(:focus): 1 rules, matched true
+::slotted(details)::details-content:focus: 1 rules, matched false
+::slotted(.missing)::details-content:not(:focus): 1 rules, matched false
+::slotted(input)::placeholder: 1 rules, matched true
+::slotted(input)::placeholder:not(:focus): 0 rules, matched false
+::slotted(input)::placeholder:focus: 0 rules, matched false
+::slotted(.missing)::placeholder:not(:focus): 0 rules, matched false

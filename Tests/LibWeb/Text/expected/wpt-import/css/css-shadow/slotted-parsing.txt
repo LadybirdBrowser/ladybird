@@ -2,8 +2,8 @@ Harness status: OK
 
 Found 39 tests
 
-31 Pass
-8 Fail
+34 Pass
+5 Fail
 Pass	"::slotted" should be an invalid selector
 Pass	"::slotted()" should be an invalid selector
 Pass	"::slotted(*).class" should be an invalid selector
@@ -30,9 +30,9 @@ Pass	"::slotted(*):where(#id)" should be a valid selector
 Pass	"::slotted(*):where(::before)" should be a valid selector
 Pass	"::slotted(*)::before" should be a valid selector
 Pass	"::slotted(*)::after" should be a valid selector
-Fail	"::slotted(*)::details-content" should be a valid selector
-Fail	"::slotted(*)::file-selector-button" should be a valid selector
-Fail	"::slotted(*)::placeholder" should be a valid selector
+Pass	"::slotted(*)::details-content" should be a valid selector
+Pass	"::slotted(*)::file-selector-button" should be a valid selector
+Pass	"::slotted(*)::placeholder" should be a valid selector
 Pass	"::slotted(*)::marker" should be a valid selector
 Fail	"::slotted(select)::picker(select)" should be a valid selector
 Fail	"::slotted(*)::picker-icon" should be a valid selector

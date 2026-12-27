@@ -508,10 +508,18 @@ impl<'a> SelectorParser<'a> {
                 && pseudo_elements[1] != PseudoElementType::Part)
             && !(pseudo_element_count == 2
                 && pseudo_elements[0] == PseudoElementType::Slotted
-                && matches!(
-                    pseudo_elements[1],
-                    PseudoElementType::Before | PseudoElementType::After | PseudoElementType::Marker
-                ))
+                && match pseudo_elements[1] {
+                    PseudoElementType::Before
+                    | PseudoElementType::After
+                    | PseudoElementType::Marker
+                    | PseudoElementType::DetailsContent
+                    | PseudoElementType::FileSelectorButton => true,
+                    // INTEROP: Chromium and Firefox reject user action pseudo-classes on a slotted placeholder.
+                    PseudoElementType::Placeholder => compounds
+                        .last()
+                        .is_some_and(|compound| compound.simple_selectors.len() == 1),
+                    _ => false,
+                })
         {
             return Err(());
         }
