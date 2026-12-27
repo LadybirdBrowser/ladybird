@@ -16,11 +16,11 @@ PRESERVED: content-visibility auto -> visible on grid in inline grid | distant s
 PRESERVED: content-visibility auto -> visible on grid in inline grid | DOM parent
 PRESERVED: content-visibility auto -> visible on grid in inline grid | preceding sibling
 PRESERVED: content-visibility auto -> visible on grid in inline grid | preceding sibling descendant
-RECREATED: content-visibility auto -> visible on grid in inline grid | target
-RECREATED: content-visibility auto -> visible on grid in inline grid | target descendant
+PRESERVED: content-visibility auto -> visible on grid in inline grid | target
+PRESERVED: content-visibility auto -> visible on grid in inline grid | target descendant
 PRESERVED: content-visibility auto -> visible on grid in inline grid | following sibling
 PRESERVED: content-visibility auto -> visible on grid in inline grid | following sibling descendant
-STATS: content-visibility auto -> visible on grid in inline grid | rebuilt [Box<SECTION>#DOM-parent]
+STATS: content-visibility auto -> visible on grid in inline grid | rebuilt []
 PASS: content-visibility auto -> visible on grid in inline grid | incremental tree matches full rebuild
 PRESERVED: content-visibility hidden -> auto on table-row in inline grid | fixture ancestor
 PRESERVED: content-visibility hidden -> auto on table-row in inline grid | distant sibling
@@ -28,11 +28,11 @@ PRESERVED: content-visibility hidden -> auto on table-row in inline grid | dista
 PRESERVED: content-visibility hidden -> auto on table-row in inline grid | DOM parent
 PRESERVED: content-visibility hidden -> auto on table-row in inline grid | preceding sibling
 PRESERVED: content-visibility hidden -> auto on table-row in inline grid | preceding sibling descendant
-RECREATED: content-visibility hidden -> auto on table-row in inline grid | target
-RECREATED: content-visibility hidden -> auto on table-row in inline grid | target descendant
+PRESERVED: content-visibility hidden -> auto on table-row in inline grid | target
+PRESERVED: content-visibility hidden -> auto on table-row in inline grid | target descendant
 PRESERVED: content-visibility hidden -> auto on table-row in inline grid | following sibling
 PRESERVED: content-visibility hidden -> auto on table-row in inline grid | following sibling descendant
-STATS: content-visibility hidden -> auto on table-row in inline grid | rebuilt [Box<SECTION>#DOM-parent]
+STATS: content-visibility hidden -> auto on table-row in inline grid | rebuilt []
 PASS: content-visibility hidden -> auto on table-row in inline grid | incremental tree matches full rebuild
 PRESERVED: overflow-x visible -> clip on inline flex in block grid | fixture ancestor
 PRESERVED: overflow-x visible -> clip on inline flex in block grid | distant sibling
@@ -244,11 +244,11 @@ PRESERVED: text-transform uppercase -> lowercase on grid in list-item | distant 
 PRESERVED: text-transform uppercase -> lowercase on grid in list-item | DOM parent
 PRESERVED: text-transform uppercase -> lowercase on grid in list-item | preceding sibling
 PRESERVED: text-transform uppercase -> lowercase on grid in list-item | preceding sibling descendant
-RECREATED: text-transform uppercase -> lowercase on grid in list-item | target
-RECREATED: text-transform uppercase -> lowercase on grid in list-item | target descendant
+PRESERVED: text-transform uppercase -> lowercase on grid in list-item | target
+PRESERVED: text-transform uppercase -> lowercase on grid in list-item | target descendant
 PRESERVED: text-transform uppercase -> lowercase on grid in list-item | following sibling
 PRESERVED: text-transform uppercase -> lowercase on grid in list-item | following sibling descendant
-STATS: text-transform uppercase -> lowercase on grid in list-item | rebuilt [ListItemBox<SECTION>#DOM-parent]
+STATS: text-transform uppercase -> lowercase on grid in list-item | rebuilt []
 PASS: text-transform uppercase -> lowercase on grid in list-item | incremental tree matches full rebuild
 PRESERVED: text-transform lowercase -> none on table-row in run-in | fixture ancestor
 PRESERVED: text-transform lowercase -> none on table-row in run-in | distant sibling
@@ -256,11 +256,11 @@ PRESERVED: text-transform lowercase -> none on table-row in run-in | distant sib
 PRESERVED: text-transform lowercase -> none on table-row in run-in | DOM parent
 PRESERVED: text-transform lowercase -> none on table-row in run-in | preceding sibling
 PRESERVED: text-transform lowercase -> none on table-row in run-in | preceding sibling descendant
-RECREATED: text-transform lowercase -> none on table-row in run-in | target
-RECREATED: text-transform lowercase -> none on table-row in run-in | target descendant
+PRESERVED: text-transform lowercase -> none on table-row in run-in | target
+PRESERVED: text-transform lowercase -> none on table-row in run-in | target descendant
 PRESERVED: text-transform lowercase -> none on table-row in run-in | following sibling
 PRESERVED: text-transform lowercase -> none on table-row in run-in | following sibling descendant
-STATS: text-transform lowercase -> none on table-row in run-in | rebuilt [BlockContainer<SECTION>#DOM-parent]
+STATS: text-transform lowercase -> none on table-row in run-in | rebuilt [BlockContainer<SECTION>#DOM-parent, Box<DIV>#target]
 PASS: text-transform lowercase -> none on table-row in run-in | incremental tree matches full rebuild
 PRESERVED: text-transform capitalize -> none on inline flex in run-in | fixture ancestor
 PRESERVED: text-transform capitalize -> none on inline flex in run-in | distant sibling
@@ -268,11 +268,11 @@ PRESERVED: text-transform capitalize -> none on inline flex in run-in | distant 
 PRESERVED: text-transform capitalize -> none on inline flex in run-in | DOM parent
 PRESERVED: text-transform capitalize -> none on inline flex in run-in | preceding sibling
 PRESERVED: text-transform capitalize -> none on inline flex in run-in | preceding sibling descendant
-RECREATED: text-transform capitalize -> none on inline flex in run-in | target
-RECREATED: text-transform capitalize -> none on inline flex in run-in | target descendant
+PRESERVED: text-transform capitalize -> none on inline flex in run-in | target
+PRESERVED: text-transform capitalize -> none on inline flex in run-in | target descendant
 PRESERVED: text-transform capitalize -> none on inline flex in run-in | following sibling
 PRESERVED: text-transform capitalize -> none on inline flex in run-in | following sibling descendant
-STATS: text-transform capitalize -> none on inline flex in run-in | rebuilt [BlockContainer<SECTION>#DOM-parent]
+STATS: text-transform capitalize -> none on inline flex in run-in | rebuilt []
 PASS: text-transform capitalize -> none on inline flex in run-in | incremental tree matches full rebuild
 PRESERVED: text-transform capitalize -> lowercase on inline in flex | fixture ancestor
 PRESERVED: text-transform capitalize -> lowercase on inline in flex | distant sibling
@@ -280,11 +280,11 @@ PRESERVED: text-transform capitalize -> lowercase on inline in flex | distant si
 PRESERVED: text-transform capitalize -> lowercase on inline in flex | DOM parent
 PRESERVED: text-transform capitalize -> lowercase on inline in flex | preceding sibling
 PRESERVED: text-transform capitalize -> lowercase on inline in flex | preceding sibling descendant
-RECREATED: text-transform capitalize -> lowercase on inline in flex | target
-RECREATED: text-transform capitalize -> lowercase on inline in flex | target descendant
+PRESERVED: text-transform capitalize -> lowercase on inline in flex | target
+PRESERVED: text-transform capitalize -> lowercase on inline in flex | target descendant
 PRESERVED: text-transform capitalize -> lowercase on inline in flex | following sibling
 PRESERVED: text-transform capitalize -> lowercase on inline in flex | following sibling descendant
-STATS: text-transform capitalize -> lowercase on inline in flex | rebuilt [Box<SECTION>#DOM-parent]
+STATS: text-transform capitalize -> lowercase on inline in flex | rebuilt []
 PASS: text-transform capitalize -> lowercase on inline in flex | incremental tree matches full rebuild
 PRESERVED: content normal -> open-quote "replacement" close-quote on table in flex | fixture ancestor
 PRESERVED: content normal -> open-quote "replacement" close-quote on table in flex | distant sibling
@@ -304,7 +304,7 @@ PRESERVED: content none -> "replacement" on table-column-group in inline list-it
 PRESERVED: content none -> "replacement" on table-column-group in inline list-item | DOM parent
 PRESERVED: content none -> "replacement" on table-column-group in inline list-item | preceding sibling
 PRESERVED: content none -> "replacement" on table-column-group in inline list-item | preceding sibling descendant
-RECREATED: content none -> "replacement" on table-column-group in inline list-item | target
+PRESERVED: content none -> "replacement" on table-column-group in inline list-item | target
 ABSENT: content none -> "replacement" on table-column-group in inline list-item | target descendant
 PRESERVED: content none -> "replacement" on table-column-group in inline list-item | following sibling
 PRESERVED: content none -> "replacement" on table-column-group in inline list-item | following sibling descendant
@@ -316,11 +316,11 @@ PRESERVED: content "replacement" -> none on inline grid in inline list-item | di
 PRESERVED: content "replacement" -> none on inline grid in inline list-item | DOM parent
 PRESERVED: content "replacement" -> none on inline grid in inline list-item | preceding sibling
 PRESERVED: content "replacement" -> none on inline grid in inline list-item | preceding sibling descendant
-RECREATED: content "replacement" -> none on inline grid in inline list-item | target
-RECREATED: content "replacement" -> none on inline grid in inline list-item | target descendant
+PRESERVED: content "replacement" -> none on inline grid in inline list-item | target
+PRESERVED: content "replacement" -> none on inline grid in inline list-item | target descendant
 PRESERVED: content "replacement" -> none on inline grid in inline list-item | following sibling
 PRESERVED: content "replacement" -> none on inline grid in inline list-item | following sibling descendant
-STATS: content "replacement" -> none on inline grid in inline list-item | rebuilt [ListItemBox<SECTION>#DOM-parent]
+STATS: content "replacement" -> none on inline grid in inline list-item | rebuilt []
 PASS: content "replacement" -> none on inline grid in inline list-item | incremental tree matches full rebuild
 PRESERVED: content open-quote "replacement" close-quote -> normal on inline-block in grid | fixture ancestor
 PRESERVED: content open-quote "replacement" close-quote -> normal on inline-block in grid | distant sibling
@@ -328,10 +328,10 @@ PRESERVED: content open-quote "replacement" close-quote -> normal on inline-bloc
 PRESERVED: content open-quote "replacement" close-quote -> normal on inline-block in grid | DOM parent
 PRESERVED: content open-quote "replacement" close-quote -> normal on inline-block in grid | preceding sibling
 PRESERVED: content open-quote "replacement" close-quote -> normal on inline-block in grid | preceding sibling descendant
-RECREATED: content open-quote "replacement" close-quote -> normal on inline-block in grid | target
-RECREATED: content open-quote "replacement" close-quote -> normal on inline-block in grid | target descendant
+PRESERVED: content open-quote "replacement" close-quote -> normal on inline-block in grid | target
+PRESERVED: content open-quote "replacement" close-quote -> normal on inline-block in grid | target descendant
 PRESERVED: content open-quote "replacement" close-quote -> normal on inline-block in grid | following sibling
 PRESERVED: content open-quote "replacement" close-quote -> normal on inline-block in grid | following sibling descendant
-STATS: content open-quote "replacement" close-quote -> normal on inline-block in grid | rebuilt [Box<SECTION>#DOM-parent]
+STATS: content open-quote "replacement" close-quote -> normal on inline-block in grid | rebuilt []
 PASS: content open-quote "replacement" close-quote -> normal on inline-block in grid | incremental tree matches full rebuild
 28 cases; 28 matched; 0 mismatched

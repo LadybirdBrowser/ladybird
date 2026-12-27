@@ -64,11 +64,11 @@ PRESERVED: ::before create block flow-root on inline list-item in inline flow li
 PRESERVED: ::before create block flow-root on inline list-item in inline flow list-item | DOM parent
 PRESERVED: ::before create block flow-root on inline list-item in inline flow list-item | preceding sibling
 PRESERVED: ::before create block flow-root on inline list-item in inline flow list-item | preceding sibling descendant
-RECREATED: ::before create block flow-root on inline list-item in inline flow list-item | target
-RECREATED: ::before create block flow-root on inline list-item in inline flow list-item | target descendant
+PRESERVED: ::before create block flow-root on inline list-item in inline flow list-item | target
+PRESERVED: ::before create block flow-root on inline list-item in inline flow list-item | target descendant
 PRESERVED: ::before create block flow-root on inline list-item in inline flow list-item | following sibling
 PRESERVED: ::before create block flow-root on inline list-item in inline flow list-item | following sibling descendant
-STATS: ::before create block flow-root on inline list-item in inline flow list-item | rebuilt [ListItemBox<SECTION>#DOM-parent]
+STATS: ::before create block flow-root on inline list-item in inline flow list-item | rebuilt [ListItemBox<DIV>#scope-pseudo-target]
 PASS: ::before create block flow-root on inline list-item in inline flow list-item | incremental tree matches full rebuild
 PRESERVED: ::after create block on flex in table | fixture ancestor
 PRESERVED: ::after create block on flex in table | distant sibling

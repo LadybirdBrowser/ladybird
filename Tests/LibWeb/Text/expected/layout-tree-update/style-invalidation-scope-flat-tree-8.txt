@@ -16,11 +16,11 @@ PRESERVED: direct shadow child display block -> -webkit-box | shadow host
 PRESERVED: direct shadow child display block -> -webkit-box | shadow container
 PRESERVED: direct shadow child display block -> -webkit-box | preceding flat-tree sibling
 PRESERVED: direct shadow child display block -> -webkit-box | preceding sibling descendant
-RECREATED: direct shadow child display block -> -webkit-box | target
-RECREATED: direct shadow child display block -> -webkit-box | target descendant
+PRESERVED: direct shadow child display block -> -webkit-box | target
+PRESERVED: direct shadow child display block -> -webkit-box | target descendant
 PRESERVED: direct shadow child display block -> -webkit-box | following flat-tree sibling
 PRESERVED: direct shadow child display block -> -webkit-box | following sibling descendant
-STATS: direct shadow child display block -> -webkit-box | rebuilt [BlockContainer<SECTION>#shadow-container]
+STATS: direct shadow child display block -> -webkit-box | rebuilt [Box<DIV>#target]
 PASS: direct shadow child display block -> -webkit-box | incremental tree matches full rebuild
 PRESERVED: assigned slottable display flow-root -> table-column | fixture ancestor
 PRESERVED: assigned slottable display flow-root -> table-column | distant sibling

@@ -40,11 +40,11 @@ PRESERVED: ::before remove block on inline-block in inline list-item | distant s
 PRESERVED: ::before remove block on inline-block in inline list-item | DOM parent
 PRESERVED: ::before remove block on inline-block in inline list-item | preceding sibling
 PRESERVED: ::before remove block on inline-block in inline list-item | preceding sibling descendant
-RECREATED: ::before remove block on inline-block in inline list-item | target
-RECREATED: ::before remove block on inline-block in inline list-item | target descendant
+PRESERVED: ::before remove block on inline-block in inline list-item | target
+PRESERVED: ::before remove block on inline-block in inline list-item | target descendant
 PRESERVED: ::before remove block on inline-block in inline list-item | following sibling
 PRESERVED: ::before remove block on inline-block in inline list-item | following sibling descendant
-STATS: ::before remove block on inline-block in inline list-item | rebuilt [ListItemBox<SECTION>#DOM-parent]
+STATS: ::before remove block on inline-block in inline list-item | rebuilt [BlockContainer<DIV>#scope-pseudo-target]
 PASS: ::before remove block on inline-block in inline list-item | incremental tree matches full rebuild
 PRESERVED: ::after change float inline-table on run-in in table-cell | fixture ancestor
 PRESERVED: ::after change float inline-table on run-in in table-cell | distant sibling
@@ -100,11 +100,11 @@ PRESERVED: ::after remove table-column on inline-grid in contents | distant sibl
 ABSENT: ::after remove table-column on inline-grid in contents | DOM parent
 PRESERVED: ::after remove table-column on inline-grid in contents | preceding sibling
 PRESERVED: ::after remove table-column on inline-grid in contents | preceding sibling descendant
-RECREATED: ::after remove table-column on inline-grid in contents | target
-RECREATED: ::after remove table-column on inline-grid in contents | target descendant
+PRESERVED: ::after remove table-column on inline-grid in contents | target
+PRESERVED: ::after remove table-column on inline-grid in contents | target descendant
 PRESERVED: ::after remove table-column on inline-grid in contents | following sibling
 PRESERVED: ::after remove table-column on inline-grid in contents | following sibling descendant
-STATS: ::after remove table-column on inline-grid in contents | rebuilt [BlockContainer<DIV>#fixture]
+STATS: ::after remove table-column on inline-grid in contents | rebuilt []
 PASS: ::after remove table-column on inline-grid in contents | incremental tree matches full rebuild
 PRESERVED: ::before change display block flow list-item on inline-table in inline-table | fixture ancestor
 PRESERVED: ::before change display block flow list-item on inline-table in inline-table | distant sibling
@@ -268,11 +268,11 @@ PRESERVED: ::after create block on inline grid in inline flow list-item | distan
 PRESERVED: ::after create block on inline grid in inline flow list-item | DOM parent
 PRESERVED: ::after create block on inline grid in inline flow list-item | preceding sibling
 PRESERVED: ::after create block on inline grid in inline flow list-item | preceding sibling descendant
-RECREATED: ::after create block on inline grid in inline flow list-item | target
-RECREATED: ::after create block on inline grid in inline flow list-item | target descendant
+PRESERVED: ::after create block on inline grid in inline flow list-item | target
+PRESERVED: ::after create block on inline grid in inline flow list-item | target descendant
 PRESERVED: ::after create block on inline grid in inline flow list-item | following sibling
 PRESERVED: ::after create block on inline grid in inline flow list-item | following sibling descendant
-STATS: ::after create block on inline grid in inline flow list-item | rebuilt [ListItemBox<SECTION>#DOM-parent]
+STATS: ::after create block on inline grid in inline flow list-item | rebuilt [BlockContainer(anonymous)]
 PASS: ::after create block on inline grid in inline flow list-item | incremental tree matches full rebuild
 PRESERVED: ::before remove inline-table on inline table in table | fixture ancestor
 PRESERVED: ::before remove inline-table on inline table in table | distant sibling

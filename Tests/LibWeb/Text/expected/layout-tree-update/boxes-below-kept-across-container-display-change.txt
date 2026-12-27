@@ -1,0 +1,35 @@
+blocks: matches a full rebuild
+blocks, gen: matches a full rebuild
+blocks, first-letter: matches a full rebuild
+blocks, counted: matches a full rebuild
+text and inline elements: matches a full rebuild
+text and inline elements, gen: matches a full rebuild
+text and inline elements, first-letter: matches a full rebuild
+text and inline elements, counted: matches a full rebuild
+text between blocks: matches a full rebuild
+text between blocks, gen: matches a full rebuild
+text between blocks, first-letter: matches a full rebuild
+text between blocks, counted: matches a full rebuild
+floats and absolutely positioned boxes: matches a full rebuild
+floats and absolutely positioned boxes, gen: matches a full rebuild
+floats and absolutely positioned boxes, first-letter: matches a full rebuild
+floats and absolutely positioned boxes, counted: matches a full rebuild
+display: contents: matches a full rebuild
+display: contents, gen: matches a full rebuild
+display: contents, first-letter: matches a full rebuild
+display: contents, counted: matches a full rebuild
+z-index of children: matches a full rebuild
+z-index of children, gen: matches a full rebuild
+z-index of children, first-letter: matches a full rebuild
+z-index of children, counted: matches a full rebuild
+a table, a list and a nested container: matches a full rebuild
+a table, a list and a nested container, gen: matches a full rebuild
+a table, a list and a nested container, first-letter: matches a full rebuild
+a table, a list and a nested container, counted: matches a full rebuild
+counters: matches a full rebuild
+counters, gen: matches a full rebuild
+counters, first-letter: matches a full rebuild
+counters, counted: matches a full rebuild
+grid to block: PRESERVED, PRESERVED, PRESERVED, PRESERVED
+block to flex: PRESERVED, PRESERVED, PRESERVED, PRESERVED
+flex to inline-flex: RECREATED, RECREATED, RECREATED, RECREATED

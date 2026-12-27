@@ -76,11 +76,11 @@ PRESERVED: assigned slottable display flex -> -webkit-box | shadow host
 PRESERVED: assigned slottable display flex -> -webkit-box | shadow container
 PRESERVED: assigned slottable display flex -> -webkit-box | preceding flat-tree sibling
 PRESERVED: assigned slottable display flex -> -webkit-box | preceding sibling descendant
-RECREATED: assigned slottable display flex -> -webkit-box | target
+PRESERVED: assigned slottable display flex -> -webkit-box | target
 RECREATED: assigned slottable display flex -> -webkit-box | target descendant
 PRESERVED: assigned slottable display flex -> -webkit-box | following flat-tree sibling
 PRESERVED: assigned slottable display flex -> -webkit-box | following sibling descendant
-STATS: assigned slottable display flex -> -webkit-box | rebuilt [BlockContainer<SECTION>#shadow-container]
+STATS: assigned slottable display flex -> -webkit-box | rebuilt [Box<DIV>#target]
 PASS: assigned slottable display flex -> -webkit-box | incremental tree matches full rebuild
 PRESERVED: assigned slottable display inline-flex -> table-column | fixture ancestor
 PRESERVED: assigned slottable display inline-flex -> table-column | distant sibling
@@ -244,11 +244,11 @@ PRESERVED: slot fallback child display block flow-root -> -webkit-box | shadow h
 PRESERVED: slot fallback child display block flow-root -> -webkit-box | shadow container
 PRESERVED: slot fallback child display block flow-root -> -webkit-box | preceding flat-tree sibling
 PRESERVED: slot fallback child display block flow-root -> -webkit-box | preceding sibling descendant
-RECREATED: slot fallback child display block flow-root -> -webkit-box | target
-RECREATED: slot fallback child display block flow-root -> -webkit-box | target descendant
+PRESERVED: slot fallback child display block flow-root -> -webkit-box | target
+PRESERVED: slot fallback child display block flow-root -> -webkit-box | target descendant
 PRESERVED: slot fallback child display block flow-root -> -webkit-box | following flat-tree sibling
 PRESERVED: slot fallback child display block flow-root -> -webkit-box | following sibling descendant
-STATS: slot fallback child display block flow-root -> -webkit-box | rebuilt [BlockContainer<SECTION>#shadow-container]
+STATS: slot fallback child display block flow-root -> -webkit-box | rebuilt [Box<DIV>#target]
 PASS: slot fallback child display block flow-root -> -webkit-box | incremental tree matches full rebuild
 PRESERVED: slot fallback child display inline flow-root -> table-column | fixture ancestor
 PRESERVED: slot fallback child display inline flow-root -> table-column | distant sibling

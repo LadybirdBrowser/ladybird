@@ -304,10 +304,10 @@ PRESERVED: ::after create block table on inline flow list-item in block flow lis
 PRESERVED: ::after create block table on inline flow list-item in block flow list-item | DOM parent
 PRESERVED: ::after create block table on inline flow list-item in block flow list-item | preceding sibling
 PRESERVED: ::after create block table on inline flow list-item in block flow list-item | preceding sibling descendant
-RECREATED: ::after create block table on inline flow list-item in block flow list-item | target
-RECREATED: ::after create block table on inline flow list-item in block flow list-item | target descendant
+PRESERVED: ::after create block table on inline flow list-item in block flow list-item | target
+PRESERVED: ::after create block table on inline flow list-item in block flow list-item | target descendant
 PRESERVED: ::after create block table on inline flow list-item in block flow list-item | following sibling
 PRESERVED: ::after create block table on inline flow list-item in block flow list-item | following sibling descendant
-STATS: ::after create block table on inline flow list-item in block flow list-item | rebuilt [ListItemBox<SECTION>#DOM-parent]
+STATS: ::after create block table on inline flow list-item in block flow list-item | rebuilt [ListItemBox<DIV>#scope-pseudo-target]
 PASS: ::after create block table on inline flow list-item in block flow list-item | incremental tree matches full rebuild
 26 cases; 26 matched; 0 mismatched

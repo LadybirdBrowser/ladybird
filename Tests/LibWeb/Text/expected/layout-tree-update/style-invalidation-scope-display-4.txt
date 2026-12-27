@@ -268,11 +268,11 @@ PRESERVED: display block flex -> block grid in block flow | distant sibling desc
 PRESERVED: display block flex -> block grid in block flow | DOM parent
 PRESERVED: display block flex -> block grid in block flow | preceding sibling
 PRESERVED: display block flex -> block grid in block flow | preceding sibling descendant
-RECREATED: display block flex -> block grid in block flow | target
-RECREATED: display block flex -> block grid in block flow | target descendant
+PRESERVED: display block flex -> block grid in block flow | target
+PRESERVED: display block flex -> block grid in block flow | target descendant
 PRESERVED: display block flex -> block grid in block flow | following sibling
 PRESERVED: display block flex -> block grid in block flow | following sibling descendant
-STATS: display block flex -> block grid in block flow | rebuilt [BlockContainer<SECTION>#DOM-parent]
+STATS: display block flex -> block grid in block flow | rebuilt [Box<DIV>#target]
 PASS: display block flex -> block grid in block flow | incremental tree matches full rebuild
 PRESERVED: display block grid -> block in inline table | fixture ancestor
 PRESERVED: display block grid -> block in inline table | distant sibling
@@ -280,11 +280,11 @@ PRESERVED: display block grid -> block in inline table | distant sibling descend
 PRESERVED: display block grid -> block in inline table | DOM parent
 PRESERVED: display block grid -> block in inline table | preceding sibling
 PRESERVED: display block grid -> block in inline table | preceding sibling descendant
-RECREATED: display block grid -> block in inline table | target
+PRESERVED: display block grid -> block in inline table | target
 RECREATED: display block grid -> block in inline table | target descendant
 PRESERVED: display block grid -> block in inline table | following sibling
 PRESERVED: display block grid -> block in inline table | following sibling descendant
-STATS: display block grid -> block in inline table | rebuilt [Box<SECTION>#DOM-parent]
+STATS: display block grid -> block in inline table | rebuilt [Box<SECTION>#DOM-parent, BlockContainer<DIV>#target]
 PASS: display block grid -> block in inline table | incremental tree matches full rebuild
 PRESERVED: display inline grid -> inline-flex in list-item | fixture ancestor
 PRESERVED: display inline grid -> inline-flex in list-item | distant sibling
@@ -292,11 +292,11 @@ PRESERVED: display inline grid -> inline-flex in list-item | distant sibling des
 PRESERVED: display inline grid -> inline-flex in list-item | DOM parent
 PRESERVED: display inline grid -> inline-flex in list-item | preceding sibling
 PRESERVED: display inline grid -> inline-flex in list-item | preceding sibling descendant
-RECREATED: display inline grid -> inline-flex in list-item | target
-RECREATED: display inline grid -> inline-flex in list-item | target descendant
+PRESERVED: display inline grid -> inline-flex in list-item | target
+PRESERVED: display inline grid -> inline-flex in list-item | target descendant
 PRESERVED: display inline grid -> inline-flex in list-item | following sibling
 PRESERVED: display inline grid -> inline-flex in list-item | following sibling descendant
-STATS: display inline grid -> inline-flex in list-item | rebuilt [ListItemBox<SECTION>#DOM-parent]
+STATS: display inline grid -> inline-flex in list-item | rebuilt [Box<DIV>#target]
 PASS: display inline grid -> inline-flex in list-item | incremental tree matches full rebuild
 PRESERVED: display block table -> table-row-group in -webkit-box | fixture ancestor
 PRESERVED: display block table -> table-row-group in -webkit-box | distant sibling

@@ -52,11 +52,11 @@ PRESERVED: slot fallback child display inline-block -> inline grid | shadow host
 PRESERVED: slot fallback child display inline-block -> inline grid | shadow container
 PRESERVED: slot fallback child display inline-block -> inline grid | preceding flat-tree sibling
 PRESERVED: slot fallback child display inline-block -> inline grid | preceding sibling descendant
-RECREATED: slot fallback child display inline-block -> inline grid | target
+PRESERVED: slot fallback child display inline-block -> inline grid | target
 RECREATED: slot fallback child display inline-block -> inline grid | target descendant
 PRESERVED: slot fallback child display inline-block -> inline grid | following flat-tree sibling
 PRESERVED: slot fallback child display inline-block -> inline grid | following sibling descendant
-STATS: slot fallback child display inline-block -> inline grid | rebuilt [BlockContainer<SECTION>#shadow-container]
+STATS: slot fallback child display inline-block -> inline grid | rebuilt [Box<DIV>#target]
 PASS: slot fallback child display inline-block -> inline grid | incremental tree matches full rebuild
 PRESERVED: direct shadow child display run-in -> inline | fixture ancestor
 PRESERVED: direct shadow child display run-in -> inline | distant sibling
@@ -100,11 +100,11 @@ PRESERVED: direct shadow child display grid -> block flow-root | shadow host
 PRESERVED: direct shadow child display grid -> block flow-root | shadow container
 PRESERVED: direct shadow child display grid -> block flow-root | preceding flat-tree sibling
 PRESERVED: direct shadow child display grid -> block flow-root | preceding sibling descendant
-RECREATED: direct shadow child display grid -> block flow-root | target
+PRESERVED: direct shadow child display grid -> block flow-root | target
 RECREATED: direct shadow child display grid -> block flow-root | target descendant
 PRESERVED: direct shadow child display grid -> block flow-root | following flat-tree sibling
 PRESERVED: direct shadow child display grid -> block flow-root | following sibling descendant
-STATS: direct shadow child display grid -> block flow-root | rebuilt [BlockContainer<SECTION>#shadow-container]
+STATS: direct shadow child display grid -> block flow-root | rebuilt [BlockContainer<DIV>#target]
 PASS: direct shadow child display grid -> block flow-root | incremental tree matches full rebuild
 PRESERVED: direct shadow child display inline-grid -> block flow list-item | fixture ancestor
 PRESERVED: direct shadow child display inline-grid -> block flow list-item | distant sibling
@@ -160,11 +160,11 @@ PRESERVED: direct shadow child display -webkit-inline-box -> inline flex | shado
 PRESERVED: direct shadow child display -webkit-inline-box -> inline flex | shadow container
 PRESERVED: direct shadow child display -webkit-inline-box -> inline flex | preceding flat-tree sibling
 PRESERVED: direct shadow child display -webkit-inline-box -> inline flex | preceding sibling descendant
-RECREATED: direct shadow child display -webkit-inline-box -> inline flex | target
+PRESERVED: direct shadow child display -webkit-inline-box -> inline flex | target
 RECREATED: direct shadow child display -webkit-inline-box -> inline flex | target descendant
 PRESERVED: direct shadow child display -webkit-inline-box -> inline flex | following flat-tree sibling
 PRESERVED: direct shadow child display -webkit-inline-box -> inline flex | following sibling descendant
-STATS: direct shadow child display -webkit-inline-box -> inline flex | rebuilt [BlockContainer<SECTION>#shadow-container]
+STATS: direct shadow child display -webkit-inline-box -> inline flex | rebuilt [Box<DIV>#target]
 PASS: direct shadow child display -webkit-inline-box -> inline flex | incremental tree matches full rebuild
 PRESERVED: slot fallback child display table-header-group -> contents | fixture ancestor
 PRESERVED: slot fallback child display table-header-group -> contents | distant sibling
@@ -232,11 +232,11 @@ PRESERVED: direct shadow child display block flow -> flow-root | shadow host
 PRESERVED: direct shadow child display block flow -> flow-root | shadow container
 PRESERVED: direct shadow child display block flow -> flow-root | preceding flat-tree sibling
 PRESERVED: direct shadow child display block flow -> flow-root | preceding sibling descendant
-RECREATED: direct shadow child display block flow -> flow-root | target
-RECREATED: direct shadow child display block flow -> flow-root | target descendant
+PRESERVED: direct shadow child display block flow -> flow-root | target
+PRESERVED: direct shadow child display block flow -> flow-root | target descendant
 PRESERVED: direct shadow child display block flow -> flow-root | following flat-tree sibling
 PRESERVED: direct shadow child display block flow -> flow-root | following sibling descendant
-STATS: direct shadow child display block flow -> flow-root | rebuilt [BlockContainer<SECTION>#shadow-container]
+STATS: direct shadow child display block flow -> flow-root | rebuilt [BlockContainer<DIV>#target]
 PASS: direct shadow child display block flow -> flow-root | incremental tree matches full rebuild
 PRESERVED: direct shadow child display inline flow -> inline-grid | fixture ancestor
 PRESERVED: direct shadow child display inline flow -> inline-grid | distant sibling
@@ -268,11 +268,11 @@ PRESERVED: assigned slottable display block flex -> block flow-root | shadow hos
 PRESERVED: assigned slottable display block flex -> block flow-root | shadow container
 PRESERVED: assigned slottable display block flex -> block flow-root | preceding flat-tree sibling
 PRESERVED: assigned slottable display block flex -> block flow-root | preceding sibling descendant
-RECREATED: assigned slottable display block flex -> block flow-root | target
+PRESERVED: assigned slottable display block flex -> block flow-root | target
 RECREATED: assigned slottable display block flex -> block flow-root | target descendant
 PRESERVED: assigned slottable display block flex -> block flow-root | following flat-tree sibling
 PRESERVED: assigned slottable display block flex -> block flow-root | following sibling descendant
-STATS: assigned slottable display block flex -> block flow-root | rebuilt [BlockContainer<SECTION>#shadow-container]
+STATS: assigned slottable display block flex -> block flow-root | rebuilt [BlockContainer<DIV>#target]
 PASS: assigned slottable display block flex -> block flow-root | incremental tree matches full rebuild
 PRESERVED: slot fallback child display inline flex -> inline flow list-item | fixture ancestor
 PRESERVED: slot fallback child display inline flex -> inline flow list-item | distant sibling

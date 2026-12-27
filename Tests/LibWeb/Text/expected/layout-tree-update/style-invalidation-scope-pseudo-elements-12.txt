@@ -184,7 +184,7 @@ PRESERVED: ::after remove contents on table-column-group in block flow | distant
 PRESERVED: ::after remove contents on table-column-group in block flow | DOM parent
 PRESERVED: ::after remove contents on table-column-group in block flow | preceding sibling
 PRESERVED: ::after remove contents on table-column-group in block flow | preceding sibling descendant
-RECREATED: ::after remove contents on table-column-group in block flow | target
+PRESERVED: ::after remove contents on table-column-group in block flow | target
 ABSENT: ::after remove contents on table-column-group in block flow | target descendant
 PRESERVED: ::after remove contents on table-column-group in block flow | following sibling
 PRESERVED: ::after remove contents on table-column-group in block flow | following sibling descendant
@@ -244,11 +244,11 @@ PRESERVED: ::before create table-column-group on inline flex in table-row-group 
 PRESERVED: ::before create table-column-group on inline flex in table-row-group | DOM parent
 PRESERVED: ::before create table-column-group on inline flex in table-row-group | preceding sibling
 PRESERVED: ::before create table-column-group on inline flex in table-row-group | preceding sibling descendant
-RECREATED: ::before create table-column-group on inline flex in table-row-group | target
-RECREATED: ::before create table-column-group on inline flex in table-row-group | target descendant
+PRESERVED: ::before create table-column-group on inline flex in table-row-group | target
+PRESERVED: ::before create table-column-group on inline flex in table-row-group | target descendant
 PRESERVED: ::before create table-column-group on inline flex in table-row-group | following sibling
 PRESERVED: ::before create table-column-group on inline flex in table-row-group | following sibling descendant
-STATS: ::before create table-column-group on inline flex in table-row-group | rebuilt [Box<SECTION>#DOM-parent]
+STATS: ::before create table-column-group on inline flex in table-row-group | rebuilt [Box<SECTION>#DOM-parent, BlockContainer(anonymous)]
 PASS: ::before create table-column-group on inline flex in table-row-group | incremental tree matches full rebuild
 PRESERVED: ::after change display inline table on block grid in block grid | fixture ancestor
 PRESERVED: ::after change display inline table on block grid in block grid | distant sibling

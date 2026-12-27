@@ -35,16 +35,16 @@ displayListTest({
                     BlockContainer<HTML>#html/background COPY
                     BlockContainer<HTML>#html/border COPY
                     BlockContainer<BODY>#body/descendants(background-and-borders) REPLAN
-                      BlockContainer<BODY>#body/scroll-metadata RECORD (empty)
-                      BlockContainer<BODY>#body/background SKIP
-                      BlockContainer<BODY>#body/border SKIP
-                      BlockContainer<DIV>#parent/descendants(background-and-borders) RECORD
+                      BlockContainer<BODY>#body/scroll-metadata COPY
+                      BlockContainer<BODY>#body/background COPY
+                      BlockContainer<BODY>#body/border COPY
+                      BlockContainer<DIV>#parent/descendants(background-and-borders) REPLAN
                     BlockContainer<HTML>#html/foreground COPY
                     BlockContainer<BODY>#body/descendants(foreground) REPLAN
-                      BlockContainer<BODY>#body/foreground RECORD (empty)
-                      BlockContainer<DIV>#parent/descendants(foreground) RECORD
-                      BlockContainer<BODY>#body/outline SKIP
-                      BlockContainer<BODY>#body/overlay SKIP
+                      BlockContainer<BODY>#body/foreground COPY
+                      BlockContainer<DIV>#parent/descendants(foreground) REPLAN
+                      BlockContainer<BODY>#body/outline COPY
+                      BlockContainer<BODY>#body/overlay COPY
                     BlockContainer<DIV>#parent RECORD
                       BlockContainer<DIV>#parent/scroll-metadata RECORD (empty)
                       BlockContainer<DIV>#parent/background SKIP
@@ -56,7 +56,7 @@ displayListTest({
                       BlockContainer<DIV>#child/descendants(foreground) RECORD
                       BlockContainer<DIV>#parent/outline SKIP
                       BlockContainer<DIV>#parent/overlay SKIP
-                    BlockContainer<DIV>#child RECORD
+                    BlockContainer<DIV>#child REPLAN
                       BlockContainer<DIV>#child/scroll-metadata RECORD (empty)
                       BlockContainer<DIV>#child/background RECORD
                       BlockContainer<DIV>#child/border SKIP

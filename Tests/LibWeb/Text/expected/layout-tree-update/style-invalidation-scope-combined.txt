@@ -4,11 +4,11 @@ PRESERVED: self-scoped display and content changes | distant sibling descendant
 PRESERVED: self-scoped display and content changes | DOM parent
 PRESERVED: self-scoped display and content changes | preceding sibling
 PRESERVED: self-scoped display and content changes | preceding sibling descendant
-RECREATED: self-scoped display and content changes | target
+PRESERVED: self-scoped display and content changes | target
 RECREATED: self-scoped display and content changes | target descendant
 PRESERVED: self-scoped display and content changes | following sibling
 PRESERVED: self-scoped display and content changes | following sibling descendant
-STATS: self-scoped display and content changes | rebuilt [BlockContainer<SECTION>#DOM-parent]
+STATS: self-scoped display and content changes | rebuilt [Box<DIV>#target]
 PASS: self-scoped display and content changes | incremental tree matches full rebuild
 PRESERVED: self-scoped display and position changes | fixture ancestor
 PRESERVED: self-scoped display and position changes | distant sibling
@@ -16,11 +16,11 @@ PRESERVED: self-scoped display and position changes | distant sibling descendant
 PRESERVED: self-scoped display and position changes | DOM parent
 PRESERVED: self-scoped display and position changes | preceding sibling
 PRESERVED: self-scoped display and position changes | preceding sibling descendant
-RECREATED: self-scoped display and position changes | target
+PRESERVED: self-scoped display and position changes | target
 RECREATED: self-scoped display and position changes | target descendant
 PRESERVED: self-scoped display and position changes | following sibling
 PRESERVED: self-scoped display and position changes | following sibling descendant
-STATS: self-scoped display and position changes | rebuilt [Box<SECTION>#DOM-parent]
+STATS: self-scoped display and position changes | rebuilt [Box<DIV>#target]
 PASS: self-scoped display and position changes | incremental tree matches full rebuild
 PRESERVED: self-scoped overflow and display changes | fixture ancestor
 PRESERVED: self-scoped overflow and display changes | distant sibling
@@ -28,11 +28,11 @@ PRESERVED: self-scoped overflow and display changes | distant sibling descendant
 PRESERVED: self-scoped overflow and display changes | DOM parent
 PRESERVED: self-scoped overflow and display changes | preceding sibling
 PRESERVED: self-scoped overflow and display changes | preceding sibling descendant
-RECREATED: self-scoped overflow and display changes | target
+PRESERVED: self-scoped overflow and display changes | target
 RECREATED: self-scoped overflow and display changes | target descendant
 PRESERVED: self-scoped overflow and display changes | following sibling
 PRESERVED: self-scoped overflow and display changes | following sibling descendant
-STATS: self-scoped overflow and display changes | rebuilt [BlockContainer<SECTION>#DOM-parent]
+STATS: self-scoped overflow and display changes | rebuilt [Box<DIV>#target]
 PASS: self-scoped overflow and display changes | incremental tree matches full rebuild
 PRESERVED: parent-scoped counter change widens display change | fixture ancestor
 PRESERVED: parent-scoped counter change widens display change | distant sibling

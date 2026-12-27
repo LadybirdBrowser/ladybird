@@ -40,11 +40,11 @@ PRESERVED: direct shadow child display flow-root -> block flow | shadow host
 PRESERVED: direct shadow child display flow-root -> block flow | shadow container
 PRESERVED: direct shadow child display flow-root -> block flow | preceding flat-tree sibling
 PRESERVED: direct shadow child display flow-root -> block flow | preceding sibling descendant
-RECREATED: direct shadow child display flow-root -> block flow | target
-RECREATED: direct shadow child display flow-root -> block flow | target descendant
+PRESERVED: direct shadow child display flow-root -> block flow | target
+PRESERVED: direct shadow child display flow-root -> block flow | target descendant
 PRESERVED: direct shadow child display flow-root -> block flow | following flat-tree sibling
 PRESERVED: direct shadow child display flow-root -> block flow | following sibling descendant
-STATS: direct shadow child display flow-root -> block flow | rebuilt [BlockContainer<SECTION>#shadow-container]
+STATS: direct shadow child display flow-root -> block flow | rebuilt [BlockContainer<DIV>#target]
 PASS: direct shadow child display flow-root -> block flow | incremental tree matches full rebuild
 PRESERVED: direct shadow child display inline-block -> block table | fixture ancestor
 PRESERVED: direct shadow child display inline-block -> block table | distant sibling

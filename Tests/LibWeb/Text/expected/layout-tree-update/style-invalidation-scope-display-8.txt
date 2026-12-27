@@ -16,11 +16,11 @@ PRESERVED: display block -> -webkit-box in table-header-group | distant sibling 
 PRESERVED: display block -> -webkit-box in table-header-group | DOM parent
 PRESERVED: display block -> -webkit-box in table-header-group | preceding sibling
 PRESERVED: display block -> -webkit-box in table-header-group | preceding sibling descendant
-RECREATED: display block -> -webkit-box in table-header-group | target
-RECREATED: display block -> -webkit-box in table-header-group | target descendant
+PRESERVED: display block -> -webkit-box in table-header-group | target
+PRESERVED: display block -> -webkit-box in table-header-group | target descendant
 PRESERVED: display block -> -webkit-box in table-header-group | following sibling
 PRESERVED: display block -> -webkit-box in table-header-group | following sibling descendant
-STATS: display block -> -webkit-box in table-header-group | rebuilt [Box<SECTION>#DOM-parent]
+STATS: display block -> -webkit-box in table-header-group | rebuilt [Box<SECTION>#DOM-parent, Box<DIV>#target]
 PASS: display block -> -webkit-box in table-header-group | incremental tree matches full rebuild
 PRESERVED: display flow-root -> table-column in inline flow-root | fixture ancestor
 PRESERVED: display flow-root -> table-column in inline flow-root | distant sibling
@@ -148,11 +148,11 @@ PRESERVED: display -webkit-inline-box -> block flex in grid | distant sibling de
 PRESERVED: display -webkit-inline-box -> block flex in grid | DOM parent
 PRESERVED: display -webkit-inline-box -> block flex in grid | preceding sibling
 PRESERVED: display -webkit-inline-box -> block flex in grid | preceding sibling descendant
-RECREATED: display -webkit-inline-box -> block flex in grid | target
+PRESERVED: display -webkit-inline-box -> block flex in grid | target
 RECREATED: display -webkit-inline-box -> block flex in grid | target descendant
 PRESERVED: display -webkit-inline-box -> block flex in grid | following sibling
 PRESERVED: display -webkit-inline-box -> block flex in grid | following sibling descendant
-STATS: display -webkit-inline-box -> block flex in grid | rebuilt [Box<SECTION>#DOM-parent]
+STATS: display -webkit-inline-box -> block flex in grid | rebuilt [Box<DIV>#target]
 PASS: display -webkit-inline-box -> block flex in grid | incremental tree matches full rebuild
 PRESERVED: display table-header-group -> none in table-footer-group | fixture ancestor
 PRESERVED: display table-header-group -> none in table-footer-group | distant sibling
@@ -244,11 +244,11 @@ PRESERVED: display block flow-root -> table-header-group in grid | distant sibli
 PRESERVED: display block flow-root -> table-header-group in grid | DOM parent
 PRESERVED: display block flow-root -> table-header-group in grid | preceding sibling
 PRESERVED: display block flow-root -> table-header-group in grid | preceding sibling descendant
-RECREATED: display block flow-root -> table-header-group in grid | target
-RECREATED: display block flow-root -> table-header-group in grid | target descendant
+PRESERVED: display block flow-root -> table-header-group in grid | target
+PRESERVED: display block flow-root -> table-header-group in grid | target descendant
 PRESERVED: display block flow-root -> table-header-group in grid | following sibling
 PRESERVED: display block flow-root -> table-header-group in grid | following sibling descendant
-STATS: display block flow-root -> table-header-group in grid | rebuilt [Box<SECTION>#DOM-parent]
+STATS: display block flow-root -> table-header-group in grid | rebuilt [BlockContainer<DIV>#target]
 PASS: display block flow-root -> table-header-group in grid | incremental tree matches full rebuild
 PRESERVED: display inline flow-root -> inline flow in table-footer-group | fixture ancestor
 PRESERVED: display inline flow-root -> inline flow in table-footer-group | distant sibling

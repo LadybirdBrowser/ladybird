@@ -100,11 +100,11 @@ PRESERVED: slot fallback child display grid -> block flex | shadow host
 PRESERVED: slot fallback child display grid -> block flex | shadow container
 PRESERVED: slot fallback child display grid -> block flex | preceding flat-tree sibling
 PRESERVED: slot fallback child display grid -> block flex | preceding sibling descendant
-RECREATED: slot fallback child display grid -> block flex | target
-RECREATED: slot fallback child display grid -> block flex | target descendant
+PRESERVED: slot fallback child display grid -> block flex | target
+PRESERVED: slot fallback child display grid -> block flex | target descendant
 PRESERVED: slot fallback child display grid -> block flex | following flat-tree sibling
 PRESERVED: slot fallback child display grid -> block flex | following sibling descendant
-STATS: slot fallback child display grid -> block flex | rebuilt [BlockContainer<SECTION>#shadow-container]
+STATS: slot fallback child display grid -> block flex | rebuilt [Box<DIV>#target]
 PASS: slot fallback child display grid -> block flex | incremental tree matches full rebuild
 PRESERVED: direct shadow child display inline-grid -> none | fixture ancestor
 PRESERVED: direct shadow child display inline-grid -> none | distant sibling

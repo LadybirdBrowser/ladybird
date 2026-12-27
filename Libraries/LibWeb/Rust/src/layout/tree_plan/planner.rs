@@ -29,8 +29,8 @@ use crate::layout::counters::CounterOwner;
 use crate::layout::layout_node_arena::LayoutNodeArena;
 use crate::layout::math_formatting_context::MathLayoutKind;
 use crate::layout::node_data::{
-    GENERATED_FOR_AFTER, GENERATED_FOR_BACKDROP, GENERATED_FOR_BEFORE, GENERATED_FOR_MARKER, NodeFlag, NodeKind,
-    pseudo_kind_of,
+    GENERATED_FOR_AFTER, GENERATED_FOR_BACKDROP, GENERATED_FOR_BEFORE, GENERATED_FOR_FIRST_LETTER,
+    GENERATED_FOR_MARKER, NodeFlag, NodeKind, pseudo_kind_of,
 };
 use crate::layout::node_facts;
 use crate::layout::parallel_layout::run_tree_build_jobs;
@@ -2107,6 +2107,7 @@ impl<'a> Planner<'a> {
         if is_restyled && !self.restyled_box_may_stay(element, row, entry_top) {
             return false;
         }
+        let mut fresh_kind = kind;
         // NB: The builder adjusts the display of a fieldset and of a replaced element, which their styles do not show.
         let display_is_adjusted = kind == NodeKind::FieldSetBox || flags & NodeFlag::IsReplacedElement as u32 != 0;
         let mut facts = if entry_top == row && !display_is_adjusted && !is_restyled {
@@ -2130,10 +2131,18 @@ impl<'a> Planner<'a> {
             let Some(style) = prepared.style else {
                 return false;
             };
-            if fresh_box_shape(&style).is_none_or(|shape| Some(shape) != row_box_shape(arena, row)) {
+            let (Some(fresh), Some(shown)) = (fresh_box_shape(&style), row_box_shape(arena, row)) else {
+                return false;
+            };
+            if fresh != shown
+                && !(is_restyled
+                    && fresh.differs_in_layout_of_children_only(shown)
+                    && !self.may_hold_first_letter(element))
+            {
                 return false;
             }
             let principal_box = style.principal_box.expect("a box shape is that of a principal box");
+            fresh_kind = principal_box.kind;
             if entry_top == row {
                 principal_box.box_facts
             } else {
@@ -2148,7 +2157,14 @@ impl<'a> Planner<'a> {
         let node = PlanNode {
             style: top.style.get(),
             generated_for: top.generated_for.get(),
-            ..PlanNode::new(top.kind.get(), top.flags.get(), facts)
+            // NB: A box that is to lay out its children another way takes its new kind when its own list is planned.
+            // NB: Whether the box is a flex or grid item is up to where the list places it, as for a new box: the list's
+            //     box may have come to lay out its children another way.
+            ..PlanNode::new(
+                if entry_top == row { fresh_kind } else { top.kind.get() },
+                top.flags.get() & !(NodeFlag::IsFlexItem as u32 | NodeFlag::IsGridItem as u32),
+                facts,
+            )
         };
         if let Some((backdrop, backdrop_node)) = backdrop {
             let parent = self.current_parent();
@@ -2250,10 +2266,10 @@ impl<'a> Planner<'a> {
 
     /// Whether the box `row` of `element`, whose style changed in a way its box is built again for (see
     /// [`layout_tree_update_reuse_reason::RESTYLE`]), may stay where a fresh build gives it a box of the same shape: its
-    /// change moves no counter, quote or list item count, and the box still shows the record the build stamped it with,
-    /// which its shape is read from. Its own list and pseudo-elements are planned again where it stays, which installs
-    /// its new record. A table, a fieldset, a replaced element, an SVG element, a top layer member, a shadow host and
-    /// the boxes of a shadow tree the user agent made are built again, as their boxes follow more than their styles.
+    /// change moves no counter, quote or list item count, no `::first-letter` is involved, and the box shows a record its
+    /// element published. Its own list and pseudo-elements are planned again where it stays, which installs its new
+    /// record. A table, a fieldset, a replaced element, an SVG element, a top layer member, a shadow host and the boxes
+    /// of a shadow tree the user agent made are built again, as their boxes follow more than their styles.
     fn restyled_box_may_stay(&self, element: StyleNodeID, row: NodeSlotId, entry_top: NodeSlotId) -> bool {
         let (engine, arena) = (self.engine, self.arena);
         let marks = arena.layout_tree_update_marks();
@@ -2261,10 +2277,11 @@ impl<'a> Planner<'a> {
         entry_top == row
             && !marks.generated_content_changed(element)
             && !marks.list_item_changed(element)
-            && arena.node_style_record_is_stamped(row)
+            && !arena.node_shows_style_of_arena(row)
+            && !self.has_first_letter(element)
             // Keeping this box can also keep its grandchildren. Their marker wrappers
             // depend on whether this box lays out its descendants in columns.
-            && arena.style_view(row).is_some_and(|style| node_facts::node_lays_out_in_columns(data, style))
+            && arena.layout_children_were_built_for(row).is_some_and(|layout| layout.in_columns)
                 == engine.published_style_view(element, None).is_some_and(|style| node_facts::node_lays_out_in_columns(data, style))
             && engine.shadow_root_of(element).is_none()
             && engine.element_construction_facts(element) & element_construction_fact::IS_IN_USER_AGENT_SHADOW_TREE == 0
@@ -2273,6 +2290,22 @@ impl<'a> Planner<'a> {
                 == 0
             && data.kind.get() != NodeKind::FieldSetBox
             && data.flags.get() & NodeFlag::IsReplacedElement as u32 == 0
+    }
+
+    /// Whether the box of `element` may hold a `::first-letter`, its own or that of a box above it. Which text that is
+    /// taken from depends on how the boxes around the text lay out their children.
+    fn may_hold_first_letter(&self, element: StyleNodeID) -> bool {
+        std::iter::successors(Some(element), |&current| self.engine.parent_element_or_host(current))
+            .any(|current| self.has_first_letter(current))
+    }
+
+    /// Whether `element` has a `::first-letter`, or had one when a build last planned its child list.
+    fn has_first_letter(&self, element: StyleNodeID) -> bool {
+        self.engine.has_published_first_letter_style(element)
+            || !self
+                .arena
+                .bound_pseudo_element_row(element, GENERATED_FOR_FIRST_LETTER)
+                .is_invalid()
     }
 
     fn plan_element(&mut self, element: StyleNodeID, prepared: Option<PreparedElement>) {
@@ -4256,6 +4289,38 @@ struct BoxShape {
     display: FfiDisplay,
 }
 
+impl BoxShape {
+    /// Whether a box of this shape differs from one of the shape `other` in how it lays out its children alone: as
+    /// blocks and lines, as flex items or as grid items. Such a box can become the other in place, as the build plans
+    /// its child list again.
+    fn differs_in_layout_of_children_only(self, other: Self) -> bool {
+        let lays_out_children_as_flow_or_items = |shape: Self| {
+            matches!(shape.kind, NodeKind::BlockContainer | NodeKind::Box)
+                && shape.display.is_outside_and_inside()
+                && !shape.display.is_list_item()
+                && (shape.display.is_flow_inside()
+                    || shape.display.is_flow_root_inside()
+                    || shape.display.is_flex_inside()
+                    || shape.display.is_grid_inside())
+        };
+        self.flags == other.flags
+            && self.flags & NodeFlag::UsesButtonLayout as u32 == 0
+            && self.display.outside == other.display.outside
+            && lays_out_children_as_flow_or_items(self)
+            && lays_out_children_as_flow_or_items(other)
+    }
+}
+
+/// The kind of the principal box a fresh build makes for `element`, if any.
+pub(crate) fn fresh_box_kind(
+    engine: &RetainedState,
+    arena: &LayoutNodeArena,
+    element: StyleNodeID,
+) -> Option<NodeKind> {
+    let prepared = prepare_element(engine, arena, element, false, false, None);
+    Some(prepared.style?.principal_box?.kind)
+}
+
 /// The shape of the principal box a fresh build makes from `style`, if any.
 fn fresh_box_shape(style: &PreparedStyle) -> Option<BoxShape> {
     let principal_box = style.principal_box.as_ref()?;
@@ -4266,11 +4331,11 @@ fn fresh_box_shape(style: &PreparedStyle) -> Option<BoxShape> {
     })
 }
 
-/// The shape of the box `row` as the style it shows makes it.
+/// The shape of the box `row` as the build that last planned its children made it.
 fn row_box_shape(arena: &LayoutNodeArena, row: NodeSlotId) -> Option<BoxShape> {
     let data = arena.data(row);
     let (kind, flags) = (data.kind.get(), data.flags.get() & NodeFlag::CONSTRUCTION);
-    let display = arena.style_view(row)?.display();
+    let display = arena.layout_children_were_built_for(row)?.display;
     Some(BoxShape {
         kind,
         flags,

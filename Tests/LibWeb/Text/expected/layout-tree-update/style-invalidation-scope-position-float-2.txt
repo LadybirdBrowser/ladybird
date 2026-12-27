@@ -16,11 +16,11 @@ PRESERVED: position static -> fixed on flex in inline-grid | distant sibling des
 PRESERVED: position static -> fixed on flex in inline-grid | DOM parent
 PRESERVED: position static -> fixed on flex in inline-grid | preceding sibling
 PRESERVED: position static -> fixed on flex in inline-grid | preceding sibling descendant
-RECREATED: position static -> fixed on flex in inline-grid | target
-RECREATED: position static -> fixed on flex in inline-grid | target descendant
+PRESERVED: position static -> fixed on flex in inline-grid | target
+PRESERVED: position static -> fixed on flex in inline-grid | target descendant
 PRESERVED: position static -> fixed on flex in inline-grid | following sibling
 PRESERVED: position static -> fixed on flex in inline-grid | following sibling descendant
-STATS: position static -> fixed on flex in inline-grid | rebuilt [Box<SECTION>#DOM-parent]
+STATS: position static -> fixed on flex in inline-grid | rebuilt []
 PASS: position static -> fixed on flex in inline-grid | incremental tree matches full rebuild
 PRESERVED: position relative -> static on -webkit-inline-box in table-cell | fixture ancestor
 PRESERVED: position relative -> static on -webkit-inline-box in table-cell | distant sibling
@@ -28,11 +28,11 @@ PRESERVED: position relative -> static on -webkit-inline-box in table-cell | dis
 PRESERVED: position relative -> static on -webkit-inline-box in table-cell | DOM parent
 PRESERVED: position relative -> static on -webkit-inline-box in table-cell | preceding sibling
 PRESERVED: position relative -> static on -webkit-inline-box in table-cell | preceding sibling descendant
-RECREATED: position relative -> static on -webkit-inline-box in table-cell | target
-RECREATED: position relative -> static on -webkit-inline-box in table-cell | target descendant
+PRESERVED: position relative -> static on -webkit-inline-box in table-cell | target
+PRESERVED: position relative -> static on -webkit-inline-box in table-cell | target descendant
 PRESERVED: position relative -> static on -webkit-inline-box in table-cell | following sibling
 PRESERVED: position relative -> static on -webkit-inline-box in table-cell | following sibling descendant
-STATS: position relative -> static on -webkit-inline-box in table-cell | rebuilt [BlockContainer<SECTION>#DOM-parent]
+STATS: position relative -> static on -webkit-inline-box in table-cell | rebuilt []
 PASS: position relative -> static on -webkit-inline-box in table-cell | incremental tree matches full rebuild
 PRESERVED: position relative -> fixed on table-caption in block grid | fixture ancestor
 PRESERVED: position relative -> fixed on table-caption in block grid | distant sibling
@@ -40,11 +40,11 @@ PRESERVED: position relative -> fixed on table-caption in block grid | distant s
 PRESERVED: position relative -> fixed on table-caption in block grid | DOM parent
 PRESERVED: position relative -> fixed on table-caption in block grid | preceding sibling
 PRESERVED: position relative -> fixed on table-caption in block grid | preceding sibling descendant
-RECREATED: position relative -> fixed on table-caption in block grid | target
-RECREATED: position relative -> fixed on table-caption in block grid | target descendant
+PRESERVED: position relative -> fixed on table-caption in block grid | target
+PRESERVED: position relative -> fixed on table-caption in block grid | target descendant
 PRESERVED: position relative -> fixed on table-caption in block grid | following sibling
 PRESERVED: position relative -> fixed on table-caption in block grid | following sibling descendant
-STATS: position relative -> fixed on table-caption in block grid | rebuilt [Box<SECTION>#DOM-parent]
+STATS: position relative -> fixed on table-caption in block grid | rebuilt []
 PASS: position relative -> fixed on table-caption in block grid | incremental tree matches full rebuild
 PRESERVED: position absolute -> static on inline grid in inline-block | fixture ancestor
 PRESERVED: position absolute -> static on inline grid in inline-block | distant sibling
@@ -64,8 +64,8 @@ PRESERVED: position absolute -> fixed on inline in inline-table | distant siblin
 PRESERVED: position absolute -> fixed on inline in inline-table | DOM parent
 PRESERVED: position absolute -> fixed on inline in inline-table | preceding sibling
 PRESERVED: position absolute -> fixed on inline in inline-table | preceding sibling descendant
-RECREATED: position absolute -> fixed on inline in inline-table | target
-RECREATED: position absolute -> fixed on inline in inline-table | target descendant
+PRESERVED: position absolute -> fixed on inline in inline-table | target
+PRESERVED: position absolute -> fixed on inline in inline-table | target descendant
 PRESERVED: position absolute -> fixed on inline in inline-table | following sibling
 PRESERVED: position absolute -> fixed on inline in inline-table | following sibling descendant
 STATS: position absolute -> fixed on inline in inline-table | rebuilt [Box<SECTION>#DOM-parent]
@@ -88,8 +88,8 @@ PRESERVED: position fixed -> absolute on table-header-group in block table | dis
 PRESERVED: position fixed -> absolute on table-header-group in block table | DOM parent
 PRESERVED: position fixed -> absolute on table-header-group in block table | preceding sibling
 PRESERVED: position fixed -> absolute on table-header-group in block table | preceding sibling descendant
-RECREATED: position fixed -> absolute on table-header-group in block table | target
-RECREATED: position fixed -> absolute on table-header-group in block table | target descendant
+PRESERVED: position fixed -> absolute on table-header-group in block table | target
+PRESERVED: position fixed -> absolute on table-header-group in block table | target descendant
 PRESERVED: position fixed -> absolute on table-header-group in block table | following sibling
 PRESERVED: position fixed -> absolute on table-header-group in block table | following sibling descendant
 STATS: position fixed -> absolute on table-header-group in block table | rebuilt [Box<SECTION>#DOM-parent]
@@ -100,11 +100,11 @@ PRESERVED: position sticky -> static on inline flow in list-item | distant sibli
 PRESERVED: position sticky -> static on inline flow in list-item | DOM parent
 PRESERVED: position sticky -> static on inline flow in list-item | preceding sibling
 PRESERVED: position sticky -> static on inline flow in list-item | preceding sibling descendant
-RECREATED: position sticky -> static on inline flow in list-item | target
-RECREATED: position sticky -> static on inline flow in list-item | target descendant
+PRESERVED: position sticky -> static on inline flow in list-item | target
+PRESERVED: position sticky -> static on inline flow in list-item | target descendant
 PRESERVED: position sticky -> static on inline flow in list-item | following sibling
 PRESERVED: position sticky -> static on inline flow in list-item | following sibling descendant
-STATS: position sticky -> static on inline flow in list-item | rebuilt [ListItemBox<SECTION>#DOM-parent]
+STATS: position sticky -> static on inline flow in list-item | rebuilt []
 PASS: position sticky -> static on inline flow in list-item | incremental tree matches full rebuild
 PRESERVED: position sticky -> absolute on inline table in -webkit-inline-box | fixture ancestor
 PRESERVED: position sticky -> absolute on inline table in -webkit-inline-box | distant sibling
@@ -148,11 +148,11 @@ PRESERVED: float left -> none on table-row in flex | distant sibling descendant
 PRESERVED: float left -> none on table-row in flex | DOM parent
 PRESERVED: float left -> none on table-row in flex | preceding sibling
 PRESERVED: float left -> none on table-row in flex | preceding sibling descendant
-RECREATED: float left -> none on table-row in flex | target
-RECREATED: float left -> none on table-row in flex | target descendant
+PRESERVED: float left -> none on table-row in flex | target
+PRESERVED: float left -> none on table-row in flex | target descendant
 PRESERVED: float left -> none on table-row in flex | following sibling
 PRESERVED: float left -> none on table-row in flex | following sibling descendant
-STATS: float left -> none on table-row in flex | rebuilt [Box<SECTION>#DOM-parent]
+STATS: float left -> none on table-row in flex | rebuilt []
 PASS: float left -> none on table-row in flex | incremental tree matches full rebuild
 PRESERVED: float left -> inline-start on inline flow-root in table-header-group | fixture ancestor
 PRESERVED: float left -> inline-start on inline flow-root in table-header-group | distant sibling
@@ -160,8 +160,8 @@ PRESERVED: float left -> inline-start on inline flow-root in table-header-group 
 PRESERVED: float left -> inline-start on inline flow-root in table-header-group | DOM parent
 PRESERVED: float left -> inline-start on inline flow-root in table-header-group | preceding sibling
 PRESERVED: float left -> inline-start on inline flow-root in table-header-group | preceding sibling descendant
-RECREATED: float left -> inline-start on inline flow-root in table-header-group | target
-RECREATED: float left -> inline-start on inline flow-root in table-header-group | target descendant
+PRESERVED: float left -> inline-start on inline flow-root in table-header-group | target
+PRESERVED: float left -> inline-start on inline flow-root in table-header-group | target descendant
 PRESERVED: float left -> inline-start on inline flow-root in table-header-group | following sibling
 PRESERVED: float left -> inline-start on inline flow-root in table-header-group | following sibling descendant
 STATS: float left -> inline-start on inline flow-root in table-header-group | rebuilt [Box<SECTION>#DOM-parent]
@@ -184,11 +184,11 @@ PRESERVED: float right -> inline-start on list-item in contents | distant siblin
 ABSENT: float right -> inline-start on list-item in contents | DOM parent
 PRESERVED: float right -> inline-start on list-item in contents | preceding sibling
 PRESERVED: float right -> inline-start on list-item in contents | preceding sibling descendant
-RECREATED: float right -> inline-start on list-item in contents | target
-RECREATED: float right -> inline-start on list-item in contents | target descendant
+PRESERVED: float right -> inline-start on list-item in contents | target
+PRESERVED: float right -> inline-start on list-item in contents | target descendant
 PRESERVED: float right -> inline-start on list-item in contents | following sibling
 PRESERVED: float right -> inline-start on list-item in contents | following sibling descendant
-STATS: float right -> inline-start on list-item in contents | rebuilt [BlockContainer<DIV>#fixture]
+STATS: float right -> inline-start on list-item in contents | rebuilt [ListItemBox<DIV>#target]
 PASS: float right -> inline-start on list-item in contents | incremental tree matches full rebuild
 PRESERVED: float inline-start -> none on math in grid | fixture ancestor
 PRESERVED: float inline-start -> none on math in grid | distant sibling
@@ -196,11 +196,11 @@ PRESERVED: float inline-start -> none on math in grid | distant sibling descenda
 PRESERVED: float inline-start -> none on math in grid | DOM parent
 PRESERVED: float inline-start -> none on math in grid | preceding sibling
 PRESERVED: float inline-start -> none on math in grid | preceding sibling descendant
-RECREATED: float inline-start -> none on math in grid | target
-RECREATED: float inline-start -> none on math in grid | target descendant
+PRESERVED: float inline-start -> none on math in grid | target
+PRESERVED: float inline-start -> none on math in grid | target descendant
 PRESERVED: float inline-start -> none on math in grid | following sibling
 PRESERVED: float inline-start -> none on math in grid | following sibling descendant
-STATS: float inline-start -> none on math in grid | rebuilt [Box<SECTION>#DOM-parent]
+STATS: float inline-start -> none on math in grid | rebuilt []
 PASS: float inline-start -> none on math in grid | incremental tree matches full rebuild
 PRESERVED: float inline-start -> right on table-column-group in table-row | fixture ancestor
 PRESERVED: float inline-start -> right on table-column-group in table-row | distant sibling
@@ -208,8 +208,8 @@ PRESERVED: float inline-start -> right on table-column-group in table-row | dist
 PRESERVED: float inline-start -> right on table-column-group in table-row | DOM parent
 PRESERVED: float inline-start -> right on table-column-group in table-row | preceding sibling
 PRESERVED: float inline-start -> right on table-column-group in table-row | preceding sibling descendant
-RECREATED: float inline-start -> right on table-column-group in table-row | target
-RECREATED: float inline-start -> right on table-column-group in table-row | target descendant
+PRESERVED: float inline-start -> right on table-column-group in table-row | target
+PRESERVED: float inline-start -> right on table-column-group in table-row | target descendant
 PRESERVED: float inline-start -> right on table-column-group in table-row | following sibling
 PRESERVED: float inline-start -> right on table-column-group in table-row | following sibling descendant
 STATS: float inline-start -> right on table-column-group in table-row | rebuilt [Box<SECTION>#DOM-parent]
@@ -220,11 +220,11 @@ PRESERVED: float inline-end -> none on inline flex in inline flex | distant sibl
 PRESERVED: float inline-end -> none on inline flex in inline flex | DOM parent
 PRESERVED: float inline-end -> none on inline flex in inline flex | preceding sibling
 PRESERVED: float inline-end -> none on inline flex in inline flex | preceding sibling descendant
-RECREATED: float inline-end -> none on inline flex in inline flex | target
-RECREATED: float inline-end -> none on inline flex in inline flex | target descendant
+PRESERVED: float inline-end -> none on inline flex in inline flex | target
+PRESERVED: float inline-end -> none on inline flex in inline flex | target descendant
 PRESERVED: float inline-end -> none on inline flex in inline flex | following sibling
 PRESERVED: float inline-end -> none on inline flex in inline flex | following sibling descendant
-STATS: float inline-end -> none on inline flex in inline flex | rebuilt [Box<SECTION>#DOM-parent]
+STATS: float inline-end -> none on inline flex in inline flex | rebuilt []
 PASS: float inline-end -> none on inline flex in inline flex | incremental tree matches full rebuild
 PRESERVED: float inline-end -> right on contents in inline | fixture ancestor
 PRESERVED: float inline-end -> right on contents in inline | distant sibling
@@ -328,8 +328,8 @@ PRESERVED: relative right -> fixed none on inline flow in inline list-item | dis
 PRESERVED: relative right -> fixed none on inline flow in inline list-item | DOM parent
 PRESERVED: relative right -> fixed none on inline flow in inline list-item | preceding sibling
 PRESERVED: relative right -> fixed none on inline flow in inline list-item | preceding sibling descendant
-RECREATED: relative right -> fixed none on inline flow in inline list-item | target
-RECREATED: relative right -> fixed none on inline flow in inline list-item | target descendant
+PRESERVED: relative right -> fixed none on inline flow in inline list-item | target
+PRESERVED: relative right -> fixed none on inline flow in inline list-item | target descendant
 PRESERVED: relative right -> fixed none on inline flow in inline list-item | following sibling
 PRESERVED: relative right -> fixed none on inline flow in inline list-item | following sibling descendant
 STATS: relative right -> fixed none on inline flow in inline list-item | rebuilt [ListItemBox<SECTION>#DOM-parent]
