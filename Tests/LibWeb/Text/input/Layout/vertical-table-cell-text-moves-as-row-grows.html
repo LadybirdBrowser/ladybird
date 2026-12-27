@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<style>
+    .row { display: table-row }
+    .row > div { display: table-cell; padding: 0 }
+</style>
+<div id="fixture"></div>
+<script>
+    test(() => {
+        const fixture = document.getElementById("fixture");
+        const textOffset = text => {
+            const range = document.createRange();
+            range.selectNodeContents(text);
+            return range.getBoundingClientRect().left - fixture.getBoundingClientRect().left;
+        };
+        for (const writingMode of ["vertical-rl", "vertical-lr", "sideways-rl", "sideways-lr"]) {
+            for (const [from, to] of [["40px", "80px"], ["80px", "40px"]]) {
+                const markup = width => `
+                    <div style="display: table; border-spacing: 0; writing-mode: ${writingMode}; font-size: 20px; line-height: 20px">
+                        <div class="row"><div id="text">text</div><div><div id="sibling" style="width: ${width}">b</div></div></div>
+                    </div>`;
+                fixture.innerHTML = markup(to);
+                const expected = textOffset(document.getElementById("text"));
+                fixture.innerHTML = markup(from);
+                textOffset(document.getElementById("text"));
+                document.getElementById("sibling").style.width = to;
+                const actual = textOffset(document.getElementById("text"));
+                println(`${writingMode}, ${from} to ${to}: ${actual === expected ? "PASS" : `FAIL, ${actual} is not ${expected}`}`);
+            }
+        }
+        fixture.remove();
+    });
+</script>
