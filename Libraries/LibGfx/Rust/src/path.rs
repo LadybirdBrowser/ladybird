@@ -194,6 +194,10 @@ impl Path {
         self.geometry_mut().quadratic_bezier_curve_to(through, point);
     }
 
+    pub fn conic_to(&mut self, control: FloatPoint, point: FloatPoint, weight: f32) {
+        self.geometry_mut().conic_to(control, point, weight);
+    }
+
     pub fn cubic_bezier_curve_to(&mut self, c1: FloatPoint, c2: FloatPoint, point: FloatPoint) {
         self.geometry_mut().cubic_bezier_curve_to(c1, c2, point);
     }
@@ -622,6 +626,44 @@ mod tests {
         ] {
             assert_approximately(actual, expected, 0.000_000_5);
         }
+    }
+
+    #[test]
+    fn path_elements_keep_endpoints_and_weights_across_closed_contours() {
+        let [a, b, c, d] = [point(1.0, 0.0), point(0.0, 1.0), point(-1.0, 0.0), point(0.0, -1.0)];
+        let mut path = Path::new();
+        path.move_to(a);
+        path.line_to(b);
+        path.quadratic_bezier_curve_to(a, c);
+        path.conic_to(b, d, 0.75);
+        path.close();
+        path.cubic_bezier_curve_to(b, c, d);
+        path.conic_to(a, c, 0.5);
+        path.close();
+
+        assert!(path.geometry.elements().eq([
+            PathElement::MoveTo(a),
+            PathElement::Segment(Segment::Line([a, b])),
+            PathElement::Segment(Segment::Quad([b, a, c])),
+            PathElement::Segment(Segment::Conic([c, b, d], 0.75)),
+            PathElement::Close([d, a]),
+            PathElement::MoveTo(a),
+            PathElement::Segment(Segment::Cubic([a, b, c, d])),
+            PathElement::Segment(Segment::Conic([d, a, c], 0.5)),
+            PathElement::Close([c, a]),
+        ]));
+    }
+
+    #[test]
+    fn conic_to_starts_at_the_control_point_without_a_current_point() {
+        let mut path = Path::new();
+        let control = point(2.0, 3.0);
+        let end = point(4.0, 5.0);
+        path.conic_to(control, end, 0.75);
+        assert_eq!(path.verbs(), &[PathVerb::Move, PathVerb::Conic]);
+        assert_eq!(path.points(), &[control, control, end]);
+        assert_eq!(path.conic_weights(), &[0.75]);
+        assert_eq!(path.last_point(), end);
     }
 
     #[test]
