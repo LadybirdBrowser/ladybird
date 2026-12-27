@@ -929,9 +929,18 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         );
 
         let arguments = M::ARGUMENT_GPRS;
-        let saved = slow_path_saved_registers::<M>().iter().collect::<RegisterList<_>>();
-        self.emit_save_across_call(node, &saved);
         let base = self.input(node, 0);
+        // NB: The code at `done` reads the receiver and the slot in the output register.
+        let saved = self
+            .allocation
+            .node(node)
+            .live_gprs
+            .with(base)
+            .with(self.output(node))
+            .intersection(slow_path_saved_registers::<M>())
+            .iter()
+            .collect::<RegisterList<_>>();
+        self.emit_save_across_call(node, &saved);
         if base != arguments[1] {
             self.masm.move64(arguments[1], base);
         }
@@ -977,14 +986,11 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
             Some(Location::Register(register)) => Some(Gpr(register)),
             _ => None,
         };
-        let mut saved = slow_path_saved_registers::<M>();
-        if let Some(output) = output {
-            saved = saved.without(output);
-        }
-        let saved = saved.iter().collect::<RegisterList<_>>();
+        let saved = self.registers_live_across_call(node);
         self.emit_save_across_call(node, &saved);
 
-        let hit = self.masm.new_label();
+        // NB: Calls preserve the scratch register, which holds the result while the registers are restored.
+        let result = self.pinned.scratch;
         let base = self.input(node, 0);
         match probe {
             CacheProbe::GetById { cache } => {
@@ -993,12 +999,11 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
                 }
                 self.property_cache_address(arguments[1], executable, cache)?;
                 self.masm.call_absolute(self.runtime.layout.try_get_by_id_cache);
-                let missed = self.masm.new_label();
+                self.masm.move64(result, control);
+                self.emit_restore_after_call(node, &saved);
                 self.masm
-                    .branch64_imm(Condition::Equal, control, value::EMPTY as i64, missed);
-                self.masm.move64(output.expect("GetById has an output"), control);
-                self.masm.jump(hit);
-                self.masm.bind(missed);
+                    .branch64_imm(Condition::Equal, result, value::EMPTY as i64, slow);
+                self.masm.move64(output.expect("GetById has an output"), result);
             }
             CacheProbe::PutById { pc } => {
                 let source = self.input(node, 1);
@@ -1018,7 +1023,9 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
                 self.masm.move_imm32(arguments[1], pc);
                 self.masm.move64(arguments[0], self.pinned.vm);
                 self.masm.call_absolute(self.runtime.layout.try_put_by_id_cache);
-                self.masm.branch64_imm(Condition::Equal, control, 0, hit);
+                self.masm.move64(result, control);
+                self.emit_restore_after_call(node, &saved);
+                self.masm.branch64_imm(Condition::NotEqual, result, 0, slow);
             }
             CacheProbe::HasProperty { own } => {
                 let helpers = self.runtime.intrinsic_helpers;
@@ -1030,30 +1037,25 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
                     (helpers.has_property, key, base)
                 };
                 // NB: Without the helper, the probe misses.
-                if address != 0 {
-                    let scratch = self.pinned.scratch;
-                    self.masm.move64(scratch, second);
-                    if first != arguments[1] {
-                        self.masm.move64(arguments[1], first);
-                    }
-                    self.masm.move64(arguments[2], scratch);
-                    self.masm.move64(arguments[0], self.pinned.vm);
-                    self.masm.call_absolute(address);
-                    let missed = self.masm.new_label();
-                    self.masm
-                        .branch64_imm(Condition::Equal, control, value::EMPTY as i64, missed);
-                    self.masm.move64(output.expect("probes have an output"), control);
-                    self.masm.jump(hit);
-                    self.masm.bind(missed);
+                if address == 0 {
+                    self.masm.jump(slow);
+                    return Ok(());
                 }
+                let scratch = self.pinned.scratch;
+                self.masm.move64(scratch, second);
+                if first != arguments[1] {
+                    self.masm.move64(arguments[1], first);
+                }
+                self.masm.move64(arguments[2], scratch);
+                self.masm.move64(arguments[0], self.pinned.vm);
+                self.masm.call_absolute(address);
+                self.masm.move64(result, control);
+                self.emit_restore_after_call(node, &saved);
+                self.masm
+                    .branch64_imm(Condition::Equal, result, value::EMPTY as i64, slow);
+                self.masm.move64(output.expect("probes have an output"), result);
             }
         }
-
-        // A miss restores the registers and takes the slow path.
-        self.emit_restore_after_call(node, &saved);
-        self.masm.jump(slow);
-        self.masm.bind(hit);
-        self.emit_restore_after_call(node, &saved);
         self.masm.jump(resume);
         Ok(())
     }
