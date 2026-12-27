@@ -952,6 +952,38 @@ pub(crate) fn select_all_bits_branches(instructions: &mut Vec<Instruction>) {
     });
 }
 
+/// Stores the low bits of a value from the value itself. Clearing its high bits first does not change what a store of
+/// 32 bits or fewer writes.
+pub(crate) fn store_low_bits_directly(instructions: &mut Vec<Instruction>) {
+    let references = OperandReferences::count(instructions);
+    rewrite_windows(instructions, 2, |window| {
+        let [truncation, store] = window else { unreachable!() };
+        let (
+            [
+                Operand::VirtualRegister(truncated),
+                source @ Operand::VirtualRegister(_),
+            ],
+            [address, Operand::VirtualRegister(stored)],
+        ) = (truncation.operands.as_slice(), store.operands.as_slice())
+        else {
+            return None;
+        };
+        let selectable = truncation.opcode.operation() == Operation::Move(IntegerWidth::U32)
+            && matches!(
+                store.opcode.operation(),
+                Operation::Memory(MemoryOperation::Store(
+                    MemoryWidth::Word | MemoryWidth::HalfWord | MemoryWidth::Byte
+                ))
+            )
+            && truncated == stored
+            && references.get(truncated) == 2;
+        selectable.then(|| Instruction {
+            opcode: store.opcode,
+            operands: vec![address.clone(), source.clone()],
+        })
+    });
+}
+
 /// Converts the integer in a value to a double from the value itself, which needs only its low 32 bits.
 pub(crate) fn convert_boxed_integers_directly(instructions: &mut Vec<Instruction>) {
     let mut definition_counts: HashMap<VirtualRegister, usize> = HashMap::default();
@@ -1923,6 +1955,32 @@ mod tests {
         let mut reused = check(0xfff8, 0xfff8);
         reused.push(assert_nonzero("tag"));
         assert_unchanged(select_all_bits_branches, reused);
+    }
+
+    #[test]
+    fn stores_low_bits_without_clearing_the_others_first() {
+        let truncate = || instruction(Operation::Move(IntegerWidth::U32), [register("low"), register("value")]);
+        let store = |width| {
+            instruction(
+                Operation::store(width),
+                [address("base", None, None, None), register("low")],
+            )
+        };
+        for width in [MemoryWidth::Word, MemoryWidth::HalfWord, MemoryWidth::Byte] {
+            let mut instructions = vec![truncate(), store(width)];
+            store_low_bits_directly(&mut instructions);
+            assert_eq!(instructions.len(), 1);
+            assert_eq!(instructions[0].operands[1], register("value"));
+        }
+
+        assert_unchanged(
+            store_low_bits_directly,
+            vec![truncate(), store(MemoryWidth::DoubleWord)],
+        );
+        assert_unchanged(
+            store_low_bits_directly,
+            vec![truncate(), store(MemoryWidth::Word), assert_nonzero("low")],
+        );
     }
 
     #[test]

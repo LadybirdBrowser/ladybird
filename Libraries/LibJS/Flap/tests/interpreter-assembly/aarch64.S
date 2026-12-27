@@ -5533,7 +5533,6 @@ asm_handler_Call:
     cmp x6, x8
     b.hi .Lasm_Call.ssa_block_1
     str x6, [x20, #16]
-    mov w7, w7
     str w7, [x0, #116]
     cmp x4, x1
     b.lo .Lasm_Call.assert_predicate_failure_253
