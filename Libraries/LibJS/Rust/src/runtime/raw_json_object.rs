@@ -4,13 +4,19 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+use core::cell::Cell;
+
 use libgc_api::Trace;
 
 use crate::gc::class::{GcCell, define_cell};
 use crate::interpreter::vm::Vm;
 use crate::layout::cell::Gc;
 use crate::layout::object::Object;
-use crate::runtime::object::{MayInterfereWithIndexedPropertyAccess, ORDINARY_OBJECT_METHODS, define_object_class};
+use crate::layout::value::Value;
+use crate::runtime::object::{
+    MayInterfereWithIndexedPropertyAccess, ORDINARY_OBJECT_METHODS, allocate_object, define_object_class,
+};
+use crate::runtime::primitive_string::PrimitiveString;
 use crate::runtime::realm::Realm;
 
 /// An object with an [[IsRawJSON]] internal slot, which JSON.rawJSON creates.
@@ -18,7 +24,13 @@ use crate::runtime::realm::Realm;
 #[derive(Trace)]
 pub struct RawJSONObject {
     base: Object,
+    /// OPTIMIZATION: The only named property is "rawJSON".
+    #[gc(untraced = "the object traces its inline named storage")]
+    inline_named_storage: [Cell<Value>; 1],
 }
+
+// NB: The inline named storage of an object comes right after its Object.
+const _: () = assert!(core::mem::offset_of!(RawJSONObject, inline_named_storage) == size_of::<Object>());
 
 define_object_class!(RawJSONObject, extends: [Object], methods: {
     // NB: The [[IsRawJSON]] internal slot holds nothing, so the object has no field for it.
@@ -27,25 +39,23 @@ define_object_class!(RawJSONObject, extends: [Object], methods: {
 });
 
 impl RawJSONObject {
-    pub fn create(vm: &Vm, realm: Gc<Realm>, prototype: Option<Gc<Object>>) -> Gc<RawJSONObject> {
-        let Some(prototype) = prototype else {
-            return realm.create_object(vm, |_| RawJSONObject {
-                base: Object::new_with_shape(
-                    Self::CLASS,
-                    realm.empty_object_shape(),
-                    MayInterfereWithIndexedPropertyAccess::No,
-                ),
-            });
-        };
+    /// The sole property is frozen, so it always occupies the first named slot.
+    pub(super) fn raw_json(&self) -> Gc<PrimitiveString> {
+        self.base.get_direct(0).as_string()
+    }
 
-        realm.create_object(vm, |_| RawJSONObject {
-            base: Object::new_with_prototype(
-                vm,
-                Self::CLASS,
-                realm,
-                Some(prototype),
-                MayInterfereWithIndexedPropertyAccess::No,
-            ),
-        })
+    pub(super) fn create(vm: &Vm, realm: Gc<Realm>, text: Gc<PrimitiveString>) -> Gc<RawJSONObject> {
+        // OPTIMIZATION: The object always has a null prototype and a single frozen
+        //               enumerable property. No code can see the intermediate states.
+        let shape = realm.intrinsics().raw_json_object_shape(vm);
+        let base = Object::new_with_shape(Self::CLASS, shape, MayInterfereWithIndexedPropertyAccess::No);
+        base.inline_named_capacity.set(1);
+        let object = allocate_object(vm, |_| RawJSONObject {
+            base,
+            inline_named_storage: [Cell::new(Value::UNDEFINED)],
+        });
+        object.initialize_direct(0, Value::from_string(text));
+        object.set_non_extensible(vm);
+        object
     }
 }

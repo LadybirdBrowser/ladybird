@@ -36,9 +36,7 @@ use crate::runtime::function_object::FunctionObject;
 use crate::runtime::json_text_parser::{PREDICTED_OBJECT_SLOTS, create_json_string, parse_json_text};
 use crate::runtime::native_function::raw_native;
 use crate::runtime::number_object::NumberObject;
-use crate::runtime::object::{
-    IntegrityLevel, MayInterfereWithIndexedPropertyAccess, ORDINARY_OBJECT_METHODS, define_object_class,
-};
+use crate::runtime::object::{MayInterfereWithIndexedPropertyAccess, ORDINARY_OBJECT_METHODS, define_object_class};
 use crate::runtime::primitive_string::{InlineString, PrimitiveString};
 use crate::runtime::property_attributes::{Attribute, DEFAULT_ATTRIBUTES, PropertyAttributes};
 use crate::runtime::property_key::{NonSymbolPropertyKey, PropertyKey};
@@ -811,6 +809,12 @@ fn append_json_array_element(
     };
     let object = value.as_object();
     if !is_fast_json_array(object) {
+        // OPTIMIZATION: A Raw JSON object is frozen, has a null prototype
+        //               and cannot have a toJSON method.
+        if let Some(raw) = object.downcast::<RawJSONObject>() {
+            builder.append(raw.raw_json().utf16_string_view());
+            return true;
+        }
         return false;
     }
 
@@ -1341,10 +1345,9 @@ impl JSONObject {
             let value_object = value.as_object();
 
             // a. If value has an [[IsRawJSON]] internal slot, then
-            if value_object.is::<RawJSONObject>() {
+            if let Some(raw) = value_object.downcast::<RawJSONObject>() {
                 // i. Return ! Get(value, "rawJSON").
-                let raw_json = value_object.get(vm, &NAMES.rawJSON).must();
-                state.builder.append(raw_json.as_string().utf16_string_view());
+                state.builder.append(raw.raw_json().utf16_string_view());
                 return Ok(true);
             }
             // b. If value has a [[NumberData]] internal slot, then
@@ -2140,8 +2143,8 @@ impl JSONObject {
         let realm = vm.current_realm().expect("JSON.rawJSON runs in a realm");
 
         // 1. Let jsonString be ? ToString(text).
-        let json_string = vm.argument(0).to_utf16_string(vm)?;
-        let json_string_view = Utf16View::of_string(&json_string);
+        let json_string = vm.argument(0).to_primitive_string(vm)?;
+        let json_string_view = json_string.resolved_utf16_string_view();
 
         // 2. If jsonString is the empty String, throw a SyntaxError exception.
         if json_string_view.is_empty() {
@@ -2179,19 +2182,9 @@ impl JSONObject {
 
         // 7. Let internalSlotsList be « [[IsRawJSON]] ».
         // 8. Let obj be OrdinaryObjectCreate(null, internalSlotsList).
-        let object = RawJSONObject::create(vm, realm, None);
-
         // 9. Perform ! CreateDataPropertyOrThrow(obj, "rawJSON", jsonString).
-        object
-            .create_data_property_or_throw(
-                vm,
-                &NAMES.rawJSON,
-                Value::from_string(PrimitiveString::create(vm, json_string)),
-            )
-            .must();
-
         // 10. Perform ! SetIntegrityLevel(obj, frozen).
-        object.set_integrity_level(vm, IntegrityLevel::Frozen).must();
+        let object = RawJSONObject::create(vm, realm, json_string);
 
         // 11. Return obj.
         Ok(Value::from_object(object))

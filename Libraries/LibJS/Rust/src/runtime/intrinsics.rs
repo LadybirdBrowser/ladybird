@@ -225,6 +225,7 @@ define_intrinsics! {
     new_regexp_object_shape: NullableMember<Shape>,
     new_array_shape: NullableMember<Shape>,
     new_promise_shape: NullableMember<Shape>,
+    raw_json_object_shape: NullableMember<Shape>,
     // NB: Two objects share a shape only if their own lookups answer for the same names. Property lookup caches apply
     //     what they found for one object to every object of its shape, so an object whose own lookup answers for a
     //     name itself, before its prototype chain does, must not share a shape with an object that left that name to
@@ -1621,6 +1622,18 @@ impl Intrinsics {
     #[inline(always)]
     pub fn new_regexp_object_shape_if_made(&self) -> Option<Gc<Shape>> {
         self.new_regexp_object_shape.get()
+    }
+
+    pub fn raw_json_object_shape(&self, vm: &Vm) -> Gc<Shape> {
+        if let Some(shape) = self.raw_json_object_shape.get() {
+            return shape;
+        }
+        let shape = self
+            .empty_object_shape()
+            .create_put_transition(vm, &NAMES.rawJSON, PropertyAttributes::new(Attribute::ENUMERABLE))
+            .create_non_extensible_transition(vm);
+        self.raw_json_object_shape.set(Some(shape));
+        shape
     }
 
     pub fn new_promise_shape(&self, vm: &Vm) -> Gc<Shape> {
