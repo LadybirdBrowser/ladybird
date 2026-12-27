@@ -20,7 +20,7 @@ use crate::gc::visitor::Visitor;
 use crate::gc::weak::GcWeak;
 use crate::interpreter::vm::Vm;
 use crate::layout::cell::Gc;
-use crate::layout::object::Object;
+use crate::layout::object::{IndexedStorageKind, Object};
 use crate::layout::value::Value;
 use crate::runtime::abstract_operations::{call, call_function_object, length_of_array_like};
 use crate::runtime::array::Array;
@@ -413,7 +413,7 @@ impl StringifyCachedProperty {
     }
 }
 
-/// What JSON.stringify knows of the objects of a shape that have no other properties than those of the shape.
+/// What JSON.stringify knows of the named properties of objects that have the same shape.
 struct StringifyShapeInfo {
     /// The properties it serializes: their keys as JSON strings followed by a colon, and where their values are.
     properties: Vec<StringifyCachedProperty>,
@@ -580,7 +580,7 @@ impl StringifyState<'_> {
     }
 }
 
-/// Whether `object` is an ordinary object whose JSON text is that of the properties of its shape, with no toJSON
+/// Whether `object` is an ordinary object whose JSON text is that of its indexed and named properties, with no toJSON
 /// method to call first.
 #[inline]
 fn is_fast_plain_json_object(object: Gc<Object>) -> bool {
@@ -589,7 +589,7 @@ fn is_fast_plain_json_object(object: Gc<Object>) -> bool {
         && !object.has_intrinsic_accessors()
         && !object.has_parameter_map()
         && !object.shape().is_dictionary()
-        && object.indexed_real_size() == 0
+        && !object.may_interfere_with_indexed_property_access()
         && special_property_cache::known(&object, SpecialPropertyKey::ToJson)
             .is_some_and(|to_json| to_json.is_undefined())
 }
@@ -604,7 +604,7 @@ fn is_fast_json_array(object: Gc<Object>) -> bool {
             .is_some_and(|to_json| to_json.is_undefined())
 }
 
-fn can_use_direct_property_access(object: &Object) -> bool {
+fn can_use_direct_property_access(object: Gc<Object>) -> bool {
     // OPTIMIZATION: Ordinary non-dictionary objects can snapshot their shape and read data
     //               properties directly by offset while that shape remains unchanged.
     object.eligible_for_own_property_enumeration_fast_path()
@@ -612,7 +612,8 @@ fn can_use_direct_property_access(object: &Object) -> bool {
         && !object.has_parameter_map()
         && !object.is_platform_object()
         && !object.shape().is_dictionary()
-        && object.indexed_real_size() == 0
+        && (object.indexed_storage_kind() == IndexedStorageKind::None
+            || (core::ptr::eq(class_of(object), Object::CLASS) && !object.may_interfere_with_indexed_property_access()))
 }
 
 #[inline(always)]
@@ -670,6 +671,32 @@ fn append_json_primitive(builder: &mut StringifyBuilder, value: Value) -> bool {
         return false;
     }
     true
+}
+
+/// Writes an index as a quoted property key together with its separator and colon.
+#[inline(always)]
+fn append_json_index(builder: &mut StringifyBuilder, index: u32, first: bool) {
+    if index < 10 {
+        let key = [b',', b'"', b'0' + index as u8, b'"', b':'];
+        let key = &key[usize::from(first)..];
+        if builder.can_append(key.len()) {
+            builder.text.append_ascii_bytes(key);
+        }
+    } else {
+        append_json_large_index(builder, index, first);
+    }
+}
+
+fn append_json_large_index(builder: &mut StringifyBuilder, index: u32, first: bool) {
+    let mut digits = DecimalDigits::new(u64::from(index));
+    digits.prepend(b'"');
+    if !first {
+        digits.prepend(b',');
+    }
+    if builder.can_append(digits.as_bytes().len() + 2) {
+        builder.text.append_ascii_bytes(digits.as_bytes());
+        builder.text.append_ascii("\":");
+    }
 }
 
 /// Appends what comes before the value of `property` in the JSON text of an object: a comma unless the property is
@@ -1869,21 +1896,8 @@ impl JSONObject {
         // NB: What follows may run code.
         Self::check_pending_cycles(vm, state)?;
 
-        // OPTIMIZATION: The special property cache of the shape of an object without other properties may know that it
-        //               has no toJSON to call, and then what is known of the shape tells what to serialize of it when
-        //               nothing runs before it is serialized.
-        let mut shape_info = None;
-        if value.is_object()
-            && state.replacer_function.is_none()
-            && can_use_direct_property_access(&value.as_object())
-            && special_property_cache::known(&value.as_object(), SpecialPropertyKey::ToJson)
-                .is_some_and(|to_json| to_json.is_undefined())
-        {
-            shape_info = Some(state.shape_info(vm, value.as_object().shape()));
-        }
-
         // 2. If Type(value) is Object or BigInt, then
-        if (value.is_object() || value.is_bigint()) && shape_info.is_none() {
+        if value.is_object() || value.is_bigint() {
             // a. Let toJSON be ? GetV(value, "toJSON").
             let to_json = if value.is_object() {
                 special_property_cache::get(vm, &value.as_object(), SpecialPropertyKey::ToJson)?
@@ -2002,7 +2016,7 @@ impl JSONObject {
             }
 
             // c. Return ? SerializeJSONObject(state, value).
-            Self::serialize_json_object(vm, state, value_object, shape_info)?;
+            Self::serialize_json_object(vm, state, value_object)?;
             return Ok(true);
         }
 
@@ -2024,23 +2038,26 @@ impl JSONObject {
         // Mark position before writing anything for this property
         let mark = state.builder.len();
 
-        // Write separator (comma and possibly newline/indent)
-        if !*first {
-            state.builder.append_ascii(",");
-            if state.has_gap {
-                state.builder.append_ascii("\n");
-                write_indent(&mut state.builder, &state.gap, state.indent_depth);
+        if state.has_gap {
+            if !*first {
+                state.builder.append_ascii(",");
             }
-        } else if state.has_gap {
             state.builder.append_ascii("\n");
             write_indent(&mut state.builder, &state.gap, state.indent_depth);
         }
 
-        // Write key and colon
-        state
-            .builder
-            .append_quoted_escaped_for_json(Utf16View::of_string(&key.to_utf16_string()));
-        state.builder.append_ascii(":");
+        let omit_comma = *first || state.has_gap;
+        if key.is_number() {
+            append_json_index(&mut state.builder, key.as_number(), omit_comma);
+        } else {
+            if !omit_comma {
+                state.builder.append_ascii(",");
+            }
+            state
+                .builder
+                .append_quoted_escaped_for_json(Utf16View::of_fly_string(key.as_string()));
+            state.builder.append_ascii(":");
+        }
         if state.has_gap {
             state.builder.append_ascii(" ");
         }
@@ -2078,6 +2095,128 @@ impl JSONObject {
         Ok(())
     }
 
+    /// Emit primitive data properties until serializing a value could change the object.
+    /// The caller can then snapshot the remaining keys before running any JavaScript.
+    fn append_json_indexed_primitives(builder: &mut StringifyBuilder, object: &Object, first: &mut bool) -> u32 {
+        // OPTIMIZATION: With consecutive names only the last digit usually changes.
+        //               Leave room for the comma, quotes, colon and all ten digits of a u32.
+        let mut key = [0; 14];
+        let last_digit = key.len() - 3;
+        let mut start = last_digit - 2;
+        key[start..].copy_from_slice(b",\"0\":");
+        let count = object.indexed_packed_element_count();
+        for index in 0..count {
+            if let Some(element) = object.indexed_get(index) {
+                let value = element.value;
+                if !value.is_undefined() && !value.is_symbol() {
+                    let mark = builder.len();
+                    let prefix = &key[start + usize::from(*first)..];
+                    if builder.can_append(prefix.len()) {
+                        builder.text.append_ascii_bytes(prefix);
+                    }
+                    if !append_json_primitive(builder, value) {
+                        builder.truncate(mark);
+                        return index;
+                    }
+                    *first = false;
+                    if builder.overflowed {
+                        return count;
+                    }
+                }
+            }
+
+            // NB: Skipped values and holes still advance the index.
+            if key[last_digit] < b'9' {
+                key[last_digit] += 1;
+                continue;
+            }
+            let mut digit = last_digit;
+            while key[digit] == b'9' {
+                key[digit] = b'0';
+                digit -= 1;
+            }
+            // NB: Carrying into the opening quote grows the number by one digit.
+            if digit == start + 1 {
+                start -= 1;
+                key[start] = b',';
+                key[start + 1] = b'"';
+                key[digit] = b'1';
+            } else {
+                key[digit] += 1;
+            }
+        }
+        count
+    }
+
+    /// Snapshot the remaining enumerable indices before a getter or toJSON can change the object.
+    /// For packed storage the count alone describes all those keys. Read the values as we go
+    /// since later properties can change or even be inherited by the time we get to them.
+    fn serialize_json_indexed_properties(
+        vm: &Vm,
+        state: &mut StringifyState<'_>,
+        object: Gc<Object>,
+        first: &mut bool,
+    ) -> ThrowCompletionOr<()> {
+        let mut start = 0;
+        if !state.has_gap && object.indexed_storage_kind() != IndexedStorageKind::Dictionary {
+            start = Self::append_json_indexed_primitives(&mut state.builder, &object, first);
+            if start == object.indexed_packed_element_count() {
+                return Ok(());
+            }
+        }
+
+        if object.indexed_storage_kind() == IndexedStorageKind::Packed {
+            for index in start..object.indexed_packed_element_count() {
+                Self::serialize_json_indexed_property(vm, state, object, first, index)?;
+            }
+        } else {
+            let mut indices = object.indexed_indices();
+            if object.indexed_storage_kind() == IndexedStorageKind::Dictionary {
+                indices.retain(|&index| {
+                    object
+                        .indexed_get(index)
+                        .is_some_and(|property| property.attributes.is_enumerable())
+                });
+            }
+            for index in indices {
+                if index >= start {
+                    Self::serialize_json_indexed_property(vm, state, object, first, index)?;
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn serialize_json_indexed_property(
+        vm: &Vm,
+        state: &mut StringifyState<'_>,
+        object: Gc<Object>,
+        first: &mut bool,
+        index: u32,
+    ) -> ThrowCompletionOr<()> {
+        Self::check_text_length(vm, state)?;
+        if !state.has_gap
+            && let Some(element) = object.indexed_get(index)
+            && !element.value.is_accessor()
+        {
+            let value = element.value;
+            if value.is_undefined() || value.is_symbol() {
+                return Ok(());
+            }
+            let mark = state.builder.len();
+            append_json_index(&mut state.builder, index, *first);
+            if append_json_primitive(&mut state.builder, value)
+                || Self::serialize_json_value(vm, state, &PropertyKey::from(index), Some(object), value)?
+            {
+                *first = false;
+            } else {
+                state.builder.truncate(mark);
+            }
+            return Ok(());
+        }
+        Self::serialize_json_object_property(vm, state, object, &PropertyKey::from(index), first)
+    }
+
     /// Serializes an object that is_fast_plain_json_object() accepts, when there is no property list. Values that
     /// run no code are appended as they are read, and the object is looked for among the ones being serialized only
     /// before code runs (see StringifyObjectStack::push_without_cycle_check()).
@@ -2092,6 +2231,51 @@ impl JSONObject {
         } else {
             Self::serialize_fast_plain_object_impl::<false>(vm, state, object)
         }
+    }
+
+    /// Snapshot named keys before an indexed property can run code. A shape with
+    /// no named properties needs no snapshot even if a callback adds some later.
+    #[inline(always)]
+    fn serialize_json_shape_properties<const HAS_GAP: bool>(
+        vm: &Vm,
+        state: &mut StringifyState<'_>,
+        object: Gc<Object>,
+        first: &mut bool,
+    ) -> ThrowCompletionOr<()> {
+        let initial_shape = object.shape();
+        let info = (initial_shape.property_count() != 0).then(|| state.shape_info(vm, initial_shape));
+        if object.indexed_storage_kind() != IndexedStorageKind::None {
+            Self::serialize_json_indexed_properties(vm, state, object, first)?;
+        }
+        let Some(info) = info else {
+            return Ok(());
+        };
+        let keys = info.keys.as_view();
+        for property in &info.properties {
+            Self::check_text_length(vm, state)?;
+            if object.shape() == initial_shape {
+                let value = object.get_direct(property.offset);
+                if !value.is_accessor() {
+                    if value.is_undefined() || value.is_symbol() {
+                        continue;
+                    }
+                    let mark = state.builder.len();
+                    append_json_property_prefix::<HAS_GAP>(state, property, keys, *first);
+
+                    if append_json_primitive(&mut state.builder, value)
+                        || Self::serialize_json_value(vm, state, &property.property, Some(object), value)?
+                    {
+                        *first = false;
+                    } else {
+                        state.builder.truncate(mark);
+                    }
+                    continue;
+                }
+            }
+            Self::serialize_json_object_property(vm, state, object, &property.property, first)?;
+        }
+
+        Ok(())
     }
 
     fn serialize_fast_plain_object_impl<const HAS_GAP: bool>(
@@ -2111,34 +2295,8 @@ impl JSONObject {
         state.indent_depth += 1;
 
         state.builder.append_ascii("{");
-        let initial_shape = object.shape();
-        let info = state.shape_info(vm, initial_shape);
         let mut first = true;
-
-        let keys = info.keys.as_view();
-        for property in &info.properties {
-            Self::check_text_length(vm, state)?;
-            if object.shape() == initial_shape {
-                let value = object.get_direct(property.offset);
-                if !value.is_accessor() {
-                    if value.is_undefined() {
-                        continue;
-                    }
-                    let mark = state.builder.len();
-                    append_json_property_prefix::<HAS_GAP>(state, property, keys, first);
-
-                    if append_json_primitive(&mut state.builder, value)
-                        || Self::serialize_json_value(vm, state, &property.property, Some(object), value)?
-                    {
-                        first = false;
-                    } else {
-                        state.builder.truncate(mark);
-                    }
-                    continue;
-                }
-            }
-            Self::serialize_json_object_property(vm, state, object, &property.property, &mut first)?;
-        }
+        Self::serialize_json_shape_properties::<HAS_GAP>(vm, state, object, &mut first)?;
 
         state.indent_depth -= 1;
         if HAS_GAP && !first {
@@ -2151,12 +2309,7 @@ impl JSONObject {
     }
 
     // 25.5.2.4 SerializeJSONObject ( state, value ), https://tc39.es/ecma262/#sec-serializejsonobject
-    fn serialize_json_object(
-        vm: &Vm,
-        state: &mut StringifyState<'_>,
-        object: Gc<Object>,
-        shape_info: Option<Rc<StringifyShapeInfo>>,
-    ) -> ThrowCompletionOr<()> {
+    fn serialize_json_object(vm: &Vm, state: &mut StringifyState<'_>, object: Gc<Object>) -> ThrowCompletionOr<()> {
         if vm.did_reach_stack_space_limit() {
             // NB: A cycle that was not looked for yet is what the stack ran out for.
             Self::check_pending_cycles(vm, state)?;
@@ -2180,28 +2333,8 @@ impl JSONObject {
                 Self::check_text_length(vm, state)?;
                 Self::serialize_json_object_property(vm, state, object, &PropertyKey::from(property), &mut first)?;
             }
-        } else if state.replacer_function.is_none() && !state.has_gap && can_use_direct_property_access(&object) {
-            let initial_shape = object.shape();
-            let info = shape_info.unwrap_or_else(|| state.shape_info(vm, initial_shape));
-            let keys = info.keys.as_view();
-            for property in &info.properties {
-                Self::check_text_length(vm, state)?;
-                if object.shape() == initial_shape && !object.get_direct(property.offset).is_accessor() {
-                    let value = object.get_direct(property.offset);
-
-                    let mark = state.builder.len();
-                    property.append_serialized_key(&mut state.builder, keys, first);
-
-                    let wrote_value = Self::serialize_json_value(vm, state, &property.property, Some(object), value)?;
-                    if wrote_value {
-                        first = false;
-                    } else {
-                        state.builder.truncate(mark);
-                    }
-                } else {
-                    Self::serialize_json_object_property(vm, state, object, &property.property, &mut first)?;
-                }
-            }
+        } else if state.replacer_function.is_none() && !state.has_gap && can_use_direct_property_access(object) {
+            Self::serialize_json_shape_properties::<false>(vm, state, object, &mut first)?;
         } else {
             Self::serialize_json_own_properties(vm, state, object, &mut first)?;
         }
