@@ -963,9 +963,11 @@ fn is_node_in_shadow_tree(target: Option<EventTargetRef>) -> bool {
 }
 
 /// https://dom.spec.whatwg.org/#concept-event-path-append
+#[inline(always)]
 fn append_to_an_event_path(
     event: EventRef,
     invocation_target: EventTargetRef,
+    invocation_target_in_shadow_tree: bool,
     shadow_adjusted_target: Option<EventTargetRef>,
     related_target: Option<EventTargetRef>,
     touch_targets: impl ExactSizeIterator<Item = Option<EventTargetRef>>,
@@ -973,7 +975,11 @@ fn append_to_an_event_path(
 ) {
     // 1. Let invocationTargetInShadowTree be false.
     // 2. If invocationTarget is a node and its root is a shadow root, then set invocationTargetInShadowTree to true.
-    let invocation_target_in_shadow_tree = is_node_in_shadow_tree(Some(invocation_target));
+    // NB: Done by dispatch(), which knows it without asking for most invocation targets.
+    debug_assert_eq!(
+        invocation_target_in_shadow_tree,
+        is_node_in_shadow_tree(Some(invocation_target))
+    );
 
     // 3. Let rootOfClosedTree be false.
     // 4. If invocationTarget is a shadow root whose mode is "closed", then set rootOfClosedTree to true.
@@ -1088,9 +1094,11 @@ pub(crate) fn dispatch(
         };
 
         // 3. Append to an event path with event, target, targetOverride, relatedTarget, touchTargets, and false.
+        let mut invocation_target_in_shadow_tree = is_node_in_shadow_tree(Some(target));
         append_to_an_event_path(
             event,
             target,
+            invocation_target_in_shadow_tree,
             Some(target_override),
             related_target,
             touch_targets_against(target),
@@ -1134,7 +1142,13 @@ pub(crate) fn dispatch(
             // NB: Done by get_the_parent in step 9.
 
             // 3. Let relatedTarget be the result of retargeting event's relatedTarget against parent.
-            related_target = retarget(event_related_target, Some(current_parent));
+            // OPTIMIZATION: Retargeting against a node only asks for its root, and an ordinary tree parent has the root
+            //               of the previous invocation target. It is in a shadow tree if that one was, too.
+            let has_root_of_previous_invocation_target = matches!(event_parent, EventParent::TreeParent(_));
+            if !has_root_of_previous_invocation_target {
+                related_target = retarget(event_related_target, Some(current_parent));
+                invocation_target_in_shadow_tree = is_node_in_shadow_tree(Some(current_parent));
+            }
 
             // 4. Let touchTargets be a new list.
             // 5. For each touchTarget of event's touch target list, append the result of retargeting touchTarget
@@ -1148,7 +1162,7 @@ pub(crate) fn dispatch(
             //          the event's target as it propagates, as other browsers do.
             // OPTIMIZATION: The previous invocation target is in scope, since we made it the target if it wasn't.
             //               Its ordinary tree parent has the same root. Check again across slots and shadow hosts.
-            let parent_is_in_scope = matches!(event_parent, EventParent::TreeParent(_))
+            let parent_is_in_scope = has_root_of_previous_invocation_target
                 || match (current_parent.as_node(), target.as_node()) {
                     (Some(parent_node), Some(target_node)) => {
                         root_is_shadow_including_inclusive_ancestor_of(target_node.root(), parent_node)
@@ -1184,6 +1198,7 @@ pub(crate) fn dispatch(
             append_to_an_event_path(
                 event,
                 current_parent,
+                invocation_target_in_shadow_tree,
                 shadow_adjusted_target,
                 related_target,
                 touch_targets,
@@ -2271,6 +2286,7 @@ mod tests {
             append_to_an_event_path(
                 event,
                 node,
+                false,
                 shadow_adjusted_target,
                 None,
                 touch_targets.into_iter(),
