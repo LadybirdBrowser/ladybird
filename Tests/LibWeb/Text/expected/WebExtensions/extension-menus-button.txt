@@ -32,6 +32,10 @@ remove first: undefined
 before refresh: Box (checked), First, Second (checked), ---, Parent, Child (child), Off (disabled)
 refresh: undefined
 after refresh: Box again (checked), Second (checked), ---, Parent, Child (child), Off (disabled), All
+removed before click: The menu has no such item
+still disabled: The item is gone
+click Child: ""
+onClicked: {"menuItemId":"child","parentMenuItemId":"parent","editable":false,"modifiers":[],"button":0}, tab: true
 click Box again: ""
 onClicked: {"menuItemId":"box","editable":false,"wasChecked":true,"checked":false,"modifiers":[],"button":0}, tab: true
 button after update: Box again, Second (checked), ---, Parent, Child (child), Off (disabled), All

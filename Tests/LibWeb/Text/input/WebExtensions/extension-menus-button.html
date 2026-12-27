@@ -34,6 +34,7 @@
                 const item = all.find(item => item.extension === id && item.title === title);
                 const answer = await internals.extensionMenuItemClickForTesting(item.id, modifiers);
                 println(`click ${title}: "${answer}"`);
+                if (answer) return;
                 const { clicked, tabIsNumber } = await nextMessage(message => message.clicked !== undefined);
                 println(`onClicked: ${JSON.stringify(clicked)}, tab: ${tabIsNumber}`);
             };
@@ -58,11 +59,16 @@
             await click(await items("button after clicks", { buttonOf: id }), "Child");
             // The context menu of a tab does not include items registered for "page" or "all".
             await click(await items("tab", { tabMenu: true }), "This tab");
-            await items("button before update", { buttonOf: id });
+            const beforeUpdate = await items("button before update", { buttonOf: id });
             await run("update");
             await items("before refresh");
             await run("refresh");
             const refreshed = await items("after refresh");
+            // A click can reach the Hub while Qt still shows the menu from before the refresh.
+            const oldItem = title => beforeUpdate.find(item => item.title === title).id;
+            println(`removed before click: ${await internals.extensionMenuItemClickForTesting(oldItem("First"), 0)}`);
+            println(`still disabled: ${await internals.extensionMenuItemClickForTesting(oldItem("Off"), 0)}`);
+            await click(beforeUpdate, "Child");
             await click(refreshed, "Box again");
             await items("button after update", { buttonOf: id });
             await run("removeAll");
