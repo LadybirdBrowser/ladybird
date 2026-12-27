@@ -1,0 +1,7 @@
+Ladybird plays an animated AVIF once more than libavif’s repetition
+count, and forever if the file has no edit list. Chrome 159 and WebKit
+26.5 stop and loop the same test images in screenshots, except for the
+one with 2147483648 plays, which stays on its first frame there. The
+ImageDecoder of Chrome and of Firefox 162 gives 0, 1, and 2 repetitions
+for the images that play once, twice, and three times, and Infinity for
+the endless one and for the one without an edit list.
