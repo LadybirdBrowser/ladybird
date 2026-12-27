@@ -31,7 +31,7 @@ use crate::layout::object::{Object, TYPED_ARRAY_CACHED_DATA_OFFSET_INVALID, View
 use crate::layout::value::Value;
 use crate::runtime::abstract_operations::ordinary_create_from_constructor_of;
 use crate::runtime::big_int::BigInt;
-use crate::runtime::byte_length::{ByteLength, ByteLengthSlot};
+use crate::runtime::byte_length::ByteLength;
 use crate::runtime::common_property_names::NAMES;
 use crate::runtime::completion::{Must, ThrowCompletionOr};
 use crate::runtime::data_view::DataView;
@@ -745,11 +745,34 @@ pub struct ArrayBuffer {
 
 impl ViewWindow {
     pub fn new(length: ByteLength, byte_offset: usize) -> Self {
+        let (length_alternative, length) = length.into_parts();
         Self {
-            length: ByteLengthSlot::new(length),
+            length: Cell::new(length),
+            indexable_length: Cell::new(0),
+            length_alternative: Cell::new(length_alternative),
             byte_offset: Cell::new(byte_offset),
             cached_data_offset: Cell::new(TYPED_ARRAY_CACHED_DATA_OFFSET_INVALID),
         }
+    }
+
+    pub fn length(&self) -> ByteLength {
+        ByteLength::from_parts(self.length_alternative.get(), self.length.get())
+    }
+
+    pub fn set_length(&self, length: ByteLength) {
+        let (length_alternative, length) = length.into_parts();
+        self.length.set(length);
+        self.length_alternative.set(length_alternative);
+        self.update_indexable_length();
+    }
+
+    /// NB: Everything that changes the length or the cached offset ends with this.
+    fn update_indexable_length(&self) {
+        const LENGTH_CAP: usize = 1 << 31;
+        self.indexable_length.set(match self.cached_data_offset.get() {
+            TYPED_ARRAY_CACHED_DATA_OFFSET_INVALID => 0,
+            _ => self.length.get().min(LENGTH_CAP) as u32,
+        });
     }
 
     /// The window of `view` if it is a typed array or a DataView, with the buffer it views.
@@ -770,7 +793,7 @@ impl ViewWindow {
         // NB: Compiled code takes the length it reads where the offset is cached as the length of the view, which it
         //     is for views of fixed-length buffers, whose length is never auto.
         let Some((buffer, cached_data_offset)) = buffer
-            .filter(|_| !self.length.get().is_auto())
+            .filter(|_| !self.length().is_auto())
             .and_then(|buffer| Some((buffer, buffer.cacheable_view_data_offset(self.byte_offset.get())?)))
         else {
             self.invalidate_cached_data_offset(vm, view);
@@ -791,6 +814,7 @@ impl ViewWindow {
     /// NB: Nothing else changes the cached offset of a view, on which compiled code may depend.
     fn set_cached_data_offset(&self, vm: &Vm, view: Gc<Object>, offset: usize) {
         let old_offset = self.cached_data_offset.replace(offset);
+        self.update_indexable_length();
         if old_offset != offset && old_offset != TYPED_ARRAY_CACHED_DATA_OFFSET_INVALID {
             crate::jit::dependencies::note_moved_view_storage(vm, view, old_offset);
         }

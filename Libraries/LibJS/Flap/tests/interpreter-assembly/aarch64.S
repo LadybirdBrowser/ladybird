@@ -4360,27 +4360,27 @@ asm_handler_PutByValue:
     ldrb w9, [x21, #6]
     cbnz w9, .Lasm_PutByValue.ssa_block_1
     ldrb w0, [x21, #4]
-    ldr x4, [x27, x0, lsl #3]
-    cmp x22, x4, lsr #48
+    ldr x1, [x27, x0, lsl #3]
+    cmp x22, x1, lsr #48
     b.ne .Lasm_PutByValue.ssa_block_4
     ldrb w0, [x21, #3]
-    ldr x3, [x27, x0, lsl #3]
-    cmp x25, x3, lsr #48
+    ldr x2, [x27, x0, lsl #3]
+    cmp x25, x2, lsr #48
     b.ne .Lasm_PutByValue.ssa_block_1
-    and x3, x3, #0x7ffffffff
-    add x3, x3, x24
-    ldrh w2, [x3, #12]
-    mov w0, w4
-    tbnz x2, #3, .Lasm_PutByValue.ssa_block_12
-    tbnz x2, #4, .Lasm_PutByValue.ssa_block_1
-    ldrb w1, [x3, #14]
+    and x2, x2, #0x7ffffffff
+    add x2, x2, x24
+    ldrh w3, [x2, #12]
+    mov w0, w1
+    tbnz x3, #3, .Lasm_PutByValue.ssa_block_12
+    tbnz x3, #4, .Lasm_PutByValue.ssa_block_1
+    ldrb w1, [x2, #14]
     cmp x1, #1
     b.ne .Lasm_PutByValue.ssa_switch_11_after_preferred
-    ldr w1, [x3, #16]
+    ldr w1, [x2, #16]
     cmp x0, x1
     b.hs .Lasm_PutByValue.ssa_block_1
-    ldr x1, [x3, #32]
-    cbz x1, .Lasm_PutByValue.assert_predicate_failure_85
+    ldr x1, [x2, #32]
+    cbz x1, .Lasm_PutByValue.assert_predicate_failure_79
     ldur w2, [x1, #-4]
     cmp x0, x2
     b.hs .Lasm_PutByValue.ssa_block_1
@@ -4403,10 +4403,10 @@ asm_handler_PutByValue:
 .Lasm_PutByValue.ssa_switch_11_after_preferred:
     cmp x1, #2
     b.ne .Lasm_PutByValue.ssa_block_1
-    ldr w4, [x3, #16]
+    ldr w4, [x2, #16]
     cmp x0, x4
     b.hs .Lasm_PutByValue.ssa_block_1
-    ldr x1, [x3, #32]
+    ldr x1, [x2, #32]
     cbz x1, .Lasm_PutByValue.ssa_block_5
     ldur w5, [x1, #-4]
     cmp x0, x5
@@ -4432,14 +4432,14 @@ asm_handler_PutByValue:
     ldr x10, [x19, x9, lsl #3]
     br x10
 .Lasm_PutByValue.ssa_block_6:
-    tbz x2, #2, .Lasm_PutByValue.ssa_block_5
-    tbz x2, #0, .Lasm_PutByValue.ssa_block_5
-    ldrb w9, [x3, #15]
+    tbz x3, #2, .Lasm_PutByValue.ssa_block_5
+    tbz x3, #0, .Lasm_PutByValue.ssa_block_5
+    ldrb w9, [x2, #15]
     cbnz w9, .Lasm_PutByValue.ssa_block_5
-    add x2, x0, #1
-    cmp x2, x4
+    add x3, x0, #1
+    cmp x3, x4
     b.hs .Lasm_PutByValue.ssa_block_5
-    ldr w2, [x3, #20]
+    ldr w2, [x2, #20]
     cbz x2, .Lasm_PutByValue.assert_failure_2
     add x2, x24, w2, uxtw #3
     ldr w2, [x2, #16]
@@ -4478,22 +4478,19 @@ asm_handler_PutByValue:
     ldr x10, [x19, x9, lsl #3]
     br x10
 .Lasm_PutByValue.ssa_block_12:
-    ldr x2, [x3, #80]
-    cmn x2, #1
-    b.eq .Lasm_PutByValue.ssa_block_7
+    ldr w1, [x2, #68]
+    cmp x0, x1
+    b.hs .Lasm_PutByValue.ssa_block_7
+    ldr x3, [x2, #80]
     ldr x1, [x20, #64]
     cbz x1, .Lasm_PutByValue.assert_failure_5
-    tbnz w4, #31, .Lasm_PutByValue.ssa_block_1
-    ldur x4, [x3, #68]
-    cmp x0, x4
-    b.hs .Lasm_PutByValue.ssa_block_1
-    ldrb w4, [x3, #64]
-    ldrb w3, [x21, #5]
-    ldr x3, [x27, x3, lsl #3]
-    lsr x5, x3, #48
+    ldrb w4, [x2, #64]
+    ldrb w2, [x21, #5]
+    ldr x2, [x27, x2, lsl #3]
+    lsr x5, x2, #48
     cmp w5, w22
     b.ne .Lasm_PutByValue.ssa_block_8
-    sxtw x5, w3
+    sxtw x5, w2
     cmp x4, #0
     ccmp x4, #5, #4, ne
     b.eq .Lasm_PutByValue.ssa_block_17
@@ -4511,21 +4508,21 @@ asm_handler_PutByValue:
     b.eq .Lasm_PutByValue.ssa_block_22
     b .Lasm_PutByValue.ssa_block_7
 .Lasm_PutByValue.ssa_block_17:
-    add x0, x2, x0
+    add x0, x3, x0
     and x0, x0, x23
     strb w5, [x1, x0]
     ldrb w9, [x21, #9]!
     ldr x10, [x19, x9, lsl #3]
     br x10
 .Lasm_PutByValue.ssa_block_18:
-    add x0, x2, x0, lsl #1
+    add x0, x3, x0, lsl #1
     and x0, x0, x23
     strh w5, [x1, x0]
     ldrb w9, [x21, #9]!
     ldr x10, [x19, x9, lsl #3]
     br x10
 .Lasm_PutByValue.ssa_block_19:
-    add x0, x2, x0
+    add x0, x3, x0
     and x0, x0, x23
     add x0, x1, x0
     tbz w5, #31, .Lasm_PutByValue.ssa_block_24
@@ -4541,25 +4538,25 @@ asm_handler_PutByValue:
     mov w5, #255
     b .Lasm_PutByValue.ssa_block_25
 .Lasm_PutByValue.ssa_block_20:
-    add x0, x2, x0, lsl #2
+    add x0, x3, x0, lsl #2
     and x0, x0, x23
     str w5, [x1, x0]
     ldrb w9, [x21, #9]!
     ldr x10, [x19, x9, lsl #3]
     br x10
 .Lasm_PutByValue.ssa_block_21:
-    add x0, x2, x0, lsl #2
+    add x0, x3, x0, lsl #2
     and x0, x0, x23
-    scvtf d0, w3
+    scvtf d0, w2
     fcvt s0, d0
     str s0, [x1, x0]
     ldrb w9, [x21, #9]!
     ldr x10, [x19, x9, lsl #3]
     br x10
 .Lasm_PutByValue.ssa_block_22:
-    add x0, x2, x0, lsl #3
+    add x0, x3, x0, lsl #3
     and x0, x0, x23
-    scvtf d0, w3
+    scvtf d0, w2
     fmov x2, d0
     str x2, [x1, x0]
     ldrb w9, [x21, #9]!
@@ -4571,9 +4568,9 @@ asm_handler_PutByValue:
     mov w9, #32760
     bics wzr, w9, w5
     b.eq .Lasm_PutByValue.ssa_block_7
-    add x0, x2, x0, lsl #2
+    add x0, x3, x0, lsl #2
     and x0, x0, x23
-    fmov d0, x3
+    fmov d0, x2
     fcvt s0, d0
     str s0, [x1, x0]
     ldrb w9, [x21, #9]!
@@ -4596,9 +4593,9 @@ asm_handler_PutByValue:
     mov w9, #32760
     bics wzr, w9, w5
     b.eq .Lasm_PutByValue.ssa_block_7
-    add x0, x2, x0, lsl #3
+    add x0, x3, x0, lsl #3
     and x0, x0, x23
-    str x3, [x1, x0]
+    str x2, [x1, x0]
     ldrb w9, [x21, #9]!
     ldr x10, [x19, x9, lsl #3]
     br x10
@@ -4612,11 +4609,11 @@ asm_handler_PutByValue:
     b.ne .Lasm_PutByValue.ssa_block_44
     b .Lasm_PutByValue.ssa_block_7
 .Lasm_PutByValue.ssa_block_43:
-    sxtw x3, w3
+    sxtw x2, w2
 .Lasm_PutByValue.ssa_block_45:
-    add x0, x2, x0
+    add x0, x3, x0
     and x0, x0, x23
-    strb w3, [x1, x0]
+    strb w2, [x1, x0]
     ldrb w9, [x21, #9]!
     ldr x10, [x19, x9, lsl #3]
     br x10
@@ -4630,11 +4627,11 @@ asm_handler_PutByValue:
     b.ne .Lasm_PutByValue.ssa_block_48
     b .Lasm_PutByValue.ssa_block_7
 .Lasm_PutByValue.ssa_block_47:
-    sxtw x3, w3
+    sxtw x2, w2
 .Lasm_PutByValue.ssa_block_49:
-    add x0, x2, x0, lsl #1
+    add x0, x3, x0, lsl #1
     and x0, x0, x23
-    strh w3, [x1, x0]
+    strh w2, [x1, x0]
     ldrb w9, [x21, #9]!
     ldr x10, [x19, x9, lsl #3]
     br x10
@@ -4648,11 +4645,11 @@ asm_handler_PutByValue:
     b.ne .Lasm_PutByValue.ssa_block_52
     b .Lasm_PutByValue.ssa_block_7
 .Lasm_PutByValue.ssa_block_51:
-    sxtw x3, w3
+    sxtw x2, w2
 .Lasm_PutByValue.ssa_block_53:
-    add x0, x2, x0, lsl #2
+    add x0, x3, x0, lsl #2
     and x0, x0, x23
-    str w3, [x1, x0]
+    str w2, [x1, x0]
     ldrb w9, [x21, #9]!
     ldr x10, [x19, x9, lsl #3]
     br x10
@@ -4661,18 +4658,18 @@ asm_handler_PutByValue:
     cbz x0, .Lasm_PutByValue.assert_predicate_failure_15
     ldr x0, [x0, #152]
     cbz x0, .Lasm_PutByValue.assert_failure_6
-    ldurh w1, [x21, #7]
-    ldr x0, [x0, x1, lsl #3]
+    ldurh w2, [x21, #7]
+    ldr x0, [x0, x2, lsl #3]
     cbz x0, .Lasm_PutByValue.ssa_block_1
     cmp x0, #3
     b.eq .Lasm_PutByValue.ssa_block_2
     and x0, x0, #0xfffffffffffffffc
-    ldrb w1, [x21, #3]
-    ldr x3, [x27, x1, lsl #3]
+    ldrb w2, [x21, #3]
+    ldr x3, [x27, x2, lsl #3]
     cmp x25, x3, lsr #48
     b.ne .Lasm_PutByValue.ssa_block_1
     ldr x9, [x0, #48]
-    cmp x9, x4
+    cmp x9, x1
     b.ne .Lasm_PutByValue.ssa_block_3
     and x3, x3, #0x7ffffffff
     add x3, x3, x24
@@ -4942,28 +4939,28 @@ asm_handler_PutById_hot_end:
 .p2align 4
 asm_handler_GetByValue:
     ldrb w0, [x21, #5]
-    ldr x4, [x27, x0, lsl #3]
-    cmp x22, x4, lsr #48
+    ldr x1, [x27, x0, lsl #3]
+    cmp x22, x1, lsr #48
     b.ne .Lasm_GetByValue.ssa_block_5
     ldrb w0, [x21, #4]
-    ldr x3, [x27, x0, lsl #3]
-    lsr x0, x3, #48
+    ldr x2, [x27, x0, lsl #3]
+    lsr x0, x2, #48
     cmp w0, w25
     b.ne .Lasm_GetByValue.ssa_block_8
-    and x3, x3, #0x7ffffffff
-    add x3, x3, x24
-    ldrh w1, [x3, #12]
-    mov w0, w4
-    tbnz x1, #3, .Lasm_GetByValue.ssa_block_20
-    tbnz x1, #4, .Lasm_GetByValue.ssa_block_1
-    ldrb w1, [x3, #14]
+    and x2, x2, #0x7ffffffff
+    add x2, x2, x24
+    ldrh w3, [x2, #12]
+    mov w0, w1
+    tbnz x3, #3, .Lasm_GetByValue.ssa_block_20
+    tbnz x3, #4, .Lasm_GetByValue.ssa_block_1
+    ldrb w1, [x2, #14]
     cmp x1, #1
     b.ne .Lasm_GetByValue.ssa_switch_21_after_preferred
-    ldr w1, [x3, #16]
+    ldr w1, [x2, #16]
     cmp x0, x1
     b.hs .Lasm_GetByValue.ssa_block_1
-    ldr x1, [x3, #32]
-    cbz x1, .Lasm_GetByValue.assert_predicate_failure_74
+    ldr x1, [x2, #32]
+    cbz x1, .Lasm_GetByValue.assert_predicate_failure_68
     ldur w2, [x1, #-4]
     cmp x0, x2
     b.hs .Lasm_GetByValue.ssa_block_1
@@ -4976,10 +4973,10 @@ asm_handler_GetByValue:
 .Lasm_GetByValue.ssa_switch_21_after_preferred:
     cmp x1, #2
     b.ne .Lasm_GetByValue.ssa_block_1
-    ldr w1, [x3, #16]
+    ldr w1, [x2, #16]
     cmp x0, x1
     b.hs .Lasm_GetByValue.ssa_block_1
-    ldr x1, [x3, #32]
+    ldr x1, [x2, #32]
     cbz x1, .Lasm_GetByValue.ssa_block_1
     ldur w2, [x1, #-4]
     cmp x0, x2
@@ -4994,19 +4991,16 @@ asm_handler_GetByValue:
     ldr x10, [x19, x9, lsl #3]
     br x10
 .Lasm_GetByValue.ssa_block_20:
-    ldr x2, [x3, #80]
-    cmn x2, #1
-    b.eq .Lasm_GetByValue.ssa_block_4
+    ldr w1, [x2, #68]
+    cmp x0, x1
+    b.hs .Lasm_GetByValue.ssa_block_4
+    ldr x3, [x2, #80]
     ldr x1, [x20, #64]
     cbz x1, .Lasm_GetByValue.assert_failure_0
-    tbnz w4, #31, .Lasm_GetByValue.ssa_block_4
-    ldur x4, [x3, #68]
-    cmp x0, x4
-    b.hs .Lasm_GetByValue.ssa_block_4
-    ldrb w3, [x3, #64]
-    cmp x3, #2
+    ldrb w2, [x2, #64]
+    cmp x2, #2
     b.hs .Lasm_GetByValue.ssa_switch_20_after_preferred
-    add x0, x2, x0
+    add x0, x3, x0
     and x0, x0, x23
     ldrb w0, [x1, x0]
     movk x0, #0x7ffa, lsl #48
@@ -5016,43 +5010,43 @@ asm_handler_GetByValue:
     ldr x10, [x19, x9, lsl #3]
     br x10
 .Lasm_GetByValue.ssa_switch_20_after_preferred:
-    cmp x3, #7
+    cmp x2, #7
     b.eq .Lasm_GetByValue.ssa_block_25
-    cmp x3, #2
+    cmp x2, #2
     b.eq .Lasm_GetByValue.ssa_block_26
-    cmp x3, #5
+    cmp x2, #5
     b.eq .Lasm_GetByValue.ssa_block_27
-    cmp x3, #6
+    cmp x2, #6
     b.eq .Lasm_GetByValue.ssa_block_28
-    cmp x3, #3
+    cmp x2, #3
     b.eq .Lasm_GetByValue.ssa_block_29
-    cmp x3, #10
+    cmp x2, #10
     b.eq .Lasm_GetByValue.ssa_block_30
-    cmp x3, #11
+    cmp x2, #11
     b.eq .Lasm_GetByValue.ssa_block_31
     b .Lasm_GetByValue.ssa_block_4
 .Lasm_GetByValue.ssa_block_25:
-    add x0, x2, x0, lsl #2
+    add x0, x3, x0, lsl #2
     and x0, x0, x23
     ldr w0, [x1, x0]
     b .Lasm_GetByValue.ssa_block_11
 .Lasm_GetByValue.ssa_block_26:
-    add x0, x2, x0, lsl #1
+    add x0, x3, x0, lsl #1
     and x0, x0, x23
     ldrh w0, [x1, x0]
     b .Lasm_GetByValue.ssa_block_11
 .Lasm_GetByValue.ssa_block_27:
-    add x0, x2, x0
+    add x0, x3, x0
     and x0, x0, x23
     ldrsb w0, [x1, x0]
     b .Lasm_GetByValue.ssa_block_11
 .Lasm_GetByValue.ssa_block_28:
-    add x0, x2, x0, lsl #1
+    add x0, x3, x0, lsl #1
     and x0, x0, x23
     ldrsh w0, [x1, x0]
     b .Lasm_GetByValue.ssa_block_11
 .Lasm_GetByValue.ssa_block_29:
-    add x0, x2, x0, lsl #2
+    add x0, x3, x0, lsl #2
     and x0, x0, x23
     ldr w0, [x1, x0]
     tbnz x0, #31, .Lasm_GetByValue.ssa_block_12
@@ -5064,7 +5058,7 @@ asm_handler_GetByValue:
     ldr x10, [x19, x9, lsl #3]
     br x10
 .Lasm_GetByValue.ssa_block_30:
-    add x0, x2, x0, lsl #2
+    add x0, x3, x0, lsl #2
     and x0, x0, x23
     ldr s0, [x1, x0]
     fcvt d0, s0
@@ -5078,7 +5072,7 @@ asm_handler_GetByValue:
     b.ne .Lasm_GetByValue.ssa_block_10
     b .Lasm_GetByValue.ssa_block_9
 .Lasm_GetByValue.ssa_block_31:
-    add x0, x2, x0, lsl #3
+    add x0, x3, x0, lsl #3
     and x0, x0, x23
     ldr x0, [x1, x0]
     fmov d0, x0
@@ -5110,27 +5104,27 @@ asm_handler_GetByValue:
     mov w9, #65530
     cmp w0, w9
     b.ne .Lasm_GetByValue.ssa_block_1
-    sxtw x0, w4
+    sxtw x0, w1
     tbnz w0, #31, .Lasm_GetByValue.ssa_block_1
-    and x3, x3, #0x7ffffffff
-    add x3, x3, x24
-    ldrb w1, [x3, #11]
+    and x2, x2, #0x7ffffffff
+    add x2, x2, x24
+    ldrb w1, [x2, #11]
     and w1, w1, #0x3
     cmp w1, #3
     b.ne .Lasm_GetByValue.ssa_block_45
-    ldr w1, [x3, #12]
+    ldr w1, [x2, #12]
     cmp x1, x0
     b.ls .Lasm_GetByValue.ssa_block_7
-    add x1, x3, #16
+    add x1, x2, #16
     ldrb w1, [x1, x0]
     b .Lasm_GetByValue.ssa_block_46
 .Lasm_GetByValue.ssa_block_45:
     cmp w1, #0
     b.ne .Lasm_GetByValue.ssa_block_1
-    ldr x1, [x3]
+    ldr x1, [x2]
     cbz x1, .Lasm_GetByValue.ssa_block_1
-    ldrb w2, [x3]
-    tbnz x2, #0, .Lasm_GetByValue.ssa_block_52
+    ldrb w3, [x2]
+    tbnz x3, #0, .Lasm_GetByValue.ssa_block_52
     ldr w2, [x1, #4]
     cmp x2, x0
     b.ls .Lasm_GetByValue.ssa_block_7
@@ -5144,7 +5138,7 @@ asm_handler_GetByValue:
     ldrb w1, [x1, x0]
     b .Lasm_GetByValue.ssa_block_46
 .Lasm_GetByValue.ssa_block_52:
-    tbz x2, #7, .Lasm_GetByValue.ssa_block_55
+    tbz x3, #7, .Lasm_GetByValue.ssa_block_55
     ldr x2, [x20, #224]
     cbz x2, .Lasm_GetByValue.assert_failure_2
     lsr x1, x1, #8
@@ -5162,10 +5156,10 @@ asm_handler_GetByValue:
     ldrb w1, [x1, x0]
     b .Lasm_GetByValue.ssa_block_46
 .Lasm_GetByValue.ssa_block_55:
-    lsr w2, w2, #2
-    cmp x0, x2
+    lsr w3, w3, #2
+    cmp x0, x3
     b.hs .Lasm_GetByValue.ssa_block_7
-    add x1, x3, #1
+    add x1, x2, #1
     ldrb w1, [x1, x0]
 .Lasm_GetByValue.ssa_block_46:
     cmp x1, #128
@@ -5174,7 +5168,7 @@ asm_handler_GetByValue:
     bl CSYM(asm_helper_single_ascii_character_string)
     mov w9, #65530
     cmp x9, x0, lsr #48
-    b.ne .Lasm_GetByValue.assert_predicate_failure_304
+    b.ne .Lasm_GetByValue.assert_predicate_failure_298
     ldrb w9, [x21, #3]
     str x0, [x27, x9, lsl #3]
     ldrb w9, [x21, #8]!
@@ -5185,24 +5179,24 @@ asm_handler_GetByValue:
     ldr x2, [x27, x0, lsl #3]
     cmp x25, x2, lsr #48
     b.ne .Lasm_GetByValue.ssa_block_1
-    ldr x1, [x28, #88]
-    ldr x0, [x1, #152]
+    ldr x3, [x28, #88]
+    ldr x0, [x3, #152]
     cbz x0, .Lasm_GetByValue.assert_failure_3
-    ldrh w3, [x21, #6]
-    ldr x3, [x0, x3, lsl #3]
+    ldrh w4, [x21, #6]
+    ldr x4, [x0, x4, lsl #3]
     and x2, x2, #0x7ffffffff
     add x2, x2, x24
-    cmp x3, #3
+    cmp x4, #3
     b.eq .Lasm_GetByValue.ssa_block_6
-    cbz x1, .Lasm_GetByValue.assert_predicate_failure_240
-    ldrh w1, [x21, #6]
-    ldr x0, [x0, x1, lsl #3]
+    cbz x3, .Lasm_GetByValue.assert_predicate_failure_234
+    ldrh w3, [x21, #6]
+    ldr x0, [x0, x3, lsl #3]
     cbz x0, .Lasm_GetByValue.ssa_block_1
     cmp x0, #3
     b.eq .Lasm_GetByValue.ssa_block_2
     and x0, x0, #0xfffffffffffffffc
     ldr x9, [x0, #48]
-    cmp x9, x4
+    cmp x9, x1
     b.ne .Lasm_GetByValue.ssa_block_3
     ldr w1, [x2, #20]
     cbz x1, .Lasm_GetByValue.assert_failure_4
@@ -11287,23 +11281,23 @@ asm_handler_ToInt32_cold_end:
 asm_handler_PutByValue_cold:
 // Cold paths for PutByValue
 .Lasm_PutByValue.ssa_block_44:
-    fmov d0, x3
-    fcvtzs w3, d0
-    scvtf d16, w3
+    fmov d0, x2
+    fcvtzs w2, d0
+    scvtf d16, w2
     fcmp d0, d16
     b.ne .Lasm_PutByValue.ssa_block_7
     b .Lasm_PutByValue.ssa_block_45
 .Lasm_PutByValue.ssa_block_48:
-    fmov d0, x3
-    fcvtzs w3, d0
-    scvtf d16, w3
+    fmov d0, x2
+    fcvtzs w2, d0
+    scvtf d16, w2
     fcmp d0, d16
     b.ne .Lasm_PutByValue.ssa_block_7
     b .Lasm_PutByValue.ssa_block_49
 .Lasm_PutByValue.ssa_block_52:
-    fmov d0, x3
-    fcvtzs w3, d0
-    scvtf d16, w3
+    fmov d0, x2
+    fcvtzs w2, d0
+    scvtf d16, w2
     fcmp d0, d16
     b.ne .Lasm_PutByValue.ssa_block_7
     b .Lasm_PutByValue.ssa_block_53
@@ -16301,7 +16295,7 @@ asm_assertion_failure_traps:
     brk #0
 .Lasm_DynamicGetCalleeAndThisFromEnvironment.assert_failure_0:
     brk #0
-.Lasm_PutByValue.assert_predicate_failure_85:
+.Lasm_PutByValue.assert_predicate_failure_79:
     brk #0
 .Lasm_PutByValue.assert_failure_0:
     brk #0
@@ -16425,17 +16419,17 @@ asm_assertion_failure_traps:
     brk #0
 .Lasm_PutById.assert_failure_4:
     brk #0
-.Lasm_GetByValue.assert_predicate_failure_74:
+.Lasm_GetByValue.assert_predicate_failure_68:
     brk #0
 .Lasm_GetByValue.assert_failure_0:
     brk #0
 .Lasm_GetByValue.assert_failure_2:
     brk #0
-.Lasm_GetByValue.assert_predicate_failure_304:
+.Lasm_GetByValue.assert_predicate_failure_298:
     brk #0
 .Lasm_GetByValue.assert_failure_3:
     brk #0
-.Lasm_GetByValue.assert_predicate_failure_240:
+.Lasm_GetByValue.assert_predicate_failure_234:
     brk #0
 .Lasm_GetByValue.assert_failure_4:
     brk #0

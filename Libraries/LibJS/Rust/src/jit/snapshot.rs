@@ -849,7 +849,7 @@ impl SnapshotBuilder<'_> {
                         storage: (data_offset != TYPED_ARRAY_CACHED_DATA_OFFSET_INVALID)
                             .then(|| (CellId::from_address(array.as_ptr() as u64), data_offset as u64)),
                         fixed_length: (data_offset != TYPED_ARRAY_CACHED_DATA_OFFSET_INVALID)
-                            .then(|| array.window.length.length.get())
+                            .then(|| array.array_length().length())
                             .and_then(|length| u32::try_from(length).ok()),
                     })
                 }),

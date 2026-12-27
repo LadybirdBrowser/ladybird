@@ -1339,6 +1339,7 @@ fn fake_object_layout() -> RuntimeLayout {
         typed_array_cached_data_offset: 32,
         typed_array_cached_data_offset_invalid: u64::MAX,
         typed_array_array_length: 40,
+        typed_array_indexable_length: 52,
         typed_array_byte_offset: 56,
         typed_array_viewed_array_buffer: 64,
         array_buffer_shared_store_data_offset: 72,
@@ -1522,7 +1523,7 @@ fn fake_typed_array(kind: u8, data: &[u8], length: u32) -> Vec<u64> {
     object[1] = u64::from(FLAG_IS_TYPED_ARRAY);
     object[4] = data.as_ptr() as u64 - PRIMITIVE_STORAGE_CAGE_BASE;
     object[5] = u64::from(length);
-    object[6] = u64::from(kind);
+    object[6] = u64::from(kind) | u64::from(length) << 32;
     object
 }
 
@@ -1703,6 +1704,7 @@ fn get_by_value_on_typed_arrays() {
     );
     let mut detached = fake_typed_array(0, &data, 4);
     detached[4] = u64::MAX;
+    detached[6] = 0;
     assert_eq!(get_by_value(object_value(&detached), value::int32(0)), MARKER);
 }
 

@@ -3058,8 +3058,11 @@ pub struct RuntimeLayout {
     /// `typed_array_cached_data_offset_invalid`.
     pub typed_array_cached_data_offset: u32,
     pub typed_array_cached_data_offset_invalid: u64,
-    /// `TypedArrayBase::array_length.length` (u64).
+    /// `ViewWindow::length` (u64).
     pub typed_array_array_length: u32,
+    /// `ViewWindow::indexable_length` (u32): the length, at most 2^31, or 0
+    /// while there is no cached data offset.
+    pub typed_array_indexable_length: u32,
     /// `TypedArrayBase::byte_offset` (u64).
     pub typed_array_byte_offset: u32,
     /// `TypedArrayBase::viewed_array_buffer` (a pointer to the `ArrayBuffer`).
