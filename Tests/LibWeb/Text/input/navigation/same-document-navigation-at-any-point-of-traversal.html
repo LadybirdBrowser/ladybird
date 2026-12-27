@@ -1,0 +1,54 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script>
+    // The document keeps its process busy in tasks that are longer than the UI process takes to answer. So from one case
+    // to the next, its pushState() call comes at a later point of the traversal's way through both processes.
+    promiseTest(async () => {
+        const settle = async () => {
+            await internals.flushSessionHistoryTraversalQueue();
+            await timeout(0);
+        };
+        const push = name => history.pushState(null, "", `#${name}`);
+        const current = () => location.hash.slice(1);
+        const busyTask = () =>
+            new Promise(resolve =>
+                setTimeout(() => {
+                    const end = performance.now() + 20;
+                    while (performance.now() < end);
+                    resolve();
+                }, 0)
+            );
+
+        const { index: startIndex } = navigation.currentEntry;
+
+        for (const delta of [-1, 1, 2]) {
+            for (let busyTasks = 0; busyTasks < 6; ++busyTasks) {
+                for (const entry of ["a", "b", "c", "d"]) {
+                    push(entry);
+                    await settle();
+                }
+                if (delta > 0) {
+                    history.go(-2);
+                    await settle();
+                }
+
+                history.go(delta);
+                for (let i = 0; i < busyTasks; ++i) await busyTask();
+                push("new");
+                await settle();
+
+                push("later");
+                await settle();
+                const { index } = navigation.currentEntry;
+                const expected = navigation.entries()[index - 1].url;
+                history.back();
+                await settle();
+                if (location.href !== expected || navigation.currentEntry.index !== index - 1)
+                    println(`FAIL: go(${delta}), ${busyTasks} tasks: went back to ${current()}, not to ${expected}`);
+                history.go(startIndex - navigation.currentEntry.index);
+                await settle();
+            }
+            println(`go(${delta}): done`);
+        }
+    });
+</script>

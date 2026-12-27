@@ -1405,6 +1405,13 @@ HistoryOperation* CanonicalTraversable::find_history_operation(Web::HTML::CrossP
     return operation->value.ptr();
 }
 
+i32 CanonicalTraversable::push_session_history_entry(CanonicalNavigable const& navigable, NonnullRefPtr<CanonicalSessionHistoryEntry> entry)
+{
+    return m_session_history.push_session_history_entry(navigable, move(entry), [&](CanonicalNavigable const& other_navigable) {
+        return any_of(m_history_operations, [&](auto const& operation) { return operation.value->pending_changing_job(other_navigable.id()); });
+    });
+}
+
 ApplyHistoryStep* CanonicalTraversable::find_history_step_run(Web::HTML::CrossProcessId operation_id)
 {
     auto* operation = find_history_operation(operation_id);
@@ -1766,6 +1773,7 @@ void CanonicalTraversable::did_activate_history_entry(HistoryOperation& operatio
     // NB: The page that activated the document hosts it: the job's, which hosts the document the job populated, or else
     //     the navigable's.
     navigable.did_commit_navigation(target_entry, changing_navigable.history_entry_updates, move(activated_navigable_state), operation.sequence_number, navigation_id, move(source_page));
+    operation.algorithm->did_reach_target_entry(changing_navigable);
 
     // NB: Another operation's job for the document this replaced cannot run: destroying the document drops its tasks.
     //     This operation's job has ended already.
@@ -2610,7 +2618,7 @@ void CanonicalTraversable::finalize_a_same_document_navigation(HistoryOperation&
         // 5.2. Set targetStep to traversable's current session history step + 1.
         // 5.3. Set targetEntry's step to targetStep.
         // 5.4. Append targetEntry to targetEntries.
-        target_step = m_session_history.push_session_history_entry(*target_navigable, *target_entry);
+        target_step = push_session_history_entry(*target_navigable, *target_entry);
     }
     // Otherwise:
     else {
@@ -2623,6 +2631,7 @@ void CanonicalTraversable::finalize_a_same_document_navigation(HistoryOperation&
         }
 
         auto replaces_current_entry = target_navigable->current_session_history_entry_is(**entry_to_replace);
+        auto replaces_active_entry = target_navigable->active_session_history_entry() == *entry_to_replace;
 
         // 5.1. Replace entryToReplace with targetEntry in targetEntries.
         // 5.2. Set targetEntry's step to entryToReplace's step.
@@ -2632,14 +2641,15 @@ void CanonicalTraversable::finalize_a_same_document_navigation(HistoryOperation&
         // AD-HOC: A traversal that runs while this replacement waits can move targetNavigable away from
         //         entryToReplace. Applying the history step would then move targetNavigable to targetEntry, so
         //         the replacement happens in place only.
-        if (!replaces_current_entry) {
+        if (!replaces_current_entry && !replaces_active_entry) {
             m_session_history.update_directive_state_value(target_entry->directive_state_id, target_entry->directive_state_value);
             finish_history_operation(operation.operation_id);
             return;
         }
 
         // 5.3. Set targetStep to traversable's current session history step.
-        target_step = current_step;
+        if (replaces_current_entry)
+            target_step = current_step;
     }
 
     // Canonical entries carry a stable ID and a copied value for a directive state shared across
@@ -2661,6 +2671,11 @@ void CanonicalTraversable::finalize_a_same_document_navigation(HistoryOperation&
     } else if (!is_update_of_creation) {
         ExtensionWebNavigation::navigation_did_commit(*target_navigable, previous_url,
             request.kind == Web::SameDocumentNavigationKind::Fragment ? ExtensionWebNavigation::Commit::Fragment : ExtensionWebNavigation::Commit::URLAndHistoryUpdate);
+    }
+
+    if (!target_step.has_value()) {
+        finish_history_operation(operation.operation_id);
+        return;
     }
 
     // 6. Apply the push/replace history step targetStep to traversable given historyHandling and userInvolvement.
@@ -2893,7 +2908,7 @@ void CanonicalTraversable::finalize_a_cross_document_navigation(HistoryOperation
         // 2. Set targetStep to traversable's current session history step + 1.
         // 3. Set historyEntry's step to targetStep.
         // 4. Append historyEntry to targetEntries.
-        target_step = m_session_history.push_session_history_entry(*navigable, move(history_entry));
+        target_step = push_session_history_entry(*navigable, move(history_entry));
     }
     // Otherwise:
     else {
@@ -3382,12 +3397,16 @@ void CanonicalTraversable::did_receive_changing_navigable_history_job_ready(WebC
     VERIFY_NOT_REACHED();
 }
 
-void CanonicalTraversable::did_receive_changing_navigable_continuation_applied(WebContentPage& source_page, Web::HTML::CrossProcessId operation_id, Web::HTML::CrossProcessId navigable_id, Optional<Web::HTML::HostedNavigableState> activated_navigable_state, Optional<Web::HTML::SessionHistoryEntryPersistedState> previous_entry_persisted_state)
+void CanonicalTraversable::did_receive_changing_navigable_continuation_applied(WebContentPage& source_page, Web::HTML::CrossProcessId operation_id, Web::HTML::CrossProcessId navigable_id, Optional<Web::HTML::HostedNavigableState> activated_navigable_state, Optional<Web::HTML::SessionHistoryEntryPersistedState> previous_entry_persisted_state, bool superseded)
 {
     if (!source_page.take_owed_reply({ OwedReply::Kind::ContinuationApplied, operation_id, navigable_id }))
         return;
     auto* operation = find_history_operation(operation_id);
     if (auto* changing_navigable = operation ? operation->pending_changing_job(navigable_id) : nullptr) {
+        if (superseded && !changing_navigable->populated_document) {
+            operation->algorithm->continuation_was_superseded(*changing_navigable);
+            return;
+        }
         auto& navigable = changing_navigable->navigable();
         auto document = move(changing_navigable->populated_document);
         // The job ends first, so that activating its document does not end it as one for the document it replaces.
@@ -3399,6 +3418,9 @@ void CanonicalTraversable::did_receive_changing_navigable_continuation_applied(W
             did_activate_history_entry(*operation, *changing_navigable, source_page, activated_navigable_state.release_value());
         else if (document)
             navigable.abandon_populated_document(changing_navigable->target_entry->document_state, *document);
+        // NB: An update-only continuation activates nothing, but the navigable can display its target entry already.
+        if (changing_navigable->update_only && navigable.active_session_history_entry() == changing_navigable->target_entry)
+            operation->algorithm->did_reach_target_entry(*changing_navigable);
         if (changing_navigable->hold_parser_start)
             ExtensionWebNavigation::continuation_with_held_parser_start_did_apply(source_page, operation_id, navigable_id, navigable.active_document().id());
         if (previous_entry_persisted_state.has_value())

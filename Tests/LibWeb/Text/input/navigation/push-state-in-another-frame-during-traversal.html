@@ -1,0 +1,169 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script>
+    // While a traversal or a reload changes one frame or both, a push adds an entry for a frame. Afterwards, each frame
+    // displays its current entry, and the next push and back() return to the same entries.
+    promiseTest(async () => {
+        const server = httpTestServer();
+        const createPage = (path, response) => server.createEcho("GET", `/push-in-another-frame-${path}`, response);
+        const headers = { "Cache-Control": "no-store", "Content-Type": "text/html" };
+        const pageUrl = await createPage("page", { status: 200, headers, body: "<!DOCTYPE html>" });
+        const slowUrl = await createPage("slow", { status: 200, headers, body: "<!DOCTYPE html>", delay_ms: 500 });
+
+        const settle = async () => {
+            await internals.flushSessionHistoryTraversalQueue();
+            await timeout(0);
+        };
+        const push = (frame, name) => frame.contentWindow.history.pushState(null, "", `#${name}`);
+        const load = (frame, start) =>
+            new Promise(resolve => {
+                frame.addEventListener("load", resolve, { once: true });
+                start();
+            });
+        const pushOnPopstate = (from, to, name) =>
+            from.contentWindow.addEventListener("popstate", () => push(to, name), { once: true });
+
+        // Each letter in entries is a frame that gets an entry with that name, in that order.
+        async function run(what, entries, go) {
+            const names = [...entries].sort();
+            const frames = names.map(() => document.createElement("iframe"));
+            const [a, b] = frames;
+            for (const frame of frames) {
+                frame.src = pageUrl;
+                await load(frame, () => document.body.append(frame));
+                await settle();
+            }
+            for (const name of entries) {
+                push(frames[names.indexOf(name)], name);
+                await settle();
+            }
+
+            const state = () =>
+                frames
+                    .filter(frame => frame.isConnected)
+                    .map(({ contentWindow: { location, navigation } }) => {
+                        const isCurrent = navigation.currentEntry?.url === location.href;
+                        return (location.hash || "#") + (isCurrent ? "" : " (not the current entry)");
+                    })
+                    .join(" ");
+
+            await go(a, b);
+            await settle();
+            const states = [state()];
+            push(a, "later");
+            await settle();
+            states.push(state());
+            history.back();
+            await settle();
+            states.push(state());
+
+            // A frame can traverse to every entry of its document that it lists before its current one.
+            let unreachable = 0;
+            for (const { contentWindow } of frames.filter(frame => frame.isConnected)) {
+                const { navigation } = contentWindow;
+                const previousEntries = navigation.entries().slice(0, navigation.currentEntry.index);
+                for (const { key } of previousEntries.filter(entry => entry.sameDocument)) {
+                    const { committed, finished } = navigation.traverseTo(key);
+                    finished.catch(() => {});
+                    await committed.catch(() => ++unreachable);
+                    await settle();
+                }
+            }
+            println(`${what}: ${states.join(", ")}${unreachable ? ` (${unreachable} unreachable)` : ""}`);
+
+            for (const frame of frames) frame.remove();
+            await settle();
+        }
+
+        await run("back in b, push in a", "ab", (a, b) => {
+            history.back();
+            push(a, "pushed");
+        });
+        await run("back in both, push in b", "ab", (a, b) => {
+            history.go(-2);
+            push(b, "pushed");
+        });
+        await run("back in both, push in b on a's popstate", "ab", async (a, b) => {
+            pushOnPopstate(a, b, "pushed");
+            history.go(-2);
+            await settle();
+            history.forward();
+        });
+        await run("forward in both, push in b", "ab", async (a, b) => {
+            history.go(-2);
+            await settle();
+            history.go(2);
+            push(b, "pushed");
+        });
+        await run("forward in both, push in b on a's popstate", "ab", async (a, b) => {
+            history.go(-2);
+            await settle();
+            pushOnPopstate(a, b, "pushed");
+            history.go(2);
+        });
+        await run("forward in both, replace and push in b on a's popstate", "ab", async (a, b) => {
+            history.go(-2);
+            await settle();
+            a.contentWindow.addEventListener(
+                "popstate",
+                () => {
+                    b.contentWindow.history.replaceState(null, "", "#replaced");
+                    push(b, "pushed");
+                },
+                { once: true }
+            );
+            history.go(2);
+        });
+        await run("forward in both, b first, push in b on a's popstate", "ba", async (a, b) => {
+            history.go(-2);
+            await settle();
+            pushOnPopstate(a, b, "pushed");
+            history.go(2);
+        });
+        await run("forward in three, push in b on a's popstate", "abc", async (a, b) => {
+            history.go(-3);
+            await settle();
+            pushOnPopstate(a, b, "pushed");
+            history.go(3);
+        });
+        await run("reload of a, push in both", "ab", async (a, b) => {
+            await load(a, () => {
+                a.contentWindow.location.reload();
+                push(a, "pushed-a");
+                push(b, "pushed-b");
+            });
+        });
+        await run("reload of a, push in b, which is then removed", "abc", async (a, b) => {
+            a.contentWindow.history.replaceState(null, "", `${slowUrl}#a`);
+            await settle();
+            await load(a, () => {
+                a.contentWindow.location.reload();
+                push(b, "pushed");
+                setTimeout(() => b.remove(), 100);
+            });
+        });
+        const pushDuringSlowBack = async (a, b, next) => {
+            b.contentWindow.history.replaceState(null, "", slowUrl);
+            await settle();
+            await load(b, () => (b.contentWindow.location.href = `${pageUrl}?second`));
+            await settle();
+            await load(b, () => {
+                history.back();
+                setTimeout(() => {
+                    push(a, "pushed");
+                    next?.();
+                }, 100);
+            });
+        };
+        await run("back in b to a slow page, push in a while it loads", "ab", pushDuringSlowBack);
+        await run("back in b to a slow page, push in a and back() while it loads", "ab", (a, b) =>
+            pushDuringSlowBack(a, b, () => history.back())
+        );
+        await run("back in b to a slow page, push in a, back(), and forward() while it loads", "ab", (a, b) =>
+            pushDuringSlowBack(a, b, () => {
+                history.back();
+                history.forward();
+            })
+        );
+    });
+</script>

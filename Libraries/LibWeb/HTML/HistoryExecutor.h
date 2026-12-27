@@ -44,6 +44,7 @@ public:
         GC::Ptr<PendingDocument> pending_document {};
         Optional<CrossProcessId> local_target_navigable_id {};
         RefPtr<SessionHistoryEntry> local_target_entry {};
+        bool is_same_document_push { false };
         GC::Ptr<GC::Function<void(HistoryOperationOutcome)>> on_complete {};
 
         struct ChangingNavigableJob {
@@ -81,6 +82,7 @@ private:
 
     HistoryOperationState* find_history_operation(CrossProcessId operation_id);
     HistoryOperationState& ensure_history_operation(CrossProcessId operation_id);
+    bool has_unfinished_same_document_push(LocalNavigable const&) const;
 
     struct DequeuedChangingNavigableContinuation {
         GC::Ref<ChangingNavigableContinuationState> continuation;

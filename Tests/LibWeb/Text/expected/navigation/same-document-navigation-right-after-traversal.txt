@@ -1,0 +1,8 @@
+back, then pushState: c; length changed by 1, and entries by 1; back: c; back: b
+back, then replaceState: c; length changed by 0, and entries by 0; back: c; back: b
+back, then fragment: c; length changed by 1, and entries by 1; back: c; back: b
+back, then navigate: c; length changed by 1, and entries by 1; back: c; back: b
+forward, then pushState: new; length changed by -1, and entries by -1; back: new; back: b
+forward, then replaceState: c; length changed by 0, and entries by 0; back: c; back: new
+forward, then fragment: new; length changed by -1, and entries by -1; back: new; back: b
+forward, then navigate: new; length changed by -1, and entries by -1; back: new; back: b

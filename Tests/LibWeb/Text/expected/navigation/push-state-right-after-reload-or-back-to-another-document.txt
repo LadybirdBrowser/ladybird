@@ -1,0 +1,6 @@
+reload: ?second
+reload, then pushState() and back: ?second
+back: ?first
+back, then pushState() and back: ?first
+back to a document with a frame: ?first
+then forward: ?second
