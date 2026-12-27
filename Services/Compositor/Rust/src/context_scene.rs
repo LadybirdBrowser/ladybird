@@ -20,6 +20,7 @@ use libgfx_rust::{
     scale_matrix,
 };
 use std::borrow::Cow;
+use std::cell::OnceCell;
 use std::io::Write;
 use std::rc::{Rc, Weak};
 use std::sync::Arc;
@@ -50,6 +51,8 @@ struct HeldLayerPlan {
 pub struct ContextScene {
     display_list: Option<Rc<DisplayList>>,
     visual_context_tree: Option<Arc<VisualContextTree>>,
+    // The dependency order is fixed until a different tree is published, even as the offsets change.
+    sticky_nodes: OnceCell<Box<[SpatialNodeIndex]>>,
     layer_plan: Option<HeldLayerPlan>,
     async_visual_viewport_transform: Option<TransformWithOrigin>,
     visual_context_tree_for_compositing: Option<Arc<VisualContextTree>>,
@@ -251,6 +254,7 @@ impl ContextScene {
             return;
         }
         self.invalidate_visual_context_tree_for_compositing();
+        self.sticky_nodes.take();
         self.visual_context_tree = Some(tree.published);
         self.renew_tree_of_layer_plans(&tree.for_layer_plans);
     }
@@ -503,6 +507,17 @@ impl ContextScene {
         assert!(self.display_list.is_some());
         assert!(self.visual_context_tree.is_some());
         self.visual_context_tree.as_ref().unwrap()
+    }
+
+    pub fn resolve_sticky_offsets(&self, snapshot: &mut ScrollStateSnapshot) {
+        let tree = self.current_visual_context_tree();
+        let nodes = self
+            .sticky_nodes
+            .get_or_init(|| tree.sticky_nodes_in_dependency_order().collect());
+        for &node in nodes {
+            let offset = tree.sticky_offset(node, snapshot.device_offsets());
+            snapshot.set_device_offset_for_index(node, offset);
+        }
     }
 
     pub fn count_of_transforms_in_motion(&self) -> usize {
@@ -796,7 +811,7 @@ mod tests {
     use libcompositing_rust::visual_context::scroll_state::NO_SCROLL_STATE_SLOT;
     use libcompositing_rust::visual_context::{
         ClipNodeIndex, CompositorScrollNodeRecord, CompositorScrollTable, EffectNodeData, EffectsData, ScrollData,
-        SpatialData, TransformData, VISUAL_VIEWPORT_NODE_INDEX, VisualContextTree,
+        SpatialData, StickyData, TransformData, VISUAL_VIEWPORT_NODE_INDEX, VisualContextTree,
     };
     use libgfx_rust::{Color, CompositingAndBlendingOperator, translation_matrix};
     use std::sync::Arc;
@@ -829,6 +844,44 @@ mod tests {
             MonotonicTime::default(),
         );
         scene
+    }
+
+    #[test]
+    fn sticky_offsets_follow_scrolls_and_a_replacement_tree() {
+        let mut tree = VisualContextTree::create_identity();
+        let scroller = tree.append_spatial(
+            SpatialData::Scroll(ScrollData {
+                state_slot: NO_SCROLL_STATE_SLOT,
+                owner_paintable: NodeSlotId::INVALID,
+            }),
+            VISUAL_VIEWPORT_NODE_INDEX,
+        );
+        let original = Arc::new(tree.clone());
+        let list = DisplayListStorage::recorded(&DisplayListBuilder::new().finish(), original.clone());
+        let mut scene = scene_installing(list, original);
+        let mut snapshot = ScrollStateSnapshot::default();
+        snapshot.set_device_offset_for_index(scroller, FloatPoint { x: 0.0, y: -50.0 });
+        scene.resolve_sticky_offsets(&mut snapshot);
+
+        // The list remains valid, but the new tree has a sticky box where the previous tree had none.
+        let sticky = tree.append_spatial(
+            SpatialData::Sticky(StickyData {
+                position_relative_to_scroller: FloatPoint { x: 0.0, y: 20.0 },
+                containing_block_region: FloatRect::new(0.0, 0.0, 100.0, 500.0),
+                inset_top: Some(0.0),
+                ..StickyData::unconstrained(scroller, None, NO_SCROLL_STATE_SLOT, NodeSlotId::INVALID)
+            }),
+            scroller,
+        );
+        assert!(
+            scene.replace_visual_context_tree(PreparedVisualContextTree::new(Arc::new(tree)), MonotonicTime::default())
+        );
+        scene.resolve_sticky_offsets(&mut snapshot);
+        assert_eq!(snapshot.device_offset_for_index(sticky).y, 30.0);
+
+        snapshot.set_device_offset_for_index(scroller, FloatPoint { x: 0.0, y: -10.0 });
+        scene.resolve_sticky_offsets(&mut snapshot);
+        assert_eq!(snapshot.device_offset_for_index(sticky).y, 0.0);
     }
 
     const VIEWPORT_SIZE: IntSize = IntSize {

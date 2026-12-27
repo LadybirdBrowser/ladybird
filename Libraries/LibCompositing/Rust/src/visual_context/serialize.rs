@@ -169,7 +169,7 @@ impl VisualContextTree {
                         return false;
                     }
                 }
-                // resolve_sticky_offsets() reads the referenced nodes by kind, so a hostile tree must not
+                // sticky_offset() reads the referenced nodes by kind, so a hostile tree must not
                 // get past this point with references of the wrong kind.
                 SpatialData::Sticky(sticky) => {
                     let scroller_is_valid = sticky.scroller == VISUAL_VIEWPORT_NODE_INDEX

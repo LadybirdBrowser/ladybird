@@ -7,7 +7,7 @@
 use super::world_transforms::MINIMUM_PROJECTION_W;
 use super::{
     ClipData, ClipMode, ClipNode, ClipNodeData, ClipNodeIndex, ContextRef, EffectNodeData, EffectNodeIndex,
-    IncludeVisualViewportTransform, SpatialData, SpatialNodeIndex, SpatialNodeTransforms, StickyData,
+    IncludeVisualViewportTransform, SpatialData, SpatialNode, SpatialNodeIndex, SpatialNodeTransforms, StickyData,
     TransformDataRole, VISUAL_VIEWPORT_NODE_INDEX, VisualContextNodeSink, VisualContextTree, WorldTransforms,
     device_offset_for_index,
 };
@@ -331,142 +331,129 @@ impl VisualContextTree {
         offset
     }
 
-    /// The sticky nodes' resolved offsets as `(node, offset)` pairs in dependency order, for a
-    /// consumer that keeps its own copy of the scroll offsets: the compositor overlays them on the
-    /// snapshot it received.
-    pub fn resolve_sticky_offsets(&self, scroll_offsets: &[FloatPoint]) -> Vec<(SpatialNodeIndex, FloatPoint)> {
-        let mut resolved_offsets = scroll_offsets.to_vec();
-        let mut resolved_sticky_entries = Vec::new();
-        self.resolve_sticky_offsets_with(&mut resolved_offsets, |node_index, offset| {
-            resolved_sticky_entries.push((node_index, offset));
-        });
-        resolved_sticky_entries
+    /// A sticky node reads the offsets of sticky ancestors. The order depends on the tree alone, so the
+    /// compositor can keep it while scrolling the same tree.
+    pub fn sticky_nodes_in_dependency_order(&self) -> impl Iterator<Item = SpatialNodeIndex> {
+        let is_sticky = |node: &SpatialNode| matches!(node.data, SpatialData::Sticky(_));
+        let order = if self.spatial_nodes.iter().any(is_sticky) {
+            self.spatial_dependency_order()
+        } else {
+            Vec::new()
+        };
+        order
+            .into_iter()
+            .filter_map(move |index| is_sticky(&self.spatial_nodes[index as usize]).then_some(SpatialNodeIndex(index)))
     }
 
     /// Resolves every sticky node's offset on top of the scroll containers' entries in `offsets`
     /// (their negated scroll offsets in device pixels), writing it at the node's own index and
     /// growing the vector as needed.
     pub fn resolve_sticky_offsets_in_place(&self, offsets: &mut Vec<FloatPoint>) {
-        self.resolve_sticky_offsets_with(offsets, |_, _| {});
-    }
-
-    fn resolve_sticky_offsets_with(
-        &self,
-        offsets: &mut Vec<FloatPoint>,
-        mut on_entry: impl FnMut(SpatialNodeIndex, FloatPoint),
-    ) {
-        if !self
-            .spatial_nodes
-            .iter()
-            .any(|node| matches!(node.data, SpatialData::Sticky(_)))
-        {
-            return;
-        }
-        let mut record_entry = |offsets: &mut Vec<FloatPoint>, node_index: SpatialNodeIndex, offset: FloatPoint| {
-            let slot = node_index.0 as usize;
+        for node in self.sticky_nodes_in_dependency_order() {
+            let offset = self.sticky_offset(node, offsets);
+            let slot = node.0 as usize;
             if slot >= offsets.len() {
                 offsets.resize(slot + 1, FloatPoint::default());
             }
             offsets[slot] = offset;
-            on_entry(node_index, offset);
-        };
-        for index in self.spatial_dependency_order() {
-            let node = &self.spatial_nodes[index as usize];
-            let SpatialData::Sticky(sticky) = &node.data else {
-                continue;
-            };
-            let node_index = SpatialNodeIndex(index);
-            let scrollport_is_static = !sticky.non_scrolling_scroll_container.is_invalid();
-            if sticky.scroller == VISUAL_VIEWPORT_NODE_INDEX && !scrollport_is_static {
-                record_entry(offsets, node_index, FloatPoint::default());
-                continue;
-            }
-
-            // NB: A fixed-position ancestor can disconnect the sticky box's spatial chain from its scrollport. Only
-            //     offsets on the spatial chain move the box, though the scrollport still gives its size and insets.
-            // NB: A non-scrolling scroll container moves with the sticky ancestors outside it, so only the sticky
-            //     ancestors inside it move the box within its scrollport.
-            // NB: The containing block only moves with the sticky boxes that hold it, which are the containing block's
-            //     sticky box and the ones above it on the chain.
-            let mut parent_sticky_offset = FloatPoint::default();
-            let mut containing_block_offset = FloatPoint::default();
-            let mut containing_block_moves = false;
-            let mut ancestor = node.parent;
-            while ancestor != sticky.scroller && ancestor != VISUAL_VIEWPORT_NODE_INDEX {
-                let ancestor_node = &self.spatial_nodes[ancestor.0 as usize];
-                containing_block_moves |= sticky.containing_block_sticky == Some(ancestor);
-                if let SpatialData::Sticky(ancestor_sticky) = &ancestor_node.data
-                    && (!scrollport_is_static
-                        || ancestor_sticky.non_scrolling_scroll_container == sticky.non_scrolling_scroll_container)
-                {
-                    let entry = device_offset_for_index(offsets, ancestor);
-                    parent_sticky_offset.x += entry.x;
-                    parent_sticky_offset.y += entry.y;
-                    if containing_block_moves {
-                        containing_block_offset.x += entry.x;
-                        containing_block_offset.y += entry.y;
-                    }
-                }
-                ancestor = ancestor_node.parent;
-            }
-            let negated_scroll_offset_of_scroller = if ancestor == sticky.scroller && !scrollport_is_static {
-                device_offset_for_index(offsets, sticky.scroller)
-            } else {
-                FloatPoint::default()
-            };
-
-            let position_in_scroller = FloatPoint {
-                x: sticky.position_relative_to_scroller.x + parent_sticky_offset.x,
-                y: sticky.position_relative_to_scroller.y + parent_sticky_offset.y,
-            };
-            let containing_block_region = sticky
-                .containing_block_region
-                .translated(containing_block_offset.x, containing_block_offset.y);
-            let min_offset_within_containing_block = containing_block_region.top_left();
-            let max_offset_within_containing_block = FloatPoint {
-                x: containing_block_region.right() - sticky.border_box_size.width,
-                y: containing_block_region.bottom() - sticky.border_box_size.height,
-            };
-
-            let scrollport_rect = FloatRect::new(
-                -negated_scroll_offset_of_scroller.x,
-                -negated_scroll_offset_of_scroller.y,
-                sticky.scrollport_size.width,
-                sticky.scrollport_size.height,
-            );
-
-            // NB: An inset only pushes the box in its own direction. A box that already overflows its containing
-            //     block is not pulled back into it.
-            let mut sticky_offset = FloatPoint::default();
-            if let Some(inset_top) = sticky.inset_top
-                && scrollport_rect.y > position_in_scroller.y - inset_top
-            {
-                sticky_offset.y = (scrollport_rect.y + inset_top - position_in_scroller.y)
-                    .min((max_offset_within_containing_block.y - position_in_scroller.y).max(0.0));
-            }
-            if let Some(inset_left) = sticky.inset_left
-                && scrollport_rect.x > position_in_scroller.x - inset_left
-            {
-                sticky_offset.x = (scrollport_rect.x + inset_left - position_in_scroller.x)
-                    .min((max_offset_within_containing_block.x - position_in_scroller.x).max(0.0));
-            }
-            if let Some(inset_bottom) = sticky.inset_bottom
-                && scrollport_rect.bottom() < position_in_scroller.y + sticky.border_box_size.height + inset_bottom
-            {
-                sticky_offset.y =
-                    (scrollport_rect.bottom() - sticky.border_box_size.height - inset_bottom - position_in_scroller.y)
-                        .max((min_offset_within_containing_block.y - position_in_scroller.y).min(0.0));
-            }
-            if let Some(inset_right) = sticky.inset_right
-                && scrollport_rect.right() < position_in_scroller.x + sticky.border_box_size.width + inset_right
-            {
-                sticky_offset.x =
-                    (scrollport_rect.right() - sticky.border_box_size.width - inset_right - position_in_scroller.x)
-                        .max((min_offset_within_containing_block.x - position_in_scroller.x).min(0.0));
-            }
-
-            record_entry(offsets, node_index, sticky_offset);
         }
+    }
+
+    /// The offset of a sticky node once its ancestors' offsets have been resolved.
+    pub fn sticky_offset(&self, index: SpatialNodeIndex, offsets: &[FloatPoint]) -> FloatPoint {
+        let node = &self.spatial_nodes[index.0 as usize];
+        let SpatialData::Sticky(sticky) = &node.data else {
+            unreachable!("only sticky nodes have sticky offsets");
+        };
+        let scrollport_is_static = !sticky.non_scrolling_scroll_container.is_invalid();
+        if sticky.scroller == VISUAL_VIEWPORT_NODE_INDEX && !scrollport_is_static {
+            return FloatPoint::default();
+        }
+
+        // NB: A fixed-position ancestor can disconnect the sticky box's spatial chain from its scrollport. Only
+        //     offsets on the spatial chain move the box, though the scrollport still gives its size and insets.
+        // NB: A non-scrolling scroll container moves with the sticky ancestors outside it, so only the sticky
+        //     ancestors inside it move the box within its scrollport.
+        // NB: The containing block only moves with the sticky boxes that hold it, which are the containing block's
+        //     sticky box and the ones above it on the chain.
+        let mut parent_sticky_offset = FloatPoint::default();
+        let mut containing_block_offset = FloatPoint::default();
+        let mut containing_block_moves = false;
+        let mut ancestor = node.parent;
+        while ancestor != sticky.scroller && ancestor != VISUAL_VIEWPORT_NODE_INDEX {
+            let ancestor_node = &self.spatial_nodes[ancestor.0 as usize];
+            containing_block_moves |= sticky.containing_block_sticky == Some(ancestor);
+            if let SpatialData::Sticky(ancestor_sticky) = &ancestor_node.data
+                && (!scrollport_is_static
+                    || ancestor_sticky.non_scrolling_scroll_container == sticky.non_scrolling_scroll_container)
+            {
+                let entry = device_offset_for_index(offsets, ancestor);
+                parent_sticky_offset.x += entry.x;
+                parent_sticky_offset.y += entry.y;
+                if containing_block_moves {
+                    containing_block_offset.x += entry.x;
+                    containing_block_offset.y += entry.y;
+                }
+            }
+            ancestor = ancestor_node.parent;
+        }
+        let negated_scroll_offset_of_scroller = if ancestor == sticky.scroller && !scrollport_is_static {
+            device_offset_for_index(offsets, sticky.scroller)
+        } else {
+            FloatPoint::default()
+        };
+
+        let position_in_scroller = FloatPoint {
+            x: sticky.position_relative_to_scroller.x + parent_sticky_offset.x,
+            y: sticky.position_relative_to_scroller.y + parent_sticky_offset.y,
+        };
+        let containing_block_region = sticky
+            .containing_block_region
+            .translated(containing_block_offset.x, containing_block_offset.y);
+        let min_offset_within_containing_block = containing_block_region.top_left();
+        let max_offset_within_containing_block = FloatPoint {
+            x: containing_block_region.right() - sticky.border_box_size.width,
+            y: containing_block_region.bottom() - sticky.border_box_size.height,
+        };
+
+        let scrollport_rect = FloatRect::new(
+            -negated_scroll_offset_of_scroller.x,
+            -negated_scroll_offset_of_scroller.y,
+            sticky.scrollport_size.width,
+            sticky.scrollport_size.height,
+        );
+
+        // NB: An inset only pushes the box in its own direction. A box that already overflows its containing
+        //     block is not pulled back into it.
+        let mut sticky_offset = FloatPoint::default();
+        if let Some(inset_top) = sticky.inset_top
+            && scrollport_rect.y > position_in_scroller.y - inset_top
+        {
+            sticky_offset.y = (scrollport_rect.y + inset_top - position_in_scroller.y)
+                .min((max_offset_within_containing_block.y - position_in_scroller.y).max(0.0));
+        }
+        if let Some(inset_left) = sticky.inset_left
+            && scrollport_rect.x > position_in_scroller.x - inset_left
+        {
+            sticky_offset.x = (scrollport_rect.x + inset_left - position_in_scroller.x)
+                .min((max_offset_within_containing_block.x - position_in_scroller.x).max(0.0));
+        }
+        if let Some(inset_bottom) = sticky.inset_bottom
+            && scrollport_rect.bottom() < position_in_scroller.y + sticky.border_box_size.height + inset_bottom
+        {
+            sticky_offset.y =
+                (scrollport_rect.bottom() - sticky.border_box_size.height - inset_bottom - position_in_scroller.y)
+                    .max((min_offset_within_containing_block.y - position_in_scroller.y).min(0.0));
+        }
+        if let Some(inset_right) = sticky.inset_right
+            && scrollport_rect.right() < position_in_scroller.x + sticky.border_box_size.width + inset_right
+        {
+            sticky_offset.x =
+                (scrollport_rect.right() - sticky.border_box_size.width - inset_right - position_in_scroller.x)
+                    .max((min_offset_within_containing_block.x - position_in_scroller.x).min(0.0));
+        }
+
+        sticky_offset
     }
 }
 
@@ -971,6 +958,16 @@ mod tests {
         for (node, snaps) in nodes {
             assert_eq!(tree.translations_snap_to_device_pixels(node), snaps, "{node:?}");
             assert_eq!(world.translations_snap_to_device_pixels(node), snaps, "{node:?}");
+        }
+    }
+
+    impl VisualContextTree {
+        fn resolve_sticky_offsets(&self, scroll_offsets: &[FloatPoint]) -> Vec<(SpatialNodeIndex, FloatPoint)> {
+            let mut offsets = scroll_offsets.to_vec();
+            self.resolve_sticky_offsets_in_place(&mut offsets);
+            self.sticky_nodes_in_dependency_order()
+                .map(|node| (node, offsets[node.0 as usize]))
+                .collect()
         }
     }
 
@@ -1704,7 +1701,7 @@ mod tests {
     }
 
     #[test]
-    fn resolving_in_place_writes_the_entries_the_pairs_report() {
+    fn resolving_in_place_grows_the_offsets_and_preserves_the_scrollers() {
         let mut tree = identity_tree();
         let scroll_node = tree.append_spatial(scroll(), VISUAL_VIEWPORT_NODE_INDEX);
         let outer_sticky = tree.append_spatial(sticky(scroll_node, None, 100.0), scroll_node);
@@ -1713,16 +1710,13 @@ mod tests {
         let mut scroll_offsets = vec![FloatPoint::default(); scroll_node.0 as usize + 1];
         scroll_offsets[scroll_node.0 as usize] = point(0.0, -150.0);
 
-        let entries = tree.resolve_sticky_offsets(&scroll_offsets);
         let mut resolved_in_place = scroll_offsets.clone();
         tree.resolve_sticky_offsets_in_place(&mut resolved_in_place);
 
         assert_eq!(resolved_in_place.len(), inner_sticky.0 as usize + 1);
         assert_eq!(resolved_in_place[..scroll_offsets.len()], scroll_offsets[..]);
-        assert_eq!(entries.len(), 2);
-        for (node, offset) in entries {
-            assert_eq!(resolved_in_place[node.0 as usize], offset);
-        }
+        assert_eq!(resolved_in_place[outer_sticky.0 as usize], point(0.0, 50.0));
+        assert_eq!(resolved_in_place[inner_sticky.0 as usize], FloatPoint::default());
     }
 
     #[test]
