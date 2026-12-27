@@ -17,6 +17,8 @@ use crate::css::style_value::{
 };
 use crate::css::style_value_arc::StyleValueArc;
 use ak::math;
+use libgfx_rust::matrix::DoubleMatrix4x4;
+use libgfx_rust::trigonometry;
 use std::collections::{BTreeMap, HashSet};
 use std::sync::Arc;
 
@@ -3514,12 +3516,12 @@ fn composite_rotate_impl(underlying: &StyleValueData, animated: &StyleValueData)
     let to_quaternion = |axis: [f64; 3], angle_degrees: f64| {
         let length = axis.iter().map(|component| component * component).sum::<f64>().sqrt();
         let half_angle = angle_degrees.to_radians() / 2.0;
-        let sin_half_angle = math::sin(half_angle);
+        let (sin_half_angle, cos_half_angle) = trigonometry::sincos_f64(half_angle);
         [
             axis[0] / length * sin_half_angle,
             axis[1] / length * sin_half_angle,
             axis[2] / length * sin_half_angle,
-            math::cos(half_angle),
+            cos_half_angle,
         ]
     };
     let [x1, y1, z1, w1] = to_quaternion(
@@ -5381,12 +5383,12 @@ fn interpolate_rotate_3d_with_phases(
     } else {
         let to_quaternion = |axis: [f64; 3], angle: f64| {
             let half_angle = angle / 2.0;
-            let sin_half_angle = math::sin(half_angle);
+            let (sin_half_angle, cos_half_angle) = trigonometry::sincos_f64(half_angle);
             [
                 axis[0] * sin_half_angle,
                 axis[1] * sin_half_angle,
                 axis[2] * sin_half_angle,
-                math::cos(half_angle),
+                cos_half_angle,
             ]
         };
         let (from_phase, to_phase) = phases.unwrap_or((from_angle.to_radians(), to_angle.to_radians()));
@@ -5413,8 +5415,9 @@ fn interpolate_rotate_3d_with_phases(
             from_quaternion
         } else {
             let theta = math::acos(product);
-            let weight = math::sin(delta * theta) / (1.0 - product * product).sqrt();
-            let from_multiplier = math::cos(delta * theta) - product * weight;
+            let (sine, cosine) = trigonometry::sincos_f64(delta * theta);
+            let weight = sine / (1.0 - product * product).sqrt();
+            let from_multiplier = cosine - product * weight;
             if weight.abs() < f64::from(f32::EPSILON) {
                 from_quaternion.map(|component| component * from_multiplier)
             } else if from_multiplier.abs() < f64::from(f32::EPSILON) {
@@ -5769,9 +5772,66 @@ fn identity_matrix() -> Matrix4 {
 }
 
 fn multiply_matrices(left: Matrix4, right: Matrix4) -> Matrix4 {
-    std::array::from_fn(|row| {
-        std::array::from_fn(|column| (0..4).map(|index| left[row][index] * right[index][column]).sum())
-    })
+    DoubleMatrix4x4 { elements: left }
+        .multiplied(DoubleMatrix4x4 { elements: right })
+        .elements
+}
+
+// Reduce the matrix with partial pivoting. For an unaugmented matrix the
+// pivots alone establish invertibility. Eliminate above them only when we
+// need the inverse, and skip columns already reduced.
+fn reduce_matrix<const N: usize>(matrix: &mut [[f64; N]; 4]) -> Option<()> {
+    #[inline(always)]
+    fn eliminate<const N: usize>(matrix: &mut [[f64; N]; 4], column: usize) -> Option<()> {
+        // Absolute values have the same ordering as their unsigned bits, including NaNs.
+        let pivot_row = (column..4).max_by_key(|&row| matrix[row][column].abs().to_bits())?;
+        let pivot = matrix[pivot_row][column];
+        if pivot == 0.0 {
+            return None;
+        }
+        matrix.swap(column, pivot_row);
+        for value in &mut matrix[column][column + 1..] {
+            *value /= pivot;
+        }
+        let pivot_values = matrix[column];
+        for (row, values) in matrix.iter_mut().enumerate() {
+            if row == column || (N == 4 && row < column) {
+                continue;
+            }
+            let factor = values[column];
+            for index in column + 1..N {
+                values[index] -= factor * pivot_values[index];
+            }
+        }
+        Some(())
+    }
+    // Keep the pivot column constant so each step can operate on just the remaining lanes.
+    eliminate(matrix, 0)?;
+    eliminate(matrix, 1)?;
+    eliminate(matrix, 2)?;
+    eliminate(matrix, 3)
+}
+
+fn affine_part(matrix: &Matrix4) -> Matrix4 {
+    [matrix[0], matrix[1], matrix[2], [0.0, 0.0, 0.0, 1.0]]
+}
+
+fn check_affine_matrix_invertible(matrix: &Matrix4) -> Option<()> {
+    // With an independent, nonzero Z scale, only the XY block can be singular. Match the pivot
+    // order and division in reduce_matrix. A determinant can round to zero for different inputs.
+    let [a, b, c, _] = matrix;
+    if a[2] == 0.0 && b[2] == 0.0 && c[0] == 0.0 && c[1] == 0.0 && c[2] != 0.0 {
+        let (top, bottom) = if a[0].abs().to_bits() > b[0].abs().to_bits() {
+            (a, b)
+        } else {
+            (b, a)
+        };
+        if top[0] == 0.0 || bottom[1] - bottom[0] * (top[1] / top[0]) == 0.0 {
+            return None;
+        }
+        return Some(());
+    }
+    reduce_matrix(&mut affine_part(matrix))
 }
 
 fn invert_matrix(matrix: Matrix4) -> Option<Matrix4> {
@@ -5780,31 +5840,7 @@ fn invert_matrix(matrix: Matrix4) -> Option<Matrix4> {
         augmented[row][..4].copy_from_slice(&matrix[row]);
         augmented[row][row + 4] = 1.0;
     }
-    for column in 0..4 {
-        let pivot_row = (column..4).max_by(|left, right| {
-            augmented[*left][column]
-                .abs()
-                .total_cmp(&augmented[*right][column].abs())
-        })?;
-        if augmented[pivot_row][column] == 0.0 {
-            return None;
-        }
-        augmented.swap(column, pivot_row);
-        let pivot = augmented[column][column];
-        for value in &mut augmented[column] {
-            *value /= pivot;
-        }
-        let pivot_values = augmented[column];
-        for (row, values) in augmented.iter_mut().enumerate() {
-            if row == column {
-                continue;
-            }
-            let factor = values[column];
-            for index in 0..8 {
-                values[index] -= factor * pivot_values[index];
-            }
-        }
-    }
+    reduce_matrix(&mut augmented)?;
     Some(std::array::from_fn(|row| {
         std::array::from_fn(|column| augmented[row][column + 4])
     }))
@@ -5838,26 +5874,24 @@ fn decompose_matrix(mut matrix: Matrix4) -> Option<DecomposedMatrix> {
         return None;
     }
     let normalization = matrix[3][3];
-    for row in &mut matrix {
-        for value in row {
-            *value /= normalization;
+    if normalization != 1.0 {
+        for row in &mut matrix {
+            for value in row {
+                *value /= normalization;
+            }
         }
     }
 
     // perspectiveMatrix is used to solve for perspective, but it also provides
     // an easy way to test for singularity of the upper 3x3 component.
-    let mut perspective_matrix = matrix;
-    perspective_matrix[3][..3].fill(0.0);
-    perspective_matrix[3][3] = 1.0;
-    // Solve the equation by inverting perspectiveMatrix and multiplying
-    // rightHandSide by the inverse.
-    let inverse_perspective_matrix = invert_matrix(perspective_matrix)?;
-
     // First, isolate perspective.
     let perspective = if matrix[3][0] != 0.0 || matrix[3][1] != 0.0 || matrix[3][2] != 0.0 {
         // rightHandSide is the right hand side of the equation.
         // Note: It is the bottom side in a row-major matrix
         let bottom_side = matrix[3];
+        // Solve the equation by inverting perspectiveMatrix and multiplying
+        // rightHandSide by the inverse.
+        let inverse_perspective_matrix = invert_matrix(affine_part(&matrix))?;
         std::array::from_fn(|row| {
             (0..4)
                 .map(|column| inverse_perspective_matrix[column][row] * bottom_side[column])
@@ -5865,6 +5899,8 @@ fn decompose_matrix(mut matrix: Matrix4) -> Option<DecomposedMatrix> {
         })
     } else {
         // No perspective.
+        // OPTIMIZATION: Only the singularity check needs perspectiveMatrix in this case.
+        check_affine_matrix_invertible(&matrix)?;
         [0.0, 0.0, 0.0, 1.0]
     };
 
@@ -5890,17 +5926,28 @@ fn decompose_matrix(mut matrix: Matrix4) -> Option<DecomposedMatrix> {
     row[1] = row[1].map(|value| value / scale[1]);
     skew[0] /= scale[1];
 
-    // Compute XZ and YZ shears, orthogonalize 3rd row
-    skew[1] = vector_dot(row[0], row[2]);
-    row[2] = combine_vectors(row[2], row[0], 1.0, -skew[1]);
-    skew[2] = vector_dot(row[1], row[2]);
-    row[2] = combine_vectors(row[2], row[1], 1.0, -skew[2]);
+    // OPTIMIZATION: The unit Z axis is already orthogonal to a 2D transform. Require positive
+    //               zeros for the two shears to stay positive, and let the full arithmetic
+    //               propagate non-finite results from the first two normalizations.
+    let positive_zeros = |values: [f64; 4]| values.iter().all(|value| value.to_bits() == 0);
+    if row[2][2] == 1.0
+        && positive_zeros([row[0][2], row[1][2], row[2][0], row[2][1]])
+        && (row[0][0] + row[0][1] + row[1][0] + row[1][1]).is_finite()
+    {
+        scale[2] = 1.0;
+    } else {
+        // Compute XZ and YZ shears, orthogonalize 3rd row
+        skew[1] = vector_dot(row[0], row[2]);
+        row[2] = combine_vectors(row[2], row[0], 1.0, -skew[1]);
+        skew[2] = vector_dot(row[1], row[2]);
+        row[2] = combine_vectors(row[2], row[1], 1.0, -skew[2]);
 
-    // Next, get Z scale and normalize 3rd row.
-    scale[2] = vector_length(row[2]);
-    row[2] = row[2].map(|value| value / scale[2]);
-    skew[1] /= scale[2];
-    skew[2] /= scale[2];
+        // Next, get Z scale and normalize 3rd row.
+        scale[2] = vector_length(row[2]);
+        row[2] = row[2].map(|value| value / scale[2]);
+        skew[1] /= scale[2];
+        skew[2] /= scale[2];
+    }
 
     // At this point, the matrix (in rows) is orthonormal.
     // Check for a coordinate system flip.  If the determinant
@@ -5940,21 +5987,8 @@ fn decompose_matrix(mut matrix: Matrix4) -> Option<DecomposedMatrix> {
 }
 
 // https://drafts.csswg.org/css-transforms-2/#recomposing-to-a-3d-matrix
-fn recompose_matrix(values: DecomposedMatrix) -> Matrix4 {
-    let mut matrix = identity_matrix();
-
-    // apply perspective
-    matrix[3] = values.perspective;
-
-    // apply translation
-    for row in &mut matrix {
-        for column in 0..3 {
-            row[3] += values.translation[column] * row[column];
-        }
-    }
-
-    // apply rotation
-    let [x, y, z, w] = values.rotation;
+#[inline(always)]
+fn rotation_matrix_from_quaternion([x, y, z, w]: [f64; 4]) -> DoubleMatrix4x4 {
     // Construct a composite rotation matrix from the quaternion values
     // rotationMatrix is a identity 4x4 matrix initially
     // NB: Unlike the other matrices in the pseudo-code, rotationMatrix is indexed by row and then column. Read the
@@ -5969,27 +6003,32 @@ fn recompose_matrix(values: DecomposedMatrix) -> Matrix4 {
     rotation_matrix[2][0] = 2.0 * (x * z - y * w);
     rotation_matrix[2][1] = 2.0 * (y * z + x * w);
     rotation_matrix[2][2] = 1.0 - 2.0 * (x * x + y * y);
-    matrix = multiply_matrices(matrix, rotation_matrix);
+    DoubleMatrix4x4 {
+        elements: rotation_matrix,
+    }
+}
+
+// https://drafts.csswg.org/css-transforms-2/#recomposing-to-a-3d-matrix
+fn recompose_matrix(values: DecomposedMatrix) -> Matrix4 {
+    let mut matrix = identity_matrix();
+
+    // apply perspective
+    matrix[3] = values.perspective;
+
+    // apply translation
+    for row in &mut matrix {
+        for column in 0..3 {
+            row[3] += values.translation[column] * row[column];
+        }
+    }
+
+    // apply rotation
+    let matrix = DoubleMatrix4x4 { elements: matrix }.multiplied(rotation_matrix_from_quaternion(values.rotation));
 
     // apply skew
-    // temp is a identity 4x4 matrix initially
     // INTEROP: Like Blink, WebKit and Gecko, apply each skew independently. Clearing YZ only in the XZ
     //          branch as in the spec would apply YZ again with XY when XZ is zero.
-    let mut temp = identity_matrix();
-    if values.skew[2] != 0.0 {
-        temp[1][2] = values.skew[2];
-        matrix = multiply_matrices(matrix, temp);
-        temp[1][2] = 0.0;
-    }
-    if values.skew[1] != 0.0 {
-        temp[0][2] = values.skew[1];
-        matrix = multiply_matrices(matrix, temp);
-        temp[0][2] = 0.0;
-    }
-    if values.skew[0] != 0.0 {
-        temp[0][1] = values.skew[0];
-        matrix = multiply_matrices(matrix, temp);
-    }
+    let mut matrix = matrix.skewed_3d(values.skew).elements;
 
     // apply scale
     for index in 0..3 {
@@ -6012,8 +6051,9 @@ fn slerp_quaternions(from: [f64; 4], to: [f64; 4], delta: f64) -> [f64; 4] {
         return from;
     }
     let theta = math::acos(product);
-    let weight = math::sin(delta * theta) / (1.0 - product * product).sqrt();
-    let from_multiplier = math::cos(delta * theta) - product * weight;
+    let (sine, cosine) = trigonometry::sincos_f64(delta * theta);
+    let weight = sine / (1.0 - product * product).sqrt();
+    let from_multiplier = cosine - product * weight;
     if weight.abs() < f64::from(f32::EPSILON) {
         return from.map(|component| component * from_multiplier);
     }
@@ -6090,8 +6130,7 @@ fn transformation_to_matrix(
             return identity_matrix();
         }
         let [x, y, z] = axis.map(|component| component / axis_length);
-        let cosine = math::cos(angle);
-        let sine = math::sin(angle);
+        let (sine, cosine) = trigonometry::sincos_f64(angle);
         let one_minus_cosine = 1.0 - cosine;
         [
             [
@@ -6586,20 +6625,9 @@ fn accumulate_decomposed_matrices(
 
     // INTEROP: A quaternion has no meaningful per-component addition, so the rotations accumulate by composing them,
     //          which is what the rotations of an accumulated transform list do.
-    let rotation_matrix = |rotation: [f64; 4]| {
-        recompose_matrix(DecomposedMatrix {
-            translation: [0.0; 3],
-            scale: [1.0; 3],
-            skew: [0.0; 3],
-            rotation,
-            perspective: [0.0, 0.0, 0.0, 1.0],
-        })
-    };
-    let rotation = decompose_matrix(multiply_matrices(
-        rotation_matrix(underlying.rotation),
-        rotation_matrix(animated.rotation),
-    ))?
-    .rotation;
+    let rotation = rotation_matrix_from_quaternion(underlying.rotation)
+        .multiplied(rotation_matrix_from_quaternion(animated.rotation));
+    let rotation = decompose_matrix(rotation.elements)?.rotation;
 
     Some(DecomposedMatrix {
         translation: add(underlying.translation, animated.translation),
@@ -6621,12 +6649,12 @@ fn rotation_quaternion(axis: [f64; 3], angle: f64) -> Option<[f64; 4]> {
     if length < 1e-5 {
         return (angle == 0.0).then_some([0.0, 0.0, 0.0, 1.0]);
     }
-    let sin_half_angle = math::sin(angle / 2.0);
+    let (sin_half_angle, cos_half_angle) = trigonometry::sincos_f64(angle / 2.0);
     Some([
         axis[0] / length * sin_half_angle,
         axis[1] / length * sin_half_angle,
         axis[2] / length * sin_half_angle,
-        math::cos(angle / 2.0),
+        cos_half_angle,
     ])
 }
 
@@ -10860,6 +10888,32 @@ mod tests {
                 assert_identity_transform(result.data());
             }
         }
+    }
+
+    #[test]
+    fn affine_decomposition_uses_the_same_pivots_as_perspective() {
+        for [a, b, c, d] in [
+            [0.0, 1.0, 1.0, 0.0],
+            [0.0, 1.0, 0.0, 2.0],
+            [2.0, 1.0, 4.0, 2.0],
+            [5.0, 1.0, 3.0, 0.6],
+            [1.0, 1.0, 1.0, 1.0 + f64::EPSILON],
+        ] {
+            let matrix = [
+                [a, b, 0.0, 5.0],
+                [c, d, 0.0, 0.0],
+                [0.0, 0.0, 2.0, 0.0],
+                [0.0, 0.0, 0.0, 1.0],
+            ];
+            assert_eq!(decompose_matrix(matrix).is_some(), invert_matrix(matrix).is_some());
+        }
+        let matrix = [
+            [2.0, 0.0, 0.0, 4.0],
+            [0.0, 1.0, 0.0, 0.0],
+            [0.0, 0.0, 1.0, 0.0],
+            [0.125, 0.0, -0.5, 1.0],
+        ];
+        assert_eq!(recompose_matrix(decompose_matrix(matrix).unwrap()), matrix);
     }
 
     #[test]
