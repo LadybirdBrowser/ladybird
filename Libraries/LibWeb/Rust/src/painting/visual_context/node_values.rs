@@ -600,14 +600,17 @@ pub(crate) fn set_svg_filter_bounds(
     slot: NodeSlotId,
     bounds: Option<crate::layout::used_values::FfiCssPixelRect>,
 ) {
-    let previous = std::mem::replace(
-        &mut layout_arena.committed_side_data_mut(slot).svg_filter_bounds,
-        bounds.map(Box::new),
-    );
-    if previous.as_deref().copied() != bounds {
-        use crate::painting::record::change_ticks::RowPaintChange;
-        layout_arena.note_paint_change(slot, RowPaintChange::DRAWING);
+    if layout_arena
+        .committed_side_data(slot)
+        .svg_filter_bounds
+        .as_deref()
+        .copied()
+        == bounds
+    {
+        return;
     }
+    layout_arena.committed_side_data_mut(slot).svg_filter_bounds = bounds.map(Box::new);
+    layout_arena.note_paint_change(slot, crate::painting::record::change_ticks::RowPaintChange::DRAWING);
 }
 
 fn svg_filter_bounds(layout_arena: &impl PaintRead, slot: NodeSlotId) -> Option<CssPixelRect> {
