@@ -1,0 +1,4 @@
+Initially: (0,70)
+Without the margin before the second block: (0,70)
+With a float before the wrapper: (40,70)
+Laid out again: (40,70)

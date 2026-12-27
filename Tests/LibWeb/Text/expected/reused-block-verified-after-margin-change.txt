@@ -1,0 +1,6 @@
+Initially: 60
+After a margin of 20px: 50
+After a margin of 40px: 60
+After a margin of 10px: 50
+After a margin of -10px: 40
+After a margin of 30px: 50

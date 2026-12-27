@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<script src="include.js"></script>
+<style>
+    main {
+        display: flow-root;
+        width: 300px;
+    }
+    #first {
+        height: 20px;
+        margin-bottom: 25px;
+    }
+    #outer {
+        width: 40px;
+        height: 50px;
+    }
+    #lead {
+        height: 20px;
+    }
+    #inner {
+        float: left;
+        width: 20px;
+        height: 20px;
+    }
+    #text {
+        height: 20px;
+        margin-top: 30px;
+    }
+</style>
+<main>
+    <div id="lead"><div id="outer"></div></div>
+    <div id="wrapper">
+        <div id="first"></div>
+        <div id="second"><div id="inner"></div><div id="text"></div></div>
+    </div>
+</main>
+<script>
+    test(() => {
+        const main = document.querySelector("main");
+        const check = when => {
+            const origin = main.getBoundingClientRect();
+            const rect = inner.getBoundingClientRect();
+            println(`${when}: (${rect.x - origin.x},${rect.y - origin.y})`);
+        };
+        check("Initially");
+        first.style.marginBottom = "0px";
+        check("Without the margin before the second block");
+        // The float reaches the place where the second block starts to look for floats.
+        outer.style.float = "left";
+        check("With a float before the wrapper");
+        wrapper.style.width = "299px";
+        check("Laid out again");
+    });
+</script>

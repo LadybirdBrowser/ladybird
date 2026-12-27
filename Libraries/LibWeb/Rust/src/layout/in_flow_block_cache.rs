@@ -385,6 +385,9 @@ impl FlowMemo {
     ) -> Self {
         self.fragment_identity = fragment_identity;
         if self.holds(FlowMemoFlags::READ_BEFORE_TOP_MARGINS_SETTLED) {
+            if let Some(start) = self.float_read_start_after_margins(margins_before_box, in_open_top_margin_group) {
+                self.float_read_start_from_border_box = start;
+            }
             if in_open_top_margin_group {
                 self.flags_and_generation |= FlowMemoFlags::STORED_IN_OPEN_TOP_MARGIN_GROUP;
             } else {
@@ -467,6 +470,27 @@ impl FlowMemo {
     pub(super) fn float_read_start_from_border_box(&self) -> Option<CssPixels> {
         self.holds(FlowMemoFlags::HAS_FLOAT_READ_START)
             .then_some(self.float_read_start_from_border_box)
+    }
+
+    /// Where the contents start to read floats, relative to the border box, or further up, where the box now follows
+    /// `margins_before_box`, in an open top margin group where `in_open_top_margin_group` says so. A read before the
+    /// margins above the box are settled is further up from the box after smaller margins.
+    pub(super) fn float_read_start_after_margins(
+        &self,
+        margins_before_box: block_formatting_context::CollapsedMargins,
+        in_open_top_margin_group: bool,
+    ) -> Option<CssPixels> {
+        let start = self.float_read_start_from_border_box()?;
+        if !self.holds(FlowMemoFlags::READ_BEFORE_TOP_MARGINS_SETTLED) {
+            return Some(start);
+        }
+        // NB: The margins of an open group are not above the contents yet.
+        let above_contents = |margins, is_open| if is_open { Default::default() } else { margins };
+        let kept = above_contents(
+            self.margins_before_box(),
+            self.holds(FlowMemoFlags::STORED_IN_OPEN_TOP_MARGIN_GROUP),
+        );
+        Some(start - kept.rise_of_reads_above_box(above_contents(margins_before_box, in_open_top_margin_group)))
     }
 
     pub(super) fn margins_before_box(&self) -> block_formatting_context::CollapsedMargins {

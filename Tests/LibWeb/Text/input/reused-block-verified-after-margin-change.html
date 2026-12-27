@@ -1,0 +1,18 @@
+<!doctype html>
+<div id="main" style="display: flow-root; width: 200px; line-height: 20px">
+    <div id="first" style="height: 20px; margin-bottom: 40px"></div>
+    <div><div id="text" style="margin-top: 30px">text</div></div>
+</div>
+<script src="include.js"></script>
+<script>
+    test(() => {
+        const printTop = when =>
+            println(`${when}: ${text.getBoundingClientRect().top - main.getBoundingClientRect().top}`);
+        printTop("Initially");
+        internals.verifyReusedLayouts();
+        for (const margin of ["20px", "40px", "10px", "-10px", "30px"]) {
+            first.style.marginBottom = margin;
+            printTop(`After a margin of ${margin}`);
+        }
+    });
+</script>
