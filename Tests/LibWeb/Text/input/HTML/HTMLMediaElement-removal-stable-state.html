@@ -13,28 +13,28 @@ asyncTest(async done => {
     second.appendChild(video);
     println(`Reparented video paused synchronously: ${video.paused}`);
     await Promise.resolve();
-    println(`Reparented video paused at stable state: ${video.paused}`);
+    println(`Reparented video paused in the next microtask: ${video.paused}`);
 
     await video.play();
     first.appendChild(second);
     println(`Reparented ancestor paused synchronously: ${video.paused}`);
     await Promise.resolve();
-    println(`Reparented ancestor paused at stable state: ${video.paused}`);
+    println(`Reparented ancestor paused in the next microtask: ${video.paused}`);
 
     await video.play();
     video.remove();
     second.appendChild(video);
     await Promise.resolve();
-    println(`Removed and reinserted video paused at stable state: ${video.paused}`);
+    println(`Removed and reinserted video paused in the next microtask: ${video.paused}`);
 
     await video.play();
     const paused = new Promise(resolve => video.addEventListener("pause", resolve, { once: true }));
     video.remove();
     println(`Detached video paused synchronously: ${video.paused}`);
     await Promise.resolve();
-    println(`Detached video paused at stable state: ${video.paused}`);
+    println(`Detached video paused in the next microtask: ${video.paused}`);
     await paused;
-    println("Detached video fired pause event");
+    println(`Detached video fired pause event, paused: ${video.paused}`);
     done();
 });
 </script>

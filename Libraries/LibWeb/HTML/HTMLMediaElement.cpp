@@ -495,11 +495,6 @@ bool run_media_step(DOM::Node* node, DOM::RustFFI::MediaStep step, double argume
         return false;
     case Step::NodeDocumentIsCompletelyLoaded:
         return self.document().readiness() == DocumentReadyState::Complete;
-    case Step::AwaitStableStateAfterRemoval:
-        queue_a_microtask(&self.document(), GC::create_function(GC::Heap::the(), GC::captures(GC::Ref { self }), [](auto& self) {
-            DOM::RustFFI::rust_html_media_removing_steps_in_stable_state(self.ptr());
-        }));
-        return false;
     case Step::UpdateMediaControls:
         update_media_controls(self);
         return false;

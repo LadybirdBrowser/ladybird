@@ -1,0 +1,66 @@
+<!doctype html>
+<body></body>
+<script src="../include.js"></script>
+<script>
+    const nextTask = () => new Promise(resolve => setTimeout(resolve, 0));
+
+    function createVideo(preload) {
+        const video = document.createElement("video");
+        video.muted = true;
+        video.loop = true;
+        video.autoplay = true;
+        video.preload = preload;
+        video.src = "../../../Assets/test-webm.webm";
+        return video;
+    }
+
+    const loaded = video =>
+        new Promise(resolve => {
+            if (video.readyState === HTMLMediaElement.HAVE_ENOUGH_DATA) resolve();
+            else video.addEventListener("canplaythrough", resolve, { once: true });
+        });
+
+    function shadowTreeIn(parent) {
+        const host = document.createElement("div");
+        parent.append(host);
+        return host.attachShadow({ mode: "open" });
+    }
+
+    const parents = {
+        "a detached parent": () => document.createElement("div"),
+        "a detached shadow tree": () => shadowTreeIn(document.createElement("div")),
+        "the document": () => document.body,
+        "a shadow tree in the document": () => shadowTreeIn(document.body),
+    };
+
+    const waits = {
+        "at once": async () => {},
+        "after some microtasks": async () => {
+            for (let i = 0; i < 10; ++i) await null;
+        },
+        "in a later task": nextTask,
+    };
+
+    asyncTest(async done => {
+        for (const [parentName, createParent] of Object.entries(parents)) {
+            for (const [waitName, wait] of Object.entries(waits)) {
+                const isLaterTask = waitName === "in a later task";
+                if (isLaterTask && !createParent().isConnected) continue;
+                for (const preload of isLaterTask ? ["auto"] : ["auto", "none"]) {
+                    const video = createVideo(preload);
+                    createParent().append(video);
+                    video.remove();
+                    await wait();
+                    document.body.append(video);
+                    await loaded(video);
+                    await nextTask();
+                    println(
+                        `Out of ${parentName}, inserted ${waitName}, preload=${preload}: ${video.paused ? "paused" : "plays"}`
+                    );
+                    video.remove();
+                }
+            }
+        }
+        done();
+    });
+</script>
