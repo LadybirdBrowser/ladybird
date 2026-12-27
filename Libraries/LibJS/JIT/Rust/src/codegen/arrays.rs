@@ -7,8 +7,7 @@
 //! Lowering of the array ops that `Array.prototype.push` of one value is
 //! built from, the way its own fast path for packed arrays appends.
 
-use super::RegisterList;
-use super::slow_path_calls::slow_path_saved_registers;
+use super::slow_path_calls::slow_path_saved_registers_of;
 use super::{Codegen, Register, register_of};
 use crate::asm::Address;
 use crate::asm::Condition;
@@ -371,7 +370,7 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
     /// `CallStoreHoleyElement`: calls `RuntimeInfo::store_holey_element`,
     /// saving the registers the call clobbers.
     pub(in crate::codegen) fn emit_call_store_holey_element(&mut self, node: NodeId) {
-        let saved = slow_path_saved_registers::<M>().iter().collect::<RegisterList<_>>();
+        let saved = slow_path_saved_registers_of::<M>(self.allocation.node(node));
         self.emit_save_across_call(node, &saved);
         // NB: The inputs may be in each other's argument registers, which the saves area holds the values of.
         for (input, argument) in M::ARGUMENT_GPRS.iter().take(3).enumerate() {
@@ -385,6 +384,7 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
             }
         }
         self.masm.call_absolute(self.runtime.store_holey_element);
-        self.emit_restore_after_call(node, &saved);
+        self.emit_restore_registers(&saved, Some(self.allocation.node(node).live_gprs));
+        self.emit_restore_floats(node, None);
     }
 }
