@@ -217,8 +217,7 @@ impl Table {
         // 10. Set the surrounding agent's associated store to result.
         let initial_size = Agent::the(vm)
             .store()
-            .table_mut(self.address())
-            .grow(delta, reference)
+            .grow_table(self.address(), delta, reference)
             .ok_or_else(|| Exception::range_error("Failed to grow table"))?;
 
         Ok(u64_to_address_value(vm, initial_size, address64).to_world_value(cx))

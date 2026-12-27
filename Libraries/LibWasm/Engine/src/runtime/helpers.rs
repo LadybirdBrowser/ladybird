@@ -51,7 +51,7 @@ unsafe fn memory_grow(context: *mut ExecutionContext) -> u64 {
         let memory = MemoryAddress::from_ptr(data.cast());
         // LibGC resizes the memory's storage, and then the embedder hears that it grew.
         store_of(context).embedder_on_thread_stack(|store| {
-            let Some(previous) = store.memory_mut(memory).grow(delta) else {
+            let Some(previous) = store.grow_memory(memory, delta) else {
                 return u64::MAX;
             };
             if let Some(callback) = store.memory_grow_callback.clone() {
@@ -76,8 +76,7 @@ unsafe fn table_grow(context: *mut ExecutionContext) -> u64 {
         let store = store_of(context);
         // The data is at the table's handle.
         store
-            .table_mut(TableAddress::from_ptr(data.cast()))
-            .grow(delta, initial)
+            .grow_table(TableAddress::from_ptr(data.cast()), delta, initial)
             .unwrap_or(u64::MAX)
     }
 }

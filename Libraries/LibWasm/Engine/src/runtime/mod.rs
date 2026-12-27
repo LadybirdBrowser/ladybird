@@ -336,6 +336,11 @@ impl TableInstance {
         }
     }
 
+    /// The bytes of the elements, which are outside the heap.
+    pub(crate) fn external_memory_size(&self) -> usize {
+        self.elements.capacity() * size_of::<u64>()
+    }
+
     fn sync(&mut self) {
         self.data.elements = self.elements.as_mut_ptr();
         self.data.size = self.elements.len() as u64;
@@ -704,7 +709,22 @@ impl Store {
                 MemoryInstance::new(ty, &self.heap)?
             }
         };
-        Some(entity::allocate(&self.heap, memory))
+        let size = memory.size();
+        let address = entity::allocate(&self.heap, memory);
+        self.heap.did_allocate_external_memory_without_collecting(size);
+        Some(address)
+    }
+
+    /// Grows the memory by `delta` pages, returning the previous size in pages.
+    pub fn grow_memory(&mut self, address: MemoryAddress, delta: u64) -> Option<u64> {
+        let memory = self.memory_mut(address);
+        let previous = memory.grow(delta)?;
+        // NB: See entity_external_memory_size() for shared memories.
+        if memory.shared().is_none() {
+            self.heap
+                .did_allocate_external_memory_without_collecting((delta * memory::PAGE_SIZE) as usize);
+        }
+        Some(previous)
     }
 
     /// A memory of this store over a shared memory, which another agent of the process may have made.
@@ -741,7 +761,22 @@ impl Store {
             return None;
         }
         let trace = gc::trace_of(ValType::Ref(ty.element), &self.types);
-        Some(entity::allocate(&self.heap, TableInstance::new(ty, initial, trace)))
+        let table = TableInstance::new(ty, initial, trace);
+        let size = table.external_memory_size();
+        // NB: Only the cell keeps what the elements refer to alive, so nothing may collect before the table is in it.
+        let address = entity::allocate(&self.heap, table);
+        self.heap.did_allocate_external_memory_without_collecting(size);
+        Some(address)
+    }
+
+    /// Grows the table by `delta` elements, returning the previous size.
+    pub fn grow_table(&mut self, address: TableAddress, delta: u64, initial: u64) -> Option<u64> {
+        let table = self.table_mut(address);
+        let previous_size = table.external_memory_size();
+        let previous = table.grow(delta, initial)?;
+        let growth = table.external_memory_size() - previous_size;
+        self.heap.did_allocate_external_memory_without_collecting(growth);
+        Some(previous)
     }
 
     pub fn allocate_global(&mut self, ty: GlobalType, value: Value) -> GlobalAddress {

@@ -70,7 +70,8 @@ fn type_info(cell_type: CellType) -> (&'static CellTypeInfo, &'static str) {
             CellType::Entity(kind) => (
                 entity::entity_visit_edges,
                 entity::entity_destroy,
-                None,
+                matches!(kind, entity::ENTITY_MEMORY | entity::ENTITY_TABLE)
+                    .then_some(entity::entity_external_memory_size as ExternalMemorySize),
                 entity::ENTITY_NAMES[kind],
             ),
         };

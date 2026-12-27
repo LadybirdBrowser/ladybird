@@ -178,6 +178,14 @@ impl Heap {
         }
     }
 
+    /// Like did_allocate_external_memory(), but leaves the collection to the next allocation.
+    pub fn did_allocate_external_memory_without_collecting(&self, _size: usize) {
+        #[cfg(feature = "libgc")]
+        if let Self::Gc(heap) = self {
+            libgc_api::capi::gc_heap_did_allocate_external_memory_without_collecting(heap.heap(), _size);
+        }
+    }
+
     /// Stop collecting garbage until the matching undefer_gc(), for code that keeps references where the collector
     /// does not look.
     pub fn defer_gc(&self) {
