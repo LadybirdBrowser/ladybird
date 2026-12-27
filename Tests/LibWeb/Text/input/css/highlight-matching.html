@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<style id="rules"></style>
+<div id="probe" class="a">Text</div>
+<script>
+    test(() => {
+        const rules = document.getElementById("rules");
+        const probe = document.getElementById("probe");
+        for (const pseudo of ["::selection", "::highlight(example)", "::before"]) {
+            for (const suffix of [
+                "",
+                ":is()",
+                ":not(:is())",
+                ":not(:where())",
+                ":not(:is(.a))",
+                ":is(:not(:is()))",
+                ":not(:not(:is()))",
+                ":not(:where(#probe)):not(:is())",
+                ":is(:not(:is()) + :not(:is()))",
+            ]) {
+                const selector = "#probe" + pseudo + suffix;
+                rules.textContent = selector + " { color: rgb(2, 4, 6); }";
+                const matches = getComputedStyle(probe, pseudo).color === "rgb(2, 4, 6)";
+                println(`${selector}: ${rules.sheet.cssRules.length} rule, matched ${matches}`);
+            }
+        }
+    });
+</script>

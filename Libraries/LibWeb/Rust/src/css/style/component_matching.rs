@@ -98,8 +98,32 @@ impl<S: SelectorSubject> SelectorEvaluator<S> {
                         }
                     }
                 }
-                // FIXME: The pseudo-classes written after a pseudo-element no element backs, which describe the
-                //        pseudo-element itself, but for the search text filters, which pick the entry.
+                // NB: The parser restricts these suffixes to logical combinations of empty lists,
+                //     so their result is independent of the originating element.
+                CompoundTarget::Transparent
+                    if !target.simple_selectors.after_first().is_empty()
+                        && selector
+                            .target_pseudo_element()
+                            .is_some_and(|kind| kind.only_allows_logical_pseudo_classes()) =>
+                {
+                    // https://drafts.csswg.org/selectors-4/#pseudo-element-states
+                    // NB: The shadow host's restrictions apply to the originating element, not to
+                    //     the logical pseudo-classes on the pseudo-element.
+                    let scope_shadow_root = self.bindings.scope_shadow_root.take();
+                    let matches = target
+                        .simple_selectors
+                        .after_first()
+                        .iter()
+                        .map(|simple| self.matches_simple_component(&simple, node, context))
+                        .find(|answer| !matches!(answer, Ok(true)))
+                        .unwrap_or(Ok(true));
+                    self.bindings.scope_shadow_root = scope_shadow_root;
+                    if !matches? {
+                        return Ok(false);
+                    }
+                }
+                // FIXME: Match other states of pseudo-elements without a backing element.
+                //        Search text filters have already selected the rule index entry.
                 _ if target
                     .simple_selectors
                     .after_first()
