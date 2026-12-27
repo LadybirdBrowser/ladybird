@@ -202,19 +202,6 @@ Variant<Empty, u64, HeaderList::ExtractLengthFailure> HeaderList::extract_length
     VERIFY_NOT_REACHED();
 }
 
-// https://wicg.github.io/background-fetch/#extract-content-range-values
-Variant<HeaderList::ContentRangeValues, HeaderList::ExtractContentRangeFailure> HeaderList::extract_content_range_values() const
-{
-    auto values = FFI::http_header_list_extract_content_range_values(lend_to_ffi(m_headers).span());
-    if (!values.is_valid)
-        return ExtractContentRangeFailure {};
-    return ContentRangeValues {
-        .first_byte_pos = values.first_byte_pos,
-        .last_byte_pos = values.last_byte_pos,
-        .complete_length = values.has_complete_length ? Optional<u64> { values.complete_length } : Optional<u64> {},
-    };
-}
-
 // Non-standard
 Vector<ByteString> HeaderList::unique_names() const
 {

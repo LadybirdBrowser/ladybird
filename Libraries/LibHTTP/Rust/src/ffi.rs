@@ -83,15 +83,6 @@ pub struct FfiRangeHeaderValue {
 }
 
 #[repr(C)]
-pub struct FfiContentRangeValues {
-    pub is_valid: bool,
-    pub first_byte_pos: u64,
-    pub last_byte_pos: u64,
-    pub has_complete_length: bool,
-    pub complete_length: u64,
-}
-
-#[repr(C)]
 pub struct FfiExtractedLength {
     pub extraction: FfiExtraction,
     pub length: u64,
@@ -287,23 +278,6 @@ pub extern "C" fn http_header_list_extract_length(headers: Span<'_, FfiHeader<'_
             ExtractedLength::Failure => (FfiExtraction::Failure, 0),
         };
         FfiExtractedLength { extraction, length }
-    })
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn http_header_list_extract_content_range_values(
-    headers: Span<'_, FfiHeader<'_>>,
-) -> FfiContentRangeValues {
-    abort_on_panic(|| {
-        let values = headers.as_slice().extract_content_range_values();
-        let complete_length = values.and_then(|values| values.complete_length);
-        FfiContentRangeValues {
-            is_valid: values.is_some(),
-            first_byte_pos: values.map_or(0, |values| values.first_byte_pos),
-            last_byte_pos: values.map_or(0, |values| values.last_byte_pos),
-            has_complete_length: complete_length.is_some(),
-            complete_length: complete_length.unwrap_or(0),
-        }
     })
 }
 
