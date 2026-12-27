@@ -69,9 +69,9 @@ pub struct DocumentHost {
     rows: RefCell<Option<Rc<RowSnapshot>>>,
     /// The reactions of the style update the host took last, which it reads until it ends the transaction.
     style_update: RefCell<Option<StyleJobAnswer>>,
-    /// The first sample of the transitions a step the host read from the style update starts, by element, which
-    /// the sample the host takes next reads.
-    fresh_transition_sample: Cell<Option<(u32, crate::css::transition::FreshTransitionSample)>>,
+    /// The step the host last read from the style update, by element, with the first sample of the transitions it
+    /// starts, which the sample the host takes next reads.
+    fresh_transition_sample: Cell<Option<(u32, std::sync::Arc<crate::css::transition::DecidedMove>)>>,
     /// The absolute rects the host's reads of the rows computed, kept for as long as the geometry they were computed
     /// from stays.
     page_rects: RefCell<PageRectMemo>,
@@ -1726,16 +1726,16 @@ impl DocumentHost {
         hand_over: impl FnOnce(&[crate::css::transition::FfiTransitionAction]),
     ) -> bool {
         let transaction = self.style_update.borrow();
-        let step = transaction
+        let decided = transaction
             .as_ref()
             .and_then(|answer| answer.decided_transition_step(node))
-            .and_then(|step| Some((step, step.answer(decision, existing)?)));
+            .and_then(|step| step.answer(decision, existing));
         self.fresh_transition_sample
-            .set(step.and_then(|(step, _)| Some((node, step.take_fresh_sample()?))));
-        let Some((_, actions)) = step else {
+            .set(decided.map(|decided| (node, decided.clone())));
+        let Some(decided) = decided else {
             return false;
         };
-        hand_over(actions);
+        hand_over(decided.actions());
         true
     }
 
@@ -1746,11 +1746,11 @@ impl DocumentHost {
         input: &crate::css::style_compute::AnimationSampleInput,
         host: &mut dyn crate::css::style_compute::AnimationSampleHost,
     ) -> Option<crate::css::style_compute::HostAnimationSampleResult> {
-        let (node, sample) = self.fresh_transition_sample.take()?;
+        let (node, decided) = self.fresh_transition_sample.take()?;
         if node != input.style_node || input.pseudo_kind != crate::css::cascaded_properties::NO_PSEUDO_ELEMENT {
             return None;
         }
-        let (result, timings) = sample.answer(input, host)?;
+        let (result, timings) = decided.fresh_sample()?.answer(input, host)?;
         self.queue_change(ArenaChange::Engine(
             crate::css::style::engine_calls::EngineWrite::AnimationEffectTimings {
                 node: crate::css::style::tree::StyleNodeID::from_raw(node)?,
