@@ -583,34 +583,15 @@ impl Utf16String {
         result
     }
 
-    /// Creates a string of `length` ASCII code units from its pieces, which come in order from the last one to the first,
-    /// copying each piece into the string's storage directly. Returns None once a piece is not ASCII, and for lengths
-    /// that AK stores without an allocation.
-    pub fn from_ascii_pieces_in_reverse<'a>(
-        length: usize,
-        pieces: impl IntoIterator<Item = Utf16StringUnits<'a>>,
-    ) -> Option<Self> {
-        if length < size_of::<usize>() {
-            return None;
-        }
-        let result = Self::create_uninitialized(length, StorageKind::one_byte(true));
-        let storage = result.long_storage();
-        let mut start = length;
-        for piece in pieces {
-            let Utf16StringUnits::Ascii(units) = piece else {
-                return None;
-            };
-            start = start
-                .checked_sub(units.len())
-                .expect("the pieces add up to the length of the string");
-            // SAFETY: The allocation has space for `length` bytes, and the piece fits in front of those written so far.
-            unsafe { std::ptr::copy_nonoverlapping(units.as_ptr(), storage.add(start), units.len()) };
-        }
-        assert_eq!(start, 0, "the pieces add up to the length of the string");
-        // SAFETY: Every byte of the allocation is written.
-        let bytes = unsafe { crate::slice_from_raw_parts(storage.cast_const(), length) };
-        assert!(bytes.is_ascii(), "the ASCII pieces are ASCII");
-        Some(result)
+    /// Starts a string of `length` ASCII code units, whose pieces the writer takes in order from the last one to the
+    /// first and copies into the string's storage directly. Returns None for lengths that AK stores without an
+    /// allocation.
+    pub fn write_ascii_in_reverse(length: usize) -> Option<ReverseAsciiWriter> {
+        (length >= size_of::<usize>()).then(|| ReverseAsciiWriter {
+            string: Self::create_uninitialized(length, StorageKind::one_byte(true)),
+            length,
+            start: length,
+        })
     }
 
     /// Creates a string in AK's native representation from `pieces` one after the other, choosing canonical one-byte
@@ -1276,6 +1257,38 @@ pub const fn utf16_short_string_raw(string: &str) -> Option<usize> {
         index += 1;
     }
     Some(raw)
+}
+
+/// Writes a string of ASCII code units from its end to its start (see `Utf16String::write_ascii_in_reverse()`).
+pub struct ReverseAsciiWriter {
+    string: Utf16String,
+    length: usize,
+    /// How many code units are still to be written, all in front of those that are.
+    start: usize,
+}
+
+impl ReverseAsciiWriter {
+    /// Puts `units` in front of what is written so far.
+    #[inline]
+    pub fn prepend(&mut self, units: &[u8]) {
+        self.start = self
+            .start
+            .checked_sub(units.len())
+            .expect("the pieces add up to the length of the string");
+        // SAFETY: The allocation has space for `length` bytes, and the units fit in front of those written so far.
+        unsafe {
+            let place = self.string.long_storage().add(self.start);
+            std::ptr::copy_nonoverlapping(units.as_ptr(), place, units.len());
+        }
+    }
+
+    pub fn finish(self) -> Utf16String {
+        assert_eq!(self.start, 0, "the pieces add up to the length of the string");
+        // SAFETY: Every byte of the allocation is written.
+        let bytes = unsafe { crate::slice_from_raw_parts(self.string.long_storage().cast_const(), self.length) };
+        assert!(bytes.is_ascii(), "the ASCII pieces are ASCII");
+        self.string
+    }
 }
 
 impl PartialEq for Utf16String {
