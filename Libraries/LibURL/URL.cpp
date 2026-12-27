@@ -307,15 +307,6 @@ void URL::set_blob_url_entry(Optional<BlobURLEntry> entry)
     m_blob_url_entry = adopt_ref(*new BlobURLEntryStorage(entry.release_value()));
 }
 
-// https://url.spec.whatwg.org/#cannot-have-a-username-password-port
-bool URL::cannot_have_a_username_or_password_or_port() const
-{
-    // A URL cannot have a username/password/port if its host is null or the empty string, or its scheme is "file".
-    return m_components.host_kind == FFI::HostKind::Null
-        || m_components.host_start == m_components.host_end
-        || m_components.scheme_type == FFI::SchemeType::File;
-}
-
 // https://url.spec.whatwg.org/#default-port
 Optional<u16> default_port_for_scheme(StringView scheme)
 {
