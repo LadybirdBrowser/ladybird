@@ -1,0 +1,10 @@
+Ladybird asks for the first frame without premultiplication when
+WebGL needs the original colors. Blink passes the destination alpha
+type to ImageExtractor in TexImageHelperHTMLImageElement(). WebKit
+decodes from the image data in nativeImageForTexImageSource() when
+the image has alpha and the upload wants unpremultiplied colors.
+Gecko allows nonpremultiplied pixels in FromDomElem() with the
+SFE_ALLOW_NON_PREMULT flag.
+
+Chrome 159, Firefox 162 and WebKit 26.5 kept the transparent colors
+of both the small and the large PNG in the supplied texture reads.
