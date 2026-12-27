@@ -1,0 +1,6 @@
+random(1, 2): 1 before, 1 after
+random(1, 2) random(1, 2): 2 before, 2 after
+random(1, 2) random(1, 2) 1: 2 before, 2 after
+calc(3 * random(1, 2)): 1 before, 1 after
+calc(3 * random(1, 2)) calc(3 * random(1, 2)): 2 before, 2 after
+calc(3 * random(1, 2)) calc(3 * random(1, 2)) 1: 2 before, 2 after

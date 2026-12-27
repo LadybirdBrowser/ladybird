@@ -1,0 +1,16 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const count = text => (text.match(/random\(/g) || []).length;
+        for (const component of ["random(1, 2)", "calc(3 * random(1, 2))"]) {
+            for (const value of [component, component + " " + component, component + " " + component + " 1"]) {
+                const source = document.createElement("div").style;
+                source.scale = value;
+                const copy = document.createElement("div").style;
+                copy.scale = source.scale;
+                println(`${value}: ${count(source.scale)} before, ${count(copy.scale)} after`);
+            }
+        }
+    });
+</script>
