@@ -69,6 +69,12 @@ declare function NewArrayWithLength(length: number): Array<any>;
 declare function CopyPackedArray(array: Array<any>): Array<any>;
 
 /**
+ * Closes the builtin iterator of the values of the given array-like after the given number of steps, and throws the
+ * given error.
+ */
+declare function CloseArrayIteratorAndThrow(arrayLike: object, steps: number, error: any): never;
+
+/**
  * Creates an AsyncFromSyncIterator object.
  */
 declare function CreateAsyncFromSyncIterator(iterator: object, nextMethod: any, done: boolean): object;

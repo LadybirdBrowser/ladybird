@@ -27,4 +27,5 @@ pub enum AbstractOperationKind {
     TypedArraySpeciesCreate = 6,
     ValidateTypedArray = 7,
     CopyPackedArray = 8,
+    CloseArrayIteratorAndThrow = 9,
 }

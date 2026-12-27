@@ -18,8 +18,8 @@ use crate::runtime::abstract_operations::{
 };
 use crate::runtime::array::Array;
 use crate::runtime::array_iterator::{
-    ArrayIterator, iterated_array_like_element, iterated_array_like_length, makes_builtin_array_iterator,
-    packed_array_iteration_is_unobservable,
+    builtin_array_iterator_after_steps, iterated_array_like_element, iterated_array_like_length,
+    makes_builtin_array_iterator, packed_array_iteration_is_unobservable,
 };
 use crate::runtime::common_property_names::NAMES;
 use crate::runtime::completion::{Must, ThrowCompletionOr};
@@ -28,16 +28,15 @@ use crate::runtime::error_types::ErrorType;
 use crate::runtime::function_object::FunctionObject;
 use crate::runtime::intrinsics::Intrinsics;
 use crate::runtime::iterator::{
-    IteratorRecordImpl, get_iterator_from_method_impl, iterator_close, iterator_step_value, try_or_close_iterator,
+    get_iterator_from_method_impl, iterator_close, iterator_step_value, try_or_close_iterator,
 };
 use crate::runtime::map::Map;
 use crate::runtime::map_iterator::map_iteration_is_unobservable;
 use crate::runtime::native_function::{NativeFunction, define_native_function_class, raw_native};
-use crate::runtime::object::{PropertyKind, ShouldThrowExceptions};
+use crate::runtime::object::ShouldThrowExceptions;
 use crate::runtime::property_attributes::{Attribute, DEFAULT_ATTRIBUTES, PropertyAttributes};
 use crate::runtime::property_key::PropertyKey;
 use crate::runtime::realm::Realm;
-use crate::runtime::realm_watchpoints;
 use crate::runtime::regexp_constructor::is_raw_native_function_running;
 use crate::runtime::set::Set;
 use crate::runtime::set_iterator::set_iteration_is_unobservable;
@@ -301,37 +300,39 @@ impl ArrayConstructor {
             {
                 let array_like = items.as_object();
 
-                // NB: The iterator as it is after `steps` steps. GetIteratorFromMethod reads the next method before
-                //     anything reads from items, so this is the builtin method that array iterators had then, also if
-                //     a getter of items or mapfn has replaced it since.
-                let iterator_after = |steps: u64| {
-                    let iterator = ArrayIterator::create(vm, realm, items, PropertyKind::Value);
-                    iterator.index.set(steps);
-                    let next_method = Value::from_object(realm_watchpoints::array_iterator_builtin_next(realm));
-                    IteratorRecordImpl::new(Some(iterator.upcast()), next_method, false)
-                };
+                // OPTIMIZATION: The loop that calls mapfn is written in JavaScript, where the calls need no native
+                //               frames.
+                if let Some(mapfn) = mapfn {
+                    call_function_object(
+                        vm,
+                        realm
+                            .intrinsics()
+                            .map_array_iterator_values_abstract_operation_function(vm)
+                            .upcast(),
+                        Value::UNDEFINED,
+                        &[
+                            Value::from_object(array),
+                            items,
+                            Value::from_bool(array_like.is_typed_array()),
+                            Value::from_object(mapfn),
+                            this_arg,
+                        ],
+                    )?;
+                    return Ok(Value::from_object(array));
+                }
 
                 while k < u64::from(u32::MAX) {
                     if k >= iterated_array_like_length(vm, &array_like)? {
                         // NB: The array has the k elements that were appended to it, so its length is k.
                         return Ok(Value::from_object(array));
                     }
-                    let mut value = iterated_array_like_element(vm, &array_like, k)?;
-                    if let Some(mapfn) = mapfn {
-                        value = match call_function_object(vm, mapfn, this_arg, &[value, Value::from_f64(k as f64)]) {
-                            Ok(mapped_value) => mapped_value,
-                            Err(throw) => {
-                                return iterator_close(vm, &iterator_after(k + 1), throw.into())
-                                    .into_throw_completion_or();
-                            }
-                        };
-                    }
+                    let value = iterated_array_like_element(vm, &array_like, k)?;
                     array.indexed_append(value, DEFAULT_ATTRIBUTES);
                     k += 1;
                 }
 
                 // NB: The steps below take over.
-                iterator_after(k)
+                builtin_array_iterator_after_steps(vm, realm, items, k)
             } else {
                 get_iterator_from_method_impl(vm, items, using_iterator)?
             };
