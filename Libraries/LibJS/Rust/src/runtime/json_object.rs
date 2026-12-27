@@ -706,7 +706,7 @@ fn append_json_property_prefix_with_gap(
 }
 
 /// Appends primitives that can be serialized without running code. For compact output, also try
-/// one level of nested arrays while the caller is still reading the outer packed elements.
+/// one level of short nested arrays.
 #[inline(always)]
 fn append_json_array_element(
     builder: &mut StringifyBuilder,
@@ -729,33 +729,115 @@ fn append_json_array_element(
         return false;
     }
 
-    // SAFETY: Only primitive elements are appended, which cannot run code or modify the array.
-    unsafe {
-        object.with_indexed_packed_elements_from(0, |elements| {
-            let mark = builder.len();
-            let (remaining, is_first) = match elements.split_first() {
-                Some((first, _)) if first.is_object() => return false,
-                Some((first, rest)) if first.is_int32() => {
-                    // OPTIMIZATION: Include the opening bracket in the first integer's digits.
-                    append_json_integer::<b'['>(builder, first.as_i32());
-                    (rest, false)
-                }
-                _ => {
-                    builder.append_ascii("[");
-                    (elements, true)
-                }
-            };
-            // NB: Passing no stack limits this attempt to primitives. On failure the caller
-            //     will serialize the array normally, after releasing its borrow of the outer elements.
-            let (_, next_value) = append_json_array_elements(builder, remaining, is_first, None, None);
-            if next_value.is_some() {
-                builder.truncate(mark);
-                return false;
-            }
-            builder.append_ascii("]");
-            true
-        })
+    append_json_nested_array(builder, &object)
+}
+
+/// Try short nested arrays of primitives, such as coordinates, with no recursive calls
+/// to the full serializer. An object or any other unsupported value cancels the attempt.
+#[inline(never)]
+fn append_json_nested_array(builder: &mut StringifyBuilder, object: &Object) -> bool {
+    let mut elements = [Value::EMPTY; 16];
+    let length = object.indexed_packed_elements_span_size() as usize;
+    if length > elements.len() {
+        return false;
     }
+    object.copy_indexed_packed_elements(&mut elements[..length]);
+    let elements = &elements[..length];
+    let mark = builder.len();
+    let (remaining, is_first) = match elements.split_first() {
+        Some((first, _)) if first.is_object() => return false,
+        Some((first, rest)) if first.is_int32() => {
+            // OPTIMIZATION: Include the opening bracket in the first integer's digits.
+            append_json_integer::<b'['>(builder, first.as_i32());
+            (rest, false)
+        }
+        _ => {
+            builder.append_ascii("[");
+            (elements, true)
+        }
+    };
+    let (_, next_value) = append_json_array_elements(builder, remaining, is_first, None, None);
+    if next_value.is_some() {
+        builder.truncate(mark);
+        return false;
+    }
+    builder.append_ascii("]");
+    true
+}
+
+const JSON_ARRAY_CHUNK_SIZE: usize = 128;
+
+/// Write consecutive integers with their commas in one buffer for a compact array.
+#[inline(never)]
+fn append_json_integer_run(builder: &mut StringifyBuilder, elements: &[Value], is_first: bool) -> usize {
+    // NB: Each i32 needs at most a comma, a minus sign, and ten digits. Start with commas
+    //     and skip one byte between numbers instead of writing each separator separately.
+    let mut buffer = [b','; JSON_ARRAY_CHUNK_SIZE * 12];
+    let mut position = 0;
+    let mut count = 0;
+    for &value in elements {
+        if !value.is_int32() {
+            break;
+        }
+        let number = value.as_i32();
+        if (0..10).contains(&number) {
+            buffer[position + 1] = b'0' + number as u8;
+            position += 2;
+        } else {
+            let digits = DecimalDigits::new_signed(i64::from(number));
+            let digits = digits.as_bytes();
+            position += 1;
+            buffer[position..position + digits.len()].copy_from_slice(digits);
+            position += digits.len();
+        }
+        count += 1;
+    }
+    // NB: The caller checked the first element is an integer.
+    let text = &buffer[usize::from(is_first)..position];
+    if builder.can_append(text.len()) {
+        builder.text.append_ascii_bytes(text);
+    }
+    count
+}
+
+/// Copy a run of packed elements in bounded chunks to amortize the bounds checks.
+/// Stop at the first element that needs the full serializer. Anything copied after it is
+/// discarded before calling code that might change the array or run the garbage collector.
+#[inline(never)]
+fn append_json_array_run(
+    builder: &mut StringifyBuilder,
+    array: &Object,
+    start: u32,
+    end: u32,
+    gap: Option<(&Utf16String, usize)>,
+    stack: &StringifyObjectStack<'_>,
+) -> (usize, Option<Value>) {
+    let mut index = start;
+    let mut chunk = [Value::EMPTY; JSON_ARRAY_CHUNK_SIZE];
+    while index < end {
+        let count = ((end - index) as usize).min(chunk.len());
+        array.copy_indexed_packed_elements_from(index, &mut chunk[..count]);
+        let mut elements = &chunk[..count];
+        // OPTIMIZATION: Collect a run of integers when it can amortize the temporary buffer.
+        if count >= 8 && gap.is_none() && chunk[0].is_int32() {
+            let written = append_json_integer_run(builder, &chunk[..count], index == 0);
+            index += written as u32;
+            if written == count {
+                continue;
+            }
+            elements = &chunk[written..count];
+        }
+        let (visited, next) = if let Some(gap) = gap {
+            append_json_array_elements(builder, elements, index == 0, Some(gap), None)
+        } else {
+            append_json_array_elements(builder, elements, index == 0, None, Some(stack))
+        };
+        index += visited as u32;
+        if next.is_some() {
+            return ((index - start) as usize, next);
+        }
+    }
+    ((index - start) as usize, None)
 }
 
 /// Appends elements up to the first one that needs the full serializer, including the separator before
@@ -2180,29 +2262,26 @@ impl JSONObject {
             while index < length && array.is_simple_packed_array() {
                 let builder = &mut state.builder;
                 let is_first = index == 0;
-                let indent_depth = state.indent_depth;
-                // SAFETY: Appending primitives and nested arrays of primitives writes no array.
-                let (visited, next_value) = unsafe {
-                    array.with_indexed_packed_elements_from(index as u32, |elements| {
-                        let elements = &elements[..elements.len().min((length - index) as usize)];
-                        // OPTIMIZATION: Whether there is a gap is the same for all elements, so each case has its own
-                        //               loop.
-                        if state.has_gap {
-                            append_json_array_elements(
-                                builder,
-                                elements,
-                                is_first,
-                                Some((&state.gap, indent_depth)),
-                                None,
-                            )
-                        } else {
-                            append_json_array_elements(builder, elements, is_first, None, Some(&state.object_stack))
-                        }
-                    })
+                let end = array.indexed_packed_elements_span_size().min(length as u32);
+                if index >= u64::from(end) {
+                    break;
+                }
+                let first = array
+                    .indexed_get(index as u32)
+                    .expect("a packed array has its elements")
+                    .value;
+                let gap = state.has_gap.then_some((&state.gap, state.indent_depth));
+                // OPTIMIZATION: An object usually needs the full serializer. Only read this element
+                //               in that case, as a call to toJSON may change all the others.
+                let (visited, next_value) = if first.is_object() {
+                    let stack = (!state.has_gap).then_some(&state.object_stack);
+                    append_json_array_elements(builder, core::slice::from_ref(&first), is_first, gap, stack)
+                } else {
+                    append_json_array_run(builder, &array, index as u32, end, gap, &state.object_stack)
                 };
                 index += visited as u64;
                 let Some(value) = next_value else {
-                    break;
+                    continue;
                 };
                 Self::check_text_length(vm, state)?;
                 if value.is_object() && state.property_list.is_none() && is_fast_plain_json_object(value.as_object()) {

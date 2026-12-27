@@ -167,6 +167,32 @@ describe("correct behavior", () => {
         expect(() => JSON.stringify(array)).toThrowWithMessage(TypeError, "Cannot stringify circular object");
     });
 
+    test("re-reads packed array elements after toJSON changes later values", () => {
+        for (const index of [1, 126, 127, 128, 255, 256]) {
+            const array = Array.from({ length: 300 }, (_, i) => (i % 2 ? -2147483648 : i));
+            const expected = array.slice();
+            array[index] = {
+                toJSON(key) {
+                    expect(key).toBe(String(index));
+                    array[index + 1] = "changed";
+                    array[299] = 2147483647;
+                    array.push("outside the original length");
+                    gc();
+                    return 42;
+                },
+            };
+            array[index + 1] = {
+                toJSON() {
+                    throw new Error("stale element");
+                },
+            };
+            expected[index] = 42;
+            expected[index + 1] = '"changed"';
+            expected[299] = 2147483647;
+            expect(JSON.stringify(array)).toBe("[" + expected.join(",") + "]");
+        }
+    });
+
     test("observes packed array mutations during serialization", () => {
         let array = [
             {
