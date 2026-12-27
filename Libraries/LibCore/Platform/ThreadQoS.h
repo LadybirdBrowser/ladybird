@@ -17,8 +17,8 @@
 
 namespace Core::Platform {
 
-// On macOS these are the QoS classes the scheduler uses to choose cores and clock speeds. Other platforms accept and
-// ignore them.
+// What a thread is for, which decides how soon it gets a core and how fast that core runs. AK/Rust/src/thread_qos.rs
+// mirrors this, and says what each platform makes of it. Linux ignores it for now.
 enum class ThreadQoS : u8 {
     UserInteractive,
     UserInitiated,
@@ -27,19 +27,13 @@ enum class ThreadQoS : u8 {
     Background,
 };
 
-#if defined(AK_OS_MACOS)
-
-// relative_priority is 0 or negative, down to QOS_MIN_RELATIVE_PRIORITY.
+// relative_priority is 0 or negative, down to -15, and places the thread below others of its class.
 // Calling pthread_setschedparam() on the same thread resets its QoS class.
 CORE_API ErrorOr<void> set_current_thread_qos(ThreadQoS, int relative_priority = 0);
 
-// Applied at pthread_create() time, so it needs no extra syscall and works inside the helper process sandboxes.
+#if defined(AK_OS_MACOS)
+// Applied at pthread_create() time, so the thread already waits for its first core at its own class.
 CORE_API ErrorOr<void> apply_thread_qos_to_pthread_attributes(pthread_attr_t&, ThreadQoS, int relative_priority = 0);
-
-#else
-
-inline ErrorOr<void> set_current_thread_qos(ThreadQoS, int = 0) { return {}; }
-
 #endif
 
 }
