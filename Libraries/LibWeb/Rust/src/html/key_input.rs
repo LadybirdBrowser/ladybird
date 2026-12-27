@@ -1987,7 +1987,7 @@ impl<'a, 'b> KeyInput<'a, 'b> {
             .mouse_selection_scope(self.main_thread)
             .filter(|scope| scope.is_connected())
         else {
-            return EventResult::Handled;
+            return EventResult::Accepted;
         };
         let collapse = !command.extend_selection;
         use InputEventsTargetMovement as Movement;
@@ -2514,6 +2514,9 @@ impl<'a, 'b> KeyInput<'a, 'b> {
         }
 
         if let Some(native_command_document) = native_command_document {
+            // NB: A binding that finds no text to edit, or that has no command that we support, leaves the key to the
+            //     browser, which may have a shortcut for it.
+            let mut binding_result = EventResult::Accepted;
             for command in editing_commands {
                 if !self.state.is_active_and_fully_active(native_command_document) {
                     return EventResult::Dropped;
@@ -2528,12 +2531,14 @@ impl<'a, 'b> KeyInput<'a, 'b> {
                     state,
                 };
                 let result = command_input.handle_text_editing_command(*command);
-                if result != EventResult::Handled && result != EventResult::Accepted {
-                    return result;
+                match result {
+                    EventResult::Handled => binding_result = result,
+                    EventResult::Accepted => {}
+                    _ => return result,
                 }
                 self.refresh_state();
             }
-            return EventResult::Handled;
+            return binding_result;
         }
 
         // The compositor already performed this key's default action. Do not scroll twice, or insert text if focus has

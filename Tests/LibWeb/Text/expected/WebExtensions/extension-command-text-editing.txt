@@ -1,0 +1,15 @@
+shortcuts assigned: true
+first command with the text field focused: other key
+text: "one"
+command on a key without an editing command: same key
+caret after a key without a command: 3
+command with a checkbox focused: same key
+command without a focused text field: same key
+DeleteToEndOfParagraph with the caret in first and the focus elsewhere: same key
+MoveBackward with the caret in first and the focus elsewhere: same key
+text: "one two", caret: 3
+DeleteToEndOfParagraph with the caret in island and the focus elsewhere: same key
+MoveBackward with the caret in island and the focus elsewhere: same key
+text: "five", caret: 3
+first command with the caret inside: other key
+text: "fo"

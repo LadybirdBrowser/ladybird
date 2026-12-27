@@ -1,0 +1,10 @@
+{
+    "manifest_version": 3,
+    "name": "Commands on keys that edit text",
+    "version": "1",
+    "commands": {
+        "same key": { "description": "On the key that edits text" },
+        "other key": { "description": "On a key that edits no text" }
+    },
+    "web_accessible_resources": [{ "resources": ["page.html"], "matches": ["<all_urls>"] }]
+}

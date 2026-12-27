@@ -80,10 +80,9 @@ KeyEvent key_event_from(KeyInput const& input)
         .physical_key = input.physical_key,
         .unmodified_key = input.unmodified_key,
     };
-    if (input.editing_command) {
+    event.native_editing_binding_resolved = input.has_editing_binding;
+    if (input.editing_command)
         event.editing_commands.append(*input.editing_command);
-        event.native_editing_binding_resolved = true;
-    }
     return event;
 }
 
