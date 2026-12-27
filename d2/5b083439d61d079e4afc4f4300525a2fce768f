@@ -1,0 +1,16 @@
+Ladybird leaves fullscreen when a page opens a JavaScript dialog, a
+permission or passkey prompt, a sign-in dialog, a file picker, the
+question about an external application, or a popup window. It stays in
+fullscreen for the pickers of colors and dates, a select’s options, and
+the Paste button.
+
+By running them: Chrome 161 leaves fullscreen for the same questions,
+and also stays in it for colors, dates and selects. It leaves for a
+clipboard read as well, which is a permission prompt there. Safari
+26.6.2 leaves for the JavaScript dialogs, geolocation, notifications,
+the file picker, and popup windows, but not for passkeys. WebKit calls
+exitFullscreenImmediately() for the dialogs, in its WebPageProxy’s
+runJavaScriptAlert(), runJavaScriptConfirm(), and runJavaScriptPrompt().
+Firefox 162 leaves for geolocation, notifications, the camera, passkeys,
+an external application, screen sharing, and popup windows, but stays
+for JavaScript dialogs, sign-in, and the file picker.
