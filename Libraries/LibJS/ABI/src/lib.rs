@@ -10,6 +10,7 @@
 #![no_std]
 
 pub mod direct_getter;
+pub mod feedback;
 pub mod helper_call;
 pub mod host_member;
 pub mod locations;
