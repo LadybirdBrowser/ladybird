@@ -137,7 +137,7 @@ static void append_document_urls(ViewImplementation& view, WebContentPage const&
     });
 }
 
-static ExtensionMenu make_menu(ShownMenu& shown, Extension const& extension, String const& items_json)
+static ExtensionMenu make_menu(ShownMenu& shown, Extension const& extension, String const& items_json, HashMap<String, u64> const& previous_ids = {})
 {
     static u64 s_next_item_id = 1;
     ExtensionMenu menu { .extension_id = extension.id(), .extension_name = extension.name(), .items = {} };
@@ -158,7 +158,8 @@ static ExtensionMenu make_menu(ShownMenu& shown, Extension const& extension, Str
             if (!parent_id.has_value())
                 continue;
         }
-        auto id = s_next_item_id++;
+        auto previous_id = previous_ids.get(item_id_json);
+        auto id = previous_id.has_value() ? *previous_id : s_next_item_id++;
         ids.set(item_id_json, id);
         shown.items.set(id, { .extension_load_serial = extension.load_serial(), .item_id_json = move(item_id_json) });
         menu.items.append({
@@ -183,13 +184,17 @@ void refresh(Extension const& extension)
         if (!view.has_value() || !extension.may_run_in(view->is_private()))
             continue;
 
-        // Only this extension's changes take effect. Keep the IDs of all other extensions' items.
+        // Qt can send a click on the previous menu while the refresh is in transit. Reuse IDs for
+        // items that are still present, leaving the other extensions' items alone.
         auto index = shown.menus.find_first_index_if([&](auto const& menu) { return menu.extension_id == extension.id(); });
+        HashMap<String, u64> previous_ids;
         if (index.has_value()) {
-            for (auto const& item : shown.menus[*index].items)
-                shown.items.remove(item.id);
+            for (auto const& item : shown.menus[*index].items) {
+                auto previous = shown.items.take(item.id).release_value();
+                previous_ids.set(move(previous.item_id_json), item.id);
+            }
         }
-        auto menu = make_menu(shown, extension, extension.menu_items(shown.context_json).items_json);
+        auto menu = make_menu(shown, extension, extension.menu_items(shown.context_json).items_json, previous_ids);
         if (index.has_value()) {
             if (menu.items.is_empty())
                 shown.menus.remove(*index);
