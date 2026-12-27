@@ -1,0 +1,9 @@
+Ladybird leaves out a filter list’s $csp rules that ask for reports.
+
+There’s no direct counterpart in the other engines, going by their
+source. Gecko’s content classifier has a filter-list engine that can
+merge the policies of $csp rules (Blocker::get_csp_directives(), which
+has no check of the directives), but nothing in Gecko calls it. Blink
+and WebKit don’t read filter lists themselves: An extension changes
+response headers there, through the modifyHeaders rules of
+declarativeNetRequest.
