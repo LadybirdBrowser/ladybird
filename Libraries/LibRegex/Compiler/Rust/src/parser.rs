@@ -31,32 +31,12 @@ pub fn parse<'z>(zone: &'z Zone, source: &'z [char], flags: Flags) -> Result<Pat
     Parser::new(zone, source, flags).parse()
 }
 
-/// Parse a flags string like `"gimsu"` into [`Flags`].
-pub fn parse_flags(s: &str) -> Result<Flags, Error<'_>> {
-    let mut flags = Flags::default();
-    for ch in s.chars() {
-        match ch {
-            'g' if !flags.global => flags.global = true,
-            'i' if !flags.ignore_case => flags.ignore_case = true,
-            'm' if !flags.multiline => flags.multiline = true,
-            's' if !flags.dot_all => flags.dot_all = true,
-            'u' if !flags.unicode && !flags.unicode_sets => flags.unicode = true,
-            'v' if !flags.unicode_sets && !flags.unicode => flags.unicode_sets = true,
-            'y' if !flags.sticky => flags.sticky = true,
-            'd' if !flags.has_indices => flags.has_indices = true,
-            _ => return Err(Error::InvalidFlags(s)),
-        }
-    }
-    Ok(flags)
-}
-
 /// A parser error. The names it has are in the zone of the parse.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Error<'z> {
     UnexpectedEnd,
     UnexpectedChar(char),
     InvalidEscape(char),
-    InvalidFlags(&'z str),
     InvalidQuantifier,
     InvalidCharacterClass,
     InvalidCharacterRange(u32, u32),
@@ -82,7 +62,6 @@ impl fmt::Display for Error<'_> {
             Self::UnexpectedEnd => write!(f, "unexpected end of pattern"),
             Self::UnexpectedChar(c) => write!(f, "unexpected character '{c}'"),
             Self::InvalidEscape(c) => write!(f, "invalid escape '\\{c}'"),
-            Self::InvalidFlags(s) => write!(f, "invalid flags \"{s}\""),
             Self::InvalidQuantifier => write!(f, "invalid quantifier"),
             Self::InvalidCharacterClass => write!(f, "invalid character class"),
             Self::InvalidCharacterRange(lo, hi) => {
