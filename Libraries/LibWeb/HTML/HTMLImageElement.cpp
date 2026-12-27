@@ -257,13 +257,9 @@ double run_image_step(DOM::Node* node, DOM::RustFFI::ImageStep step, size_t stri
 
 namespace Web::DOM::RustFFI {
 
-void* web_html_image_element_observe_document_activity(Node* image)
+void* web_html_image_element_create_document_observer(Node* image)
 {
-    auto observer = DocumentObserver::create(image->document());
-    observer->set_document_became_inactive(GC::create_function(GC::Heap::the(), GC::captures(GC::Ref { *image }), [](auto& image) {
-        rust_html_image_document_became_inactive(image.ptr());
-    }));
-    return observer.ptr();
+    return DocumentObserver::create(image->document()).ptr();
 }
 
 void web_html_image_element_listen_for_image_document_click(Node* image)
