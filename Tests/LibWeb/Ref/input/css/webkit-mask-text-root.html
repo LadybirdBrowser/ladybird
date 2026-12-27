@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html class="reftest-wait">
+<link rel="match" href="../../expected/green-100x100-ref.html" />
+<link rel="stylesheet" href="../../data/fonts/ahem.css" />
+<style>
+    html {
+        background: white;
+    }
+    html:not(.reftest-wait) {
+        mask-image: linear-gradient(white, white);
+        -webkit-mask-clip: text;
+    }
+    body {
+        margin: 0;
+    }
+    div {
+        width: 200px;
+        height: 100px;
+        font: 100px/1 Ahem;
+        color: transparent;
+        background: green;
+    }
+</style>
+<div>X</div>
+<script>
+    document.fonts.load("100px Ahem").then(() => document.documentElement.classList.remove("reftest-wait"));
+</script>

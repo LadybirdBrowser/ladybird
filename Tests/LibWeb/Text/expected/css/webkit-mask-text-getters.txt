@@ -1,0 +1,9 @@
+text valid mask-clip: true
+text valid mask: true
+text copied prefixed mask: text
+text, border-box valid mask-clip: true
+text, border-box valid mask: true
+text, border-box copied prefixed mask: text, border-box
+content-box valid mask-clip: true
+content-box valid mask: true
+content-box copied prefixed mask: content-box

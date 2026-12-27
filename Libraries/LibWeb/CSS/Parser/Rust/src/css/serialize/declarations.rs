@@ -204,8 +204,8 @@ fn serialize_a_css_value_of_list(list: &[DeclarationRef]) -> TextSink {
     value
 }
 
-// NB: The unprefixed grammar rejects short box names. Keep the alias when a layer
-//     uses one so copying the declaration block preserves the specified value.
+// NB: The standard properties reject short box names and mask-clip: text. Keep the alias
+//     when a layer needs it so copying the declaration block preserves the value.
 pub(crate) fn required_webkit_box_alias(property: u16, value: &StyleValueData) -> Option<&'static str> {
     let alias = match property {
         property_id::BACKGROUND_ORIGIN => "-webkit-background-origin",
@@ -218,6 +218,7 @@ pub(crate) fn required_webkit_box_alias(property: u16, value: &StyleValueData) -
             return false;
         };
         matches!(*name, keyword::BORDER | keyword::PADDING | keyword::CONTENT)
+            || (property == property_id::MASK_CLIP && *name == keyword::TEXT)
     };
     let required = match value {
         StyleValueData::ValueList { values, .. } => values.as_slice().iter().any(|entry| requires_alias(entry.data())),

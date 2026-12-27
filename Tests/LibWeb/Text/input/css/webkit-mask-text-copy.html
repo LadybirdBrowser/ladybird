@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<div id="target"></div>
+<script>
+    test(() => {
+        const element = document.getElementById("target");
+        const style = getComputedStyle(element);
+        for (const value of ["text", "text, border-box"]) {
+            const source = document.createElement("div").style;
+            source.setProperty("-webkit-mask-clip", value, "important");
+            element.style.cssText = source.cssText;
+            println(`copied ${value}: ${style.maskClip} ${element.style.getPropertyPriority("-webkit-mask-clip")}`);
+        }
+        // The extra keyword must leave standard values available through the alias.
+        for (const [property, value] of [
+            ["-webkit-mask-clip", "no-clip"],
+            ["-webkit-mask-clip", "fill-box, view-box"],
+            ["-webkit-mask-origin", "stroke-box"],
+            ["-webkit-mask", "padding-box no-clip"],
+        ]) {
+            const source = document.createElement("div").style;
+            source.setProperty(property, value);
+            element.style.cssText = source.cssText;
+            println(`copied ${property} ${value}: ${style.maskOrigin}, ${style.maskClip}`);
+        }
+        element.style.cssText = "-webkit-mask: linear-gradient(red, red) text";
+        element.style.cssText = element.style.cssText;
+        println(`copied shorthand: ${style.maskOrigin}, ${style.maskClip}`);
+    });
+</script>

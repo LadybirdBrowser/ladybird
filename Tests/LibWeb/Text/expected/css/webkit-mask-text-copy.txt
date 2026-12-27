@@ -1,0 +1,7 @@
+copied text: text important
+copied text, border-box: text, border-box important
+copied -webkit-mask-clip no-clip: border-box, no-clip
+copied -webkit-mask-clip fill-box, view-box: border-box, fill-box, view-box
+copied -webkit-mask-origin stroke-box: stroke-box, border-box
+copied -webkit-mask padding-box no-clip: padding-box, no-clip
+copied shorthand: border-box, text

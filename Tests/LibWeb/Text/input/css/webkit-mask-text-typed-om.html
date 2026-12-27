@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        for (const name of ["-webkit-mask-clip", "mask-clip"]) {
+            for (const getValue of [
+                () => CSSStyleValue.parse(name, "text"),
+                () => new CSSKeywordValue("text"),
+                () => "text",
+            ]) {
+                const element = document.createElement("div");
+                try {
+                    const value = getValue();
+                    element.attributeStyleMap.set(name, value);
+                    println(name + " " + value.constructor.name + ": " + element.style.getPropertyValue(name));
+                } catch (error) {
+                    println(name + ": " + error.name);
+                }
+            }
+        }
+
+        const name = "-webkit-mask-clip";
+        for (const update of [
+            map => map.set(name, "border-box", "text"),
+            map => map.append(name, new CSSKeywordValue("text")),
+        ]) {
+            const element = document.createElement("div");
+            element.style.setProperty(name, "border-box");
+            try {
+                update(element.attributeStyleMap);
+                println("accepted");
+            } catch (error) {
+                println(error.name + ": " + element.style.getPropertyValue(name));
+            }
+        }
+    });
+</script>
