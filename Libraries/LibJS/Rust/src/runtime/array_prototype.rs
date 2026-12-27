@@ -37,6 +37,7 @@ use crate::runtime::property_attributes::{Attribute, DEFAULT_ATTRIBUTES, Propert
 use crate::runtime::property_key::PropertyKey;
 use crate::runtime::realm::Realm;
 use crate::runtime::realm_watchpoints;
+use crate::runtime::special_property_cache;
 use crate::runtime::value::{PreferredType, append_number_to_string, is_strictly_equal, same_value_zero};
 use crate::runtime::value_conversions::MAX_ARRAY_LIKE_INDEX;
 use crate::utf16::{Utf16StringBuilder, Utf16View};
@@ -733,7 +734,7 @@ impl ArrayPrototype {
         };
         let separator = separator.as_ref().map_or(Utf16View::Ascii(b","), Utf16View::of_string);
 
-        if let Some(result) = join_primitive_elements(this_object, length, separator) {
+        if let Some(result) = join_elements_without_running_code(vm, this_object, length, separator) {
             return Ok(Value::from_string(PrimitiveString::create(vm, result)));
         }
 
@@ -2147,11 +2148,16 @@ fn join_builder(length: u64, separator: Utf16View) -> Utf16StringBuilder {
 }
 
 /// Array.prototype.join of `length` elements of an object with `separator`: the empty string if there are none, and
-/// for a simple packed array whose elements are all strings, numbers, booleans, undefined or null, whose ToString runs
-/// no code, the string of its elements, or `None` for other objects and elements, and for results longer than a
-/// string can be, for which the builtin throws.
+/// for a simple packed array whose elements are all strings, numbers, booleans, undefined, null or objects that are
+/// known to convert to a string without running code, the string of its elements, or `None` for other objects and
+/// elements, and for results longer than a string can be, for which the builtin throws.
 // OPTIMIZATION: The result is the same string the steps of the builtin make, without a Get of each element.
-fn join_primitive_elements(object: Gc<Object>, length: u64, separator: Utf16View) -> Option<Utf16String> {
+fn join_elements_without_running_code(
+    vm: &Vm,
+    object: Gc<Object>,
+    length: u64,
+    separator: Utf16View,
+) -> Option<Utf16String> {
     // NB: The steps get no element of an object of length 0, whatever storage it has, like an empty array that never
     //     had elements.
     if length == 0 {
@@ -2164,9 +2170,14 @@ fn join_primitive_elements(object: Gc<Object>, length: u64, separator: Utf16View
             if elements.len() as u64 != length {
                 return None;
             }
+            // NB: Arrays with an object that has a string of its own mostly start with one, so decline those early.
+            if elements[0].is_object() {
+                special_property_cache::object_to_string(&elements[0].as_object())?;
+            }
             // NB: Decline before copying anything where the result could pass the maximum length: the length of the
             //     separators and the strings is known, and a number or a boolean adds at most
             //     MAX_LENGTH_OF_NUMBER_OR_BOOLEAN code units. The builtin then throws for the results that are too long.
+            //     The string of an object counts when it is appended, so that it is only looked up once.
             const MAX_LENGTH_OF_NUMBER_OR_BOOLEAN: u64 = 32;
             let mut longest_result = length.saturating_sub(1) * separator.length_in_code_units() as u64;
             for element in elements {
@@ -2174,7 +2185,7 @@ fn join_primitive_elements(object: Gc<Object>, length: u64, separator: Utf16View
                     longest_result += element.as_string().length_in_utf16_code_units() as u64;
                 } else if element.is_number() || element.is_boolean() {
                     longest_result += MAX_LENGTH_OF_NUMBER_OR_BOOLEAN;
-                } else if !element.is_nullish() {
+                } else if !element.is_nullish() && !element.is_object() {
                     return None;
                 }
             }
@@ -2192,6 +2203,17 @@ fn join_primitive_elements(object: Gc<Object>, length: u64, separator: Utf16View
                     append_number_to_string(&mut builder, element.as_f64());
                 } else if element.is_boolean() {
                     builder.append(Utf16View::Ascii(if element.as_bool() { b"true" } else { b"false" }));
+                } else if element.is_object() {
+                    let string = special_property_cache::to_primitive_without_running_code(
+                        vm,
+                        &element.as_object(),
+                        PreferredType::String,
+                    )?;
+                    longest_result += string.length_in_utf16_code_units() as u64;
+                    if longest_result > max_js_string_length() as u64 {
+                        return None;
+                    }
+                    builder.append(string.utf16_string_view());
                 }
             }
             if builder.len() > max_js_string_length() {
@@ -2203,7 +2225,8 @@ fn join_primitive_elements(object: Gc<Object>, length: u64, separator: Utf16View
 }
 
 /// `array.join(separator)` of an empty array, or of a simple packed array whose elements are strings, numbers,
-/// booleans, undefined or null, for an undefined or string separator, which runs no code, or `None` for other calls.
+/// booleans, undefined, null or objects known to convert without running code, for an undefined or string separator,
+/// which runs no code, or `None` for other calls.
 #[cfg(feature = "jit")]
 pub(crate) fn try_join_array(vm: &Vm, object: Gc<Object>, separator: Value) -> Option<Value> {
     let length = u64::from(object.downcast::<Array>()?.indexed_array_like_size());
@@ -2218,7 +2241,7 @@ pub(crate) fn try_join_array(vm: &Vm, object: Gc<Object>, separator: Value) -> O
     if is_object_seen(object) {
         return None;
     }
-    let result = join_primitive_elements(object, length, separator)?;
+    let result = join_elements_without_running_code(vm, object, length, separator)?;
     Some(Value::from_string(PrimitiveString::create(vm, result)))
 }
 
