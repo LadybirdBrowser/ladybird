@@ -59,12 +59,9 @@ fn is_movable(graph: &Graph, node: NodeId) -> bool {
     data.frame_state.is_none()
         && data.op.exit_kind().is_none()
         && !data.op.is_control()
-        && !properties.can_lazy_exit
         && !properties.is_call
-        && !properties.runs_code
-        && !properties.allocates
         && properties.reads.is_empty()
-        && properties.writes.is_empty()
+        && properties.has_no_effects()
 }
 
 /// Which side's target dominates `block`, if one does.

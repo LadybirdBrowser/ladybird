@@ -39,6 +39,8 @@ use ak::ZoneVec;
 use super::dominators::{Dominators, Loop};
 use super::edit;
 use crate::code::ExitKind;
+use crate::codegen::lowering_info::Clobbers;
+use crate::codegen::lowering_info::lowering_info;
 use crate::ir::Block;
 use crate::ir::BlockId;
 use crate::ir::BranchCondition;
@@ -226,14 +228,6 @@ fn store_guard(graph: &Graph, loop_: &Loop, block_of: &[Option<usize>]) -> Optio
     })
 }
 
-/// Whether loads after a node with `op` may rely on it without having it as an input.
-fn guards_later_loads(op: &Op) -> bool {
-    matches!(
-        op,
-        Op::AssumeValid | Op::AssumeLegacyArgumentsUnread | Op::CheckPrototypeChainValid { .. }
-    )
-}
-
 fn object_at(graph: &Graph, address: NodeId) -> Option<NodeId> {
     let node = graph.node(address);
     (node.op == Op::CellAddress).then(|| node.inputs[0])
@@ -328,7 +322,7 @@ pub fn run(graph: &mut Graph, work: &Zone, dominators: &mut Dominators) {
                 // NB: Hoisting below unsets this for the guards that move.
                 let kept_guard_before = keeps_guard;
                 let data = graph.node(node);
-                keeps_guard |= guards_later_loads(&data.op);
+                keeps_guard |= data.op.info().guards_later_loads;
                 let mut properties = data.op.properties();
                 // OPTIMIZATION: Nothing writes these slots, so their loads leave even loops that call, like the
                 //               reloads the builder puts at loop headers (see `GraphBuilder::merge()`).
@@ -346,20 +340,9 @@ pub fn run(graph: &mut Graph, work: &Zone, dominators: &mut Dominators) {
                 //     iterations skip, stay there rather than run whenever the
                 //     loop is entered.
                 let rarely_runs = is_cold || (matches!(data.op, Op::ToBoolean) && !runs_every_iteration);
-                let may_call = properties.is_call
-                    || matches!(
-                        data.op,
-                        Op::SameValue
-                            | Op::StrictlyEquals { .. }
-                            | Op::StringsEqual { .. }
-                            | Op::StringEqualsValue { .. }
-                    );
-                let movable = !matches!(data.op, Op::Refine { .. })
-                    && !(may_call && rarely_runs)
-                    && !properties.can_lazy_exit
-                    && !properties.allocates
-                    && properties.writes.is_empty()
-                    && !properties.runs_code;
+                let may_call = lowering_info(data).clobbers != Clobbers::Nothing;
+                let movable =
+                    !matches!(data.op, Op::Refine { .. }) && !(may_call && rarely_runs) && properties.has_no_effects();
                 if !invariant_inputs || !movable || (kept_guard_before && !properties.reads.is_empty()) {
                     continue;
                 }

@@ -22,11 +22,7 @@ fn is_removable(op: &Op) -> bool {
         return true;
     }
     let info = op.info();
-    if info.is_control || info.exit_kind.is_some() {
-        return false;
-    }
-    let properties = info.properties();
-    !properties.can_lazy_exit && !properties.allocates && properties.writes.is_empty() && !properties.runs_code
+    !info.is_control && info.exit_kind.is_none() && info.properties().has_no_effects()
 }
 
 pub struct Sweep<'w> {
