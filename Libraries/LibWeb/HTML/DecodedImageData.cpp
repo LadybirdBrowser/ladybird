@@ -30,7 +30,7 @@ extern "C" {
 void web_rust_decoded_image_data_restart_animation(DecodedImageData*);
 void web_rust_decoded_image_data_document_state_changed(DecodedImageData*, DOM::RustFFI::DocumentStateChange);
 Gfx::DecodedImageFrame const* web_rust_decoded_image_data_animated_first_frame(DecodedImageData const*, bool premultiply_alpha);
-Gfx::DecodedImageFrame const* web_rust_decoded_image_data_vector_frame(DecodedImageData const*, i32 width, i32 height);
+Gfx::DecodedImageFrame const* web_rust_decoded_image_data_vector_frame(DecodedImageData const*, i32 width, i32 height, u8 color_scheme);
 bool web_rust_decoded_image_data_vector_image_paint(DecodedImageData const*, float dest_width, float dest_height, float accumulated_scale_x, float accumulated_scale_y, u8 color_scheme, DOM::RustFFI::VectorImagePaint*);
 Layout::RustFFI::DocumentHost const* web_rust_decoded_image_data_render_at_scale(DecodedImageData const*, i32 css_width, i32 css_height, float raster_scale, u8 color_scheme, bool classifies_for_force_dark);
 void web_rust_decoded_image_data_did_request_frame(DecodedImageData*);
@@ -82,18 +82,43 @@ static Gfx::IntSize natural_frame_size(CSS::SizeWithAspectRatio const& natural_s
     return CSSPixelSize { *natural_size.width, *natural_size.height }.to_type<int>();
 }
 
-Optional<Gfx::DecodedImageFrame> ShownImage::current_frame(Optional<Gfx::IntSize> size) const
+CSS::PreferredColorScheme vector_image_color_scheme_of(DOM::Element const& element)
 {
-    if (!data)
-        return {};
-    return data->current_frame(size.value_or(natural_frame_size(natural_size)));
+    auto const& document = element.document();
+    auto document_supports_light_or_dark = document.supports_color_scheme("light"_utf16_fly_string) || document.supports_color_scheme("dark"_utf16_fly_string);
+    auto fallback = document.svg_image_color_scheme().value_or(document.page().preferred_color_scheme());
+    return static_cast<CSS::PreferredColorScheme>(DOM::RustFFI::rust_html_element_vector_image_color_scheme(&element, document_supports_light_or_dark, to_underlying(fallback)));
 }
 
-Optional<Gfx::DecodedImageFrame> ShownImage::default_frame(Optional<Gfx::IntSize> size, bool premultiply_alpha) const
+CSS::PreferredColorScheme up_to_date_vector_image_color_scheme_of(DOM::Element const& element)
+{
+    // OPTIMIZATION: No other image reads the color scheme it is drawn in.
+    if (auto image_data = shown_image_data_of(element); !image_data || !image_data->is_vector())
+        return CSS::PreferredColorScheme::Auto;
+    if (element.is_connected()) {
+        auto& document = const_cast<DOM::Document&>(element.document());
+        Layout::ForcedReadScope read { document };
+        document.update_style_for_element(DOM::AbstractElement { element }, DOM::Document::StyleUpdateMode::OnlyIfNeeded);
+        // NB: Style updates leave the style of an element below display:none stale.
+        auto const& style = element.installed_style();
+        if (!style || has_flag(style.dependency_flags(), CSS::StyleRecordDependencyFlag::InDisplayNoneSubtree))
+            document.update_style_for_element(DOM::AbstractElement { element });
+    }
+    return vector_image_color_scheme_of(element);
+}
+
+Optional<Gfx::DecodedImageFrame> ShownImage::current_frame(CSS::PreferredColorScheme color_scheme, Optional<Gfx::IntSize> size) const
 {
     if (!data)
         return {};
-    return data->default_frame(size.value_or(natural_frame_size(natural_size)), premultiply_alpha);
+    return data->current_frame(size.value_or(natural_frame_size(natural_size)), color_scheme);
+}
+
+Optional<Gfx::DecodedImageFrame> ShownImage::default_frame(CSS::PreferredColorScheme color_scheme, Optional<Gfx::IntSize> size, bool premultiply_alpha) const
+{
+    if (!data)
+        return {};
+    return data->default_frame(size.value_or(natural_frame_size(natural_size)), color_scheme, premultiply_alpha);
 }
 
 GC::Ptr<DecodedImageData> shown_image_data_of(DOM::Element const& element)
@@ -109,7 +134,7 @@ static Optional<Gfx::DecodedImageFrame> frame_at(Gfx::DecodedImageFrame const* f
 }
 
 // The frame the image has to show it with, which may be smaller than the image, or none while it has not been decoded.
-Optional<Gfx::DecodedImageFrame> DecodedImageData::current_frame(Gfx::IntSize size) const
+Optional<Gfx::DecodedImageFrame> DecodedImageData::current_frame(Gfx::IntSize size, CSS::PreferredColorScheme color_scheme) const
 {
     switch (kind()) {
     case Kind::Bitmap:
@@ -117,14 +142,14 @@ Optional<Gfx::DecodedImageFrame> DecodedImageData::current_frame(Gfx::IntSize si
     case Kind::AnimatedBitmap:
         return frame_at(web_rust_decoded_image_data_animated_first_frame(this, true));
     case Kind::Vector:
-        return frame_at(web_rust_decoded_image_data_vector_frame(this, size.width(), size.height()));
+        return frame_at(web_rust_decoded_image_data_vector_frame(this, size.width(), size.height(), to_underlying(color_scheme)));
     }
     VERIFY_NOT_REACHED();
 }
 
 // The frame at the image's full size, for whatever reads the image's own pixels, e.g. a canvas it is drawn into, or none
 // if the image cannot be had at that size.
-Optional<Gfx::DecodedImageFrame> DecodedImageData::default_frame(Gfx::IntSize size, bool premultiply_alpha) const
+Optional<Gfx::DecodedImageFrame> DecodedImageData::default_frame(Gfx::IntSize size, CSS::PreferredColorScheme color_scheme, bool premultiply_alpha) const
 {
     switch (kind()) {
     case Kind::Bitmap:
@@ -134,7 +159,7 @@ Optional<Gfx::DecodedImageFrame> DecodedImageData::default_frame(Gfx::IntSize si
     case Kind::Vector:
         // FIXME: Implement this properly once we support animated SVGs, potentially by creating a temporary internal
         //        document which has animations disabled.
-        return current_frame(size);
+        return current_frame(size, color_scheme);
     }
     VERIFY_NOT_REACHED();
 }
@@ -172,7 +197,7 @@ Optional<Painting::ImagePaint> DecodedImageData::image_paint(Painting::ImagePain
     case Kind::AnimatedBitmap: {
         // NB: What asks for the image here, e.g. a cursor, rasterizes it into a bitmap of its own right away, which no
         //     recording reports the draw of, so it gets the image at its full size.
-        auto frame = default_frame();
+        auto frame = default_frame({}, CSS::PreferredColorScheme::Auto);
         if (!frame.has_value())
             return {};
         return Painting::ImagePaint { Painting::ImagePaint::DecodedFrame { .frame = frame.release_value(), .natural_size = { facts().natural_width, facts().natural_height } } };
@@ -347,9 +372,10 @@ void web_html_bitmap_images_start_timer(i64 delay_in_milliseconds)
 namespace Web::Layout::RustFFI {
 
 // NB: The filter graph that Rust builds draws the image of an feImage with this, see Rust/src/svg/filter.rs.
-void* web_html_decoded_image_data_frame(void* image_data, i32 width, i32 height)
+void* web_html_decoded_image_data_frame(void* image_data, DOM::Node* element, i32 width, i32 height)
 {
-    auto frame = static_cast<HTML::DecodedImageData const*>(image_data)->default_frame({ width, height });
+    auto color_scheme = HTML::vector_image_color_scheme_of(as<DOM::Element>(*element));
+    auto frame = static_cast<HTML::DecodedImageData const*>(image_data)->default_frame({ width, height }, color_scheme);
     if (!frame.has_value())
         return nullptr;
     return new Gfx::DecodedImageFrame { frame.release_value() };

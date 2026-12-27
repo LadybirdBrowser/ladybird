@@ -214,7 +214,7 @@ static String decoded_image_frame_size(DOM::Element& element)
     if (!image)
         return {};
     auto shown_image = HTML::shown_image_of(*image);
-    auto frame = shown_image->current_frame();
+    auto frame = shown_image->current_frame(HTML::vector_image_color_scheme_of(*image));
     auto size = frame.has_value() ? frame->size() : Gfx::IntSize {};
     if (auto* compositor = compositor_connection_of(image->document().page()); compositor && shown_image->data) {
         Gfx::IntSize size_in_compositor;

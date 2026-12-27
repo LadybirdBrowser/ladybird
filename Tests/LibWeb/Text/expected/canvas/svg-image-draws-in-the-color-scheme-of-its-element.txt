@@ -1,0 +1,29 @@
+Preferred color scheme: light
+dark: 0,0,255,255
+light: 255,0,0,255
+uppercase: 0,0,255,255
+unstyled: 255,0,0,255
+hidden: 255,0,0,255
+Preferred color scheme: dark
+dark: 0,0,255,255
+light: 255,0,0,255
+uppercase: 0,0,255,255
+unstyled: 0,0,255,255
+hidden: 0,0,255,255
+Preferred color scheme: light
+dark: 0,0,255,255
+light: 255,0,0,255
+uppercase: 0,0,255,255
+unstyled: 255,0,0,255
+hidden: 255,0,0,255
+Without a rendering update after a change of style
+dark: 255,0,0,255
+light: 0,0,255,255
+uppercase: 0,0,255,255
+unstyled: 255,0,0,255
+hidden: 0,0,255,255
+dark: 255,0,0,255
+light: 0,0,255,255
+uppercase: 0,0,255,255
+unstyled: 255,0,0,255
+hidden: 255,0,0,255

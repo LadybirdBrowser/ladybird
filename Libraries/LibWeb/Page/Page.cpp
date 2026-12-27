@@ -1832,7 +1832,7 @@ void Page::copy_context_menu_image()
         return;
     // NB: The copy holds the image's own pixels, which an image shown smaller than its natural size may only have once it
     //     is decoded at its full size, so that waits until the copy is asked for.
-    auto frame = HTML::shown_image_of(*image_element)->default_frame();
+    auto frame = HTML::shown_image_of(*image_element)->default_frame(HTML::up_to_date_vector_image_color_scheme_of(*image_element));
     if (!frame.has_value())
         return;
     auto encoded = Gfx::PNGWriter::encode(*frame->bitmap_sharing_pixels());

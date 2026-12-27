@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<style>
+#dark { color-scheme: dark; }
+#light { color-scheme: light; }
+#uppercase { color-scheme: DARK; }
+</style>
+<img id="dark">
+<img id="light">
+<img id="uppercase">
+<img id="unstyled">
+<div style="display: none"><img id="hidden"></div>
+<script>
+    asyncTest(async done => {
+        const source = "data:image/svg+xml," + encodeURIComponent(`
+            <svg xmlns="http://www.w3.org/2000/svg" width="8" height="8">
+                <style>
+                    rect { fill: rgb(255, 0, 0); }
+                    @media (prefers-color-scheme: dark) { rect { fill: rgb(0, 0, 255); } }
+                </style>
+                <rect width="8" height="8"/>
+            </svg>`);
+        const hidden = document.getElementById("hidden");
+        const images = [dark, light, uppercase, unstyled, hidden];
+        for (const image of images)
+            image.src = source;
+        await Promise.all(images.map(image => image.decode()));
+
+        const drawAll = () => {
+            for (const image of images) {
+                const context = document.createElement("canvas").getContext("2d");
+                context.drawImage(image, 0, 0);
+                println(`${image.id}: ${[...context.getImageData(2, 2, 1, 1).data]}`);
+            }
+        };
+        for (const scheme of ["light", "dark", "light"]) {
+            internals.setPreferredColorScheme(scheme);
+            await animationFrame();
+            await animationFrame();
+            println(`Preferred color scheme: ${scheme}`);
+            drawAll();
+        }
+        internals.setPreferredColorScheme("auto");
+
+        println("Without a rendering update after a change of style");
+        dark.style.colorScheme = "light";
+        light.style.colorScheme = "dark";
+        hidden.style.colorScheme = "dark";
+        drawAll();
+        hidden.style.colorScheme = "light";
+        drawAll();
+        done();
+    });
+</script>

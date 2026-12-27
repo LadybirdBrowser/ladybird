@@ -288,13 +288,15 @@ Gfx::DecodedImageFrame* web_canvas_2d_image_source_frame(void* source, CanvasIma
 {
     *out_rasterized = false;
     auto frame = [&] -> Optional<Gfx::DecodedImageFrame> {
-        auto image_data = shown_image_data_of(image_element_from(source, kind));
+        auto& element = image_element_from(source, kind);
+        auto image_data = shown_image_data_of(element);
         if (!image_data)
             return {};
+        auto color_scheme = up_to_date_vector_image_color_scheme_of(element);
 
         Gfx::IntSize raster_size { raster_width, raster_height };
         if (!raster_size.is_empty() && image_data->is_vector()) {
-            if (auto raster_frame = image_data->default_frame(raster_size); raster_frame.has_value()) {
+            if (auto raster_frame = image_data->default_frame(raster_size, color_scheme); raster_frame.has_value()) {
                 *out_rasterized = true;
                 return raster_frame;
             }
@@ -305,7 +307,7 @@ Gfx::DecodedImageFrame* web_canvas_2d_image_source_frame(void* source, CanvasIma
         if (natural_size.width.has_value() && natural_size.height.has_value())
             size = { natural_size.width->to_int(), natural_size.height->to_int() };
 
-        return image_data->default_frame(size, premultiply_alpha);
+        return image_data->default_frame(size, color_scheme, premultiply_alpha);
     }();
     if (!frame.has_value())
         return nullptr;
