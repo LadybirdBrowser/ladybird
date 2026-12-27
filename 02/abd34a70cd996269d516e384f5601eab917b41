@@ -1,0 +1,20 @@
+When nothing places a stream’s channels, Ladybird now takes them as the
+default layout for their count: mono, stereo, 3.0 (FL FR FC), quad, 5.0
+(FL FR FC SL SR), 5.1, 6.1 (FL FR FC LFE BC SL SR), and 7.1. Chrome does
+the same: Whenever FFmpeg’s layout doesn’t map to one of Chrome’s,
+ChannelLayoutToChromeChannelLayout() in ffmpeg_common.cc falls back to
+GuessChannelLayout(), so a WAV mask whose speaker count doesn’t match
+the channel count is guessed by count there too. FFmpeg’s own WAV reader
+(riffdec.c) drops such a mask and leaves the order unspecified, the case
+FFmpegChannelLayout now maps the same way.
+
+Above 8 channels, Ladybird remixes by channel index, as Chrome’s
+ChannelMixingMatrix does for CHANNEL_LAYOUT_DISCRETE. Chrome guesses
+5.1.4 for 10 channels, where Ladybird remixes by index.
+
+Run in Chrome 159.0.8154.113, WebKit 26.5, and Firefox 162.0.2, every
+one of the test’s 3-, 5-, and 7-channel files (no mask, a stereo mask, a
+5.1 mask), the 5-channel file with mask 0x1F, and the 2-channel files
+with masks 0x30, 0x600, and 0x5 plays to its end, and decodeAudioData()
+gives the file’s channel count. The 9-channel file plays to its end in
+WebKit, Firefox, and Ladybird, but Chrome fires a decode error for it.
