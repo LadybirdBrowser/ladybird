@@ -10,6 +10,12 @@
         document.body.appendChild(frame);
         try {
             await nextMessage(m => m.ready);
+            const grant = async () => {
+                await internals.answerNextExtensionPermissionPrompt(id, "allow");
+                await internals.clickExtensionAction(id);
+                println(`Granted: ${(await nextMessage(m => "granted" in m)).granted}`);
+            };
+            await grant();
             for (const seconds of [0, 14, 15, 59, 60, 1]) {
                 await internals.setExtensionIdleTimeForTesting(id, seconds);
                 frame.contentWindow.postMessage("query", "*");
@@ -29,7 +35,19 @@
 
             await command(frame, "listen");
             await sample(15, 59);
+            // Keep the listener registered while the permission is absent.
+            frame.contentWindow.postMessage("revoke", "*");
+            println(`Revoked: ${(await nextMessage(m => "revoked" in m)).revoked}`);
+            await internals.setExtensionIdleTimeForTesting(id, 60);
+            await internals.setExtensionIdleTimeForTesting(id, 1);
+            await grant();
+            println(`Events while revoked: ${(await command(frame, "events")).length}`);
             await sample(60, 75, 58, 60);
+            // Drop the last listener via a saved event object and regrant before the next sample.
+            frame.contentWindow.postMessage("revokeAndStop", "*");
+            println(`Revoked: ${(await nextMessage(m => "revoked" in m)).revoked}`);
+            await grant();
+            println(`Listen on regrant: ${await command(frame, "listen")}`);
             // The interval belongs to the extension, even if another document sets it and then closes.
             const settings = document.createElement("iframe");
             settings.src = frame.src;

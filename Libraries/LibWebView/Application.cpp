@@ -70,6 +70,7 @@
 #include <LibWebView/ExtensionCookies.h>
 #include <LibWebView/ExtensionDownloads.h>
 #include <LibWebView/ExtensionIdentity.h>
+#include <LibWebView/ExtensionIdle.h>
 #include <LibWebView/ExtensionNativeApplication.h>
 #include <LibWebView/ExtensionPopup.h>
 #include <LibWebView/ExtensionPorts.h>
@@ -1468,6 +1469,8 @@ bool Application::extension_permissions_did_change(Extension& extension, String 
     }
     if (!extension.has_api_permission("identity"sv))
         ExtensionIdentity::cancel_for_extension(extension.uuid());
+    if (!extension.has_api_permission("idle"sv))
+        ExtensionIdle::permission_revoked(extension);
     if (!extension.has_api_permission("notifications"sv))
         NotificationManager::the().close_extension_notifications(extension);
     if (!extension.has_api_permission("nativeMessaging"sv))

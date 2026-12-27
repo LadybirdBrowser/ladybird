@@ -1,3 +1,4 @@
+Granted: true
 0s: active, active
 14s: active, active
 15s: idle, active
@@ -5,7 +6,13 @@
 60s: idle, idle
 1s: active, active
 15 -> 59s: none
+Revoked: true
+Granted: true
+Events while revoked: 0
 60 -> 75 -> 58 -> 60s: idle, active, idle
+Revoked: true
+Granted: true
+Listen on regrant: idle
 89s: none
 90 -> 91 -> 1 -> 16s: idle, active
 Shorter interval: idle
