@@ -467,11 +467,9 @@ impl SnapshotBuilder<'_> {
     }
 
     /// Adds `rows` to the snapshot as a list.
-    fn list<T: Row>(&mut self, rows: impl IntoIterator<Item = T>) -> List<T> {
+    fn list<T: Row>(&mut self, rows: impl IntoIterator<IntoIter: ExactSizeIterator<Item = T>>) -> List<T> {
         let list = self.snapshot.begin();
-        for row in rows {
-            self.snapshot.push(row);
-        }
+        self.snapshot.extend(rows.into_iter());
         self.snapshot.end(list)
     }
 

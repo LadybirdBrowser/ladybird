@@ -94,6 +94,26 @@ impl<T: Copy> Column<T> {
         Ok(())
     }
 
+    /// Adds the elements that `values` gives, if the count it tells does not take the column past its limit. Adds none
+    /// of them otherwise. The room is taken once, so this is cheaper than adding them one at a time.
+    pub fn try_extend(&mut self, values: impl ExactSizeIterator<Item = T>) -> Result<(), ColumnFull> {
+        let count = values.len();
+        if count > self.capacity - self.len {
+            self.grow(count)?;
+        }
+        let first = self.first();
+        let mut len = self.len;
+        // NB: An iterator may be wrong about its count, so that is all this takes from it.
+        for value in values.take(count) {
+            // SAFETY: `capacity` is at least the old length plus `count`, so the element is in the memory of the
+            //         region, which is aligned for it.
+            unsafe { first.add(len).write(value) };
+            len += 1;
+        }
+        self.len = len;
+        Ok(())
+    }
+
     /// Makes the column `len` elements long, if that is within its limit: drops the elements from index `len` on, or
     /// adds copies of `value`.
     pub fn try_resize(&mut self, len: usize, value: T) -> Result<(), ColumnFull> {
@@ -230,6 +250,33 @@ mod tests {
         assert_eq!(column[50_000..], values[..]);
         column[49_999] = 1;
         assert_eq!(column[49_999], 1);
+    }
+
+    #[test]
+    fn extends_from_iterators() {
+        struct WrongCount(core::ops::Range<u16>, usize);
+        impl Iterator for WrongCount {
+            type Item = u16;
+            fn next(&mut self) -> Option<u16> {
+                self.0.next()
+            }
+            fn size_hint(&self) -> (usize, Option<usize>) {
+                (self.1, Some(self.1))
+            }
+        }
+        impl ExactSizeIterator for WrongCount {}
+
+        let mut column = Column::<u16>::new(50_000, c"test");
+        assert_eq!(column.try_extend(0..3), Ok(()));
+        assert_eq!(column.try_extend(0..0), Ok(()));
+        assert_eq!(column.try_extend(3..49_990), Ok(()));
+        assert!(column.iter().copied().eq(0..49_990));
+        assert_eq!(column.try_extend(0..11), Err(ColumnFull));
+        assert_eq!(column.len(), 49_990);
+
+        assert_eq!(column.try_extend(WrongCount(0..9, 2)), Ok(()));
+        assert_eq!(column.try_extend(WrongCount(5..6, 4)), Ok(()));
+        assert_eq!(column[49_990..], [0, 1, 5]);
     }
 
     #[test]

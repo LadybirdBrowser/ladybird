@@ -2984,6 +2984,14 @@ impl<'a> SnapshotWriter<'a> {
         }
     }
 
+    /// Adds rows to the list of their type that is being written.
+    pub fn extend<T: Row>(&mut self, rows: impl ExactSizeIterator<Item = T>) {
+        assert!(self.lists.open[T::INDEX], "no list of this type is being written");
+        if T::open_mut(&mut self.lists).try_extend(rows).is_err() {
+            self.snapshot.overflowed = true;
+        }
+    }
+
     /// The rows that the list that is being written has so far.
     pub fn rows_of<T: Row>(&self, _list: &ListStart<T>) -> &[T] {
         T::open(&self.lists)
