@@ -51,5 +51,18 @@
         word.textContent = "c d";
         for (const width of [80, 100, 79])
             measure(width);
+
+        // Padding requires resolving the inline edges again. Two widths give
+        // identical lines, then a smaller width moves the padded box.
+        word.style.paddingRight = "2px";
+        const range = document.createRange();
+        range.selectNodeContents(word);
+        for (const width of [102, 104, 101, 105]) {
+            measure(width);
+            const rect = range.getBoundingClientRect();
+            const origin = paragraph.getBoundingClientRect();
+            const hit = document.elementFromPoint(rect.x + 5, rect.y + 5);
+            println(`text at (${rect.x - origin.x},${rect.y - origin.y}), hit ${hit.id}`);
+        }
     });
 </script>

@@ -5754,7 +5754,10 @@ impl<'context> InlineFormattingContext<'context> {
         assert!(self.facts(self.containing_block).children_are_inline());
         if self.position_children_on_empty_line() {
             return block_formatting_context::ChildrenSummary {
-                lines: used_values::LineDataState::Building(Box::new(std::mem::take(self.line_data.get_mut()))),
+                lines: used_values::LineDataState::Building(
+                    self.containing_block,
+                    Box::new(std::mem::take(self.line_data.get_mut())),
+                ),
                 ..Default::default()
             };
         }
@@ -5809,12 +5812,13 @@ impl<'context> InlineFormattingContext<'context> {
                         width > CssPixels::default() && height > CssPixels::default()
                     })
             }) {
-            let content = std::sync::Arc::new(inline_content::InlineContent::finish(
+            let content = inline_content::InlineContent::finish(
+                self.containing_block,
                 lines,
                 self.pass.arena(),
                 self.block_container.cells.content_inline_size,
                 self.pass.frame.writing_mode(),
-            ));
+            );
             *layout.kept_lines() = Some(prepared_inline_content::KeptLines {
                 widths,
                 marker: self.parent.pending_outside_marker_line(),
@@ -5823,7 +5827,7 @@ impl<'context> InlineFormattingContext<'context> {
             });
             used_values::LineDataState::Finished(content)
         } else {
-            used_values::LineDataState::Building(Box::new(lines))
+            used_values::LineDataState::Building(self.containing_block, Box::new(lines))
         };
         block_formatting_context::ChildrenSummary {
             baselines,
