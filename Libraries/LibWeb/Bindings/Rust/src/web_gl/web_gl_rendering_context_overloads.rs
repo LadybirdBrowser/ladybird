@@ -150,6 +150,7 @@ impl RenderingContext<WebGL1> {
                 return Ok(());
             };
             let buf_size = texture_data.gl_size();
+            self.count_texture_image(target, level, (width, height, 1), format, r#type);
             // SAFETY: Recording the command neither runs script nor allocates a cell.
             unsafe {
                 self.upload_texture_data(&texture_data, |texture_data| {
@@ -173,6 +174,7 @@ impl RenderingContext<WebGL1> {
         // https://registry.khronos.org/webgl/specs/latest/1.0/#TEXIMAGE2D
         // If pixels is null, a buffer of sufficient size initialized to 0 is passed.
         if r#type == GL_FLOAT || r#type == GL_HALF_FLOAT_OES {
+            self.count_texture_image(target, level, (width, height, 1), format, r#type);
             self.proxy.tex_image2d_robust_angle(
                 target,
                 level,
@@ -211,6 +213,7 @@ impl RenderingContext<WebGL1> {
             self.set_error(GL_INVALID_VALUE);
             return Ok(());
         };
+        self.count_texture_image(target, level, (width, height, 1), format, r#type);
         let zeroes = vec![0; size.get()];
         self.proxy.tex_image2d_robust_angle(
             target,
@@ -437,6 +440,7 @@ impl<V: Version> RenderingContext<V> {
         size: i64,
         usage: u32,
     ) -> WebIdlResult<()> {
+        self.count_buffer_memory(target, size);
         self.proxy.buffer_data(target, size, None, usage);
         Ok(())
     }
@@ -471,6 +475,7 @@ impl<V: Version> RenderingContext<V> {
             return;
         };
         let size = i64::from(bytes.gl_size());
+        self.count_buffer_memory(target, size);
         // SAFETY: Recording the command neither runs script nor allocates a cell.
         unsafe {
             self.upload_through_nullable_pointer(&bytes, |bytes| {
@@ -552,6 +557,7 @@ impl<V: Version> RenderingContext<V> {
             return Ok(());
         };
         let internalformat = self.color_renderable_internal_format(internalformat, format, r#type);
+        self.count_texture_image_from_frame(target, level, &source, &frame, format, r#type);
         self.proxy
             .tex_image2d_from_bitmap(target, level, internalformat, format, r#type, frame, upload);
         Ok(())
@@ -603,6 +609,7 @@ impl<V: Version> RenderingContext<V> {
             return Ok(());
         };
         let size = bytes.gl_size();
+        self.count_texture_image_of_size(target, level, usize::try_from(size).ok());
         // SAFETY: Recording the command neither runs script nor allocates a cell.
         unsafe {
             self.upload(&bytes, |bytes| {

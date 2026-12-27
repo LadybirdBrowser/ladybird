@@ -18,11 +18,11 @@ use super::constants::{
     GL_ANY_SAMPLES_PASSED, GL_ANY_SAMPLES_PASSED_CONSERVATIVE, GL_ARRAY_BUFFER, GL_COLOR, GL_COPY_READ_BUFFER,
     GL_COPY_WRITE_BUFFER, GL_CURRENT_QUERY, GL_DEPTH, GL_ELEMENT_ARRAY_BUFFER, GL_INVALID_ENUM, GL_INVALID_INDEX,
     GL_INVALID_OPERATION, GL_INVALID_VALUE, GL_NUM_SAMPLE_COUNTS, GL_PIXEL_PACK_BUFFER, GL_PIXEL_UNPACK_BUFFER,
-    GL_QUERY_RESULT, GL_QUERY_RESULT_AVAILABLE, GL_SAMPLES, GL_STENCIL, GL_TEXTURE_COMPARE_FUNC,
-    GL_TEXTURE_COMPARE_MODE, GL_TEXTURE_MAG_FILTER, GL_TEXTURE_MAX_ANISOTROPY_EXT, GL_TEXTURE_MAX_LOD,
-    GL_TEXTURE_MIN_FILTER, GL_TEXTURE_MIN_LOD, GL_TEXTURE_WRAP_R, GL_TEXTURE_WRAP_S, GL_TEXTURE_WRAP_T,
-    GL_TRANSFORM_FEEDBACK, GL_TRANSFORM_FEEDBACK_ACTIVE, GL_TRANSFORM_FEEDBACK_BUFFER, GL_TRANSFORM_FEEDBACK_PAUSED,
-    GL_TRANSFORM_FEEDBACK_PRIMITIVES_WRITTEN, GL_TRUE, GL_UNIFORM_ARRAY_STRIDE,
+    GL_QUERY_RESULT, GL_QUERY_RESULT_AVAILABLE, GL_SAMPLES, GL_STENCIL, GL_TEXTURE_2D_ARRAY, GL_TEXTURE_3D,
+    GL_TEXTURE_COMPARE_FUNC, GL_TEXTURE_COMPARE_MODE, GL_TEXTURE_MAG_FILTER, GL_TEXTURE_MAX_ANISOTROPY_EXT,
+    GL_TEXTURE_MAX_LOD, GL_TEXTURE_MIN_FILTER, GL_TEXTURE_MIN_LOD, GL_TEXTURE_WRAP_R, GL_TEXTURE_WRAP_S,
+    GL_TEXTURE_WRAP_T, GL_TRANSFORM_FEEDBACK, GL_TRANSFORM_FEEDBACK_ACTIVE, GL_TRANSFORM_FEEDBACK_BUFFER,
+    GL_TRANSFORM_FEEDBACK_PAUSED, GL_TRANSFORM_FEEDBACK_PRIMITIVES_WRITTEN, GL_TRUE, GL_UNIFORM_ARRAY_STRIDE,
     GL_UNIFORM_BLOCK_ACTIVE_UNIFORM_INDICES, GL_UNIFORM_BLOCK_ACTIVE_UNIFORMS, GL_UNIFORM_BLOCK_BINDING,
     GL_UNIFORM_BLOCK_DATA_SIZE, GL_UNIFORM_BLOCK_INDEX, GL_UNIFORM_BLOCK_NAME_LENGTH,
     GL_UNIFORM_BLOCK_REFERENCED_BY_FRAGMENT_SHADER, GL_UNIFORM_BLOCK_REFERENCED_BY_VERTEX_SHADER, GL_UNIFORM_BUFFER,
@@ -41,6 +41,7 @@ use super::types::Float32List;
 use super::web_gl_buffer::WebGLBuffer;
 use super::web_gl_program::WebGLProgram;
 use super::web_gl_query::WebGLQuery;
+use super::web_gl_rendering_context_base::{is_valid_framebuffer_attachment, is_valid_framebuffer_binding_target};
 use super::web_gl_rendering_context_overloads::{Int32List, TexImageSource};
 use super::web_gl_sampler::WebGLSampler;
 use super::web_gl_sync::WebGLSync;
@@ -155,7 +156,7 @@ impl RenderingContext<WebGL2> {
 
     pub(crate) fn framebuffer_texture_layer(
         &self,
-        _: &BrandedCallContext<'_>,
+        cx: &BrandedCallContext<'_>,
         target: u32,
         attachment: u32,
         texture: Option<Ref<WebGLTexture>>,
@@ -171,6 +172,25 @@ impl RenderingContext<WebGL2> {
         }
         self.proxy
             .framebuffer_texture_layer(target, attachment, texture_handle, level, layer);
+
+        // NB: GL refuses the call otherwise, and keeps the attachment that it has.
+        let texture_can_be_attached = texture.is_none_or(|texture| {
+            let layer_limit = if self.can_attach_texture(texture, GL_TEXTURE_2D_ARRAY, level) {
+                self.max_array_texture_layers()
+            } else if self.can_attach_texture(texture, GL_TEXTURE_3D, level) {
+                self.max_3d_texture_size()
+            } else {
+                0
+            };
+            u32::try_from(layer).is_ok_and(|layer| layer < layer_limit)
+        });
+        if is_valid_framebuffer_binding_target(self.version(), target)
+            && is_valid_framebuffer_attachment(self.version(), false, attachment)
+            && texture_can_be_attached
+            && let Some(framebuffer) = self.framebuffer_binding_at(target)
+        {
+            framebuffer.set_texture_attachment(cx.vm(), attachment, texture, 0, level);
+        }
         Ok(())
     }
 
@@ -274,6 +294,7 @@ impl RenderingContext<WebGL2> {
         width: i32,
         height: i32,
     ) -> WebIdlResult<()> {
+        self.count_renderbuffer_memory(samples, width, height);
         self.proxy
             .renderbuffer_storage_multisample(target, samples, internalformat, width, height);
         Ok(())
@@ -291,6 +312,7 @@ impl RenderingContext<WebGL2> {
         if !self.has_texture_bound_to(target, TextureTargets::Texture2D) {
             return Ok(());
         }
+        self.count_texture_storage(target, levels, (width, height, 1));
         self.proxy.tex_storage2d(target, levels, internalformat, width, height);
         Ok(())
     }
@@ -308,6 +330,7 @@ impl RenderingContext<WebGL2> {
         if !self.has_texture_bound_to(target, TextureTargets::Texture3D) {
             return Ok(());
         }
+        self.count_texture_storage(target, levels, (width, height, depth));
         self.proxy
             .tex_storage3d(target, levels, internalformat, width, height, depth);
         Ok(())
@@ -341,6 +364,7 @@ impl RenderingContext<WebGL2> {
             return Ok(());
         };
         upload.destination_size = Some((width, height));
+        self.count_texture_image(target, level, (width, height, depth), format, r#type);
         self.proxy
             .tex_image3d_from_bitmap(target, level, internalformat, depth, format, r#type, frame, upload);
         Ok(())
@@ -379,6 +403,7 @@ impl RenderingContext<WebGL2> {
         if !self.allows_texture_upload(target, TextureTargets::Texture3D, UploadSource::ArrayBufferView)? {
             return Ok(());
         }
+        self.count_texture_image(target, level, (width, height, depth), format, r#type);
         self.proxy.tex_image3d_robust_angle(
             target,
             level,
@@ -421,6 +446,7 @@ impl RenderingContext<WebGL2> {
             return Ok(());
         };
         let buf_size = bytes.gl_size();
+        self.count_texture_image(target, level, (width, height, depth), format, r#type);
         // SAFETY: Recording the command neither runs script nor allocates a cell.
         unsafe {
             self.upload_through_nullable_pointer(&bytes, |bytes| {
@@ -464,6 +490,7 @@ impl RenderingContext<WebGL2> {
         if !self.unpack_flags_allow_upload_without_conversion() {
             return Ok(());
         }
+        self.count_texture_image(target, level, (width, height, depth), format, r#type);
         self.proxy.tex_image3d_from_pixel_unpack_buffer(
             target,
             level,
@@ -627,6 +654,7 @@ impl RenderingContext<WebGL2> {
             return Ok(());
         };
         let size = bytes.gl_size();
+        self.count_texture_image_of_size(target, level, usize::try_from(size).ok());
         // SAFETY: Recording the command neither runs script nor allocates a cell.
         unsafe {
             self.upload(&bytes, |bytes| {
@@ -707,6 +735,7 @@ impl RenderingContext<WebGL2> {
         if !self.compressed_texture_format_is_enabled(internalformat) {
             return Ok(());
         }
+        self.count_texture_image_of_size(target, level, usize::try_from(image_size).ok());
         self.proxy.compressed_tex_image3d_from_pixel_unpack_buffer(
             target,
             level,

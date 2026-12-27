@@ -1,0 +1,170 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    const SIZE = 4;
+
+    function compile(gl, type, source) {
+        const shader = gl.createShader(type);
+        gl.shaderSource(shader, source);
+        gl.compileShader(shader);
+        return shader;
+    }
+
+    function useProgram(gl) {
+        const program = gl.createProgram();
+        const shaders = [
+            compile(
+                gl,
+                gl.VERTEX_SHADER,
+                "attribute vec2 position; void main() { gl_Position = vec4(position, 0.0, 1.0); }"
+            ),
+            compile(
+                gl,
+                gl.FRAGMENT_SHADER,
+                "precision mediump float; uniform sampler2D image;" +
+                    "void main() { gl_FragColor = texture2D(image, vec2(0.5)); }"
+            ),
+        ];
+        for (const shader of shaders) {
+            gl.attachShader(program, shader);
+            gl.deleteShader(shader);
+        }
+        gl.bindAttribLocation(program, 0, "position");
+        gl.linkProgram(program);
+        gl.useProgram(program);
+    }
+
+    function bindTexture(gl, color) {
+        gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(color));
+    }
+
+    function createVertexArray(gl) {
+        const vertexArray = gl.createVertexArray();
+        gl.bindVertexArray(vertexArray);
+        gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+        gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
+        gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+        gl.enableVertexAttribArray(0);
+        gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, gl.createBuffer());
+        gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint16Array([0, 1, 2]), gl.STATIC_DRAW);
+        gl.bindVertexArray(null);
+        gl.bindBuffer(gl.ARRAY_BUFFER, null);
+        return vertexArray;
+    }
+
+    function createFramebuffer(gl, color) {
+        const framebuffer = gl.createFramebuffer();
+        gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer);
+        const renderbuffer = gl.createRenderbuffer();
+        gl.bindRenderbuffer(gl.RENDERBUFFER, renderbuffer);
+        gl.renderbufferStorage(gl.RENDERBUFFER, gl.RGBA8, SIZE, SIZE);
+        gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.RENDERBUFFER, renderbuffer);
+        gl.bindRenderbuffer(gl.RENDERBUFFER, null);
+        gl.clearColor(...color);
+        gl.clear(gl.COLOR_BUFFER_BIT);
+        gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+        return framebuffer;
+    }
+
+    // Leaves the framebuffer bound, as GL takes a deleted texture out of a bound framebuffer only.
+    function bindFramebufferWithTextures(gl) {
+        gl.bindFramebuffer(gl.FRAMEBUFFER, gl.createFramebuffer());
+        const texture = gl.createTexture();
+        gl.bindTexture(gl.TEXTURE_2D, texture);
+        gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA8, SIZE, SIZE);
+        gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texture, 0);
+        gl.bindTexture(gl.TEXTURE_2D, null);
+        const layers = gl.createTexture();
+        gl.bindTexture(gl.TEXTURE_2D_ARRAY, layers);
+        gl.texStorage3D(gl.TEXTURE_2D_ARRAY, 1, gl.RGBA8, SIZE, SIZE, 2);
+        gl.framebufferTextureLayer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT1, layers, 0, 1);
+        gl.bindTexture(gl.TEXTURE_2D_ARRAY, null);
+        gl.drawBuffers([gl.COLOR_ATTACHMENT0, gl.COLOR_ATTACHMENT1]);
+        gl.clearColor(0, 1, 1, 1);
+        gl.clear(gl.COLOR_BUFFER_BIT);
+
+        // GL refuses these, and keeps what is attached.
+        gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, gl.createTexture(), 0);
+        gl.framebufferTextureLayer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT1, gl.createTexture(), 0, 0);
+        gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.RENDERBUFFER, gl.createRenderbuffer());
+        const otherLayers = gl.createTexture();
+        gl.bindTexture(gl.TEXTURE_2D_ARRAY, otherLayers);
+        const layer = gl.getParameter(gl.MAX_ARRAY_TEXTURE_LAYERS);
+        gl.framebufferTextureLayer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT1, otherLayers, 0, layer);
+        gl.bindTexture(gl.TEXTURE_2D_ARRAY, null);
+        const volume = gl.createTexture();
+        gl.bindTexture(gl.TEXTURE_3D, volume);
+        const level = Math.log2(gl.getParameter(gl.MAX_3D_TEXTURE_SIZE)) + 1;
+        gl.framebufferTextureLayer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT1, volume, level, 0);
+        gl.bindTexture(gl.TEXTURE_3D, null);
+        while (gl.getError() !== gl.NO_ERROR);
+    }
+
+    function dropObjects(gl) {
+        for (let i = 0; i < 20; ++i) {
+            createVertexArray(gl);
+            createFramebuffer(gl, [1, 0, 0, 1]);
+            gl.createSampler();
+            gl.createQuery();
+            gl.createTransformFeedback();
+            gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+            const program = gl.createProgram();
+            const shader = gl.createShader(gl.VERTEX_SHADER);
+            gl.attachShader(program, shader);
+            if (i % 2)
+                gl.deleteShader(shader);
+        }
+    }
+
+    function pixel(gl) {
+        const pixels = new Uint8Array(4);
+        gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+        return pixels;
+    }
+
+    asyncTest(async done => {
+        const canvas = document.createElement("canvas");
+        canvas.width = SIZE;
+        canvas.height = SIZE;
+        const gl = canvas.getContext("webgl2");
+
+        useProgram(gl);
+        bindTexture(gl, [0, 255, 0, 255]);
+        const vertexArray = createVertexArray(gl);
+        const framebuffer = createFramebuffer(gl, [0, 0, 1, 1]);
+
+        for (let round = 1; round <= 3; ++round) {
+            dropObjects(gl);
+            await timeout(0);
+            internals.gc();
+            await timeout(0);
+
+            gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer);
+            println(`Round ${round}: renderbuffer of the framebuffer ${pixel(gl)}`);
+            gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+
+            gl.clearColor(1, 0, 0, 1);
+            gl.clear(gl.COLOR_BUFFER_BIT);
+            gl.bindVertexArray(vertexArray);
+            gl.drawElements(gl.TRIANGLES, 3, gl.UNSIGNED_SHORT, 0);
+            gl.bindVertexArray(null);
+            println(`Round ${round}: drawing with the program, texture and buffers ${pixel(gl)}`);
+            println(`Round ${round}: error ${gl.getError()}`);
+        }
+
+        const other = document.createElement("canvas").getContext("webgl2");
+        bindFramebufferWithTextures(other);
+        await timeout(0);
+        internals.gc();
+        await timeout(0);
+        const status = other.checkFramebufferStatus(other.FRAMEBUFFER);
+        println(`Bound framebuffer is complete: ${status === other.FRAMEBUFFER_COMPLETE}`);
+        println(`Texture of the bound framebuffer: ${pixel(other)}`);
+        other.readBuffer(other.COLOR_ATTACHMENT1);
+        println(`Texture layer of the bound framebuffer: ${pixel(other)}`);
+        println(`Error: ${other.getError()}`);
+        done();
+    });
+</script>

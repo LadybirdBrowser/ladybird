@@ -11,6 +11,7 @@ use core::cell::Cell;
 use libjs_rust::api::{Gc, Realm, Trace, Vm};
 
 use super::indexed_bindings::IndexedBindings;
+use super::object_memory::ObjectKind;
 use super::state::ContextState;
 use super::web_gl_buffer::WebGLBuffer;
 use super::web_gl_object::WebGLObject;
@@ -47,6 +48,15 @@ impl TransformFeedbackActivity {
 impl Wrappable for WebGLTransformFeedback {
     fn relevant_realm(&self) -> Option<Gc<Realm>> {
         self.object.relevant_realm()
+    }
+
+    const FINALIZES: bool = true;
+
+    fn finalize(object: Ref<Self>) {
+        // NB: GL refuses to delete an active transform feedback object.
+        if !object.activity.active.get() {
+            object.object.finalize(ObjectKind::TransformFeedback);
+        }
     }
 }
 

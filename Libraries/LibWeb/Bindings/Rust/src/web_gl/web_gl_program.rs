@@ -10,10 +10,11 @@ use core::cell::Cell;
 
 use libjs_rust::api::{Gc, Realm, RecordedCell, Trace, Vm};
 
+use super::object_memory::ObjectKind;
 use super::state::ContextState;
 use super::web_gl_object::WebGLObject;
 use super::web_gl_shader::WebGLShader;
-use crate::bindings::interface::{Ref, Wrappable, allocate, inherits};
+use crate::bindings::interface::{Inherits, Ref, Wrappable, allocate, inherits};
 
 #[derive(Trace)]
 #[repr(C)]
@@ -33,6 +34,18 @@ pub(crate) struct WebGLProgram {
 impl Wrappable for WebGLProgram {
     fn relevant_realm(&self) -> Option<Gc<Realm>> {
         self.object.relevant_realm()
+    }
+
+    const FINALIZES: bool = true;
+
+    fn finalize(object: Ref<Self>) {
+        object.object.finalize(ObjectKind::Program);
+        // NB: GL detaches the shaders of a deleted program, and the page may have deleted them before.
+        for attached_shader in [&object.attached_vertex_shader, &object.attached_fragment_shader] {
+            if let Some(shader) = attached_shader.get() {
+                shader.parent().finalize_attachment();
+            }
+        }
     }
 }
 

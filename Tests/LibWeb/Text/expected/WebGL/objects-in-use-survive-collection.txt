@@ -1,0 +1,13 @@
+Round 1: renderbuffer of the framebuffer 0,0,255,255
+Round 1: drawing with the program, texture and buffers 0,255,0,255
+Round 1: error 0
+Round 2: renderbuffer of the framebuffer 0,0,255,255
+Round 2: drawing with the program, texture and buffers 0,255,0,255
+Round 2: error 0
+Round 3: renderbuffer of the framebuffer 0,0,255,255
+Round 3: drawing with the program, texture and buffers 0,255,0,255
+Round 3: error 0
+Bound framebuffer is complete: true
+Texture of the bound framebuffer: 0,255,255,255
+Texture layer of the bound framebuffer: 0,255,255,255
+Error: 0

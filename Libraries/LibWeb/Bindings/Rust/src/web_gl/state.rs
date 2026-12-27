@@ -21,7 +21,8 @@ use super::canvas::texture_image_frame;
 use super::constants::{
     GL_BROWSER_DEFAULT_WEBGL, GL_BYTE, GL_CONTEXT_LOST_WEBGL, GL_DRAW_FRAMEBUFFER, GL_FLOAT, GL_HALF_FLOAT,
     GL_HALF_FLOAT_OES, GL_INT, GL_INT_2_10_10_10_REV, GL_INVALID_ENUM, GL_INVALID_OPERATION, GL_INVALID_VALUE,
-    GL_MAX_COMBINED_TEXTURE_IMAGE_UNITS, GL_MAX_DRAW_BUFFERS, GL_MAX_TRANSFORM_FEEDBACK_SEPARATE_ATTRIBS,
+    GL_MAX_3D_TEXTURE_SIZE, GL_MAX_ARRAY_TEXTURE_LAYERS, GL_MAX_COMBINED_TEXTURE_IMAGE_UNITS,
+    GL_MAX_CUBE_MAP_TEXTURE_SIZE, GL_MAX_DRAW_BUFFERS, GL_MAX_TEXTURE_SIZE, GL_MAX_TRANSFORM_FEEDBACK_SEPARATE_ATTRIBS,
     GL_MAX_UNIFORM_BUFFER_BINDINGS, GL_MAX_VERTEX_ATTRIBS, GL_NO_ERROR, GL_READ_FRAMEBUFFER, GL_SHORT, GL_TEXTURE_2D,
     GL_TEXTURE_2D_ARRAY, GL_TEXTURE_3D, GL_TEXTURE_CUBE_MAP, GL_TEXTURE_CUBE_MAP_NEGATIVE_Z,
     GL_TEXTURE_CUBE_MAP_POSITIVE_X, GL_UNIFORM_BUFFER_OFFSET_ALIGNMENT, GL_UNSIGNED_BYTE, GL_UNSIGNED_INT,
@@ -30,6 +31,7 @@ use super::constants::{
 use super::extensions::{EnabledEmptyExtension, EnabledExtension};
 use super::host::{Frame, RemoteContext};
 use super::indexed_bindings::IndexedBindings;
+use super::object_memory::DroppedObject;
 use super::pixel_unpacking::PixelUnpackState;
 use super::proxy::custom::FrameUpload;
 use super::proxy::recorder::Proxy;
@@ -203,6 +205,9 @@ pub(crate) struct ContextState {
     #[gc(untraced)]
     drawing_buffer_memory: CompositorMemory,
 
+    /// The GL objects to delete once the collection that found them unused is over.
+    #[gc(untraced)]
+    pub(crate) dropped_objects: RefCell<Vec<DroppedObject>>,
 
     /// https://www.khronos.org/registry/webgl/specs/latest/1.0/#context-creation-parameters
     #[gc(untraced)]
@@ -286,6 +291,14 @@ pub(crate) struct ContextState {
     #[gc(untraced)]
     max_draw_buffers: Cell<Option<u32>>,
     #[gc(untraced)]
+    max_array_texture_layers: Cell<Option<u32>>,
+    #[gc(untraced)]
+    max_3d_texture_size: Cell<Option<u32>>,
+    #[gc(untraced)]
+    max_texture_size: Cell<Option<u32>>,
+    #[gc(untraced)]
+    max_cube_map_texture_size: Cell<Option<u32>>,
+    #[gc(untraced)]
     max_uniform_buffer_bindings: Cell<Option<u32>>,
     #[gc(untraced)]
     max_transform_feedback_separate_attribs: Cell<Option<u32>>,
@@ -315,6 +328,7 @@ impl ContextState {
             canvas_cell,
             canvas: parameters.canvas,
             drawing_buffer_memory: CompositorMemory::default(),
+            dropped_objects: RefCell::new(Vec::new()),
             context_creation_parameters: parameters.context_attributes,
             actual_context_parameters: parameters.context_attributes,
             supported_opengl_extensions: RefCell::new(parameters.supported_opengl_extensions),
@@ -355,6 +369,10 @@ impl ContextState {
             max_vertex_attribs: Cell::new(None),
             max_combined_texture_image_units: Cell::new(None),
             max_draw_buffers: Cell::new(None),
+            max_array_texture_layers: Cell::new(None),
+            max_3d_texture_size: Cell::new(None),
+            max_texture_size: Cell::new(None),
+            max_cube_map_texture_size: Cell::new(None),
             max_uniform_buffer_bindings: Cell::new(None),
             max_transform_feedback_separate_attribs: Cell::new(None),
             uniform_buffer_offset_alignment: Cell::new(None),
@@ -538,6 +556,34 @@ impl ContextState {
 
     pub(crate) fn max_draw_buffers(&self) -> u32 {
         self.limit(&self.max_draw_buffers, GL_MAX_DRAW_BUFFERS)
+    }
+
+    pub(crate) fn max_array_texture_layers(&self) -> u32 {
+        self.limit(&self.max_array_texture_layers, GL_MAX_ARRAY_TEXTURE_LAYERS)
+    }
+
+    pub(crate) fn max_3d_texture_size(&self) -> u32 {
+        self.limit(&self.max_3d_texture_size, GL_MAX_3D_TEXTURE_SIZE)
+    }
+
+    /// Whether GL attaches the level of the texture to a framebuffer as an image of a texture of `target`. It refuses a
+    /// texture that was never bound, or that was bound to another target, and keeps the attachment that it has.
+    pub(crate) fn can_attach_texture(&self, texture: Ref<WebGLTexture>, target: u32, level: i32) -> bool {
+        if texture.target() != Some(target) {
+            return false;
+        }
+        // NB: Asking for a limit waits for the Compositor, and every texture may have a first level.
+        if level <= 0 {
+            return level == 0;
+        }
+        let max_size = match target {
+            GL_TEXTURE_3D => self.max_3d_texture_size(),
+            GL_TEXTURE_CUBE_MAP => self.limit(&self.max_cube_map_texture_size, GL_MAX_CUBE_MAP_TEXTURE_SIZE),
+            _ => self.limit(&self.max_texture_size, GL_MAX_TEXTURE_SIZE),
+        };
+        max_size
+            .checked_ilog2()
+            .is_some_and(|max_level| level as u32 <= max_level)
     }
 
     pub(crate) fn max_uniform_buffer_bindings(&self) -> u32 {
@@ -989,6 +1035,7 @@ impl ContextState {
         self.enabled_empty_extensions.replace(Vec::new());
         self.enabled_compressed_texture_formats.replace(Vec::new());
 
+        self.dropped_objects.take();
         self.context_generation.set(self.context_generation.get() + 1);
         self.unpack_state.set(PixelUnpackState::default());
         self.unpack_flip_y.set(false);
@@ -1026,6 +1073,10 @@ impl ContextState {
         self.max_combined_texture_image_units.set(None);
         self.max_draw_buffers.set(None);
         self.max_uniform_buffer_bindings.set(None);
+        self.max_array_texture_layers.set(None);
+        self.max_3d_texture_size.set(None);
+        self.max_texture_size.set(None);
+        self.max_cube_map_texture_size.set(None);
         self.max_transform_feedback_separate_attribs.set(None);
         self.uniform_buffer_offset_alignment.set(None);
         self.default_vertex_array.attribute_buffer_bindings.clear();

@@ -33,6 +33,8 @@ pub(crate) mod host;
 #[cfg(not(test))]
 pub(crate) mod indexed_bindings;
 #[cfg(not(test))]
+pub(crate) mod object_memory;
+#[cfg(not(test))]
 pub(crate) mod oes_vertex_array_object;
 #[cfg(not(test))]
 pub(crate) mod parameters;
@@ -155,9 +157,9 @@ extensions::modules_of_extension_interfaces_without_operations! {
 #[cfg(not(test))]
 web_gl_object::modules_of_interfaces_that_only_inherit_from_web_gl_object! {
     /// https://registry.khronos.org/webgl/specs/latest/2.0/#3.2
-    web_gl_query::WebGLQuery,
+    web_gl_query::WebGLQuery => Query,
     /// https://registry.khronos.org/webgl/specs/latest/1.0/#5.7
-    web_gl_renderbuffer::WebGLRenderbuffer,
+    web_gl_renderbuffer::WebGLRenderbuffer => Renderbuffer,
     /// https://registry.khronos.org/webgl/specs/latest/2.0/#3.3
-    web_gl_sampler::WebGLSampler,
+    web_gl_sampler::WebGLSampler => Sampler,
 }

@@ -8,6 +8,7 @@
 
 use libjs_rust::api::{Gc, GcRefCell, Realm, Trace, Vm};
 
+use super::object_memory::ObjectKind;
 use super::state::ContextState;
 use super::web_gl_object::WebGLObject;
 use super::web_gl_renderbuffer::WebGLRenderbuffer;
@@ -36,6 +37,12 @@ pub(crate) struct WebGLFramebuffer {
 impl Wrappable for WebGLFramebuffer {
     fn relevant_realm(&self) -> Option<Gc<Realm>> {
         self.object.relevant_realm()
+    }
+
+    const FINALIZES: bool = true;
+
+    fn finalize(object: Ref<Self>) {
+        object.object.finalize(ObjectKind::Framebuffer);
     }
 }
 
