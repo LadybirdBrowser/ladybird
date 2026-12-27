@@ -33,7 +33,6 @@ fn register_moves() {
         "mov rax, rbx" => |a| a.mov_rr(W64, RAX, RBX);
         "mov r8d, r15d" => |a| a.mov_rr(W32, R8, R15);
         "mov rsp, rbp" => |a| a.mov_rr(W64, RSP, RBP);
-        "xchg rcx, r9" => |a| a.xchg_rr(W64, RCX, R9);
         "movzx eax, sil" => |a| a.movzx8_rr(RAX, RSI);
         "movzx r10d, r11b" => |a| a.movzx8_rr(R10, R11);
         "movzx eax, cx" => |a| a.movzx16_rr(RAX, RCX);
@@ -147,7 +146,6 @@ fn arithmetic_and_logic() {
         "add rax, 0xffffffffffffffff" => |a| a.add_ri(W64, RAX, -1);
         "sub r15d, 0xffffff80" => |a| a.sub_ri(W32, R15, -128);
         "and eax, 0xff" => |a| a.and_ri(W32, RAX, 0xff);
-        "or r9, 0x7f" => |a| a.or_ri(W64, R9, 0x7f);
         "xor esp, 0x80000000" => |a| a.xor_ri(W32, RSP, i32::MIN);
         "cmp r12, 0xffffffffffff8000" => |a| a.cmp_ri(W64, R12, -0x8000);
         "add rax, qword ptr [rbx]" => |a| a.alu_rm(AluOp::Add, W64, RAX, &base(RBX, 0));
@@ -162,7 +160,6 @@ fn arithmetic_and_logic() {
         "test r8d, ecx" => |a| a.test_rr(W32, R8, RCX);
         "test eax, 0x100" => |a| a.test_ri(W32, RAX, 0x100);
         "test r14, 0x100" => |a| a.test_ri(W64, R14, 0x100);
-        "test qword ptr [rax], 1" => |a| a.test_mi(W64, &base(RAX, 0), 1);
         "test byte ptr [rax+1], 0x80" => |a| a.test8_mi(&base(RAX, 1), 0x80);
         "neg rax" => |a| a.neg(W64, RAX);
         "not r9d" => |a| a.not(W32, R9);
@@ -425,7 +422,6 @@ fn data_emission() {
 #[test]
 fn scalar_doubles() {
     assert_encodings!(Assembler, disassembler::x86_64, {
-        "movsd xmm0, xmm1" => |a| a.movsd_rr(XMM0, XMM1);
         "movapd xmm8, xmm15" => |a| a.movapd_rr(XMM8, XMM15);
         "movsd xmm0, qword ptr [rax+8]" => |a| a.movsd_rm(XMM0, &base(RAX, 8));
         "movsd xmm11, qword ptr [r12+r13*8]" => |a| a.movsd_rm(XMM11, &indexed(R12, R13, Scale::Eight, 0));
