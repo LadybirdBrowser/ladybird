@@ -59,11 +59,6 @@ public:
         return atomic_load(&m_hash, memory_order_relaxed);
     }
 
-    unsigned existing_hash() const
-    {
-        return atomic_load(&m_hash, memory_order_relaxed);
-    }
-
     unsigned case_insensitive_hash() const;
 
 private:

@@ -739,22 +739,6 @@ public:
             callback(view);
     }
 
-    // https://infra.spec.whatwg.org/#code-unit-less-than
-    [[nodiscard]] constexpr bool is_code_unit_less_than(Utf16View const& other) const
-    {
-        auto common_length = min(length_in_code_units(), other.length_in_code_units());
-
-        for (size_t position = 0; position < common_length; ++position) {
-            auto this_code_unit = code_unit_at(position);
-            auto other_code_unit = other.code_unit_at(position);
-
-            if (this_code_unit != other_code_unit)
-                return this_code_unit < other_code_unit;
-        }
-
-        return length_in_code_units() < other.length_in_code_units();
-    }
-
 private:
     friend StringBuilder;
     friend Utf16StringBuilder;
