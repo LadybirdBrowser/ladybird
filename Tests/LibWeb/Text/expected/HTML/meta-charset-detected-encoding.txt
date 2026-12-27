@@ -1,0 +1,6 @@
+No write at 500: windows-1251 Г©
+No write at 2050: windows-1252 Ã©
+Text at 500: windows-1251 Г©
+Text at 2050: windows-1252 Ã©
+Inserted meta at 500: windows-1251 Г©
+Inserted meta at 2050: windows-1252 Ã©
