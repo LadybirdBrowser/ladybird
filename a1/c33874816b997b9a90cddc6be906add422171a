@@ -1,0 +1,17 @@
+When an HTTPS proxy’s certificate can’t be verified, Ladybird fails the
+request with an error that names the proxy. It offers no way to accept
+the certificate, and a site’s exception never applies to a proxy.
+
+Blink does the same: HttpProxyConnectJob::DoTransportConnectComplete()
+turns any certificate error of the proxy’s connection into
+ERR_PROXY_CERTIFICATE_INVALID, which has no interstitial. Chrome for
+Testing 154.0.8037.57 shows the plain error page for it, for http:// and
+https:// pages alike, with no button to go on.
+
+Gecko fails the request, too, but shows its certificate warning in the
+name of the site. In Firefox 162.0.2, the button to proceed stores an
+exception for the site, and the page then fails in the same way, since
+the proxy’s certificate is still refused.
+
+WebKit leaves a proxy’s certificate to the system’s networking code.
+That was read in its source only, and not run.
