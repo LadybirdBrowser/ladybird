@@ -169,6 +169,21 @@ impl<'a> Parser<'a> {
             .map_err(|_| ())
     }
 
+    pub fn parse_number_as_integer(&mut self) -> Result<i32, ()> {
+        // NB: Going through f32 would round some integers that fit in i32.
+        let start = self.position;
+        if let Ok(integer) = self.parse_integer()
+            && !matches!(self.current_ascii(), Some(b'.' | b'e' | b'E'))
+        {
+            return Ok(integer);
+        }
+
+        self.position = start;
+        // INTEROP: Chromium, Firefox and WebKit clamp order="2147483648" to i32::MAX.
+        //          Use a saturating cast after parse_number() has rejected non-finite values.
+        self.parse_number().map(|number| number as i32)
+    }
+
     pub fn matches_comma_whitespace(&self) -> bool {
         self.current_ascii()
             .is_some_and(|unit| unit == b',' || is_whitespace(unit))

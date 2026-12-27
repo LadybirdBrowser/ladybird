@@ -59,15 +59,32 @@ fn parse_number(input: Input<'_>) -> Option<f32> {
 // https://drafts.fxtf.org/filter-effects/#typedef-number-optional-number
 // <number-optional-number> = <number> <number>?
 fn parse_number_optional_number(input: Input<'_>) -> Option<(f32, Option<f32>)> {
+    parse_number_pair(input, NumberSeparator::Optional, Parser::parse_number)
+}
+
+#[derive(PartialEq)]
+enum NumberSeparator {
+    Optional,
+    Required,
+}
+
+fn parse_number_pair<'a, T>(
+    input: Input<'a>,
+    separator: NumberSeparator,
+    parse: impl Fn(&mut Parser<'a>) -> Result<T, ()>,
+) -> Option<(T, Option<T>)> {
     let mut parser = Parser::new(input);
     parser.parse_whitespace();
-    let first = parser.parse_number().ok()?;
+    let first = parse(&mut parser).ok()?;
+    if separator == NumberSeparator::Required && !parser.done() && !parser.matches_comma_whitespace() {
+        return None;
+    }
     parser.parse_whitespace();
     if parser.done() {
         return Some((first, None));
     }
     parser.parse_optional_comma_whitespace();
-    let second = parser.parse_number().ok()?;
+    let second = parse(&mut parser).ok()?;
     parser.parse_whitespace();
     parser.done().then_some((first, Some(second)))
 }
@@ -458,6 +475,15 @@ pub fn parse_svg_view_box(input: ak::Utf16StringUnits<'_>) -> Option<[f64; 4]> {
 /// The value of a <number>, as SVG parses it.
 pub fn parse_svg_number(input: ak::Utf16StringUnits<'_>) -> Option<f32> {
     parse_number(units_input(input))
+}
+
+/// https://drafts.fxtf.org/filter-effects/#element-attrdef-order
+pub fn parse_svg_order(input: ak::Utf16StringUnits<'_>) -> Option<(i32, Option<i32>)> {
+    parse_number_pair(
+        units_input(input),
+        NumberSeparator::Required,
+        Parser::parse_number_as_integer,
+    )
 }
 
 /// The first number of a <number-optional-number> and its second number, if it has one, as SVG parses them.
