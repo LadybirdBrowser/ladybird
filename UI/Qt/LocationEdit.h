@@ -99,7 +99,7 @@ public:
     Function<void()> on_display_sharing_menu_requested;
     QWidget& trailing_action_button() const;
     QWidget& site_settings_button() const;
-    Function<void(String, Optional<URL::URL>, WebView::OmniboxDestinationKind)> on_navigation;
+    Function<void(String input, WebView::OmniboxDestination)> on_navigation;
 
 signals:
     void focus_return_requested();

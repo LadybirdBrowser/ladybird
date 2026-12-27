@@ -2105,10 +2105,34 @@ TEST_CASE(scenario_typed_text_that_looks_like_an_address_also_offers_a_search)
 
     // The search goes to the search engine, though its text reads as an address.
     auto const& search_engine = scenario.profile.search_engine;
-    auto search_url = WebView::url_for_omnibox_destination("setup.py"sv, WebView::OmniboxDestinationKind::Search, search_engine, WebView::AppendTLD::No);
-    EXPECT(search_url.has_value() && search_url->serialize() == search_engine->format_search_query_for_navigation("setup.py"sv));
-    auto address_url = WebView::url_for_omnibox_destination("setup.py"sv, WebView::OmniboxDestinationKind::URL, search_engine, WebView::AppendTLD::No);
-    EXPECT(address_url.has_value() && address_url->serialize() == "https://setup.py/"sv);
+    auto search = WebView::resolve_omnibox_destination("setup.py"sv, WebView::OmniboxDestinationKind::Search, search_engine, WebView::AppendTLD::No);
+    EXPECT_EQ(search.get<WebView::OmniboxSearch>().url.serialize(), search_engine->format_search_query_for_navigation("setup.py"sv));
+    auto address = WebView::resolve_omnibox_destination("setup.py"sv, WebView::OmniboxDestinationKind::URL, search_engine, WebView::AppendTLD::No);
+    EXPECT_EQ(address.get<WebView::OmniboxNavigation>().url.serialize(), "https://setup.py/"sv);
+}
+
+TEST_CASE(destination_of_committed_text)
+{
+    using WebView::AppendTLD;
+    using WebView::OmniboxDestinationKind;
+    WebView::SearchEngine engine { "Example"_string, "https://search.example/?q=%s"_string };
+
+    auto resolve = [](StringView text, OmniboxDestinationKind kind, Optional<WebView::SearchEngine> const& search_engine, AppendTLD append_tld) {
+        auto destination = WebView::resolve_omnibox_destination(text, kind, search_engine, append_tld);
+        return destination.visit(
+            [](WebView::OmniboxNavigation const& navigation) { return ByteString::formatted("navigate {}", navigation.url); },
+            [](WebView::OmniboxSearch const& search) { return ByteString::formatted("search {}", search.url); },
+            [](WebView::OmniboxExternalURL const& external) { return ByteString::formatted("open {}, or {}", external.url, external.fallback_search_url); },
+            [](Empty) { return ByteString { "nothing" }; });
+    };
+
+    EXPECT_EQ(resolve("panda"sv, OmniboxDestinationKind::Search, engine, AppendTLD::No), "search https://search.example/?q=panda"sv);
+    EXPECT_EQ(resolve("panda"sv, OmniboxDestinationKind::Search, engine, AppendTLD::Yes), "navigate https://panda.com/"sv);
+    EXPECT_EQ(resolve("panda"sv, OmniboxDestinationKind::Search, {}, AppendTLD::Yes), "navigate https://panda.com/"sv);
+    EXPECT_EQ(resolve("panda"sv, OmniboxDestinationKind::Search, {}, AppendTLD::No), "navigate about:settings#search"sv);
+    EXPECT_EQ(resolve("tel:123"sv, OmniboxDestinationKind::URL, engine, AppendTLD::No), "open tel:123, or https://search.example/?q=tel%3A123"sv);
+    EXPECT_EQ(resolve("tel:123"sv, OmniboxDestinationKind::URL, {}, AppendTLD::No), "open tel:123, or None"sv);
+    EXPECT_EQ(resolve("tel:123"sv, OmniboxDestinationKind::Search, engine, AppendTLD::No), "search https://search.example/?q=tel%3A123"sv);
 }
 
 TEST_CASE(scenario_a_typed_address_and_the_same_remote_phrase_offer_one_search)

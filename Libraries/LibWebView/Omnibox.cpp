@@ -177,11 +177,26 @@ static Optional<size_t> index_of_typed_text_suggestion(String const& query, Vect
     return index_of_exact_search_suggestion(query, suggestions);
 }
 
-Optional<URL::URL> url_for_omnibox_destination(StringView text, OmniboxDestinationKind destination_kind, Optional<SearchEngine> const& search_engine, AppendTLD append_tld)
+OmniboxDestination resolve_omnibox_destination(StringView text, OmniboxDestinationKind destination_kind, Optional<SearchEngine> const& search_engine, AppendTLD append_tld)
 {
-    if (destination_kind == OmniboxDestinationKind::Search && append_tld == AppendTLD::No && search_engine.has_value())
-        return URL::Parser::basic_parse(search_engine->format_search_query_for_navigation(text.trim_whitespace()));
-    return sanitize_url(text, search_engine, append_tld);
+    Optional<URL::URL> search_url;
+    if (search_engine.has_value())
+        search_url = URL::Parser::basic_parse(search_engine->format_search_query_for_navigation(text.trim_whitespace()));
+
+    auto is_search = destination_kind == OmniboxDestinationKind::Search;
+    if (!is_search || append_tld == AppendTLD::Yes) {
+        auto classified_input = classify_user_input(text, append_tld);
+        if (classified_input.classification == UserInputClassification::InternalURL)
+            return OmniboxNavigation { classified_input.url.release_value() };
+        if (!is_search && classified_input.classification == UserInputClassification::ExternalURL)
+            return OmniboxExternalURL { classified_input.url.release_value(), move(search_url) };
+    }
+
+    if (search_url.has_value())
+        return OmniboxSearch { search_url.release_value() };
+    if (is_search && !search_engine.has_value())
+        return OmniboxNavigation { search_settings_url() };
+    return Empty {};
 }
 
 Omnibox::Omnibox(NonnullOwnPtr<OmniboxSuggestionProvider> provider)

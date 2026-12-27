@@ -57,7 +57,9 @@ NotificationBar::NotificationBar(QWidget& parent, QString const& message, Vector
         QObject::connect(label, &QLabel::linkActivated, this, [on_link = AK::move(on_link)] { on_link(); });
         layout->addWidget(label, 1);
     } else {
-        layout->addWidget(new ElidedLabel(message, Qt::ElideRight, this), 1);
+        auto* label = new ElidedLabel(message, Qt::ElideRight, this);
+        label->setTextFormat(Qt::PlainText);
+        layout->addWidget(label, 1);
     }
 
     for (auto& button : buttons) {
