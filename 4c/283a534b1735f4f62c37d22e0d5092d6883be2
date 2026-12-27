@@ -1,0 +1,14 @@
+When a site’s certificate can’t be verified, Ladybird reports that as
+the reason of the failure, whether the connection to the site goes
+through an HTTPS proxy or not.
+
+Blink does the same: SSLClientSocketImpl::VerifyCertCallback() puts its
+own error on OpenSSL’s queue, and MapLastOpenSSLError() reads it from
+there once the handshake fails. The socket below can be one to a proxy,
+and makes no difference. Gecko doesn’t depend on an error queue at all:
+NSSSocketControl::SetCertVerificationResult() cancels the connection
+with the error of the verification.
+
+WebKit’s libcurl port shows its certificate error for
+CURLE_PEER_FAILED_VERIFICATION alone. So it has the same dependency on
+libcurl’s result. All three were read in their sources only, not run.
