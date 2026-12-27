@@ -122,7 +122,8 @@ static ErrorOr<JsonObject, String> update_bookmark(BookmarkStore& store, JsonObj
         updated.folder().title = title;
         if (!store.can_replace_item(updated, FFI::MAX_TREE_JSON_LENGTH))
             return "Bookmark tree is too large"_string;
-        store.edit_folder(id, move(title), now);
+        if (!store.edit_folder(id, move(title), now))
+            return "Could not save bookmarks"_string;
     } else {
         auto const& bookmark = item->bookmark();
         auto url = bookmark.url;
@@ -142,7 +143,8 @@ static ErrorOr<JsonObject, String> update_bookmark(BookmarkStore& store, JsonObj
         }
         if (!store.can_replace_item(updated, FFI::MAX_TREE_JSON_LENGTH))
             return "Bookmark tree is too large"_string;
-        store.edit_bookmark(id, move(url), move(title), {}, false, now);
+        if (!store.edit_bookmark(id, move(url), move(title), {}, false, now))
+            return "Could not save bookmarks"_string;
     }
     return edited_item(store, id);
 }
@@ -213,7 +215,7 @@ static ErrorOr<JsonObject, String> create_bookmark(BookmarkStore& store, JsonObj
     }
     auto id = store.try_insert_item(move(item), parent, index, FFI::MAX_TREE_JSON_LENGTH);
     if (!id.has_value())
-        return "Bookmark store limit exceeded"_string;
+        return "Could not save bookmarks"_string;
     return edited_item(store, *id);
 }
 
@@ -233,8 +235,9 @@ static ErrorOr<JsonObject, String> apply_edit(BookmarkStore& store, JsonObject c
             return "Bookmark not found"_string;
         if (operation == "remove"sv && item->is_folder() && !item->folder().children.is_empty())
             return "Cannot remove a non-empty bookmark folder"_string;
-        if (!store.remove_item(id, FFI::MAX_TREE_JSON_LENGTH))
-            return "Bookmark tree is too large"_string;
+        bool size_limit_exceeded = false;
+        if (!store.remove_item(id, FFI::MAX_TREE_JSON_LENGTH, &size_limit_exceeded))
+            return size_limit_exceeded ? "Bookmark tree is too large"_string : "Could not save bookmarks"_string;
         return JsonObject {};
     }
     return "Unknown bookmark operation"_string;
