@@ -327,7 +327,9 @@ impl ElementAnimations {
             .expect("the owner has a transition of the property");
         let transition = owner.transitions.remove(index);
         self.remove_empty_owners();
-        transition.borrow_mut().disassociation_from_target_pending = true;
+        let mut transition = transition.borrow_mut();
+        transition.disassociation_from_target_pending = true;
+        transition.note_dropped_by_style();
     }
 
     /// Takes the CSS animations and transitions of the owner at `slot`, or of every owner where it names none, answering

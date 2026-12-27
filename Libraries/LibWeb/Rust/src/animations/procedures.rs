@@ -2081,6 +2081,7 @@ impl Procedures<'_> {
         procedure(self)?;
         if self.play_state() != previous_play_state {
             self.note_script_play_state_override();
+            self.animation.borrow_mut().note_revived_by_script();
         }
         Ok(())
     }
@@ -2096,6 +2097,7 @@ impl Procedures<'_> {
     pub(crate) fn pause(&mut self) -> Result<(), AnimationError> {
         self.pause_an_animation()?;
         self.note_script_play_state_override();
+        self.animation.borrow_mut().note_revived_by_script();
         Ok(())
     }
 

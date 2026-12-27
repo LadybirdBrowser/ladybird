@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<style>
+    @keyframes fade { from { opacity: 1; } to { opacity: 0; } }
+    .hidden { content-visibility: hidden; }
+    #child, #dropped.animated, #container.animated::before { animation: fade 50ms linear forwards; }
+    #container.animated::before { content: "before"; }
+    #contents { display: contents; }
+</style>
+<div id="container"><div id="contents"><div id="child"></div><div id="dropped" class="animated"></div></div></div>
+<script>
+    asyncTest(async done => {
+        const nextFrame = () => new Promise(resolve => requestAnimationFrame(resolve));
+        let shown = false;
+        const ended = [];
+        const allEnded = new Promise(resolve => {
+            container.addEventListener("animationend", event => {
+                ended.push(`${event.target.id}${event.pseudoElement} ended, shown: ${shown}`);
+                if (ended.length === 2)
+                    resolve();
+            });
+        });
+
+        container.classList.add("animated", "hidden");
+        const animations = document.getAnimations();
+        await Promise.all(animations.map(animation => animation.ready));
+        const droppedAnimation = dropped.getAnimations()[0];
+        dropped.classList.remove("animated");
+        println(`Animations after style dropped one: ${dropped.getAnimations().length}`);
+        droppedAnimation.play();
+        await droppedAnimation.finished;
+        println(`Dropped animation finished in hidden contents: ${droppedAnimation.playState}`);
+        const scriptAnimation = child.animate({ opacity: [1, 0] }, 50);
+        await scriptAnimation.finished;
+        while (animations.some(animation => animation !== droppedAnimation && animation.currentTime < 100))
+            await nextFrame();
+        println(`Script animation finished in hidden contents: ${scriptAnimation.playState}`);
+        println(`Ended while hidden: ${ended.length}`);
+
+        shown = true;
+        container.classList.remove("hidden");
+        // Listening once the contents are laid out loses none of the events owed.
+        container.offsetWidth;
+        container.addEventListener("animationiteration", () => {});
+        await allEnded;
+        ended.sort().forEach(line => println(line));
+        println(`Opacity once shown: ${getComputedStyle(child).opacity}`);
+        done();
+    });
+</script>

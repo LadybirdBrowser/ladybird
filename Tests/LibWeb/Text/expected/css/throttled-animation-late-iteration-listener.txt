@@ -2,7 +2,7 @@ visible, display-none, and closed-details rotations per-frame work: frame reques
 unobserved rotations armed timers: []
 late listener receives no past events: true
 late ancestor listener armed timers: [wakeup timer armed]
-next iteration reaches late listener: closed 3000, visible 3000
+next iteration reaches late listener: visible 3000
 one wake-up serves the CSS effects: [animation frame pump request]
 removing iteration listener leaves no periodic wake-up: frame requests [], armed timers []
 showing hidden SVG resumes compositor rendering:

@@ -13,7 +13,7 @@ use super::effect::EffectFlag;
 use super::ffi::{FfiKeepAlive, HostEffectPerformer, run_procedure};
 use super::procedures::update_leaves_animation_as_it_is;
 use super::rendering_trace::note_rendering_trace_event;
-use super::throttling::can_skip_per_frame_animation_tick;
+use super::throttling::{can_skip_per_frame_animation_tick, is_held_in_skipped_contents};
 use super::timeline::{ScrollTimelineSource, TimelineCell, TimelineHandle, TimelineKind, TimelineUpdate};
 use super::timeline_source::{FoundBoxes, find_scroll_timeline_boxes, source_for_observation};
 use super::timing::{TimeValue, is_at_timeline_boundary};
@@ -119,6 +119,13 @@ fn update_associated_animations(timeline: &TimelineCell, host: &TimelineUpdateHo
     }
     for animation in &animations {
         let is_associated = timeline.associated_animations().borrow().contains(animation);
+        if is_associated && is_held_in_skipped_contents(animation) {
+            // SAFETY: The document of a timeline that is updated is live, and the borrow ends here.
+            unsafe { document_animations(timeline.document()) }
+                .held_in_skipped_contents
+                .insert(animation);
+            continue;
+        }
         if is_associated {
             run_procedure(animation, host.perform, |procedures| {
                 procedures.update(boundary_changed);

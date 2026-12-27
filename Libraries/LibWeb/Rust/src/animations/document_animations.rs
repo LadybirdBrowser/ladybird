@@ -10,11 +10,12 @@ use core::cell::RefCell;
 use std::rc::Rc;
 
 use super::animation::{AnimationCell, AnimationHandle, AnimationKind, WaitsForUpdate, WeakAnimationSet};
-use super::compositor_update::ForcedCompositorFrames;
-use super::effect::{AnimationEffectCell, EffectHandle, WeakEffectSet};
+use super::compositor_update::{ForcedCompositorFrames, set_needs_animated_style_update};
+use super::effect::{AnimationEffectCell, EffectFlag, EffectHandle, WeakEffectSet};
 use super::named_timelines::NamedTimelines;
 use super::pending_animation_events::PendingAnimationEvents;
 use super::provisional_transitions::ProvisionalTransitions;
+use super::throttling::is_held_in_skipped_contents;
 use super::timeline::TimelineHandle;
 
 /// The animations a document knows of, none of which it keeps alive, and the timelines associated with it, which it
@@ -29,6 +30,8 @@ pub struct DocumentAnimations {
     /// The CSS animations of the elements of the document that follow a named timeline, which look it up again as
     /// the timelines the document declares change.
     following_named_timelines: WeakAnimationSet,
+    /// The animations that a rendering update left as they are, since they are in skipped contents.
+    pub(crate) held_in_skipped_contents: WeakAnimationSet,
     /// The effects whose animated style the next animated style update samples.
     needing_animated_style_update: WeakEffectSet,
     /// The effects asked for an observation sample while an animated style update ran, which they are asked for as it
@@ -208,6 +211,32 @@ impl DocumentAnimations {
                 .remove(effect);
         }
         self.associated.remove(animation);
+        self.held_in_skipped_contents.remove(animation);
+    }
+
+    /// Has the animations of contents that are no longer skipped run again from the next rendering update on, which this
+    /// asks for.
+    ///
+    /// # Safety
+    /// `this` must be what a live document knows of animations, which asking for a sample reaches.
+    pub(crate) unsafe fn resume_animations_in_shown_contents(this: *mut Self) {
+        // SAFETY: Guaranteed by the caller, and the borrow ends here.
+        let held = unsafe { &mut *this }.held_in_skipped_contents.alive();
+        for animation in &held {
+            if is_held_in_skipped_contents(animation) {
+                continue;
+            }
+            // SAFETY: As above.
+            unsafe { &mut *this }.held_in_skipped_contents.remove(animation);
+            let effect = animation.borrow().effect().cloned();
+            if let Some(effect) = effect {
+                // NB: The next rendering update sends the events the animation owes, whatever listener is added before.
+                effect
+                    .borrow_mut()
+                    .set_flag(EffectFlag::PerFrameAnimationTickWasSkipped, false);
+                set_needs_animated_style_update(&effect);
+            }
+        }
     }
 
     /// The animations associated with the elements of the document that are alive.
