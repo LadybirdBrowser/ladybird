@@ -7,8 +7,16 @@
 use crate::event_loop_handle::{EventLoop, EventLoopHandle, EventLoopTask, current_thread};
 use ak::time::{Duration, MonotonicTime};
 use std::collections::VecDeque;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::thread::ThreadId;
+
+// Stands in for LibCore's counter, as the unit tests of some crates don't link LibCore.
+#[unsafe(no_mangle)]
+extern "C" fn ladybird_core_process_next_unique_id() -> u64 {
+    static NEXT_ID: AtomicU64 = AtomicU64::new(1);
+    NEXT_ID.fetch_add(1, Ordering::Relaxed)
+}
 
 struct DelayedTask {
     deadline: MonotonicTime,

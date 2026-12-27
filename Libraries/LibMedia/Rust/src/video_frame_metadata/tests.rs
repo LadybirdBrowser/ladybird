@@ -224,6 +224,24 @@ fn planes_lay_out_at_aligned_offsets() {
             total_byte_count: 30_160,
         }
     );
+    let layout = frame_plane_layout(IntSize::new(5, 3), 8, Subsampling::yuv420(), true).unwrap();
+    assert_eq!(
+        layout,
+        FramePlaneLayout {
+            y_size: 15,
+            u_offset: 64,
+            u_size: 6,
+            v_offset: 128,
+            v_size: 6,
+            alpha_offset: 192,
+            alpha_size: 15,
+            total_byte_count: 207,
+        }
+    );
+    assert!(frame_plane_layout(IntSize::new(-2, 2), 8, Subsampling::yuv420(), false).is_err());
+    assert!(frame_plane_layout(IntSize::new(2, 2), 0, Subsampling::yuv420(), false).is_err());
+    assert!(frame_plane_layout(IntSize::new(16384, 32767), 8, Subsampling::yuv420(), false).is_ok());
+    assert!(frame_plane_layout(IntSize::new(23171, 23171), 8, Subsampling::yuv420(), false).is_err());
     assert!(frame_plane_layout(IntSize::new(0, 2), 8, Subsampling::yuv420(), false).is_err());
     assert!(frame_plane_layout(IntSize::new(2, 2), 13, Subsampling::yuv420(), false).is_err());
     assert!(frame_plane_layout(IntSize::new(32768, 2), 8, Subsampling::yuv420(), false).is_err());
