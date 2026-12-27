@@ -293,11 +293,6 @@ impl Assembler<'_> {
         self.emit(0xd503_3fdf);
     }
 
-    /// Reads the virtual counter, `mrs xt, cntvct_el0`.
-    pub fn read_counter(&mut self, rt: Gpr) {
-        self.emit(0xd53b_e040 | rd(rt));
-    }
-
     // Advanced SIMD.
 
     /// `mov vd.16b, vn.16b` (`orr`).
@@ -414,11 +409,6 @@ impl Assembler<'_> {
         );
     }
 
-    /// `ext vd.16b, vn.16b, vm.16b, #index`: bytes `index` to `index + 15` of rm:rn.
-    pub fn vector_extract(&mut self, rd_: Fpr, rn_: Fpr, rm_: Fpr, index: u32) {
-        self.emit(0x6e00_0000 | vm(rm_) | ((index & 15) << 11) | vn(rn_) | vd(rd_));
-    }
-
     /// `tbl vd.16b, {vn.16b .. vn+count-1.16b}, vm.16b`: a byte of the table per index, zero for indices past it.
     pub fn vector_table(&mut self, rd_: Fpr, rn_: Fpr, count: u32, rm_: Fpr) {
         self.emit(0x4e00_0000 | vm(rm_) | (((count - 1) & 3) << 13) | vn(rn_) | vd(rd_));
@@ -437,57 +427,10 @@ impl Assembler<'_> {
         );
     }
 
-    /// The modified immediate instructions (`movi`, `mvni`, `orr`, `bic` of an immediate): `0 Q op 0111100000 abc
-    /// cmode o2 1 defgh Rd`.
-    pub fn vector_modified_immediate(&mut self, q: bool, op: bool, cmode: u32, imm8: u8, rd_: Fpr) {
-        let imm8 = u32::from(imm8);
-        self.emit(
-            (u32::from(q) << 30)
-                | (u32::from(op) << 29)
-                | 0x0f00_0400
-                | ((imm8 >> 5) << 16)
-                | ((cmode & 15) << 12)
-                | ((imm8 & 31) << 5)
-                | vd(rd_),
-        );
-    }
-
-    /// An Advanced SIMD scalar instruction of the "two-register miscellaneous" group, as `vector_two_misc()` with the
-    /// scalar bit: `01 U 11110 size 10000 opcode 10 Rn Rd`.
-    pub fn scalar_two_misc(&mut self, u: bool, size: u32, opcode: u32, rd_: Fpr, rn_: Fpr) {
-        self.emit((u32::from(u) << 29) | 0x5e20_0800 | ((size & 3) << 22) | ((opcode & 31) << 12) | vn(rn_) | vd(rd_));
-    }
-
     /// `ld1r {vt.<T>}, [rn]`: one lane loaded and replicated to all, `1 << size_log2` bytes.
     pub fn load_replicate(&mut self, size_log2: u32, rt: Fpr, rn_: Gpr) {
         self.emit(0x4d40_c000 | ((size_log2 & 3) << 10) | rn(rn_) | vd(rt));
     }
-
-    /// `ld1 {vt.<T>}[index], [rn]`: one lane of `1 << size_log2` bytes loaded into lane `index`.
-    pub fn load_lane(&mut self, size_log2: u32, index: u32, rt: Fpr, rn_: Gpr) {
-        self.emit(0x0d40_0000 | single_structure_fields(size_log2, index) | rn(rn_) | vd(rt));
-    }
-
-    /// `st1 {vt.<T>}[index], [rn]`: lane `index` of `1 << size_log2` bytes stored.
-    pub fn store_lane(&mut self, size_log2: u32, index: u32, rt: Fpr, rn_: Gpr) {
-        self.emit(0x0d00_0000 | single_structure_fields(size_log2, index) | rn(rn_) | vd(rt));
-    }
-}
-
-/// The Q, opcode, S and size fields of a single-structure load or store of lane `index`, `1 << size_log2` bytes.
-const fn single_structure_fields(size_log2: u32, index: u32) -> u32 {
-    // Q:S:size holds the index, scaled by the lane size; opcode bits 15:13 are 000 for bytes, 010 for halves and 100
-    // for words and doublewords.
-    let (opcode, bits) = match size_log2 {
-        0 => (0b000, index),
-        1 => (0b010, index << 1),
-        2 => (0b100, index << 2),
-        _ => (0b100, (index << 3) | 1),
-    };
-    let q = (bits >> 3) & 1;
-    let s = (bits >> 2) & 1;
-    let size = bits & 3;
-    (q << 30) | (opcode << 13) | (s << 12) | (size << 10)
 }
 
 #[cfg(test)]
@@ -555,7 +498,6 @@ mod tests {
         asm.store_exclusive_release(AtomicSize::Byte, X8, X9, X10); // stlxrb w8, w9, [x10]
         asm.dmb_ish(); // dmb ish
         asm.isb_sy(); // isb
-        asm.read_counter(X1); // mrs x1, cntvct_el0
         asm.mov_vector(v(1), v(2)); // mov v1.16b, v2.16b
         asm.insert_lane_from_gpr(v(3), 3, 1, X4); // mov v3.d[1], x4
         asm.vector_count_bits(v(5), v(6)); // cnt v5.8b, v6.8b
@@ -581,7 +523,6 @@ mod tests {
         asm.vector_shift_immediate(true, false, 8, 0b10100, v(1), v(2)); // sshll2 v1.8h, v2.16b, #0
         asm.vector_across(true, true, 2, 0b01010, v(1), v(2)); // umaxv s1, v2.4s
         asm.vector_permute(VectorArrangement::H8, 0b101, v(1), v(2), v(3)); // uzp2 v1.8h, v2.8h, v3.8h
-        asm.vector_extract(v(1), v(2), v(3), 5); // ext v1.16b, v2.16b, v3.16b, #5
         asm.vector_table(v(1), v(30), 2, v(2)); // tbl v1.16b, {v30.16b, v31.16b}, v2.16b
         asm.vector_copy(true, false, 0b00100, 0b0001, 1, 2); // dup v1.4s, w2
         asm.vector_copy(true, false, 0b01000, 0b0000, 1, 2); // dup v1.2d, v2.d[0]
@@ -590,19 +531,15 @@ mod tests {
         asm.vector_copy(true, false, 24, 0b0111, 1, 2); // mov x1, v2.d[1]
         asm.vector_copy(true, true, 20, 0, 1, 2); // mov v1.s[2], v2.s[0]
         asm.load_replicate(2, v(1), X2); // ld1r {v1.4s}, [x2]
-        asm.load_lane(1, 5, v(1), X2); // ld1 {v1.h}[5], [x2]
-        asm.store_lane(3, 1, v(1), X2); // st1 {v1.d}[1], [x2]
-        asm.vector_modified_immediate(true, true, 0b1110, 0, v(1)); // movi v1.2d, #0
-        let expected: [u32; 74] = [
+        let expected: [u32; 69] = [
             0x5ac01041, 0xdac00083, 0x93c634c5, 0x1e232841, 0x1e631841, 0x1e2648a4, 0x1e695907, 0x1e21c041, 0x1e644083,
             0x1e25c0c5, 0x1e222020, 0x1e631c41, 0x1e22c041, 0x1e624083, 0x1e220041, 0x9e630083, 0x1e7800c5, 0x9e390107,
             0x1e260041, 0x9e670083, 0x88dffc41, 0x08dffc83, 0xc89ffcc5, 0xb8e10062, 0xf8e410c5, 0x78e72128, 0x38ea318b,
             0xf8ed81ee, 0x88e1fc62, 0x08e4fcc5, 0x885ffc41, 0x485ffc83, 0xc805fce6, 0x0808fd49, 0xd5033bbf, 0xd5033fdf,
-            0xd53be041, 0x4ea21c41, 0x4e181c83, 0x0e2058c5, 0x0e31b907, 0x4ea38441, 0x6e233441, 0x6e63b441, 0x6ee3e441,
-            0x4ea3d441, 0x6e631c41, 0x4e631c41, 0x0e63c041, 0x6ea3c041, 0x2ea38041, 0x4ee0b841, 0x0e616841, 0x0e617841,
-            0x4e214841, 0x6ea02841, 0x6f090441, 0x6f641441, 0x4f605441, 0x4f08a441, 0x6eb0a841, 0x4e435841, 0x6e032841,
-            0x4e0223c1, 0x4e040c41, 0x4e080441, 0x0e113c41, 0x0e0e2c41, 0x4e183c41, 0x6e140441, 0x4d40c841, 0x4d404841,
-            0x4d008441, 0x6f00e401,
+            0x4ea21c41, 0x4e181c83, 0x0e2058c5, 0x0e31b907, 0x4ea38441, 0x6e233441, 0x6e63b441, 0x6ee3e441, 0x4ea3d441,
+            0x6e631c41, 0x4e631c41, 0x0e63c041, 0x6ea3c041, 0x2ea38041, 0x4ee0b841, 0x0e616841, 0x0e617841, 0x4e214841,
+            0x6ea02841, 0x6f090441, 0x6f641441, 0x4f605441, 0x4f08a441, 0x6eb0a841, 0x4e435841, 0x4e0223c1, 0x4e040c41,
+            0x4e080441, 0x0e113c41, 0x0e0e2c41, 0x4e183c41, 0x6e140441, 0x4d40c841,
         ];
         let code = asm.finish().unwrap();
         let words: Vec<u32> = code

@@ -695,11 +695,6 @@ impl<'a> Assembler<'a> {
         self.emit_instruction(Prefix::None, true, &[0x8d], dst.0, Rm::Rip(label), ByteRegisters::No, 0);
     }
 
-    /// `xchg a, b`.
-    pub fn xchg_rr(&mut self, width: Width, a: Gpr, b: Gpr) {
-        self.op_rr(width, &[0x87], b, a);
-    }
-
     // Integer arithmetic and logic.
 
     /// `op dst, src`.
@@ -780,10 +775,6 @@ impl<'a> Assembler<'a> {
         self.alu_rr(AluOp::Or, width, dst, src);
     }
 
-    pub fn or_ri(&mut self, width: Width, dst: Gpr, imm: i32) {
-        self.alu_ri(AluOp::Or, width, dst, imm);
-    }
-
     pub fn xor_rr(&mut self, width: Width, dst: Gpr, src: Gpr) {
         self.alu_rr(AluOp::Xor, width, dst, src);
     }
@@ -862,20 +853,6 @@ impl<'a> Assembler<'a> {
             &[0xf7],
             0,
             Rm::Reg(reg.0),
-            ByteRegisters::No,
-            4,
-        );
-        self.buffer.emit_u32(imm as u32);
-    }
-
-    /// `test [address], imm`.
-    pub fn test_mi(&mut self, width: Width, address: &Address, imm: i32) {
-        self.emit_instruction(
-            Prefix::None,
-            width == Width::W64,
-            &[0xf7],
-            0,
-            Rm::Mem(*address),
             ByteRegisters::No,
             4,
         );
@@ -1144,11 +1121,6 @@ impl<'a> Assembler<'a> {
     }
 
     // Scalar double SSE2.
-
-    /// `movsd dst, src` (merges into the low lane; prefer `movapd_rr`).
-    pub fn movsd_rr(&mut self, dst: Fpr, src: Fpr) {
-        self.sse_rr(Prefix::Repne, false, &[0x0f, 0x10], dst.0, src.0);
-    }
 
     /// `movapd dst, src`: full register copy without a merge dependency.
     pub fn movapd_rr(&mut self, dst: Fpr, src: Fpr) {

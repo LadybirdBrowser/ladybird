@@ -698,19 +698,9 @@ impl<'a> Assembler<'a> {
         self.subs(width, XZR, rn_, rm_, Shift::Lsl, 0);
     }
 
-    /// `cmn rn, rm`.
-    pub fn cmn(&mut self, width: Width, rn_: Gpr, rm_: Gpr) {
-        self.adds(width, XZR, rn_, rm_, Shift::Lsl, 0);
-    }
-
     /// `neg rd, rm`.
     pub fn neg(&mut self, width: Width, rd_: Gpr, rm_: Gpr) {
         self.sub(width, rd_, XZR, rm_, Shift::Lsl, 0);
-    }
-
-    /// `negs rd, rm`.
-    pub fn negs(&mut self, width: Width, rd_: Gpr, rm_: Gpr) {
-        self.subs(width, rd_, XZR, rm_, Shift::Lsl, 0);
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -787,11 +777,6 @@ impl<'a> Assembler<'a> {
     /// `and rd, rn, rm{, shift #amount}`.
     pub fn and(&mut self, width: Width, rd_: Gpr, rn_: Gpr, rm_: Gpr, shift: Shift, amount: u8) {
         self.shifted_register(0x0a00_0000, width, rd_, rn_, rm_, shift, amount);
-    }
-
-    /// `bic rd, rn, rm{, shift #amount}`: rn & !rm.
-    pub fn bic(&mut self, width: Width, rd_: Gpr, rn_: Gpr, rm_: Gpr, shift: Shift, amount: u8) {
-        self.shifted_register(0x0a20_0000, width, rd_, rn_, rm_, shift, amount);
     }
 
     /// `orr rd, rn, rm{, shift #amount}`.
@@ -911,16 +896,6 @@ impl<'a> Assembler<'a> {
         self.sbfm(width, rd_, rn_, 0, 15);
     }
 
-    /// `uxtb wd, wn`.
-    pub fn uxtb(&mut self, rd_: Gpr, rn_: Gpr) {
-        self.ubfm(Width::W32, rd_, rn_, 0, 7);
-    }
-
-    /// `uxth wd, wn`.
-    pub fn uxth(&mut self, rd_: Gpr, rn_: Gpr) {
-        self.ubfm(Width::W32, rd_, rn_, 0, 15);
-    }
-
     // Multiplication.
 
     fn data_processing_3(&mut self, opcode: u32, rd_: Gpr, rn_: Gpr, rm_: Gpr, ra: Gpr) {
@@ -947,31 +922,10 @@ impl<'a> Assembler<'a> {
         self.data_processing_3(0x9b20_0000, rd_, rn_, rm_, XZR);
     }
 
-    /// `umull xd, wn, wm`.
-    pub fn umull(&mut self, rd_: Gpr, rn_: Gpr, rm_: Gpr) {
-        self.data_processing_3(0x9ba0_0000, rd_, rn_, rm_, XZR);
-    }
-
-    /// `smulh xd, xn, xm`: the high 64 bits of the signed 128-bit product.
-    pub fn smulh(&mut self, rd_: Gpr, rn_: Gpr, rm_: Gpr) {
-        self.data_processing_3(0x9b40_0000, rd_, rn_, rm_, XZR);
-    }
-
-    /// `umulh xd, xn, xm`.
-    pub fn umulh(&mut self, rd_: Gpr, rn_: Gpr, rm_: Gpr) {
-        self.data_processing_3(0x9bc0_0000, rd_, rn_, rm_, XZR);
-    }
-
     /// Sets the flags so that `Ne` means the signed 64-bit product in
     /// `product` (from `smull`) does not fit in 32 bits: `cmp x, w, sxtw`.
     pub fn check_smull_overflow(&mut self, product: Gpr) {
         self.subs_extended(Width::W64, XZR, product, product, Extend::Sxtw, 0);
-    }
-
-    /// Sets the flags so that `Ne` means the 64-bit `mul` result `low` with
-    /// `smulh` result `high` overflowed: `cmp high, low, asr #63`.
-    pub fn check_smulh_overflow(&mut self, high: Gpr, low: Gpr) {
-        self.subs(Width::W64, XZR, high, low, Shift::Asr, 63);
     }
 
     // Conditional select.
@@ -995,11 +949,6 @@ impl<'a> Assembler<'a> {
         self.conditional_select(0x5a80_0000, width, rd_, rn_, rm_, cond);
     }
 
-    /// `csneg rd, rn, rm, cond`: cond ? rn : -rm.
-    pub fn csneg(&mut self, width: Width, rd_: Gpr, rn_: Gpr, rm_: Gpr, cond: Cond) {
-        self.conditional_select(0x5a80_0400, width, rd_, rn_, rm_, cond);
-    }
-
     /// `ccmp rn, rm, #flags, cond`: sets the flags like `cmp rn, rm` if cond, and to `flags` (NZCV) otherwise.
     pub fn ccmp(&mut self, width: Width, rn_: Gpr, rm_: Gpr, flags: u32, cond: Cond) {
         assert!(flags < 16);
@@ -1009,11 +958,6 @@ impl<'a> Assembler<'a> {
     /// `cset rd, cond`: cond ? 1 : 0.
     pub fn cset(&mut self, width: Width, rd_: Gpr, cond: Cond) {
         self.csinc(width, rd_, XZR, XZR, cond.invert());
-    }
-
-    /// `csetm rd, cond`: cond ? -1 : 0.
-    pub fn csetm(&mut self, width: Width, rd_: Gpr, cond: Cond) {
-        self.csinv(width, rd_, XZR, XZR, cond.invert());
     }
 
     // Loads and stores.
@@ -1151,49 +1095,6 @@ impl<'a> Assembler<'a> {
             Width::W64 => MemOp::StrX,
         };
         self.load_store(op, rt.0, operand);
-    }
-
-    /// `ldrb wt, operand` (zero-extends).
-    pub fn ldrb(&mut self, rt: Gpr, operand: MemOperand) {
-        self.load_store(MemOp::Ldrb, rt.0, operand);
-    }
-
-    /// `ldrh wt, operand` (zero-extends).
-    pub fn ldrh(&mut self, rt: Gpr, operand: MemOperand) {
-        self.load_store(MemOp::Ldrh, rt.0, operand);
-    }
-
-    /// `ldrsb wt/xt, operand`.
-    pub fn ldrsb(&mut self, width: Width, rt: Gpr, operand: MemOperand) {
-        let op = match width {
-            Width::W32 => MemOp::LdrsbW,
-            Width::W64 => MemOp::LdrsbX,
-        };
-        self.load_store(op, rt.0, operand);
-    }
-
-    /// `ldrsh wt/xt, operand`.
-    pub fn ldrsh(&mut self, width: Width, rt: Gpr, operand: MemOperand) {
-        let op = match width {
-            Width::W32 => MemOp::LdrshW,
-            Width::W64 => MemOp::LdrshX,
-        };
-        self.load_store(op, rt.0, operand);
-    }
-
-    /// `ldrsw xt, operand`.
-    pub fn ldrsw(&mut self, rt: Gpr, operand: MemOperand) {
-        self.load_store(MemOp::Ldrsw, rt.0, operand);
-    }
-
-    /// `strb wt, operand`.
-    pub fn strb(&mut self, rt: Gpr, operand: MemOperand) {
-        self.load_store(MemOp::Strb, rt.0, operand);
-    }
-
-    /// `strh wt, operand`.
-    pub fn strh(&mut self, rt: Gpr, operand: MemOperand) {
-        self.load_store(MemOp::Strh, rt.0, operand);
     }
 
     /// `ldr dt, operand`.
@@ -1493,11 +1394,6 @@ impl<'a> Assembler<'a> {
     /// `fcmp dn, dm`: NZCV = unordered 0011, less 1000, equal 0110, greater 0010.
     pub fn fcmp(&mut self, rn_: Fpr, rm_: Fpr) {
         self.emit(0x1e60_2000 | vm(rm_) | vn(rn_));
-    }
-
-    /// `fcmp dn, #0.0`.
-    pub fn fcmp_zero(&mut self, rn_: Fpr) {
-        self.emit(0x1e60_2008 | vn(rn_));
     }
 
     /// `scvtf dd, wn/xn`.

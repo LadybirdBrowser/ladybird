@@ -136,9 +136,7 @@ fn add_and_subtract() {
         "adds x0, x1, x2" => |a| a.adds(W64, X0, X1, X2, Shift::Lsl, 0);
         "subs x0, x1, x2, lsr #0x1" => |a| a.subs(W64, X0, X1, X2, Shift::Lsr, 1);
         "cmp x0, x1" => |a| a.cmp(W64, X0, X1);
-        "cmn w0, w1" => |a| a.cmn(W32, X0, X1);
         "neg x0, x1" => |a| a.neg(W64, X0, X1);
-        "negs w0, w1" => |a| a.negs(W32, X0, X1);
         "add x16, sp, x16" => |a| a.add_extended(W64, X16, SP, X16, Extend::Uxtx, 0);
         "add x0, x1, w2, sxtw #0x2" => |a| a.add_extended(W64, X0, X1, X2, Extend::Sxtw, 2);
         "sub sp, sp, x17" => |a| a.sub_extended(W64, SP, SP, X17, Extend::Uxtx, 0);
@@ -157,7 +155,6 @@ fn logical_operations() {
         "tst w0, #0x7" => |a| a.tst_imm(W32, X0, 7);
         "and sp, x0, #0xfffffffffffffff0" => |a| a.and_imm(W64, SP, X0, !0xf);
         "and x0, x1, x2" => |a| a.and(W64, X0, X1, X2, Shift::Lsl, 0);
-        "bic x0, x1, x2" => |a| a.bic(W64, X0, X1, X2, Shift::Lsl, 0);
         "orr w0, w1, w2" => |a| a.orr(W32, X0, X1, X2, Shift::Lsl, 0);
         "orn x0, x1, x2" => |a| a.orn(W64, X0, X1, X2, Shift::Lsl, 0);
         "eor x0, x1, x2, ror #0x7" => |a| a.eor(W64, X0, X1, X2, Shift::Ror, 7);
@@ -266,8 +263,6 @@ fn shifts_and_bitfields() {
         "sxtw x0, w1" => |a| a.sxtw(X0, X1);
         "sxtb x0, w1" => |a| a.sxtb(W64, X0, X1);
         "sxth w0, w1" => |a| a.sxth(W32, X0, X1);
-        "uxtb w0, w1" => |a| a.uxtb(X0, X1);
-        "uxth w0, w1" => |a| a.uxth(X0, X1);
         "ubfx x0, x1, #0x4, #0x8" => |a| a.ubfm(W64, X0, X1, 4, 11);
         "sbfiz x0, x1, #0x4, #0x4" => |a| a.sbfm(W64, X0, X1, 60, 3);
     });
@@ -281,11 +276,7 @@ fn multiplication() {
         "madd x0, x1, x2, x3" => |a| a.madd(W64, X0, X1, X2, X3);
         "msub w0, w1, w2, w3" => |a| a.msub(W32, X0, X1, X2, X3);
         "smull x0, w1, w2" => |a| a.smull(X0, X1, X2);
-        "umull x0, w1, w2" => |a| a.umull(X0, X1, X2);
-        "smulh x0, x1, x2" => |a| a.smulh(X0, X1, X2);
-        "umulh x0, x1, x2" => |a| a.umulh(X0, X1, X2);
         "cmp x17, w17, sxtw" => |a| a.check_smull_overflow(X17);
-        "cmp x1, x0, asr #0x3f" => |a| a.check_smulh_overflow(X1, X0);
     });
 }
 
@@ -295,11 +286,9 @@ fn conditional_select_and_condition_codes() {
         "csel x0, x1, x2, eq" => |a| a.csel(W64, X0, X1, X2, Cond::Eq);
         "csinc w0, w1, w2, ne" => |a| a.csinc(W32, X0, X1, X2, Cond::Ne);
         "csinv x0, x1, x2, lt" => |a| a.csinv(W64, X0, X1, X2, Cond::Lt);
-        "csneg x0, x1, x2, ge" => |a| a.csneg(W64, X0, X1, X2, Cond::Ge);
         "ccmp x0, x1, #0x0, eq" => |a| a.ccmp(W64, X0, X1, 0, Cond::Eq);
         "ccmp w3, w4, #0x2, lo" => |a| a.ccmp(W32, X3, X4, 2, Cond::Lo);
         "cset w0, lt" => |a| a.cset(W32, X0, Cond::Lt);
-        "csetm x0, hi" => |a| a.csetm(W64, X0, Cond::Hi);
     });
     let conditions = [
         (Cond::Eq, "eq"),
@@ -352,24 +341,24 @@ fn loads_and_stores() {
         "ldr w0, [x1, #0x3ffc]" => |a| a.ldr(W32, X0, MemOperand::Offset(X1, 16380));
         "str xzr, [sp, #0x10]" => |a| a.str(W64, XZR, MemOperand::Offset(SP, 16));
         "str w3, [x28, #0x4]" => |a| a.str(W32, X3, MemOperand::Offset(X28, 4));
-        "ldrb w0, [x1, #0xfff]" => |a| a.ldrb(X0, MemOperand::Offset(X1, 4095));
-        "ldrh w0, [x1, #0x2]" => |a| a.ldrh(X0, MemOperand::Offset(X1, 2));
-        "ldurh w0, [x1, #0x1]" => |a| a.ldrh(X0, MemOperand::Offset(X1, 1));
-        "ldursb x0, [x1, #-0x1]" => |a| a.ldrsb(W64, X0, MemOperand::Offset(X1, -1));
-        "ldrsb w0, [x1]" => |a| a.ldrsb(W32, X0, MemOperand::Offset(X1, 0));
-        "ldrsh x0, [x1, #0x2]" => |a| a.ldrsh(W64, X0, MemOperand::Offset(X1, 2));
-        "ldrsh w0, [x1, #0x2]" => |a| a.ldrsh(W32, X0, MemOperand::Offset(X1, 2));
-        "ldrsw x0, [x1, #0x4]" => |a| a.ldrsw(X0, MemOperand::Offset(X1, 4));
-        "strb w0, [x1, #0x1]" => |a| a.strb(X0, MemOperand::Offset(X1, 1));
-        "sturh w0, [x1, #-0x2]" => |a| a.strh(X0, MemOperand::Offset(X1, -2));
+        "ldrb w0, [x1, #0xfff]" => |a| a.load_store(MemOp::Ldrb, 0, MemOperand::Offset(X1, 4095));
+        "ldrh w0, [x1, #0x2]" => |a| a.load_store(MemOp::Ldrh, 0, MemOperand::Offset(X1, 2));
+        "ldurh w0, [x1, #0x1]" => |a| a.load_store(MemOp::Ldrh, 0, MemOperand::Offset(X1, 1));
+        "ldursb x0, [x1, #-0x1]" => |a| a.load_store(MemOp::LdrsbX, 0, MemOperand::Offset(X1, -1));
+        "ldrsb w0, [x1]" => |a| a.load_store(MemOp::LdrsbW, 0, MemOperand::Offset(X1, 0));
+        "ldrsh x0, [x1, #0x2]" => |a| a.load_store(MemOp::LdrshX, 0, MemOperand::Offset(X1, 2));
+        "ldrsh w0, [x1, #0x2]" => |a| a.load_store(MemOp::LdrshW, 0, MemOperand::Offset(X1, 2));
+        "ldrsw x0, [x1, #0x4]" => |a| a.load_store(MemOp::Ldrsw, 0, MemOperand::Offset(X1, 4));
+        "strb w0, [x1, #0x1]" => |a| a.load_store(MemOp::Strb, 0, MemOperand::Offset(X1, 1));
+        "sturh w0, [x1, #-0x2]" => |a| a.load_store(MemOp::Strh, 0, MemOperand::Offset(X1, -2));
         "ldr d0, [x1, #0x8]" => |a| a.ldr_d(D0, MemOperand::Offset(X1, 8));
         "str d31, [sp]" => |a| a.str_d(D31, MemOperand::Offset(SP, 0));
         "stur d8, [x29, #-0x8]" => |a| a.str_d(D8, MemOperand::Offset(X29, -8));
         "ldr x0, [x1, x2, lsl #0x3]" => |a| a.ldr(W64, X0, register(X1, X2, Extend::Uxtx, true));
         "ldr x0, [sp, x16]" => |a| a.ldr(W64, X0, register(SP, X16, Extend::Uxtx, false));
         "ldr w0, [x1, w2, sxtw #0x2]" => |a| a.ldr(W32, X0, register(X1, X2, Extend::Sxtw, true));
-        "ldrb w0, [x1, w2, uxtw]" => |a| a.ldrb(X0, register(X1, X2, Extend::Uxtw, false));
-        "strh w0, [x1, x2, lsl #0x1]" => |a| a.strh(X0, register(X1, X2, Extend::Uxtx, true));
+        "ldrb w0, [x1, w2, uxtw]" => |a| a.load_store(MemOp::Ldrb, 0, register(X1, X2, Extend::Uxtw, false));
+        "strh w0, [x1, x2, lsl #0x1]" => |a| a.load_store(MemOp::Strh, 0, register(X1, X2, Extend::Uxtx, true));
         "str d1, [x1, x2, lsl #0x3]" => |a| a.str_d(D1, register(X1, X2, Extend::Uxtx, true));
         "str x0, [sp, #-0x10]!" => |a| a.str(W64, X0, MemOperand::PreIndex(SP, -16));
         "ldr x0, [sp], #0x10" => |a| a.ldr(W64, X0, MemOperand::PostIndex(SP, 16));
@@ -566,7 +555,6 @@ fn scalar_doubles() {
         "fneg d0, d1" => |a| a.fneg(D0, D1);
         "fabs d0, d1" => |a| a.fabs(D0, D1);
         "fcmp d0, d1" => |a| a.fcmp(D0, D1);
-        "fcmp d7, #0.0" => |a| a.fcmp_zero(D7);
         "scvtf d0, w1" => |a| a.scvtf(W32, D0, X1);
         "scvtf d0, x1" => |a| a.scvtf(W64, D0, X1);
         "fcvtzs w0, d1" => |a| a.fcvtzs(W32, X0, D1);
