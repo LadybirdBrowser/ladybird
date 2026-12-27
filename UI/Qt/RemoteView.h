@@ -98,6 +98,7 @@ public:
     void set_window_size(Gfx::IntSize size) { HubConnection::the().async_view_set_window_size(view_id(), size); }
     void set_system_visibility_state(Web::HTML::VisibilityState visibility_state) { HubConnection::the().async_view_set_system_visibility_state(view_id(), move(visibility_state)); }
     void allow_scripts_to_close();
+    bool allows_scripts_to_close() const { return m_allow_scripts_to_close; }
     void set_pinned(bool pinned);
     void set_current_tab_of_window(bool);
     void set_presents_from_cpu_memory(bool presents_from_cpu_memory) { HubConnection::the().async_view_set_presents_from_cpu_memory(view_id(), presents_from_cpu_memory); }

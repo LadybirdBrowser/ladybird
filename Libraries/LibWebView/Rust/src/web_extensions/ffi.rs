@@ -3819,6 +3819,16 @@ pub extern "C" fn web_extensions_window_model_set_opener(model: &mut WindowModel
     abort_on_panic(|| model.set_opener(tab_id, (opener != 0).then_some(opener)))
 }
 
+#[unsafe(no_mangle)]
+pub extern "C" fn web_extensions_window_model_keep_tab_links(model: &mut WindowModel, tab_id: u64) {
+    abort_on_panic(|| model.keep_tab_links(tab_id));
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn web_extensions_window_model_release_tab_links(model: &mut WindowModel, old: u64, replacement: u64) {
+    abort_on_panic(|| model.release_tab_links(old, (replacement != 0).then_some(replacement)));
+}
+
 /// Gives the UI the changes to the successor of each tab. A successor ID of zero clears it.
 ///
 /// # Safety

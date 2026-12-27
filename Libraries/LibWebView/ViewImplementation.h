@@ -1676,7 +1676,6 @@ protected:
     Function<void()> m_on_extension_discard_complete;
     bool m_document_discarded { false };
     DiscardReason m_discard_reason { DiscardReason::Inactivity };
-    Optional<u64> m_discarded_tab_state_id;
     u64 m_discard_generation { 0 };
     size_t m_pending_history_saves { 0 };
     RefPtr<Core::Timer> m_save_session_history_entry_states_timer;

@@ -497,6 +497,17 @@ static void send_changed_successors()
     });
 }
 
+void keep_tab_links(u64 tab_id)
+{
+    FFI::web_extensions_window_model_keep_tab_links(&window_model(), tab_id);
+}
+
+void release_tab_links(u64 tab_id, Optional<u64> replacement)
+{
+    FFI::web_extensions_window_model_release_tab_links(&window_model(), tab_id, replacement.value_or(0));
+    send_changed_successors();
+}
+
 // What the Hub does as the placement of tabs changes, with the events of the change.
 static void placement_did_change(Vector<FFI::FfiPlacementEvent> events, DeliverEvents when = DeliverEvents::Now)
 {

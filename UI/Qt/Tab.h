@@ -73,6 +73,7 @@ struct DeferredTab {
     // The history of a discarded tab, which it restores once it is selected, and the state the Hub keeps for it.
     Optional<WebView::SessionHistorySnapshot> history;
     Optional<u64> discarded_tab_state_id;
+    bool allow_scripts_to_close { false };
     // A tab that the user just opened has no history yet, so it goes to its URL, or starts the navigation that opened
     // it, instead.
     Variant<Empty, URL::URL, Web::HTML::PreparedNavigationDescriptor> first_load;
@@ -109,6 +110,9 @@ public:
     void ensure_loaded();
 
     URL::URL url() const;
+
+    // The Hub keeps a discarded tab's state under the ID of its last view.
+    Optional<u64> last_view_id() const { return is_loaded() ? Optional<u64> { view().view_id() } : m_deferred_tab->discarded_tab_state_id; }
 
     Optional<SessionTabId> session_tab_id() const;
     void set_session_tab_id(SessionTabId);

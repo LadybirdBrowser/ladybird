@@ -106,11 +106,12 @@ void RemoteView::retry_opening_view()
         HubConnection::the().async_view_set_pinned(view_id(), true);
     if (m_current_tab_of_window)
         HubConnection::the().async_view_set_current_tab_of_window(view_id(), true);
+    // did_open_view() lets the window report this view, which can fire tabs.onCreated.
+    if (auto discarded_tab_state_id = exchange(m_discarded_tab_state_id_once_opened, {}); discarded_tab_state_id.has_value())
+        restore_state_of_discarded_tab(*discarded_tab_state_id);
     did_open_view();
     if (m_session_tab_id.has_value())
         HubConnection::the().async_view_set_reports_session_history(view_id(), true);
-    if (auto discarded_tab_state_id = exchange(m_discarded_tab_state_id_once_opened, {}); discarded_tab_state_id.has_value())
-        restore_state_of_discarded_tab(*discarded_tab_state_id);
     if (auto snapshot = exchange(m_session_history_snapshot_once_opened, {}); snapshot.has_value()) {
         if (auto result = restore_session_history_from_snapshot(snapshot.release_value()); result.is_error())
             dbgln("Unable to restore the session history of a tab: {}", result.error());
