@@ -100,3 +100,33 @@ test("an unused separator is still converted for empty and single-element joins"
     expect(["element"].join(separator)).toBe("element");
     expect(calls).toBe(2);
 });
+
+test("plain objects among other elements", () => {
+    class Tagged {
+        get [Symbol.toStringTag]() {
+            return "Tag";
+        }
+    }
+    const join = array => array.join("-");
+    const mixed = [{}, 1, null, { a: 1 }, "s"];
+    // NB: The first conversion of an object of a shape is what later ones may take their string from.
+    for (let i = 0; i < 3; ++i) {
+        expect(join(mixed)).toBe("[object Object]-1--[object Object]-s");
+        expect(join([{}, new Tagged(), {}])).toBe("[object Object]-[object Tag]-[object Object]");
+        expect(join([{}, [1, 2], {}])).toBe("[object Object]-1,2-[object Object]");
+    }
+
+    let calls = 0;
+    mixed[3].toString = () => `own ${++calls}`;
+    expect(join(mixed)).toBe("[object Object]-1--own 1-s");
+    expect(calls).toBe(1);
+
+    const originalToString = Object.prototype.toString;
+    try {
+        Object.prototype.toString = () => "changed";
+        expect(join([{}, 1, {}])).toBe("changed-1-changed");
+    } finally {
+        Object.prototype.toString = originalToString;
+    }
+    expect(join([{}, 1, {}])).toBe("[object Object]-1-[object Object]");
+});
