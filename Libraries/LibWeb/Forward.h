@@ -74,8 +74,6 @@ namespace Web::Painting {
 
 class BackingStore;
 enum class PaintCommandCacheMode : u8;
-struct GradientPaintStyle;
-struct PatternPaintStyle;
 
 }
 
@@ -91,7 +89,6 @@ class TimelineView;
 namespace Web::Bindings {
 
 class Intrinsics;
-enum class NamedPropertyDeletionResult : u8;
 class Wrappable;
 
 enum class AudioContextLatencyCategory : u8;
@@ -152,8 +149,6 @@ class RTCRtpReceiver;
 class RTCRtpScriptTransform;
 class RTCRtpScriptTransformer;
 class RTCRtpSender;
-class RTCSFrameReceiverTransform;
-class RTCSFrameSenderTransform;
 class TransformedAudioSink;
 
 }
@@ -191,7 +186,6 @@ class RustDeclarationBlock;
 class StyleSheetState;
 class CursorStyleValue;
 class Display;
-class FontFace;
 class KeywordStyleValue;
 class Length;
 class LengthStyleValue;
@@ -206,7 +200,6 @@ class StyleValue;
 class StyleValueList;
 class URL;
 
-enum class FontFeatureValueType : u8;
 enum class Keyword : u16;
 enum class LayoutTreeRebuildRoot : u8;
 enum class PropertyID : u16;
@@ -345,7 +338,6 @@ using UpdateLayoutReason = RustFFI::UpdateLayoutReason;
 
 namespace Web::Editing {
 
-class EditCommand;
 enum class HistoryAction : u8;
 
 }
