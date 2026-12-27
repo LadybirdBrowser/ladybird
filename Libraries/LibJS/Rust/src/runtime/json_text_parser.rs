@@ -31,11 +31,9 @@ use crate::runtime::property_attributes::DEFAULT_ATTRIBUTES;
 use crate::runtime::property_key::{NonSymbolPropertyKey, PropertyKey};
 use crate::runtime::realm::Realm;
 use crate::runtime::shape::Shape;
-use crate::utf16::{
-    Utf16View, is_json_special_code_unit, json_special_byte_lanes, utf16_json_special_code_unit_position,
-};
+use crate::utf16::{Utf16View, latin1_json_special_code_unit_position, utf16_json_special_code_unit_position};
 
-/// The code units of a JSON text: ASCII bytes or UTF-16 code units.
+/// The code units of a JSON text: Latin-1 bytes or UTF-16 code units.
 trait CodeUnit: Copy + Eq + Hash + From<u8> + Into<u32> + 'static {
     fn make_primitive_string(vm: &Vm, units: &[Self]) -> Gc<PrimitiveString>;
     fn make_fly_string(units: &[Self]) -> Utf16FlyString;
@@ -103,11 +101,18 @@ fn slices_equal_fast<C: CodeUnit>(lhs: &[C], rhs: &[C]) -> bool {
 
 impl CodeUnit for u8 {
     fn make_primitive_string(vm: &Vm, units: &[u8]) -> Gc<PrimitiveString> {
-        PrimitiveString::create_from_ascii(vm, units)
+        if units.len() <= INLINE_STRING_CAPACITY && units.is_ascii() {
+            return PrimitiveString::create_from_ascii(vm, units);
+        }
+        PrimitiveString::create(vm, Utf16String::from_latin1(units))
     }
 
     fn make_fly_string(units: &[u8]) -> Utf16FlyString {
-        Utf16FlyString::from_utf8(core::str::from_utf8(units).expect("the text is ASCII"))
+        if units.is_ascii() {
+            Utf16View::Ascii(units).to_utf16_fly_string()
+        } else {
+            Utf16View::Latin1(units).to_utf16_fly_string()
+        }
     }
 
     #[inline(always)]
@@ -137,23 +142,9 @@ impl CodeUnit for u8 {
         short_fingerprint(units)
     }
 
-    fn skip_ordinary_string_units(units: &[u8], mut position: usize) -> usize {
-        let (chunks, remainder) = units[position..].as_chunks::<8>();
-        for (index, chunk) in chunks.iter().enumerate() {
-            let word = u64::from_le_bytes(*chunk);
-            let special_lanes = json_special_byte_lanes(word);
-            if special_lanes != 0 {
-                return position + index * 8 + (special_lanes.trailing_zeros() / 8) as usize;
-            }
-        }
-        position += chunks.len() * 8;
-        for &byte in remainder {
-            if is_json_special_code_unit(u32::from(byte)) {
-                break;
-            }
-            position += 1;
-        }
-        position
+    #[inline(always)]
+    fn skip_ordinary_string_units(units: &[u8], position: usize) -> usize {
+        position + latin1_json_special_code_unit_position(&units[position..])
     }
 }
 
@@ -271,11 +262,7 @@ pub fn parse_json_text(vm: &Vm, realm: Gc<Realm>, text: Utf16View<'_>) -> ThrowC
     let first_value = cache.values.borrow().len();
     let first_key = tables.property_keys.len();
     let result = match text {
-        Utf16View::Ascii(bytes) => Parser::new(vm, realm, &mut tables, bytes).parse_text(),
-        // NB: The byte parser makes its strings with ASCII storage, so Latin-1 is parsed as UTF-16.
-        Utf16View::Latin1(_) => {
-            text.with_utf16_code_units(|code_units| Parser::new(vm, realm, &mut tables, code_units).parse_text())
-        }
+        Utf16View::Ascii(bytes) | Utf16View::Latin1(bytes) => Parser::new(vm, realm, &mut tables, bytes).parse_text(),
         Utf16View::Utf16(code_units) => Parser::new(vm, realm, &mut tables, code_units).parse_text(),
     };
     // NB: A text that is not valid leaves the values and keys of what it did not finish.
@@ -298,12 +285,12 @@ fn are_code_units_of<C: CodeUnit>(units: &[C], key: &PropertyKey) -> bool {
 enum CachedStringLength {
     #[default]
     Empty,
-    Ascii(u8),
+    Latin1(u8),
     Utf16(u8),
 }
 
 /// The two words hold up to 16 bytes of text verbatim or a hash of a longer value.
-/// The length distinguishes ASCII and UTF-16 inputs with the same fingerprint.
+/// The length distinguishes Latin-1 and UTF-16 inputs with the same fingerprint.
 #[derive(Clone, Copy, Default)]
 struct StringValueEntry {
     units: [u64; 2],
@@ -368,7 +355,7 @@ impl StringValueCache {
             [foldhash::fast::FixedState::default().hash_one(units), 0]
         };
         let length = if size_of::<C>() == 1 {
-            CachedStringLength::Ascii(units.len() as u8)
+            CachedStringLength::Latin1(units.len() as u8)
         } else {
             CachedStringLength::Utf16(units.len() as u8)
         };
