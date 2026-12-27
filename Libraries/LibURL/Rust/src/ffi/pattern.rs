@@ -410,21 +410,6 @@ pub unsafe extern "C" fn rust_url_pattern_free(pattern: *mut RustUrlPattern) {
     }
 }
 
-/// Return whether the pattern contains regexp groups.
-///
-/// # Safety
-/// `pattern` must be a valid pointer returned by a create function.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_url_pattern_has_regexp_groups(pattern: *const RustUrlPattern) -> bool {
-    if pattern.is_null() {
-        return false;
-    }
-
-    // SAFETY: caller guarantees pattern is valid.
-    let pattern = unsafe { &*pattern };
-    pattern.0.has_regexp_groups()
-}
-
 /// Return a component's canonical pattern string as a borrowed slice.
 ///
 /// The returned slice is valid until `pattern` is freed.
