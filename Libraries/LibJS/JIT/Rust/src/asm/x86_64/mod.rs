@@ -212,7 +212,7 @@ pub trait BranchGroups<'a>: Sized {
         let checkpoint = assembler.buffer.checkpoint();
         emit(self);
         let assembler = self.branch_assembler();
-        let (start, end) = (checkpoint.offset(), assembler.offset());
+        let (start, end) = (checkpoint.offset(), assembler.buffer.offset());
         let crosses = start / BRANCH_WINDOW != (end - 1) / BRANCH_WINDOW || end.is_multiple_of(BRANCH_WINDOW);
         if end > start && end - start < BRANCH_WINDOW && crosses {
             assembler.buffer.rewind(checkpoint);
@@ -257,7 +257,10 @@ impl<'a> Assembler<'a> {
         self.cpu_features.unwrap_or(CpuFeatures::X86_64_V3)
     }
 
+    /// The offset of the next instruction. As the caller may keep it, the last instruction stays (see
+    /// `CodeBuffer::note_jump()`).
     pub fn offset(&self) -> usize {
+        self.buffer.keep_last_jump();
         self.buffer.offset()
     }
 
@@ -1010,6 +1013,12 @@ impl<'a> Assembler<'a> {
                 a.fixup_rel32(label);
             }
         });
+    }
+
+    /// Like `jmp()`, but takes no code if `label` is bound right after it.
+    pub fn jmp_unless_next(&mut self, label: Label) {
+        self.jmp(label);
+        self.buffer.note_jump(5, label);
     }
 
     /// `jmp rel8 label`. Fails at bind or finish time if out of range.
