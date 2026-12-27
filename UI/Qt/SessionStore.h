@@ -42,8 +42,9 @@ struct SessionWindowGeometry {
 // A failed write can leave several copies of the same close in the session store.
 class SavedSessionValues final : public RefCounted<SavedSessionValues> {
 public:
-    explicit SavedSessionValues(Function<void(Optional<u64>)> release)
-        : m_release(move(release))
+    explicit SavedSessionValues(u64 source, Function<void(Optional<u64>)> release)
+        : m_source(source)
+        , m_release(move(release))
     {
     }
 
@@ -59,7 +60,13 @@ public:
             release(destination);
     }
 
+    // A successful create_view request already transferred the tab's values in the Hub.
+    void did_restore() { m_release = nullptr; }
+
+    u64 source() const { return m_source; }
+
 private:
+    u64 m_source;
     Function<void(Optional<u64>)> m_release;
 };
 
