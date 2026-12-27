@@ -379,6 +379,36 @@ mod tests {
     ]"#;
 
     #[test]
+    fn saved_values_count_towards_the_quota_until_forgotten() {
+        let mut values = Values::default();
+        let tabs = [1, 2, 3].map(|id| Tab { id, ..Tab::default() });
+        let set = |values: &mut Values, id: u64, value: Value| {
+            values.handle(
+                "setTabValue",
+                &[json!(id), json!("k"), value],
+                &tabs,
+                &[],
+                Caller::default(),
+            )
+        };
+        // The key and the quotes around the value take three bytes.
+        set(&mut values, 1, Value::String("x".repeat(SESSION_QUOTA_BYTES / 2 - 3))).unwrap();
+        values.transfer(Target::Tab(1), Target::ClosedTab(1));
+        set(&mut values, 2, json!(0)).unwrap();
+        values.duplicate_tab(1, 3);
+        assert!(!values.items.contains_key(&Target::Tab(3)));
+
+        values.forget(Target::Tab(2));
+        values.duplicate_tab(1, 3);
+        assert!(values.items.contains_key(&Target::Tab(3)));
+        assert!(set(&mut values, 2, json!(0)).is_err());
+        values.transfer(Target::ClosedTab(1), Target::Tab(1));
+        assert!(set(&mut values, 2, json!(0)).is_err());
+        values.forget(Target::Tab(1));
+        set(&mut values, 2, json!(0)).unwrap();
+    }
+
+    #[test]
     fn calls_are_checked_and_bounded() {
         let ids = SessionIds::default();
         assert_eq!(
