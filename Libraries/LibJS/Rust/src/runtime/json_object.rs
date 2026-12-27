@@ -36,7 +36,7 @@ use crate::runtime::json_text_parser::{create_json_string, parse_json_text};
 use crate::runtime::native_function::raw_native;
 use crate::runtime::number_object::NumberObject;
 use crate::runtime::object::{
-    IntegrityLevel, MayInterfereWithIndexedPropertyAccess, ORDINARY_OBJECT_METHODS, PropertyKind, define_object_class,
+    IntegrityLevel, MayInterfereWithIndexedPropertyAccess, ORDINARY_OBJECT_METHODS, define_object_class,
 };
 use crate::runtime::primitive_string::{InlineString, PrimitiveString};
 use crate::runtime::property_attributes::{Attribute, DEFAULT_ATTRIBUTES, PropertyAttributes};
@@ -1431,22 +1431,42 @@ impl JSONObject {
         Ok(())
     }
 
+    /// The keys of EnumerableOwnProperties(object, key) are strings. Keep them
+    /// as property keys until a call actually needs a JavaScript string.
+    fn enumerable_json_keys(vm: &Vm, object: Gc<Object>) -> ThrowCompletionOr<Vec<NonSymbolPropertyKey>> {
+        let mut keys = Vec::with_capacity(object.own_properties_count());
+        // OPTIMIZATION: If the shape gives the keys in their entirety, take the
+        //               snapshot directly. Never retain a table borrow across a call.
+        if object.indexed_storage_kind() == IndexedStorageKind::None
+            && object.own_string_keyed_properties_are_in_shape()
+        {
+            object.shape().for_each_property_in_insertion_order(|key, metadata| {
+                if metadata.attributes.is_enumerable()
+                    && let Some(key) = NonSymbolPropertyKey::new(key.clone())
+                {
+                    keys.push(key);
+                }
+                ControlFlow::Continue(())
+            });
+            return Ok(keys);
+        }
+        object.for_each_own_property_with_enumerability(vm, |key, enumerable| {
+            if enumerable && let Some(key) = NonSymbolPropertyKey::new(key.clone()) {
+                keys.push(key);
+            }
+            Ok(())
+        })?;
+        Ok(keys)
+    }
+
     fn serialize_json_own_properties(
         vm: &Vm,
         state: &mut StringifyState<'_>,
         object: Gc<Object>,
         first: &mut bool,
     ) -> ThrowCompletionOr<()> {
-        let property_list = MarkedVec::with_capacity(vm, object.own_properties_count());
-        object.for_each_own_property_with_enumerability(vm, |property_key, enumerable| {
-            if enumerable {
-                property_list.push(property_key.clone());
-            }
-            Ok(())
-        })?;
-        for index in 0..property_list.len() {
+        for property in Self::enumerable_json_keys(vm, object)? {
             Self::check_text_length(vm, state)?;
-            let property = property_list.get(index).expect("the index is in bounds");
             Self::serialize_json_object_property(vm, state, object, &property, first)?;
         }
         Ok(())
@@ -2036,11 +2056,9 @@ impl JSONObject {
             // c. Else,
             else {
                 // i. Let keys be ? EnumerableOwnProperties(value, key).
-                let keys = value_object.enumerable_own_property_names(vm, PropertyKind::Key)?;
+                let keys = Self::enumerable_json_keys(vm, value_object)?;
                 // ii. For each String propertyKey of keys, do
-                for index in 0..keys.len() {
-                    let property_key = keys.get(index).expect("the index is in bounds");
-                    let key = property_key.as_string().property_key(vm);
+                for key in keys {
                     // 1. If there exists an element entry of entryRecords such that entry.[[Key]] is propertyKey,
                     //    let entryRecord be entry; else let entryRecord be empty.
                     let entry_record = entry_records.and_then(|entries| entries.get(&key));

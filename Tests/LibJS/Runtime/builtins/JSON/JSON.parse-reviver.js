@@ -163,6 +163,36 @@ test("the last duplicate supplies the value and source at the first key's positi
     }
 });
 
+test("reviver snapshots enumerable string keys before a later getter changes the object", () => {
+    const visits = [];
+    const result = JSON.parse('[0,{"first":1,"second":2,"last":3}]', function (key, value, context) {
+        if (value === 0) {
+            const object = this[1];
+            object[Symbol()] = 42;
+            Object.defineProperty(object, "hidden", { value: 11 });
+            Object.defineProperty(object, "first", {
+                enumerable: true,
+                configurable: true,
+                get() {
+                    delete object.second;
+                    object.added = 4;
+                    Object.defineProperty(object, "last", { enumerable: false });
+                    return 1;
+                },
+            });
+        } else if (key !== "" && !Array.isArray(this)) {
+            visits.push([key, value, context.source]);
+        }
+        return value;
+    });
+    expect(visits).toEqual([
+        ["first", 1, "1"],
+        ["second", undefined, undefined],
+        ["last", 3, "3"],
+    ]);
+    expect(Object.keys(result[1])).toEqual(["first", "last", "added"]);
+});
+
 test("reviver matches sources by key after changes to the holder", () => {
     for (const count of [0, 128]) {
         const extra = Array.from({ length: count }, (_, i) => `,"k${i}":0`).join("");
