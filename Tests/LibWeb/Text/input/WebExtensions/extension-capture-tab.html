@@ -10,7 +10,9 @@
                 headers: { "Content-Type": "text/html" },
                 body,
             });
-            const otherURL = await page("<!doctype html><body style='background: red'>");
+            const otherURL = await page(`<!doctype html>
+                <body style="margin: 0; height: 2000px; background: blue">
+                <div style="height: 40px; background: red"></div>`);
             // The first 300 pixels of the page are red. The visible viewport is blue after scrolling.
             const url = await page(`<!doctype html>
                 <style>

@@ -7,6 +7,7 @@
 //! Frames, viewport state, and scroll update publication for a compositor context.
 
 use super::*;
+use crate::context_scene::RasterOfFrame;
 use crate::layer_plan::LayerPlanForFrame;
 use std::fmt::Write;
 
@@ -369,7 +370,7 @@ impl ContextState {
         &mut self,
         now: MonotonicTime,
         layer_plan: LayerPlanForFrame,
-        viewport_to_frame: AffineTransform,
+        raster: RasterOfFrame,
     ) -> FrameInputs {
         assert!(!self.sticky_offsets_are_stale);
         let stretched_scroll_state_snapshot = self.scroll_state_snapshot_stretched_by_elastic_overscrolls();
@@ -383,7 +384,6 @@ impl ContextState {
             self.device_pixel_ratio,
             &self.host.overlay_label_shaper(self.context_id),
         );
-        let raster = self.scene.raster_of_frame(viewport_to_frame);
         FrameInputs {
             visual_context_tree: raster.visual_context_tree,
             raster_to_frame: raster.raster_to_frame,
@@ -457,7 +457,8 @@ impl ContextState {
         self.scene.display_list().as_ref()?;
         let layer_plan = layer_plan.expect("a scene with a display list has a plan of layers for its frames");
         self.ask_render_clock_for_display_list_where_scrolled_past_its_window();
-        Some(self.frame_inputs_as_presented_now(now, layer_plan, viewport_to_frame))
+        let raster = self.scene.raster_of_frame(viewport_to_frame);
+        Some(self.frame_inputs_as_presented_now(now, layer_plan, raster))
     }
 
     fn ask_render_clock_for_display_list_where_scrolled_past_its_window(&mut self) {
@@ -495,7 +496,12 @@ impl ContextState {
     /// The inputs of a screenshot of `rect_shown` of the viewport, in its device pixels. That can reach past the viewport
     /// the compositor knows of on any side, as a full-page screenshot of a scrolled page or one taken after the page
     /// changes its device pixel ratio does, so the screenshot is planned for a viewport that holds both.
-    pub fn frame_inputs_for_screenshot(&mut self, now: MonotonicTime, rect_shown: IntRect) -> ScreenshotInputs {
+    pub fn frame_inputs_for_screenshot(
+        &mut self,
+        now: MonotonicTime,
+        rect_shown: IntRect,
+        relative_to_document: bool,
+    ) -> ScreenshotInputs {
         assert!(self.scene.display_list().is_some());
         // Screenshot requests can arrive between display ticks, so sample animations and scrollbar visibility at capture
         // time.
@@ -514,12 +520,14 @@ impl ContextState {
                     .unwrap_or_else(|| ContextScene::make_layer_plan(wanted)),
             )
         });
+        let translation = AffineTransform::identity().translated(-rect_shown.x as f32, -rect_shown.y as f32);
+        let raster = if relative_to_document {
+            self.scene.raster_of_document(translation)
+        } else {
+            self.scene.raster_of_frame(translation)
+        };
         ScreenshotInputs {
-            frame_inputs: self.frame_inputs_as_presented_now(
-                capture_time,
-                layer_plan,
-                AffineTransform::identity().translated(-rect_shown.x as f32, -rect_shown.y as f32),
-            ),
+            frame_inputs: self.frame_inputs_as_presented_now(capture_time, layer_plan, raster),
             scrollbar_fades_changed,
         }
     }

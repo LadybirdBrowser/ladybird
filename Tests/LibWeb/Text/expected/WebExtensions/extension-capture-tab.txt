@@ -20,5 +20,9 @@ invalid scale: true
 excessive scale: true
 own page: data:image/png, size: true, color: blue
 other tab: data:image/jpeg, size: true, color: red
+fractional scroll: data:image/png, size: true, color: red
+pinched document: data:image/png, size: true, color: red
+below red strip: data:image/png, size: true, color: blue
+pinched viewport: data:image/png, size: true, color: blue
 removed: true
 after removal: true

@@ -1464,6 +1464,7 @@ impl CompositorCore {
         context_id: CompositorContextId,
         target: &Rc<PaintingSurface>,
         origin: IntPoint,
+        relative_to_document: bool,
         now: MonotonicTime,
     ) -> bool {
         let (Some(context), Some(presenting)) = (self.context_if_present(context_id), self.presenting_of(context_id))
@@ -1475,7 +1476,9 @@ impl CompositorCore {
         };
         let target_size = target.size();
         let rect_shown = IntRect::new(origin.x, origin.y, target_size.width, target_size.height);
-        let screenshot_inputs = context.borrow_mut().frame_inputs_for_screenshot(now, rect_shown);
+        let screenshot_inputs = context
+            .borrow_mut()
+            .frame_inputs_for_screenshot(now, rect_shown, relative_to_document);
         let nested_contexts = ContextsNestedIn {
             core: self,
             parent_context_id: context_id,
