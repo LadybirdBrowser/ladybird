@@ -108,7 +108,8 @@ pub(super) struct CacheEntry {
     /// `prototype_property` holds directly.
     pub prototype_property_direct_call: OptionalRow<DirectCallTarget>,
     /// The watchpoint set that stays valid while the prototype holds
-    /// `prototype_property`, if there is one.
+    /// `prototype_property`, or an accessor with `accessor_function`, if
+    /// there is one.
     pub prototype_property_watchpoint: Option<CellId>,
 }
 

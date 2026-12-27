@@ -26,7 +26,7 @@ jit.compile(speciesOf);
 
 // CHECK-FUNCTION: speciesOf
 // CHECK-PASS: frame initialization
-// CHECK: CheckAccessorFunction
+// CHECK-COUNT-0: CheckAccessorFunction
 // CHECK-NOT: CallSlowPath GetByValue
 // CHECK-NOT: CallNativeAccessor
 // CHECK: Return

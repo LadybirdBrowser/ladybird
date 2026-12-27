@@ -28,5 +28,5 @@ if (caller(list, 10) !== 20) throw new Error("wrong length");
 // CHECK-FUNCTION: caller
 // CHECK-PASS: graph building
 // CHECK-NOT: CallSlowPath GetLength
-// CHECK: CheckAccessorFunction
+// CHECK-COUNT-0: CheckAccessorFunction
 // CHECK: CallNativeAccessor @e1:{{[0-9]+}} Getter {{0x[0-9a-f]+}} without inlined frames

@@ -642,8 +642,9 @@ impl SnapshotBuilder<'_> {
                 // NB: Watching a slot allocates, which collects no garbage while the snapshot is taken. Slots
                 //     replaced while watched are checked instead, as invalidated code learns nothing, while the
                 //     check learns from its exit.
-                prototype_property_watchpoint: prototype_property
-                    .and(entry.prototype)
+                prototype_property_watchpoint: entry
+                    .prototype
+                    .filter(|_| prototype_property.is_some() || accessor_function.is_some())
                     .filter(|holder| !holder.shape().was_slot_replaced(entry.property_offset))
                     .and_then(|holder| {
                         holder

@@ -53,8 +53,7 @@ jit.compile(setOne);
 
 // CHECK-FUNCTION: setOne
 // CHECK-PASS: frame initialization
-// CHECK: CheckAccessorFunction
-// CHECK-SAME: Setter
+// CHECK-COUNT-0: CheckAccessorFunction
 // CHECK: StoreNamed
 // CHECK-NOT: CallSlowPath PutById
 
@@ -72,7 +71,7 @@ jit.compile(setSeveral);
 // CHECK-FUNCTION: setSeveral
 // CHECK-PASS: frame initialization
 // CHECK: ShapeSwitch
-// CHECK-COUNT-2: CheckAccessorFunction
+// CHECK-COUNT-0: CheckAccessorFunction
 // CHECK-COUNT-3: StoreNamed
 // CHECK-NOT: CallSlowPath PutById
 
@@ -85,7 +84,7 @@ jit.compile(setCatcher);
 
 // CHECK-FUNCTION: setCatcher
 // CHECK-PASS: graph building
-// CHECK: CheckAccessorFunction
+// CHECK-COUNT-0: CheckAccessorFunction
 // CHECK: CallDirect
 // CHECK-NOT: CallSlowPath PutById
 
@@ -118,6 +117,6 @@ jit.compile(setBoxOrCatcher);
 // CHECK-FUNCTION: setBoxOrCatcher
 // CHECK-PASS: graph building
 // CHECK: ShapeSwitch
-// CHECK-COUNT-2: CheckAccessorFunction
+// CHECK-COUNT-0: CheckAccessorFunction
 // CHECK-COUNT-1: CallDirect
 // CHECK-NOT: CallSlowPath PutById

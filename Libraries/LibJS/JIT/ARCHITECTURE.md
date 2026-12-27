@@ -627,7 +627,9 @@ speculated on as above. Reads of bindings that were not initialized yet stay gen
 a method) is a constant to the builder. Where the prototype's shape watches the property's slot
 (`PropertyCacheEntrySnapshot::prototype_property_watchpoint`), the code depends on the slot's
 watchpoint set and loads nothing; otherwise it loads the property and checks it against the
-constant. Slots that property lookup caches write to have no watchpoint set, and neither do slots
+constant. The getter or setter of an accessor in a prototype is a constant in the same way, as
+changing it in place fires the set too, and is checked with `CheckAccessorFunction` otherwise.
+Slots that property lookup caches write to have no watchpoint set, and neither do slots
 whose value was replaced while watched (`Shape::was_slot_replaced()`): the code their replacement
 invalidated learned nothing, while a failed check is an exit that the recompile avoids.
 
