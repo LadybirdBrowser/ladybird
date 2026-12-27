@@ -432,10 +432,9 @@ private:
         Gfx::IntPoint origin;
         ScreenshotCoordinateSpace coordinate_space;
     };
-    void render_screenshot_frame(ScreenshotFrame, Function<void(Compositor::ScreenshotResult)>);
-    void commit_screenshot_frame(ScreenshotFrame const&, Function<void(Compositor::ScreenshotResult)>);
-    void render_screenshot_frame_once_compositor_reconnects(ScreenshotFrame const&, Function<void(Compositor::ScreenshotResult)>);
-    static void fail_screenshot_frame(Page&, Compositing::ScreenshotRequestId, Function<void(Compositor::ScreenshotResult)>);
+    void render_screenshot_frame(ScreenshotFrame);
+    void commit_screenshot_frame(ScreenshotFrame const&);
+    void retry_screenshot_on_compositor_reconnect(ScreenshotFrame const&);
     void record_rendering_invalidation();
 
     // A rendering update's recording that flies beside the event loop, with what its frame is finished with.

@@ -137,6 +137,7 @@ namespace Compositor {
 
 class CompositorContextHandle;
 class CompositorHost;
+enum class ScreenshotResult : u8;
 
 }
 
@@ -455,12 +456,14 @@ public:
     bool is_compositor_lost() const { return m_compositor_lost; }
     void did_lose_compositor();
     void did_reconnect_compositor();
-    void when_compositor_reconnects(Function<void()>);
     void did_finish_reconnecting_compositor();
 
-    // A screenshot the Browser asked for whose frame was named to the compositor is named again to one that replaces a
-    // lost one, until the Browser has the screenshot or no longer wants it.
-    void hold_screenshot_until_finished(Compositing::ScreenshotRequestId, Function<void(Page&)> name_frame_again);
+    // A screenshot can wait for remote frames or a new compositor before it first names its frame.
+    // The Browser can finish the request at any of these points.
+    void begin_screenshot(Compositing::ScreenshotRequestId, Function<void(Compositor::ScreenshotResult)>);
+    bool is_screenshot_pending(Compositing::ScreenshotRequestId id) const { return m_pending_screenshots.contains(id); }
+    void set_screenshot_retry(Compositing::ScreenshotRequestId, Function<void(Page&)>);
+    void did_name_screenshot_frame(Compositing::ScreenshotRequestId);
     void screenshot_finished(Compositing::ScreenshotRequestId);
     // Tells the Browser that the screenshot it asked for won't be taken.
     void cancel_screenshot(Compositing::ScreenshotRequestId);
@@ -623,7 +626,11 @@ private:
     GC::Ref<HTML::HistoryExecutor> m_history_executor;
     GC::Ref<PictureInPicture::PictureInPictureController> m_picture_in_picture_controller;
 
-    HashMap<Compositing::ScreenshotRequestId, Function<void(Page&)>> m_screenshots_held_until_finished;
+    struct PendingScreenshot {
+        Function<void(Compositor::ScreenshotResult)> on_frame;
+        Function<void(Page&)> retry;
+    };
+    HashMap<Compositing::ScreenshotRequestId, PendingScreenshot> m_pending_screenshots;
 
     struct ScreenshotTask {
         Compositing::ScreenshotRequestId request_id;
@@ -713,7 +720,6 @@ private:
     bool m_force_dark_for_local_roots { false };
 
     bool m_compositor_lost { false };
-    Vector<Function<void()>> m_waiting_for_compositor_reconnection;
 };
 
 class WEB_API PageClient : public GC::Cell {

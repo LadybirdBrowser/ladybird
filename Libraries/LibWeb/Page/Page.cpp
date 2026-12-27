@@ -1668,35 +1668,43 @@ void Page::sync_media_element_video_sink_ticking(ReadonlySpan<GC::Root<DOM::Docu
     });
 }
 
-void Page::hold_screenshot_until_finished(Compositing::ScreenshotRequestId request_id, Function<void(Page&)> name_frame_again)
+void Page::begin_screenshot(Compositing::ScreenshotRequestId request_id, Function<void(Compositor::ScreenshotResult)> on_frame)
 {
-    m_screenshots_held_until_finished.set(request_id, move(name_frame_again));
+    m_pending_screenshots.set(request_id, { move(on_frame), {} });
+}
+
+void Page::set_screenshot_retry(Compositing::ScreenshotRequestId request_id, Function<void(Page&)> retry)
+{
+    if (auto it = m_pending_screenshots.find(request_id); it != m_pending_screenshots.end())
+        it->value.retry = move(retry);
+}
+
+void Page::did_name_screenshot_frame(Compositing::ScreenshotRequestId request_id)
+{
+    // A replacement compositor may need the frame again. Answer the caller only the first time.
+    if (auto it = m_pending_screenshots.find(request_id); it != m_pending_screenshots.end()) {
+        if (auto on_frame = move(it->value.on_frame))
+            on_frame(Compositor::ScreenshotResult::FrameNamed);
+    }
 }
 
 void Page::screenshot_finished(Compositing::ScreenshotRequestId request_id)
 {
-    m_screenshots_held_until_finished.remove(request_id);
+    // The Browser can cancel while remote descendants paint or we wait for a new compositor.
+    if (auto pending = m_pending_screenshots.take(request_id); pending.has_value() && pending->on_frame)
+        pending->on_frame(Compositor::ScreenshotResult::Failed);
 }
 
 void Page::cancel_screenshot(Compositing::ScreenshotRequestId request_id)
 {
-    m_screenshots_held_until_finished.remove(request_id);
     client().page_did_cancel_screenshot(request_id);
+    screenshot_finished(request_id);
 }
 
 void Page::cancel_queued_screenshots()
 {
     while (!m_screenshot_tasks.is_empty())
         cancel_screenshot(m_screenshot_tasks.dequeue().request_id);
-}
-
-void Page::when_compositor_reconnects(Function<void()> callback)
-{
-    if (!m_compositor_lost) {
-        callback();
-        return;
-    }
-    m_waiting_for_compositor_reconnection.append(move(callback));
 }
 
 void Page::did_lose_compositor()
@@ -1711,27 +1719,17 @@ void Page::did_reconnect_compositor()
 
 void Page::did_finish_reconnecting_compositor()
 {
-    // The screenshots whose frames the callbacks below name are held anew, and aren't named twice.
-    auto held_screenshots = exchange(m_screenshots_held_until_finished, {});
-
-    // The relaunched process can be lost too, and what hasn't run by then waits again, ahead of anything queued since.
-    auto callbacks = exchange(m_waiting_for_compositor_reconnection, {});
-    for (size_t i = 0; i < callbacks.size(); ++i) {
-        if (m_compositor_lost) {
-            Vector<Function<void()>> still_waiting;
-            for (; i < callbacks.size(); ++i)
-                still_waiting.append(move(callbacks[i]));
-            still_waiting.extend(move(m_waiting_for_compositor_reconnection));
-            m_waiting_for_compositor_reconnection = move(still_waiting);
-            for (auto& [request_id, name_frame_again] : held_screenshots)
-                m_screenshots_held_until_finished.ensure(request_id, [&] { return move(name_frame_again); });
-            return;
-        }
-        callbacks[i]();
+    // A retry can finish a request, install a fresh retry, or lose the replacement compositor.
+    // Leave the other requests in the map so they can still be canceled in the meantime.
+    for (auto request_id : m_pending_screenshots.keys()) {
+        if (m_compositor_lost)
+            break;
+        auto it = m_pending_screenshots.find(request_id);
+        if (it == m_pending_screenshots.end())
+            continue;
+        if (auto retry = move(it->value.retry))
+            retry(*this);
     }
-
-    for (auto& [_, name_frame_again] : held_screenshots)
-        name_frame_again(*this);
 }
 
 void Page::restore_all_media_element_video_sinks()

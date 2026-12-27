@@ -3261,7 +3261,7 @@ void PageClient::queue_screenshot_task(Compositing::ScreenshotRequestId request_
 
 void PageClient::page_did_cancel_screenshot(Compositing::ScreenshotRequestId request_id)
 {
-    client().async_did_cancel_screenshot(m_id, request_id);
+    client().async_did_cancel_screenshot(request_id);
 }
 
 }
