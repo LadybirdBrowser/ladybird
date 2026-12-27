@@ -40,6 +40,7 @@ use super::rules::{ContainerGateID, RuleIndex};
 use super::sharing::{ParallelCandidates, SharingCache};
 #[cfg(test)]
 use super::write_once::WriteOnce;
+use crate::css::computed_value_views::ComputedValuesView;
 use crate::css::computed_values::{GroupSeed, GroupValueFacts, LonghandID};
 use crate::css::style_compute::RootFontReads;
 use smallvec::SmallVec;
@@ -1313,8 +1314,12 @@ impl<'a> Scratch<'a> {
         let mut kinds = matches.iter().fold(0_u32, |kinds, matched| {
             kinds | 1_u32.checked_shl(u32::from(matched.pseudo_kind)).unwrap_or(0)
         });
-        if element.facts().display().is_list_item() {
-            kinds |= 1 << super::super::publication::pseudo_kind::MARKER;
+        // OPTIMIZATION: A marker that shows nothing generates no box, as in the many lists with `list-style: none`.
+        let marker = 1 << pseudo_kind::MARKER;
+        if element.facts().display().is_list_item() && Self::marker_may_show(context, node, &element, matches) {
+            kinds |= marker;
+        } else {
+            kinds &= !marker;
         }
         if context.state.highlight_observers.kinds_of(node) != 0 {
             for kind in super::HIGHLIGHT_KINDS {
@@ -1366,6 +1371,28 @@ impl<'a> Scratch<'a> {
             }
         }
         Some((pseudo_element_records, element_dependent))
+    }
+
+    /// Whether the `::marker` of `node`, whose record is `element`, may show something: where its list style
+    /// does, or where a rule other than the user agent's, which only sets how the text is laid out, styles it, or an
+    /// animation may.
+    fn marker_may_show(
+        context: &PassContext<'_>,
+        node: StyleNodeID,
+        element: &Record,
+        matches: &[ElementMatch],
+    ) -> bool {
+        let composition = context.records.composition(node);
+        let list_style = ComputedValuesView::of(match &composition {
+            Some(view) => view.payloads,
+            None => &element.payloads,
+        });
+        !list_style.list_style_type_is_none()
+            || list_style.list_style_image_is_set()
+            || context.state.projection.adjustment_facts(node) & bridge::element_adjustment_fact::HAS_ANIMATIONS != 0
+            || matches.iter().any(|matched| {
+                matched.pseudo_kind == pseudo_kind::MARKER && matched.rule.in_user_agent_rules().is_none()
+            })
     }
 
     /// Compute the style of the pseudo-element `target` of `node`, whose record is `element`, from the

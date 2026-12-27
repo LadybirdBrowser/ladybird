@@ -28,7 +28,9 @@ use super::engine_calls::with_engine;
 use super::host_atoms;
 use super::input_types::StateFact;
 use super::pipeline::projection::StructuralFlags;
+use super::style_computer::record_published_style_to_recompute;
 use super::{element_parts, language_inputs};
+use crate::css::selector::PseudoElementType;
 use crate::dom::element_core::ELEMENT_EXTRA_IN_TOP_LAYER;
 use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
@@ -1054,7 +1056,7 @@ pub(super) fn record_shadow_host_connected(host: &DocumentHost, shadow_host: Nod
 /// display:none element visible, revealing whatever waited to arrive below it.
 #[unsafe(no_mangle)]
 pub extern "C" fn style_engine_record_element_associated_with_animation(element: EntryNode<'_>) {
-    let (_, element) = element.enter();
+    let (main_thread, element) = element.enter();
     let Some(host) = tracking_host(&element) else {
         return;
     };
@@ -1064,6 +1066,24 @@ pub extern "C" fn style_engine_record_element_associated_with_animation(element:
     if has(element, CPP_NODE_CHILD_STYLE_ARRIVALS_WAIT) || has(element, CPP_NODE_DESCENDANT_STYLE_ARRIVAL_PENDING) {
         note_waiting_children_may_arrive(host, element.document());
     }
+    // NB: A list item without animations may hold no style for its ::marker, which the animation applies to.
+    if has_marker_animation(element) {
+        record_published_style_to_recompute(&main_thread, element);
+    }
+}
+
+/// Whether an animation `element` is associated with targets its `::marker`.
+fn has_marker_animation(element: NodeRef) -> bool {
+    element.element_animations().is_some_and(|animations| {
+        animations.associated().iter().any(|animation| {
+            animation.borrow().effect().is_some_and(|effect| {
+                effect
+                    .borrow()
+                    .pseudo_element()
+                    .is_some_and(|pseudo_element| pseudo_element.kind == PseudoElementType::Marker as u8)
+            })
+        })
+    })
 }
 
 /// Notes that whatever waits to arrive below `element` may be revealed.
