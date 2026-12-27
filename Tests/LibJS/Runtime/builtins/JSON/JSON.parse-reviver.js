@@ -163,6 +163,70 @@ test("the last duplicate supplies the value and source at the first key's positi
     }
 });
 
+test("a reviver can replace the descriptor of the property being visited", () => {
+    for (const text of ['{"a":1,"b":2,"c":3}', "[1,2,3]"]) {
+        const result = JSON.parse(text, function (key, value) {
+            if (value === 1) {
+                Object.defineProperty(this, key, {
+                    configurable: true,
+                    get() {
+                        throw new Error("writing the result must not call this getter");
+                    },
+                });
+            } else if (value === 2) {
+                Object.defineProperty(this, key, { writable: false, enumerable: false });
+            } else if (value === 3) {
+                Object.defineProperty(this, key, { configurable: false, value: 4, writable: false });
+            }
+            return value;
+        });
+        const [first, second, third] = Object.keys(result);
+        expect(result[first]).toBe(1);
+        expect(result[second]).toBe(2);
+        expect(result[third]).toBe(4);
+        expect(Object.getOwnPropertyDescriptor(result, second)).toEqual({
+            value: 2,
+            writable: true,
+            enumerable: true,
+            configurable: true,
+        });
+    }
+});
+
+test("reviver reads, writes and deletes through a replacement proxy", () => {
+    for (const target of [{ x: 1, y: 2 }, [1, 2]]) {
+        const calls = [];
+        const proxy = new Proxy(target, {
+            get(target, key) {
+                calls.push("get " + key);
+                return target[key];
+            },
+            defineProperty(target, key, descriptor) {
+                calls.push("define " + key + " " + descriptor.value);
+                return false;
+            },
+            deleteProperty(target, key) {
+                calls.push("delete " + key);
+                return false;
+            },
+        });
+        const result = JSON.parse("[0,{}]", function (key, value, context) {
+            if (value === 0) this[1] = proxy;
+            if (this === proxy) {
+                expect(Object.hasOwn(context, "source")).toBeFalse();
+                if (value === 2) return undefined;
+            }
+            return value;
+        });
+        expect(result[1]).toBe(proxy);
+        expect(calls).toEqual(
+            Array.isArray(target)
+                ? ["get length", "get 0", "define 0 1", "get 1", "delete 1"]
+                : ["get x", "define x 1", "get y", "delete y"]
+        );
+    }
+});
+
 test("reviver snapshots enumerable string keys before a later getter changes the object", () => {
     const visits = [];
     const result = JSON.parse('[0,{"first":1,"second":2,"last":3}]', function (key, value, context) {
