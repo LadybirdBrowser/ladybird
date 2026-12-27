@@ -2193,10 +2193,9 @@ fn join_elements_without_running_code(
                 return None;
             }
             let mut builder = join_builder(length, separator);
-            for (k, element) in elements.iter().enumerate() {
-                if k > 0 {
-                    builder.append(separator);
-                }
+            let mut rest = elements;
+            while let [element, following @ ..] = rest {
+                rest = following;
                 if element.is_string() {
                     builder.append(element.as_string().utf16_string_view());
                 } else if element.is_number() {
@@ -2204,16 +2203,29 @@ fn join_elements_without_running_code(
                 } else if element.is_boolean() {
                     builder.append(Utf16View::Ascii(if element.as_bool() { b"true" } else { b"false" }));
                 } else if element.is_object() {
-                    let string = special_property_cache::to_primitive_without_running_code(
-                        vm,
-                        &element.as_object(),
-                        PreferredType::String,
-                    )?;
-                    longest_result += string.length_in_utf16_code_units() as u64;
-                    if longest_result > max_js_string_length() as u64 {
-                        return None;
+                    let object = element.as_object();
+                    let string =
+                        special_property_cache::to_primitive_without_running_code(vm, &object, PreferredType::String)?;
+                    let string = string.utf16_string_view();
+                    loop {
+                        longest_result += string.length_in_code_units() as u64;
+                        if longest_result > max_js_string_length() as u64 {
+                            return None;
+                        }
+                        builder.append(string);
+                        // OPTIMIZATION: The objects of an array are mostly alike, and then convert to the same string.
+                        let [next, following @ ..] = rest else {
+                            break;
+                        };
+                        if !next.is_object() || !special_property_cache::knows_the_same_of(&object, &next.as_object()) {
+                            break;
+                        }
+                        builder.append(separator);
+                        rest = following;
                     }
-                    builder.append(string.utf16_string_view());
+                }
+                if !rest.is_empty() {
+                    builder.append(separator);
                 }
             }
             if builder.len() > max_js_string_length() {

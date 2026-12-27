@@ -197,6 +197,14 @@ fn cache_of(object: &Object) -> Option<Gc<SpecialPropertyCache>> {
     (core::ptr::eq(class, object.class()) && !object.has_unimplemented_properties()).then_some(cache)
 }
 
+/// Whether what the cache knows of `first` also holds for `second`, because they have the same shape and class.
+#[inline]
+pub fn knows_the_same_of(first: &Object, second: &Object) -> bool {
+    first.shape() == second.shape()
+        && core::ptr::eq(first.class(), second.class())
+        && first.has_unimplemented_properties() == second.has_unimplemented_properties()
+}
+
 /// OPTIMIZATION: ToPrimitive(object, preferred_type) when it gives what %Object.prototype.toString% gives for the
 ///               object without running code.
 #[inline]
