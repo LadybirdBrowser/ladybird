@@ -2,6 +2,7 @@ child frames: 1
 pinned: true, popup: true, discarded: false,false,false
 Chrome blocked: undefined, active: undefined
 Chrome already discarded: undefined
+language while discarded: und
 discarded: false,true,true, requests: 2
 no history target: false,true,true, requests: 2
 kept: true, Load 1, muted: true, index: 1
