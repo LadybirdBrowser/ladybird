@@ -139,15 +139,15 @@ pub fn speculated_cache_size(cache: &PropertyLookupCache) -> u8 {
 }
 
 /// The property lookup cache that the instruction at `pc` of `bytecode` speculates on (see
-/// `Instruction::speculated_property_lookup_cache()`), if it has one.
+/// `Instruction::property_lookup_cache()`), if it has one.
 fn speculated_property_lookup_cache_index(bytecode: &[u8], pc: u32) -> Option<u32> {
     // NB: A zone takes no memory before it gives some out, and it gives out memory only for the array of an
-    //     instruction, which no instruction that speculates on a property lookup cache has.
+    //     instruction, which no instruction with a property lookup cache has.
     let zone = Zone::new(DECODED_ARRAY_LIMIT, c"LibJS decoded instruction");
     decode_instruction(bytecode, pc, &zone)
         .ok()?
         .instruction
-        .speculated_property_lookup_cache()
+        .property_lookup_cache()
 }
 
 /// The most memory the array of one decoded instruction takes.
@@ -986,7 +986,7 @@ impl Executable {
     }
 
     /// The property lookup cache that the instruction at `pc` speculates on (see
-    /// `Instruction::speculated_property_lookup_cache()`), if it has one.
+    /// `Instruction::property_lookup_cache()`), if it has one.
     fn speculated_property_lookup_cache(&self, pc: u32) -> Option<&PropertyLookupCache> {
         let index = speculated_property_lookup_cache_index(self.bytecode(), pc)?;
         self.property_lookup_caches().get(index as usize)

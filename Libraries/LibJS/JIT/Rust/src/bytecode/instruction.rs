@@ -227,25 +227,6 @@ pub fn inlined_instruction_count(instructions: &[DecodedInstruction], layout: &F
         .count()
 }
 
-impl Instruction<'_> {
-    /// The property lookup cache whose entries compiled code speculates on
-    /// for this instruction, as shape checks that exit with
-    /// `ExitKind::BadShape`.
-    pub fn speculated_property_lookup_cache(&self) -> Option<u32> {
-        match *self {
-            Instruction::GetById { cache, .. }
-            | Instruction::PutById { cache, .. }
-            | Instruction::GetLength { cache, .. }
-            | Instruction::GetByValue { cache, .. }
-            | Instruction::PutByValue { cache, .. }
-            | Instruction::GetPrivateById { cache, .. }
-            | Instruction::PutPrivateById { cache, .. }
-            | Instruction::DefineField { cache, .. } => Some(cache),
-            _ => None,
-        }
-    }
-}
-
 impl DecodedInstruction<'_> {
     pub fn next_pc(&self) -> u32 {
         self.pc + self.length
