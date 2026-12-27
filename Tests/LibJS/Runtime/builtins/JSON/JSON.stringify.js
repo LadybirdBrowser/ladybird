@@ -434,6 +434,31 @@ describe("correct behavior", () => {
         expect(JSON.stringify(Number.MIN_VALUE)).toBe("5e-324");
     });
 
+    test("number formatting in arrays and object properties", () => {
+        const numbers = [0, -0, 9, -10, 99, -100, 9999, 10000, 2147483647, -2147483648, 4294967295, 0.000001, -1.5e-7];
+        const text = "0,0,9,-10,99,-100,9999,10000,2147483647,-2147483648,4294967295,0.000001,-1.5e-7";
+        expect(JSON.stringify(numbers)).toBe("[" + text + "]");
+        expect(JSON.stringify(["☃", ...numbers, NaN, -Infinity])).toBe('["☃",' + text + ",null,null]");
+        expect(JSON.stringify({ value: -2147483648, values: numbers })).toBe(
+            '{"value":-2147483648,"values":[' + text + "]}"
+        );
+    });
+
+    test("fixed-point and exponential notation at decimal boundaries", () => {
+        const numbers = [1e-7, 1e-6, -1.234567890123456e-6, 1e-5, 1e15, -1e16, 1e20, 1e21, -1e22];
+        expect(JSON.stringify(numbers)).toBe(
+            "[1e-7,0.000001,-0.000001234567890123456,0.00001,1000000000000000,-10000000000000000,100000000000000000000,1e+21,-1e+22]"
+        );
+    });
+
+    test("separators between primitives and values that can run code", () => {
+        const array = [true, false, null, undefined, Symbol(), 1, 2.5, { toJSON: () => 3 }, "four"];
+        expect(JSON.stringify(array)).toBe('[true,false,null,null,null,1,2.5,3,"four"]');
+        expect(JSON.stringify(array, null, 1)).toBe(
+            '[\n true,\n false,\n null,\n null,\n null,\n 1,\n 2.5,\n 3,\n "four"\n]'
+        );
+    });
+
     test("string escape sequences", () => {
         expect(JSON.stringify('"')).toBe('"\\""');
         expect(JSON.stringify("\\")).toBe('"\\\\"');

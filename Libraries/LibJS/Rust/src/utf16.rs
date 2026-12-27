@@ -797,7 +797,7 @@ fn utf16_json_escape_position(units: &[u16]) -> Option<usize> {
 /// Appends `source` to Latin-1 or UTF-16 storage, widening each byte if needed.
 ///
 /// OPTIMIZATION: Most of what a builder collects is a few bytes at a time, such as numbers, property keys and short
-///               strings. Up to 16 bytes are copied as two pieces of a fixed size that overlap, which costs less than
+///               strings. Up to 32 bytes are copied as two pieces of a fixed size that overlap, which costs less than
 ///               a call that copies a length it does not know.
 #[inline(always)]
 fn extend_from_short_slice<T: Element + Copy + From<u8>>(units: &mut Vector<T>, source: &[u8]) {
@@ -808,8 +808,8 @@ fn extend_from_short_slice<T: Element + Copy + From<u8>>(units: &mut Vector<T>, 
     unsafe fn copy_ends<const N: usize, T: Copy + From<u8>>(source: *const u8, destination: *mut T, length: usize) {
         // SAFETY: The first N and the last N elements are within the length.
         unsafe {
-            let head = &*source.cast::<[u8; N]>();
-            let tail = &*source.add(length - N).cast::<[u8; N]>();
+            let head = source.cast::<[u8; N]>().read();
+            let tail = source.add(length - N).cast::<[u8; N]>().read();
             destination
                 .cast::<[T; N]>()
                 .write(core::array::from_fn(|i| T::from(head[i])));
@@ -827,7 +827,7 @@ fn extend_from_short_slice<T: Element + Copy + From<u8>>(units: &mut Vector<T>, 
     }
 
     let length = source.len();
-    if length > 16 || length > units.capacity() - units.len() {
+    if length > 32 || length > units.capacity() - units.len() {
         return extend_with_any_slice(units, source);
     }
     let source = source.as_ptr();
@@ -836,6 +836,7 @@ fn extend_from_short_slice<T: Element + Copy + From<u8>>(units: &mut Vector<T>, 
     unsafe {
         let destination = units.as_mut_ptr().add(units.len());
         match length {
+            17..=32 => copy_ends::<16, T>(source, destination, length),
             8..=16 => copy_ends::<8, T>(source, destination, length),
             4..=7 => copy_ends::<4, T>(source, destination, length),
             2..=3 => copy_ends::<2, T>(source, destination, length),
@@ -987,7 +988,7 @@ impl Utf16StringBuilder {
                         bytes.push(b'"');
                         if needs_escapes {
                             append_escaped_latin1(bytes, units, remaining)?;
-                        } else if units.len() > 16 {
+                        } else if units.len() > 32 {
                             bytes.extend_from_slice(units);
                         } else {
                             extend_from_short_slice(bytes, units);

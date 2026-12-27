@@ -2574,12 +2574,13 @@ impl AsciiBuffer {
 
 /// The decimal representation of an integer, written on the stack.
 pub(crate) struct DecimalDigits {
-    // The 20 digits of u64::MAX, or a minus sign and the 19 digits of i64::MIN.
+    // The 20 digits of u64::MAX, or a minus sign and the 19 digits of i64::MIN, plus one optional prefix byte.
     digits: [u8; 21],
     start: usize,
 }
 
 impl DecimalDigits {
+    #[inline(always)]
     pub(crate) fn new(mut value: u64) -> Self {
         /// The two digits of each number below 100.
         const DIGIT_PAIRS: [[u8; 2]; 100] = {
@@ -2610,13 +2611,19 @@ impl DecimalDigits {
         Self { digits, start }
     }
 
+    #[inline(always)]
     pub(crate) fn new_signed(value: i64) -> Self {
         let mut result = Self::new(value.unsigned_abs());
         if value < 0 {
-            result.start -= 1;
-            result.digits[result.start] = b'-';
+            result.prepend(b'-');
         }
         result
+    }
+
+    #[inline]
+    pub(crate) fn prepend(&mut self, byte: u8) {
+        self.start -= 1;
+        self.digits[self.start] = byte;
     }
 
     pub(crate) fn as_bytes(&self) -> &[u8] {

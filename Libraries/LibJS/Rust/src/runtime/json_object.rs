@@ -576,18 +576,42 @@ fn can_use_direct_property_access(object: &Object) -> bool {
         && object.indexed_real_size() == 0
 }
 
-fn append_json_number(builder: &mut StringifyBuilder, value: Value) {
+#[inline(always)]
+fn append_json_integer<const WITH_COMMA: bool>(builder: &mut StringifyBuilder, number: i32) {
     if builder.overflowed {
         return;
     }
-    if value.is_int32() {
-        builder
-            .text
-            .append_ascii_bytes(DecimalDigits::new_signed(i64::from(value.as_i32())).as_bytes());
+    if WITH_COMMA && (0..10).contains(&number) {
+        builder.text.append_ascii_bytes(&[b',', b'0' + number as u8]);
     } else {
-        append_number_to_string(&mut builder.text, value.as_f64());
+        let mut digits = DecimalDigits::new_signed(i64::from(number));
+        if WITH_COMMA {
+            digits.prepend(b',');
+        }
+        builder.text.append_ascii_bytes(digits.as_bytes());
     }
     builder.overflowed = builder.text.len() > MAX_STRING_LENGTH;
+}
+
+#[inline(always)]
+fn append_json_number(builder: &mut StringifyBuilder, value: Value) {
+    if value.is_int32() {
+        append_json_integer::<false>(builder, value.as_i32());
+    } else if !builder.overflowed {
+        // OPTIMIZATION: zmij writes a shortest decimal straight into a byte buffer. It uses fixed-point notation
+        //               in [1e-5, 1e16) and appends ".0" to integers. ECMAScript uses [1e-6, 1e21). Fall back
+        //               to Number::toString where they differ and for negative zero.
+        let number = value.as_f64();
+        let magnitude = number.abs();
+        if magnitude == 0.0 || (1e-6..1e-5).contains(&magnitude) || (1e16..1e21).contains(&magnitude) {
+            append_number_to_string(&mut builder.text, number);
+        } else {
+            let mut buffer = zmij::Buffer::new();
+            let text = buffer.format_finite(number);
+            builder.text.append_ascii(text.strip_suffix(".0").unwrap_or(text));
+        }
+        builder.overflowed = builder.text.len() > MAX_STRING_LENGTH;
+    }
 }
 
 /// Appends the JSON text of `value` if serializing it runs no code: a string, a number, a boolean, null, or undefined,
@@ -651,6 +675,21 @@ fn append_json_array_primitives(
 ) -> (usize, Option<Value>) {
     for (offset, &value) in elements.iter().enumerate() {
         if !is_first {
+            // OPTIMIZATION: In compact output, write the comma and a short literal in one go.
+            if gap_and_indent_depth.is_none() {
+                if value.is_int32() {
+                    append_json_integer::<true>(builder, value.as_i32());
+                    continue;
+                }
+                if value.is_boolean() {
+                    builder.append_ascii(if value.as_bool() { ",true" } else { ",false" });
+                    continue;
+                }
+                if value.is_nullish() {
+                    builder.append_ascii(",null");
+                    continue;
+                }
+            }
             builder.append_ascii(",");
         }
         is_first = false;
