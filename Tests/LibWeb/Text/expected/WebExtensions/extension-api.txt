@@ -25,6 +25,9 @@ invalid message arguments [123]: TypeError
 invalid message arguments [null]: TypeError
 invalid message arguments ["markup",[],{"escapeLt":1}]: TypeError
 invalid message arguments ["markup",[],{"invalid":true}]: TypeError
+i18n.detectLanguage(): {"isReliable":false,"languages":[]}
+chrome.i18n.detectLanguage(callback): {"isReliable":false,"languages":[]}
+i18n.detectLanguage(123): TypeError
 i18n.getAcceptLanguages(): true, a copy: true
 i18n.getPreferredSystemLanguages(): ["en-US"], runtime.getVersion(): 1.0
 chrome.i18n.getAcceptLanguages(callback): true
@@ -37,7 +40,7 @@ after callback: undefined
 invalid query: TypeError: Incorrect argument types for tabs.query.
 invalid query: TypeError: Type error for parameter queryInfo (Unexpected property "unknown") for tabs.query.
 invalid query: TypeError: Type error for parameter queryInfo (Unexpected properties: a, z) for tabs.query.
-invalid query: TypeError: Type error for parameter queryInfo (Unexpected property "openerTabId") for tabs.query.
+invalid query: TypeError: Type error for parameter queryInfo (Unexpected property "openerId") for tabs.query.
 invalid query: TypeError: Incorrect argument types for tabs.query.
 tab defaults: group -1, split view -1, autoDiscardable true, frozen false
 SPLIT_VIEW_ID_NONE: -1

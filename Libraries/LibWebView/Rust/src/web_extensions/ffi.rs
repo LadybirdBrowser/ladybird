@@ -1580,6 +1580,7 @@ pub enum FfiAnswerKind {
     DisconnectPort,
     Reload,
     ResolveHost,
+    DetectLanguage,
     Notification,
     LaunchWebAuthFlow,
     RequestPermissions,
@@ -2327,6 +2328,7 @@ pub unsafe extern "C" fn web_extensions_extension_handle_api_request(
             }
             api::Answer::DisconnectPort(port_id) => (FfiAnswerKind::DisconnectPort, port_id, String::new()),
             api::Answer::Reload => (FfiAnswerKind::Reload, 0, String::new()),
+            api::Answer::DetectLanguage(text) => (FfiAnswerKind::DetectLanguage, 0, text),
             api::Answer::Notification(json) => (FfiAnswerKind::Notification, 0, json),
             // NB: Each lookup that starts ends with a call of web_extensions_extension_dns_record().
             api::Answer::ResolveHost(_) if extension.pending_dns_lookups >= dns::MAX_PENDING_LOOKUPS => (
@@ -3327,6 +3329,8 @@ impl FfiSharedScreen {
 #[repr(C)]
 pub struct FfiTab {
     pub id: u64,
+    pub successor_tab_id: u64,
+    pub opener_tab_id: u64,
     pub index: u32,
     pub window_id: u64,
     pub active: bool,
@@ -3334,12 +3338,20 @@ pub struct FfiTab {
     pub pinned: bool,
     pub audible: bool,
     pub muted: bool,
+    pub discarded: bool,
+    pub auto_discardable: bool,
+    pub has_mute_reason: bool,
+    pub mute_extension_id: FfiBytes,
     pub camera: bool,
     pub microphone: bool,
     pub screen: FfiSharedScreen,
     pub loading: bool,
     pub zoom: f64,
     pub default_zoom: f64,
+    pub zoom_is_per_tab: bool,
+    pub last_accessed: i64,
+    pub width: i32,
+    pub height: i32,
     pub url: FfiBytes,
     pub title: FfiBytes,
     /// Empty if the tab has no favicon.
@@ -3349,6 +3361,7 @@ pub struct FfiTab {
 
 /// The strings of a tab that the C++ side lends.
 struct TabStrings {
+    mute_extension_id: String,
     url: String,
     title: String,
     fav_icon_url: String,
@@ -3361,6 +3374,7 @@ impl FfiTab {
         // SAFETY: The caller lends the bytes.
         unsafe {
             TabStrings {
+                mute_extension_id: self.mute_extension_id.to_string_lossy(),
                 url: self.url.to_string_lossy(),
                 title: tabs::bounded_title(&self.title.to_string_lossy()).to_owned(),
                 fav_icon_url: self.fav_icon_url.to_string_lossy(),
@@ -3371,6 +3385,8 @@ impl FfiTab {
     fn tab<'a>(&self, strings: &'a TabStrings) -> tabs::Tab<'a> {
         tabs::Tab {
             id: self.id,
+            successor_tab_id: (self.successor_tab_id != 0).then_some(self.successor_tab_id),
+            opener_tab_id: (self.opener_tab_id != 0).then_some(self.opener_tab_id),
             index: self.index,
             window_id: self.window_id,
             active: self.active,
@@ -3378,12 +3394,23 @@ impl FfiTab {
             pinned: self.pinned,
             audible: self.audible,
             muted: self.muted,
+            discarded: self.discarded,
+            auto_discardable: self.auto_discardable,
+            mute_reason: match (self.has_mute_reason, strings.mute_extension_id.as_str()) {
+                (false, _) => None,
+                (true, "") => Some(tabs::MuteReason::User),
+                (true, id) => Some(tabs::MuteReason::Extension(id)),
+            },
             camera: self.camera,
             microphone: self.microphone,
             screen: self.screen.shared_screen(),
             loading: self.loading,
             zoom: self.zoom,
             default_zoom: self.default_zoom,
+            zoom_is_per_tab: self.zoom_is_per_tab,
+            last_accessed: self.last_accessed,
+            width: self.width,
+            height: self.height,
             url: &strings.url,
             title: &strings.title,
             fav_icon_url: (!strings.fav_icon_url.is_empty()).then_some(strings.fav_icon_url.as_str()),
@@ -3417,6 +3444,7 @@ pub struct FfiWindowReport {
     /// The view of the tab that the user moved, or 0.
     pub moved_view_id: u64,
     pub is_private: bool,
+    pub title_preface: FfiBytes,
 }
 
 /// Where a tab is, see window_model::Placement.
@@ -3424,6 +3452,9 @@ pub struct FfiWindowReport {
 #[derive(Default)]
 pub struct FfiPlacement {
     pub window_id: u64,
+    pub successor_tab_id: u64,
+    pub opener_tab_id: u64,
+    pub last_accessed: i64,
     pub index: u32,
     pub active: bool,
 }
@@ -3433,6 +3464,7 @@ pub struct FfiPlacement {
 #[derive(Clone, Copy)]
 pub enum FfiPlacementEventKind {
     WindowCreated,
+    WindowBoundsChanged,
     TabCreated,
     TabRemoved,
     TabDetached,
@@ -3482,6 +3514,10 @@ impl FfiPlacementEvent {
             Event::WindowCreated(id) => Self {
                 window_id: id,
                 ..Self::new(Kind::WindowCreated)
+            },
+            Event::WindowBoundsChanged(id) => Self {
+                window_id: id,
+                ..Self::new(Kind::WindowBoundsChanged)
             },
             Event::TabCreated(id) => Self {
                 tab_id: id,
@@ -3555,6 +3591,7 @@ impl FfiPlacementEvent {
         let nonzero = |id: u64| (id != 0).then_some(id);
         match self.kind {
             Kind::WindowCreated => Event::WindowCreated(self.window_id),
+            Kind::WindowBoundsChanged => Event::WindowBoundsChanged(self.window_id),
             Kind::TabCreated => Event::TabCreated(self.tab_id),
             Kind::TabRemoved => Event::TabRemoved {
                 tab_id: self.tab_id,
@@ -3609,7 +3646,7 @@ pub extern "C" fn web_extensions_window_model_create() -> *mut WindowModel {
 /// Returns whether the model took the report.
 ///
 /// # Safety
-/// The report must lend its views for the call, and `on_event` must be safe to call with `ctx`.
+/// The report must lend its views and title prefix for the call, and `on_event` must be safe to call with `ctx`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn web_extensions_window_model_report(
     model: &mut WindowModel,
@@ -3647,6 +3684,8 @@ pub unsafe extern "C" fn web_extensions_window_model_report(
             current: usize::try_from(report.current).ok(),
             moved: (report.moved_view_id != 0).then_some(report.moved_view_id),
             is_private: report.is_private,
+            // SAFETY: The caller lends the prefix for the call.
+            title_preface: unsafe { report.title_preface.to_string_lossy() },
         };
         let Some(events) = model.report(report, has_ui, now) else {
             return false;
@@ -3736,6 +3775,28 @@ pub extern "C" fn web_extensions_window_model_next_deadline(model: &WindowModel)
 }
 
 #[unsafe(no_mangle)]
+pub extern "C" fn web_extensions_window_model_set_opener(model: &mut WindowModel, tab_id: u64, opener: u64) -> bool {
+    abort_on_panic(|| model.set_opener(tab_id, (opener != 0).then_some(opener)))
+}
+
+/// Gives the UI the changes to the successor of each tab. A successor ID of zero clears it.
+///
+/// # Safety
+/// `on_change` must be safe to call without reentering the window model.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_extensions_window_model_take_successor_changes(
+    model: &mut WindowModel,
+    on_change: unsafe extern "C" fn(tab_id: u64, successor: u64),
+) {
+    abort_on_panic(|| {
+        for (tab_id, successor) in model.take_successor_changes() {
+            // SAFETY: The caller supplies the callback.
+            unsafe { on_change(tab_id, successor.unwrap_or(0)) };
+        }
+    });
+}
+
+#[unsafe(no_mangle)]
 pub extern "C" fn web_extensions_window_model_placement(
     model: &WindowModel,
     tab_id: u64,
@@ -3747,6 +3808,9 @@ pub extern "C" fn web_extensions_window_model_placement(
         };
         *placement = FfiPlacement {
             window_id: found.window_id,
+            successor_tab_id: model.successor_of(tab_id).unwrap_or(0),
+            opener_tab_id: model.opener_of(tab_id).unwrap_or(0),
+            last_accessed: model.last_accessed(tab_id).milliseconds_since_epoch(),
             index: found.index,
             active: found.active,
         };
@@ -3830,8 +3894,11 @@ pub enum FfiTabsActionKind {
     Create,
     Update,
     Remove,
+    Discard,
     Reload,
     DeliverMessage,
+    DetectLanguage,
+    Capture,
     ExecuteScript,
     InsertCss,
     RemoveCss,
@@ -3839,6 +3906,7 @@ pub enum FfiTabsActionKind {
     GoBack,
     GoForward,
     SetZoom,
+    SetZoomScope,
     MoveTabs,
     ActivateTab,
     OpenWindow,
@@ -3863,6 +3931,9 @@ pub struct FfiTabsAction {
     pub kind: FfiTabsActionKind,
     /// The tab that Update, Reload and DeliverMessage act on, and that Create copies, or 0.
     pub tab_id: u64,
+    /// Whether Create or Update sets the opener. An opener_tab_id of 0 clears it.
+    pub set_opener: bool,
+    pub opener_tab_id: u64,
     /// The frame that DeliverMessage sends to, or -1 for every frame.
     pub frame_id: i64,
     /// The URL that Create and Update load, or empty.
@@ -3871,9 +3942,18 @@ pub struct FfiTabsAction {
     pub active: i8,
     /// Whether Update mutes the tab, as for `active`.
     pub muted: i8,
+    pub discarded_title: FfiBytes,
+    pub auto_discardable: i8,
     /// The zoom factor that SetZoom sets, or 0 for the default one.
     pub zoom: f64,
+    /// 0..=100 for JPEG, -1 for PNG.
+    pub jpeg_quality: i8,
+    /// The area in CSS pixels, or all zeroes for the viewport. A scale of zero is the default.
+    pub capture_rect: [i32; 4],
+    pub capture_scale: f64,
+    pub zoom_is_per_tab: bool,
     pub bypass_cache: bool,
+    pub load_replace: bool,
     /// The tabs that Remove closes, or that an Error names as ones that the Hub does not know.
     pub tab_ids: *const u64,
     pub tab_id_count: usize,
@@ -3897,6 +3977,7 @@ pub struct FfiTabsAction {
     /// Whether Create resolves with the window of the tab, as windows.create() does from a window that no UI reported, or
     /// Search opens a new window from such a window.
     pub opens_window: bool,
+    pub allow_scripts_to_close: bool,
     /// Whether Update has the UI pin the tab, as for `active`.
     pub pinned: i8,
     /// The key of the window that the request is of: the window of the tab that Update pins, of the tab that
@@ -3921,6 +4002,9 @@ pub struct FfiTabsAction {
     pub bounds: [i32; 4],
     pub bounds_given: u8,
     pub draw_attention: bool,
+    /// OpenWindow and ChangeWindow can set a prefix, including the empty string to clear it.
+    pub set_title_preface: bool,
+    pub title_preface: FfiBytes,
     /// Whether ActivateTab resolves with the tabs of the window.
     pub populate: bool,
 }
@@ -3988,6 +4072,37 @@ pub unsafe extern "C" fn web_extensions_extension_placement_event(
     });
 }
 
+#[unsafe(no_mangle)]
+pub extern "C" fn web_extensions_extension_duplicate_tab_values(
+    extension: &mut FfiExtension,
+    source: u64,
+    destination: u64,
+) {
+    abort_on_panic(|| {
+        if let Some(values) = &mut extension.tabs.session_values {
+            values.duplicate_tab(source, destination);
+        }
+    });
+}
+
+/// Drop an extension's session values when a tab or window goes away, even if it listens for no events.
+#[unsafe(no_mangle)]
+pub extern "C" fn web_extensions_extension_forget_session_values(
+    extension: &mut FfiExtension,
+    event: &FfiPlacementEvent,
+) {
+    abort_on_panic(|| {
+        let Some(values) = &mut extension.tabs.session_values else {
+            return;
+        };
+        match event.kind {
+            FfiPlacementEventKind::TabRemoved => values.forget(sessions::Target::Tab(event.tab_id)),
+            FfiPlacementEventKind::WindowRemoved => values.forget(sessions::Target::Window(event.window_id)),
+            _ => {}
+        }
+    });
+}
+
 /// `sender_tab_id` and `sender_window_id` are 0 for none. See tabs::TabAccess::handle().
 ///
 /// # Safety
@@ -3995,12 +4110,12 @@ pub unsafe extern "C" fn web_extensions_extension_placement_event(
 /// lend their bytes for the call, and `on_action` must be safe to call with `ctx`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn web_extensions_extension_handle_tabs_request(
-    extension: &FfiExtension,
+    extension: &mut FfiExtension,
     function: FfiBytes,
     arguments_json: FfiBytes,
     tabs: *const FfiTab,
     tab_count: usize,
-    model: &WindowModel,
+    model: &mut WindowModel,
     sender_tab_id: u64,
     sender_window_id: u64,
     ctx: *mut c_void,
@@ -4077,12 +4192,21 @@ pub unsafe extern "C" fn web_extensions_extension_handle_tabs_request(
         let mut action = FfiTabsAction {
             kind: FfiTabsActionKind::Result,
             tab_id: 0,
+            set_opener: false,
+            opener_tab_id: 0,
             frame_id: -1,
             url: FfiBytes::from_slice(&[]),
             active: -1,
             muted: -1,
+            discarded_title: FfiBytes::from_slice(&[]),
+            auto_discardable: -1,
             zoom: 0.0,
+            zoom_is_per_tab: false,
+            jpeg_quality: -1,
+            capture_rect: [0; 4],
+            capture_scale: 0.0,
             bypass_cache: false,
+            load_replace: false,
             tab_ids: std::ptr::null(),
             tab_id_count: 0,
             string: FfiBytes::from_slice(&[]),
@@ -4098,6 +4222,7 @@ pub unsafe extern "C" fn web_extensions_extension_handle_tabs_request(
             is_user_style_sheet: false,
             is_of_scripting_api: false,
             opens_window: false,
+            allow_scripts_to_close: false,
             pinned: -1,
             window_key: 0,
             window_id: 0,
@@ -4112,6 +4237,8 @@ pub unsafe extern "C" fn web_extensions_extension_handle_tabs_request(
             bounds: [0; 4],
             bounds_given: 0,
             draw_attention: false,
+            set_title_preface: false,
+            title_preface: FfiBytes::from_slice(&[]),
             populate: false,
         };
         let active_of = |active: Option<bool>| active.map_or(-1, i8::from);
@@ -4149,7 +4276,14 @@ pub unsafe extern "C" fn web_extensions_extension_handle_tabs_request(
             }
             _ => Vec::new(),
         };
-        let set_window = |action: &mut FfiTabsAction, state: Option<WindowState>, bounds: &tabs::PartialBounds| {
+        let set_window = |action: &mut FfiTabsAction,
+                          state: Option<WindowState>,
+                          bounds: &tabs::PartialBounds,
+                          title_preface: &Option<String>| {
+            if let Some(prefix) = title_preface {
+                action.set_title_preface = true;
+                action.title_preface = FfiBytes::from_slice(prefix.as_bytes());
+            }
             action.window_state = state.map_or(-1, |state| state as i8);
             for (index, bound) in bounds.iter().enumerate() {
                 if let Some(bound) = bound {
@@ -4160,6 +4294,15 @@ pub unsafe extern "C" fn web_extensions_extension_handle_tabs_request(
         };
         match &answer {
             Ok(tabs::Action::Result(json)) => action.string = FfiBytes::from_slice(json.as_bytes()),
+            Ok(tabs::Action::MoveInSuccession {
+                tab_ids,
+                reference,
+                append,
+                insert,
+            }) => {
+                model.move_in_succession(tab_ids, *reference, *append, *insert);
+                action.string = FfiBytes::from_slice(b"null");
+            }
             Err(message) => {
                 action.kind = FfiTabsActionKind::Error;
                 action.string = FfiBytes::from_slice(message.as_bytes());
@@ -4169,14 +4312,29 @@ pub unsafe extern "C" fn web_extensions_extension_handle_tabs_request(
             Ok(tabs::Action::Create {
                 url,
                 active,
+                muted,
                 source_tab,
                 opens_window,
+                discarded_title,
+                allow_scripts_to_close,
                 placement,
             }) => {
                 action.kind = FfiTabsActionKind::Create;
-                action.tab_id = source_tab.unwrap_or(0);
+                action.allow_scripts_to_close = *allow_scripts_to_close;
+                action.discarded_title =
+                    FfiBytes::from_slice(discarded_title.as_deref().unwrap_or_default().as_bytes());
+                match source_tab {
+                    Some(tabs::SourceTab::Opener(id)) => {
+                        action.tab_id = *id;
+                        action.set_opener = true;
+                        action.opener_tab_id = *id;
+                    }
+                    Some(tabs::SourceTab::Related(id)) => action.tab_id = *id,
+                    None => {}
+                }
                 action.url = FfiBytes::from_slice(url.as_deref().unwrap_or_default().as_bytes());
                 action.active = i8::from(*active);
+                action.muted = i8::from(*muted);
                 action.opens_window = *opens_window;
                 if let Some(placement) = placement {
                     action.window_key = placement.window_key;
@@ -4191,14 +4349,34 @@ pub unsafe extern "C" fn web_extensions_extension_handle_tabs_request(
                 tab_id,
                 url,
                 active,
+                load_replace,
                 muted,
+                auto_discardable,
+                opener,
+                successor,
                 pinned,
             }) => {
                 action.kind = FfiTabsActionKind::Update;
+                action.load_replace = *load_replace;
                 action.tab_id = *tab_id;
                 action.url = FfiBytes::from_slice(url.as_deref().unwrap_or_default().as_bytes());
                 action.active = active_of(*active);
                 action.muted = active_of(*muted);
+                action.auto_discardable = active_of(*auto_discardable);
+                if let Some(successor) = successor {
+                    let id = match successor {
+                        tabs::RelatedTabChange::Set(id) => Some(*id),
+                        tabs::RelatedTabChange::Clear => None,
+                    };
+                    model.set_successor(*tab_id, id);
+                }
+                if let Some(opener) = opener {
+                    action.set_opener = true;
+                    action.opener_tab_id = match opener {
+                        tabs::RelatedTabChange::Set(id) => *id,
+                        tabs::RelatedTabChange::Clear => 0,
+                    };
+                }
                 if let Some((pinned, key)) = pinned {
                     action.pinned = i8::from(*pinned);
                     action.window_key = *key;
@@ -4239,6 +4417,8 @@ pub unsafe extern "C" fn web_extensions_extension_handle_tabs_request(
                 }
                 tabs::UiRequest::OpenWindow {
                     from_key,
+                    allow_scripts_to_close,
+                    title_preface,
                     tab_id,
                     state,
                     is_popup,
@@ -4247,16 +4427,18 @@ pub unsafe extern "C" fn web_extensions_extension_handle_tabs_request(
                     ..
                 } => {
                     action.kind = FfiTabsActionKind::OpenWindow;
+                    action.allow_scripts_to_close = *allow_scripts_to_close;
                     action.is_private = *is_private;
                     action.window_key = *from_key;
                     action.tab_id = tab_id.unwrap_or(0);
                     action.urls = urls.as_ptr();
                     action.url_count = urls.len();
                     action.is_popup = *is_popup;
-                    set_window(&mut action, *state, bounds);
+                    set_window(&mut action, *state, bounds, title_preface);
                 }
                 tabs::UiRequest::ChangeWindow {
                     window_key,
+                    title_preface,
                     window_id,
                     focused,
                     state,
@@ -4268,13 +4450,18 @@ pub unsafe extern "C" fn web_extensions_extension_handle_tabs_request(
                     action.window_id = *window_id;
                     action.focused = i8::from(*focused);
                     action.draw_attention = *draw_attention;
-                    set_window(&mut action, *state, bounds);
+                    set_window(&mut action, *state, bounds, title_preface);
                 }
                 tabs::UiRequest::RemoveWindow { window_key } => {
                     action.kind = FfiTabsActionKind::RemoveWindow;
                     action.window_key = *window_key;
                 }
             },
+            Ok(tabs::Action::Discard(tab_ids)) => {
+                action.kind = FfiTabsActionKind::Discard;
+                action.tab_ids = tab_ids.as_ptr();
+                action.tab_id_count = tab_ids.len();
+            }
             Ok(tabs::Action::Remove(tab_ids)) => {
                 action.kind = FfiTabsActionKind::Remove;
                 action.tab_ids = tab_ids.as_ptr();
@@ -4288,10 +4475,31 @@ pub unsafe extern "C" fn web_extensions_extension_handle_tabs_request(
                 };
                 action.tab_id = *tab_id;
             }
+            Ok(tabs::Action::SetZoomScope { tab_id, per_tab }) => {
+                action.kind = FfiTabsActionKind::SetZoomScope;
+                action.tab_id = *tab_id;
+                action.zoom_is_per_tab = *per_tab;
+            }
             Ok(tabs::Action::SetZoom { tab_id, zoom }) => {
                 action.kind = FfiTabsActionKind::SetZoom;
                 action.tab_id = *tab_id;
                 action.zoom = *zoom;
+            }
+            Ok(tabs::Action::Capture {
+                tab_id,
+                jpeg_quality,
+                rect,
+                scale,
+            }) => {
+                action.kind = FfiTabsActionKind::Capture;
+                action.tab_id = *tab_id;
+                action.jpeg_quality = jpeg_quality.map_or(-1, |quality| quality as i8);
+                action.capture_rect = rect.unwrap_or_default();
+                action.capture_scale = *scale;
+            }
+            Ok(tabs::Action::DetectLanguage(tab_id)) => {
+                action.kind = FfiTabsActionKind::DetectLanguage;
+                action.tab_id = *tab_id;
             }
             Ok(tabs::Action::Reload { tab_id, bypass_cache }) => {
                 action.kind = FfiTabsActionKind::Reload;
@@ -4376,6 +4584,9 @@ pub unsafe extern "C" fn web_extensions_extension_tab_updated_event(
     pinned: bool,
     audible: bool,
     muted: bool,
+    discarded: bool,
+    auto_discardable: bool,
+    opener: bool,
     sharing_state: bool,
     ctx: *mut c_void,
     on_arguments: OnString,
@@ -4391,6 +4602,9 @@ pub unsafe extern "C" fn web_extensions_extension_tab_updated_event(
             pinned,
             audible,
             muted,
+            discarded,
+            auto_discardable,
+            opener,
             sharing_state,
         };
         if let Some(arguments) = extension.tabs.updated_event_arguments(&tab.tab(&strings), changes) {
@@ -5115,6 +5329,24 @@ pub unsafe extern "C" fn web_extensions_bookmarks_result(
         // SAFETY: The caller passes a callback that is safe to call with `ctx`, and the string outlives the call.
         unsafe { on_answer(ctx, is_error, FfiBytes::from_slice(string.as_bytes())) };
     });
+}
+
+/// Whether the extension can capture the document that the tab displays.
+///
+/// # Safety
+/// `url` must lend its bytes for the call.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_extensions_extension_may_capture_tab(
+    extension: &FfiExtension,
+    tab_id: u64,
+    url: FfiBytes,
+    visible_only: bool,
+) -> bool {
+    abort_on_panic(|| {
+        // SAFETY: The caller lends the bytes.
+        let url = unsafe { url.to_string_lossy() };
+        extension.tabs.may_capture_tab(tab_id, &url, visible_only)
+    })
 }
 
 /// Whether a host permission of the extension grants the host of the URL.

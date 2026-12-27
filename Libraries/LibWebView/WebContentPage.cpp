@@ -47,6 +47,7 @@
 #include <LibWebView/ExtensionCookies.h>
 #include <LibWebView/ExtensionDownloads.h>
 #include <LibWebView/ExtensionIdentity.h>
+#include <LibWebView/ExtensionIdle.h>
 #include <LibWebView/ExtensionMenus.h>
 #include <LibWebView/ExtensionPlaces.h>
 #include <LibWebView/ExtensionPorts.h>
@@ -1844,6 +1845,17 @@ static void reload_extension_soon(Extension const& extension)
     });
 }
 
+// https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/i18n/detectLanguage
+static void detect_extension_text_language(String const& text, ExtensionAPIReply reply)
+{
+    PageTranslation::detect_language({ .declared_language = {}, .text = Utf16String::from_utf8(text) }, [reply = move(reply)](Optional<String> language) {
+        if (language.has_value())
+            reply({}, JsonValue(*language).serialized());
+        else
+            reply({}, {});
+    });
+}
+
 // NB: Only the documents of the extension's own origin, in the process that hosts its pages, get its API. A request
 //     that claims to come from any other document, or from one that is no longer active or to become active next,
 //     gets an error, so that the promise of its call settles.
@@ -1883,6 +1895,11 @@ void WebContentPage::did_send_extension_api_request(Web::HTML::CrossProcessId do
         return;
     }
 
+    if (namespace_name == "idle"sv) {
+        ExtensionIdle::handle_request(*extension, document_id, move(reply), function_name, arguments_json);
+        return;
+    }
+
     if (namespace_name == "commands"sv) {
         auto answer = Application::extension_registry().command_request(extension->id(), function_name, arguments_json);
         if (answer.is_error()) {
@@ -1905,6 +1922,13 @@ void WebContentPage::did_send_extension_api_request(Web::HTML::CrossProcessId do
 
     if (namespace_name == "downloads"sv) {
         ExtensionDownloads::handle_request(*this, *extension, move(reply), function_name, arguments_json);
+        return;
+    }
+
+    // The windows API and the session value functions use the live tabs and windows visible to this extension.
+    if (namespace_name == "windows"sv || (namespace_name == "sessions"sv && function_name.ends_with_bytes("Value"sv))) {
+        auto qualified_name = MUST(String::formatted("{}.{}", namespace_name, function_name));
+        ExtensionTabs::handle_request(*this, *extension, sender->navigable, sender->url, document_id, move(reply), qualified_name, arguments_json);
         return;
     }
 
@@ -1976,13 +2000,6 @@ void WebContentPage::did_send_extension_api_request(Web::HTML::CrossProcessId do
         return;
     }
 
-    // NB: The windows that tabs are in are those of the tabs API, so its functions run under their qualified names.
-    if (namespace_name == "windows"sv) {
-        auto qualified_name = MUST(String::formatted("windows.{}", function_name));
-        ExtensionTabs::handle_request(*this, *extension, sender->navigable, sender->url, document_id, move(reply), qualified_name, arguments_json);
-        return;
-    }
-
     // NB: The functions of the search API load the search into a tab, as tabs.update() and tabs.create() do.
     if (namespace_name == "search"sv && function_name.is_one_of("get"sv, "query"sv, "search"sv)) {
         auto qualified_name = MUST(String::formatted("search.{}", function_name));
@@ -2023,6 +2040,9 @@ void WebContentPage::did_send_extension_api_request(Web::HTML::CrossProcessId do
         break;
     case ExtensionAPIAnswer::Kind::Error:
         reply(move(answer.value), {});
+        break;
+    case ExtensionAPIAnswer::Kind::DetectLanguage:
+        detect_extension_text_language(answer.value, move(reply));
         break;
     case ExtensionAPIAnswer::Kind::Notification:
         NotificationManager::the().handle_extension_request(*extension, id(), function_name, answer.value, move(reply));
@@ -2121,7 +2141,7 @@ void WebContentPage::did_send_content_script_api_request(Web::HTML::CrossProcess
 
     // NB: The Hub refuses a storage area that the extension keeps from its content scripts.
     auto is_messaging_function = namespace_name == "runtime"sv && function_name.is_one_of("sendMessage"sv, "connect"sv, "postPortMessage"sv, "disconnectPort"sv);
-    auto is_content_script_function = (namespace_name == "i18n"sv && function_name == "getPreferredSystemLanguages"sv)
+    auto is_content_script_function = (namespace_name == "i18n"sv && function_name.is_one_of("getPreferredSystemLanguages"sv, "detectLanguage"sv))
         || namespace_name.is_one_of("storage.local"sv, "storage.sync"sv, "storage.session"sv);
     if (!is_messaging_function && (is_user_script || !is_content_script_function)) {
         reply(MUST(String::formatted("{}.{}() is not available to content scripts", namespace_name, function_name)), {});
@@ -2135,6 +2155,9 @@ void WebContentPage::did_send_content_script_api_request(Web::HTML::CrossProcess
         break;
     case ExtensionAPIAnswer::Kind::Error:
         reply(move(answer.value), {});
+        break;
+    case ExtensionAPIAnswer::Kind::DetectLanguage:
+        detect_extension_text_language(answer.value, move(reply));
         break;
     case ExtensionAPIAnswer::Kind::DeliverMessage:
     case ExtensionAPIAnswer::Kind::Connect: {

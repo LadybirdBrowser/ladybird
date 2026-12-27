@@ -4,6 +4,7 @@ runtime: OnInstalledReason, OnRestartRequiredReason, PlatformArch, PlatformOs, R
 chrome: extension, i18n, runtime, storage
 getURL: moz-extension://c0ffee00-0000-4000-8000-000000000001/page.html
 i18n: Hello, content script!
+i18n.detectLanguage(): {"isReliable":false,"languages":[]}
 i18n.getAcceptLanguages(): true
 i18n.getPreferredSystemLanguages(): ["en-US"]
 echo: hello

@@ -254,8 +254,7 @@ public:
     Utf16String const& title() const { return m_title; }
 
     void set_favicon(Badge<WebContentPage>, Optional<Gfx::Bitmap const&> favicon, Optional<URL::URL const&> icon_url, Web::HTML::FaviconChangeCause cause) { set_favicon(favicon, icon_url, cause); }
-    // The URL of the favicon, if the page has one that came from a URL.
-    Optional<URL::URL> const& favicon_url() const { return m_favicon_url; }
+    ByteString favicon_url_for_extensions() const;
 
     String const& handle() const { return m_window_handle; }
 
@@ -279,6 +278,8 @@ public:
         MemoryPressure,
         // The tab was hidden for long, without doing anything the user could notice.
         Inactivity,
+        // An extension asked to unload a background tab, keeping its ID.
+        Extension,
         // The user asked to unload the tab.
         UserRequest,
     };
@@ -293,12 +294,17 @@ public:
     void unload_by_user();
     void set_pinned(bool pinned);
     bool is_pinned() const { return m_pinned; }
+    void set_auto_discardable(bool);
+    bool is_auto_discardable() const { return m_auto_discardable; }
     void set_current_tab_of_window(bool current_tab_of_window);
     bool is_current_tab_of_window() const { return m_current_tab_of_window; }
     // When the user last stopped seeing the view, if they don't see it now.
     Optional<MonotonicTime> hidden_since() const { return m_hidden_since; }
     bool discard_requested() const { return m_discard_requested; }
     void request_discard(DiscardReason);
+    void discard_for_extension(Function<void()> on_complete);
+    bool is_discarded() const { return m_deferred_first_load.has_value() || m_document_discarded; }
+    [[nodiscard]] bool restore_discarded_page();
     // The UI may keep a tab that the Hub asked it to discard, such as one with an unfinished edit of its address.
     void did_decline_discard();
 
@@ -331,6 +337,13 @@ public:
     // The view's page host has another remote layer, or started or stopped to show the view.
     virtual void did_change_how_page_host_shows_view() { }
     void set_has_system_focus(bool);
+    void allow_scripts_to_close();
+
+    // A background tab created with tabs.create({ discarded: true }) has an ID and a place in
+    // the strip from the start, but the browser does not request its page until it is selected.
+    void defer_first_load(URL::URL const&, String const& title);
+    Optional<URL::URL> const& deferred_first_load() const { return m_deferred_first_load; }
+    void load_if_deferred();
 
     void load_from_browser_ui(URL::URL const&, Web::Bindings::NavigationHistoryBehavior = Web::Bindings::NavigationHistoryBehavior::Auto);
 
@@ -395,6 +408,9 @@ public:
     void zoom_in();
     void zoom_out();
     void set_zoom(double zoom_level);
+    void set_zoom_and_update_settings(double zoom_level);
+    void set_zoom_is_per_tab(bool);
+    bool zoom_is_per_tab() const { return m_zoom_is_per_tab; }
     void reset_zoom();
     double zoom_level() const { return m_zoom_level; }
 
@@ -667,8 +683,10 @@ public:
     void set_input_method_state(Badge<WebContentPage>, InputMethodState);
 
     Web::HTML::MuteState page_mute_state() const { return m_mute_state; }
+    // Absent if the mute state never changed, and empty if the user last changed it.
+    Optional<String> const& last_mute_extension_id() const { return m_last_mute_extension_id; }
     void toggle_page_mute_state();
-    void set_page_mute_state(Web::HTML::MuteState);
+    void set_page_mute_state(Web::HTML::MuteState, String const& extension_id = {});
 
     // The tab plays audio while the AudioServer has recently heard any page of it.
     void update_audibility(Badge<WebContentPage>) { update_audibility(); }
@@ -1009,7 +1027,10 @@ protected:
     void set_title(Utf16String);
     void set_favicon(Optional<Gfx::Bitmap const&>, Optional<URL::URL const&> icon_url = {}, Web::HTML::FaviconChangeCause = Web::HTML::FaviconChangeCause::Page);
     bool shows_background_activity() const;
+    void did_save_history_for_discard();
     void finish_discard_request();
+    void end_discard_request();
+    void discard_document();
     void stop_counting_as_owned_view();
     void start_being_hidden();
     void for_each_process_that_discarding_ends(Function<void(WebContentClient&)> const&) const;
@@ -1082,6 +1103,7 @@ protected:
     void send_geolocation_emulated_position(WebContentPage&);
     WebContentPage& focused_navigable_host() const;
     void reset_page_media_state();
+    void apply_page_mute_state();
     void update_audibility();
     void update_capture(CaptureDevice);
 
@@ -1103,7 +1125,8 @@ protected:
     void handle_web_content_process_crash(WebContentCrashReason, CrashState);
     void did_save_crash_report(ByteString report_name);
     [[nodiscard]] bool respawn_web_content_process_after_crash();
-    void prepare_for_navigation_after_crash(Optional<NavigationToRetry> navigation_to_retry = {});
+    [[nodiscard]] bool create_page_for_lost_document();
+    [[nodiscard]] bool prepare_for_navigation(Optional<NavigationToRetry> navigation_to_retry = {});
     void set_crash_state(Optional<CrashState>);
 
     virtual void languages_changed() override;
@@ -1144,6 +1167,7 @@ protected:
         URL::URL url;
     };
     Optional<BrowserUILoad> m_browser_ui_load;
+    Optional<URL::URL> m_deferred_first_load;
     URL::URL m_displayed_url { URL::about_blank() };
     bool m_text_fragment_indication_is_visible { false };
     String m_echo_server_hostname;
@@ -1164,6 +1188,8 @@ protected:
     Optional<CrashState> m_crash_state;
 
     double m_zoom_level { 1.0 };
+    // An extension can keep the document's zoom independent of other tabs on its host.
+    bool m_zoom_is_per_tab { false };
     // The zoom of the host of the view when the view last took it. The view takes it again only once it changes, so that
     // a change to the settings of another host does not undo a zoom that the host does not keep, as for a file page.
     Optional<double> m_zoom_level_of_host;
@@ -1455,6 +1481,7 @@ protected:
     Web::ScreenWakeLockState m_screen_wake_lock_state { Web::ScreenWakeLockState::Released };
 
     Web::HTML::MuteState m_mute_state { Web::HTML::MuteState::Unmuted };
+    Optional<String> m_last_mute_extension_id;
 
     CanonicalTraversable* m_top_level_traversable { nullptr };
     bool m_reports_session_history { false };
@@ -1623,12 +1650,16 @@ protected:
     bool m_changed_favicon_while_hidden { false };
     RefPtr<Gfx::Bitmap const> m_favicon;
     Optional<URL::URL> m_favicon_url;
+    mutable Optional<ByteString> m_encoded_resource_favicon;
     bool m_pinned { false };
+    bool m_auto_discardable { true };
     // NB: The current tab of a minimized window is hidden, but the user sees it again as soon as they bring the window
     //     back.
     bool m_current_tab_of_window { false };
     // The UI was asked to discard the view, so it isn't asked again until the user has seen it.
     bool m_discard_requested { false };
+    Function<void()> m_on_extension_discard_complete;
+    bool m_document_discarded { false };
     DiscardReason m_discard_reason { DiscardReason::Inactivity };
     Optional<u64> m_discarded_tab_state_id;
     u64 m_discard_generation { 0 };

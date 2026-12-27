@@ -60,6 +60,7 @@ struct WindowConfiguration {
     Optional<Web::DevicePixels> width {};
     Optional<Web::DevicePixels> height {};
     Optional<bool> maximized {};
+    bool allow_scripts_to_close_initial_tabs { false };
 };
 
 enum class ShowWindow {

@@ -1,0 +1,34 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script>
+    // The response must not start a document in the closed tab, even if the UI still holds its view.
+    promiseTest(async () => {
+        const server = httpTestServer();
+        const token = uniqueID();
+        const url = new URL(
+            await server.createEcho("GET", "/loading-" + token, {
+                status: 200,
+                headers: { "Content-Type": "text/html" },
+                wait_for_unblock: token,
+                body: "late response",
+            })
+        );
+        url.hostname = "a.webrequest.localhost";
+        const next = () => new Promise(resolve => addEventListener("message", e => resolve(e.data), { once: true }));
+        const created = next();
+        const frame = document.createElement("iframe");
+        frame.src =
+            "moz-extension://c0ffee00-0000-4000-8000-000000000001/war/tabs-remove-loading.html#" +
+            encodeURIComponent(url.href);
+        document.body.appendChild(frame);
+        await created;
+        await server.waitForRequest(url.href);
+        const removed = next();
+        frame.contentWindow.postMessage("close", "*");
+        println("navigation at removal: " + (await removed).join(", "));
+        await fetch(server.baseURL + "/unblock/" + token);
+        const afterResponse = next();
+        frame.contentWindow.postMessage("unblocked", "*");
+        println("navigation after response: " + (await afterResponse).join(", "));
+    });
+</script>

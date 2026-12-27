@@ -104,6 +104,7 @@
 #include <LibWebCommon/HTML/SelectedFile.h>
 #include <LibWebCommon/Infra/Strings.h>
 #include <LibWebCommon/Loader/UserAgent.h>
+#include <LibWebCommon/Page/Screenshot.h>
 #include <LibWebCommon/WebDriver/Error.h>
 #include <LibWebCommon/WebExtensions/MatchPatternSet.h>
 #include <LibWebCommon/WebView/AccessibilityNodeData.h>
@@ -2934,6 +2935,51 @@ void ConnectionFromClient::take_document_screenshot(Web::PageId page_id, Composi
         return;
 
     page->queue_screenshot_task(request_id, {}, from_the_viewport ? Web::ScreenshotOrigin::Viewport : Web::ScreenshotOrigin::Document);
+}
+
+void ConnectionFromClient::take_tab_screenshot(Web::PageId page_id, Compositing::ScreenshotRequestId request_id, Web::HTML::CrossProcessId document_id, Optional<Gfx::IntRect> rect, IPC::Reply<Optional<Gfx::IntRect>> reply)
+{
+    auto client = page(page_id);
+    if (!client.has_value()) {
+        reply({});
+        return;
+    }
+    auto& page = client->page();
+    auto document = page.local_top_level_document();
+    if (!document || document->id() != document_id || !document->is_fully_active()) {
+        reply({});
+        return;
+    }
+
+    // A background tab has no rendering opportunities. Paint it for the capture without making it visible.
+    auto& navigable = *page.local_traversable();
+    auto viewport = page.enclosing_device_rect(navigable.viewport_rect()).to_type<int>();
+    auto area = rect.has_value() ? page.enclosing_device_rect(rect->to_type<Web::CSSPixels>()).to_type<int>() : viewport;
+    if (area.is_empty() || area.width() > Web::maximum_screenshot_dimension || area.height() > Web::maximum_screenshot_dimension
+        || area.width() * area.height() > Web::maximum_tab_capture_pixels) {
+        reply({});
+        return;
+    }
+
+    // Leave any part of the requested image outside the document transparent.
+    auto fill = area;
+    if (rect.has_value() && !viewport.contains(area)) {
+        Web::Layout::ForcedReadScope read { *document };
+        document->update_layout(Web::DOM::UpdateLayoutReason::ProcessScreenshot);
+        auto const* root = document->layout_node(read);
+        if (!root || !Web::Painting::has_committed_box(*root)) {
+            reply({});
+            return;
+        }
+        if (auto overflow = Web::Painting::scrollable_overflow_rect(*root); overflow.has_value())
+            fill.intersect(page.enclosing_device_rect(*overflow).to_type<int>());
+    }
+    reply(fill.translated(-area.location()));
+
+    // An explicit rectangle is in the document. Otherwise capture the visible viewport.
+    using Space = Web::HTML::LocalNavigable::ScreenshotCoordinateSpace;
+    Web::HTML::PaintConfig paint_config { .canvas_fill_rect = area };
+    navigable.render_screenshot(request_id, area.size(), paint_config, [](auto) { }, rect.has_value() ? area.location() : Gfx::IntPoint {}, rect.has_value() ? Space::Document : Space::Viewport);
 }
 
 void ConnectionFromClient::take_dom_node_screenshot(Web::PageId page_id, Compositing::ScreenshotRequestId request_id, Web::UniqueNodeID node_id)

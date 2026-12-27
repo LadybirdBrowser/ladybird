@@ -1,0 +1,8 @@
+about:blank: removed and gone: true
+default: removed and gone: true
+history length: 2
+allowScriptsToClose true: closed after pushState: true
+history length: 2
+allowScriptsToClose false: closed after pushState: false
+history length: 2
+allowScriptsToClose default: closed after pushState: true

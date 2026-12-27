@@ -12,14 +12,20 @@
                 await server.createEcho("GET", `/tab-${name}-${id}`, {
                     status: 200,
                     headers: { "Cache-Control": "no-store", "Content-Type": "text/html" },
-                    body: `<title>${id} ${name}</title>`,
+                    body: name === "first"
+                        ? `<html lang="es-MX"><title>${id} ${name}</title><p>Esta es una página escrita en español.</p>`
+                        : `<title>${id} ${name}</title>`,
                 })
             );
             url.hostname = hostname;
             return url.href;
         };
+        // The size of a tab is the viewport in logical pixels, even on a high-density screen.
+        internals.setDevicePixelRatio(2);
         const urls = {
             id,
+            width: innerWidth,
+            height: innerHeight,
             first: await page("first", "a.webrequest.localhost"),
             second: await page("second", "a.webrequest.localhost"),
             hidden: await page("hidden", "other.localhost"),

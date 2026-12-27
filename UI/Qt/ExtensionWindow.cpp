@@ -201,11 +201,18 @@ void ExtensionWindow::connect_view()
     };
 }
 
+void ExtensionWindow::title_preface_changed()
+{
+    update_title();
+    report_to_hub();
+}
+
 // The title names the extension as the Hub knows it, so that its page cannot pass as part of the browser.
 void ExtensionWindow::update_title()
 {
     auto title = qstring_from_utf16_string(m_view->title());
-    setWindowTitle(title.isEmpty() ? m_extension_name : QStringLiteral("%1 - %2").arg(title, m_extension_name));
+    auto window_title = title.isEmpty() ? m_extension_name : QStringLiteral("%1 - %2").arg(title, m_extension_name);
+    setWindowTitle(qstring_from_ak_string(title_preface()) + window_title);
 }
 
 // The window has no tab or address field that would tell what the page uses.
@@ -382,6 +389,18 @@ void ExtensionWindow::resizeEvent(QResizeEvent* event)
     report_to_hub();
 }
 
+bool ExtensionWindow::close_for_extension()
+{
+    if (m_is_closing || m_close_approved || m_is_deciding_on_downloads || m_close_preflight_on_complete)
+        return false;
+    QPointer weak_this { this };
+    m_closing_for_extension = true;
+    auto closed = close();
+    if (weak_this)
+        m_closing_for_extension = false;
+    return closed;
+}
+
 void ExtensionWindow::closeEvent(QCloseEvent* event)
 {
     // The close that is under way goes on once it is known whether the downloads may stop.
@@ -398,7 +417,7 @@ void ExtensionWindow::closeEvent(QCloseEvent* event)
     if (m_close_approved) {
         if (!m_page_is_closed)
             m_page_dialogs->prepare_for_close()();
-    } else if (m_page_is_closed || page_is_unresponsive) {
+    } else if (m_page_is_closed || m_closing_for_extension || page_is_unresponsive) {
         QPointer weak_this { this };
         m_is_deciding_on_downloads = true;
         auto may_stop_downloads = may_stop_active_downloads_on_close();
@@ -406,7 +425,7 @@ void ExtensionWindow::closeEvent(QCloseEvent* event)
         if (!weak_this)
             return;
         m_is_deciding_on_downloads = false;
-        if (!may_stop_downloads) {
+        if (!may_stop_downloads || (m_closing_for_extension && !m_view->confirm_extension_close())) {
             // The page may still answer, which must not close the window or ask about the downloads again.
             cancel_window_close_preflight();
             event->ignore();

@@ -43,7 +43,7 @@
         println(`denied private window: ${await call(deniedPage, "createWindow")}`);
 
         const reported = JSON.parse(
-            await internals.reportWindowForTesting(JSON.stringify({ private: true, tabs: ["private"], current: 0 }))
+            await internals.reportWindowForTesting(JSON.stringify({ private: true, tabs: ["private"], current: 0, titlePreface: "[1] " }))
         );
         const privateTab = reported.tabs[0];
         println(`allowed tab: ${await call(allowedPage, "get", privateTab)}`);
@@ -56,7 +56,7 @@
         const target = await httpTestServer().createEcho("GET", `/private-windows-target-${uniqueID()}`, {
             status: 200,
             headers: { "Content-Type": "text/html" },
-            body: "<!doctype html>",
+            body: "<!doctype html><title>Page</title>",
         });
         println(`navigate: ${await call(allowedPage, "update", { tabId: privateTab, url: target })}`);
         const request = await nextMessage(message => message.data.request?.url === target);
@@ -85,6 +85,24 @@
             println(`query ${JSON.stringify(cookieStoreId)}: ${result}`);
         }
         const privateWindow = JSON.parse(await call(allowedPage, "windowOf", privateTab));
+        println(`window and tab titles: ${await call(allowedPage, "titles", privateWindow)}`);
+        for (const [windowId, cookieStoreId] of [
+            [normalWindow, "firefox-default"],
+            [privateWindow, "firefox-private"],
+            [normalWindow, "firefox-private"],
+            [privateWindow, "firefox-default"],
+            [normalWindow, "unknown"],
+        ]) {
+            const result = await call(allowedPage, "createTab", { windowId, cookieStoreId });
+            println(`tab in ${windowId === normalWindow ? "normal" : "private"} with ${cookieStoreId}: ${result}`);
+        }
+        for (const properties of [
+            { incognito: false, cookieStoreId: "firefox-private" },
+            { incognito: true, cookieStoreId: "firefox-default" },
+            { tabId: privateTab, cookieStoreId: "firefox-default" },
+        ]) {
+            println(`window with mismatched store: ${await call(allowedPage, "createWindow", properties)}`);
+        }
         println(
             `move to normal window: ${await call(allowedPage, "move", { tabId: privateTab, windowId: normalWindow })}`
         );

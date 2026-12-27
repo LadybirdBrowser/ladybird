@@ -305,6 +305,7 @@ public:
     // Returns the rect made no larger than the bounds, and moved to be inside them.
     static QRect rect_fitted_into(QRect, QRect const& bounds);
     void place_popup_window(Web::HTML::WebViewHints const&, QScreen const& opener_screen);
+    bool close_tab_for_extension(int index);
     // Opens the window that a page asked for with window.open(), for the view of the page in it.
     static BrowserWindow& open_popup_window(Web::HTML::WebViewHints const&, WebView::IsPrivate, u64 hub_view_id, QScreen const& opener_screen);
 
@@ -313,7 +314,7 @@ public slots:
     void tab_favicon_changed(int index, QIcon const& icon);
     void tab_audio_state_changed(int index);
     Tab& new_tab_from_url(URL::URL const&, Web::HTML::ActivateTab, TabLocation);
-    void open_new_tab(TabLocation = TabLocation::end());
+    void open_new_tab(TabLocation = TabLocation::end(), bool allow_scripts_to_close = false);
     void activate_tab(int index);
     bool definitely_close_tab(int index);
     void move_tab(int old_index, int new_index);
@@ -343,7 +344,11 @@ public:
 
 private:
     void update_pointer_lock_toast();
-    bool close_tab(int index, SessionStore::KeepForReopening);
+    enum class CloseForExtension {
+        No,
+        Yes,
+    };
+    bool close_tab(int index, SessionStore::KeepForReopening, CloseForExtension = CloseForExtension::No);
     class TabCloseOperation;
     virtual bool event(QEvent*) override;
     virtual bool eventFilter(QObject*, QEvent*) override;
@@ -363,6 +368,7 @@ private:
     void initialize_tab(Tab*, Optional<SessionStore::ReopenedTab> = {});
     void initialize_tab_view(Tab*);
     void uninitialize_tab(Tab*);
+    virtual void title_preface_changed() override;
     void update_window_title(QString const&);
     void register_window_with_session_store();
     void sync_session_tab_order();

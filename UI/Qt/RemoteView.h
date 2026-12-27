@@ -79,8 +79,11 @@ public:
     void did_show_permission_prompt(WebView::PermissionPromptRequest const& request) { HubConnection::the().async_view_did_show_permission_prompt(view_id(), request); }
     void did_choose_permission_prompt_device(WebView::PermissionPromptRequest const& request, ByteString const& device_id) { HubConnection::the().async_view_did_choose_permission_prompt_device(view_id(), request, device_id); }
     u64 view_id() const { return m_view_id; }
+    Optional<u64> tab_successor() const { return m_tab_successor; }
+    void set_tab_successor(Optional<u64> successor_id) { m_tab_successor = successor_id; }
     pid_t web_content_pid() const { return m_state.web_content_pid; }
     URL::URL url() const { return m_state.url; }
+    Optional<URL::URL> const& deferred_first_load() const { return m_state.deferred_first_load; }
     URL::URL const& displayed_url() const { return m_state.displayed_url; }
     Utf16String const& title() const { return m_state.title; }
     Optional<String> const& favicon_hash() const { return m_favicon_hash; }
@@ -93,6 +96,7 @@ public:
     void set_window_position(Gfx::IntPoint position) { HubConnection::the().async_view_set_window_position(view_id(), position); }
     void set_window_size(Gfx::IntSize size) { HubConnection::the().async_view_set_window_size(view_id(), size); }
     void set_system_visibility_state(Web::HTML::VisibilityState visibility_state) { HubConnection::the().async_view_set_system_visibility_state(view_id(), move(visibility_state)); }
+    void allow_scripts_to_close();
     void set_pinned(bool pinned);
     void set_current_tab_of_window(bool);
     void set_presents_from_cpu_memory(bool presents_from_cpu_memory) { HubConnection::the().async_view_set_presents_from_cpu_memory(view_id(), presents_from_cpu_memory); }
@@ -206,6 +210,7 @@ public:
     void request_close() { HubConnection::the().async_view_request_close(view_id()); }
     void request_close_preflight(Function<void(bool)> on_complete);
     bool needs_beforeunload_check() const;
+    bool confirm_extension_close();
     u64 add_navigation_listener(NavigationListener);
     void set_compositor_layer_hidden(u64 layer_id, bool hidden);
     void set_selected_compositor_layers(Vector<u64> layer_ids);
@@ -335,6 +340,7 @@ private:
 
     // 0 names no view: The Hub couldn't open the tab's page, so it keeps what it's asked for until Reload opens one.
     u64 m_view_id { 0 };
+    Optional<u64> m_tab_successor;
     Optional<Hub::View::InitialState> m_initial_state_to_open_view_with;
     void load_url(Optional<URL::URL> const&, Web::Bindings::NavigationHistoryBehavior);
     struct DeferredLoad {
@@ -343,6 +349,7 @@ private:
     };
     void release_navigation_once_opened();
     Optional<Variant<DeferredLoad, Web::HTML::PreparedNavigationDescriptor>> m_navigation_once_opened;
+    bool m_allow_scripts_to_close { false };
     bool m_pinned { false };
     bool m_current_tab_of_window { false };
     Optional<u64> m_discarded_tab_state_id_once_opened;

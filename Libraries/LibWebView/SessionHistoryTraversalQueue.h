@@ -59,6 +59,7 @@ public:
     bool current_item_is_synchronous_navigation_steps() const { return m_current_item_is_synchronous_navigation_steps; }
 
     bool is_empty() const { return m_algorithm_set.is_empty(); }
+    bool is_running_steps() const { return m_running_steps && !m_running_steps->is_resolved() && !m_running_steps->is_rejected(); }
 
 private:
     void process_queue();

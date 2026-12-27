@@ -118,6 +118,7 @@ struct WebView::WindowRequest {
     u64 window_key;
     bool pinned;
     Vector<URL::URL> urls;
+    bool allow_scripts_to_close;
     String extension_name;
     Optional<bool> focused;
     Optional<WebView::WindowState> state;
@@ -127,6 +128,7 @@ struct WebView::WindowRequest {
     Optional<i32> width;
     Optional<i32> height;
     bool draw_attention;
+    Optional<String> title_preface;
     bool is_private;
 }
 
@@ -403,6 +405,7 @@ struct Hub::TranslationTarget {
 struct Hub::ViewState {
     URL::URL url;
     URL::URL displayed_url;
+    Optional<URL::URL> deferred_first_load;
     Utf16String title;
     String handle;
     bool is_loading;
@@ -512,6 +515,7 @@ endpoint HubClient
     app_open_view_in_new_tab(u64 view_id, Optional<u64> source_view_id, WebView::IsPrivate is_private, Web::HTML::ActivateTab activate_tab) =|
     // A request of extensions for the UI's tabs and windows. See LibWebView/ExtensionTabs.h.
     window_request(WebView::WindowRequest request) => async (Optional<String> error, Optional<u64> window_key)
+    extension_idle_time() => async (u64 seconds)
     extension_history_search(WebView::ExtensionHistorySearch search) => async (Vector<WebView::ExtensionHistoryPage> pages)
     extension_bookmarks_read() => async (String items_json)
     extension_read_closed_tabs() => async (String closed_tabs_json)
@@ -571,6 +575,7 @@ endpoint HubClient
     view_activate_tab(u64 view_id) =|
     view_activate_tab_and_window(u64 view_id) =|
     view_close(u64 view_id) =|
+    view_set_tab_successor(u64 view_id, Optional<u64> successor_id) =|
     view_discard(u64 view_id) =|
     view_link_hover(u64 view_id, URL::URL url) =|
     view_link_unhover(u64 view_id) =|

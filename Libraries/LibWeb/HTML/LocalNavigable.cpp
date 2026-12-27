@@ -359,9 +359,10 @@ bool LocalNavigable::is_script_closable()
     if (!is_top_level_traversable())
         return false;
 
-    // AD-HOC: The browser can keep script from closing a top-level traversable that it opened for itself.
-    if (!page().top_level_traversable_is_closable_by_script())
-        return false;
+    // AD-HOC: The browser can keep script from closing a background page, or let an extension
+    // open a window whose initial tabs remain script-closable as they navigate.
+    if (auto closable = page().top_level_traversable_is_closable_by_script(); closable.has_value())
+        return *closable;
 
     // AD-HOC: Script of an extension's popup can close it, however far the popup navigated.
     if (page().is_extension_popup() || page().is_extension_sidebar())
@@ -3350,10 +3351,10 @@ bool LocalNavigable::paint_next_frame_if_needed(DOM::UpdateLayoutReason layout_r
     return true;
 }
 
-void LocalNavigable::render_screenshot(Compositing::ScreenshotRequestId request_id, Gfx::IntSize size, PaintConfig paint_config, Function<void(Compositor::ScreenshotResult)>&& callback, Gfx::IntPoint origin)
+void LocalNavigable::render_screenshot(Compositing::ScreenshotRequestId request_id, Gfx::IntSize size, PaintConfig paint_config, Function<void(Compositor::ScreenshotResult)>&& callback, Gfx::IntPoint origin, ScreenshotCoordinateSpace coordinate_space)
 {
     paint_config.records_whole_document = true;
-    render_screenshot_frame({ request_id, size, paint_config, origin }, move(callback));
+    render_screenshot_frame({ request_id, size, paint_config, origin, coordinate_space }, move(callback));
 }
 
 void LocalNavigable::render_screenshot_frame(ScreenshotFrame frame, Function<void(Compositor::ScreenshotResult)> callback)
@@ -3426,7 +3427,7 @@ void LocalNavigable::commit_screenshot_frame(ScreenshotFrame const& frame, Funct
     }
     // The screenshot is of what the compositor composes, so every frame committed before it is presented first.
     main_thread_event_loop().take_committed_frames_in();
-    if (!compositor_context().name_screenshot_frame(frame.request_id, frame.size, frame.origin)) {
+    if (!compositor_context().name_screenshot_frame(frame.request_id, frame.size, frame.origin, frame.coordinate_space == ScreenshotCoordinateSpace::Document)) {
         wait_for_lost_compositor();
         return;
     }

@@ -38,6 +38,7 @@
 #include <LibWebView/Extension.h>
 #include <LibWebView/ExtensionActions.h>
 #include <LibWebView/ExtensionBackgroundPage.h>
+#include <LibWebView/ExtensionIdle.h>
 #include <LibWebView/ExtensionMenus.h>
 #include <LibWebView/ExtensionPlaces.h>
 #include <LibWebView/ExtensionPopup.h>
@@ -1110,6 +1111,10 @@ void WebContentClient::did_request_extension_change_for_testing(Web::PageId page
             answer(String {});
             return;
         }
+        if (action == "idle-time"sv) {
+            answer(ExtensionIdle::set_idle_time_for_testing(argument));
+            return;
+        }
         if (action.is_one_of("click-action"sv, "action-state"sv)) {
             auto view = view_id.has_value() ? ViewImplementation::find_view_by_id(*view_id) : Optional<ViewImplementation&> {};
             if (!view.has_value()) {
@@ -1128,7 +1133,7 @@ void WebContentClient::did_request_extension_change_for_testing(Web::PageId page
             answer(action == "menu-items"sv ? ExtensionMenus::items_for_testing(*view, argument) : ExtensionMenus::click_for_testing(*view, argument));
             return;
         }
-        if (action.is_one_of("window-report"sv, "window-request"sv, "window-request-done"sv, "tab-placement-hold"sv, "tab-placement-release"sv)) {
+        if (action.is_one_of("window-starting"sv, "window-started"sv, "window-report"sv, "window-request"sv, "window-request-done"sv, "tab-placement-hold"sv, "tab-placement-release"sv)) {
             auto view = view_id.has_value() ? ViewImplementation::find_view_by_id(*view_id) : Optional<ViewImplementation&> {};
             if (!view.has_value()) {
                 answer("The page has no view"_string);

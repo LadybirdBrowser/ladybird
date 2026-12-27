@@ -492,6 +492,12 @@ TEST_CASE(new_tab_from_tab_menu_focuses_the_address_bar)
     EXPECT_EQ(window.current_tab(), window.tab_at(1));
     EXPECT_EQ(window.focusWidget(), &window.current_tab()->location_edit());
     EXPECT(window.current_tab()->url_is_hidden());
+
+    // An extension can move the new tab as soon as it opens.
+    auto* opened_tab = window.current_tab();
+    window.move_tab(1, 2);
+    EXPECT_EQ(window.current_tab(), opened_tab);
+    EXPECT_EQ(window.focusWidget(), &opened_tab->location_edit());
 }
 
 static bool menu_shows(QMenu const& menu, QAction const& application_action)
@@ -2727,6 +2733,16 @@ TEST_CASE(extension_window_that_stays_open_for_a_download_keeps_its_page)
         press_key_in_page(*window);
         EXPECT(QTest::qWaitFor([&] { return window->windowTitle() == "Draftaa - Extension"; }));
         EXPECT_EQ(download.questions(), 1);
+
+        // Even after the page agrees, the user can still decline the extension's tabs.remove().
+        WebView::WindowRequest remove;
+        remove.kind = WebView::WindowRequest::Kind::RemoveTab;
+        remove.view_id = window->view().view_id();
+        EXPECT(do_window_request(remove).has_value());
+        EXPECT_EQ(download.questions(), 2);
+        VERIFY(window);
+        press_key_in_page(*window);
+        EXPECT(QTest::qWaitFor([&] { return window->windowTitle() == "Draftaaa - Extension"; }));
     }
 
     window->close();

@@ -18,6 +18,12 @@
 #include <AK/Weakable.h>
 #include <LibCore/EventLoop.h>
 #include <LibCore/Timer.h>
+#include <LibGfx/Bitmap.h>
+#include <LibGfx/ShareableBitmap.h>
+#include <LibIPC/ReplyScope.h>
+#include <LibThreading/ThreadPool.h>
+#include <LibUnicode/Locale.h>
+#include <LibWebCommon/Page/Screenshot.h>
 #include <LibWebView/Application.h>
 #include <LibWebView/CanonicalNavigable.h>
 #include <LibWebView/CanonicalTraversable.h>
@@ -30,6 +36,7 @@
 #include <LibWebView/ExtensionRegistry.h>
 #include <LibWebView/ExtensionTabs.h>
 #include <LibWebView/Omnibox.h>
+#include <LibWebView/PageTranslation.h>
 #include <LibWebView/RequestServerManager.h>
 #include <LibWebView/Settings.h>
 #include <LibWebView/ViewImplementation.h>
@@ -53,6 +60,7 @@ enum class Event : u16 {
     WindowCreated = 1 << 9,
     WindowRemoved = 1 << 10,
     WindowFocusChanged = 1 << 11,
+    WindowBoundsChanged = 1 << 12,
 };
 
 // The event with the qualified name, such as tabs.onCreated.
@@ -75,6 +83,7 @@ static Optional<Event> event_named(StringView name)
         NamedEvent { "windows.onCreated"sv, Event::WindowCreated },
         NamedEvent { "windows.onRemoved"sv, Event::WindowRemoved },
         NamedEvent { "windows.onFocusChanged"sv, Event::WindowFocusChanged },
+        NamedEvent { "windows.onBoundsChanged"sv, Event::WindowBoundsChanged },
     };
     for (auto const& event : events) {
         if (event.name == name)
@@ -89,6 +98,8 @@ static u16 events_of(FFI::FfiPlacementEvent const& event)
     switch (event.kind) {
     case FFI::FfiPlacementEventKind::WindowCreated:
         return to_underlying(Event::WindowCreated);
+    case FFI::FfiPlacementEventKind::WindowBoundsChanged:
+        return to_underlying(Event::WindowBoundsChanged);
     case FFI::FfiPlacementEventKind::TabCreated:
         return to_underlying(Event::Created);
     case FFI::FfiPlacementEventKind::TabRemoved:
@@ -149,8 +160,11 @@ struct TabState {
     bool pinned { false };
     bool audible { false };
     bool muted { false };
+    bool discarded { false };
+    bool auto_discardable { true };
     ExtensionTabSharingState sharing_state;
     double zoom { 1 };
+    bool zoom_is_per_tab { false };
 };
 
 static HashMap<u64, TabState>& tab_states()
@@ -200,17 +214,19 @@ static ExtensionTabSharingState sharing_state_of(ViewImplementation const& view)
 
 static TabState state_of(ViewImplementation const& view)
 {
-    auto const& favicon_url = view.favicon_url();
     return {
-        .url = view.url().serialize().to_byte_string(),
+        .url = view.deferred_first_load().value_or(view.url()).serialize().to_byte_string(),
         .title = view.title().to_utf8().to_byte_string(),
-        .favicon_url = favicon_url.has_value() ? favicon_url->serialize().to_byte_string() : ByteString {},
+        .favicon_url = view.favicon_url_for_extensions(),
         .loading = view.is_loading(),
         .pinned = view.is_pinned(),
         .audible = view.is_playing_audio(),
         .muted = view.page_mute_state() == Web::HTML::MuteState::Muted,
+        .discarded = view.is_discarded(),
+        .auto_discardable = view.is_auto_discardable(),
         .sharing_state = sharing_state_of(view),
         .zoom = view.zoom_level(),
+        .zoom_is_per_tab = view.zoom_is_per_tab(),
     };
 }
 
@@ -259,17 +275,26 @@ static ExtensionTab tab_of(ViewImplementation const& view, FFI::FfiPlacement pla
     auto state = state_of(view);
     return {
         .id = view.view_id(),
+        .successor_tab_id = placement.successor_tab_id,
+        .opener_tab_id = placement.opener_tab_id,
         .index = placement.index,
         .window_id = placement.window_id,
-        .active = placement.active,
-        .focused = placement.active && placement.window_id == FFI::web_extensions_window_model_focused_window(&window_model()),
+        .active = placement.active && !state.discarded,
+        .focused = placement.active && !state.discarded && placement.window_id == FFI::web_extensions_window_model_focused_window(&window_model()),
         .pinned = state.pinned,
         .audible = state.audible,
         .muted = state.muted,
+        .discarded = state.discarded,
+        .auto_discardable = state.auto_discardable,
+        .last_mute_extension_id = view.last_mute_extension_id(),
         .sharing_state = state.sharing_state,
         .loading = state.loading,
         .zoom = state.zoom,
         .default_zoom = Application::settings().zoom_for_host({}, IsPrivate::No),
+        .zoom_is_per_tab = state.zoom_is_per_tab,
+        .last_accessed = placement.last_accessed,
+        // The size of the tab in UI pixels stays the same when the page is zoomed.
+        .size = view.viewport_size().to_type<int>().to_type<double>().scaled(1.0 / view.device_pixel_ratio()).to_rounded<int>(),
         .url = move(state.url),
         .title = move(state.title),
         .favicon_url = move(state.favicon_url),
@@ -457,15 +482,31 @@ static void send_window_to_background_pages()
     });
 }
 
+static NeverDestroyed<TabSuccessorHandler> s_ui_tab_successor_handler;
+
+void set_ui_tab_successor_handler(TabSuccessorHandler handler)
+{
+    *s_ui_tab_successor_handler = move(handler);
+}
+
+static void send_changed_successors()
+{
+    FFI::web_extensions_window_model_take_successor_changes(&window_model(), [](u64 tab_id, u64 successor) {
+        if (*s_ui_tab_successor_handler)
+            (*s_ui_tab_successor_handler)(tab_id, successor ? Optional<u64> { successor } : Optional<u64> {});
+    });
+}
+
 // What the Hub does as the placement of tabs changes, with the events of the change.
 static void placement_did_change(Vector<FFI::FfiPlacementEvent> events, DeliverEvents when = DeliverEvents::Now)
 {
     schedule_tick();
+    send_changed_successors();
     for (auto const& event : events) {
         using Kind = FFI::FfiPlacementEventKind;
         if (s_an_extension_is_loaded && first_is_one_of(event.kind, Kind::WindowCreated, Kind::WindowRemoved, Kind::TabCreated, Kind::TabRemoved)) {
             for (auto const& extension : Application::extension_registry().extensions())
-                extension->update_side_panel_registration(event);
+                extension->did_change_placement(event);
         }
         if (event.kind == FFI::FfiPlacementEventKind::TabDetached)
             Application::the().close_extension_sidebar_for_tab(event.other_id, event.tab_id);
@@ -487,16 +528,17 @@ static void placement_did_change(Vector<FFI::FfiPlacementEvent> events, DeliverE
             tab_states().set(event.tab_id, state_of(*view));
         send_window_to_pages(*view);
     }
+    // Schedule delivery before the callbacks that wait for the change, so that windows.onRemoved
+    // also precedes the resolution of windows.remove() when the last tab closes.
+    if (when == DeliverEvents::Later)
+        Core::deferred_invoke(deliver_undelivered_events);
     settle_awaited_tabs();
     send_window_to_background_pages();
     // NB: Events that wait for the event loop go out before those of a later change, so that extensions hear of the
     //     changes in the order in which they happened.
     undelivered_events().append(move(events));
-    if (when == DeliverEvents::Now) {
+    if (when == DeliverEvents::Now)
         deliver_undelivered_events();
-        return;
-    }
-    Core::deferred_invoke(deliver_undelivered_events);
 }
 
 static void collect_placement_event(void* context, FFI::FfiPlacementEvent const* event)
@@ -558,6 +600,7 @@ bool window_did_report(WindowReport const& report)
         .current = report.current_index.has_value() ? static_cast<i64>(*report.current_index) : -1,
         .moved_view_id = report.moved_view_id.value_or(0),
         .is_private = report.is_private,
+        .title_preface = { report.title_preface.bytes().data(), report.title_preface.bytes().size() },
     };
     Vector<FFI::FfiPlacementEvent> events;
     auto accepted = FFI::web_extensions_window_model_report(&window_model(), &ffi_report, has_ui(), now_in_milliseconds(), &events, collect_placement_event);
@@ -575,10 +618,20 @@ void close_tab(ViewImplementation& view)
 }
 
 static NeverDestroyed<WindowRequestHandler> s_ui_window_request_handler;
+static bool s_ui_is_starting;
 
 void set_ui_window_request_handler(WindowRequestHandler handler)
 {
+    s_ui_is_starting = !!handler;
     *s_ui_window_request_handler = move(handler);
+    if (!s_ui_is_starting)
+        settle_awaited_tabs();
+}
+
+void ui_did_start()
+{
+    s_ui_is_starting = false;
+    settle_awaited_tabs();
 }
 
 // The windows that the pages of tests reported, by their keys, with the views of those pages.
@@ -590,6 +643,7 @@ static HashMap<u64, u64>& test_window_owners()
 
 // The requests that the page of a test plays the UI for and did not ask for yet, and its question for the next one.
 struct TestUi {
+    bool starting { false };
     HashTable<String> extension_uuids;
     Vector<String> requests;
     Function<void(String)> waiting;
@@ -614,6 +668,17 @@ void register_extension_for_testing(u64 test_view_id, String const& uuid)
     test_uis().ensure(test_view_id).extension_uuids.set(uuid);
 }
 
+static bool ui_is_starting_for(String const& extension_uuid)
+{
+    if (Application::web_content_options().is_test_mode == IsTestMode::No)
+        return s_ui_is_starting;
+    for (auto const& entry : test_uis()) {
+        if (entry.value.starting && entry.value.extension_uuids.contains(extension_uuid))
+            return true;
+    }
+    return false;
+}
+
 static Optional<u64> last_focused_window_for_testing(ViewImplementation const& view)
 {
     if (!view.has_traversable())
@@ -635,7 +700,7 @@ static Optional<u64> last_focused_window_for_testing(ViewImplementation const& v
 
 static String window_request_json(u64 id, WindowRequest const& request)
 {
-    static constexpr Array kind_names { "move"sv, "activate"sv, "pin"sv, "create"sv, "update"sv, "close"sv };
+    static constexpr Array kind_names { "move"sv, "activate"sv, "pin"sv, "create"sv, "update"sv, "close"sv, "removeTab"sv };
     JsonObject object;
     object.set("id"sv, id);
     object.set("kind"sv, kind_names[to_underlying(request.kind)]);
@@ -656,6 +721,9 @@ static String window_request_json(u64 id, WindowRequest const& request)
     for (auto const& url : request.urls)
         urls.must_append(url.serialize());
     object.set("urls"sv, move(urls));
+    object.set("allowScriptsToClose"sv, request.allow_scripts_to_close);
+    if (request.title_preface.has_value())
+        object.set("titlePreface"sv, *request.title_preface);
     if (request.focused.has_value())
         object.set("focused"sv, *request.focused);
     if (request.state.has_value()) {
@@ -776,6 +844,13 @@ static void report_window_for_testing(ViewImplementation& view, StringView repor
         return;
     }
     report.is_popup = object.get_bool("popup"sv).value_or(false);
+    report.bounds = {
+        object.get_i32("left"sv).value_or(0),
+        object.get_i32("top"sv).value_or(0),
+        object.get_i32("width"sv).value_or(0),
+        object.get_i32("height"sv).value_or(0),
+    };
+    report.title_preface = object.get_string("titlePreface"sv).value_or(String {});
     report.is_private = object.get_bool("private"sv).value_or(false);
     report.is_focused = object.get_bool("focused"sv).value_or(false);
     report.is_closing = object.get_bool("closing"sv).value_or(false);
@@ -838,6 +913,16 @@ static void report_window_for_testing(ViewImplementation& view, StringView repor
                 tab_ids.must_append(JsonValue {});
         }
     }
+    // A test that exercises real background activity can also model the visibility changes from the UI.
+    if (object.get_bool("updateVisibility"sv).value_or(false)) {
+        for (size_t i = 0; i < report.view_ids.size(); ++i) {
+            if (auto tab = ViewImplementation::find_view_by_id(report.view_ids[i].value_or(0)); tab.has_value()) {
+                auto selected = report.current_index == i;
+                tab->set_current_tab_of_window(selected);
+                tab->set_system_visibility_state(selected ? Web::HTML::VisibilityState::Visible : Web::HTML::VisibilityState::Hidden);
+            }
+        }
+    }
     JsonObject reported;
     reported.set("window"sv, report.window_key);
     reported.set("tabs"sv, move(tab_ids));
@@ -862,6 +947,14 @@ static void report_window_for_testing(ViewImplementation& view, StringView repor
 
 void play_ui_for_testing(ViewImplementation& view, StringView action, StringView json, Function<void(String)> answer)
 {
+    if (action.is_one_of("window-starting"sv, "window-started"sv)) {
+        auto& ui = test_uis().ensure(view.view_id());
+        ui.starting = action == "window-starting"sv;
+        if (!ui.starting)
+            settle_awaited_tabs();
+        answer({});
+        return;
+    }
     if (action == "window-report"sv) {
         report_window_for_testing(view, json, move(answer));
         return;
@@ -1020,6 +1113,15 @@ void change_view(ViewImplementation const& view, Function<void()> const& callbac
     view_did_change(view);
 }
 
+static void fire_tab_updated(ViewImplementation const& view, ExtensionTabChanges const& changes)
+{
+    if (auto tab = tab_of(view); tab.has_value()) {
+        fire(Event::Updated, view.is_private(), "tabs.onUpdated"_string, [&](Extension const& extension) {
+            return extension.tab_updated_event_arguments(*tab, changes);
+        });
+    }
+}
+
 void view_did_change(ViewImplementation const& view)
 {
     if (!s_an_extension_is_loaded || s_view_being_changed == view.view_id())
@@ -1037,11 +1139,14 @@ void view_did_change(ViewImplementation const& view)
         .pinned = state.pinned != previous->pinned,
         .audible = state.audible != previous->audible,
         .muted = state.muted != previous->muted,
+        .discarded = state.discarded != previous->discarded,
+        .auto_discardable = state.auto_discardable != previous->auto_discardable,
         .sharing_state = state.sharing_state != previous->sharing_state,
     };
     auto old_zoom = previous->zoom;
     auto new_zoom = state.zoom;
-    if (changes.is_empty() && old_zoom == new_zoom)
+    bool zoom_changed = old_zoom != new_zoom || previous->zoom_is_per_tab != state.zoom_is_per_tab;
+    if (changes.is_empty() && !zoom_changed)
         return;
     tab_states().set(view.view_id(), move(state));
     if (changes.url) {
@@ -1050,14 +1155,12 @@ void view_did_change(ViewImplementation const& view)
     }
     if (listening_documents().is_empty())
         return;
-    if (auto tab = tab_of(view); tab.has_value() && !changes.is_empty()) {
-        fire(Event::Updated, view.is_private(), "tabs.onUpdated"_string, [&](Extension const& extension) {
-            return extension.tab_updated_event_arguments(*tab, changes);
-        });
-    }
+    if (!changes.is_empty())
+        fire_tab_updated(view, changes);
     // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/onZoomChange
-    if (old_zoom != new_zoom) {
-        auto arguments = MUST(String::formatted("[{{\"tabId\":{},\"oldZoomFactor\":{},\"newZoomFactor\":{},\"zoomSettings\":{{\"mode\":\"automatic\",\"scope\":\"per-origin\",\"defaultZoomFactor\":{}}}}}]", view.view_id(), old_zoom, new_zoom, Application::settings().zoom_for_host({}, IsPrivate::No)));
+    if (zoom_changed) {
+        auto scope = view.zoom_is_per_tab() ? "per-tab"sv : "per-origin"sv;
+        auto arguments = MUST(String::formatted("[{{\"tabId\":{},\"oldZoomFactor\":{},\"newZoomFactor\":{},\"zoomSettings\":{{\"mode\":\"automatic\",\"scope\":\"{}\",\"defaultZoomFactor\":{}}}}}]", view.view_id(), old_zoom, new_zoom, scope, Application::settings().zoom_for_host({}, IsPrivate::No)));
         fire(Event::ZoomChange, view.is_private(), "tabs.onZoomChange"_string, [&](Extension const&) -> Optional<String> {
             return arguments;
         });
@@ -1089,11 +1192,20 @@ static bool is_ready(ViewImplementation const& view, bool needs_activation)
     return !needs_activation || placement->active || !view.on_activate_tab;
 }
 
-// The tab calls that wait for tabs that are not in a window yet to be placed or gone.
+// A call can wait for particular tabs to be placed or gone, for the UI to report its initial windows,
+// or for the last tab of a closing window to go away.
 struct PlacementWaiter {
+    enum class TabChange : u8 {
+        Placement,
+        Removal,
+    };
+
     Vector<WeakPtr<ViewImplementation>> views;
     RefPtr<WebContentPage> page;
     Function<void()> callback;
+    Optional<String> startup_extension_uuid {};
+    Optional<u64> closing_window_key {};
+    TabChange tab_change { TabChange::Placement };
 };
 
 // NB: A page may name tabs that are not placed yet in a loop, so the Hub holds a bounded number of its calls.
@@ -1122,8 +1234,19 @@ static void settle_awaited_tabs(Optional<u64> closing_view_id)
 
     auto& waiters = placement_waiters();
     for (size_t i = 0; i < waiters.size();) {
-        auto is_waiting_for = [&](auto const& view) { return view && view->view_id() != closing_view_id && !placement_of(*view).has_value(); };
-        if (any_of(waiters[i].views, is_waiting_for)) {
+        auto is_waiting_for = [&](auto const& view) {
+            // The first pass of view_will_close() precedes the tab's removal from the model.
+            if (waiters[i].tab_change == PlacementWaiter::TabChange::Removal)
+                return closing_view_id.has_value() || (view && placement_of(*view).has_value());
+            return view && view->view_id() != closing_view_id && !placement_of(*view).has_value();
+        };
+        auto closing_window = waiters[i].closing_window_key;
+        if (closing_window.has_value() && !FFI::web_extensions_window_model_takes_reports_of(&window_model(), *closing_window)) {
+            ++i;
+            continue;
+        }
+        auto const& startup = waiters[i].startup_extension_uuid;
+        if ((startup.has_value() && ui_is_starting_for(*startup)) || any_of(waiters[i].views, is_waiting_for)) {
             ++i;
             continue;
         }
@@ -1131,6 +1254,19 @@ static void settle_awaited_tabs(Optional<u64> closing_view_id)
         //     and extensions hear of that change first.
         Core::deferred_invoke(waiters.take(i).callback);
     }
+}
+
+static bool can_wait_for_placement(WebContentPage const& page)
+{
+    auto& waiters = placement_waiters();
+    if (waiters.size() >= max_placement_waiters)
+        return false;
+    size_t waiters_of_page = 0;
+    for (auto const& waiter : waiters) {
+        if (waiter.page == &page)
+            ++waiters_of_page;
+    }
+    return waiters_of_page < max_placement_waiters_per_page;
 }
 
 // Calls the callback once each tab with one of the IDs is placed or gone, if each is a tab that is not placed yet, and
@@ -1147,17 +1283,9 @@ bool when_placed(WebContentPage& page, ReadonlySpan<u64> tab_ids, Function<void(
             return false;
         views.unchecked_append(view->make_weak_ptr());
     }
-    auto& waiters = placement_waiters();
-    if (waiters.size() >= max_placement_waiters)
+    if (!can_wait_for_placement(page))
         return false;
-    size_t waiters_of_page = 0;
-    for (auto const& waiter : waiters) {
-        if (waiter.page == &page)
-            ++waiters_of_page;
-    }
-    if (waiters_of_page >= max_placement_waiters_per_page)
-        return false;
-    waiters.append({ move(views), page, move(callback) });
+    placement_waiters().append({ move(views), page, move(callback), {} });
     return true;
 }
 
@@ -1384,6 +1512,23 @@ public:
         check->start();
     }
 
+    static bool confirm(ViewImplementation& view)
+    {
+        auto check = running_checks().get(view.view_id());
+        if (!check.has_value() || (*check)->m_view.ptr() != &view || (*check)->m_approved_documents.is_empty())
+            return false;
+        auto& traversable = view.traversable();
+        if (traversable.has_open_dialog() || document_ids(traversable) != (*check)->m_approved_documents)
+            return false;
+
+        // The UI is about to remove this tab. Commit the close on the Hub's event loop
+        // before another navigation can replace the documents that agreed to close.
+        auto self = NonnullRefPtr { **check };
+        self->notify_waiters(true);
+        view.prepare_for_close_without_prompting()();
+        return true;
+    }
+
     ~TabCloseCheck()
     {
         if (auto check = running_checks().get(m_view_id); check.has_value() && *check == this)
@@ -1410,6 +1555,16 @@ private:
         return *checks;
     }
 
+    static Vector<Web::HTML::CrossProcessId> document_ids(CanonicalNavigable const& root)
+    {
+        Vector<Web::HTML::CrossProcessId> ids;
+        root.for_each_in_inclusive_subtree([&](CanonicalNavigable const& navigable) {
+            ids.append(navigable.active_document().id());
+            return IterationDecision::Continue;
+        });
+        return ids;
+    }
+
     void start()
     {
         auto& traversable = m_view->traversable();
@@ -1432,34 +1587,69 @@ private:
             }
         }
 
-        traversable.request_close_preflight([self = NonnullRefPtr { *this }, document_id = traversable.active_document().id()](bool approved) {
+        traversable.request_close_preflight([self = NonnullRefPtr { *this }, documents = document_ids(traversable)](bool approved) mutable {
             if (!self->m_view) {
                 self->answer(true);
                 return;
             }
-            // The pages approved for a document that is gone, so ask the one that replaced it.
-            if (approved && self->m_view->traversable().active_document().id() != document_id) {
+            if (!approved || !self->m_view->has_traversable()) {
+                self->answer(false);
+                return;
+            }
+            auto& current = self->m_view->traversable();
+            if (current.active_document().id() != documents.first()) {
                 self->start();
                 return;
             }
-            self->answer(approved);
+            // A beforeunload handler can itself change the frames. Don't keep
+            // asking the same page or close a new frame without asking it.
+            if (document_ids(current) != documents) {
+                self->answer(false);
+                return;
+            }
+            self->m_approved_documents = move(documents);
+            self->answer(true);
         });
     }
 
     void answer(bool closes)
     {
+        // Closing the last tab can still require the user's consent to stop downloads.
+        // Leave the page alone until the UI has actually agreed to remove its tab.
+        if (closes && m_view && *s_ui_window_request_handler) {
+            WindowRequest request;
+            request.kind = WindowRequest::Kind::RemoveTab;
+            request.view_id = m_view_id;
+            (*s_ui_window_request_handler)(request, [self = NonnullRefPtr { *this }](Optional<String>, Optional<u64>) {
+                // If the UI committed the close, confirm() already answered the waiters.
+                if (!self->m_waiters.is_empty())
+                    self->notify_waiters(!self->m_view);
+            });
+            return;
+        }
+        notify_waiters(closes);
+        if (closes && m_view)
+            close_tab(*m_view);
+    }
+
+    void notify_waiters(bool closes)
+    {
         running_checks().remove(m_view_id);
         auto waiters = move(m_waiters);
         for (auto& waiter : waiters)
             waiter(closes);
-        if (closes && m_view)
-            close_tab(*m_view);
     }
 
     WeakPtr<ViewImplementation> m_view;
     u64 m_view_id { 0 };
     Vector<OnAnswer> m_waiters;
+    Vector<Web::HTML::CrossProcessId> m_approved_documents;
 };
+
+bool confirm_tab_close(ViewImplementation& view)
+{
+    return TabCloseCheck::confirm(view);
+}
 
 struct PendingCall;
 static void place_created_tab(NonnullRefPtr<PendingCall> const&, u64 view_id, u64 window_key, bool pinned, Optional<u32> index);
@@ -1484,6 +1674,15 @@ struct PendingCall : public RefCounted<PendingCall> {
         reply(error, json);
     }
 
+    // Check before starting a close, and again if other calls filled the queue during approval.
+    bool check_removal_limit() const
+    {
+        if (can_wait_for_placement(page))
+            return true;
+        respond("Too many calls waiting for tabs to close"_string);
+        return false;
+    }
+
     // Answers with the tab, or, if it closed before extensions heard of it, with that.
     void answer_with_tab(ViewImplementation const& view) const
     {
@@ -1504,6 +1703,163 @@ struct PendingCall : public RefCounted<PendingCall> {
             respond(move(action.string));
     }
 };
+
+static ErrorOr<String> encode_tab_image(Gfx::Bitmap const& bitmap, Gfx::IntRect clip, Optional<u8> jpeg_quality, double scale)
+{
+    auto width = bitmap.width() * scale;
+    auto height = bitmap.height() * scale;
+    if (!(width >= 1 && width <= Web::maximum_screenshot_dimension && height >= 1 && height <= Web::maximum_screenshot_dimension
+            && width * height <= Web::maximum_tab_capture_pixels))
+        return Error::from_string_literal("Invalid capture size");
+    auto canvas = TRY(Web::scale_screenshot(bitmap, { static_cast<int>(width), static_cast<int>(height) }, clip));
+    auto encoded = TRY(Web::encode_screenshot_as_base64(*canvas, jpeg_quality));
+    if (encoded.bytes().size() > 32 * MiB)
+        return Error::from_string_literal("Tab image is too large");
+
+    auto mime = jpeg_quality.has_value() ? "image/jpeg"sv : "image/png"sv;
+    return String::formatted("\"data:{};base64,{}\"", mime, encoded);
+}
+
+// WebContent tells us which part of the image is in the document. The Compositor supplies
+// the image itself. The two can arrive in either order.
+struct PendingTabCapture : public RefCounted<PendingTabCapture>
+    , public Weakable<PendingTabCapture> {
+    static RefPtr<PendingTabCapture> try_create(String const& extension_id)
+    {
+        auto& count = counts().ensure(extension_id);
+        if (count >= 4)
+            return {};
+        ++count;
+        return adopt_ref(*new PendingTabCapture(extension_id));
+    }
+
+    ~PendingTabCapture()
+    {
+        if (--counts().find(extension_id)->value == 0)
+            counts().remove(extension_id);
+    }
+
+    static constexpr auto timeout = AK::Duration::from_seconds(15);
+    String extension_id;
+    IPC::ReplyScope request;
+    Compositing::ScreenshotRequestId request_id { 0 };
+    MonotonicTime deadline = MonotonicTime::now() + timeout;
+    NonnullRefPtr<Core::Timer> timer = Core::Timer::create_single_shot(timeout, {});
+    Function<void(Optional<String>)> finish;
+    Optional<Gfx::ShareableBitmap> frame;
+    Optional<Gfx::IntRect> clip;
+    Optional<u8> jpeg_quality;
+    double scale { 1 };
+
+    void fail()
+    {
+        auto protect = NonnullRefPtr { *this };
+        request.close();
+        Application::the().cancel_screenshot(request_id);
+        complete({});
+    }
+
+    void encode_if_ready()
+    {
+        if (!frame.has_value() || !clip.has_value())
+            return;
+        captures_being_encoded().set(request_id, *this);
+        Threading::ThreadPool::the().submit([frame = frame.release_value(), clip = *clip, jpeg_quality = jpeg_quality, scale = scale, deadline = deadline, event_loop = Core::EventLoop::current_weak(), request_id = request_id] mutable {
+            Optional<String> result;
+            if (MonotonicTime::now() < deadline) {
+                if (auto encoded = encode_tab_image(*frame.bitmap(), clip, jpeg_quality, scale); !encoded.is_error())
+                    result = encoded.release_value();
+            }
+            frame = {};
+            event_loop->deferred_invoke([request_id, result = move(result)] mutable {
+                if (auto capture = captures_being_encoded().take(request_id); capture.has_value())
+                    (*capture)->complete(move(result));
+            });
+        });
+    }
+
+private:
+    explicit PendingTabCapture(String const& id)
+        : extension_id(id)
+    {
+    }
+
+    // Keep each bitmap charged to its extension even if the call times out or
+    // the extension reloads while the encoder still owns the bitmap.
+    static HashMap<String, size_t>& counts()
+    {
+        static NeverDestroyed<HashMap<String, size_t>> counts;
+        return *counts;
+    }
+
+    static HashMap<Compositing::ScreenshotRequestId, NonnullRefPtr<PendingTabCapture>>& captures_being_encoded()
+    {
+        static NeverDestroyed<HashMap<Compositing::ScreenshotRequestId, NonnullRefPtr<PendingTabCapture>>> captures;
+        return *captures;
+    }
+
+    void complete(Optional<String> result)
+    {
+        timer->stop();
+        if (auto callback = move(finish))
+            callback(move(result));
+    }
+};
+
+// Ask for a fresh frame of this document. The backing store can still display the previous page
+// during a navigation, and a background tab may not have a backing store at all.
+static void capture_tab(NonnullRefPtr<PendingCall> const& call, ViewImplementation& tab, bool visible_only, ExtensionTabsAction const& action)
+{
+    if (!call->extension->may_capture_tab(tab, visible_only)) {
+        call->respond(visible_only ? "Missing activeTab permission"_string : "Missing <all_urls> permission"_string);
+        return;
+    }
+    if (!tab.page().is_open()) {
+        call->respond("Cannot capture a tab without a page"_string);
+        return;
+    }
+
+    // Bound the number of framebuffers waiting for the compositor or the image encoder.
+    auto capture = PendingTabCapture::try_create(call->extension->id());
+    if (!capture) {
+        call->respond("Too many pending tab captures"_string);
+        return;
+    }
+    auto document_id = tab.traversable().active_document().id();
+    capture->finish = [call, tab = tab.make_weak_ptr(), document_id, visible_only](Optional<String> result) {
+        // The tab, its document and the permissions may have changed while the frame was being encoded.
+        if (!tab || !tab->has_traversable() || tab->traversable().active_document().id() != document_id
+            || !call->extension->may_capture_tab(*tab, visible_only) || !result.has_value()) {
+            call->respond("The tab could not be captured"_string);
+            return;
+        }
+        call->respond({}, move(result));
+    };
+    // The compositor gives device pixels. An explicit scale replaces the device scale factor.
+    capture->scale = action.capture_scale == 0 ? 1.0 : max(0.05, action.capture_scale) / tab.device_pixel_ratio();
+    capture->jpeg_quality = action.jpeg_quality;
+    capture->request_id = Application::the().request_screenshot(tab.page(), [capture](Optional<Gfx::ShareableBitmap> frame) {
+        if (!frame.has_value() || !frame->bitmap()) {
+            capture->fail();
+            return;
+        }
+        capture->frame = move(frame);
+        capture->encode_if_ready();
+    });
+    capture->timer->on_timeout = [weak_capture = capture->make_weak_ptr()] {
+        if (weak_capture)
+            weak_capture->fail();
+    };
+    capture->timer->start();
+    tab.page().async_take_tab_screenshot(capture->request_id, document_id, action.capture_rect, capture->request.track([capture](IPC::ReplyOr<Optional<Gfx::IntRect>> clip) {
+        if (clip.is_error() || !clip.value().has_value()) {
+            capture->fail();
+            return;
+        }
+        capture->clip = clip.release_value();
+        capture->encode_if_ready();
+    }));
+}
 
 // Has the UI of the window pin the tab that tabs.create() opened, then move it to the index, and answers with the tab.
 static void place_created_tab(NonnullRefPtr<PendingCall> const& call, u64 view_id, u64 window_key, bool pinned, Optional<u32> index)
@@ -1552,8 +1908,10 @@ public:
     void check(ViewImplementation& view)
     {
         ++m_unanswered;
-        TabCloseCheck::run(view, [self = NonnullRefPtr { *this }](bool closes) {
-            if (!closes)
+        TabCloseCheck::run(view, [self = NonnullRefPtr { *this }, tab = view.make_weak_ptr()](bool closes) {
+            if (closes)
+                self->m_closing_tabs.append(tab);
+            else
                 self->m_declined = true;
             self->did_answer();
         });
@@ -1563,6 +1921,26 @@ public:
     {
         if (--m_unanswered != 0)
             return;
+        // A close check reports approval before closing the tab. Wait for the approved
+        // tabs to leave the model and for their onRemoved events before replying.
+        if (!m_closing_tabs.is_empty()) {
+            if (!m_call->check_removal_limit())
+                return;
+            placement_waiters().append({
+                .views = move(m_closing_tabs),
+                .page = m_call->page,
+                .callback = [self = NonnullRefPtr { *this }] { self->finish(); },
+                .tab_change = PlacementWaiter::TabChange::Removal,
+            });
+            settle_awaited_tabs();
+            return;
+        }
+        finish();
+    }
+
+private:
+    void finish()
+    {
         if (!m_sender_tab) {
             respond(true);
             return;
@@ -1573,7 +1951,6 @@ public:
         });
     }
 
-private:
     void respond(bool sender_tab_closes)
     {
         Optional<String> error;
@@ -1587,6 +1964,7 @@ private:
     //     not finish the call early.
     size_t m_unanswered { 1 };
     bool m_declined { false };
+    Vector<WeakPtr<ViewImplementation>> m_closing_tabs;
     WeakPtr<ViewImplementation> m_sender_tab;
 };
 
@@ -1626,7 +2004,33 @@ static void handle_request(WebContentPage& page, Extension const& extension, Can
     else if (sender_view.has_value() && sender_view->is_extension_background_page() && Application::web_content_options().is_test_mode == IsTestMode::Yes)
         sender_window_id = last_focused_window_for_testing(*sender_view);
 
+    auto retry = [&](String error) {
+        return [call, sender = sender.make_weak_ptr(), sender_url, function_name = MUST(String::from_utf8(function_name)), arguments_json = MUST(String::from_utf8(arguments_json)), error = move(error)] {
+            if (!call->page->is_open())
+                return;
+            if (!sender || !call->extension->is_loaded()) {
+                call->respond(error);
+                return;
+            }
+            handle_request(call->page, call->extension, *sender, sender_url, call->document_id, move(call->reply), function_name, arguments_json, WaitForPlacement::No);
+        };
+    };
+
+    // Background scripts can act on the current window or its active tab while the UI is still opening its startup
+    // tabs. Wait for the first complete snapshot. Only the listeners above, tabs.getCurrent() (a background page
+    // never has a tab) and search.get() are independent of the tabs and windows the UI reports.
+    if (wait_for_placement == WaitForPlacement::Yes && sender_view.has_value() && sender_view->is_extension_background_page()
+        && !function_name.is_one_of("getCurrent"sv, "search.get"sv) && ui_is_starting_for(extension.uuid())) {
+        if (!can_wait_for_placement(page)) {
+            reject("Too many calls waiting for the first browser windows"_string);
+            return;
+        }
+        placement_waiters().append({ {}, page, retry("The extension page is gone"_string), extension.uuid() });
+        return;
+    }
+
     auto action = extension.handle_tabs_request(function_name, arguments_json, placed_tabs(), window_model(), sender_tab_id, sender_window_id);
+    send_changed_successors();
     // NB: A tab that a page opened is named in other events, as of webNavigation, before the UI reports its window, so a
     //     call that names such a tab runs again once it is placed or gone. That is soon, as a tab that the UI does not
     //     report gets a window of its own. A call that also names an ID of no such tab fails at once.
@@ -1640,16 +2044,7 @@ static void handle_request(WebContentPage& page, Extension const& extension, Can
                 return;
             }
         }
-        auto retry = [call, sender = sender.make_weak_ptr(), sender_url, function_name = MUST(String::from_utf8(function_name)), arguments_json = MUST(String::from_utf8(arguments_json)), error = action.string] {
-            if (!call->page->is_open())
-                return;
-            if (!sender) {
-                call->respond(error);
-                return;
-            }
-            handle_request(call->page, call->extension, *sender, sender_url, call->document_id, move(call->reply), function_name, arguments_json, WaitForPlacement::No);
-        };
-        if (when_placed(page, action.tab_ids, move(retry)))
+        if (when_placed(page, action.tab_ids, retry(action.string)))
             return;
     }
     // NB: The tab of an action is one of the tabs that the request was given.
@@ -1684,9 +2079,31 @@ static void handle_request(WebContentPage& page, Extension const& extension, Can
             reject("The tab could not be opened"_string);
             return;
         }
-        view->load_from_browser_ui(action.url.value_or_lazy_evaluated([&] {
-            return Application::extension_registry().new_tab_page_url(view->is_private(), Application::settings().new_tab_page_url());
-        }));
+        if (action.allow_scripts_to_close)
+            view->allow_scripts_to_close();
+        if (action.opener_tab_id.has_value())
+            FFI::web_extensions_window_model_set_opener(&window_model(), view->view_id(), *action.opener_tab_id);
+        if (action.muted == true) {
+            // Duplicating a muted tab keeps the reason it was muted, even if another extension duplicates it.
+            auto muted_by = function_name == "duplicate"sv ? view_of_tab(action.tab_id)->last_mute_extension_id().value_or(String {}) : extension.id();
+            view->set_page_mute_state(Web::HTML::MuteState::Muted, muted_by);
+        }
+        bool restored_history = false;
+        if (function_name == "duplicate"sv) {
+            // Each extension keeps its own values on a tab, regardless of which one duplicates it.
+            for (auto const& owner : Application::extension_registry().extensions())
+                owner->duplicate_tab_values(action.tab_id, view->view_id());
+            auto& source = *view_of_tab(action.tab_id);
+            if (!source.deferred_first_load().has_value())
+                restored_history = !view->restore_session_history_from_snapshot(source.session_history_snapshot()).is_error();
+        }
+        if (action.discarded_title.has_value()) {
+            view->defer_first_load(*action.url, *action.discarded_title);
+        } else if (!restored_history) {
+            view->load_from_browser_ui(action.url.value_or_lazy_evaluated([&] {
+                return Application::extension_registry().new_tab_page_url(view->is_private(), Application::settings().new_tab_page_url());
+            }));
+        }
         when_ready(*view, action.active == true, [call, opens_window = action.opens_window, window_key = action.window_key, pinned = action.pinned.value_or(false), moves = move(action.moves)](ViewImplementation const& view) {
             auto placement = placement_of(view);
             if (opens_window && placement.has_value())
@@ -1758,9 +2175,15 @@ static void handle_request(WebContentPage& page, Extension const& extension, Can
     case ExtensionTabsAction::Kind::Update: {
         auto* view = view_of_tab(action.tab_id);
         if (action.url.has_value())
-            view->load_from_browser_ui(*action.url);
+            view->load_from_browser_ui(*action.url, action.load_replace ? Web::Bindings::NavigationHistoryBehavior::Replace : Web::Bindings::NavigationHistoryBehavior::Auto);
+        else if (action.active == true && !has_ui())
+            view->load_if_deferred();
+        if (action.opener_tab_id.has_value() && FFI::web_extensions_window_model_set_opener(&window_model(), view->view_id(), *action.opener_tab_id))
+            fire_tab_updated(*view, { .opener = true });
+        if (action.auto_discardable.has_value())
+            view->set_auto_discardable(*action.auto_discardable);
         if (action.muted.has_value())
-            view->set_page_mute_state(*action.muted ? Web::HTML::MuteState::Muted : Web::HTML::MuteState::Unmuted);
+            view->set_page_mute_state(*action.muted ? Web::HTML::MuteState::Muted : Web::HTML::MuteState::Unmuted, extension.id());
         // NB: The UI pins the tab after it showed it, if the call asks for both, as its messages arrive in order.
         if (action.pinned.has_value()) {
             if (action.active == true && !placement_of(*view)->active && view->on_activate_tab)
@@ -1791,6 +2214,29 @@ static void handle_request(WebContentPage& page, Extension const& extension, Can
         });
         return;
     }
+    // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/discard
+    case ExtensionTabsAction::Kind::Discard: {
+        // The call finishes after every tab has saved its page state and either unloaded or declined.
+        struct Batch : RefCounted<Batch> {
+            size_t pending;
+            NonnullRefPtr<PendingCall> call;
+            Batch(size_t count, NonnullRefPtr<PendingCall> call)
+                : pending(count)
+                , call(move(call))
+            {
+            }
+            void complete()
+            {
+                if (--pending == 0)
+                    call->respond({});
+            }
+        };
+        auto batch = make_ref_counted<Batch>(action.tab_ids.size() + 1, call);
+        for (auto tab_id : action.tab_ids)
+            view_of_tab(tab_id)->discard_for_extension([batch] { batch->complete(); });
+        batch->complete();
+        return;
+    }
     // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/remove
     case ExtensionTabsAction::Kind::Remove: {
         // NB: Each tab closes as soon as its pages approve, so that a page that does not answer keeps only its own tab
@@ -1804,6 +2250,8 @@ static void handle_request(WebContentPage& page, Extension const& extension, Can
             else
                 tabs.append(view);
         }
+        if (!tabs.is_empty() && !call->check_removal_limit())
+            return;
         auto removal = adopt_ref(*new TabRemoval(call, move(sender_tab)));
         for (auto* view : tabs)
             removal->check(*view);
@@ -1831,6 +2279,7 @@ static void handle_request(WebContentPage& page, Extension const& extension, Can
         request.width = action.width;
         request.height = action.height;
         request.draw_attention = action.draw_attention;
+        request.title_preface = move(action.title_preface);
         auto window_key = action.window_key;
         switch (action.kind) {
         case ExtensionTabsAction::Kind::MoveTabs:
@@ -1854,6 +2303,7 @@ static void handle_request(WebContentPage& page, Extension const& extension, Can
             if (action.tab_id != 0)
                 request.view_id = action.tab_id;
             request.urls = move(action.urls);
+            request.allow_scripts_to_close = action.allow_scripts_to_close;
             request.extension_name = extension.name();
             break;
         case ExtensionTabsAction::Kind::ChangeWindow:
@@ -1861,6 +2311,8 @@ static void handle_request(WebContentPage& page, Extension const& extension, Can
             request.window_key = window_key;
             break;
         default:
+            if (!call->check_removal_limit())
+                return;
             request.kind = WindowRequest::Kind::RemoveWindow;
             request.window_key = window_key;
             break;
@@ -1873,11 +2325,11 @@ static void handle_request(WebContentPage& page, Extension const& extension, Can
             switch (action.kind) {
             case ExtensionTabsAction::Kind::MoveTabs: {
                 JsonArray moved;
-                HashTable<u64> seen;
                 for (auto const& step : action.moves) {
                     auto view = ViewImplementation::find_view_by_id(step.tab_id);
-                    auto json = view.has_value() && seen.set(step.tab_id) == HashSetResult::InsertedNewEntry ? tab_json(call->extension, *view) : Optional<String> {};
-                    if (json.has_value())
+                    if (!view.has_value())
+                        continue;
+                    if (auto json = tab_json(call->extension, *view); json.has_value())
                         moved.must_append(MUST(JsonValue::from_string(*json)));
                 }
                 call->respond({}, moved.serialized());
@@ -1886,6 +2338,17 @@ static void handle_request(WebContentPage& page, Extension const& extension, Can
             case ExtensionTabsAction::Kind::ActivateTab:
             case ExtensionTabsAction::Kind::ChangeWindow:
                 call->answer_with_window(action.window_id, action.populate);
+                return;
+            case ExtensionTabsAction::Kind::RemoveWindow:
+                // The UI can have approved the close while the Hub still has tabs in this window.
+                // The model stops taking reports of a closing window until it drops the window.
+                if (!FFI::web_extensions_window_model_takes_reports_of(&window_model(), action.window_key)) {
+                    if (!call->check_removal_limit())
+                        return;
+                    placement_waiters().append({ {}, call->page, [call] { call->respond({}); }, {}, action.window_key });
+                    return;
+                }
+                call->respond({});
                 return;
             case ExtensionTabsAction::Kind::OpenWindow: {
                 auto window_id = new_window_key.has_value() ? FFI::web_extensions_window_model_window_with_key(&window_model(), *new_window_key) : 0;
@@ -1903,6 +2366,18 @@ static void handle_request(WebContentPage& page, Extension const& extension, Can
         });
         return;
     }
+    case ExtensionTabsAction::Kind::Capture:
+        capture_tab(call, *view_of_tab(action.tab_id), function_name == "captureVisibleTab"sv, action);
+        return;
+    // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/detectLanguage
+    case ExtensionTabsAction::Kind::DetectLanguage:
+        view_of_tab(action.tab_id)->page_translation().request_language([call](Optional<String> language) {
+            auto subtag = language.has_value() ? primary_language_subtag(*language) : StringView {};
+            if (subtag.length() > 3 || !Unicode::is_unicode_language_subtag(subtag))
+                subtag = "und"sv;
+            call->respond({}, JsonValue(MUST(String::from_utf8(subtag)).to_ascii_lowercase()).serialized());
+        });
+        return;
     // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/reload
     case ExtensionTabsAction::Kind::Reload:
         view_of_tab(action.tab_id)->reload(action.bypass_cache ? BypassCache::Yes : BypassCache::No);
@@ -1912,21 +2387,29 @@ static void handle_request(WebContentPage& page, Extension const& extension, Can
     // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/goForward
     // NB: A tab with nowhere to go stays where it is.
     case ExtensionTabsAction::Kind::GoBack:
-    case ExtensionTabsAction::Kind::GoForward:
-        view_of_tab(action.tab_id)->traverse_the_history_by_delta(action.kind == ExtensionTabsAction::Kind::GoBack ? -1 : 1);
+    case ExtensionTabsAction::Kind::GoForward: {
+        auto* view = view_of_tab(action.tab_id);
+        if (view->deferred_first_load().has_value())
+            view->load_if_deferred();
+        else
+            view->traverse_the_history_by_delta(action.kind == ExtensionTabsAction::Kind::GoBack ? -1 : 1);
+        resolve({});
+        return;
+    }
+    // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/setZoomSettings
+    case ExtensionTabsAction::Kind::SetZoomScope:
+        view_of_tab(action.tab_id)->set_zoom_is_per_tab(action.zoom_is_per_tab);
         resolve({});
         return;
     // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/setZoom
     case ExtensionTabsAction::Kind::SetZoom: {
         auto* view = view_of_tab(action.tab_id);
-        // NB: As the browser's own zoom controls do, the zoom is that of the host of the tab, which its other tabs and
-        //     its later loads share, and 0 is the zoom that the user set for every host.
+        // A zoom factor of 0 resets to the user's default in either scope.
         if (action.zoom != 0 && (action.zoom < ZOOM_MIN_LEVEL || action.zoom > ZOOM_MAX_LEVEL)) {
             reject(MUST(String::formatted("Zoom value {} out of range (must be between {} and {})", action.zoom, ZOOM_MIN_LEVEL, ZOOM_MAX_LEVEL)));
             return;
         }
-        view->set_zoom(action.zoom == 0 ? Application::settings().zoom_for_host({}, IsPrivate::No) : action.zoom);
-        Application::settings().set_zoom_for_host(view->current_host_for_settings(), view->zoom_level(), view->is_private());
+        view->set_zoom_and_update_settings(action.zoom == 0 ? Application::settings().zoom_for_host({}, IsPrivate::No) : action.zoom);
         resolve({});
         return;
     }

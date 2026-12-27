@@ -101,6 +101,8 @@ void RemoteView::retry_opening_view()
         return;
     m_initial_state_to_open_view_with.clear();
     s_views.set(m_view_id, this);
+    if (m_allow_scripts_to_close)
+        HubConnection::the().async_view_allow_scripts_to_close(view_id());
     if (m_pinned)
         HubConnection::the().async_view_set_pinned(view_id(), true);
     if (m_current_tab_of_window)
@@ -320,6 +322,13 @@ void RemoteView::release_backing_store_to_page(u64 page_id, i32 bitmap_id)
         hub->async_release_backing_store(page_id, bitmap_id);
 }
 
+void RemoteView::allow_scripts_to_close()
+{
+    m_allow_scripts_to_close = true;
+    if (m_view_id != 0)
+        HubConnection::the().async_view_allow_scripts_to_close(view_id());
+}
+
 void RemoteView::set_pinned(bool pinned)
 {
     m_pinned = pinned;
@@ -500,6 +509,11 @@ bool RemoteView::look_up_selected_text_at(Gfx::IntPoint widget_position)
 bool RemoteView::needs_beforeunload_check() const
 {
     return HubConnection::the().view_needs_beforeunload_check(view_id());
+}
+
+bool RemoteView::confirm_extension_close()
+{
+    return HubConnection::the().view_confirm_extension_close(view_id());
 }
 
 Vector<WebView::ViewImplementation::SessionHistoryTraversalItem> RemoteView::session_history_traversal_items(int direction) const
@@ -828,6 +842,10 @@ void RemoteView::update_view_actions()
 void RemoteView::set_state(Hub::ViewState state)
 {
     auto previous_state = exchange(m_state, move(state));
+    // A tab awaiting its first load has no session history to report yet. Remember its intended URL
+    // so reopening the tab or restoring the session won't load the initial empty document.
+    if (m_session_tab_id.has_value() && m_state.deferred_first_load.has_value() && !previous_state.deferred_first_load.has_value())
+        Application::session_store(m_is_private).update_tab_state({ .tab_id = *m_session_tab_id, .history = {}, .url = *m_state.deferred_first_load });
     if (m_translate_action && m_state.is_translated != previous_state.is_translated)
         update_translation_icon();
     update_view_actions();

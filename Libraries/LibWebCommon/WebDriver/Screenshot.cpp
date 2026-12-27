@@ -6,7 +6,6 @@
 
 #include <AK/Base64.h>
 #include <AK/JsonObject.h>
-#include <AK/MemoryStream.h>
 #include <LibGfx/Bitmap.h>
 #include <LibGfx/ImageFormats/JPEGWriter.h>
 #include <LibGfx/ImageFormats/PNGWriter.h>
@@ -134,22 +133,10 @@ static ErrorOr<NonnullRefPtr<Gfx::Bitmap>, Error> render_document_to_a_canvas(Gf
 {
     // 14. Complete implementation specific steps equivalent to painting the region of document's framebuffer specified by
     //     source rectangle on the region of canvas context's output bitmap specified by destination rectangle.
-    // NB: The source rectangle is the framebuffer, and its pixels are scaled by picking the nearest one.
-    if (framebuffer.size() == canvas_size)
-        return NonnullRefPtr { const_cast<Gfx::Bitmap&>(framebuffer) };
-
-    auto canvas_or_error = Gfx::Bitmap::create(framebuffer.format(), framebuffer.alpha_type(), canvas_size);
-    if (canvas_or_error.is_error())
+    auto canvas = scale_screenshot(framebuffer, canvas_size);
+    if (canvas.is_error())
         return unable_to_capture_screen("Unable to scale the screenshot"sv);
-    auto canvas = canvas_or_error.release_value();
-    for (int y = 0; y < canvas_size.height(); y++) {
-        auto source_y = min(framebuffer.height() - 1, static_cast<int>((static_cast<double>(y) + 0.5) * framebuffer.height() / canvas_size.height()));
-        for (int x = 0; x < canvas_size.width(); x++) {
-            auto source_x = min(framebuffer.width() - 1, static_cast<int>((static_cast<double>(x) + 0.5) * framebuffer.width() / canvas_size.width()));
-            canvas->set_pixel(x, y, framebuffer.get_pixel(source_x, source_y));
-        }
-    }
-    return canvas;
+    return canvas.release_value();
 }
 
 // https://w3c.github.io/webdriver-bidi/#encode-a-canvas-as-base64
@@ -160,27 +147,12 @@ static Response encode_a_canvas_as_base64(Gfx::Bitmap const& canvas, Optional<St
     // 3. Let file be a serialization of the bitmap as a file for canvas with type and quality.
     // https://html.spec.whatwg.org/multipage/canvas.html#a-serialisation-of-the-bitmap-as-a-file
     // NB: A type that is not supported serializes the bitmap as image/png.
-    ByteBuffer file;
-    if (type.has_value() && *type == "image/jpeg"sv) {
-        AllocatingMemoryStream stream;
-        Gfx::JPEGEncoderOptions options;
-        if (quality.has_value())
-            options.quality = static_cast<u8>(clamp(*quality, 0.0, 1.0) * 100);
-        if (Gfx::JPEGWriter::encode(stream, canvas, options).is_error())
-            return unable_to_capture_screen("Failed to serialize the screenshot"sv);
-        auto data = stream.read_until_eof();
-        if (data.is_error())
-            return unable_to_capture_screen("Failed to serialize the screenshot"sv);
-        file = data.release_value();
-    } else {
-        auto encoded = Gfx::PNGWriter::encode(canvas);
-        if (encoded.is_error())
-            return unable_to_capture_screen("Failed to serialize the screenshot"sv);
-        file = encoded.release_value();
-    }
+    Optional<u8> jpeg_quality;
+    if (type.has_value() && *type == "image/jpeg"sv)
+        jpeg_quality = quality.has_value() ? static_cast<u8>(clamp(*quality, 0.0, 1.0) * 100) : Gfx::JPEGEncoderOptions {}.quality;
 
     // 4. Let encoded string be the forgiving-base64 encode of file.
-    auto encoded_string = encode_base64(file);
+    auto encoded_string = encode_screenshot_as_base64(canvas, jpeg_quality);
     if (encoded_string.is_error())
         return unable_to_capture_screen("Failed to serialize the screenshot"sv);
 

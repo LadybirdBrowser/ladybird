@@ -289,6 +289,8 @@ private:
     // Whether the view stacks the hover text above the page itself, in place of the hover label.
     bool m_hover_text_is_over_page { false };
     QIcon m_favicon;
+    bool m_has_started_first_load { false };
+    bool m_checking_initial_document { false };
     bool m_is_loading { false };
     bool m_needs_attention { false };
     bool m_is_waiting_for_response { false };

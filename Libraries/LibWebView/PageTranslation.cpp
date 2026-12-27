@@ -230,11 +230,32 @@ void PageTranslation::translate_for_testing(Badge<WebContentPage>, String target
     });
 }
 
+void PageTranslation::detect_language(Web::TranslationLanguageSample sample, Function<void(Optional<String>)> on_complete)
+{
+    auto* translator = Application::the().translator();
+    if (!translator)
+        return on_complete(move(sample.declared_language));
+    if (sample.text.length_in_code_units() > MAXIMUM_LANGUAGE_SAMPLE_LENGTH)
+        sample.text = Utf16String::from_utf16(sample.text.substring_view(0, MAXIMUM_LANGUAGE_SAMPLE_LENGTH));
+    translator->detect_language(sample, move(on_complete));
+}
+
+void PageTranslation::request_language(Function<void(Optional<String>)> on_complete)
+{
+    if (m_page_language.has_value())
+        return on_complete(m_page_language);
+
+    m_view.page().async_request_translation_language_sample(m_view.m_page_requests.track([on_complete = move(on_complete)](IPC::ReplyOr<Web::TranslationLanguageSample> reply) mutable {
+        if (reply.is_error())
+            return on_complete({});
+        detect_language(reply.release_value(), move(on_complete));
+    }));
+}
+
 void PageTranslation::detect_page_language(Function<void()> on_complete)
 {
     m_view.page().async_request_translation_language_sample(m_view.m_page_requests.track([this, generation = m_generation, on_complete = move(on_complete)](IPC::ReplyOr<Web::TranslationLanguageSample> reply) mutable {
-        auto* translator = Application::the().translator();
-        if (!translator || generation != m_generation)
+        if (generation != m_generation)
             return;
         if (reply.is_error()) {
             if (reply.error() == IPC::ReplyError::Cancelled)
@@ -242,11 +263,8 @@ void PageTranslation::detect_page_language(Function<void()> on_complete)
             did_detect_page_language(generation, {}, move(on_complete));
             return;
         }
-        auto sample = reply.release_value();
-        if (sample.text.length_in_code_units() > MAXIMUM_LANGUAGE_SAMPLE_LENGTH)
-            sample.text = Utf16String::from_utf16(sample.text.substring_view(0, MAXIMUM_LANGUAGE_SAMPLE_LENGTH));
         // The tab may be closed before the translator answers.
-        translator->detect_language(sample, [weak_this = make_weak_ptr(), generation, on_complete = move(on_complete)](Optional<String> language) mutable {
+        detect_language(reply.release_value(), [weak_this = make_weak_ptr(), generation, on_complete = move(on_complete)](Optional<String> language) mutable {
             if (weak_this)
                 weak_this->did_detect_page_language(generation, move(language), move(on_complete));
         });

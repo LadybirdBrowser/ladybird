@@ -43,6 +43,7 @@ struct WebView::WindowReport {
     bool is_focused;
     bool is_closing;
     Gfx::IntRect bounds;
+    String title_preface;
     Vector<Optional<u64>> view_ids;
     Optional<u32> current_index;
     Optional<u64> moved_view_id;
@@ -157,6 +158,7 @@ endpoint HubServer
     terminate_process(u64 child_id) => (bool terminated)
 
     view_needs_beforeunload_check(u64 view_id) => (bool needs_check)
+    view_confirm_extension_close(u64 view_id) => (bool confirmed)
     view_session_history_traversal_items(u64 view_id, i32 direction) => (Vector<WebView::ViewImplementation::SessionHistoryTraversalItem> items)
     view_session_history_snapshot(u64 view_id) => (Optional<WebView::SessionHistorySnapshot> snapshot)
     view_restore_session_history_from_snapshot(u64 view_id, WebView::SessionHistorySnapshot snapshot) => (bool restored)
@@ -266,6 +268,7 @@ endpoint HubServer
     view_set_window_position(u64 view_id, Gfx::IntPoint position) =|
     view_set_window_size(u64 view_id, Gfx::IntSize size) =|
     view_set_system_visibility_state(u64 view_id, Web::HTML::VisibilityState visibility_state) =|
+    view_allow_scripts_to_close(u64 view_id) =|
     view_set_pinned(u64 view_id, bool pinned) =|
     view_set_current_tab_of_window(u64 view_id, bool current_tab_of_window) =|
     view_set_presents_from_cpu_memory(u64 view_id, bool presents_from_cpu_memory) =|

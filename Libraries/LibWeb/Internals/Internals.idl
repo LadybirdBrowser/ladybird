@@ -488,6 +488,8 @@ interface Internals {
     Promise<DOMString> unloadExtension(DOMString id);
     // Loads the test extension again as if the user re-enabled it.
     Promise<DOMString> enableExtension(DOMString id);
+    // Simulates the desktop idle time for just this extension, leaving concurrent tests alone.
+    Promise<DOMString> setExtensionIdleTimeForTesting(DOMString id, unsigned long seconds);
     // Lets the extension with the ID run in private windows, or not, as the user would, which loads it again. Resolves
     // with the empty string once it loaded again, or with why it did not.
     Promise<DOMString> setExtensionPrivateBrowsingAllowed(DOMString id, boolean allowed);
@@ -526,6 +528,8 @@ interface Internals {
     Promise<DOMString> extensionBackgroundPageLoaded(DOMString id);
     // Change the browser's tab layout as the user would in the UI.
     Promise<DOMString> setVerticalTabsEnabledForTesting(boolean enabled);
+    // While starting, the UI has yet to report all its initial windows to the background pages of this test.
+    Promise<DOMString> setWindowStartupForTesting(boolean starting);
     // Sends the browser a report of a window, as a UI would, as JSON: {window, tabs, current, focused, closing, popup,
     // state, moved, close}, where a window of null is a new one, a tab of "new" is a new tab and "this" the tab of this
     // page, and close names tabs that close before the report. Resolves with the window and the tabs of the report as

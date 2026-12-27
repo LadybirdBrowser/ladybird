@@ -1409,6 +1409,9 @@ BrowserWindow& Application::new_window(Vector<URL::URL> const& initial_urls, Win
     // NB: The Hub hears of the window once, as it shows, with its tabs and its frame as arrange() left them.
     auto batch = window->batch_reports_to_hub();
 
+    if (configuration.allow_scripts_to_close_initial_tabs)
+        window->for_each_tab([](Tab& tab) { tab.view().allow_scripts_to_close(); });
+
     auto should_focus_location_editor = initial_urls.size() == 1 && initial_urls.first() == Application::settings().new_tab_page_url();
     if (should_focus_location_editor) {
         if (auto* tab = window->current_tab())
@@ -1472,6 +1475,8 @@ void Application::present_window(BrowserWindow& window, WindowConfiguration cons
 ExtensionWindow& Application::open_extension_window(URL::URL const& url, String const& extension_name, WindowConfiguration const& configuration)
 {
     auto* window = new ExtensionWindow(qstring_from_ak_string(extension_name), url);
+    if (configuration.allow_scripts_to_close_initial_tabs)
+        window->view().allow_scripts_to_close();
     window->set_window_rect(configuration.x, configuration.y, configuration.width, configuration.height);
     show_in_front(*window, configuration);
     window->view().load_from_user_input(url);
@@ -2360,6 +2365,22 @@ void Application::do_window_request(WebView::WindowRequest const& request, Funct
 {
     using Kind = WebView::WindowRequest::Kind;
 
+    if (request.kind == Kind::RemoveTab) {
+        // The Hub has checked beforeunload. Confirm the same documents are still
+        // there once the user has decided whether to stop any downloads.
+        auto view_id = request.view_id.value_or(0);
+        bool closed = false;
+        if (auto* popup = extension_window_with_view(view_id)) {
+            closed = popup->close_for_extension();
+        } else {
+            BrowserWindow* window = nullptr;
+            if (auto* tab = tab_with_view(view_id, window); tab && !tab->has_pending_close_request())
+                closed = window->close_tab_for_extension(window->tab_index(tab));
+        }
+        on_done(closed ? Optional<String> {} : "The tab was not closed"_string, {});
+        return;
+    }
+
     if (request.view_id.has_value() && extension_window_with_view(*request.view_id)) {
         // The window always shows its only tab.
         if (request.kind == Kind::ActivateTab)
@@ -2396,6 +2417,7 @@ void Application::do_window_request(WebView::WindowRequest const& request, Funct
     if (request.kind == Kind::OpenWindow) {
         // NB: What the request does not give is as for a window that the user opens.
         auto configuration = configuration_for_new_window();
+        configuration.allow_scripts_to_close_initial_tabs = request.allow_scripts_to_close;
         auto has_bounds = request.left.has_value() || request.top.has_value() || request.width.has_value() || request.height.has_value();
         if (has_bounds || request.state.has_value()) {
             configuration.x = device_pixels(request.left).value_or(configuration.x.value_or(0));
@@ -2405,11 +2427,13 @@ void Application::do_window_request(WebView::WindowRequest const& request, Funct
             configuration.maximized = false;
         }
         auto is_popup = request.is_popup ? BrowserWindow::IsPopupWindow::Yes : BrowserWindow::IsPopupWindow::No;
-        auto arrange = [&](QWidget& new_window) {
+        auto arrange = [&](HubWindow& new_window) {
+            if (request.title_preface.has_value())
+                new_window.set_title_preface(*request.title_preface);
             if (has_bounds)
-                set_window_frame(new_window, request);
+                set_window_frame(new_window.widget(), request);
             if (request.state.has_value())
-                set_window_state(new_window, *request.state);
+                set_window_state(new_window.widget(), *request.state);
         };
 
         // A page of an extension has controls of its own, while the user needs the address of a website. The new tab page
@@ -2433,7 +2457,7 @@ void Application::do_window_request(WebView::WindowRequest const& request, Funct
             if (tab)
                 window->move_tab_to_window(window->tab_index(tab), new_window, 0);
             else if (request.urls.is_empty())
-                new_window.open_new_tab();
+                new_window.open_new_tab(BrowserWindow::TabLocation::end(), request.allow_scripts_to_close);
             arrange(new_window);
         });
 
@@ -2448,6 +2472,8 @@ void Application::do_window_request(WebView::WindowRequest const& request, Funct
     }
     auto& widget = target->widget();
     if (request.kind == Kind::ChangeWindow) {
+        if (request.title_preface.has_value())
+            target->set_title_preface(*request.title_preface);
         if (request.state.has_value())
             set_window_state(widget, *request.state);
         // NB: A bound that the request does not give stays as it is. The Hub takes bounds only with the normal state.

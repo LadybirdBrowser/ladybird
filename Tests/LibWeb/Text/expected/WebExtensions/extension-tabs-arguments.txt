@@ -1,0 +1,54 @@
+missing properties: TypeError
+null properties: TypeError
+Map: TypeError
+misspelled active: TypeError
+extra create argument: TypeError
+invalid reader mode: TypeError
+selected in the browser namespace: TypeError
+invalid selected: TypeError
+missing update: TypeError
+Date: TypeError
+misspelled pinned: TypeError
+extra update argument: TypeError
+still unmuted: true
+trailing null: accepted
+muted: true
+duplicate with null: accepted
+negative create index: Error
+negative duplicate index: accepted
+fractional duplicate index: TypeError
+unknown duplicate property: TypeError
+extra duplicate argument: TypeError
+missing move properties: TypeError
+invalid move index: TypeError
+move with misspelled window: TypeError
+extra move argument: TypeError
+highlight with misspelled window: TypeError
+extra highlight argument: TypeError
+highlight with null callback: accepted
+extra reload argument: TypeError
+misspelled bypassCache: TypeError
+Map as reload properties: TypeError
+extra zoom argument: TypeError
+extra settings argument: TypeError
+Map as zoom settings: TypeError
+get with null callback: accepted
+query with null callback: accepted
+extra getCurrent argument: TypeError
+extra get argument: TypeError
+extra getZoom argument: TypeError
+extra getZoomSettings argument: TypeError
+extra detectLanguage argument: TypeError
+extra warmup argument: TypeError
+extra goBack argument: TypeError
+extra goForward argument: TypeError
+extra discard argument: TypeError
+null callback to promise-only discard: TypeError
+missing get ID: TypeError
+boxed discard ID: TypeError
+invalid warmup ID: TypeError
+sparse remove list: TypeError
+out of range ungroup ID: TypeError
+extra remove argument: TypeError
+still open: true
+removed intended tab: true, kept other: true, toJSON: 0

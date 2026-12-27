@@ -1,0 +1,9 @@
+new tab: same icon in change, tab and get: true
+new tab: extension can display icon: true
+new tab: change reports removed icon: true
+new tab: no icon after navigation: true
+website: same icon in change, tab and get: true
+website URL preserved: true
+website: extension can display icon: true
+website: change reports removed icon: true
+website: no icon after navigation: true

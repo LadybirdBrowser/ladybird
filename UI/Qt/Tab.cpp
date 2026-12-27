@@ -361,6 +361,10 @@ void Tab::initialize(Optional<u64> hub_view_id)
     };
     view().add_navigation_listener(AK::move(search_listener));
     view().on_load_start = [this] {
+        // The first load can arrive while a close is already asking the initial
+        // document. That check will ask again. A later navigation still cancels it.
+        if (!exchange(m_has_started_first_load, true) && m_checking_initial_document)
+            return;
         m_window->on_tab_load_start(*this);
     };
     view().on_load_from_user_input = [this] {
@@ -680,7 +684,7 @@ URL::URL Tab::url() const
 {
     if (!is_loaded())
         return m_deferred_tab->url;
-    return view().url();
+    return view().deferred_first_load().value_or(view().url());
 }
 
 Optional<SessionTabId> Tab::session_tab_id() const
@@ -1452,13 +1456,34 @@ void Tab::request_window_close_preflight(Function<void(bool)> on_complete)
         return;
     }
 
-    m_page_dialogs->request_close_preflight(AK::move(on_complete));
+    if (m_has_started_first_load) {
+        m_page_dialogs->request_close_preflight(AK::move(on_complete));
+        return;
+    }
+
+    // An extension can remove a window as soon as windows.create() resolves, before its
+    // first load starts. If it starts during the check, ask the page again before closing.
+    // Never retry a refusal or a check that a later close request has superseded.
+    m_checking_initial_document = true;
+    m_page_dialogs->request_close_preflight([tab = QPointer { this }, generation = m_close_generation, on_complete = AK::move(on_complete)](bool approved) mutable {
+        if (tab) {
+            if (generation != tab->m_close_generation)
+                return;
+            tab->m_checking_initial_document = false;
+            if (approved && tab->m_has_started_first_load) {
+                tab->request_window_close_preflight(AK::move(on_complete));
+                return;
+            }
+        }
+        on_complete(approved);
+    });
 }
 
 void Tab::cancel_window_close_preflight()
 {
     // Dismissing a prompt on behalf of the window must not resume a tab close.
-    m_on_close_decision = {};
+    m_checking_initial_document = false;
+    clear_close_decision_callback();
     if (is_loaded())
         m_page_dialogs->cancel_close_preflight();
 }

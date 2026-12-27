@@ -14,6 +14,7 @@ use super::tabs::{
     Action, Caller, PartialBounds, Tab, TabAccess, UiRequest, invalid_tab_id, optional_bool, optional_string,
     properties, tab_id_of,
 };
+use super::ui_text::{MAX_TITLE_LENGTH, sanitize_ui_text};
 use super::window_model::{Event, Window, WindowState};
 
 /// windows.WINDOW_ID_NONE, which onFocusChanged tells as the focus leaves every window that extensions see.
@@ -32,6 +33,17 @@ const MAX_WINDOW_COORDINATE: i32 = 1 << 20;
 
 /// The smallest width and height of a window, as other browsers keep it.
 const MIN_WINDOW_SIZE: i32 = 100;
+
+fn title_preface(object: &Map<String, Value>) -> Result<Option<String>, String> {
+    Ok(optional_string(object, "titlePreface")?.map(|text| {
+        // Keep a trailing space that separates the prefix from the active tab's title.
+        let mut prefix = sanitize_ui_text(text, MAX_TITLE_LENGTH);
+        if !prefix.is_empty() && text.ends_with(char::is_whitespace) {
+            prefix.push(' ');
+        }
+        prefix
+    }))
+}
 
 fn state_name(state: WindowState) -> &'static str {
     match state {
@@ -78,6 +90,9 @@ fn state_and_bounds(object: &Map<String, Value>) -> Result<(Option<WindowState>,
         };
     }
     for size in &mut bounds[2..] {
+        if size.is_some_and(|size| size < 0) {
+            return Err("Window dimensions must not be negative".to_owned());
+        }
         *size = size.map(|size| size.max(MIN_WINDOW_SIZE));
     }
     if let Some(state) = state
@@ -130,6 +145,13 @@ pub(super) fn find_window<'a>(
     windows.iter().find(|window| window.id == id).ok_or_else(invalid)
 }
 
+pub(super) fn window_type(name: &str) -> Result<&str, String> {
+    match name {
+        "normal" | "popup" | "panel" | "app" | "devtools" | "custom-tab" => Ok(name),
+        _ => Err(format!("{name} is not a window type")),
+    }
+}
+
 /// Whether getInfo asks for the tabs of each window, and which types of windows it asks for, if it names any.
 fn get_info(value: &Value) -> Result<(bool, Option<Vec<&str>>), String> {
     let Some(object) = properties(value, "getInfo")? else {
@@ -141,7 +163,7 @@ fn get_info(value: &Value) -> Result<(bool, Option<Vec<&str>>), String> {
         Some(Value::Array(types)) if types.len() <= MAX_WINDOW_TYPES => Some(
             types
                 .iter()
-                .map(|value| value.as_str().ok_or("windowTypes is not a list of strings"))
+                .map(|value| window_type(value.as_str().ok_or("windowTypes is not a list of strings")?))
                 .collect::<Result<Vec<_>, _>>()?,
         ),
         Some(_) => return Err("windowTypes is not a list of strings".to_owned()),
@@ -166,9 +188,12 @@ impl TabAccess {
         let tabs: Vec<&Tab> = tabs.iter().filter(|tab| tab.window_id == window.id).collect();
         // NB: The title of a window is that of its active tab, which the extension may not see.
         if let Some(active) = tabs.iter().find(|tab| tab.active)
-            && let Some(title) = self.tab_json(active).get("title")
+            && let Some(Value::String(title)) = self.tab_json(active).get("title")
         {
-            object.insert("title".to_owned(), title.clone());
+            object.insert(
+                "title".to_owned(),
+                Value::String(format!("{}{title}", window.title_preface)),
+            );
         }
         if populate {
             object.insert(
@@ -237,17 +262,10 @@ impl TabAccess {
                 if incognito == Some(true) && !self.private_browsing_allowed {
                     return Err("Extension does not have permission for incognito mode".to_owned());
                 }
-                if optional_string(object, "cookieStoreId")?.is_some_and(|id| id != "firefox-default") {
-                    return Err("Contextual identities are currently disabled".to_owned());
-                }
-                if optional_string(object, "titlePreface")?.is_some() {
-                    return Err("titlePreface is not supported".to_owned());
-                }
-                if optional_bool(object, "allowScriptsToClose")? == Some(true) {
-                    return Err("allowScriptsToClose is not supported".to_owned());
-                }
-                let urls = match object.get("url") {
-                    None | Some(Value::Null) => Vec::new(),
+                let title_preface = title_preface(object)?;
+                let requested_url = object.get("url").filter(|url| !url.is_null());
+                let urls = match requested_url {
+                    None => Vec::new(),
                     Some(Value::String(url)) => vec![self.resolve_url(url)?],
                     Some(Value::Array(urls)) if urls.len() <= MAX_NEW_WINDOW_URLS => urls
                         .iter()
@@ -255,6 +273,12 @@ impl TabAccess {
                         .collect::<Result<_, _>>()?,
                     Some(_) => return Err("url is not a URL or a short list of URLs".to_owned()),
                 };
+                // Firefox defaults this to true for a single extension page given as a string.
+                // A list of URLs, even one containing a single page, gets the ordinary default.
+                let allow_scripts_to_close = optional_bool(object, "allowScriptsToClose")?.unwrap_or_else(|| {
+                    matches!(requested_url, Some(Value::String(_)))
+                        && urls.first().is_some_and(|url| self.is_own_url(url))
+                });
                 let mut is_private = incognito == Some(true);
                 let tab_id = match object.get("tabId") {
                     None | Some(Value::Null) => None,
@@ -269,8 +293,18 @@ impl TabAccess {
                         Some(id)
                     }
                 };
-                if tab_id.is_some() && !urls.is_empty() {
+                if let Some(store) = optional_string(object, "cookieStoreId")?.filter(|id| !id.is_empty()) {
+                    if tab_id.is_some() && store != super::cookies::store_id(is_private) {
+                        return Err("`cookieStoreId` must match the tab's cookieStoreId".to_owned());
+                    }
+                    self.check_cookie_store(store, is_private)?;
+                }
+                if tab_id.is_some() && requested_url.is_some() {
                     return Err("`tabId` may not be used in conjunction with `url`".to_owned());
+                }
+                // Only apply the option to new tabs, never one moved out of another window.
+                if tab_id.is_some() && allow_scripts_to_close {
+                    return Err("`tabId` may not be used in conjunction with `allowScriptsToClose`".to_owned());
                 }
                 // NB: As in other browsers, every type but normal makes a popup window.
                 let is_popup = match optional_string(object, "type")? {
@@ -285,7 +319,9 @@ impl TabAccess {
                 if let Some(from_key) = from_key {
                     return Ok(Action::Ui(UiRequest::OpenWindow {
                         from_key,
+                        title_preface,
                         urls,
+                        allow_scripts_to_close,
                         tab_id,
                         state,
                         is_popup,
@@ -294,6 +330,7 @@ impl TabAccess {
                     }));
                 }
                 if urls.len() > 1
+                    || title_preface.is_some()
                     || is_private
                     || tab_id.is_some()
                     || is_popup
@@ -305,7 +342,10 @@ impl TabAccess {
                 Ok(Action::Create {
                     url: urls.into_iter().next(),
                     active: true,
+                    muted: false,
+                    discarded_title: None,
                     source_tab: None,
+                    allow_scripts_to_close,
                     opens_window: true,
                     placement: None,
                 })
@@ -315,13 +355,16 @@ impl TabAccess {
             ("update", [id, update_info]) => {
                 let window = find_window(id, tabs, windows, caller)?;
                 let object = properties(update_info, "update info")?.ok_or("The update info is not an object")?;
-                if optional_string(object, "titlePreface")?.is_some() {
-                    return Err("titlePreface is not supported".to_owned());
-                }
+                let title_preface = title_preface(object)?;
                 let focused = optional_bool(object, "focused")? == Some(true);
                 let draw_attention = optional_bool(object, "drawAttention")? == Some(true);
                 let (state, bounds) = state_and_bounds(object)?;
-                if !focused && !draw_attention && state.is_none() && bounds.iter().all(Option::is_none) {
+                if !focused
+                    && !draw_attention
+                    && title_preface.is_none()
+                    && state.is_none()
+                    && bounds.iter().all(Option::is_none)
+                {
                     return result(self.window_json(window, tabs, false));
                 }
                 let window_key = window
@@ -331,6 +374,7 @@ impl TabAccess {
                     window_key,
                     window_id: window.id,
                     focused,
+                    title_preface,
                     state,
                     bounds,
                     draw_attention,
@@ -367,12 +411,17 @@ impl TabAccess {
     ) -> Vec<(&'static str, String)> {
         match event {
             // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/windows/onCreated
-            Event::WindowCreated(id) => windows
+            // https://developer.chrome.com/docs/extensions/reference/api/windows#event-onBoundsChanged
+            Event::WindowCreated(id) | Event::WindowBoundsChanged(id) => windows
                 .iter()
                 .find(|window| window.id == *id)
                 .map(|window| {
                     (
-                        "windows.onCreated",
+                        if matches!(event, Event::WindowCreated(_)) {
+                            "windows.onCreated"
+                        } else {
+                            "windows.onBoundsChanged"
+                        },
                         json!([self.window_json(window, tabs, false)]).to_string(),
                     )
                 })
@@ -673,6 +722,7 @@ mod tests {
                 focused: false,
                 state: Some(WindowState::Minimized),
                 bounds: PartialBounds::default(),
+                title_preface: None,
                 draw_attention: true
             }))
         );

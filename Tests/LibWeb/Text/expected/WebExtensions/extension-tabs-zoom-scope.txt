@@ -1,0 +1,8 @@
+shared: 1.25 per-origin, 1.25 per-origin
+independent: 1.5 per-tab, 1.25 per-origin
+changes: 1.25 per-tab, 1.5 per-tab
+site changed: 1.5 per-tab, 1.75 per-origin
+reset: 1 per-tab, 1.75 per-origin
+shared again: 1.75 per-origin, 1.75 per-origin
+same document: 2 per-tab, 1.75 per-origin
+new document: 1.75 per-origin, 1.75 per-origin

@@ -9,6 +9,7 @@ if (LINUX AND NOT ANDROID)
     pkg_check_modules(WAYLAND_CLIENT IMPORTED_TARGET wayland-client)
     # The Wayland scanner is used for external activation, direct page presentation and pointer lock.
     pkg_check_modules(WAYLAND_SCANNER wayland-scanner)
+    pkg_check_modules(XSCRNSAVER IMPORTED_TARGET xscrnsaver)
     pkg_check_modules(XCB_ICCCM REQUIRED IMPORTED_TARGET xcb-icccm)
 endif()
 
@@ -80,6 +81,7 @@ add_library(ladybird_impl STATIC
     StringUtils.cpp
     SuggestionProvider.cpp
     SystemAppearance.cpp
+    SystemIdleTime.cpp
     Tab.cpp
     TabBar.cpp
     Theme.cpp
@@ -113,6 +115,10 @@ endif()
 if (LINUX AND NOT ANDROID)
     target_sources(ladybird_impl PRIVATE DefaultBrowserLinux.cpp ExternalURLActivationToken.cpp ExternalURLHandler.cpp VerticalTextCursorLinux.cpp X11Window.cpp X11Window.h)
     target_link_libraries(ladybird_impl PRIVATE LibThreading Qt::DBus PkgConfig::GIO PkgConfig::XCB_ICCCM)
+    if (XSCRNSAVER_FOUND)
+        target_link_libraries(ladybird_impl PRIVATE PkgConfig::XSCRNSAVER)
+        target_compile_definitions(ladybird_impl PRIVATE LADYBIRD_HAS_XSCREENSAVER)
+    endif()
     if (WAYLAND_CLIENT_FOUND)
         target_sources(ladybird_impl PRIVATE WaylandWindow.cpp WaylandWindow.h)
         target_link_libraries(ladybird_impl PRIVATE PkgConfig::WAYLAND_CLIENT)

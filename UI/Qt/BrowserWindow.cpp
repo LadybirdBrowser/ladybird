@@ -509,7 +509,9 @@ BrowserWindow::BrowserWindow(Vector<URL::URL> const& initial_urls, IsPopupWindow
 
         auto focus_was_in_location_edit = focus_is_in_location_edit_of(*this);
         set_current_tab(tab);
-        if (tab) {
+        // Moving the current tab changes its index too. Its address field lives in the toolbar,
+        // so looking for focus inside the tab in that case would give it to the page.
+        if (tab && focusWidget() != &tab->location_edit()) {
             auto& focus_widget = focus_widget_for_tab(*tab);
 #if defined(AK_OS_MACOS)
             make_appkit_window_first_responder(focus_widget);
@@ -871,12 +873,14 @@ Tab& BrowserWindow::new_tab_from_url(URL::URL const& url, Web::HTML::ActivateTab
     return tab;
 }
 
-void BrowserWindow::open_new_tab(TabLocation location)
+void BrowserWindow::open_new_tab(TabLocation location, bool allow_scripts_to_close)
 {
     // NB: With the focus already in the selected tab's address field, its focus ring moves to the new tab's field as it
     //     is, rather than fading in again.
     auto focus_ring_transition = focus_is_in_location_edit_of(*this) ? Tab::FocusRingTransition::Immediate : Tab::FocusRingTransition::FadeIn;
     auto& tab = create_new_tab(Web::HTML::ActivateTab::Yes, location);
+    if (allow_scripts_to_close)
+        tab.view().allow_scripts_to_close();
     auto const& configured = Application::settings().new_tab_page_url();
     if (configured == WebView::Settings::default_new_tab_page_url())
         tab.view().load_new_tab_page();
@@ -890,7 +894,7 @@ void BrowserWindow::duplicate_tab(Tab& source_tab, Web::HTML::ActivateTab activa
 {
     // A tab that hasn't loaded keeps its history in the session store.
     Optional<WebView::SessionHistorySnapshot> history;
-    if (source_tab.is_loaded())
+    if (source_tab.is_loaded() && !source_tab.view().deferred_first_load().has_value())
         history = source_tab.view().session_history_snapshot();
     else if (auto session_tab_id = source_tab.session_tab_id(); session_tab_id.has_value())
         history = session().load_tab_history(*session_tab_id);
@@ -1163,7 +1167,7 @@ void BrowserWindow::initialize_tab(Tab* tab, Optional<SessionStore::ReopenedTab>
         SessionStore::TabOpened opened {
             .window_id = m_session_window_id,
             // NB: A tab that hasn't loaded reports no history, so the session store knows its page only from here.
-            .initial_url = reopened.has_value() ? reopened->active_url : (tab->is_loaded() ? URL::URL {} : tab->url()),
+            .initial_url = reopened.has_value() ? reopened->active_url : (tab->is_loaded() && !tab->view().deferred_first_load().has_value() ? URL::URL {} : tab->url()),
             .insertion_index = insertion_index >= 0 ? Optional<i64> { insertion_index } : Optional<i64> {},
             .is_active = m_current_tab == tab ? SessionStore::IsActive::Yes : SessionStore::IsActive::No,
         };
@@ -1480,18 +1484,24 @@ bool BrowserWindow::definitely_close_tab(int index)
     return close_tab(index, SessionStore::KeepForReopening::Yes);
 }
 
+bool BrowserWindow::close_tab_for_extension(int index)
+{
+    return close_tab(index, SessionStore::KeepForReopening::Yes, CloseForExtension::Yes);
+}
+
 void BrowserWindow::close_tab_without_keeping_it(int index)
 {
     (void)close_tab(index, SessionStore::KeepForReopening::No);
 }
 
-bool BrowserWindow::close_tab(int index, SessionStore::KeepForReopening keep_for_reopening)
+bool BrowserWindow::close_tab(int index, SessionStore::KeepForReopening keep_for_reopening, CloseForExtension for_extension)
 {
     cancel_window_close_preflight();
 
     if (m_tabs_container->count() == 1) {
+        QPointer weak_this { this };
         QPointer<Tab> tab_to_close = m_tabs_container->tab(index);
-        if (!may_stop_active_downloads_on_close())
+        if (!may_stop_active_downloads_on_close() || !weak_this || !tab_to_close)
             return false;
 
         index = tab_index(tab_to_close);
@@ -1500,8 +1510,18 @@ bool BrowserWindow::close_tab(int index, SessionStore::KeepForReopening keep_for
     }
 
     auto* tab = m_tabs_container->tab(index);
+    if (for_extension == CloseForExtension::Yes && (!tab->is_loaded() || tab->has_pending_close_request() || !tab->view().confirm_extension_close()))
+        return false;
     {
         auto batch = batch_reports_to_hub();
+        // An extension can name the tab to select on close. It may have moved or closed since
+        // the Hub last told us, so only select it if it is still in this window.
+        if (tab == m_current_tab && tab->is_loaded()) {
+            auto successor = tab->view().tab_successor();
+            auto* view = successor.has_value() ? RemoteView::find(*successor) : nullptr;
+            if (auto* next = view ? tab_for_view(*view) : nullptr)
+                m_tabs_container->set_current_index(tab_index(next));
+        }
         m_tabs_container->remove_tab(index);
     }
     if (auto session_tab_id = tab->session_tab_id(); session_tab_id.has_value()) {
@@ -1520,8 +1540,11 @@ bool BrowserWindow::close_tab(int index, SessionStore::KeepForReopening keep_for
         hub->async_closed_tabs_changed();
     tab->deleteLater();
 
-    if (m_tabs_container->count() == 0)
+    if (m_tabs_container->count() == 0) {
+        // We already asked about downloads before removing the last tab.
+        m_window_close_approved = true;
         close();
+    }
 
     return true;
 }
@@ -1917,12 +1940,19 @@ int BrowserWindow::tab_index(Tab* tab)
     return m_tabs_container->index_of(tab);
 }
 
+void BrowserWindow::title_preface_changed()
+{
+    if (m_current_tab)
+        update_window_title(m_current_tab->title());
+    report_window_to_hub();
+}
+
 void BrowserWindow::update_window_title(QString const& title)
 {
     char const* format = is_private() == WebView::IsPrivate::Yes
         ? "%1 - " BROWSER_PRODUCT_NAME " (Private)"
         : "%1 - " BROWSER_PRODUCT_NAME;
-    setWindowTitle(QString(format).arg(title));
+    setWindowTitle(qstring_from_ak_string(title_preface()) + QString(format).arg(title));
 }
 
 void BrowserWindow::tab_title_changed(int index, QString const& title)

@@ -1,0 +1,54 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script src="message-queue.js"></script>
+<script>
+    promiseTest(async () => {
+        const { id, uuid } = JSON.parse(await internals.loadTestExtension("idle"));
+        const { nextMessage } = messageQueue();
+        const frame = document.createElement("iframe");
+        frame.src = `moz-extension://${uuid}/page.html`;
+        document.body.appendChild(frame);
+        try {
+            await nextMessage(m => m.ready);
+            for (const seconds of [0, 14, 15, 59, 60, 1]) {
+                await internals.setExtensionIdleTimeForTesting(id, seconds);
+                frame.contentWindow.postMessage("query", "*");
+                const { result } = await nextMessage(m => m.result);
+                println(`${seconds}s: ${result.join(", ")}`);
+            }
+
+            const command = async (target, action) => {
+                target.contentWindow.postMessage(action, "*");
+                return (await nextMessage(m => m.changes)).changes;
+            };
+            const sample = async (...seconds) => {
+                for (const time of seconds) await internals.setExtensionIdleTimeForTesting(id, time);
+                const changes = await command(frame, "events");
+                println(`${seconds.join(" -> ")}s: ${changes.join(", ") || "none"}`);
+            };
+
+            await command(frame, "listen");
+            await sample(15, 59);
+            await sample(60, 75, 58, 60);
+            // The interval belongs to the extension, even if another document sets it and then closes.
+            const settings = document.createElement("iframe");
+            settings.src = frame.src;
+            document.body.appendChild(settings);
+            await nextMessage(m => m.ready);
+            await command(settings, 90);
+            settings.remove();
+            await sample(89);
+            await sample(90, 91, 1, 16);
+
+            println(`Shorter interval: ${await command(frame, 15)}`);
+            println(`Unchanged interval: ${(await command(frame, 15)).length}`);
+            await command(frame, "stop");
+            await sample(0, 60);
+            println(`Listen again while idle: ${await command(frame, "listen")}`);
+            await sample(0, 14, 15, 16);
+        } finally {
+            frame.remove();
+            await internals.unloadExtension(id);
+        }
+    });
+</script>

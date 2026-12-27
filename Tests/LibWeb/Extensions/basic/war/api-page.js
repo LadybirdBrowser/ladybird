@@ -43,6 +43,16 @@
             report(`invalid message arguments ${JSON.stringify(args)}: ${error.name}`);
         }
     }
+    const language = await browser.i18n.detectLanguage("123");
+    report(`i18n.detectLanguage(): ${JSON.stringify(language)}`);
+    const longSample = "\n".repeat(4095) + "🔎".repeat(100000);
+    const longResult = await new Promise(resolve => chrome.i18n.detectLanguage(longSample, resolve));
+    report(`chrome.i18n.detectLanguage(callback): ${JSON.stringify(longResult)}`);
+    try {
+        browser.i18n.detectLanguage(123);
+    } catch (error) {
+        report(`i18n.detectLanguage(123): ${error.name}`);
+    }
     const acceptLanguages = await browser.i18n.getAcceptLanguages();
     report(
         `i18n.getAcceptLanguages(): ${acceptLanguages.length > 0 && acceptLanguages.join() === navigator.languages.join()}, a copy: ${acceptLanguages !== navigator.languages}`
@@ -71,7 +81,7 @@
         });
     });
     report(`after callback: ${browser.runtime.lastError}`);
-    for (const args of [[], [{ unknown: true }], [{ z: 1, a: 2 }], [{ openerTabId: 5 }], [() => {}]]) {
+    for (const args of [[], [{ unknown: true }], [{ z: 1, a: 2 }], [{ openerId: 5 }], [() => {}]]) {
         try {
             browser.tabs.query(...args);
             report("accepted query");

@@ -20,7 +20,6 @@ const waitFor = (predicate, after = 0) =>
         else waiters.push({ predicate, resolve });
     });
 browser.tabs.onCreated.addListener(tab => record("tabs.onCreated", { tabId: tab.id, tab }));
-browser.tabs.onUpdated.addListener((tabId, changeInfo, tab) => record("tabs.onUpdated", { tabId, tab }));
 browser.tabs.onRemoved.addListener((tabId, info) => record("tabs.onRemoved", { tabId, ...info }));
 browser.tabs.onActivated.addListener(info => record("tabs.onActivated", info));
 browser.tabs.onHighlighted.addListener(info => record("tabs.onHighlighted", info));
@@ -30,6 +29,10 @@ browser.tabs.onAttached.addListener((tabId, info) => record("tabs.onAttached", {
 browser.windows.onCreated.addListener(window => record("windows.onCreated", { windowId: window.id }));
 browser.windows.onRemoved.addListener(windowId => record("windows.onRemoved", { windowId }));
 browser.windows.onFocusChanged.addListener(windowId => record("windows.onFocusChanged", { windowId }));
+const boundsChanges = [];
+browser.windows.onBoundsChanged.addListener(window => (window.width = 0));
+const onBoundsChanged = window => boundsChanges.push(window);
+chrome.windows.onBoundsChanged.addListener(onBoundsChanged);
 
 const sendReport = report =>
     new Promise(resolve => {
@@ -64,7 +67,25 @@ const is = (name, tabId) => (eventName, details) => eventName === name && detail
     await waitFor((name, details) => name === "windows.onCreated" && details.windowId === firstWindow);
     report(`moved into a window: from position ${detached.oldPosition}, to position ${attached.newPosition}`);
 
+    const resized = { window: first.window, tabs: ["this"], current: 0, width: 650, height: 410 };
+    await sendReport(resized);
+    await sendReport(resized);
+    const moved = { ...resized, left: -20, top: 50 };
+    await sendReport(moved);
+    const currentWindow = await browser.windows.get(firstWindow);
+    chrome.windows.onBoundsChanged.removeListener(onBoundsChanged);
+    const changes = boundsChanges.filter(window => window.id === firstWindow);
+    const bounds = window => [window.left, window.top, window.width, window.height].join(",");
+    report(`bounds changes: ${changes.map(bounds).join(" then ")}`);
+    report(`last bounds match: ${changes.length > 0 && bounds(changes.at(-1)) === bounds(currentWindow)}`);
+    report(`tabs in a bounds change: ${typeof changes[0]?.tabs}`);
+
+    const filter = { windowTypes: ["normal", "unknown"] };
+    report(`getAll with a bad window type: ${await describe(browser.windows.getAll(filter))}`);
+    report(`get with a bad window type: ${await describe(browser.windows.get(firstWindow, filter))}`);
+
     // A new foreground tab is created, and then activated.
+    const beforeSwitch = Date.now();
     const withNew = await sendReport({ window: first.window, tabs: ["this", "new"], current: 1 });
     const foreground = withNew.tabs[1];
     own.tabs.add(foreground);
@@ -86,6 +107,35 @@ const is = (name, tabId) => (eventName, details) => eventName === name && detail
         `this tab: index ${(await browser.tabs.get(tab.id)).index}, active ${(await browser.tabs.get(tab.id)).active}`
     );
 
+    const lastAccessed = queried[0].lastAccessed;
+    report(`last access at switch: ${lastAccessed >= beforeSwitch && lastAccessed <= queried[1].lastAccessed}`);
+
+    // Reading the filter removes the last listener. The new one should still hear the updates.
+    const temporary = () => {};
+    browser.tabs.onUpdated.addListener(temporary);
+    browser.tabs.onUpdated.addListener((tabId, changeInfo) => record("tabs.onUpdated", { tabId, changeInfo }), {
+        get tabId() {
+            browser.tabs.onUpdated.removeListener(temporary);
+            return foreground;
+        },
+    });
+
+    // A change of opener is reported once. TAB_ID_NONE removes it without closing either tab.
+    const setOpener = openerTabId => browser.tabs.update(foreground, { openerTabId });
+    const withOpener = await setOpener(tab.id);
+    await setOpener(tab.id);
+    const cleared = await setOpener(browser.tabs.TAB_ID_NONE);
+    report(`set opener: ${withOpener.openerTabId === tab.id}, cleared: ${!("openerTabId" in cleared)}`);
+    await setOpener(tab.id);
+
+    const setSuccessor = successorTabId => browser.tabs.update(foreground, { successorTabId });
+    const withSuccessor = await setSuccessor(tab.id);
+    const self = await setSuccessor(foreground);
+    report(`set successor: ${withSuccessor.successorTabId === tab.id}, self: ${self.successorTabId}`);
+    await setSuccessor(tab.id);
+    report(`clear successor: ${(await setSuccessor(browser.tabs.TAB_ID_NONE)).successorTabId}`);
+    await setSuccessor(tab.id);
+
     // A reorder tells of the tab that moved, which the report names. Without the name, the order alone tells only that
     // a tab moved.
     const moves = [
@@ -104,6 +154,19 @@ const is = (name, tabId) => (eventName, details) => eventName === name && detail
             `reorder to [${order.map(id => (id === tab.id ? "this" : "new"))}]${moved === undefined ? " without the name" : ""}: ${event.tabId === tab.id ? "this" : "new"} moved from ${event.fromIndex} to ${event.toIndex}, in the window ${event.windowId === firstWindow}`
         );
     }
+
+    const reordered = await browser.tabs.get(tab.id);
+    report(`last access unchanged after reordering: ${reordered.lastAccessed === lastAccessed}`);
+
+    report(`opener after reordering: ${(await browser.tabs.get(foreground)).openerTabId === tab.id}`);
+    report(`successor after reordering: ${(await browser.tabs.get(foreground)).successorTabId === tab.id}`);
+    const openerChanges = events
+        .filter(
+            ({ name, details }) =>
+                is("tabs.onUpdated", foreground)(name, details) && "openerTabId" in details.changeInfo
+        )
+        .map(({ details }) => (details.changeInfo.openerTabId === tab.id ? "this" : details.changeInfo.openerTabId));
+    report(`opener updates: ${openerChanges.join(", ")}`);
 
     // A tab that moves into another window, where it is current, is detached, attached, and then activated there.
     const second = await sendReport({ window: null, tabs: ["new"], current: 0 });
@@ -132,7 +195,17 @@ const is = (name, tabId) => (eventName, details) => eventName === name && detail
     report(
         `this tab activated in the first window ${activatedHere.windowId === firstWindow}, previous tab ${activatedHere.previousTabId === foreground}`
     );
+    const beforeQuery = Date.now();
+    const reactivated = await browser.tabs.get(tab.id);
+    report(
+        `active tab accessed now: ${reactivated.lastAccessed >= beforeQuery && reactivated.lastAccessed <= Date.now()}`
+    );
     const movedTab = await browser.tabs.get(foreground);
+    report(`opener after detaching: ${movedTab.openerTabId}`);
+    report(`opener in another window: ${await describe(setOpener(tab.id))}`);
+    report(`successor after detaching: ${movedTab.successorTabId}`);
+    report(`successor in another window: ${await describe(setSuccessor(tab.id))}`);
+    report(`unknown successor: ${await describe(setSuccessor(999999999))}`);
     report(
         `moved tab: in the second window ${movedTab.windowId === secondWindow}, index ${movedTab.index}, active ${movedTab.active}`
     );
@@ -187,15 +260,25 @@ const is = (name, tabId) => (eventName, details) => eventName === name && detail
     report(
         `window closed first: removed from its window ${removedFirst.windowId === secondWindow}, window closing ${removedFirst.isWindowClosing}`
     );
-    const third = await sendReport({ window: null, tabs: ["new", "new"], current: 0 });
+    const third = await sendReport({ window: null, tabs: ["new", "new", "new"], current: 0 });
     third.tabs.forEach(id => own.tabs.add(id));
     const thirdWindow = (await waitFor(is("tabs.onCreated", third.tabs[1]))).tab.windowId;
     own.windows.add(thirdWindow);
+
+    // Closing a tab connects its predecessors to its successor, dropping any resulting self-link.
+    const [a, b, c] = third.tabs;
+    await browser.tabs.update(a, { successorTabId: b });
+    await browser.tabs.update(b, { successorTabId: c });
+    await browser.tabs.update(c, { successorTabId: b });
+    await browser.tabs.remove(b);
+    await waitFor(is("tabs.onRemoved", b));
+    const remaining = await browser.tabs.query({ windowId: thirdWindow });
+    report(`successors after close: ${remaining[0].successorTabId === c}, ${remaining[1].successorTabId}`);
     after = events.length;
-    await browser.tabs.remove(third.tabs);
-    const removedLast = await waitFor(is("tabs.onRemoved", third.tabs[1]), after);
+    await browser.tabs.remove([a, c]);
+    const removedLast = await waitFor(is("tabs.onRemoved", c), after);
     await waitFor((name, details) => name === "windows.onRemoved" && details.windowId === thirdWindow, after);
-    await sendReport({ window: third.window, tabs: third.tabs, current: 0, closing: true });
+    await sendReport({ window: third.window, tabs: [a, c], current: 0, closing: true });
     report(
         `tabs closed first: removed from its window ${removedLast.windowId === thirdWindow}, window closing ${removedLast.isWindowClosing}`
     );

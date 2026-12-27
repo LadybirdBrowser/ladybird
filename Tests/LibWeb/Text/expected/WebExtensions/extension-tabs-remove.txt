@@ -1,1 +1,3 @@
 answer of the page whose tab was removed: removed
+single: event true, gone true
+multiple: events true, gone true,true

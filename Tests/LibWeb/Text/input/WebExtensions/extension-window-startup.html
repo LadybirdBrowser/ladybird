@@ -1,0 +1,32 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script src="message-queue.js"></script>
+<script>
+    promiseTest(async () => {
+        await internals.setWindowStartupForTesting(true);
+        const { id, uuid } = JSON.parse(await internals.loadTestExtension("window-startup"));
+        const { nextMessage } = messageQueue();
+        const iframe = document.createElement("iframe");
+        iframe.src = `moz-extension://${uuid}/background.html`;
+        document.body.appendChild(iframe);
+        await nextMessage(message => message.ready);
+        const ask = name => {
+            iframe.contentWindow.postMessage(name, "*");
+            return nextMessage(() => true);
+        };
+        println(`settled before first window: ${(await ask("pending")).settled}`);
+        const first = { tabs: ["this", "new"], focused: true, current: 0 };
+        const { window, tabs } = JSON.parse(await internals.reportWindowForTesting(JSON.stringify(first)));
+        println(`settled before UI ready: ${(await ask("pending")).settled}`);
+        await internals.setWindowStartupForTesting(false);
+        const result = await ask("result");
+        if (result.error) throw new Error(result.error);
+        println(`current window matches get and getAll: ${result.same}`);
+        println(`saw onCreated: ${result.created}`);
+        println(`default zoom: ${result.zoom}, language: ${result.language}, updated active: ${result.updated === tabs[0]}`);
+        println(`current tabs: ${JSON.stringify(tabs) === JSON.stringify(result.tabs)}`);
+        println(`populated tabs: ${JSON.stringify(tabs) === JSON.stringify(result.populated)}`);
+        await internals.reportWindowForTesting(JSON.stringify({ window, tabs: [], closing: true, close: [tabs[1]] }));
+        await internals.unloadExtension(id);
+    });
+</script>

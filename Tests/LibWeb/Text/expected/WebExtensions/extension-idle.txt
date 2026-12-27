@@ -1,0 +1,15 @@
+0s: active, active
+14s: active, active
+15s: idle, active
+59s: idle, active
+60s: idle, idle
+1s: active, active
+15 -> 59s: none
+60 -> 75 -> 58 -> 60s: idle, active, idle
+89s: none
+90 -> 91 -> 1 -> 16s: idle, active
+Shorter interval: idle
+Unchanged interval: 0
+0 -> 60s: none
+Listen again while idle: idle
+0 -> 14 -> 15 -> 16s: active, idle

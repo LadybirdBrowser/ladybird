@@ -593,6 +593,7 @@ ViewState View::current_state() const
     ViewState state;
     state.url = url();
     state.displayed_url = displayed_url();
+    state.deferred_first_load = deferred_first_load();
     state.title = title();
     state.handle = handle();
     state.is_loading = is_loading();

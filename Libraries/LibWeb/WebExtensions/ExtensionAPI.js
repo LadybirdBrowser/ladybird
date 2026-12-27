@@ -176,7 +176,7 @@
 
     // An event of the API, whose listeners run in the order they were added.
     // NB: The listeners are the keys of a Map, as arrays use built-ins that the page can change, such as their iterator.
-    function makeEvent(wrapListener = null) {
+    function makeEvent(tellHub = null, wrapListener = null) {
         const listeners = new MapConstructor();
         return {
             // The listeners as they are now, in their order, which listeners that are added or removed later keep.
@@ -190,11 +190,18 @@
                     if (typeof listener !== "function")
                         throw new TypeErrorConstructor("The listener must be a function");
                     if (call(MapPrototypeHas, listeners, listener)) return;
-                    const callback = wrapListener === null ? listener : wrapListener(listener, filter);
+                    let callback = listener;
+                    if (wrapListener !== null) {
+                        callback = wrapListener(listener, filter);
+                        // Reading the filter may itself have added or removed listeners.
+                        if (call(MapPrototypeHas, listeners, listener)) return;
+                    }
                     call(MapPrototypeSet, listeners, listener, callback);
+                    if (tellHub !== null && call(MapPrototypeGetSize, listeners) === 1) tellHub("addListener");
                 },
                 removeListener(listener) {
-                    call(MapPrototypeDelete, listeners, listener);
+                    if (!call(MapPrototypeDelete, listeners, listener)) return;
+                    if (tellHub !== null && call(MapPrototypeGetSize, listeners) === 0) tellHub("removeListener");
                 },
                 hasListener(listener) {
                     return call(MapPrototypeHas, listeners, listener);
@@ -250,7 +257,7 @@
 
     // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs
     // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/windows
-    // The Hub sends the events of tabs and windows only to the documents that listen to them, by their qualified names.
+    // The Hub sends these events only to the documents that listen to them, by their qualified names.
     const tabsEventNames = [
         "onCreated",
         "onUpdated",
@@ -262,8 +269,8 @@
         "onDetached",
         "onHighlighted",
     ];
-    const windowsEventNames = ["onCreated", "onRemoved", "onFocusChanged"];
-    const hubEventNames = [];
+    const windowsEventNames = ["onCreated", "onRemoved", "onFocusChanged", "onBoundsChanged"];
+    const hubEventNames = [["idle", "onStateChanged"]];
     for (let i = 0; i < tabsEventNames.length; ++i)
         call(ArrayPrototypePush, hubEventNames, ["tabs", tabsEventNames[i]]);
     for (let i = 0; i < windowsEventNames.length; ++i)
@@ -340,30 +347,16 @@
         };
     }
 
-    const tabsEvents = new MapConstructor();
+    const hubEvents = new MapConstructor();
     for (let i = 0; i < hubEventNames.length; ++i) {
         const namespace = hubEventNames[i][0];
         const eventName = hubEventNames[i][1];
-        const tabsEvent = makeEvent(eventName === "onUpdated" ? wrapTabUpdateListener : null);
-        const event = tabsEvent.event;
         const tellHub = functionName =>
             call(PromisePrototypeThen, request(namespace, functionName, [eventName]), undefined, error =>
                 call(consoleError, console, `${namespace}.${eventName}.${functionName}(): ${errorMessage(error)}`)
             );
-        const addListener = event.addListener;
-        const removeListener = event.removeListener;
-        const hasListeners = event.hasListeners;
-        event.addListener = (listener, filter = undefined) => {
-            const hadListeners = call(hasListeners, event);
-            call(addListener, event, listener, filter);
-            if (!hadListeners && call(hasListeners, event)) tellHub("addListener");
-        };
-        event.removeListener = listener => {
-            const hadListeners = call(hasListeners, event);
-            call(removeListener, event, listener);
-            if (hadListeners && !call(hasListeners, event)) tellHub("removeListener");
-        };
-        call(MapPrototypeSet, tabsEvents, `${namespace}.${eventName}`, tabsEvent);
+        const hubEvent = makeEvent(tellHub, eventName === "onUpdated" ? wrapTabUpdateListener : null);
+        call(MapPrototypeSet, hubEvents, `${namespace}.${eventName}`, hubEvent);
     }
 
     function callListener(listener, argumentsForListener) {
@@ -1719,9 +1712,9 @@
             dispatchStorageChange(json);
             return;
         }
-        if (call(StringPrototypeStartsWith, text, "tabs.") || call(StringPrototypeStartsWith, text, "windows.")) {
-            const tabsEvent = call(MapPrototypeGet, tabsEvents, text);
-            if (tabsEvent !== undefined) dispatchJSONEvent(tabsEvent, json);
+        const hubEvent = call(MapPrototypeGet, hubEvents, text);
+        if (hubEvent !== undefined) {
+            dispatchJSONEvent(hubEvent, json);
             return;
         }
         if (text !== "runtime.onMessage" && text !== "runtime.onUserScriptMessage") {
@@ -1902,6 +1895,189 @@
         return query;
     }
 
+    // Firefox resolves relative URLs against the extension document making the call. The Hub
+    // still checks which URLs the extension may use, and reports malformed URLs to the caller.
+    function resolveExtensionPageURL(url) {
+        if (typeof url !== "string") return url;
+        try {
+            return new URLConstructor(url, globalObject.location.href).href;
+        } catch {
+            return url;
+        }
+    }
+
+    // Leave the caller's array untouched and pass other values on to the Hub for type checking.
+    function mapArgumentArray(values, convert) {
+        if (!ArrayIsArray(values)) return values;
+        const result = [];
+        for (let i = 0, count = values.length; i < count; ++i) call(ArrayPrototypePush, result, convert(values[i]));
+        return result;
+    }
+
+    function navigationProperties(properties) {
+        if (!isPlainObject(properties)) return properties;
+        const { url, ...rest } = properties;
+        // windows.create() can open a list of URLs.
+        if (ArrayIsArray(url)) return { ...rest, url: mapArgumentArray(url, resolveExtensionPageURL) };
+        return { ...rest, url: resolveExtensionPageURL(url) };
+    }
+
+    function windowGetArguments(method) {
+        const takesId = method === "get";
+        const name = `windows.${method}`;
+        return atMostArguments(name, takesId ? 2 : 1, args => {
+            const info = args[takesId ? 1 : 0];
+            if (info != null) queryObject([info], name, ["populate", "windowTypes"], "getInfo");
+            return takesId ? firstTwoArguments(args) : firstArgument(args);
+        });
+    }
+
+    function windowCreateArguments(isChrome) {
+        const keys = [
+            "allowScriptsToClose",
+            "cookieStoreId",
+            "focused",
+            "height",
+            "incognito",
+            "left",
+            "state",
+            "tabId",
+            "titlePreface",
+            "top",
+            "type",
+            "url",
+            "width",
+        ];
+        if (isChrome) call(ArrayPrototypePush, keys, "setSelfAsOpener");
+        return atMostArguments("windows.create", 1, args => {
+            if (args[0] == null) return [null];
+            const details = navigationProperties(queryObject(args, "windows.create", keys, "createData"));
+            if (isChrome && details.setSelfAsOpener != null) {
+                if (typeof details.setSelfAsOpener !== "boolean")
+                    throw new TypeErrorConstructor("setSelfAsOpener must be a boolean");
+                if (details.setSelfAsOpener) throw new ErrorConstructor("setSelfAsOpener is not supported");
+            }
+            return [details];
+        });
+    }
+
+    function windowUpdateArguments(args) {
+        const keys = ["drawAttention", "focused", "height", "left", "state", "titlePreface", "top", "width"];
+        return [args[0], queryObject([args[1]], "windows.update", keys, "updateInfo")];
+    }
+
+    function tabNavigationArguments(method, isChrome) {
+        const create = method === "create";
+        const keys = create
+            ? [
+                  "active",
+                  "cookieStoreId",
+                  "discarded",
+                  "index",
+                  "muted",
+                  "openInReaderMode",
+                  "openerTabId",
+                  "pinned",
+                  "title",
+                  "url",
+                  "windowId",
+              ]
+            : [
+                  "active",
+                  "autoDiscardable",
+                  "highlighted",
+                  "loadReplace",
+                  "muted",
+                  "openerTabId",
+                  "pinned",
+                  "successorTabId",
+                  "url",
+              ];
+        if (isChrome) call(ArrayPrototypePush, keys, "selected");
+        return atMostArguments(`tabs.${method}`, create ? 1 : 2, args => {
+            const normalized = create ? args : normalizeTabArguments(args);
+            const properties = normalized[create ? 0 : 1];
+            queryObject([properties], `tabs.${method}`, keys, `${method}Properties`);
+            const details = navigationProperties(properties);
+            if (create && details.openInReaderMode != null && typeof details.openInReaderMode !== "boolean")
+                throw new TypeErrorConstructor("openInReaderMode must be a boolean");
+            // The deprecated Chrome name still selects a tab unless active was supplied.
+            if (isChrome && details.selected != null) {
+                if (typeof details.selected !== "boolean") throw new TypeErrorConstructor("selected must be a boolean");
+                details.active ??= details.selected;
+                delete details.selected;
+            }
+            return create ? [details] : [normalized[0], details];
+        });
+    }
+
+    function checkedTabId(id) {
+        if (!NumberIsSafeInteger(id) || id < 0) throw new TypeErrorConstructor("Expected a non-negative integer");
+        return id;
+    }
+
+    // Read the sequence before serializing it. An array's toJSON() could name an entirely different
+    // set of tabs to move or close. Validate each element, including holes, before requesting anything.
+    function checkedTabIds(ids) {
+        return ArrayIsArray(ids) ? mapArgumentArray(ids, checkedTabId) : checkedTabId(ids);
+    }
+
+    function tabIdArgument(args) {
+        return [checkedTabId(args[0])];
+    }
+
+    function tabIdsArgument(args) {
+        return [checkedTabIds(args[0])];
+    }
+
+    function ungroupArguments(args) {
+        const ids = checkedTabIds(args[0]);
+        if (ArrayIsArray(ids) && ids.length === 0) throw new TypeErrorConstructor("At least one tab ID is required");
+        return [ids];
+    }
+
+    function moveTabArguments(args) {
+        const { index, windowId } = queryObject([args[1]], "tabs.move", ["windowId", "index"], "moveProperties");
+        if (!NumberIsInteger(index) || index < -1)
+            throw new TypeErrorConstructor("index must be an integer of at least -1");
+        return [checkedTabIds(args[0]), { index, windowId }];
+    }
+
+    function highlightTabArguments(args) {
+        const { windowId, tabs, populate } = {
+            __proto__: null,
+            ...queryObject(args, "tabs.highlight", ["windowId", "tabs", "populate"], "highlightInfo"),
+        };
+        if (!ArrayIsArray(tabs) && !NumberIsSafeInteger(tabs))
+            throw new TypeErrorConstructor("Expected a tab index or list of indices");
+        return [{ windowId, tabs: mapArgumentArray(tabs, checkedTabId), populate }];
+    }
+
+    function duplicateTabArguments(args) {
+        if (args[1] == null) return [args[0], null];
+        const { active, index } = queryObject([args[1]], "tabs.duplicate", ["active", "index"], "duplicateProperties");
+        // Firefox clamps the position of a duplicate to the strip even for a negative index.
+        if (index != null && !NumberIsInteger(index)) throw new TypeErrorConstructor("index must be an integer");
+        return [args[0], { active, index: index == null ? null : MathMax(0, index) }];
+    }
+
+    // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/moveInSuccession
+    // The reference tab can be omitted even when the caller provides options.
+    function successionArguments(args) {
+        const ids = args[0];
+        let reference = args[1];
+        let options = args[2];
+        if (isPlainObject(reference) && options == null) {
+            options = reference;
+            reference = null;
+        }
+        if (options != null) queryObject([options], "tabs.moveInSuccession", ["append", "insert"], "options");
+        if (!ArrayIsArray(ids) || ids.length === 0)
+            throw new TypeErrorConstructor("Expected a non-empty list of tab IDs");
+        if (reference != null && reference !== -1) checkedTabId(reference);
+        return [checkedTabIds(ids), reference ?? null, options ?? null];
+    }
+
     function normalizeTabQuery(args) {
         return [queryObject(args, "tabs.query", bootstrap.tabQueryKeys)];
     }
@@ -1910,8 +2086,22 @@
     // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/reload
     // The arguments are ([tabId,] properties), where the tab is the current one without an ID.
     function normalizeTabArguments(args) {
+        // The tab ID and the callback can both be omitted.
+        if (args.length === 2 && args[1] == null && isPlainObject(args[0])) return [null, args[0]];
         if (args.length >= 2 || typeof args[0] === "number") return [args[0] ?? null, args[1] ?? null];
         return [null, args[0] ?? null];
+    }
+
+    function reloadArguments(args) {
+        const normalized = normalizeTabArguments(args);
+        if (normalized[1] !== null) queryObject([normalized[1]], "tabs.reload", ["bypassCache"], "reloadProperties");
+        return normalized;
+    }
+
+    function zoomSettingsArguments(args) {
+        const normalized = normalizeTabArguments(args);
+        queryObject([normalized[1]], "tabs.setZoomSettings", ["mode", "scope", "defaultZoomFactor"], "zoomSettings");
+        return normalized;
     }
 
     // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/alarms/create
@@ -1943,18 +2133,35 @@
 
     // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/setZoom
     // The arguments are ([tabId,] value), where the value is a number too.
-    function normalizeOptionalTabArguments(args) {
-        if (args.length >= 2) return [args[0] ?? null, args[1] ?? null];
+    function zoomArguments(args) {
+        if (args[1] != null) return [args[0] ?? null, args[1]];
         return [null, args[0] ?? null];
     }
 
     // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/captureVisibleTab
-    function refuseCapture() {
-        const hosts = bootstrap.permissions.hosts;
-        for (let i = 0; i < hosts.length; ++i) {
-            if (hosts[i] === "<all_urls>") throw new ErrorConstructor("The browser cannot capture tabs");
-        }
-        throw new ErrorConstructor("Missing activeTab permission");
+    function captureArguments(name, isChrome) {
+        const method = `tabs.${name}`;
+        return atMostArguments(method, 2, args => {
+            let id = args[0];
+            let options = args[1];
+            if (isPlainObject(id) && options == null) {
+                options = id;
+                id = null;
+            }
+            if (id != null && !NumberIsInteger(id))
+                throw new TypeErrorConstructor(`Incorrect argument types for ${method}.`);
+            if (options != null) queryObject([options], method, ["format", "quality", "rect", "scale"], "options");
+            const format = options?.format ?? (isChrome ? "jpeg" : "png");
+            const quality = options?.quality ?? 92;
+            if (format !== "jpeg" && format !== "png") throw new TypeErrorConstructor("Invalid image format");
+            if (!NumberIsInteger(quality) || quality < 0 || quality > 100)
+                throw new TypeErrorConstructor("Image quality must be an integer from 0 to 100");
+            const rect = options?.rect ?? null;
+            if (rect !== null) queryObject([rect], method, ["x", "y", "width", "height"], "rect");
+            const scale = options?.scale ?? 0;
+            if (!NumberIsFinite(scale)) throw new TypeErrorConstructor("Invalid image scale");
+            return [id ?? null, format === "jpeg" ? quality : null, rect, scale];
+        });
     }
 
     // The arguments of a function that takes one, which the Hub reads as null if it is left out.
@@ -1981,9 +2188,9 @@
 
     // Validate the argument count before normalization drops extra arguments. A null or undefined callback
     // can stand in for an omitted one.
-    function atMostArguments(method, count, normalize) {
+    function atMostArguments(method, count, normalize, takesCallback = true) {
         return args => {
-            if (args.length === count + 1 && args[count] == null) args.length = count;
+            if (takesCallback && args.length === count + 1 && args[count] == null) args.length = count;
             if (args.length > count) throw new TypeErrorConstructor(`Incorrect argument types for ${method}.`);
             return normalize ? normalize(args) : args;
         };
@@ -2949,12 +3156,23 @@
         }
 
         // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/idle
-        // NB: A stub. Neither the Hub nor the UI knows how long the user has been idle, so the user is always active.
         if (hasPermission("idle")) {
+            function detectionInterval(method, args) {
+                atMostArguments(`idle.${method}`, 1, null, method === "queryState")(args);
+                const seconds = args[0];
+                if (!NumberIsSafeInteger(seconds) || seconds < 15 || (isChrome && seconds > 0x7fffffff))
+                    throw new TypeErrorConstructor(`Invalid detection interval for idle.${method}.`);
+                return seconds;
+            }
             api.idle = {
-                queryState: stubFunction(takesCallbacks, () => "active"),
-                setDetectionInterval: nothing,
-                onStateChanged: makeEvent().event,
+                queryState: hubFunctions("idle")("queryState", args => [detectionInterval("queryState", args)]),
+                setDetectionInterval(...args) {
+                    const seconds = detectionInterval("setDetectionInterval", args);
+                    call(PromisePrototypeThen, request("idle", "setDetectionInterval", [seconds]), undefined, error =>
+                        call(consoleError, console, `idle.setDetectionInterval(): ${errorMessage(error)}`)
+                    );
+                },
+                onStateChanged: call(MapPrototypeGet, hubEvents, "idle.onStateChanged").event,
             };
         }
 
@@ -3260,6 +3478,21 @@
         const i18n = {
             getMessage,
             getUILanguage: synchronousGetter("i18n.getUILanguage", () => bootstrap.uiLanguage),
+            // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/i18n/detectLanguage
+            detectLanguage: hubFunctions("i18n")(
+                "detectLanguage",
+                args => {
+                    if (args.length !== 1 || typeof args[0] !== "string")
+                        throw new TypeErrorConstructor("Incorrect argument types for i18n.detectLanguage.");
+                    // Only send what the platform will look at (PageTranslation::MAXIMUM_LANGUAGE_SAMPLE_LENGTH).
+                    return [call(StringPrototypeToWellFormed, call(StringPrototypeSlice, args[0], 0, 4096))];
+                },
+                // The platform reports a single language for the whole sample if it can identify one.
+                language =>
+                    language
+                        ? { isReliable: true, languages: [{ language, percentage: 100 }] }
+                        : { isReliable: false, languages: [] }
+            ),
             // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/i18n/getAcceptLanguages
             // NB: These are the languages that the browser asks web servers for, which pages read as navigator.languages.
             getAcceptLanguages: asynchronousGetter("i18n.getAcceptLanguages", acceptLanguages),
@@ -3270,33 +3503,45 @@
                 atMostArguments("i18n.getPreferredSystemLanguages", 0)
             ),
         };
+        // Methods whose only argument is a tab ID or list of IDs. A second argument
+        // can only be a callback, where supported.
+        const byTabId = (name, normalize = firstArgument, normalizeResult, takesCallback = true) =>
+            tabsFunction(
+                name,
+                atMostArguments(`tabs.${name}`, 1, normalize, takesCallback),
+                normalizeResult,
+                takesCallback
+            );
         const tabs = {
             TAB_ID_NONE: -1,
             SPLIT_VIEW_ID_NONE: -1,
-            query: tabsFunction("query", normalizeTabQuery),
-            get: tabsFunction("get"),
-            getCurrent: tabsFunction("getCurrent", () => [], undefinedForNull),
-            create: tabsFunction("create"),
-            update: tabsFunction("update", normalizeTabArguments),
-            remove: tabsFunction("remove"),
-            reload: tabsFunction("reload", normalizeTabArguments),
-            discard: tabsFunction("discard", firstArgument, null, isChrome),
-            move: tabsFunction("move", firstTwoArguments),
-            highlight: tabsFunction("highlight"),
-            duplicate: tabsFunction("duplicate", args => [args[0], args[1] ?? null]),
-            goBack: tabsFunction("goBack"),
-            goForward: tabsFunction("goForward"),
-            getZoom: tabsFunction("getZoom"),
-            setZoom: tabsFunction("setZoom", normalizeOptionalTabArguments),
-            getZoomSettings: tabsFunction("getZoomSettings"),
-            setZoomSettings: tabsFunction("setZoomSettings", normalizeTabArguments, nothing),
-            warmup: tabsFunction("warmup", firstArgument, nothing, isChrome),
-            detectLanguage: tabsFunction("detectLanguage"),
+            query: tabsFunction("query", atMostArguments("tabs.query", 1, normalizeTabQuery)),
+            get: byTabId("get", tabIdArgument),
+            getCurrent: tabsFunction("getCurrent", atMostArguments("tabs.getCurrent", 0), undefinedForNull),
+            create: tabsFunction("create", tabNavigationArguments("create", isChrome)),
+            update: tabsFunction("update", tabNavigationArguments("update", isChrome)),
+            remove: byTabId("remove", tabIdsArgument),
+            reload: tabsFunction("reload", atMostArguments("tabs.reload", 2, reloadArguments)),
+            discard: byTabId("discard", tabIdsArgument, nothing, isChrome),
+            move: tabsFunction("move", atMostArguments("tabs.move", 2, moveTabArguments)),
+            highlight: tabsFunction("highlight", atMostArguments("tabs.highlight", 1, highlightTabArguments)),
+            duplicate: tabsFunction("duplicate", atMostArguments("tabs.duplicate", 2, duplicateTabArguments)),
+            goBack: byTabId("goBack"),
+            goForward: byTabId("goForward"),
+            getZoom: byTabId("getZoom"),
+            setZoom: tabsFunction("setZoom", atMostArguments("tabs.setZoom", 2, zoomArguments)),
+            getZoomSettings: byTabId("getZoomSettings"),
+            setZoomSettings: tabsFunction(
+                "setZoomSettings",
+                atMostArguments("tabs.setZoomSettings", 2, zoomSettingsArguments),
+                nothing
+            ),
+            warmup: byTabId("warmup", tabIdArgument, nothing, isChrome),
+            detectLanguage: byTabId("detectLanguage"),
             // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/captureVisibleTab
-            // NB: The browser gives extensions no pictures of pages. Nothing grants activeTab, so an extension without
-            //     the permission for every host is refused as one that the user did not invoke.
-            captureTab: stubFunction(takesCallbacks, refuseCapture),
-            captureVisibleTab: stubFunction(takesCallbacks, refuseCapture),
+            captureVisibleTab: tabsFunction("captureVisibleTab", captureArguments("captureVisibleTab", isChrome)),
+            // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/captureTab
+            captureTab: tabsFunction("captureTab", captureArguments("captureTab", isChrome)),
             // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/toggleReaderMode
             // NB: The browser has no reader mode, so no tab can be placed into it.
             toggleReaderMode: stubFunction(isChrome, () => {
@@ -3309,12 +3554,15 @@
             },
             printPreview: notSupported(takesCallbacks, "tabs.printPreview"),
             saveAsPDF: stubFunction(takesCallbacks, () => "not_saved"),
-            // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/moveInSuccession
-            // NB: The browser keeps no successor of a tab, which each tab says with its successorTabId.
-            moveInSuccession: notSupported(isChrome, "tabs.moveInSuccession"),
+            moveInSuccession: tabsFunction(
+                "moveInSuccession",
+                atMostArguments("tabs.moveInSuccession", 3, successionArguments),
+                nothing,
+                isChrome
+            ),
             // NB: The browser has no groups of tabs.
             group: notSupported(takesCallbacks, "tabs.group"),
-            ungroup: notSupported(isChrome, "tabs.ungroup"),
+            ungroup: byTabId("ungroup", ungroupArguments, nothing, isChrome),
             // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/sendMessage
             connect: (tabId, info) => connectToTab(tabId, info, isChrome),
             sendMessage: messageFunction("tabs", takesCallbacks, args => [args[0] ?? null, args[1], args[2] ?? null]),
@@ -3326,13 +3574,12 @@
             removeCSS: tabsFunction("removeCSS", normalizeTabArguments),
         };
         // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/hide
-        // NB: The browser hides no tab, so hide() answers that it hid none.
         if (hasPermission("tabHide")) {
-            tabs.hide = stubFunction(takesCallbacks, () => []);
-            tabs.show = stubFunction(isChrome, nothing);
+            tabs.hide = byTabId("hide", tabIdsArgument, null, isChrome);
+            tabs.show = byTabId("show", tabIdsArgument, nothing, isChrome);
         }
         for (let i = 0; i < tabsEventNames.length; ++i)
-            tabs[tabsEventNames[i]] = call(MapPrototypeGet, tabsEvents, `tabs.${tabsEventNames[i]}`).event;
+            tabs[tabsEventNames[i]] = call(MapPrototypeGet, hubEvents, `tabs.${tabsEventNames[i]}`).event;
         // NB: This never fires: a tab keeps its ID.
         const inertTabsEvents = ["onReplaced"];
         if (bootstrap.manifest.manifest_version === 2)
@@ -3372,22 +3619,21 @@
         }
         api.tabs = tabs;
         // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/windows
-        const windowsEvent = name => call(MapPrototypeGet, tabsEvents, `windows.${name}`).event;
+        const windowsEvent = name => call(MapPrototypeGet, hubEvents, `windows.${name}`).event;
         api.windows = {
             WINDOW_ID_NONE: -1,
             WINDOW_ID_CURRENT: windowIdCurrent,
-            get: windowsFunction("get", firstTwoArguments),
-            getCurrent: windowsFunction("getCurrent"),
-            getLastFocused: windowsFunction("getLastFocused"),
-            getAll: windowsFunction("getAll"),
-            create: windowsFunction("create"),
-            update: windowsFunction("update", firstTwoArguments),
-            remove: windowsFunction("remove", firstArgument, nothing),
+            get: windowsFunction("get", windowGetArguments("get")),
+            getCurrent: windowsFunction("getCurrent", windowGetArguments("getCurrent")),
+            getLastFocused: windowsFunction("getLastFocused", windowGetArguments("getLastFocused")),
+            getAll: windowsFunction("getAll", windowGetArguments("getAll")),
+            create: windowsFunction("create", windowCreateArguments(isChrome)),
+            update: windowsFunction("update", atMostArguments("windows.update", 2, windowUpdateArguments)),
+            remove: windowsFunction("remove", atMostArguments("windows.remove", 1, firstArgument), nothing),
             onCreated: windowsEvent("onCreated"),
             onRemoved: windowsEvent("onRemoved"),
             onFocusChanged: windowsEvent("onFocusChanged"),
-            // NB: The other browser does not tell when a window moves or changes size either.
-            onBoundsChanged: makeEvent().event,
+            onBoundsChanged: windowsEvent("onBoundsChanged"),
         };
         // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/permissions
         api.permissions = {
@@ -3484,10 +3730,24 @@
         // NB: Only closed tabs are kept, so no closed window is listed or restored.
         if (hasPermission("sessions")) {
             const sessionsFunction = hubFunctions("sessions");
+            const allArguments = args => args;
+            const setValueArguments = args => {
+                if (args.length === 3 && args[2] === undefined)
+                    throw new ErrorConstructor("An unexpected error occurred");
+                return args;
+            };
+            // The Hub answers with a list so that a stored null is distinct from a missing key.
+            const sessionValue = items => (items.length === 0 ? undefined : items[0]);
             api.sessions = {
                 MAX_SESSION_RESULTS: 25,
                 getRecentlyClosed: sessionsFunction("getRecentlyClosed"),
                 restore: sessionsFunction("restore"),
+                getTabValue: sessionsFunction("getTabValue", allArguments, sessionValue),
+                setTabValue: sessionsFunction("setTabValue", setValueArguments, nothing),
+                removeTabValue: sessionsFunction("removeTabValue", allArguments, nothing),
+                getWindowValue: sessionsFunction("getWindowValue", allArguments, sessionValue),
+                setWindowValue: sessionsFunction("setWindowValue", setValueArguments, nothing),
+                removeWindowValue: sessionsFunction("removeWindowValue", allArguments, nothing),
                 onChanged: onSessionsChanged.event,
             };
         }

@@ -21,6 +21,7 @@
 #include <LibWebView/BuildInformation.h>
 #include <LibWebView/Extension.h>
 #include <LibWebView/ExtensionBackgroundPage.h>
+#include <LibWebView/ExtensionIdle.h>
 #include <LibWebView/ExtensionRegistry.h>
 #include <LibWebView/ExtensionTabs.h>
 #include <LibWebView/ExtensionWebRequests.h>
@@ -411,9 +412,18 @@ void Extension::register_side_panel(u64 window_id, u64 tab_id)
     m_side_panel_tabs.set(tab_id);
 }
 
-void Extension::update_side_panel_registration(FFI::FfiPlacementEvent const& event)
+void Extension::duplicate_tab_values(u64 source, u64 destination)
+{
+    if (m_extension)
+        FFI::web_extensions_extension_duplicate_tab_values(m_extension, source, destination);
+}
+
+void Extension::did_change_placement(FFI::FfiPlacementEvent const& event)
 {
     using Kind = FFI::FfiPlacementEventKind;
+    if (m_extension && first_is_one_of(event.kind, Kind::WindowRemoved, Kind::TabRemoved))
+        FFI::web_extensions_extension_forget_session_values(m_extension, &event);
+
     if (event.kind == Kind::WindowRemoved)
         m_side_panel_windows.remove(event.window_id);
     else if (event.kind == Kind::TabRemoved)
@@ -539,7 +549,7 @@ ExtensionAPIAnswer Extension::handle_api_request(Web::HTML::CrossProcessId docum
     // NB: Only the i18n API reads the languages of the system. Test results must not depend on those of the machine that
     //     runs them.
     ByteString system_languages;
-    if (namespace_name == "i18n"sv && Application::web_content_options().is_test_mode == IsTestMode::No)
+    if (namespace_name == "i18n"sv && function_name == "getPreferredSystemLanguages"sv && Application::web_content_options().is_test_mode == IsTestMode::No)
         system_languages = ByteString::join(',', Application::the().platform_preferred_languages());
     StringBuilder native_messaging_directories;
     if (namespace_name == "runtime"sv && function_name == "connectNative"sv) {
@@ -578,6 +588,9 @@ ExtensionAPIAnswer Extension::handle_api_request(Web::HTML::CrossProcessId docum
             break;
         case FFI::FfiAnswerKind::ResolveHost:
             answer.kind = ExtensionAPIAnswer::Kind::ResolveHost;
+            break;
+        case FFI::FfiAnswerKind::DetectLanguage:
+            answer.kind = ExtensionAPIAnswer::Kind::DetectLanguage;
             break;
         case FFI::FfiAnswerKind::Notification:
             answer.kind = ExtensionAPIAnswer::Kind::Notification;
@@ -954,6 +967,14 @@ bool Extension::has_host_permission(URL::URL const& url) const
     return m_extension && FFI::web_extensions_extension_has_host_permission(m_extension, bytes_of(serialized_url.bytes_as_string_view()));
 }
 
+bool Extension::may_capture_tab(ViewImplementation const& tab, bool visible_only) const
+{
+    if (!m_extension || !may_run_in(tab.is_private()) || tab.is_discarded())
+        return false;
+    auto url = tab.url().serialize();
+    return FFI::web_extensions_extension_may_capture_tab(m_extension, tab.view_id(), bytes_of(url.bytes_as_string_view()), visible_only);
+}
+
 bool Extension::web_request_holds_at_start(StringView event_name, URL::URL const& url, StringView resource_type, IsPrivate is_private) const
 {
     auto serialized_url = url.serialize();
@@ -1262,6 +1283,8 @@ static FFI::FfiTab ffi_tab_of(ExtensionTab const& tab)
 {
     return {
         .id = tab.id,
+        .successor_tab_id = tab.successor_tab_id,
+        .opener_tab_id = tab.opener_tab_id,
         .index = tab.index,
         .window_id = tab.window_id,
         .active = tab.active,
@@ -1269,12 +1292,20 @@ static FFI::FfiTab ffi_tab_of(ExtensionTab const& tab)
         .pinned = tab.pinned,
         .audible = tab.audible,
         .muted = tab.muted,
+        .discarded = tab.discarded,
+        .auto_discardable = tab.auto_discardable,
+        .has_mute_reason = tab.last_mute_extension_id.has_value(),
+        .mute_extension_id = tab.last_mute_extension_id.has_value() ? bytes_of(*tab.last_mute_extension_id) : FFI::FfiBytes {},
         .camera = tab.sharing_state.camera,
         .microphone = tab.sharing_state.microphone,
         .screen = ffi_shared_screen(tab.sharing_state.screen),
         .loading = tab.loading,
         .zoom = tab.zoom,
         .default_zoom = tab.default_zoom,
+        .zoom_is_per_tab = tab.zoom_is_per_tab,
+        .last_accessed = tab.last_accessed,
+        .width = tab.size.width(),
+        .height = tab.size.height(),
         .url = bytes_of(tab.url),
         .title = bytes_of(tab.title),
         .fav_icon_url = bytes_of(tab.favicon_url),
@@ -1294,7 +1325,7 @@ static Vector<FFI::FfiTab> ffi_tabs_of(ReadonlySpan<ExtensionTab> tabs, bool pri
     return ffi_tabs;
 }
 
-ExtensionTabsAction Extension::handle_tabs_request(StringView function_name, StringView arguments_json, ReadonlySpan<ExtensionTab> tabs, FFI::WindowModel const& windows, Optional<u64> sender_tab_id, Optional<u64> sender_window_id) const
+ExtensionTabsAction Extension::handle_tabs_request(StringView function_name, StringView arguments_json, ReadonlySpan<ExtensionTab> tabs, FFI::WindowModel& windows, Optional<u64> sender_tab_id, Optional<u64> sender_window_id) const
 {
     // NB: A page of the extension can still send requests after the extension is unloaded.
     if (!m_extension) {
@@ -1319,8 +1350,22 @@ ExtensionTabsAction Extension::handle_tabs_request(StringView function_name, Str
         case FFI::FfiTabsActionKind::Update:
             action.kind = ExtensionTabsAction::Kind::Update;
             break;
+        case FFI::FfiTabsActionKind::Discard:
+            action.kind = ExtensionTabsAction::Kind::Discard;
+            break;
         case FFI::FfiTabsActionKind::Remove:
             action.kind = ExtensionTabsAction::Kind::Remove;
+            break;
+        case FFI::FfiTabsActionKind::Capture:
+            action.kind = ExtensionTabsAction::Kind::Capture;
+            if (ffi_action->jpeg_quality >= 0)
+                action.jpeg_quality = static_cast<u8>(ffi_action->jpeg_quality);
+            if (ffi_action->capture_rect[2] > 0)
+                action.capture_rect = Gfx::IntRect { ffi_action->capture_rect[0], ffi_action->capture_rect[1], ffi_action->capture_rect[2], ffi_action->capture_rect[3] };
+            action.capture_scale = ffi_action->capture_scale;
+            break;
+        case FFI::FfiTabsActionKind::DetectLanguage:
+            action.kind = ExtensionTabsAction::Kind::DetectLanguage;
             break;
         case FFI::FfiTabsActionKind::Reload:
             action.kind = ExtensionTabsAction::Kind::Reload;
@@ -1345,6 +1390,9 @@ ExtensionTabsAction Extension::handle_tabs_request(StringView function_name, Str
             break;
         case FFI::FfiTabsActionKind::GoForward:
             action.kind = ExtensionTabsAction::Kind::GoForward;
+            break;
+        case FFI::FfiTabsActionKind::SetZoomScope:
+            action.kind = ExtensionTabsAction::Kind::SetZoomScope;
             break;
         case FFI::FfiTabsActionKind::SetZoom:
             action.kind = ExtensionTabsAction::Kind::SetZoom;
@@ -1375,6 +1423,8 @@ ExtensionTabsAction Extension::handle_tabs_request(StringView function_name, Str
         if (ffi_action->search_engine.length > 0)
             action.search_engine = string_of(ffi_action->search_engine);
         action.tab_id = ffi_action->tab_id;
+        if (ffi_action->set_opener)
+            action.opener_tab_id = ffi_action->opener_tab_id;
         // NB: The FFI gives a URL that it parsed, or nothing.
         if (ffi_action->url.length > 0)
             action.url = URL::Parser::basic_parse(string_view_of(ffi_action->url));
@@ -1382,8 +1432,14 @@ ExtensionTabsAction Extension::handle_tabs_request(StringView function_name, Str
             action.active = ffi_action->active > 0;
         if (ffi_action->muted >= 0)
             action.muted = ffi_action->muted > 0;
+        if (ffi_action->discarded_title.length > 0)
+            action.discarded_title = string_of(ffi_action->discarded_title);
+        if (ffi_action->auto_discardable >= 0)
+            action.auto_discardable = ffi_action->auto_discardable > 0;
         action.zoom = ffi_action->zoom;
+        action.zoom_is_per_tab = ffi_action->zoom_is_per_tab;
         action.bypass_cache = ffi_action->bypass_cache;
+        action.load_replace = ffi_action->load_replace;
         if (ffi_action->frame_id >= 0)
             action.frame_id = static_cast<u64>(ffi_action->frame_id);
         if (ffi_action->tab_id_count > 0)
@@ -1409,6 +1465,7 @@ ExtensionTabsAction Extension::handle_tabs_request(StringView function_name, Str
         if (ffi_action->frame_id_count > 0)
             action.frame_ids.append(ffi_action->frame_ids, ffi_action->frame_id_count);
         action.opens_window = ffi_action->opens_window;
+        action.allow_scripts_to_close = ffi_action->allow_scripts_to_close;
         if (ffi_action->pinned >= 0)
             action.pinned = ffi_action->pinned > 0;
         action.window_key = ffi_action->window_key;
@@ -1434,6 +1491,8 @@ ExtensionTabsAction Extension::handle_tabs_request(StringView function_name, Str
                 *bounds[index] = ffi_action->bounds[index];
         }
         action.draw_attention = ffi_action->draw_attention;
+        if (ffi_action->set_title_preface)
+            action.title_preface = string_of(ffi_action->title_preface);
         action.populate = ffi_action->populate;
         auto world = ffi_action->is_in_main_world ? Web::WebExtensions::ContentScriptWorld::Main : Web::WebExtensions::ContentScriptWorld::Isolated;
         for (size_t index = 0; index < ffi_action->file_count; ++index) {
@@ -1467,7 +1526,7 @@ Optional<String> Extension::tab_updated_event_arguments(ExtensionTab const& tab,
         return {};
     Optional<String> arguments;
     auto ffi_tab = ffi_tab_of(tab);
-    FFI::web_extensions_extension_tab_updated_event(m_extension, &ffi_tab, changes.status, changes.url, changes.title, changes.favicon_url, changes.pinned, changes.audible, changes.muted, changes.sharing_state, &arguments, [](void* context, FFI::FfiBytes string) {
+    FFI::web_extensions_extension_tab_updated_event(m_extension, &ffi_tab, changes.status, changes.url, changes.title, changes.favicon_url, changes.pinned, changes.audible, changes.muted, changes.discarded, changes.auto_discardable, changes.opener, changes.sharing_state, &arguments, [](void* context, FFI::FfiBytes string) {
         *static_cast<Optional<String>*>(context) = string_of(string);
     });
     return arguments;
@@ -1531,6 +1590,7 @@ void Extension::fire_due_alarms()
 
 void Extension::did_unload(Badge<ExtensionRegistry>)
 {
+    ExtensionIdle::extension_did_unload(*this);
     if (m_alarm_timer)
         m_alarm_timer->stop();
     m_background_page = nullptr;

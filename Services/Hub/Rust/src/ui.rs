@@ -15,7 +15,7 @@ use std::cell::RefCell;
 
 unsafe extern "C" {
     pub fn hub_notify_webdriver_window_created(handle: Span<'_, u8>);
-    pub fn hub_send_extension_actions_and_shortcuts();
+    pub fn hub_ui_did_start();
 }
 
 #[derive(Default)]
@@ -87,7 +87,7 @@ impl Service {
             self.post(mismatch);
         }
         // SAFETY: The UI connection is live and the application runs on this thread.
-        unsafe { hub_send_extension_actions_and_shortcuts() };
+        unsafe { hub_ui_did_start() };
     }
 }
 

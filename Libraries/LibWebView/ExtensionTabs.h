@@ -38,6 +38,7 @@ struct WindowReport {
     bool is_focused { false };
     bool is_closing { false };
     Gfx::IntRect bounds;
+    String title_preface {};
     // The views of the tabs in the order of the tab strip, where a tab that shows no page has none.
     Vector<Optional<u64>> view_ids;
     // The position in view_ids of the tab that the window shows.
@@ -68,15 +69,18 @@ struct WindowRequest {
         ChangeWindow,
         // Closes the window once its pages may close, as when the user closes it.
         RemoveWindow,
+        // The pages agreed to close. The UI can still keep the tab open for a download.
+        RemoveTab,
     };
     Kind kind { Kind::MoveTabs };
     Vector<TabMove> moves;
-    // The tab that ActivateTab shows, that SetTabPinned pins, and that OpenWindow moves.
+    // The tab that ActivateTab shows, SetTabPinned pins, OpenWindow moves or RemoveTab closes.
     Optional<u64> view_id;
     // The window that ChangeWindow and RemoveWindow change.
     u64 window_key { 0 };
     bool pinned { false };
     Vector<URL::URL> urls;
+    bool allow_scripts_to_close { false };
     // The extension that asks for OpenWindow.
     String extension_name;
     // Whether OpenWindow and ChangeWindow focus the window. ChangeWindow does nothing for false.
@@ -88,6 +92,7 @@ struct WindowRequest {
     Optional<i32> width;
     Optional<i32> height;
     bool draw_attention { false };
+    Optional<String> title_preface;
     // Whether OpenWindow opens a private window.
     bool is_private { false };
 };
@@ -104,6 +109,7 @@ struct WindowRequest {
 namespace WebView::ExtensionTabs {
 
 void close_tab(ViewImplementation&);
+WEBVIEW_API bool confirm_tab_close(ViewImplementation&);
 
 // Whether the view is a tab, which extensions that run in private windows see in those too.
 bool is_tab(ViewImplementation const&);
@@ -130,6 +136,10 @@ WEBVIEW_API bool window_did_report(WindowReport const&);
 using WindowRequestCallback = Function<void(Optional<String> error, Optional<u64> window_key)>;
 using WindowRequestHandler = Function<void(WindowRequest const&, WindowRequestCallback)>;
 WEBVIEW_API void set_ui_window_request_handler(WindowRequestHandler);
+using TabSuccessorHandler = Function<void(u64 tab_id, Optional<u64> successor_id)>;
+WEBVIEW_API void set_ui_tab_successor_handler(TabSuccessorHandler);
+// The UI finished reporting its startup windows and tabs.
+WEBVIEW_API void ui_did_start();
 
 // Plays the part of the UI for the tests of the page in the view, which does the requests for the windows that it
 // reported. With "window-report", it reports a window as the UI would, from the JSON of

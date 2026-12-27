@@ -1,0 +1,7 @@
+{
+    "manifest_version": 2,
+    "name": "Tab favicon test",
+    "version": "1",
+    "permissions": ["tabs"],
+    "web_accessible_resources": ["observer.html"]
+}

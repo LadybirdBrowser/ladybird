@@ -119,6 +119,18 @@
         println(`framed: ${await framedCall}`);
         println(`framed, prompts: ${await internals.holdBeforeUnloadPrompts(framed.url.origin)}`);
 
+        // A frame created in beforeunload didn't take part in the check.
+        const changed = await openGuarded(
+            "changed",
+            `<body><script>
+                addEventListener("beforeunload", () => document.body.append(document.createElement("iframe")), { once: true });
+            <\/script>`
+        );
+        const changedCall = remove(changed);
+        await internals.waitForBeforeUnloadPrompt(changed.url.origin);
+        await internals.answerBeforeUnloadPrompt(changed.url.origin, true);
+        println(`changed: ${await changedCall}, closed ${changed.tab.closed}`);
+
         // A popup that still shows its initial about:blank, with a handler that its opener set, is asked too.
         const popupTitle = `popup-${token}`;
         const popupOpenerURL = await pageURL(
@@ -141,7 +153,7 @@
         println(`popup: ${await popupCall}`);
         popupOpener.close();
 
-        for (const { url } of [refused, busy]) {
+        for (const { url } of [refused, busy, changed]) {
             const call = remove({ url });
             await internals.waitForBeforeUnloadPrompt(url.origin);
             await internals.answerBeforeUnloadPrompt(url.origin, true);
