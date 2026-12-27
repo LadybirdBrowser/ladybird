@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<style>
+    body {
+        margin: 0;
+        height: 2000px;
+    }
+
+    iframe {
+        display: block;
+        width: 200px;
+        height: 150px;
+        border: 0;
+    }
+</style>
+<script>
+    function loadFrameIn(parentDocument, markup) {
+        const frame = parentDocument.createElement("iframe");
+        frame.style = "display: block; width: 200px; height: 150px; border: 0";
+        const loaded = new Promise(resolve => frame.addEventListener("load", () => resolve(frame), { once: true }));
+        frame.srcdoc = markup;
+        parentDocument.body.prepend(frame);
+        return loaded;
+    }
+
+    async function scrollInNestedFrames(overscrollBehavior, steps, startOffset = 0) {
+        const middle = await loadFrameIn(
+            document,
+            `<style>html { overscroll-behavior: ${overscrollBehavior}; overflow: hidden }</style><body style="margin: 0"></body>`
+        );
+        const inner = await loadFrameIn(
+            middle.contentDocument,
+            `<body style="margin: 0"><div style="width: 1000px; height: 1000px"></div></body>`
+        );
+        const innerWindow = inner.contentWindow;
+        innerWindow.scrollTo(0, startOffset);
+        const target = startOffset ? "scroll-kept-by-overscroll-behavior" : "latched";
+        await waitForCondition(() => internals.compositorWheelTargetAt(100, 75, 0, 50).decision === target);
+
+        for (const [deltaX, deltaY] of steps)
+            await internals.wheelThroughUIProcess(100, 75, deltaX, deltaY, true, "ongoing");
+        await internals.wheelThroughUIProcess(100, 75, 0, 0, true, "ended");
+        await animationFrame();
+        await animationFrame();
+        const offsets = `inner frame at ${innerWindow.scrollX},${innerWindow.scrollY}, page at ${window.scrollX},${window.scrollY}`;
+        window.scrollTo(0, 0);
+        middle.remove();
+        return offsets;
+    }
+
+    async function countWheelEvents(deltaY) {
+        let count = 0;
+        const listener = () => ++count;
+        window.addEventListener("wheel", listener, { passive: true });
+        await internals.wheelThroughUIProcess(100, 75, 0, deltaY, true, "ongoing");
+        await internals.wheelThroughUIProcess(100, 75, 0, 0, true, "ended");
+        window.removeEventListener("wheel", listener);
+        window.scrollTo(0, 0);
+        return count;
+    }
+
+    promiseTest(async () => {
+        const still = [0, 0];
+        const down = [0, 50];
+        const right = [50, 0];
+        for (const overscrollBehavior of ["auto", "contain", "none", "auto none", "none auto"]) {
+            println(`${overscrollBehavior}, down: ${await scrollInNestedFrames(overscrollBehavior, [still, down, down])}`);
+            println(`${overscrollBehavior}, right: ${await scrollInNestedFrames(overscrollBehavior, [still, right, right])}`);
+        }
+        println(`none, still twice, then down: ${await scrollInNestedFrames("none", [still, still, down, down])}`);
+        println(`none, almost still, then down: ${await scrollInNestedFrames("none", [[0, 1e-50], down, down])}`);
+        println(`none, still in between: ${await scrollInNestedFrames("none", [down, still, down])}`);
+        println(`none, still only: ${await scrollInNestedFrames("none", [still])}`);
+        println(`none, down from the end: ${await scrollInNestedFrames("none", [still, down, down], 1000)}`);
+        println(`wheel events for a step, almost still: ${await countWheelEvents(1e-50)}, down: ${await countWheelEvents(50)}`);
+    });
+</script>
