@@ -59,7 +59,9 @@ use crate::dom::trace::InterfaceObjectRef;
 use crate::dom::trace::WrappableMember;
 use crate::dom::trace::fields_without_cells;
 use crate::html::event_loop::task::TaskRetention;
+use crate::html::event_loop::task::TaskSource;
 use crate::html::event_loop::task::queue_a_media_element_task;
+use crate::html::event_loop::task::queue_a_task_without_a_document;
 use crate::html::html_video_element;
 use crate::html::link::code_points;
 use crate::html::media_data::FailureSteps;
@@ -663,25 +665,28 @@ pub(crate) fn removing_steps(
     _: NodeRef,
 ) {
     // When a media element is removed from a Document, the user agent must run the following steps:
+    // AD-HOC: This also covers an element whose old parent wasn't in a document, which the spec leaves out.
+    //         See https://github.com/whatwg/html/issues/4928
 
     // 1. Await a stable state, allowing the task that removed the media element from the Document to continue. The
     //    synchronous section consists of all the remaining steps of this algorithm. (Steps in the synchronous section
     //    are marked with ⌛.)
-    step(main_thread, element, MediaStep::AwaitStableStateAfterRemoval);
-}
+    // AD-HOC: By the spec, a stable state is the next microtask. But pages also put the element back from a later one,
+    //         and expect it to go on playing. So, the synchronous section waits for a task instead.
+    queue_a_task_without_a_document(
+        main_thread,
+        element,
+        TaskSource::DOMManipulation,
+        |main_thread, element| {
+            // 2. ⌛ If the media element is in a document, return.
+            if element.is_connected() {
+                return;
+            }
 
-/// The synchronous section of [`removing_steps`].
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_html_media_removing_steps_in_stable_state(element: EntryNode<'_>) {
-    let (mut main_thread, element) = element.enter();
-
-    // 2. ⌛ If the media element is in a document, return.
-    if element.root().is_document() {
-        return;
-    }
-
-    // 3. ⌛ Run the internal pause steps for the media element.
-    pause_element(&mut main_thread, element);
+            // 3. ⌛ Run the internal pause steps for the media element.
+            pause_element(main_thread, element);
+        },
+    );
 }
 
 /// https://html.spec.whatwg.org/multipage/media.html#concept-media-load-algorithm

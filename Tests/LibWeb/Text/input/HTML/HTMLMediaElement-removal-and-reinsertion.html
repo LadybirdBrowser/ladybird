@@ -1,0 +1,66 @@
+<!doctype html>
+<body></body>
+<script src="../include.js"></script>
+<script>
+    const nextTask = () => new Promise(resolve => setTimeout(resolve, 0));
+
+    async function playingVideoIn(parent) {
+        const video = document.createElement("video");
+        video.muted = true;
+        video.loop = true;
+        video.src = "../../../Assets/test-webm.webm";
+        parent.append(video);
+        await video.play();
+        return video;
+    }
+
+    function shadowTreeInDocument() {
+        const host = document.createElement("div");
+        document.body.append(host);
+        return host.attachShadow({ mode: "open" });
+    }
+
+    function iframeBody() {
+        const iframe = document.createElement("iframe");
+        document.body.append(iframe);
+        return iframe.contentDocument.body;
+    }
+
+    const waits = {
+        "at once": async () => {},
+        "after some microtasks": async () => {
+            for (let i = 0; i < 10; ++i) await null;
+        },
+        "in a later task": nextTask,
+    };
+
+    asyncTest(async done => {
+        for (const [waitName, wait] of Object.entries(waits)) {
+            for (const [name, createParent] of [
+                ["the document", () => document.body],
+                ["a shadow tree", shadowTreeInDocument],
+                ["the document of an iframe", iframeBody],
+            ]) {
+                const video = await playingVideoIn(document.body);
+                video.remove();
+                await wait();
+                createParent().append(video);
+                await nextTask();
+                await nextTask();
+                println(`Moved into ${name} ${waitName}: ${video.paused ? "paused" : "plays"}`);
+                video.remove();
+            }
+        }
+
+        let video = await playingVideoIn(shadowTreeInDocument());
+        video.remove();
+        await nextTask();
+        println(`Removed from a shadow tree: ${video.paused ? "paused" : "plays"}`);
+
+        video = await playingVideoIn(shadowTreeInDocument());
+        video.getRootNode().host.remove();
+        await nextTask();
+        println(`Removed with its shadow host: ${video.paused ? "paused" : "plays"}`);
+        done();
+    });
+</script>

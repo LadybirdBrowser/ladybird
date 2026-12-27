@@ -1681,8 +1681,6 @@ pub enum MediaStep {
     FireChangeAtTextTracks,
     /// Whether the node document of the element has completely loaded: its readiness is "complete".
     NodeDocumentIsCompletelyLoaded,
-    /// Queues a microtask that runs the synchronous section of the removing steps of the element.
-    AwaitStableStateAfterRemoval,
     /// Creates or removes the media controls of the element as it now needs.
     UpdateMediaControls,
     /// Tells the media controls of the element, if any, that its muted attribute changed.

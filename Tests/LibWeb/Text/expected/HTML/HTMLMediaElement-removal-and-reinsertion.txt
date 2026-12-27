@@ -1,0 +1,11 @@
+Moved into the document at once: plays
+Moved into a shadow tree at once: plays
+Moved into the document of an iframe at once: plays
+Moved into the document after some microtasks: plays
+Moved into a shadow tree after some microtasks: plays
+Moved into the document of an iframe after some microtasks: plays
+Moved into the document in a later task: paused
+Moved into a shadow tree in a later task: paused
+Moved into the document of an iframe in a later task: paused
+Removed from a shadow tree: paused
+Removed with its shadow host: paused
