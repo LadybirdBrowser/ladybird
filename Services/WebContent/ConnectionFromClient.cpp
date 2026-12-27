@@ -533,13 +533,13 @@ void ConnectionFromClient::set_window_handle(Web::PageId page_id, String handle)
     }
 }
 
-// A WebDriver command sees what the commands before it did, such as the viewport they set. The sizes that the windows
-// took while a rendering update was in flight become their sizes before the command runs.
+// A WebDriver command sees what the commands before it did, including window resizes
+// that are waiting for the next rendering opportunity.
 static void take_viewport_sizes_held_for_webdriver_command(PageHost& page_host)
 {
     page_host.for_each_page([](PageClient& page_client) {
         if (page_client.page().has_local_traversable())
-            page_client.page().local_traversable()->take_viewport_size_held_for_rendering_update_in_flight();
+            page_client.page().local_traversable()->take_held_viewport_size();
     });
 }
 
@@ -3832,6 +3832,9 @@ void ConnectionFromClient::update_visibility_state(Web::PageId page_id, Web::HTM
     // 2. Queue a global task on the user interaction task source given document's relevant global object
     //    to update the visibility state of document with newState.
     Web::HTML::queue_global_task(Web::HTML::Task::Source::UserInteraction, Web::HTML::relevant_settings_object(*document), GC::create_function(GC::Heap::the(), GC::captures(visibility_state, document), [](auto& visibility_state, auto& document) {
+        // NB: A window size that waits for the next rendering update would wait until the document is shown again.
+        if (auto navigable = document->navigable(); navigable && visibility_state == Web::HTML::VisibilityState::Hidden)
+            navigable->take_held_viewport_size();
         document->update_the_visibility_state(visibility_state);
     }));
 }

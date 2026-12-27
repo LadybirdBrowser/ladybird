@@ -1,0 +1,4 @@
+Before the navigation: 800
+The new document starts at: 700
+After two frames: 700
+Resize events: 0

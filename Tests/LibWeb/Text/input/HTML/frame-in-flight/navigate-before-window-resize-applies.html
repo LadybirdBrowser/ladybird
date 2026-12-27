@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<script src="../../include.js"></script>
+<script src="frame-in-flight.js"></script>
+<script>
+    // The window is resized, and a navigation replaces the document before the next rendering opportunity. The new
+    // document starts at the new size, and is not told of a resize.
+    if (!location.search) {
+        addEventListener("load", async () => {
+            await twoFramesLanded();
+            internals.setManualRenderingOpportunities(true);
+            internals.resizeWindow(700, 600);
+            // See coalesce-window-resizes.html.
+            internals.resizeWindow(700, 610);
+            while (outerHeight !== 610)
+                await nextTask();
+            location.replace(`?width=${innerWidth}`);
+        });
+    } else {
+        const initialWidth = innerWidth;
+        let resizeEvents = 0;
+        addEventListener("resize", () => ++resizeEvents);
+        promiseTest(async () => {
+            internals.setManualRenderingOpportunities(false);
+            await twoFramesLanded();
+            println(`Before the navigation: ${new URLSearchParams(location.search).get("width")}`);
+            println(`The new document starts at: ${initialWidth}`);
+            println(`After two frames: ${innerWidth}`);
+            println(`Resize events: ${resizeEvents}`);
+        });
+    }
+</script>

@@ -1158,6 +1158,19 @@ void EventLoop::update_the_rendering()
         && m_rendering_update_in_flight->layout_flew && m_rendering_update_in_flight->document().layout_may_move_scroll_offsets())
         finish_ended_rendering_update_in_flight();
 
+    // AD-HOC: Apply the latest window size before input and the resize steps. If the previous
+    //         update is still laying out the old viewport, let it paint at that size first.
+    //         A page without a rendering opportunity keeps waiting for its own update, which
+    //         runs its resize steps too.
+    for (auto const& page : pages_of_local_roots()) {
+        if (!page->has_local_traversable() || !page->local_traversable()->has_held_viewport_size()
+            || !page->local_traversable()->has_a_rendering_opportunity())
+            continue;
+        finish_ended_rendering_update_in_flight();
+        if (page->has_local_traversable())
+            page->local_traversable()->take_held_viewport_size();
+    }
+
     m_input_events_wait_for_rendering_update_in_flight = false;
     auto documents_with_lanes = take_clock_lanes_and_input_events_in(m_rendering_update_serial);
 
@@ -1737,15 +1750,6 @@ Layout::RustFFI::FfiFlightBlocker EventLoop::style_flight_blocker(DOM::Document&
     return Blocker::None;
 }
 
-// The sizes the windows took as the update flew become the sizes of their traversables now that it ended.
-static void take_viewport_sizes_held_for_rendering_update_in_flight()
-{
-    for (auto const& page : pages_of_local_roots()) {
-        if (page->has_local_traversable())
-            page->local_traversable()->take_viewport_size_held_for_rendering_update_in_flight();
-    }
-}
-
 void EventLoop::observe_intersections_in_layout_in_flight_of(DOM::Document& document)
 {
     if (!has_rendering_update_in_flight_of(document))
@@ -1792,7 +1796,6 @@ void EventLoop::resume_rendering_update_in_flight()
         for (auto const& page : pages_of_local_roots())
             page->client().did_finish_rendering_update();
     }
-    take_viewport_sizes_held_for_rendering_update_in_flight();
     process_input_events_that_waited_for_rendering_update();
 }
 
@@ -1862,7 +1865,6 @@ bool EventLoop::finish_ended_rendering_update_as_its_layout_flew(DOM::StyleLeftN
         update_the_rendering_after_style_and_layout(update->docs, update->frame_timestamp, update->serial, TakenLayout::AsItFlew, update.ptr());
     }
     update_whether_font_face_sets_are_pending_on_the_environment(update->docs, TakenLayout::AsItFlew);
-    take_viewport_sizes_held_for_rendering_update_in_flight();
     process_input_events_that_waited_for_rendering_update();
     return true;
 }
@@ -2065,7 +2067,6 @@ bool EventLoop::end_rendering_update_after_first_style_update()
         for (auto const& page : pages_of_local_roots())
             page->client().did_finish_rendering_update();
     }
-    take_viewport_sizes_held_for_rendering_update_in_flight();
     process_input_events_that_waited_for_rendering_update();
     return true;
 }

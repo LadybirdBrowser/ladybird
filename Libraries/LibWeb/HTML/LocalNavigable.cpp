@@ -627,6 +627,10 @@ void LocalNavigable::activate_history_entry(NonnullRefPtr<SessionHistoryEntry> e
     m_local_core.active_session_history_entry = entry;
     set_active_document(new_document);
 
+    // AD-HOC: A window size that waits for the next rendering update is newDocument's from its start, rather than one
+    //         that it is resized to.
+    take_held_viewport_size();
+
     // 5. Make active newDocument.
     new_document->make_active();
 
@@ -2132,26 +2136,36 @@ Optional<CSSPixelRect> LocalNavigable::to_local_root_viewport_rect(CSSPixelRect 
     return CSSPixelRect { top_left, { bottom_right.x() - top_left.x(), bottom_right.y() - top_left.y() } };
 }
 
-void LocalNavigable::set_viewport_size_after_rendering_update_in_flight(CSSPixelSize size)
+void LocalNavigable::set_viewport_size_for_next_frame(CSSPixelSize size)
 {
-    if (!HTML::main_thread_event_loop().has_rendering_update_in_flight()) {
+    // Give a new document its initial viewport immediately. A hidden page may not have a
+    // rendering opportunity to pick up a resize.
+    auto document = active_document();
+    if (!document || !document->has_been_rendered() || document->hidden()) {
         set_viewport_size(size);
         return;
     }
-    // NB: Only the newest size counts. The sizes between are never shown.
-    m_viewport_size_held_for_rendering_update_in_flight = size;
+
+    // Tasks between frames can read the geometry of the previous frame, even when the
+    // resize arrived after layout finished. Only the next rendering update needs the new size.
+    if (size == m_viewport_size) {
+        m_held_viewport_size.clear();
+        return;
+    }
+    m_held_viewport_size = size;
+    page().client().request_frame();
 }
 
-void LocalNavigable::take_viewport_size_held_for_rendering_update_in_flight()
+void LocalNavigable::take_held_viewport_size()
 {
-    if (auto size = m_viewport_size_held_for_rendering_update_in_flight; size.has_value())
+    if (auto size = m_held_viewport_size; size.has_value())
         set_viewport_size(*size);
 }
 
 void LocalNavigable::set_viewport_size(CSSPixelSize size, InvalidateDisplayList invalidate_display_list)
 {
     // NB: A size set now is newer than any held one.
-    m_viewport_size_held_for_rendering_update_in_flight.clear();
+    m_held_viewport_size.clear();
 
     if (m_viewport_size == size && invalidate_display_list == InvalidateDisplayList::No)
         return;

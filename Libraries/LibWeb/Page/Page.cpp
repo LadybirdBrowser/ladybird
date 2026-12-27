@@ -2618,7 +2618,7 @@ void web_page_unfullscreen_descendant_documents(DOM::Document& document)
 void web_page_take_held_viewport_size(Page& page)
 {
     if (page.has_local_traversable())
-        page.local_traversable()->take_viewport_size_held_for_rendering_update_in_flight();
+        page.local_traversable()->take_held_viewport_size();
 }
 
 // Called by Bindings/Rust/src/page/translation.rs.
