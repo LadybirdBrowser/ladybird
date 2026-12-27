@@ -1939,10 +1939,10 @@
 
     // Firefox resolves relative URLs against the extension document making the call. The Hub
     // still checks which URLs the extension may use, and reports malformed URLs to the caller.
-    function resolveExtensionPageURL(url) {
+    function resolveExtensionPageURL(url, base) {
         if (typeof url !== "string") return url;
         try {
-            return new URLConstructor(url, globalObject.location.href).href;
+            return new URLConstructor(url, base ?? globalObject.location.href).href;
         } catch {
             return url;
         }
@@ -2669,13 +2669,29 @@
         return { register: promiseFunction(takesCallbacks, args => registerScript("userScripts", args, isChrome)) };
     }
 
-    // Registered files persist and getRegisteredContentScripts() reports them relative to the extension root.
-    // Leave other URLs intact for the Hub to reject.
-    function registeredFilePath(file) {
-        const url = resolveExtensionPageURL(file);
-        if (typeof url === "string" && call(StringPrototypeStartsWith, url, bootstrap.baseURL))
-            return call(StringPrototypeSlice, url, bootstrap.baseURL.length);
+    // Store paths relative to the extension root. Keep the leading slash so a filename containing
+    // a colon cannot turn into a URL scheme. A path starting with // needs the full URL.
+    function registeredFilePath(file, base) {
+        const url = resolveExtensionPageURL(file, base);
+        if (
+            typeof url === "string" &&
+            call(StringPrototypeStartsWith, url, bootstrap.baseURL) &&
+            !call(StringPrototypeStartsWith, url, bootstrap.baseURL + "/")
+        )
+            return call(StringPrototypeSlice, url, bootstrap.baseURL.length - 1);
         return url;
+    }
+
+    // Older registrations may omit the leading slash. Make them safe to pass back to
+    // updateContentScripts() even if the caller lives in a subdirectory.
+    function registeredScripts(scripts) {
+        const fromRoot = file => registeredFilePath(file, bootstrap.baseURL);
+        for (let i = 0; i < scripts.length; ++i) {
+            const script = scripts[i];
+            if (ObjectHasOwn(script, "js")) script.js = mapArgumentArray(script.js, fromRoot);
+            if (ObjectHasOwn(script, "css")) script.css = mapArgumentArray(script.css, fromRoot);
+        }
+        return scripts;
     }
 
     // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/scripting
@@ -2745,7 +2761,8 @@
             ),
             getRegisteredContentScripts: scriptingFunction(
                 "getRegisteredContentScripts",
-                scriptFilter("scripting.getRegisteredContentScripts")
+                scriptFilter("scripting.getRegisteredContentScripts"),
+                registeredScripts
             ),
             updateContentScripts: scriptingFunction(
                 "updateContentScripts",
