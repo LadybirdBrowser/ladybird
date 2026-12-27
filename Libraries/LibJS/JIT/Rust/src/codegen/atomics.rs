@@ -45,7 +45,8 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         );
         self.masm.bind(load);
         // NB: Both kinds of views have a fixed-length buffer, so the length is never auto. As for
-        //     `LoadTypedArrayLength`, a length of 2^31 or more counts as 2^31, which no int32 index reaches.
+        //     `LoadTypedArrayLength`, a length of 2^31 or more counts as 2^31, which no int32 index reaches: The bounds
+        //     check compares the index as unsigned, so no negative one passes.
         self.masm
             .load64(output, &Address::new(object, layout.typed_array_array_length as i32));
         const LENGTH_CAP: u32 = 1 << 31;

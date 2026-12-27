@@ -6,9 +6,6 @@
 
 //! A byte or element length that is auto (tracks a resizable buffer) or detached.
 
-use crate::layout::object::BYTE_LENGTH_LENGTH_INDEX;
-pub use crate::layout::object::ByteLengthSlot;
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ByteLength {
     Auto,
@@ -18,6 +15,7 @@ pub enum ByteLength {
 
 const BYTE_LENGTH_AUTO_INDEX: u8 = 0;
 const BYTE_LENGTH_DETACHED_INDEX: u8 = 1;
+const BYTE_LENGTH_LENGTH_INDEX: u8 = 2;
 
 impl ByteLength {
     pub fn auto_() -> Self {
@@ -42,40 +40,29 @@ impl ByteLength {
         };
         length
     }
+
+    /// The index of the alternative and the length, zero for the alternatives without one, which is how
+    /// `ViewWindow` keeps it.
+    pub(crate) fn into_parts(self) -> (u8, usize) {
+        match self {
+            Self::Auto => (BYTE_LENGTH_AUTO_INDEX, 0),
+            Self::Detached => (BYTE_LENGTH_DETACHED_INDEX, 0),
+            Self::Length(length) => (BYTE_LENGTH_LENGTH_INDEX, length),
+        }
+    }
+
+    pub(crate) fn from_parts(alternative_index: u8, length: usize) -> Self {
+        match alternative_index {
+            BYTE_LENGTH_AUTO_INDEX => Self::Auto,
+            BYTE_LENGTH_DETACHED_INDEX => Self::Detached,
+            BYTE_LENGTH_LENGTH_INDEX => Self::Length(length),
+            index => unreachable!("{index} is not an alternative of a ByteLength"),
+        }
+    }
 }
 
 impl From<usize> for ByteLength {
     fn from(length: usize) -> Self {
         Self::Length(length)
-    }
-}
-
-impl ByteLengthSlot {
-    pub fn new(byte_length: ByteLength) -> Self {
-        let slot = Self {
-            length: 0.into(),
-            alternative_index: 0.into(),
-        };
-        slot.set(byte_length);
-        slot
-    }
-
-    pub fn get(&self) -> ByteLength {
-        match self.alternative_index.get() {
-            BYTE_LENGTH_AUTO_INDEX => ByteLength::Auto,
-            BYTE_LENGTH_DETACHED_INDEX => ByteLength::Detached,
-            BYTE_LENGTH_LENGTH_INDEX => ByteLength::Length(self.length.get()),
-            index => unreachable!("{index} is not an alternative of a ByteLength"),
-        }
-    }
-
-    pub fn set(&self, byte_length: ByteLength) {
-        let (index, length) = match byte_length {
-            ByteLength::Auto => (BYTE_LENGTH_AUTO_INDEX, 0),
-            ByteLength::Detached => (BYTE_LENGTH_DETACHED_INDEX, 0),
-            ByteLength::Length(length) => (BYTE_LENGTH_LENGTH_INDEX, length),
-        };
-        self.length.set(length);
-        self.alternative_index.set(index);
     }
 }

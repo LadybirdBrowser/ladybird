@@ -210,7 +210,7 @@ impl TypedArrayBase {
         if array_length > 0 {
             assert!(array_buffer.is_some_and(|buffer| !buffer.is_detached() && buffer.byte_length() > 0));
         }
-        typed_array.window.length.set(ByteLength::Length(array_length));
+        typed_array.window.set_length(ByteLength::Length(array_length));
         // NB: The byte length starts out as the length of the whole buffer.
         typed_array.storage.byte_length.set(ByteLength::Length(
             array_buffer.map_or(0, |buffer| buffer.byte_length()),
@@ -219,7 +219,7 @@ impl TypedArrayBase {
     }
 
     pub fn array_length(&self) -> ByteLength {
-        self.window.length.get()
+        self.window.length()
     }
 
     pub fn byte_length(&self) -> ByteLength {
@@ -248,7 +248,7 @@ impl TypedArrayBase {
     }
 
     pub fn set_array_length(&self, length: ByteLength) {
-        self.window.length.set(length);
+        self.window.set_length(length);
     }
 
     pub fn set_byte_length(&self, length: ByteLength) {

@@ -83,7 +83,7 @@ impl DataView {
     }
 
     pub fn byte_length(&self) -> ByteLength {
-        self.window.length.get()
+        self.window.length()
     }
 
     pub fn window(&self) -> &ViewWindow {

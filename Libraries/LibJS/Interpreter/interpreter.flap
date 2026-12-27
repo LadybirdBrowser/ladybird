@@ -2903,14 +2903,11 @@ handler PutByValue(
         dispatch_next;
     };
 
+    # NB: The indexable length is zero without a cached offset, and a negative key wraps to an index that is not
+    #     below it.
+    guard index < object.typed_array_indexable_length else try_typed_array_slow;
     let cached_offset = object.typed_array_cached_data_offset;
-    guard cached_offset != TYPED_ARRAY_CACHED_DATA_OFFSET_INVALID else try_typed_array_slow;
     let elements = primitive_storage_cage_base();
-    # NB: A negative key wraps to an index below a length of 2^32.
-    let signed_index = unbox_i32(key);
-    guard signed_index >= 0 else slow;
-    let element_index: u64 = alias(index);
-    guard element_index < object.typed_array_array_length else slow;
     let typed_array_kind = object.typed_array_kind;
     record_typed_array_keyed_feedback(elements, keyed_feedback, typed_array_kind);
     let source = load(src);
@@ -3533,14 +3530,11 @@ handler GetByValue(
 
     # FIXME: Refine object to TypedArray once nominal pointer refinements
     #        can alias their source without adding a move on either backend.
+    # NB: The indexable length is zero without a cached offset, and a negative key wraps to an index that is not
+    #     below it.
+    guard index < object.typed_array_indexable_length else try_typed_array_slow;
     let cached_offset = object.typed_array_cached_data_offset;
-    guard cached_offset != TYPED_ARRAY_CACHED_DATA_OFFSET_INVALID else try_typed_array_slow;
     let elements = primitive_storage_cage_base();
-    # NB: A negative key wraps to an index below a length of 2^32.
-    let signed_index = unbox_i32(key);
-    guard signed_index >= 0 else try_typed_array_slow;
-    let element_index: u64 = alias(index);
-    guard element_index < object.typed_array_array_length else try_typed_array_slow;
     let kind = object.typed_array_kind;
     record_typed_array_keyed_feedback(elements, keyed_feedback, kind);
 
