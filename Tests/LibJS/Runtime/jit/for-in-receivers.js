@@ -101,3 +101,32 @@ test("nested loops", () => {
         expect(pairsOf([1], "ab")).toBe("00,01,");
     });
 });
+
+test("indexed properties come and go without a change of shape", () => {
+    class Derived {
+        a = 1;
+    }
+    Derived.prototype.inherited = 1;
+    const expectKeys = (object, keys) => {
+        for (let i = 0; i < 3; ++i) expect(keysOf(object)).toBe(keys);
+    };
+    warmUp(() => expect(keysOf(new Derived())).toBe("a,inherited,"));
+
+    const object = new Derived();
+    object[1] = 1;
+    expectKeys(object, "1,a,inherited,");
+    expectKeys(new Derived(), "a,inherited,");
+
+    Derived.prototype[0] = 1;
+    expectKeys(new Derived(), "a,0,inherited,");
+    delete Derived.prototype[0];
+    expectKeys(new Derived(), "a,inherited,");
+
+    Object.prototype[5] = 1;
+    try {
+        expectKeys(new Derived(), "a,inherited,5,");
+    } finally {
+        delete Object.prototype[5];
+    }
+    expectKeys(new Derived(), "a,inherited,");
+});

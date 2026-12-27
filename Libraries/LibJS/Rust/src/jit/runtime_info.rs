@@ -72,7 +72,9 @@ use crate::runtime::function_environment::{
 };
 use crate::runtime::object::{ObjectMethods, PropertyKind};
 use crate::runtime::proxy_object::ProxyObject;
-use crate::runtime::shape::{ROOM_FOR_MORE_PROPERTIES, shape_flag};
+use crate::runtime::shape::{
+    ROOM_FOR_MORE_PROPERTIES, SHAPE_EXTRA_PROPERTY_ITERATOR_CACHE_OFFSET, SHAPE_EXTRA_TAG, shape_flag,
+};
 use crate::runtime::value_storage;
 
 // JIT code compresses and decodes the compressed cell pointers of cells like the runtime does.
@@ -210,6 +212,9 @@ fn runtime_layout() -> RuntimeLayout {
         array_flag_length_not_writable: array_flags::LENGTH_NOT_WRITABLE,
         array_flag_is_proxy_target: array_flags::IS_PROXY_TARGET,
         shape_prototype: offset(offset_of!(Shape, prototype)),
+        shape_storage: offset(offset_of!(Shape, storage)),
+        shape_extra_tag: SHAPE_EXTRA_TAG as u64,
+        shape_extra_property_iterator_cache: offset(SHAPE_EXTRA_PROPERTY_ITERATOR_CACHE_OFFSET),
         object_flag_is_typed_array: object_flag::IS_TYPED_ARRAY,
         object_flag_is_htmldda: object_flag::IS_HTMLDDA,
         object_flag_is_platform_object: object_flag::IS_PLATFORM_OBJECT,
@@ -325,6 +330,14 @@ fn runtime_layout() -> RuntimeLayout {
             ObjectPropertyIteratorCacheData,
             shape_dictionary_generation
         )),
+        property_iterator_receiver_has_magical_length: offset(offset_of!(
+            ObjectPropertyIteratorCacheData,
+            receiver_has_magical_length
+        )),
+        property_iterator_prototype_chain_needs_enumeration_check: offset(offset_of!(
+            ObjectPropertyIteratorCacheData,
+            prototype_chain_needs_enumeration_check
+        )),
         property_iterator_indexed_property_count: offset(offset_of!(
             ObjectPropertyIteratorCacheData,
             indexed_property_count
@@ -374,6 +387,10 @@ fn runtime_layout() -> RuntimeLayout {
         class_object_methods: offset(offset_of!(Class, object_methods)),
         object_methods_get_prototype_of: offset(offset_of!(ObjectMethods, internal_get_prototype_of)),
         object_methods_is_extensible: offset(offset_of!(ObjectMethods, internal_is_extensible)),
+        object_methods_property_enumeration_check: offset(offset_of!(
+            ObjectMethods,
+            eligible_for_own_property_enumeration_fast_path
+        )),
         property_lookup_cache_polymorphic_tag: PROPERTY_LOOKUP_CACHE_POLYMORPHIC_DATA_TAG as u64,
         property_lookup_cache_polymorphic_entry_count: MAX_NUMBER_OF_SHAPES_TO_REMEMBER as u32,
         property_lookup_cache_entry_size: offset(size_of::<PropertyLookupCacheEntry>()),

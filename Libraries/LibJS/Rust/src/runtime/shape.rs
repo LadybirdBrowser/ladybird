@@ -310,7 +310,10 @@ pub struct ShapeStorage {
     word: Cell<*mut ()>,
 }
 
-const SHAPE_EXTRA_TAG: usize = 1;
+/// Tells an owned ShapeExtra in the word of a ShapeStorage from the rest. JIT code reads both.
+pub(crate) const SHAPE_EXTRA_TAG: usize = 1;
+pub(crate) const SHAPE_EXTRA_PROPERTY_ITERATOR_CACHE_OFFSET: usize =
+    core::mem::offset_of!(ShapeExtra, property_iterator_cache);
 
 // NB: Every shape has these bytes.
 const _: () = assert!(size_of::<Shape>() == 40);
