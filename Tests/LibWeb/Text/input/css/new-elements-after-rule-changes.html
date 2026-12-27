@@ -1,0 +1,103 @@
+<!doctype html>
+<script src="../include.js"></script>
+<body>
+    <script>
+        // Each case styles an element, changes the rules without changing which style rules match it, or changes one of
+        // those, and then styles another element like it.
+        const cases = [
+            {
+                name: "a declaration of its rule",
+                before: ".x { width: 1px }",
+                change: sheet => (sheet.cssRules[0].style.width = "2px"),
+                read: style => style.width,
+            },
+            {
+                name: "a rule for others",
+                before: ".x { width: 1px } .y { width: 3px }",
+                change: sheet => sheet.deleteRule(1),
+                read: style => style.width,
+            },
+            {
+                name: "another rule for it",
+                before: ".x { width: 1px }",
+                change: sheet => sheet.insertRule(".x { width: 2px }", 1),
+                read: style => style.width,
+            },
+            {
+                name: "the order of layers",
+                before: "@layer a, b; @layer a { .x { width: 1px } } @layer b { .x { width: 2px } }",
+                change: sheet => sheet.insertRule("@layer b, a;", 0),
+                read: style => style.width,
+            },
+            {
+                name: "a media condition",
+                before: "@media all { .x { width: 1px } } .x { height: 1px }",
+                change: sheet => (sheet.cssRules[0].media.mediaText = "not all"),
+                read: style => style.width,
+            },
+            {
+                name: "a registered property",
+                before: ".x { --p: 1px; width: var(--p) } .x::before { content: '' }",
+                change: sheet =>
+                    sheet.insertRule("@property --q { syntax: '<length>'; inherits: false; initial-value: 7px }", 0),
+                read: style => `${style.width} ${style.getPropertyValue("--q")}`,
+            },
+            {
+                name: "a custom function",
+                before: "@function --f() { result: 1px } .x { width: --f() }",
+                change: sheet => {
+                    sheet.deleteRule(0);
+                    sheet.insertRule("@function --f() { result: 2px }", 0);
+                },
+                read: style => style.width,
+            },
+            {
+                name: "keyframes",
+                before: "@keyframes k { from, to { width: 1px } } .x { animation: k 1000s paused; width: 9px }",
+                change: sheet => {
+                    sheet.deleteRule(0);
+                    sheet.insertRule("@keyframes k { from, to { width: 2px } }", 0);
+                },
+                read: style => style.width,
+            },
+            {
+                name: "a counter style",
+                before: "@counter-style c { system: cyclic; symbols: a } .x { display: list-item; list-style-type: c }",
+                change: sheet => sheet.deleteRule(0),
+                read: style => style.listStyleType,
+            },
+            {
+                name: "a style sheet that joins",
+                before: ".x { width: 1px }",
+                change: () => {
+                    const style = document.createElement("style");
+                    style.textContent = ".x { height: 5px }";
+                    container.append(style);
+                },
+                read: style => `${style.width} ${style.height}`,
+            },
+        ];
+
+        let container;
+        test(() => {
+            for (const { name, before, change, read } of cases) {
+                container = document.createElement("div");
+                const style = document.createElement("style");
+                style.textContent = before;
+                container.append(style);
+                document.body.append(container);
+                const readNew = () => {
+                    const element = document.createElement("div");
+                    element.className = "x";
+                    container.append(element);
+                    return read(getComputedStyle(element));
+                };
+                const values = [readNew(), readNew()];
+                change(style.sheet);
+                values.push(readNew(), readNew());
+                println(`${name}: ${values.join(", ")}`);
+                container.remove();
+            }
+        });
+    </script>
+</body>

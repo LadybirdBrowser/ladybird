@@ -21,7 +21,8 @@
 //! pass holds it shared and only adds to it, each thread claiming a way of a bucket with one
 //! compare-exchange. Only between passes, where the engine holds it exclusively, does it let go of
 //! anything: as an input every entry may have read moves, and as it fills. The base URLs move with
-//! every `history.pushState()`, so then only the entries whose record read them go.
+//! every `history.pushState()`, so then only the entries whose record read them go. As the rules
+//! change, the entries go that matched one of those that changed.
 //!
 //! What a computation reads beyond the key is in the conditions of the entry, which what the
 //! computation recorded it read decides. A computation reading something of the element that
@@ -35,6 +36,7 @@ use super::cascade::Winner;
 use super::compute::RootFontInputs;
 use super::matching::ElementMatch;
 use super::records::Record;
+use super::rule_changes::RuleIndexChanges;
 use crate::css::display::FfiDisplay;
 use std::hash::{Hash, Hasher};
 use std::sync::atomic::{AtomicPtr, AtomicU32, Ordering};
@@ -623,10 +625,32 @@ impl MatchedDeclarationsCache {
 
     /// Let go of the entries whose computation read something of `moved`.
     pub(super) fn forget_reading(&mut self, moved: StyleEnvironment) {
-        if let Some(buckets) = self.buckets.get() {
-            self.rebuild(buckets.len(), |entry| {
-                !entry.record.rare().reads.environment_reads.intersects(moved)
-            });
+        self.retain(|entry| !entry.record.rare().reads.environment_reads.intersects(moved));
+    }
+
+    /// Let go of what the update of the rule index that made `changes` moves. An element matching
+    /// none of the entries that left, nor any that arrived, keeps its style, and so do the entries
+    /// here that name what it matched.
+    pub(super) fn note_rule_index_update(&mut self, changes: &RuleIndexChanges) {
+        // NB: The entries of another user agent index may stand for other selectors by their numbers.
+        if changes.user_agent_moved {
+            self.forget();
+            return;
+        }
+        self.retain(|entry| match &entry.declarations {
+            EntryDeclarations::Matched { matches, .. } => {
+                !matches.iter().any(|matched| changes.entry_left(matched.entry))
+            }
+            // NB: What a cascade picked names rules, which may declare something else now.
+            EntryDeclarations::Picked { .. } => false,
+        });
+    }
+
+    /// Let go of the entries but those `keep` answers for.
+    fn retain(&mut self, keep: impl Fn(&Entry) -> bool) {
+        if *self.entries.get_mut() != 0 {
+            let count = self.buckets.get().map_or(0, |buckets| buckets.len());
+            self.rebuild(count, keep);
         }
     }
 
@@ -1018,6 +1042,38 @@ mod tests {
         add_rules(&mut engine, sheet, ".item { width: 2px; }");
         add_class(&mut engine, nodes[2], "item");
         run_style_update(&mut engine, nodes[0]);
+        assert_live_matches_cold(&mut engine, nodes[0]);
+    }
+
+    #[test]
+    fn a_rule_change_leaves_the_records_of_elements_it_does_not_reach() {
+        let (mut engine, nodes) = document_with_children(9);
+        let sheet = add_sheet(&mut engine, TreeScopeID::DOCUMENT);
+        let changed = add_sheet(&mut engine, TreeScopeID::DOCUMENT);
+        add_rules(&mut engine, sheet, ".kept { width: 1px; } .reached { width: 2px; }");
+        add_rules(&mut engine, changed, ".changed { width: 3px; }");
+        for (&node, class) in nodes[1..].iter().zip(["kept", "reached", "changed"]) {
+            add_class(&mut engine, node, class);
+        }
+        start_live(&mut engine, nodes[0]);
+
+        let before = reused(&engine);
+        engine.detach_sheet(changed, TreeScopeID::DOCUMENT);
+        let arrived = add_sheet(&mut engine, TreeScopeID::DOCUMENT);
+        add_rules(
+            &mut engine,
+            arrived,
+            ".changed { width: 4px; } .reached { height: 5px; }",
+        );
+        for (&node, class) in nodes[4..].iter().zip(["kept", "reached", "changed"]) {
+            add_class(&mut engine, node, class);
+        }
+        run_style_update(&mut engine, nodes[0]);
+        assert!(reused(&engine) > before);
+        assert!(Arc::ptr_eq(
+            &live_record(&engine, nodes[1]),
+            &live_record(&engine, nodes[4])
+        ));
         assert_live_matches_cold(&mut engine, nodes[0]);
     }
 

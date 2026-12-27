@@ -1,0 +1,10 @@
+a declaration of its rule: 1px, 1px, 2px, 2px
+a rule for others: 1px, 1px, 1px, 1px
+another rule for it: 1px, 1px, 2px, 2px
+the order of layers: 2px, 2px, 1px, 1px
+a media condition: 1px, 1px, 784px, 784px
+a registered property: 1px , 1px , 1px 7px, 1px 7px
+a custom function: 1px, 1px, 2px, 2px
+keyframes: 1px, 1px, 2px, 2px
+a counter style: c, c, c, c
+a style sheet that joins: 1px 0px, 1px 0px, 1px 5px, 1px 5px
