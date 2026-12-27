@@ -31,6 +31,8 @@ undefined: top undefined
 bytes: 5,6
 properties: true, true, /abc/i, true
 uncloneable: error: The script result could not be cloned
+uncloneable child: true, true, false, ok
+uncloneable top: true, true, false, ok
 chrome undefined: true
 throws: top threw true thrown
 promise: top "later"
