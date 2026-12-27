@@ -6,13 +6,15 @@
 
 //! How much of what a client and a server send each other over a WebSocket RequestServer holds.
 
+use std::sync::Arc;
 use std::sync::Mutex;
-use std::time::Duration;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant};
 
 use libipc_rust::wire::ByteString;
 use libwebsocket_rust::{FRAGMENT_OVERHEAD, MAXIMUM_UNWRITTEN_MESSAGE_SIZE, ReadyState};
 
-use tokio::io::AsyncReadExt as _;
+use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 use tokio::net::TcpListener;
 use tokio::sync::oneshot;
 
@@ -579,6 +581,47 @@ fn a_client_gets_what_arrived_before_writing_failed() {
             .wait_for(|message| matches!(message, request_client::Message::WebsocketClosed(_)).then_some(()))
             .await;
     });
+}
+
+#[test]
+fn a_server_that_keeps_sending_does_not_keep_other_connections_waiting() {
+    let (url_sender, url_receiver) = std::sync::mpsc::channel();
+    let has_other_connection = Arc::new(AtomicBool::new(false));
+    let may_stop = has_other_connection.clone();
+    let server = std::thread::spawn(move || {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .expect("the runtime starts");
+        runtime.block_on(async {
+            let listener = TcpListener::bind(("127.0.0.1", 0)).await.expect("a local port");
+            let port = listener.local_addr().expect("the address of the listener").port();
+            url_sender
+                .send(format!("ws://127.0.0.1:{port}/"))
+                .expect("the test waits for the URL");
+
+            let (mut socket, _) = listener.accept().await.expect("the client connects");
+            accept_websocket(&mut socket, &[0x02, 0]).await.expect("a handshake");
+
+            // Empty fragments, which the client isn't told about.
+            let fragments = vec![0; 1024 * 1024];
+            let start = Instant::now();
+            while !may_stop.load(Ordering::Relaxed) && start.elapsed() < TIMEOUT / 2 {
+                let _ = socket.write_all(&fragments).await;
+            }
+            may_stop.load(Ordering::Relaxed)
+        })
+    });
+    let url = url_receiver.recv().expect("the server starts");
+
+    run_test(default_options(), async |mut service| {
+        let _client = connect_to(&mut service, &url, None).await;
+        let _other_client = connect(&mut service, ReadsMessages::Yes).await;
+        has_other_connection.store(true, Ordering::Relaxed);
+    });
+
+    let connected_while_the_server_was_sending = server.join().expect("the server stops");
+    assert!(connected_while_the_server_was_sending);
 }
 
 #[test]
