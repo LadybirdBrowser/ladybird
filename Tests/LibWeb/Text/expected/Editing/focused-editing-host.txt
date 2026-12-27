@@ -1,0 +1,16 @@
+made editable after the focus, deleting a word: "late"
+made editable after the focus, selecting all: "late one"
+nested editing host, deleting a word: "nested"
+nested editing host, selecting all: "outer nested one"
+focusable focused, the caret in late, selecting all: "other text"
+focusable focused, the caret in paragraph, selecting all: "other text"
+focusable focused, no caret, selecting all: "other text"
+checkbox focused, the caret in late, selecting all: "other text"
+checkbox focused, the caret in paragraph, selecting all: "other text"
+checkbox focused, no caret, selecting all: "other text"
+editing with late selected: "late one", events []
+selected: 0 to 2
+editing with paragraph selected: "paragraph one", events []
+selected: 0 to 2
+design mode, deleting a word: "paragraph"
+design mode, selecting all: "paragraph one"

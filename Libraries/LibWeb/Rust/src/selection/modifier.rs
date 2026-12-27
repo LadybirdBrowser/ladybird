@@ -267,29 +267,40 @@ pub(crate) fn move_editing_host_cursor(
     modify(main_thread, document, alteration, direction, granularity);
 }
 
-/// Selects the contents of the editing host of the selection of `document`, as the Select All user action does.
+/// Selects the contents of the editing host of the selection of `document`.
 ///
 /// Allocates, and can run script, as a selection that moves into another editing host focuses it.
 pub(crate) fn select_all(main_thread: &mut MainThread<'_>, document: NodeRef) {
-    // INTEROP: Select All in an editing host uses its first and last rendered caret positions, rather than parent
-    // boundaries around the host's child list. Reuse document-boundary navigation so keyboard movement and selection
-    // expose the same DOM endpoints around styled text, empty blocks, and atomic inline content.
     let Some(selection) = selection_object_of(document) else {
         return;
     };
     let Some((focus, focus_offset)) = selection.focus_point(main_thread) else {
         return;
     };
-
-    let origin = VisiblePosition::create_in_document(
+    let is_downstream = selection.focus_affinity() == DOWNSTREAM;
+    select_all_around(
         main_thread,
         document,
-        (
-            focus,
-            offset_usize(focus_offset),
-            selection.focus_affinity() == DOWNSTREAM,
-        ),
+        (focus, offset_usize(focus_offset), is_downstream),
     );
+}
+
+/// Selects the contents of `host`, wherever the selection is, as the Select All user action does.
+///
+/// Allocates, and can run script, as select_all() does.
+pub(crate) fn select_all_in_editing_host(main_thread: &mut MainThread<'_>, host: NodeRef) {
+    select_all_around(main_thread, host.document(), (host, 0, true));
+}
+
+/// Selects the contents of the editing host that `position` is in: a node, an offset, and whether it is downstream.
+fn select_all_around(main_thread: &mut MainThread<'_>, document: NodeRef, position: (NodeRef, usize, bool)) {
+    // INTEROP: Select All in an editing host uses its first and last rendered caret positions, rather than parent
+    // boundaries around the host's child list. Reuse document-boundary navigation so keyboard movement and selection
+    // expose the same DOM endpoints around styled text, empty blocks, and atomic inline content.
+    let Some(selection) = selection_object_of(document) else {
+        return;
+    };
+    let origin = VisiblePosition::create_in_document(main_thread, document, position);
     let move_to_boundary = |main_thread: &mut MainThread<'_>, direction| {
         origin.move_(
             main_thread,

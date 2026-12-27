@@ -1045,8 +1045,6 @@ pub struct DocumentCore {
     focused_area: NodeMember,
     /// https://html.spec.whatwg.org/multipage/interaction.html#sequential-focus-navigation-starting-point
     sequential_focus_navigation_starting_point: NodeMember,
-    /// The editing host that has the focus, whose selection the user edits, see html/key_input.rs.
-    active_editing_host: NodeMember,
     /// https://html.spec.whatwg.org/multipage/browsing-the-web.html#unload-counter
     unload_counter: Cell<u32>,
     /// When the cursor last restarted its blink cycle, in nanoseconds of the monotonic clock.
@@ -1284,7 +1282,6 @@ impl DocumentCore {
             custom_element_registry: CustomElementRegistryMember::null(),
             focused_area: NodeMember::null(),
             sequential_focus_navigation_starting_point: NodeMember::null(),
-            active_editing_host: NodeMember::null(),
             unload_counter: Cell::new(0),
             cursor_blink_cycle_start_time_ns: Cell::new(0),
             element_tree_positions: ElementTreePositionsField::empty(),
@@ -2255,17 +2252,6 @@ impl DocumentCore {
 
     pub(crate) fn set_first_base_element_with_target(&self, element: Option<NodeRef>) {
         self.first_base_element_with_target.set(element.map(NodeRef::pointer));
-    }
-
-    /// The editing host that has the focus, if any.
-    #[inline(always)]
-    pub(crate) fn active_editing_host(&self) -> Option<NodeRef> {
-        // SAFETY: The document keeps its active editing host alive.
-        unsafe { NodeRef::from_member(&self.active_editing_host) }
-    }
-
-    pub(crate) fn set_active_editing_host(&self, host: Option<NodeRef>) {
-        self.active_editing_host.set(host.map(NodeRef::pointer));
     }
 
     /// The target element of the document, if it has one.

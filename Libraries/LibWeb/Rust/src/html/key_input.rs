@@ -72,7 +72,9 @@ use crate::selection::caret_navigation::{
     character_arrow_step, grapheme_boundary, selection_runs_opposite,
 };
 use crate::selection::core::{BoundaryPoint, get_selection};
-use crate::selection::modifier::{collapsed_deletion_target, modify, move_editing_host_cursor, select_all};
+use crate::selection::modifier::{
+    collapsed_deletion_target, modify, move_editing_host_cursor, select_all_in_editing_host,
+};
 use crate::stage::{MainThread, OnMainThread};
 
 crate::stage::main_thread_ffi_entries!(without_host);
@@ -266,7 +268,7 @@ impl KeyInputState {
         self.focused_area
     }
 
-    /// The InputEventsTarget of the active document, as Document::active_input_events_target() gives it for no node.
+    /// The InputEventsTarget of the active document that the keys and the clipboard act on.
     fn input_events_target(&self, main_thread: &MainThread<'_>) -> Option<InputEventsTarget> {
         let document = self.active_document()?;
         let focused_area = self.focused_area()?;
@@ -281,7 +283,7 @@ impl KeyInputState {
             });
         }
 
-        is_editable_or_editing_host(main_thread, focused_area).then_some(InputEventsTarget {
+        selection_is_in_active_editing_host(main_thread, document).then_some(InputEventsTarget {
             kind: InputEventsTargetKind::EditingHost,
             node: document,
         })
@@ -934,7 +936,7 @@ impl InputEventsTarget {
     ) -> Option<(BoundaryPoint, BoundaryPoint)> {
         let document = self.node;
         let (start, end) = get_selection(document).and_then(|selection| selection.points(main_thread))?;
-        let host = document.document_core().active_editing_host()?;
+        let host = active_editing_host(main_thread, document)?;
         if !host.is_connected()
             || editing_host(main_thread, start.0) != Some(host)
             || editing_host(main_thread, end.0) != Some(host)
@@ -1017,19 +1019,18 @@ impl InputEventsTarget {
 
     /// The node that mouse-driven selection through the target is constrained to: the text node inside a text control,
     /// or the active editing host. Dragging outside it snaps the selection focus to its closest position.
-    pub(crate) fn mouse_selection_scope(self) -> Option<NodeRef> {
+    pub(crate) fn mouse_selection_scope(self, main_thread: &MainThread<'_>) -> Option<NodeRef> {
         match self.kind {
-            InputEventsTargetKind::EditingHost => self.node.document_core().active_editing_host(),
+            InputEventsTargetKind::EditingHost => active_editing_host(main_thread, self.node),
             InputEventsTargetKind::TextControl => text_control::text_node(&self.node),
         }
     }
 
     pub(crate) fn select_all(self, main_thread: &mut MainThread<'_>) {
         if self.kind == InputEventsTargetKind::EditingHost {
-            if self.node.document_core().active_editing_host().is_none() || get_selection(self.node).is_none() {
-                return;
+            if let Some(host) = active_editing_host(main_thread, self.node) {
+                select_all_in_editing_host(main_thread, host);
             }
-            select_all(main_thread, self.node);
             return;
         }
         let Some(text) = text_control::text_node(&self.node) else {
@@ -1137,11 +1138,7 @@ fn set_editing_host_selection_focus(
     offset: u32,
     affinity_is_upstream: bool,
 ) {
-    if !document
-        .document_core()
-        .active_editing_host()
-        .is_some_and(|host| host.is_ancestor_of(node))
-    {
+    if !active_editing_host(main_thread, document).is_some_and(|host| host.is_ancestor_of(node)) {
         return;
     }
     let selection = get_selection(document).expect("a document with an input events target has a selection");
@@ -1153,6 +1150,21 @@ fn set_editing_host_selection_focus(
         .unwrap_or_else(|_| panic!("the focus is a valid boundary point"));
     selection.set_focus_affinity(u8::from(affinity_is_upstream));
     document.document_core().reset_cursor_blink_cycle();
+}
+
+/// The editing host of the focused area of `document`, whose selection the user edits.
+fn active_editing_host(main_thread: &MainThread<'_>, document: NodeRef) -> Option<NodeRef> {
+    editing_host(main_thread, focused_area(document)?)
+}
+
+/// Whether the selection of `document` is in the text of its active editing host. It can be elsewhere, since an element
+/// inside an editing host can get the focus without the selection.
+fn selection_is_in_active_editing_host(main_thread: &MainThread<'_>, document: NodeRef) -> bool {
+    active_editing_host(main_thread, document).is_some_and(|host| {
+        get_selection(document)
+            .and_then(|selection| selection.points(main_thread))
+            .is_some_and(|(start, end)| [start.0, end.0].map(|node| editing_host(main_thread, node)) == [Some(host); 2])
+    })
 }
 
 /// The InputEventsTarget of `document` for `for_node`, or for no node, as C++'s Document::active_input_events_target()
@@ -1176,9 +1188,7 @@ pub(crate) fn active_input_events_target(
     }
     if is_editable_or_editing_host(main_thread, focused_area)
         && for_node.is_none_or(|for_node| {
-            document
-                .document_core()
-                .active_editing_host()
+            active_editing_host(main_thread, document)
                 .is_some_and(|active| is_shadow_including_inclusive_descendant_of(for_node, active))
         })
     {
@@ -1215,9 +1225,11 @@ pub extern "C" fn rust_html_note_keyboard_scroll_state_taken(document: EntryNode
         .set_open_flag(DOCUMENT_OPEN_HAS_HAD_KEYBOARD_SCROLL_STATE, true);
 }
 
-/// Notes that `element` received the focus, where `focused`, or lost it, which makes it the active editing host of its
-/// document, or no longer, where it is a contenteditable element.
+/// Places the cursor in `element`, where it is a contenteditable element that received the focus, as `focused` says.
 pub(crate) fn editing_host_focus_changed(main_thread: &mut MainThread<'_>, element: NodeRef, focused: bool) {
+    if !focused {
+        return;
+    }
     let Some(prefix) = element.html_element_prefix() else {
         return;
     };
@@ -1226,11 +1238,6 @@ pub(crate) fn editing_host_focus_changed(main_thread: &mut MainThread<'_>, eleme
         return;
     }
     let document = element.document();
-    if !focused {
-        document.document_core().set_active_editing_host(None);
-        return;
-    }
-    document.document_core().set_active_editing_host(Some(element));
 
     // Don't update the selection if we're already part of the active range.
     if let Some((start, end)) = get_selection(document).and_then(|selection| selection.points(main_thread))
@@ -1976,7 +1983,10 @@ impl<'a, 'b> KeyInput<'a, 'b> {
         let Some(target) = self.state.input_events_target(self.main_thread) else {
             return EventResult::Accepted;
         };
-        let Some(scope) = target.mouse_selection_scope().filter(|scope| scope.is_connected()) else {
+        let Some(scope) = target
+            .mouse_selection_scope(self.main_thread)
+            .filter(|scope| scope.is_connected())
+        else {
             return EventResult::Handled;
         };
         let collapse = !command.extend_selection;
@@ -2045,7 +2055,7 @@ impl<'a, 'b> KeyInput<'a, 'b> {
         if !self.state.is_active_and_fully_active(document)
             || self.state.input_events_target(self.main_thread) != Some(target)
             || !scope.is_connected()
-            || target.mouse_selection_scope() != Some(scope)
+            || target.mouse_selection_scope(self.main_thread) != Some(scope)
         {
             return EventResult::Handled;
         }
@@ -2063,7 +2073,10 @@ impl<'a, 'b> KeyInput<'a, 'b> {
             if is_key(key, KeyCode::Key_Delete) {
                 return Some(EventResult::Handled);
             }
-            let Some(scope) = target.mouse_selection_scope().filter(|scope| scope.is_connected()) else {
+            let Some(scope) = target
+                .mouse_selection_scope(self.main_thread)
+                .filter(|scope| scope.is_connected())
+            else {
                 return Some(EventResult::Handled);
             };
             return Some(self.delete_with_input_type(
@@ -2258,7 +2271,7 @@ impl<'a, 'b> KeyInput<'a, 'b> {
             let read_only = self.state.focused_area().is_some_and(|focused_area| {
                 is_text_control(&focused_area) && !is_mutable(self.main_thread, focused_area)
             });
-            let scope = target.mouse_selection_scope();
+            let scope = target.mouse_selection_scope(self.main_thread);
             let scope_is_gone = trigger == ClipboardActionTrigger::User && !scope.is_some_and(NodeRef::is_connected);
 
             // 1. Copy the selected contents, if any, to the clipboard. Implementations should create alternate
@@ -2289,7 +2302,7 @@ impl<'a, 'b> KeyInput<'a, 'b> {
                 };
                 if current_target.node != target.node
                     || !scope.is_some_and(NodeRef::is_connected)
-                    || current_target.mouse_selection_scope() != scope
+                    || current_target.mouse_selection_scope(self.main_thread) != scope
                 {
                     return false;
                 }
@@ -3051,6 +3064,8 @@ impl<'a, 'b> KeyInput<'a, 'b> {
         };
         if let Some(target) = self.state.input_events_target(self.main_thread) {
             target.select_all(self.main_thread);
+        } else if let Some(host) = active_editing_host(self.main_thread, document) {
+            select_all_in_editing_host(self.main_thread, host);
         } else if let Some(body) = body_element(document) {
             let _ = selection.select_all_children(self.main_thread, body);
         }
