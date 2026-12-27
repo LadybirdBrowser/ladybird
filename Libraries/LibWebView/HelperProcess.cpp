@@ -467,6 +467,7 @@ ErrorOr<NonnullRefPtr<WebView::WebContentClient>> launch_web_content_process(Bro
 
     if (auto system_font_family = WebView::Application::the().system_font_family(); system_font_family.has_value())
         client->async_set_system_font_family(system_font_family.release_value());
+    WebView::Application::the().send_system_time_zone_to(*client);
     return client;
 }
 

@@ -371,7 +371,7 @@ private:
     virtual void commit_text_from_input_method(Web::PageId page_id, Utf16String text, i32 replacement_start, i32 replacement_length) override;
     virtual void unmark_text_from_input_method(Web::PageId page_id) override;
 
-    virtual void system_time_zone_changed() override;
+    virtual void set_system_time_zone(Utf16String) override;
     virtual void set_system_font_family(String family) override;
 
     virtual void set_gamepad_state_buffer(Web::Gamepad::GamepadStateBuffer gamepad_state_buffer) override;
