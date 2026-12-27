@@ -399,31 +399,6 @@ pub fn iso_year_and_month_code_to_iso_date(
     best_iso_date
 }
 
-/// # Safety
-/// `calendar` must point to a valid UTF-8 string of `calendar_length` bytes.
-/// `month_code` must point to a valid UTF-8 string of `month_code_length` bytes.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn icu_iso_year_and_month_code_to_iso_date(
-    calendar: *const u8,
-    calendar_length: usize,
-    iso_year: i32,
-    month_code: *const u8,
-    month_code_length: usize,
-    day: u8,
-) -> FfiOptionalISODate {
-    abort_on_panic(|| {
-        let calendar_name = ascii_string_from_ffi(calendar, calendar_length);
-        let month_code_string = ascii_string_from_ffi(month_code, month_code_length);
-
-        iso_date_to_ffi(iso_year_and_month_code_to_iso_date(
-            calendar_name,
-            month_code_string,
-            iso_year,
-            day,
-        ))
-    })
-}
-
 pub fn calendar_year_and_month_code_to_iso_date(
     calendar_name: &str,
     arithmetic_year: i32,
@@ -532,24 +507,6 @@ fn calendar_max_days_in_month_code_impl(calendar_name: &str, month_code_string: 
     }
 }
 
-/// # Safety
-/// `calendar` must point to a valid UTF-8 string of `calendar_length` bytes.
-/// `month_code` must point to a valid UTF-8 string of `month_code_length` bytes.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn icu_calendar_max_days_in_month_code(
-    calendar: *const u8,
-    calendar_length: usize,
-    month_code: *const u8,
-    month_code_length: usize,
-) -> u8 {
-    abort_on_panic(|| {
-        let calendar_name = ascii_string_from_ffi(calendar, calendar_length);
-        let month_code = ascii_string_from_ffi(month_code, month_code_length);
-
-        calendar_max_days_in_month_code(calendar_name, month_code)
-    })
-}
-
 fn year_contains_month_code_impl(calendar_name: &str, arithmetic_year: i32, month_code_string: &str) -> Option<bool> {
     let calendar = make_calendar(calendar_name)?;
     let month = Month::try_from_str(month_code_string).ok()?;
@@ -565,25 +522,6 @@ fn year_contains_month_code_impl(calendar_name: &str, arithmetic_year: i32, mont
     };
 
     Some(contains_month_code)
-}
-
-/// # Safety
-/// `calendar` must point to a valid UTF-8 string of `calendar_length` bytes.
-/// `month_code` must point to a valid UTF-8 string of `month_code_length` bytes.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn icu_year_contains_month_code(
-    calendar: *const u8,
-    calendar_length: usize,
-    arithmetic_year: i32,
-    month_code: *const u8,
-    month_code_length: usize,
-) -> bool {
-    abort_on_panic(|| {
-        let calendar_name = ascii_string_from_ffi(calendar, calendar_length);
-        let month_code_string = ascii_string_from_ffi(month_code, month_code_length);
-
-        year_contains_month_code(calendar_name, arithmetic_year, month_code_string)
-    })
 }
 
 /// The calendar date of an ISO date in `calendar_name`, or an empty date if the calendar or date is invalid.
