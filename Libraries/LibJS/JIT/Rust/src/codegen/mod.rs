@@ -2132,9 +2132,7 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
                 self.emit_pop_published_frames(published);
             }
             Op::CallForwardingArguments { executable, pc } => {
-                let program_counter = self.frame_field(self.runtime.offsets.execution_context_program_counter);
-                self.masm.store_imm32(&program_counter, *pc);
-                self.emit_frame_runtime_call(self.runtime.call_forwarding_arguments, *pc);
+                self.emit_frame_runtime_call_at(self.runtime.call_forwarding_arguments, *pc);
                 let next_pc = self.decoded(*executable, *pc)?.next_pc();
                 self.emit_continuation_check(next_pc, &[]);
             }
@@ -3328,13 +3326,11 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
             return Err(CompileFailure::MissingRuntimeHelper { opcode: Some(opcode) });
         }
 
-        let program_counter = self.frame_field(self.runtime.offsets.execution_context_program_counter);
-        self.masm.store_imm32(&program_counter, pc);
         let arguments = M::ARGUMENT_GPRS;
         let mut ssa_output = None;
         match call {
             SlowPathCall::JitCall => {
-                self.emit_frame_runtime_call(address, pc);
+                self.emit_frame_runtime_call_at(address, pc);
                 self.emit_continuation_check(next_pc, &[]);
             }
             SlowPathCall::BinaryValues => {
@@ -3354,7 +3350,7 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
                 self.load_value(arguments[4], rhs)?;
                 self.masm.move_imm32(arguments[5], next_pc - pc);
                 self.masm.move64(arguments[0], self.pinned.vm);
-                self.masm.move_imm32(arguments[1], pc);
+                self.emit_program_counter(pc, arguments[1]);
                 self.masm.call_absolute(address);
                 self.emit_continuation_check(next_pc, &[]);
             }
@@ -3366,7 +3362,7 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
                 self.masm.move_imm32(arguments[4], true_target);
                 self.masm.move_imm32(arguments[5], false_target);
                 self.masm.move64(arguments[0], self.pinned.vm);
-                self.masm.move_imm32(arguments[1], pc);
+                self.emit_program_counter(pc, arguments[1]);
                 self.masm.call_absolute(address);
                 self.emit_jump_target_check(pc, true_target, false_target);
             }
@@ -3526,6 +3522,14 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
         Ok(())
     }
 
+    /// Puts `pc` in `register` and makes it the program counter of the running frame, which is where stack traces show
+    /// it.
+    pub(super) fn emit_program_counter(&mut self, pc: u32, register: Gpr) {
+        let program_counter = self.frame_field(self.runtime.offsets.execution_context_program_counter);
+        self.masm.move_imm32(register, pc);
+        self.masm.store32(&program_counter, register);
+    }
+
     /// Calls the slow path of a `CallSlowPath` node with the values of the
     /// node's inputs as its operands, and returns where its outputs are.
     /// Its inputs in registers are where `registers` says.
@@ -3572,8 +3576,6 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
         if address == 0 {
             return Err(CompileFailure::MissingRuntimeHelper { opcode: Some(opcode) });
         }
-        let program_counter = self.frame_field(self.runtime.offsets.execution_context_program_counter);
-        self.masm.store_imm32(&program_counter, pc);
         self.emit_record_call(
             opcode,
             executable,
@@ -3725,7 +3727,7 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
                 reason: "instruction address overflows",
             })?;
         self.masm.move_imm64(arguments[2], instruction);
-        self.masm.move_imm32(arguments[1], pc);
+        self.emit_program_counter(pc, arguments[1]);
         self.masm.move64(arguments[0], self.pinned.vm);
         self.masm.call_absolute(address);
 
