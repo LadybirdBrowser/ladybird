@@ -22,7 +22,7 @@ pub use crate::receive_queue::ReceivedMessage;
 use crate::transport::{
     ArrivalListener, AtomicIoThreadState, AttentionList, IDLE_MEMORY_RELEASE_DELAY_IN_MILLISECONDS, Inbox, Incoming,
     IncomingMessageObserver, IoThreadMembership, IoThreadState, OutgoingPayload, SharesIoThread, is_shared_io_thread,
-    lock, release_unused_allocator_memory, start_shared_io_thread, wait_for,
+    lock, release_unused_allocator_memory, start_shared_io_thread, wait_for, wait_interval_until,
 };
 pub use crate::windows_descriptor::{DescriptorKind, OwnedDescriptor};
 use crate::windows_descriptor::{handle_of, socket_of, start_winsock};
@@ -1175,12 +1175,20 @@ impl TransportWindows {
     }
 
     pub fn flush(&self) {
+        self.flush_until(None);
+    }
+
+    /// Like [`Self::flush`], but returns at the deadline as well, if there is one.
+    pub fn flush_until(&self, deadline: Option<MonotonicTime>) {
         let mut send = lock(&self.shared.send);
         while self.shared.io_thread_state.load() != IoThreadState::Stopped
             && !self.shared.send_failed.load(Ordering::Acquire)
             && !send.is_drained()
         {
-            let (guard, timed_out) = wait_for(&self.shared.sent, send, FLUSH_WAKEUP_REARM_INTERVAL);
+            let Some(timeout) = wait_interval_until(deadline, FLUSH_WAKEUP_REARM_INTERVAL) else {
+                return;
+            };
+            let (guard, timed_out) = wait_for(&self.shared.sent, send, timeout);
             send = guard;
             if timed_out {
                 shared_io_thread().request_attention(&self.shared);

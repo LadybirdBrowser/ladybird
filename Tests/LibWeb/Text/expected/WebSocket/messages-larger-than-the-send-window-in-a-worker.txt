@@ -1,0 +1,3 @@
+binary: 3000000, true
+text: last, bufferedAmount: 0
+close, clean: true

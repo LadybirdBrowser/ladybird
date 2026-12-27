@@ -58,7 +58,7 @@ use crate::stats_log::{self, StatsLog};
 use crate::websocket::{CookieContext, WebSocket};
 use crate::websocket_web_request::{WebSocketWebRequest, WebSocketWebRequestStep};
 use crate::wire_log::EventLoopWatch;
-use libwebsocket_rust::{CloseStatusCode, Error as WebSocketError, Message as WebSocketMessage, ReadyState};
+use libwebsocket_rust::{Error as WebSocketError, ReadyState};
 
 /// How long after the size of the disk cache changes the UI process is told of it.
 const DISK_CACHE_SIZE_REPORT_DELAY: std::time::Duration = std::time::Duration::from_secs(2);
@@ -70,6 +70,18 @@ const IDLE_MEMORY_COLLECTION_DELAY: std::time::Duration = std::time::Duration::f
 
 const MAX_WEBSOCKETS_PER_CLIENT: usize = 256;
 const MAX_WEBSOCKETS: usize = 1024;
+
+/// A control frame's payload has at most 125 bytes, and a Close frame's starts with the 2 bytes of the status code.
+// https://datatracker.ietf.org/doc/html/rfc6455#section-5.5
+pub const MAXIMUM_CLOSE_REASON_SIZE: usize = 123;
+
+/// How much RequestServer holds of what WebSockets still have to send when their clients can't wait for that.
+const MAXIMUM_FINISHING_WEBSOCKET_SIZE: u64 = 256 * 1024 * 1024;
+/// One page must not keep others from sending the rest of theirs, nor one frame the page that it is in.
+const MAXIMUM_FINISHING_WEBSOCKET_SIZE_PER_TOP_LEVEL_SITE: u64 = 64 * 1024 * 1024;
+pub const MAXIMUM_FINISHING_WEBSOCKET_SIZE_PER_SITE: u64 = 32 * 1024 * 1024;
+/// Each WebSocket counts as at least this much, which limits how many there are.
+const MINIMUM_FINISHING_WEBSOCKET_SIZE: u64 = 128 * 1024;
 const MAXIMUM_CONNECTIONS_PER_HOST: c_long = 6;
 
 pub struct Options {
@@ -155,6 +167,9 @@ pub struct Server {
 
     clients: RefCell<HashMap<i32, Rc<Client>>>,
     transfer_leases: RefCell<HashMap<TransferLeaseKey, TransferLease>>,
+    /// The WebSockets of clients that are gone, which still write what they took from them and close.
+    websockets_without_client: RefCell<Vec<Rc<WebSocket>>>,
+    finishing_websocket_sizes: RefCell<HashMap<Option<WebSocketSite>, u64>>,
 
     /// What libcurl is working on, by easy handle.
     transfers: RefCell<HashMap<*mut CURL, Transfer>>,
@@ -237,6 +252,31 @@ fn failed_request(request_id: u64, network_error: Requests_NetworkError) -> requ
         total_size: 0,
         timing_info: Requests_RequestTimingInfo::default(),
         network_error: Some(network_error),
+    }
+}
+
+#[derive(Clone, PartialEq, Eq, Hash)]
+pub struct WebSocketSite {
+    top_level_site: Utf16String,
+    frame_site: Option<Utf16String>,
+}
+
+/// Lasts until the WebSocket is done, however it ends.
+pub struct FinishingWebSocketReservation {
+    server: Rc<Server>,
+    site: Option<WebSocketSite>,
+    size: u64,
+}
+
+impl Drop for FinishingWebSocketReservation {
+    fn drop(&mut self) {
+        let mut sizes = self.server.finishing_websocket_sizes.borrow_mut();
+        if let Some(size_of_site) = sizes.get_mut(&self.site) {
+            *size_of_site -= self.size;
+            if *size_of_site == 0 {
+                sizes.remove(&self.site);
+            }
+        }
     }
 }
 
@@ -1411,7 +1451,8 @@ impl request_server::Handler for ClientHandler {
             .borrow()
             .values()
             .map(|client| client.websocket_count())
-            .sum();
+            .sum::<usize>()
+            + server.websockets_without_client.borrow().len();
         if client.websocket_count() >= MAX_WEBSOCKETS_PER_CLIENT || total_websocket_count >= MAX_WEBSOCKETS {
             ak::warnln!(
                 "WebSocketConnect: Refusing WebSocket beyond the limit of {MAX_WEBSOCKETS_PER_CLIENT} per client and {MAX_WEBSOCKETS} overall"
@@ -1442,6 +1483,21 @@ impl request_server::Handler for ClientHandler {
             .map(|header| Header::new(header.name.0, header.value.0))
             .collect();
 
+        let site = match &network_isolation_key {
+            Some(key) => Some(WebSocketSite {
+                top_level_site: key.top_level_site.clone(),
+                frame_site: key.frame_site.clone(),
+            }),
+            None => server
+                .process_top_level_site
+                .borrow()
+                .clone()
+                .or_else(|| client.only_top_level_site())
+                .map(|top_level_site| WebSocketSite {
+                    top_level_site,
+                    frame_site: None,
+                }),
+        };
         let partition_context = network_isolation_key.map(|key| HTTP_Cookie_PartitionContext {
             top_level_site: key.top_level_site,
             has_cross_site_ancestor: key.has_cross_site_ancestor,
@@ -1474,6 +1530,7 @@ impl request_server::Handler for ClientHandler {
 
         let pending = PendingWebSocket {
             url,
+            site,
             origin: connect.origin.0,
             protocols: connect.protocols.into_iter().map(|protocol| protocol.0).collect(),
             extensions: connect.extensions.into_iter().map(|extension| extension.0).collect(),
@@ -1496,43 +1553,17 @@ impl request_server::Handler for ClientHandler {
         if let Some(websocket) = websocket
             && websocket.ready_state() == ReadyState::Open
         {
-            websocket.send(&WebSocketMessage::new(send.data, send.is_text));
-        }
-        Ok(())
-    }
-
-    fn websocket_send_shared(&mut self, send: messages::WebsocketSendShared) -> Result<(), Misbehavior> {
-        let websocket = self.client.websockets.borrow().get(&send.websocket_id).cloned();
-        let Some(websocket) = websocket.filter(|websocket| websocket.ready_state() == ReadyState::Open) else {
-            return Ok(());
-        };
-        let Some((size, file)) = send.data.shared_memory else {
-            websocket.send(&WebSocketMessage::new(Vec::new(), send.is_text));
-            return Ok(());
-        };
-
-        // Bound client-controlled allocations for copying and framing the message.
-        let size = usize::try_from(size)
-            .ok()
-            .filter(|&size| size <= libipc_rust::MAX_MESSAGE_PAYLOAD_SIZE);
-        let Some(size) = size else {
-            ak::warnln!("websocket_send_shared: refusing to send a message that is too big");
-            websocket.close(CloseStatusCode::MessageTooBig as u16, b"Message too big");
-            return Ok(());
-        };
-        let data = match crate::websocket::copy_from_shared_memory(file, size) {
-            Ok(data) => data,
-            Err(error) => {
-                ak::warnln!("websocket_send_shared: failed to copy {size} bytes from shared memory: {error}");
-                return Ok(());
+            if !websocket.has_room_for_fragment(send.data.len()) {
+                return Err(Misbehavior("The WebSocket already has too much to write"));
             }
-        };
-        websocket.send(&WebSocketMessage::new(data, send.is_text));
+            websocket.send(&send.data, send.is_text, send.is_final_fragment);
+        }
         Ok(())
     }
 
     fn websocket_close(&mut self, close: messages::WebsocketClose) -> Result<(), Misbehavior> {
         let Self { server, client } = self;
+        check_close_reason(&close.reason.0)?;
         client.forget_websocket_before_connecting(server, close.websocket_id);
         if client
             .pending_websockets
@@ -1552,9 +1583,35 @@ impl request_server::Handler for ClientHandler {
         Ok(())
     }
 
+    fn websocket_finish(&mut self, finish: messages::WebsocketFinish) -> Result<(), Misbehavior> {
+        check_close_reason(&finish.reason.0)?;
+        let websocket = self.client.websockets.borrow().get(&finish.websocket_id).cloned();
+        if let Some(websocket) = websocket
+            && websocket.ready_state() == ReadyState::Open
+        {
+            websocket.send_rest_and_close(finish.fragments, finish.code, &finish.reason.0);
+        }
+        Ok(())
+    }
+
+    fn websocket_give_up(&mut self, give_up: messages::WebsocketGiveUp) -> Result<(), Misbehavior> {
+        let websocket = self.client.websockets.borrow().get(&give_up.websocket_id).cloned();
+        if let Some(websocket) = websocket {
+            websocket.give_up();
+        }
+        Ok(())
+    }
+
     fn peer_disconnected(&mut self) {
         self.server.client_disconnected(self.client.id);
     }
+}
+
+fn check_close_reason(reason: &[u8]) -> Result<(), Misbehavior> {
+    if reason.len() > MAXIMUM_CLOSE_REASON_SIZE {
+        return Err(Misbehavior("The reason for closing the WebSocket is too long"));
+    }
+    Ok(())
 }
 
 impl Server {
@@ -1742,10 +1799,9 @@ impl Server {
         }
         client.pending_websockets.borrow_mut().clear();
         let websockets = std::mem::take(&mut *client.websockets.borrow_mut());
-        for websocket in websockets.values() {
-            websocket.stop_web_request();
+        for websocket in websockets.into_values() {
+            self.close_websocket_without_client(websocket);
         }
-        drop(websockets);
         client.cancel_aia_fetches(self);
         client.connection.close();
 
@@ -1756,6 +1812,64 @@ impl Server {
                 self.alternative_services.borrow_mut().clear(true);
             }
         }
+    }
+
+    fn close_websocket_without_client(&self, websocket: Rc<WebSocket>) {
+        if !matches!(websocket.ready_state(), ReadyState::Open | ReadyState::Closing) {
+            websocket.stop_web_request();
+            return;
+        }
+        if websocket.finish(0) {
+            self.websockets_without_client.borrow_mut().push(websocket.clone());
+        }
+        websocket.did_lose_client();
+    }
+
+    /// Takes a share of the memory for WebSockets that finish without their clients, unless too much of it is in use.
+    pub fn reserve_for_finishing_websocket(
+        self: &Rc<Self>,
+        site: Option<WebSocketSite>,
+        size: u64,
+    ) -> Option<FinishingWebSocketReservation> {
+        let size = size.max(MINIMUM_FINISHING_WEBSOCKET_SIZE);
+        let mut sizes = self.finishing_websocket_sizes.borrow_mut();
+        let size_of_site = sizes.get(&site).copied().unwrap_or(0);
+        let top_level_site = site.as_ref().map(|site| &site.top_level_site);
+        let size_of_top_level_site: u64 = sizes
+            .iter()
+            .filter(|(other, _)| other.as_ref().map(|other| &other.top_level_site) == top_level_site)
+            .map(|(_, size)| size)
+            .sum();
+        let total_size: u64 = sizes.values().sum();
+        if size > MAXIMUM_FINISHING_WEBSOCKET_SIZE_PER_SITE.saturating_sub(size_of_site)
+            || size > MAXIMUM_FINISHING_WEBSOCKET_SIZE_PER_TOP_LEVEL_SITE.saturating_sub(size_of_top_level_site)
+            || size > MAXIMUM_FINISHING_WEBSOCKET_SIZE.saturating_sub(total_size)
+        {
+            return None;
+        }
+        sizes.insert(site.clone(), size_of_site + size);
+        Some(FinishingWebSocketReservation {
+            server: self.clone(),
+            site,
+            size,
+        })
+    }
+
+    // NB: The caller is in the middle of using the WebSocket, so it is removed from a deferred task.
+    pub fn remove_websocket_without_client_later(&self, websocket: Weak<WebSocket>) {
+        let this = self.this.clone();
+        tokio::task::spawn_local(async move {
+            if let Some(this) = this.upgrade() {
+                let websocket = {
+                    let mut websockets = this.websockets_without_client.borrow_mut();
+                    let index = websockets
+                        .iter()
+                        .position(|other| std::ptr::eq(Rc::as_ptr(other), websocket.as_ptr()));
+                    index.map(|index| websockets.swap_remove(index))
+                };
+                drop(websocket);
+            }
+        });
     }
 
     pub fn uses_configured_dns_server(&self) -> bool {
@@ -1896,6 +2010,12 @@ async fn wait_until_asked_to_quit() {
     }
 }
 
+#[cfg(test)]
+thread_local! {
+    /// The servers that ran on this thread, so that a test can tell whether something still holds them.
+    pub static STARTED_SERVERS: RefCell<Vec<Weak<Server>>> = const { RefCell::new(Vec::new()) };
+}
+
 /// Serves the UI process at the other end of `control`, and the clients it connects, until all of them are gone.
 pub async fn run(control: Transport, options: Options) {
     // NB: A transport handle travels as attachments, all of which have to fit in one message.
@@ -1928,6 +2048,8 @@ pub async fn run(control: Transport, options: Options) {
         idle_memory_collection_timer: RefCell::default(),
         clients: RefCell::default(),
         transfer_leases: RefCell::default(),
+        websockets_without_client: RefCell::default(),
+        finishing_websocket_sizes: RefCell::default(),
         transfers: RefCell::default(),
         event_loop_watch: Rc::default(),
         web_request_interception: Cell::new(WebRequestInterception::default()),
@@ -1944,6 +2066,9 @@ pub async fn run(control: Transport, options: Options) {
         default_resolver: RefCell::default(),
         private_resolver: RefCell::default(),
     });
+
+    #[cfg(test)]
+    STARTED_SERVERS.with_borrow_mut(|servers| servers.push(Rc::downgrade(&server)));
 
     if let Some(disk_cache) = &server.options.disk_cache {
         let weak_server = Rc::downgrade(&server);
@@ -2010,4 +2135,6 @@ pub async fn run(control: Transport, options: Options) {
     for client_id in client_ids {
         server.client_disconnected(client_id);
     }
+    // NB: WebSockets that finish without their clients hold the server as well.
+    drop(server.websockets_without_client.take());
 }

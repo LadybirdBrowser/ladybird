@@ -91,8 +91,8 @@ public:
     // thread may call this.
     void interrupt_wait_until_readable();
 
-    // Wait until everything posted so far has been handed to the kernel.
-    void flush();
+    // Wait until everything posted so far has been handed to the kernel, or until the deadline, if one is given.
+    void flush(Optional<MonotonicTime> deadline = {});
 
     // Wait until everything the peer has already sent has been taken into the incoming queue.
     void wait_until_incoming_is_current();

@@ -286,9 +286,9 @@ void Transport::interrupt_wait_until_readable()
     FFI::ipc_transport_interrupt_wait_until_readable(m_transport);
 }
 
-void Transport::flush()
+void Transport::flush(Optional<MonotonicTime> deadline)
 {
-    FFI::ipc_transport_flush(m_transport);
+    FFI::ipc_transport_flush(m_transport, deadline.has_value(), deadline.has_value() ? deadline->nanoseconds() : 0);
 }
 
 void Transport::wait_until_incoming_is_current()

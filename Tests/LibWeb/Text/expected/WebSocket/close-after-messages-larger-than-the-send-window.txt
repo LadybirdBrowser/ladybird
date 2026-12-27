@@ -1,0 +1,12 @@
+readyState: 2
+a message sent while closing is only counted: 7
+close, clean: true
+opcode 2, 500000 bytes
+opcode 2, 1000000 bytes
+opcode 2, 1500000 bytes
+opcode 2, 2000000 bytes
+opcode 2, 2500000 bytes
+opcode 2, 3000000 bytes
+opcode 2, 3500000 bytes
+opcode 2, 4000000 bytes
+opcode 8, 10 bytes

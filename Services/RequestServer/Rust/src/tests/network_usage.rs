@@ -5,17 +5,14 @@
  */
 
 use libhttp_rust::cache::CacheMode;
-use libipc_rust::wire::ByteString;
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
-use tokio::net::TcpListener;
 
 use super::harness::{
-    TestHttpServer, TestService, default_options, run_test, start_request, websocket_accept_for_key, wire_url,
+    ReadsMessages, TestHttpServer, TestService, default_options, run_test, start_request, start_websocket_server,
+    websocket_connect,
 };
 use crate::ipc_types::{
-    HTTP_CacheMode, HTTP_Cookie_IncludeCredentials, HTTP_Cookie_SameSiteContext, HTTP_Cookie_SameSiteStatus,
-    RequestServer_SiteBinding, Requests_NetworkUsage, request_client, request_server, request_server_control,
-    request_server_control_client,
+    HTTP_CacheMode, HTTP_Cookie_IncludeCredentials, RequestServer_SiteBinding, Requests_NetworkUsage, request_client,
+    request_server, request_server_control, request_server_control_client,
 };
 
 /// Takes one message of RequestServer as the UI process: keeps a report of network usage, and answers a cookie lookup
@@ -50,59 +47,6 @@ async fn wait_for_network_usage(
         }
         handle_control_message(service, network_usage).await;
     }
-}
-
-/// A local WebSocket server that greets every client with a text message. Returns the URL that it serves.
-async fn start_websocket_server(greeting: &'static str) -> (String, tokio::task::JoinHandle<()>) {
-    let listener = TcpListener::bind(("127.0.0.1", 0))
-        .await
-        .expect("a local port to listen on");
-    let port = listener.local_addr().expect("the address of the listener").port();
-
-    let accept_task = tokio::task::spawn_local(async move {
-        while let Ok((mut socket, _)) = listener.accept().await {
-            tokio::task::spawn_local(async move {
-                let mut request = Vec::new();
-                let mut buffer = [0; 4096];
-                while !request.windows(4).any(|window| window == b"\r\n\r\n") {
-                    match socket.read(&mut buffer).await {
-                        Ok(0) | Err(_) => return,
-                        Ok(byte_count) => request.extend_from_slice(&buffer[..byte_count]),
-                    }
-                }
-
-                let request = String::from_utf8_lossy(&request).into_owned();
-                let key = request
-                    .lines()
-                    .find_map(|line| {
-                        let (name, value) = line.split_once(':')?;
-                        name.eq_ignore_ascii_case("Sec-WebSocket-Key").then(|| value.trim())
-                    })
-                    .expect("the opening handshake of a WebSocket has a key");
-                let accept = websocket_accept_for_key(key);
-
-                let mut response = format!(
-                    "HTTP/1.1 101 Switching Protocols\r\n\
-                     Upgrade: websocket\r\n\
-                     Connection: Upgrade\r\n\
-                     Sec-WebSocket-Accept: {accept}\r\n\
-                     \r\n"
-                )
-                .into_bytes();
-                // An unmasked text frame that is the whole message.
-                response.extend_from_slice(&[0x81, greeting.len() as u8]);
-                response.extend_from_slice(greeting.as_bytes());
-                if socket.write_all(&response).await.is_err() {
-                    return;
-                }
-
-                // Hold the connection open until the client is done with it.
-                while matches!(socket.read(&mut buffer).await, Ok(byte_count) if byte_count > 0) {}
-            });
-        }
-    });
-
-    (format!("ws://127.0.0.1:{port}/"), accept_task)
 }
 
 #[test]
@@ -140,28 +84,9 @@ fn websocket_traffic_is_reported_as_it_crosses_the_socket() {
         let mut client = service.connect_client(RequestServer_SiteBinding::Unrestricted).await;
         service.post(request_server_control::messages::SetPerformanceMonitorEnabled { enabled: true });
 
-        let (url, websocket_server) = start_websocket_server("hello").await;
+        let (url, websocket_server) = start_websocket_server("hello", ReadsMessages::Yes).await;
 
-        client.post(request_server::messages::WebsocketConnect {
-            websocket_id: 1,
-            url: wire_url(&url),
-            network_isolation_key: None,
-            origin: ByteString(b"http://127.0.0.1".to_vec()),
-            protocols: Vec::new(),
-            extensions: Vec::new(),
-            additional_request_headers: Vec::new(),
-            originating_page_id: 42,
-            same_site_context: HTTP_Cookie_SameSiteContext {
-                status: HTTP_Cookie_SameSiteStatus::CrossSite,
-                is_top_level_navigation: false,
-                is_safe_method: false,
-            },
-            include_credentials: HTTP_Cookie_IncludeCredentials::Yes,
-            web_request_type: ByteString(Vec::new()),
-            web_request_document_url: None,
-            web_request_document_namespace_id: None,
-            web_request_document_local_id: None,
-        });
+        client.post(websocket_connect(1, &url));
 
         // NB: The WebSocket connects once the UI process has answered the lookup of its cookies.
         let mut usage = Vec::new();
@@ -183,6 +108,7 @@ fn websocket_traffic_is_reported_as_it_crosses_the_socket() {
             websocket_id: 1,
             is_text: true,
             data: b"hi there".to_vec(),
+            is_final_fragment: true,
         });
 
         // The server's frame has a 2-byte header, and ours a 2-byte header and a 4-byte mask.

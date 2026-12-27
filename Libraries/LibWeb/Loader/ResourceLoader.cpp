@@ -104,8 +104,22 @@ void ResourceLoader::shut_down()
     resource_loader() = nullptr;
 }
 
+void ResourceLoader::finish_websockets()
+{
+    if (!m_websocket_finishing_deadline.has_value())
+        m_websocket_finishing_deadline = MonotonicTime::now() + WEBSOCKET_FINISHING_TIME_LIMIT;
+    for (auto& [_, client] : m_site_request_clients) {
+        if (client)
+            client->finish_websockets(*m_websocket_finishing_deadline);
+    }
+    if (m_request_client)
+        m_request_client->finish_websockets(*m_websocket_finishing_deadline);
+}
+
 void ResourceLoader::stop_all_requests()
 {
+    finish_websockets();
+
     // NB: A stopped request removes itself from the set.
     auto active_requests = m_active_requests;
     for (auto const& request : active_requests)

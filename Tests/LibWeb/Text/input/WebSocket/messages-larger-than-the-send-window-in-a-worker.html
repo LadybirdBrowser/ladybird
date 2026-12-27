@@ -1,0 +1,31 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script>
+    asyncTest(done => {
+        const source = `
+            onmessage = ({ data: port }) => {
+                const ws = new WebSocket("ws://localhost:" + port + "/?wait-before-reading=0.5");
+                ws.binaryType = "arraybuffer";
+                const messages = [];
+                ws.onopen = () => {
+                    ws.send(new Uint8Array(3_000_000).fill(5));
+                    ws.send("last");
+                };
+                ws.onmessage = event => {
+                    messages.push(event.data);
+                    if (messages.length < 2) return;
+                    const bytes = new Uint8Array(messages[0]);
+                    postMessage("binary: " + bytes.length + ", " + bytes.every(byte => byte === 5));
+                    postMessage("text: " + messages[1] + ", bufferedAmount: " + ws.bufferedAmount);
+                    ws.close();
+                };
+                ws.onclose = event => postMessage("close, clean: " + event.wasClean);
+            };`;
+        const worker = new Worker(URL.createObjectURL(new Blob([source])));
+        worker.onmessage = ({ data }) => {
+            println(data);
+            if (data.startsWith("close")) done();
+        };
+        worker.postMessage(internals.getEchoServerPort());
+    });
+</script>

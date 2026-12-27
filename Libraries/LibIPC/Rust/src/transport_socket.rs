@@ -33,7 +33,7 @@ use crate::socket::{self, MAX_TRANSFER_FDS};
 use crate::transport::{
     ArrivalListener, AtomicIoThreadState, AttentionList, IDLE_MEMORY_RELEASE_DELAY_IN_MILLISECONDS, Inbox, Incoming,
     IncomingMessageObserver, IoThreadMembership, IoThreadState, OutgoingPayload, OwnedPayload, SharesIoThread,
-    is_shared_io_thread, lock, release_unused_allocator_memory, start_shared_io_thread, wait_for,
+    is_shared_io_thread, lock, release_unused_allocator_memory, start_shared_io_thread, wait_for, wait_interval_until,
 };
 use crate::{MAX_MESSAGE_ATTACHMENT_COUNT, MAX_MESSAGE_PAYLOAD_SIZE};
 
@@ -1058,12 +1058,20 @@ impl TransportSocket {
 
     /// Waits until everything posted so far has been written to the socket.
     pub fn flush(&self) {
+        self.flush_until(None);
+    }
+
+    /// Like [`Self::flush`], but returns at the deadline as well, if there is one.
+    pub fn flush_until(&self, deadline: Option<MonotonicTime>) {
         let mut send = lock(&self.shared.send);
         while self.shared.io_thread_state.load() != IoThreadState::Stopped
             && !self.shared.send_failed.load(Ordering::Acquire)
             && !send.backlog.is_empty()
         {
-            let (guard, timed_out) = wait_for(&self.shared.sent, send, FLUSH_WAKEUP_REARM_INTERVAL);
+            let Some(timeout) = wait_interval_until(deadline, FLUSH_WAKEUP_REARM_INTERVAL) else {
+                return;
+            };
+            let (guard, timed_out) = wait_for(&self.shared.sent, send, timeout);
             send = guard;
             // NB: The wakeup is best-effort, so re-arm it rather than wait forever if one is ever dropped.
             if timed_out {
@@ -1857,6 +1865,17 @@ mod tests {
             assert_eq!(b.receive().unwrap().bytes(), i.to_ne_bytes());
         }
         drop(stuck);
+    }
+
+    #[test]
+    fn a_flush_with_a_deadline_gives_up_on_a_peer_that_does_not_read() {
+        let (transport, _peer_that_never_reads) = with_raw_peer();
+        for _ in 0..64 {
+            transport.post_message(vec![0; 32 * 1024], Vec::new()).unwrap();
+        }
+        assert!(transport.pending_message_count() > 0);
+        transport.flush_until(Some(MonotonicTime::now() + ak::time::Duration::from_milliseconds(100)));
+        assert!(transport.pending_message_count() > 0);
     }
 
     #[test]

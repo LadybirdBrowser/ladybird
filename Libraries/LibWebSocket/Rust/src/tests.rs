@@ -6,7 +6,7 @@
 
 use libhttp_rust::header::Header;
 
-use crate::websocket::MAXIMUM_UNWRITTEN_PONGS;
+use crate::websocket::{FRAGMENT_OVERHEAD, MAXIMUM_UNWRITTEN_MESSAGE_SIZE, MAXIMUM_UNWRITTEN_PONGS};
 use crate::{CloseStatusCode, ConnectionInfo, Error, Event, Message, ReadyState, WebSocket};
 
 /// A WebSocket whose random bytes are the ones given, over and over.
@@ -42,6 +42,7 @@ fn open_websocket() -> WebSocket {
 struct ReceiveResult {
     messages: Vec<Message>,
     transmitted: u64,
+    transmitted_fragments: u64,
     error: Option<Error>,
     close_code: u16,
     close_reason: Vec<u8>,
@@ -55,7 +56,13 @@ impl ReceiveResult {
         while let Some(event) = websocket.poll_event() {
             match event {
                 Event::Message(message) => self.messages.push(message),
-                Event::MessageBytesTransmitted(byte_count) => self.transmitted += byte_count,
+                Event::MessageBytesTransmitted {
+                    byte_count,
+                    fragment_count,
+                } => {
+                    self.transmitted += byte_count;
+                    self.transmitted_fragments += fragment_count;
+                }
                 Event::Error(error) => self.error = Some(error),
                 Event::Close {
                     code,
@@ -339,15 +346,32 @@ fn a_waiting_ping_is_not_answered_after_a_close_frame() {
 }
 
 #[test]
+fn discarded_messages_are_not_buffered() {
+    let mut websocket = open_websocket();
+    let mut result = ReceiveResult::default();
+
+    // Part of a message in two fragments, whose second one is 200 bytes long.
+    websocket.transport_received(&[0x01, 2, b'a', b'b', 0x80, 126, 0, 200, b'c']);
+    websocket.discard_incoming_messages();
+    websocket.transport_received(&[b'c'; 100]);
+    assert_eq!(websocket.buffered_size(), 0);
+    websocket.transport_received(&[b'c'; 99]);
+    websocket.transport_received(&[0x81, 1, b'd', 0x88, 2, 0x03, 0xe8]);
+    result.update(&mut websocket);
+    assert!(result.messages.is_empty());
+    assert_eq!(websocket.ready_state(), ReadyState::Closing);
+}
+
+#[test]
 fn only_message_bytes_count_as_transmitted() {
     let mut websocket = open_websocket();
     let mut result = ReceiveResult::default();
 
     // A 5-byte message after a 2-byte header and a 4-byte mask, a 7-byte pong, and a 200-byte message after a 4-byte
     // header and the mask.
-    websocket.send(&Message::text("hello"));
+    websocket.send(b"hello", true, true);
     websocket.transport_received(&[0x89, 1, b'P']);
-    websocket.send(&Message::text([b'x'; 200]));
+    websocket.send(&[b'x'; 200], true, true);
 
     websocket.transport_wrote(6);
     result.update(&mut websocket);
@@ -365,6 +389,73 @@ fn only_message_bytes_count_as_transmitted() {
     result.update(&mut websocket);
     assert_eq!(result.transmitted, 205);
     assert_eq!(result.sent_bytes.len(), 11 + 7 + 208);
+}
+
+#[test]
+fn a_message_is_sent_in_fragments_with_control_frames_between_them() {
+    let mut websocket = open_websocket();
+    websocket.send(b"ab", true, false);
+    websocket.transport_received(&[0x89, 0]);
+    websocket.send(b"", true, false);
+    websocket.send(b"c", true, true);
+    websocket.send(b"d", false, true);
+
+    let mut frames = Vec::new();
+    let mut bytes = &websocket.take_outgoing_bytes()[..];
+    while let [first_byte, second_byte, rest @ ..] = bytes {
+        let length = usize::from(second_byte & 0x7f);
+        frames.push((*first_byte, length));
+        bytes = &rest[4 + length..];
+    }
+    assert_eq!(frames, [(0x01, 2), (0x8a, 0), (0x00, 0), (0x80, 1), (0x82, 1)]);
+}
+
+#[test]
+fn a_close_that_loses_messages_is_not_clean() {
+    for is_written in [false, true] {
+        let mut websocket = open_websocket();
+        websocket.send(b"message", true, true);
+        if is_written {
+            let size = websocket.take_outgoing_bytes().len();
+            websocket.transport_wrote(size);
+        }
+        websocket.transport_received(&[0x88, 2, 0x03, 0xe8]);
+        websocket.transport_closed();
+        let mut result = ReceiveResult::default();
+        result.update(&mut websocket);
+        assert_eq!(result.close_code, CloseStatusCode::Normal as u16);
+        assert_eq!(result.closed_cleanly, is_written);
+    }
+}
+
+#[test]
+fn fragments_take_up_room_until_they_are_written() {
+    let mut websocket = open_websocket();
+    let mut result = ReceiveResult::default();
+    let empty_fragments = MAXIMUM_UNWRITTEN_MESSAGE_SIZE / FRAGMENT_OVERHEAD;
+    for _ in 0..empty_fragments {
+        assert!(websocket.has_room_for_fragment(0));
+        websocket.send(b"", false, true);
+    }
+    assert!(!websocket.has_room_for_fragment(0));
+
+    // An empty fragment is only its 6-byte header.
+    websocket.transport_wrote(5);
+    assert!(!websocket.has_room_for_fragment(0));
+    websocket.transport_wrote(1);
+    assert!(websocket.has_room_for_fragment(0));
+    assert!(!websocket.has_room_for_fragment(1));
+    result.update(&mut websocket);
+    assert_eq!((result.transmitted, result.transmitted_fragments), (0, 1));
+
+    let mut websocket = open_websocket();
+    let largest = (MAXIMUM_UNWRITTEN_MESSAGE_SIZE - FRAGMENT_OVERHEAD) as usize;
+    assert!(!websocket.has_room_for_fragment(largest + 1));
+    assert!(websocket.has_room_for_fragment(largest));
+    websocket.send(&vec![0; largest], false, true);
+    websocket.transport_wrote(14 + 100);
+    assert!(websocket.has_room_for_fragment(100 - FRAGMENT_OVERHEAD as usize));
+    assert!(!websocket.has_room_for_fragment(101 - FRAGMENT_OVERHEAD as usize));
 }
 
 #[test]
@@ -563,7 +654,7 @@ fn sent_payloads_of_every_length_are_masked_with_the_whole_key() {
         let payload: Vec<u8> = (0..length).collect();
         let mut websocket = open_websocket();
         websocket.take_outgoing_bytes();
-        websocket.send(&Message::new(payload.clone(), false));
+        websocket.send(&payload, false, true);
         let frame = websocket.take_outgoing_bytes();
         assert_eq!(frame[1] & 0x80, 0x80);
         let (key, masked) = frame[2..].split_at(4);

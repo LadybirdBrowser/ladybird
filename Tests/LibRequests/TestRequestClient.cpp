@@ -250,3 +250,120 @@ TEST_CASE(a_buffered_request_finishes_once_its_body_is_read_while_its_pipe_stays
     event_loop.spin_until([&] { return finished; });
     EXPECT_EQ(received_body, "body"sv);
 }
+
+static NonnullRefPtr<Requests::WebSocket> open_websocket(Requests::RequestClient& client, Optional<HTTP::NetworkIsolationKey> const& network_isolation_key = {})
+{
+    auto url = URL::Parser::basic_parse("ws://example.com/"sv);
+    VERIFY(url.has_value());
+    auto websocket = client.websocket_connect(*url, network_isolation_key, "https://example.com"sv, {}, {}, HTTP::HeaderList::create(), 0, HTTP::Cookie::SameSiteContext {});
+    VERIFY(websocket);
+    websocket->set_ready_state(Requests::WebSocket::ReadyState::Open);
+    return websocket.release_nonnull();
+}
+
+TEST_CASE(a_websocket_that_closes_before_its_messages_are_written_does_not_close_cleanly)
+{
+    Core::EventLoop event_loop;
+
+    for (auto is_written : { false, true }) {
+        auto connected = connect_client(1);
+        auto request_server = MUST(connected.request_server.create_transport());
+        auto websocket = open_websocket(*connected.client);
+        Optional<bool> closed_cleanly;
+        websocket->on_close = [&](u16, ByteString, bool was_clean) { closed_cleanly = was_clean; };
+
+        auto message = "message"sv;
+        websocket->send(message);
+        auto send = [&](IPC::MessageBuffer message) { MUST(message.transfer_message(*request_server)); };
+        if (is_written)
+            send(MUST(Messages::RequestClient::WebsocketTransmitted::static_encode(websocket->id(), message.length(), 1)));
+        send(MUST(Messages::RequestClient::WebsocketClosed::static_encode(websocket->id(), 1000, ByteString {}, true)));
+
+        event_loop.spin_until([&] { return closed_cleanly.has_value(); });
+        EXPECT_EQ(*closed_cleanly, is_written);
+    }
+}
+
+TEST_CASE(a_websocket_that_handed_over_its_messages_closes_cleanly_only_once_all_of_them_are_written)
+{
+    Core::EventLoop event_loop;
+
+    auto message = MUST(ByteBuffer::create_zeroed(2 * MiB));
+    for (auto is_written : { false, true }) {
+        auto connected = connect_client(1);
+        auto request_server = MUST(connected.request_server.create_transport());
+        auto websocket = open_websocket(*connected.client);
+        Optional<bool> closed_cleanly;
+        websocket->on_close = [&](u16, ByteString, bool was_clean) { closed_cleanly = was_clean; };
+
+        // RequestServer takes three fragments of 256 KiB before the rest is handed over.
+        websocket->send(message, false);
+        connected.client->finish_websockets(MonotonicTime::now() + AK::Duration::from_seconds(60));
+        auto fragment_count = is_written ? 8 : 3;
+        auto send = [&](IPC::MessageBuffer message) { MUST(message.transfer_message(*request_server)); };
+        send(MUST(Messages::RequestClient::WebsocketTransmitted::static_encode(websocket->id(), fragment_count * 256 * KiB, fragment_count)));
+        send(MUST(Messages::RequestClient::WebsocketClosed::static_encode(websocket->id(), 1001, ByteString {}, true)));
+
+        event_loop.spin_until([&] { return closed_cleanly.has_value(); });
+        EXPECT_EQ(*closed_cleanly, is_written);
+    }
+}
+
+TEST_CASE(finishing_websockets_waits_no_longer_than_it_may_for_a_request_server_that_does_not_read)
+{
+    Core::EventLoop event_loop;
+
+    // Either a queue of any size, or more messages than the system holds for a connection whose other end doesn't read.
+    for (auto has_backlog : { false, true }) {
+        auto connected = connect_client(1);
+        auto large_message = MUST(ByteBuffer::create_zeroed(8 * MiB));
+        auto websocket = open_websocket(*connected.client);
+        websocket->send(large_message, false);
+        if (has_backlog) {
+            auto websocket_with_small_messages = open_websocket(*connected.client);
+            for (size_t i = 0; i < 12'000; ++i)
+                websocket_with_small_messages->send("message"sv);
+            open_websocket(*connected.client)->send(large_message, false);
+        }
+        EXPECT_EQ(Requests::RequestClient::count_with_unfinished_websockets(), 1u);
+
+        auto start = MonotonicTime::now();
+        auto time_limit = has_backlog ? AK::Duration::from_milliseconds(200) : AK::Duration::from_seconds(60);
+        connected.client->finish_websockets(start + time_limit);
+        auto elapsed = MonotonicTime::now() - start;
+        EXPECT_EQ(elapsed >= time_limit, has_backlog);
+        EXPECT(elapsed < AK::Duration::from_seconds(60));
+        EXPECT_EQ(Requests::RequestClient::count_with_unfinished_websockets(), 0u);
+    }
+}
+
+TEST_CASE(what_websockets_hand_over_arrives_although_their_client_is_gone_before_request_server_takes_it)
+{
+    Core::EventLoop event_loop;
+
+    // There's room for one of these for each frame site, and for two of them in all.
+    auto large_message = MUST(ByteBuffer::create_zeroed(25 * MiB));
+    auto request_server = [&] {
+        auto connected = connect_client(1);
+        // The transport reads on its own thread, which makes room for more than a pipe holds on Windows.
+        auto request_server = MUST(connected.request_server.create_transport());
+        for (auto frame_site : { "https://a.example"sv, "https://a.example"sv, "https://b.example"sv, "https://c.example"sv }) {
+            HTTP::NetworkIsolationKey key { .top_level_site = "https://a.example"_utf16, .frame_site = Utf16String::from_utf8(frame_site) };
+            open_websocket(*connected.client, key)->send(large_message, false);
+        }
+        connected.client->finish_websockets(MonotonicTime::now() + AK::Duration::from_seconds(60));
+        EXPECT_EQ(connected.client->ref_count(), 1u);
+        return request_server;
+    }();
+
+    size_t received_size = 0;
+    auto should_shutdown = IPC::Transport::ShouldShutdown::No;
+    while (should_shutdown == IPC::Transport::ShouldShutdown::No) {
+        request_server->wait_until_readable();
+        should_shutdown = request_server->read_as_many_messages_as_possible_without_blocking([&](auto&& message) {
+            received_size += message.bytes.bytes().size();
+        });
+    }
+    EXPECT(received_size >= 2 * large_message.size());
+    EXPECT(received_size < 3 * large_message.size());
+}

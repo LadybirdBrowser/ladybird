@@ -30,7 +30,7 @@ use crate::request::{
     FetchParameters, Request, RequestRef, RequestType, WebRequestDecision, addresses_to_connect_to,
     build_curl_resolve_list, can_pin_host_in_curl_resolve_list, port_or_default,
 };
-use crate::server::{HttpConnections, Server, Transfer};
+use crate::server::{HttpConnections, Server, Transfer, WebSocketSite};
 use crate::tls;
 use crate::websocket::{CookieContext, OpenParameters, WebSocket};
 use crate::websocket_web_request::{WebSocketWebRequest, WebSocketWebRequestStep};
@@ -55,6 +55,7 @@ pub fn post<Local: Endpoint, Peer: Endpoint>(
 /// A WebSocket that a client asked for, while what it takes to open it is still being gathered.
 pub struct PendingWebSocket {
     pub url: Url,
+    pub site: Option<WebSocketSite>,
     pub origin: Vec<u8>,
     pub protocols: Vec<Vec<u8>>,
     pub extensions: Vec<Vec<u8>>,
@@ -655,6 +656,7 @@ impl Client {
                     resolve_entry,
                     cookie_context: pending.cookie_context,
                     web_request: pending.web_request,
+                    site: pending.site,
                 },
             );
             client.websockets.borrow_mut().insert(websocket_id, websocket);
@@ -921,6 +923,12 @@ impl Client {
             HTTP_Cookie_IncludeCredentials::Yes => connections.with_credentials.clone(),
             HTTP_Cookie_IncludeCredentials::No => connections.without_credentials.clone(),
         }
+    }
+
+    pub fn only_top_level_site(&self) -> Option<Utf16String> {
+        let sites = self.bound_top_level_sites.borrow();
+        let mut sites = sites.keys();
+        sites.next().filter(|_| sites.next().is_none()).cloned()
     }
 
     pub fn bind_to_site(

@@ -1,0 +1,3 @@
+crossOriginIsolated: true
+shared worker, close() and self.close(): 3000000 bytes, close 1000
+service worker, terminated: 3000000 bytes, close 1001
