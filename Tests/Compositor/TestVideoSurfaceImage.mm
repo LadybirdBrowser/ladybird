@@ -11,11 +11,11 @@
 #include <Compositor/SkiaBackendContext.h>
 #include <Compositor/VideoFrameSkia.h>
 #include <LibCore/IOSurface.h>
+#include <LibCore/RustProcessState.h>
 #include <LibGfx/Bitmap.h>
 #include <LibGfx/Color.h>
 #include <LibGfx/MetalContext.h>
 #include <LibGfx/VideoSurfaceImage.h>
-#include <LibMediaCodecs/RustProcessState.h>
 #include <LibMediaCodecs/VideoFramePool.h>
 #include <LibMediaCodecs/VideoSurface.h>
 #include <LibTest/TestCase.h>
@@ -850,7 +850,7 @@ Compositor::VideoFrameView frame_with_alpha(Compositor::VideoFramePixelsView pix
     auto subsampling = in_surface ? Media::Subsampling::yuv420() : Media::Subsampling::yuv444();
 
     Compositor::VideoFrameView view {};
-    view.id = ladybird_media_process_next_video_frame_id();
+    view.id = ladybird_core_process_next_unique_id();
     view.width = TEST_WIDTH;
     view.height = TEST_HEIGHT;
     view.color_metadata = Media::color_metadata_to_ffi(color_metadata);

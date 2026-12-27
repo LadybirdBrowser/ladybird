@@ -3,12 +3,6 @@ add_executable(ScreenCaptureServer main.cpp)
 
 # The helper uses libmedia_rust's picture feed directly. Only the event loop and IPC need their C++ libraries.
 target_link_libraries(screencaptureserver_service INTERFACE LibCore LibIPC yuv)
-if (WIN32)
-    # As in CameraServer, the linker resolves even the unused codec symbols in libmedia_rust.
-    target_link_libraries(screencaptureserver_service INTERFACE LibMediaCodecs)
-    ladybird_delay_load(ScreenCaptureServer "$<TARGET_FILE_NAME:LibMediaCodecs>")
-endif()
-
 test_rust_crate(MANIFEST_PATH Rust/Cargo.toml CRATE_NAME screencaptureserver_service)
 add_rust_test_dependencies(screencaptureserver_service LibCore LibIPC)
 

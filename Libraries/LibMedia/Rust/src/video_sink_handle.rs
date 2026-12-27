@@ -4,11 +4,8 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+use libcore_rust::process::next_unique_id;
 use libipc_rust::wire::{Decode, Encode};
-
-unsafe extern "C" {
-    fn ladybird_media_process_next_video_sink_handle() -> u64;
-}
 
 // Opaque, process-unique reference to a registered video producer, resolved to a DisplayingVideoSink later.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Encode, Decode)]
@@ -25,8 +22,7 @@ impl VideoSinkHandle {
 }
 
 pub fn allocate_video_sink_handle() -> VideoSinkHandle {
-    // SAFETY: The counter is an atomic on the other side of the boundary.
-    VideoSinkHandle(unsafe { ladybird_media_process_next_video_sink_handle() })
+    VideoSinkHandle(next_unique_id())
 }
 
 #[cfg(test)]

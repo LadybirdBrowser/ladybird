@@ -23,6 +23,7 @@ set(SOURCES
     Resource.cpp
     ResourceImplementation.cpp
     ResourceImplementationFile.cpp
+    RustProcessState.cpp
     SharedVersion.cpp
     SocketAddress.cpp
     StandardPaths.cpp

@@ -30,12 +30,6 @@ import_rust_crate(MANIFEST_PATH Rust/Cargo.toml CRATE_NAME cameraserver_service 
 # The crate calls into the C++ event loop and transports through their C interfaces, and converts and scales the
 # camera's pixels with libyuv. It leaves out the codecs, which would load FFmpeg at startup.
 target_link_libraries(cameraserver_service INTERFACE LibCore LibIPC yuv)
-if (WIN32)
-    # The linker here also resolves what only unreached code names, and libmedia_rust names some symbols of the codecs.
-    # They load on their first call, so never.
-    target_link_libraries(cameraserver_service INTERFACE LibMediaCodecs)
-    ladybird_delay_load(CameraServer "$<TARGET_FILE_NAME:LibMediaCodecs>")
-endif()
 test_rust_crate(MANIFEST_PATH Rust/Cargo.toml CRATE_NAME cameraserver_service)
 add_rust_test_dependencies(cameraserver_service LibCore LibIPC)
 
