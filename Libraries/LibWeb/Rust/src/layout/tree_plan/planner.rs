@@ -2361,7 +2361,7 @@ impl<'a> Planner<'a> {
             return;
         }
         if display.is_contents() {
-            return self.plan_display_contents(element, content_visibility, may_change_counters);
+            return self.plan_display_contents(element, may_change_counters);
         }
         match layout_kind {
             // Only direct mask, clip-path and marker uses inherit this construction mode.
@@ -2869,7 +2869,7 @@ impl<'a> Planner<'a> {
         );
     }
 
-    fn plan_display_contents(&mut self, element: StyleNodeID, content_visibility: u8, may_change_counters: bool) {
+    fn plan_display_contents(&mut self, element: StyleNodeID, may_change_counters: bool) {
         if may_change_counters {
             self.events.push(PlanEvent::CounterWithoutBox);
         }
@@ -2881,7 +2881,6 @@ impl<'a> Planner<'a> {
         } else {
             engine.first_dom_child(shadow_root.unwrap_or(element))
         };
-        let content_visibility_hidden = content_visibility == crate::css::css_enums::content_visibility::HIDDEN;
         // The element's subtree loses whatever boxes it had before its children are built again.
         // NB: In a child list planned again, the boxes of its children are entries of the list, which the list keeps or
         //     drops.
@@ -2900,25 +2899,19 @@ impl<'a> Planner<'a> {
             OwnerCounters::Entered => unreachable!("only a job's walk starts below an element"),
         }
         let parent = self.current_parent();
-        if !content_visibility_hidden {
-            self.plan_pseudo_element(element, GENERATED_FOR_BEFORE, parent, ChildPosition::Append);
-            if let Some(shadow_root) = shadow_root {
-                self.plan_dom_children(shadow_root, first_child);
-                self.answer_marks_of_flattened_node(shadow_root);
-            } else if first_child.is_some() {
-                self.plan_dom_children(element, first_child);
-            }
+        // NB: content-visibility has no effect on an element without a principal box, so the children get their boxes
+        //     whatever its value.
+        self.plan_pseudo_element(element, GENERATED_FOR_BEFORE, parent, ChildPosition::Append);
+        if let Some(shadow_root) = shadow_root {
+            self.plan_dom_children(shadow_root, first_child);
+            self.answer_marks_of_flattened_node(shadow_root);
+        } else if first_child.is_some() {
+            self.plan_dom_children(element, first_child);
         }
         if has_assigned_nodes {
-            if content_visibility_hidden {
-                self.clear_assigned_slottables(assigned_nodes);
-            } else {
-                self.plan_assigned_slottables(assigned_nodes);
-            }
+            self.plan_assigned_slottables(assigned_nodes);
         }
-        if !content_visibility_hidden {
-            self.plan_pseudo_element(element, GENERATED_FOR_AFTER, parent, ChildPosition::Append);
-        }
+        self.plan_pseudo_element(element, GENERATED_FOR_AFTER, parent, ChildPosition::Append);
         if enters_counter_children {
             self.counters
                 .leave_children(self.arena, self.engine, self.arena.counters_sets());

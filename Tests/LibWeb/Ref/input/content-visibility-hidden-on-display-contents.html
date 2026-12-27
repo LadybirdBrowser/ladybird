@@ -1,0 +1,16 @@
+<!DOCTYPE html>
+<link rel="match" href="../expected/content-visibility-hidden-on-display-contents-ref.html" />
+<style>
+    .contents { display: contents; content-visibility: hidden; }
+    .contents::before { content: "before "; }
+    .contents::after { content: " after"; }
+    #host { display: block; }
+</style>
+<div class="contents">text <b>child</b></div>
+<div id="toggled" style="display: contents"><p>toggled</p></div>
+<div id="host"><p>slotted</p></div>
+<script>
+    host.attachShadow({ mode: "open" }).innerHTML = "<slot style='content-visibility: hidden'></slot>";
+    document.body.offsetWidth;
+    toggled.style.contentVisibility = "hidden";
+</script>
