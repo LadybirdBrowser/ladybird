@@ -24,11 +24,12 @@ use crate::layout::cell::{CellHeader, CellHeaderTail, Gc};
 use crate::layout::member::{Member, NullableMember};
 use crate::layout::object::Object;
 use crate::layout::property_lookup_cache::ObjectPropertyIteratorCacheData;
+use crate::layout::shape::MAX_TRANSITIONS_BEFORE_CONVERTING_TO_DICTIONARY;
 pub use crate::layout::shape::Shape;
 use crate::layout::value::Value;
 use crate::runtime::descriptor_array::{DescriptorArray, MAX_DESCRIPTOR_COUNT, PropertyMetadata};
 use crate::runtime::object::{CopyPropertiesWith, IntegrityLevel};
-use crate::runtime::property_attributes::PropertyAttributes;
+use crate::runtime::property_attributes::{DEFAULT_ATTRIBUTES, PropertyAttributes};
 use crate::runtime::property_key::{NonSymbolPropertyKey, PropertyKey};
 use crate::runtime::realm::Realm;
 use crate::runtime::special_property_cache::SpecialPropertyCache;
@@ -703,6 +704,69 @@ impl Shape {
     /// A new unique shape with no properties and no prototype.
     pub fn create(vm: &Vm, realm: Gc<Realm>) -> Gc<Shape> {
         vm.heap().allocate(|defer_gc| Self::new(defer_gc, realm))
+    }
+
+    /// Build the shape of an ordinary object given all its default data properties.
+    /// Distinct named properties initially go straight into consecutive slots. Starting
+    /// with the first duplicate or array index, return each property's slot or index.
+    pub(crate) fn create_for_default_properties(
+        vm: &Vm,
+        realm: Gc<Realm>,
+        keys: &[NonSymbolPropertyKey],
+    ) -> (Gc<Shape>, Vec<u32>) {
+        let mut offsets = Vec::new();
+        #[cfg_attr(
+            ladybird_gc_lints,
+            expect(
+                gc_container_on_stack,
+                reason = "only strings from NonSymbolPropertyKey are inserted"
+            )
+        )]
+        let mut properties = PropertyTable::default();
+        // NB: The number of distinct names can be much smaller than the number of input keys.
+        //     Bound the initial reservation and release surplus space after deduplication.
+        properties.reserve_exact(keys.len().min(64 * 1024));
+        for (position, key) in keys.iter().enumerate() {
+            let offset = if key.is_string() {
+                let offset = u32::try_from(properties.len()).expect("the property count fits in u32");
+                properties
+                    .entry(PropertyKey::from(key.clone()))
+                    .or_insert(PropertyMetadata {
+                        offset,
+                        attributes: DEFAULT_ATTRIBUTES,
+                    })
+                    .offset
+            } else {
+                key.as_number()
+            };
+            if offsets.is_empty() && key.is_string() && offset as usize == position {
+                continue;
+            }
+            offsets.push(offset);
+        }
+        let count = properties.len();
+
+        // NB: Repeated names and array indices can leave an object with few named
+        //     properties even when the input is large. Keep ordinary shapes for those.
+        if count <= MAX_TRANSITIONS_BEFORE_CONVERTING_TO_DICTIONARY as usize {
+            let mut shape = realm.new_object_shape();
+            for key in properties.keys() {
+                shape = shape.create_put_transition(vm, key, DEFAULT_ATTRIBUTES);
+            }
+            return (shape, offsets);
+        }
+
+        if count < properties.capacity() / 2 {
+            properties.shrink_to_fit();
+        }
+        let shape = Self::create(vm, realm);
+        shape.set_prototype_without_transition(vm, realm.object_prototype());
+        shape.become_dictionary_shape(vm);
+        shape.with_property_table(vm, |table| *table = properties);
+        shape
+            .property_count
+            .set(u32::try_from(count).expect("the property count fits in u32"));
+        (shape, offsets)
     }
 
     fn as_gc(&self) -> Gc<Shape> {

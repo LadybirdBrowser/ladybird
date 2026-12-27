@@ -355,6 +355,29 @@ test("large objects with consecutive, shuffled and repeated indices", () => {
     expect(object[512]).toBe(512);
 });
 
+test("large objects with the same keys remain independent", () => {
+    const names = Array.from({ length: 513 }, (_, i) => '"name' + i + '":' + i);
+    const text = "{" + names.join(",") + ',"\\u006eame1":false,"é":3,"☃":4}';
+    const [first, second] = JSON.parse("[" + text + "," + text + "]");
+    expect(first.name1).toBeFalse();
+    expect(first.name512).toBe(512);
+    expect(Object.keys(first)).toHaveLength(515);
+    delete first.name1;
+    first.name1 = "new";
+    Object.defineProperty(first, "é", { value: 5, enumerable: false });
+    expect(Object.keys(first).at(-1)).toBe("name1");
+    expect(Object.keys(second)[1]).toBe("name1");
+    expect(Object.keys(second).slice(-2)).toEqual(["é", "☃"]);
+    expect(second.name1).toBeFalse();
+    expect(second.é).toBe(3);
+});
+
+test("many occurrences of a few property names", () => {
+    const object = JSON.parse("{" + '"name":false,"x":1,'.repeat(512) + '"name":true}');
+    expect(object).toEqual({ name: true, x: 1 });
+    expect(Object.keys(object)).toEqual(["name", "x"]);
+});
+
 test("long significands and decimal exponents are rounded once", () => {
     const literals = [
         "-0.0e+15",
