@@ -1385,15 +1385,17 @@ impl GridTrackOffsets {
     }
 }
 
+// OPTIMIZATION: The lines and tracks are borrowed. A grid of many rows can have a subgrid in each of them, and a copy
+//               for each would take time that grows with the square of the number of rows.
 #[derive(Clone)]
 struct ParentGridData<'pass> {
     placement_of_this_container: Option<GridItemPlacement>,
-    column_lines: Vec<Vec<LineName>>,
-    row_lines: Vec<Vec<LineName>>,
-    columns: Vec<Track<'pass>>,
-    rows: Vec<Track<'pass>>,
-    column_gaps: Vec<Track<'pass>>,
-    row_gaps: Vec<Track<'pass>>,
+    column_lines: &'pass [Vec<LineName>],
+    row_lines: &'pass [Vec<LineName>],
+    columns: &'pass [Track<'pass>],
+    rows: &'pass [Track<'pass>],
+    column_gaps: &'pass [Track<'pass>],
+    row_gaps: &'pass [Track<'pass>],
     column_tracks_are_reversed: bool,
     row_tracks_are_reversed: bool,
     /// The size of the parent grid's own gutters, which a subgrid with a normal gap has too.
@@ -1404,24 +1406,23 @@ struct ParentGridData<'pass> {
     row_track_gutter_size: CssPixels,
     /// The frame the parent grid lays out in, which its axes and sides are relative to.
     frame: geometry::Frame,
-    /// The baselines shared in the parent grid's rows, by the index of each row.
+    /// The baselines shared in the rows of the parent grid that this container spans, from the first of them.
     row_baselines: SharedRowBaselines,
 }
 
 impl<'pass> ParentGridData<'pass> {
-    fn for_child_container(parent: &GridFormattingContext<'pass>, child_container: Node) -> Self {
+    fn for_child_container(parent: &'pass GridFormattingContext<'_>, child_container: Node) -> Self {
+        let placement = parent
+            .index_of_item(child_container)
+            .map(|index| parent.items[index].placement());
         Self {
-            placement_of_this_container: parent
-                .items
-                .iter()
-                .find(|item| item.box_ == child_container)
-                .map(|item| item.placement()),
-            column_lines: parent.column_lines.clone(),
-            row_lines: parent.row_lines.clone(),
-            columns: parent.columns.clone(),
-            rows: parent.rows.clone(),
-            column_gaps: parent.column_gaps.clone(),
-            row_gaps: parent.row_gaps.clone(),
+            placement_of_this_container: placement,
+            column_lines: &parent.column_lines,
+            row_lines: &parent.row_lines,
+            columns: &parent.columns,
+            rows: &parent.rows,
+            column_gaps: &parent.column_gaps,
+            row_gaps: &parent.row_gaps,
             column_tracks_are_reversed: parent.tracks_are_reversed(Axis::Column),
             row_tracks_are_reversed: parent.tracks_are_reversed(Axis::Row),
             column_gutter_size: parent.gutter_size(Axis::Column),
@@ -1429,7 +1430,9 @@ impl<'pass> ParentGridData<'pass> {
             column_track_gutter_size: parent.track_gutter_size(Axis::Column),
             row_track_gutter_size: parent.track_gutter_size(Axis::Row),
             frame: parent.run.pass.frame,
-            row_baselines: parent.row_baselines_shared_with_subgrids(),
+            row_baselines: placement
+                .map(|placement| parent.row_baselines_shared_with_subgrid_at(placement))
+                .unwrap_or_default(),
         }
     }
 }
@@ -1615,7 +1618,7 @@ impl<'pass> GridFormattingContext<'pass> {
 
     /// What `child`, an item of this grid laid out in a grid formatting context of its own, takes from this grid as
     /// its parent grid, where it declares a subgrid axis.
-    pub(crate) fn subgrid_parent_of(&self, child: Node) -> Option<SubgridParent<'pass>> {
+    pub(crate) fn subgrid_parent_of(&self, child: Node) -> Option<SubgridParent<'_>> {
         (grid_template_declares_a_subgrid_axis(&self.run.pass, child) && self.can_be_subgrid(child)).then(|| {
             SubgridParent {
                 grid: ParentGridData::for_child_container(self, child),
@@ -2024,7 +2027,7 @@ impl<'pass> GridFormattingContext<'pass> {
             let end = start + parent_item.span(parent_axis) as i32;
             project_area_lines(
                 lines,
-                parent_axis.select(&parent.column_lines, &parent.row_lines),
+                parent_axis.select(parent.column_lines, parent.row_lines),
                 start,
                 end,
                 self.subgrid_axis_runs_against_parent(axis),
@@ -7238,9 +7241,7 @@ impl<'pass> GridFormattingContext<'pass> {
     //        items only take their rows when they're placed, after the parent grid sized them, so the parent grid
     //        doesn't shim them, and they don't take its baselines either.
     fn row_baseline_of_parent_grid(&self, set: formatting_context::BaselineSet, track: usize) -> Option<CssPixels> {
-        let (Some(parent), Some(placement)) = (self.parent_grid(), self.parent_grid_placement()) else {
-            return None;
-        };
+        let parent = self.parent_grid()?;
         if self.lanes.is_some()
             || !self.container_is_subgridded(Axis::Row)
             || self.axis_along_parent_axis(Axis::Row) != Axis::Row
@@ -7249,24 +7250,26 @@ impl<'pass> GridFormattingContext<'pass> {
         {
             return None;
         }
-        let parent_track = usize::try_from(placement.row).ok()? + track;
-        parent.row_baselines.get(set, parent_track)
+        parent.row_baselines.get(set, track)
     }
 
-    /// The baselines this grid's subgrids share in its rows: those this grid shared when it sized them, and where this
-    /// grid is itself a subgrid in its rows, those that the grids above it share, as it never sizes those rows.
-    fn row_baselines_shared_with_subgrids(&self) -> SharedRowBaselines {
-        let mut shared = self.row_baselines_for_subgrids.borrow().clone();
-        for (set, baselines) in [
-            (formatting_context::BaselineSet::First, &mut shared.first),
-            (formatting_context::BaselineSet::Last, &mut shared.last),
-        ] {
-            baselines.resize(baselines.len().max(self.rows.len()), None);
-            for (track, baseline) in baselines.iter_mut().enumerate() {
-                *baseline = (*baseline).max(self.row_baseline_of_parent_grid(set, track));
-            }
+    /// The baselines a subgrid at `placement` shares in each of the rows it spans: those this grid shared when it
+    /// sized them, and where this grid is itself a subgrid in its rows, those that the grids above it share, as it
+    /// never sizes those rows.
+    fn row_baselines_shared_with_subgrid_at(&self, placement: GridItemPlacement) -> SharedRowBaselines {
+        let Ok(first_row) = usize::try_from(placement.row) else {
+            return SharedRowBaselines::default();
+        };
+        let shared = self.row_baselines_for_subgrids.borrow();
+        let baselines = |set| {
+            (first_row..first_row + placement.row_span)
+                .map(|track| shared.get(set, track).max(self.row_baseline_of_parent_grid(set, track)))
+                .collect()
+        };
+        SharedRowBaselines {
+            first: baselines(formatting_context::BaselineSet::First),
+            last: baselines(formatting_context::BaselineSet::Last),
         }
-        shared
     }
 
     /// The shared baselines of the baseline set `item` aligns by in its row.
