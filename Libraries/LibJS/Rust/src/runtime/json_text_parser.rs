@@ -896,9 +896,13 @@ impl<'a, 'vm, C: CodeUnit> Parser<'a, 'vm, C> {
             if next != Some(0x22) {
                 return json_malformed(self.vm);
             }
-            let key = match self.scan_string()? {
-                StringToken::Unescaped(units) => self.tables.keys.key(units),
-                StringToken::Escaped => self.tables.keys.key(&self.decoded),
+            let key = if let Some(key) = self.try_parse_index_key() {
+                key
+            } else {
+                match self.scan_string()? {
+                    StringToken::Unescaped(units) => self.tables.keys.key(units),
+                    StringToken::Escaped => self.tables.keys.key(&self.decoded),
+                }
             };
             if self.peek_after_whitespace() != Some(0x3A) {
                 return json_malformed(self.vm);
@@ -939,17 +943,70 @@ impl<'a, 'vm, C: CodeUnit> Parser<'a, 'vm, C> {
             }
             prediction.create_object(self.vm, shape, &self.values.borrow()[first_value..])
         } else {
-            // Very large objects take the generic path and are never predicted.
-            let object = Object::create(self.vm, self.realm, Some(self.realm.object_prototype()));
-            for (index, key) in keys.iter().enumerate() {
-                let value = self.values.borrow()[first_value + index];
-                object.define_direct_property(self.vm, key, value, DEFAULT_ATTRIBUTES);
-            }
-            object
+            self.create_large_object(keys, &self.values.borrow()[first_value..])
         };
         self.tables.property_keys.truncate(first_key);
         self.values.borrow_mut().truncate(first_value);
         Ok(Value::from_object(object))
+    }
+
+    #[inline(never)]
+    fn create_large_object(&self, keys: &[NonSymbolPropertyKey], values: &[Value]) -> Gc<Object> {
+        // OPTIMIZATION: JSON.stringify emits indices before named properties, in ascending order.
+        //               A consecutive run starting at zero can be installed in one copy.
+        let mut prefix = 0;
+        while let Some(key) = keys.get(prefix)
+            && key.is_number()
+            && key.as_number() as usize == prefix
+        {
+            prefix += 1;
+        }
+        // NB: The first mismatch needs to be a forward jump for a permutation to be possible.
+        if let Some(key) = keys.get(prefix)
+            && key.is_number()
+            && (prefix + 1..keys.len()).contains(&(key.as_number() as usize))
+            && keys.last().is_some_and(|key| key.is_number())
+            && let Some(object) = self.try_create_dense_object(keys, values)
+        {
+            return object;
+        }
+        let object = if prefix != 0 {
+            let object = Object::create_with_premade_shape_for_indexed_elements(self.vm, self.realm.new_object_shape());
+            object.set_packed_indexed_property_elements(&values[..prefix]);
+            object
+        } else {
+            Object::create(self.vm, self.realm, Some(self.realm.object_prototype()))
+        };
+        for (key, &value) in keys[prefix..].iter().zip(&values[prefix..]) {
+            if key.is_number() {
+                object.indexed_put(key.as_number(), value, DEFAULT_ATTRIBUTES);
+            } else {
+                object.define_direct_property(self.vm, key, value, DEFAULT_ATTRIBUTES);
+            }
+        }
+        object
+    }
+
+    /// Try a permutation of all indices from zero through the last property. Only use
+    /// packed storage if the indices are unique and in range, which also rules out holes.
+    #[inline(never)]
+    fn try_create_dense_object(&self, keys: &[NonSymbolPropertyKey], values: &[Value]) -> Option<Gc<Object>> {
+        // NB: A position in the input fits in u32. Use the number of properties to bound
+        //     the scratch space, so even an index near u32::MAX cannot grow it.
+        let mut positions = vec![u32::MAX; keys.len()];
+        for (index, key) in keys.iter().enumerate() {
+            if !key.is_number() {
+                return None;
+            }
+            let slot = positions.get_mut(key.as_number() as usize)?;
+            if *slot != u32::MAX {
+                return None;
+            }
+            *slot = index as u32;
+        }
+        let object = Object::create_with_premade_shape_for_indexed_elements(self.vm, self.realm.new_object_shape());
+        object.set_indexed_property_elements_from(positions.iter().map(|&position| values[position as usize]));
+        Some(object)
     }
 
     #[inline(never)]
@@ -994,6 +1051,36 @@ impl<'a, 'vm, C: CodeUnit> Parser<'a, 'vm, C> {
             self.values.borrow_mut().truncate(first_value);
         }
         Ok(Value::from_object(array))
+    }
+
+    /// Read a canonical decimal array index and its closing quote in one pass. Otherwise
+    /// leave the cursor on the opening quote, including for names with escape sequences.
+    #[inline(always)]
+    fn try_parse_index_key(&mut self) -> Option<NonSymbolPropertyKey> {
+        let start = self.position + 1;
+        let (&first, rest) = self.units[start..].split_first()?;
+        let first = first.into().wrapping_sub(0x30);
+        if first > 9 {
+            return None;
+        }
+        // NB: At most ten decimal digits and the closing quote can match.
+        //     Even an extra digit before a mismatch fits in u64.
+        let mut index = u64::from(first);
+        for (offset, &unit) in rest.iter().take(10).enumerate() {
+            if unit.into() == 0x22 {
+                if index >= u64::from(u32::MAX) {
+                    return None;
+                }
+                self.position = start + offset + 2;
+                return Some(NonSymbolPropertyKey::from(index as u32));
+            }
+            let digit = unit.into().wrapping_sub(0x30);
+            if digit > 9 || first == 0 {
+                return None;
+            }
+            index = index * 10 + u64::from(digit);
+        }
+        None
     }
 
     /// Scan once up to the closing quote or the first escape. Only the latter needs a buffer.
