@@ -1,0 +1,13 @@
+scroller: true
+scroller with tabindex: true
+inert scroller: false
+inert scroller with tabindex: false
+invisible scroller with tabindex: false
+hidden scroller with tabindex: false
+scroller with tabindex in a hidden element: false
+scroller with tabindex and display: contents: true
+disabled button: false
+disabled textarea: false
+hidden input: false
+input of type hidden: false
+input that is shown: true
