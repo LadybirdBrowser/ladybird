@@ -400,6 +400,10 @@ impl CallSite<'_> {
             self.forwarded_argument_count.set(argument_count);
             return;
         };
+        // OPTIMIZATION: No later call changes what the JIT makes of a site that is polymorphic already.
+        if self.flags.get() & call_feedback_flags::FORWARDED_POLYMORPHIC != 0 {
+            return;
+        }
         let flag = if self.forwarding.get() != forwarding as u8 || self.forwarded_argument_count.get() != argument_count
         {
             call_feedback_flags::FORWARDED_POLYMORPHIC
