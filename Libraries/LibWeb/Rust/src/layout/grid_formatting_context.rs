@@ -1274,7 +1274,7 @@ pub(crate) struct GridFormattingContext<'pass> {
     lanes: Option<GridLanes>,
     maximum_inline_size_resolved_by_caller: Option<CssPixels>,
     item_runs_offered_to_row_measurements: Option<RowMeasurementsAhead>,
-    next_item_lookup_start: Cell<usize>,
+    last_found_item_index: Cell<usize>,
     items_to_fork: OnceCell<Vec<usize>>,
     /// The content inline sizes of the row-only subgrids among the items, measured with this grid as their parent
     /// grid. They are kept across the runs of this grid, keyed by what they depend on from it.
@@ -1562,7 +1562,7 @@ impl<'pass> GridFormattingContext<'pass> {
             ),
             maximum_inline_size_resolved_by_caller: None,
             item_runs_offered_to_row_measurements: None,
-            next_item_lookup_start: Cell::new(0),
+            last_found_item_index: Cell::new(0),
             items_to_fork: OnceCell::new(),
             row_only_subgrid_content_inline_sizes: std::cell::RefCell::new(Vec::new()),
             collected_items: Vec::new(),
@@ -6514,11 +6514,12 @@ impl<'pass> GridFormattingContext<'pass> {
 
     fn index_of_item(&self, node: Node) -> Option<usize> {
         let item_count = self.items.len();
-        let start = self.next_item_lookup_start.get().min(item_count);
+        let start = self.last_found_item_index.get().min(item_count);
+        // OPTIMIZATION: Items are mostly asked for in order, and each of them a few times in a row.
         let index = (start..item_count)
             .chain(0..start)
             .find(|&index| self.items[index].box_ == node)?;
-        self.next_item_lookup_start.set(index + 1);
+        self.last_found_item_index.set(index);
         Some(index)
     }
 
