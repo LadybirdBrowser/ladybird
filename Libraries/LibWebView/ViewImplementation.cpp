@@ -5989,7 +5989,7 @@ Optional<ViewImplementation::NavigationToRetry> ViewImplementation::navigation_t
     auto navigation = traversable().uncommitted_navigation();
     if (!navigation)
         navigation = traversable().navigation_being_finalized();
-    if (!navigation)
+    if (!navigation || !navigation->retry.has_value())
         return {};
     auto show_pending_url = m_browser_ui_load.has_value() && m_browser_ui_load->navigation_id == navigation->navigation_id ? m_browser_ui_load->show_pending_url : ShowPendingURL::No;
     return NavigationToRetry { navigation->current_url(), navigation->retry, navigation->started_in_browser_ui, show_pending_url };
