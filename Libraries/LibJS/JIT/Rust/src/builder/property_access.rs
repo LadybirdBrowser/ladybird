@@ -894,10 +894,17 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
             Holder::Receiver => object,
             Holder::ReceiverValue { .. } => unreachable!("values on receivers are no accessors"),
         };
-        let address = self.cell_address(holder);
         if self.calls_known_accessor(entries) {
             let function = first.accessor_function.expect("the entries call a function").function;
             self.embed(function);
+            // NB: While the watchpoint set is valid, the accessor of the
+            //     prototype keeps the function, which needs no check.
+            if let Some(watchpoint) = first.prototype_property_watchpoint {
+                self.embed(watchpoint);
+                self.assume(Dependency::WatchpointSetValid(watchpoint));
+                return None;
+            }
+            let address = self.cell_address(holder);
             self.emit_checked(
                 Op::CheckAccessorFunction { offset, part, function },
                 &[holder, address],
@@ -905,6 +912,7 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
             );
             return None;
         }
+        let address = self.cell_address(holder);
         Some(self.emit_checked(
             Op::LoadAccessorFunction { offset, part },
             &[holder, address],

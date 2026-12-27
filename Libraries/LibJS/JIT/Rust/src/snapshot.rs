@@ -964,10 +964,10 @@ pub struct PropertyCacheEntrySnapshot {
     /// for it.
     pub prototype_property_direct_call: OptionalRow<DirectCallTarget>,
     /// The `WatchpointSet` cell that stays valid while `prototype` keeps
-    /// `prototype_property` in the property and its shape (see
-    /// `Shape::watch_slot_for_replacements()` in the runtime), if there is
-    /// one: code that depends on it takes the property as a constant
-    /// without checking it.
+    /// `prototype_property`, or an accessor with `accessor_function`, in the
+    /// property and its shape (see `Shape::watch_slot_for_replacements()` in
+    /// the runtime), if there is one: code that depends on it takes the
+    /// property or the function as a constant without checking it.
     pub prototype_property_watchpoint: Option<CellId>,
     /// The function of the accessor the access calls: for `GetPropertyInPrototypeChain` entries, the getter of the
     /// accessor `prototype` held in the property when the snapshot was

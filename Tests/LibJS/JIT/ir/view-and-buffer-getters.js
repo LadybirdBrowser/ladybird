@@ -1,6 +1,6 @@
 // The byteLength and byteOffset getters of typed arrays and DataViews, the buffer getter of DataViews and the
-// byteLength getter of ArrayBuffers are called through their runtime helpers, after the checks of the receiver's shape
-// and of the getter. They are lookups, which exit where the helpers decline.
+// byteLength getter of ArrayBuffers are called through their runtime helpers, after the check of the receiver's shape.
+// They are lookups, which exit where the helpers decline.
 
 function sizes(array, view, buffer) {
     return array.byteLength + array.byteOffset + view.byteLength + view.byteOffset + buffer.byteLength;
@@ -14,7 +14,7 @@ if (sizes(new Int16Array(new ArrayBuffer(16), 2), new DataView(new ArrayBuffer(8
 
 // CHECK-FUNCTION: sizes
 // CHECK-PASS: graph building
-// CHECK: CheckAccessorFunction
+// CHECK-COUNT-0: CheckAccessorFunction
 // CHECK: [[LENGTH:v[0-9]+]] = CallIntrinsic TypedArrayPrototypeByteLength ({{v[0-9]+}})
 // CHECK-NEXT: BranchTaggedEquals ([[LENGTH]], #empty) -> [[COLD:b[0-9]+]], {{b[0-9]+}}
 // CHECK: [[COLD]] <- {{b[0-9]+}} cold:

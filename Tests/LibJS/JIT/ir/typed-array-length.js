@@ -28,16 +28,16 @@ if (polymorphicLengthOf(new Float64Array(2)) !== 2) throw new Error("wrong lengt
 
 // CHECK-FUNCTION: lengthOf
 // CHECK-PASS: frame initialization
-// CHECK: CheckAccessorFunction
-// CHECK-NEXT: CheckTypedArray
+// CHECK-COUNT-0: CheckAccessorFunction
+// CHECK: CheckTypedArray
 // CHECK-NEXT: LoadTypedArrayLength
 // CHECK-NEXT: BranchInt32GreaterThan
 
 // CHECK-FUNCTION: polymorphicLengthOf
 // CHECK-PASS: frame initialization
 // CHECK-NOT: ProbePropertyCache
-// CHECK: CheckAccessorFunction
-// CHECK-NEXT: CheckTypedArray
+// CHECK-COUNT-0: CheckAccessorFunction
+// CHECK: CheckTypedArray
 // CHECK-NEXT: LoadTypedArrayLength
 
 // The rare cases of the length (an empty, detached or out-of-bounds typed array) exit instead of running the slow
@@ -64,6 +64,6 @@ if (countEqual(new Uint8Array(0), right) !== 0) throw new Error("wrong count of 
 // CHECK-NEXT: Exit SlowPath
 // CHECK-NOT: CallSlowPath GetLength
 // CHECK-PASS: loop invariant code motion
-// CHECK: CheckAccessorFunction
+// CHECK: LoadTypedArrayLength
 // CHECK: loop:
-// CHECK-NOT: CheckAccessorFunction
+// CHECK-NOT: LoadTypedArrayLength
