@@ -110,6 +110,7 @@ struct BidiFragmentPlacement {
 
 #[derive(Clone, PartialEq)]
 pub(crate) struct LineBoxData {
+    pub(crate) original_available_inline_size: AvailableSize,
     pub(crate) start: super::fragmentation::LinePosition,
     pub(crate) fragments: Vec<line_box_fragment::LineBoxFragmentData>,
     pub(crate) static_position_markers: Vec<StaticPositionMarker>,
@@ -184,6 +185,7 @@ impl LineBoxData {
 
     pub(crate) fn new(direction: u8, writing_mode: u8, start: super::fragmentation::LinePosition) -> Self {
         Self {
+            original_available_inline_size: Default::default(),
             start,
             fragments: Vec::new(),
             static_position_markers: Vec::new(),

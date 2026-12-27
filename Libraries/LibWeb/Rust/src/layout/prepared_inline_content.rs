@@ -11,13 +11,44 @@ use libgfx_rust::font::FontHandle;
 use libgfx_rust::text_layout::{ShapingLanguage, SharedShape};
 use std::sync::Arc;
 
-/// Only text with plain inline boxes needs these metrics.
+/// Lines at the widths for which every item makes the same fit decision.
+/// A weak reference lets the last fragment using them free their contents.
+pub(super) struct KeptLines {
+    pub(super) widths: std::ops::Range<CssPixels>,
+    pub(super) marker: Option<block_formatting_context::OutsideMarkerLine>,
+    pub(super) baselines: formatting_context::DerivedBaselines,
+    pub(super) content: std::sync::Weak<inline_content::InlineContent>,
+}
+
+/// Only text with plain inline boxes needs these metrics and retained lines.
 pub(super) struct PreparedLineLayout {
     /// The widest unbreakable word, which can span several text nodes.
     pub(super) minimum_width: Option<CssPixels>,
     /// The block's metrics followed by any differing inline subtrees,
     /// ordered by node index for lookup after line breaking.
     pub(super) metrics: Option<Box<[InlineTextMetrics]>>,
+    pub(super) kept_lines: std::sync::Mutex<Option<KeptLines>>,
+}
+
+impl PreparedLineLayout {
+    pub(super) fn lines_at(
+        &self,
+        available: CssPixels,
+        marker: Option<block_formatting_context::OutsideMarkerLine>,
+    ) -> Option<(Arc<inline_content::InlineContent>, formatting_context::DerivedBaselines)> {
+        let lines = self.kept_lines();
+        let kept = lines.as_ref()?;
+        if kept.marker != marker || !kept.widths.contains(&available) {
+            return None;
+        }
+        Some((kept.content.upgrade()?, kept.baselines))
+    }
+
+    pub(super) fn kept_lines(&self) -> std::sync::MutexGuard<'_, Option<KeptLines>> {
+        self.kept_lines
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
 }
 
 pub(crate) struct PreparedInlineContent {

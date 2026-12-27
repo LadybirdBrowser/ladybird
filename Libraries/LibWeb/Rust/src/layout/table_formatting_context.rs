@@ -1504,7 +1504,7 @@ impl<'pass> TableFormattingContext<'pass> {
         formatting_context::place_child(
             &self.run,
             node,
-            formatting_context::PlacedChild::laid_out_here(participant_box.cells.get(), None, &self.run)
+            formatting_context::PlacedChild::laid_out_here(participant_box.cells.get(), Default::default(), &self.run)
                 .with_fragment_facts(fragment_facts),
             content_offset,
             None,

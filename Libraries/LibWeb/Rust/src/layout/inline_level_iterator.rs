@@ -1836,6 +1836,7 @@ impl<'pass> InlineContentPreparer<'pass> {
             prepared.line_layout = Some(Box::new(prepared_inline_content::PreparedLineLayout {
                 minimum_width,
                 metrics,
+                kept_lines: Default::default(),
             }));
         }
         pass.return_inline_content_preparation_buffers(preparer.buffers);

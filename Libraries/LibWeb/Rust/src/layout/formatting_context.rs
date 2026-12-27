@@ -450,7 +450,7 @@ impl PlacedChild {
     /// anything about it.
     pub(crate) fn laid_out_here(
         cells: used_values::RootInputCells,
-        lines: Option<used_values::LineData>,
+        mut lines: used_values::LineDataState,
         run: &FormattingContextRun,
     ) -> Self {
         let pass = &run.pass;
@@ -460,16 +460,7 @@ impl PlacedChild {
             line_data: run
                 .fragments
                 .is_some()
-                .then(|| {
-                    lines.map(|lines| {
-                        std::sync::Arc::new(inline_content::InlineContent::finish(
-                            lines,
-                            pass.arena(),
-                            cells.content_inline_size,
-                            pass.frame.writing_mode(),
-                        ))
-                    })
-                })
+                .then(|| lines.finish(pass.arena(), cells.content_inline_size, pass.frame.writing_mode()))
                 .flatten(),
         })
     }

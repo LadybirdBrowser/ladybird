@@ -5,7 +5,7 @@
  */
 
 use super::CssPixels;
-use super::geometry::{AvailableSize, Side};
+use super::geometry::Side;
 use super::layout_node_arena::LayoutNodeArena;
 use super::node_data::NodeSlotId;
 use super::{formatting_context, inline_formatting_context, used_values};
@@ -267,7 +267,6 @@ pub struct LineRecord {
     pub block_level_box_block_end_margin: CssPixels,
     pub direction: u8,
     pub writing_mode: u8,
-    pub original_available_inline_size: AvailableSize,
     pub has_break: bool,
     pub has_forced_break: bool,
     pub forced_break: Option<ForcedBreakPosition>,
