@@ -132,6 +132,8 @@ struct Sublayer {
     shown_rect: Option<IntRect>,
     shown_color: Option<Color>,
     shown_as_opaque: Option<bool>,
+    /// The part of its surface that a tile was last shown with. Other tiles can show other parts of the surface.
+    shown_rect_in_surface: Option<IntRect>,
     shown_backdrop: Option<Backdrop>,
     shown_at_device_pixel_ratio: f64,
 }
@@ -391,6 +393,7 @@ impl NativeSublayers for Natives {
             shown_rect: None,
             shown_color: None,
             shown_as_opaque: None,
+            shown_rect_in_surface: None,
             shown_backdrop: None,
             shown_at_device_pixel_ratio: 0.0,
         })
@@ -595,6 +598,7 @@ impl Natives {
         }
         if let ShownContent::Surface(shown) = &native.content
             && Rc::ptr_eq(shown.surface(), surface.surface())
+            && native.shown_rect_in_surface == Some(rect_in_surface)
         {
             return;
         }
@@ -603,6 +607,7 @@ impl Natives {
         };
         surface.surface().did_hand_to_window_server();
         tile_layer.set_contents_rect(unit_rect_of_surface_part(rect_in_surface, surface.surface().size()));
+        native.shown_rect_in_surface = Some(rect_in_surface);
         let holds_extended_range = surface.surface().pixel_range() == PixelRange::Extended;
         tile_layer.let_show_high_dynamic_range(holds_extended_range);
         tile_layer.let_window_server_tone_map_contents(!holds_extended_range);
@@ -998,29 +1003,42 @@ mod tests {
         }
     }
 
-    #[test]
-    fn a_new_tile_shows_the_part_of_its_surface_from_the_top() {
-        let remote_layer = CoreAnimationRemoteLayer::create().expect("a remote layer");
-        let surface = presentable_surface_with_rows(4, &[RED, RED, BLUE, BLUE]);
-        let size = IntSize { width: 4, height: 2 };
-        let tile = FrameSublayer {
-            identity: 1,
-            group_index: None,
-            content: SublayerContent::Tile {
-                surface: surface.lease(),
-                rect: rect_of_size(size),
-                rect_in_surface: rect_of_size(size),
-                every_pixel_is_opaque: true,
-            },
-        };
-        assert!(remote_layer.show_frame(Frame {
+    fn frame_with_tile(surface: &Rc<PresentableSurface>, size: IntSize, rect_in_surface: IntRect) -> Frame {
+        Frame {
             store: None,
             shows_no_store: true,
             painted_size: size,
             device_pixel_ratio: 1.0,
             fit_within: None,
-            sublayers: vec![tile],
-        }));
+            sublayers: vec![FrameSublayer {
+                identity: 1,
+                group_index: None,
+                content: SublayerContent::Tile {
+                    surface: surface.lease(),
+                    rect: rect_of_size(size),
+                    rect_in_surface,
+                    every_pixel_is_opaque: true,
+                },
+            }],
+        }
+    }
+
+    #[test]
+    fn a_new_tile_shows_the_part_of_its_surface_from_the_top() {
+        let remote_layer = CoreAnimationRemoteLayer::create().expect("a remote layer");
+        let surface = presentable_surface_with_rows(4, &[RED, RED, BLUE, BLUE]);
+        let size = IntSize { width: 4, height: 2 };
+        assert!(remote_layer.show_frame(frame_with_tile(&surface, size, rect_of_size(size))));
         assert_eq!(rendered_pixels(&remote_layer, size), vec![RED; 8]);
+    }
+
+    #[test]
+    fn a_tile_that_moved_within_its_surface_shows_the_part_it_moved_to() {
+        let remote_layer = CoreAnimationRemoteLayer::create().expect("a remote layer");
+        let surface = presentable_surface_with_rows(4, &[RED, RED, BLUE, BLUE]);
+        let size = IntSize { width: 4, height: 2 };
+        assert!(remote_layer.show_frame(frame_with_tile(&surface, size, rect_of_size(size))));
+        assert!(remote_layer.show_frame(frame_with_tile(&surface, size, IntRect::new(0, 2, 4, 2))));
+        assert_eq!(rendered_pixels(&remote_layer, size), vec![BLUE; 8]);
     }
 }

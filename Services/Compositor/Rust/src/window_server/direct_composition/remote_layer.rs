@@ -9,6 +9,7 @@
 
 use super::Shared;
 use super::child_windows::{create_child_window, destroy_child_window};
+use super::surface::CompositionTexture;
 use super::swap_chain::CompositionSwapChain;
 use crate::presenting::{rect_of_size, size_of};
 use crate::surfaces::presentable_surface::{PresentableSurface, PresentableSurfaceLease};
@@ -27,8 +28,8 @@ use windows::Win32::Graphics::DirectComposition::{
     DCOMPOSITION_BITMAP_INTERPOLATION_MODE, DCOMPOSITION_BITMAP_INTERPOLATION_MODE_LINEAR,
     DCOMPOSITION_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR, DCOMPOSITION_BORDER_MODE_HARD,
     DCOMPOSITION_BORDER_MODE_SOFT, DCOMPOSITION_OPACITY_MODE_LAYER, DCOMPOSITION_OPACITY_MODE_MULTIPLY,
-    IDCompositionClip, IDCompositionRectangleClip, IDCompositionTarget, IDCompositionTexture, IDCompositionVisual,
-    IDCompositionVisual2, IDCompositionVisual3,
+    IDCompositionClip, IDCompositionRectangleClip, IDCompositionTarget, IDCompositionVisual, IDCompositionVisual2,
+    IDCompositionVisual3,
 };
 use windows::Win32::Graphics::Dxgi::Common::{DXGI_ALPHA_MODE, DXGI_ALPHA_MODE_IGNORE, DXGI_ALPHA_MODE_PREMULTIPLIED};
 use windows::Win32::UI::HiDpi::{DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetThreadDpiAwarenessContext};
@@ -137,7 +138,8 @@ pub(super) struct Visuals {
     rounded_clip_visual_and_clip: Option<(IDCompositionVisual2, IDCompositionRectangleClip)>,
     swap_chain: Option<CompositionSwapChain>,
     content: Option<PresentableSurfaceLease>,
-    content_visual_shows_composition_texture_of_surface: bool,
+    /// What the content visual shows `content` by, where it needs no copy of the surface.
+    composition_texture: Option<Rc<CompositionTexture>>,
     /// What a group, a tile or a color was last shown with, so that a frame sets only what it changes.
     shown_group: Option<Group>,
     shown_rect: Option<IntRect>,
@@ -457,11 +459,11 @@ impl Natives {
         surface: &PresentableSurface,
         alpha_mode: DXGI_ALPHA_MODE,
         source_rect: IntRect,
-    ) -> Option<IDCompositionTexture> {
+    ) -> Option<Rc<CompositionTexture>> {
         let device = self.shared.device_showing_composition_textures.as_ref()?;
         surface
             .shared_texture()?
-            .composition_texture_shown_by(self.shared.id, device, alpha_mode, source_rect)
+            .composition_texture_showing(source_rect, alpha_mode, self.shared.id, device)
     }
 
     fn create_visuals(&mut self, kind: SublayerKind) -> windows::core::Result<Visuals> {
@@ -475,7 +477,7 @@ impl Natives {
             rounded_clip_visual_and_clip: None,
             swap_chain: None,
             content: None,
-            content_visual_shows_composition_texture_of_surface: false,
+            composition_texture: None,
             shown_group: None,
             shown_rect: None,
             shown_color: None,
@@ -612,8 +614,8 @@ impl Natives {
             visuals.swap_chain = None;
             surface.did_hand_to_window_server();
             // SAFETY: The visual and the texture are live.
-            unsafe { content_visual.SetContent(&composition_texture) }?;
-            visuals.content_visual_shows_composition_texture_of_surface = true;
+            unsafe { content_visual.SetContent(composition_texture.texture()) }?;
+            visuals.composition_texture = Some(composition_texture);
         } else {
             if visuals.swap_chain.is_none() {
                 let swap_chain =
@@ -621,7 +623,7 @@ impl Natives {
                 // SAFETY: The visual and the swap chain are live.
                 unsafe { content_visual.SetContent(&swap_chain.content()) }?;
                 visuals.swap_chain = Some(swap_chain);
-                visuals.content_visual_shows_composition_texture_of_surface = false;
+                visuals.composition_texture = None;
             }
             visuals
                 .swap_chain
@@ -697,9 +699,11 @@ impl Natives {
         every_pixel_is_opaque: bool,
     ) {
         let tile_visual = visuals.outermost_visual.clone();
-        let surface_size = surface.surface().size();
-        let shown_surface_size = visuals.content.as_ref().map(|shown| shown.surface().size());
-        if visuals.shown_rect != Some(rect) || shown_surface_size != Some(surface_size) {
+        let shown_rect_in_surface = visuals
+            .composition_texture
+            .as_ref()
+            .map(|composition_texture| composition_texture.source_rect());
+        if visuals.shown_rect != Some(rect) || shown_rect_in_surface.map(size_of) != Some(size_of(rect_in_surface)) {
             let matrix = matrix_placing_content_of_size_at(size_of(rect_in_surface), rect);
             // SAFETY: The visual is live.
             let _ = unsafe { tile_visual.SetTransform2(&raw const matrix) };
@@ -711,27 +715,26 @@ impl Natives {
             DXGI_ALPHA_MODE_PREMULTIPLIED
         };
         let composition_texture = self.composition_texture_of(surface.surface(), alpha_mode, rect_in_surface);
-        if visuals
-            .content
-            .as_ref()
-            .is_some_and(|shown| Rc::ptr_eq(shown.surface(), surface.surface()))
-        {
-            return;
-        }
         let Some(composition_texture) = composition_texture else {
             ak::warnln!("Compositor: The window server cannot show the surface of a tile");
-            if visuals.content_visual_shows_composition_texture_of_surface {
+            if visuals.composition_texture.take().is_some() {
                 // SAFETY: The visual is live.
                 let _ = unsafe { tile_visual.SetContent(None) };
-                visuals.content_visual_shows_composition_texture_of_surface = false;
             }
             visuals.content = None;
             return;
         };
+        if visuals
+            .composition_texture
+            .as_ref()
+            .is_some_and(|shown| Rc::ptr_eq(shown, &composition_texture))
+        {
+            return;
+        }
         surface.surface().did_hand_to_window_server();
         // SAFETY: The visual and the texture are live.
-        let _ = unsafe { tile_visual.SetContent(&composition_texture) };
-        visuals.content_visual_shows_composition_texture_of_surface = true;
+        let _ = unsafe { tile_visual.SetContent(composition_texture.texture()) };
+        visuals.composition_texture = Some(composition_texture);
         visuals.content = Some(surface);
     }
 
@@ -793,7 +796,7 @@ impl NativeSublayers for Natives {
     /// A composition texture reads as available again only once no visual has it as its content, not even one that is
     /// no longer in the tree, so a sublayer takes it out of its visual before the visual goes.
     fn stop_showing(&mut self, visuals: Visuals) {
-        if visuals.content_visual_shows_composition_texture_of_surface
+        if visuals.composition_texture.is_some()
             && let Some(content_visual) = &visuals.content_visual
         {
             // SAFETY: The visual is live.
