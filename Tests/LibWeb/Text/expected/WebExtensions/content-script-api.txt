@@ -34,9 +34,11 @@ to the frame's document: {"answer":"frame","fromExtensionPage":true,"senderId":t
 to the frame's document, answered by top: undefined
 to the frame's document in frame 0: error: Could not establish connection. Receiving end does not exist.
 to the replaced document: error: Could not establish connection. Receiving end does not exist.
+to an empty document ID: error: Could not establish connection. Receiving end does not exist.
 to a tab without content scripts: error: Could not establish connection. Receiving end does not exist.
 to no tab: error: Invalid tab ID: 1125899906842624
 port to the top frame: {"answer":"top","message":"hello","name":"to the top frame","fromExtensionPage":true,"senderDocumentId":"string","senderOrigin":true}
 port to a document: frame
+port to an empty document ID: Could not establish connection. Receiving end does not exist.
 port to a missing document: Could not establish connection. Receiving end does not exist.
 port to a tab without content scripts: Could not establish connection. Receiving end does not exist.
