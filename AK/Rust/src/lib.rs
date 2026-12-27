@@ -336,6 +336,17 @@ macro_rules! impl_utf16_string_owner {
                 unsafe { Self::from_raw_owned(raw) }
             }
 
+            /// Whether this owner has storage outside its word that no other owner shares, at the time of the call.
+            pub fn is_only_owner_of_storage(&self) -> bool {
+                if !has_long_storage(self.raw_identity()) {
+                    return false;
+                }
+                // SAFETY: A string with long storage is the address of its data, which starts with this header.
+                let header =
+                    unsafe { &*std::ptr::with_exposed_provenance::<Utf16StringDataHeader>(self.raw_identity()) };
+                header.reference_count.load(Ordering::Relaxed) == 1
+            }
+
             /// Transfers this owner's existing reference to the caller.
             #[inline]
             pub fn into_raw(self) -> usize {

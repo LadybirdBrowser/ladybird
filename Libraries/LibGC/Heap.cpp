@@ -792,6 +792,11 @@ void Heap::did_allocate_external_memory(size_t size)
     will_allocate(size);
 }
 
+void Heap::did_allocate_external_memory_without_collecting(size_t size)
+{
+    will_allocate(size, TriggersCollection::No);
+}
+
 void Heap::did_free_external_memory(size_t size)
 {
     if (size > m_allocated_bytes_since_last_gc) {

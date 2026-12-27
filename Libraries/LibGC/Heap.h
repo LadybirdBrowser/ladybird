@@ -250,6 +250,9 @@ public:
     WeakImpl* create_weak_impl(void*);
 
     void did_allocate_external_memory(size_t);
+    // Counts the memory towards the next collection like did_allocate_external_memory(), but leaves that collection to
+    // the next allocation, for code that cannot let one happen.
+    void did_allocate_external_memory_without_collecting(size_t);
     void did_free_external_memory(size_t);
 
     // Tells the heap that a large graph of objects, such as a page that went away, has likely just become garbage.

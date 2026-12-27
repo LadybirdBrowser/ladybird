@@ -157,6 +157,8 @@ GC_API void gc_heap_register_sweep_callback(GCHeap*, GCCallback, void* context);
 // Runs before every collection that a timer starts, when it is still safe to allocate. There is no way to unregister it.
 GC_API void gc_heap_register_before_timer_collection_callback(GCHeap*, GCCallback, void* context);
 GC_API void gc_heap_did_allocate_external_memory(GCHeap*, size_t);
+// Leaves the collection that the memory may bring about to the next allocation, for code that cannot let one happen.
+GC_API void gc_heap_did_allocate_external_memory_without_collecting(GCHeap*, size_t);
 GC_API void gc_heap_did_free_external_memory(GCHeap*, size_t);
 
 // The type info and the name must outlive the allocator, and the allocator must outlive every heap it allocated from.

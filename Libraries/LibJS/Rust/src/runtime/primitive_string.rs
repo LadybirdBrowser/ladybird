@@ -11,6 +11,7 @@ use core::ops::ControlFlow;
 
 use ak::{Utf16FlyString, Utf16String, Utf16StringUnits};
 use libgc_api::Trace;
+use libgc_api::capi;
 use smallvec::SmallVec;
 
 use crate::gc::class::{Class, ExternalMemorySize, GcCell, class_of, define_cell};
@@ -194,6 +195,20 @@ fn is_ascii(code_unit: u16) -> bool {
 /// Vm::characters_to_atom_cache().
 pub const KEY_STRING_MAX_LENGTH: usize = INLINE_STRING_CAPACITY;
 
+/// The least storage of a string that counts towards the next collection when it is made. Collections see the storage of
+/// every string they reach, so this only leaves out what is too short to matter, and keeps making short strings fast.
+const MIN_COUNTED_STORAGE_SIZE: usize = 1024;
+
+/// The storage that a string brings to the heap. Storage that something else has as well, as a text node has that of its
+/// data, is not new: counting it each time a script reads the data would start collections that free none of it.
+fn size_of_new_storage(string: &Utf16String) -> usize {
+    if string.is_only_owner_of_storage() {
+        utf16_string_external_memory_size(string)
+    } else {
+        0
+    }
+}
+
 /// How deep the ropes in a rope that becomes a property key are remembered as concatenations: enough for the ropes
 /// that a template literal with a few substitutions makes on the way to its string.
 const REMEMBERED_KEY_CONCATENATION_DEPTH: usize = 3;
@@ -268,6 +283,15 @@ impl PrimitiveString {
             return Self::create_from_nontrivial_fly_string(vm, &to_utf16_fly_string(&string));
         }
 
+        Self::allocate_with_storage(vm, string)
+    }
+
+    fn allocate_with_storage(vm: &Vm, string: Utf16String) -> Gc<PrimitiveString> {
+        // NB: Without this, a page could make long strings by the gigabyte before its cells started a collection.
+        let storage_size = size_of_new_storage(&string);
+        if storage_size >= MIN_COUNTED_STORAGE_SIZE {
+            vm.heap().did_allocate_external_memory(storage_size);
+        }
         vm.heap().allocate(|_| Self::new(string))
     }
 
@@ -367,7 +391,7 @@ impl PrimitiveString {
                     _ => unreachable!("all_ascii was checked"),
                 }),
             );
-            return vm.heap().allocate(|_| Self::new(string));
+            return Self::allocate_with_storage(vm, string);
         }
         Self::create(vm, concatenate(views))
     }
@@ -804,6 +828,7 @@ impl PrimitiveString {
 
     fn set_resolved_utf16_string(&self, string: Utf16String) {
         assert!(self.deferred_kind() != DeferredKind::None);
+        self.count_storage(size_of_new_storage(&string));
         // SAFETY: No reference to the parts escapes a read of a deferred string. They need no destructor.
         //         This is the only change to a string's external memory. Remember it for the next collection.
         unsafe {
@@ -812,6 +837,16 @@ impl PrimitiveString {
             });
             self.set_deferred_kind(DeferredKind::None);
             libgc_api::member::remember(self);
+        }
+    }
+
+    /// Counts storage that this string is about to get towards the next collection.
+    fn count_storage(&self, storage_size: usize) {
+        if storage_size >= MIN_COUNTED_STORAGE_SIZE {
+            // NB: The callers may hold views of other strings, so this must not collect.
+            // SAFETY: This is a live cell, whose heap outlives it.
+            let heap = unsafe { &*capi::gc_cell_heap(core::ptr::from_ref(self).cast()) };
+            capi::gc_heap_did_allocate_external_memory_without_collecting(heap, storage_size);
         }
     }
 
@@ -863,7 +898,13 @@ impl PrimitiveString {
                 DeferredKind::Inline => self.utf16_string_view().to_utf16_fly_string(),
             },
         };
-        self.set_resolved_utf16_string(Utf16String::from(&fly_string));
+        // NB: The storage is new unless something else has the fly string as well. From here on, this string does.
+        let has_new_storage = fly_string.is_only_owner_of_storage();
+        let string = Utf16String::from(&fly_string);
+        if has_new_storage {
+            self.count_storage(utf16_string_external_memory_size(&string));
+        }
+        self.set_resolved_utf16_string(string);
         fly_string
     }
 
