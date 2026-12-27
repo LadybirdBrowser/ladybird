@@ -1721,7 +1721,7 @@ void CanonicalTraversable::deactivate_a_document_for_cross_document_navigation(H
 
 // The process running a changing navigable's job activated targetEntry's document and applied the continuation's
 // remaining steps.
-void CanonicalTraversable::did_activate_history_entry(HistoryOperation& operation, ChangingNavigable& changing_navigable, NonnullRefPtr<WebContentPage> source_page, Web::HTML::HostedNavigableState activated_navigable_state)
+void CanonicalTraversable::did_activate_history_entry(HistoryOperation& operation, ChangingNavigable& changing_navigable, NonnullRefPtr<WebContentPage> source_page, Web::HTML::HostedNavigableState activated_navigable_state, RefPtr<NavigationLoader> population_loader)
 {
     auto& navigable = changing_navigable.navigable();
     auto& target_entry = *changing_navigable.target_entry;
@@ -1744,7 +1744,7 @@ void CanonicalTraversable::did_activate_history_entry(HistoryOperation& operatio
     //     the navigable's.
     CanonicalNavigable::NavigationTransition transition {
         .type = operation.algorithm->navigation_type(),
-        .loader = navigation ? navigation->loader() : changing_navigable.population_loader(),
+        .loader = navigation ? navigation->loader() : move(population_loader),
     };
     navigable.did_commit_navigation(target_entry, changing_navigable.history_entry_updates, move(activated_navigable_state), operation.sequence_number, navigation_id, move(source_page), move(transition));
 
@@ -3483,13 +3483,15 @@ void CanonicalTraversable::did_receive_changing_navigable_continuation_applied(W
     if (auto* changing_navigable = operation ? operation->pending_changing_job(navigable_id) : nullptr) {
         auto& navigable = changing_navigable->navigable();
         auto document = move(changing_navigable->populated_document);
+        // Ending the job clears its loader. Retain the transition details for reloads and history loads.
+        auto population_loader = changing_navigable->population_loader();
         // The job ends first, so that activating its document does not end it as one for the document it replaces.
         // NB: A load whose document becomes active does not end with an error for extensions.
         auto extensions_saw_load_start = activated_navigable_state.has_value() && exchange(changing_navigable->extensions_saw_load_start, false);
         operation->algorithm->end_changing_navigable_job(*changing_navigable);
         changing_navigable->extensions_saw_load_start = extensions_saw_load_start;
         if (activated_navigable_state.has_value())
-            did_activate_history_entry(*operation, *changing_navigable, source_page, activated_navigable_state.release_value());
+            did_activate_history_entry(*operation, *changing_navigable, source_page, activated_navigable_state.release_value(), move(population_loader));
         else if (document)
             navigable.abandon_populated_document(changing_navigable->target_entry->document_state, *document);
         if (changing_navigable->hold_parser_start)
