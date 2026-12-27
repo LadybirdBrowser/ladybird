@@ -5,6 +5,9 @@
  */
 
 use crate::geometry::{FloatPoint, FloatRect, vector_length};
+use crate::simd::Doubles as Column;
+
+mod columns;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 #[repr(C)]
@@ -153,19 +156,20 @@ pub trait MatrixElement:
     + core::ops::Mul<Output = Self>
     + core::ops::Div<Output = Self>
     + core::ops::Neg<Output = Self>
-    + core::ops::AddAssign
-    + core::ops::DivAssign
 {
     const ZERO: Self;
     const ONE: Self;
     const EPSILON: Self;
 
     fn abs(self) -> Self;
+    fn is_finite(self) -> bool;
     fn sincos(self) -> (Self, Self);
+
+    fn adjugate(rows: [[Self; 4]; 4]) -> [[Self; 4]; 4];
 }
 
 macro_rules! matrix_element {
-    ($type:ty, $sincos:path) => {
+    ($type:ty, $sincos:path, $adjugate:ident) => {
         impl MatrixElement for $type {
             const ZERO: Self = 0.0;
             const ONE: Self = 1.0;
@@ -175,15 +179,25 @@ macro_rules! matrix_element {
                 <$type>::abs(self)
             }
 
+            fn is_finite(self) -> bool {
+                <$type>::is_finite(self)
+            }
+
+            #[inline]
             fn sincos(self) -> (Self, Self) {
                 $sincos(self)
+            }
+
+            #[inline(always)]
+            fn adjugate(rows: [[Self; 4]; 4]) -> [[Self; 4]; 4] {
+                columns::$adjugate(rows)
             }
         }
     };
 }
 
-matrix_element!(f32, crate::trigonometry::sincos);
-matrix_element!(f64, crate::trigonometry::sincos_f64);
+matrix_element!(f32, crate::trigonometry::sincos, adjugate_f32);
+matrix_element!(f64, crate::trigonometry::sincos_f64, adjugate_f64);
 
 /// A 4x4 matrix stored in row-major order.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -205,31 +219,35 @@ impl<T: MatrixElement> Matrix4x4<T> {
         }
     }
 
-    pub fn multiplied(self, other: Self) -> Self {
-        let mut product = Self::identity();
-        for i in 0..4 {
-            for j in 0..4 {
-                product.elements[i][j] = self.elements[i][0] * other.elements[0][j]
-                    + self.elements[i][1] * other.elements[1][j]
-                    + self.elements[i][2] * other.elements[2][j]
-                    + self.elements[i][3] * other.elements[3][j];
-            }
+    // Spell out all four rows so the compiler can keep them in registers and
+    // vectorize across columns, including for double precision matrices.
+    #[inline(always)]
+    fn map_rows(self, row: impl Fn([T; 4]) -> [T; 4]) -> Self {
+        let [a, b, c, d] = self.elements;
+        Self {
+            elements: [row(a), row(b), row(c), row(d)],
         }
-        product
+    }
+
+    #[inline(always)]
+    pub fn multiplied(self, other: Self) -> Self {
+        let [a, b, c, d] = other.elements;
+        self.map_rows(|[x, y, z, w]| {
+            let dot = |i: usize| x * a[i] + y * b[i] + z * c[i] + w * d[i];
+            [dot(0), dot(1), dot(2), dot(3)]
+        })
     }
 
     pub fn determinant(self) -> T {
-        let mut result = T::ZERO;
-        let mut sign = T::ONE;
-        for j in 0..4 {
-            result += sign * self.elements[0][j] * self.first_minor(0, j);
-            sign = -sign;
-        }
-        result
+        let [a, b, c, d] = self.elements;
+        let m = minors(b, c, d);
+        T::ZERO + (a[0] * m[0] - a[1] * m[1] + a[2] * m[2] - a[3] * m[3])
     }
 
     pub fn first_minor(self, skip_row: usize, skip_column: usize) -> T {
-        determinant_of_three_by_three(skip_row_and_column(self.elements, skip_row, skip_column))
+        assert!(skip_row < 4 && skip_column < 4);
+        let row = |index: usize| self.elements[index + usize::from(index >= skip_row)];
+        T::ZERO + minors(row(0), row(1), row(2))[skip_column]
     }
 
     pub fn is_invertible(self) -> bool {
@@ -237,39 +255,54 @@ impl<T: MatrixElement> Matrix4x4<T> {
     }
 
     pub fn adjugate(self) -> Self {
-        let mut adjugate = Self::identity();
-        for i in 0..4 {
-            for j in 0..4 {
-                let sign = if (i + j) % 2 == 0 { T::ONE } else { -T::ONE };
-                adjugate.elements[j][i] = sign * self.first_minor(i, j);
-            }
+        Self {
+            elements: T::adjugate(self.elements),
         }
-        adjugate
     }
 
     pub fn inverse(self) -> Option<Self> {
-        let determinant = self.determinant();
+        let [a, b, _, _] = self.elements;
+        if self.is_2d_affine() {
+            // Discard the identity rows for z and w. A non-finite translation or determinant can
+            // turn an omitted product with zero into NaN, so use the full expansion in that case.
+            let determinant = a[0] * b[1] - a[1] * b[0];
+            if determinant.is_finite() && a[3].is_finite() && b[3].is_finite() {
+                if determinant == T::ZERO {
+                    return None;
+                }
+                // DOMMatrix exposes the signs of zeros. Start the minors at +0 and apply the
+                // alternating cofactor signs before division, just as in the general case.
+                let zero = T::ZERO / determinant;
+                let x = a[3] * b[1] - a[1] * b[3];
+                let y = a[3] * b[0] - a[0] * b[3];
+                return Some(Self {
+                    elements: [
+                        [T::ZERO + b[1], -(T::ZERO + a[1]), T::ZERO, -(T::ZERO + x)].map(|value| value / determinant),
+                        [-(T::ZERO + b[0]), T::ZERO + a[0], -T::ZERO, T::ZERO + y].map(|value| value / determinant),
+                        [zero, -zero, T::ONE, -zero],
+                        [-zero, zero, -zero, T::ONE],
+                    ],
+                });
+            }
+        }
+
+        // The first column already contains the signed minors needed for the determinant.
+        let adjugate = self.adjugate();
+        let [p, q, r, s] = adjugate.elements;
+        let determinant = a[0] * p[0] + a[1] * q[0] + a[2] * r[0] + a[3] * s[0];
         if determinant == T::ZERO {
             return None;
         }
-        let mut inverse = self.adjugate();
-        for row in &mut inverse.elements {
-            for value in row {
-                *value /= determinant;
-            }
-        }
-        Some(inverse)
+        Some(Self {
+            elements: adjugate.elements.map(|row| row.map(|value| value / determinant)),
+        })
     }
 
-    pub fn map_vector4(self, vector: [T; 4]) -> [T; 4] {
-        let mut result = [T::ZERO; 4];
-        for (i, out) in result.iter_mut().enumerate() {
-            *out = self.elements[i][0] * vector[0]
-                + self.elements[i][1] * vector[1]
-                + self.elements[i][2] * vector[2]
-                + self.elements[i][3] * vector[3];
-        }
-        result
+    #[inline(always)]
+    pub fn map_vector4(self, [x, y, z, w]: [T; 4]) -> [T; 4] {
+        let dot = |[a, b, c, d]: [T; 4]| a * x + b * y + c * z + d * w;
+        let [a, b, c, d] = self.elements;
+        [dot(a), dot(b), dot(c), dot(d)]
     }
 
     pub fn is_2d_affine(self) -> bool {
@@ -300,16 +333,21 @@ impl<T: MatrixElement> Matrix4x4<T> {
         }
     }
 
+    #[inline(always)]
+    fn rotation_components(angle: T) -> (T, T) {
+        if angle == T::ZERO {
+            return (T::ZERO, T::ONE);
+        }
+        let (s, c) = angle.sincos();
+        let snap = |value: T| if value.abs() < T::EPSILON { T::ZERO } else { value };
+        (snap(s), snap(c))
+    }
+
     /// The rotation of `angle` radians about `axis`, with a sine or cosine below the epsilon of the type snapped to
     /// zero so right angles produce exact zeros.
+    #[inline(always)]
     pub fn rotation(axis: [T; 3], angle: T) -> Self {
-        let (mut s, mut c) = angle.sincos();
-        if c.abs() < T::EPSILON {
-            c = T::ZERO;
-        }
-        if s.abs() < T::EPSILON {
-            s = T::ZERO;
-        }
+        let (s, c) = Self::rotation_components(angle);
         let (o, l) = (T::ZERO, T::ONE);
         // NB: A rotation about x, y or z is built directly, since the general form below puts (1 - c) + c on the
         //     diagonal for the axis, which rounds to a neighbor of one for many angles. A rotation in the plane would
@@ -339,6 +377,142 @@ impl<T: MatrixElement> Matrix4x4<T> {
                 [o, o, o, l],
             ],
         }
+    }
+}
+
+// Compose transforms used by DOMMatrix in double precision. Keep columns in
+// registers for the entire sequence, including both translations of a scale
+// about a point and all three rotations of rotateSelf().
+impl DoubleMatrix4x4 {
+    #[inline(always)]
+    fn map_columns(&self, apply: impl Fn([Column; 4]) -> [Column; 4]) -> Self {
+        Self {
+            elements: columns::map_columns(self.elements, apply),
+        }
+    }
+
+    // Products with zero still affect signs of zeros and propagate NaNs.
+    // Share them between the columns of a translation or scale.
+    #[inline(always)]
+    fn off_diagonal_terms(columns: [Column; 4]) -> [Column; 4] {
+        let [a, b, c, d] = columns.map(|value| value * 0.0);
+        [b + (c + d), a + (c + d), (a + b) + d, (a + b) + c]
+    }
+
+    #[inline(always)]
+    fn translate(columns: [Column; 4], [x, y, z]: [f64; 3]) -> [Column; 4] {
+        let [a, b, c, d] = columns;
+        let [u, v, w, _] = Self::off_diagonal_terms(columns);
+        [a + u, b + v, c + w, a * x + b * y + c * z + d]
+    }
+
+    #[inline(always)]
+    fn scale_columns(columns: [Column; 4], [x, y, z]: [f64; 3]) -> [Column; 4] {
+        let [a, b, c, d] = columns;
+        let [p, q, r, s] = Self::off_diagonal_terms(columns);
+        [a * x + p, b * y + q, c * z + r, d + s]
+    }
+
+    #[inline(always)]
+    pub fn translated(&self, x: f64, y: f64, z: f64) -> Self {
+        self.map_columns(|columns| Self::translate(columns, [x, y, z]))
+    }
+
+    #[inline(always)]
+    pub fn scaled(&self, x: f64, y: f64, z: f64) -> Self {
+        self.map_columns(|columns| Self::scale_columns(columns, [x, y, z]))
+    }
+
+    /// Post-multiply by the translation to the origin, the scale, and the opposite translation.
+    #[inline(always)]
+    pub fn scaled_about(&self, scale: [f64; 3], origin: [f64; 3]) -> Self {
+        self.map_columns(|columns| {
+            let moved = Self::translate(columns, origin);
+            let scaled = Self::scale_columns(moved, scale);
+            Self::translate(scaled, origin.map(|value| -value))
+        })
+    }
+
+    #[inline(always)]
+    fn skew(mut columns: [Column; 4], [i, j, k]: [usize; 3], x: f64, y: f64) -> [Column; 4] {
+        let [a, b, c, d] = [columns[i], columns[j], columns[k], columns[3]];
+        let [_, _, r, s] = Self::off_diagonal_terms([a, b, c, d]);
+        let zero = c * 0.0 + d * 0.0;
+        columns[i] = a + (b * y + zero);
+        columns[j] = b + (a * x + zero);
+        columns[k] = c + r;
+        columns[3] = d + s;
+        columns
+    }
+
+    /// Post-multiply by a skew with the given horizontal and vertical tangents.
+    #[inline(always)]
+    pub fn skewed(&self, x: f64, y: f64) -> Self {
+        self.map_columns(|columns| Self::skew(columns, [0, 1, 2], x, y))
+    }
+
+    /// Apply the three shears of a decomposed transform in YZ, XZ, XY order.
+    #[inline(always)]
+    pub fn skewed_3d(&self, [xy, xz, yz]: [f64; 3]) -> Self {
+        if xy == 0.0 && xz == 0.0 && yz == 0.0 {
+            return *self;
+        }
+        self.map_columns(|mut columns| {
+            if yz != 0.0 {
+                columns = Self::skew(columns, [1, 2, 0], yz, 0.0);
+            }
+            if xz != 0.0 {
+                columns = Self::skew(columns, [0, 2, 1], xz, 0.0);
+            }
+            if xy != 0.0 {
+                columns = Self::skew(columns, [0, 1, 2], xy, 0.0);
+            }
+            columns
+        })
+    }
+
+    // The (i,j) plane rotates around axis k. Only the two columns in that
+    // plane contribute nonzero products to each other.
+    #[inline(always)]
+    fn rotate(mut columns: [Column; 4], i: usize, j: usize, k: usize, (sine, cosine): (f64, f64)) -> [Column; 4] {
+        let [a, b, c, d] = [columns[i], columns[j], columns[k], columns[3]];
+        let in_plane = a * 0.0 + b * 0.0;
+        let out_of_plane = c * 0.0 + d * 0.0;
+        columns[i] = a * cosine + b * sine + out_of_plane;
+        columns[j] = a * (0.0 - sine) + b * cosine + out_of_plane;
+        columns[k] = c + (in_plane + d * 0.0);
+        columns[3] = d + (in_plane + c * 0.0);
+        columns
+    }
+
+    #[inline(always)]
+    pub fn rotated_z(&self, angle: f64) -> Self {
+        let rotation = Self::rotation_components(angle);
+        self.map_columns(|columns| Self::rotate(columns, 0, 1, 2, rotation))
+    }
+
+    /// Post-multiply by rotations about z, y and x, in that order. Angles are in radians.
+    #[inline(always)]
+    pub fn rotated_xyz(&self, x: f64, y: f64, z: f64) -> Self {
+        let z = Self::rotation_components(z);
+        if x == 0.0 && y == 0.0 {
+            // The common 2D rotation leaves two identity products. Together these
+            // propagate a non-finite entry to the entire row and make zeros positive
+            // unless every entry in the row has its sign bit set.
+            return self.map_columns(|columns| {
+                let rotated = Self::rotate(columns, 0, 1, 2, z);
+                let [a, b, c, d] = rotated.map(|value| value * 0.0);
+                let zero = (a + b) + (c + d);
+                rotated.map(|value| value + zero)
+            });
+        }
+        let y = Self::rotation_components(y);
+        let x = Self::rotation_components(x);
+        self.map_columns(|columns| {
+            let columns = Self::rotate(columns, 0, 1, 2, z);
+            let columns = Self::rotate(columns, 2, 0, 1, y);
+            Self::rotate(columns, 1, 2, 0, x)
+        })
     }
 }
 
@@ -375,6 +549,7 @@ impl FloatMatrix4x4 {
         }
     }
 
+    #[inline]
     pub fn multiplied(self, other: Self) -> Self {
         self.generic().multiplied(other.generic()).into()
     }
@@ -399,6 +574,7 @@ impl FloatMatrix4x4 {
         self.generic().inverse().map(Self::from)
     }
 
+    #[inline]
     pub fn map_vector4(self, vector: [f32; 4]) -> [f32; 4] {
         self.generic().map_vector4(vector)
     }
@@ -437,6 +613,10 @@ impl FloatMatrix4x4 {
     }
 
     pub fn is_back_face_visible(self) -> bool {
+        // With an unchanged z coordinate the cofactor below equals the determinant.
+        if self.elements[2] == [0.0, 0.0, 1.0, 0.0] {
+            return false;
+        }
         let determinant = self.determinant();
         if determinant == 0.0 {
             return false;
@@ -476,38 +656,13 @@ pub fn map_rect_through_matrix(matrix: FloatMatrix4x4, rect: FloatRect, minimum_
     FloatRect::new(left, top, right - left, bottom - top)
 }
 
-fn skip_row_and_column<T: MatrixElement, const N: usize, const M: usize>(
-    elements: [[T; N]; N],
-    skip_row: usize,
-    skip_column: usize,
-) -> [[T; M]; M] {
-    const { assert!(M + 1 == N) };
-    assert!(skip_row < N && skip_column < N);
-    std::array::from_fn(|row| {
-        let values = &elements[row + usize::from(row >= skip_row)];
-        std::array::from_fn(|column| values[column + usize::from(column >= skip_column)])
-    })
-}
-
-fn determinant_of_three_by_three<T: MatrixElement>(elements: [[T; 3]; 3]) -> T {
-    let mut result = T::ZERO;
-    let mut sign = T::ONE;
-    for j in 0..3 {
-        let minor = skip_row_and_column(elements, 0, j);
-        result += sign * elements[0][j] * determinant_of_two_by_two(minor);
-        sign = -sign;
-    }
-    result
-}
-
-fn determinant_of_two_by_two<T: MatrixElement>(elements: [[T; 2]; 2]) -> T {
-    let mut result = T::ZERO;
-    let mut sign = T::ONE;
-    for j in 0..2 {
-        result += sign * elements[0][j] * elements[1][1 - j];
-        sign = -sign;
-    }
-    result
+/// The four 3x3 minors obtained by omitting each column in turn. Expanding along
+/// the first row lets neighboring minors share the same 2x2 determinants.
+#[inline(always)]
+fn minors<T: MatrixElement>(a: [T; 4], b: [T; 4], c: [T; 4]) -> [T; 4] {
+    let pair = |i: usize, j: usize| b[i] * c[j] - b[j] * c[i];
+    let triple = |i: usize, j: usize, k: usize| a[i] * pair(j, k) - a[j] * pair(i, k) + a[k] * pair(i, j);
+    [triple(1, 2, 3), triple(0, 2, 3), triple(0, 1, 3), triple(0, 1, 2)]
 }
 
 pub fn translation_matrix(x: f32, y: f32, z: f32) -> FloatMatrix4x4 {
@@ -608,6 +763,75 @@ mod tests {
     }
 
     #[test]
+    fn composing_transforms_matches_the_full_products() {
+        type Matrix = DoubleMatrix4x4;
+        let check = |actual: Matrix, expected: Matrix| {
+            for (a, b) in actual
+                .elements
+                .as_flattened()
+                .iter()
+                .zip(expected.elements.as_flattened())
+            {
+                assert!(
+                    a.to_bits() == b.to_bits() || (a.is_nan() && b.is_nan()),
+                    "{actual:?} != {expected:?}"
+                );
+            }
+        };
+        for matrix in [
+            Matrix::identity(),
+            Matrix::translation(-1.0, -0.0, 0.0),
+            Matrix {
+                elements: [
+                    [-2.0, -0.0, -3.0, -0.0],
+                    [0.1, 0.2, 0.3, 0.4],
+                    [4.0, -2.0, 6.0, 0.0],
+                    [0.5, 0.0, -0.1, 1.0],
+                ],
+            },
+            Matrix::scale(f64::MAX, f64::INFINITY, f64::NAN),
+        ] {
+            for [x, y, z] in [[0.0, -0.0, 0.5], [1.25, -2.0, -0.0], [f64::INFINITY, 2.0, 3.0]] {
+                let translation = Matrix::translation(x, y, z);
+                let scale = Matrix::scale(x, y, z);
+                check(matrix.translated(x, y, z), matrix.multiplied(translation));
+                check(matrix.scaled(x, y, z), matrix.multiplied(scale));
+                let mut skew = Matrix::identity();
+                skew.elements[0][1] = x;
+                skew.elements[1][0] = y;
+                check(matrix.skewed(x, y), matrix.multiplied(skew));
+                let mut sheared = matrix;
+                for (row, column, value) in [(1, 2, z), (0, 2, y), (0, 1, x)] {
+                    if value != 0.0 {
+                        let mut shear = Matrix::identity();
+                        shear.elements[row][column] = value;
+                        sheared = sheared.multiplied(shear);
+                    }
+                }
+                check(matrix.skewed_3d([x, y, z]), sheared);
+                check(
+                    matrix.rotated_z(z),
+                    matrix.multiplied(Matrix::rotation([0.0, 0.0, 1.0], z)),
+                );
+                check(
+                    matrix.scaled_about([x, y, z], [z, y, x]),
+                    matrix
+                        .multiplied(Matrix::translation(z, y, x))
+                        .multiplied(scale)
+                        .multiplied(Matrix::translation(-z, -y, -x)),
+                );
+                check(
+                    matrix.rotated_xyz(x, y, z),
+                    matrix
+                        .multiplied(Matrix::rotation([0.0, 0.0, 1.0], z))
+                        .multiplied(Matrix::rotation([0.0, 1.0, 0.0], y))
+                        .multiplied(Matrix::rotation([1.0, 0.0, 0.0], x)),
+                );
+            }
+        }
+    }
+
+    #[test]
     fn adjugate_of_a_dense_matrix() {
         let matrix = FloatMatrix4x4 {
             elements: [
@@ -625,6 +849,55 @@ mod tests {
                 [12.0, 20.0, -20.0, -24.0],
                 [42.0, -26.0, 8.0, 24.0],
             ]
+        );
+    }
+
+    #[test]
+    fn inverse_matches_individual_cofactors_including_signed_zeros() {
+        for matrix in [
+            DoubleMatrix4x4::identity(),
+            DoubleMatrix4x4::scale(-2.0, 3.0, 1.0),
+            DoubleMatrix4x4 {
+                elements: [
+                    [0.2, 0.3, 0.0, 5.2],
+                    [-0.5, 1.1, 0.0, -4.7],
+                    [0.0, 0.0, 1.0, 0.0],
+                    [0.0, 0.0, 0.0, 1.0],
+                ],
+            },
+            DoubleMatrix4x4 {
+                elements: [
+                    [1.2, 2.0, 3.0, 4.0],
+                    [5.1, 6.0, 7.0, 8.0],
+                    [2.0, 6.0, 4.2, 8.0],
+                    [3.0, 1.0, 1.0, 2.0],
+                ],
+            },
+        ] {
+            let determinant = matrix.determinant();
+            let inverse = matrix.inverse().expect("test matrix is invertible");
+            for row in 0..4 {
+                for column in 0..4 {
+                    let sign = if (row + column) % 2 == 0 { 1.0 } else { -1.0 };
+                    let expected = sign * matrix.first_minor(column, row) / determinant;
+                    assert_eq!(inverse.elements[row][column].to_bits(), expected.to_bits());
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn non_finite_translation_propagates_through_inverse() {
+        let matrix = DoubleMatrix4x4::translation(f64::INFINITY, 0.0, 0.0);
+        assert!(matrix.determinant().is_nan());
+        assert!(
+            matrix
+                .inverse()
+                .unwrap()
+                .elements
+                .iter()
+                .flatten()
+                .all(|value| value.is_nan())
         );
     }
 
@@ -778,6 +1051,36 @@ mod tests {
         );
         let rotation = AffineTransform::new(0.0, 1.0, -1.0, 0.0, 0.0, 0.0);
         assert_eq!(rotation.map_rect(rect), FloatRect::new(-1.0, 0.0, 1.0, 2.0));
+    }
+
+    #[test]
+    fn projected_bounds_clamp_the_divisor_even_for_affine_matrices() {
+        let rect = FloatRect::new(-4.0, 3.0, 6.0, 7.0);
+        assert_eq!(
+            map_rect_through_matrix(FloatMatrix4x4::identity(), rect, 2.0),
+            FloatRect::new(-2.0, 1.5, 3.0, 3.5)
+        );
+        assert_eq!(
+            map_rect_through_matrix(FloatMatrix4x4::identity(), rect, f32::NAN),
+            rect
+        );
+    }
+
+    #[test]
+    fn projected_bounds_ignore_unordered_corners() {
+        // A zero x coordinate produces NaN for the corresponding pair of corners.
+        let rect = FloatRect::new(0.0, 1.0, 4.0, 2.0);
+        let mut matrix = FloatMatrix4x4::identity();
+        matrix.elements[0][0] = f32::INFINITY;
+        let bounds = map_rect_through_matrix(matrix, rect, 0.0001);
+        assert_eq!(bounds.x, f32::INFINITY);
+        assert!(bounds.width.is_nan());
+        assert_eq!((bounds.y, bounds.height), (1.0, 2.0));
+
+        matrix.elements[0] = [1.0, 0.0, f32::INFINITY, 0.0];
+        let bounds = map_rect_through_matrix(matrix, rect, 0.0001);
+        assert!(bounds.x.is_nan() && bounds.width.is_nan());
+        assert_eq!((bounds.y, bounds.height), (1.0, 2.0));
     }
 
     #[test]
