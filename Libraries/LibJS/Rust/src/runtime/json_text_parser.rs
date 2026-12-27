@@ -722,7 +722,7 @@ struct PropertyPrefix {
 }
 
 /// Keep several predictions at a nesting depth so that different kinds of records can alternate.
-const PREDICTED_OBJECT_SLOTS: usize = u16::BITS as usize;
+pub(super) const PREDICTED_OBJECT_SLOTS: usize = u16::BITS as usize;
 
 struct Parser<'a, 'vm, C: CodeUnit> {
     vm: &'vm Vm,
@@ -935,11 +935,10 @@ impl<'a, 'vm, C: CodeUnit> Parser<'a, 'vm, C> {
             {
                 self.position += 1;
                 if CAPTURE {
-                    let prediction = &self.tables.predictions[slot];
                     self.records
                         .as_deref_mut()
                         .expect("capture is enabled")
-                        .set_keys(record, (0..matched_count).map(|index| prediction.key(shape, index)));
+                        .use_predicted_keys(record, slot);
                 }
                 let object =
                     self.tables.predictions[slot].create_object(self.vm, shape, &self.values.borrow()[first_value..]);
@@ -1017,7 +1016,7 @@ impl<'a, 'vm, C: CodeUnit> Parser<'a, 'vm, C> {
             self.records
                 .as_deref_mut()
                 .expect("capture is enabled")
-                .set_keys(record, keys.iter().cloned());
+                .set_keys(record, keys, learn.then_some(slot));
         }
         let object = if keys.len() <= MAX_TRANSITIONS_BEFORE_CONVERTING_TO_DICTIONARY as usize {
             let mut temporary;

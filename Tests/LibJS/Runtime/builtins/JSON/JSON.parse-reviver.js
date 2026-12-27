@@ -57,6 +57,32 @@ test("reviver source ranges follow nested values and duplicate keys in repeated 
     }
 });
 
+test("same keys with different subtrees retain independent reviver records", () => {
+    const items = [];
+    for (let i = 0; i < 32; ++i) {
+        const children = Array.from({ length: i % 5 }, (_, j) => '{"i":' + j + "}");
+        items.push('{"a":' + i + '.0,"children":[' + children.join(",") + '],"b":' + i + "e0}");
+    }
+    const visits = [];
+    JSON.parse("[" + items.join(",") + "]", function (key, value, context) {
+        if (key === "a" || key === "b") visits.push([key, context.source]);
+        if (key === "0" && this.length === items.length) {
+            delete this[1].a;
+            this[1].a = 1;
+            this[2].other = 3;
+        }
+        return value;
+    });
+    const expected = items.flatMap((_, i) => {
+        const entries = [
+            ["a", i + ".0"],
+            ["b", i + "e0"],
+        ];
+        return i === 1 ? entries.reverse() : entries;
+    });
+    expect(visits).toEqual(expected);
+});
+
 test("reviver source ranges skip removed subtrees and ignore new array elements", () => {
     const visits = [];
     JSON.parse('[0,[1.00,{"x":4}],[-0],2e+2]', function (key, value, context) {

@@ -22,6 +22,7 @@ use crate::gc::weak::GcWeak;
 use crate::interpreter::vm::Vm;
 use crate::layout::cell::Gc;
 use crate::layout::object::{IndexedStorageKind, Object};
+use crate::layout::shape::MAX_TRANSITIONS_BEFORE_CONVERTING_TO_DICTIONARY;
 use crate::layout::value::Value;
 use crate::runtime::abstract_operations::{call, call_function_object, length_of_array_like};
 use crate::runtime::array::Array;
@@ -32,7 +33,7 @@ use crate::runtime::completion::{Must, ThrowCompletionOr};
 use crate::runtime::error::ErrorKind;
 use crate::runtime::error_types::ErrorType;
 use crate::runtime::function_object::FunctionObject;
-use crate::runtime::json_text_parser::{create_json_string, parse_json_text};
+use crate::runtime::json_text_parser::{PREDICTED_OBJECT_SLOTS, create_json_string, parse_json_text};
 use crate::runtime::native_function::raw_native;
 use crate::runtime::number_object::NumberObject;
 use crate::runtime::object::{
@@ -49,41 +50,13 @@ use crate::runtime::string_object::StringObject;
 use crate::runtime::value::{DecimalDigits, append_number_to_string, same_value};
 use crate::utf16::{MAX_STRING_LENGTH, Utf16StringBuilder, Utf16View};
 
+type JSONPropertyIndex = HashMap<NonSymbolPropertyKey, u32, foldhash::fast::RandomState>;
+
 enum JSONPropertyRecords {
-    Small(Vec<(NonSymbolPropertyKey, usize)>),
-    Indexed(HashMap<NonSymbolPropertyKey, usize, foldhash::fast::RandomState>),
-}
-
-impl JSONPropertyRecords {
-    fn insert(&mut self, key: NonSymbolPropertyKey, record: usize) {
-        const LINEAR_SEARCH_LIMIT: usize = 16;
-        match self {
-            Self::Small(entries) => {
-                if let Some((_, previous)) = entries.iter_mut().find(|(name, _)| *name == key) {
-                    *previous = record;
-                } else {
-                    entries.push((key, record));
-                    if entries.len() > LINEAR_SEARCH_LIMIT {
-                        let index = entries.drain(..).collect();
-                        *self = Self::Indexed(index);
-                    }
-                }
-            }
-            Self::Indexed(entries) => {
-                entries.insert(key, record);
-            }
-        }
-    }
-
-    fn get(&self, key: &PropertyKey) -> Option<usize> {
-        match self {
-            Self::Small(entries) => entries
-                .iter()
-                .find(|(name, _)| &**name == key)
-                .map(|(_, record)| *record),
-            Self::Indexed(entries) => entries.get(key).copied(),
-        }
-    }
+    // NB: Objects with a matching prediction can share the names. The positions
+    //     of the matching values follow from the records of their subtrees.
+    Names(Box<[NonSymbolPropertyKey]>),
+    Indexed(JSONPropertyIndex),
 }
 
 /// A JSON Parse Record is a Record value used to describe the initial state of a value parsed from JSON text.
@@ -104,6 +77,7 @@ pub struct JSONParseRecords<'vm> {
     records: Vec<JSONParseRecord>,
     // [[Entries]]: only non-empty objects need a mapping from property keys to records.
     properties: Vec<JSONPropertyRecords>,
+    predicted_keys: [Option<NonZeroU32>; PREDICTED_OBJECT_SLOTS],
 }
 
 struct ReviverState<'a, 'vm> {
@@ -122,6 +96,7 @@ impl<'vm> JSONParseRecords<'vm> {
             values: MarkedVec::new(vm),
             records: Vec::new(),
             properties: Vec::new(),
+            predicted_keys: [None; PREDICTED_OBJECT_SLOTS],
         }
     }
 
@@ -149,6 +124,15 @@ impl<'vm> JSONParseRecords<'vm> {
         }
     }
 
+    fn take_child(&self, children: &mut Range<usize>) -> Option<usize> {
+        if children.start == children.end {
+            return None;
+        }
+        let child = children.start;
+        children.start = self.next_record(child);
+        Some(child)
+    }
+
     fn next_record(&self, record: usize) -> usize {
         match self.records[record] {
             JSONParseRecord::Primitive(_) => record + 1,
@@ -156,20 +140,59 @@ impl<'vm> JSONParseRecords<'vm> {
         }
     }
 
-    pub(super) fn set_keys(&mut self, record: usize, keys: impl ExactSizeIterator<Item = NonSymbolPropertyKey>) {
-        let mut entries = JSONPropertyRecords::Small(Vec::with_capacity(keys.len().min(16)));
-        let mut child = record + 1;
-        for key in keys {
-            entries.insert(key, child);
-            child = self.next_record(child);
-        }
-        debug_assert_eq!(child, self.records.len());
+    pub(super) fn use_predicted_keys(&mut self, record: usize, slot: usize) {
+        let JSONParseRecord::Container { entries, .. } = &mut self.records[record] else {
+            unreachable!("only objects have property keys");
+        };
+        // OPTIMIZATION: The same exact prefix matches that let the parser skip the
+        //               keys let us share their names. The values and their positions
+        //               belong to this object and can have quite different subtrees.
+        *entries = self.predicted_keys[slot];
+        debug_assert!(entries.is_some());
+    }
+
+    pub(super) fn set_keys(&mut self, record: usize, keys: &[NonSymbolPropertyKey], prediction: Option<usize>) {
+        // NB: A prediction covers at most this many names. Larger objects use
+        //     a table to keep changes to their enumeration order linear in size.
+        let entries = if keys.len() <= MAX_TRANSITIONS_BEFORE_CONVERTING_TO_DICTIONARY as usize {
+            JSONPropertyRecords::Names(keys.into())
+        } else {
+            let mut entries = JSONPropertyIndex::default();
+            let mut child = record + 1;
+            for key in keys {
+                entries.insert(key.clone(), u32::try_from(child).expect("the record index fits in u32"));
+                child = self.next_record(child);
+            }
+            debug_assert_eq!(child, self.records.len());
+            JSONPropertyRecords::Indexed(entries)
+        };
         let JSONParseRecord::Container { entries: index, .. } = &mut self.records[record] else {
             unreachable!("only objects have property keys");
         };
         self.properties.push(entries);
         // NB: Use one-based indices so an absent property map takes no extra space.
         *index = NonZeroU32::new(u32::try_from(self.properties.len()).expect("the entry index fits in u32"));
+        if let Some(slot) = prediction {
+            self.predicted_keys[slot] = *index;
+        }
+    }
+
+    fn entry_record(&self, entries: &JSONPropertyRecords, first: usize, key: &PropertyKey) -> Option<usize> {
+        match entries {
+            JSONPropertyRecords::Names(names) => {
+                let mut child = first;
+                let mut result = None;
+                // NB: Only the last occurrence of a duplicate name contributes a source.
+                for name in names {
+                    if &**name == key {
+                        result = Some(child);
+                    }
+                    child = self.next_record(child);
+                }
+                result
+            }
+            JSONPropertyRecords::Indexed(entries) => entries.get(key).map(|&record| record as usize),
+        }
     }
 
     fn matches_value(&self, record: usize, value: Value) -> bool {
@@ -2000,9 +2023,9 @@ impl JSONObject {
         let mut source = None;
 
         // 3. If parseRecord is a JSON Parse Record and SameValue(parseRecord.[[Value]], value) is true, then
-        // NB: A primitive has no children. Only arrays use element records and only
-        //     objects use entry records.
-        let mut element_records = 0..0;
+        // NB: The original children follow their parent in source order. Object
+        //     properties may need to be visited in a different order.
+        let mut child_records = 0..0;
         let mut entry_records = None;
         if let Some(record) = parse_record
             && records.matches_value(record, value)
@@ -2018,7 +2041,7 @@ impl JSONObject {
                 }
                 JSONParseRecord::Container { next, entries } => {
                     // b. Let elementRecords be parseRecord.[[Elements]].
-                    element_records = record + 1..*next as usize;
+                    child_records = record + 1..*next as usize;
                     // c. Let entryRecords be parseRecord.[[Entries]].
                     entry_records = entries.map(|index| &records.properties[index.get() as usize - 1]);
                 }
@@ -2075,13 +2098,7 @@ impl JSONObject {
                     // 1. Let propertyKey be ! ToString(𝔽(index)).
                     let property_key = PropertyKey::from_number(index);
                     // 2. If index < elementRecordsLength, let elementRecord be elementRecords[index]; else let elementRecord be empty.
-                    let element_record = if element_records.is_empty() {
-                        None
-                    } else {
-                        let child = element_records.start;
-                        element_records.start = records.next_record(child);
-                        Some(child)
-                    };
+                    let element_record = records.take_child(&mut child_records);
                     process_property(&property_key, element_record)?;
                     // 6. Set index to index + 1.
                 }
@@ -2091,10 +2108,18 @@ impl JSONObject {
                 // i. Let keys be ? EnumerableOwnProperties(value, key).
                 let keys = Self::enumerable_json_keys(vm, value_object)?;
                 // ii. For each String propertyKey of keys, do
+                // OPTIMIZATION: If the list of names is unchanged, it has no duplicates
+                //               and we can just walk the children in source order.
+                let in_order =
+                    matches!(entry_records, Some(JSONPropertyRecords::Names(names)) if names.as_ref() == keys);
                 for key in keys {
                     // 1. If there exists an element entry of entryRecords such that entry.[[Key]] is propertyKey,
                     //    let entryRecord be entry; else let entryRecord be empty.
-                    let entry_record = entry_records.and_then(|entries| entries.get(&key));
+                    let entry_record = if in_order {
+                        records.take_child(&mut child_records)
+                    } else {
+                        entry_records.and_then(|entries| records.entry_record(entries, child_records.start, &key))
+                    };
                     process_property(&key, entry_record)?;
                 }
             }
