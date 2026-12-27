@@ -225,6 +225,43 @@ fn intrinsic_in_realm(vm: &Vm, cell: Option<Gc<CellHeader>>, realm: Gc<Realm>) -
     intrinsic_of(vm, cell)
 }
 
+/// The prototypes that primitives get their properties from (see `base_object_for_get_impl()`).
+struct PrimitivePrototypes {
+    string: Gc<Object>,
+    number: Gc<Object>,
+    // NB: Realms create these when something first asks for them, and no cache has an entry for their shapes before then.
+    boolean: Option<Gc<Object>>,
+    bigint: Option<Gc<Object>>,
+    symbol: Option<Gc<Object>>,
+}
+
+impl PrimitivePrototypes {
+    fn of_realm(vm: &Vm, realm: Gc<Realm>) -> Self {
+        let intrinsics = realm.intrinsics();
+        Self {
+            string: realm.string_prototype(vm),
+            number: realm.number_prototype(vm),
+            boolean: intrinsics.boolean_prototype_if_created(),
+            bigint: intrinsics.bigint_prototype_if_created(),
+            symbol: intrinsics.symbol_prototype_if_created(),
+        }
+    }
+
+    fn have_shape(&self, shape: Gc<Shape>) -> bool {
+        let Self {
+            string,
+            number,
+            boolean,
+            bigint,
+            symbol,
+        } = *self;
+        [Some(string), Some(number), boolean, bigint, symbol]
+            .into_iter()
+            .flatten()
+            .any(|prototype| prototype.shape() == shape)
+    }
+}
+
 /// The builtin `%ArrayIteratorPrototype%.next` of the realm, if `%ArrayIteratorPrototype%` holds it.
 fn array_iterator_next(vm: &Vm, realm: Gc<Realm>) -> Option<Gc<FunctionObject>> {
     let next = realm
@@ -483,7 +520,7 @@ impl SnapshotBuilder<'_> {
         cache: &PropertyLookupCache,
         caller: &Entry,
         known_shape: Option<Gc<Shape>>,
-        primitive_prototypes: &[Option<Gc<Object>>; 3],
+        primitive_prototypes: &PrimitivePrototypes,
     ) -> PropertyCacheSnapshot {
         let kind = match cache.tier() {
             PropertyLookupCacheTier::Empty => PropertyCacheKind::Empty,
@@ -491,10 +528,11 @@ impl SnapshotBuilder<'_> {
             PropertyLookupCacheTier::Polymorphic => PropertyCacheKind::Polymorphic,
             PropertyLookupCacheTier::Megamorphic => PropertyCacheKind::Megamorphic,
         };
-        // NB: The interpreter caches the properties strings, numbers and booleans get from their prototypes as
-        //     properties of those prototypes. JIT code speculating on such entries would check for an object and exit
-        //     for every primitive, so caches with them are left to the fast paths, which look these up themselves.
-        //     Entries for lookups on such a prototype itself, like in `String.prototype.slice.call(value)`, are not.
+        // NB: The interpreter caches the properties primitives get from their prototypes as properties of those
+        //     prototypes. JIT code speculating on such entries would check for an object and exit for every primitive, so
+        //     caches with them are left to the fast paths, which look these up themselves (symbols and BigInts take the
+        //     slow path). Entries for lookups on such a prototype itself, like in `String.prototype.slice.call(value)`,
+        //     are not.
         let mut sees_primitives = false;
         let mut primitive_method = None;
         let entries = self.snapshot.begin();
@@ -518,21 +556,18 @@ impl SnapshotBuilder<'_> {
             let shape = entry.shape.map(|key| key.shape);
             if let Some(shape) = shape
                 && !entry.base_is_object
-                && primitive_prototypes
-                    .iter()
-                    .flatten()
-                    .any(|prototype| prototype.shape() == shape)
+                && primitive_prototypes.have_shape(shape)
             {
                 sees_primitives = true;
                 // A monomorphic cache has just this one slot. Only look for a method once we know
                 // the cache saw a primitive, using the entry we already read.
                 if kind == PropertyCacheKind::Monomorphic {
-                    let [string, number, _] = *primitive_prototypes;
-                    primitive_method = [(PrimitiveReceiver::String, string), (PrimitiveReceiver::Number, number)]
-                        .into_iter()
-                        .find_map(|(receiver, prototype)| {
-                            self.primitive_method(&entry, receiver, prototype?, caller.realm)
-                        });
+                    primitive_method = [
+                        (PrimitiveReceiver::String, primitive_prototypes.string),
+                        (PrimitiveReceiver::Number, primitive_prototypes.number),
+                    ]
+                    .into_iter()
+                    .find_map(|(receiver, prototype)| self.primitive_method(&entry, receiver, prototype, caller.realm));
                 }
                 continue;
             }
@@ -1504,13 +1539,7 @@ impl SnapshotBuilder<'_> {
         let index = entry.function.and_then(|function| self.indices.get(&function));
         let construct_this_shape = index.and_then(|index| self.construct_this_shapes.get(index)).copied();
         let super_constructor = index.and_then(|index| self.super_constructors.get(index)).copied();
-        // NB: Realms create %Boolean.prototype% when something first asks for it, and no cache has an entry for its
-        //     shape before then.
-        let primitive_prototypes = [
-            Some(realm.string_prototype(vm)),
-            Some(realm.number_prototype(vm)),
-            realm.intrinsics().boolean_prototype_if_created(),
-        ];
+        let primitive_prototypes = PrimitivePrototypes::of_realm(vm, realm);
         let property_caches = self.snapshot.begin();
         for cache in executable.property_lookup_caches() {
             let mut row = self.property_cache(cache, entry, construct_this_shape, &primitive_prototypes);
@@ -1519,7 +1548,6 @@ impl SnapshotBuilder<'_> {
             self.snapshot.push(row);
         }
         let property_caches = self.snapshot.end(property_caches);
-        let [string_prototype, number_prototype, boolean_prototype] = primitive_prototypes;
         let object_shape_caches = self.snapshot.begin();
         for cache in executable.object_shape_caches() {
             let row = cache.get().map(|shape| self.shape(shape));
@@ -1607,9 +1635,9 @@ impl SnapshotBuilder<'_> {
             supports_legacy_arguments: arguments_function
                 .is_some_and(|function| function.supports_legacy_caller_or_arguments()),
             new_object_shape: Some(self.shape(intrinsics.new_object_shape())),
-            string_prototype: string_prototype.map(|prototype| self.cell(prototype)),
-            number_prototype: number_prototype.map(|prototype| self.cell(prototype)),
-            boolean_prototype: boolean_prototype.map(|prototype| self.cell(prototype)),
+            string_prototype: Some(self.cell(primitive_prototypes.string)),
+            number_prototype: Some(self.cell(primitive_prototypes.number)),
+            boolean_prototype: primitive_prototypes.boolean.map(|prototype| self.cell(prototype)),
             object_shape_caches,
             closure_templates: match entry.function {
                 None => self.closure_templates,
