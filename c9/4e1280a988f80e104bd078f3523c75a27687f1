@@ -1,0 +1,12 @@
+Ladybird premultiplies by default, like Blink in ParseOptions() and
+WebKit in alphaPremultiplicationForPremultiplyAlpha(). Gecko only
+premultiplies ImageData in CreateSurfaceFromRawData() when asked
+to explicitly. Ladybird uses the bitmap’s own alpha format in WebGL,
+like Blink in TexImageHelperImageBitmap(), WebKit in texImageSource(),
+and Gecko in TexUnpackBlob::ConvertIfNeeded().
+
+In the supplied results, Chrome 159 and Firefox 162 kept transparent
+colors with “none” for images and blobs. WebKit 26.5 lost them. For
+those sources and the default for ImageData, Ladybird matches Chrome.
+The resize filters differ, but the channels are interpolated
+independently for unpremultiplied pixels.
