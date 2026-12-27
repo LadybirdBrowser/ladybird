@@ -25,6 +25,7 @@ use crate::dom::hooks::IsSubtreeRoot;
 use crate::dom::language::parent_or_shadow_host_element;
 use crate::dom::layout_invalidation::{LayoutUpdateReason, set_needs_layout_update};
 use crate::dom::node_class::NodeClassId;
+use crate::dom::node_core::DOCUMENT_OPEN_HAS_HAD_SVG_PAINT_RESOURCE;
 use crate::dom::node_ref::{NodeRef, RawNodeRef};
 use crate::dom::qualified_name::QualifiedNameImpl;
 use crate::editing::document_editing::WeakNode;
@@ -454,6 +455,11 @@ fn layout_reads_attribute(class: NodeClassId, name: usize) -> bool {
 pub(crate) fn insertion_steps(main_thread: &mut MainThread<'_>, element: NodeRef) {
     html_or_svg_element::insertion_steps(main_thread, element);
     use_element::svg_element_inserted(main_thread, element);
+    if is_paint_resource_element(element) {
+        element
+            .document_core()
+            .set_open_flag(DOCUMENT_OPEN_HAS_HAD_SVG_PAINT_RESOURCE, true);
+    }
     note_paint_resource_description_may_have_changed(element);
 }
 
@@ -532,13 +538,19 @@ fn inclusive_svg_ancestors(node: NodeRef) -> impl Iterator<Item = NodeRef> {
         .take_while(|node| node.class_id().is_a(NodeClassId::SVGElement))
 }
 
+/// Whether `element` describes a paint server or a filter.
+fn is_paint_resource_element(element: NodeRef) -> bool {
+    let class = element.class_id();
+    class.is_a(NodeClassId::SVGGradientElement)
+        || matches!(class, NodeClassId::SVGPatternElement | NodeClassId::SVGFilterElement)
+}
+
 /// Whether `node` is an SVG element in or under one that describes a paint server or a filter.
+// OPTIMIZATION: Most documents never have such an element, and need no walk over the ancestors.
 fn describes_paint_resource(node: NodeRef) -> bool {
-    inclusive_svg_ancestors(node).any(|element| {
-        let class = element.class_id();
-        class.is_a(NodeClassId::SVGGradientElement)
-            || matches!(class, NodeClassId::SVGPatternElement | NodeClassId::SVGFilterElement)
-    })
+    node.document_core()
+        .has_open_flag(DOCUMENT_OPEN_HAS_HAD_SVG_PAINT_RESOURCE)
+        && inclusive_svg_ancestors(node).any(is_paint_resource_element)
 }
 
 pub(crate) fn note_paint_resources_changed(document: NodeRef) {
