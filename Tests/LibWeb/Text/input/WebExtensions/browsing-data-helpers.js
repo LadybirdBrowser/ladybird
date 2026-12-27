@@ -1,6 +1,7 @@
 // Keep the extension that clears data separate from the one observing what remains.
-async function loadBrowsingDataExtension(nextMessage) {
+async function loadBrowsingDataExtension(nextMessage, { allowPrivate = false } = {}) {
     const { id, uuid } = JSON.parse(await internals.loadTestExtension("browsing-data"));
+    if (allowPrivate) await internals.setExtensionPrivateBrowsingAllowed(id, true);
     const frame = document.createElement("iframe");
     frame.src = `moz-extension://${uuid}/page.html`;
     document.body.appendChild(frame);

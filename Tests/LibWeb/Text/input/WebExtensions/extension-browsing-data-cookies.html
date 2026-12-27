@@ -3,12 +3,17 @@
 <script src="message-queue.js"></script>
 <script src="browsing-data-helpers.js"></script>
 <script>
-    // The extension clearing cookies has browsingData alone. A second extension with the cookies
-    // and host permissions sees what remains, and hears about each removal.
+    // The extensions clearing cookies have browsingData alone. A separate extension with the
+    // cookies and host permissions sees what remains, and hears about each removal.
     promiseTest(async () => {
         const { messages, nextMessage } = messageQueue();
         const reader = JSON.parse(await internals.loadTestExtension("cookies"));
+        await internals.setExtensionPrivateBrowsingAllowed(reader.id, true);
         const eraser = await loadBrowsingDataExtension(nextMessage);
+        const privateEraser = await loadBrowsingDataExtension(nextMessage, { allowPrivate: true });
+        const privateWindow = JSON.parse(
+            await internals.reportWindowForTesting(JSON.stringify({ private: true, tabs: ["private"], current: 0 }))
+        );
         try {
             const frame = document.createElement("iframe");
             frame.src = `moz-extension://${reader.uuid}/cookies-page.html`;
@@ -71,7 +76,37 @@
                 .map(({ cookie, cause }) => `${cookie.name} ${cause}`)
                 .sort();
             println(`removals: ${removals.join(", ")}`);
+
+            // Same site and cookie name in both stores. Specifying a store mustn't grant private access.
+            const storeId = "firefox-private";
+            const key = { url, name: "same" };
+            const normalCookie = { ...key, value: "normal" };
+            const privateCookie = { ...key, value: "private", storeId };
+            const reportStores = async label => {
+                const regular = await cookies("get", key);
+                const incognito = await cookies("get", { ...key, storeId });
+                println(`${label}: ${regular?.value ?? "-"} / ${incognito?.value ?? "-"}`);
+            };
+            await cookies("set", normalCookie);
+            await cookies("set", privateCookie);
+            await remove({ hostnames: [host], cookieStoreId: storeId });
+            await reportStores("no private access");
+            await remove({ hostnames: [host] });
+            await reportStores("normal windows only");
+            await cookies("set", normalCookie);
+            await privateEraser.remove("removeCookies", { hostnames: [host], cookieStoreId: "firefox-default" });
+            await reportStores("default store");
+            await cookies("set", normalCookie);
+            await privateEraser.remove("removeCookies", { hostnames: [host], cookieStoreId: storeId });
+            await reportStores("private store");
+            await cookies("set", privateCookie);
+            await privateEraser.remove("remove", { hostnames: [host] }, { cookies: true });
+            await reportStores("both stores");
         } finally {
+            await internals.reportWindowForTesting(
+                JSON.stringify({ window: privateWindow.window, closing: true, tabs: [], close: privateWindow.tabs })
+            );
+            await internals.unloadExtension(privateEraser.id);
             await internals.unloadExtension(eraser.id);
             await internals.unloadExtension(reader.id);
         }
