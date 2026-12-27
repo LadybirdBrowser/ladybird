@@ -1,0 +1,9 @@
+Before: rgb(255, 0, 0), rgb(255, 0, 0)
+Rows in the first list: rgb(0, 0, 255), rgb(255, 0, 0)
+Widths: 1px 1px 1px 2px
+Rows in the second list: rgb(255, 0, 0), rgb(0, 0, 255)
+Widths: 1px 1px 2px
+List gone: rgb(0, 0, 0)
+List back: rgb(0, 0, 255)
+Widths: 1px 1px 1px 1px 1px 1px 1px 2px
+In a shadow tree: rgb(0, 128, 0)
