@@ -533,12 +533,9 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
     /// the realm held no valid watchpoint set for that iteration when the snapshot was taken.
     pub(super) fn emit_rest_arguments_call(&mut self, executable: u32, pc: u32) -> Result<bool, CompileFailure> {
         let runtime = self.runtime;
-        let (Some(next_watchpoint_set_address), Some(iterator_method_watchpoint_set_address)) = (
-            runtime.array_iterator_next_watchpoint_set_address,
-            runtime.array_iterator_method_watchpoint_set_address,
-        ) else {
+        if !self.may_iterate_arrays_in_fast_array_mode() {
             return Ok(false);
-        };
+        }
         let decoded = self.decoded(executable, pc)?;
         let Instruction::CallWithRestArguments {
             dst,
@@ -556,19 +553,13 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
         let arguments_base = self.snapshot.executables[executable as usize].layout.arguments_base();
         let first_argument = self.slot_address(arguments_base + rest_index)?;
         let registers = M::ARGUMENT_GPRS;
-        let scratch = self.pinned.scratch;
         // NB: The count is where the call stub takes it.
-        let (count, address) = (registers[2], registers[4]);
+        let count = registers[2];
         let slow = self.masm.new_label();
 
         let program_counter = self.frame_field(runtime.offsets.execution_context_program_counter);
         self.masm.store_imm32(&program_counter, pc);
-        for watchpoint_set_address in [next_watchpoint_set_address, iterator_method_watchpoint_set_address] {
-            self.masm.move_imm64(address, watchpoint_set_address);
-            self.masm.load64(scratch, &Address::new(address, 0));
-            self.masm.branch_test64(Condition::Zero, scratch, u64::MAX, slow);
-            self.branch_unless_prototype_chain_valid(scratch, slow);
-        }
+        self.branch_unless_arrays_iterate_in_fast_array_mode(slow);
 
         // The arguments the frame got from the rest parameter on, if any.
         let passed_argument_count = self.frame_field(runtime.offsets.execution_context_passed_argument_count);
@@ -580,6 +571,80 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
         self.masm.bind(counted);
         self.emit_argument_list_call(decoded, dst, callee, this_value, *first_argument, slow)?;
         Ok(true)
+    }
+
+    /// `CallForwardingArguments`: a `Call` of `Function.prototype.apply` or a `CallWithArgumentArray` whose list is the
+    /// arguments object of the running frame, which the code never created. Calls the target through the call stub
+    /// with the arguments of the frame. The runtime's call helper, which the stub falls back to, takes the empty value
+    /// in the slot of the list for the arguments of the frame.
+    pub(super) fn emit_forwarded_arguments_call(&mut self, executable: u32, pc: u32) -> Result<(), CompileFailure> {
+        let decoded = self.decoded(executable, pc)?;
+        let (dst, target, this_value, list, iterates_list) = match decoded.instruction {
+            Instruction::Call {
+                dst,
+                this_value: target,
+                arguments: &[this_value, list],
+                ..
+            } => (dst, target, this_value, list, false),
+            Instruction::CallWithArgumentArray {
+                dst,
+                callee,
+                this_value,
+                arguments,
+                ..
+            } => (dst, callee, this_value, arguments, true),
+            _ => {
+                return Err(CompileFailure::InvalidBytecode {
+                    pc,
+                    reason: "another instruction forwards the arguments of its frame",
+                });
+            }
+        };
+        let list_slot = self.slot_address(list.raw())?;
+        self.masm.move_imm64(self.pinned.scratch, value::EMPTY);
+        self.masm.store64(&list_slot, self.pinned.scratch);
+
+        if !self.makes_dynamic_calls() || (iterates_list && !self.may_iterate_arrays_in_fast_array_mode()) {
+            self.emit_frame_runtime_call_at(self.runtime.jit_call, pc);
+            self.emit_continuation_check(decoded.next_pc(), &[]);
+            return Ok(());
+        }
+        let slow = self.masm.new_label();
+        // NB: The iterator method of the object is the original one, which makes an iterator like those of arrays.
+        if iterates_list {
+            self.branch_unless_arrays_iterate_in_fast_array_mode(slow);
+        }
+        let passed_argument_count = self.frame_field(self.runtime.offsets.execution_context_passed_argument_count);
+        self.masm.load32(M::ARGUMENT_GPRS[2], &passed_argument_count);
+        let arguments_base = self.snapshot.executables[executable as usize].layout.arguments_base();
+        let first_argument = self.slot_address(arguments_base)?;
+        self.emit_argument_list_call(decoded, dst, target, this_value, *first_argument, slow)
+    }
+
+    /// Whether the realm had valid watchpoint sets for iterating its arrays in fast array mode when the snapshot was
+    /// taken.
+    fn may_iterate_arrays_in_fast_array_mode(&self) -> bool {
+        self.runtime.array_iterator_next_watchpoint_set_address.is_some()
+            && self.runtime.array_iterator_method_watchpoint_set_address.is_some()
+    }
+
+    /// Branches to `slow` unless the realm's arrays are iterated in fast array mode (see `try_build_get_iterator()`),
+    /// for a realm that `may_iterate_arrays_in_fast_array_mode()`. Clobbers the fifth argument register.
+    fn branch_unless_arrays_iterate_in_fast_array_mode(&mut self, slow: Label) {
+        let scratch = self.pinned.scratch;
+        let address = M::ARGUMENT_GPRS[4];
+        for watchpoint_set_address in [
+            self.runtime.array_iterator_next_watchpoint_set_address,
+            self.runtime.array_iterator_method_watchpoint_set_address,
+        ]
+        .into_iter()
+        .flatten()
+        {
+            self.masm.move_imm64(address, watchpoint_set_address);
+            self.masm.load64(scratch, &Address::new(address, 0));
+            self.masm.branch_test64(Condition::Zero, scratch, u64::MAX, slow);
+            self.branch_unless_prototype_chain_valid(scratch, slow);
+        }
     }
 
     /// Calls `callee` with the values at `first_argument`. The count is in the call

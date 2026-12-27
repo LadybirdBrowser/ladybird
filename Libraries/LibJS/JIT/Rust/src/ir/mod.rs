@@ -803,7 +803,8 @@ define_ops! {
         /// The `Call` instruction at `pc` of `executable`, `f.apply(this_arg, arguments)`
         /// with `Function.prototype.apply` as its callee and the running frame's
         /// arguments object, which was never created, as its last argument: like
-        /// a `Generic` call, but the runtime calls `f` with the frame's arguments.
+        /// a `Generic` call, but calls `f` with the frame's arguments. Or a
+        /// `CallWithArgumentArray` of the elements of that object.
         CallForwardingArguments {
             executable: u32,
             pc: u32,
