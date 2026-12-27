@@ -1,0 +1,7 @@
+When it links a WebAssembly module, Ladybird resolves every import, and
+throws a SyntaxError for one that’s missing or ambiguous. Gecko does the
+same in WasmModuleInitializeEnvironment(), but builds that code only for
+its nightly versions. WebKit throws the same error for both, in
+WebAssemblyModuleRecord::initializeImports(). This comes from reading
+their source: Chrome 159, Firefox 151, and WebKit 26.5 all refuse to
+load a WebAssembly module with import() by default.
