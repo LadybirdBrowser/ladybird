@@ -1613,9 +1613,10 @@ private:
                 self->start();
                 return;
             }
-            // A beforeunload handler can itself change the frames. Don't keep
-            // asking the same page or close a new frame without asking it.
-            if (document_ids(current) != documents) {
+            // A dialog can open after we asked and keep the page from answering
+            // until the check times out. A handler can also change the frames.
+            // Don't close the dialog or a new frame we haven't asked.
+            if (current.has_open_dialog() || document_ids(current) != documents) {
                 self->answer(false);
                 return;
             }
