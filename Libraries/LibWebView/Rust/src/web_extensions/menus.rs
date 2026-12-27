@@ -154,6 +154,8 @@ pub struct MenuContext<'a> {
 pub struct PageAccess {
     /// The URL of the page of the tab.
     pub page: bool,
+    /// The extension holds an activeTab grant for the page.
+    pub active_tab: bool,
     /// What comes from the documents that the menu may be for: the link, the media and the selected text.
     pub documents: bool,
 }
@@ -223,13 +225,17 @@ impl MenuContext<'_> {
         {
             info.insert("targetElementId".to_owned(), json!(id));
         }
-        if access.documents {
+        // A click on the extension's item with activeTab can still report the clicked link,
+        // media and selection. Its link label always requires access to the source document.
+        if access.documents || (clicked && access.active_tab) {
             if let Some(frame_url) = self.frame_url {
                 info.insert("frameUrl".to_owned(), json!(frame_url));
             }
             if let Some(link_url) = self.link_url {
                 info.insert("linkUrl".to_owned(), json!(link_url));
-                if let Some(label) = self.link_text {
+                if access.documents
+                    && let Some(label) = self.link_text
+                {
                     let text: String = label.chars().take(MAX_MENU_TEXT_LENGTH).collect();
                     info.insert("linkText".to_owned(), json!(text));
                 }
@@ -822,6 +828,7 @@ mod tests {
 
     const SEES: PageAccess = PageAccess {
         page: true,
+        active_tab: false,
         documents: true,
     };
 
@@ -1196,6 +1203,7 @@ mod tests {
         };
         let page_only = PageAccess {
             page: true,
+            active_tab: false,
             documents: false,
         };
         let info = menus.click(&json!("a"), &context, page_only).unwrap();

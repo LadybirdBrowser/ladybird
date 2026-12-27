@@ -64,11 +64,15 @@
             otherSite.src = frameUrl.href;
             document.body.prepend(otherSite);
             await nextMessage(message => message.frameReady);
-            const frameRect = otherSite.getBoundingClientRect();
             // NB: The frame is in another process, which the input reaches only through the UI process.
-            const [x, y] = [frameRect.left + otherSite.clientLeft + 4, frameRect.top + otherSite.clientTop + 6];
-            await internals.mouseEventThroughUIProcess("mousedown", x, y, { button: internals.BUTTON_RIGHT });
-            await internals.mouseEventThroughUIProcess("mouseup", x, y, { button: internals.BUTTON_RIGHT });
+            const openLinkMenu = async element => {
+                const { left, top } = element.getBoundingClientRect();
+                const [x, y] = [left + element.clientLeft + 4, top + element.clientTop + 6];
+                await internals.mouseEventThroughUIProcess("mousedown", x, y, { button: internals.BUTTON_RIGHT });
+                await internals.mouseEventThroughUIProcess("mouseup", x, y, { button: internals.BUTTON_RIGHT });
+                return (await nextMessage(message => message.shown?.contexts.includes("link"))).shown;
+            };
+            await openLinkMenu(otherSite);
             const items = JSON.parse(await internals.extensionMenuItemsForTesting(""));
             const item = items.find(item => item.extension === id);
             const inject = async () => {
@@ -88,7 +92,18 @@
             const { clicked, tabUrl } = await nextMessage(message => message.clicked !== undefined);
             println(`pageUrl is this page: ${clicked.pageUrl === location.href}, tab url: ${tabUrl === location.href}`);
             println(`linkUrl of the frame of another site: ${clicked.linkUrl}`);
+            println(`linkText of the frame of another site: ${clicked.linkText}`);
             println(`after the click: ${await inject()}`);
+
+            // Opening another menu is not a click on the extension. The grant for this page does
+            // not let the extension see the other site's link, even when both links have the same URL.
+            const shown = await openLinkMenu(otherSite);
+            println(`frame with activeTab: ${shown.pageUrl === location.href}, ${shown.linkUrl}, ${shown.linkText}`);
+            const link = document.createElement("a");
+            link.href = "https://a.example/framed";
+            link.textContent = "top link";
+            document.body.prepend(link);
+            println(`page with activeTab: ${(await openLinkMenu(link)).linkText}`);
         } finally {
             await internals.unloadExtension(id);
         }
