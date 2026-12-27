@@ -165,11 +165,7 @@ impl<'a> GraphBuilder<'a, '_> {
         let result = self.emit(Op::CallArraySplice, &inputs, Some(Repr::Tagged));
         self.release_node_list(inputs);
         let result = self.branch_if_empty(&mut slow_paths, result);
-        let result = self
-            .join_slow_paths(slow_paths, Some(result))
-            .expect("calls have a value");
-        self.write(*dst, result)?;
-        Ok(Some(Flow::Continue))
+        self.finish(slow_paths, result, *dst).map(Some)
     }
 
     /// Builds a `Call` whose feedback saw a builtin that compiled code runs
@@ -367,11 +363,7 @@ impl<'a> GraphBuilder<'a, '_> {
             self.join_blocks(&[int32, double]);
             self.add_phi(&[int32_result, double_result])
         };
-        let result = self
-            .join_slow_paths(slow_paths, Some(result))
-            .expect("the instruction has a value");
-        self.write(dst, result)?;
-        Ok(Flow::Continue)
+        self.finish(slow_paths, result, dst)
     }
 
     /// Builds `Math.clz32(argument)`, a `Call` of the builtin, for numbers
@@ -392,11 +384,7 @@ impl<'a> GraphBuilder<'a, '_> {
         };
         let count = self.emit(Op::Int32CountLeadingZeros, &[integer], Some(Repr::Int32));
         let result = self.emit(Op::BoxInt32, &[count], Some(Repr::Tagged));
-        let result = self
-            .join_slow_paths(slow_paths, Some(result))
-            .expect("the instruction has a value");
-        self.write(dst, result)?;
-        Ok(Flow::Continue)
+        self.finish(slow_paths, result, dst)
     }
 
     /// Builds `Math.<function>(arguments...)`, a `Call` of the builtin, for
@@ -427,11 +415,7 @@ impl<'a> GraphBuilder<'a, '_> {
         let result = self.emit(Op::CallFloat64Function { function }, &numbers, Some(Repr::Float64));
         self.release_node_list(numbers);
         let result = self.emit(Op::BoxFloat64, &[result], Some(Repr::Tagged));
-        let result = self
-            .join_slow_paths(slow_paths, Some(result))
-            .expect("the instruction has a value");
-        self.write(dst, result)?;
-        Ok(Flow::Continue)
+        self.finish(slow_paths, result, dst)
     }
 
     /// The `Repr::Int32` value of `value`, if it is known to be an int32:
@@ -634,11 +618,7 @@ impl<'a> GraphBuilder<'a, '_> {
             StringCharacter::String | StringCharacter::At => self.ascii_character_string(&mut slow_paths, code_unit),
             StringCharacter::CodePoint => unreachable!("code points are built above"),
         };
-        let result = self
-            .join_slow_paths(slow_paths, Some(result))
-            .expect("the instruction has a value");
-        self.write(dst, result)?;
-        Ok(Flow::Continue)
+        self.finish(slow_paths, result, dst)
     }
 
     /// Builds `this_value.at(argument)`, a `Call` of
@@ -1002,11 +982,7 @@ impl<'a> GraphBuilder<'a, '_> {
         let large = self.block;
         self.join_blocks(&[small, large]);
         let element = self.emit(Op::PopElement, &[array, new_length], Some(Repr::Tagged));
-        let result = self
-            .join_slow_paths(slow_paths, Some(element))
-            .expect("the call has a value");
-        self.write(dst, result)?;
-        Ok(Some(Flow::Continue))
+        self.finish(slow_paths, element, dst).map(Some)
     }
 
     /// Builds `object.isPrototypeOf(value)`, a `Call` of
@@ -1453,11 +1429,7 @@ impl<'a> GraphBuilder<'a, '_> {
             &[string, radix],
             Some(Repr::Tagged),
         );
-        let result = self
-            .join_slow_paths(slow_paths, Some(result))
-            .expect("calls have a value");
-        self.write(dst, result)?;
-        Ok(Some(Flow::Continue))
+        self.finish(slow_paths, result, dst).map(Some)
     }
 
     /// Builds `Array.isArray(argument)`, a `Call` of the builtin, as a
@@ -1531,11 +1503,7 @@ impl<'a> GraphBuilder<'a, '_> {
         self.join_blocks(&[not_object, not_proxy]);
         let falsity = self.typed_constant(0, Repr::Bool);
         let falsity = self.emit(Op::BoxBool, &[falsity], Some(Repr::Tagged));
-        let result = self
-            .join_slow_paths(slow_paths, Some(falsity))
-            .expect("the instruction has a value");
-        self.write(dst, result)?;
-        Ok(Some(Flow::Continue))
+        self.finish(slow_paths, falsity, dst).map(Some)
     }
 
     /// Builds a `Call` of `Date.now` or a getter of `Date.prototype` (of
@@ -1593,11 +1561,7 @@ impl<'a> GraphBuilder<'a, '_> {
             number = self.emit(Op::CallFloat64Function { function }, &[number], Some(Repr::Float64));
         }
         let result = self.emit(Op::BoxFloat64, &[number], Some(Repr::Tagged));
-        let result = self
-            .join_slow_paths(slow_paths, Some(result))
-            .expect("calls have a value");
-        self.write(dst, result)?;
-        Ok(Some(Flow::Continue))
+        self.finish(slow_paths, result, dst).map(Some)
     }
 
     /// Builds a `Call` of a builtin that returns its `this` value (see
@@ -1675,11 +1639,7 @@ impl<'a> GraphBuilder<'a, '_> {
             }
             _ => unreachable!("{intrinsic:?} returns no this value"),
         };
-        let result = self
-            .join_slow_paths(slow_paths, Some(value))
-            .expect("calls have a value");
-        self.write(dst, result)?;
-        Ok(Some(Flow::Continue))
+        self.finish(slow_paths, value, dst).map(Some)
     }
 
     /// Builds a `Call` of `console.assert` with a condition, if the site saw
@@ -1719,11 +1679,7 @@ impl<'a> GraphBuilder<'a, '_> {
         let condition = self.read(condition)?;
         self.branch_to_slow_path_unless_truthy(&mut slow_paths, condition);
         let undefined = self.constant(value::UNDEFINED);
-        let result = self
-            .join_slow_paths(slow_paths, Some(undefined))
-            .expect("calls have a value");
-        self.write(*dst, result)?;
-        Ok(Some(Flow::Continue))
+        self.finish(slow_paths, undefined, *dst).map(Some)
     }
 
     /// Builds a `Call` of `Object.isExtensible` or `Reflect.isExtensible`,
@@ -1785,11 +1741,7 @@ impl<'a> GraphBuilder<'a, '_> {
         self.end_hot_path(&mut slow_paths, &[truth]);
         self.block = not_extensible;
         let falsity = self.constant(value::FALSE);
-        let result = self
-            .join_slow_paths(slow_paths, Some(falsity))
-            .expect("calls have a value");
-        self.write(*dst, result)?;
-        Ok(Some(Flow::Continue))
+        self.finish(slow_paths, falsity, *dst).map(Some)
     }
 
     /// Builds a `Call` of `intrinsic`, which the code knows the callee is, a
@@ -1927,11 +1879,7 @@ impl<'a> GraphBuilder<'a, '_> {
         let function = self.read(callee)?;
         let array = self.emit(Op::ArrayCreate, &[length, function], Some(Repr::Tagged));
         let array = self.branch_if_empty(&mut slow_paths, array);
-        let array = self
-            .join_slow_paths(slow_paths, Some(array))
-            .expect("calls have a value");
-        self.write(dst, array)?;
-        Ok(Flow::Continue)
+        self.finish(slow_paths, array, dst)
     }
 
     /// Builds `new Array(...)` of the `Array` constructor, if the site saw
@@ -2065,11 +2013,7 @@ impl<'a> GraphBuilder<'a, '_> {
             Some(Repr::Tagged),
         );
         let object = self.branch_if_empty(&mut slow_paths, object);
-        let object = self
-            .join_slow_paths(slow_paths, Some(object))
-            .expect("constructs have a value");
-        self.write(dst, object)?;
-        Ok(Some(Flow::Continue))
+        self.finish(slow_paths, object, dst).map(Some)
     }
 
     /// Builds `new Map()`, `new Set()`, `new WeakMap()` and `new WeakSet()`
@@ -2113,11 +2057,7 @@ impl<'a> GraphBuilder<'a, '_> {
             self.branch_to_slow_path(&mut slow_paths, BranchCondition::Nullish, &[iterable], true);
         }
         let collection = self.emit(Op::CallIntrinsic { intrinsic }, &[constructor], Some(Repr::Tagged));
-        let collection = self
-            .join_slow_paths(slow_paths, Some(collection))
-            .expect("constructs have a value");
-        self.write(dst, collection)?;
-        Ok(Some(Flow::Continue))
+        self.finish(slow_paths, collection, dst).map(Some)
     }
 
     /// Builds `new T(length)` and `new T()` of a typed array constructor
@@ -2171,11 +2111,7 @@ impl<'a> GraphBuilder<'a, '_> {
             Some(Repr::Tagged),
         );
         let object = self.branch_if_empty(&mut slow_paths, object);
-        let object = self
-            .join_slow_paths(slow_paths, Some(object))
-            .expect("constructs have a value");
-        self.write(dst, object)?;
-        Ok(Some(Flow::Continue))
+        self.finish(slow_paths, object, dst).map(Some)
     }
 
     /// Builds `new Proxy(target, handler)` of the `Proxy` constructor, if the
@@ -2226,11 +2162,7 @@ impl<'a> GraphBuilder<'a, '_> {
             Some(Repr::Tagged),
         );
         let proxy = self.branch_if_empty(&mut slow_paths, proxy);
-        let proxy = self
-            .join_slow_paths(slow_paths, Some(proxy))
-            .expect("constructs have a value");
-        self.write(dst, proxy)?;
-        Ok(Some(Flow::Continue))
+        self.finish(slow_paths, proxy, dst).map(Some)
     }
 
     /// Builds `new Date()` and `new Date(number)` of the `Date`
@@ -2285,11 +2217,7 @@ impl<'a> GraphBuilder<'a, '_> {
             Some(Repr::Tagged),
         );
         let object = self.branch_if_empty(&mut slow_paths, object);
-        let object = self
-            .join_slow_paths(slow_paths, Some(object))
-            .expect("constructs have a value");
-        self.write(dst, object)?;
-        Ok(Some(Flow::Continue))
+        self.finish(slow_paths, object, dst).map(Some)
     }
 
     /// Builds `new RegExp(pattern, flags)` of the `RegExp` constructor, if
@@ -2342,11 +2270,7 @@ impl<'a> GraphBuilder<'a, '_> {
             Some(Repr::Tagged),
         );
         let object = self.branch_if_empty(&mut slow_paths, object);
-        let object = self
-            .join_slow_paths(slow_paths, Some(object))
-            .expect("constructs have a value");
-        self.write(dst, object)?;
-        Ok(Some(Flow::Continue))
+        self.finish(slow_paths, object, dst).map(Some)
     }
 
     /// Builds calls of the `String`, `Array`, `Object` and `Boolean`
@@ -2703,11 +2627,7 @@ impl<'a> GraphBuilder<'a, '_> {
                 }
             }
         };
-        let result = self
-            .join_slow_paths(slow_paths, Some(result))
-            .expect("calls have a value");
-        self.write(*dst, result)?;
-        Ok(Some(Flow::Continue))
+        self.finish(slow_paths, result, *dst).map(Some)
     }
 
     /// Compute Object.keys(obj).length without allocating the array when the length
@@ -2847,11 +2767,7 @@ impl<'a> GraphBuilder<'a, '_> {
             true,
         );
         let string = self.emit(Op::SingleCharacterString, &[code_unit], Some(Repr::Tagged));
-        let result = self
-            .join_slow_paths(slow_paths, Some(string))
-            .expect("calls have a value");
-        self.write(dst, result)?;
-        Ok(Some(Flow::Continue))
+        self.finish(slow_paths, string, dst).map(Some)
     }
 
     /// Builds `String.prototype.concat` of a string and string arguments as
@@ -2892,11 +2808,7 @@ impl<'a> GraphBuilder<'a, '_> {
             result = self.branch_if_empty(&mut slow_paths, concatenation);
         }
         self.release_node_list(strings);
-        let result = self
-            .join_slow_paths(slow_paths, Some(result))
-            .expect("calls have a value");
-        self.write(dst, result)?;
-        Ok(Some(Flow::Continue))
+        self.finish(slow_paths, result, dst).map(Some)
     }
 
     /// The intrinsic a call site's feedback saw as its single callee, if any.

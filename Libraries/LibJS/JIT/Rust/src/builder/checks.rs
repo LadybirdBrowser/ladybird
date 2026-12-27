@@ -574,13 +574,26 @@ impl<'a> GraphBuilder<'a, '_> {
 
     /// Ends the current block, the blocks of `end_hot_path()` and the cold
     /// blocks of `slow_paths` with jumps to a new block, in which building
-    /// continues. Returns the
-    /// instruction's value there: the phi of `value`, its value in the
-    /// current block, and the slow paths' values.
+    /// continues. Returns the instruction's value there: the phi of `value`,
+    /// its value in the current block, and the slow paths' values.
     pub(super) fn join_slow_paths(&mut self, slow_paths: SlowPaths<'a>, value: Option<NodeId>) -> Option<NodeId> {
         self.join_paths(slow_paths, value.as_slice(), |_, _| {})
             .first()
             .copied()
+    }
+
+    /// Joins the paths of an instruction like `join_slow_paths()` and writes its value to `dst`, which completes it.
+    pub(super) fn finish(
+        &mut self,
+        slow_paths: SlowPaths<'a>,
+        value: NodeId,
+        dst: Operand,
+    ) -> Result<Flow, CompileFailure> {
+        let value = self
+            .join_slow_paths(slow_paths, Some(value))
+            .expect("a value on the hot path has a phi");
+        self.write(dst, value)?;
+        Ok(Flow::Continue)
     }
 
     /// Like `join_slow_paths()`, for an instruction that writes several

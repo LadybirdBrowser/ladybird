@@ -170,11 +170,7 @@ impl GraphBuilder<'_, '_> {
             Some(Repr::Bool),
         );
         let result = self.emit(Op::BoxBool, &[is_lock_free], Some(Repr::Tagged));
-        let result = self
-            .join_slow_paths(slow_paths, Some(result))
-            .expect("calls have a value");
-        self.write(dst, result)?;
-        Ok(Flow::Continue)
+        self.finish(slow_paths, result, dst)
     }
 
     /// Builds `dst = Atomics.pause(...)`, a `Call` of the builtin (see
@@ -189,10 +185,6 @@ impl GraphBuilder<'_, '_> {
         let (_, slow_paths) = self.start_builtin_call(Builtin::AtomicsPause, callee, call_feedback)?;
         self.emit(Op::SpinLoopHint, &[], None);
         let undefined: NodeId = self.constant(value::UNDEFINED);
-        let result = self
-            .join_slow_paths(slow_paths, Some(undefined))
-            .expect("calls have a value");
-        self.write(dst, result)?;
-        Ok(Flow::Continue)
+        self.finish(slow_paths, undefined, dst)
     }
 }

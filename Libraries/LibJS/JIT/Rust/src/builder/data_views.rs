@@ -246,11 +246,7 @@ impl GraphBuilder<'_, '_> {
                 }
             }
         };
-        let result = self
-            .join_slow_paths(slow_paths, Some(result))
-            .expect("calls have a value");
-        self.write(dst, result)?;
-        Ok(Flow::Continue)
+        self.finish(slow_paths, result, dst)
     }
 
     /// The tagged `element` that a `LoadDataViewValue` with `inputs` loads.
