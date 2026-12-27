@@ -1,0 +1,5 @@
+Ladybird gives a WebAssembly module the namespace object for a name that
+another module exports with “export * as name from”. That’s the spec’s
+step for a namespace binding. No other engine can be compared by running
+it: Chrome 159, Firefox 151, and WebKit 26.5 all refuse to load a
+WebAssembly module with import() by default.
