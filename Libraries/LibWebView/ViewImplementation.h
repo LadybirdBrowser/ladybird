@@ -305,7 +305,7 @@ public:
     void request_discard(DiscardReason);
     void discard_for_extension(Function<void()> on_complete);
     bool is_discarded() const { return m_deferred_first_load.has_value() || m_document_discarded; }
-    [[nodiscard]] bool restore_discarded_page();
+    [[nodiscard]] bool ensure_page_for_discarded_tab();
     // The UI may keep a tab that the Hub asked it to discard, such as one with an unfinished edit of its address.
     void did_decline_discard();
 
@@ -1675,6 +1675,7 @@ protected:
     bool m_discard_requested { false };
     Function<void()> m_on_extension_discard_complete;
     bool m_document_discarded { false };
+    bool m_waiting_to_restore_discarded_document { false };
     DiscardReason m_discard_reason { DiscardReason::Inactivity };
     u64 m_discard_generation { 0 };
     size_t m_pending_history_saves { 0 };

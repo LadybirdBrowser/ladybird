@@ -1,6 +1,7 @@
 child frames: 1
 pinned: true, popup: true, discarded: false,false,false
 discarded: false,true,true, requests: 2
+no history target: false,true,true, requests: 2
 kept: true, Load 1, muted: true, index: 1
 removed: 0
 reload: Load 2, discarded: false,false,true
@@ -12,4 +13,5 @@ other storage: second, requests: 4
 updates: true/true,false/false
 updates: true/true,false/false
 discard again: false,true,false
-back: Load 3, first,7
+activate during forward: Load 3, discarded: false,false,false
+back: Load 4, first,7
