@@ -88,7 +88,6 @@ class WEB_API AK_COMPACT_EMPTY_BASES Element
 
 public:
     Utf16FlyString const& qualified_name() const { return m_element_core.qualified_name.as_string(); }
-    QualifiedName::Impl const* qualified_name_identity() const { return m_element_core.qualified_name.identity(); }
     Utf16FlyString const& html_uppercased_qualified_name() const;
 
     Utf16FlyString const& local_name() const { return m_element_core.qualified_name.local_name(); }
@@ -130,10 +129,6 @@ public:
 
     // The element's attributes in order, borrowed until they next change.
     ReadonlySpan<Attribute> attribute_list() const;
-    // The same, as they were last written: a style attribute whose declarations script changed since is as it was
-    // before, or not there yet. The document knows every connected element that holds such a style attribute.
-    ReadonlySpan<Attribute> attribute_list_as_last_written() const { return m_element_core.data.span(); }
-    void const* attribute_list_memory() const { return m_element_core.data.memory(); }
 
     // A filter over the local names of the attributes and the classes of this element and its descendants: a name whose
     // bit is clear is on none of them. Bits are only ever added, so a name may keep its bit after it is last removed.
@@ -305,8 +300,6 @@ public:
 
     HTML::TaskID queue_an_element_task(HTML::Task::Source, GC::Ref<GC::Function<void()>>, GC::Ptr<GC::Function<void()>> discard_steps = {});
 
-    bool is_void_element() const;
-
     // https://html.spec.whatwg.org/multipage/interaction.html#focusable-area
     bool is_focusable() const;
 
@@ -329,7 +322,6 @@ public:
     // https://w3c.github.io/core-aam/#roleMappingComputedRole
 
     GC::Ptr<HTML::CustomElementDefinition> custom_element_definition() const;
-    bool has_custom_element_definition() const { return !!custom_element_definition(); }
 
     bool is_defined() const;
     bool is_custom() const;
@@ -386,7 +378,6 @@ public:
 
     // Whether the element holds a style node whose initial features the style engine has not been told yet.
     bool initial_style_features_pending() const { return has_element_core_flag(RustFFI::ELEMENT_INITIAL_STYLE_FEATURES_PENDING); }
-    void set_initial_style_features_pending(bool value) { set_element_core_flag(RustFFI::ELEMENT_INITIAL_STYLE_FEATURES_PENDING, value); }
 
     // The state the element's class keeps in its core, which libweb_rust reads and writes, see
     // Rust/src/dom/element_core.rs.
@@ -407,9 +398,6 @@ protected:
     explicit Element(RustMadePrefix);
     GC_ALLOW_CELL_DESTRUCTOR virtual ~Element() override;
 
-    void set_class_state(u8 state) { m_element_core.class_state = state; }
-
-    void set_element_core_flag(u8 flag, bool value) { m_element_core.flags = static_cast<u8>(value ? (m_element_core.flags | flag) : (m_element_core.flags & ~flag)); }
     bool has_element_state_flag(u8 flag) const { return m_element_core.state_flags & flag; }
     void set_element_state_flag(u8 flag, bool value) { m_element_core.state_flags = static_cast<u8>(value ? (m_element_core.state_flags | flag) : (m_element_core.state_flags & ~flag)); }
 
@@ -430,8 +418,6 @@ private:
     virtual OwnPtr<Node::RareData> create_rare_data() const override;
     RareData* element_rare_data();
     RareData const* element_rare_data() const;
-
-    void enqueue_an_element_on_the_appropriate_element_queue();
 
     // The state that names the element, whose layout libweb_rust defines (see Rust/src/dom/element_core.rs), which reads
     // it in place.

@@ -698,30 +698,6 @@ HTML::TaskID Element::queue_an_element_task(HTML::Task::Source source, GC::Ref<G
     return HTML::queue_global_task(source, global_settings_object, steps, HTML::Task::Priority::Normal, discard_steps);
 }
 
-// https://html.spec.whatwg.org/multipage/syntax.html#void-elements
-bool Element::is_void_element() const
-{
-    switch (local_name().raw_identity()) {
-    case HTML::TagNames::area.raw_identity():
-    case HTML::TagNames::base.raw_identity():
-    case HTML::TagNames::br.raw_identity():
-    case HTML::TagNames::col.raw_identity():
-    case HTML::TagNames::embed.raw_identity():
-    case HTML::TagNames::hr.raw_identity():
-    case HTML::TagNames::img.raw_identity():
-    case HTML::TagNames::input.raw_identity():
-    case HTML::TagNames::link.raw_identity():
-    case HTML::TagNames::meta.raw_identity():
-    case HTML::TagNames::param.raw_identity():
-    case HTML::TagNames::source.raw_identity():
-    case HTML::TagNames::track.raw_identity():
-    case HTML::TagNames::wbr.raw_identity():
-        return true;
-    default:
-        return false;
-    }
-}
-
 int Element::client_top() const
 {
     // NOTE: We only need style information here, not layout metrics.

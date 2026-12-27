@@ -74,7 +74,6 @@ public:
     // sample. A child that inherits all of its parent's custom properties holds its parent's overlay itself, which is
     // not an animation of the child's.
     [[nodiscard]] bool custom_property_data_is_animation_overlay() const;
-    RefPtr<CSS::StyleValue const> get_custom_property(Utf16FlyString const& name) const;
 
     Utf16String debug_description() const;
     bool operator==(AbstractElement const&) const = default;
