@@ -445,6 +445,10 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         // The callee must be an object.
         self.branch_on_tag(Condition::NotEqual, callee_value, value::OBJECT_TAG, scratch, slow);
         self.emit_unbox_cell(function_register, callee_value);
+
+        // NB: The target of a bound function is called from here again.
+        let call_function = self.masm.new_label();
+        self.masm.bind(call_function);
         self.masm
             .load16(temp, &Address::new(function_register, offsets.object_flags as i32));
 
@@ -468,9 +472,8 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
             self.masm.bind(not_native);
         }
 
-        // Binding only a receiver leaves the argument list intact. Use the ordinary ECMAScript
-        // call path for the target, including its realm and environment checks. A fallback still
-        // reads the original call from the caller's frame.
+        // Binding only a receiver leaves the argument list intact, so call the target like any other
+        // function, with that receiver. A fallback still reads the original call from the caller's frame.
         if !construct && layout.bound_function_class != 0 {
             self.emit_load_class(temp, function_register);
             self.masm
@@ -488,19 +491,12 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
                 function_register,
                 &Address::new(function_register, layout.bound_function_target as i32),
             );
-            self.masm
-                .load16(temp, &Address::new(function_register, offsets.object_flags as i32));
-            self.masm.branch_test32(
-                Condition::Zero,
-                temp,
-                u32::from(layout.object_flag_is_ecmascript_function),
-                slow,
-            );
             let this_local = self.stub_local(local::THIS);
             self.masm.store64(&this_local, receiver);
             let callee_local = self.stub_local(local::CALLEE);
             self.box_cell_with_tag(temp, function_register, value::OBJECT_TAG);
             self.masm.store64(&callee_local, temp);
+            self.masm.jump(call_function);
         } else {
             self.masm.jump(slow);
         }
