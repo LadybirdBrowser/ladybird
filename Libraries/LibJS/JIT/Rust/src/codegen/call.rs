@@ -1741,8 +1741,10 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
                 _ => scratch,
             };
             self.load_input(register, node, index, registers);
-            let slot = self.slot_address(*operand)?;
-            self.masm.store64(&slot, register);
+            if !self.input_is_in_slot(node, index, *operand) {
+                let slot = self.slot_address(*operand)?;
+                self.masm.store64(&slot, register);
+            }
             if index >= 2 {
                 let argument = self.local_address(8 * (index as u32 - 2));
                 self.masm.store64(&argument, register);

@@ -3512,7 +3512,7 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
     ) -> Result<(), CompileFailure> {
         let scratch = self.pinned.scratch;
         for (index, operand) in operands.iter().enumerate() {
-            if *operand == crate::bytecode::Operand::INVALID {
+            if *operand == crate::bytecode::Operand::INVALID || self.input_is_in_slot(node, index, *operand) {
                 continue;
             }
             self.load_input(scratch, node, index, registers);
@@ -3520,6 +3520,12 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
             self.masm.store64(&address, scratch);
         }
         Ok(())
+    }
+
+    /// Whether input `index` of `node` is a value that lives in slot `operand` of the running frame, so that storing it
+    /// there would change nothing.
+    pub(super) fn input_is_in_slot(&self, node: NodeId, index: usize, operand: u32) -> bool {
+        self.allocation.inputs(node)[index] == Location::Frame(operand) && !self.publishes_frames(node)
     }
 
     /// Puts `pc` in `register` and makes it the program counter of the running frame, which is where stack traces show
