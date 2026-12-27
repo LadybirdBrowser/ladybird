@@ -1782,9 +1782,8 @@ pub(crate) unsafe fn run_transition_step(
             if matches!(animation.borrow().kind(), AnimationKind::Smil { .. }) {
                 return false;
             }
-            // OPTIMIZATION: A canceled transition stays associated with the element until the next rendering update, so
-            //               the list grows as script changes the style back and forth. Leave out the idle ones without
-            //               sampling their timeline.
+            // OPTIMIZATION: Leave out the canceled transitions still associated with the element without sampling their
+            //               timeline.
             if animation.borrow().playback().is_idle_at_any_timeline_time() {
                 return false;
             }

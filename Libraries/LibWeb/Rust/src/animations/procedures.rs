@@ -1922,16 +1922,21 @@ impl Procedures<'_> {
     /// AD-HOC: The target's animation list is our own cache of the animations whose effect targets it, which an
     ///         animation that produces nothing leaves until it is revived.
     pub(crate) fn disassociate_from_target_if_inert(&mut self) {
+        if let Some(effect) = self.leave_target_if_inert() {
+            // NB: The target's animated style keeps the effect's values until they are recomputed without it.
+            self.emit(HostEffectKind::RecomputeEffectStyle { effect });
+        }
+    }
+
+    /// Disassociates the animation from the target of its associated effect where it is inert, answering the effect,
+    /// whose values the target's animated style may still have.
+    pub(crate) fn leave_target_if_inert(&mut self) -> Option<EffectHandle> {
         self.animation.borrow_mut().disassociation_from_target_pending = false;
         // NB: Script may have revived the animation since the disassociation was scheduled.
-        let Some(effect) = self.animation.borrow().effect().cloned() else {
-            return;
-        };
-        let Some(element) = effect.borrow().target_element() else {
-            return;
-        };
+        let effect = self.animation.borrow().effect().cloned()?;
+        let element = effect.borrow().target_element()?;
         if self.pending() || self.is_relevant() {
-            return;
+            return None;
         }
         self.emit(HostEffectKind::DisassociateFromTarget {
             element,
@@ -1939,8 +1944,7 @@ impl Procedures<'_> {
         });
         let play_state = self.play_state();
         self.animation.borrow_mut().play_state_when_disassociated_from_target = Some(play_state);
-        // NB: The target's animated style keeps the effect's values until they are recomputed without it.
-        self.emit(HostEffectKind::RecomputeEffectStyle { effect });
+        Some(effect)
     }
 
     /// https://www.w3.org/TR/web-animations-1/#animation-replace-state

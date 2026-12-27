@@ -1,0 +1,74 @@
+<!doctype html>
+<script src="../include.js"></script>
+<style>
+    #target {
+        width: 100px;
+        height: 10px;
+        transition: all 10s linear;
+    }
+    #target.on {
+        width: 200px;
+        opacity: 0.5;
+    }
+</style>
+<div id="target"></div>
+<script>
+    // Toggles a style many times between two rendering updates, with a read of the style after each change, which
+    // cancels the transitions of the change before it.
+    asyncTest(async done => {
+        const target = document.getElementById("target");
+        const events = [];
+        for (const type of ["transitionrun", "transitionstart", "transitionend", "transitioncancel"])
+            target.addEventListener(type, event => events.push(`${event.type} ${event.propertyName}`));
+        const frames = async count => {
+            for (let i = 0; i < count; ++i) await new Promise(requestAnimationFrame);
+        };
+        const report = name => {
+            const running = target
+                .getAnimations()
+                .map(animation => `${animation.transitionProperty} ${animation.playState}`);
+            println(`${name}: [${running.sort().join(", ")}], events [${events.splice(0).sort().join(", ")}]`);
+        };
+        const toggle = () => {
+            target.classList.toggle("on");
+            return getComputedStyle(target).width;
+        };
+
+        await frames(2);
+        let kept = [];
+        for (let i = 0; i < 20; ++i) {
+            toggle();
+            kept.push(...target.getAnimations());
+        }
+        report("toggled back and forth");
+        await frames(3);
+        report("a frame later");
+        println(`width ${getComputedStyle(target).width}, opacity ${getComputedStyle(target).opacity}`);
+        println(`canceled ones are idle: ${kept.every(animation => animation.playState === "idle")}`);
+
+        toggle();
+        while (events.length < 4) await frames(1);
+        report("running");
+        for (let i = 0; i < 21; ++i) toggle();
+        const canceledEvents = () => events.filter(event => event.startsWith("transitioncancel"));
+        while (canceledEvents().length < 2) await frames(1);
+        println(`canceled after a frame saw them: [${canceledEvents().sort().join(", ")}]`);
+        // The transitions back take as long as the ones they reverse had run.
+        for (const animation of target.getAnimations()) animation.finish();
+
+        // A canceled transition that script plays again affects the target again.
+        const revived = kept.find(animation => animation.transitionProperty === "width");
+        revived.play();
+        revived.pause();
+        revived.currentTime = 5000;
+        println(`revived: ${getComputedStyle(target).width}, ${target.getAnimations().includes(revived)}`);
+        revived.cancel();
+        println(`canceled again: ${getComputedStyle(target).width}, ${target.getAnimations().includes(revived)}`);
+
+        // Without transitions, the last value has no trace left of the ones canceled.
+        target.style.transition = "none";
+        for (let i = 0; i < 3; ++i) toggle();
+        println(`without transitions: ${getComputedStyle(target).width}, ${getComputedStyle(target).opacity}`);
+        done();
+    });
+</script>

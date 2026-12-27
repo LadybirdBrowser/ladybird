@@ -1,0 +1,9 @@
+toggled back and forth: [], events []
+a frame later: [], events []
+width 100px, opacity 1
+canceled ones are idle: true
+running: [opacity running, width running], events [transitionrun opacity, transitionrun width, transitionstart opacity, transitionstart width]
+canceled after a frame saw them: [transitioncancel opacity, transitioncancel width]
+revived: 150px, true
+canceled again: 100px, false
+without transitions: 200px, 0.5

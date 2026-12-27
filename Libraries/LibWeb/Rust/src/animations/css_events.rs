@@ -110,6 +110,14 @@ impl AnimationRecord {
         events
     }
 
+    /// Whether the animation is a transition that was canceled before any animation frame saw it run, so that no frame
+    /// establishes an event for it.
+    pub(crate) fn is_canceled_transition_without_events(&self) -> bool {
+        matches!(self.kind(), AnimationKind::CssTransition(_))
+            && self.css_transition().previous_phase == TransitionPhase::Idle
+            && self.playback().is_idle_at_any_timeline_time()
+    }
+
     // https://drafts.csswg.org/css-transitions-2/#event-dispatch
     fn establish_transition_events(&mut self, events: &mut CssEvents) {
         let previous_phase = self.css_transition().previous_phase;

@@ -105,13 +105,14 @@ impl AnimationUpdateContext<'_, '_> {
         })
     }
 
-    fn add_effect(&mut self, main_thread: &MainThread<'_>, target: AbstractElement, effect: &EffectHandle) {
+    /// Has the update apply `effect` to the style of `target`, answering whether `target` has one.
+    fn add_effect(&mut self, main_thread: &MainThread<'_>, target: AbstractElement, effect: &EffectHandle) -> bool {
         let key = (target.element, target.pseudo_element);
         let index = match self.indices.get(&key) {
             Some(&index) => index,
             None => {
                 let Some(data) = ElementData::new(main_thread, target) else {
-                    return;
+                    return false;
                 };
                 self.rooted_elements.push(target.element);
                 self.elements.push(data);
@@ -120,6 +121,7 @@ impl AnimationUpdateContext<'_, '_> {
             }
         };
         self.elements[index].effects.push(effect.clone());
+        true
     }
 }
 
@@ -336,15 +338,17 @@ fn is_in_display_none_subtree_ignoring_animations(main_thread: &MainThread<'_>, 
     has_inclusive_ancestor_hidden_by_display_none(main_thread, target.element)
 }
 
+/// Has `context` update the animated style of the target of `effect`, answering whether it does: a target that is not
+/// connected or not displayed keeps the style it has, if any.
 pub(crate) fn update_computed_properties(
     main_thread: &MainThread<'_>,
     effect: &EffectHandle,
     context: &mut AnimationUpdateContext<'_, '_>,
-) {
+) -> bool {
     let (target, animates_display) = {
         let effect = effect.borrow();
         let Some(element) = effect.target_element() else {
-            return;
+            return false;
         };
         let target = AbstractElement {
             // SAFETY: The effect keeps its target alive.
@@ -360,7 +364,7 @@ pub(crate) fn update_computed_properties(
         (target, animates_display)
     };
     if !target.element.is_connected() {
-        return;
+        return false;
     }
 
     // An effect that animates `display` can be the very thing holding its `display: none` target visible, and
@@ -373,10 +377,10 @@ pub(crate) fn update_computed_properties(
         && !animates_display
         && is_in_display_none_subtree_ignoring_animations(main_thread, target)
     {
-        return;
+        return false;
     }
 
-    context.add_effect(main_thread, target, effect);
+    context.add_effect(main_thread, target, effect)
 }
 
 #[unsafe(no_mangle)]
