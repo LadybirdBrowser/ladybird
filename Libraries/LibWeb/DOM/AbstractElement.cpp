@@ -122,16 +122,6 @@ bool AbstractElement::custom_property_data_is_animation_overlay() const
     return m_element->custom_property_data_is_animation_overlay(m_pseudo_element);
 }
 
-RefPtr<CSS::StyleValue const> AbstractElement::get_custom_property(Utf16FlyString const& name) const
-{
-    auto data = custom_property_data();
-    if (!data)
-        return nullptr;
-    if (auto property = data->get(name); property.has_value())
-        return property->value;
-    return nullptr;
-}
-
 Utf16String AbstractElement::debug_description() const
 {
     if (m_pseudo_element.has_value()) {
