@@ -296,11 +296,11 @@ impl<'a> MatchedKey<'a> {
                 {
                     continue;
                 }
-                crate::css::style_value::style_value_content_hash(written.optional_data()).hash(&mut hasher);
+                written.write_content_hash(&mut hasher);
             }
             for (declared, written) in custom_declared_by(state, node) {
                 declared.hash(&mut hasher);
-                crate::css::style_value::style_value_content_hash(written.optional_data()).hash(&mut hasher);
+                written.write_content_hash(&mut hasher);
             }
         }
         // Two parents styled independently can hand down the same values. Hash a few common

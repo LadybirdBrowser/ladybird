@@ -511,6 +511,15 @@ impl RetainedStyleValueData {
         self.pointer.cast()
     }
 
+    /// Adds the content of the value to `hasher` (see `StyleValueData::content_hash()`).
+    pub fn write_content_hash(&self, hasher: &mut crate::css::style::fast_hash::FastHasher) {
+        use std::hash::Hasher;
+        match self.optional_data() {
+            None => hasher.write_u8(0xA5),
+            Some(data) => data.write_content_hash(hasher),
+        }
+    }
+
     /// The handle's value, which an empty handle does not have.
     #[inline]
     pub fn data(&self) -> &StyleValueData {
@@ -3359,10 +3368,7 @@ impl StyleValueData {
             hasher.write_u8(value as u8);
         }
         fn write_value(hasher: &mut crate::css::style::fast_hash::FastHasher, value: &RetainedStyleValueData) {
-            match value.optional_data() {
-                None => hasher.write_u8(0xA5),
-                Some(data) => data.write_content_hash(hasher),
-            }
+            value.write_content_hash(hasher);
         }
         fn write_values(hasher: &mut crate::css::style::fast_hash::FastHasher, values: &RetainedStyleValueDataList) {
             hasher.write_usize(values.as_slice().len());
