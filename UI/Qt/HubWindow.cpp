@@ -11,6 +11,7 @@
 #include <UI/Qt/RemoteDownloads.h>
 
 #include <QApplication>
+#include <QPointer>
 #include <QWidget>
 
 namespace Ladybird {
@@ -53,22 +54,49 @@ void HubWindow::bring_to_front()
 
 Function<void()> HubWindow::prepare_to_stop_downloads_on_close()
 {
-    if (!RemoteDownloads::the().has_active_downloads())
+    auto is_last_window = [window = QPointer { &m_widget }] {
+        if (!window)
+            return false;
+        for (auto* widget : QApplication::topLevelWidgets()) {
+            if (widget != window && widget->isVisible() && is<HubWindow>(*widget))
+                return false;
+        }
+        return true;
+    };
+    if (!RemoteDownloads::the().has_active_downloads() || !is_last_window())
         return [] { };
-    for (auto* widget : QApplication::topLevelWidgets()) {
-        if (widget != &m_widget && widget->isVisible() && is<HubWindow>(*widget))
-            return [] { };
-    }
-    return Application::the().prepare_to_stop_active_downloads(&m_widget);
+    auto stop_downloads = Application::the().prepare_to_stop_active_downloads(&m_widget);
+    if (!stop_downloads)
+        return {};
+    // Another window can open while the user or a page is deciding.
+    return [is_last_window, stop_downloads = move(stop_downloads)] {
+        if (is_last_window())
+            stop_downloads();
+    };
 }
 
-bool HubWindow::may_stop_active_downloads_on_close()
+bool HubWindow::close_after_preflight()
 {
-    auto stop_downloads = prepare_to_stop_downloads_on_close();
-    if (!stop_downloads)
+    if (m_is_confirming_close || !is_window_close_approved())
         return false;
+
+    // Another window may have closed, or a download started, while the pages were deciding.
+    QPointer window { &m_widget };
+    m_is_confirming_close = true;
+    auto stop_downloads = prepare_to_stop_downloads_on_close();
+    if (!window)
+        return true;
+    m_is_confirming_close = false;
+
+    // The prompt runs an event loop in which a navigation can withdraw the approval.
+    if (!is_window_close_approved())
+        return false;
+    if (!stop_downloads) {
+        cancel_window_close_preflight();
+        return false;
+    }
     stop_downloads();
-    return true;
+    return window->close();
 }
 
 WebView::WindowReport HubWindow::report_without_tabs() const

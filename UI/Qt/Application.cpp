@@ -2495,17 +2495,16 @@ void Application::do_window_request(WebView::WindowRequest const& request, Funct
     }
     // NB: The window closes as when the user closes it, once its pages may close.
     QPointer weak_widget { &widget };
-    auto stop_downloads = target->prepare_to_stop_downloads_on_close();
-    if (!weak_widget || !stop_downloads) {
-        on_done("The window was not closed"_string, {});
-        return;
-    }
-    target->request_close_preflight([weak_widget, stop_downloads = move(stop_downloads), on_done = move(on_done)](bool approved) mutable {
-        if (approved && weak_widget) {
-            stop_downloads();
-            weak_widget->close();
+    target->request_close_preflight([this, weak_widget, on_done = move(on_done)](bool approved) mutable {
+        if (!approved) {
+            on_done("The window was not closed"_string, {});
+            return;
         }
-        on_done(approved ? Optional<String> {} : "The window was not closed"_string, {});
+        // Ask about downloads outside the page's reply, once we know which window closes last.
+        QTimer::singleShot(0, m_application.ptr(), [weak_widget, on_done = move(on_done)] {
+            auto closed = !weak_widget || as<HubWindow>(*weak_widget).close_after_preflight();
+            on_done(closed ? Optional<String> {} : "The window was not closed"_string, {});
+        });
     });
 }
 
