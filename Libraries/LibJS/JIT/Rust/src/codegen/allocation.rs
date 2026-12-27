@@ -86,8 +86,12 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
     /// `dst = the cell value of the cell pointer src`, for cells that are no
     /// objects, like environments.
     pub(super) fn box_cell(&mut self, dst: Gpr, src: Gpr) {
-        self.masm.and64_imm(dst, src, self.runtime.heap_region_offset_mask);
-        self.masm.or64_imm(dst, dst, self.runtime.shifted_is_cell_pattern);
+        self.masm.replace_high_bits64(
+            dst,
+            src,
+            self.runtime.heap_region_offset_mask,
+            self.runtime.shifted_is_cell_pattern,
+        );
     }
 
     /// The entry and resume labels of the out-of-line call that allocates

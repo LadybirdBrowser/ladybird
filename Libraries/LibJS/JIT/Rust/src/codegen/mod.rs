@@ -725,6 +725,10 @@ impl CodeDump<'_> {
                 (runtime.to_boolean, "asm_helper_to_boolean"),
                 (runtime.strictly_equals, "asm_helper_strictly_equals"),
                 (runtime.heap_region_base, "js_heap_region_base"),
+                (
+                    runtime.heap_region_base | runtime.heap_region_offset_mask,
+                    "js_heap_region_base | offset mask",
+                ),
             ];
             if let Some((_, symbol)) = helpers.iter().find(|(address, _)| *address == bits) {
                 return Some(ConstantName::Function(symbol));
@@ -2796,8 +2800,12 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
     /// `dst = heap_region_base + (value & offset_mask)`, the cell pointer of
     /// a cell value, which is in the heap region whatever the value is.
     fn emit_unbox_cell(&mut self, dst: Gpr, value: Gpr) {
-        self.masm.and64_imm(dst, value, self.runtime.heap_region_offset_mask);
-        self.apply_heap_region_base(dst);
+        self.masm.replace_high_bits64(
+            dst,
+            value,
+            self.runtime.heap_region_offset_mask,
+            self.runtime.heap_region_base,
+        );
     }
 
     /// `dst = the class of the cell at cell`, which the cell's block holds,

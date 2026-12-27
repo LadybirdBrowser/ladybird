@@ -253,6 +253,12 @@ pub trait PortableMacroAssembler: Sized {
     fn or32_imm(&mut self, dst: Gpr, lhs: Gpr, imm: u32);
     fn or64(&mut self, dst: Gpr, lhs: Gpr, rhs: Gpr);
     fn or64_imm(&mut self, dst: Gpr, lhs: Gpr, imm: u64);
+    /// `dst` = `high`, with the bits of `value` that are set in `low_mask`, none of which `high` has.
+    fn replace_high_bits64(&mut self, dst: Gpr, value: Gpr, low_mask: u64, high: u64) {
+        assert_eq!(high & low_mask, 0);
+        self.and64_imm(dst, value, low_mask);
+        self.or64_imm(dst, dst, high);
+    }
     fn xor32(&mut self, dst: Gpr, lhs: Gpr, rhs: Gpr);
     fn xor32_imm(&mut self, dst: Gpr, lhs: Gpr, imm: u32);
     fn xor64(&mut self, dst: Gpr, lhs: Gpr, rhs: Gpr);

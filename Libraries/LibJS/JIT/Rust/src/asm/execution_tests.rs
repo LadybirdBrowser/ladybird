@@ -460,6 +460,26 @@ fn evaluate_comparison(condition: Condition, width: Width, lhs: u64, rhs: u64) -
 }
 
 #[test]
+fn replaces_high_bits() {
+    const LOW_MASK: u64 = 0x7_ffff_ffff;
+    for high in [0, 0x7f00_0000_0000, 0xfff9 << 48] {
+        for (dst, value) in [(RAX, RDI), (RAX, RAX), (R9, RAX)] {
+            let code = assemble(|masm| {
+                masm.move64(value, RDI);
+                masm.replace_high_bits64(dst, value, LOW_MASK, high);
+                masm.move64(RAX, dst);
+                masm.ret();
+            });
+            // SAFETY: The function implements `Binary`.
+            let replace: Binary = unsafe { code.function() };
+            for value in [0, 1, LOW_MASK, LOW_MASK + 1, 0xfff9_0001_2345_6788, u64::MAX] {
+                assert_eq!(replace(value, 0), high | (value & LOW_MASK));
+            }
+        }
+    }
+}
+
+#[test]
 fn branches_on_the_high_word() {
     for condition in [Condition::Equal, Condition::NotEqual] {
         for tag in [0u16, 0x7ff9, 0xff7f, 0xff80, 0xfff9, 0xfffa, 0xffff] {

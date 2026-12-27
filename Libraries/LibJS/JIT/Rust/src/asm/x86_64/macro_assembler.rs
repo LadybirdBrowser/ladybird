@@ -725,18 +725,24 @@ impl PortableMacroAssembler for MacroAssembler<'_> {
         if imm == u64::from(u32::MAX) {
             // Zero-extending move.
             self.assembler.mov_rr(W32, dst, lhs);
-        } else if dst != lhs
-            && imm > u64::from(u32::MAX)
-            && imm.wrapping_add(1).is_power_of_two()
-            && self.assembler.cpu_features().bmi2
-        {
-            // A wide low-bit mask (e.g. the heap offset mask) would take a copy and a load
-            // from the constant pool. Use the destination for the bit count instead.
-            self.pool.check_plain_bits(imm);
-            self.assembler.mov_ri32(dst, imm.trailing_ones());
-            self.assembler.bzhi(W64, dst, lhs, dst);
         } else {
             self.with_imm64(AluOp::And, dst, lhs, imm as i64);
+        }
+    }
+
+    fn replace_high_bits64(&mut self, dst: Gpr, value: Gpr, low_mask: u64, high: u64) {
+        assert_eq!(high & low_mask, 0);
+        if self.assembler.cpu_features().bmi1 {
+            // NB: The inverted low bits of the value, which the exclusive or inverts back while it adds the others.
+            let flipped = high | low_mask;
+            self.pool.check_plain_bits(low_mask);
+            self.pool.check_plain_bits(flipped);
+            let (low_mask, flipped) = (self.constant(low_mask), self.constant(flipped));
+            self.assembler.andn_r_label(dst, value, low_mask);
+            self.assembler.alu_r_label(AluOp::Xor, dst, flipped);
+        } else {
+            self.and64_imm(dst, value, low_mask);
+            self.or64_imm(dst, dst, high);
         }
     }
 
