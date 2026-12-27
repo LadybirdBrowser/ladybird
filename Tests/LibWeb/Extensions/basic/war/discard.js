@@ -41,17 +41,20 @@ addEventListener("message", async ({ data: { url, ids } }) => {
 
         await run(second, "sessionStorage.name = 'second'");
         await tabs.update(first, { muted: true, autoDiscardable: false });
-        // Discard while history updates are still making their way to the child frame.
-        const changeHistory = `
+        // Let the setup entries finish before the bounded wait for discard starts.
+        const prepareHistory = `
             sessionStorage.name = 'first';
-            for (let number = 1; number <= 8; ++number)
+            for (let number = 1; number <= 7; ++number)
                 history.pushState({ number }, '', location.href);
+            internals.flushSessionHistoryTraversalQueue();
+        `;
+        await run(first, prepareHistory);
+        // Discard while the child frame is catching up. Another update can
+        // arrive while the browser is saving the page for discard.
+        const changeHistory = `
+            history.pushState({ number: 8 }, '', location.href);
             history.replaceState({ number: 42 }, '', location.href);
-            // More updates can arrive while the browser is saving the page for discard.
-            setTimeout(() => {
-                for (let i = 0; i < 8; ++i)
-                    history.replaceState({ number: 42 }, '', location.href);
-            }, 0);
+            setTimeout(() => history.replaceState({ number: 42 }, '', location.href), 0);
         `;
         await run(first, changeHistory);
         await tabs.discard([active, second, first, first]);
