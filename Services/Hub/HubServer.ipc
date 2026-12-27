@@ -102,6 +102,11 @@ struct WebView::ProcessSnapshot {
     Vector<WebView::ProcessFrameSnapshot> frames;
 }
 
+struct Hub::TabToDuplicate {
+    u64 view_id;
+    bool discarded;
+}
+
 // What it takes to make a view, which the UI asks for when the user opens a tab.
 struct Hub::NewViewRequest {
     WebView::IsPrivate is_private;
@@ -115,6 +120,8 @@ struct Hub::NewViewRequest {
     Optional<u64> page_host_id;
     bool websites_prefer_dark;
     bool is_tab;
+    Optional<u64> restore_extension_values_from;
+    Optional<Hub::TabToDuplicate> duplicate;
 }
 
 struct Hub::RequestResponse {
@@ -167,7 +174,6 @@ endpoint HubServer
     view_restore_session_history_from_snapshot(u64 view_id, WebView::SessionHistorySnapshot snapshot) => (bool restored)
     view_keep_state_for_discarding(u64 view_id, u64 generation) => (Optional<u64> discarded_tab_state_id)
     view_restore_state_of_discarded_tab(u64 view_id, u64 discarded_tab_state_id) =|
-    view_copy_tab_state_from(u64 view_id, u64 source_id, bool discarded) =|
     view_decline_discard(u64 view_id, u64 generation) =|
     view_unload_by_user_check(u64 view_id) => (Optional<Vector<u64>> other_view_ids)
     view_unload_by_user(u64 view_id) =|

@@ -80,6 +80,11 @@ struct DeferredTab {
     RefPtr<SavedSessionValues> extension_values {};
 };
 
+struct InitialTabState {
+    RefPtr<SavedSessionValues> extension_values {};
+    Optional<Hub::TabToDuplicate> duplicate {};
+};
+
 class Popover;
 class SiteSettingsPopover;
 class Tab final
@@ -90,7 +95,7 @@ class Tab final
 public:
     AK_ALLOC_WITH_KMALLOC;
 
-    Tab(BrowserWindow* window, Optional<u64> hub_view_id = {});
+    Tab(BrowserWindow* window, Optional<u64> hub_view_id = {}, InitialTabState = {});
     Tab(BrowserWindow* window, DeferredTab);
     virtual ~Tab() override;
 
@@ -107,7 +112,6 @@ public:
 
     bool is_loaded() const { return m_view != nullptr; }
     RefPtr<SavedSessionValues> deferred_extension_values() const { return m_deferred_tab.has_value() ? m_deferred_tab->extension_values : m_extension_values_for_retry; }
-    void restore_extension_values(RefPtr<SavedSessionValues>);
     bool is_pointer_over_link() const { return !m_hover_text.isEmpty(); }
     // Builds the tab's view and toolbar, and restores its history, if it hasn't loaded yet.
     void ensure_loaded();
@@ -228,7 +232,7 @@ signals:
 private:
     void create_tab_shell();
     void create_tab_context_menu();
-    void initialize(Optional<u64> hub_view_id);
+    void initialize(Optional<u64> hub_view_id, InitialTabState);
     FindInPageWidget& ensure_find_in_page();
 
     void did_start_user_navigation();

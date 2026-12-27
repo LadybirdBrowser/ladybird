@@ -658,7 +658,6 @@ impl Handler for Rc<Service> {
         view_node_picker_cancel => ViewNodePickerCancel,
         view_color_picker_update => ViewColorPickerUpdate,
         view_toggle_page_mute_state => ViewTogglePageMuteState,
-        view_copy_tab_state_from => ViewCopyTabStateFrom,
         view_take_and_save_screenshot => ViewTakeAndSaveScreenshot,
         view_request_close => ViewRequestClose,
         view_exit_fullscreen => ViewExitFullscreen,

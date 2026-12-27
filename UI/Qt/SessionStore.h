@@ -61,6 +61,9 @@ public:
             release(m_source, destination);
     }
 
+    // A successful create_view request already transferred the tab's values in the Hub.
+    void did_restore() { m_release = nullptr; }
+
     u64 source() const { return m_source; }
 
 private:

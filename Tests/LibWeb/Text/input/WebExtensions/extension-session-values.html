@@ -67,10 +67,10 @@
         println(`other tab: ${await call("getTabValue", tab.id, "")}`);
         await call("setTabValue", tab.id, "", 123);
         await otherExtension("setTabValue", tab.id, "", { value: "other" });
-        const copy = await call("tabs.duplicate", tab.id, { active: false });
-        println(`duplicate: ${await call("getTabValue", copy.id, "")}`);
+        const copy = await call("duplicateAndEdit", tab.id, "", 456);
+        println(`duplicate in onCreated: ${copy.previous}`);
+        println(`edited duplicate: ${await call("getTabValue", copy.id, "")}`);
         println(`other extension in duplicate: ${JSON.stringify(await otherExtension("getTabValue", copy.id, ""))}`);
-        await call("setTabValue", copy.id, "", 456);
         println(`original: ${await call("getTabValue", tab.id, "")}`);
 
         // Stand in for the UI, which keeps the values while a tab is on the recently closed list.
