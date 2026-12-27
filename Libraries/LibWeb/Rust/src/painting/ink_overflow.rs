@@ -827,6 +827,53 @@ fn recalculated_ink_overflow(
     ink
 }
 
+struct InkOverflowUpdate {
+    ink: InkOverflow,
+    line_bounds: Option<std::sync::Arc<[HitTestBoundOfLine]>>,
+}
+
+impl InkOverflowUpdate {
+    fn calculate(
+        source: &impl crate::painting::paintable_rows::PaintableRowsRead,
+        state: &PublishedPaintState,
+        node: NodeSlotId,
+    ) -> Self {
+        Self {
+            ink: recalculated_ink_overflow(source, state, node),
+            line_bounds: hit_test_bounds_of_lines(source, node),
+        }
+    }
+
+    /// Store the bounds and request their containing block if its contribution changed.
+    fn apply(
+        self,
+        source: &mut crate::painting::paintable_rows::PaintableRowsMut<'_>,
+        node: NodeSlotId,
+    ) -> Option<NodeSlotId> {
+        let index = node.slot_index() as usize;
+        source.paintable_rows.ink_overflow_dirty[index] = false;
+        if self.line_bounds.is_some() || source.committed_side_data(node).hit_test_bounds_of_lines.is_some() {
+            source.committed_side_data_mut(node).hit_test_bounds_of_lines = self.line_bounds;
+        }
+        let store = &mut source.paintable_rows;
+        if store
+            .ink_overflow
+            .get(index)
+            .is_some_and(|previous| *previous == self.ink)
+        {
+            return None;
+        }
+        store.ink_overflow.grow_to(index + 1);
+        store.ink_overflow.set(index, self.ink);
+        store.ink_overflow_stamp = crate::cow_column::new_edit_token();
+        let block = source.paintable_data(node).containing_block;
+        (source.slot_is_live(block)
+            && source.paintable_row_is_populated(block)
+            && source.paintable_rows.mark_ink_overflow_dirty(block))
+        .then_some(block)
+    }
+}
+
 impl crate::painting::paintable_rows::PaintableRowStore {
     /// Whether the row had no recalculation pending until now.
     fn mark_ink_overflow_dirty(&mut self, node: NodeSlotId) -> bool {
@@ -937,7 +984,20 @@ impl crate::layout::LayoutNodeArena {
     /// Recalculates the requested rows, descendants before the containing blocks that gather them, and follows
     /// every changed value up to its containing block. Returns how many rows it recalculated.
     fn recalculate_requested_ink_overflow(&mut self, state: &PublishedPaintState) -> usize {
-        let mut requests: Vec<_> = std::mem::take(&mut self.paintable_rows.ink_overflow_requests)
+        let requests = std::mem::take(&mut self.paintable_rows.ink_overflow_requests);
+        // OPTIMIZATION: Only build the depth table for large updates, and keep it to at most
+        //               32 bytes per request even when the arena is sparse.
+        if requests.len() >= 1024
+            && requests.len() >= self.slot_capacity().div_ceil(32)
+            && self.has_style_engine()
+            && let Some(pool) = self.with_style_store(crate::css::style::RetainedState::started_style_layout_pool)
+            && pool.current_num_threads() > 1
+            && let Some(levels) = self.ink_overflow_levels(&requests)
+        {
+            return self.recalculate_ink_overflow_by_level(state, &pool, levels);
+        }
+
+        let mut requests: Vec<_> = requests
             .into_iter()
             .filter(|&node| self.slot_is_live(node) && self.paintable_row_is_populated(node))
             .map(|node| (self.node_pre_order_label(node), node.index))
@@ -962,28 +1022,100 @@ impl crate::layout::LayoutNodeArena {
             };
             let Some((_, index)) = next else { break };
             let node = NodeSlotId { index };
-            let index = node.slot_index() as usize;
-            source.paintable_rows.ink_overflow_dirty[index] = false;
-            let ink = recalculated_ink_overflow(&source, state, node);
+            let bounds = InkOverflowUpdate::calculate(&source, state, node);
             recalculated += 1;
-            let hit_test_bounds_of_lines = hit_test_bounds_of_lines(&source, node);
-            if hit_test_bounds_of_lines.is_some() || source.committed_side_data(node).hit_test_bounds_of_lines.is_some()
-            {
-                source.committed_side_data_mut(node).hit_test_bounds_of_lines = hit_test_bounds_of_lines;
+            if let Some(block) = bounds.apply(&mut source, node) {
+                propagated.push((source.node_pre_order_label(block), block.index));
             }
-            let store = &mut source.paintable_rows;
-            if store.ink_overflow.get(index).is_some_and(|previous| *previous == ink) {
+        }
+        recalculated
+    }
+
+    /// Include the containing blocks a change might propagate to. The links that contribute
+    /// to a row all name it as their containing block, so rows at the same depth are independent.
+    fn ink_overflow_levels(&self, requests: &[NodeSlotId]) -> Option<Vec<Vec<NodeSlotId>>> {
+        // NB: On deep trees, use the serial walk that warms absolute geometry from the root.
+        const MAX_DEPTH: usize = 64;
+        // A depth of zero means we haven't visited the row yet.
+        let mut depths = vec![0u8; self.slot_capacity()];
+        let mut levels: Vec<Vec<NodeSlotId>> = Vec::new();
+        let mut path = Vec::new();
+        for &node in requests {
+            let mut current = node;
+            let mut depth = 0;
+            while self.slot_is_live(current) && self.paintable_row_is_populated(current) {
+                depth = depths[current.slot_index() as usize] as usize;
+                if depth != 0 {
+                    break;
+                }
+                if path.len() == MAX_DEPTH {
+                    return None;
+                }
+                path.push(current);
+                current = self.live_paintable_data(current).containing_block;
+            }
+            if depth + path.len() > MAX_DEPTH {
+                return None;
+            }
+            while let Some(node) = path.pop() {
+                if depth == levels.len() {
+                    levels.push(Vec::new());
+                }
+                levels[depth].push(node);
+                depth += 1;
+                depths[node.slot_index() as usize] = depth as u8;
+            }
+        }
+        Some(levels)
+    }
+
+    fn recalculate_ink_overflow_by_level(
+        &mut self,
+        state: &PublishedPaintState,
+        pool: &rayon::ThreadPool,
+        levels: Vec<Vec<NodeSlotId>>,
+    ) -> usize {
+        use rayon::prelude::*;
+
+        // A short level can contain line roots with hundreds of text fragments each.
+        // Give several workers a share even when there are only a few dozen rows.
+        const MINIMUM_ROWS_PER_JOB: usize = 8;
+        let mut recalculated = 0;
+        let mut results = Vec::new();
+        for mut level in levels.into_iter().rev() {
+            // A containing block that wasn't requested is dirty only if one of its children changed.
+            level.retain(|node| {
+                self.paintable_rows
+                    .ink_overflow_dirty
+                    .get(node.slot_index() as usize)
+                    .copied()
+                    .unwrap_or(false)
+            });
+            recalculated += level.len();
+            if level.len() < 2 * MINIMUM_ROWS_PER_JOB {
+                let mut source = self.paintable_rows_mut();
+                for node in level {
+                    InkOverflowUpdate::calculate(&source, state, node).apply(&mut source, node);
+                }
                 continue;
             }
-            store.ink_overflow.grow_to(index + 1);
-            store.ink_overflow.set(index, ink);
-            store.ink_overflow_stamp = crate::cow_column::new_edit_token();
-            let block = source.paintable_data(node).containing_block;
-            if source.slot_is_live(block)
-                && source.paintable_row_is_populated(block)
-                && source.paintable_rows.mark_ink_overflow_dirty(block)
-            {
-                propagated.push((source.node_pre_order_label(block), block.index));
+
+            // Each worker memoizes geometry in its own view. Publish the entire level before
+            // any enclosing block reads the contributions of its children.
+            let arena = &*self;
+            pool.install(|| {
+                level
+                    .par_iter()
+                    .with_min_len(MINIMUM_ROWS_PER_JOB)
+                    .map_init(
+                        || arena.paintable_rows(),
+                        |source, &node| InkOverflowUpdate::calculate(source, state, node),
+                    )
+                    .collect_into_vec(&mut results);
+            });
+            let mut source = self.paintable_rows_mut();
+            for (node, bounds) in level.into_iter().zip(results.drain(..)) {
+                bounds.apply(&mut source, node);
             }
         }
         recalculated
@@ -1218,6 +1350,49 @@ mod tests {
         let link = childless_link(node, block, bounds);
         arena.set_committed_fragment_link(node, link.clone(), None);
         link
+    }
+
+    #[test]
+    fn parallel_ink_updates_propagate_only_changed_bounds() {
+        let pool = crate::style_layout_pool::StyleLayoutPool::of_engine()
+            .for_threads(3)
+            .unwrap();
+        let mut arena = LayoutNodeArena::new();
+        let root = arena.allocate_for_test().slot;
+        let mut root_link = box_link(&mut arena, root, NodeSlotId::INVALID, rect(0, 0, 100, 100));
+        let children: Vec<_> = (0..256)
+            .map(|x| {
+                let child = arena.allocate_for_test().slot;
+                arena.insert_child(root, child, NodeSlotId::INVALID);
+                box_link(&mut arena, child, root, rect(x, 0, 10, 10))
+            })
+            .collect();
+        arena
+            .paintable_rows
+            .take_committed_fragment_link(root.slot_index(), root.generation());
+        Arc::get_mut(&mut root_link.fragment).unwrap().children = children.clone().into_boxed_slice();
+        arena.set_committed_fragment_link(root, root_link, None);
+        let update = |arena: &mut LayoutNodeArena| {
+            let requests = std::mem::take(&mut arena.paintable_rows.ink_overflow_requests);
+            let levels = arena.ink_overflow_levels(&requests).unwrap();
+            let state = PublishedPaintState::new(arena.paint_state());
+            let count = arena.recalculate_ink_overflow_by_level(&state, &pool, levels);
+            (count, arena.stored_ink_overflow(root).rect)
+        };
+        assert_eq!(update(&mut arena), (257, rect(0, 0, 265, 100)));
+        for child in &children {
+            arena.request_ink_overflow_recalculation(child.fragment.node);
+        }
+        assert_eq!(update(&mut arena), (256, rect(0, 0, 265, 100)));
+        let last = children.last().unwrap().fragment.node;
+        arena.set_committed_fragment_link(last, childless_link(last, root, rect(255, 0, 100, 10)), None);
+        for child in &children {
+            arena.request_ink_overflow_recalculation(child.fragment.node);
+        }
+        assert_eq!(update(&mut arena), (257, rect(0, 0, 355, 100)));
+        arena
+            .free_subtree(root)
+            .destroy_shells_and_invoke_callbacks(&crate::stage::MainThread::for_test());
     }
 
     #[test]
