@@ -370,11 +370,6 @@ Node& Node::shadow_including_root()
     return const_cast<Node&>(*RustFFI::rust_dom_shadow_including_root(this));
 }
 
-bool Node::is_tracked_by_style_engine() const
-{
-    return is_connected() && document().style_engine_tracks_tree();
-}
-
 // NB: Rust lays out the slot, and C++ alone makes and destroys the exception in its storage.
 static_assert(sizeof(WebIDL::Exception) <= sizeof(RustFFI::HookException::storage));
 static_assert(alignof(WebIDL::Exception) <= alignof(RustFFI::HookException));
@@ -423,15 +418,6 @@ void Node::insert_before(GC::Ref<Node> node, GC::Ptr<Node> child, bool suppress_
 {
     // NB: See Rust/src/dom/insert.rs for the algorithm.
     RustFFI::rust_dom_insert(this, node.ptr(), child.ptr(), suppress_observers);
-}
-
-// https://dom.spec.whatwg.org/#concept-node-insert
-void Node::parser_insert_before(GC::Ref<Node> node, GC::Ptr<Node> child)
-{
-    // NB: libweb_rust runs the algorithm, see Rust/src/dom/insert.rs, and leaves out what its InsertionKind::Parser says,
-    //     for the one node the parser has just created and inserts into a tree the style engine does not track.
-    VERIFY(!is_tracked_by_style_engine());
-    RustFFI::rust_dom_parser_insert(this, node.ptr(), child.ptr());
 }
 
 // https://dom.spec.whatwg.org/#concept-node-pre-insert

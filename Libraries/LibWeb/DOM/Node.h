@@ -252,8 +252,6 @@ public:
     WebIDL::ExceptionOr<GC::Ref<Node>> remove_child(GC::Ref<Node>);
 
     void insert_before(GC::Ref<Node> node, GC::Ptr<Node> child, bool suppress_observers = false);
-    void parser_insert_before(GC::Ref<Node> node, GC::Ptr<Node> child);
-    void parser_append_child(GC::Ref<Node> node) { parser_insert_before(node, nullptr); }
     void remove(bool suppress_observers = false);
     void remove_all_children(bool suppress_observers = false);
 
@@ -324,8 +322,6 @@ public:
     bool is_closed_shadow_hidden_from(Node const& other) const { return RustFFI::rust_dom_is_closed_shadow_hidden_from(this, &other); }
 
     bool is_connected() const { return m_core.flags & RustFFI::NODE_IS_CONNECTED; }
-
-    bool is_tracked_by_style_engine() const;
 
     // The node's identity in its document's style engine, which only an element, a text node, a shadow root or a
     // document takes.

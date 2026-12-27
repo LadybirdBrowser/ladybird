@@ -821,14 +821,3 @@ pub extern "C" fn rust_dom_insert(
         insert(main_thread, node, nodes, parent, child.into(), suppress_observers);
     });
 }
-
-/// Inserts `node`, which the HTML or XML parser has just created, into `parent` before `child`, for DOM::Node, where
-/// the style engine does not track `parent`'s tree.
-///
-/// `node` is no DocumentFragment, and `child` is null or a child of `parent`.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_dom_parser_insert(parent: EntryNode<'_>, node: &NodeCell, child: RawNullableNodeRef) {
-    let (mut main_thread, parent) = parent.enter();
-    let node = NodeRef::from_cell(node, &main_thread);
-    parser_insert(&mut main_thread, node, parent, child.into());
-}
