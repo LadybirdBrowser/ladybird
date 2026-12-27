@@ -37,7 +37,7 @@ use crate::dom::node_core::DOCUMENT_HAS_MUTATION_LISTENER;
 use crate::dom::node_core::DOCUMENT_IS_HTML_DOCUMENT;
 use crate::dom::node_objects::ParserAllocations;
 use crate::dom::node_objects::create_document_fragment;
-use crate::dom::node_objects::create_text;
+use crate::dom::node_objects::create_text_for_parser;
 use crate::dom::node_ref::NodeRef;
 use crate::dom::qualified_name;
 use crate::dom::qualified_name::QualifiedNameImpl;
@@ -397,7 +397,7 @@ fn build(
                 };
                 // OPTIMIZATION: Text in an element is made and appended to it in one step.
                 match parent {
-                    None => top_level_nodes.push(create_text(main_thread, document, data)),
+                    None => top_level_nodes.push(create_text_for_parser(main_thread, &allocations, data)),
                     Some(parent) => append_new_text_for_parser(main_thread, &allocations, parent, data),
                 }
             }

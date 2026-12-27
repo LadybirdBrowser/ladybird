@@ -825,6 +825,15 @@ pub(crate) fn create_text(main_thread: &mut MainThread<'_>, context: NodeRef, da
     create_text_with_links(main_thread, context, data, None, |_| {})
 }
 
+/// A new Text node with the data `data` and no parent, for the fragment parser that allocates from `allocator`.
+pub(crate) fn create_text_for_parser(
+    main_thread: &mut MainThread<'_>,
+    allocator: &ParserAllocations<'_>,
+    data: ak::Utf16String,
+) -> NodeRef {
+    create_text_with_links(main_thread, *allocator.document, data, Some(allocator), |_| {})
+}
+
 /// The counters and local free lists the fragment parser allocates from. The list
 /// for Text is shared by the whole fragment. Each tag has its own element list.
 pub(crate) struct ParserAllocations<'a> {
