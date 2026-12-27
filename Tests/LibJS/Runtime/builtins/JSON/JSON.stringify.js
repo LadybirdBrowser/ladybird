@@ -463,6 +463,22 @@ describe("correct behavior", () => {
         }
     });
 
+    test("ordinary spans between groups of escapes use the output's character width", () => {
+        for (const length of [15, 16, 17, 31, 32, 33, 63, 64, 65]) {
+            const span = "ß".repeat(length);
+            const string = "\n\t" + span + '"\\' + span + "\x1f";
+            const quoted = '"' + "\\n\\t" + span + '\\"\\\\' + span + '\\u001f"';
+            expect(JSON.stringify([string])).toBe("[" + quoted + "]");
+            expect(JSON.stringify(["☃", string])).toBe('["☃",' + quoted + "]");
+        }
+    });
+
+    test("surrogate pairs next to escaped code units", () => {
+        const run = "😀".repeat(33);
+        const text = run + "\ud800" + run + '漢"' + run + "\udfff";
+        expect(JSON.stringify(text)).toBe('"' + run + "\\ud800" + run + '漢\\"' + run + '\\udfff"');
+    });
+
     test("undefined and functions in arrays become null", () => {
         expect(JSON.stringify([undefined])).toBe("[null]");
         expect(JSON.stringify([function () {}])).toBe("[null]");
