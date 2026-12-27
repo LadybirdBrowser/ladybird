@@ -13,7 +13,6 @@ use libjs_abi::Builtin;
 
 use crate::bytecode::executable::StaticPropertyLookupCacheSite;
 use crate::gc::class::{GcCell, define_cell};
-use crate::gc::root::MarkedVec;
 use crate::interpreter::vm::Vm;
 use crate::layout::cell::Gc;
 use crate::layout::object::{IndexedStorageKind, Object};
@@ -23,7 +22,7 @@ use crate::runtime::abstract_operations::{
     call_function_object, checked_js_string_length_sum, construct, get_function_realm, length_of_array_like,
     max_js_string_length,
 };
-use crate::runtime::array::{ARRAY_OBJECT_METHODS, Array, Holes, compare_array_elements, sort_indexed_properties};
+use crate::runtime::array::{ARRAY_OBJECT_METHODS, Array, Holes, compare_strings, sort_indexed_properties};
 use crate::runtime::array_iterator::ArrayIterator;
 use crate::runtime::common_property_names::NAMES;
 use crate::runtime::completion::{Must, ThrowCompletionOr};
@@ -1089,20 +1088,18 @@ impl ArrayPrototype {
         }
 
         if comparator.is_undefined()
-            && let Some(result) = sort_packed_strings(vm, object, length)
+            && let Some(result) = sort_packed_strings(object, length)
         {
             return Ok(result);
         }
 
         // 5. Let sortCompare be a new Abstract Closure with parameters (x, y) that captures comparator and performs the following steps when called:
-        let comparator_function = (!comparator.is_undefined()).then(|| comparator.as_function());
-        let sort_compare = |x: Value, y: Value| -> ThrowCompletionOr<f64> {
-            // a. Return ? CompareArrayElements(x, y, comparator).
-            compare_array_elements(vm, x, y, comparator_function)
-        };
+        //    a. Return ? CompareArrayElements(x, y, comparator).
+        // NB: sort_indexed_properties() makes it from the comparator.
+        let comparator = (!comparator.is_undefined()).then(|| comparator.as_function());
 
         // 6. Let sortedList be ? SortIndexedProperties(obj, length, sortCompare, skip-holes).
-        let sorted_list = sort_indexed_properties(vm, &object, length, &sort_compare, Holes::SkipHoles)?;
+        let sorted_list = sort_indexed_properties(vm, &object, length, comparator, Holes::SkipHoles)?;
 
         // 7. Let itemCount be the number of elements in sortedList.
         let item_count = sorted_list.len() as u64;
@@ -1518,14 +1515,12 @@ impl ArrayPrototype {
         let array = Array::create(vm, realm, length, None)?;
 
         // 5. Let SortCompare be a new Abstract Closure with parameters (x, y) that captures comparefn and performs the following steps when called:
-        let comparefn_function = (!comparefn.is_undefined()).then(|| comparefn.as_function());
-        let sort_compare = |x: Value, y: Value| -> ThrowCompletionOr<f64> {
-            // a. Return ? CompareArrayElements(x, y, comparefn).
-            compare_array_elements(vm, x, y, comparefn_function)
-        };
+        //    a. Return ? CompareArrayElements(x, y, comparefn).
+        // NB: sort_indexed_properties() makes it from the comparator.
+        let comparefn = (!comparefn.is_undefined()).then(|| comparefn.as_function());
 
         // 6. Let sortedList be ? SortIndexedProperties(obj, len, SortCompare, read-through-holes).
-        let sorted_list = sort_indexed_properties(vm, &object, length, &sort_compare, Holes::ReadThroughHoles)?;
+        let sorted_list = sort_indexed_properties(vm, &object, length, comparefn, Holes::ReadThroughHoles)?;
 
         // 7. Let j be 0.
         // 8. Repeat, while j < len,
@@ -2233,7 +2228,7 @@ pub(crate) fn try_join_array(vm: &Vm, object: Gc<Object>, separator: Value) -> O
 //               collects no garbage (resolving a rope puts its characters in memory outside the GC heap), so the
 //               elements sort in their storage, stable like the steps sort them, and each Set of the steps writes an
 //               element.
-fn sort_packed_strings(vm: &Vm, object: Gc<Object>, length: u64) -> Option<Value> {
+fn sort_packed_strings(object: Gc<Object>, length: u64) -> Option<Value> {
     let array = simple_packed_array(object, length)?;
     // SAFETY: The check runs no code.
     let all_strings = unsafe {
@@ -2247,12 +2242,7 @@ fn sort_packed_strings(vm: &Vm, object: Gc<Object>, length: u64) -> Option<Value
     // SAFETY: Comparing strings runs no code and collects no garbage, see above.
     unsafe {
         array.change_indexed_packed_elements(|elements| {
-            elements.sort_by(|x, y| {
-                compare_array_elements(vm, *x, *y, None)
-                    .must()
-                    .partial_cmp(&0.0)
-                    .expect("strings compare as -1, 0 or 1")
-            });
+            elements.sort_by(|x, y| compare_strings(*x, *y));
         });
     }
     Some(Value::from_object(object))
@@ -2387,88 +2377,4 @@ fn flatten_into_array(
         target_index += 1;
     }
     Ok(target_index)
-}
-
-/// Sorts `arr_to_sort` in place with a stable merge sort, stopping at the first comparison that throws.
-pub fn array_merge_sort(
-    vm: &Vm,
-    compare_func: &dyn Fn(Value, Value) -> ThrowCompletionOr<f64>,
-    arr_to_sort: &MarkedVec<'_, Value>,
-) -> ThrowCompletionOr<()> {
-    let size = arr_to_sort.len();
-    if size < 2 {
-        return Ok(());
-    }
-
-    // A sorted collection often gets sorted again after an insertion. Find the first run
-    // before allocating scratch space. Only reverse a strictly descending run, so elements
-    // that compare equal stay in their original order.
-    let mut sorted_prefix = 2;
-    {
-        let values = arr_to_sort.values();
-        let descending = compare_func(values[1], values[0])? < 0.0;
-        while sorted_prefix < size {
-            let less = compare_func(values[sorted_prefix], values[sorted_prefix - 1])? < 0.0;
-            if less != descending {
-                break;
-            }
-            sorted_prefix += 1;
-        }
-        drop(values);
-        if descending {
-            arr_to_sort.values_mut()[..sorted_prefix].reverse();
-        }
-    }
-    if sorted_prefix == size {
-        return Ok(());
-    }
-
-    // Both buffers start with the same values, so single-element runs are already in place in either one.
-    // Keep both rooted since comparison can run arbitrary JavaScript and collect garbage.
-    let scratch = MarkedVec::new(vm);
-    scratch.extend_from_slice(&arr_to_sort.values());
-    merge_sort_range(&scratch, arr_to_sort, 0, size, sorted_prefix, compare_func)
-}
-
-fn merge_sort_range(
-    source: &MarkedVec<'_, Value>,
-    destination: &MarkedVec<'_, Value>,
-    start: usize,
-    end: usize,
-    sorted_prefix: usize,
-    compare: &dyn Fn(Value, Value) -> ThrowCompletionOr<f64>,
-) -> ThrowCompletionOr<()> {
-    // Swap the buffers at each level so the sorted halves are ready to merge without copying them back.
-    let middle = start + (end - start) / 2;
-    if middle - start > 1 && middle > sorted_prefix {
-        merge_sort_range(destination, source, start, middle, sorted_prefix, compare)?;
-    }
-    if end - middle > 1 {
-        merge_sort_range(destination, source, middle, end, sorted_prefix, compare)?;
-    }
-
-    let values = source.values();
-    let mut left = start;
-    let mut right = middle;
-    let mut out = start;
-    while left < middle && right < end {
-        // INTEROP: Pass the later element first and keep the earlier one first unless it compares below it.
-        //          Server-rendered pages depend on comparators such as () => 1 preserving the original order.
-        if compare(values[right], values[left])? < 0.0 {
-            destination.set(out, values[right]);
-            right += 1;
-        } else {
-            destination.set(out, values[left]);
-            left += 1;
-        }
-        out += 1;
-    }
-
-    let rest = if left < middle {
-        &values[left..middle]
-    } else {
-        &values[right..end]
-    };
-    destination.values_mut()[out..end].copy_from_slice(rest);
-    Ok(())
 }
