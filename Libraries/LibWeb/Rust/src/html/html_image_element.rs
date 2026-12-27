@@ -70,13 +70,12 @@ unsafe extern "C" {
     /// Has the img element of an image document hand each click event at it to
     /// rust_html_image_toggle_image_document_zoom().
     fn web_html_image_element_listen_for_image_document_click(img: RawNodeRef);
-    /// Returns a new DOM::DocumentObserver that calls rust_html_image_document_became_inactive() each time the node
-    /// document of the img element stops being fully active.
-    fn web_html_image_element_observe_document_activity(img: RawNodeRef) -> NonNull<c_void>;
+    /// Returns a new DOM::DocumentObserver of the node document of the img element.
+    fn web_html_image_element_create_document_observer(img: RawNodeRef) -> NonNull<c_void>;
 }
 
 /// The img elements whose node document a document is, which react as its viewport or the results of its media queries
-/// change. The set keeps none of them alive: each leaves it in its finalizer.
+/// change, and as it stops being fully active. The set keeps none of them alive: each leaves it in its finalizer.
 #[derive(Default)]
 pub(crate) struct ImageElementsField(RefCell<HashSet<NodePointer>>);
 
@@ -159,21 +158,23 @@ pub extern "C" fn rust_html_image_dimension_attribute_source(img: EntryNode<'_>)
 
 pub(crate) fn creation_steps(main_thread: &mut MainThread<'_>, img: NodeRef) {
     register_with_document(main_thread, img, img.document());
-
-    // AD-HOC: Create a DocumentObserver eagerly to handle document lifecycle changes.
-    //         The document_became_inactive callback handles the navigation case by clearing the load event delayer.
-    //         A document_became_active callback is set lazily by update_the_image_data() when
-    //         needed to restart image loading after the document becomes active again.
-    // SAFETY: The element is live.
-    let observer = unsafe { web_html_image_element_observe_document_activity(img) };
-    image_core(&img).document_observer.set(observer);
 }
 
-/// Has `img` stop loading as its node document stops being fully active.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_html_image_document_became_inactive(img: EntryNode<'_>) {
-    let (mut main_thread, img) = img.enter();
-    image::document_became_inactive(&mut main_thread, img);
+/// The DOM::DocumentObserver that `img` keeps alive, which follows its node document.
+// OPTIMIZATION: Few img elements wait for their node document to become fully active, so only those have an observer.
+pub(super) fn ensure_document_observer(_: &mut MainThread<'_>, img: NodeRef) -> NonNull<c_void> {
+    let member = &image_core(&img).document_observer;
+    member.get().unwrap_or_else(|| {
+        // SAFETY: The element is live.
+        let observer = unsafe { web_html_image_element_create_document_observer(img) };
+        member.set(observer);
+        observer
+    })
+}
+
+/// Has the img elements of `document` stop loading as it stops being fully active.
+pub(super) fn document_became_inactive(main_thread: &mut MainThread<'_>, document: NodeRef) {
+    for_each_image_element_of(main_thread, document, image::document_became_inactive);
 }
 
 // NB: Pending image-data microtasks and fetch callbacks already retain the element;
@@ -188,7 +189,12 @@ pub(crate) fn adopting_steps(main_thread: &mut MainThread<'_>, img: NodeRef, old
     register_with_document(main_thread, img, img.document());
     image_core(&img).image_document_zoom_level.set(0.0);
     image::forget_associated_map_element(img);
-    retarget_document_observer(img, &image_core(&img).document_observer);
+    if image_core(&img).document_observer.get().is_some() {
+        retarget_document_observer(img, &image_core(&img).document_observer);
+    }
+    if is_fully_active(old_document) && !is_fully_active(img.document()) {
+        image::document_became_inactive(main_thread, img);
+    }
     image::continue_loading_in_new_document(main_thread, img);
 }
 

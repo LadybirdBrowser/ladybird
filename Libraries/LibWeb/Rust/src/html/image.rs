@@ -59,8 +59,8 @@ use crate::dom::strings::units_slice;
 use crate::dom::trace::WrappableMember;
 use crate::html::available_images::{AvailableImageKey, AvailableImages};
 use crate::html::html_image_element::{
-    note_viewport_size, remove_alt_text_shadow_tree, update_alt_text_shadow_tree, update_dimension_attribute_source,
-    update_image_document_zoom_if_needed,
+    ensure_document_observer, note_viewport_size, remove_alt_text_shadow_tree, update_alt_text_shadow_tree,
+    update_dimension_attribute_source, update_image_document_zoom_if_needed,
 };
 use crate::html::image_provider::{
     image_data_of_shared_resource_request, register_image_client, shared_resource_request_for_url,
@@ -117,7 +117,7 @@ pub(super) struct ImageCore {
     /// of the Rust bindings.
     decodes_waiting_for_lazy_load: RefCell<VecDeque<NonNull<c_void>>>,
     load_event_delayer: RefCell<Option<DocumentLoadEventDelayer>>,
-    /// The C++ DOM::DocumentObserver, which is null only until the creation steps of the element ran.
+    /// The C++ DOM::DocumentObserver, or null (see ensure_document_observer()).
     pub(super) document_observer: WrappableMember,
     /// The source element whose width and height attributes the img element maps, or null for the img element itself.
     /// https://html.spec.whatwg.org/multipage/embedded-content.html#concept-img-dimension-attribute-source
@@ -2279,11 +2279,8 @@ pub unsafe fn set_lazy_load_resumption_steps(cx: impl OnMainThread, img: &NodeCe
 
 /// The C++ DOM::DocumentObserver that `img` keeps alive, which follows its node document.
 pub fn image_document_observer(cx: impl OnMainThread, img: &NodeCell) -> NonNull<c_void> {
-    let (_, img) = main_thread_and_node(cx, img);
-    image_core(&img)
-        .document_observer
-        .get()
-        .expect("an img element has a document observer once it is created")
+    let (mut main_thread, img) = main_thread_and_node(cx, img);
+    ensure_document_observer(&mut main_thread, img)
 }
 
 /// https://html.spec.whatwg.org/multipage/images.html#img-req-state

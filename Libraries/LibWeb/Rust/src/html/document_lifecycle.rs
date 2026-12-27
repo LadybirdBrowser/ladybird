@@ -24,6 +24,7 @@ use libwebcommon_rust::html::sandboxing_flag_set::SandboxingFlagSet;
 use super::event_loop::task::TaskSource;
 use super::event_loop::task::queue_a_global_task;
 use super::event_loop::task::queue_a_task_without_a_document;
+use super::html_image_element;
 use super::navigable::LocalNavigableRef;
 use super::navigable::RawLocalNavigableRef;
 use super::navigable::RawNavigableRef;
@@ -461,6 +462,7 @@ fn tell_observers_document_became_inactive(main_thread: &mut MainThread<'_>, doc
         .observers_consider_document_fully_active()
         .replace(false)
     {
+        html_image_element::document_became_inactive(main_thread, document);
         run(main_thread, document, Operation::TellObserversDocumentBecameInactive);
     }
 }
