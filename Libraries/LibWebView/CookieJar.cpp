@@ -146,6 +146,7 @@ ErrorOr<NonnullOwnPtr<CookieJar>> CookieJar::create(Database::Database& database
     Statements statements {};
 
     statements.insert_cookie = TRY(database.prepare_statement("INSERT OR REPLACE INTO Cookies (name, value, same_site, creation_time, last_access_time, expiry_time, domain, path, secure, http_only, host_only, persistent, partition_key) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);"sv));
+    statements.delete_cookie = TRY(database.prepare_statement("DELETE FROM Cookies WHERE name = ? AND domain = ? AND host_only = ? AND path = ? AND partition_key = ?;"sv));
     statements.expire_cookie = TRY(database.prepare_statement("DELETE FROM Cookies WHERE (expiry_time < ?);"sv));
     statements.select_cookies = TRY(database.prepare_statement("SELECT name, value, same_site, creation_time, last_access_time, expiry_time, domain, path, secure, http_only, host_only, persistent, partition_key FROM Cookies WHERE persistent OR ?;"sv));
 
@@ -674,12 +675,13 @@ void CookieJar::delete_all_cookies(URL::URL const& url)
 
 void CookieJar::expire_cookies_accessed_since(UnixDateTime since)
 {
-    expire_cookies_matching([&](auto const& cookie) { return cookie.last_access_time >= since; });
+    // The browser's clear-data UI still uses the regular synchronization timer.
+    MUST(m_transient_storage.expire_and_purge_cookies_matching([&](auto const& cookie) { return cookie.last_access_time >= since; }));
 }
 
-void CookieJar::expire_cookies_matching(Function<bool(HTTP::Cookie::Cookie const&)> const& matches)
+ErrorOr<void> CookieJar::expire_cookies_matching(Function<bool(HTTP::Cookie::Cookie const&)> const& matches)
 {
-    m_transient_storage.expire_and_purge_cookies_matching(matches);
+    return m_transient_storage.expire_and_purge_cookies_matching(matches, m_persisted_storage.ptr());
 }
 
 Requests::CacheSizes CookieJar::estimate_storage_size_accessed_since(UnixDateTime since) const
@@ -846,20 +848,45 @@ UnixDateTime CookieJar::TransientStorage::purge_expired_cookies(Optional<AK::Dur
     return now;
 }
 
-void CookieJar::TransientStorage::expire_and_purge_cookies_matching(Function<bool(HTTP::Cookie::Cookie const&)> const& matches)
+ErrorOr<void> CookieJar::TransientStorage::expire_and_purge_cookies_matching(Function<bool(HTTP::Cookie::Cookie const&)> const& matches, PersistedStorage* storage)
 {
-    for (auto& [key, value] : m_cookies) {
-        if (matches(value)) {
-            if (m_on_cookie_change && value.expiry_time != UnixDateTime::earliest())
-                m_on_cookie_change(value, { .removed = true, .cause = CookieChange::Cause::Explicit });
-            // NB: Expire the cookie in place, as inserting into m_cookies while iterating over it may rehash the table.
-            //     Expired cookies need no change notification here, purge_expired_cookies() sends one below.
-            value.expiry_time = UnixDateTime::earliest();
-            m_dirty_cookies.set(key, value);
+    Vector<CookieStorageKey> keys;
+    for (auto const& [key, cookie] : m_cookies) {
+        if (matches(cookie))
+            keys.append(key);
+    }
+
+    if (storage) {
+        // A cookie purged since the last synchronization can still have an unexpired row on disk.
+        for (auto const& [key, cookie] : m_dirty_cookies) {
+            if (!m_cookies.contains(key) && matches(cookie))
+                keys.append(key);
+        }
+
+        // Commit before notifying observers or discarding pending changes to these cookies.
+        if (!keys.is_empty()) {
+            TRY(storage->database->transaction([&]() -> ErrorOr<void> {
+                for (auto const& key : keys)
+                    TRY(storage->database->try_execute_statement(storage->statements.delete_cookie, {}, key.name, key.domain, key.host_only, key.path, key.partition_key));
+                return {};
+            }));
         }
     }
 
+    for (auto const& key : keys) {
+        if (storage)
+            m_dirty_cookies.remove(key);
+        auto cookie = m_cookies.get(key);
+        if (!cookie.has_value())
+            continue;
+        if (m_on_cookie_change && cookie->expiry_time != UnixDateTime::earliest())
+            m_on_cookie_change(*cookie, { .removed = true, .cause = CookieChange::Cause::Explicit });
+        cookie->expiry_time = UnixDateTime::earliest();
+        if (!storage)
+            m_dirty_cookies.set(key, *cookie);
+    }
     purge_expired_cookies();
+    return {};
 }
 
 Requests::CacheSizes CookieJar::TransientStorage::estimate_storage_size_accessed_since(UnixDateTime since) const

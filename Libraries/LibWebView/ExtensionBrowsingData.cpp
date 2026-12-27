@@ -74,9 +74,9 @@ static ErrorOr<void> clear_site_data(BrowsingSession& session, JsonObject const&
     if (options.get_bool("cookies"sv).value()) {
         // Firefox compares the cookie's domain exactly, including for domain cookies. In particular,
         // a request for example.com leaves host-only cookies of store.example.com in place.
-        session.cookie_jar->expire_cookies_matching([&](HTTP::Cookie::Cookie const& cookie) {
+        TRY(session.cookie_jar->expire_cookies_matching([&](HTTP::Cookie::Cookie const& cookie) {
             return cookie.creation_time >= since && (!hosts.has_value() || hosts->contains(cookie.domain));
-        });
+        }));
     }
     return {};
 }

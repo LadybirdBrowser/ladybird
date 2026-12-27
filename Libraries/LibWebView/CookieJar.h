@@ -87,7 +87,7 @@ public:
     void expire_cookies_with_time_offset(AK::Duration);
     void delete_all_cookies(URL::URL const&);
     void expire_cookies_accessed_since(UnixDateTime since);
-    void expire_cookies_matching(Function<bool(HTTP::Cookie::Cookie const&)> const& matches);
+    ErrorOr<void> expire_cookies_matching(Function<bool(HTTP::Cookie::Cookie const&)> const& matches);
     Requests::CacheSizes estimate_storage_size_accessed_since(UnixDateTime since) const;
 
     // Calls the function with each cookie that the jar takes or removes.
@@ -96,10 +96,12 @@ public:
 private:
     struct Statements {
         Database::StatementID insert_cookie { 0 };
+        Database::StatementID delete_cookie { 0 };
         Database::StatementID expire_cookie { 0 };
         Database::StatementID select_cookies { 0 };
     };
 
+    struct WEBVIEW_API PersistedStorage;
     class WEBVIEW_API TransientStorage {
     public:
         using Cookies = HashMap<CookieStorageKey, HTTP::Cookie::Cookie>;
@@ -113,7 +115,7 @@ private:
         size_t size() const { return m_cookies.size(); }
 
         UnixDateTime purge_expired_cookies(Optional<AK::Duration> offset = {});
-        void expire_and_purge_cookies_matching(Function<bool(HTTP::Cookie::Cookie const&)> const& matches);
+        ErrorOr<void> expire_and_purge_cookies_matching(Function<bool(HTTP::Cookie::Cookie const&)> const& matches, PersistedStorage* = nullptr);
 
         Requests::CacheSizes estimate_storage_size_accessed_since(UnixDateTime since) const;
 
