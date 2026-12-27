@@ -12,8 +12,10 @@
 //! path the piece that its join adds, and every open end its cap. All pieces wind the same way, so the
 //! nonzero fill of them all is the area that they cover together.
 
+use super::StrokeStyle;
 use super::curves::{Curve, Point};
-use super::geometry::{PathElement, PathGeometry};
+use super::geometry::{PathElement, PathGeometry, ellipse_quarters, is_finite_point};
+use super::hit_test::Crossings;
 use super::measure::line_count_to_follow;
 use crate::geometry::FloatPoint;
 use crate::paint_enums::{CapStyle, JoinStyle, WindingRule};
@@ -21,15 +23,6 @@ use crate::paint_enums::{CapStyle, JoinStyle, WindingRule};
 /// The smallest cosine of half a turn that one conic covers as a round join. A turn that comes closer to a
 /// reversal gets a whole circle.
 const SMALLEST_HALF_TURN_COSINE_OF_A_SECTOR: f64 = 0.1;
-
-pub struct StrokeStyle<'a> {
-    pub thickness: f32,
-    pub cap_style: CapStyle,
-    pub join_style: JoinStyle,
-    pub miter_limit: f32,
-    pub dash_array: &'a [f32],
-    pub dash_offset: f32,
-}
 
 #[derive(Clone, Copy)]
 struct PolylinePoint {
@@ -40,48 +33,149 @@ struct PolylinePoint {
     outgoing: Point,
 }
 
+impl PolylinePoint {
+    fn new(point: Point, direction: Point) -> Self {
+        Self {
+            point,
+            incoming: direction,
+            outgoing: direction,
+        }
+    }
+}
+
+#[derive(Default)]
 struct Polyline {
     points: Vec<PolylinePoint>,
     closed: bool,
 }
 
-pub fn stroke_to_fill(geometry: &PathGeometry, style: &StrokeStyle) -> PathGeometry {
+impl Polyline {
+    /// Keep the arriving direction of the first vertex and the departing
+    /// direction of the last when a dash or a curve repeats a point.
+    fn push(&mut self, vertex: PolylinePoint) {
+        if let Some(last) = self.points.last_mut()
+            && last.point == vertex.point
+        {
+            last.outgoing = vertex.outgoing;
+        } else {
+            self.points.push(vertex);
+        }
+    }
+}
+
+pub(super) fn stroke_to_fill(geometry: &PathGeometry, style: &StrokeStyle) -> PathGeometry {
     let mut output = PathGeometry::new();
+    stroke(geometry, style, Output::Outline(&mut output));
+    output.set_fill_rule(WindingRule::Nonzero);
+    output.update_state_from_contours();
+    output
+}
+
+pub(super) fn contains(geometry: &PathGeometry, style: &StrokeStyle, x: f32, y: f32) -> bool {
+    if !x.is_finite() || !y.is_finite() {
+        return false;
+    }
+    let mut test = StrokeTest {
+        crossings: Crossings::new(Point::new(f64::from(x), f64::from(y))),
+        finite: true,
+        y,
+    };
+    // Reject a miss before flattening even the first curve. A square cap
+    // fits in twice the half thickness. Account for the tips of miters
+    // and the outer control points of round joins as well.
+    let reach = match style.join_style {
+        JoinStyle::Miter => f64::from(style.miter_limit).max(2.0),
+        JoinStyle::Round => 1.0 / SMALLEST_HALF_TURN_COSINE_OF_A_SECTOR,
+        JoinStyle::Bevel => 2.0,
+    };
+    if test
+        .crossings
+        .outside_bounds(geometry, reach * f64::from(style.thickness) / 2.0)
+    {
+        return false;
+    }
+    stroke(geometry, style, Output::Test(&mut test));
+    test.finite && test.crossings.contains(WindingRule::Nonzero)
+}
+
+// Generate each closed piece once. A point query can count its crossings
+// as it is produced, without constructing and then traversing a second path.
+enum Output<'a> {
+    Outline(&'a mut PathGeometry),
+    Test(&'a mut StrokeTest),
+}
+
+struct StrokeTest {
+    crossings: Crossings,
+    finite: bool,
+    y: f32,
+}
+
+impl StrokeTest {
+    fn misses_scanline(&self, points: &[FloatPoint]) -> bool {
+        points.iter().all(|p| p.y < self.y) || points.iter().all(|p| p.y > self.y)
+    }
+
+    // Match the outline's float precision and invalidate the entire hit
+    // test for a non-finite point, even when the ray misses this contour.
+    #[inline]
+    fn meets_scanline(&mut self, points: &[FloatPoint]) -> bool {
+        self.finite &= points.iter().copied().all(is_finite_point);
+        self.finite && !self.misses_scanline(points)
+    }
+
+    fn line(&mut self, a: FloatPoint, b: FloatPoint) {
+        self.crossings.add_segment(&Curve::Line([a, b].map(Point::from_float)));
+    }
+
+    fn conic(&mut self, a: FloatPoint, b: FloatPoint, c: FloatPoint, weight: f32) {
+        let points = [a, b, c].map(Point::from_float);
+        if weight == 1.0 {
+            self.crossings.add_segment(&Curve::Quad(points));
+        } else {
+            self.crossings.add_segment(&Curve::Conic(points, f64::from(weight)));
+        }
+    }
+}
+
+fn stroke(geometry: &PathGeometry, style: &StrokeStyle, output: Output<'_>) {
     let half_thickness = f64::from(style.thickness) / 2.0;
     if !geometry.has_geometry() || !half_thickness.is_finite() || half_thickness <= 0.0 {
-        return output;
+        return;
     }
     let mut stroker = Stroker {
-        output: &mut output,
+        output,
         half_thickness,
         style,
     };
-    let subpaths = subpaths_of(geometry);
+    // Solid strokes only need one polyline at a time. For a dashed stroke
+    // we need the total dash count before deciding whether to use the pattern.
+    let pattern = DashPattern::new(&style.dash_array, f64::from(style.dash_offset));
+    let mut subpaths = Vec::new();
+    for_each_subpath(geometry, |subpath| {
+        if pattern.is_some() {
+            subpaths.push(std::mem::take(subpath));
+        } else {
+            stroker.stroke_subpath(subpath);
+        }
+    });
     // NB: A pattern that would cut the path into more dashes than this strokes it without dashes instead, as the
     //     painter does, which bounds the work and memory that tiny dash lengths can ask for.
     const MAX_DASH_COUNT: f64 = 1_000_000.0;
-    let dash_pattern = dash_pattern(style).filter(|pattern| {
-        let pattern_length: f64 = pattern.iter().sum();
-        let dashes_per_pattern = (pattern.len() / 2) as f64;
+    let dash_pattern = pattern.filter(|pattern| {
+        let dashes_per_pattern = (pattern.lengths.len() / 2) as f64;
         let dash_count: f64 = subpaths
             .iter()
-            .map(|subpath| polyline_length(subpath) * dashes_per_pattern / pattern_length)
+            .map(|subpath| polyline_length(subpath) * dashes_per_pattern / pattern.total)
             .sum();
         dash_count <= MAX_DASH_COUNT
     });
     for subpath in subpaths {
         match &dash_pattern {
-            Some(pattern) => {
-                for dash in dashes_of(&subpath, pattern, f64::from(style.dash_offset)) {
-                    stroker.stroke(&dash);
-                }
-            }
-            None => stroker.stroke(&subpath),
+            Some(pattern) => for_each_dash(&subpath, pattern, |dash| stroker.stroke_subpath(dash)),
+            None => stroker.stroke_subpath(&subpath),
         }
     }
-    output.set_fill_rule(WindingRule::Nonzero);
-    output.update_state_from_contours();
-    output
 }
 
 fn polyline_length(polyline: &Polyline) -> f64 {
@@ -102,42 +196,39 @@ fn normal(direction: Point) -> Point {
 
 /// The subpaths of the path as polylines. Only a subpath that a segment follows its move into is stroked,
 /// even if the segment goes nowhere, so that round and square caps can draw it as a dot.
-fn subpaths_of(geometry: &PathGeometry) -> Vec<Polyline> {
-    let mut subpaths = Vec::new();
-    // The subpath that is being followed, and whether a segment has followed its move.
-    let mut current: Option<(Polyline, bool)> = None;
+fn for_each_subpath(geometry: &PathGeometry, mut visit: impl FnMut(&mut Polyline)) {
+    let mut subpath = Polyline::default();
+    let mut has_segment = false;
     for element in geometry.elements() {
         if let PathElement::MoveTo(point) = element {
-            if let Some((subpath, true)) = current.take() {
-                subpaths.push(subpath);
+            if has_segment {
+                visit(&mut subpath);
             }
+            subpath.points.clear();
+            subpath.closed = false;
+            has_segment = false;
             // The directions at the start are those of the first segment that goes somewhere.
-            let start = PolylinePoint {
-                point: Point::from_float(point),
-                incoming: Point::default(),
-                outgoing: Point::default(),
-            };
-            current = Some((
-                Polyline {
-                    points: vec![start],
-                    closed: false,
-                },
-                false,
-            ));
+            let start = PolylinePoint::new(Point::from_float(point), Point::default());
+            subpath.points.push(start);
             continue;
         }
-        let (subpath, has_segment) = current.as_mut().expect("a segment follows a move");
-        *has_segment = true;
+        has_segment = true;
         let Some(segment) = element.drawn_segment() else {
             continue;
         };
+        if let PathElement::Close(_) = element {
+            subpath.closed = true;
+        }
         if segment.is_degenerate() {
-            if let PathElement::Close(_) = element {
-                subpath.closed = true;
-            }
             continue;
         }
         let curve = Curve::from_segment(&segment);
+        if let Curve::Line([start, end]) = curve {
+            let direction = unit(end.minus(start));
+            leave_in_direction(&mut subpath, direction);
+            subpath.push(PolylinePoint::new(end, direction));
+            continue;
+        }
         let direction_at = |t: f64| {
             unit(
                 curve
@@ -145,8 +236,9 @@ fn subpaths_of(geometry: &PathGeometry) -> Vec<Polyline> {
                     .expect("a segment that goes somewhere has directions"),
             )
         };
-        leave_in_direction(subpath, direction_at(0.0));
+        leave_in_direction(&mut subpath, direction_at(0.0));
         let line_count = line_count_to_follow(&curve);
+        subpath.points.reserve(line_count as usize);
         for line in 1..=line_count {
             let t = f64::from(line) / f64::from(line_count);
             let point = if line == line_count {
@@ -154,16 +246,12 @@ fn subpaths_of(geometry: &PathGeometry) -> Vec<Polyline> {
             } else {
                 curve.point_at(t)
             };
-            push_point(subpath, point, direction_at(t));
-        }
-        if let PathElement::Close(_) = element {
-            subpath.closed = true;
+            subpath.push(PolylinePoint::new(point, direction_at(t)));
         }
     }
-    if let Some((subpath, true)) = current {
-        subpaths.push(subpath);
+    if has_segment {
+        visit(&mut subpath);
     }
-    subpaths
 }
 
 /// Sets the direction in which the path leaves the last point of the polyline, and the one in which it
@@ -176,58 +264,64 @@ fn leave_in_direction(polyline: &mut Polyline, direction: Point) {
     }
 }
 
-/// Adds a point where the path goes in the direction. A point where the polyline already is only takes the
-/// direction in which the path leaves it.
-fn push_point(polyline: &mut Polyline, point: Point, direction: Point) {
-    if let Some(last) = polyline.points.last_mut()
-        && last.point == point
-    {
-        last.outgoing = direction;
-        return;
-    }
-    polyline.points.push(PolylinePoint {
-        point,
-        incoming: direction,
-        outgoing: direction,
-    });
+/// Every contour starts at the same offset in the dash pattern.
+struct DashPattern<'a> {
+    lengths: &'a [f32],
+    total: f64,
+    first: usize,
+    remaining: f64,
 }
 
-/// The dash pattern of the style, if it has one that dashes anything: an even number of lengths that are
-/// not negative, and that do not all add up to nothing.
-fn dash_pattern(style: &StrokeStyle) -> Option<Vec<f64>> {
-    let pattern: Vec<f64> = style.dash_array.iter().map(|length| f64::from(*length)).collect();
-    if pattern.is_empty()
-        || !pattern.len().is_multiple_of(2)
-        || !pattern.iter().all(|length| length.is_finite() && *length >= 0.0)
-    {
-        return None;
+impl<'a> DashPattern<'a> {
+    fn new(lengths: &'a [f32], offset: f64) -> Option<Self> {
+        if lengths.is_empty() || !lengths.len().is_multiple_of(2) || !offset.is_finite() {
+            return None;
+        }
+        let mut total = 0.0;
+        for &length in lengths {
+            if !length.is_finite() || length < 0.0 {
+                return None;
+            }
+            total += f64::from(length);
+        }
+        if total == 0.0 {
+            return None;
+        }
+        let mut first = 0;
+        let mut remaining = f64::from(lengths[0]);
+        let mut phase = offset.rem_euclid(total);
+        // Keep a zero-length dash at the offset, since a round cap draws a dot there.
+        while phase > remaining || (phase == remaining && remaining > 0.0) {
+            phase -= remaining;
+            first = (first + 1) % lengths.len();
+            remaining = f64::from(lengths[first]);
+        }
+        Some(Self {
+            lengths,
+            total,
+            first,
+            remaining: remaining - phase,
+        })
     }
-    let total: f64 = pattern.iter().sum();
-    (total > 0.0 && f64::from(style.dash_offset).is_finite()).then_some(pattern)
 }
 
 /// The dashes of a subpath. The pattern starts over at the start of each subpath, at the offset. A dash
 /// that runs through the start of a closed subpath is one dash. A subpath that goes nowhere has no dashes.
-fn dashes_of(subpath: &Polyline, pattern: &[f64], offset: f64) -> Vec<Polyline> {
+fn for_each_dash(subpath: &Polyline, pattern: &DashPattern<'_>, mut visit: impl FnMut(&Polyline)) {
     if subpath.points.len() < 2 {
-        return Vec::new();
+        return;
     }
-    let total: f64 = pattern.iter().sum();
-    let mut index = 0;
-    let mut remaining = pattern[0];
-    let mut phase = offset.rem_euclid(total);
-    // A dash with no length at the offset still starts there, and draws a dot with round and square caps.
-    while phase > remaining || (phase == remaining && remaining > 0.0) {
-        phase -= remaining;
-        index = (index + 1) % pattern.len();
-        remaining = pattern[index];
-    }
-    remaining -= phase;
-
+    let mut index = pattern.first;
+    let mut remaining = pattern.remaining;
     // The lengths at even indices are dashes, and those at odd ones are gaps.
-    let starts_in_dash = index % 2 == 0;
-    let mut dashes = Vec::new();
-    let mut current = starts_in_dash.then(|| vec![subpath.points[0]]);
+    let starts_in_dash = index.is_multiple_of(2);
+    // Only a dash at the start of a closed subpath may join a later dash.
+    // In the usual case, stroke each dash immediately and reuse its storage.
+    let mut pending = Vec::new();
+    let mut dash = Polyline::default();
+    if starts_in_dash {
+        dash.push(subpath.points[0]);
+    }
     for pair in subpath.points.windows(2) {
         let (from, to) = (pair[0], pair[1]);
         let length = from.point.distance_to(to.point);
@@ -236,57 +330,50 @@ fn dashes_of(subpath: &Polyline, pattern: &[f64], offset: f64) -> Vec<Polyline> 
             travelled += remaining;
             let fraction = travelled / length;
             let direction = unit(from.outgoing.lerp(to.incoming, fraction));
-            let point = PolylinePoint {
-                point: from.point.lerp(to.point, fraction),
-                incoming: direction,
-                outgoing: direction,
-            };
+            let point = PolylinePoint::new(from.point.lerp(to.point, fraction), direction);
             // The pattern alternates between dashes and gaps, so a dash ends here or one starts.
-            match current.take() {
-                Some(mut dash) => {
-                    dash.push(point);
-                    dashes.push(dash);
+            dash.push(point);
+            if index.is_multiple_of(2) {
+                if subpath.closed && starts_in_dash {
+                    pending.push(std::mem::take(&mut dash));
+                } else {
+                    visit(&dash);
+                    dash.points.clear();
                 }
-                None => current = Some(vec![point]),
             }
-            index = (index + 1) % pattern.len();
-            remaining = pattern[index];
+            index = (index + 1) % pattern.lengths.len();
+            remaining = f64::from(pattern.lengths[index]);
         }
         remaining -= length - travelled;
-        if let Some(dash) = current.as_mut() {
+        if index.is_multiple_of(2) {
             dash.push(to);
         }
     }
-    let ends_in_dash = current.is_some();
-    dashes.extend(current);
 
-    if subpath.closed && starts_in_dash && ends_in_dash && dashes.len() > 1 {
-        let first = dashes.remove(0);
-        let last = dashes.last_mut().expect("there is more than one dash");
-        last.last_mut().expect("a dash has points").outgoing = first[0].outgoing;
-        last.extend(first.into_iter().skip(1));
+    if !dash.points.is_empty() && !pending.is_empty() {
+        let first = pending.remove(0);
+        dash.points.last_mut().expect("a dash has points").outgoing = first.points[0].outgoing;
+        for vertex in first.points.into_iter().skip(1) {
+            dash.push(vertex);
+        }
     }
-    dashes
-        .into_iter()
-        .map(|points| Polyline { points, closed: false })
-        .collect()
+    for completed in &pending {
+        visit(completed);
+    }
+    if !dash.points.is_empty() {
+        visit(&dash);
+    }
 }
 
 struct Stroker<'a> {
-    output: &'a mut PathGeometry,
+    output: Output<'a>,
     half_thickness: f64,
-    style: &'a StrokeStyle<'a>,
+    style: &'a StrokeStyle,
 }
 
 impl Stroker<'_> {
-    fn stroke(&mut self, polyline: &Polyline) {
-        let mut points: Vec<PolylinePoint> = Vec::with_capacity(polyline.points.len());
-        for point in &polyline.points {
-            match points.last_mut() {
-                Some(last) if last.point == point.point => last.outgoing = point.outgoing,
-                _ => points.push(*point),
-            }
-        }
+    fn stroke_subpath(&mut self, polyline: &Polyline) {
+        let points = &polyline.points;
         if points.len() < 2 {
             if let Some(point) = points.first() {
                 self.add_dot(point.point);
@@ -320,8 +407,16 @@ impl Stroker<'_> {
             to.point.minus(to_offset),
             from.point.minus(from_offset),
         ];
+        // A band entirely to one side of the scanline contributes no
+        // crossings, even when it needs to be drawn as a fan of triangles.
+        if let Output::Test(test) = &self.output {
+            let points = corners.map(Point::to_float);
+            if test.misses_scanline(&points) && points.iter().copied().all(is_finite_point) {
+                return;
+            }
+        }
         if is_convex(&corners) {
-            self.add_convex_polygon(&corners);
+            self.add_convex_polygon(corners);
             return;
         }
         // Where the curve bends more tightly than the stroke is wide, the normals cross on the inner side.
@@ -332,7 +427,7 @@ impl Stroker<'_> {
             [from.point, to.point, corners[2]],
             [from.point, corners[2], corners[3]],
         ] {
-            self.add_convex_polygon(&triangle);
+            self.add_convex_polygon(triangle);
         }
     }
 
@@ -372,10 +467,10 @@ impl Stroker<'_> {
             JoinStyle::Miter
                 if half_turn_cosine > 0.0 && 1.0 / half_turn_cosine <= f64::from(self.style.miter_limit) =>
             {
-                self.add_convex_polygon(&[point, incoming_offset, miter_tip(), outgoing_offset]);
+                self.add_convex_polygon([point, incoming_offset, miter_tip(), outgoing_offset]);
             }
             JoinStyle::Miter | JoinStyle::Bevel => {
-                self.add_convex_polygon(&[point, incoming_offset, outgoing_offset]);
+                self.add_convex_polygon([point, incoming_offset, outgoing_offset]);
             }
         }
     }
@@ -388,7 +483,7 @@ impl Stroker<'_> {
             CapStyle::Square => {
                 let along = direction.scaled(self.half_thickness);
                 let across = normal(direction).scaled(self.half_thickness);
-                self.add_convex_polygon(&[
+                self.add_convex_polygon([
                     end.plus(across),
                     end.plus(across).plus(along),
                     end.minus(across).plus(along),
@@ -405,7 +500,7 @@ impl Stroker<'_> {
             CapStyle::Round => self.add_circle(point, self.half_thickness),
             CapStyle::Square => {
                 let half = self.half_thickness;
-                self.add_convex_polygon(&[
+                self.add_convex_polygon([
                     Point::new(point.x - half, point.y - half),
                     Point::new(point.x + half, point.y - half),
                     Point::new(point.x + half, point.y + half),
@@ -416,7 +511,7 @@ impl Stroker<'_> {
     }
 
     /// Adds a convex polygon that winds the same way as every other piece. One without area adds nothing.
-    fn add_convex_polygon(&mut self, points: &[Point]) {
+    fn add_convex_polygon<const N: usize>(&mut self, mut points: [Point; N]) {
         let twice_area: f64 = (0..points.len())
             .map(|index| {
                 let (a, b) = (points[index], points[(index + 1) % points.len()]);
@@ -426,15 +521,21 @@ impl Stroker<'_> {
         if !twice_area.is_normal() {
             return;
         }
-        let mut ordered: Vec<Point> = points.to_vec();
         if twice_area < 0.0 {
-            ordered.reverse();
+            points.reverse();
         }
-        self.output.contour_move_to(ordered[0].to_float());
-        for point in &ordered[1..] {
-            self.output.contour_line_to(point.to_float());
+        let points = points.map(Point::to_float);
+        match &mut self.output {
+            Output::Outline(path) => path.contour_polygon(points),
+            Output::Test(test) => {
+                if test.meets_scanline(&points) {
+                    for &[start, end] in points.array_windows() {
+                        test.line(start, end);
+                    }
+                    test.line(points[N - 1], points[0]);
+                }
+            }
         }
-        self.output.contour_close();
     }
 
     /// Adds the sector of a circle around the center from one point on it to another, along the conic with
@@ -445,30 +546,48 @@ impl Stroker<'_> {
             return;
         }
         let (from, to) = if twice_area > 0.0 { (from, to) } else { (to, from) };
-        self.output.contour_move_to(center.to_float());
-        self.output.contour_line_to(from.to_float());
-        self.output.contour_conic_to(control.to_float(), to.to_float(), weight);
-        self.output.contour_close();
+        let points = [center, from, control, to].map(Point::to_float);
+        let [center, from, control, to] = points;
+        match &mut self.output {
+            Output::Outline(path) => {
+                path.contour_move_to(center);
+                path.contour_line_to(from);
+                path.contour_conic_to(control, to, weight);
+                path.contour_close();
+            }
+            Output::Test(test) => {
+                if test.meets_scanline(&points) {
+                    test.line(center, from);
+                    test.conic(from, control, to, weight);
+                    test.line(to, center);
+                }
+            }
+        }
     }
 
     /// Adds a circle as four quarter circles, winding the same way as the polygons.
     fn add_circle(&mut self, center: Point, radius: f64) {
-        let at = |x: f64, y: f64| FloatPoint {
-            x: (center.x + x * radius) as f32,
-            y: (center.y + y * radius) as f32,
-        };
-        let weight = std::f32::consts::FRAC_1_SQRT_2;
-        self.output.contour_move_to(at(1.0, 0.0));
-        self.output.contour_conic_to(at(1.0, 1.0), at(0.0, 1.0), weight);
-        self.output.contour_conic_to(at(-1.0, 1.0), at(-1.0, 0.0), weight);
-        self.output.contour_conic_to(at(-1.0, -1.0), at(0.0, -1.0), weight);
-        self.output.contour_conic_to(at(1.0, -1.0), at(1.0, 0.0), weight);
-        self.output.contour_close();
+        match &mut self.output {
+            Output::Outline(path) => {
+                path.add_ellipse(center, radius, radius);
+                path.contour_close();
+            }
+            Output::Test(test) => {
+                let quarters = ellipse_quarters(center, radius, radius);
+                if test.meets_scanline(quarters.as_flattened()) {
+                    let mut from = quarters[3][1];
+                    for [control, to] in quarters {
+                        test.conic(from, control, to, std::f32::consts::FRAC_1_SQRT_2);
+                        from = to;
+                    }
+                }
+            }
+        }
     }
 }
 
 /// Whether the polygon turns the same way at each corner.
-fn is_convex(points: &[Point]) -> bool {
+fn is_convex(points: &[Point; 4]) -> bool {
     let count = points.len();
     let turns = (0..count).map(|index| {
         let (a, b, c) = (points[index], points[(index + 1) % count], points[(index + 2) % count]);
@@ -480,4 +599,187 @@ fn is_convex(points: &[Point]) -> bool {
         has_right_turn |= turn < 0.0;
     }
     !(has_left_turn && has_right_turn)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::path::geometry::PathVerb;
+
+    #[test]
+    fn stroke_hit_testing_matches_the_outline_including_joins_and_caps() {
+        let point = |x, y| FloatPoint { x, y };
+        let mut path = PathGeometry::new();
+        path.move_to(point(-2.0, 0.0));
+        path.line_to(point(6.0, 0.0));
+        path.line_to(point(6.0, 8.0));
+        path.quadratic_bezier_curve_to(point(-4.0, 6.0), point(2.0, 3.0));
+        let mut style = StrokeStyle {
+            thickness: 4.0,
+            cap_style: CapStyle::Round,
+            join_style: JoinStyle::Round,
+            miter_limit: 10.0,
+            dash_array: Vec::new(),
+            dash_offset: 0.0,
+        };
+        for (cap, join) in [
+            (CapStyle::Round, JoinStyle::Round),
+            (CapStyle::Square, JoinStyle::Miter),
+            (CapStyle::Butt, JoinStyle::Bevel),
+        ] {
+            style.cap_style = cap;
+            style.join_style = join;
+            for dashes in [vec![], vec![0.0, 3.0], vec![5.0, 1.0]] {
+                style.dash_array = dashes;
+                let outline = stroke_to_fill(&path, &style);
+                for y in -2..=10 {
+                    for x in -4..=8 {
+                        let (x, y) = (x as f32, y as f32);
+                        assert_eq!(
+                            contains(&path, &style, x, y),
+                            super::super::hit_test::contains(&outline, x, y, WindingRule::Nonzero)
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn stroke_bounds_include_long_miters_and_square_caps() {
+        let point = |x, y| FloatPoint { x, y };
+        let mut style = StrokeStyle {
+            thickness: 2.0,
+            miter_limit: 6.0,
+            join_style: JoinStyle::Miter,
+            cap_style: CapStyle::Butt,
+            ..Default::default()
+        };
+        let mut corner = PathGeometry::new();
+        corner.move_to(point(-10.0, -2.0));
+        corner.line_to(point(0.0, 0.0));
+        corner.line_to(point(-10.0, 2.0));
+        assert!(contains(&corner, &style, 4.0, 0.0));
+        style.miter_limit = 4.0;
+        assert!(!contains(&corner, &style, 4.0, 0.0));
+
+        let mut line = PathGeometry::new();
+        line.move_to(point(0.0, 0.0));
+        line.line_to(point(4.0, 4.0));
+        style.join_style = JoinStyle::Bevel;
+        style.cap_style = CapStyle::Square;
+        assert!(contains(&line, &style, 5.25, 4.0));
+        // A distant contour can make left + width round down to zero.
+        line.move_to(point(-1e20, 0.0));
+        line.line_to(point(-1e20, 1.0));
+        assert!(contains(&line, &style, 5.25, 4.0));
+    }
+
+    #[test]
+    fn an_overflowing_cap_invalidates_the_whole_stroke() {
+        let mut path = PathGeometry::new();
+        let style = StrokeStyle {
+            thickness: f32::MAX,
+            cap_style: CapStyle::Round,
+            join_style: JoinStyle::Round,
+            miter_limit: 10.0,
+            dash_array: Vec::new(),
+            dash_offset: 0.0,
+        };
+        path.move_to(FloatPoint::default());
+        path.line_to(FloatPoint::default());
+        assert!(contains(&path, &style, 0.0, 0.0));
+        let far = FloatPoint {
+            x: f32::MAX,
+            y: f32::MAX,
+        };
+        path.move_to(far);
+        path.line_to(far);
+        assert!(!stroke_to_fill(&path, &style).has_geometry());
+        assert!(!contains(&path, &style, 0.0, 0.0));
+    }
+
+    #[test]
+    fn separate_contours_restart_the_dash_pattern() {
+        let mut path = PathGeometry::new();
+        for y in [0.0, 10.0, 20.0] {
+            path.move_to(FloatPoint { x: 0.0, y });
+            path.line_to(FloatPoint { x: 10.0, y });
+        }
+        let mut style = StrokeStyle {
+            thickness: 2.0,
+            cap_style: CapStyle::Butt,
+            join_style: JoinStyle::Bevel,
+            ..Default::default()
+        };
+        let solid = stroke_to_fill(&path, &style);
+        let hit = |outline: &PathGeometry, x, y| super::super::hit_test::contains(outline, x, y, WindingRule::Nonzero);
+        assert!(!hit(&solid, 5.0, 5.0));
+        style.dash_array = vec![2.0, 3.0, 4.0, 1.0];
+        style.dash_offset = -2.0;
+        let dashed = stroke_to_fill(&path, &style);
+        for y in [0.0, 10.0, 20.0] {
+            assert!(hit(&solid, 1.5, y));
+            assert!(hit(&dashed, 0.5, y));
+            assert!(!hit(&dashed, 1.5, y));
+            assert!(hit(&dashed, 2.5, y));
+        }
+    }
+
+    #[test]
+    fn line_and_zero_length_dashes_produce_closed_contours() {
+        let mut path = PathGeometry::new();
+        path.move_to(FloatPoint::default());
+        path.line_to(FloatPoint { x: 10.0, y: 0.0 });
+        let mut style = StrokeStyle {
+            thickness: 2.0,
+            cap_style: CapStyle::Butt,
+            join_style: JoinStyle::Miter,
+            miter_limit: 10.0,
+            dash_array: Vec::new(),
+            dash_offset: 0.0,
+        };
+        let band = stroke_to_fill(&path, &style);
+        use PathVerb::{Close, Conic, Line, Move};
+        assert_eq!(band.verbs(), &[Move, Line, Line, Line, Close]);
+        assert_eq!(
+            band.points(),
+            &[
+                FloatPoint { x: 0.0, y: -1.0 },
+                FloatPoint { x: 10.0, y: -1.0 },
+                FloatPoint { x: 10.0, y: 1.0 },
+                FloatPoint { x: 0.0, y: 1.0 },
+            ]
+        );
+
+        style.cap_style = CapStyle::Round;
+        style.dash_array = vec![0.0, 5.0];
+        let dots = stroke_to_fill(&path, &style);
+        assert_eq!(dots.verbs(), &[Move, Conic, Conic, Conic, Conic, Close].repeat(2));
+        assert_eq!(dots.conic_weights(), &[std::f32::consts::FRAC_1_SQRT_2; 8]);
+        assert_eq!(dots.points()[0], FloatPoint { x: 1.0, y: 0.0 });
+        assert_eq!(dots.points()[9], FloatPoint { x: 6.0, y: 0.0 });
+    }
+
+    #[test]
+    fn a_dash_across_the_start_of_a_closed_path_turns_at_the_start() {
+        let mut path = PathGeometry::new();
+        path.move_to(FloatPoint::default());
+        path.line_to(FloatPoint { x: 10.0, y: 0.0 });
+        path.line_to(FloatPoint { x: 10.0, y: 10.0 });
+        path.line_to(FloatPoint { x: 0.0, y: 10.0 });
+        path.close();
+
+        let mut dashes = Vec::new();
+        let pattern = DashPattern::new(&[15.0, 10.0], 0.0).unwrap();
+        for_each_subpath(&path, |subpath| {
+            for_each_dash(subpath, &pattern, |dash| dashes.push(dash.points.clone()));
+        });
+        assert_eq!(dashes.len(), 1);
+        let points = &dashes[0];
+        assert_eq!(points.len(), 5);
+        assert_eq!(points[2].point, Point::default());
+        assert_eq!(points[2].incoming, Point::new(0.0, -1.0));
+        assert_eq!(points[2].outgoing, Point::new(1.0, 0.0));
+    }
 }

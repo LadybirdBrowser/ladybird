@@ -135,7 +135,7 @@ pub fn svg_geometry_element_stroke_contains(cx: impl OnMainThread, element: &Nod
         if stroke_style.thickness <= 0.0 {
             return false;
         }
-        path.stroke_to_fill(&stroke_style).contains(x, y, WindingRule::Nonzero)
+        path.stroke_contains(&stroke_style, x, y)
     })
 }
 

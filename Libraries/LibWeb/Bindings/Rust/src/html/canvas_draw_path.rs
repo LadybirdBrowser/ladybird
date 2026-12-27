@@ -39,6 +39,14 @@ fn path_of(path: &Ref<Path2D>) -> &Path {
     unsafe { path.path_unguarded() }
 }
 
+fn point_in_path_coordinates(transform: AffineTransform, x: f64, y: f64) -> Option<FloatPoint> {
+    // NB: A transform that is not invertible maps every path onto a line or a point, which has no inside.
+    Some(transform.inverse()?.map_point(FloatPoint {
+        x: float(x),
+        y: float(y),
+    }))
+}
+
 /// Whether the point, in the coordinates that the transform maps from, is inside the path.
 fn is_point_in_path_internal(
     path: &Path,
@@ -47,15 +55,8 @@ fn is_point_in_path_internal(
     y: f64,
     fill_rule: CanvasFillRule,
 ) -> bool {
-    // NB: A transform that is not invertible maps every path onto a line or a point, which has no inside.
-    let Some(inverse_transform) = transform.inverse() else {
-        return false;
-    };
-    let point = inverse_transform.map_point(FloatPoint {
-        x: float(x),
-        y: float(y),
-    });
-    path.contains(point.x, point.y, WindingRule::from(fill_rule))
+    point_in_path_coordinates(transform, x, y)
+        .is_some_and(|point| path.contains(point.x, point.y, WindingRule::from(fill_rule)))
 }
 
 /// https://html.spec.whatwg.org/multipage/canvas.html#is-point-in-stroke-steps
@@ -70,15 +71,18 @@ fn is_point_in_stroke_internal(path: &Path, state: &DrawingState, x: f64, y: f64
     //    path, using the nonzero winding rule, and using context's line styles as set by its CanvasPathDrawingStyles
     //    mixin, then return true. Points on the resulting path must be considered to be inside the path.
     // 3. Return false.
-    let stroke = path.stroke_to_fill(&StrokeStyle {
+    let Some(point) = point_in_path_coordinates(state.transform, x, y) else {
+        return false;
+    };
+    let style = StrokeStyle {
         thickness: state.line_width,
         cap_style: state.cap_style(),
         join_style: state.join_style(),
         miter_limit: state.miter_limit,
         dash_array: state.dash_array(),
         dash_offset: state.line_dash_offset,
-    });
-    is_point_in_path_internal(&stroke, state.transform, x, y, CanvasFillRule::Nonzero)
+    };
+    path.stroke_contains(&style, point.x, point.y)
 }
 
 impl<K: CanvasKind> RenderingContext2D<K> {

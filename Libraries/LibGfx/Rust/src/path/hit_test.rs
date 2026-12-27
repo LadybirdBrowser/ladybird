@@ -35,7 +35,7 @@ const BISECTION_STEPS: u32 = 64;
 /// cancel out.
 const CANCELLED_TANGENTS_TOLERANCE: f64 = 1e-6;
 
-struct Crossings {
+pub(super) struct Crossings {
     point: Point,
     tolerance: f64,
     winding: i32,
@@ -88,8 +88,8 @@ pub fn surely_covers_rect(geometry: &PathGeometry, rect: FloatRect, fill_rule: W
     for segment in geometry.filled_segments() {
         // Expose the size of each control polygon so the bounds tests unroll.
         let overlap = match &segment {
-            // A conic of a negative weight leaves the bounds of its points.
-            Segment::Conic(_, weight) if *weight < 0.0 || weight.is_nan() => return false,
+            // Only a finite nonnegative weight keeps the conic in its control box.
+            Segment::Conic(_, weight) if *weight < 0.0 || !weight.is_finite() => return false,
             Segment::Line(points) => overlap(points),
             Segment::Conic(points, _) | Segment::Quad(points) => overlap(points),
             Segment::Cubic(points) => overlap(points),
@@ -109,7 +109,7 @@ fn unit(vector: Point) -> Point {
 }
 
 impl Crossings {
-    fn new(point: Point) -> Self {
+    pub(super) fn new(point: Point) -> Self {
         Self {
             point,
             tolerance: ON_CURVE_TOLERANCE * point.x.abs().max(point.y.abs()).max(1.0),
@@ -119,12 +119,24 @@ impl Crossings {
         }
     }
 
+    pub(super) fn outside_bounds(&self, geometry: &PathGeometry, outset: f64) -> bool {
+        let [left, top, width, height] = geometry.bounding_box().map(f64::from);
+        // Allow for rounding the size to float, as well as the tolerance of
+        // a point on a curve. A negative conic weight can escape the box.
+        let margin = outset + self.tolerance + f64::from(f32::EPSILON) * (width + height);
+        (self.point.x < left - margin
+            || self.point.x > left + width + margin
+            || self.point.y < top - margin
+            || self.point.y > top + height + margin)
+            && geometry.conic_weights().iter().all(|&weight| weight >= 0.0)
+    }
+
     fn add_tangent(&mut self, direction: Point) {
         self.tangent_count += 1;
         self.tangent_sum = self.tangent_sum.plus(unit(direction));
     }
 
-    fn contains(&self, fill_rule: WindingRule) -> bool {
+    pub(super) fn contains(&self, fill_rule: WindingRule) -> bool {
         if self.tangent_count % 2 == 1
             || self.tangent_sum.squared_length() > CANCELLED_TANGENTS_TOLERANCE * CANCELLED_TANGENTS_TOLERANCE
         {
@@ -138,7 +150,7 @@ impl Crossings {
 
     /// Count ray crossings and collect the unit tangents where a segment passes through the point.
     #[inline(always)]
-    fn add_segment(&mut self, curve: &Curve) {
+    pub(super) fn add_segment(&mut self, curve: &Curve) {
         // A curve stays within the bounds of its control points.
         #[inline(always)]
         fn x_range<const N: usize>(controls: &[Point; N], y: f64) -> Option<(f64, f64)> {
@@ -427,8 +439,8 @@ mod tests {
         };
         assert!(surely_covers_rect(&path, tiny, WindingRule::EvenOdd));
 
-        // A conic with a negative or unordered weight need not stay in its control box.
-        for weight in [-0.5, f32::NAN] {
+        // A conic with a negative or non-finite weight cannot establish coverage.
+        for weight in [-0.5, f32::NAN, f32::INFINITY] {
             let mut path = path.clone();
             path.move_to(point(0.0, 50.0));
             path.conic_to(point(10.0, 60.0), point(20.0, 50.0), weight);
