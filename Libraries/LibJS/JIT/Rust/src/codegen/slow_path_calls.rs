@@ -309,8 +309,7 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
     pub(super) fn save_address(&self, index: usize) -> StoreAddress {
         self.note_saves_area_use();
         let offset = self.locals.saves + 8 * index as u32;
-        // The storage growth subroutine uses these slots too. Its return address changes
-        // the stack pointer on x86-64, but leaves the frame pointer in place.
+        // NB: The saves area is next to the frame pointer on x86-64, so that its displacements fit in a byte.
         match M::ARCHITECTURE {
             Architecture::X86_64 => {
                 StoreAddress::outside_heap(Address::new(M::FRAME_POINTER, self.local_frame_pointer_offset(offset)))

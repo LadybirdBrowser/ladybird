@@ -35,6 +35,7 @@ use super::STUB_CODE_LIMIT;
 use super::STUB_ZONE_LIMIT;
 use super::call::Field;
 use super::call::NewMemory;
+use super::register_dump_counts;
 use super::target_registers;
 use crate::CompileFailure;
 use crate::asm::Address;
@@ -88,7 +89,10 @@ pub fn generate_call_stub<M: PortableMacroAssembler>(
     if layout.object_flag_is_ecmascript_function == 0 || runtime.jit_call == 0 || runtime.finish_direct_call == 0 {
         return Ok(None);
     }
-    generate_stub::<M>(runtime, false).map(Some)
+    generate_stub::<M>(runtime, &Snapshot::new(), local::SIZE, |codegen| {
+        codegen.emit_call_stub(false)
+    })
+    .map(Some)
 }
 
 /// Generates the construct stub (see `Codegen::emit_call_stub()`), or
@@ -108,22 +112,26 @@ pub fn generate_construct_stub<M: PortableMacroAssembler>(
     {
         return Ok(None);
     }
-    generate_stub::<M>(runtime, true).map(Some)
+    generate_stub::<M>(runtime, &Snapshot::new(), local::SIZE, |codegen| {
+        codegen.emit_call_stub(true)
+    })
+    .map(Some)
 }
 
-/// Generates the code of the call stub, or with `construct` of the construct
-/// stub (see `Codegen::emit_call_stub()`).
-fn generate_stub<M: PortableMacroAssembler>(
+/// Generates the code of a stub that `emit` emits, whose frame (if it sets one up) has `locals_size` bytes of locals.
+/// `snapshot` has the lists of `runtime` that the stub reads.
+pub(super) fn generate_stub<M: PortableMacroAssembler>(
     runtime: &RuntimeInfo,
-    construct: bool,
+    snapshot: &Snapshot,
+    locals_size: u32,
+    emit: impl FnOnce(&mut Codegen<'_, '_, M>) -> Result<(), CompileFailure>,
 ) -> Result<Column<u8>, CompileFailure> {
     // NB: A stub has no graph to build: the graph stays empty. The zone holds the lists of the code generator.
     let zone = ak::Zone::new(STUB_ZONE_LIMIT, c"JIT stub");
     let graph = Graph::new_in(&zone);
     let allocation = Allocation::new_in(&zone);
-    // NB: A stub is code for no executable. It reads no list of the runtime info.
-    let snapshot = Snapshot::new();
     let (_, pinned) = target_registers::<M>();
+    let (gpr_dump_count, fpr_dump_count) = register_dump_counts::<M>();
     let mut code = Column::new(STUB_CODE_LIMIT, c"JIT stub code");
     let mut masm = M::new(&mut code, &zone);
     let exit_stub = masm.new_label();
@@ -134,7 +142,7 @@ fn generate_stub<M: PortableMacroAssembler>(
             masm,
             graph: &graph,
             allocation: &allocation,
-            snapshot: &snapshot,
+            snapshot,
             work: &zone,
             decoded_instructions: ZoneMap::new_in(&zone),
             runtime,
@@ -146,10 +154,10 @@ fn generate_stub<M: PortableMacroAssembler>(
             )),
             stress: crate::snapshot::StressOptions::default(),
             pinned,
-            frame: M::frame(GprSet::EMPTY, FprSet::EMPTY, local::SIZE),
+            frame: M::frame(GprSet::EMPTY, FprSet::EMPTY, locals_size),
             locals: Locals::default(),
-            gpr_dump_count: 0,
-            fpr_dump_count: 0,
+            gpr_dump_count,
+            fpr_dump_count,
             block_labels: &[],
             landing_blocks: &[],
             next_blocks: &[],
@@ -195,7 +203,7 @@ fn generate_stub<M: PortableMacroAssembler>(
             requested_temps: &[],
             undeclared_saves_area_uses: core::cell::RefCell::new(ZoneVec::new_in(&zone)),
         };
-        codegen.emit_call_stub(construct)?;
+        emit(&mut codegen)?;
         let mut cells = crate::asm::NoCells::default();
         codegen.masm.finish(&mut cells).map_err(super::assembly_failure)?;
         if cells.held {
@@ -373,7 +381,7 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         self.masm.store64(&counter, scratch);
     }
 
-    fn stub_local(&self, offset: u32) -> StoreAddress {
+    pub(super) fn stub_local(&self, offset: u32) -> StoreAddress {
         StoreAddress::outside_heap(self.frame.local(M::STACK_POINTER, offset))
     }
 

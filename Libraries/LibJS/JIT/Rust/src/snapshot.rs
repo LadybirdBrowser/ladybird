@@ -2029,6 +2029,12 @@ pub struct RuntimeInfo {
     /// `codegen::generate_construct_stub()`), or 0 if JIT code makes
     /// constructs through `jit_call`.
     pub construct_stub: u64,
+    /// The address of the stub that exits dump the registers with (see `codegen::generate_register_dump_stub()`), or 0
+    /// if they do that themselves.
+    pub register_dump_stub: u64,
+    /// The address of the stub that grows the named property storage of objects (see
+    /// `codegen::generate_storage_growth_stub()`), or 0 if JIT code leaves that to the runtime.
+    pub storage_growth_stub: u64,
     /// `i64 asm_helper_handle_raw_native_exception(VM*, u64 exception)`: unwinds
     /// the frame of a raw native function that threw, and returns a slow
     /// path control word for the exception.
