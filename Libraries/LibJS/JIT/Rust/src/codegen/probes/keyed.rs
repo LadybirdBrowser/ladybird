@@ -57,6 +57,33 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         }
     }
 
+    fn emit_key_name(&mut self, key_name: KeyName, name: Gpr, miss: Label) {
+        let scratch = self.pinned.scratch;
+        let layout = self.runtime.layout;
+        // Compare the tagged word of the PropertyKey. No entry has the storage word of a string that
+        // is not a fly string. A symbol key is the address of the symbol with its low bits tagged.
+        match key_name {
+            KeyName::Value(key) | KeyName::String(key) => {
+                self.emit_unbox_cell(name, key);
+                let have_name = self.masm.new_label();
+                if matches!(key_name, KeyName::Value(_)) {
+                    let string = self.masm.new_label();
+                    self.branch_on_tag(Condition::Equal, key, value::STRING_TAG, scratch, string);
+                    self.branch_on_tag(Condition::NotEqual, key, value::SYMBOL_TAG, scratch, miss);
+                    self.masm
+                        .or64_imm(name, name, libjs_abi::PROPERTY_KEY_SYMBOL_FLAG as u64);
+                    self.masm.jump(have_name);
+                    self.masm.bind(string);
+                }
+                self.branch_if_string_is_deferred(name, miss);
+                self.masm
+                    .load64(name, &Address::new(name, layout.primitive_string_storage as i32));
+                self.masm.bind(have_name);
+            }
+            KeyName::Identity(identity) => self.masm.move_imm64(name, identity),
+        }
+    }
+
     /// Finds the entry for `key_name` and the shape in the shape register in
     /// a VM-wide keyed cache with `entries`, for the shape's dictionary
     /// generation, and puts its address in the entry register. Its parts are
@@ -78,35 +105,15 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
             self.masm.jump(miss);
             return false;
         }
-        // Compare the tagged word of the PropertyKey. No entry has the storage word of a string that
-        // is not a fly string. A symbol key is the address of the symbol with its low bits tagged.
         let name = entry;
-        match key_name {
-            KeyName::Value(key) | KeyName::String(key) => {
-                self.emit_unbox_cell(name, key);
-                let have_name = self.masm.new_label();
-                if matches!(key_name, KeyName::Value(_)) {
-                    let string = self.masm.new_label();
-                    self.branch_on_tag(Condition::Equal, key, value::STRING_TAG, scratch, string);
-                    self.branch_on_tag(Condition::NotEqual, key, value::SYMBOL_TAG, scratch, miss);
-                    self.masm
-                        .or64_imm(name, name, libjs_abi::PROPERTY_KEY_SYMBOL_FLAG as u64);
-                    self.masm.jump(have_name);
-                    self.masm.bind(string);
-                }
-                self.branch_if_string_is_deferred(name, miss);
-                self.masm
-                    .load64(name, &Address::new(name, layout.primitive_string_storage as i32));
-                self.masm.bind(have_name);
-                self.masm.shr64_imm(scratch, name, 32);
-                self.masm.add32(scratch, scratch, name);
-                self.masm.xor32(scratch, scratch, shape);
-            }
-            KeyName::Identity(identity) => {
-                self.masm
-                    .xor32_imm(scratch, shape, keyed_property_cache::fold_name(identity));
-                self.masm.move_imm64(name, identity);
-            }
+        self.emit_key_name(key_name, name, miss);
+        if let KeyName::Identity(identity) = key_name {
+            self.masm
+                .xor32_imm(scratch, shape, keyed_property_cache::fold_name(identity));
+        } else {
+            self.masm.shr64_imm(scratch, name, 32);
+            self.masm.add32(scratch, scratch, name);
+            self.masm.xor32(scratch, scratch, shape);
         }
         self.emit_keyed_cache_entry_address(scratch, entries);
 
