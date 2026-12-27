@@ -17,6 +17,7 @@ distinct documents: true
 document on error: failed, true
 frame document twice: frame "frame.executescript.localhost"
 no documents: []
+invalid world without documents: error: BAD is not a value of world
 bad document ID: error: Invalid documentId: xyz
 missing document: error: Invalid documentId: 11111111111111111111111111111111
 title after missing document: top "Scripting top"
@@ -24,6 +25,7 @@ document and frame: error: Cannot specify both 'documentIds' and 'frameIds'.
 document and all frames: error: Cannot specify both 'allFrames' and 'documentIds'.
 frame 0: top "top.executescript.localhost"
 no frames: []
+invalid timing without frames: error: injectImmediately is not a boolean
 no such frame: error: Invalid frame IDs: [9007199254740992].
 undefined: top undefined
 bytes: 5,6
@@ -37,6 +39,7 @@ isolated world: top "undefined"
 main world: top "number"
 main world API: top "undefined"
 injectImmediately: top 3
+invalid origin without documents: error: BAD is not a value of origin
 invalid insert: true, color top "rgb(0, 0, 0)"
 insertCSS: undefined, color top "rgb(1, 2, 3)"
 invalid removal: true, color top "rgb(1, 2, 3)"
