@@ -1,0 +1,74 @@
+<!doctype html>
+<script src="include.js"></script>
+<style>
+    @font-face { font-family: Ahem; src: url(../../Ref/data/fonts/Ahem.ttf); }
+    #columns { columns: 2; column-gap: 10px; font: 10px/10px Ahem; }
+    ol { margin: 0; padding-left: 30px; }
+    li { break-inside: avoid-column; margin-bottom: 5px; }
+    li:nth-child(3) { border-top: 2px solid; }
+    li:nth-child(4) { height: 10px; }
+</style>
+<div id="columns">
+    <ol>
+        <li>aa bb cc</li>
+        <li><span>aa bb</span> cc dd</li>
+        <li>aa bb cc dd</li>
+        <li>aa bb cc dd ee</li>
+        <li>aa bb cc dd ee ff gg hh ii jj kk ll</li>
+        <li>aa bb cc</li>
+    </ol>
+</div>
+<script>
+    promiseTest(async () => {
+        internals.forceParallelLayout();
+        await document.fonts.load("10px Ahem");
+        const columns = document.getElementById("columns");
+        // Remeasure the same items with different wrapping and a different column break.
+        for (const width of [250, 190, 250]) {
+            columns.style.width = width + "px";
+            const origin = columns.getBoundingClientRect();
+            const boxes = Array.from(columns.querySelectorAll("li"), item => {
+                const rect = item.getBoundingClientRect();
+                return `(${rect.left - origin.left},${rect.top - origin.top})+${rect.height}`;
+            });
+            println(`${width}x${origin.height}: ${boxes.join(" ")}`);
+        }
+        // Columns don't balance the lines of individual items. The measurement of
+        // the second item must wrap the same way after a change of width.
+        columns.innerHTML = `
+            <div>aa</div>
+            <div style="break-inside: avoid-column; text-wrap: balance"><span>aaaa bbbb cc</span></div>
+            <div>aa</div>
+        `;
+        for (const width of [260, 190]) {
+            columns.style.width = width + "px";
+            println(Array.from(columns.querySelector("span").getClientRects(), rect => rect.width).join(" "));
+        }
+        // Empty inline boxes and padding on a link require the item resolver.
+        // The entire list item can still go to the next column as a unit.
+        columns.innerHTML = `<ol>${'<li>aa <a style="padding-right: 10px">bb</a> cc<span></span></li>'.repeat(6)}</ol>`;
+        for (const width of [250, 230, 250]) {
+            columns.style.width = width + "px";
+            const origin = columns.getBoundingClientRect();
+            const boxes = Array.from(columns.querySelectorAll("a"), link => {
+                const rect = link.getBoundingClientRect();
+                return `(${rect.left - origin.left},${rect.top - origin.top})+${rect.width}`;
+            });
+            println(`${width}x${origin.height}: ${boxes.join(" ")}`);
+        }
+
+        // Positioned children keep the static positions of their markers
+        // when their paragraphs move between columns.
+        columns.style.position = "relative";
+        columns.innerHTML = `<ol>${'<li>aa bb cc<span style="position: absolute">x</span> dd</li>'.repeat(6)}</ol>`;
+        for (const width of [290, 170, 290]) {
+            columns.style.width = width + "px";
+            const origin = columns.getBoundingClientRect();
+            const positions = Array.from(columns.querySelectorAll("span"), marker => {
+                const rect = marker.getBoundingClientRect();
+                return `(${rect.left - origin.left},${rect.top - origin.top})`;
+            });
+            println(`${width}x${origin.height}: ${positions.join(" ")}`);
+        }
+    });
+</script>
