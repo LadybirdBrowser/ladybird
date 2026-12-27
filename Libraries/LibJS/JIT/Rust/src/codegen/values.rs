@@ -45,18 +45,22 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         if_false: Label,
         fallback: Label,
     ) {
-        const { assert!(value::BASE_TAG.trailing_zeros() == 3) };
+        const {
+            assert!(value::BASE_TAG | 0b111 == i16::MAX as u16);
+            assert!(value::CELL_TAG_BITS | 0b111 == u16::MAX);
+        }
         let scratch = self.pinned.scratch;
         let not_string = self.masm.new_label();
-        // NB: The top 13 bits are the same for all values that are neither doubles nor cells, and for NaN.
-        self.masm.shr64_imm(scratch, value, value::TAG_SHIFT + 3);
-        self.masm
-            .branch32_imm(Condition::Equal, scratch, i32::from(value::BASE_TAG >> 3), low_bits);
-        self.masm.shr64_imm(scratch, value, value::TAG_SHIFT);
-        let object = i32::from(value::OBJECT_TAG);
+        // NB: As signed numbers, NaN and the values that are neither doubles nor cells are greater than all others.
+        self.masm.branch64_imm(
+            Condition::GreaterThanOrEqual,
+            value,
+            value::CANONICAL_NAN as i64,
+            low_bits,
+        );
         if self.htmldda_objects_may_exist() {
             let not_object = self.masm.new_label();
-            self.masm.branch32_imm(Condition::NotEqual, scratch, object, not_object);
+            self.branch_on_tag(Condition::NotEqual, value, value::OBJECT_TAG, scratch, not_object);
             self.emit_unbox_cell(scratch, value);
             self.masm.load16(
                 scratch,
@@ -71,10 +75,9 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
             self.masm.jump(if_false);
             self.masm.bind(not_object);
         } else {
-            self.masm.branch32_imm(Condition::Equal, scratch, object, if_true);
+            self.branch_on_tag(Condition::Equal, value, value::OBJECT_TAG, scratch, if_true);
         }
-        self.masm
-            .branch32_imm(Condition::NotEqual, scratch, i32::from(value::STRING_TAG), not_string);
+        self.branch_on_tag(Condition::NotEqual, value, value::STRING_TAG, scratch, not_string);
         self.emit_unbox_cell(scratch, value);
         self.masm.load32(
             scratch,
@@ -83,8 +86,14 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         self.masm.branch_test32(Condition::NonZero, scratch, u32::MAX, if_true);
         self.masm.jump(if_false);
         self.masm.bind(not_string);
-        // NB: The doubles that get here are falsy only as +0 and -0.
-        self.branch_if_not_double(value, fallback);
+        // NB: As unsigned numbers, cells are greater than all other values. The doubles that get here are falsy only as
+        //     +0 and -0.
+        self.masm.branch64_imm(
+            Condition::AboveOrEqual,
+            value,
+            value::tagged(value::CELL_TAG_BITS) as i64,
+            fallback,
+        );
         self.masm.shl64_imm(scratch, value, 1);
         self.masm.branch_test64(Condition::NonZero, scratch, u64::MAX, if_true);
         self.masm.jump(if_false);
@@ -112,13 +121,17 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         self.masm.branch32_imm(condition, temp, i32::from(tag), target);
     }
 
-    /// Branches to `target` unless `value` is a double other than NaN.
-    fn branch_if_not_double(&mut self, value: Gpr, target: Label) {
-        let scratch = self.pinned.scratch;
-        self.masm.shr64_imm(scratch, value, value::TAG_SHIFT);
-        self.masm.and32_imm(scratch, scratch, u32::from(value::BASE_TAG));
+    /// Branches to `target` if `value` is undefined or null for the condition `Equal`, or unless it is for `NotEqual`.
+    pub(super) fn branch_on_nullish(&mut self, condition: Condition, value: Gpr, target: Label) {
+        const { assert!(value::UNDEFINED_TAG + 1 == value::NULL_TAG && value::NULL_TAG == i16::MAX as u16) };
+        // NB: As signed numbers, undefined and null are greater than all other values.
+        let condition = match condition {
+            Condition::Equal => Condition::GreaterThanOrEqual,
+            Condition::NotEqual => Condition::LessThan,
+            _ => unreachable!("a value is nullish or not"),
+        };
         self.masm
-            .branch32_imm(Condition::Equal, scratch, i32::from(value::BASE_TAG), target);
+            .branch64_imm(condition, value, value::UNDEFINED as i64, target);
     }
 
     /// Boxes a double the way `JS::Value(double)` does: as an int32 if it is

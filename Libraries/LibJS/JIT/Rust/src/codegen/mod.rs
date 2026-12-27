@@ -3056,11 +3056,7 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
                     .branch64_imm(when(Condition::Equal), input, value::UNDEFINED as i64, target);
             }
             BranchCondition::Nullish => {
-                // Undefined and null only differ in the lowest tag bit.
-                self.masm.shr64_imm(scratch, input, 48);
-                self.masm.or32_imm(scratch, scratch, 1);
-                self.masm
-                    .branch32_imm(when(Condition::Equal), scratch, i32::from(value::NULL_TAG), target);
+                self.branch_on_nullish(when(Condition::Equal), input, target);
             }
             BranchCondition::Object => {
                 self.branch_on_tag(when(Condition::Equal), input, value::OBJECT_TAG, scratch, target);
