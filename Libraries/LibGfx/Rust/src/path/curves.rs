@@ -6,6 +6,8 @@
 
 //! Points, tangents and subdivisions of the segments of a path, computed in double precision.
 
+use core::ops::{Add, Div, Mul, Sub};
+
 use super::geometry::Segment;
 use crate::geometry::FloatPoint;
 use ak::math;
@@ -133,31 +135,50 @@ impl Curve {
     }
 
     /// The derivative of the curve with respect to its parameter.
-    // Let quadrature hoist the control point differences and their factors out of the sampling loop.
-    #[inline(always)]
+    #[inline]
     pub fn derivative_at(&self, t: f64) -> Point {
-        let u = 1.0 - t;
+        let [x, y] = self.derivative_components(t);
+        Point::new(x, y)
+    }
+
+    /// Components of the derivative, either at one parameter or at a vector of quadrature nodes.
+    // Inline into the sampling loop to hoist differences of control points and their factors.
+    #[inline(always)]
+    pub(super) fn derivative_components<T>(&self, t: T) -> [T; 2]
+    where
+        T: Copy + From<f64> + Add<Output = T> + Sub<Output = T> + Mul<Output = T> + Div<Output = T>,
+    {
+        let u = T::from(1.0) - t;
+        let scale = |point: Point, factor: T| [T::from(point.x) * factor, T::from(point.y) * factor];
+        let plus = |a: [T; 2], b: [T; 2]| [a[0] + b[0], a[1] + b[1]];
         match *self {
-            Self::Line([p0, p1]) => p1.minus(p0),
-            Self::Quad([p0, p1, p2]) => p1.minus(p0).scaled(2.0 * u).plus(p2.minus(p1).scaled(2.0 * t)),
+            Self::Line([p0, p1]) => {
+                let difference = p1.minus(p0);
+                [T::from(difference.x), T::from(difference.y)]
+            }
+            Self::Quad([p0, p1, p2]) => plus(
+                scale(p1.minus(p0), T::from(2.0) * u),
+                scale(p2.minus(p1), T::from(2.0) * t),
+            ),
             Self::Conic([p0, p1, p2], weight) => {
                 // Collecting terms in N'D - ND' leaves just a quadratic in the differences of
                 // control points. This also avoids cancellation for curves far from the origin.
                 let (a, b, c) = (u * u, u * t, t * t);
-                let denominator = 1.0 + 2.0 * (weight - 1.0) * b;
-                p1.minus(p0)
-                    .scaled(weight)
-                    .scaled(a)
-                    .plus(p2.minus(p0).scaled(b))
-                    .plus(p2.minus(p1).scaled(weight).scaled(c))
-                    .scaled(2.0 / (denominator * denominator))
+                let denominator = T::from(1.0) + T::from(2.0 * (weight - 1.0)) * b;
+                let factor = T::from(2.0) / (denominator * denominator);
+                let [x, y] = plus(
+                    plus(scale(p1.minus(p0).scaled(weight), a), scale(p2.minus(p0), b)),
+                    scale(p2.minus(p1).scaled(weight), c),
+                );
+                [x * factor, y * factor]
             }
-            Self::Cubic([p0, p1, p2, p3]) => p1
-                .minus(p0)
-                .scaled(3.0)
-                .scaled(u * u)
-                .plus(p2.minus(p1).scaled(6.0).scaled(u * t))
-                .plus(p3.minus(p2).scaled(3.0).scaled(t * t)),
+            Self::Cubic([p0, p1, p2, p3]) => plus(
+                plus(
+                    scale(p1.minus(p0).scaled(3.0), u * u),
+                    scale(p2.minus(p1).scaled(6.0), u * t),
+                ),
+                scale(p3.minus(p2).scaled(3.0), t * t),
+            ),
         }
     }
 
