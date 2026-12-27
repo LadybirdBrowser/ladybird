@@ -16,12 +16,16 @@ use super::compositor_update::{
 use super::document_animations::{CssAnimationsBegin, DocumentAnimationSetKind, DocumentAnimations};
 use super::effect::{EffectFlag, EffectHandle, ObservationSampleRequest};
 use super::element_animations::ElementAnimations;
-use super::ffi::{AnimationRoots, FfiKeepAlive, HostEffectPerformer, element_tree_order, run_procedure};
+use super::ffi::{
+    AnimationRoots, FfiKeepAlive, HostEffectPerformer, element_tree_order, run_procedure,
+    web_animation_perform_host_effect,
+};
 use super::host_timing::FfiAnimationKind;
 use super::throttling::{can_skip_per_frame_animation_tick, can_skip_per_frame_style_update};
 use super::timeline_host::document_animations;
 use super::timing::{AnimationPlayState, OptionalNumber, TimeValueType};
 use crate::dom::entry_node::EntryNode;
+use crate::dom::node_ref::NodeRef;
 use crate::stage::MainThread;
 use std::ffi::c_void;
 
@@ -97,11 +101,26 @@ pub extern "C" fn animations_document_sample_effects_needing_style_update(
         for (animation, _) in &effects {
             roots.keep_alive(animation);
         }
-        DocumentAnimations::at_observed_times(document_animations, at_all_observed_times, || {
+        let sampled = DocumentAnimations::at_observed_times(document_animations, at_all_observed_times, || {
             AnimationUpdateContext::update(&mut main_thread, |main_thread, context| {
                 sample_effects_in_composite_order(main_thread, effects, force_throttled, has_throttled, context)
             })
-        })
+        });
+        // OPTIMIZATION: A canceled transition stays associated with its target until the next rendering update finds
+        //               the events due for it. Script that changes a style back and forth, and reads style or layout in
+        //               between, cancels a transition each time, which no rendering update saw and no event is due for.
+        //               The update above took what it had left in its target's style out, so it leaves the target now
+        //               rather than pile up there. The last animation stays, as whether an element has any is style
+        //               input, which the next read of the layout would have to take in.
+        for animation in &sampled.canceled_without_events {
+            if is_only_animation_of_target(animation) {
+                continue;
+            }
+            run_procedure(animation, web_animation_perform_host_effect, |procedures| {
+                procedures.leave_target_if_inert();
+            });
+        }
+        sampled.has_throttled_animation_style_update
     });
     FfiAnimatedStyleSampleOutcome {
         sampled: true,
@@ -109,14 +128,34 @@ pub extern "C" fn animations_document_sample_effects_needing_style_update(
     }
 }
 
-/// Answers whether an effect that can skip its per-frame style update was left unsampled.
+/// Whether no other animation is associated with the target of `animation`.
+fn is_only_animation_of_target(animation: &AnimationHandle) -> bool {
+    let target = animation
+        .borrow()
+        .effect()
+        .and_then(|effect| effect.borrow().target_element());
+    target.is_none_or(|element| {
+        // SAFETY: The effect keeps its target alive.
+        unsafe { NodeRef::from_cell_unchecked(element.cast()) }
+            .element_animations()
+            .is_none_or(|animations| animations.associated().len() <= 1)
+    })
+}
+
+struct SampledEffects {
+    /// Whether an effect that can skip its per-frame style update was left unsampled.
+    has_throttled_animation_style_update: bool,
+    /// The sampled transitions that were canceled before any animation frame saw them run.
+    canceled_without_events: Vec<AnimationHandle>,
+}
+
 fn sample_effects_in_composite_order(
     main_thread: &MainThread<'_>,
     mut effects: Vec<(AnimationHandle, EffectHandle)>,
     force_throttled: bool,
     has_throttled: bool,
     context: &mut AnimationUpdateContext<'_, '_>,
-) -> bool {
+) -> SampledEffects {
     let mut tree_order = element_tree_order();
     effects.sort_by(|(a, _), (b, _)| {
         if a.ptr_eq(b) {
@@ -126,17 +165,25 @@ fn sample_effects_in_composite_order(
     });
 
     let mut has_throttled_animation_style_update = !force_throttled && has_throttled;
-    for (_, effect) in &effects {
+    let mut canceled_without_events = Vec::new();
+    for (animation, effect) in effects {
         let observation_sample_requested = effect.borrow_mut().set_flag(EffectFlag::NeedsObservationSample, false);
-        if can_skip_per_frame_style_update(effect) {
+        if can_skip_per_frame_style_update(&effect) {
             has_throttled_animation_style_update = true;
             if !force_throttled && !observation_sample_requested {
                 continue;
             }
         }
-        update_computed_properties(main_thread, effect, context);
+        // NB: An effect that skips its update may still have values in the style of its target.
+        let updated = update_computed_properties(main_thread, &effect, context);
+        if updated && animation.borrow().is_canceled_transition_without_events() {
+            canceled_without_events.push(animation);
+        }
     }
-    has_throttled_animation_style_update
+    SampledEffects {
+        has_throttled_animation_style_update,
+        canceled_without_events,
+    }
 }
 
 /// A change of the sets of the effects a document's animated style updates sample.
