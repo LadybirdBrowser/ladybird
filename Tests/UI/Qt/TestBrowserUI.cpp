@@ -913,7 +913,7 @@ TEST_CASE(context_menu_of_a_bookmark_opens_between_two_pixels)
 TEST_CASE(bookmark_dialog_only_saves_when_accepted)
 {
     auto& store = Application::bookmark_store();
-    auto folder = store.add_folder("Folder"_string);
+    auto folder = store.add_folder("Folder"_string).release_value();
     auto& window = Application::the().new_window({ URL::about_blank() });
     VERIFY(QTest::qWaitFor([&] { return QApplication::activeWindow() == &window; }));
 
@@ -960,9 +960,9 @@ TEST_CASE(bookmark_dialog_only_saves_when_accepted)
 TEST_CASE(menu_for_several_bookmarks_also_opens_the_ones_in_folders)
 {
     auto& store = Application::bookmark_store();
-    auto folder = store.add_folder("Folder"_string);
-    auto nested_folder = store.add_folder("Nested folder"_string, folder);
-    auto empty_folder = store.add_folder("Empty folder"_string);
+    auto folder = store.add_folder("Folder"_string).release_value();
+    auto nested_folder = store.add_folder("Nested folder"_string, folder).release_value();
+    auto empty_folder = store.add_folder("Empty folder"_string).release_value();
     store.add_bookmark(URL::about_blank(), "In the folder"_string, {}, folder);
     store.add_bookmark(URL::about_blank(), "In the nested folder"_string, {}, nested_folder);
     auto bookmark_in_folder = store.find_item_by_id(folder)->folder().children.last().id;
@@ -2323,7 +2323,7 @@ TEST_CASE(escape_does_not_close_a_find_bar_opened_after_keydown)
 TEST_CASE(page_does_not_get_the_rest_of_a_key_press_that_closed_a_dialog)
 {
     auto& store = Application::bookmark_store();
-    auto folder = store.add_folder("Folder"_string);
+    auto folder = store.add_folder("Folder"_string).release_value();
     auto& window = Application::the().new_window({ URL::about_blank() });
     auto& view = window.view();
     load_html(view, R"~~~(

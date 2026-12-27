@@ -114,7 +114,7 @@ TEST_CASE(bookmark_favicons_match_all_page_and_redirect_urls)
 
     for (auto const& url : { page, fragment, redirect, bookmark_with_credentials, other_query, other_path })
         bookmarks.add_bookmark(url, {}, {});
-    auto folder = bookmarks.add_folder("Folder"_string);
+    auto folder = bookmarks.add_folder("Folder"_string).release_value();
     bookmarks.add_bookmark(page, {}, {}, folder);
 
     auto icon_url = parse_url("https://www.example.com/page-icon.png"sv);

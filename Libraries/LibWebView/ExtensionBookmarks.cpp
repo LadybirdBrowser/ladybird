@@ -90,7 +90,8 @@ static ErrorOr<JsonObject, String> update_bookmark(BookmarkStore& store, JsonObj
     if (item->is_folder()) {
         if (text.has_value())
             return "Cannot give a bookmark folder a URL"_string;
-        store.edit_folder(id, move(title));
+        if (!store.edit_folder(id, move(title)))
+            return "Could not save bookmarks"_string;
     } else {
         auto const& bookmark = item->bookmark();
         auto url = bookmark.url;
@@ -102,7 +103,8 @@ static ErrorOr<JsonObject, String> update_bookmark(BookmarkStore& store, JsonObj
         }
         if (!title.has_value())
             title = bookmark.title;
-        store.edit_bookmark(id, move(url), move(title), {});
+        if (!store.edit_bookmark(id, move(url), move(title), {}))
+            return "Could not save bookmarks"_string;
     }
     return edited_item(store, id);
 }
@@ -142,13 +144,18 @@ static ErrorOr<JsonObject, String> create_bookmark(BookmarkStore& store, JsonObj
     }
     auto title = edit.get_string("title"sv).copy();
     auto index = edit.get_integer<size_t>("index"sv);
+    Optional<String> id;
     if (auto text = edit.get_string("url"sv); text.has_value()) {
         auto url = URL::Parser::basic_parse(*text);
         if (!url.has_value())
             return "Invalid bookmark URL"_string;
-        return edited_item(store, store.add_bookmark(url.release_value(), move(title), {}, parent, false, index));
+        id = store.add_bookmark(url.release_value(), move(title), {}, parent, false, index);
+    } else {
+        id = store.add_folder(move(title), parent, index);
     }
-    return edited_item(store, store.add_folder(move(title), parent, index));
+    if (!id.has_value())
+        return "Could not save bookmarks"_string;
+    return edited_item(store, *id);
 }
 
 static ErrorOr<JsonObject, String> apply_edit(BookmarkStore& store, JsonObject const& edit)
@@ -167,7 +174,8 @@ static ErrorOr<JsonObject, String> apply_edit(BookmarkStore& store, JsonObject c
             return "Bookmark not found"_string;
         if (operation == "remove"sv && item->is_folder() && !item->folder().children.is_empty())
             return "Cannot remove a non-empty bookmark folder"_string;
-        store.remove_item(id);
+        if (!store.remove_item(id))
+            return "Could not save bookmarks"_string;
         return JsonObject {};
     }
     return "Unknown bookmark operation"_string;

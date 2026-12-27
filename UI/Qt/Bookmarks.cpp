@@ -139,9 +139,11 @@ void Bookmarks::create_actions()
         Application::the().display_add_bookmark_folder_dialog(default_title)->when_resolved([this, bookmarks = move(bookmarks)](Application::BookmarkDialogResult result) mutable {
             auto& folder = result.data.get<WebView::BookmarkItem::Folder>();
             auto folder_id = m_store.add_folder(move(folder.title), result.target_folder_id);
+            if (!folder_id.has_value())
+                return;
 
             for (auto& bookmark : bookmarks)
-                add_bookmark(move(bookmark), folder_id);
+                add_bookmark(move(bookmark), *folder_id);
         });
     });
     m_bookmark_all_tabs_action->setShortcut(bookmark_all_tabs_shortcut);
@@ -294,7 +296,8 @@ QMenu& Bookmarks::create_context_menu(QWidget& parent, ContextMenuType type, Str
                 if (!saved_item->bookmark().url.equals(bookmark.url, URL::ExcludeFragment::Yes))
                     load_cached_favicon(bookmark);
 
-                m_store.edit_bookmark(id, move(bookmark.url), move(bookmark.title), move(bookmark.favicon_hash), bookmark.favicon_is_site_fallback);
+                if (!m_store.edit_bookmark(id, move(bookmark.url), move(bookmark.title), move(bookmark.favicon_hash), bookmark.favicon_is_site_fallback))
+                    return;
                 if (parent_folder_id != result.target_folder_id)
                     m_store.move_item(id, result.target_folder_id, NumericLimits<size_t>::max());
             });
@@ -321,7 +324,8 @@ QMenu& Bookmarks::create_context_menu(QWidget& parent, ContextMenuType type, Str
                 return;
             Application::the().display_edit_bookmark_folder_dialog(*current_folder, parent_folder_id)->when_resolved([this, id, parent_folder_id](Application::BookmarkDialogResult result) {
                 auto& folder = result.data.get<WebView::BookmarkItem::Folder>();
-                m_store.edit_folder(id, move(folder.title));
+                if (!m_store.edit_folder(id, move(folder.title)))
+                    return;
                 if (parent_folder_id != result.target_folder_id)
                     m_store.move_item(id, result.target_folder_id, NumericLimits<size_t>::max());
             });
