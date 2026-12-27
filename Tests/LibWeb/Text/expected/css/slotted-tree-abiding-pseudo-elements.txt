@@ -1,0 +1,6 @@
+::slotted(details)::details-content: 1 rules, supported true
+::slotted(input)::file-selector-button: 1 rules, supported true
+::slotted(input)::placeholder: 1 rules, supported true
+::slotted(*)::before: 1 rules, supported true
+::slotted(*)::first-letter: 0 rules, supported false
+::slotted(*)::selection: 0 rules, supported false

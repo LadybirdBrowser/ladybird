@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        for (const [markup, name, pseudo] of [
+            ['<input type="file">', "input", "::file-selector-button"],
+            ["<details open><summary>Title</summary>Text</details>", "details", "::details-content"],
+            ['<input placeholder="Text">', "input", "::placeholder"],
+        ]) {
+            for (const [argument, state] of [[name, ""], [name, ":not(:focus)"], [name, ":focus"], [".missing", ":not(:focus)"]]) {
+                const host = document.createElement("div");
+                host.innerHTML = markup;
+                const selector = `::slotted(${argument})${pseudo}${state}`;
+                const root = host.attachShadow({ mode: "open" });
+                root.innerHTML = `<style>${selector} { color: rgb(1, 2, 3) !important; }</style><slot></slot>`;
+                document.body.appendChild(host);
+                const matched = getComputedStyle(host.firstElementChild, pseudo).color === "rgb(1, 2, 3)";
+                println(`${selector}: ${root.styleSheets[0].cssRules.length} rules, matched ${matched}`);
+                host.remove();
+            }
+        }
+    });
+</script>

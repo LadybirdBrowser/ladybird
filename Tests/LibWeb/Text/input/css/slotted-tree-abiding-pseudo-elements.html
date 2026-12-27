@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const sheet = new CSSStyleSheet();
+        for (const selector of [
+            "::slotted(details)::details-content",
+            "::slotted(input)::file-selector-button",
+            "::slotted(input)::placeholder",
+            "::slotted(*)::before",
+            "::slotted(*)::first-letter",
+            "::slotted(*)::selection",
+        ]) {
+            sheet.replaceSync(`${selector} { color: red }`);
+            const supported = CSS.supports(`selector(${selector})`);
+            println(`${selector}: ${sheet.cssRules.length} rules, supported ${supported}`);
+        }
+    });
+</script>
