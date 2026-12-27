@@ -484,6 +484,18 @@ void View::forward_callbacks_to_ui(bool is_tab)
     on_withdraw_file_picker = [this] { m_file_picker_replies.cancel_all(); };
     on_request_set_prompt_text = forward_event<Messages::HubClient::ViewRequestSetPromptText>(*this);
     on_before_browser_initiated_navigation = forward_event<Messages::HubClient::ViewBeforeBrowserInitiatedNavigation>(*this);
+    on_history_traversal_from_input = [this](Web::InputEvent const& event) {
+        auto input_id = event.visit(
+            [](Web::PinchEvent const&) -> Optional<u64> { return {}; },
+            [](auto const& event) { return ConnectionFromUI::input_id_of(event.browser_data.ptr()); });
+        // NB: Input that the Hub came up with itself, such as WebDriver's, is nothing the UI knows about.
+        if (!input_id.has_value())
+            return;
+        if (auto* ui = ConnectionFromUI::the()) {
+            push_state_to_ui();
+            ui->send<Messages::HubClient::ViewHistoryTraversalFromInput>(view_id(), *input_id);
+        }
+    };
     on_request_accept_dialog = forward_event<Messages::HubClient::ViewRequestAcceptDialog>(*this);
     on_request_dismiss_dialog = forward_event<Messages::HubClient::ViewRequestDismissDialog>(*this);
     on_request_website_issue_report = forward_event<Messages::HubClient::ViewRequestWebsiteIssueReport>(*this);

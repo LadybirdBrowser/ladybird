@@ -161,8 +161,21 @@ void RemoteView::load(Web::HTML::PreparedNavigationDescriptor navigation)
     HubConnection::the().async_view_load_held_navigation(view_id(), navigation.navigation_id);
 }
 
+void RemoteView::traverse_the_history_to_step(i32 step)
+{
+    cancel_external_url_from_address_bar();
+    HubConnection::the().async_view_traverse_the_history_to_step(view_id(), step);
+}
+
+void RemoteView::traverse_the_history_by_delta(i32 delta)
+{
+    cancel_external_url_from_address_bar();
+    HubConnection::the().async_view_traverse_the_history_by_delta(view_id(), delta);
+}
+
 void RemoteView::reload(WebView::BypassCache bypass_cache)
 {
+    cancel_external_url_from_address_bar();
     if (m_view_id == 0) {
         retry_opening_view();
         return;
@@ -874,17 +887,32 @@ void RemoteView::open_url_in_new_window(URL::URL const& url, WebView::IsPrivate 
     HubConnection::the().async_view_open_url_in_new_window(view_id(), url, is_private);
 }
 
-void RemoteView::open_external_url_from_user_input(URL::URL const& url, Function<void()> on_handler_unavailable)
+void RemoteView::open_external_url_from_user_input(URL::URL const& url)
 {
-    m_pending_external_urls.enqueue({ url, this->url().origin(), move(on_handler_unavailable) });
+    m_pending_external_urls.enqueue({ url, this->url().origin() });
     open_next_external_url();
+}
+
+void RemoteView::open_external_url_from_address_bar(URL::URL const& url, Function<void()> on_handler_unavailable)
+{
+    cancel_external_url_from_address_bar();
+    m_first_input_id_after_address_bar_request = m_next_input_id;
+    m_pending_external_urls.enqueue({ url, this->url().origin(), move(on_handler_unavailable), m_address_bar_request_id });
+    open_next_external_url();
+}
+
+void RemoteView::did_traverse_history_from_input(u64 input_id)
+{
+    // The page can take a while to answer an input, and the user may have entered an address since.
+    if (input_id >= m_first_input_id_after_address_bar_request)
+        cancel_external_url_from_address_bar();
 }
 
 void RemoteView::open_next_external_url()
 {
     while (!m_external_url_pending && !m_pending_external_urls.is_empty()) {
         auto request = m_pending_external_urls.dequeue();
-        if (WebView::ExternalURLRequestPolicy::is_denied_scheme(request.url.scheme()))
+        if (is_canceled(request) || WebView::ExternalURLRequestPolicy::is_denied_scheme(request.url.scheme()))
             continue;
 
         m_external_url_pending = true;
@@ -898,6 +926,11 @@ void RemoteView::open_next_external_url()
 
 void RemoteView::open_external_url_with_handler(PendingExternalURL request, RefPtr<WebView::ExternalURLHandler> handler)
 {
+    if (is_canceled(request)) {
+        finish_external_url();
+        return;
+    }
+
     auto launch = [weak_this = make_weak_ptr<RemoteView>()](WebView::ExternalURLHandler const& handler, URL::URL const& url) {
         handler.launch(url, [weak_this](bool success) {
             if (!success && weak_this)

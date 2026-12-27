@@ -2616,7 +2616,7 @@ Tab* Application::activate_tab_with_url(URL::URL const& url, URL::ExcludeFragmen
 void Application::activate_or_open_tab_with_url(URL::URL const& url)
 {
     if (auto* tab = activate_tab_with_url(url, URL::ExcludeFragment::Yes)) {
-        tab->view().load(url);
+        tab->navigate(url);
         return;
     }
 
@@ -3077,6 +3077,10 @@ void Application::open_file(String const& path) const
 
 void Application::resolve_external_url_handler(URL::URL const& url, WebView::ExternalURLHandlerCallback callback) const
 {
+    if (external_url_handler_resolver_for_testing) {
+        external_url_handler_resolver_for_testing(url, move(callback));
+        return;
+    }
 #if defined(AK_OS_LINUX)
     Ladybird::resolve_external_url_handler(url, ak_string_from_qstring(QGuiApplication::desktopFileName()), move(callback));
 #elif defined(AK_OS_MACOS)

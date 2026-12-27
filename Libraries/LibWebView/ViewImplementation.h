@@ -828,6 +828,7 @@ public:
     Function<void(AuthenticationRequestId)> on_cancel_authentication_request;
     Function<void(bool is_covered)> on_page_cover_change;
     Function<void()> on_before_browser_initiated_navigation;
+    Function<void(Web::InputEvent const&)> on_history_traversal_from_input;
     Function<void(URL::URL const&, URL::Origin const&, ExternalURLHandler const&, Function<void(bool)>)> on_request_external_url_confirmation;
     Function<void()> on_request_accept_dialog;
     Function<void()> on_request_website_issue_report;

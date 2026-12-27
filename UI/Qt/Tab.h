@@ -276,7 +276,6 @@ private:
     };
     Optional<SingleWordSearch> m_single_word_search;
     WebView::SingleWordHostLookup m_host_lookup;
-    u64 m_user_navigation_id { 0 };
     NotificationBar* m_location_bar_notification { nullptr };
     FindInPageWidget* m_find_in_page { nullptr };
     Optional<WakeLock::DisplaySleepInhibitor> m_screen_display_sleep_inhibitor;

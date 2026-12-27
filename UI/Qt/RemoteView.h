@@ -69,6 +69,7 @@ public:
     void did_finish_handling_key_event(u64 input_id, Web::KeyEvent);
     void did_finish_handling_mouse_event(u64 input_id, Web::MouseEvent, Web::EventResult);
     void did_finish_handling_drag_event(u64 input_id, Web::DragEvent);
+    void did_traverse_history_from_input(u64 input_id);
     void release_input(u64 input_id) { m_input_in_hub.remove(input_id); }
 
     WebView::IsPrivate is_private() const { return m_is_private; }
@@ -103,7 +104,8 @@ public:
     void load_new_tab_page();
     void load(URL::URL const& url, Web::Bindings::NavigationHistoryBehavior navigation_history_behavior = Web::Bindings::NavigationHistoryBehavior::Auto);
     void load_from_user_input(URL::URL const&);
-    void open_external_url_from_user_input(URL::URL const&, Function<void()> on_handler_unavailable = {});
+    void open_external_url_from_address_bar(URL::URL const&, Function<void()> on_handler_unavailable);
+    void cancel_external_url_from_address_bar() { ++m_address_bar_request_id; }
     void open_url_in_new_tab(URL::URL const&, Web::HTML::ActivateTab);
     void open_url_in_new_window(URL::URL const&, WebView::IsPrivate);
     void load(Web::HTML::PreparedNavigationDescriptor navigation);
@@ -116,8 +118,8 @@ public:
     bool crash_overlay_is_for_memory_limit() const { return m_state.crash_overlay_is_for_memory_limit; }
     Optional<ByteString> crash_report_name() const { return m_state.crash_report_name; }
     Optional<String> crash_report_website() const { return m_state.crash_report_website; }
-    void traverse_the_history_to_step(i32 step) { HubConnection::the().async_view_traverse_the_history_to_step(view_id(), step); }
-    void traverse_the_history_by_delta(i32 delta) { HubConnection::the().async_view_traverse_the_history_by_delta(view_id(), delta); }
+    void traverse_the_history_to_step(i32 step);
+    void traverse_the_history_by_delta(i32 delta);
     bool can_navigate_back() const { return m_state.can_navigate_back; }
     bool can_navigate_forward() const { return m_state.can_navigate_forward; }
     Vector<WebView::HistoryEntry> recent_history_entries(size_t limit) const;
@@ -357,13 +359,19 @@ private:
         URL::URL url;
         // NB: The page the user asked from, which the prompt names even if the view goes on to another page meanwhile.
         URL::Origin initiator_origin;
-        Function<void()> on_handler_unavailable;
+        Function<void()> on_handler_unavailable {};
+        // Only a request from the address bar has one, as the user's next navigation of the tab cancels it.
+        Optional<u64> address_bar_request_id {};
     };
+    bool is_canceled(PendingExternalURL const& request) const { return request.address_bar_request_id.has_value() && request.address_bar_request_id != m_address_bar_request_id; }
+    void open_external_url_from_user_input(URL::URL const&);
     void open_next_external_url();
     void open_external_url_with_handler(PendingExternalURL, RefPtr<WebView::ExternalURLHandler>);
     void finish_external_url();
     Queue<PendingExternalURL> m_pending_external_urls;
     bool m_external_url_pending { false };
+    u64 m_address_bar_request_id { 0 };
+    u64 m_first_input_id_after_address_bar_request { 0 };
     bool m_scales_frames_to_fit { false };
     Hub::ViewState m_state;
     HashMap<u64, NavigationListener> m_navigation_listeners;
