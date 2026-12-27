@@ -268,6 +268,7 @@ fn generate_descriptor_metadata(manifest_dir: &Path, out_dir: &Path) -> Result<(
          pub struct DescriptorMetadata { pub id: u8, pub name: &'static str, pub syntax: &'static [DescriptorSyntax], pub allow_arbitrary_substitution_functions: bool, pub allow_css_wide_keywords: bool }\n\n\
          #[derive(Clone, Copy, Debug, PartialEq, Eq)]\n\
          pub struct DescriptorLonghand { pub descriptor_id: u8, pub property_id: u16, pub name: &'static str }\n\n\
+         pub struct DescriptorShorthand { pub descriptor_id: u8, pub property_id: u16, pub name: &'static str, pub longhands: &'static [DescriptorLonghand] }\n\n\
          fn equals(value: &[u16], expected: &[u8]) -> bool { value.len() == expected.len() && value.iter().zip(expected).all(|(&left, &right)| u8::try_from(left).is_ok_and(|left| left.eq_ignore_ascii_case(&right))) }\n\n\
          pub fn descriptor_metadata(at_rule: u8, name: &[u16]) -> Option<DescriptorMetadata> {\n    match at_rule {\n",
     );
@@ -371,9 +372,12 @@ fn generate_descriptor_metadata(manifest_dir: &Path, out_dir: &Path) -> Result<(
         "\npub const CUSTOM_DESCRIPTOR_ID: u8 = {};",
         descriptor_names.len()
     )?;
-    output.push_str("\npub fn descriptor_longhands(at_rule: u8, descriptor_id: u8) -> &'static [DescriptorLonghand] {\n    match (at_rule, descriptor_id) {\n");
-    for (at_rule_index, (_at_rule_name, at_rule)) in at_rules.iter().enumerate() {
+    output.push_str(
+        "\npub fn descriptor_shorthands(at_rule: u8) -> &'static [DescriptorShorthand] {\n    match at_rule {\n",
+    );
+    for (at_rule_index, (_, at_rule)) in at_rules.iter().enumerate() {
         let descriptors = at_rule["descriptors"].as_object().unwrap();
+        let mut has_shorthand = false;
         for (name, descriptor) in descriptors {
             if descriptor.get("legacy-alias-for").is_some() {
                 continue;
@@ -412,13 +416,25 @@ fn generate_descriptor_metadata(manifest_dir: &Path, out_dir: &Path) -> Result<(
             if generated_longhands.is_empty() {
                 continue;
             }
-            write!(output, "        ({at_rule_index}, {}) => &[", descriptor_id(name)?)?;
+            if !has_shorthand {
+                write!(output, "        {at_rule_index} => &[")?;
+                has_shorthand = true;
+            }
+            let property = property_name.replace('-', "_").to_ascii_uppercase();
+            write!(
+                output,
+                "DescriptorShorthand {{ descriptor_id: {}, property_id: property_id::{property}, name: \"{name}\", longhands: &[",
+                descriptor_id(name)?
+            )?;
             for (longhand_id, property_constant, longhand_name) in generated_longhands {
                 write!(
                     output,
                     "DescriptorLonghand {{ descriptor_id: {longhand_id}, property_id: property_id::{property_constant}, name: \"{longhand_name}\" }},"
                 )?;
             }
+            output.push_str("] },");
+        }
+        if has_shorthand {
             output.push_str("],\n");
         }
     }
