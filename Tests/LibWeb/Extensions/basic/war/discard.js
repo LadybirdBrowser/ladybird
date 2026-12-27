@@ -66,6 +66,7 @@ addEventListener("message", async ({ data: { url, ids } }) => {
         await run(first, changeHistory);
         await tabs.discard([active, second, first, first]);
         lines.push(`Chrome already discarded: ${await chrome.tabs.discard(second)}`);
+        lines.push(`language while discarded: ${await tabs.detectLanguage(second)}`);
         lines.push(`discarded: ${await state()}, requests: ${requests.length}`);
         // Neither traversal has a target. Both tabs still need their documents
         // restored, the first on reload and the second on activation.
