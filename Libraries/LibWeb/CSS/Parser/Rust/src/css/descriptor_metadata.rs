@@ -6,6 +6,16 @@
 
 include!(concat!(env!("OUT_DIR"), "/descriptor_metadata_generated.rs"));
 
+pub fn descriptor_shorthand(at_rule: u8, descriptor_id: u8) -> Option<&'static DescriptorShorthand> {
+    descriptor_shorthands(at_rule)
+        .iter()
+        .find(|shorthand| shorthand.descriptor_id == descriptor_id)
+}
+
+pub fn descriptor_longhands(at_rule: u8, descriptor_id: u8) -> &'static [DescriptorLonghand] {
+    descriptor_shorthand(at_rule, descriptor_id).map_or(&[], |shorthand| shorthand.longhands)
+}
+
 #[cfg(test)]
 mod tests {
     use super::{
