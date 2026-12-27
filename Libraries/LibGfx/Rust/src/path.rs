@@ -458,17 +458,12 @@ impl Path {
     /// The outline of the area that stroking this path with the given style covers, as a path to fill with the
     /// nonzero winding rule.
     pub fn stroke_to_fill(&self, style: &StrokeStyle) -> Path {
-        Self::from_geometry(stroke::stroke_to_fill(
-            &self.geometry,
-            &stroke::StrokeStyle {
-                thickness: style.thickness,
-                cap_style: style.cap_style,
-                join_style: style.join_style,
-                miter_limit: style.miter_limit,
-                dash_array: &style.dash_array,
-                dash_offset: style.dash_offset,
-            },
-        ))
+        Self::from_geometry(stroke::stroke_to_fill(&self.geometry, style))
+    }
+
+    /// Whether a nonzero fill of the stroke outline covers the point.
+    pub fn stroke_contains(&self, style: &StrokeStyle, x: f32, y: f32) -> bool {
+        stroke::contains(&self.geometry, style, x, y)
     }
 
     /// Appends the path as a canvas stroke traces it, without zero-length segments or empty subpaths.

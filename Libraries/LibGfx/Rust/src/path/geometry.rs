@@ -146,7 +146,7 @@ fn transform_points(points: &mut [FloatPoint], transform: AffineTransform) -> bo
     finite
 }
 
-fn is_finite_point(point: FloatPoint) -> bool {
+pub(super) fn is_finite_point(point: FloatPoint) -> bool {
     // Test both coordinates without a branch so we can check several points in parallel.
     point.x.is_finite() & point.y.is_finite()
 }
@@ -331,6 +331,15 @@ impl PathGeometry {
         self.start_contour_for_segment();
         self.verbs.push(PathVerb::Line);
         self.push_point(point);
+    }
+
+    pub(super) fn contour_polygon<const N: usize>(&mut self, points: [FloatPoint; N]) {
+        self.contour_move_to(points[0]);
+        // The move is followed by N-1 edges and a close.
+        let mut edges = [PathVerb::Line; N];
+        edges[N - 1] = PathVerb::Close;
+        self.verbs.extend_from_slice(&edges);
+        self.extend_points(&points[1..]);
     }
 
     fn extend_points(&mut self, points: &[FloatPoint]) {
