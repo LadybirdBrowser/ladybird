@@ -279,7 +279,7 @@ void RequestServerManager::client_disconnected(RequestServerInstance& instance, 
     auto weak_instance = instance.make_weak_ptr();
     instance.m_idle_timer = Core::Timer::create_single_shot(idle_timeout, [weak_instance] {
         auto instance = weak_instance.strong_ref();
-        if (instance && instance->m_client_ids.is_empty())
+        if (instance && instance->is_idle())
             the().retire(*instance);
     });
     instance.m_idle_timer->start();
@@ -359,7 +359,7 @@ void RequestServerManager::retire_session(BrowsingSession& session)
 void RequestServerManager::retire_idle_instances()
 {
     for (auto& instance : Vector { m_instances }) {
-        if (instance->site().has_value() && instance->m_client_ids.is_empty())
+        if (instance->site().has_value() && instance->is_idle())
             retire(*instance);
     }
 }
@@ -647,14 +647,23 @@ NonnullRefPtr<Core::Promise<Empty>> RequestServerManager::clear_cache(UnixDateTi
         if (!include_private_data && is_private)
             continue;
         ++clearing->pending;
-        auto request = instance->control_client().clear_cache(since);
-        request->when_resolved([settle](Empty) { settle(); })
-            .when_rejected([settle, is_private, instance = instance->make_weak_ptr()](Error& error) {
+        ++instance->m_pending_cache_clears;
+        auto finish = [settle, is_private, weak_instance = instance->make_weak_ptr()](Optional<Error> error = {}) {
+            if (auto instance = weak_instance.strong_ref()) {
+                --instance->m_pending_cache_clears;
+                // If the idle timeout elapsed while clearing the cache, retire the server on
+                // the next turn of the event loop, outside its control connection's callback.
+                if (instance->is_idle() && instance->m_idle_timer && !instance->m_idle_timer->is_active())
+                    instance->m_idle_timer->start(AK::Duration::zero());
+            } else if (is_private) {
                 // Retiring a private server drops its entire in-memory cache.
-                if (is_private && !instance)
-                    return settle();
-                settle(move(error));
-            });
+                return settle();
+            }
+            settle(move(error));
+        };
+        auto request = instance->control_client().clear_cache(since);
+        request->when_resolved([finish](Empty) { finish(); })
+            .when_rejected([finish](Error& error) { finish(move(error)); });
     }
     settle();
 

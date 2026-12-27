@@ -17,6 +17,25 @@ addEventListener("message", async ({ data: command }) => {
         if ((await browser.runtime.sendMessage(command.memory)) !== "cacheable") lines.push("failed to fetch");
     } else if (command.closeTab) {
         await browser.tabs.remove(command.closeTab);
+    } else if (command.closeWhileClearing) {
+        const { tabs } = browser;
+        const tab = await tabs.create({ url: command.closeWhileClearing, active: false });
+        await new Promise(resolve => {
+            const listener = (id, info) => {
+                if (id !== tab.id || info.status !== "complete") return;
+                tabs.onUpdated.removeListener(listener);
+                resolve();
+            };
+            tabs.onUpdated.addListener(listener);
+            tabs.get(tab.id).then(info => listener(tab.id, info));
+        });
+        // The last client of this site's RequestServer disconnects as the tab closes.
+        // Keep clearing while the last client disconnects and the idle timer fires.
+        const closing = tabs.remove(tab.id);
+        const errors = [];
+        for (let i = 0; i < 32; ++i) await browsingData.removeCache({}).catch(error => errors.push(error.message));
+        await closing;
+        lines.push(`clear while closing a tab: ${errors.join(", ") || "ok"}`);
     } else if (command.call) {
         try {
             await browsingData[command.call](...command.args);

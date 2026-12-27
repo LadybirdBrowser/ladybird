@@ -58,6 +58,9 @@
             await check(() => run("remove"));
             await check(async () => println(`normal windows only: ${await regular.remove("removeCache", {})}`));
             await run({ closeTab: privateTab });
+            const otherSite = new URL(await make());
+            otherSite.hostname = `${crypto.randomUUID()}.localhost`;
+            await run({ closeWhileClearing: otherSite.href });
         } finally {
             internals.setHttpMemoryCacheEnabled(previous);
             await internals.unloadExtension(regular.id);

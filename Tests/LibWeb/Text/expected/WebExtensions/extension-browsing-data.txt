@@ -8,3 +8,4 @@ cleared with remove
 server requests: memory 4, disk 2
 normal windows only: resolved
 server requests: memory 4, disk 2
+clear while closing a tab: ok
