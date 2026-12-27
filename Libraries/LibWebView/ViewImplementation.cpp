@@ -5893,9 +5893,6 @@ Optional<u64> ViewImplementation::keep_state_for_discarding()
         return {};
     }
 
-    static u64 s_next_discarded_tab_state_id = 1;
-    auto discarded_tab_state_id = s_next_discarded_tab_state_id++;
-
     auto session_storage = StorageJar::create();
     session_storage->clone_from(traversable().session_storage());
     DiscardedTabState state {
@@ -5904,17 +5901,17 @@ Optional<u64> ViewImplementation::keep_state_for_discarding()
         .last_mute_extension_id = m_last_mute_extension_id,
         .auto_discardable = m_auto_discardable,
     };
-    discarded_tab_states().set(discarded_tab_state_id, move(state));
-    m_discarded_tab_state_id = discarded_tab_state_id;
-    return discarded_tab_state_id;
+    // View IDs are never reused. Keeping the state under this ID also lets the UI find a
+    // successor tab while it has no view.
+    discarded_tab_states().set(view_id(), move(state));
+    ExtensionTabs::keep_tab_links(view_id());
+    return view_id();
 }
 
 // NB: The pages of the tab may still write to its sessionStorage until the view closes, which the state must keep too.
 void ViewImplementation::update_state_of_discarded_tab()
 {
-    if (!m_discarded_tab_state_id.has_value())
-        return;
-    if (auto state = discarded_tab_states().get(*m_discarded_tab_state_id); state.has_value())
+    if (auto state = discarded_tab_states().get(view_id()); state.has_value())
         state.value().session_storage->clone_from(traversable().session_storage());
 }
 
@@ -5927,12 +5924,14 @@ void ViewImplementation::restore_state_of_discarded_tab(u64 discarded_tab_state_
     m_mute_state = state->mute_state;
     m_last_mute_extension_id = move(state->last_mute_extension_id);
     m_auto_discardable = state->auto_discardable;
+    ExtensionTabs::release_tab_links(discarded_tab_state_id, view_id());
     apply_page_mute_state();
 }
 
 void ViewImplementation::forget_state_of_discarded_tab(u64 discarded_tab_state_id)
 {
-    discarded_tab_states().remove(discarded_tab_state_id);
+    if (discarded_tab_states().remove(discarded_tab_state_id))
+        ExtensionTabs::release_tab_links(discarded_tab_state_id, {});
 }
 
 bool ViewImplementation::capture_session_history_snapshot_for_testing(Badge<WebContentPage>)

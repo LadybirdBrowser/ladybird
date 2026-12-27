@@ -190,5 +190,7 @@ void change_view(ViewImplementation const&, Function<void()> const&);
 // NB: The browser's own use of it. What extensions see of the tab that a window shows comes from the window's reports.
 void view_did_become_active(ViewImplementation const&);
 void view_will_close(ViewImplementation const&);
+void keep_tab_links(u64 tab_id);
+void release_tab_links(u64 tab_id, Optional<u64> replacement);
 
 }

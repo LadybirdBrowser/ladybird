@@ -1525,11 +1525,14 @@ bool BrowserWindow::close_tab(int index, SessionStore::KeepForReopening keep_for
         auto batch = batch_reports_to_hub();
         // An extension can name the tab to select on close. It may have moved or closed since
         // the Hub last told us, so only select it if it is still in this window.
-        if (tab == m_current_tab && tab->is_loaded()) {
-            auto successor = tab->view().tab_successor();
-            auto* view = successor.has_value() ? RemoteView::find(*successor) : nullptr;
-            if (auto* next = view ? tab_for_view(*view) : nullptr)
-                m_tabs_container->set_current_index(tab_index(next));
+        if (tab == m_current_tab && tab->is_loaded() && tab->view().tab_successor().has_value()) {
+            auto successor = *tab->view().tab_successor();
+            for (int i = 0; i < m_tabs_container->count(); ++i) {
+                if (auto* next = tab_at(i); next && next->last_view_id() == successor) {
+                    m_tabs_container->set_current_index(i);
+                    break;
+                }
+            }
         }
         m_tabs_container->remove_tab(index);
     }
@@ -1591,6 +1594,7 @@ void BrowserWindow::discard_tab(Tab& tab)
         .favicon = tab.favicon(),
         .history = history.release_value(),
         .discarded_tab_state_id = discarded_tab_state_id,
+        .allow_scripts_to_close = tab.view().allows_scripts_to_close(),
         .first_load = {},
     };
     auto* discarded_tab = new Tab(this, AK::move(deferred_tab));
