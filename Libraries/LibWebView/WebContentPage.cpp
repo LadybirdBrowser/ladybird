@@ -3038,6 +3038,10 @@ void WebContentPage::relay_finished_input_event(WebContentPage const& reporting_
 
 void WebContentPage::did_update_input_method_state(Optional<Web::DevicePixelRect> caret_rect, bool is_enabled, bool is_sensitive, i32 cursor_position, i32 anchor_position, Utf16String text_before_cursor, Utf16String text_after_cursor, Web::HTML::InputMode input_mode)
 {
+    if (max(text_before_cursor.length_in_code_units(), text_after_cursor.length_in_code_units()) > ViewImplementation::InputMethodState::MAX_SURROUNDING_TEXT_LENGTH) {
+        client().did_misbehave("did_update_input_method_state"sv, "surrounding text is too long"sv);
+        return;
+    }
 
     // The page hosting the tab's focused navigable describes its text input, in the viewport of its local root.
     auto& traversable = view().traversable();
@@ -3231,6 +3235,15 @@ void WebContentPage::did_request_key_event_for_testing(Web::KeyEvent event)
 //     document.open() gives it the URL of an entry document of its origin; or, for an about:blank document, one that
 //     matches about:blank, as a new child navigable or popup is given. Any other URL could name a document of another
 //     origin, or a local file.
+// AD-HOC: See is_url_too_long_to_navigate_to(). A URL's fragment includes its fragment directive, until a document gets it.
+static bool has_url_too_long_to_navigate_to(Web::HTML::SameDocumentNavigationEntry const& entry)
+{
+    auto fragment_directive_url = URL::about_blank();
+    if (entry.directive_state_value.has_value())
+        fragment_directive_url.set_fragment(entry.directive_state_value->bytes_as_string_view());
+    return Web::HTML::is_url_too_long_to_navigate_to(entry.url) || Web::HTML::is_url_too_long_to_navigate_to(fragment_directive_url);
+}
+
 static bool document_may_have_url(WebContentPage const& page, CanonicalNavigable const& navigable, Web::HTML::CrossProcessId document_id, URL::URL const& url)
 {
     auto document = navigable.document_with_id(document_id);
@@ -3288,7 +3301,9 @@ void WebContentPage::request_history_operation(Web::HTML::CrossProcessId operati
     if (auto* same_document = parameters.get_pointer<Web::FinalizeSameDocumentNavigationHistoryOperationParameters>()) {
         client().rebind_named_blob_url_entry(same_document->target_entry.url);
         auto navigable = hosted_navigable(same_document->navigable_id);
-        if (!navigable.has_value() || !document_may_have_url(*this, *navigable, same_document->document_id, same_document->target_entry.url)) {
+        if (!navigable.has_value()
+            || has_url_too_long_to_navigate_to(same_document->target_entry)
+            || !document_may_have_url(*this, *navigable, same_document->document_id, same_document->target_entry.url)) {
             async_complete_history_operation(operation_id, {}, {}, traversable().session_history().size());
             return;
         }
