@@ -419,6 +419,7 @@ public:
 
     void set_device_pixel_ratio_for_testing(WebContentPage&, double device_pixel_ratio);
     double device_pixel_ratio() const { return m_device_pixel_ratio; }
+    u64 viewport_generation() const { return m_viewport_generation; }
 
     Optional<u64> display_id() const { return m_display_id; }
     double maximum_frames_per_second() const { return m_maximum_frames_per_second; }
@@ -1089,6 +1090,7 @@ protected:
     void send_force_dark_to_embedded_pages() const;
 
     void handle_resize();
+    void send_viewport_to_page(WebContentPage&);
     void cancel_page_requests();
     void set_debugger_paused(bool);
     bool handle_picture_in_picture_controls_mouse_event(Web::MouseEvent const&);
@@ -1212,6 +1214,9 @@ protected:
     // a change to the settings of another host does not undo a zoom that the host does not keep, as for a file page.
     Optional<double> m_zoom_level_of_host;
     double m_device_pixel_ratio { 1.0 };
+    Web::DevicePixelSize m_last_sent_viewport_size;
+    double m_last_sent_device_pixel_ratio { 1.0 };
+    u64 m_viewport_generation { 0 };
     Optional<u64> m_display_id;
     double m_maximum_frames_per_second { 60.0 };
     Optional<float> m_high_dynamic_range_headroom;

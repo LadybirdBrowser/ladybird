@@ -2952,8 +2952,7 @@ void ConnectionFromClient::take_tab_screenshot(Web::PageId page_id, Compositing:
 
     // A background tab has no rendering opportunities. Paint it for the capture without making it visible.
     auto& navigable = *page.local_traversable();
-    auto viewport = page.enclosing_device_rect(navigable.viewport_rect()).to_type<int>();
-    auto area = rect.has_value() ? page.enclosing_device_rect(rect->to_type<Web::CSSPixels>()).to_type<int>() : viewport;
+    auto area = rect.has_value() ? page.enclosing_device_rect(rect->to_type<Web::CSSPixels>()).to_type<int>() : navigable.present_viewport_rect();
     if (area.is_empty() || area.width() > Web::maximum_screenshot_dimension || area.height() > Web::maximum_screenshot_dimension
         || area.width() * area.height() > Web::maximum_tab_capture_pixels) {
         page.cancel_screenshot(request_id);

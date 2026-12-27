@@ -140,8 +140,7 @@ void TestWebView::on_test_complete(TestCompletion completion)
     m_pending_prompt_text.clear();
     m_is_fullscreen = Web::ViewportIsFullscreen::No;
 
-    m_device_pixel_ratio = 1.0;
-    page().async_set_viewport(viewport_size(), m_device_pixel_ratio, Web::ViewportIsFullscreen::No);
+    set_device_pixel_ratio_for_testing(page(), 1.0);
 
     m_test_promise->resolve(move(completion));
 }

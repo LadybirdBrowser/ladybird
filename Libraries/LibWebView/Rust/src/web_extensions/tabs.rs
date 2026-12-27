@@ -859,7 +859,7 @@ impl TabAccess {
         url.starts_with(&self.own_base_url)
     }
 
-    /// Only captureVisibleTab() accepts a grant of activeTab in place of <all_urls>.
+    /// Only captureVisibleTab() without a document rectangle accepts activeTab in place of <all_urls>.
     /// Limit <all_urls> to web pages and the extension's own documents.
     pub fn may_capture_tab(&self, tab_id: u64, url: &str, visible_only: bool) -> bool {
         (self.has_all_urls && (self.is_own_url(url) || web_origin(url).is_some()))

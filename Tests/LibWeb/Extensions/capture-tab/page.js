@@ -43,7 +43,18 @@ addEventListener("message", async ({ data: { width, height, otherURL } }) => {
         lines.push(`before click: ${await rejected(() => visible(tab.windowId))}`);
         const png = await click(() => visible(tab.windowId));
         lines.push(`after click: ${await describe(png, width, height)}`);
+        // A frame painted during a resize can show a different layout even if the size matches again on delivery.
+        const pending = visible(tab.windowId);
+        internals.resizeWindow(width + 80, height);
+        internals.resizeWindow(width, height);
+        lines.push(`resized and restored: ${await rejected(() => pending)}`);
+        const unchanged = visible(tab.windowId);
+        internals.resizeWindow(width, height);
+        lines.push(`same size: ${await describe(await unchanged, width, height)}`);
         lines.push(`named tab with activeTab: ${await rejected(() => named(tab.id))}`);
+        // The red strip is above the viewport. A document crop needs <all_urls>.
+        const rect = { x: 55, y: 25, width: 93, height: 89 };
+        lines.push(`document crop with activeTab: ${await rejected(() => visible({ rect }))}`);
         const jpeg = await new Promise((resolve, reject) => {
             chrome.tabs.captureVisibleTab(null, { format: "jpeg", quality: 90 }, image => {
                 if (chrome.runtime.lastError) reject(new Error(chrome.runtime.lastError.message));
@@ -64,7 +75,6 @@ addEventListener("message", async ({ data: { width, height, otherURL } }) => {
         const [timer] = await tabs.executeScript(tab.id, {
             code: "setInterval(() => scrollTo(0, scrollY === 400 ? 0 : 400), 0)",
         });
-        const rect = { x: 55, y: 25, width: 93, height: 89 };
         const top = await named(tab.id, { rect, scale: 1 });
         lines.push(`document: ${await describe(top, 93, 89)}`);
         const crop = await visible({ rect: { ...rect, y: 730 }, scale: 0.5 });

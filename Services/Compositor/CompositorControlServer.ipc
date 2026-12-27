@@ -43,7 +43,9 @@ endpoint CompositorControlServer
 
     // Waits for the WebContent process to name the context and area of the screenshot. The process does so on another
     // connection, so it is told of the screenshot after wait_for_earlier_messages() returns.
-    take_screenshot(i32 web_content_connection_id, Compositing::ScreenshotRequestId request_id, Optional<Web::CompositorContextId> required_context_id) => async (Optional<Gfx::ShareableBitmap> screenshot)
+    // Extension captures require a context and either its exact viewport (required_viewport_size is set) or a
+    // document crop. Without a required context the caller expects a rectangle relative to the viewport.
+    take_screenshot(i32 web_content_connection_id, Compositing::ScreenshotRequestId request_id, Optional<Web::CompositorContextId> required_context_id, Optional<Gfx::IntSize> required_viewport_size) => async (Optional<Gfx::ShareableBitmap> screenshot)
     wait_for_earlier_messages() => ()
     set_context_presents_from_cpu_memory(Web::CompositorContextId context_id, bool presents_from_cpu_memory) =|
     set_context_scales_frames_to_fit(Web::CompositorContextId context_id, bool scales_frames_to_fit) =|

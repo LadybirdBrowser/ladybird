@@ -466,7 +466,7 @@ public:
     void commit_synchronized_resize(u64 remote_layer_id, u64 token, IPC::ReplyCallback<void> on_reply);
     void take_frame_snapshot(Web::CompositorContextId, Function<void(Optional<Gfx::ShareableBitmap>)>);
     // A screenshot of an element can come from a subframe. A tab capture must use the context of the requested page.
-    Compositing::ScreenshotRequestId request_screenshot(WebContentPage&, Function<void(Optional<Gfx::ShareableBitmap>)>, Optional<Web::CompositorContextId> required_context_id = {});
+    Compositing::ScreenshotRequestId request_screenshot(WebContentPage&, Function<void(Optional<Gfx::ShareableBitmap>)>, Optional<Web::CompositorContextId> required_context_id = {}, Optional<Gfx::IntSize> required_viewport_size = {});
     void cancel_screenshot(Compositing::ScreenshotRequestId);
     void web_content_did_cancel_screenshot(WebContentClient&, Compositing::ScreenshotRequestId);
     bool handle_and_dispatch_key_event_in_compositor(WebContentClient&, Web::CompositorContextId, u64 dispatch_id, Web::KeyEvent const&, bool allow_keyboard_scroll);
@@ -950,6 +950,7 @@ private:
         WeakPtr<WebContentClient> client;
         Web::PageId page_id;
         Optional<Web::CompositorContextId> required_context_id;
+        Optional<Gfx::IntSize> required_viewport_size;
         Function<void(Optional<Gfx::ShareableBitmap>)> callback;
         // The request to the Compositor, if it was asked already.
         OwnPtr<IPC::ReplyScope> request {};

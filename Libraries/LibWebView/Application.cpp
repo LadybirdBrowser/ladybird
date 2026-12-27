@@ -2722,11 +2722,11 @@ void Application::commit_synchronized_resize(u64 remote_layer_id, u64 token, IPC
     m_compositor_client->async_commit_synchronized_resize(remote_layer_id, token, move(on_reply));
 }
 
-Compositing::ScreenshotRequestId Application::request_screenshot(WebContentPage& page, Function<void(Optional<Gfx::ShareableBitmap>)> callback, Optional<Web::CompositorContextId> required_context_id)
+Compositing::ScreenshotRequestId Application::request_screenshot(WebContentPage& page, Function<void(Optional<Gfx::ShareableBitmap>)> callback, Optional<Web::CompositorContextId> required_context_id, Optional<Gfx::IntSize> required_viewport_size)
 {
     auto& web_content_client = page.client();
     auto request_id = Compositing::ScreenshotRequestId { m_next_screenshot_request_id++ };
-    m_pending_screenshots.set(request_id, { web_content_client.make_weak_ptr<WebContentClient>(), page.id(), required_context_id, move(callback) });
+    m_pending_screenshots.set(request_id, { web_content_client.make_weak_ptr<WebContentClient>(), page.id(), required_context_id, required_viewport_size, move(callback) });
     // A process that is not connected to the Compositor yet has its screenshots asked for once it is.
     if (auto web_content_connection_id = web_content_client.compositor_connection_id({}); web_content_connection_id.has_value())
         ask_compositor_for_screenshot(request_id, *web_content_connection_id);
@@ -2740,7 +2740,7 @@ void Application::ask_compositor_for_screenshot(Compositing::ScreenshotRequestId
         return;
     auto request = make<IPC::ReplyScope>();
     auto& pending = m_pending_screenshots.get(request_id).value();
-    m_compositor_client->async_take_screenshot(web_content_connection_id, request_id, pending.required_context_id, request->track([this, request_id](IPC::ReplyOr<Optional<Gfx::ShareableBitmap>> screenshot) {
+    m_compositor_client->async_take_screenshot(web_content_connection_id, request_id, pending.required_context_id, pending.required_viewport_size, request->track([this, request_id](IPC::ReplyOr<Optional<Gfx::ShareableBitmap>> screenshot) {
         if (!screenshot.is_error())
             did_take_screenshot(request_id, screenshot.release_value());
     }));
