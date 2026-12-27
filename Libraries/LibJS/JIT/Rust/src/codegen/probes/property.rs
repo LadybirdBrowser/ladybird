@@ -150,18 +150,16 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         let found = self.masm.new_label();
         self.property_cache_address(entry, executable, cache_index)?;
         self.masm.load64(entry, &Address::new(entry, 0));
-        let was_megamorphic = self.snapshot[self.snapshot.executables[executable as usize].property_caches]
-            .get(cache_index as usize)
-            .is_some_and(|cache| cache.kind == PropertyCacheKind::Megamorphic);
         self.emit_load_compressed_cell(shape, &Address::new(object, self.runtime.offsets.object_shape as i32));
         let tag_mask = !layout.property_lookup_cache_data_pointer_mask;
-        if was_megamorphic {
+        if self.cache_was_megamorphic(executable, cache_index) {
             // A megamorphic cache already holds the most recent entry in its tables. If the
             // cache was cleared or stopped caching keys, the tag check takes the miss path.
             // OPTIMIZATION: Without the expected tag, the low bits are zero only if they held it.
             self.masm
                 .sub64_imm(entry, entry, layout.property_lookup_cache_megamorphic_tag as i64);
             self.masm.branch_test64(Condition::NonZero, entry, tag_mask, miss);
+            self.emit_megamorphic_cache_lookup(shape, entry, key, found, miss);
         } else {
             self.masm.move64(scratch, entry);
             self.masm
@@ -169,7 +167,35 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
             // Empty and generic keyed caches both have a null data pointer.
             self.masm.branch_test64(Condition::Zero, entry, u64::MAX, miss);
             self.branch_if_entry_matches(entry, shape, key, found);
-            self.masm.and64_imm(scratch, scratch, tag_mask);
+            self.probe_entries_after_first(registers, false, key, found, miss);
+        }
+        self.branch_unless_dictionary_generation_matches(shape, entry, miss);
+        Ok(())
+    }
+
+    fn cache_was_megamorphic(&self, executable: u32, cache_index: u32) -> bool {
+        self.snapshot[self.snapshot.executables[executable as usize].property_caches]
+            .get(cache_index as usize)
+            .is_some_and(|cache| cache.kind == PropertyCacheKind::Megamorphic)
+    }
+
+    /// Finds the cache entry like `probe_cache_entry()` where the first one, whose address is in `registers.entry`,
+    /// does not match. The scratch register has the word of the cache, and the shape is in its register. Continues at
+    /// `found`, which this binds.
+    fn probe_entries_after_first(
+        &mut self,
+        registers: &CacheRegisters,
+        was_megamorphic: bool,
+        key: MegamorphicKey,
+        found: Label,
+        miss: Label,
+    ) {
+        let layout = self.runtime.layout;
+        let scratch = self.pinned.scratch;
+        let &CacheRegisters { shape, entry, .. } = registers;
+        self.masm
+            .and64_imm(scratch, scratch, !layout.property_lookup_cache_data_pointer_mask);
+        if !was_megamorphic {
             let not_polymorphic = self.masm.new_label();
             self.masm.branch64_imm(
                 Condition::NotEqual,
@@ -184,16 +210,14 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
             }
             self.masm.jump(miss);
             self.masm.bind(not_polymorphic);
-            self.masm.branch64_imm(
-                Condition::NotEqual,
-                scratch,
-                layout.property_lookup_cache_megamorphic_tag as i64,
-                miss,
-            );
         }
+        self.masm.branch64_imm(
+            Condition::NotEqual,
+            scratch,
+            layout.property_lookup_cache_megamorphic_tag as i64,
+            miss,
+        );
         self.emit_megamorphic_cache_lookup(shape, entry, key, found, miss);
-        self.branch_unless_dictionary_generation_matches(shape, entry, miss);
-        Ok(())
     }
 
     /// Branches to `miss` if the cache entry in `entry` is for a property of
@@ -607,7 +631,7 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
     /// A `ProbePropertyStore` node: stores like the interpreter's `PutById`
     /// handler, and also adds properties through `AddOwnProperty` entries.
     /// The most recently used entry is checked first; the entry for the
-    /// object's shape is found among the others (see `probe_cache_entry()`)
+    /// object's shape is found among the others (see `probe_entries_after_first()`)
     /// otherwise. The runtime probes the entries out of line where the
     /// inline probe finds none, except for `DefineField` and in inlined
     /// callees, whose caches are not the running frame's.
@@ -688,13 +712,14 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         self.masm.bind(others);
         let vm_cache_name = self.megamorphic_cache_name(executable, cache_index, name_index);
         let vm_cache = vm_cache_name.map(|_| self.masm.new_label());
-        self.probe_cache_entry(
-            &registers,
-            executable,
-            cache_index,
-            MegamorphicKey::Named,
-            vm_cache.unwrap_or(probe),
-        )?;
+        let scratch = self.pinned.scratch;
+        self.property_cache_address(scratch, executable, cache_index)?;
+        self.masm.load64(scratch, &Address::new(scratch, 0));
+        let was_megamorphic = self.cache_was_megamorphic(executable, cache_index);
+        let found = self.masm.new_label();
+        let not_found = vm_cache.unwrap_or(probe);
+        self.probe_entries_after_first(&registers, was_megamorphic, MegamorphicKey::Named, found, not_found);
+        self.branch_unless_dictionary_generation_matches(shape, entry, not_found);
         self.masm.branch32_memory_imm(
             Condition::NotEqual,
             &Address::new(entry, layout.property_lookup_cache_entry_type as i32),
