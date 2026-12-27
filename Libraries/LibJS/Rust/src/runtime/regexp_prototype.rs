@@ -56,6 +56,7 @@ use crate::runtime::string_prototype::{SubstringList, code_point_at};
 use crate::runtime::symbol::Symbol;
 use crate::runtime::value::same_value;
 use crate::u32_from_usize;
+use crate::utf16::MAX_STRING_LENGTH;
 use crate::utf16::{Utf16StringBuilder, Utf16View, concatenate};
 
 fn contains_code_unit(string: &Utf16String, code_unit: u8) -> bool {
@@ -2313,7 +2314,7 @@ impl RegExpPrototype {
                         Value::UNDEFINED
                     });
                 }
-                (matched, end - start, start as f64, Value::UNDEFINED)
+                (matched, end - start, start, Value::UNDEFINED)
             } else {
                 let result = results.get(result_index).expect("the index is in bounds");
 
@@ -2337,10 +2338,10 @@ impl RegExpPrototype {
                     &NAMES.index,
                     cache(vm, CacheSite::RegExpPrototypeSymbolReplaceIndex),
                 )?;
-                let mut position = position_value.to_integer_or_infinity(vm)?;
+                let position = position_value.to_integer_or_infinity(vm)?;
 
                 // f. Set position to the result of clamping position between 0 and lengthS.
-                position = position.clamp(0.0, string.length_in_utf16_code_units() as f64);
+                let position = position.clamp(0.0, string.length_in_utf16_code_units() as f64) as usize;
 
                 // g. Let captures be a new empty List.
 
@@ -2375,14 +2376,15 @@ impl RegExpPrototype {
 
             // NB: Append the text for step m as part of steps k and l to account for the entire result
             //     without building a separate replacement string. An overlapping match still runs user code.
-            let prefix = (position as usize >= next_source_position)
-                .then(|| string_view.substring_view(next_source_position, position as usize - next_source_position));
+            let prefix = (position >= next_source_position)
+                .then(|| string_view.substring_view(next_source_position, position - next_source_position));
 
             // k. If functionalReplace is true, then
             if replace_value.is_function() {
                 // i. Let replacerArgs be the list-concatenation of « matched », captures, and « 𝔽(position), S ».
-                replacer_args.push(Value::from_f64(position));
-                replacer_args.push(Value::from_string(string));
+                // NB: Every index in a string fits in an i32.
+                const { assert!(MAX_STRING_LENGTH <= i32::MAX as usize) };
+                replacer_args.extend_from_slice(&[Value::from_i32(position as i32), Value::from_string(string)]);
 
                 // ii. If namedCaptures is not undefined, then
                 if !named_captures.is_undefined() {
@@ -2422,7 +2424,7 @@ impl RegExpPrototype {
                     vm,
                     Utf16View::of_string(&matched_data),
                     string_view,
-                    position as usize,
+                    position,
                     &replacer_args.values()[1..],
                     named_captures,
                     Utf16View::of_string(replace_string),
@@ -2439,7 +2441,7 @@ impl RegExpPrototype {
                 // OPTIMIZATION: Done above as each part becomes available.
 
                 // iii. Set nextSourcePosition to position + matchLength.
-                next_source_position = position as usize + matched_length;
+                next_source_position = position + matched_length;
             }
         }
 
