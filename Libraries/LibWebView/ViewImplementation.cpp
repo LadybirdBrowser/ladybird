@@ -139,6 +139,7 @@ void ViewImplementation::set_owner_view(ViewImplementation& owner_view)
     m_owner_view_id = owner_view.view_id();
     ++owner_view.m_owned_view_count;
     m_counts_as_owned_view = true;
+    owner_view.did_change_activity();
 }
 
 void ViewImplementation::stop_counting_as_owned_view()
@@ -744,6 +745,7 @@ void ViewImplementation::set_system_visibility_state(Web::HTML::VisibilityState 
     report_permission_presence();
 
     if (visibility_state == Web::HTML::VisibilityState::Visible) {
+        m_was_asked_to_close = false;
         m_hidden_since.clear();
         m_discard_requested = false;
         ExtensionIdentity::view_did_become_visible(*this);
@@ -788,6 +790,15 @@ static constexpr DiscardBlockers discard_blocker_of(CaptureDevice device)
         return DiscardBlockers::CapturingVideo;
     }
     VERIFY_NOT_REACHED();
+}
+
+void ViewImplementation::did_change_activity()
+{
+    if (!m_top_level_traversable)
+        return;
+    traversable().for_each_hosting_page([](WebContentPage& page) {
+        page.client().did_change_activity();
+    });
 }
 
 DiscardBlockers ViewImplementation::discard_blockers_of_activity(MonotonicTime now) const
@@ -3588,6 +3599,7 @@ void ViewImplementation::set_listen_for_dom_mutations(bool listen_for_dom_mutati
 void ViewImplementation::did_connect_devtools_client()
 {
     m_devtools_connected = true;
+    did_change_activity();
     page().async_set_has_devtools_client(true);
 }
 
@@ -4261,6 +4273,7 @@ void ViewImplementation::update_audibility()
     if (!audible && is_playing_audio())
         m_stopped_playing_audio_time = now;
     m_tab_indicators.set_active(TabIndicator::PlayingAudio, audible, now);
+    did_change_activity();
     ExtensionTabs::view_did_change(*this);
 }
 
@@ -4288,6 +4301,7 @@ void ViewImplementation::update_capture(CaptureDevice device)
         return IterationDecision::Continue;
     });
     m_tab_indicators.set_active(tab_indicator_of(device), capturing, MonotonicTime::now());
+    did_change_activity();
     ExtensionTabs::view_did_change(*this);
 }
 
@@ -4299,6 +4313,7 @@ void ViewImplementation::update_display_sharing(Badge<DisplayCaptureManager>)
     if (sharing)
         m_shared_display_sources = move(sources);
     m_tab_indicators.set_active(TabIndicator::SharingDisplay, sharing, MonotonicTime::now());
+    did_change_activity();
     did_change_state();
     ExtensionTabs::view_did_change(*this);
 }
@@ -4753,6 +4768,7 @@ void ViewImplementation::set_loading_state(bool is_loading)
         m_finished_loading_time.clear();
     else
         m_finished_loading_time = MonotonicTime::now();
+    did_change_activity();
     if (on_loading_state_change)
         on_loading_state_change(is_loading);
     ExtensionTabs::view_did_change(*this);
@@ -6283,6 +6299,7 @@ void ViewImplementation::update_location_in_use()
 {
     auto in_use = !m_geolocation_requests.is_empty() || !m_geolocation_watch_ids.is_empty();
     m_tab_indicators.set_active(TabIndicator::UsingLocation, in_use, MonotonicTime::now());
+    did_change_activity();
 }
 
 void ViewImplementation::revoke_geolocation_without_permission()
@@ -7063,6 +7080,8 @@ void ViewImplementation::request_close()
     }
 
     if (needs_beforeunload_check()) {
+        m_was_asked_to_close = true;
+        did_change_activity();
         page().async_request_close();
         return;
     }
@@ -7072,6 +7091,8 @@ void ViewImplementation::request_close()
 
 void ViewImplementation::force_close()
 {
+    m_was_asked_to_close = true;
+    did_change_activity();
     page().async_force_close();
 }
 
@@ -7100,6 +7121,7 @@ Function<void()> ViewImplementation::prepare_for_close_without_prompting()
         set_debugger_paused(false);
     }
 
+    did_change_activity();
     NonnullRefPtr closing_page = page();
     closing_page->set_detached_close_pending(true);
     return [closing_page = move(closing_page)] {

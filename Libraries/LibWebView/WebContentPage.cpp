@@ -565,6 +565,7 @@ void WebContentPage::request_close()
     // The frontend may destroy the view immediately after this for pages that cannot prompt during beforeunload.
     // Keep owning the WebContent close until the page reports that its top-level traversable has been closed.
     m_detached_close_pending = true;
+    client().did_change_activity();
     async_request_close();
 }
 
