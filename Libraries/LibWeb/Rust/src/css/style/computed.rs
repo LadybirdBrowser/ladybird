@@ -899,10 +899,8 @@ pub struct ComputedGroupSets {
     leases: std::sync::Arc<std::sync::atomic::AtomicUsize>,
     live_animation_overlay_assignments: usize,
     next_animation_overlay_generation: u64,
-    /// Which elements have entries in pseudo_rows_by_node. Both installation and layout check
-    /// every element, but few need to read any of the rows.
-    elements_with_pseudo_rows: super::column::BitColumn,
-    pseudo_rows_by_node: crate::cow_map::CowMap<StyleNodeID, PseudoComputedRows>,
+    /// Both installation and layout check every element, but few need to read any of the rows.
+    pseudo_rows_by_node: super::element_map::ElementMap<PseudoComputedRows>,
     /// How many installed records were freed since what they named was last reclaimed.
     records_freed_since_reclamation: usize,
     next_reclamation_after: usize,
@@ -923,7 +921,6 @@ impl Default for ComputedGroupSets {
             leases: std::sync::Arc::default(),
             live_animation_overlay_assignments: 0,
             next_animation_overlay_generation: 0,
-            elements_with_pseudo_rows: Default::default(),
             pseudo_rows_by_node: Default::default(),
             records_freed_since_reclamation: 0,
             next_reclamation_after: 1024,
@@ -948,7 +945,6 @@ impl ComputedGroupSets {
                 + self.animation_overlay_slots.heap_size()
                 + self.animation_overlay_slots_by_record.heap_size()
                 + vec_bytes(&self.held_animation_overlay_slots)
-                + self.elements_with_pseudo_rows.heap_size()
                 + pseudo_rows.heap_size()
                 + pseudo_rows.iter().map(|(_, rows)| small_vec_bytes(rows)).sum::<usize>(),
         );
@@ -1032,15 +1028,10 @@ impl ComputedGroupSets {
 
     /// Whether the node holds a record for no pseudo-element.
     pub(super) fn has_no_pseudo_rows(&self, node: StyleNodeID) -> bool {
-        let has_rows = self.elements_with_pseudo_rows.contains(node.element_slot());
-        debug_assert_eq!(has_rows, self.pseudo_rows_by_node.contains_key(&node));
-        !has_rows
+        !self.pseudo_rows_by_node.contains_key(&node)
     }
 
     fn pseudo_rows(&self, node: StyleNodeID) -> &[PseudoComputedRow] {
-        if self.has_no_pseudo_rows(node) {
-            return &[];
-        }
         self.pseudo_rows_by_node.get(&node).map_or(&[], |rows| rows.as_slice())
     }
 
@@ -1067,11 +1058,7 @@ impl ComputedGroupSets {
         node: StyleNodeID,
         target: super::pipeline::PseudoElementTarget,
     ) -> &mut PseudoComputedRow {
-        let index = node.element_index().expect("only elements hold pseudo-element records") as usize;
-        let rows = self.pseudo_rows_by_node.entry(node).or_default();
-        if rows.is_empty() {
-            self.elements_with_pseudo_rows.set(index, true);
-        }
+        let rows = self.pseudo_rows_by_node.get_or_insert_with(node, Default::default);
         let row_index = rows.iter().position(|row| row.target() == target).unwrap_or_else(|| {
             rows.push(PseudoComputedRow::new(target));
             rows.len() - 1
@@ -1090,7 +1077,6 @@ impl ComputedGroupSets {
         rows.remove(row_index);
         if rows.is_empty() {
             self.pseudo_rows_by_node.remove(&node);
-            self.elements_with_pseudo_rows.set(node.element_slot(), false);
         }
     }
 
@@ -1782,7 +1768,6 @@ impl ComputedGroupSets {
             self.release_animation_overlay_assignment(slot);
         }
         if let Some(rows) = self.pseudo_rows_by_node.remove(&node) {
-            self.elements_with_pseudo_rows.set(index, false);
             for row in rows {
                 if let Some(installed) = row.installed {
                     self.installed.release(installed);

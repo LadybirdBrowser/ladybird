@@ -244,7 +244,7 @@ impl<T: Copy> SegmentedNodeColumn<T> {
 #[derive(Clone, Default)]
 struct ElementIdIndex {
     /// The name each element answers to, which is the key a change or a retirement removes under.
-    name_of_node: crate::cow_map::CowMap<StyleNodeID, StyleAtomID>,
+    name_of_node: super::element_map::ElementMap<StyleAtomID>,
     /// The elements answering to a name, in the order they took it rather than in tree order.
     /// Nearly every name is unique, so the list that holds one stays inline.
     nodes_by_name: crate::cow_map::CowMap<StyleAtomID, SmallVec<[StyleNodeID; 1]>>,
