@@ -113,9 +113,31 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         }
     }
 
+    /// Puts the tag of `value` in `dst`, which may be `value`, for `branch_on_extracted_tag()` and
+    /// `branch_on_base_tag_bits()`.
+    pub(super) fn extract_tag(&mut self, dst: Gpr, value: Gpr) {
+        // OPTIMIZATION: With their sign, the tags of all cells are small negative immediates.
+        self.masm.sar64_imm(dst, value, value::TAG_SHIFT);
+    }
+
+    /// Branches to `target` where `extracted`, a tag from `extract_tag()`, compares to `tag` by `condition` (`Equal` or
+    /// `NotEqual`).
+    pub(super) fn branch_on_extracted_tag(&mut self, condition: Condition, extracted: Gpr, tag: u16, target: Label) {
+        self.masm
+            .branch32_imm(condition, extracted, i32::from(tag.cast_signed()), target);
+    }
+
+    /// Branches to `target` if `extracted`, a tag from `extract_tag()`, has all the bits of `BASE_TAG` (`Equal`), like
+    /// NaN and every value that is not a double, or lacks one of them (`NotEqual`). Clobbers `extracted`.
+    pub(super) fn branch_on_base_tag_bits(&mut self, condition: Condition, extracted: Gpr, target: Label) {
+        // OPTIMIZATION: Setting all the other bits makes this a comparison with -1, a small immediate.
+        self.masm.or32_imm(extracted, extracted, !u32::from(value::BASE_TAG));
+        self.masm.branch32_imm(condition, extracted, -1, target);
+    }
+
     /// Branches to `target` where the tag of `value` compares to `tag` by
     /// `condition` (`Equal` or `NotEqual`). Leaves the tag in `temp`, which
-    /// may be `value`.
+    /// may be `value`, like `extract_tag()`.
     pub(super) fn extract_and_branch_on_tag(
         &mut self,
         condition: Condition,
@@ -124,8 +146,8 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         temp: Gpr,
         target: Label,
     ) {
-        self.masm.shr64_imm(temp, value, value::TAG_SHIFT);
-        self.masm.branch32_imm(condition, temp, i32::from(tag), target);
+        self.extract_tag(temp, value);
+        self.branch_on_extracted_tag(condition, temp, tag, target);
     }
 
     /// Branches to `target` if `value` is undefined or null for the condition `Equal`, or unless it is for `NotEqual`.

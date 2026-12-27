@@ -876,6 +876,10 @@ impl PortableMacroAssembler for MacroAssembler<'_> {
         self.shift_imm(ShiftOp::Sar, W32, dst, src, amount);
     }
 
+    fn sar64_imm(&mut self, dst: Gpr, src: Gpr, amount: u8) {
+        self.shift_imm(ShiftOp::Sar, W64, dst, src, amount);
+    }
+
     // NB: Overflow branches do not macro-fuse with the arithmetic before them, so they keep only themselves within
     //     a branch window (see `BranchGroups::branch_group()`).
     fn branch_add32_overflow(&mut self, dst: Gpr, lhs: Gpr, rhs: Gpr, overflow: Label) {

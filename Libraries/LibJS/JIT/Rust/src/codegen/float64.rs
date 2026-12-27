@@ -56,13 +56,10 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
     /// otherwise.
     pub(in crate::codegen) fn emit_double_test(&mut self, value: Gpr, yes: Label) {
         let scratch = self.pinned.scratch;
-        self.masm.shr64_imm(scratch, value, value::TAG_SHIFT);
+        self.extract_tag(scratch, value);
         // NB: Canonical NaN has the tag bits other values have set.
-        self.masm
-            .branch32_imm(Condition::Equal, scratch, i32::from(value::BASE_TAG), yes);
-        self.masm.and32_imm(scratch, scratch, u32::from(value::BASE_TAG));
-        self.masm
-            .branch32_imm(Condition::NotEqual, scratch, i32::from(value::BASE_TAG), yes);
+        self.branch_on_extracted_tag(Condition::Equal, scratch, value::BASE_TAG, yes);
+        self.branch_on_base_tag_bits(Condition::NotEqual, scratch, yes);
     }
 
     /// `BoxFloat64`: the tagged number of a double.

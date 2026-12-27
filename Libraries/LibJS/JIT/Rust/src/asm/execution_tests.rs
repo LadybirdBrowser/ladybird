@@ -190,7 +190,7 @@ const IMMEDIATES: [i64; 13] = [
 fn integer_operations_with_immediates() {
     type Emit = fn(&mut MacroAssembler, Gpr, Gpr, i64);
     type Reference = fn(u64, i64) -> u64;
-    let operations: [(&str, Emit, Reference); 22] = [
+    let operations: [(&str, Emit, Reference); 23] = [
         (
             "add32_imm",
             |m, d, l, i| m.add32_imm(d, l, i as i32),
@@ -266,6 +266,11 @@ fn integer_operations_with_immediates() {
             "sar32_imm",
             |m, d, l, i| m.sar32_imm(d, l, i as u8),
             |a, i| u64::from(((low32(a) as i32) >> (i & 31)) as u32),
+        ),
+        (
+            "sar64_imm",
+            |m, d, l, i| m.sar64_imm(d, l, i as u8),
+            |a, i| (a.cast_signed() >> (i & 63)).cast_unsigned(),
         ),
         (
             "move_imm32",

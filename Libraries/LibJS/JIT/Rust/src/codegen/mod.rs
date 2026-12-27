@@ -2240,8 +2240,7 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
                     scratch,
                     object,
                 );
-                self.masm
-                    .branch32_imm(Condition::NotEqual, scratch, i32::from(value::NULL_TAG), exit);
+                self.branch_on_extracted_tag(Condition::NotEqual, scratch, value::NULL_TAG, exit);
                 self.masm.bind(object);
             }
             Op::CheckShape { shapes } => self.emit_check_shape(node_id, shapes),
