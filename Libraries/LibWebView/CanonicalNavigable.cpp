@@ -212,7 +212,6 @@ static Web::HTML::PreparedNavigationDescriptor prepare_navigation_to_retry(URL::
         .source_snapshot_params = request.source_snapshot_params,
         .initiator_origin_snapshot = request.initiator_origin,
         .initiator_base_url_snapshot = request.initiator_base_url.value_or(URL::about_blank()),
-        .source_page_id = {},
     });
 }
 
@@ -273,7 +272,6 @@ Web::HTML::PreparedNavigationDescriptor CanonicalNavigable::prepare_navigation(U
         .source_snapshot_params = move(source_snapshot_params),
         .initiator_origin_snapshot = move(initiator_origin_snapshot),
         .initiator_base_url_snapshot = move(initiator_base_url_snapshot),
-        .source_page_id = {},
     };
 }
 
@@ -456,9 +454,7 @@ void CanonicalNavigable::begin_navigation(Web::HTML::PreparedNavigationDescripto
 
 void CanonicalNavigable::admit_navigation(URL::URL url, Utf16String navigation_id, Web::HTML::NavigationStartRequest start_request, Optional<WebContentPage::SourceOfNavigation> source, WebContentPage& worker, StartedInBrowserUI started_in_browser_ui)
 {
-    auto retry = prepare_navigation_to_retry(url, start_request);
-    if (source.has_value())
-        retry.source_page_id = source->page_id;
+    NavigationToRetry retry { prepare_navigation_to_retry(url, start_request), source, started_in_browser_ui };
 
     // AD-HOC: Step 25 waits while a navigation being finalized is to activate a document in another page, so that it
     //         runs in the page hosting the navigable once that is settled.

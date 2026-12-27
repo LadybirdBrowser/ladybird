@@ -1095,23 +1095,8 @@ protected:
     void update_audibility();
     void update_capture(CaptureDevice);
 
-    // Whether the address bar shows the URL of a navigation while it's pending, over a page that can still draw.
-    enum class ShowPendingURL : u8 {
-        No,
-        Yes,
-    };
-
-    // A navigation to make again on reload: one the user stopped before its document was activated, or one a crash cut
-    // short. It's made again from the source it was first made from, when it has one (a javascript: URL has none).
-    struct NavigationToRetry {
-        URL::URL url;
-        Optional<Web::HTML::PreparedNavigationDescriptor> navigation;
-        // Whether the user started the navigation to retry in the browser's UI, which the retry is then too.
-        StartedInBrowserUI started_in_browser_ui { StartedInBrowserUI::No };
-        ShowPendingURL show_pending_url { ShowPendingURL::No };
-    };
     void load(Web::HTML::PreparedNavigationDescriptor, Optional<WebContentPage::SourceOfNavigation>, StartedInBrowserUI, ShowPendingURL);
-    Optional<NavigationToRetry> navigation_to_retry_for_ongoing_navigation() const;
+    Optional<NavigationToRetry> navigation_to_retry_for(CanonicalNavigation const&) const;
     void retry_navigation(NavigationToRetry, Web::Bindings::NavigationHistoryBehavior);
 
     struct CrashState;

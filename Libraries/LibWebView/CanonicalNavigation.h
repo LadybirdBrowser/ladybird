@@ -33,6 +33,21 @@ inline Web::HTML::HistoryHandlingBehavior to_history_handling_behavior(Web::Bind
     return history_handling == Web::Bindings::NavigationHistoryBehavior::Push ? Web::HTML::HistoryHandlingBehavior::Push : Web::HTML::HistoryHandlingBehavior::Replace;
 }
 
+// Whether the address bar shows the URL of a navigation while it's pending, over a page that can still draw.
+enum class ShowPendingURL : u8 {
+    No,
+    Yes,
+};
+
+// A navigation to make again on reload: one the user stopped before its document was activated, or one a crash cut short.
+struct NavigationToRetry {
+    Web::HTML::PreparedNavigationDescriptor descriptor;
+    // The source it was first made from, whose document can be gone by the time it is made again.
+    Optional<WebContentPage::SourceOfNavigation> source {};
+    StartedInBrowserUI started_in_browser_ui { StartedInBrowserUI::No };
+    ShowPendingURL show_pending_url { ShowPendingURL::No };
+};
+
 // https://html.spec.whatwg.org/multipage/browsing-the-web.html#navigate
 // One navigation, from its admission until its document is activated or it ends without one.
 class CanonicalNavigation final : public RefCounted<CanonicalNavigation> {
@@ -78,7 +93,7 @@ public:
     struct Start {
         URL::URL url;
         Utf16String navigation_id;
-        Optional<Web::HTML::PreparedNavigationDescriptor> retry {};
+        Optional<NavigationToRetry> retry {};
         u64 sequence_number { 0 };
         State state;
         RefPtr<WebContentPage> page {};
@@ -92,9 +107,8 @@ public:
 
     URL::URL url;
     Utf16String navigation_id;
-    // The navigation to make again if the user stops this one and reloads, or a crash cuts it short. Kept from the start
-    // request, which population uses up. A javascript: URL has none.
-    Optional<Web::HTML::PreparedNavigationDescriptor> retry {};
+    // Kept from the start request, which population uses up. A javascript: URL has none.
+    Optional<NavigationToRetry> retry {};
     u64 sequence_number { 0 };
     State state;
     // The page running the navigation's steps.

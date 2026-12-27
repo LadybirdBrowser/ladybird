@@ -268,7 +268,12 @@ audio { width: 800px }
     EXPECT_EQ(view->new_tab_count(), 1u);
 }
 
-TEST_CASE(a_stopped_link_in_a_new_tab_reloads_from_its_opener)
+enum class OpenerNavigatesAway : u8 {
+    No,
+    Yes,
+};
+
+static void reload_a_stopped_link_in_a_new_tab(OpenerNavigatesAway opener_navigates_away)
 {
     Test::HeadlessTestEnvironment environment { "TestStoppedNewTabLinkReloads"sv };
 
@@ -304,6 +309,11 @@ TEST_CASE(a_stopped_link_in_a_new_tab_reloads_from_its_opener)
     Vector<ByteString> titles;
     new_tab.on_title_change = [&](auto const& title) { titles.append(title.to_utf8().to_byte_string()); };
     new_tab.stop_loading();
+    if (opener_navigates_away == OpenerNavigatesAway::Yes) {
+        loads_finished = 0;
+        view->load_from_browser_ui(server.url("localhost"sv, "/elsewhere"sv));
+        Core::EventLoop::current().spin_until([&] { return loads_finished >= 1; });
+    }
     new_tab.reload();
     Core::EventLoop::current().spin_until([&] { return view->new_tab_loaded_urls().contains_slow(target_url); });
     VERIFY(target_requests == 2);
@@ -317,4 +327,14 @@ TEST_CASE(a_stopped_link_in_a_new_tab_reloads_from_its_opener)
         warnln("FAIL: expected title '{}', got [{}]", expected_title, ByteString::join(", "sv, titles));
         VERIFY_NOT_REACHED();
     }
+}
+
+TEST_CASE(a_stopped_link_in_a_new_tab_reloads_from_its_opener)
+{
+    reload_a_stopped_link_in_a_new_tab(OpenerNavigatesAway::No);
+}
+
+TEST_CASE(a_stopped_link_in_a_new_tab_reloads_from_its_opener_that_navigated_away)
+{
+    reload_a_stopped_link_in_a_new_tab(OpenerNavigatesAway::Yes);
 }
