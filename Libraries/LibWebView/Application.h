@@ -579,6 +579,10 @@ public:
 
     Optional<Core::TimeZoneWatcher&> time_zone_watcher();
 
+    // A page's process can't always find out the time zone of the system from inside its sandbox.
+    void send_system_time_zone_to(WebContentClient&);
+    void system_time_zone_did_change();
+
     // The GPU that hardware decoders must output to for the Compositor to display their frames, if there is one.
     struct CompositorGpuDevice {
         Optional<Gfx::GpuDeviceIdentity> identity;
@@ -1011,6 +1015,18 @@ private:
     OwnPtr<CaptureAuthorizer> m_capture_authorizer;
     OwnPtr<DefaultBrowser> m_default_browser;
     OwnPtr<Core::TimeZoneWatcher> m_time_zone_watcher;
+    Optional<Utf16String> m_system_time_zone;
+
+    struct TimeZoneFile {
+        ByteString path;
+        u64 device { 0 };
+        u64 inode { 0 };
+        i64 changed_at { 0 };
+
+        bool operator==(TimeZoneFile const&) const = default;
+    };
+    static Optional<TimeZoneFile> system_time_zone_file();
+    Optional<TimeZoneFile> m_system_time_zone_file;
 
     Core::EventLoop* m_event_loop { nullptr };
 #if defined(AK_OS_WINDOWS)

@@ -46,6 +46,7 @@
 #include <LibURL/InternalURLs.h>
 #include <LibURL/Parser.h>
 #include <LibURL/Site.h>
+#include <LibUnicode/TimeZone.h>
 #include <LibWebCommon/CSS/PropertyList.h>
 #include <LibWebCommon/Fetch/Infrastructure/HTTP/Statuses.h>
 #include <LibWebCommon/Loader/ContentBlocking.h>
@@ -2824,6 +2825,7 @@ ErrorOr<NonnullRefPtr<WebContentPage>> Application::open_page_for_new_tab(IsPriv
         web_content_client = TRY(create_web_content_client(session_for_new_view(IsPrivate::Yes), allocate_page_id()));
     } else if (m_spare_web_content_process) {
         web_content_client = m_spare_web_content_process.release_nonnull();
+        send_system_time_zone_to(*web_content_client);
         launch_spare_web_content_process();
     } else {
         launch_spare_web_content_process();
@@ -3159,12 +3161,7 @@ ErrorOr<void> Application::launch_services()
         } else {
             m_time_zone_watcher = time_zone_watcher.release_value();
 
-            m_time_zone_watcher->on_time_zone_changed = [] {
-                WebContentClient::for_each_client([&](WebView::WebContentClient& client) {
-                    client.async_system_time_zone_changed();
-                    return IterationDecision::Continue;
-                });
-            };
+            m_time_zone_watcher->on_time_zone_changed = [this] { system_time_zone_did_change(); };
         }
     }
 
@@ -4975,6 +4972,61 @@ void Application::refresh_tab_list()
     if (!m_devtools)
         return;
     m_devtools->refresh_tab_list();
+}
+
+Optional<Application::TimeZoneFile> Application::system_time_zone_file()
+{
+#if defined(AK_OS_WINDOWS)
+    return {};
+#else
+    if (Core::Environment::has("TZ"sv))
+        return {};
+    auto path = FileSystem::real_path("/etc/localtime"sv);
+    if (path.is_error())
+        return {};
+    auto status = Core::System::stat(path.value());
+    if (status.is_error())
+        return {};
+    return TimeZoneFile {
+        .path = path.release_value(),
+        .device = static_cast<u64>(status.value().st_dev),
+        .inode = static_cast<u64>(status.value().st_ino),
+        .changed_at = static_cast<i64>(status.value().st_ctime),
+    };
+#endif
+}
+
+void Application::send_system_time_zone_to(WebContentClient& client)
+{
+    // A process started with a time zone of its own keeps that one.
+    if (web_content_options().default_time_zone.has_value())
+        return;
+
+    // We aren't told of every change, so look again for each process. But if /etc/localtime is a copy, finding its name
+    // takes a search through every time zone file of the system, so don't repeat that for an unchanged file.
+    auto time_zone_file = system_time_zone_file();
+    if (!time_zone_file.has_value() || time_zone_file != m_system_time_zone_file)
+        system_time_zone_did_change();
+
+    client.async_set_system_time_zone(*m_system_time_zone);
+}
+
+void Application::system_time_zone_did_change()
+{
+    if (web_content_options().default_time_zone.has_value())
+        return;
+
+    m_system_time_zone_file = system_time_zone_file();
+    Unicode::clear_system_time_zone_cache();
+    auto time_zone = Unicode::current_time_zone();
+    if (m_system_time_zone == time_zone)
+        return;
+
+    m_system_time_zone = move(time_zone);
+    WebContentClient::for_each_client([&](WebContentClient& client) {
+        client.async_set_system_time_zone(*m_system_time_zone);
+        return IterationDecision::Continue;
+    });
 }
 
 Optional<Core::TimeZoneWatcher&> Application::time_zone_watcher()

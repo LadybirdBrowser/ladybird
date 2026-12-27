@@ -242,6 +242,7 @@ if (NOT WIN32)
         TestShadowTreeTooltipsAndLinks.cpp
         TestSharedWorkerHost.cpp
         TestSpareWebContentProcess.cpp
+        TestSystemTimeZone.cpp
         TestTabOpenFailure.cpp
         TestTitleElementChanges.cpp
         TestUserActivation.cpp
