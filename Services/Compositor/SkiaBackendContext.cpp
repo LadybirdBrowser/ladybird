@@ -11,6 +11,7 @@
 #include <AK/Time.h>
 #include <Compositor/PaintingSurface.h>
 #include <LibGfx/Bitmap.h>
+#include <LibGfx/Font/Font.h>
 #ifdef USE_DIRECTX
 #    include <LibGfx/Direct3DContext.h>
 #endif
@@ -258,6 +259,9 @@ static void return_free_heap_memory_to_system()
 
 void SkiaBackendContext::release_caches_that_drawing_fills_again()
 {
+    // NB: The data of a font goes away once neither its owners nor the caches of Skia hold on to its typeface.
+    Font::release_recent_fonts();
+
     auto& context = *sk_context();
     context.freeGpuResources();
     context.checkAsyncWorkCompletion();
