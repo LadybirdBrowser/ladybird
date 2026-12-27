@@ -18,7 +18,7 @@ use crate::css::declaration_block::DeclarationBlock;
 use crate::css::descriptor_block::{DescriptorData, FfiDescriptorBlock, serialize_descriptors};
 use crate::css::descriptor_metadata::{CUSTOM_DESCRIPTOR_ID, descriptor_longhands, descriptor_metadata};
 use crate::css::font_feature_values::FontFeatureValuesRuleKind;
-use crate::css::parser::descriptor_parser::parse_descriptor_text;
+use crate::css::parser::descriptor_parser::{parse_descriptor_for_set_property, parse_descriptor_text};
 use crate::css::parser::query_parser::{FfiQueryHandle, serialized_query_condition, supports_query_matches};
 use crate::css::parser::syntax::SyntaxNode;
 use crate::css::parser::syntax_parser::{
@@ -388,7 +388,7 @@ impl NativeRule {
 
         // 5. Let component value list be the result of parsing value for property property.
         // 6. If component value list is null, then return.
-        let Some(component_value_list) = parse_descriptor_text(at_rule, &name, &value.to_utf16()) else {
+        let Some(component_value_list) = parse_descriptor_for_set_property(at_rule, &name, &value.to_utf16()) else {
             return false;
         };
         prepare();
