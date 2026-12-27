@@ -4,6 +4,8 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+use super::super::Condition;
+use super::super::PortableMacroAssembler;
 use super::super::Width::W32;
 use super::super::Width::W64;
 use super::super::disassembler;
@@ -1021,5 +1023,42 @@ mod macro_assembler {
             M::CALLEE_SAVED_GPRS.iter().collect::<Vec<_>>(),
             (19..31).map(Gpr).collect::<Vec<_>>()
         );
+    }
+}
+
+#[test]
+fn jumps_passing_indices_are_calls_without_anything_between_them() {
+    // NB: The branches before the tables need veneers, which must not end up in a table.
+    const COUNT: usize = 600;
+    const NOPS_AFTER_BRANCHES: usize = 7000;
+    let (mut code, work) = (crate::asm::test_code(), crate::asm::test_work());
+    let mut masm = MacroAssembler::new(&mut code, &work);
+    let labels: Vec<_> = (0..COUNT).map(|_| masm.new_label()).collect();
+    for label in &labels {
+        masm.branch_test64(Condition::NonZero, X0, 1, *label);
+    }
+    for _ in 0..NOPS_AFTER_BRANCHES {
+        masm.patchable_nop();
+    }
+    masm.ret();
+    let target = masm.new_label();
+    let mut offsets = Vec::new();
+    masm.jumps_passing_indices(&labels, 0, target, &mut |masm, _| offsets.push(masm.offset()));
+    masm.bind(target);
+    masm.ret();
+    masm.finish().unwrap();
+
+    // The BLs of a table all go to the code after it.
+    let call_target = |offset: usize| {
+        let word = word_at(&code, offset);
+        assert_eq!(word >> 26, 0b10_0101, "a BL at {offset:#x}");
+        offset + 4 * (word & 0x3ff_ffff) as usize
+    };
+    for table in offsets.chunks(256) {
+        let end = table[0] + 4 * table.len();
+        for (position, offset) in table.iter().enumerate() {
+            assert_eq!(*offset, table[0] + 4 * position);
+            assert_eq!(call_target(*offset), end);
+        }
     }
 }

@@ -385,7 +385,7 @@ struct Codegen<'a, 'c, M: PortableMacroAssembler> {
     /// The nodes of the code's sites, by site index, with what they are.
     sites: ZoneVec<'a, (NodeId, SiteKind)>,
     /// Out of line stubs that store an exit index and jump to the exit stub.
-    exit_site_stubs: ZoneVec<'a, (Label, u32)>,
+    exit_site_stubs: ZoneVec<'a, (Label, NodeId, ExitKind)>,
     annotations: ZoneVec<'a, (u32, CodeAnnotation)>,
     /// The block being emitted.
     block: BlockId,
@@ -1482,27 +1482,64 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
             self.annotate(CodeAnnotation::Tail("slow paths that did not continue"));
         }
         let mut writes_leave_frames = false;
+        let mut plain_leaves = ZoneVec::new_in(self.work);
         for stub in leave_stubs {
             writes_leave_frames |= stub.leave_frame.is_some();
-            self.emit_leave_stub(stub)
-                .expect("outputs of slow paths have valid slots");
+            match stub.leave_frame {
+                Some(node) if self.only_writes_frame_state(&stub, node) => {
+                    plain_leaves.push((stub.label, node, SiteKind::Leave));
+                }
+                _ => self
+                    .emit_leave_stub(stub)
+                    .expect("outputs of slow paths have valid slots"),
+            }
         }
+        self.emit_site_table(&plain_leaves, self.leave_tail);
         if writes_leave_frames {
             self.emit_leave_tail();
         }
         if !self.exit_site_stubs.is_empty() {
             self.annotate(CodeAnnotation::Tail("exit sites"));
         }
-        for (label, index) in self.exit_site_stubs.take() {
-            let node = self.sites[index as usize].0;
-            self.annotate(CodeAnnotation::Exit { index, node });
-            self.masm.bind(label);
-            let exit_stub = self.exit_stub;
-            self.masm.jump_passing_index(index, exit_stub);
-        }
+        let mut exits = ZoneVec::new_in(self.work);
+        exits.extend(
+            self.exit_site_stubs
+                .take()
+                .into_iter()
+                .map(|(label, node, kind)| (label, node, SiteKind::Exit(kind))),
+        );
+        self.emit_site_table(&exits, self.exit_stub);
         if !self.sites.is_empty() {
             self.emit_exit_stub();
         }
+    }
+
+    /// Whether all that `stub` does is to write the frame state of `node`.
+    fn only_writes_frame_state(&mut self, stub: &LeaveStub<'a>, node: NodeId) -> bool {
+        // NB: The code of a leave in a handler starts with that of the handler (see `emit_catch_in_frame()`).
+        stub.input_outputs.is_empty()
+            && (!stub.leave_arguments.is_empty() || matches!(self.catch_entry_of(node), Ok(None)))
+    }
+
+    /// Emits the code of `leaves`, which adds their sites and goes to `target` with the index of the site.
+    fn emit_site_table(&mut self, leaves: &[(Label, NodeId, SiteKind)], target: Label) {
+        let first_index = u32::try_from(self.sites.len()).expect("site count fits in u32");
+        let mut labels = ZoneVec::with_capacity_in(leaves.len(), self.work);
+        for (label, node, kind) in leaves {
+            labels.push(*label);
+            self.sites.push((*node, *kind));
+        }
+        let annotations = &mut self.annotations;
+        self.masm
+            .jumps_passing_indices(&labels, first_index, target, &mut |masm, position| {
+                let offset = u32::try_from(masm.offset()).expect("code fits in 4 GiB");
+                let annotation = CodeAnnotation::Exit {
+                    index: first_index + position as u32,
+                    node: leaves[position].1,
+                };
+                annotations.push((offset, annotation));
+            });
+        self.emitting = None;
     }
 
     /// Registers an exit of `node` (with its frame state) and returns the
@@ -1513,10 +1550,8 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
         } else {
             self.graph.node(node).op.exit_kind().expect("the node can exit")
         };
-        let index = u32::try_from(self.sites.len()).expect("site count fits in u32");
-        self.sites.push((node, SiteKind::Exit(kind)));
         let label = self.masm.new_label();
-        self.exit_site_stubs.push((label, index));
+        self.exit_site_stubs.push((label, node, kind));
         label
     }
 

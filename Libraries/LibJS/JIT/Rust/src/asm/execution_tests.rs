@@ -1780,3 +1780,32 @@ fn atomic_accesses() {
     let function: Binary = unsafe { code.function() };
     assert_eq!(function(7, 0), 7);
 }
+
+#[test]
+fn jumps_pass_their_indices() {
+    const FIRST_INDEX: u32 = 1000;
+    // NB: Tables have up to 21 jumps, and the last ones here are too few for one.
+    for count in [1, 3, 4, 21, 22, 44, 60] {
+        let code = assemble(|masm| {
+            let labels: Vec<_> = (0..count).map(|_| masm.new_label()).collect();
+            for (index, label) in labels.iter().enumerate() {
+                masm.branch64_imm(Condition::Equal, RDI, index as i64, *label);
+            }
+            masm.unreachable();
+            let target = masm.new_label();
+            let mut bound = Vec::new();
+            masm.jumps_passing_indices(&labels, FIRST_INDEX, target, &mut |_, position| bound.push(position));
+            assert!(bound.iter().copied().eq(0..count));
+            masm.bind(target);
+            masm.store_passed_index(&StoreAddress::outside_heap(Address::new(RSI, 0)));
+            masm.ret();
+        });
+        // SAFETY: The code implements `Binary`, with a pointer to a `u32` as the second argument.
+        let function: Binary = unsafe { code.function() };
+        for index in 0..count {
+            let mut passed = 0u32;
+            function(index as u64, &raw mut passed as u64);
+            assert_eq!(passed, FIRST_INDEX + index as u32, "{index} of {count}");
+        }
+    }
+}

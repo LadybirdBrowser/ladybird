@@ -1121,6 +1121,46 @@ impl PortableMacroAssembler for MacroAssembler<'_> {
         self.jump(target);
     }
 
+    fn jumps_passing_indices(
+        &mut self,
+        labels: &[Label],
+        first_index: u32,
+        target: Label,
+        bound: &mut dyn FnMut(&mut Self, usize),
+    ) {
+        /// The longest table whose jumps all reach the code before it with 8-bit displacements.
+        const MAX_TABLE_LENGTH: usize = 21;
+        /// The code before a table takes more bytes than shorter tables save.
+        const MIN_TABLE_LENGTH: usize = 4;
+
+        let mut position = 0;
+        for table in labels.chunks(MAX_TABLE_LENGTH) {
+            let first = first_index + position as u32;
+            if table.len() < MIN_TABLE_LENGTH {
+                for (index, label) in (first..).zip(table) {
+                    self.bind(*label);
+                    bound(self, position);
+                    self.jump_passing_index(index, target);
+                    position += 1;
+                }
+                continue;
+            }
+            // OPTIMIZATION: Each label gets a move of its position in the table and a short jump back.
+            let find_index = self.new_label();
+            self.bind(find_index);
+            self.assembler.movzx8_rr(SCRATCH, SCRATCH);
+            self.add32_imm(SCRATCH, SCRATCH, first as i32);
+            self.assembler.jmp(target);
+            for (index, label) in (0..).zip(table) {
+                self.bind(*label);
+                bound(self, position);
+                self.assembler.mov8_ri(SCRATCH, index);
+                self.assembler.jmp(find_index);
+                position += 1;
+            }
+        }
+    }
+
     fn store_passed_index(&mut self, address: &StoreAddress) {
         self.store32(address, SCRATCH);
     }

@@ -449,7 +449,7 @@ impl<'a> Assembler<'a> {
 
     /// Makes room for `size` bytes, emitting a veneer pool first if a pending
     /// branch would otherwise go out of range.
-    fn reserve(&mut self, size: usize) {
+    pub(super) fn reserve(&mut self, size: usize) {
         if self.buffer.offset() + size >= self.next_veneer_check {
             self.check_veneers(size);
         }
