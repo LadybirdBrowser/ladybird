@@ -40,11 +40,11 @@ PRESERVED: ::after create contents on flow-root in list-item | distant sibling d
 PRESERVED: ::after create contents on flow-root in list-item | DOM parent
 PRESERVED: ::after create contents on flow-root in list-item | preceding sibling
 PRESERVED: ::after create contents on flow-root in list-item | preceding sibling descendant
-RECREATED: ::after create contents on flow-root in list-item | target
-RECREATED: ::after create contents on flow-root in list-item | target descendant
+PRESERVED: ::after create contents on flow-root in list-item | target
+PRESERVED: ::after create contents on flow-root in list-item | target descendant
 PRESERVED: ::after create contents on flow-root in list-item | following sibling
 PRESERVED: ::after create contents on flow-root in list-item | following sibling descendant
-STATS: ::after create contents on flow-root in list-item | rebuilt [ListItemBox<SECTION>#DOM-parent]
+STATS: ::after create contents on flow-root in list-item | rebuilt [InlineNode(anonymous)]
 PASS: ::after create contents on flow-root in list-item | incremental tree matches full rebuild
 PRESERVED: ::before remove table on run-in in table-footer-group | fixture ancestor
 PRESERVED: ::before remove table on run-in in table-footer-group | distant sibling
@@ -124,11 +124,11 @@ PRESERVED: ::before create flex on math in table-caption | distant sibling desce
 PRESERVED: ::before create flex on math in table-caption | DOM parent
 PRESERVED: ::before create flex on math in table-caption | preceding sibling
 PRESERVED: ::before create flex on math in table-caption | preceding sibling descendant
-RECREATED: ::before create flex on math in table-caption | target
-RECREATED: ::before create flex on math in table-caption | target descendant
+PRESERVED: ::before create flex on math in table-caption | target
+PRESERVED: ::before create flex on math in table-caption | target descendant
 PRESERVED: ::before create flex on math in table-caption | following sibling
 PRESERVED: ::before create flex on math in table-caption | following sibling descendant
-STATS: ::before create flex on math in table-caption | rebuilt [BlockContainer<SECTION>#DOM-parent]
+STATS: ::before create flex on math in table-caption | rebuilt [Box(anonymous)]
 PASS: ::before create flex on math in table-caption | incremental tree matches full rebuild
 PRESERVED: ::after change display table-row on -webkit-box in block | fixture ancestor
 PRESERVED: ::after change display table-row on -webkit-box in block | distant sibling

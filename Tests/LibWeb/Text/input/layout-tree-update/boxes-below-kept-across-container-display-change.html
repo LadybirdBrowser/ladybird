@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script src="../work-test.js"></script>
+<style>
+    #outer { width: 300px; }
+    .gen::before { content: "before"; }
+    .gen::after { content: "after"; display: block; }
+    .first-letter::first-letter { font-size: 2em; }
+    .counted { counter-reset: c; }
+    .i { counter-increment: c; }
+    .s::before { content: counter(c) " "; }
+    .float { float: left; width: 20px; height: 20px; }
+    .abs { position: absolute; width: 10px; height: 10px; }
+    .contents { display: contents; }
+</style>
+<div id="fixture"></div>
+<script>
+    const displays = ["block", "flow-root", "flex", "grid", "inline-block", "inline-flex", "inline-grid"];
+    const contents = {
+        blocks: `<div><p id="deep">one <b>two</b></p></div><div style="margin: 20px">three</div>`,
+        "text and inline elements": `text <b id="deep">bold</b> <span>span</span>`,
+        "text between blocks": `text<div id="deep">block</div>more <i>text</i><div>block</div>`,
+        "floats and absolutely positioned boxes": `<div class="float"></div><div id="deep">block <span class="abs"></span></div><div class="abs"></div>text`,
+        "display: contents": `<div class="contents">text<div id="deep">block</div></div><div>block</div>`,
+        "z-index of children": `<div id="deep" style="z-index: 1">one</div><div style="z-index: -1">two</div>`,
+        "a table, a list and a nested container": `<table><tr><td id="deep">cell</td></tr></table><ul><li>item</li></ul><div style="display: flex"><div>a</div>b</div>`,
+        "counters": `<div class="i s">a</div><div class="i"><span id="deep" class="s">b</span></div>`,
+    };
+
+    const geometry = () =>
+        [...document.querySelectorAll("#outer, #outer *")]
+            .map(element => {
+                const { x, y, width, height } = element.getBoundingClientRect();
+                return `${element.localName} ${x},${y} ${width}x${height}`;
+            })
+            .join("\n");
+
+    test(() => {
+        internals.verifyReusedLayouts();
+        const fixture = document.getElementById("fixture");
+        for (const [name, markup] of Object.entries(contents)) {
+            for (const className of ["", "gen", "first-letter", "counted"]) {
+                const mismatches = [];
+                for (const from of displays) {
+                    for (const to of displays) {
+                        if (from === to) continue;
+                        fixture.innerHTML = `<div id="outer">before<div id="target" class="${className}" style="display: ${from}">${markup}</div><div>after</div></div>`;
+                        geometry();
+                        document.getElementById("target").style.display = to;
+                        const incremental = geometry();
+                        const comparison = internals.compareLayoutTreeWithFullRebuild();
+                        internals.requestFullLayoutTreeUpdate();
+                        if (!comparison.matches) mismatches.push(`${from} to ${to}: tree`);
+                        if (incremental !== geometry()) mismatches.push(`${from} to ${to}: geometry`);
+                    }
+                }
+                println(`${name}${className && `, ${className}`}: ${mismatches.length ? mismatches.join("; ") : "matches a full rebuild"}`);
+            }
+        }
+
+        fixture.innerHTML = `<div id="outer"><div id="target" style="display: grid">${contents.blocks}</div></div>`;
+        // NB: Only elements with an ID are tracked.
+        document.querySelectorAll("#target > div").forEach((child, index) => (child.id = `child-${index}`));
+        const nodes = [...document.querySelectorAll("#target, #target > div, #deep")];
+        for (const [from, to] of [["grid", "block"], ["block", "flex"], ["flex", "inline-flex"]]) {
+            const work = layoutTreeBuildWork(() => (target.style.display = to), { tracked: nodes });
+            println(`${from} to ${to}: ${work.transitions().join(", ")}`);
+        }
+        fixture.remove();
+    });
+</script>

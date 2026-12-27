@@ -268,11 +268,11 @@ PRESERVED: ::after remove inline on inline grid in contents | distant sibling de
 ABSENT: ::after remove inline on inline grid in contents | DOM parent
 PRESERVED: ::after remove inline on inline grid in contents | preceding sibling
 PRESERVED: ::after remove inline on inline grid in contents | preceding sibling descendant
-RECREATED: ::after remove inline on inline grid in contents | target
-RECREATED: ::after remove inline on inline grid in contents | target descendant
+PRESERVED: ::after remove inline on inline grid in contents | target
+PRESERVED: ::after remove inline on inline grid in contents | target descendant
 PRESERVED: ::after remove inline on inline grid in contents | following sibling
 PRESERVED: ::after remove inline on inline grid in contents | following sibling descendant
-STATS: ::after remove inline on inline grid in contents | rebuilt [BlockContainer<DIV>#fixture]
+STATS: ::after remove inline on inline grid in contents | rebuilt []
 PASS: ::after remove inline on inline grid in contents | incremental tree matches full rebuild
 PRESERVED: ::before change display math on inline table in inline-table | fixture ancestor
 PRESERVED: ::before change display math on inline table in inline-table | distant sibling

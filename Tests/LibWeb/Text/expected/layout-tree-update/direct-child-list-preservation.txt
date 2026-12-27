@@ -330,7 +330,7 @@ PASS: rebuild nested child lists | rebuilt [BlockContainer(anonymous), BlockCont
 PASS: rebuild nested child lists | incremental tree matches full rebuild
 PASS: rebuild child list while a kept child is restyled | parent PRESERVED
 PASS: rebuild child list while a kept child is restyled | after PRESERVED
-PASS: rebuild child list while a kept child is restyled | rebuilt [BlockContainer<DIV>#tracked-parent.parent]
+PASS: rebuild child list while a kept child is restyled | rebuilt [BlockContainer(anonymous)]
 PASS: rebuild child list while a kept child is restyled | incremental tree matches full rebuild
 PASS: append floated block child after anonymous inline run | parent PRESERVED
 PASS: append floated block child after anonymous inline run | before PRESERVED

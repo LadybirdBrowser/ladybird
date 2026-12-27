@@ -220,8 +220,8 @@ PRESERVED: ::before remove block flow-root on inline flow in table-header-group 
 PRESERVED: ::before remove block flow-root on inline flow in table-header-group | DOM parent
 PRESERVED: ::before remove block flow-root on inline flow in table-header-group | preceding sibling
 PRESERVED: ::before remove block flow-root on inline flow in table-header-group | preceding sibling descendant
-RECREATED: ::before remove block flow-root on inline flow in table-header-group | target
-RECREATED: ::before remove block flow-root on inline flow in table-header-group | target descendant
+PRESERVED: ::before remove block flow-root on inline flow in table-header-group | target
+PRESERVED: ::before remove block flow-root on inline flow in table-header-group | target descendant
 PRESERVED: ::before remove block flow-root on inline flow in table-header-group | following sibling
 PRESERVED: ::before remove block flow-root on inline flow in table-header-group | following sibling descendant
 STATS: ::before remove block flow-root on inline flow in table-header-group | rebuilt [Box<SECTION>#DOM-parent]

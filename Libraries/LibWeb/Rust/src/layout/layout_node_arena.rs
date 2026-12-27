@@ -1340,6 +1340,22 @@ enum ArenaStylePin {
     PinnedAfterHost,
 }
 
+/// How a box lays out its children, as far as the boxes a build makes for them depend on it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct LayoutOfChildren {
+    pub(crate) display: crate::css::display::FfiDisplay,
+    pub(crate) in_columns: bool,
+}
+
+impl LayoutOfChildren {
+    pub(crate) fn of_style(data: &NodeData, style: ComputedValuesView<'_>) -> Self {
+        Self {
+            display: style.display(),
+            in_columns: super::node_facts::node_lays_out_in_columns(data, style),
+        }
+    }
+}
+
 /// Which style record of a row the host pinned for its readers of the row.
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
 enum HostStylePin {
@@ -1466,6 +1482,9 @@ pub(crate) struct LayoutNodeArena {
     style_records_pinned_by_host: ForkVec<HostStylePin>,
     earlier_style_records_pinned_by_host: CowMap<u32, u64>,
     derived_styles_shown_before_host_installs: CowMap<NodeSlotId, DerivedStyleRecord>,
+    /// How the boxes that took a style laying out their children another way laid them out when a build last planned
+    /// them, until one plans them again.
+    layouts_children_were_built_for: CowMap<NodeSlotId, LayoutOfChildren>,
     /// The StyleNodeID of the element or text node each row is bound to, or of the element it is
     /// generated for. Rows carrying one identity are chained through `next_rows_with_same_style_node`
     /// from `first_rows_by_style_node`, so retiring an identity reaches every row that carries it,
@@ -1757,6 +1776,7 @@ impl LayoutNodeArena {
             style_records_pinned_by_host: ForkVec::default(),
             earlier_style_records_pinned_by_host: CowMap::default(),
             derived_styles_shown_before_host_installs: Default::default(),
+            layouts_children_were_built_for: Default::default(),
             style_nodes: ForkVec::default(),
             next_rows_with_same_style_node: ForkVec::default(),
             first_rows_by_style_node: RowsByStyleNode::default(),
@@ -2364,6 +2384,7 @@ impl LayoutNodeArena {
 
         self.free_paintable_row(id);
         self.inline_boxes_lifted_out_of.remove(&id);
+        self.take_layout_children_were_built_for(id);
         if !self.rows_positioned_against_implicit_anchor.is_empty() {
             self.rows_positioned_against_implicit_anchor.remove(&id);
         }
@@ -3180,6 +3201,19 @@ impl LayoutNodeArena {
         let mut shape = self.write_shape(id);
         let previous_payloads = shape.style.get();
         shape.install_style_record(payloads);
+        if groups == StyleGroupChange::Possible
+            && let (Some(previous), Some(new)) = (previous_payloads, payloads)
+        {
+            // SAFETY: The previous style record stays pinned until we replace it below, and the new one is live.
+            let (previous, new) = unsafe { (previous.view(), new.view()) };
+            let data = self.data(id);
+            let built_for = LayoutOfChildren::of_style(data, previous);
+            if built_for != LayoutOfChildren::of_style(data, new)
+                && !self.layouts_children_were_built_for.contains_key(&id)
+            {
+                self.layouts_children_were_built_for.insert(id, built_for);
+            }
+        }
         self.note_row_style(id);
         self.set_node_flag(id, NodeFlag::FollowsPrincipalStyle, false);
         if groups == StyleGroupChange::Possible {
@@ -3911,6 +3945,29 @@ impl LayoutNodeArena {
     /// the host installed since replaced.
     pub(crate) fn node_style_record_is_stamped(&self, id: NodeSlotId) -> bool {
         self.style_record_pins[id.slot_index() as usize] == ArenaStylePin::Published
+    }
+
+    /// How the box `id` laid out its children when a build last planned them, which the style it shows does not say where
+    /// the box took another since.
+    pub(crate) fn layout_children_were_built_for(&self, id: NodeSlotId) -> Option<LayoutOfChildren> {
+        self.layouts_children_were_built_for.get(&id).copied().or_else(|| {
+            self.style_view(id)
+                .map(|style| LayoutOfChildren::of_style(self.data(id), style))
+        })
+    }
+
+    fn take_layout_children_were_built_for(&mut self, id: NodeSlotId) {
+        if !self.layouts_children_were_built_for.is_empty() {
+            self.layouts_children_were_built_for.remove(&id);
+        }
+    }
+
+    /// Whether the row shows a style the arena derived for it, or an animation sample, rather than one its node published.
+    pub(crate) fn node_shows_style_of_arena(&self, id: NodeSlotId) -> bool {
+        matches!(
+            self.style_record_pins[id.slot_index() as usize],
+            ArenaStylePin::Derived | ArenaStylePin::Sampled
+        )
     }
 
     /// Pins the style record of a row that is leaving the layout tree for the host's readers, which

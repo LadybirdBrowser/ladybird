@@ -232,11 +232,11 @@ PRESERVED: ::after create contents on block flow-root in inline flex | distant s
 PRESERVED: ::after create contents on block flow-root in inline flex | DOM parent
 PRESERVED: ::after create contents on block flow-root in inline flex | preceding sibling
 PRESERVED: ::after create contents on block flow-root in inline flex | preceding sibling descendant
-RECREATED: ::after create contents on block flow-root in inline flex | target
-RECREATED: ::after create contents on block flow-root in inline flex | target descendant
+PRESERVED: ::after create contents on block flow-root in inline flex | target
+PRESERVED: ::after create contents on block flow-root in inline flex | target descendant
 PRESERVED: ::after create contents on block flow-root in inline flex | following sibling
 PRESERVED: ::after create contents on block flow-root in inline flex | following sibling descendant
-STATS: ::after create contents on block flow-root in inline flex | rebuilt [Box<SECTION>#DOM-parent]
+STATS: ::after create contents on block flow-root in inline flex | rebuilt [InlineNode(anonymous)]
 PASS: ::after create contents on block flow-root in inline flex | incremental tree matches full rebuild
 PRESERVED: ::before remove table on block flex in list-item | fixture ancestor
 PRESERVED: ::before remove table on block flex in list-item | distant sibling

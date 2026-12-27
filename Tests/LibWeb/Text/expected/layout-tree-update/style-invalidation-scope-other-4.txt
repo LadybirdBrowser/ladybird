@@ -4,11 +4,11 @@ PRESERVED: content-visibility visible -> auto on inline in block flow | distant 
 PRESERVED: content-visibility visible -> auto on inline in block flow | DOM parent
 PRESERVED: content-visibility visible -> auto on inline in block flow | preceding sibling
 PRESERVED: content-visibility visible -> auto on inline in block flow | preceding sibling descendant
-RECREATED: content-visibility visible -> auto on inline in block flow | target
-RECREATED: content-visibility visible -> auto on inline in block flow | target descendant
+PRESERVED: content-visibility visible -> auto on inline in block flow | target
+PRESERVED: content-visibility visible -> auto on inline in block flow | target descendant
 PRESERVED: content-visibility visible -> auto on inline in block flow | following sibling
 PRESERVED: content-visibility visible -> auto on inline in block flow | following sibling descendant
-STATS: content-visibility visible -> auto on inline in block flow | rebuilt [BlockContainer<SECTION>#DOM-parent]
+STATS: content-visibility visible -> auto on inline in block flow | rebuilt []
 PASS: content-visibility visible -> auto on inline in block flow | incremental tree matches full rebuild
 PRESERVED: content-visibility auto -> hidden on table in block flow | fixture ancestor
 PRESERVED: content-visibility auto -> hidden on table in block flow | distant sibling
@@ -28,7 +28,7 @@ PRESERVED: content-visibility hidden -> auto on table-column-group in table-capt
 PRESERVED: content-visibility hidden -> auto on table-column-group in table-caption | DOM parent
 PRESERVED: content-visibility hidden -> auto on table-column-group in table-caption | preceding sibling
 PRESERVED: content-visibility hidden -> auto on table-column-group in table-caption | preceding sibling descendant
-RECREATED: content-visibility hidden -> auto on table-column-group in table-caption | target
+PRESERVED: content-visibility hidden -> auto on table-column-group in table-caption | target
 ABSENT: content-visibility hidden -> auto on table-column-group in table-caption | target descendant
 PRESERVED: content-visibility hidden -> auto on table-column-group in table-caption | following sibling
 PRESERVED: content-visibility hidden -> auto on table-column-group in table-caption | following sibling descendant
@@ -232,11 +232,11 @@ PRESERVED: text-transform none -> capitalize on inline in inline flow list-item 
 PRESERVED: text-transform none -> capitalize on inline in inline flow list-item | DOM parent
 PRESERVED: text-transform none -> capitalize on inline in inline flow list-item | preceding sibling
 PRESERVED: text-transform none -> capitalize on inline in inline flow list-item | preceding sibling descendant
-RECREATED: text-transform none -> capitalize on inline in inline flow list-item | target
-RECREATED: text-transform none -> capitalize on inline in inline flow list-item | target descendant
+PRESERVED: text-transform none -> capitalize on inline in inline flow list-item | target
+PRESERVED: text-transform none -> capitalize on inline in inline flow list-item | target descendant
 PRESERVED: text-transform none -> capitalize on inline in inline flow list-item | following sibling
 PRESERVED: text-transform none -> capitalize on inline in inline flow list-item | following sibling descendant
-STATS: text-transform none -> capitalize on inline in inline flow list-item | rebuilt [ListItemBox<SECTION>#DOM-parent]
+STATS: text-transform none -> capitalize on inline in inline flow list-item | rebuilt []
 PASS: text-transform none -> capitalize on inline in inline flow list-item | incremental tree matches full rebuild
 PRESERVED: text-transform uppercase -> lowercase on table in block flow list-item | fixture ancestor
 PRESERVED: text-transform uppercase -> lowercase on table in block flow list-item | distant sibling
@@ -256,7 +256,7 @@ PRESERVED: text-transform lowercase -> uppercase on table-column-group in block 
 PRESERVED: text-transform lowercase -> uppercase on table-column-group in block flow list-item | DOM parent
 PRESERVED: text-transform lowercase -> uppercase on table-column-group in block flow list-item | preceding sibling
 PRESERVED: text-transform lowercase -> uppercase on table-column-group in block flow list-item | preceding sibling descendant
-RECREATED: text-transform lowercase -> uppercase on table-column-group in block flow list-item | target
+PRESERVED: text-transform lowercase -> uppercase on table-column-group in block flow list-item | target
 ABSENT: text-transform lowercase -> uppercase on table-column-group in block flow list-item | target descendant
 PRESERVED: text-transform lowercase -> uppercase on table-column-group in block flow list-item | following sibling
 PRESERVED: text-transform lowercase -> uppercase on table-column-group in block flow list-item | following sibling descendant
@@ -268,8 +268,8 @@ PRESERVED: text-transform capitalize -> none on inline grid in inline table | di
 PRESERVED: text-transform capitalize -> none on inline grid in inline table | DOM parent
 PRESERVED: text-transform capitalize -> none on inline grid in inline table | preceding sibling
 PRESERVED: text-transform capitalize -> none on inline grid in inline table | preceding sibling descendant
-RECREATED: text-transform capitalize -> none on inline grid in inline table | target
-RECREATED: text-transform capitalize -> none on inline grid in inline table | target descendant
+PRESERVED: text-transform capitalize -> none on inline grid in inline table | target
+PRESERVED: text-transform capitalize -> none on inline grid in inline table | target descendant
 PRESERVED: text-transform capitalize -> none on inline grid in inline table | following sibling
 PRESERVED: text-transform capitalize -> none on inline grid in inline table | following sibling descendant
 STATS: text-transform capitalize -> none on inline grid in inline table | rebuilt [Box<SECTION>#DOM-parent]
@@ -280,11 +280,11 @@ PRESERVED: content normal -> none on inline-block in block | distant sibling des
 PRESERVED: content normal -> none on inline-block in block | DOM parent
 PRESERVED: content normal -> none on inline-block in block | preceding sibling
 PRESERVED: content normal -> none on inline-block in block | preceding sibling descendant
-RECREATED: content normal -> none on inline-block in block | target
-RECREATED: content normal -> none on inline-block in block | target descendant
+PRESERVED: content normal -> none on inline-block in block | target
+PRESERVED: content normal -> none on inline-block in block | target descendant
 PRESERVED: content normal -> none on inline-block in block | following sibling
 PRESERVED: content normal -> none on inline-block in block | following sibling descendant
-STATS: content normal -> none on inline-block in block | rebuilt [BlockContainer<SECTION>#DOM-parent]
+STATS: content normal -> none on inline-block in block | rebuilt []
 PASS: content normal -> none on inline-block in block | incremental tree matches full rebuild
 PRESERVED: content normal -> open-quote "replacement" close-quote on math in contents | fixture ancestor
 PRESERVED: content normal -> open-quote "replacement" close-quote on math in contents | distant sibling
@@ -292,11 +292,11 @@ PRESERVED: content normal -> open-quote "replacement" close-quote on math in con
 ABSENT: content normal -> open-quote "replacement" close-quote on math in contents | DOM parent
 PRESERVED: content normal -> open-quote "replacement" close-quote on math in contents | preceding sibling
 PRESERVED: content normal -> open-quote "replacement" close-quote on math in contents | preceding sibling descendant
-RECREATED: content normal -> open-quote "replacement" close-quote on math in contents | target
-RECREATED: content normal -> open-quote "replacement" close-quote on math in contents | target descendant
+PRESERVED: content normal -> open-quote "replacement" close-quote on math in contents | target
+PRESERVED: content normal -> open-quote "replacement" close-quote on math in contents | target descendant
 PRESERVED: content normal -> open-quote "replacement" close-quote on math in contents | following sibling
 PRESERVED: content normal -> open-quote "replacement" close-quote on math in contents | following sibling descendant
-STATS: content normal -> open-quote "replacement" close-quote on math in contents | rebuilt [BlockContainer<DIV>#fixture]
+STATS: content normal -> open-quote "replacement" close-quote on math in contents | rebuilt []
 PASS: content normal -> open-quote "replacement" close-quote on math in contents | incremental tree matches full rebuild
 PRESERVED: content none -> open-quote "replacement" close-quote on table-caption in contents | fixture ancestor
 PRESERVED: content none -> open-quote "replacement" close-quote on table-caption in contents | distant sibling
@@ -304,8 +304,8 @@ PRESERVED: content none -> open-quote "replacement" close-quote on table-caption
 ABSENT: content none -> open-quote "replacement" close-quote on table-caption in contents | DOM parent
 PRESERVED: content none -> open-quote "replacement" close-quote on table-caption in contents | preceding sibling
 PRESERVED: content none -> open-quote "replacement" close-quote on table-caption in contents | preceding sibling descendant
-RECREATED: content none -> open-quote "replacement" close-quote on table-caption in contents | target
-RECREATED: content none -> open-quote "replacement" close-quote on table-caption in contents | target descendant
+PRESERVED: content none -> open-quote "replacement" close-quote on table-caption in contents | target
+PRESERVED: content none -> open-quote "replacement" close-quote on table-caption in contents | target descendant
 PRESERVED: content none -> open-quote "replacement" close-quote on table-caption in contents | following sibling
 PRESERVED: content none -> open-quote "replacement" close-quote on table-caption in contents | following sibling descendant
 STATS: content none -> open-quote "replacement" close-quote on table-caption in contents | rebuilt [BlockContainer<DIV>#fixture]
@@ -328,10 +328,10 @@ PRESERVED: content open-quote "replacement" close-quote -> none on list-item in 
 PRESERVED: content open-quote "replacement" close-quote -> none on list-item in flow-root | DOM parent
 PRESERVED: content open-quote "replacement" close-quote -> none on list-item in flow-root | preceding sibling
 PRESERVED: content open-quote "replacement" close-quote -> none on list-item in flow-root | preceding sibling descendant
-RECREATED: content open-quote "replacement" close-quote -> none on list-item in flow-root | target
-RECREATED: content open-quote "replacement" close-quote -> none on list-item in flow-root | target descendant
+PRESERVED: content open-quote "replacement" close-quote -> none on list-item in flow-root | target
+PRESERVED: content open-quote "replacement" close-quote -> none on list-item in flow-root | target descendant
 PRESERVED: content open-quote "replacement" close-quote -> none on list-item in flow-root | following sibling
 PRESERVED: content open-quote "replacement" close-quote -> none on list-item in flow-root | following sibling descendant
-STATS: content open-quote "replacement" close-quote -> none on list-item in flow-root | rebuilt [BlockContainer<SECTION>#DOM-parent]
+STATS: content open-quote "replacement" close-quote -> none on list-item in flow-root | rebuilt [ListItemBox<DIV>#target]
 PASS: content open-quote "replacement" close-quote -> none on list-item in flow-root | incremental tree matches full rebuild
 28 cases; 28 matched; 0 mismatched

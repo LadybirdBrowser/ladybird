@@ -184,7 +184,7 @@ PRESERVED: ::after remove inline flow list-item on table-column-group in table-c
 PRESERVED: ::after remove inline flow list-item on table-column-group in table-caption | DOM parent
 PRESERVED: ::after remove inline flow list-item on table-column-group in table-caption | preceding sibling
 PRESERVED: ::after remove inline flow list-item on table-column-group in table-caption | preceding sibling descendant
-RECREATED: ::after remove inline flow list-item on table-column-group in table-caption | target
+PRESERVED: ::after remove inline flow list-item on table-column-group in table-caption | target
 ABSENT: ::after remove inline flow list-item on table-column-group in table-caption | target descendant
 PRESERVED: ::after remove inline flow list-item on table-column-group in table-caption | following sibling
 PRESERVED: ::after remove inline flow list-item on table-column-group in table-caption | following sibling descendant

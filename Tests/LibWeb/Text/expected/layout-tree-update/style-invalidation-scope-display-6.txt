@@ -148,11 +148,11 @@ PRESERVED: display -webkit-inline-box -> block flow-root in flex | distant sibli
 PRESERVED: display -webkit-inline-box -> block flow-root in flex | DOM parent
 PRESERVED: display -webkit-inline-box -> block flow-root in flex | preceding sibling
 PRESERVED: display -webkit-inline-box -> block flow-root in flex | preceding sibling descendant
-RECREATED: display -webkit-inline-box -> block flow-root in flex | target
-RECREATED: display -webkit-inline-box -> block flow-root in flex | target descendant
+PRESERVED: display -webkit-inline-box -> block flow-root in flex | target
+PRESERVED: display -webkit-inline-box -> block flow-root in flex | target descendant
 PRESERVED: display -webkit-inline-box -> block flow-root in flex | following sibling
 PRESERVED: display -webkit-inline-box -> block flow-root in flex | following sibling descendant
-STATS: display -webkit-inline-box -> block flow-root in flex | rebuilt [Box<SECTION>#DOM-parent]
+STATS: display -webkit-inline-box -> block flow-root in flex | rebuilt [BlockContainer<DIV>#target]
 PASS: display -webkit-inline-box -> block flow-root in flex | incremental tree matches full rebuild
 PRESERVED: display table-row-group -> block flow list-item in table-row-group | fixture ancestor
 PRESERVED: display table-row-group -> block flow list-item in table-row-group | distant sibling
@@ -196,11 +196,11 @@ PRESERVED: display table-cell -> table-column-group in flex | distant sibling de
 PRESERVED: display table-cell -> table-column-group in flex | DOM parent
 PRESERVED: display table-cell -> table-column-group in flex | preceding sibling
 PRESERVED: display table-cell -> table-column-group in flex | preceding sibling descendant
-RECREATED: display table-cell -> table-column-group in flex | target
-RECREATED: display table-cell -> table-column-group in flex | target descendant
+PRESERVED: display table-cell -> table-column-group in flex | target
+PRESERVED: display table-cell -> table-column-group in flex | target descendant
 PRESERVED: display table-cell -> table-column-group in flex | following sibling
 PRESERVED: display table-cell -> table-column-group in flex | following sibling descendant
-STATS: display table-cell -> table-column-group in flex | rebuilt [Box<SECTION>#DOM-parent]
+STATS: display table-cell -> table-column-group in flex | rebuilt []
 PASS: display table-cell -> table-column-group in flex | incremental tree matches full rebuild
 PRESERVED: display table-column -> inline flex in table-header-group | fixture ancestor
 PRESERVED: display table-column -> inline flex in table-header-group | distant sibling
@@ -232,11 +232,11 @@ PRESERVED: display block flow -> flex in block flow list-item | distant sibling 
 PRESERVED: display block flow -> flex in block flow list-item | DOM parent
 PRESERVED: display block flow -> flex in block flow list-item | preceding sibling
 PRESERVED: display block flow -> flex in block flow list-item | preceding sibling descendant
-RECREATED: display block flow -> flex in block flow list-item | target
+PRESERVED: display block flow -> flex in block flow list-item | target
 RECREATED: display block flow -> flex in block flow list-item | target descendant
 PRESERVED: display block flow -> flex in block flow list-item | following sibling
 PRESERVED: display block flow -> flex in block flow list-item | following sibling descendant
-STATS: display block flow -> flex in block flow list-item | rebuilt [ListItemBox<SECTION>#DOM-parent]
+STATS: display block flow -> flex in block flow list-item | rebuilt [Box<DIV>#target]
 PASS: display block flow -> flex in block flow list-item | incremental tree matches full rebuild
 PRESERVED: display block flow-root -> -webkit-inline-box in flex | fixture ancestor
 PRESERVED: display block flow-root -> -webkit-inline-box in flex | distant sibling
@@ -244,11 +244,11 @@ PRESERVED: display block flow-root -> -webkit-inline-box in flex | distant sibli
 PRESERVED: display block flow-root -> -webkit-inline-box in flex | DOM parent
 PRESERVED: display block flow-root -> -webkit-inline-box in flex | preceding sibling
 PRESERVED: display block flow-root -> -webkit-inline-box in flex | preceding sibling descendant
-RECREATED: display block flow-root -> -webkit-inline-box in flex | target
-RECREATED: display block flow-root -> -webkit-inline-box in flex | target descendant
+PRESERVED: display block flow-root -> -webkit-inline-box in flex | target
+PRESERVED: display block flow-root -> -webkit-inline-box in flex | target descendant
 PRESERVED: display block flow-root -> -webkit-inline-box in flex | following sibling
 PRESERVED: display block flow-root -> -webkit-inline-box in flex | following sibling descendant
-STATS: display block flow-root -> -webkit-inline-box in flex | rebuilt [Box<SECTION>#DOM-parent]
+STATS: display block flow-root -> -webkit-inline-box in flex | rebuilt [Box<DIV>#target]
 PASS: display block flow-root -> -webkit-inline-box in flex | incremental tree matches full rebuild
 PRESERVED: display inline flow-root -> table-caption in table-row-group | fixture ancestor
 PRESERVED: display inline flow-root -> table-caption in table-row-group | distant sibling
@@ -280,11 +280,11 @@ PRESERVED: display block grid -> flow-root in inline flow list-item | distant si
 PRESERVED: display block grid -> flow-root in inline flow list-item | DOM parent
 PRESERVED: display block grid -> flow-root in inline flow list-item | preceding sibling
 PRESERVED: display block grid -> flow-root in inline flow list-item | preceding sibling descendant
-RECREATED: display block grid -> flow-root in inline flow list-item | target
+PRESERVED: display block grid -> flow-root in inline flow list-item | target
 RECREATED: display block grid -> flow-root in inline flow list-item | target descendant
 PRESERVED: display block grid -> flow-root in inline flow list-item | following sibling
 PRESERVED: display block grid -> flow-root in inline flow list-item | following sibling descendant
-STATS: display block grid -> flow-root in inline flow list-item | rebuilt [ListItemBox<SECTION>#DOM-parent]
+STATS: display block grid -> flow-root in inline flow list-item | rebuilt [BlockContainer<DIV>#target]
 PASS: display block grid -> flow-root in inline flow list-item | incremental tree matches full rebuild
 PRESERVED: display inline grid -> inline-grid in flex | fixture ancestor
 PRESERVED: display inline grid -> inline-grid in flex | distant sibling

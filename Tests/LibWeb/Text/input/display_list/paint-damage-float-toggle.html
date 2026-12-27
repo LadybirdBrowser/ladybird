@@ -50,7 +50,7 @@ displayListTest({
                         BlockContainer<DIV>#box/scroll-metadata RECORD (empty)
                         BlockContainer<DIV>#box/background SKIP
                         BlockContainer<DIV>#box/border SKIP
-                        BlockContainer<DIV>#floater/descendants(background-and-borders) RECORD
+                        BlockContainer<DIV>#floater/descendants(background-and-borders) REPLAN
                         BlockContainer<DIV>#text/descendants(background-and-borders) ASSEMBLE
                           BlockContainer<DIV>#text/scroll-metadata RECORD (empty)
                           BlockContainer<DIV>#text/background SKIP
@@ -70,7 +70,7 @@ displayListTest({
                       BlockContainer<BODY>#body/foreground RECORD (empty)
                       BlockContainer<DIV>#box/descendants(foreground) REPLAN
                         BlockContainer<DIV>#box/foreground RECORD (empty)
-                        BlockContainer<DIV>#floater/descendants(foreground) RECORD
+                        BlockContainer<DIV>#floater/descendants(foreground) REPLAN
                         BlockContainer<DIV>#text/descendants(foreground) ASSEMBLE
                           BlockContainer<DIV>#text/foreground RECORD
                           BlockContainer<DIV>#text/outline SKIP
@@ -110,7 +110,7 @@ displayListTest({
                         BlockContainer<DIV>#box/scroll-metadata RECORD (empty)
                         BlockContainer<DIV>#box/background SKIP
                         BlockContainer<DIV>#box/border SKIP
-                        BlockContainer<DIV>#floater/descendants(background-and-borders) RECORD
+                        BlockContainer<DIV>#floater/descendants(background-and-borders) REPLAN
                           BlockContainer<DIV>#floater/scroll-metadata RECORD (empty)
                           BlockContainer<DIV>#floater/background RECORD
                           BlockContainer<DIV>#floater/border SKIP
@@ -123,7 +123,7 @@ displayListTest({
                       BlockContainer<BODY>#body/foreground RECORD (empty)
                       BlockContainer<DIV>#box/descendants(foreground) REPLAN
                         BlockContainer<DIV>#box/foreground RECORD (empty)
-                        BlockContainer<DIV>#floater/descendants(foreground) RECORD
+                        BlockContainer<DIV>#floater/descendants(foreground) REPLAN
                           BlockContainer<DIV>#floater/foreground RECORD (empty)
                           BlockContainer<DIV>#floater/outline SKIP
                           BlockContainer<DIV>#floater/overlay SKIP

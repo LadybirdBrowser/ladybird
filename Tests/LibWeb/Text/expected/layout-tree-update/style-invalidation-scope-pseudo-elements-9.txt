@@ -40,11 +40,11 @@ PRESERVED: ::after create run-in on inline-block in table | distant sibling desc
 PRESERVED: ::after create run-in on inline-block in table | DOM parent
 PRESERVED: ::after create run-in on inline-block in table | preceding sibling
 PRESERVED: ::after create run-in on inline-block in table | preceding sibling descendant
-RECREATED: ::after create run-in on inline-block in table | target
-RECREATED: ::after create run-in on inline-block in table | target descendant
+PRESERVED: ::after create run-in on inline-block in table | target
+PRESERVED: ::after create run-in on inline-block in table | target descendant
 PRESERVED: ::after create run-in on inline-block in table | following sibling
 PRESERVED: ::after create run-in on inline-block in table | following sibling descendant
-STATS: ::after create run-in on inline-block in table | rebuilt [Box<SECTION>#DOM-parent]
+STATS: ::after create run-in on inline-block in table | rebuilt [Box<SECTION>#DOM-parent, BlockContainer<DIV>#scope-pseudo-target]
 PASS: ::after create run-in on inline-block in table | incremental tree matches full rebuild
 PRESERVED: ::before remove table-row-group on list-item in block flow | fixture ancestor
 PRESERVED: ::before remove table-row-group on list-item in block flow | distant sibling

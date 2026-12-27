@@ -76,11 +76,11 @@ PRESERVED: display flex -> -webkit-box in block flow | distant sibling descendan
 PRESERVED: display flex -> -webkit-box in block flow | DOM parent
 PRESERVED: display flex -> -webkit-box in block flow | preceding sibling
 PRESERVED: display flex -> -webkit-box in block flow | preceding sibling descendant
-RECREATED: display flex -> -webkit-box in block flow | target
+PRESERVED: display flex -> -webkit-box in block flow | target
 RECREATED: display flex -> -webkit-box in block flow | target descendant
 PRESERVED: display flex -> -webkit-box in block flow | following sibling
 PRESERVED: display flex -> -webkit-box in block flow | following sibling descendant
-STATS: display flex -> -webkit-box in block flow | rebuilt [BlockContainer<SECTION>#DOM-parent]
+STATS: display flex -> -webkit-box in block flow | rebuilt [Box<DIV>#target]
 PASS: display flex -> -webkit-box in block flow | incremental tree matches full rebuild
 PRESERVED: display inline-flex -> table-column in inline table | fixture ancestor
 PRESERVED: display inline-flex -> table-column in inline table | distant sibling
@@ -244,11 +244,11 @@ PRESERVED: display block flow-root -> -webkit-box in inline list-item | distant 
 PRESERVED: display block flow-root -> -webkit-box in inline list-item | DOM parent
 PRESERVED: display block flow-root -> -webkit-box in inline list-item | preceding sibling
 PRESERVED: display block flow-root -> -webkit-box in inline list-item | preceding sibling descendant
-RECREATED: display block flow-root -> -webkit-box in inline list-item | target
-RECREATED: display block flow-root -> -webkit-box in inline list-item | target descendant
+PRESERVED: display block flow-root -> -webkit-box in inline list-item | target
+PRESERVED: display block flow-root -> -webkit-box in inline list-item | target descendant
 PRESERVED: display block flow-root -> -webkit-box in inline list-item | following sibling
 PRESERVED: display block flow-root -> -webkit-box in inline list-item | following sibling descendant
-STATS: display block flow-root -> -webkit-box in inline list-item | rebuilt [ListItemBox<SECTION>#DOM-parent]
+STATS: display block flow-root -> -webkit-box in inline list-item | rebuilt [Box<DIV>#target]
 PASS: display block flow-root -> -webkit-box in inline list-item | incremental tree matches full rebuild
 PRESERVED: display inline flow-root -> table-column in -webkit-inline-box | fixture ancestor
 PRESERVED: display inline flow-root -> table-column in -webkit-inline-box | distant sibling

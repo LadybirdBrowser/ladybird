@@ -54,12 +54,23 @@ pub(super) fn update_child_list(
     let restyled = reasons
         & (layout_tree_update_reuse_reason::PSEUDO_ELEMENT_CHANGE | layout_tree_update_reuse_reason::RESTYLE)
         != 0;
+    let mut lays_out_children_another_way = false;
     if is_element {
         let host_calls = host.host_calls();
         let arena = host.arena_mut();
+        let layout_before = arena.layout_children_were_built_for(root);
         // NB: The host may have installed the style in the list's box alone, and left the anonymous boxes to the build.
         if !arena.install_published_style_in_kept_box(host_calls, element, root) && restyled {
             arena.reinherit_anonymous_descendants(host_calls, root);
+        }
+        lays_out_children_another_way = arena.layout_children_were_built_for(root) != layout_before;
+        if lays_out_children_another_way {
+            take_fresh_box_kind(arena, root, element);
+        }
+        // NB: What the box derives from where it is follows its style too: an absolutely positioned box is no flex item.
+        let parent = arena.data(root).parent.get();
+        if reasons & layout_tree_update_reuse_reason::RESTYLE != 0 && !parent.is_invalid() {
+            arena.note_kept_child_moved(parent, root);
         }
     }
     let mut unit = UnitPlanning {
@@ -143,12 +154,41 @@ pub(super) fn update_child_list(
         .iter()
         .map(|&owner| host.arena().bound_pseudo_element_row(owner, GENERATED_FOR_FIRST_LETTER))
         .collect();
-    let changed_at_or_before = reconcile(host, state, root, plan, unit.window, &first_letters);
+    let changed_at_or_before = reconcile(
+        host,
+        state,
+        root,
+        plan,
+        unit.window,
+        lays_out_children_another_way,
+        &first_letters,
+    );
     // NB: A style change of the list's box, or of its pseudo-elements, may change the style the first letter derives.
     for (owner, changed) in first_letter_owners.into_iter().zip(changed_at_or_before) {
         if restyled || changed {
             state.first_letter_owners_to_split_again.push(owner);
         }
+    }
+}
+
+/// Gives `root`, the box of `element` that the list it is an entry of kept, the kind a fresh build gives it: a box that
+/// came to lay out its children another way may be of another kind.
+fn take_fresh_box_kind(arena: &mut LayoutNodeArena, root: LayoutNode, element: StyleNodeID) {
+    let kind = arena.data(root).kind.get();
+    if !matches!(kind, NodeKind::BlockContainer | NodeKind::Box) {
+        return;
+    }
+    let Some(fresh_kind) =
+        arena.with_style_store(|engine| crate::layout::tree_plan::planner::fresh_box_kind(engine, arena, element))
+    else {
+        return;
+    };
+    if fresh_kind != kind {
+        assert!(
+            matches!(fresh_kind, NodeKind::BlockContainer | NodeKind::Box),
+            "a kept box becomes one of another kind only where just the layout of its children differs"
+        );
+        arena.write_shape(root).set_kind(fresh_kind);
     }
 }
 
@@ -991,13 +1031,15 @@ enum ListChange {
 }
 
 /// Reconciles the child list of `root` with `plan`, answering for each of the `watched` boxes whether the list changed at
-/// or before it in pre-order, or it is not in the tree.
+/// or before it in pre-order, or it is not in the tree. Where `lays_out_children_another_way`, the children the list keeps
+/// count as moved to another box.
 fn reconcile(
     host: &mut TreeBuilderHost<'_>,
     state: &mut TreeBuilderState,
     root: LayoutNode,
     mut plan: SubtreePlan,
     window: Option<ListWindow>,
+    lays_out_children_another_way: bool,
     watched: &[NodeSlotId],
 ) -> Vec<bool> {
     let (planned, (planned_first_child, planned_last_child)) = read_planned_list(host.arena(), &plan, root);
@@ -1226,14 +1268,18 @@ fn reconcile(
         let reused_parent = taken_over.get(&row.parent).copied();
         let parent = reused_parent.unwrap_or(row.parent);
         if row.role == PlannedRole::Kept {
-            if row.old_parent == parent {
+            if row.old_parent == parent && !(lays_out_children_another_way && parent == root) {
                 continue;
             }
             kept_moved = true;
             host.arena_mut().note_kept_child_moved(parent, row.slot);
         } else {
             // A reused anonymous wrapper stays under the same parent.
-            if taken_over.contains_key(&row.slot) {
+            if let Some(&wrapper) = taken_over.get(&row.slot) {
+                if lays_out_children_another_way && parent == root {
+                    kept_moved = true;
+                    host.arena_mut().note_kept_child_moved(parent, wrapper);
+                }
                 continue;
             }
             if row.parent == root || reused_parent.is_some() {

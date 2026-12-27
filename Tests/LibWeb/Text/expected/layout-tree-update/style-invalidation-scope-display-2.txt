@@ -40,11 +40,11 @@ PRESERVED: display flow-root -> block flow in inline flex | distant sibling desc
 PRESERVED: display flow-root -> block flow in inline flex | DOM parent
 PRESERVED: display flow-root -> block flow in inline flex | preceding sibling
 PRESERVED: display flow-root -> block flow in inline flex | preceding sibling descendant
-RECREATED: display flow-root -> block flow in inline flex | target
-RECREATED: display flow-root -> block flow in inline flex | target descendant
+PRESERVED: display flow-root -> block flow in inline flex | target
+PRESERVED: display flow-root -> block flow in inline flex | target descendant
 PRESERVED: display flow-root -> block flow in inline flex | following sibling
 PRESERVED: display flow-root -> block flow in inline flex | following sibling descendant
-STATS: display flow-root -> block flow in inline flex | rebuilt [Box<SECTION>#DOM-parent]
+STATS: display flow-root -> block flow in inline flex | rebuilt [BlockContainer<DIV>#target]
 PASS: display flow-root -> block flow in inline flex | incremental tree matches full rebuild
 PRESERVED: display inline-block -> block table in inline | fixture ancestor
 PRESERVED: display inline-block -> block table in inline | distant sibling
@@ -88,11 +88,11 @@ PRESERVED: display flex -> table-row in inline flex | distant sibling descendant
 PRESERVED: display flex -> table-row in inline flex | DOM parent
 PRESERVED: display flex -> table-row in inline flex | preceding sibling
 PRESERVED: display flex -> table-row in inline flex | preceding sibling descendant
-RECREATED: display flex -> table-row in inline flex | target
+PRESERVED: display flex -> table-row in inline flex | target
 RECREATED: display flex -> table-row in inline flex | target descendant
 PRESERVED: display flex -> table-row in inline flex | following sibling
 PRESERVED: display flex -> table-row in inline flex | following sibling descendant
-STATS: display flex -> table-row in inline flex | rebuilt [Box<SECTION>#DOM-parent]
+STATS: display flex -> table-row in inline flex | rebuilt [BlockContainer<DIV>#target]
 PASS: display flex -> table-row in inline flex | incremental tree matches full rebuild
 PRESERVED: display grid -> inline flow-root in flow-root | fixture ancestor
 PRESERVED: display grid -> inline flow-root in flow-root | distant sibling
@@ -184,11 +184,11 @@ PRESERVED: display table-footer-group -> inline-flex in inline flex | distant si
 PRESERVED: display table-footer-group -> inline-flex in inline flex | DOM parent
 PRESERVED: display table-footer-group -> inline-flex in inline flex | preceding sibling
 PRESERVED: display table-footer-group -> inline-flex in inline flex | preceding sibling descendant
-RECREATED: display table-footer-group -> inline-flex in inline flex | target
+PRESERVED: display table-footer-group -> inline-flex in inline flex | target
 RECREATED: display table-footer-group -> inline-flex in inline flex | target descendant
 PRESERVED: display table-footer-group -> inline-flex in inline flex | following sibling
 PRESERVED: display table-footer-group -> inline-flex in inline flex | following sibling descendant
-STATS: display table-footer-group -> inline-flex in inline flex | rebuilt [Box<SECTION>#DOM-parent]
+STATS: display table-footer-group -> inline-flex in inline flex | rebuilt [Box<DIV>#target]
 PASS: display table-footer-group -> inline-flex in inline flex | incremental tree matches full rebuild
 PRESERVED: display table-cell -> table-row-group in flow-root | fixture ancestor
 PRESERVED: display table-cell -> table-row-group in flow-root | distant sibling

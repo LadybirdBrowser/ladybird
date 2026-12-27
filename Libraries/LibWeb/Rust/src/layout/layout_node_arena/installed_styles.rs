@@ -142,6 +142,8 @@ impl LayoutNodeArena {
         element: StyleNodeID,
         slot: NodeSlotId,
     ) -> bool {
+        // NB: The build plans the box's child list again for the style the element published.
+        self.take_layout_children_were_built_for(slot);
         let Some((record, _)) = self.element_box_style_record(Some(element)) else {
             return false;
         };
@@ -155,6 +157,7 @@ impl LayoutNodeArena {
             return false;
         }
         self.stamp_published_style(slot, record);
+        self.take_layout_children_were_built_for(slot);
         self.publish_new_size_container_geometry(slot);
         self.invalidate_fragments_and_intrinsic_sizes_of_self_and_ancestors(slot);
         self.reinherit_anonymous_descendants(host_calls, slot);
