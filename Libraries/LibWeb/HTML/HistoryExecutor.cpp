@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+#include <AK/AnyOf.h>
 #include <AK/NeverDestroyed.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/HTML/BrowsingContext.h>
@@ -233,6 +234,7 @@ void HistoryExecutor::finalize_same_document_navigation(GC::Ref<LocalNavigable> 
     if (auto& directive_state = *target_entry->directive_state(); !directive_state.optional_cross_process_id().has_value())
         directive_state.set_cross_process_id(m_page->client().allocate_cross_process_id());
 
+    auto is_same_document_push = !entry_to_replace_identity.has_value();
     auto parameters = FinalizeSameDocumentNavigationHistoryOperationParameters {
         .navigable_id = target_navigable->id(),
         .document_id = target_navigable->active_document()->id(),
@@ -249,6 +251,7 @@ void HistoryExecutor::finalize_same_document_navigation(GC::Ref<LocalNavigable> 
         {
             .local_target_navigable_id = target_navigable->id(),
             .local_target_entry = target_entry,
+            .is_same_document_push = is_same_document_push,
         });
 }
 
@@ -633,6 +636,13 @@ void HistoryExecutor::clear_ui_changing_navigable_ongoing_traversal(CrossProcess
     job->continuation->navigable->clear_ongoing_history_traversal();
 }
 
+bool HistoryExecutor::has_unfinished_same_document_push(LocalNavigable const& navigable) const
+{
+    return any_of(m_history_operations, [&](auto const& operation) {
+        return operation.value.is_same_document_push && operation.value.local_target_navigable_id == navigable.id();
+    });
+}
+
 // Steps 14.4 to 14.9 and step 14.12 of apply the history step, for the changing navigable continuation the UI process
 // dequeued.
 Optional<HistoryExecutor::DequeuedChangingNavigableContinuation> HistoryExecutor::dequeue_ui_changing_navigable_continuation(CrossProcessId operation_id, CrossProcessId navigable_id, SessionHistoryEntryIdentity target_entry_identity, HistoryObjectLengthAndIndex history_object_length_and_index, Vector<SessionHistoryEntryDescriptor> entry_descriptors_for_navigation_api, HistoryEntryUpdates updates, bool hold_parser_start, GC::Ref<OnChangingNavigableContinuationApplied> on_complete)
@@ -690,7 +700,7 @@ Optional<HistoryExecutor::DequeuedChangingNavigableContinuation> HistoryExecutor
         continuations_holding_parser_start().set(navigable_id, continuation);
     }
     bool const update_only = continuation->update_only;
-    auto after_potential_unload = GC::create_function(heap(), GC::captures(navigable, update_only, target_entry, continuation, GC::Ref { *displayed_document }, script_history_length, script_history_index, move(entries_for_navigation_api), continuation->navigation_type, on_complete), [](auto& navigable, auto& update_only, auto& target_entry, auto& continuation, auto& displayed_document, auto& script_history_length, auto& script_history_index, auto& entries_for_navigation_api, auto& navigation_type, auto& on_complete) {
+    auto after_potential_unload = GC::create_function(heap(), GC::captures(*this, operation_id, navigable, update_only, target_entry, continuation, GC::Ref { *displayed_document }, script_history_length, script_history_index, move(entries_for_navigation_api), continuation->navigation_type, on_complete), [](auto& self, auto& operation_id, auto& navigable, auto& update_only, auto& target_entry, auto& continuation, auto& displayed_document, auto& script_history_length, auto& script_history_index, auto& entries_for_navigation_api, auto& navigation_type, auto& on_complete) {
         if (auto held = continuations_holding_parser_start().get(navigable->id()); held.has_value() && held->ptr().ptr() == continuation.ptr())
             continuations_holding_parser_start().remove(navigable->id());
 
@@ -699,14 +709,14 @@ Optional<HistoryExecutor::DequeuedChangingNavigableContinuation> HistoryExecutor
         //         discarded once that navigable's subtree has unloaded, and has no container to take over until then.
         if (auto provisional_for = navigable->provisional_for(); provisional_for && provisional_for->is_in_a_destroyed_subtree()) {
             discard_pending_document(continuation);
-            on_complete->function()({}, {});
+            on_complete->function()({}, {}, false);
             return;
         }
 
         // AD-HOC: This process can destroy the navigable, or an ancestor of it, while displayedDocument unloads.
         if (navigable->is_in_a_destroyed_subtree()) {
             discard_pending_document(continuation);
-            on_complete->function()({}, {});
+            on_complete->function()({}, {}, false);
             return;
         }
 
@@ -714,7 +724,19 @@ Optional<HistoryExecutor::DequeuedChangingNavigableContinuation> HistoryExecutor
         if (is_same_document_push_or_replace(navigation_type, *target_entry, displayed_document)
             && navigable->active_session_history_entry() != target_entry) {
             discard_pending_document(continuation);
-            on_complete->function()({}, {});
+            on_complete->function()({}, {}, false);
+            return;
+        }
+
+        // AD-HOC: A same-document push that the UI process hasn't heard of can have cleared targetEntry away, as forward
+        //         history. So the UI process has to apply that push first, and look targetEntry up again.
+        if (navigation_type == Bindings::NavigationType::Traverse
+            && target_entry->document_state()->document_id() == displayed_document->unique_id()
+            && !continuation->pending_target_document
+            && self.has_unfinished_same_document_push(*navigable)) {
+            if (auto* operation = self.find_history_operation(operation_id))
+                operation->changing_navigable_jobs.ensure(navigable->id()).continuation = continuation;
+            on_complete->function()({}, {}, true);
             return;
         }
 
@@ -795,7 +817,7 @@ Optional<HistoryExecutor::DequeuedChangingNavigableContinuation> HistoryExecutor
         }
 
         // 6. Increment completedChangeJobs.
-        on_complete->function()(move(activated_navigable_state), move(previous_entry_persisted_state));
+        on_complete->function()(move(activated_navigable_state), move(previous_entry_persisted_state), false);
 
         // NB: This follows step 6, which tells the UI process that this process hosts the navigable, so the UI process
         //     accepts the events updateDocument reports for it.
@@ -814,7 +836,7 @@ void HistoryExecutor::apply_ui_changing_navigable_continuation(CrossProcessId op
 {
     auto dequeued = dequeue_ui_changing_navigable_continuation(operation_id, navigable_id, target_entry_identity, history_object_length_and_index, move(entries_for_navigation_api), move(updates), hold_parser_start, on_complete);
     if (!dequeued.has_value()) {
-        on_complete->function()({}, {});
+        on_complete->function()({}, {}, false);
         return;
     }
     auto navigable = dequeued->continuation->navigable;
@@ -836,7 +858,7 @@ void HistoryExecutor::unload_displayed_document_and_apply_ui_changing_navigable_
 {
     auto dequeued = dequeue_ui_changing_navigable_continuation(operation_id, navigable_id, target_entry_identity, history_object_length_and_index, move(entries_for_navigation_api), move(updates), hold_parser_start, on_complete);
     if (!dequeued.has_value()) {
-        on_complete->function()({}, {});
+        on_complete->function()({}, {}, false);
         return;
     }
 

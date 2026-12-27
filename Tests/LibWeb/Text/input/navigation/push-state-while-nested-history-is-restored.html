@@ -1,0 +1,59 @@
+<!doctype html>
+<script src="../include.js"></script>
+<body>
+    <script>
+        // Going back to a document creates it again, along with its iframe, which then loads what its nested history kept.
+        // The document pushes an entry meanwhile. The update for the iframe is for the step before that entry, and must not
+        // move the session history back to there.
+        const parameters = new URLSearchParams(location.search);
+
+        async function restoreNestedHistory(done) {
+            const settle = async () => {
+                await internals.flushSessionHistoryTraversalQueue();
+                await timeout(0);
+            };
+            const push = name => history.pushState(null, "", `#${name}`);
+            const frame = document.createElement("iframe");
+            const frameShows = async name => {
+                while (
+                    frame.contentWindow.location.search !== `?frame=${name}` ||
+                    frame.contentDocument.readyState !== "complete"
+                )
+                    await timeout(5);
+                await settle();
+            };
+
+            frame.src = "?frame=first";
+            document.body.append(frame);
+
+            if (!sessionStorage.getItem("restoring")) {
+                await frameShows("first");
+                frame.contentWindow.location.href = "?frame=second";
+                await frameShows("second");
+                sessionStorage.setItem("restoring", "yes");
+                location.href = "?elsewhere";
+                return;
+            }
+
+            sessionStorage.removeItem("restoring");
+            push("pushed");
+            await frameShows("second");
+            const lengthBefore = history.length;
+            const entriesBefore = navigation.entries().length;
+            push("later");
+            await settle();
+            println(
+                `length changed by ${history.length - lengthBefore}, and entries by ${navigation.entries().length - entriesBefore}`
+            );
+            for (let i = 0; i < 2; ++i) {
+                history.back();
+                await settle();
+                println(`back: ${location.hash || "(no fragment)"} ${frame.contentWindow.location.search}`);
+            }
+            done();
+        }
+
+        if (parameters.has("elsewhere")) addEventListener("load", () => setTimeout(() => history.back(), 0));
+        else if (!parameters.has("frame")) asyncTest(restoreNestedHistory);
+    </script>
+</body>

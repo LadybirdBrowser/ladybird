@@ -80,6 +80,8 @@ struct WEBVIEW_API ChangingNavigable {
     // NB: Its target entry and navigable are the record's. The process running the job reports update-only.
     RefPtr<CanonicalDocument> displayed_document;
     bool update_only { false };
+    // Whether the page has moved the navigable to targetEntry.
+    bool reached_target_entry { false };
 
     // Steps 2 and 3 of afterDocumentPopulated, which the continuation applies after potential unloads.
     Web::HTML::HistoryEntryUpdates history_entry_updates;
@@ -161,6 +163,12 @@ public:
 
     void after_document_populated(ChangingNavigable&, bool update_only);
     void nonchanging_navigable_updated();
+    // The page has made a same-document navigation that has to be applied before the continuation.
+    void continuation_was_superseded(ChangingNavigable&);
+    // AD-HOC: The spec sets the current step only at the end of a run. But a synchronous navigation can jump the queue
+    //         after a navigable reaches its target entry, and builds on the current step.
+    //         See https://github.com/whatwg/html/issues/12576.
+    void did_reach_target_entry(ChangingNavigable&);
     // The run goes on once its continuations are processed again.
     void end_changing_navigable_job(ChangingNavigable&);
     void process_changing_navigable_continuations();
@@ -169,6 +177,8 @@ private:
     void continue_after_unload_check();
     void update_nonchanging_navigables();
     void set_current_session_history_step();
+    void commit_step(i32 step);
+    bool reached_target_entries_are_at(i32 step) const;
     void append_the_claimed_target_entry_again(CanonicalNavigable&, CanonicalSessionHistoryEntry& claimed_target_entry);
 
     void set_ongoing_navigation_to_traversal(CanonicalNavigable&, CanonicalSessionHistoryEntry const&);

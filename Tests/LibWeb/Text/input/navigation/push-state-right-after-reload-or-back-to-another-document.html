@@ -1,0 +1,82 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script>
+    // A frame's document pushes an entry right after it started a reload, or a traversal to another document. The frame
+    // ends up at the entry that was reloaded, or traversed to, and the next push clears the entry ahead of that.
+    promiseTest(async () => {
+        const server = httpTestServer();
+        const pageUrl = await server.createEcho("GET", "/push-state-right-after-reload-or-back", {
+            status: 200,
+            headers: { "Content-Type": "text/html" },
+            body: "<!DOCTYPE html>",
+        });
+        const outerUrl = await server.createEcho("GET", "/push-state-right-after-back-to-nested-history", {
+            status: 200,
+            headers: { "Content-Type": "text/html" },
+            body: `<!DOCTYPE html><iframe src="${pageUrl}?first"></iframe>`,
+        });
+        const settle = async () => {
+            await internals.flushSessionHistoryTraversalQueue();
+            await timeout(0);
+        };
+        const starts = {
+            reload: frame => frame.contentWindow.location.reload(),
+            back: frame => frame.contentWindow.history.back(),
+        };
+
+        for (const [name, start] of Object.entries(starts)) {
+            const frame = document.createElement("iframe");
+            const loaded = () => new Promise(resolve => frame.addEventListener("load", resolve, { once: true }));
+            const push = fragment => frame.contentWindow.history.pushState(null, "", `#${fragment}`);
+            const current = () => frame.contentWindow.location.search + frame.contentWindow.location.hash;
+
+            frame.src = `${pageUrl}?first`;
+            let load = loaded();
+            document.body.append(frame);
+            await load;
+            await settle();
+            load = loaded();
+            frame.contentWindow.location.href = `${pageUrl}?second`;
+            await load;
+            await settle();
+
+            load = loaded();
+            start(frame);
+            push("pushed");
+            await load;
+            await settle();
+            println(`${name}: ${current()}`);
+
+            push("later");
+            await settle();
+            frame.contentWindow.history.back();
+            await settle();
+            println(`${name}, then pushState() and back: ${current()}`);
+
+            frame.remove();
+            await settle();
+        }
+
+        const frame = document.createElement("iframe");
+        const load = (loadingFrame, start) =>
+            new Promise(resolve => {
+                loadingFrame.addEventListener("load", resolve, { once: true });
+                start();
+            }).then(settle);
+        const inner = () => frame.contentDocument.querySelector("iframe");
+
+        frame.src = outerUrl;
+        await load(frame, () => document.body.append(frame));
+        await load(inner(), () => (inner().contentWindow.location.href = `${pageUrl}?second`));
+        await load(frame, () => (frame.contentWindow.location.href = pageUrl));
+        await load(frame, () => {
+            frame.contentWindow.history.go(-2);
+            frame.contentWindow.history.pushState(null, "", "#pushed");
+        });
+        println(`back to a document with a frame: ${inner().contentWindow.location.search}`);
+        history.forward();
+        await settle();
+        println(`then forward: ${inner().contentWindow.location.search}`);
+        frame.remove();
+    });
+</script>

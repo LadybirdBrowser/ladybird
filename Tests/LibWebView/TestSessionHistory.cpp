@@ -154,7 +154,7 @@ static Optional<i32> finalize_cross_document_navigation_for_testing(WebView::Tra
 {
     auto history_entry = canonical_entry(entry_with_step(move(pending_history_entry), 0));
     if (history_handling != Web::HTML::HistoryHandlingBehavior::Replace)
-        return history.push_session_history_entry(navigable, move(history_entry));
+        return history.push_session_history_entry(navigable, move(history_entry), [](auto const&) { return false; });
 
     auto const& entry_to_replace = navigable.active_session_history_entry();
     if (!entry_to_replace || !history.replace_session_history_entry(navigable, *entry_to_replace, history_entry))
@@ -704,7 +704,8 @@ TEST_CASE(clear_forward_session_history_rebuilds_traversal_state)
     auto update_result = history.initialize_for_testing({ move(first_entry), entry(3, "https://b.example/"sv) }, { 0, 1, 2, 3 }, 1);
     EXPECT_EQ(update_result, true);
 
-    history.clear_the_forward_session_history();
+    WebView::CanonicalTraversable traversable { {}, initial_history_entry() };
+    history.clear_the_forward_session_history(traversable, [](auto const&) { return false; });
 
     EXPECT_EQ(history.size(), 1uz);
     EXPECT_EQ(history.used_step_count(), 2uz);

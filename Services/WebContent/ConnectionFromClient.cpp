@@ -815,16 +815,16 @@ void ConnectionFromClient::clear_ongoing_history_traversal(Web::PageId page_id, 
         page->page().history_executor().clear_ui_changing_navigable_ongoing_traversal(operation_id, navigable_id);
 }
 
-void ConnectionFromClient::apply_changing_navigable_continuation(Web::PageId page_id, Web::HTML::CrossProcessId operation_id, Web::HTML::CrossProcessId navigable_id, Web::HTML::SessionHistoryEntryIdentity target_entry, u64 script_history_length, u64 script_history_index, Vector<Web::HTML::SessionHistoryEntryDescriptor> entries_for_navigation_api, Web::HTML::HistoryEntryUpdates updates, bool hold_parser_start, IPC::Reply<Optional<Web::HTML::HostedNavigableState>, Optional<Web::HTML::SessionHistoryEntryPersistedState>> reply)
+void ConnectionFromClient::apply_changing_navigable_continuation(Web::PageId page_id, Web::HTML::CrossProcessId operation_id, Web::HTML::CrossProcessId navigable_id, Web::HTML::SessionHistoryEntryIdentity target_entry, u64 script_history_length, u64 script_history_index, Vector<Web::HTML::SessionHistoryEntryDescriptor> entries_for_navigation_api, Web::HTML::HistoryEntryUpdates updates, bool hold_parser_start, IPC::Reply<Optional<Web::HTML::HostedNavigableState>, Optional<Web::HTML::SessionHistoryEntryPersistedState>, bool> reply)
 {
     auto page = this->page(page_id);
     if (!page.has_value()) {
-        reply({}, {});
+        reply({}, {}, false);
         return;
     }
 
-    page->page().history_executor().apply_ui_changing_navigable_continuation(operation_id, navigable_id, target_entry, { script_history_length, script_history_index }, move(entries_for_navigation_api), move(updates), hold_parser_start, GC::create_function(Web::HTML::main_thread_event_loop().heap(), GC::captures(move(reply)), [](auto& reply, Optional<Web::HTML::HostedNavigableState> activated_navigable_state, Optional<Web::HTML::SessionHistoryEntryPersistedState> previous_entry_persisted_state) {
-        reply(activated_navigable_state, previous_entry_persisted_state);
+    page->page().history_executor().apply_ui_changing_navigable_continuation(operation_id, navigable_id, target_entry, { script_history_length, script_history_index }, move(entries_for_navigation_api), move(updates), hold_parser_start, GC::create_function(Web::HTML::main_thread_event_loop().heap(), GC::captures(move(reply)), [](auto& reply, Optional<Web::HTML::HostedNavigableState> activated_navigable_state, Optional<Web::HTML::SessionHistoryEntryPersistedState> previous_entry_persisted_state, bool superseded) {
+        reply(activated_navigable_state, previous_entry_persisted_state, superseded);
     }));
 }
 
@@ -836,7 +836,9 @@ void ConnectionFromClient::unload_displayed_document_and_apply_changing_navigabl
         return;
     }
 
-    page->page().history_executor().unload_displayed_document_and_apply_ui_changing_navigable_continuation(operation_id, navigable_id, target_entry, { script_history_length, script_history_index }, move(entries_for_navigation_api), move(updates), hold_parser_start, GC::create_function(Web::HTML::main_thread_event_loop().heap(), GC::captures(move(reply)), [](auto& reply, Optional<Web::HTML::HostedNavigableState> activated_navigable_state, Optional<Web::HTML::SessionHistoryEntryPersistedState> previous_entry_persisted_state) {
+    page->page().history_executor().unload_displayed_document_and_apply_ui_changing_navigable_continuation(operation_id, navigable_id, target_entry, { script_history_length, script_history_index }, move(entries_for_navigation_api), move(updates), hold_parser_start, GC::create_function(Web::HTML::main_thread_event_loop().heap(), GC::captures(move(reply)), [](auto& reply, Optional<Web::HTML::HostedNavigableState> activated_navigable_state, Optional<Web::HTML::SessionHistoryEntryPersistedState> previous_entry_persisted_state, bool superseded) {
+        // NB: Only a same-document traversal is superseded, and that unloads nothing.
+        VERIFY(!superseded);
         reply(activated_navigable_state, previous_entry_persisted_state);
     }));
 }

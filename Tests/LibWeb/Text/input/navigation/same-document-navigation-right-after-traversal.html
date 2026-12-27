@@ -1,0 +1,53 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script>
+    // Each case starts at the newest of the entries a, b, c, and d, or at b, and navigates the document itself right
+    // after it started a traversal. The entries that later navigations and traversals reach must be the ones that the
+    // document has in its navigation API.
+    promiseTest(async () => {
+        const settle = async () => {
+            await internals.flushSessionHistoryTraversalQueue();
+            await timeout(0);
+        };
+        const push = name => history.pushState(null, "", `#${name}`);
+        const current = () => location.hash.slice(1);
+        const navigations = {
+            pushState: () => push("new"),
+            replaceState: () => history.replaceState(null, "", "#new"),
+            fragment: () => (location.hash = "new"),
+            navigate: () => void navigation.navigate("#new"),
+        };
+
+        for (const direction of ["back", "forward"]) {
+            for (const [name, navigate] of Object.entries(navigations)) {
+                for (const entry of ["a", "b", "c", "d"]) {
+                    push(entry);
+                    await settle();
+                }
+                if (direction === "forward") {
+                    history.go(-2);
+                    await settle();
+                }
+                const lengthBefore = history.length;
+                const entriesBefore = navigation.entries().length;
+
+                history[direction]();
+                navigate();
+                await settle();
+                const results = [current()];
+                results.push(
+                    `length changed by ${history.length - lengthBefore}, and entries by ${navigation.entries().length - entriesBefore}`
+                );
+
+                push("later");
+                await settle();
+                for (let i = 0; i < 2; ++i) {
+                    history.back();
+                    await settle();
+                    results.push(`back: ${current()}`);
+                }
+                println(`${direction}, then ${name}: ${results.join("; ")}`);
+            }
+        }
+    });
+</script>

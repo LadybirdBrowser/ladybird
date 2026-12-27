@@ -18,6 +18,6 @@ namespace Web::HTML {
 
 using OnChangingNavigableHistoryStepJobComplete = GC::Function<void(Optional<ChangingNavigableHistoryStepJobDisposition>, bool update_only, Optional<NavigationSourceSnapshot>)>;
 
-using OnChangingNavigableContinuationApplied = GC::Function<void(Optional<HostedNavigableState> activated_navigable_state, Optional<SessionHistoryEntryPersistedState> previous_entry_persisted_state)>;
+using OnChangingNavigableContinuationApplied = GC::Function<void(Optional<HostedNavigableState> activated_navigable_state, Optional<SessionHistoryEntryPersistedState> previous_entry_persisted_state, bool superseded)>;
 
 }

@@ -52,10 +52,17 @@ public:
     bool initialize_for_testing(Vector<Web::HTML::SessionHistoryEntryDescriptor>, Vector<i32> used_steps, size_t current_used_step_index);
     [[nodiscard]] ErrorOr<void> restore_from_ui_snapshot(Vector<Web::HTML::SessionHistoryEntryDescriptor> entries, Vector<i32> used_steps, size_t current_used_step_index, Function<Web::HTML::CrossProcessId()> allocate_cross_process_id, Vector<Web::HTML::CrossProcessId> const& document_states_holding_local_file_content = {});
     bool remove_nested_history(CanonicalNavigable const& parent_navigable, Web::HTML::CrossProcessId parent_document_state_id, Web::HTML::CrossProcessId child_navigable_id);
-    void clear_the_forward_session_history();
+    using IsChanging = Function<bool(CanonicalNavigable const&)>;
+    // Whether step is one at which each of traversable's navigables that isn't changing displays its entry.
+    [[nodiscard]] bool others_display_their_entries_at(i32 step, CanonicalNavigable const& traversable, IsChanging const& is_changing) const;
+    // Removes the entries after entry from navigable's session history entries.
+    void remove_entries_after(CanonicalNavigable const&, CanonicalSessionHistoryEntry const&);
+    // Clears the entries after those that the navigables display once navigable pushes an entry. is_changing tells if a
+    // running traversal has yet to take a navigable to its current entry.
+    void clear_the_forward_session_history(CanonicalNavigable const&, IsChanging const& is_changing);
     // Clears the forward session history, then appends entry to navigable's session history entries at the step after
-    // the current one, which it returns.
-    i32 push_session_history_entry(CanonicalNavigable const&, NonnullRefPtr<CanonicalSessionHistoryEntry>);
+    // every other one, which it returns.
+    i32 push_session_history_entry(CanonicalNavigable const&, NonnullRefPtr<CanonicalSessionHistoryEntry>, IsChanging const& is_changing);
     // Replaces entry_to_replace in navigable's session history entries with entry, at its step. Changes nothing if
     // entry_to_replace is not among them.
     bool replace_session_history_entry(CanonicalNavigable const&, CanonicalSessionHistoryEntry const& entry_to_replace, NonnullRefPtr<CanonicalSessionHistoryEntry>);
