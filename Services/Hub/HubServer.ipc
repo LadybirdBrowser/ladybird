@@ -192,8 +192,8 @@ endpoint HubServer
     view_do_context_menu_navigation_action(u64 view_id, u64 context_menu_id, WebView::ContextMenuNavigationTarget target, WebView::ContextMenuNavigationAction action) =|
     view_do_context_menu_media_action(u64 view_id, WebView::ContextMenuMediaAction action) =|
     view_copy_context_menu_image(u64 view_id) =|
-    view_bookmark_menu_items(u64 view_id, String bookmark_id) => (Vector<WebView::ExtensionMenu> menus)
-    view_tab_menu_items(u64 view_id) => (Vector<WebView::ExtensionMenu> menus)
+    view_bookmark_menu_items(u64 view_id, u64 request_id, String bookmark_id) => (Vector<WebView::ExtensionMenu> menus)
+    view_tab_menu_items(u64 view_id, u64 request_id) => (Vector<WebView::ExtensionMenu> menus)
     view_click_extension_menu_item(u64 view_id, u64 item_id, u32 modifiers) =|
     view_hide_extension_menu(u64 view_id, u64 request_id) =|
     view_set_context_menu_media_playback_rate(u64 view_id, double playback_rate) =|
@@ -218,7 +218,7 @@ endpoint HubServer
     extension_command_activated(u64 view_id, String shortcut) =|
     extension_action_clicked(u64 owner_view_id, String extension_id, bool sidebar) =|
     // The items of the extension for the menu of its toolbar button, which a click names as those of a context menu.
-    extension_button_menu_items(u64 owner_view_id, String extension_id) => (Vector<WebView::ExtensionMenu> menus)
+    extension_button_menu_items(u64 owner_view_id, u64 request_id, String extension_id) => (Vector<WebView::ExtensionMenu> menus)
     open_extension_options_page(u64 owner_view_id, String extension_id) =|
     set_extension_pinned(String extension_id, bool pinned) =|
     extension_popup_did_show(u64 view_id) =|

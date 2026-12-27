@@ -3295,7 +3295,7 @@ TEST_CASE(hub_ignores_late_commands_and_answers_queries_for_a_closed_view)
     auto page = hub.view_page_description(id);
     EXPECT_EQ(page.url(), URL::about_blank());
     EXPECT(page.viewport_size().is_empty());
-    EXPECT(hub.extension_button_menu_items(id, "missing"_string).is_empty());
+    EXPECT(hub.extension_button_menu_items(id, 1, "missing"_string).is_empty());
     EXPECT(!hub.view_session_history_snapshot(id).has_value());
     EXPECT(!hub.view_needs_beforeunload_check(id));
     EXPECT(!hub.view_history_step_at_delta(id, 0).has_value());

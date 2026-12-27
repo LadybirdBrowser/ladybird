@@ -372,7 +372,7 @@ Vector<ExtensionMenu> menus_for(ViewImplementation& view, ContextMenuRequest& re
     return build(view, context, request.id);
 }
 
-Vector<ExtensionMenu> tab_menu_for(ViewImplementation& view, Optional<StringView> button_of)
+Vector<ExtensionMenu> tab_menu_for(ViewImplementation& view, u64 request_id, Optional<StringView> button_of)
 {
     forget_menu(view);
     if (!ExtensionTabs::is_tab(view))
@@ -383,17 +383,17 @@ Vector<ExtensionMenu> tab_menu_for(ViewImplementation& view, Optional<StringView
     context.set("pageUrl"sv, view.url().serialize());
     context.set("documentUrls"sv, JsonArray {});
     context.set("tabId"sv, view.view_id());
-    return build(view, context, 0, button_of);
+    return build(view, context, request_id, button_of);
 }
 
-Vector<ExtensionMenu> bookmark_menu_for(ViewImplementation& view, StringView bookmark_id)
+Vector<ExtensionMenu> bookmark_menu_for(ViewImplementation& view, u64 request_id, StringView bookmark_id)
 {
     forget_menu(view);
     if (!ExtensionTabs::is_tab(view))
         return {};
     JsonObject context;
     context.set("bookmarkId"sv, bookmark_id);
-    return build(view, context, 0);
+    return build(view, context, request_id);
 }
 
 // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/menus/OnClickData
@@ -475,11 +475,11 @@ String items_for_testing(ViewImplementation& view, StringView context_json)
         if (parsed.is_error() || !parsed.value().is_object())
             return "The context is not an object"_string;
         if (auto extension_id = parsed.value().as_object().get_string("buttonOf"sv); extension_id.has_value()) {
-            menus = tab_menu_for(view, *extension_id);
+            menus = tab_menu_for(view, 0, *extension_id);
         } else if (auto bookmark_id = parsed.value().as_object().get_string("bookmarkId"sv); bookmark_id.has_value()) {
-            menus = bookmark_menu_for(view, *bookmark_id);
+            menus = bookmark_menu_for(view, 0, *bookmark_id);
         } else if (parsed.value().as_object().get_bool("tabMenu"sv).value_or(false)) {
-            menus = tab_menu_for(view);
+            menus = tab_menu_for(view, 0);
         } else {
             forget_menu(view);
             auto view_type = menu_view_type(view);

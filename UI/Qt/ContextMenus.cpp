@@ -413,6 +413,14 @@ static void remove_extension_actions(QMenu& menu, QList<QAction*> const& actions
     }
 }
 
+u64 allocate_browser_menu_request_id()
+{
+    // Page menus use ViewImplementation's request IDs, which start at 1. Allocate browser
+    // menus from the upper half so Qt knows the ID even if the reply is too large to send.
+    static u64 s_next_request_id = 1ull << 63;
+    return s_next_request_id++;
+}
+
 void add_extension_menus(QMenu& menu, RemoteView& view, ExtensionMenuLocation location, Vector<WebView::ExtensionMenu> const& menus, u64 request_id, Optional<String> overriding_extension)
 {
     auto view_id = view.view_id();
@@ -433,8 +441,9 @@ void add_extension_menus(QMenu& menu, RemoteView& view, ExtensionMenuLocation lo
     for (auto const& extension_menu : menus)
         actions.set(extension_menu.extension_id, add_items(menu, extension_menu));
 
-    view.on_refresh_extension_menu = [menu = QPointer<QMenu>(&menu), request_id, add_items = move(add_items), actions = move(actions)](u64 id, WebView::ExtensionMenu const& extension_menu) mutable {
-        if (!menu || request_id != id)
+    view.extension_menu_request_id = request_id;
+    view.on_refresh_extension_menu = [menu = QPointer<QMenu>(&menu), add_items = move(add_items), actions = move(actions)](WebView::ExtensionMenu const& extension_menu) mutable {
+        if (!menu)
             return;
 
         // Leave the other extensions' actions and any open submenus in place.
@@ -456,12 +465,11 @@ void add_extension_menus(QMenu& menu, RemoteView& view, ExtensionMenuLocation lo
     auto on_hide = [&menu, start, view_id, request_id, location] {
         if (auto* hub = HubConnection::the_if_connected())
             hub->async_view_hide_extension_menu(view_id, request_id);
+        if (auto* view = RemoteView::find(view_id); view && view->extension_menu_request_id == request_id)
+            view->on_refresh_extension_menu = nullptr;
         // The tab strip reuses its QMenu. Drop the extension entries before the next opening.
-        if (location == ExtensionMenuLocation::Tab) {
-            if (auto* view = RemoteView::find(view_id))
-                view->on_refresh_extension_menu = nullptr;
+        if (location == ExtensionMenuLocation::Tab)
             remove_extension_actions(menu, menu.actions().sliced(start));
-        }
     };
     QObject::connect(&menu, &QMenu::aboutToHide, &menu, move(on_hide), Qt::SingleShotConnection);
 }

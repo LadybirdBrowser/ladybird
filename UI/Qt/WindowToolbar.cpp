@@ -2412,8 +2412,9 @@ void WindowToolbar::show_extension_button_menu(String const& extension_id)
     }
     if (m_tab && m_tab->is_loaded()) {
         auto& view = m_tab->view();
-        auto response = HubConnection::the().send_sync_but_allow_failure<Messages::HubServer::ExtensionButtonMenuItems>(view.view_id(), extension_id);
-        add_extension_menus(*menu, view, ExtensionMenuLocation::Button, response ? response->take_menus() : Vector<WebView::ExtensionMenu> {});
+        auto request_id = allocate_browser_menu_request_id();
+        auto response = HubConnection::the().send_sync_but_allow_failure<Messages::HubServer::ExtensionButtonMenuItems>(view.view_id(), request_id, extension_id);
+        add_extension_menus(*menu, view, ExtensionMenuLocation::Button, response ? response->take_menus() : Vector<WebView::ExtensionMenu> {}, request_id);
     }
     menu->popup(QCursor::pos());
 }

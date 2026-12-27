@@ -997,8 +997,8 @@ void HubConnection::private_host_settings_forgotten()
 
 void HubConnection::view_refresh_extension_menu(u64 view_id, u64 request_id, WebView::ExtensionMenu menu)
 {
-    if (auto* view = RemoteView::find(view_id); view && view->on_refresh_extension_menu)
-        view->on_refresh_extension_menu(request_id, menu);
+    if (auto* view = RemoteView::find(view_id); view && view->extension_menu_request_id == request_id && view->on_refresh_extension_menu)
+        view->on_refresh_extension_menu(menu);
 }
 
 void HubConnection::view_request_context_menu(u64 view_id, WebView::ContextMenuRequest request)

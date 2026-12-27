@@ -71,6 +71,7 @@
             await click(beforeUpdate, "Child");
             await click(refreshed, "Box again");
             await items("button after update", { buttonOf: id });
+            println(`previous opening: ${await internals.extensionMenuItemClickForTesting(oldItem("Child"), 0)}`);
             await run("removeAll");
             await run("refresh");
             await items("after removing all");

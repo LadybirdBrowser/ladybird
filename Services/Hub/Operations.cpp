@@ -592,25 +592,25 @@ void hub_extension_action_clicked(View* view, Arguments::ExtensionActionClicked&
         dbgln("Hub: Unable to run the toolbar button of the extension {}: {}", extension_id, result.error());
 }
 
-void hub_view_bookmark_menu_items(View* view, Arguments::ViewBookmarkMenuItems& arguments, void* reply)
+void hub_view_bookmark_menu_items(View* view, u64 request_id, Arguments::ViewBookmarkMenuItems& arguments, void* reply)
 {
     if (!view)
         return respond(reply, Vector<WebView::ExtensionMenu> {});
-    return respond(reply, WebView::ExtensionMenus::bookmark_menu_for(*view, arguments.bookmark_id));
+    return respond(reply, WebView::ExtensionMenus::bookmark_menu_for(*view, request_id, arguments.bookmark_id));
 }
 
-void hub_view_tab_menu_items(View* view, void* reply)
+void hub_view_tab_menu_items(View* view, u64 request_id, void* reply)
 {
     if (!view)
         return respond(reply, Vector<WebView::ExtensionMenu> {});
-    return respond(reply, WebView::ExtensionMenus::tab_menu_for(*view));
+    return respond(reply, WebView::ExtensionMenus::tab_menu_for(*view, request_id));
 }
 
-void hub_extension_button_menu_items(View* view, Arguments::ExtensionButtonMenuItems& arguments, void* reply)
+void hub_extension_button_menu_items(View* view, u64 request_id, Arguments::ExtensionButtonMenuItems& arguments, void* reply)
 {
     if (!view)
         return respond(reply, Vector<WebView::ExtensionMenu> {});
-    return respond(reply, WebView::ExtensionMenus::tab_menu_for(*view, arguments.extension_id));
+    return respond(reply, WebView::ExtensionMenus::tab_menu_for(*view, request_id, arguments.extension_id));
 }
 
 void hub_open_extension_options_page(View* view, Arguments::OpenExtensionOptionsPage& arguments)
