@@ -78,6 +78,7 @@ use crate::css::style::bridge::FfiStateFact;
 use crate::css::style::dom_inputs::record_element_state_changed;
 use crate::css::style::engine_calls::has_size_containers_needing_evaluation_after_layout;
 use crate::css::style::engine_calls::may_have_styles_decided_by_size_containers;
+use crate::css::style::engine_calls::pending_layout_may_change_styles;
 use crate::css::style::engine_calls::style_engine_has_pending_transaction;
 use crate::css::style::scope_sheets::layout_node_arena_host;
 use crate::css::style::sheet_input::host_of;
@@ -1739,7 +1740,7 @@ enum GeometryReadConcern {
     RootIsStyleQueryContainer,
     /// Scroll state queries make style depend on the scroll state that layout leaves.
     ScrollStateQueryContainers,
-    /// A size container may decide a style, so style moves with the layout of the container.
+    /// The pending layout may resize a size container that decides a style, so style moves with it.
     StylesDecidedBySizeContainers,
     /// A document up the container chain has a concern of its own that stops a read in a document it embeds.
     EmbeddingDocument,
@@ -1933,6 +1934,10 @@ fn geometry_read_concerns(main_thread: &MainThread<'_>, document: NodeRef) -> Ge
         return concerns;
     }
 
+    // NB: Style that is pending may change the size containers too, so layout proves nothing about them before a style
+    //     update has taken it in.
+    let only_layout_is_pending = concerns.are_only(GeometryReadConcern::LayoutWork);
+
     // The features of the document that make it unsafe to leave work pending.
     let (host, read) = begin_layout_read(document);
     let document_element = document_element(document);
@@ -1953,7 +1958,11 @@ fn geometry_read_concerns(main_thread: &MainThread<'_>, document: NodeRef) -> Ge
         GeometryReadConcern::ScrollStateQueryContainers,
     );
     concerns.note(
-        may_have_styles_decided_by_size_containers(host, read),
+        if only_layout_is_pending {
+            pending_layout_may_change_styles(host, read)
+        } else {
+            may_have_styles_decided_by_size_containers(host, read)
+        },
         GeometryReadConcern::StylesDecidedBySizeContainers,
     );
     // NB: The viewport takes its snap type from the style of the document element.

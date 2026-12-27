@@ -1197,6 +1197,15 @@ pub(crate) fn may_have_styles_decided_by_size_containers(host: &DocumentHost, re
     }
 }
 
+/// Whether the layout work that is pending may resize a size container that a style was decided against, and so change
+/// that style.
+pub(crate) fn pending_layout_may_change_styles(host: &DocumentHost, read: &BegunRead) -> bool {
+    may_have_styles_decided_by_size_containers(host, read)
+        && !with_engine_and_arena(read, host, |engine, arena| {
+            arena.size_containers_keep_their_sizes(engine.queried_size_containers())
+        })
+}
+
 /// What the document's style engine holds on the heap, by owner, with the elements the document holds and those of them
 /// holding a style record, past what `sizer` has counted already.
 pub(crate) fn memory_report(

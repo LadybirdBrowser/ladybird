@@ -20,8 +20,9 @@
 //!
 //! This file knows no rule of CSS. The code that sizes a box decides what it holds.
 
-use crate::css::css_enums::{content_visibility, overflow, transform_box};
+use crate::css::css_enums::{content_visibility, overflow, transform_box, writing_mode};
 use crate::css::css_pixels::{CssPixels, FIXED_POINT_DENOMINATOR};
+use crate::css::style::tree::StyleNodeID;
 use crate::layout::LayoutNodeArena;
 use crate::layout::fragment_tree::SizeHeld;
 use crate::layout::node_data::{NodeKind, NodeSlotId};
@@ -50,6 +51,10 @@ pub(super) enum GeometryNeeded {
 /// Limit how many siblings a proof visits before falling back to layout. Reading every box of a long list
 /// could otherwise walk the list once for each box while layout remains pending.
 const MOST_SIBLINGS_A_PROOF_WALKS: u32 = 1024;
+
+/// Each container may have the proof walk the siblings before it, so proving a page of many containers could cost more
+/// than the layout that it saves.
+const MOST_SIZE_CONTAINERS_A_READ_PROVES: usize = 16;
 
 impl LayoutNodeArena {
     /// Notes that a change marked the box `row` itself to be laid out or built again. Until a layout round does that,
@@ -126,6 +131,55 @@ impl LayoutNodeArena {
         self.committed_boxes_are_those_of(node, chain, viewport_size)
             && self.committed_geometry_holds(node, GeometryNeeded::Sizes(sizes))
             && self.viewport_scroll_offset_holds(node, viewport_size, viewport_scroll_offset)
+    }
+
+    /// Whether the boxes of the size containers `containers` keep the sizes that size queries and container-relative
+    /// units read of them, while layout work is pending. The viewport is expected to keep its size, which the proof of
+    /// the box that is read checks.
+    pub(crate) fn size_containers_keep_their_sizes(
+        &self,
+        mut containers: impl ExactSizeIterator<Item = StyleNodeID>,
+    ) -> bool {
+        // NB: A build of the layout tree may give a container another box, or its first.
+        if containers.len() > MOST_SIZE_CONTAINERS_A_READ_PROVES
+            || self.needs_full_layout_tree_update()
+            || self.tree_was_built_ahead_of_layout
+            || self.layout_tree_update_marks().need_build()
+        {
+            return false;
+        }
+        containers.all(|container| {
+            let row = self.bound_row(container);
+            row.is_invalid() || self.size_container_keeps_its_size(row)
+        })
+    }
+
+    fn size_container_keeps_its_size(&self, container: NodeSlotId) -> bool {
+        // NB: Only the inline axis of an inline-size container is queried. That is the inline axis of the boxes that
+        //     lay it out where all of them are horizontal.
+        let mut only_inline_size_is_queried = self
+            .style_view(container)
+            .is_some_and(|style| style.is_inline_size_container());
+        let mut current = container;
+        loop {
+            if self.row_is_marked_for_layout_itself(current) {
+                return false;
+            }
+            only_inline_size_is_queried &= self
+                .style_view(current)
+                .is_none_or(|style| style.writing_mode() == writing_mode::HORIZONTAL_TB);
+            let parent = self.data(current).parent.get();
+            if parent.is_invalid() {
+                break;
+            }
+            current = parent;
+        }
+        let sizes = if only_inline_size_is_queried {
+            SizeHeld::INLINE
+        } else {
+            SizeHeld::INLINE.with(SizeHeld::BLOCK)
+        };
+        self.box_holds(container, Needed::Sizes(sizes))
     }
 
     /// Whether the committed border box of the box `node` still holds, with its place in the viewport, while layout

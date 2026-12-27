@@ -154,6 +154,11 @@ impl StyleEngine {
         self.retained.size_container_queries.has_any_container()
     }
 
+    /// The elements that a size query or a container-relative unit resolved against.
+    pub(crate) fn queried_size_containers(&self) -> impl ExactSizeIterator<Item = StyleNodeID> {
+        self.retained.size_container_queries.queried_containers.iter().copied()
+    }
+
     #[must_use]
     pub fn has_size_containers_needing_evaluation_after_layout(&self) -> bool {
         !self
