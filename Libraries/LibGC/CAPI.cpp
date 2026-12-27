@@ -374,6 +374,11 @@ void gc_heap_did_allocate_external_memory(GCHeap* heap, size_t size)
     as_heap(heap).did_allocate_external_memory(size);
 }
 
+void gc_heap_did_allocate_external_memory_without_collecting(GCHeap* heap, size_t size)
+{
+    as_heap(heap).did_allocate_external_memory_without_collecting(size);
+}
+
 void gc_heap_did_free_external_memory(GCHeap* heap, size_t size)
 {
     as_heap(heap).did_free_external_memory(size);

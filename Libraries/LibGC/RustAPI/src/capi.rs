@@ -155,6 +155,7 @@ unsafe extern "C" {
         context: *mut c_void,
     );
     pub safe fn gc_heap_did_allocate_external_memory(heap: &GCHeap, size: usize);
+    pub safe fn gc_heap_did_allocate_external_memory_without_collecting(heap: &GCHeap, size: usize);
     pub safe fn gc_heap_did_free_external_memory(heap: &GCHeap, size: usize);
 
     pub fn gc_allocator_create(
