@@ -79,7 +79,7 @@ created folder "Last" at 0, matching event: true, stored: true
 created folder "Move candidate" at 1, matching event: true, stored: true
 move depth limit: rejected
 move rejection kept parent: true
-folder depth limit: rejected
+folder depth limit: rejected, true
 bookmark depth limit: rejected
 depth still readable: true
 depth rejection emitted event: false

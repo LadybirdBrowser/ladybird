@@ -361,7 +361,7 @@ Optional<String> BookmarkStore::try_insert_item(BookmarkItem item, Optional<Stri
             *limit_exceeded = true;
         return {};
     }
-    return insert_item(move(item), target_folder_id, index);
+    return insert_item(move(item), target_folder_id, index, true, limit_exceeded);
 }
 
 bool BookmarkStore::can_replace_item(BookmarkItem const& replacement, size_t maximum_serialized_bytes) const
@@ -374,7 +374,7 @@ bool BookmarkStore::can_replace_item(BookmarkItem const& replacement, size_t max
     return serialize_bookmark_items(items, {}).serialized().byte_count() <= maximum_serialized_bytes;
 }
 
-Optional<String> BookmarkStore::insert_item(BookmarkItem item, Optional<String const&> target_folder_id, Optional<size_t> index)
+Optional<String> BookmarkStore::insert_item(BookmarkItem item, Optional<String const&> target_folder_id, Optional<size_t> index, bool enforce_depth_limit, bool* depth_limit_exceeded)
 {
     auto items = m_items;
     auto& folder = find_target_folder(items, target_folder_id);
@@ -390,7 +390,7 @@ Optional<String> BookmarkStore::insert_item(BookmarkItem item, Optional<String c
     }
 
     auto const& created = folder[at];
-    if (!commit_items(move(items)))
+    if (!commit_items(move(items), enforce_depth_limit, depth_limit_exceeded))
         return {};
     notify_change({ BookmarkChange::Kind::Created, created, move(position) });
     notify_observers();
@@ -668,7 +668,7 @@ bool BookmarkStore::move_items(ReadonlySpan<String> ids, Optional<String const&>
     if (maximum_serialized_bytes.has_value() && serialize_bookmark_items(items, {}).serialized().byte_count() > *maximum_serialized_bytes)
         return false;
 
-    if (!commit_items(move(items)))
+    if (!commit_items(move(items), maximum_serialized_bytes.has_value()))
         return false;
 
     // Observers see the final order, even when several items were moved together.
@@ -822,10 +822,32 @@ bool BookmarkStore::persist_bookmarks()
     return true;
 }
 
+static size_t bookmark_depth(ReadonlySpan<BookmarkItem> items)
+{
+    size_t depth = 0;
+    for (auto const& item : items) {
+        auto children_depth = item.is_folder() ? bookmark_depth(item.folder().children) : 0;
+        depth = max(depth, children_depth + 1);
+    }
+    return depth;
+}
+
 // Write the new tree before publishing the edit to observers. If the atomic replacement
 // fails, keep the old tree, including the dates and positions of every affected folder.
-bool BookmarkStore::commit_items(Vector<BookmarkItem> items)
+bool BookmarkStore::commit_items(Vector<BookmarkItem> items, bool enforce_depth_limit, bool* depth_limit_exceeded)
 {
+    if (enforce_depth_limit) {
+        // The Hub reads one array plus an object and a children array per folder. serde_json
+        // rejects the 128th nested container. Allow older deeper trees to be shortened.
+        constexpr size_t maximum_depth = 63;
+        auto depth = bookmark_depth(items);
+        if (depth > maximum_depth && depth > bookmark_depth(m_items)) {
+            if (depth_limit_exceeded)
+                *depth_limit_exceeded = true;
+            return false;
+        }
+    }
+
     swap(m_items, items);
     if (persist_bookmarks())
         return true;

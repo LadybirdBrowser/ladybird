@@ -336,6 +336,21 @@ TEST_CASE(folders_cannot_move_into_themselves)
     EXPECT_EQ(changes.count, 0u);
     EXPECT(bookmarks.move_item("b"_string, "inner"_string, 0, serialized_size + 256));
     EXPECT_EQ(describe(bookmarks.root_items()), "a outer(inner(b d) c) e f"sv);
+
+    auto nested = R"~~~({"id":"d62","type":"folder","children":[]})~~~"_string;
+    for (int depth = 61; depth > 0; --depth)
+        nested = MUST(String::formatted(R"~~~({{"id":"d{}","type":"folder","children":[{}]}})~~~", depth, nested));
+    auto json = MUST(JsonValue::from_string(MUST(String::formatted(
+        R"~~~([{},{{"id":"candidate","type":"folder","children":[{{"id":"child","type":"folder","children":[]}}]}}])~~~",
+        nested))));
+    auto deep_bookmarks = WebView::BookmarkStore::create_transient(json.as_array(), *favicons);
+    EXPECT(!deep_bookmarks.move_item("candidate"_string, "d62"_string, 0, NumericLimits<size_t>::max()));
+    EXPECT_EQ(deep_bookmarks.root_items().size(), 2u);
+    EXPECT(deep_bookmarks.move_item("candidate"_string, "d61"_string, 0, NumericLimits<size_t>::max()));
+    WebView::BookmarkPosition position;
+    EXPECT(deep_bookmarks.find_item_by_id("candidate"sv, &position).has_value());
+    VERIFY(position.parent_id.has_value());
+    EXPECT_EQ(*position.parent_id, "d61"_string);
 }
 
 TEST_CASE(items_do_not_move_into_a_folder_that_no_longer_exists)

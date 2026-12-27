@@ -197,7 +197,12 @@
         const candidate = await create({ title: "Move candidate" });
         await reject("move depth limit", "move", candidate.id, { parentId: last.id });
         println(`move rejection kept parent: ${(await call("get", candidate.id))[0].parentId === toolbar}`);
-        await reject("folder depth limit", "create", { parentId: last.id, title: "Too deep" });
+        try {
+            await call("create", { parentId: last.id, title: "Too deep" });
+            println("folder depth limit: unexpected success");
+        } catch (error) {
+            println(`folder depth limit: rejected, ${error.message === "Bookmark store limit exceeded"}`);
+        }
         await reject("bookmark depth limit", "create", { parentId: last.id, url: "https://example.test/" });
         println(`depth still readable: ${(await call("getChildren", last.id)).length === 0 && (await call("get", "f62"))[0].id === "f62"}`);
         println(`depth rejection emitted event: ${messages.some(message => message.event === "onCreated" && message.info.parentId === last.id)}`);

@@ -136,8 +136,8 @@ private:
 
     JsonValue serialize_store() const;
     bool persist_bookmarks();
-    bool commit_items(Vector<BookmarkItem>);
-    Optional<String> insert_item(BookmarkItem, Optional<String const&> target_folder_id, Optional<size_t> index);
+    bool commit_items(Vector<BookmarkItem>, bool enforce_depth_limit = false, bool* depth_limit_exceeded = nullptr);
+    Optional<String> insert_item(BookmarkItem, Optional<String const&> target_folder_id, Optional<size_t> index, bool enforce_depth_limit = false, bool* depth_limit_exceeded = nullptr);
     void notify_change(BookmarkChange const&);
     void notify_observers();
 
