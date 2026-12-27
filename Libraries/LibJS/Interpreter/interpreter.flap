@@ -3674,18 +3674,17 @@ handler GetLength(
 
     guard let Value<Object>(object) = load(base) else not_object;
     if object.flags has OBJECT_FLAG_HAS_MAGICAL_LENGTH {
-        record_keyed_feedback(keyed_feedback, KEYED_FEEDBACK_MAGICAL_LENGTH);
         let length = object.indexed_array_like_size;
         let length_double = || @cold {
             let produced: Value = box_f64(u32_to_f64(length));
-            record_cache_value_feedback(cache, produced);
+            record_keyed_read_feedback(keyed_feedback, KEYED_FEEDBACK_MAGICAL_LENGTH, cache, produced);
             store(dst, produced);
             dispatch_next;
         };
 
         guard length <= INT32_MAX else length_double;
         let produced: Value = box_i32(assume_i32(length));
-        record_cache_value_feedback(cache, produced);
+        record_keyed_read_feedback(keyed_feedback, KEYED_FEEDBACK_MAGICAL_LENGTH, cache, produced);
         store(dst, produced);
         dispatch_next;
     }
