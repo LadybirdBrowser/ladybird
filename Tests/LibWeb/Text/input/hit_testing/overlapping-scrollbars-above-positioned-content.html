@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<style>
+    body { margin: 0; }
+    #outer, #inner {
+        width: 200px;
+        overflow-x: hidden;
+        overflow-y: scroll;
+    }
+    #outer { height: 140px; }
+    #inner { height: 300px; }
+    #row {
+        position: relative;
+        height: 520px;
+    }
+    #cover {
+        position: absolute;
+        inset: 0;
+        width: 200px;
+        height: 140px;
+        z-index: 1;
+    }
+</style>
+<div id="outer">
+    <div id="inner">
+        <div id="row"></div>
+    </div>
+</div>
+<div id="cover"></div>
+<script>
+    test(() => {
+        function probe(description, x) {
+            const topmost = document.elementFromPoint(x, 24);
+            const [first] = document.elementsFromPoint(x, 24);
+            println(`${description} hits ${topmost.id} (first in hit list is ${first.id})`);
+        }
+
+        // Both scrollers paint their scrollbars after the same positioned row.
+        probe("A point under the cover", 196);
+        document.getElementById("row").style.zIndex = "2";
+        probe("A point on both scrollbars", 196);
+
+        // Separate the scrollbars so that both can be hit.
+        document.getElementById("inner").style.width = "160px";
+        probe("A point on the outer scrollbar", 196);
+        probe("A point on the inner scrollbar", 156);
+        probe("A point beside both scrollbars", 20);
+    });
+</script>

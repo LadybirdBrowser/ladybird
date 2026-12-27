@@ -1,0 +1,5 @@
+A point under the cover hits cover (first in hit list is cover)
+A point on both scrollbars hits outer (first in hit list is outer)
+A point on the outer scrollbar hits outer (first in hit list is outer)
+A point on the inner scrollbar hits inner (first in hit list is inner)
+A point beside both scrollbars hits row (first in hit list is row)

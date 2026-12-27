@@ -96,11 +96,11 @@ struct WhatThePointMisses<'walk, 'a, R: PaintRead> {
 impl<R: PaintRead> PlanLeavesOut for WhatThePointMisses<'_, '_, R> {
     const LEAVES_OUT_THE_SAME_CHILD_SCOPES_IN_EVERY_PHASE: bool = true;
 
-    fn defers_scopes_after_in_flow_content(&mut self, before_item: usize) -> bool {
+    fn defers_scopes_after_in_flow_content(&mut self, preceding_items: usize) -> bool {
         if self.walk.wanted != Wanted::Topmost {
             return false;
         }
-        *self.deferred_scopes_at = Some(before_item);
+        *self.deferred_scopes_at = Some(preceding_items);
         true
     }
 
@@ -401,9 +401,16 @@ impl<R: PaintRead> PointWalk<'_, R> {
         {
             return Flow::Continue;
         }
-        // The deferred scopes immediately precede the context's outline in paint order.
-        debug_assert!(deferred_scopes_at.is_none_or(|index| index < plan.items.len()));
-        for (index, item) in plan.items.iter().enumerate().rev() {
+        let mut items = plan.items.iter();
+        loop {
+            // Walking backwards, the items preceding the hoisted boxes are the ones still to visit.
+            // Check before taking an item so the boxes can be last in paint order.
+            if deferred_scopes_at == Some(items.len()) && self.hoisted_scopes(owner) == Flow::Stop {
+                return Flow::Stop;
+            }
+            let Some(item) = items.next_back() else {
+                return Flow::Continue;
+            };
             let flow = match *item {
                 PaintOrderItem::Producer(producer) => hit_tested_parts(producer)
                     .into_iter()
@@ -419,11 +426,7 @@ impl<R: PaintRead> PointWalk<'_, R> {
             if flow == Flow::Stop {
                 return Flow::Stop;
             }
-            if deferred_scopes_at == Some(index) && self.hoisted_scopes(owner) == Flow::Stop {
-                return Flow::Stop;
-            }
         }
-        Flow::Continue
     }
 
     // Test a hoisted box only when the walk reaches it. A hit can end the walk before we have
