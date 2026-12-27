@@ -1,0 +1,9 @@
+Ladybird gives an element its region or form role only if something
+other than its content names it, and otherwise goes on to the next role
+in the role attribute, or to the default role.
+
+Blink does the same: AXObject::IsNameDependentAriaRole() picks out the
+two roles, and AXObject::FirstValidRoleInRoleString() then skips them.
+WebKit’s AccessibilityNodeObject::determineAriaRoleAttribute() checks
+hasAccNameAttribute() for both roles, but that’s only from reading the
+source. In Firefox 162, “<h2 role=region>Text</h2>” is a region.
