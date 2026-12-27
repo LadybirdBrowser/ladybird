@@ -169,6 +169,33 @@ describe("objects with the default conversion", () => {
         expect(array.join()).toBe("[object Object],changer,late");
     });
 
+    test("runs of objects that convert alike", () => {
+        class Tagged {}
+        Tagged.prototype[Symbol.toStringTag] = "Tägged Ω";
+        for (const count of [1, 2, 3, 4, 5, 8, 9, 40]) {
+            for (const separator of [",", "", " and ", "é", "Ω"]) {
+                const array = [];
+                const strings = [];
+                const add = (create, string) => {
+                    for (let i = 0; i < count; ++i) {
+                        array.push(create());
+                        strings.push(string);
+                    }
+                };
+                add(() => ({}), "[object Object]");
+                add(() => "text", "text");
+                add(() => ({ a: 1 }), "[object Object]");
+                add(() => null, "");
+                add(() => new Tagged(), "[object Tägged Ω]");
+                add(() => ({}), "[object Object]");
+
+                let expected = strings[0];
+                for (let i = 1; i < strings.length; ++i) expected += separator + strings[i];
+                expect(array.join(separator)).toBe(expected);
+            }
+        }
+    });
+
     test("objects of different classes without a prototype of their own", () => {
         const array = [{}, [], new Date(NaN), new Error("e"), {}].map(object =>
             Object.setPrototypeOf(object, Object.prototype)

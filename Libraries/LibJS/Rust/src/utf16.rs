@@ -888,6 +888,21 @@ impl<T: Element + Copy + From<u8>> CodeUnitBuffer<T> {
         self.append_space(values.len()).copy_from_slice(values);
     }
 
+    /// Appends the last `length` units `count` more times.
+    fn append_copies_of_end(&mut self, length: usize, count: usize) {
+        let start = self.length - length;
+        self.append_space(length * count);
+        let copies = &mut self.storage[start..self.length];
+        // OPTIMIZATION: Each copy takes all the copies made so far, so that long results take few of them.
+        let mut copied = length;
+        while copied < copies.len() {
+            let (source, target) = copies.split_at_mut(copied);
+            let next = copied.min(target.len());
+            target[..next].copy_from_slice(&source[..next]);
+            copied += next;
+        }
+    }
+
     fn extend(&mut self, values: impl Iterator<Item = T>) {
         self.reserve(values.size_hint().0);
         for value in values {
@@ -1290,13 +1305,18 @@ impl Utf16StringBuilder {
     }
 
     pub fn append_repeated(&mut self, view: Utf16View<'_>, count: usize) {
-        let additional = view.length_in_code_units().saturating_mul(count);
-        match &mut self.storage {
-            BuilderStorage::Latin1(bytes) => bytes.reserve(additional),
-            BuilderStorage::Utf16(code_units) => code_units.reserve(additional),
+        if count == 0 {
+            return;
         }
-        for _ in 0..count {
-            self.append(view);
+        self.append(view);
+        self.append_copies_of_end(view.length_in_code_units(), count - 1);
+    }
+
+    /// Appends the last `length` code units `count` more times.
+    pub fn append_copies_of_end(&mut self, length: usize, count: usize) {
+        match &mut self.storage {
+            BuilderStorage::Latin1(bytes) => bytes.append_copies_of_end(length, count),
+            BuilderStorage::Utf16(code_units) => code_units.append_copies_of_end(length, count),
         }
     }
 
