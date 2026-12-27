@@ -23,6 +23,7 @@ use libgfx_rust::{
 };
 use libipc_rust::wire::{Decode, Encode};
 use scroll_state::{NO_SCROLL_STATE_SLOT, ScrollStateSlot};
+use smallvec::SmallVec;
 
 pub use crate::display_list::commands::{
     ClipMode, ClipNodeIndex, ContextRef, EffectNodeIndex, SpatialNodeIndex, UniqueNodeId, VISUAL_VIEWPORT_NODE_INDEX,
@@ -1381,9 +1382,9 @@ impl VisualContextTree {
         transform.origin = origin;
     }
 
-    fn ancestor_chain(&self, index: SpatialNodeIndex) -> Vec<SpatialNodeIndex> {
+    fn ancestor_chain(&self, index: SpatialNodeIndex) -> SmallVec<[SpatialNodeIndex; 8]> {
         assert!((index.0 as usize) < self.spatial_nodes.len());
-        let mut chain = Vec::with_capacity(8);
+        let mut chain = SmallVec::new();
         let mut current = index;
         loop {
             chain.push(current);
