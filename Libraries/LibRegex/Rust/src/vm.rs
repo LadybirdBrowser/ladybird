@@ -422,7 +422,8 @@ fn trailing_characters(program: &Program) -> Option<u128> {
     }
     // NB: A loop that can be empty gives None here, as the match might not continue with a character.
     let characters = CharactersAt::instructions(program, vec![last], StartsAt::Elsewhere)?;
-    (characters.ascii != u128::MAX).then_some(characters.ascii)
+    let ascii = characters.iter().fold(0, |ascii, characters| ascii | characters.ascii);
+    (ascii != u128::MAX).then_some(ascii)
 }
 
 fn suffix_has_linear_tail(instructions: &[Instruction], suffix_start: usize) -> bool {
@@ -600,7 +601,7 @@ fn fails_hints_from<I: Input>(input: I, start: usize, hints: &PatternHints) -> b
     // NB: The start of the input settles most inputs of these patterns, without a search for the literal.
     if hints.matches_only_at_input_start() {
         return hints
-            .start_characters
+            .input_start_characters
             .as_ref()
             .is_some_and(|start_characters| !start_characters.can_start_at(input, start));
     }
@@ -688,7 +689,14 @@ fn first_filter_matches<I: Input>(program: &Program, input: I, pos: usize, filte
 #[inline(always)]
 fn next_candidate_start<I: Input>(program: &Program, input: I, hints: &PatternHints, mut pos: usize) -> Option<usize> {
     while pos <= input.len() {
-        if let Some(start_characters) = &hints.start_characters {
+        if pos == 0 {
+            if let Some(start_characters) = &hints.input_start_characters
+                && !start_characters.can_start_at(input, pos)
+            {
+                pos += 1;
+                continue;
+            }
+        } else if let Some(start_characters) = &hints.start_characters {
             pos = start_characters.find(input, pos)?;
         }
 
@@ -1242,9 +1250,12 @@ pub struct PatternHints {
     start_position_hint: Option<StartPositionHint>,
     /// Four required ASCII characters or classes at the start of each alternative.
     alternative_prefixes: Option<Box<AlternativePrefixes>>,
-    /// The characters that a match can start with, if none of the hints above tells where a match can start, or if the
-    /// pattern only matches at the start of the input.
+    /// The characters that a match can start with past the start of the input, if none of the hints above tells where a
+    /// match can start.
     start_characters: Option<StartCharacters>,
+    /// The characters that a match can start with at the start of the input, under the same condition, or if the pattern
+    /// only matches there.
+    input_start_characters: Option<StartCharacters>,
     /// Pattern starts with ^ (AssertStart) — only try at line starts (or input start).
     starts_with_anchor: bool,
     /// Whether the anchor is multiline (^ matches at line starts, not just input start).
@@ -1429,7 +1440,7 @@ impl PatternHints {
     pub(crate) fn find_start_and_trailing_characters(&mut self, program: &Program) {
         self.trailing_characters = trailing_characters(program);
         if self.matches_only_at_input_start() {
-            self.start_characters = StartCharacters::of(program, StartsAt::InputStart);
+            self.input_start_characters = StartCharacters::of(program, StartsAt::InputStart);
             return;
         }
         let has_start_hint = self.first_char.is_some()
@@ -1439,6 +1450,7 @@ impl PatternHints {
             || self.starts_with_anchor;
         if !has_start_hint {
             self.start_characters = StartCharacters::of(program, StartsAt::Elsewhere);
+            self.input_start_characters = StartCharacters::of(program, StartsAt::InputStart);
         }
     }
 }
@@ -1450,33 +1462,50 @@ enum StartsAt {
     Elsewhere,
 }
 
-/// The ASCII characters that a match can start with, at the start of the input or elsewhere, as a bitmap. A match can
+/// The ASCII characters that a match can start with, at the start of the input or elsewhere, as bitmaps. A match can
 /// start with any other character too.
 struct StartCharacters {
     ascii: u128,
-    /// The ASCII characters that can come second in a match, likewise. None if a match might not have a second one.
-    second_ascii: Option<u128>,
+    /// The ones that a match might not have a second character after. None if a match always has one, also after a
+    /// character that is not ASCII.
+    alone_ascii: Option<u128>,
+    /// The ASCII characters that can come second in a match that starts with any of the others.
+    second_ascii: u128,
 }
 
 impl StartCharacters {
-    /// Returns None if a match might not start with a character, like an empty match or a lookaround.
+    /// Returns None if a match might not start with a character, like an empty match or a lookaround, or if the
+    /// characters rule nothing out.
     fn of(program: &Program, starts_at: StartsAt) -> Option<Self> {
-        let first = CharactersAt::instructions(program, vec![0], starts_at)?;
-        let second = CharactersAt::instructions(program, first.next_instructions, StartsAt::Elsewhere);
-        let second_ascii = second
-            .map(|second| second.ascii | first.next_ascii)
-            .filter(|ascii| *ascii != u128::MAX);
-        (first.ascii != u128::MAX || second_ascii.is_some()).then_some(Self {
-            ascii: first.ascii,
-            second_ascii,
-        })
+        let mut characters = Self {
+            ascii: 0,
+            alone_ascii: None,
+            second_ascii: 0,
+        };
+        let firsts = CharactersAt::instructions(program, vec![0], starts_at)?;
+        // NB: Each of these walks the program again, so do not look past the first character of many alternatives.
+        let looks_at_second = firsts.len() <= 16;
+        for first in firsts {
+            characters.ascii |= first.ascii;
+            let second = looks_at_second
+                .then(|| CharactersAt::instructions(program, first.next_instructions, StartsAt::Elsewhere))
+                .flatten();
+            match second {
+                Some(second) => {
+                    let second_ascii = second
+                        .iter()
+                        .fold(first.next_ascii, |ascii, second| ascii | second.ascii);
+                    characters.second_ascii |= second_ascii;
+                }
+                None => *characters.alone_ascii.get_or_insert(0) |= first.ascii,
+            }
+        }
+        let second_is_anything = characters.second_ascii == u128::MAX || characters.alone_ascii == Some(u128::MAX);
+        (characters.ascii != u128::MAX || !second_is_anything).then_some(characters)
     }
 
     #[inline(always)]
     fn find<I: Input>(&self, input: I, start: usize) -> Option<usize> {
-        if start == 0 {
-            return Some(0);
-        }
         (start..input.len()).find(|&pos| self.can_start_at(input, pos))
     }
 
@@ -1489,13 +1518,14 @@ impl StartCharacters {
             }
         };
         // NB: If the first character is a surrogate pair, its second half passes for any second character.
-        is_in(self.ascii, pos) && self.second_ascii.is_none_or(|ascii| is_in(ascii, pos + 1))
+        is_in(self.ascii, pos)
+            && (is_in(self.second_ascii, pos + 1) || self.alone_ascii.is_some_and(|ascii| is_in(ascii, pos)))
     }
 }
 
-/// What a match can continue with at some instructions.
+/// What a match can continue with at an instruction that matches a character.
 struct CharactersAt {
-    /// The ASCII characters that it can match next, as a bitmap.
+    /// The ASCII characters that it matches, as a bitmap.
     ascii: u128,
     /// The instructions that it can be at after that character.
     next_instructions: Vec<usize>,
@@ -1504,8 +1534,9 @@ struct CharactersAt {
 }
 
 impl CharactersAt {
-    /// Returns None if the match might not continue with a character.
-    fn instructions(program: &Program, mut pending: Vec<usize>, starts_at: StartsAt) -> Option<Self> {
+    /// The instructions that match the next character of a match that goes on at the instructions `pending`, or None if
+    /// the match might not continue with a character.
+    fn instructions(program: &Program, mut pending: Vec<usize>, starts_at: StartsAt) -> Option<Vec<Self>> {
         let modifiers = ActiveModifiers::of_flags(program);
         let ascii_characters_where =
             |matches: &dyn Fn(u32) -> bool| (0..0x80).fold(0, |ascii, cp| ascii | u128::from(matches(cp)) << cp);
@@ -1513,15 +1544,15 @@ impl CharactersAt {
             ascii_characters_where(&|cp| match_simple_in_program(program, &modifiers, cp, matcher))
         };
 
-        let mut ascii = 0;
-        let mut next_instructions = Vec::new();
-        let mut next_ascii = 0;
+        let mut found = Vec::new();
         let mut is_visited = vec![false; program.instructions.len()];
         while let Some(pc) = pending.pop() {
             if core::mem::replace(is_visited.get_mut(pc)?, true) {
                 continue;
             }
-            ascii |= match &program.instructions[pc] {
+            let mut next_instructions = Vec::new();
+            let mut next_ascii = 0;
+            let ascii = match &program.instructions[pc] {
                 Instruction::Save(_)
                 | Instruction::ClearRegisters { .. }
                 | Instruction::RepeatStart { .. }
@@ -1551,7 +1582,7 @@ impl CharactersAt {
                     if simple_loop.min <= 1 {
                         next_instructions.push(pc + 1);
                     }
-                    next_ascii |= ascii;
+                    next_ascii = ascii;
                     ascii
                 }
                 Instruction::Literal {
@@ -1561,7 +1592,7 @@ impl CharactersAt {
                     rest_len,
                 } => {
                     match program.literal_rest(*rest_start, *rest_len).first() {
-                        Some(second) => next_ascii |= ascii_characters_equal_to(u32::from(*second), *ignore_case),
+                        Some(second) => next_ascii = ascii_characters_equal_to(u32::from(*second), *ignore_case),
                         None => next_instructions.push(pc + 1),
                     }
                     ascii_characters_equal_to(u32::from(*first), *ignore_case)
@@ -1590,12 +1621,13 @@ impl CharactersAt {
                     }
                 }
             };
+            found.push(Self {
+                ascii,
+                next_instructions,
+                next_ascii,
+            });
         }
-        Some(Self {
-            ascii,
-            next_instructions,
-            next_ascii,
-        })
+        Some(found)
     }
 }
 
@@ -1907,6 +1939,7 @@ pub(crate) fn analyze_pattern(
         start_position_hint,
         alternative_prefixes: vm_pattern.and_then(AlternativePrefixes::from_pattern),
         start_characters: None,
+        input_start_characters: None,
         starts_with_anchor,
         anchor_multiline,
         trailing_literal,
