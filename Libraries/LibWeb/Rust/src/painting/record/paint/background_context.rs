@@ -78,7 +78,7 @@ fn for_each_background_box(
         }
     } else if table_backgrounds::paints_background_in_cells(style_queries::display(arena, slot)) {
         let background = BackgroundBox::square(geometry::page_border_box_rect(arena, slot).in_space(space));
-        for cell in table_backgrounds::originating_cells(arena, slot) {
+        for cell in table_backgrounds::originating_cells(arena, slot, &mut Default::default()) {
             let slice = BackgroundBox::square(geometry::page_border_box_rect(arena, cell).in_space(space));
             visit(
                 BackgroundPart::Cell(cell.index),

@@ -1,0 +1,15 @@
+<!DOCTYPE html>
+<style>
+    table { border-spacing: 4px; float: left; }
+    td { width: 20px; height: 20px; padding: 0; }
+    .tall td { height: 300px; }
+    .painted { background: blue; }
+</style>
+<script>
+    const tables = className => `
+        <table class="${className}"><tr><td class="painted"><td></tr><tr><td><td></tr></table>
+        <table class="${className}"><tr><td class="painted"><td></tr><tr><td class="painted"><td class="painted"></tr></table>
+        <table class="${className}"><tr><td><td></tr><tr><td><td class="painted"></tr></table>
+        <table class="${className}"><tr><td class="painted"><td></tr><tr><td class="painted"><td class="painted"></tr></table>`;
+    document.write(tables() + tables() + tables("tall"));
+</script>

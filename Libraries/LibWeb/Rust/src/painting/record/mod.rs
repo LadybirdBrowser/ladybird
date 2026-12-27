@@ -162,6 +162,7 @@ pub struct PaintRecorder<'a, O: Observer> {
     pub(crate) scratch: &'a mut scratch::RecordingScratch,
     pub(crate) resources: resources::RecordingResourceManifest,
     line_root_positions: Option<(NodeSlotId, crate::painting::paintable_geometry::LineRootPagePositions)>,
+    pub(crate) cells_by_column: paint::table_backgrounds::CellsByColumn,
     // The spaces of the frame's tree against the window of the recording, for one that does not hold the whole
     // document.
     pub(crate) window_spaces: Option<window::WindowSpaces<'a>>,

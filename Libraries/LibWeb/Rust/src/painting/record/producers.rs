@@ -26,6 +26,7 @@ use crate::painting::record::change_ticks::RowChanges;
 use crate::painting::record::paint::background_resolution::{
     root_clip_path_clips_root_background, root_paint_covers_canvas,
 };
+use crate::painting::record::paint::table_backgrounds;
 use crate::painting::record::svg_resources::MaskLayerSet;
 use crate::painting::space::Space;
 use crate::painting::{node_painting, paintable_geometry};
@@ -352,9 +353,17 @@ impl<O: Observer> AssemblyHost for PaintRecorder<'_, O> {
         let Some(published) = &self.source_recording else {
             return RowChanges::NONE;
         };
-        self.source
-            .paint_change_stamps(row)
-            .changes_since(published.recorded_as_of)
+        let changes_of = |row| {
+            self.source
+                .paint_change_stamps(row)
+                .changes_since(published.recorded_as_of)
+        };
+        let mut changes = changes_of(row);
+        // What a column paints depends on how the table places its cells.
+        if let Some(table) = table_backgrounds::table_of_column(self.source, row) {
+            changes.inputs |= changes_of(table).order;
+        }
+        changes
     }
 
     fn placement_of_row(&mut self, row: NodeSlotId) -> RowPlacement {

@@ -387,6 +387,7 @@ impl LayoutNodeArena {
                 })
                 .filter(|line_owner| !line_owner.is_invalid());
             self.note_paint_change(owner, RowPaintChange::ORDER);
+            self.note_backgrounds_in_cells_of_part_changed(owner);
             if self.paintable_row_is_populated(owner) {
                 self.stamp(owner, |stamps, current| stamps.changed_below_at = current);
             }

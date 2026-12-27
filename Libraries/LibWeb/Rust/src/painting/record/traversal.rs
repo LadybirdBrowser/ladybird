@@ -126,6 +126,7 @@ fn record_display_list_impl<O: Observer>(
         producer_reads_window_focus: std::cell::Cell::new(false),
         producer_reads_accumulated_scale: std::cell::Cell::new(false),
         line_root_positions: None,
+        cells_by_column: Default::default(),
         blocking_wheel_event_region_count: 0,
         records_per_box_wheel_hit_test_targets: frame_inputs.records_per_box_wheel_hit_test_targets(),
         observer: O::default(),

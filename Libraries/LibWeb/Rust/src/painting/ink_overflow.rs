@@ -18,8 +18,7 @@ use crate::painting::paint_read::{GeometryRead, PaintRead};
 use crate::painting::published_frame::PublishedPaintState;
 use crate::painting::record::paint::text_emphasis::EmphasisMarkRun;
 use crate::painting::record::paint::{
-    border_image, column_rule, gap_decorations, outline, shadow, table_backgrounds, table_borders, text,
-    text_decoration,
+    border_image, column_rule, gap_decorations, outline, shadow, table_borders, text, text_decoration,
 };
 use crate::painting::space::{PageRect, Space};
 use crate::painting::visual_context::node_values::{OverflowClipRanges, overflow_clip_ranges};
@@ -168,12 +167,6 @@ pub(crate) fn own_ink_overflow(
         ink.unbounded |= owner_style
             .is_some_and(|style| style.overflow_x() == overflow::VISIBLE || style.overflow_y() == overflow::VISIBLE);
         return ink;
-    }
-    if table_backgrounds::paints_background_in_cells(style_queries::display(source, owner)) {
-        for cell in table_backgrounds::originating_cells(source, owner) {
-            ink.rect
-                .unite(paintable_geometry::page_border_box_rect(source, cell).in_space(space));
-        }
     }
     if let Some((bounds, _, _)) = table_borders::collapsed_table_borders_bounds_and_grid_lines(source, owner, space) {
         ink.rect.unite(bounds);

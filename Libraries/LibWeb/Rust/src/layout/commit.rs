@@ -503,6 +503,7 @@ impl<'tree> Commit<'_, 'tree> {
         let arena = self.arena_mut();
         arena.note_visual_context_box_dirty(node, VisualContextBoxDirtyKind::MovedWithDescendants);
         arena.note_reused_box_moved(node, link.placement.containing_block);
+        arena.note_backgrounds_behind_cell_changed(node);
         arena.note_scroll_offset_may_leave_range(node);
         arena
             .paintable_rows
@@ -913,6 +914,9 @@ impl<'tree> Commit<'_, 'tree> {
                 .request_full_visual_context_rebuild(
                     crate::painting::visual_context::dirty::VisualContextUpdateScope::FreshTree,
                 );
+        }
+        if change.placement_changed || change.box_properties_changed {
+            self.arena_mut().note_backgrounds_behind_cell_changed(node);
         }
         let painted_geometry_lives_in_enclosing_line_root = {
             let data = self.arena().data(node);

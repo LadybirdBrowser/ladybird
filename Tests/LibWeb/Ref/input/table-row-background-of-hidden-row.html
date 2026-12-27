@@ -1,0 +1,12 @@
+<!DOCTYPE html>
+<link rel="match" href="../expected/table-row-background-of-hidden-row-ref.html">
+<style>
+    table { border-spacing: 4px; float: left; }
+    td { width: 20px; height: 20px; padding: 0; visibility: visible; }
+    .background { background: blue; visibility: hidden; }
+</style>
+<table><tr class="background"><td><td></tr><tr><td><td></tr></table>
+<table><tbody class="background"><tr><td><td></tr><tr><td><td></tr></tbody></table>
+<table><col><col class="background"><tr><td><td></tr><tr><td><td></tr></table>
+<table><colgroup class="background"><col><col></colgroup><tr><td><td></tr><tr><td><td></tr></table>
+<table style="visibility: hidden"><tr style="background: blue"><td><td></tr><tr><td><td></tr></table>

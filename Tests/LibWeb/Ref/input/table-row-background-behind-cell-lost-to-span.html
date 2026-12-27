@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<html class="reftest-wait">
+<link rel="match" href="../expected/table-row-background-behind-cell-lost-to-span-ref.html">
+<style>
+    table { border-spacing: 0; float: left; margin-right: 10px; table-layout: fixed; width: 200px; }
+    td { height: 60px; padding: 0; visibility: visible; }
+    .background { background: blue; visibility: hidden; }
+    .background td { height: 540px; }
+</style>
+<table><tr><td><td class="replaced"></tr><tr class="background"><td><td id="removed"></tr></table>
+<table><tr><td><td class="replaced"></tr><tr class="background"><td><td id="undisplayed"></tr></table>
+<script>
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+        for (const cell of document.querySelectorAll(".replaced")) {
+            const spanning = document.createElement("td");
+            spanning.rowSpan = 2;
+            cell.replaceWith(spanning);
+        }
+        document.getElementById("removed").remove();
+        document.getElementById("undisplayed").style.display = "none";
+        document.documentElement.classList.remove("reftest-wait");
+    }));
+</script>
+</html>

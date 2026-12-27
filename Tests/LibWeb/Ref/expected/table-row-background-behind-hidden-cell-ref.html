@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<style>
+    table { border-spacing: 0; float: left; margin-right: 10px; }
+    td { width: 20px; height: 36px; padding: 0; }
+    .tall td { height: 576px; }
+    .taller td { height: 56px; }
+    .shorter td { height: 16px; }
+    .painted { background: blue; }
+</style>
+<script>
+    const rows = (first, second) =>
+        `<tr><td class="${first}"><td class="${second}"></tr>`.repeat(14) +
+        `<tr><td class="${first}"><td></tr><tr><td class="${first}"><td class="${second}"></tr>`;
+    document.write(`
+        <table class="tall"><tr><td class="painted"><td><td class="painted"></tr></table>
+        <table>${rows("painted", "painted")}</table>
+        <table>${rows("", "painted")}</table>
+        <table>${rows("painted", "painted")}</table>
+        <table>${rows("", "painted")}</table>
+        <table>${`<tr><td><td class="painted"></tr>`.repeat(16)}</table>
+        <table>${`<tr><td class="painted"><td class="painted"></tr>`.repeat(16)}</table>
+        <table>${`<tr><td><td class="painted"></tr>`.repeat(14)}<tr class="taller"><td><td class="painted"></tr><tr><td><td></tr><tr class="shorter"><td><td class="painted"></tr></table>
+        <table class="tall" style="table-layout: fixed; width: 60px"><tr><td class="painted" style="width: 40px"><td></tr></table>
+        <table class="tall"><tr><td><td class="painted"><td class="painted"></tr></table>
+        <table class="tall"><tr><td><td class="painted"><td class="painted"></tr></table>
+        <table class="tall"><tr><td><td class="painted"><td class="painted"></tr></table>
+    `);
+</script>
