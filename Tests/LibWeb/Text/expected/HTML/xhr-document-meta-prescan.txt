@@ -1,0 +1,26 @@
+<body> at 1023: windows-1251 Г©
+<body> at 1024: UTF-8 é
+<body></> at 1023: windows-1251 Г©
+<body></> at 1024: UTF-8 é
+<body></> at 1025: windows-1251 Г©
+<body></> at 1026: windows-1251 Г©
+<body></> at 1027: UTF-8 é
+ordinary text at 1023: windows-1251 Г©
+ordinary text at 1024: UTF-8 é
+<head>text at 1800: UTF-8 é
+&amp; at 1800: UTF-8 é
+&zz at 1023: windows-1251 Г©
+&zz at 1024: UTF-8 é
+&zz at 1800: UTF-8 é
+&Tab; at 1800: windows-1251 Г©
+<title>&zz</title> at 1800: windows-1251 Г©
+<style>&zz</style> at 1800: windows-1251 Г©
+<meta name='&zz'> at 1800: windows-1251 Г©
+<title>Title</title>text at 4090: UTF-8 é
+<head> at 1800: windows-1251 Г©
+<head> at 4090: windows-1251 Г©
+<title>Title</title> at 1800: windows-1251 Г©
+<noscript> at 1800: windows-1251 Г©
+<template> at 1800: UTF-8 é
+<style> at 100: UTF-8 é
+<!-- at 100: UTF-8 é

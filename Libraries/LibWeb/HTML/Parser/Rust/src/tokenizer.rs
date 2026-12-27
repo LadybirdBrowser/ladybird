@@ -753,8 +753,10 @@ impl HtmlTokenizer {
         self.state == State::Data || (self.state == State::AmbiguousAmpersand && self.return_state == State::Data)
     }
 
-    pub(crate) fn may_be_in_start_tag(&self) -> bool {
-        self.state == State::TagOpen || self.current_token.token_type == TokenType::StartTag
+    pub(crate) fn may_still_emit_start_tag(&self) -> bool {
+        // NB: An empty end tag is discarded. If the input ends in </, the next token
+        //     can still be a start tag.
+        matches!(self.state, State::TagOpen | State::EndTagOpen) || self.current_token.token_type == TokenType::StartTag
     }
 
     pub fn is_input_stream_closed(&self) -> bool {

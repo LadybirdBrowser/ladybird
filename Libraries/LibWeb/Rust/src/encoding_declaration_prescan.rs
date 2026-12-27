@@ -33,6 +33,12 @@ impl EncodingDeclarationPrescan {
         }
     }
 
+    pub fn for_xml_http_request() -> Self {
+        Self {
+            scanner: MetaCharsetScanner::for_xml_http_request(),
+        }
+    }
+
     pub fn can_start_parsing(&self) -> bool {
         self.scanner.can_start_parsing()
     }
