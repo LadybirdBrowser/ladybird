@@ -762,6 +762,7 @@ impl CompositorCore {
         let _entered = self.enter();
 
         let context = self.context_if_present(context_id).expect("context exists");
+        self.finish_document_captures_before_replacing_frame(context_id, now);
         let installed = context.borrow_mut().install_display_list_update(update, now);
         if installed {
             self.tell_context_its_still_canvases(context);

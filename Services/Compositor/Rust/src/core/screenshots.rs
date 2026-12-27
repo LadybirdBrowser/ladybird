@@ -242,13 +242,38 @@ impl CompositorCore {
             self.host.schedule(Timer::ScreenshotWaitedLongEnough, time_left);
         }
         for (request_id, _) in ready {
-            let Some(screenshot) = self.screenshots.borrow_mut().remove(&request_id) else {
-                continue;
-            };
-            let frame = screenshot.frame.as_ref();
-            let picture = frame.and_then(|frame| self.paint_frame_of_screenshot(frame, now));
-            self.finish_screenshot(screenshot, picture);
+            self.paint_waiting_screenshot(request_id, now);
         }
+    }
+
+    /// A document crop can show content that the next regular frame skips. Wait for images and video
+    /// only while we still have the display list recorded for the crop.
+    pub(super) fn finish_document_captures_before_replacing_frame(
+        &self,
+        context_id: CompositorContextId,
+        now: MonotonicTime,
+    ) {
+        let requests: Vec<_> = self
+            .screenshots
+            .borrow()
+            .iter()
+            .filter_map(|(&id, screenshot)| {
+                let frame = screenshot.frame.as_ref()?;
+                (frame.relative_to_document && frame.context_id == context_id).then_some(id)
+            })
+            .collect();
+        for id in requests {
+            self.paint_waiting_screenshot(id, now);
+        }
+    }
+
+    fn paint_waiting_screenshot(&self, request_id: ScreenshotRequestId, now: MonotonicTime) {
+        let Some(screenshot) = self.screenshots.borrow_mut().remove(&request_id) else {
+            return;
+        };
+        let frame = screenshot.frame.as_ref();
+        let picture = frame.and_then(|frame| self.paint_frame_of_screenshot(frame, now));
+        self.finish_screenshot(screenshot, picture);
     }
 
     fn time_left_to_wait_for_screenshot(
@@ -272,19 +297,22 @@ impl CompositorCore {
         let surface = self
             .raster
             .create_surface_over_pixels(frame.size, pixels.map_read_write().ok()?);
-        // The viewport can move while waiting for remote frames, images or video. Locate a
-        // document rectangle using the same scroll offsets as the layers we're about to paint.
+        // The document can grow, shrink or scroll while waiting for remote frames, images or video.
+        // Locate and clip the crop using the scroll tree of the frame we're about to paint.
         let mut origin = frame.origin;
+        let mut target = surface.target_state();
         if frame.relative_to_document {
-            let offset = self
-                .context_if_present(frame.context_id)?
-                .borrow()
-                .presented_viewport_scroll_offset();
+            let context = self.context_if_present(frame.context_id)?.borrow();
+            target = target.clipped(context.document_clip_for_screenshot(origin, frame.size));
+            let offset = context.presented_viewport_scroll_offset();
             let snapped = translation_on_whole_device_pixels(offset, None);
             origin.x = origin.x.saturating_sub(snapped.x as i32);
             origin.y = origin.y.saturating_sub(snapped.y as i32);
         }
-        if !self.paint_screenshot(frame.context_id, &surface, origin, frame.relative_to_document, now) {
+        let painted = surface.with_target_state(target, || {
+            self.paint_screenshot(frame.context_id, &surface, origin, frame.relative_to_document, now)
+        });
+        if !painted {
             return None;
         }
         bitmap_of_pixels(pixels, frame.size)

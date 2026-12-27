@@ -18,6 +18,8 @@ empty crop: true
 oversized crop: true
 invalid scale: true
 excessive scale: true
+skipped at top: data:image/png, size: true, color: red
+expanded at bottom: data:image/png, size: true, color: red
 own page: data:image/png, size: true, color: blue
 other tab: data:image/jpeg, size: true, color: red
 fractional scroll: data:image/png, size: true, color: red

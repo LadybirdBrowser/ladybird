@@ -88,6 +88,33 @@ addEventListener("message", async ({ data: { width, height, otherURL } }) => {
         lines.push(`oversized crop: ${await rejected(() => visible({ rect: { ...rect, width: 100000 } }))}`);
         lines.push(`invalid scale: ${await rejected(() => visible({ scale: "2" }))}`);
         lines.push(`excessive scale: ${await rejected(() => visible({ scale: 1e9 }))}`);
+
+        // A rectangle near the document origin is off screen after scrolling down.
+        const addSkippedSection = y =>
+            tabs.executeScript(tab.id, {
+                code: `
+                    new Promise(resolve => {
+                        const section = document.createElement("section");
+                        section.style.top = "${y}px";
+                        section.appendChild(document.createElement("div"));
+                        section.addEventListener("contentvisibilityautostatechange", event => {
+                            if (event.skipped) resolve();
+                        });
+                        document.body.appendChild(section);
+                    })
+                `,
+            });
+        await tabs.executeScript(tab.id, { code: "scrollTo(0, 4000)" });
+        await addSkippedSection(0);
+        const skipped = await named(tab.id, { rect: { ...rect, y: 0 }, scale: 1 });
+        lines.push(`skipped at top: ${await describe(skipped, 93, 89)}`);
+
+        // Revealing the 300px child of a skipped 40px section extends the document
+        // during capture. The crop is entirely beyond the old bottom edge.
+        await addSkippedSection(10000);
+        const expanded = await named(tab.id, { rect: { ...rect, y: 10100 }, scale: 1 });
+        lines.push(`expanded at bottom: ${await describe(expanded, 93, 89)}`);
+
         const open = async url => {
             const loaded = new Promise(resolve => {
                 const listener = (id, info, tab) => {
@@ -106,6 +133,8 @@ addEventListener("message", async ({ data: { width, height, otherURL } }) => {
         await tabs.remove(preview.id);
         other = null;
         const { width: otherWidth, height: otherHeight } = await open(otherURL);
+        // Capture the background page before its first rendering update. Both
+        // auto sections need to show their contents for the red child to paint.
         const otherImage = await named(other.id, {
             format: browser.extensionTypes.ImageFormat.JPEG,
             quality: 75,
@@ -113,7 +142,9 @@ addEventListener("message", async ({ data: { width, height, otherURL } }) => {
         });
         lines.push(`other tab: ${await describe(otherImage, Math.floor(otherWidth / 2), Math.floor(otherHeight / 2))}`);
         // The sample 12px into this crop is the last red row of the 40px strip.
-        await tabs.executeScript(other.id, { code: "scrollTo(0, 0.75)" });
+        await tabs.executeScript(other.id, {
+            code: "internals.setManualRenderingOpportunities(false); scrollTo(0, 0.75)",
+        });
         const fractional = await named(other.id, { rect: { ...rect, y: 27 }, scale: 1 });
         lines.push(`fractional scroll: ${await describe(fractional, 93, 89)}`);
         // Zooming around (100, 100) moves the 40px red strip above the visual viewport.
