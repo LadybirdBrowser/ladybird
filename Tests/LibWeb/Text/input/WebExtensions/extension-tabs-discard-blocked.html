@@ -1,0 +1,23 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script>
+    // An extension cannot discard a background tab while the user is answering its dialog.
+    // The test runner dismisses the alert when it closes the child at the end of the test.
+    promiseTest(async () => {
+        const url = new URL(await httpTestServer().createEcho("GET", `/${uniqueID()}`, {
+            status: 200,
+            headers: { "Content-Type": "text/html" },
+            body: "<!doctype html><title>Background page</title>",
+        }));
+        url.hostname = `discard-blocked-${uniqueID()}.shared.localhost`;
+        const { tabs } = JSON.parse(await internals.reportWindowForTesting(
+            JSON.stringify({ tabs: ["this", "new"], current: 0, updateVisibility: true })
+        ));
+        const frame = document.createElement("iframe");
+        frame.src = "moz-extension://c0ffee00-0000-4000-8000-000000000001/war/discard-blocked.html";
+        const result = new Promise(resolve => addEventListener("message", event => resolve(event.data), { once: true }));
+        frame.onload = () => frame.contentWindow.postMessage({ url: url.href, id: tabs[1] }, "*");
+        document.body.appendChild(frame);
+        println(await result);
+    });
+</script>
