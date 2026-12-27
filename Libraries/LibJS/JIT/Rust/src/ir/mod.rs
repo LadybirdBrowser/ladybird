@@ -1378,9 +1378,6 @@ define_ops! {
         /// `ExitKind::NotInt32` unless it is an int32 (and not -0): what a
         /// `CheckInt32` of its `BoxFloat64` does, without the boxing.
         CheckFloat64Int32,
-        /// `input 0 >>> input 1` of two `Repr::Int32` inputs, as the
-        /// `Repr::Int32` of the bits of the unsigned result.
-        Uint32ShiftRight,
         /// The `Repr::Float64` of the bits of the `Repr::Int32` input 0, as an
         /// unsigned integer.
         Uint32ToFloat64,

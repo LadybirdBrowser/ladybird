@@ -18,7 +18,6 @@ use crate::asm::PortableMacroAssembler;
 use crate::asm::StoreAddress;
 use crate::codegen::CodeAnnotation;
 use crate::codegen::Codegen;
-use crate::codegen::InputValue;
 use crate::ir::BinaryOp;
 use crate::ir::Comparison;
 use crate::ir::Float64Function;
@@ -313,16 +312,6 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         self.masm.bind(increment);
         self.masm.add32_imm(output, output, 1);
         self.masm.bind(done);
-    }
-
-    /// `Uint32ShiftRight`: the bits of the unsigned result of `>>>`, which
-    /// shifts by the low five bits of the amount.
-    pub(in crate::codegen) fn emit_uint32_shift_right(&mut self, node: NodeId) {
-        let (lhs, output) = (self.input(node, 0), self.output(node));
-        match self.input_value(node, 1) {
-            InputValue::Register(amount) => self.masm.shr32(output, lhs, amount),
-            InputValue::Constant(bits) => self.masm.shr32_imm(output, lhs, (bits & 31) as u8),
-        }
     }
 
     /// `Uint32ToFloat64`: the double of the bits of an int32, as an unsigned
