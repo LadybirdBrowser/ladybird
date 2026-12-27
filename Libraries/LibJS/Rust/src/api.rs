@@ -23,9 +23,7 @@ pub use crate::debugger::{
     Debugger, FrameBinding, PauseInfo as DebuggerPauseInfo, PauseOnExceptions, PauseReason, ResumeMode,
     UpdateOriginalBindings,
 };
-pub use crate::embedding::abi_types::{
-    JSSourceCode, completion_from_abi, completion_into_abi, object_from_abi, vm_from_abi,
-};
+pub use crate::embedding::abi_types::{completion_from_abi, completion_into_abi, object_from_abi, vm_from_abi};
 pub use crate::embedding::async_wait::{AsyncWaitHostHooks, AsyncWaitQueue};
 pub use crate::embedding::compile::{EmbedderCompiledProgram, EmbedderProgram, HintSource, clear_jit_hints};
 pub use crate::embedding::completion::{log_exception_if_enabled, set_log_all_exceptions};

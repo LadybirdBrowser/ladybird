@@ -32,7 +32,7 @@ use crate::interpreter::vm::Vm;
 use crate::layout::cell::Gc;
 use crate::layout::host_class::{
     JS_COMPLETION_NORMAL, JS_COMPLETION_THROW, JSCompletion, JSModule, JSObject, JSPromiseCapability, JSPropertyKey,
-    JSStringSink, JSVM, JSValue,
+    JSVM, JSValue,
 };
 use crate::layout::object::Object;
 use crate::layout::value::Value;
@@ -371,26 +371,4 @@ pub unsafe fn property_key_from_abi<'key>(key: *const JSPropertyKey) -> &'key Pr
 pub struct JSByteSink {
     pub context: *mut c_void,
     pub append: Option<unsafe extern "C" fn(context: *mut c_void, bytes: *const u8, length: usize) -> bool>,
-}
-
-/// A SourceCode, which the runtime shares through reference counting. Its address identifies it: every function that
-/// hands one out returns the same pointer for the same source code.
-pub struct JSSourceCode {
-    _opaque: [u8; 0],
-}
-
-/// Hands `string` to the embedder's sink, which takes UTF-16 code units.
-pub fn append_to_string_sink(sink: &JSStringSink, string: Utf16View<'_>) {
-    let append = sink.append.expect("a string sink has an append function");
-    let widened_latin1;
-    let code_units = match string {
-        Utf16View::Ascii(bytes) | Utf16View::Latin1(bytes) => {
-            widened_latin1 = bytes.iter().map(|&byte| u16::from(byte)).collect::<Vec<u16>>();
-            widened_latin1.as_slice()
-        }
-        Utf16View::Utf16(code_units) => code_units,
-    };
-    // SAFETY: The embedder's sink takes the code units with the context it came with, and only reads them during the
-    //         call.
-    unsafe { append(sink.context, code_units.as_ptr(), code_units.len()) };
 }
