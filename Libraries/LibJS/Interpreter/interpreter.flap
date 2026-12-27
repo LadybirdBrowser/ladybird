@@ -3244,14 +3244,14 @@ handler GetById(
             # An entry of the prototype chain without a prototype is for the value an accessor of the chain keeps on
             # the object.
             let entry_prototype = entry.prototype;
-            guard entry_prototype == 0 else load_polymorphic_value(entry_prototype, entry);
-            goto load_polymorphic_value(object, entry);
+            guard entry_prototype == 0 else load_polymorphic_value(entry_prototype.named_properties, entry);
+            goto load_polymorphic_value(object.named_properties, entry);
         };
-        goto load_polymorphic_value(object, entry);
+        goto load_polymorphic_value(object.named_properties, entry);
     };
 
-    let load_polymorphic_value = |holder: Object, entry: PropertyLookupCache| {
-        let polymorphic_value = holder.named_properties[entry.property_offset];
+    let load_polymorphic_value = |properties: HeapSlots, entry: PropertyLookupCache| {
+        let polymorphic_value = properties[entry.property_offset];
         guard polymorphic_value is not Value<Accessor> else @cold {
             let object: Object = unbox_object(load(base));
             # A getter on a global object may need a different receiver (see accessor_this_value()).
@@ -3293,9 +3293,9 @@ handler GetById(
     let shape = object.shape;
     guard let property_cache = load_property_lookup_cache(cache) else slow;
     guard property_cache.shape == shape else try_polymorphic_entries(object, shape);
-    let load_cached_value = |holder: Object, object: Object, property_cache: PropertyLookupCache, shape: Shape| {
+    let load_cached_value = |properties: HeapSlots, object: Object, property_cache: PropertyLookupCache, shape: Shape| {
         guard property_cache.shape_dictionary_generation == shape.dictionary_generation else try_cache;
-        let value = holder.named_properties[property_cache.property_offset];
+        let value = properties[property_cache.property_offset];
         guard value is not Value<Accessor> else invoke_accessor(value, object, property_cache);
         record_cache_value_feedback(cache, value);
         store(dst, value);
@@ -3310,10 +3310,10 @@ handler GetById(
         # An entry of the prototype chain without a prototype is for the value an accessor of the chain keeps on the
         # object.
         let cached_prototype = property_cache.prototype;
-        guard cached_prototype == 0 else load_cached_value(cached_prototype, object, property_cache, shape);
-        goto load_cached_value(object, object, property_cache, shape);
+        guard cached_prototype == 0 else load_cached_value(cached_prototype.named_properties, object, property_cache, shape);
+        goto load_cached_value(object.named_properties, object, property_cache, shape);
     };
-    goto load_cached_value(object, object, property_cache, shape);
+    goto load_cached_value(object.named_properties, object, property_cache, shape);
 }
 
 handler GetByIdWithThis(
