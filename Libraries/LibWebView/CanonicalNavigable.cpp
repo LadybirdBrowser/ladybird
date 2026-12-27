@@ -298,7 +298,10 @@ void CanonicalNavigable::begin_navigation(Web::HTML::PreparedNavigationDescripto
     auto const& navigation_id = navigation.navigation_id;
 
     // AD-HOC: See is_url_too_long_to_navigate_to().
-    if (Web::HTML::is_url_too_long_to_navigate_to(url) || ExtensionIdentity::intercept_navigation(*this, url) || is_navigation_refused_by_extension_popup(url)) {
+    if (!WebContentPage::may_navigate_to(initiator, url)
+        || Web::HTML::is_url_too_long_to_navigate_to(url)
+        || ExtensionIdentity::intercept_navigation(*this, url)
+        || is_navigation_refused_by_extension_popup(url)) {
         if (auto* webdriver_bidi = WebDriverBiDi::the())
             webdriver_bidi->navigation_failed(*this, { .id = navigation_id, .status = WebDriverBiDi::NavigationStatusType::Canceled, .url = url });
         return;

@@ -811,13 +811,9 @@ void WebContentPage::web_ui_disconnected(Badge<WebUI>, WebUI& web_ui)
         m_web_ui = nullptr;
 }
 
-static bool may_navigate_to_a_local_file(WebContentClient& requesting_client);
-
 void WebContentPage::did_request_navigation_of_navigable(Web::HTML::CrossProcessId navigable_id, Web::HTML::CrossProcessId source_navigable_id, Web::HTML::CrossProcessId source_document_id, Web::HTML::PreparedNavigationDescriptor navigation)
 {
     client().rebind_named_blob_url_entry(navigation.url);
-    if (navigation.url.scheme() == "file"sv && !may_navigate_to_a_local_file(client()))
-        return;
 
     auto target = traversable().find(navigable_id);
     if (!target.has_value())
@@ -869,7 +865,7 @@ void WebContentPage::did_request_navigation_of_navigable(Web::HTML::CrossProcess
     navigation.source_snapshot_params.allows_downloading = source_document.allows_downloading();
 
     auto source_of_this_navigation = source_of_navigation(*source, *source_page, *fetch_client);
-    if (!source_of_this_navigation.has_value() || !source_of_this_navigation->may_navigate_to(navigation.url))
+    if (!source_of_this_navigation.has_value())
         return;
     target->begin_navigation(move(navigation), source_of_this_navigation.release_value());
 }
@@ -1154,13 +1150,6 @@ void WebContentPage::did_unhover_link()
         view().on_link_unhover();
 }
 
-// A page reaches local file content only by navigating there from local file content, or from the browser's UI: a
-// process holding none could otherwise come to host a file: document, and with it read every file the user can.
-static bool may_navigate_to_a_local_file(WebContentClient& requesting_client)
-{
-    return requesting_client.may_read_local_files();
-}
-
 // A navigation a page asked the browser's UI to start for it, with the initiator origin the UI process takes from the
 // fetch client — as it does for a navigation the page starts itself, so a process names only a source it hosts.
 static Optional<WebContentPage::NavigationFromPage> navigation_from_page(WebContentClient& requesting_client, Web::HTML::PreparedNavigationDescriptor navigation)
@@ -1172,8 +1161,6 @@ static Optional<WebContentPage::NavigationFromPage> navigation_from_page(WebCont
     if (!source.has_value())
         return {};
     requesting_client.rebind_named_blob_url_entry(navigation.url);
-    if (navigation.url.scheme() == "file"sv && !may_navigate_to_a_local_file(requesting_client))
-        return {};
     navigation.initiator_origin_snapshot = source->client_context->origin;
     // NB: The Hub's record of the source document says whether it allows downloading, which its process does not.
     navigation.source_snapshot_params.allows_downloading = source->allows_downloading();
@@ -3668,8 +3655,10 @@ void WebContentPage::did_request_navigation_start(Web::HTML::CrossProcessId navi
             initiator = source.release_value();
         }
         // NB: A page names the source document of a navigation it starts, but for one that internals.loadURL() starts
-        //     in test mode, which has none.
-        else if (Application::web_content_options().is_test_mode == IsTestMode::Yes) {
+        //     in test mode, which has none. With no source to say whether it may navigate to a local file, its process
+        //     does.
+        else if (Application::web_content_options().is_test_mode == IsTestMode::Yes
+            && (url.scheme() != "file"sv || client().may_read_local_files())) {
             start_request->source_snapshot_params = Web::HTML::create_navigation_source_snapshot_without_a_source_document();
             start_request->initiator_origin = URL::Origin::create_opaque();
             initiator = UserAgent {};
@@ -3685,14 +3674,11 @@ void WebContentPage::did_request_navigation_start(Web::HTML::CrossProcessId navi
         client().did_misbehave("did_request_navigation_start"sv, "navigation ID is taken"sv);
         return;
     }
-    auto const* source = initiator.has_value() ? initiator->get_pointer<SourceOfNavigation>() : nullptr;
-    if ((start_request.has_value() && url.scheme() == "file"sv && !may_navigate_to_a_local_file(client()))
-        || (source && !source->may_navigate_to(url))) {
-        async_navigation_ended(navigable_id, navigation_id);
-        return;
-    }
     // AD-HOC: See is_url_too_long_to_navigate_to().
-    if (Web::HTML::is_url_too_long_to_navigate_to(url) || ExtensionIdentity::intercept_navigation(*target_navigable, url) || target_navigable->is_navigation_refused_by_extension_popup(url)) {
+    if ((initiator.has_value() && !may_navigate_to(*initiator, url))
+        || Web::HTML::is_url_too_long_to_navigate_to(url)
+        || ExtensionIdentity::intercept_navigation(*target_navigable, url)
+        || target_navigable->is_navigation_refused_by_extension_popup(url)) {
         // NB: The page's process has already reported the start of the navigation to WebDriver BiDi.
         if (auto* webdriver_bidi = WebDriverBiDi::the())
             webdriver_bidi->navigation_failed(*target_navigable, { .id = navigation_id, .status = WebDriverBiDi::NavigationStatusType::Canceled, .url = url });
@@ -3756,9 +3742,18 @@ Optional<WebContentPage::SourceOfNavigation> WebContentPage::source_of_navigatio
     };
 }
 
-bool WebContentPage::SourceOfNavigation::may_navigate_to(URL::URL const& url) const
+bool WebContentPage::may_navigate_to(NavigationInitiator const& initiator, URL::URL const& url)
 {
-    return is_page_of_the_browser || !URL::is_webui_url(url);
+    auto const* source = initiator.get_pointer<SourceOfNavigation>();
+    if (!source)
+        return true;
+
+    // A process holding no local file content could otherwise come to host a file: document, and with it read every
+    // file the user can.
+    if (url.scheme() == "file"sv)
+        return source->may_read_local_file == MayReadLocalFile::Yes;
+
+    return source->is_page_of_the_browser || !URL::is_webui_url(url);
 }
 
 void WebContentPage::SourceOfNavigation::report_violation(Web::ContentSecurityPolicy::RemoteViolationDirective directive, u64 policy_index, URL::URL const& url) const
