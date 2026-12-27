@@ -207,6 +207,9 @@ fn parse_an_plus_b(stream: &mut Values<'_>) -> Option<AnPlusBPattern> {
         }
         if ascii_eq(&unit, "n-") {
             stream.skip();
+            stream.discard_whitespace();
+            // INTEROP: Chromium, Firefox and WebKit clamp the unsigned number token
+            //          before applying the minus, so 2n- 2147483648 serializes as 2n-2147483647.
             if let Some((offset, false)) = stream.peek().and_then(integer) {
                 stream.skip();
                 return Some(AnPlusBPattern {
