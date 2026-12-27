@@ -1181,16 +1181,8 @@ void ViewImplementation::load(Web::HTML::PreparedNavigationDescriptor navigation
 
 void ViewImplementation::load(Web::HTML::PreparedNavigationDescriptor navigation, WebContentPage::NavigationInitiator initiator, ShowPendingURL show_pending_url)
 {
-    // NB: A page can't have the browser's UI load a file: URL that its own navigation couldn't.
-    if (auto const* source = initiator.get_pointer<WebContentPage::SourceOfNavigation>()) {
-        if (navigation.url.scheme() == "file"sv && source->may_read_local_file == MayReadLocalFile::No)
-            return;
-        if (!source->may_navigate_to(navigation.url))
-            return;
-    }
-
     // AD-HOC: See is_url_too_long_to_navigate_to(). The navigation only fails, and the view stays as it is.
-    if (Web::HTML::is_url_too_long_to_navigate_to(navigation.url)) {
+    if (!WebContentPage::may_navigate_to(initiator, navigation.url) || Web::HTML::is_url_too_long_to_navigate_to(navigation.url)) {
         traversable().begin_navigation(move(navigation), move(initiator));
         return;
     }
@@ -1244,7 +1236,7 @@ void ViewImplementation::open_url_in_new_tab(URL::URL const& url, Web::HTML::Act
 
 void ViewImplementation::open_navigation_in_new_tab(WebContentPage::NavigationFromPage navigation, Web::HTML::ActivateTab activate_tab)
 {
-    if (!navigation.source.may_navigate_to(navigation.descriptor.url))
+    if (!WebContentPage::may_navigate_to(navigation.source, navigation.descriptor.url))
         return;
     if (!is_url_handled_internally(navigation.descriptor.url)) {
         handle_external_url_from_user_input(navigation.descriptor.url);
@@ -1261,7 +1253,7 @@ void ViewImplementation::open_navigation_in_new_tab(WebContentPage::NavigationFr
 
 void ViewImplementation::open_navigation_in_new_window(WebContentPage::NavigationFromPage navigation, IsPrivate is_private)
 {
-    if (!navigation.source.may_navigate_to(navigation.descriptor.url))
+    if (!WebContentPage::may_navigate_to(navigation.source, navigation.descriptor.url))
         return;
     if (!is_url_handled_internally(navigation.descriptor.url)) {
         handle_external_url_from_user_input(navigation.descriptor.url);

@@ -6,6 +6,7 @@
 
 #include "HeadlessTest.h"
 #include "PageServer.h"
+#include <LibFileSystem/FileSystem.h>
 #include <LibTest/TestCase.h>
 #include <LibURL/InternalURLs.h>
 #include <LibWebView/CanonicalTraversable.h>
@@ -57,9 +58,7 @@ void load(WebView::ViewImplementation& view, URL::URL const& url)
     EXPECT(Test::spin_until([&] { return view.url() == url && view.title() == "ready"sv; }));
 }
 
-}
-
-TEST_CASE(web_page_cannot_open_a_browser_page)
+void test_web_page_cannot_open(StringView target_url, Function<bool(URL::URL const&)> const& is_target)
 {
     Test::HeadlessTestEnvironment environment { "TestBrowserPageNavigation"sv };
     auto app = TRY_OR_FAIL(environment.create_application<TestApplication>());
@@ -99,10 +98,44 @@ TEST_CASE(web_page_cannot_open_a_browser_page)
         if (!Test::spin_until([&] { return any_view_shows([&](auto const& url) { return url.serialize_path() == allowed_path.view(); }); }))
             FAIL(ByteString::formatted("Did not navigate: {}", script));
 
-        run_with_target("about:version"sv);
-        if (Test::spin_until(any_view_shows_a_browser_page, AK::Duration::from_milliseconds(700)))
-            FAIL(ByteString::formatted("Opened a page of the browser: {}", script));
+        run_with_target(target_url);
+        if (Test::spin_until([&] { return any_view_shows(is_target); }, AK::Duration::from_milliseconds(700)))
+            FAIL(ByteString::formatted("Opened {}: {}", target_url, script));
     }
+}
+
+}
+
+TEST_CASE(web_page_cannot_open_a_browser_page)
+{
+    test_web_page_cannot_open("about:version"sv, URL::is_webui_url);
+}
+
+TEST_CASE(web_page_cannot_open_a_local_file)
+{
+    auto target = ByteString::formatted("file://{}", TRY_OR_FAIL(FileSystem::real_path("../LibWeb/Text/data/blank.html"sv)));
+    test_web_page_cannot_open(target, [](auto const& url) { return url.scheme() == "file"sv; });
+}
+
+// A navigation that internals.loadURL() starts has no source document, which must not make it one the browser started.
+TEST_CASE(web_page_cannot_open_a_local_file_without_a_source_document)
+{
+    Test::HeadlessTestEnvironment environment { "TestBrowserPageNavigation"sv };
+    auto app = TRY_OR_FAIL(environment.create_application<TestApplication>({ { "--expose-internals-object"sv } }));
+    Test::PageServer server { [](StringView) -> Test::PageResponse { return { .body = "<!DOCTYPE html><title>ready</title>"sv }; } };
+    auto view = Test::create_view();
+    auto load_from_page = [&](URL::URL const& url) {
+        view->run_javascript(MUST(String::formatted("internals.loadURL('{}')", url)));
+    };
+
+    load(*view, server.url("127.0.0.1"sv, "/"sv));
+    auto allowed_url = server.url("127.0.0.1"sv, "/allowed"sv);
+    load_from_page(allowed_url);
+    EXPECT(Test::spin_until([&] { return view->url() == allowed_url && view->title() == "ready"sv && !view->is_loading(); }));
+
+    auto file_path = TRY_OR_FAIL(FileSystem::real_path("../LibWeb/Text/data/blank.html"sv));
+    load_from_page(URL::create_with_file_scheme(file_path).release_value());
+    EXPECT(!Test::spin_until([&] { return any_view_shows([](auto const& url) { return url.scheme() == "file"sv; }); }, AK::Duration::from_milliseconds(700)));
 }
 
 TEST_CASE(browser_page_opens_another)
