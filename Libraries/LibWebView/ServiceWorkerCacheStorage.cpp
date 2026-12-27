@@ -363,14 +363,13 @@ void ServiceWorkerCacheStorage::remove_stored_request_response_list(CacheId cach
         warnln("Unable to delete the stored request response list of a cache of the Cache API: {}", result.error());
 }
 
-void ServiceWorkerCacheStorage::remove_cache(CacheId cache_id)
+ErrorOr<void> ServiceWorkerCacheStorage::remove_caches(ReadonlySpan<CacheId> cache_ids)
 {
-    if (m_store) {
-        if (auto result = m_store->delete_cache(cache_id); result.is_error())
-            warnln("Unable to delete a stored cache of the Cache API: {}", result.error());
-        remove_stored_request_response_list(cache_id);
-    }
-    forget_cache(cache_id);
+    if (m_store && !cache_ids.is_empty())
+        TRY(m_store->delete_caches_and_items(cache_ids));
+    for (auto cache_id : cache_ids)
+        forget_cache(cache_id);
+    return {};
 }
 
 CacheStorageResult ServiceWorkerCacheStorage::perform_name_operation(ServiceWorkerPartition const& partition, Web::HTML::EnvironmentId const& client, CacheStorageNameRequest const& request)
@@ -806,20 +805,21 @@ void ServiceWorkerCacheStorage::remove_caches_of_partitions_matching(Function<bo
         if (matches(cache->partition))
             removed_caches.append(cache_id);
     }
-    for (auto cache_id : removed_caches)
-        remove_cache(cache_id);
+    if (auto result = remove_caches(removed_caches); result.is_error()) {
+        warnln("Unable to clear Cache Storage: {}", result.error());
+        return;
+    }
     m_name_to_cache_maps.remove_all_matching([&](auto const& caches) { return matches(caches->partition); });
 }
 
-void ServiceWorkerCacheStorage::remove_caches_written_since(UnixDateTime since, Function<bool(URL::Origin const&)> const& matches)
+ErrorOr<void> ServiceWorkerCacheStorage::remove_caches_written_since(UnixDateTime since, Function<bool(URL::Origin const&)> const& matches)
 {
     Vector<CacheId> removed_caches;
     for (auto const& [cache_id, cache] : m_caches) {
         if (cache->last_write >= since && (!matches || matches(cache->partition.storage_key.origin)))
             removed_caches.append(cache_id);
     }
-    for (auto cache_id : removed_caches)
-        remove_cache(cache_id);
+    TRY(remove_caches(removed_caches));
     for (auto& caches : m_name_to_cache_maps) {
         caches->name_to_cache_map.remove_all_matching([&](auto const& cache_name, auto const& cache_id) {
             if (!removed_caches.contains_slow(cache_id))
@@ -828,6 +828,7 @@ void ServiceWorkerCacheStorage::remove_caches_written_since(UnixDateTime since, 
             return true;
         });
     }
+    return {};
 }
 
 }

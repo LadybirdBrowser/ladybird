@@ -3647,7 +3647,8 @@ void ServiceWorkerRegistry::clear_site_data_since(UnixDateTime since)
 {
     if (auto result = clear_registrations_since(since); result.is_error())
         warnln("Unable to clear service worker registrations: {}", result.error());
-    clear_caches_since(since);
+    if (auto result = clear_caches_since(since); result.is_error())
+        warnln("Unable to clear Cache Storage: {}", result.error());
 }
 
 ErrorOr<void> ServiceWorkerRegistry::clear_registrations_since(UnixDateTime since, Function<bool(URL::Origin const&)> const& matches)
@@ -3659,9 +3660,9 @@ ErrorOr<void> ServiceWorkerRegistry::clear_registrations_since(UnixDateTime sinc
     });
 }
 
-void ServiceWorkerRegistry::clear_caches_since(UnixDateTime since, Function<bool(URL::Origin const&)> const& matches)
+ErrorOr<void> ServiceWorkerRegistry::clear_caches_since(UnixDateTime since, Function<bool(URL::Origin const&)> const& matches)
 {
-    m_cache_storage.remove_caches_written_since(since, matches);
+    return m_cache_storage.remove_caches_written_since(since, matches);
 }
 
 void ServiceWorkerRegistry::clear_site_data_of(Web::StorageAPI::StorageKey const& storage_key)

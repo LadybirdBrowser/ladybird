@@ -257,7 +257,7 @@ TEST_CASE(a_change_that_would_exceed_the_quota_of_its_partition_is_refused)
     expect_usage_to_be_what_the_caches_and_names_are_charged(storage, example);
     expect_usage_to_be_what_the_caches_and_names_are_charged(storage, other);
 
-    storage.remove_caches_written_since(UnixDateTime::epoch());
+    TRY_OR_FAIL(storage.remove_caches_written_since(UnixDateTime::epoch()));
     EXPECT_EQ(storage.usage(example), 0u);
     EXPECT_EQ(storage.usage(other), 0u);
     expect_usage_to_be_what_the_caches_and_names_are_charged(storage, example);
@@ -505,7 +505,7 @@ TEST_CASE(removed_caches_leave_the_store)
         EXPECT(names(storage, example).is_empty());
         EXPECT(names(storage, other) == (Vector { "kept"_utf16 }));
 
-        storage.remove_caches_written_since(UnixDateTime::from_milliseconds_since_epoch(0));
+        TRY_OR_FAIL(storage.remove_caches_written_since(UnixDateTime::from_milliseconds_since_epoch(0)));
     }
 
     ServiceWorkerCacheStorage storage;
@@ -568,7 +568,7 @@ TEST_CASE(a_deletion_that_removes_nothing_is_not_a_write)
 
     ServiceWorkerCacheStorage storage;
     storage.load_stored_caches(*store);
-    storage.remove_caches_written_since(after_the_writes);
+    TRY_OR_FAIL(storage.remove_caches_written_since(after_the_writes));
     EXPECT(names(storage, example) == (Vector { "unchanged"_utf16 }));
     EXPECT(TRY_OR_FAIL(store->load_caches()).caches.size() == 1);
 }

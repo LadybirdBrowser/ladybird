@@ -59,7 +59,7 @@ public:
     u64 usage(ServiceWorkerPartition const&) const;
     u64 computed_usage_for_testing(ServiceWorkerPartition const&) const;
     void set_quota_for_testing(u64 quota) { m_quota = quota; }
-    void remove_caches_written_since(UnixDateTime, Function<bool(URL::Origin const&)> const& matches = {});
+    ErrorOr<void> remove_caches_written_since(UnixDateTime, Function<bool(URL::Origin const&)> const& matches = {});
 
 private:
     // An item of a request response list.
@@ -129,7 +129,7 @@ private:
     Vector<Web::ServiceWorker::CachedRequestResponse> copies_of(RequestResponseList const&, ReadonlySpan<size_t> indices, WithBodies);
     Vector<Web::ServiceWorker::CachedRequestResponse> copies_for_first_match(RequestResponseList const&, ReadonlySpan<size_t> indices);
     void take_up_stored_caches(Function<bool(ServiceWorkerPartition const&)> const& is_wanted);
-    void remove_cache(Web::ServiceWorker::CacheId);
+    ErrorOr<void> remove_caches(ReadonlySpan<Web::ServiceWorker::CacheId>);
     void remove_stored_request_response_list(Web::ServiceWorker::CacheId);
 
     Vector<NonnullOwnPtr<PartitionCaches>> m_name_to_cache_maps;

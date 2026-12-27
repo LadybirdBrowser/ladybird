@@ -68,7 +68,7 @@ static ErrorOr<void> clear_site_data(BrowsingSession& session, JsonObject const&
     if (options.get_bool("serviceWorkers"sv).value())
         TRY(session.service_worker_registry->clear_registrations_since(since, matches_worker_origin));
     if (options.get_bool("cacheStorage"sv).value())
-        session.service_worker_registry->clear_caches_since(since, matches_worker_origin);
+        TRY(session.service_worker_registry->clear_caches_since(since, matches_worker_origin));
 
     // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/browsingData/removeCookies
     if (options.get_bool("cookies"sv).value()) {
