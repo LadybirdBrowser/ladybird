@@ -232,6 +232,12 @@ struct TexelLayout {
     alpha_premultiplication: AlphaPremultiplication,
 }
 
+/// The bytes that a pixel of the format and type takes, if they are ones that an upload takes.
+#[cfg(not(test))]
+pub(crate) fn bytes_per_pixel(format: u32, r#type: u32) -> Option<usize> {
+    texel_layout(format, r#type).map(|layout| layout.bytes_per_pixel)
+}
+
 /// Formats and types that no upload takes together may have a layout: GL rejects the upload whatever its pixels are.
 fn texel_layout(format: u32, r#type: u32) -> Option<TexelLayout> {
     let format_is_rgba = matches!(format, GL_RGBA | GL_RGBA_INTEGER);

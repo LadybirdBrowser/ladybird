@@ -73,7 +73,11 @@ pub(crate) fn forget_contexts_of_agent() {
     });
 }
 
-fn live_contexts_of_this_thread(vm: &Vm) -> MarkedVec<'_, ContextRef> {
+pub(super) fn has_contexts_on_this_thread() -> bool {
+    CONTEXTS_OF_THIS_THREAD.with_borrow(|contexts| !contexts.contexts.is_empty())
+}
+
+pub(super) fn live_contexts_of_this_thread(vm: &Vm) -> MarkedVec<'_, ContextRef> {
     let live_contexts = MarkedVec::new(vm);
     CONTEXTS_OF_THIS_THREAD.with_borrow(|contexts| {
         for context in contexts.contexts.iter().filter_map(WeakContext::get) {

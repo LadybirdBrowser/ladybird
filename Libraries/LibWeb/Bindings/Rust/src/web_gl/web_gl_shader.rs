@@ -11,6 +11,7 @@ use core::cell::{Cell, RefCell};
 use ak::Utf16String;
 use libjs_rust::api::{Gc, Realm, Trace, Vm};
 
+use super::object_memory::ObjectKind;
 use super::state::ContextState;
 use super::web_gl_object::WebGLObject;
 use crate::bindings::interface::{Ref, Wrappable, allocate, inherits};
@@ -31,6 +32,12 @@ pub(crate) struct WebGLShader {
 impl Wrappable for WebGLShader {
     fn relevant_realm(&self) -> Option<Gc<Realm>> {
         self.object.relevant_realm()
+    }
+
+    const FINALIZES: bool = true;
+
+    fn finalize(object: Ref<Self>) {
+        object.object.finalize(ObjectKind::Shader);
     }
 }
 

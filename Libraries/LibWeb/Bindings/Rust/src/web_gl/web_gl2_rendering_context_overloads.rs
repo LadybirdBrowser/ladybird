@@ -83,6 +83,7 @@ impl RenderingContext<WebGL2> {
         if !self.allows_texture_upload(target, TextureTargets::Image2D, UploadSource::ArrayBufferView)? {
             return Ok(());
         }
+        self.count_texture_image(target, level, (width, height, 1), format, r#type);
         self.proxy.tex_image2d_robust_angle(
             target,
             level,
@@ -125,6 +126,7 @@ impl RenderingContext<WebGL2> {
             return Ok(());
         };
         upload.destination_size = Some((width, height));
+        self.count_texture_image(target, level, (width, height, 1), format, r#type);
         self.proxy
             .tex_image2d_from_bitmap(target, level, internalformat, format, r#type, frame, upload);
         Ok(())
@@ -153,6 +155,7 @@ impl RenderingContext<WebGL2> {
             return Ok(());
         };
         let buf_size = texture_data.gl_size();
+        self.count_texture_image(target, level, (width, height, 1), format, r#type);
         // SAFETY: Recording the command neither runs script nor allocates a cell.
         unsafe {
             self.upload_texture_data(&texture_data, |texture_data| {
@@ -292,6 +295,7 @@ impl RenderingContext<WebGL2> {
         if !self.unpack_flags_allow_upload_without_conversion() {
             return Ok(());
         }
+        self.count_texture_image(target, level, (width, height, 1), format, r#type);
         self.proxy.tex_image2d_from_pixel_unpack_buffer(
             target,
             level,
@@ -353,6 +357,7 @@ impl RenderingContext<WebGL2> {
         if !self.compressed_texture_format_is_enabled(internalformat) {
             return Ok(());
         }
+        self.count_texture_image_of_size(target, level, usize::try_from(image_size).ok());
         self.proxy.compressed_tex_image2d_from_pixel_unpack_buffer(
             target,
             level,
