@@ -1,0 +1,29 @@
+When a download is started in a page, Ladybird makes the download’s own
+requests (for ranges, retries, and resuming) with the network isolation
+key of the request that started it. After a restart of the browser, it
+no longer has that key, so it sends no cookies with the requests of a
+download that a third-party frame started.
+
+Chrome 159 does the same as long as the browser runs: DownloadItemImpl
+keeps the isolation info of the request in its request_info_, and
+resumes with it. With third-party cookies blocked, neither the first
+request nor a resumed one sent any. But Chrome’s download database
+doesn’t have the isolation info — and after a restart, a resumed
+download sent the site’s SameSite=None, Lax, and Strict cookies.
+
+Firefox 162 sent no cookies with the first request, but sent
+SameSite=None, Lax, and Strict ones when it resumed the
+download, with and without a restart. Its DownloadCopySaver
+sets forceAllowThirdPartyCookie on the channel, and the
+download had no cookieJarSettings.
+
+WebKit wasn’t run, only read. Its Download::resume() makes a new task
+from the resume data with downloadTaskWithResumeData, in the session
+that sessionWrapperForDownloadResume() returns. Neither the storage
+partition that NetworkDataTaskCocoa sets for a request, nor its cookie
+blocking, is applied there.
+
+So Ladybird is stricter than Chrome and Firefox after a restart,
+and stricter than Firefox before one. A site that needs its
+cookies there answers with an error, and the download can be
+started again from its page.
