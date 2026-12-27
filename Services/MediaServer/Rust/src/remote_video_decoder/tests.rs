@@ -2177,8 +2177,12 @@ fn a_server_that_reports_more_failures_than_frames_submitted_is_treated_as_lost(
     decoder.receive_coded_data(&stream[0], DecodeIntent::Output).unwrap();
     let failures = take_failures(&mut *decoder, DecoderErrorCategory::NeedsResubmission, 2);
     assert_eq!(failures, [DecoderErrorCategory::Corrupted; 2]);
+    // NB: No frame may be left with the server, which would send the failures below in place of that one.
     let mut next_frame_index = 1;
-    assert_eq!(take_frame(&mut *decoder, &stream, &mut next_frame_index), expected[1]);
+    assert_eq!(
+        take_frame(&mut *decoder, &stream[..2], &mut next_frame_index),
+        expected[1]
+    );
     assert_eq!(SERVER_LAUNCH_COUNT.load(Ordering::SeqCst), launches_before);
 
     decoder.flush();
