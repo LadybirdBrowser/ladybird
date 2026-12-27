@@ -290,6 +290,71 @@ test("parsed strings keep their contents across property access and conversion",
     }
 });
 
+test("large objects preserve index spelling and the order of the first occurrence of each name", () => {
+    const indices = Array.from({ length: 270 }, (_, index) => '"' + index + '":' + index);
+    const names = Array.from({ length: 270 }, (_, index) => '"key' + index + '":' + index);
+    const suffix =
+        '"\\u0032":false,"key1":"last","__proto__":42,"4294967294":4,"-0":5,"01":6,' +
+        '"1.0":7,"10e0":8,"4294967295":9,"4294967296":10,"10000000000":11,"":12';
+    const expectedKeys = [
+        ...indices.map((_, index) => String(index)),
+        "4294967294",
+        ...names.map((_, index) => "key" + index),
+        "__proto__",
+        "-0",
+        "01",
+        "1.0",
+        "10e0",
+        "4294967295",
+        "4294967296",
+        "10000000000",
+        "",
+    ];
+
+    for (const prefix of ["", '"key0":"☃",']) {
+        const object = JSON.parse("{" + prefix + indices.join(",") + "," + names.join(",") + "," + suffix + "}");
+        expect(Object.getPrototypeOf(object)).toBe(Object.prototype);
+        expect(Object.keys(object)).toEqual(expectedKeys);
+        expect(object[2]).toBeFalse();
+        expect(object[269]).toBe(269);
+        expect(object.key0).toBe(0);
+        expect(object.key1).toBe("last");
+        expect(object.__proto__).toBe(42);
+        expect(object["4294967294"]).toBe(4);
+        expect(object["4294967295"]).toBe(9);
+        expect(object["4294967296"]).toBe(10);
+        expect(object["01"]).toBe(6);
+        expect(object[""]).toBe(12);
+        expect(Object.getOwnPropertyDescriptor(object, "key269")).toEqual({
+            value: 269,
+            enumerable: true,
+            configurable: true,
+            writable: true,
+        });
+        delete object.key0;
+        object.key0 = 5;
+        expect(Object.keys(object).at(-1)).toBe("key0");
+    }
+});
+
+test("large objects with consecutive, shuffled and repeated indices", () => {
+    const indices = Array.from({ length: 513 }, (_, i) => '"' + i + '":' + i);
+    const shuffled = indices.map((_, i) => indices[(i * 37) % indices.length]);
+    for (const keys of [indices, shuffled]) {
+        const object = JSON.parse("{" + keys.join(",") + "}");
+        expect(Array.isArray(object)).toBeFalse();
+        expect(Object.keys(object)).toEqual(indices.map((_, i) => String(i)));
+        for (let i = 0; i < indices.length; ++i) expect(object[i]).toBe(i);
+    }
+
+    shuffled[shuffled.indexOf(indices[42])] = '"1":"before"';
+    shuffled.push('"1":"last"');
+    const object = JSON.parse("{" + shuffled.join(",") + "}");
+    expect(object[1]).toBe("last");
+    expect(Object.hasOwn(object, "42")).toBeFalse();
+    expect(object[512]).toBe(512);
+});
+
 test("long significands and decimal exponents are rounded once", () => {
     const literals = [
         "-0.0e+15",
