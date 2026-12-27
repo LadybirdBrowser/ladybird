@@ -1,0 +1,25 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script>
+    asyncTest(async done => {
+        async function closeEventAfterSending(sizes, { pageCloses = false } = {}) {
+            const port = internals.getEchoServerPort();
+            const ws = new WebSocket(`ws://localhost:${port}/?close-after-first-message=0.5&record=${Math.random()}`);
+            ws.onerror = event => println(event.type);
+            await new Promise(resolve => (ws.onopen = resolve));
+            for (const size of sizes) ws.send(new Uint8Array(size));
+            if (pageCloses) ws.close(1000);
+            return new Promise(resolve => (ws.onclose = resolve));
+        }
+
+        const afterSmallMessage = await closeEventAfterSending([1]);
+        println(`no messages lost: code ${afterSmallMessage.code}, clean: ${afterSmallMessage.wasClean}`);
+        const afterLargeMessages = await closeEventAfterSending([1, 12_000_000, 12_000_000]);
+        println(`messages lost: code ${afterLargeMessages.code}, clean: ${afterLargeMessages.wasClean}`);
+        const afterBothClosed = await closeEventAfterSending([1, 12_000_000, 12_000_000], { pageCloses: true });
+        println(
+            `messages lost, and closed by the page too: code ${afterBothClosed.code}, clean: ${afterBothClosed.wasClean}`
+        );
+        done();
+    });
+</script>

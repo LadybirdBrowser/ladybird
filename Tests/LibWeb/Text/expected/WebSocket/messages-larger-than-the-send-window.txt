@@ -1,0 +1,9 @@
+everything is buffered: true
+text: true
+blob: blob
+text after the blob: after the blob
+empty text: true
+binary: true
+last text: last
+bufferedAmount: 0
+close, clean: true

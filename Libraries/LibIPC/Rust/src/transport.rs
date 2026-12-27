@@ -59,6 +59,14 @@ pub(crate) fn time_remaining_until(deadline: MonotonicTime) -> Option<Duration> 
     (remaining > ak::time::Duration::zero()).then(|| remaining.to_std_duration())
 }
 
+/// The interval, cut short at the deadline if there is one, or None once that has passed.
+pub(crate) fn wait_interval_until(deadline: Option<MonotonicTime>, interval: Duration) -> Option<Duration> {
+    match deadline {
+        Some(deadline) => time_remaining_until(deadline).map(|remaining| remaining.min(interval)),
+        None => Some(interval),
+    }
+}
+
 /// The bytes of a message to post: owned already, or lent by a caller that hands them over only if the message has to
 /// wait, as C++ does with the buffer it encoded the message into.
 pub enum OutgoingPayload<'a> {

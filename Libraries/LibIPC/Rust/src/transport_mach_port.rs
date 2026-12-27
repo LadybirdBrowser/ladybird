@@ -29,7 +29,7 @@ pub use crate::receive_queue::ReceivedMessage;
 use crate::transport::{
     ArrivalListener, AtomicIoThreadState, AttentionList, IDLE_MEMORY_RELEASE_DELAY_IN_MILLISECONDS, Inbox,
     IncomingMessageObserver, IoThreadMembership, IoThreadState, OutgoingPayload, OwnedPayload, SharesIoThread,
-    is_shared_io_thread, lock, release_unused_allocator_memory, start_shared_io_thread, wait_for,
+    is_shared_io_thread, lock, release_unused_allocator_memory, start_shared_io_thread, wait_for, wait_interval_until,
 };
 
 /// The receive right and send right that make up one end of a connection, as `IPC::TransportHandle` holds them.
@@ -929,12 +929,20 @@ impl TransportMachPort {
 
     /// Waits until everything posted so far has been handed to the kernel.
     pub fn flush(&self) {
+        self.flush_until(None);
+    }
+
+    /// Like [`Self::flush`], but returns at the deadline as well, if there is one.
+    pub fn flush_until(&self, deadline: Option<MonotonicTime>) {
         if !self.shared.is_open.load(Ordering::Relaxed) {
             return;
         }
         let mut send = lock(&self.shared.send);
         while !send.sending_is_over && !send.peer_is_unreachable && !send.backlog.is_empty() {
-            let (guard, timed_out) = wait_for(&self.shared.sent, send, FLUSH_WAKEUP_REARM_INTERVAL);
+            let Some(timeout) = wait_interval_until(deadline, FLUSH_WAKEUP_REARM_INTERVAL) else {
+                return;
+            };
+            let (guard, timed_out) = wait_for(&self.shared.sent, send, timeout);
             send = guard;
             // NB: The wakeup is best-effort, so re-arm it rather than wait forever if one is ever dropped.
             if timed_out {
@@ -1139,6 +1147,17 @@ mod tests {
     fn paired() -> (TransportMachPort, TransportMachPort) {
         let (a, handle) = TransportMachPort::create_paired().unwrap();
         (a, TransportMachPort::from_handle(handle).unwrap())
+    }
+
+    #[test]
+    fn a_flush_with_a_deadline_gives_up_on_a_peer_that_does_not_read() {
+        let (transport, _peer_that_never_reads) = TransportMachPort::create_paired().unwrap();
+        for _ in 0..2 * mach::MACH_PORT_QLIMIT_MAX {
+            transport.post_message(vec![0], Vec::new()).unwrap();
+        }
+        assert!(transport.pending_message_count() > 0);
+        transport.flush_until(Some(MonotonicTime::now() + ak::time::Duration::from_milliseconds(100)));
+        assert!(transport.pending_message_count() > 0);
     }
 
     #[test]

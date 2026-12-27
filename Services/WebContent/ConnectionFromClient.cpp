@@ -22,6 +22,7 @@
 #include <LibCore/EventLoop.h>
 #include <LibCore/Process.h>
 #include <LibCore/StatsLog.h>
+#include <LibCore/System.h>
 #include <LibDevTools/IndexedDBSerialization.h>
 #include <LibFetch/Loader/ContentBlocker.h>
 #include <LibFetch/Loader/LoaderConfig.h>
@@ -32,6 +33,7 @@
 #include <LibGfx/Font/FontDatabase.h>
 #include <LibGfx/Palette.h>
 #include <LibIPC/Transport.h>
+#include <LibRequests/RequestClient.h>
 #include <LibUnicode/TimeZone.h>
 #include <LibWeb/Bindings/MainThreadVM.h>
 #include <LibWeb/Bindings/WrapperWorld.h>
@@ -176,8 +178,25 @@ void ConnectionFromClient::did_destroy_compositor_context(Web::CompositorContext
     async_did_destroy_compositor_context(context_id);
 }
 
+static void finish_websockets_of_this_thread()
+{
+    if (Web::ResourceLoader::is_initialized())
+        Web::ResourceLoader::the().finish_websockets();
+}
+
+// Has the WebSockets of the main thread and of the workers close, and hand over what they still have to send.
+static void finish_websockets_of_all_threads()
+{
+    auto deadline = MonotonicTime::now() + Web::ResourceLoader::WEBSOCKET_FINISHING_TIME_LIMIT;
+    WebWorker::post_to_worker_threads(finish_websockets_of_this_thread);
+    finish_websockets_of_this_thread();
+    while (Requests::RequestClient::count_with_unfinished_websockets() > 0 && MonotonicTime::now() < deadline)
+        (void)Core::System::sleep_ms(5);
+}
+
 void ConnectionFromClient::die()
 {
+    finish_websockets_of_all_threads();
     // Immediate termination skips atexit handlers.
     AK::AllocationTrace::finish();
     Core::Process::terminate_immediately(0);

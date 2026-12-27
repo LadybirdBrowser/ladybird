@@ -7,6 +7,7 @@
 #pragma once
 
 #include <AK/HashMap.h>
+#include <AK/Time.h>
 #include <LibCore/AnonymousBuffer.h>
 #include <LibHTTP/Cache/CacheMode.h>
 #include <LibHTTP/Cache/Utilities.h>
@@ -87,12 +88,26 @@ public:
 
     RefPtr<WebSocket> websocket_connect(URL::URL const&, Optional<HTTP::NetworkIsolationKey> const&, ByteString const& origin, Vector<ByteString> const& protocols, Vector<ByteString> const& extensions, HTTP::HeaderList const& request_headers, u64 originating_page_id, HTTP::Cookie::SameSiteContext, HTTP::Cookie::IncludeCredentials = HTTP::Cookie::IncludeCredentials::Yes, StringView web_request_type = {}, Optional<URL::URL> web_request_document_url = {}, Optional<u64> web_request_document_namespace_id = {}, Optional<u64> web_request_document_local_id = {});
 
+    // Has every WebSocket close, and hands what they still have to send over to RequestServer. That's on its way when
+    // this returns, so the client can go away then, and so can the process. This is only for a client that is about to.
+    // It only waits, until the deadline at most, if RequestServer is behind with reading what this client sent.
+    void finish_websockets(MonotonicTime deadline);
+    // How many clients of this process, on any thread, have WebSockets that didn't finish yet.
+    static size_t count_with_unfinished_websockets();
+
     // Stores the data in the HTTP cache, and returns it mapped read-only from the cache's file, or nothing when it wasn't stored.
 
     Function<void()> on_request_server_died;
 
 private:
     virtual void die() override;
+
+    void update_count_with_unfinished_websockets();
+
+    // RequestServer has no room for more than this from the WebSockets of a client that finishes.
+    // NB: These must match MAXIMUM_FINISHING_WEBSOCKET_SIZE_PER_TOP_LEVEL_SITE and _PER_SITE there.
+    static constexpr u64 MAXIMUM_FINISHING_WEBSOCKET_SIZE = 64 * MiB;
+    static constexpr u64 MAXIMUM_FINISHING_WEBSOCKET_SIZE_PER_FRAME_SITE = 32 * MiB;
 
     virtual void request_requires_network(u64 request_id) override;
     virtual void request_upload_progress(u64 request_id, u64 bytes_sent) override;
@@ -106,7 +121,7 @@ private:
     virtual void websocket_connected(u64 websocket_id) override;
     virtual void websocket_received(u64 websocket_id, bool, ByteBuffer) override;
     virtual void websocket_received_shared(u64 websocket_id, bool, Core::AnonymousBuffer) override;
-    virtual void websocket_transmitted(u64 websocket_id, u64 message_byte_count) override;
+    virtual void websocket_transmitted(u64 websocket_id, u64 message_byte_count, u64 fragment_count) override;
     virtual void websocket_errored(u64 websocket_id, i32) override;
     virtual void websocket_closed(u64 websocket_id, u16, ByteString, bool) override;
     virtual void websocket_ready_state_changed(u64 websocket_id, u32 ready_state) override;
@@ -117,6 +132,8 @@ private:
     int m_request_server_client_id { -1 };
 
     HashMap<u64, NonnullRefPtr<WebSocket>> m_websockets;
+    bool m_has_finished_websockets { false };
+    bool m_counts_as_having_unfinished_websockets { false };
     u64 m_next_websocket_id { 0 };
 };
 

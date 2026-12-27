@@ -1,0 +1,67 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script>
+    asyncTest(async done => {
+        const origin = `localhost:${internals.getEchoServerPort()}`;
+        const closeCodes = {
+            aba6a1729aea932dfb085f66c3d1e9882e275f7e: 1000,
+            "400a362d6d60ce59b015f3b781aeff9f31a5e941": 1001,
+        };
+        const workerCount = internals.workerAgentCount();
+
+        function startWorker(source) {
+            return new Worker(URL.createObjectURL(new Blob([source])));
+        }
+
+        // Each worker ends before the server reads anything.
+        async function messagesOfWorkers(count, size, steps) {
+            const token = `workers-that-end-${Math.random()}`;
+            const records = Array.from({ length: count }, (_, i) => `${token}-${i}`);
+            for (let i = 0; i < count; i += 10) {
+                const batch = records.slice(i, i + 10);
+                await Promise.all(
+                    batch.map(record => {
+                        const worker = startWorker(`
+                            const ws = new WebSocket("ws://${origin}/?wait-for-unblock=${token}&record=${record}");
+                            ws.onopen = () => {
+                                ws.send(new Uint8Array(${size}));
+                                ${steps}
+                            };`);
+                        return new Promise(resolve => {
+                            worker.onmessage = ({ data }) => {
+                                if (data === "terminate") worker.terminate();
+                                resolve();
+                            };
+                        });
+                    })
+                );
+                if (!(await waitForCondition(() => internals.workerAgentCount() <= workerCount)))
+                    println("Workers are still running");
+            }
+
+            const worker = startWorker(`postMessage("started")`);
+            const { data } = await new Promise(resolve => (worker.onmessage = resolve));
+            worker.terminate();
+
+            await fetch(`http://${origin}/unblock/${token}`);
+            const received = new Map();
+            for (const record of records) {
+                const messages = await (await fetch(`http://${origin}/websocket-record/${record}`)).json();
+                const summary = messages
+                    .map(([opcode, size, hash]) => (opcode === 8 ? `close ${closeCodes[hash]}` : `${size} bytes`))
+                    .join(", ");
+                received.set(summary, (received.get(summary) ?? 0) + 1);
+            }
+            return `${[...received].map(([summary, times]) => `${times} x ${summary}`).join("; ")}; next worker: ${data}`;
+        }
+
+        const bySelf = `postMessage("ending"); self.close();`;
+        println(`close() and self.close(): ${await messagesOfWorkers(1, 3_000_000, `ws.close(1000); ${bySelf}`)}`);
+        println(`self.close(): ${await messagesOfWorkers(1, 3_000_000, bySelf)}`);
+        println(
+            `close() and terminate(): ${await messagesOfWorkers(1, 3_000_000, `ws.close(1000); postMessage("terminate");`)}`
+        );
+        println(`many workers: ${await messagesOfWorkers(70, 300_000, bySelf)}`);
+        done();
+    });
+</script>

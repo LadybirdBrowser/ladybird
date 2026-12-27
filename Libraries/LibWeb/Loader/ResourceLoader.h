@@ -11,6 +11,7 @@
 #include <AK/ByteString.h>
 #include <AK/HashMap.h>
 #include <AK/HashTable.h>
+#include <AK/Time.h>
 #include <AK/Utf16String.h>
 #include <LibCore/EventReceiver.h>
 #include <LibCore/ImmutableBytes.h>
@@ -62,6 +63,10 @@ public:
 
     // A request keeps roots into the heap of the agent that made it.
     void stop_all_requests();
+    // See RequestClient::finish_websockets(). All calls on a thread together wait no longer than the time limit.
+    void finish_websockets();
+    // The browser kills a process that takes 5 seconds to exit.
+    static constexpr auto WEBSOCKET_FINISHING_TIME_LIMIT = AK::Duration::from_seconds(3);
 
     // The callbacks hold the cells they use in roots.
     // The page, if any, decides whether content blocking applies and reads local files.
@@ -116,6 +121,7 @@ private:
 
     GC::Heap& m_heap;
     RefPtr<Requests::RequestClient> m_request_client;
+    Optional<MonotonicTime> m_websocket_finishing_deadline;
     HashMap<Utf16String, RefPtr<Requests::RequestClient>> m_site_request_clients;
     HashTable<NonnullRefPtr<Requests::Request>> m_active_requests;
 

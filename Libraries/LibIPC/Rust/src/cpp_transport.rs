@@ -272,8 +272,14 @@ pub extern "C" fn ipc_transport_interrupt_wait_until_readable(transport: &RustTr
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn ipc_transport_flush(transport: &RustTransport) {
-    transport.0.flush();
+pub extern "C" fn ipc_transport_flush(
+    transport: &RustTransport,
+    has_deadline: bool,
+    deadline_in_monotonic_nanoseconds: i64,
+) {
+    transport
+        .0
+        .flush_until(has_deadline.then(|| MonotonicTime::from_nanoseconds(deadline_in_monotonic_nanoseconds)));
 }
 
 #[unsafe(no_mangle)]

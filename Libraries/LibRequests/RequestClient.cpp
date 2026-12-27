@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+#include <AK/Atomic.h>
 #include <LibCore/EventLoop.h>
 #include <LibCore/Promise.h>
 #include <LibIPC/ReplyScope.h>
@@ -12,13 +13,19 @@
 
 namespace Requests {
 
+static Atomic<size_t> s_count_with_unfinished_websockets { 0 };
+
 RequestClient::RequestClient(NonnullOwnPtr<IPC::Transport> transport, int client_id)
     : IPC::ConnectionToServer<RequestClientEndpoint, RequestServerEndpoint>(*this, move(transport))
     , m_request_server_client_id(client_id)
 {
 }
 
-RequestClient::~RequestClient() = default;
+RequestClient::~RequestClient()
+{
+    if (m_counts_as_having_unfinished_websockets)
+        --s_count_with_unfinished_websockets;
+}
 
 void RequestClient::die()
 {
@@ -31,6 +38,7 @@ void RequestClient::die()
     auto websockets = move(m_websockets);
 
     m_websockets.clear();
+    update_count_with_unfinished_websockets();
 
     for (auto& [id, websocket] : websockets) {
         auto ready_state = websocket->ready_state();
@@ -279,9 +287,50 @@ RefPtr<WebSocket> RequestClient::websocket_connect(URL::URL const& url, Optional
 {
     auto websocket_id = m_next_websocket_id++;
     IPCProxy::async_websocket_connect(websocket_id, url, network_isolation_key, origin, protocols, extensions, request_headers.headers(), originating_page_id, same_site_context, include_credentials, web_request_type, move(web_request_document_url), web_request_document_namespace_id, web_request_document_local_id);
-    auto connection = WebSocket::create_from_id({}, *this, websocket_id);
+    auto connection = WebSocket::create_from_id({}, *this, websocket_id, network_isolation_key.has_value() ? network_isolation_key->frame_site : Optional<Utf16String> {});
     m_websockets.set(websocket_id, connection);
+    update_count_with_unfinished_websockets();
     return connection;
+}
+
+void RequestClient::finish_websockets(MonotonicTime deadline)
+{
+    if (m_websockets.is_empty())
+        return;
+    auto websockets = m_websockets;
+    u64 total_size = 0;
+    HashMap<Optional<Utf16String>, u64> sizes_of_frame_sites;
+    for (auto& [id, websocket] : websockets) {
+        auto size = websocket->finishing_size();
+        auto& size_of_frame_site = sizes_of_frame_sites.ensure(websocket->frame_site());
+        auto has_room = total_size + size <= MAXIMUM_FINISHING_WEBSOCKET_SIZE
+            && size_of_frame_site + size <= MAXIMUM_FINISHING_WEBSOCKET_SIZE_PER_FRAME_SITE;
+        if (has_room) {
+            total_size += size;
+            size_of_frame_site += size;
+        }
+        websocket->finish({}, has_room);
+    }
+    transport().flush(deadline);
+    m_has_finished_websockets = true;
+    update_count_with_unfinished_websockets();
+}
+
+size_t RequestClient::count_with_unfinished_websockets()
+{
+    return s_count_with_unfinished_websockets;
+}
+
+void RequestClient::update_count_with_unfinished_websockets()
+{
+    auto counts = !m_websockets.is_empty() && !m_has_finished_websockets;
+    if (m_counts_as_having_unfinished_websockets == counts)
+        return;
+    m_counts_as_having_unfinished_websockets = counts;
+    if (counts)
+        ++s_count_with_unfinished_websockets;
+    else
+        --s_count_with_unfinished_websockets;
 }
 
 void RequestClient::websocket_connected(u64 websocket_id)
@@ -296,10 +345,10 @@ void RequestClient::websocket_received(u64 websocket_id, bool is_text, ByteBuffe
         (*connection)->did_receive({}, move(data), is_text);
 }
 
-void RequestClient::websocket_transmitted(u64 websocket_id, u64 message_byte_count)
+void RequestClient::websocket_transmitted(u64 websocket_id, u64 message_byte_count, u64 fragment_count)
 {
     if (auto connection = m_websockets.get(websocket_id); connection.has_value())
-        (*connection)->did_transmit({}, message_byte_count);
+        (*connection)->did_transmit({}, message_byte_count, fragment_count);
 }
 
 void RequestClient::websocket_received_shared(u64 websocket_id, bool is_text, Core::AnonymousBuffer data)
@@ -330,6 +379,7 @@ void RequestClient::websocket_errored(u64 websocket_id, i32 message)
 void RequestClient::websocket_closed(u64 websocket_id, u16 code, ByteString reason, bool clean)
 {
     if (auto connection = m_websockets.take(websocket_id); connection.has_value()) {
+        update_count_with_unfinished_websockets();
         (*connection)->set_ready_state(WebSocket::ReadyState::Closed);
         (*connection)->did_close({}, code, move(reason), clean);
     }
