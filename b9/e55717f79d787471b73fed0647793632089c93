@@ -1,0 +1,6 @@
+Ladybird checks the length of a URL in its browser process too, where
+navigations from the address bar and WebDriver arrive. From reading its
+source, Chromium does the same: navigation_controller_impl.cc refuses a
+URL longer than url::kMaxURLChars (2 MiB), with only a warning in the
+log. And Gecko doesn’t even make a URL object for a string that’s longer
+than its network.url.max-length pref, in NS_NewURI().
