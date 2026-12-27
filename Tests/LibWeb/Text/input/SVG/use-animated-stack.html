@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<svg width="200" height="100">
+    <symbol id="source" viewBox="0 0 20 10"><rect width="20" height="10"></rect></symbol>
+    <use href="#source" width="60" height="30">
+        <set attributeName="width" to="100" dur="4s"/>
+        <animate attributeName="width" by="20" begin="1s" dur="2s"/>
+        <set attributeName="height" to="50" dur="4s"/>
+        <animate attributeName="height" by="10" begin="1s" dur="2s"/>
+    </use>
+    <use href="#source" width="60" height="30" style="width: 80px !important; height: 55px">
+        <animate attributeName="width" by="40" dur="4s"/>
+        <animate attributeName="width" by="20" begin="1s" dur="2s"/>
+        <animate attributeName="height" by="20" dur="4s"/>
+        <animate attributeName="height" by="10" begin="1s" dur="2s"/>
+    </use>
+    <use href="#source" width="60" height="30">
+        <set attributeName="width" to="100" dur="4s"/>
+        <animate attributeName="width" to="120" begin="1s" dur="2s"/>
+        <set attributeName="height" to="50" dur="4s"/>
+        <animate attributeName="height" to="60" begin="1s" dur="2s"/>
+    </use>
+    <use href="#source" width="60" height="30">
+        <animate attributeName="width" from="0" to="20" additive="sum" begin="1s" dur="2s"/>
+        <animate attributeName="height" values="0;10" additive="sum" begin="1s" dur="2s"/>
+    </use>
+</svg>
+<script>
+    asyncTest(async done => {
+        await new Promise(resolve => window.addEventListener("load", resolve));
+        await new Promise(requestAnimationFrame);
+        const svg = document.querySelector("svg");
+        const uses = [...svg.querySelectorAll("use")];
+        svg.pauseAnimations();
+        function sample(time) {
+            svg.setCurrentTime(time);
+            println(`At ${time}s: ${uses.map(use => `${use.width.animVal.value} x ${use.height.animVal.value}`).join(", ")}`);
+        }
+        for (const time of [0, 1, 2, 3, 4, 2]) sample(time);
+        for (const use of uses) {
+            use.setAttribute("width", "20");
+            use.setAttribute("height", "10");
+        }
+        sample(2);
+        done();
+    });
+</script>

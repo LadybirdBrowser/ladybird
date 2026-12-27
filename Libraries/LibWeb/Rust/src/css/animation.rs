@@ -388,12 +388,11 @@ pub(crate) struct ComputedAnimationBatch<'a> {
     pub(crate) custom_initial_values: &'a [RetainedStyleValueData],
 }
 
-#[repr(C)]
-pub struct FfiAnimationEffect {
-    pub first_keyframe_index: usize,
-    pub keyframe_count: usize,
-    pub current_key: f64,
-    pub result_of_transition: bool,
+struct EffectKeyframes<'a> {
+    first_keyframe_index: usize,
+    keyframe_count: usize,
+    smil_base_value: Option<&'a RetainedStyleValueData>,
+    result_of_transition: bool,
 }
 
 /// One animated property's effect value, and whether it applies at all.
@@ -617,7 +616,7 @@ pub(crate) struct AnimationUnfixedRandomSharing {
 
 fn resolve_animation_declarations(
     declarations: &[AnimationDeclaration],
-    effects: &[FfiAnimationEffect],
+    effects: &[EffectKeyframes<'_>],
     keyframes: Vec<AnimationKeyframePlan>,
     writing_mode: u8,
     direction: u8,
@@ -743,7 +742,25 @@ fn resolve_animation_declarations(
                 continue;
             }
             property_indices.sort_by_key(|index| properties[*index].keyframe_index);
+            // NB: Compute the SVG base length like a keyframe value, in its own group so it cannot
+            //     override a keyframe. It supplies the underlying value below the first SMIL effect.
+            let smil_base_index = effect.smil_base_value.map(|value| {
+                let index = properties.len();
+                properties.push(ResolvedAnimationProperty {
+                    keyframe_index: keyframes.len() + effect_index,
+                    physical_property_id: property_id,
+                    source_longhand_id: property_id,
+                    custom_name_id: 0,
+                    value: value.clone(),
+                    value_source: FfiAnimationSpecifiedValueSource::Value,
+                    style_sheet_resource_context: FfiAnimationStyleSheetResourceContext::empty(),
+                    is_transition: false,
+                    is_implicit: false,
+                });
+                index
+            });
             value_plans.push(AnimationValuePlan {
+                smil_base_index,
                 property_id,
                 custom_name_id,
                 result_of_transition: effect.result_of_transition,
@@ -843,6 +860,7 @@ pub(crate) struct ResolvedAnimationDeclarations {
 }
 
 struct AnimationValuePlan {
+    smil_base_index: Option<usize>,
     property_id: u16,
     custom_name_id: u32,
     result_of_transition: bool,
@@ -9557,10 +9575,14 @@ pub(crate) fn resolve_published_animation_declarations(
             custom_properties.has_uncached_interval_values |= !can_retain_interval_values;
             custom_properties.intervals.push(interval);
         }
-        effects.push(FfiAnimationEffect {
+        effects.push(EffectKeyframes {
             first_keyframe_index,
             keyframe_count: keyframes.len() - first_keyframe_index,
-            current_key: selection.current_key,
+            smil_base_value: effect
+                .description()
+                .keyframe_set
+                .as_ref()
+                .and_then(|set| set.smil_base_value()),
             result_of_transition: is_transition,
         });
     }
@@ -9799,7 +9821,7 @@ pub(crate) fn prepare_animations(batch: &mut ComputedAnimationBatch<'_>) -> Arc<
         .cloned()
         .unwrap_or_else(|| {
             let AnimationPreparationInputs {
-                resolved,
+                mut resolved,
                 computed_keyframe_values,
             } = preparation_inputs
                 .take()
@@ -9809,6 +9831,10 @@ pub(crate) fn prepare_animations(batch: &mut ComputedAnimationBatch<'_>) -> Arc<
                 .value_plans
                 .iter()
                 .map(|plan| {
+                    // NB: Keep the computed base alongside the keyframes for subsequent samples.
+                    if let Some(index) = plan.smil_base_index {
+                        resolved.properties[index].value = computed_keyframe_values[index].clone();
+                    }
                     plan.property_indices
                         .iter()
                         .map(|&property_index| AnimationKeyframeValue {
@@ -9884,13 +9910,14 @@ pub(crate) fn evaluate_prepared_animations(
                 custom_initial_values[custom_index].optional_data(),
             )
         } else {
-            let underlying = underlying_longhands
-                .handle(plan.property_id)
-                .expect("an animated longhand must have an underlying computed value");
-            (
-                underlying.optional_data(),
-                crate::css::style_compute::initial_value(plan.property_id),
-            )
+            let underlying = match plan.smil_base_index {
+                Some(index) => resolved.properties[index].value.optional_data(),
+                None => underlying_longhands
+                    .handle(plan.property_id)
+                    .expect("an animated longhand must have an underlying computed value")
+                    .optional_data(),
+            };
+            (underlying, crate::css::style_compute::initial_value(plan.property_id))
         };
         let input = AnimationValueInput {
             smil_additive: sampled[plan.effect_index]
@@ -10224,10 +10251,10 @@ mod tests {
                 composite: FfiCompositeOperation::Replace,
             })
             .into();
-        let effects = [FfiAnimationEffect {
+        let effects = [EffectKeyframes {
             first_keyframe_index: 0,
             keyframe_count: 3,
-            current_key: 50.0,
+            smil_base_value: None,
             result_of_transition: false,
         }];
 
