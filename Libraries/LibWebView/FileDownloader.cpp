@@ -840,7 +840,8 @@ bool FileDownloader::retry_segment_request(u64 download_id, size_t segment_index
 
     stop_segment_request(*active, segment_index);
 
-    auto is_initial_request = segment_index == 0 && !segment.request_is_ranged;
+    // NB: The body of a response for the whole file only belongs where the file starts.
+    auto is_initial_request = segment_index == 0 && !segment.request_is_ranged && segment.next_offset == 0;
 
     if (delay.is_zero()) {
         if (is_initial_request)
