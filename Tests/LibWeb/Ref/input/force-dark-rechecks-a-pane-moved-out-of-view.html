@@ -1,0 +1,17 @@
+<!DOCTYPE html>
+<html class="reftest-wait">
+<link rel="match" href="../expected/force-dark-white-box-on-black-ref.html">
+<style>
+    html { color-scheme: dark; background: black; }
+    body { margin: 0; }
+    main { position: fixed; left: 0; top: 0; width: 100vw; height: 100vh; background: white; }
+    div { position: fixed; width: 40px; height: 40px; background: white; }
+</style>
+<main></main><div></div>
+<script>
+    internals.setForceDarkEnabled(true);
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+        document.querySelector("main").style.left = "100vw";
+        requestAnimationFrame(() => document.documentElement.classList.remove("reftest-wait"));
+    }));
+</script>

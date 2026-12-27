@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<html class="reftest-wait">
+<link rel="match" href="../expected/force-dark-rechecks-a-pane-in-a-moved-wrapper-ref.html">
+<style>
+    html { color-scheme: dark; background: black; }
+    body { margin: 0; }
+    section { height: 100vh; overflow: hidden; }
+    #spacer { width: 0; height: 100vh; }
+    main { width: 100vw; height: 100vh; background: white; }
+    article { height: 0; }
+</style>
+<body><section><div id="spacer"></div><article><main></main></article></section>
+<script>
+    internals.setForceDarkEnabled(true);
+    const painted = () => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    window.addEventListener("load", async () => {
+        await painted();
+        document.getElementById("spacer").style.height = "0";
+        await painted();
+        document.documentElement.classList.remove("reftest-wait");
+    });
+</script>
