@@ -1,0 +1,7 @@
+After the previous frame: 400
+Resize events: 640
+After resizing: 320
+Between frames: 320
+After the next resize: 260
+Before hiding: 260
+After hiding: 240

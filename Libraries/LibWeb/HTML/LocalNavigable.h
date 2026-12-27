@@ -240,10 +240,11 @@ public:
     Gfx::IntSize viewport_size_in_device_pixels() const;
     Gfx::IntRect present_viewport_rect() const;
 
-    // A size the window takes as a rendering update is in flight waits for that update to end: the update flies for
-    // the size it began with, and a new size would make the main thread wait for the flight and lay out again.
-    void set_viewport_size_after_rendering_update_in_flight(CSSPixelSize);
-    void take_viewport_size_held_for_rendering_update_in_flight();
+    // Coalesce window resizes at the next rendering opportunity. A document waiting for
+    // its first frame still takes its initial size immediately.
+    void set_viewport_size_for_next_frame(CSSPixelSize);
+    bool has_held_viewport_size() const { return m_held_viewport_size.has_value(); }
+    void take_held_viewport_size();
 
     // The part of the viewport of a local root another process embeds that the top-level viewport shows, in this
     // viewport's coordinates, as its embedder last reported. None of it until then.
@@ -460,7 +461,7 @@ private:
     CSS::SizeWithAspectRatio m_natural_size_of_active_document;
 
     CSSPixelSize m_viewport_size;
-    Optional<CSSPixelSize> m_viewport_size_held_for_rendering_update_in_flight;
+    Optional<CSSPixelSize> m_held_viewport_size;
     Optional<CSSPixelRect> m_viewport_intersection;
     CSSPixelPoint m_viewport_scroll_offset;
     struct PendingPersistedStateRestoration {

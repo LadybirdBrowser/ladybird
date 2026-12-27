@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<script src="../../include.js"></script>
+<script src="frame-in-flight.js"></script>
+<div id="box" style="width: 50vw; height: 10px"></div>
+<script>
+    // A task after the frame reads geometry while the window is being dragged. It should see the
+    // frame that just landed, even if the window changed size several times during layout.
+    promiseTest(async () => {
+        await twoFramesLanded();
+        internals.setManualRenderingOpportunities(true);
+        const widths = [];
+        addEventListener("resize", () => widths.push(innerWidth));
+        requestAnimationFrame(() => {
+            internals.holdNextFrame("layout");
+            box.style.height = "20px";
+        });
+        internals.injectRenderingOpportunity(performance.now());
+        while (internals.frameSchedulerState() !== "laying-out")
+            await nextTask();
+
+        internals.resizeWindow(700, 600);
+        internals.resizeWindow(640, 600);
+        // The headless view sends the window size before the viewport size. Seeing the third
+        // window size means the second viewport width has reached the page.
+        internals.resizeWindow(640, 610);
+        while (outerHeight !== 610)
+            await nextTask();
+        internals.releaseHeldFrame();
+        while (internals.frameSchedulerState() !== "idle")
+            await nextTask();
+        const widthAfterFrame = box.getBoundingClientRect().width;
+
+        const resized = new Promise(resolve => addEventListener("resize", resolve, { once: true }));
+        internals.setManualRenderingOpportunities(false);
+        await resized;
+        println(`After the previous frame: ${widthAfterFrame}`);
+        println(`Resize events: ${widths.join(", ")}`);
+        println(`After resizing: ${box.getBoundingClientRect().width}`);
+
+        // A window resize can also arrive between two rendering opportunities, after layout finished.
+        await twoFramesLanded();
+        internals.setManualRenderingOpportunities(true);
+        internals.resizeWindow(540, 600);
+        internals.resizeWindow(520, 610);
+        internals.resizeWindow(520, 620);
+        while (outerHeight !== 620)
+            await nextTask();
+        println(`Between frames: ${box.getBoundingClientRect().width}`);
+        const nextResize = new Promise(resolve => addEventListener("resize", resolve, { once: true }));
+        internals.setManualRenderingOpportunities(false);
+        await nextResize;
+        println(`After the next resize: ${box.getBoundingClientRect().width}`);
+
+        // A document that is hidden before the next rendering opportunity takes the size as it is hidden.
+        await twoFramesLanded();
+        internals.setManualRenderingOpportunities(true);
+        internals.resizeWindow(480, 620);
+        internals.resizeWindow(480, 630);
+        while (outerHeight !== 630)
+            await nextTask();
+        println(`Before hiding: ${box.getBoundingClientRect().width}`);
+        await setSystemVisibilityState("hidden");
+        println(`After hiding: ${box.getBoundingClientRect().width}`);
+        await setSystemVisibilityState("visible");
+        internals.setManualRenderingOpportunities(false);
+    });
+</script>
