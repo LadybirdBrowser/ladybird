@@ -9,7 +9,7 @@
 //! their source text to.
 
 use core::cell::{Cell, RefCell};
-use core::hash::{BuildHasher, Hash, Hasher};
+use core::hash::{Hash, Hasher};
 
 use ak::{Utf16FlyString, Utf16String};
 use smallvec::SmallVec;
@@ -44,6 +44,11 @@ trait CodeUnit: Copy + Eq + Hash + From<u8> + Into<u32> + 'static {
 
     /// Convert a validated decimal literal when its digits or exponent need the full float parser.
     fn parse_float_literal(units: &[Self]) -> f64;
+
+    /// The first `length` code units of `source` are the unescaped string.
+    fn unescaped_string(vm: &Vm, cache: &StringValueCache, source: &[Self], length: usize) -> Gc<PrimitiveString> {
+        cache.get_or_create(vm, &source[..length])
+    }
 
     fn make_primitive_string(vm: &Vm, units: &[Self]) -> Gc<PrimitiveString>;
     fn make_fly_string(units: &[Self]) -> Utf16FlyString;
@@ -120,6 +125,19 @@ impl CodeUnit for u8 {
             .expect("a JSON number is ASCII")
             .parse()
             .expect("a JSON number is a valid float literal")
+    }
+
+    #[inline(always)]
+    fn unescaped_string(vm: &Vm, cache: &StringValueCache, source: &[u8], length: usize) -> Gc<PrimitiveString> {
+        // OPTIMIZATION: The VM already caches strings that fit in a word. Read that word
+        //               from the input and mask out the bytes after the string.
+        if (2..size_of::<usize>()).contains(&length)
+            && let Some(word) = source.first_chunk::<{ size_of::<usize>() }>()
+            && word.is_ascii()
+        {
+            return PrimitiveString::create_from_short_ascii(vm, word, length);
+        }
+        cache.get_or_create(vm, &source[..length])
     }
 
     fn make_primitive_string(vm: &Vm, units: &[u8]) -> Gc<PrimitiveString> {
@@ -318,7 +336,7 @@ enum CachedStringLength {
     Utf16(u8),
 }
 
-/// The two words hold up to 16 bytes of text verbatim or a hash of a longer value.
+/// The two words hold up to 16 bytes of text verbatim or samples of a longer value.
 /// The length distinguishes Latin-1 and UTF-16 inputs with the same fingerprint.
 #[derive(Clone, Copy, Default)]
 struct StringValueEntry {
@@ -377,12 +395,12 @@ impl StringValueCache {
             return C::make_primitive_string(vm, units);
         }
 
-        // URLs and paths often share both ends, so hash the whole string when it does not fit in two words.
-        let packed = if core::mem::size_of_val(units) <= 16 {
-            C::fingerprint(units)
-        } else {
-            [foldhash::fast::FixedState::default().hash_one(units), 0]
-        };
+        let mut packed = C::fingerprint(units);
+        if core::mem::size_of_val(units) > 16 {
+            // NB: URLs and paths often share both ends, so mix in the middle as well.
+            let middle = units.len() / 2 - 4 / size_of::<C>();
+            packed[0] ^= C::fingerprint(&units[middle..])[0].rotate_left(17);
+        }
         let length = if size_of::<C>() == 1 {
             CachedStringLength::Latin1(units.len() as u8)
         } else {
@@ -735,8 +753,9 @@ impl<'a, 'vm, C: CodeUnit> Parser<'a, 'vm, C> {
             Some(0x7B) => self.parse_object(property_index),
             Some(0x5B) => self.parse_array(),
             Some(0x22) => {
+                let source = &self.units[self.position + 1..];
                 let string = match self.scan_string()? {
-                    StringToken::Unescaped(units) => self.strings.get_or_create(self.vm, units),
+                    StringToken::Unescaped(units) => C::unescaped_string(self.vm, self.strings, source, units.len()),
                     StringToken::Escaped => self.strings.get_or_create(self.vm, &self.decoded),
                 };
                 Ok(Value::from_string(string))

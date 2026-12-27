@@ -317,7 +317,8 @@ impl PrimitiveString {
         Self::create_from_inline_characters(vm, inline_characters, characters.len())
     }
 
-    fn create_from_short_ascii(vm: &Vm, characters: &[u8], length: usize) -> Gc<PrimitiveString> {
+    #[inline(always)]
+    pub(super) fn create_from_short_ascii(vm: &Vm, characters: &[u8], length: usize) -> Gc<PrimitiveString> {
         debug_assert!((2..size_of::<usize>()).contains(&length));
         let string = Utf16String::from_ascii_prefix(characters, length);
         Self::create_from_nontrivial_fly_string(vm, &to_utf16_fly_string(&string))
