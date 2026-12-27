@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<html class="reftest-wait">
+<link rel="match" href="../expected/table-row-background-behind-missing-cell-ref.html">
+<style>
+    table { border-spacing: 4px; float: left; }
+    td { width: 20px; height: 20px; padding: 0; }
+    .tall td { height: 300px; }
+    .background { background: blue; }
+</style>
+<script>
+    const tables = (firstRow, className) => `
+        <table class="${className}"><tr class="background">${firstRow}</tr><tr><td><td></tr></table>
+        <table class="${className}"><tbody class="background"><tr>${firstRow}</tr><tr><td><td></tr></tbody></table>
+        <table class="${className}"><col><col class="background"><tr>${firstRow}</tr><tr><td><td></tr></table>
+        <table class="${className}"><colgroup class="background"><col><col></colgroup><tr>${firstRow}</tr><tr><td><td></tr></table>`;
+    document.write(tables("<td>") + tables(`<td><td style="display: none">`) + tables(`<td><td class="remove">`, "tall"));
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+        for (const cell of document.querySelectorAll(".remove"))
+            cell.remove();
+        document.documentElement.classList.remove("reftest-wait");
+    }));
+</script>
+</html>

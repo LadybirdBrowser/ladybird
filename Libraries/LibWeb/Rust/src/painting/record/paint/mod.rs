@@ -59,18 +59,21 @@ pub(crate) fn paint_phase_mask<O: Observer>(
     if may_paint_foreground(recorder, paintable, kind) {
         phases |= PaintPhase::Foreground.bit();
     }
+    let has_background_to_paint = || {
+        background_resolution::has_background_to_paint(
+            recorder.source,
+            paintable,
+            recorder.inputs.uncaptured.root_background_source,
+        )
+    };
     if !facts.is_visible {
+        if table_backgrounds::paints_background_in_cells(recorder.display(paintable)) && has_background_to_paint() {
+            phases |= PaintPhase::Background.bit();
+        }
         return phases;
     }
     if !facts.empty_cells_property_applies {
-        if facts.has_backdrop_filter
-            || facts.has_box_shadow
-            || background_resolution::has_background_to_paint(
-                recorder.source,
-                paintable,
-                recorder.inputs.uncaptured.root_background_source,
-            )
-        {
+        if facts.has_backdrop_filter || facts.has_box_shadow || has_background_to_paint() {
             phases |= PaintPhase::Background.bit();
         }
         // A border shape fills the area between its two shapes even without border widths.
@@ -267,6 +270,10 @@ pub(crate) fn paint_base_with<O: Observer>(
     }
     let facts = recorder.base_paint_facts(paintable);
     if !facts.is_visible {
+        if phase == PaintPhase::Background && table_backgrounds::paints_background_in_cells(recorder.display(paintable))
+        {
+            paint_background(recorder, paintable);
+        }
         return;
     }
     let fragment_count = crate::painting::paintable_geometry::fragment_count(recorder.source, paintable);

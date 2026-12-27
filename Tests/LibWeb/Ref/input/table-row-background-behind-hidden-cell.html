@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html class="reftest-wait">
+<link rel="match" href="../expected/table-row-background-behind-hidden-cell-ref.html">
+<style>
+    table { border-spacing: 0; float: left; margin-right: 10px; }
+    td { width: 20px; height: 36px; padding: 0; }
+    .tall td { height: 576px; }
+    .taller td { height: 56px; }
+    .shorter td { height: 16px; }
+    .background { background: blue; }
+    .flipped * { direction: ltr; }
+</style>
+<script>
+    // Shorter tables are often painted again as a whole, which would hide a missing repaint.
+    const rows = "<tr><td><td></tr>".repeat(14) + `<tr><td><td class="hide"></tr><tr><td><td class="show" style="visibility: hidden"></tr>`;
+    document.write(`
+        <table class="tall"><tr class="background"><td><td class="hide"><td class="show" style="visibility: hidden"></tr></table>
+        <table><tbody class="background">${rows}</tbody></table>
+        <table><col><col class="background">${rows}</table>
+        <table><colgroup class="background"><col><col></colgroup>${rows}</table>
+        <table><colgroup><col><col class="background"></colgroup>${rows}</table>
+        <table><col><col class="background">${"<tr><td><td></tr>".repeat(15)}<tr><td><td class="replace" style="visibility: hidden"></tr></table>
+        <table><tbody class="background">${"<tr><td><td></tr>".repeat(15)}<tr><td><td class="replace" style="visibility: hidden"></tr></tbody></table>
+        <table><col><col class="background">${"<tr><td><td></tr>".repeat(14)}<tr id="first"><td><td></tr><tr><td><td style="visibility: hidden"></tr><tr id="last"><td><td></tr></table>
+        <table class="tall" style="table-layout: fixed; width: 60px"><colgroup class="background" span="2"></colgroup><tr><td id="widened"><td style="visibility: hidden"></tr></table>
+        <table class="tall flipped"><tr class="background"><td><td><td style="visibility: hidden"></tr></table>
+        <table class="tall flipped"><tbody class="background"><tr><td><td><td style="visibility: hidden"></tr></tbody></table>
+        <table class="tall flipped"><colgroup class="background" span="3"></colgroup><tr><td><td><td style="visibility: hidden"></tr></table>
+    `);
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+        for (const cell of document.querySelectorAll(".hide"))
+            cell.style.visibility = "hidden";
+        for (const cell of document.querySelectorAll(".show"))
+            cell.style.visibility = "visible";
+        for (const cell of document.querySelectorAll(".replace"))
+            cell.replaceWith(document.createElement("td"));
+        document.getElementById("first").className = "taller";
+        document.getElementById("last").className = "shorter";
+        document.getElementById("widened").style.width = "40px";
+        for (const table of document.querySelectorAll(".flipped"))
+            table.style.direction = "rtl";
+        document.documentElement.classList.remove("reftest-wait");
+    }));
+</script>
+</html>
