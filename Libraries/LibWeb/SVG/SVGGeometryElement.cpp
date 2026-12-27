@@ -52,7 +52,7 @@ void web_svg_geometry_element_measure(DOM::Node* node, void* context, void (*mea
 
     // NB: Update layout so that the viewport size is resolved correctly
     ForcedReadScope read { document };
-    document.update_layout(DOM::UpdateLayoutReason::SVGPathLength);
+    SVG::update_layout_for_viewport_size(element, DOM::UpdateLayoutReason::SVGPathLength);
 
     auto viewport_size = SVG::viewport_size_for_percentage_resolution(read, element);
 

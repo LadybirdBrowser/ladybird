@@ -2,8 +2,8 @@ Harness status: OK
 
 Found 9 tests
 
-4 Pass
-5 Fail
+5 Pass
+4 Fail
 Pass	getTotalLength() should return nonzero value in a c-v:hidden subtree.
 Pass	getPointAtLength() should return nonzero values in a c-v:hidden subtree.
 Pass	isPointInFill() should return true in a c-v:hidden subtree.
@@ -12,4 +12,4 @@ Fail	checkIntersection() should return true in a c-v:hidden subtree.
 Fail	checkEnclosure() should return true in a c-v:hidden subtree.
 Fail	getIntersectionList() should return items in a c-v:hidden subtree.
 Fail	getEnclosureList() should return items in a c-v:hidden subtree.
-Fail	path getBBox() should return nonzero values in a c-v:hidden subtree.
+Pass	path getBBox() should return nonzero values in a c-v:hidden subtree.

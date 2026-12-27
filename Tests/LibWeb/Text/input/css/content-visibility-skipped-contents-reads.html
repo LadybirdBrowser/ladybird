@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<style>
+body { margin: 0; }
+.auto { content-visibility: auto; contain-intrinsic-size: auto 100px; }
+</style>
+<div style="height: 5000px"></div>
+<div style="content-visibility: hidden">
+    <div id="inHidden" style="width: 100px; height: 10px"></div>
+    <span id="contents" style="display: contents">contents text</span>
+</div>
+<div id="sibling">sibling</div>
+<article id="article"><div class="auto"><p id="target" style="margin: 0; height: 20px">article text</p></div></article>
+<div class="auto">
+    <form id="form"><textarea name="text" wrap="hard" cols="5" rows="3">aaaa bbbb cccc</textarea></form>
+    <svg style="width: 200px; height: 100px"><rect id="rect" width="50%" height="10" /></svg>
+    <div id="observed" style="height: 40px"></div>
+</div>
+<div id="outer" style="content-visibility: hidden; height: 50px"><div id="positioned" style="position: relative; z-index: 1; height: 50px"></div></div>
+<div id="fieldsetParent">shown <fieldset style="display: inline; content-visibility: hidden"><button>Secret</button></fieldset></div>
+<div id="invisibleParent"><div style="content-visibility: hidden; visibility: hidden"><span style="visibility: visible">text</span></div></div>
+<div style="overflow: hidden; width: 200px"><div id="track" style="width: 200px"><div class="auto" style="margin-left: 2000px; width: 200px"><div id="slide" style="height: 60px"></div></div></div></div>
+<div id="host"><p id="slotted">slotted text</p></div>
+<div style="height: 5000px"></div>
+<script src="../include.js"></script>
+<script>
+    const selectedText = element => {
+        getSelection().selectAllChildren(element);
+        const text = getSelection().toString();
+        getSelection().removeAllRanges();
+        return text;
+    };
+    const observe = (Observer, elements) =>
+        new Promise(resolve => {
+            const observer = new Observer(entries => {
+                observer.disconnect();
+                resolve(entries);
+            });
+            for (const element of elements) observer.observe(element);
+        });
+
+    asyncTest(async done => {
+        host.attachShadow({ mode: "open" }).innerHTML =
+            "<div style='content-visibility: auto; contain-intrinsic-size: auto 100px'><slot></slot></div>";
+        await animationFrame();
+        await animationFrame();
+
+        const intersections = await observe(IntersectionObserver, [inHidden, target]);
+        println(`intersecting: ${intersections.map(entry => entry.isIntersecting)}`);
+
+        println(`selected: ${selectedText(article)}`);
+        println(`selected in slot: ${selectedText(slotted)}`);
+
+        getSelection().collapse(sibling.firstChild, 0);
+        getSelection().getRangeAt(0).setEnd(target.firstChild, 7);
+        println(`selected by changing the range: ${JSON.stringify(getSelection().toString())}`);
+        println(`height of selected auto: ${article.offsetHeight}`);
+        getSelection().getRangeAt(0).selectNodeContents(sibling);
+        println(`height once the range moved away: ${article.offsetHeight}`);
+        getSelection().removeAllRanges();
+
+        const button = document.createElement("button");
+        target.append(button);
+        button.focus();
+        println(`height of focused auto: ${article.offsetHeight}`);
+        button.remove();
+        println(`height once the focused element is removed: ${article.offsetHeight}`);
+
+        const popover = document.createElement("div");
+        popover.popover = "manual";
+        article.firstChild.append(popover);
+        const isShown = () => target.checkVisibility({ contentVisibilityAuto: true });
+        println(`shown before popover: ${isShown()}`);
+        popover.showPopover();
+        println(`shown with popover: ${isShown()}`);
+        popover.remove();
+        println(`shown once the popover is removed: ${isShown()}`);
+
+        const range = document.createRange();
+        range.selectNodeContents(article);
+        println(`rects of range around auto: ${range.getClientRects().length}`);
+        range.selectNodeContents(contents);
+        println(`rects of range in display: contents: ${range.getClientRects().length}`);
+
+        println(`hard wrapped: ${JSON.stringify(new FormData(form).get("text"))}`);
+        println(`SVG percentage: ${rect.width.baseVal.value}`);
+
+        println(`width: ${inHidden.offsetWidth}`);
+        inHidden.style.width = "50px";
+        sibling.style.width = "1px";
+        sibling.offsetWidth;
+        sibling.style.width = "2px";
+        println(`width after other layouts: ${inHidden.offsetWidth}`);
+
+        scrollTo(0, 1000);
+        println(`top when scrolled: ${target.getBoundingClientRect().top - article.getBoundingClientRect().top}`);
+
+        println(`innerText around inline fieldset: ${fieldsetParent.innerText.trim()}`);
+        println(`innerText around invisible hidden: ${JSON.stringify(invisibleParent.innerText)}`);
+        outer.scrollIntoView();
+        const { x, y } = positioned.getBoundingClientRect();
+        println(`hit in skipped contents: ${document.elementFromPoint(x + 5, y + 5).id}`);
+
+        // NB: The transform moves the slide from far outside the viewport to its left edge.
+        const slideIsLaidOut = new Promise(resolve => {
+            new ResizeObserver(entries => {
+                if (entries.at(-1).contentRect.height === 60) resolve();
+            }).observe(slide);
+        });
+        track.animate({ transform: ["translateX(0)", "translateX(-2000px)"] }, { duration: 1000, iterations: Infinity });
+        await slideIsLaidOut;
+        println("slide moved into view by a transform animation is laid out");
+        track.getAnimations()[0].cancel();
+
+        const heights = [];
+        const observer = new ResizeObserver(entries => heights.push(entries.at(-1).contentRect.height));
+        observer.observe(observed);
+        observed.scrollIntoView();
+        while (!heights.length) await animationFrame();
+        scrollTo(0, 0);
+        for (let i = 0; i < 3; ++i) await animationFrame();
+        println(`observed heights: ${heights}`);
+        done();
+    });
+</script>

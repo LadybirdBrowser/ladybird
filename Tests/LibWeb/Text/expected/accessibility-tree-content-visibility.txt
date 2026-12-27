@@ -1,6 +1,6 @@
-inline: PASS
-contents: PASS
-inline-block: PASS
-block: PASS
-row: PASS
-cell: PASS
+inline: exposed
+contents: not exposed
+inline-block: not exposed
+block: not exposed
+row: exposed
+cell: not exposed

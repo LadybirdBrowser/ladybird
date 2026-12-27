@@ -44,6 +44,8 @@ use std::sync::Arc;
 /// of its reads checks again.
 pub(crate) trait PaintRow<'a>: NodeShape + Copy {
     fn is_rendered_legend(self) -> bool;
+    /// https://drafts.csswg.org/css-contain-2/#skips-its-contents
+    fn skips_contents(self) -> bool;
     fn generated_for(self) -> u8;
     fn dom_paint_facts(self) -> u8;
     fn compositor_animation_frame_kinds(self) -> u8;
@@ -101,6 +103,10 @@ pub(crate) trait PaintRow<'a>: NodeShape + Copy {
 impl<'a> PaintRow<'a> for &'a PaintNode {
     fn is_rendered_legend(self) -> bool {
         self.is_rendered_legend
+    }
+
+    fn skips_contents(self) -> bool {
+        self.skips_contents
     }
 
     fn generated_for(self) -> u8 {

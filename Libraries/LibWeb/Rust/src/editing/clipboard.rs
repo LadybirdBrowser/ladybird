@@ -8,6 +8,7 @@
 //! selection shares, and its text/html representation, the styled markup of the rendered selection.
 
 use crate::dom::document::{UpdateLayoutReason, update_layout, update_layout_if_needed_for_node};
+use crate::dom::element_visibility::is_in_content_visibility_hidden_skipped_contents;
 use crate::dom::entry_node::EntryNode;
 use crate::dom::entry_node::EntryRange;
 use std::collections::HashSet;
@@ -330,7 +331,9 @@ impl RangeTextSerializer<'_, '_> {
         }
     }
 
-    /// The row of the layout node of `node`, if it has one.
+    /// The row of the layout node of `node`, if it has one. A box in the contents of an element that skips them is
+    /// not rendered, so it counts as none.
+    /// https://drafts.csswg.org/css-contain-2/#skips-its-contents
     fn layout_row(&self, node: NodeRef) -> Option<NodeSlotId> {
         let row = if node.node_type() == NodeType::DOCUMENT_NODE {
             self.rows.bound_viewport_row()
@@ -338,6 +341,12 @@ impl RangeTextSerializer<'_, '_> {
             self.rows.bound_row(node.read(self.main_thread).core().style_node_id()?)
         };
         row.filter(|&row| self.rows.shell_facts(row).is_some())
+            .filter(|&row| !self.is_in_skipped_contents(row))
+    }
+
+    fn is_in_skipped_contents(&self, row: NodeSlotId) -> bool {
+        core::iter::successors(self.parent_row(row), |&row| self.parent_row(row))
+            .any(|row| self.rows.node(row).is_some_and(|node| node.skips_contents))
     }
 
     /// The style of the row, where its layout node is a Layout::NodeWithStyle.
@@ -1002,6 +1011,12 @@ struct StyledMarkupAccumulator<'r, 'l> {
 }
 
 fn should_serialize_node(main_thread: &MainThread<'_>, node: NodeRef) -> bool {
+    // https://drafts.csswg.org/css-contain-2/#valdef-content-visibility-hidden
+    // The skipped contents must not be accessible to user agent features.
+    if is_in_content_visibility_hidden_skipped_contents(main_thread, node) {
+        return false;
+    }
+
     if node.read(main_thread).core().has_layout_box() {
         return true;
     }

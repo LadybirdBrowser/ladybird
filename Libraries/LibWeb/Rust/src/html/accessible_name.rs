@@ -21,6 +21,9 @@ use crate::dom::element_core::INPUT_TYPE_STATE_IMAGE_BUTTON;
 use crate::dom::element_core::INPUT_TYPE_STATE_PASSWORD;
 use crate::dom::element_core::INPUT_TYPE_STATE_RESET_BUTTON;
 use crate::dom::element_core::INPUT_TYPE_STATE_SUBMIT_BUTTON;
+use crate::dom::element_visibility::{
+    is_in_content_visibility_hidden_skipped_contents, skips_contents_for_content_visibility_hidden,
+};
 use crate::dom::language::parent_or_shadow_host_element;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_core::NodePointer;
@@ -178,6 +181,11 @@ impl Computation<'_, '_> {
         let Some(host) = self.updated_layout(element) else {
             return;
         };
+        if skips_contents_for_content_visibility_hidden(self.main_thread, element)
+            || is_in_content_visibility_hidden_skipped_contents(self.main_thread, element)
+        {
+            return;
+        }
         let Some(style_node) = element.read(self.main_thread).core().style_node_id() else {
             return;
         };
@@ -241,6 +249,10 @@ impl Computation<'_, '_> {
             return true;
         }
         if values.is_some_and(|values| values.visibility() != visibility::VISIBLE) {
+            return true;
+        }
+        // NB: The walk below does not see the slot that an element is assigned to.
+        if is_in_content_visibility_hidden_skipped_contents(self.main_thread, element) {
             return true;
         }
         let mut self_or_ancestor = Some(element);

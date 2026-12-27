@@ -333,6 +333,14 @@ void Page::queue_screenshot_task(Compositing::ScreenshotRequestId request_id, Op
 // The Browser hears from the compositor whether the screenshot was taken.
 static void ignore_screenshot_result(Compositor::ScreenshotResult) { }
 
+// NB: What is outside the viewport may have skipped its contents, which the screenshot shows.
+static void update_layout_for_screenshot_beyond_viewport(DOM::Document& document)
+{
+    document.update_layout(DOM::UpdateLayoutReason::ProcessScreenshot);
+    DOM::RustFFI::rust_dom_show_contents_of_auto_content_visibility(&document);
+    document.update_layout(DOM::UpdateLayoutReason::ProcessScreenshot);
+}
+
 void Page::process_screenshot_requests()
 {
     // Screenshots are of the tab as the view displays it.
@@ -357,7 +365,7 @@ void Page::process_screenshot_requests()
                     return nullptr;
                 // The screenshot reads the node's box as the page's own read of its document's render state.
                 Layout::ForcedReadScope read { dom_node->document() };
-                dom_node->document().update_layout(DOM::UpdateLayoutReason::ProcessScreenshot);
+                update_layout_for_screenshot_beyond_viewport(dom_node->document());
                 return dom_node->layout_node(read);
             }();
             if (!layout_node || !Painting::has_committed_box(*layout_node)) {
@@ -375,7 +383,7 @@ void Page::process_screenshot_requests()
             navigable->render_screenshot(task.request_id, screenshot_size(rect), paint_config, ignore_screenshot_result, origin);
         } else {
             Layout::ForcedReadScope read { *navigable->active_document() };
-            navigable->active_document()->update_layout(DOM::UpdateLayoutReason::ProcessScreenshot);
+            update_layout_for_screenshot_beyond_viewport(*navigable->active_document());
             auto const* layout_node = navigable->active_document()->layout_node(read);
             VERIFY(layout_node && Painting::has_committed_box(*layout_node));
             auto scrollable_overflow_rect = Painting::scrollable_overflow_rect(*layout_node);

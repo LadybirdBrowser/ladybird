@@ -1,0 +1,23 @@
+intersecting: false,false
+selected: article text
+selected in slot: slotted text
+selected by changing the range: "sibling\n\narticle"
+height of selected auto: 20
+height once the range moved away: 100
+height of focused auto: 20
+height once the focused element is removed: 100
+shown before popover: false
+shown with popover: true
+shown once the popover is removed: false
+rects of range around auto: 2
+rects of range in display: contents: 1
+hard wrapped: "aaaa \nbbbb \ncccc"
+SVG percentage: 100
+width: 100
+width after other layouts: 50
+top when scrolled: 0
+innerText around inline fieldset: shown
+innerText around invisible hidden: ""
+hit in skipped contents: outer
+slide moved into view by a transform animation is laid out
+observed heights: 40

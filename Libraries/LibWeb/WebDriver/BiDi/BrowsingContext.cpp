@@ -314,6 +314,11 @@ void capture_screenshot(HTML::Navigable& navigable, JsonObject const& params, Co
 
         // NB: A viewport change can leave layout stale when the animation frame callback runs.
         document->update_layout(DOM::UpdateLayoutReason::ProcessScreenshot);
+        // NB: What is outside the viewport may have skipped its contents, which the screenshot shows.
+        if (origin == "document"sv) {
+            DOM::RustFFI::rust_dom_show_contents_of_auto_content_visibility(document.ptr());
+            document->update_layout(DOM::UpdateLayoutReason::ProcessScreenshot);
+        }
 
         // 7. Let origin rect be the result of trying to get the origin rectangle given origin and document.
         auto origin_rect = get_the_origin_rectangle(document, origin);

@@ -29,7 +29,7 @@ PRESERVED: content-visibility hidden -> auto on table-row in inline grid | DOM p
 PRESERVED: content-visibility hidden -> auto on table-row in inline grid | preceding sibling
 PRESERVED: content-visibility hidden -> auto on table-row in inline grid | preceding sibling descendant
 RECREATED: content-visibility hidden -> auto on table-row in inline grid | target
-CREATED: content-visibility hidden -> auto on table-row in inline grid | target descendant
+RECREATED: content-visibility hidden -> auto on table-row in inline grid | target descendant
 PRESERVED: content-visibility hidden -> auto on table-row in inline grid | following sibling
 PRESERVED: content-visibility hidden -> auto on table-row in inline grid | following sibling descendant
 STATS: content-visibility hidden -> auto on table-row in inline grid | rebuilt [Box<SECTION>#DOM-parent]

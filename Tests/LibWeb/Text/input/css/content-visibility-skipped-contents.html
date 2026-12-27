@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<style>
+.auto { content-visibility: auto; contain-intrinsic-size: auto 50px; }
+#scroller { height: 400px; overflow: auto; }
+</style>
+<div style="content-visibility: hidden"><p id="hidden" style="width: 100px">hidden text</p></div>
+<div id="scroller"></div>
+<details id="details"><summary>Title</summary><p>Secret</p></details>
+<div style="overflow: auto; width: 200px; height: 200px">
+    <section class="auto"><article id="nested" class="auto"><div style="height: 77px"></div></article></section>
+</div>
+<table><tr><td id="cell" style="content-visibility: hidden"><p id="inCell" style="width: 300px; height: 90px"></p></td></tr></table>
+<div style="height: 5000px"></div>
+<div class="auto"><div id="far" style="width: 200px; height: 120px"><span id="farText">far text</span></div></div>
+<div style="display: flex; flex-direction: column"><div class="auto item"><div style="height: 30px"></div></div></div>
+<div style="display: grid"><div class="auto item"><div style="height: 30px"></div></div></div>
+<table class="auto" id="table"><tr><td><div style="height: 80px"></div></td></tr></table>
+<div id="scrollable" style="content-visibility: hidden; overflow: auto; height: 100px"><div id="tall" style="height: 1000px"></div></div>
+<script src="../include.js"></script>
+<script>
+    // NB: Reading the layout of skipped contents lays them out, so an observer tells whether they were laid out without.
+    const untilHeightIs = (element, height) =>
+        new Promise(resolve => {
+            new ResizeObserver(entries => {
+                if (entries.at(-1).contentRect.height === height) resolve();
+            }).observe(element);
+        });
+
+    asyncTest(async done => {
+        for (let i = 0; i < 200; ++i) {
+            const item = document.createElement("div");
+            item.className = "auto";
+            item.innerHTML = "<div style='height: 30px'></div>";
+            scroller.append(item);
+        }
+
+        await untilHeightIs(nested, 77);
+        println("nested content-visibility: auto is laid out");
+
+        const item = scroller.children[100];
+        println(`item out of view in scroller: ${item.offsetHeight}`);
+        const itemIsLaidOut = untilHeightIs(item, 30);
+        scroller.scrollTop = item.offsetTop - scroller.offsetTop;
+        await itemIsLaidOut;
+        println("item scrolled into view is laid out");
+
+        println(`width: ${hidden.getBoundingClientRect().width}`);
+        hidden.style.width = "50px";
+        println(`width after change: ${hidden.getBoundingClientRect().width}`);
+
+        println(`checkVisibility(): ${farText.checkVisibility()}`);
+        println(`computed width: ${getComputedStyle(far).width}`);
+        println(`scrollHeight: ${far.scrollHeight}`);
+        const range = document.createRange();
+        range.selectNodeContents(farText);
+        println(`range rects: ${range.getClientRects().length}`);
+        println(`checkVisibility() with contentVisibilityAuto: ${farText.checkVisibility({ contentVisibilityAuto: true })}`);
+
+        println(`skipped flex and grid items: ${[...document.querySelectorAll(".item")].map(item => item.offsetHeight)}`);
+
+        println(`off-screen table is laid out: ${table.offsetHeight >= 80}`);
+        println(`height in scroll container: ${tall.offsetHeight}, its scrollHeight: ${scrollable.scrollHeight}`);
+
+        const cellSize = `${cell.offsetWidth}x${cell.offsetHeight}`;
+        println(`width in table cell: ${inCell.offsetWidth}`);
+        println(`cell keeps its size: ${cellSize === `${cell.offsetWidth}x${cell.offsetHeight}`}`);
+
+        println(`details innerText: ${JSON.stringify(details.innerText)}`);
+        println(`found in hidden: ${window.find("hidden text")}`);
+        println(`found in auto: ${window.find("far text")}`);
+        done();
+    });
+</script>

@@ -17,7 +17,7 @@ PRESERVED: content-visibility auto -> hidden on inline-table in table-cell | DOM
 PRESERVED: content-visibility auto -> hidden on inline-table in table-cell | preceding sibling
 PRESERVED: content-visibility auto -> hidden on inline-table in table-cell | preceding sibling descendant
 RECREATED: content-visibility auto -> hidden on inline-table in table-cell | target
-REMOVED: content-visibility auto -> hidden on inline-table in table-cell | target descendant
+RECREATED: content-visibility auto -> hidden on inline-table in table-cell | target descendant
 PRESERVED: content-visibility auto -> hidden on inline-table in table-cell | following sibling
 PRESERVED: content-visibility auto -> hidden on inline-table in table-cell | following sibling descendant
 STATS: content-visibility auto -> hidden on inline-table in table-cell | rebuilt [BlockContainer<SECTION>#DOM-parent]

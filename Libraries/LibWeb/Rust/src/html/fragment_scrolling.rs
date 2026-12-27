@@ -674,6 +674,12 @@ fn scroll_element_fragment_into_view(main_thread: &mut MainThread<'_>, document:
     // NB: Layout is brought up to date first, as a container query can give the element another alignment once it
     //     knows its container's new size.
     update_layout(main_thread, document, UpdateLayoutReason::ElementScrollIntoView);
+    crate::dom::document::lay_out_skipped_contents_for_read(
+        main_thread,
+        document,
+        [element],
+        UpdateLayoutReason::ElementScrollIntoView,
+    );
     let (block, inline) = snap_align_positions(main_thread, element);
     scroll_element_into_view(
         main_thread,

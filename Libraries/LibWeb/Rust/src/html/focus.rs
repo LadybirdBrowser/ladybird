@@ -26,7 +26,7 @@ use crate::css::style::bridge::FfiStateFact;
 use crate::css::style::dom_inputs::record_element_state_changed;
 use crate::dom::cssom_view::{document_element, host_of, layout_node};
 use crate::dom::dispatch::{self, FocusEventAt, FocusEventType};
-use crate::dom::document::{UpdateLayoutReason, is_fully_active, update_layout};
+use crate::dom::document::{UpdateLayoutReason, is_fully_active, update_layout_if_needed_for_node};
 use crate::dom::editability;
 use crate::dom::element::as_element;
 use crate::dom::element_core::ELEMENT_IS_INERT;
@@ -870,9 +870,9 @@ fn is_focusable_scroll_container(main_thread: &mut MainThread<'_>, element: Node
         return false;
     }
 
-    update_layout(
+    update_layout_if_needed_for_node(
         main_thread,
-        element.document(),
+        element,
         UpdateLayoutReason::ElementIsFocusableScrollContainer,
     );
     let Some(host) = host_of(main_thread, element) else {
@@ -1612,6 +1612,11 @@ pub(crate) fn set_focused_area(
     }
 
     document.document_core().set_focused_area(focused_area);
+    crate::dom::element_visibility::update_relevance_to_the_user_around(
+        main_thread,
+        document,
+        old_focused_area.into_iter().chain(focused_area),
+    );
     if let Some(editing) = crate::editing::document_editing::editing_of(&document) {
         editing.focused_control_selection_set_by_script.set(false);
     }

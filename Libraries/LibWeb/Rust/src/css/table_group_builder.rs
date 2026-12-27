@@ -3148,8 +3148,16 @@ fn build_box_group(
             None => none,
         }
     };
-    let contain_intrinsic_width = contain_intrinsic_size_for(property_id::CONTAIN_INTRINSIC_WIDTH);
-    let contain_intrinsic_height = contain_intrinsic_size_for(property_id::CONTAIN_INTRINSIC_HEIGHT);
+    let mut contain_intrinsic_width = contain_intrinsic_size_for(property_id::CONTAIN_INTRINSIC_WIDTH);
+    let mut contain_intrinsic_height = contain_intrinsic_size_for(property_id::CONTAIN_INTRINSIC_HEIGHT);
+    // INTEROP: content-visibility: auto makes contain-intrinsic-size gain auto, so that an element that starts skipping
+    //          its contents keeps the size it was last rendered with, as in other engines.
+    //          https://github.com/w3c/csswg-drafts/issues/8407
+    if matches!(values.value(property_id::CONTENT_VISIBILITY), Some(StyleValueData::Keyword { keyword: code }) if *code == keyword::AUTO)
+    {
+        contain_intrinsic_width.has_auto = true;
+        contain_intrinsic_height.has_auto = true;
+    }
 
     let aspect_ratio = match values.value(property_id::ASPECT_RATIO) {
         Some(StyleValueData::ValueList { values: list, .. }) => {

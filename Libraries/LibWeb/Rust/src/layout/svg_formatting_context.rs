@@ -1504,7 +1504,7 @@ impl<'pass> SvgFormattingContext<'pass> {
     }
 
     fn first_child(&self, node: Node) -> Node {
-        self.run.pass.node_data(node).first_child.get()
+        self.run.pass.first_child(node)
     }
 
     fn next_sibling(&self, node: Node) -> Node {
@@ -4677,7 +4677,8 @@ pub(crate) fn lay_out_css_box_resources(
     border_box_size: FfiCssPixelSize,
 ) {
     let pass = &run.pass;
-    let mut child = pass.last_child(target);
+    // NB: The mask and the clip path of a box apply to the box itself, so it has them where it skips its contents.
+    let mut child = pass.node_data(target).last_child.get();
     // A CSS box's user space has its origin at the top left of its border box, which is also the bounding box that
     // objectBoundingBox units are fractions of. Percentages resolve against the border box.
     // FIXME: Scale the user space by the zoom of the box.

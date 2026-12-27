@@ -5,7 +5,7 @@ PRESERVED: content-visibility visible -> hidden on run-in in math | DOM parent
 PRESERVED: content-visibility visible -> hidden on run-in in math | preceding sibling
 PRESERVED: content-visibility visible -> hidden on run-in in math | preceding sibling descendant
 RECREATED: content-visibility visible -> hidden on run-in in math | target
-REMOVED: content-visibility visible -> hidden on run-in in math | target descendant
+RECREATED: content-visibility visible -> hidden on run-in in math | target descendant
 PRESERVED: content-visibility visible -> hidden on run-in in math | following sibling
 PRESERVED: content-visibility visible -> hidden on run-in in math | following sibling descendant
 STATS: content-visibility visible -> hidden on run-in in math | rebuilt [InlineNode<SECTION>#DOM-parent]
@@ -17,7 +17,7 @@ PRESERVED: content-visibility hidden -> visible on -webkit-box in math | DOM par
 PRESERVED: content-visibility hidden -> visible on -webkit-box in math | preceding sibling
 PRESERVED: content-visibility hidden -> visible on -webkit-box in math | preceding sibling descendant
 RECREATED: content-visibility hidden -> visible on -webkit-box in math | target
-CREATED: content-visibility hidden -> visible on -webkit-box in math | target descendant
+RECREATED: content-visibility hidden -> visible on -webkit-box in math | target descendant
 PRESERVED: content-visibility hidden -> visible on -webkit-box in math | following sibling
 PRESERVED: content-visibility hidden -> visible on -webkit-box in math | following sibling descendant
 STATS: content-visibility hidden -> visible on -webkit-box in math | rebuilt [InlineNode<SECTION>#DOM-parent]

@@ -5,7 +5,7 @@ PRESERVED: content-visibility visible -> hidden on list-item in grid | DOM paren
 PRESERVED: content-visibility visible -> hidden on list-item in grid | preceding sibling
 PRESERVED: content-visibility visible -> hidden on list-item in grid | preceding sibling descendant
 RECREATED: content-visibility visible -> hidden on list-item in grid | target
-REMOVED: content-visibility visible -> hidden on list-item in grid | target descendant
+RECREATED: content-visibility visible -> hidden on list-item in grid | target descendant
 PRESERVED: content-visibility visible -> hidden on list-item in grid | following sibling
 PRESERVED: content-visibility visible -> hidden on list-item in grid | following sibling descendant
 STATS: content-visibility visible -> hidden on list-item in grid | rebuilt [Box<SECTION>#DOM-parent]
@@ -17,7 +17,7 @@ PRESERVED: content-visibility hidden -> visible on -webkit-inline-box in grid | 
 PRESERVED: content-visibility hidden -> visible on -webkit-inline-box in grid | preceding sibling
 PRESERVED: content-visibility hidden -> visible on -webkit-inline-box in grid | preceding sibling descendant
 RECREATED: content-visibility hidden -> visible on -webkit-inline-box in grid | target
-CREATED: content-visibility hidden -> visible on -webkit-inline-box in grid | target descendant
+RECREATED: content-visibility hidden -> visible on -webkit-inline-box in grid | target descendant
 PRESERVED: content-visibility hidden -> visible on -webkit-inline-box in grid | following sibling
 PRESERVED: content-visibility hidden -> visible on -webkit-inline-box in grid | following sibling descendant
 STATS: content-visibility hidden -> visible on -webkit-inline-box in grid | rebuilt [Box<SECTION>#DOM-parent]

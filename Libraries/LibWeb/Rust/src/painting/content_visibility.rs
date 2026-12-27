@@ -21,7 +21,8 @@ pub(crate) fn for_each_box_with_auto_content_visibility(
         if node_facts::kind_is_svg_resource_box(arena.data(node).kind.get()) {
             return false;
         }
-        if !arena.node_is_element_backed(node) || !arena.paintable_row_is_populated(node) {
+        // NB: This takes in boxes in the contents another box skips, which can be laid out later without another walk.
+        if !arena.node_is_element_backed(node) {
             return true;
         }
         let content_visibility_is_auto = arena

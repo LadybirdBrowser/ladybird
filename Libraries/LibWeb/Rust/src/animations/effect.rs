@@ -68,7 +68,7 @@ impl EffectFlag {
 
 /// What the host found whether a frame can skip the style update of an effect from, besides the effect itself: the
 /// generations of the style of its target and of the target's subtree, the identity of the target's layout node, and
-/// whether the target was connected.
+/// whether the target was connected and rendered.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PerFrameStyleUpdateSkipKey {
@@ -76,6 +76,7 @@ pub struct PerFrameStyleUpdateSkipKey {
     pub target_subtree_style_generation: u64,
     pub layout_node: usize,
     pub target_is_connected: bool,
+    pub target_is_rendered: bool,
 }
 
 /// Whether a frame can skip the style update of an effect, and what the host found that from.
@@ -86,6 +87,7 @@ struct RememberedPerFrameStyleUpdateSkipDecision {
     target_subtree_style_generation: u64,
     layout_node: usize,
     target_is_connected: bool,
+    target_is_rendered: bool,
     can_skip: bool,
 }
 
@@ -96,6 +98,7 @@ impl RememberedPerFrameStyleUpdateSkipDecision {
             target_subtree_style_generation: self.target_subtree_style_generation,
             layout_node: self.layout_node,
             target_is_connected: self.target_is_connected,
+            target_is_rendered: self.target_is_rendered,
         }
     }
 }
@@ -519,6 +522,7 @@ impl AnimationEffectRecord {
             target_subtree_style_generation: key.target_subtree_style_generation,
             layout_node: key.layout_node,
             target_is_connected: key.target_is_connected,
+            target_is_rendered: key.target_is_rendered,
             can_skip,
         });
     }

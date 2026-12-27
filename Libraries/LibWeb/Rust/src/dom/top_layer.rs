@@ -216,6 +216,7 @@ pub(crate) fn add_an_element_to_the_top_layer(main_thread: &mut MainThread<'_>, 
     set_rendered_in_top_layer(main_thread, element, true);
     hooks::top_layer_step(main_thread, element, TopLayerStep::MembershipChanged);
     crate::css::style::arrival_walk::record_top_layer_changed(document);
+    crate::dom::element_visibility::update_relevance_to_the_user_around(main_thread, document, [element]);
 }
 
 /// https://drafts.csswg.org/css-position-4/#request-an-element-to-be-removed-from-the-top-layer
@@ -259,6 +260,7 @@ pub(crate) fn remove_an_element_from_the_top_layer_immediately(main_thread: &mut
 
     hooks::top_layer_step(main_thread, element, TopLayerStep::MembershipChanged);
     crate::css::style::arrival_walk::record_top_layer_changed(document);
+    crate::dom::element_visibility::update_relevance_to_the_user_around(main_thread, document, [element]);
 }
 
 /// https://drafts.csswg.org/css-position-4/#process-top-layer-removals
@@ -288,6 +290,8 @@ fn process_top_layer_removals(main_thread: &mut MainThread<'_>, document: NodeRe
     if removed_any {
         top_layer_membership_changed(document, lists);
         crate::css::style::arrival_walk::record_top_layer_changed(document);
+        // NB: This finds the elements that were relevant to the user only for what left the top layer by itself.
+        crate::dom::element_visibility::update_relevance_to_the_user_around(main_thread, document, []);
     }
 }
 

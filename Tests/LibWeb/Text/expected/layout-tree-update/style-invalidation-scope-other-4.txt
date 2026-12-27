@@ -17,7 +17,7 @@ PRESERVED: content-visibility auto -> hidden on table in block flow | DOM parent
 PRESERVED: content-visibility auto -> hidden on table in block flow | preceding sibling
 PRESERVED: content-visibility auto -> hidden on table in block flow | preceding sibling descendant
 RECREATED: content-visibility auto -> hidden on table in block flow | target
-REMOVED: content-visibility auto -> hidden on table in block flow | target descendant
+RECREATED: content-visibility auto -> hidden on table in block flow | target descendant
 PRESERVED: content-visibility auto -> hidden on table in block flow | following sibling
 PRESERVED: content-visibility auto -> hidden on table in block flow | following sibling descendant
 STATS: content-visibility auto -> hidden on table in block flow | rebuilt [BlockContainer<SECTION>#DOM-parent]

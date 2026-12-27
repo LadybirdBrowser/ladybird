@@ -459,6 +459,22 @@ fn search_node(arena: &LayoutNodeArena, node: NodeSlotId) -> SearchNode {
     SearchNode::Skip
 }
 
+/// The rows below `viewport` whose text find-in-page can reach, in tree order.
+fn searchable_rows(arena: &LayoutNodeArena, viewport: NodeSlotId) -> Vec<NodeSlotId> {
+    let mut rows = Vec::new();
+    arena
+        .paintable_rows()
+        .for_each_node_in_layout_subtree_in_pre_order_with_pruning(viewport, |node| {
+            rows.push(node);
+            // https://drafts.csswg.org/css-contain-2/#valdef-content-visibility-hidden
+            // The skipped contents must not be accessible to user agent features, such as find-in-page.
+            // https://drafts.csswg.org/css-contain-2/#valdef-content-visibility-auto
+            // Unlike hidden, the skipped contents must still be available as normal to user agent features.
+            !arena.skips_contents_for_content_visibility_hidden(node)
+        });
+    rows
+}
+
 /// The identities of the DOM text nodes whose rows below `viewport` find-in-page would search, in
 /// tree order, for the host to say which are searchable. None where the searchable text is built.
 pub(crate) fn search_candidates(arena: &LayoutNodeArena, viewport: NodeSlotId) -> Vec<StyleNodeID> {
@@ -466,11 +482,11 @@ pub(crate) fn search_candidates(arena: &LayoutNodeArena, viewport: NodeSlotId) -
         return Vec::new();
     }
     let mut candidates = Vec::new();
-    arena.for_each_node_in_layout_subtree_in_pre_order(viewport, |node| {
+    for node in searchable_rows(arena, viewport) {
         if let SearchNode::Text(text) = search_node(arena, node) {
             candidates.push(text);
         }
-    });
+    }
     candidates
 }
 
@@ -482,8 +498,7 @@ fn ensure_searchable_text(
     if arena.searchable_text.is_some() {
         return;
     }
-    let mut nodes = Vec::new();
-    arena.for_each_node_in_layout_subtree_in_pre_order(viewport, |node| nodes.push(node));
+    let nodes = searchable_rows(arena, viewport);
     let mut builder = SearchTextBuilder::default();
     for node in nodes {
         match search_node(arena, node) {

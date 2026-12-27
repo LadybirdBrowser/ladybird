@@ -31,6 +31,8 @@ Viewport <#document> at [0,0] [0+0+0 800 0+0+0] [0+0+0 600 0+0+0] [BFC] children
             GeneratedTextNode <(anonymous)> (not painted)
           TextNode <#text> (not painted)
         Box <slot> at [8,56] flex-container(row) [0+0+0 784 0+0+0] [0+0+0 0 0+0+0] [FFC] children: not-inline
+          BlockContainer <span> (not painted) flex-item [BFC] children: inline
+            TextNode <#text> (not painted)
 
 SC for Viewport<#document> [0,0 800x600] (z-index: auto)
  SC for BlockContainer<HTML> [0,0 800x64] (z-index: auto)

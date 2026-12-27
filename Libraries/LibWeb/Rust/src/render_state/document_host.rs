@@ -148,6 +148,10 @@ pub struct DocumentHost {
     keeps_unbegun_round: Cell<bool>,
     /// Whether a box of the document other than its viewport was ever scrolled.
     may_have_scrolled_boxes: Cell<bool>,
+    /// See [`Self::has_skipped_contents_laid_out`].
+    has_skipped_contents_laid_out: Cell<bool>,
+    /// See [`Self::elements_relevant_for_their_contents`].
+    elements_relevant_for_their_contents: RefCell<Vec<StyleNodeID>>,
     /// The root and the sealed document computation inputs of the last style update the host took or let fly,
     /// which the hover of a lane takes its own transactions with.
     style_inputs: RefCell<Option<(StyleNodeID, Arc<SealedStyleInputs>)>>,
@@ -278,6 +282,8 @@ impl DocumentHost {
             frame_held_for_testing: Cell::default(),
             keeps_unbegun_round: Cell::default(),
             may_have_scrolled_boxes: Cell::default(),
+            has_skipped_contents_laid_out: Cell::default(),
+            elements_relevant_for_their_contents: RefCell::default(),
             style_inputs: RefCell::default(),
             hover_target: Cell::default(),
             hover_events_owed: Cell::default(),
@@ -1785,6 +1791,17 @@ impl DocumentHost {
     /// Ends the current update pass of the document's compositor animations, answering what its effects published.
     pub(crate) fn take_compositor_animations(&self) -> Vec<VisualAnimation> {
         self.compositor_animations.take()
+    }
+
+    /// Whether a script had skipped contents laid out since a layout last discarded such layout.
+    pub(crate) fn has_skipped_contents_laid_out(&self) -> &Cell<bool> {
+        &self.has_skipped_contents_laid_out
+    }
+
+    /// The elements with content-visibility: auto that are relevant to the user only for what is in them, such as the
+    /// focus or the selection, rather than for being close to the viewport.
+    pub(crate) fn elements_relevant_for_their_contents(&self) -> &RefCell<Vec<StyleNodeID>> {
+        &self.elements_relevant_for_their_contents
     }
 
     pub(crate) fn note_scrolled_box(&self) {

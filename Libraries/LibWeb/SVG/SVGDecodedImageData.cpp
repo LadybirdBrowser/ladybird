@@ -299,6 +299,11 @@ Layout::RustFFI::DocumentHost const* web_svg_image_render(SVGSVGElement& root, i
     document.set_needs_media_query_evaluation();
     Layout::ForcedReadScope read { document };
     document.update_layout(DOM::UpdateLayoutReason::SVGDecodedImageDataRender);
+    // NB: No rendering update determines which elements with content-visibility: auto are relevant to the user here.
+    if (document.has_boxes_with_auto_content_visibility()) {
+        DOM::RustFFI::rust_dom_show_contents_of_auto_content_visibility(&document);
+        document.update_layout(DOM::UpdateLayoutReason::SVGDecodedImageDataRender);
+    }
     if (!document.record_display_list(read, {}, Painting::PaintCommandCacheMode::ReadWrite))
         return nullptr;
 

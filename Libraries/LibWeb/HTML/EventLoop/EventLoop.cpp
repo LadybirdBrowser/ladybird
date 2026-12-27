@@ -1327,6 +1327,7 @@ void EventLoop::update_the_rendering()
         //         first round of its layout fly the same way. Every doc before it, its container's included, is laid
         //         out in step first, so that no doc's step waits for another doc's frame to land.
         auto& document = *docs[document_index];
+        DOM::RustFFI::rust_dom_document_discard_layout_of_skipped_contents(&document);
         if (document_index == docs.size() - 1) {
             if (auto blocker = style_flight_blocker(document); blocker == Layout::RustFFI::FfiFlightBlocker::None) {
                 ensure_frame_completion_registered();
@@ -1403,6 +1404,9 @@ static void update_style_and_layout_for_rendering(DOM::Document& document, u64 u
     // AD-HOC: Let didRunSnapshotPostLayoutStateSteps be false.
     bool did_run_snapshot_post_layout_state_steps = false;
 
+    // AD-HOC: Whether the update lays out again for contents that start to show, which it does once.
+    bool lays_out_shown_contents = true;
+
     // 2. While true:
     while (true) {
         // 1. Recalculate styles and update layout for doc.
@@ -1449,7 +1453,7 @@ static void update_style_and_layout_for_rendering(DOM::Document& document, u64 u
 
         // NB: Rust takes steps 2 and 3.
         // 4. If hadInitialVisibleContentVisibilityDetermination is true, then continue.
-        if (DOM::RustFFI::rust_dom_determine_content_visibility(&document, read))
+        if (DOM::RustFFI::rust_dom_determine_content_visibility(&document, read, &lays_out_shown_contents, MonotonicTime::now().nanoseconds()))
             continue;
 
         // 5. Gather active resize observations at depth resizeObserverDepth for doc.
@@ -1857,6 +1861,12 @@ bool EventLoop::finish_ended_rendering_update_as_its_layout_flew(DOM::StyleLeftN
         DOM::Document::LayoutAsItFlew layout_as_it_flew { document };
         if (auto flown_layout = document.take_flown_layout_in(style_left_nothing_to_lay_out); !m_rendering_update_in_flight->goes_on_from(flown_layout)) {
             m_rendering_update_in_flight->observe_intersections_in(flown_layout);
+            return false;
+        }
+        // NB: The layout that flew made the first boxes with content-visibility: auto, which skip their contents until
+        //     step 16 determines whether they are relevant to the user.
+        if (document.has_boxes_with_auto_content_visibility()) {
+            m_rendering_update_in_flight->flown_layout_left_document_unlaid = true;
             return false;
         }
         update = m_rendering_update_in_flight.release_nonnull();

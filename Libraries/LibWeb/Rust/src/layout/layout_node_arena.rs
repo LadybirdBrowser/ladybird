@@ -1277,6 +1277,10 @@ struct StyleNodeTables {
     /// The last remembered size of each element that has one. It is state of the element, not of its box, so it
     /// outlives the element's rows, as across display: none.
     last_remembered_sizes: CowMap<StyleNodeID, LastRememberedSize>,
+    /// https://drafts.csswg.org/css-contain-2/#relevant-to-the-user
+    /// The elements with content-visibility: auto that the document last found relevant to the user. Any other such
+    /// element skips its contents, as one whose proximity to the viewport is not determined yet does.
+    elements_relevant_to_the_user: CowSet<StyleNodeID>,
     /// The writing suggestion showing after the caret, if any: at most one per document, held
     /// against the identity of the text node the caret is in.
     writing_suggestion: Option<PublishedWritingSuggestion>,
@@ -1428,6 +1432,15 @@ pub(crate) struct LayoutNodeArena {
     /// only asks about pseudo-element rows. Almost every document has none, so an empty set lets that discovery skip
     /// the pseudo-elements of every box it places.
     rows_positioned_against_implicit_anchor: CowSet<NodeSlotId>,
+    /// The boxes whose elements skip their contents but whose contents the next layout lays out anyway, so that a
+    /// script can read their layout. See [`Self::lay_out_skipped_contents_around`].
+    rows_laying_out_skipped_contents: CowSet<NodeSlotId>,
+    /// The boxes that skip their contents and whose contents still have the layout a script read. See
+    /// [`Self::discard_layout_of_skipped_contents`].
+    rows_with_skipped_contents_laid_out: CowSet<NodeSlotId>,
+    /// The boxes that skip their contents and had something in them marked for layout since those were last laid out,
+    /// so that what a script had laid out there is out of date.
+    pub(super) rows_with_changed_skipped_contents: CowSet<NodeSlotId>,
     /// The pseudo-element rows whose style names anchors, which refresh_style_flags() keeps as it keeps
     /// `rows_positioned_against_implicit_anchor`. The anchor name registry holds elements alone, so anchor lookups
     /// find pseudo-elements here.
@@ -1583,6 +1596,9 @@ pub(crate) struct LayoutNodeArena {
     /// Whether a child entered or left the child list of a box since the last layout tree build, whose change of the
     /// list invalidates the layout it reaches.
     pub(crate) child_list_changes_await_build: bool,
+    /// Whether a box was marked for layout in the contents of a box that skips them since the last layout, whose marks
+    /// stopped there and leave nothing else to lay out for it.
+    pub(crate) skipped_contents_changes_await_layout: bool,
     /// A display: contents element has affected counters since the last full build.
     /// Its old style cannot be read from a box when dropping its containing subtree.
     pub(super) may_have_counters_without_boxes: bool,
@@ -1622,6 +1638,7 @@ pub(crate) struct LayoutNodeArena {
     may_have_blending_or_backdrop_filters: bool,
     /// Whether a row has ever been given a style with `content-visibility: auto`.
     may_have_auto_content_visibility: bool,
+    may_skip_contents: bool,
     /// Whether a row has ever been given a style with a scroll snap type.
     may_have_scroll_snap_areas: bool,
     /// Whether this arena has ever held an SVG mask, clip path, marker or pattern.
@@ -1729,6 +1746,9 @@ impl LayoutNodeArena {
             style_records: ForkVec::default(),
             rows_naming_uninstalled_records: 0,
             rows_positioned_against_implicit_anchor: Default::default(),
+            rows_laying_out_skipped_contents: Default::default(),
+            rows_with_skipped_contents_laid_out: Default::default(),
+            rows_with_changed_skipped_contents: Default::default(),
             pseudo_element_rows_with_anchor_names: Default::default(),
             rows_remembering_their_size: Default::default(),
             rows_enrolled_since_sizes_were_recorded: Default::default(),
@@ -1798,6 +1818,7 @@ impl LayoutNodeArena {
             nodes_with_layout_update_flags: Vec::new(),
             confined_abspos_layout_inputs: Default::default(),
             child_list_changes_await_build: false,
+            skipped_contents_changes_await_layout: false,
             may_have_counters_without_boxes: false,
             position_options_in_use: (Default::default()),
             last_successful_position_options: (Default::default()),
@@ -1814,6 +1835,7 @@ impl LayoutNodeArena {
             text_wrappers: Default::default(),
             may_have_blending_or_backdrop_filters: false,
             may_have_auto_content_visibility: false,
+            may_skip_contents: false,
             may_have_scroll_snap_areas: false,
             may_have_svg_resource_boxes: false,
             pending_text_box_trim: CowSet::default(),
@@ -2291,6 +2313,15 @@ impl LayoutNodeArena {
         self.inline_boxes_lifted_out_of.remove(&id);
         if !self.rows_positioned_against_implicit_anchor.is_empty() {
             self.rows_positioned_against_implicit_anchor.remove(&id);
+        }
+        if !self.rows_laying_out_skipped_contents.is_empty() {
+            self.rows_laying_out_skipped_contents.remove(&id);
+        }
+        if !self.rows_with_skipped_contents_laid_out.is_empty() {
+            self.rows_with_skipped_contents_laid_out.remove(&id);
+        }
+        if !self.rows_with_changed_skipped_contents.is_empty() {
+            self.rows_with_changed_skipped_contents.remove(&id);
         }
         if !self.pseudo_element_rows_with_anchor_names.is_empty() {
             self.pseudo_element_rows_with_anchor_names.remove(&id);
@@ -3026,6 +3057,7 @@ impl LayoutNodeArena {
             element_scroll_offsets,
             pseudo_element_scroll_offsets,
             last_remembered_sizes,
+            elements_relevant_to_the_user,
             writing_suggestion,
         } = &mut self.style_node_tables;
         // A text node can belong to the focused control and carry a writing suggestion,
@@ -3044,6 +3076,7 @@ impl LayoutNodeArena {
             element_scroll_offsets.remove(&style_node);
             pseudo_element_scroll_offsets.remove(&style_node);
             last_remembered_sizes.remove(&style_node);
+            elements_relevant_to_the_user.remove(&style_node);
             // A retired shadow host takes its tree scope with it. The registry withdraws no names from a
             // scope it can no longer name.
             anchor_name_elements.retain(|name, _| name.scope_host != Some(style_node));
@@ -6981,6 +7014,8 @@ impl LayoutNodeArena {
         let may_isolate_ancestors = style.is_some_and(crate::painting::style_queries::may_isolate_ancestors);
         let has_auto_content_visibility =
             style.is_some_and(|style| style.content_visibility() == crate::css::css_enums::content_visibility::AUTO);
+        let may_skip_contents =
+            style.is_some_and(|style| style.content_visibility() != crate::css::css_enums::content_visibility::VISIBLE);
         let has_scroll_snap_area = style.is_some_and(|style| {
             style.misc_interaction().scroll_snap_strictness != crate::css::css_enums::scroll_snap_strictness::NONE
         });
@@ -6993,6 +7028,7 @@ impl LayoutNodeArena {
         }
         self.may_have_blending_or_backdrop_filters |= may_isolate_ancestors;
         self.may_have_auto_content_visibility |= has_auto_content_visibility;
+        self.may_skip_contents |= may_skip_contents;
         self.may_have_scroll_snap_areas |= has_scroll_snap_area;
         if remembers_its_size != self.rows_remembering_their_size.contains(&slot) {
             if remembers_its_size {
@@ -7005,6 +7041,224 @@ impl LayoutNodeArena {
         }
         if let Some(auto_axes) = auto_axes {
             self.forget_last_remembered_size_axes_without_auto(slot, auto_axes);
+        }
+        let skips_contents = self.box_skips_contents(slot);
+        self.write_shape(slot).set_skips_contents(skips_contents);
+    }
+
+    /// https://drafts.csswg.org/css-contain-2/#skips-its-contents
+    /// Whether the element of `slot` skips its contents, by its style and by whether it is relevant to the user.
+    fn box_skips_contents(&self, slot: NodeSlotId) -> bool {
+        let Some(style) = self.style_view(slot) else {
+            return false;
+        };
+        let data = self.data(slot);
+        let element = (data.generated_for.get() == 0)
+            .then(|| self.dom_node_style_node(slot))
+            .flatten();
+        self.element_box_skips_contents(data.kind.get(), data.flags.get(), style, element)
+    }
+
+    /// https://drafts.csswg.org/css-contain-2/#skips-its-contents
+    /// Whether a box of kind `kind` with flags `flags` and style `style` skips its contents, where `element` is the
+    /// element it is the principal box of, if any.
+    pub(crate) fn element_box_skips_contents(
+        &self,
+        kind: NodeKind,
+        flags: u32,
+        style: crate::css::computed_value_views::ComputedValuesView<'_>,
+        element: Option<StyleNodeID>,
+    ) -> bool {
+        use crate::css::css_enums::content_visibility;
+        let content_visibility = style.content_visibility();
+        if content_visibility == content_visibility::VISIBLE {
+            return false;
+        }
+        // https://drafts.csswg.org/css-contain-2/#content-visibility
+        // content-visibility applies to elements for which layout containment can apply, which an inline box is not.
+        // An inline fieldset is one, as it behaves as an inline-block, and so is any replaced box.
+        if !super::node_facts::kind_is_replaced_box(kind)
+            && !crate::css::computed_value_views::containment_applies_to_principal_box(
+                super::tree_builder::used_display_of_box(kind, flags, style.display()),
+            )
+        {
+            return false;
+        }
+        if content_visibility == content_visibility::HIDDEN {
+            return true;
+        }
+        // AD-HOC: A replaced box has no contents that take layout, so it keeps its natural size where content-
+        //         visibility: auto would have it skip them. Size containment has no effect on a table or an internal
+        //         table box, which would collapse without its contents, so it shows them too.
+        let display = style.display();
+        if super::node_facts::kind_is_replaced_box(kind) || display.is_table_inside() || display.is_internal_table() {
+            return false;
+        }
+        // NB: Only an element has a proximity to the viewport, so the box of a pseudo-element with
+        //     content-visibility: auto always shows its contents.
+        element.is_some_and(|element| !self.style_node_tables.elements_relevant_to_the_user.contains(&element))
+    }
+
+    /// Whether the element of `slot` skips its contents because it has content-visibility: hidden, which keeps them from
+    /// user agent features too.
+    /// https://drafts.csswg.org/css-contain-2/#valdef-content-visibility-hidden
+    pub(crate) fn skips_contents_for_content_visibility_hidden(&self, slot: NodeSlotId) -> bool {
+        self.data(slot).skips_contents()
+            && self
+                .style_view(slot)
+                .is_some_and(|style| style.content_visibility() == crate::css::css_enums::content_visibility::HIDDEN)
+    }
+
+    /// Whether layout lays out the contents of `slot`, a box whose element skips its contents, because a script asked
+    /// for the layout of something in them.
+    #[inline]
+    pub(crate) fn lays_out_skipped_contents_of(&self, slot: NodeSlotId) -> bool {
+        !self.rows_laying_out_skipped_contents.is_empty() && self.rows_laying_out_skipped_contents.contains(&slot)
+    }
+
+    /// Has the next layout lay out the contents of every box above `slot` whose element skips its contents, so that a
+    /// script can read the layout of `slot`. Answers whether there was any.
+    pub(crate) fn lay_out_skipped_contents_around(&mut self, slot: NodeSlotId) -> bool {
+        let mut found_any = false;
+        let mut ancestor = self.data(slot).parent.get();
+        while !ancestor.is_invalid() {
+            if self.data(ancestor).skips_contents() && self.rows_laying_out_skipped_contents.insert(ancestor) {
+                self.rows_with_changed_skipped_contents.remove(&ancestor);
+                self.invalidate_fragments_and_intrinsic_sizes_of_self_and_ancestors(ancestor);
+                self.set_needs_layout_update(ancestor, true);
+                found_any = true;
+            }
+            ancestor = self.data(ancestor).parent.get();
+        }
+        found_any
+    }
+
+    /// Lets the boxes [`Self::lay_out_skipped_contents_around`] laid the contents of skip them again. Their contents
+    /// keep the layout they got for the next read, until [`Self::discard_layout_of_skipped_contents`].
+    pub(crate) fn stop_laying_out_skipped_contents(&mut self) {
+        let rows: Vec<NodeSlotId> = self.rows_laying_out_skipped_contents.iter().copied().collect();
+        self.rows_laying_out_skipped_contents.clear();
+        for row in rows {
+            self.rows_with_skipped_contents_laid_out.insert(row);
+            // NB: Size containment has no effect on tables and their internal boxes, so their contents changed their
+            //     size, which they take back.
+            if self
+                .style_view(row)
+                .is_some_and(|style| style.display().is_table_inside() || style.display().is_internal_table())
+            {
+                self.invalidate_fragments_and_intrinsic_sizes_of_self_and_ancestors(row);
+                self.set_needs_layout_update(row, true);
+            }
+        }
+    }
+
+    /// Whether a box that skips its contents still has the layout of them that a script read.
+    pub(crate) fn keeps_layout_of_skipped_contents(&self) -> bool {
+        !self.rows_with_skipped_contents_laid_out.is_empty()
+    }
+
+    /// Has the next layout leave the contents that boxes skip without the layout a script read, so that nothing of them
+    /// is there to paint or hit.
+    pub(crate) fn discard_layout_of_skipped_contents(&mut self) {
+        for row in std::mem::take(&mut self.rows_with_skipped_contents_laid_out)
+            .iter()
+            .copied()
+        {
+            if self.slot_is_live(row) && self.data(row).skips_contents() {
+                self.invalidate_fragments_and_intrinsic_sizes_of_self_and_ancestors(row);
+                self.set_needs_layout_update(row, true);
+            }
+        }
+    }
+
+    /// Whether `slot` is in the contents of a box that skips them, or that did as it was last laid out.
+    pub(crate) fn is_in_skipped_contents(&self, slot: NodeSlotId) -> bool {
+        self.boxes_skipping_contents_around(slot).next().is_some() || self.awaits_layout_in_shown_contents(slot)
+    }
+
+    /// Whether `slot` is a box in the contents of an element with content-visibility: auto that shows them from the next
+    /// layout on.
+    fn awaits_layout_in_shown_contents(&self, slot: NodeSlotId) -> bool {
+        if !self.may_skip_contents
+            || !self.slot_is_live(slot)
+            || !super::node_facts::kind_is_box(self.data(slot).kind.get())
+        {
+            return false;
+        }
+        let rows = self.paintable_rows();
+        let nearest_laid_out = core::iter::successors(Some(slot), |&slot| {
+            let parent = self.data(slot).parent.get();
+            (!parent.is_invalid()).then_some(parent)
+        })
+        .find(|&slot| rows.paintable_row_is_populated(slot));
+        nearest_laid_out.is_some_and(|row| {
+            row != slot
+                && self
+                    .style_view(row)
+                    .is_some_and(|style| style.content_visibility() == crate::css::css_enums::content_visibility::AUTO)
+        })
+    }
+
+    /// Whether `slot` is in the contents of a box that skips them, and has no layout there that is up to date.
+    pub(crate) fn awaits_layout_in_skipped_contents(&self, slot: NodeSlotId) -> bool {
+        let mut skipping_boxes = self.boxes_skipping_contents_around(slot).peekable();
+        let Some(&nearest) = skipping_boxes.peek() else {
+            return false;
+        };
+        skipping_boxes.any(|row| self.rows_with_changed_skipped_contents.contains(&row))
+            || !self.is_laid_out_in_skipped_contents(slot, nearest)
+    }
+
+    /// Whether `slot`, in the contents that the box `skipping_box` skips, is laid out nonetheless.
+    fn is_laid_out_in_skipped_contents(&self, slot: NodeSlotId, skipping_box: NodeSlotId) -> bool {
+        let rows = self.paintable_rows();
+        // NB: Text has no row of its own to commit, so the box around it says whether it is laid out. Where that is the
+        //     box that skips its contents, which is laid out either way, its lines do.
+        core::iter::successors(Some(slot), |&slot| Some(self.data(slot).parent.get()))
+            .take_while(|&slot| slot != skipping_box)
+            .any(|slot| rows.paintable_row_is_populated(slot))
+            || (self.data(slot).kind.get() == NodeKind::TextNode
+                && !crate::layout::query::inline_cursor::InlineCursor::new(&rows)
+                    .lines_of_text(slot)
+                    .is_empty())
+    }
+
+    fn boxes_skipping_contents_around(&self, slot: NodeSlotId) -> impl Iterator<Item = NodeSlotId> + '_ {
+        let parent_of = |slot: NodeSlotId| {
+            let parent = self.data(slot).parent.get();
+            (!parent.is_invalid()).then_some(parent)
+        };
+        let first = if self.may_skip_contents && self.slot_is_live(slot) {
+            parent_of(slot)
+        } else {
+            None
+        };
+        core::iter::successors(first, move |&ancestor| parent_of(ancestor))
+            .filter(|&ancestor| self.data(ancestor).skips_contents())
+    }
+
+    /// https://drafts.csswg.org/css-contain-2/#relevant-to-the-user
+    /// Notes whether `element`, which has content-visibility: auto, is relevant to the user, and lays its box out again
+    /// if it starts or stops skipping its contents.
+    pub(crate) fn set_element_relevant_to_the_user(&mut self, element: StyleNodeID, relevant: bool) {
+        let tables = &mut self.style_node_tables;
+        let changed = if relevant {
+            tables.elements_relevant_to_the_user.insert(element)
+        } else {
+            tables.elements_relevant_to_the_user.remove(&element)
+        };
+        if !changed {
+            return;
+        }
+        let row = self.bound_row(element);
+        if row.is_invalid() || !self.slot_is_live(row) {
+            return;
+        }
+        let skips_contents = self.box_skips_contents(row);
+        if skips_contents != self.data(row).skips_contents() {
+            self.write_shape(row).set_skips_contents(skips_contents);
+            self.invalidate_fragments_and_intrinsic_sizes_of_self_and_ancestors(row);
+            self.set_needs_layout_update(row, true);
         }
     }
 
@@ -7079,7 +7333,7 @@ impl LayoutNodeArena {
     /// update whose style update flew began, where `skips_rows_enrolled_since_last_time` is set. Those record their
     /// sizes in the next update.
     pub(crate) fn record_last_remembered_sizes(&mut self, skips_rows_enrolled_since_last_time: bool) {
-        use crate::css::css_enums::{content_visibility, writing_mode};
+        use crate::css::css_enums::writing_mode;
         if !self.may_have_last_remembered_sizes() {
             return;
         }
@@ -7130,9 +7384,7 @@ impl LayoutNodeArena {
                 continue;
             }
             // NB: A box that skips its contents keeps the size it remembered, which is what it is sized by.
-            if style.content_visibility() == content_visibility::HIDDEN
-                && !(style.display().is_internal_table() && !style.display().is_table_cell())
-            {
+            if self.data(row).skips_contents() {
                 continue;
             }
             if !self.paintable_row_is_populated(row) {
@@ -7162,6 +7414,10 @@ impl LayoutNodeArena {
     /// Whether a row has ever been given a style with `content-visibility: auto`.
     pub(crate) fn may_have_auto_content_visibility(&self) -> bool {
         self.may_have_auto_content_visibility
+    }
+
+    pub(crate) fn may_skip_contents(&self) -> bool {
+        self.may_skip_contents
     }
 
     pub(crate) fn may_have_svg_resource_boxes(&self) -> bool {
@@ -7751,6 +8007,10 @@ impl LayoutNodeArena {
 impl<'a> crate::painting::paint_read::PaintRow<'a> for &'a NodeData {
     fn is_rendered_legend(self) -> bool {
         NodeData::is_rendered_legend(self)
+    }
+
+    fn skips_contents(self) -> bool {
+        NodeData::skips_contents(self)
     }
 
     fn generated_for(self) -> u8 {

@@ -37,6 +37,7 @@ use crate::dom::slots::assign_slottables_of_document_if_needed;
 use crate::dom::strings::{push_units, units_equal_ascii};
 use crate::html::presentational_hints::{attribute, has_attribute};
 use crate::layout::node_data::{NodeKind, NodeSlotId};
+use crate::painting::paint_read::PaintRead as _;
 use crate::render_state::{BegunRead, DocumentHost};
 use crate::stage::MainThread;
 use crate::unicode::{Collator, Segmenter, SubstringSearcher};
@@ -464,7 +465,7 @@ fn rendered_rows(host: &DocumentHost, read: &BegunRead) -> Option<RenderedRows> 
         }
         let mut text_rows: HashMap<StyleNodeID, SmallVec<[NodeSlotId; 1]>> = HashMap::new();
         let mut line_breaks = Vec::new();
-        arena.for_each_node_in_layout_subtree_in_pre_order(viewport, |row| {
+        let mut note_row = |row: NodeSlotId| {
             let kind = arena.data(row).kind.get();
             if kind != NodeKind::TextNode && kind != NodeKind::BreakNode {
                 return;
@@ -481,7 +482,13 @@ fn rendered_rows(host: &DocumentHost, read: &BegunRead) -> Option<RenderedRows> 
                 NodeKind::TextNode => {}
                 _ => line_breaks.push(style_node),
             }
-        });
+        };
+        arena
+            .paintable_rows()
+            .for_each_node_in_layout_subtree_in_pre_order_with_pruning(viewport, |row| {
+                note_row(row);
+                !arena.skips_contents_for_content_visibility_hidden(row)
+            });
         line_breaks.sort_unstable();
         Some(RenderedRows { text_rows, line_breaks })
     })

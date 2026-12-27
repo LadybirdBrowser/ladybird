@@ -391,7 +391,7 @@ impl LayoutNodeArena {
         self.set_overlays_painted_after_hoisted_boxes(&listed_scrollers, false);
         self.paintable_rows.stacking_context_roots_flagged_for_resort.clear();
         let mut slots_in_paint_order: Vec<NodeSlotId> = Vec::new();
-        paint_order::for_each_in_paint_subtree(&self.paintable_rows(), viewport, |slot| {
+        paint_order::for_each_in_laid_out_subtree(&self.paintable_rows(), viewport, |slot| {
             slots_in_paint_order.push(slot);
         });
         for slot in slots_in_paint_order {

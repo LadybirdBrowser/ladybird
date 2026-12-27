@@ -199,6 +199,7 @@ impl RenderState {
                 layout_is_up_to_date_unless_built: arena.layout_is_up_to_date(false),
                 rendering_preparation_pending: crate::painting::paint_passes::is_rendering_preparation_pending(arena),
                 may_have_auto_content_visibility: arena.may_have_auto_content_visibility(),
+                may_skip_contents: arena.may_skip_contents(),
                 may_have_position_options: arena.may_have_position_options(),
             },
             selector_attribute_value_text_requirements_version: engine
@@ -367,6 +368,8 @@ pub(crate) struct ArenaFacts {
     pub(crate) rendering_preparation_pending: bool,
     /// Whether a row has ever been given a style with `content-visibility: auto`.
     pub(crate) may_have_auto_content_visibility: bool,
+    /// Whether a row has ever been given a style with a `content-visibility` other than `visible`.
+    pub(crate) may_skip_contents: bool,
     /// Whether a box was laid out with position options, or has a last successful position option.
     pub(crate) may_have_position_options: bool,
 }

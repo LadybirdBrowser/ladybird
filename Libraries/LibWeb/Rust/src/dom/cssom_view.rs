@@ -32,9 +32,10 @@ use crate::dom::box_description::FfiAsyncScrollNodeStableId;
 use crate::dom::dispatch::{self, EVENT_INIT_BUBBLES};
 use crate::dom::document::{
     UpdateLayoutReason, box_whose_committed_rect_answers_read, box_whose_committed_size_answers_read, is_active,
-    is_running_update_layout, layout_is_up_to_date, update_layout, update_layout_if_needed_for_node,
-    update_layout_that_sizes_viewport_of,
+    is_running_update_layout, lay_out_skipped_contents_for_read, layout_is_up_to_date, update_layout,
+    update_layout_if_needed_for_node, update_layout_that_sizes_viewport_of,
 };
+use crate::dom::element_visibility::nodes_touched_by_range;
 use crate::dom::event_target::{EventTargetCell, EventTargetMember, EventTargetRef};
 use crate::dom::hooks;
 use crate::dom::node::NodeCell;
@@ -430,6 +431,7 @@ fn scroll_size(main_thread: &mut MainThread<'_>, element: NodeRef, metric: Layou
         UpdateLayoutReason::ElementScrollHeight
     };
     update_layout(main_thread, document, reason);
+    lay_out_skipped_contents_for_read(main_thread, document, [element], reason);
     let scrolling_element = element_for_scrolling(main_thread, element);
     let host = host_of(main_thread, element).expect("an active document has a render state");
     let viewport_slot = host
@@ -851,6 +853,7 @@ pub(crate) fn set_scroll_position(
         UpdateLayoutReason::ElementSetScrollLeft
     };
     update_layout(main_thread, document, reason);
+    lay_out_skipped_contents_for_read(main_thread, document, [element], reason);
 
     // 9. If the element is the body element, document is in quirks mode, and the element is not potentially
     //    scrollable, invoke scroll() on window with scrollX as first argument and y as second argument, and terminate
@@ -969,6 +972,7 @@ fn scroll(
 
     // NB: Ensure that layout is up-to-date before looking at metrics.
     update_layout(main_thread, document, UpdateLayoutReason::ElementScroll);
+    lay_out_skipped_contents_for_read(main_thread, document, [element], UpdateLayoutReason::ElementScroll);
 
     // 8. If the element is the root element, return the Promise returned by scroll() on window after the method is
     //    invoked with scrollX on window as first argument and y as second argument, and abort the remaining steps.
@@ -1390,22 +1394,11 @@ fn child_at_index(node: NodeRef, index: u32) -> Option<NodeRef> {
     node.children().nth(index as usize)
 }
 
-/// https://drafts.csswg.org/cssom-view/#dom-range-getclientrects
-fn range_client_rects(main_thread: &mut MainThread<'_>, range: &RangeCell) -> Vec<ClientRect> {
-    let start_container = NodeRef::from(range_boundary_points(main_thread, range).0.0);
-
-    // 1. return an empty DOMRectList object if the range is not in the document
-    let document = start_container.document();
-    if node_navigable(document).is_none() {
-        return Vec::new();
-    }
-    update_layout(main_thread, document, UpdateLayoutReason::RangeGetClientRects);
-    let ((start_container, start_offset), (end_container, end_offset)) = range_boundary_points(main_thread, range);
-    let (start_container, end_container) = (NodeRef::from(start_container), NodeRef::from(end_container));
-    let mut rects = Vec::new();
-    let mut viewport_mapping = None;
-
-    // 2. Iterate the node included in Range
+/// The first node in tree order that a range from `start` to `end` includes, and the first one that follows the range.
+pub(crate) fn first_and_stop_node_of_range(
+    (start_container, start_offset): (NodeRef, u32),
+    (end_container, end_offset): (NodeRef, u32),
+) -> (Option<NodeRef>, Option<NodeRef>) {
     let start_node = if start_container.class_id().is_a(NodeClassId::Text) {
         Some(start_container)
     } else if let Some(start_child) = child_at_index(start_container, start_offset) {
@@ -1431,6 +1424,33 @@ fn range_client_rects(main_thread: &mut MainThread<'_>, range: &RangeCell) -> Ve
     } else {
         next_after_subtree(end_container)
     };
+    (start_node, stop_node)
+}
+
+/// https://drafts.csswg.org/cssom-view/#dom-range-getclientrects
+fn range_client_rects(main_thread: &mut MainThread<'_>, range: &RangeCell) -> Vec<ClientRect> {
+    let start_container = NodeRef::from(range_boundary_points(main_thread, range).0.0);
+
+    // 1. return an empty DOMRectList object if the range is not in the document
+    let document = start_container.document();
+    if node_navigable(document).is_none() {
+        return Vec::new();
+    }
+    update_layout(main_thread, document, UpdateLayoutReason::RangeGetClientRects);
+    let ((start_container, start_offset), (end_container, end_offset)) = range_boundary_points(main_thread, range);
+    let (start_container, end_container) = (NodeRef::from(start_container), NodeRef::from(end_container));
+    lay_out_skipped_contents_for_read(
+        main_thread,
+        document,
+        nodes_touched_by_range((start_container, start_offset), (end_container, end_offset)),
+        UpdateLayoutReason::RangeGetClientRects,
+    );
+    let mut rects = Vec::new();
+    let mut viewport_mapping = None;
+
+    // 2. Iterate the node included in Range
+    let (start_node, stop_node) =
+        first_and_stop_node_of_range((start_container, start_offset), (end_container, end_offset));
 
     let mut node = start_node;
     while let Some(current) = node.filter(|&node| Some(node) != stop_node) {
@@ -2778,6 +2798,12 @@ pub fn update_layout_for_scroll(cx: impl OnMainThread, node: &NodeCell, update: 
         }
     };
     update_layout(&mut main_thread, document, reason);
+    if matches!(
+        update,
+        ScrollLayoutUpdate::ElementScroll | ScrollLayoutUpdate::ScrollIntoView
+    ) {
+        lay_out_skipped_contents_for_read(&mut main_thread, document, [node], reason);
+    }
 }
 
 /// Whether `node` has a layout box, as DOM::Node::has_layout_box() reads it.

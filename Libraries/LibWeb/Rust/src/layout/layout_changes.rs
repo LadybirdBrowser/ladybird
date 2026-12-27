@@ -77,6 +77,18 @@ pub(crate) enum LayoutChange {
         element: StyleNodeID,
         anchor: Option<StyleNodeID>,
     },
+    /// https://drafts.csswg.org/css-contain-2/#relevant-to-the-user
+    /// Whether each of these elements with content-visibility: auto is relevant to the user.
+    SetElementsRelevantToTheUser(Box<[(StyleNodeID, bool)]>),
+    /// A script reads the layout of the box `node`, which is in the contents of a box whose element skips them, so
+    /// the next layout lays those out.
+    LayOutSkippedContentsAround {
+        node: NodeSlotId,
+    },
+    /// The layout that a script read skipped contents for is done, and the boxes skip their contents again.
+    StopLayingOutSkippedContents,
+    /// Nothing reads the layout of skipped contents anymore, so the next layout leaves them without.
+    DiscardLayoutOfSkippedContents,
     /// What the element has scrolled to.
     SetElementScrollOffset {
         element: StyleNodeID,
@@ -214,6 +226,10 @@ impl LayoutChange {
             | Self::RecordPartialRelayoutEscape
             | Self::SetAnchorNameElements { .. }
             | Self::SetImplicitAnchorElement { .. }
+            | Self::SetElementsRelevantToTheUser(_)
+            | Self::LayOutSkippedContentsAround { .. }
+            | Self::StopLayingOutSkippedContents
+            | Self::DiscardLayoutOfSkippedContents
             | Self::SetElementScrollOffset { .. }
             | Self::SetWritingSuggestion(_)
             | Self::SetPseudoElementScrollOffset { .. }
@@ -305,6 +321,18 @@ impl LayoutChange {
                 elements,
             } => arena.set_anchor_name_elements(scope_host, anchor_name, elements.iter().copied()),
             Self::SetImplicitAnchorElement { element, anchor } => arena.set_implicit_anchor_element(element, anchor),
+            Self::LayOutSkippedContentsAround { node } => {
+                if arena.slot_is_live(node) {
+                    arena.lay_out_skipped_contents_around(node);
+                }
+            }
+            Self::StopLayingOutSkippedContents => arena.stop_laying_out_skipped_contents(),
+            Self::DiscardLayoutOfSkippedContents => arena.discard_layout_of_skipped_contents(),
+            Self::SetElementsRelevantToTheUser(elements) => {
+                for (element, relevant) in elements {
+                    arena.set_element_relevant_to_the_user(element, relevant);
+                }
+            }
             Self::SetElementScrollOffset { element, offset } => arena.set_element_scroll_offset(element, offset),
             Self::SetWritingSuggestion(suggestion) => arena.set_writing_suggestion(suggestion),
             Self::SetPseudoElementScrollOffset {
@@ -613,6 +641,31 @@ pub(crate) fn set_anchor_name_elements(
         elements: elements.collect(),
     };
     queue(host, change);
+}
+
+pub(crate) fn lay_out_skipped_contents_around(host: &DocumentHost, node: NodeSlotId) {
+    queue(host, LayoutChange::LayOutSkippedContentsAround { node });
+}
+
+pub(crate) fn stop_laying_out_skipped_contents(host: &DocumentHost) {
+    queue(host, LayoutChange::StopLayingOutSkippedContents);
+    host.has_skipped_contents_laid_out().set(true);
+}
+
+/// Has the next layout discard what scripts had laid out in skipped contents, where they did.
+pub(crate) fn discard_layout_of_skipped_contents(host: &DocumentHost) {
+    if host.has_skipped_contents_laid_out().replace(false) {
+        queue(host, LayoutChange::DiscardLayoutOfSkippedContents);
+    }
+}
+
+pub(crate) fn set_elements_relevant_to_the_user(host: &DocumentHost, elements: Vec<(StyleNodeID, bool)>) {
+    if !elements.is_empty() {
+        queue(
+            host,
+            LayoutChange::SetElementsRelevantToTheUser(elements.into_boxed_slice()),
+        );
+    }
 }
 
 pub(crate) fn set_implicit_anchor_element(host: &DocumentHost, element: StyleNodeID, anchor: Option<StyleNodeID>) {
