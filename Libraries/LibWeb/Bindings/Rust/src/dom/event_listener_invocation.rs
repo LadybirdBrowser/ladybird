@@ -22,6 +22,7 @@ use crate::bindings::realm_data::{is_of_another_world, wrapper_world_of};
 use crate::bindings::world;
 use crate::bindings::world::on_main_thread;
 use crate::bindings::world::with_call_context;
+use crate::bindings::world_realms::realm_of_world_for_window;
 use crate::dom::event::AnyEvent;
 use crate::html::error_event::ErrorEvent;
 use crate::html::promise_rejection_event::PromiseRejectionEvent;
@@ -91,17 +92,28 @@ pub(crate) fn run_listener(
         return false;
     }
     // NB: Mostly, targetGlobal is listenerGlobal, which was just checked.
-    if target_global.map(|target_global| target_global.as_ptr().cast())
+    let event_realm = if target_global.map(|target_global| target_global.as_ptr().cast())
         != listener_window.as_ref().map(CppWindow::as_ptr)
-        && target_global
-            .and_then(|target_global| {
-                // SAFETY: The target, or the realm of its wrapper, keeps its relevant global object alive.
-                CppWindow::of_event_target(cx, unsafe { target_global.as_ref() })
-            })
-            .is_some_and(|window| !is_fully_active_window(&window))
-    {
-        return false;
-    }
+        && let Some(window) = target_global.and_then(|target_global| {
+            // SAFETY: The target, or the realm of its wrapper, keeps its relevant global object alive.
+            CppWindow::of_event_target(cx, unsafe { target_global.as_ref() })
+        }) {
+        if !is_fully_active_window(&window) {
+            return false;
+        }
+
+        // INTEROP: A node adopted into another document keeps its original wrapper. Like Blink and Gecko, create
+        //          the event wrapper in the realm of the new document, in the listener's world.
+        let world = wrapper_world_of(vm, callback_realm);
+        if world.is_main_world() {
+            window.realm()
+        } else {
+            // SAFETY: The current target keeps its Window alive.
+            unsafe { realm_of_world_for_window(vm, world, window.non_null()) }
+        }
+    } else {
+        callback_realm
+    };
 
     // 9. Let currentEvent be undefined.
     // 10. If listenerGlobal is a Window object:
@@ -132,7 +144,7 @@ pub(crate) fn run_listener(
     //        object.
     //     2. Set legacyOutputDidListenersThrowFlag if given.
     // NB: The dispatch in libweb_rust sets the flag, given whether the callback threw.
-    let threw = invoke_event_listener(vm, callback, event);
+    let threw = invoke_event_listener(vm, callback, event, event_realm);
 
     // 14. Unset event's in passive listener flag.
     event.core().set_in_passive_listener(false);
@@ -168,10 +180,9 @@ pub(crate) fn listener_is_of_world_of_event(event: &EventCell, callback: Listene
 /// the event's currentTarget attribute value, and reports what that throws for the global object of the callback's
 /// associated realm. Answers whether it threw.
 /// https://dom.spec.whatwg.org/#concept-event-listener-inner-invoke
-fn invoke_event_listener(vm: &Vm, callback: &CallbackTypeData, event: AnyEvent) -> bool {
+fn invoke_event_listener(vm: &Vm, callback: &CallbackTypeData, event: AnyEvent, event_realm: Gc<Realm>) -> bool {
     let callback_realm = callback.associated_realm();
     let this_value = with_call_context(vm, callback_realm, |cx| event.current_target_wrapper(cx));
-    let event_realm: Gc<Realm> = this_value.map_or(callback_realm, |this_value| this_value.shape().realm());
     let wrapped_event = with_call_context(vm, event_realm, |cx| event.wrap(cx));
 
     // 13. Call a user object’s operation with listener’s callback, "handleEvent", « event », and event’s currentTarget
@@ -213,9 +224,8 @@ pub(crate) fn invoke_event_handler(
                     callback.invoke(cx, this_argument, (message, filename, lineno, colno, error))
                 }
                 None => {
-                    let event_realm: Gc<Realm> =
-                        this_value.map_or(callback_realm, |this_value| this_value.shape().realm());
-                    let wrapped_event = with_call_context(vm, event_realm, |cx| event.wrap(cx));
+                    // NB: The listener already wrapped the event in this world.
+                    let wrapped_event = event.wrap(cx);
                     callback.invoke(cx, this_argument, (Value::from_object(wrapped_event),))
                 }
             };
