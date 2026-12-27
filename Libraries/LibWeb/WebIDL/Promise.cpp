@@ -21,7 +21,6 @@ extern "C" {
 Promise* web_webidl_create_promise(HTML::EnvironmentSettingsObject&);
 HTML::EnvironmentSettingsObject* web_webidl_promise_relevant_settings_object(Promise const&);
 Promise* web_webidl_create_promise_resolved_with_undefined(HTML::EnvironmentSettingsObject&);
-Promise* web_webidl_create_promise_rejected_with_dom_exception(HTML::EnvironmentSettingsObject&, DOMException* exception);
 void web_webidl_resolve_promise_with_undefined(Promise const&);
 void web_webidl_resolve_promise_with_boolean(Promise const&, bool value);
 void web_webidl_resolve_promise_with_rust_interface_objects(Promise const&, Bindings::InterfaceName, void* const* cells, size_t count);
@@ -36,7 +35,6 @@ void web_webidl_resolve_promise_with_rust_interface_object(Promise const&, Bindi
 Promise* web_webidl_create_promise_resolved_with_wrappable(HTML::EnvironmentSettingsObject&, GC::Cell* wrappable);
 void web_webidl_reject_promise_with_dom_exception(HTML::EnvironmentSettingsObject*, Promise const&, DOMException* exception);
 void web_webidl_reject_promise_with_simple_exception(HTML::EnvironmentSettingsObject*, Promise const&, SimpleExceptionType, FlatPtr message);
-Promise* web_webidl_create_promise_rejected_with_simple_exception(HTML::EnvironmentSettingsObject&, SimpleExceptionType, FlatPtr message);
 Promise* web_webidl_upon_fulfillment_with_undefined(Promise const&, GC::Function<void()>* steps);
 Promise* web_webidl_react_to_promise_with_undefined(Promise const&, GC::Function<void()>& on_fulfilled, GC::Function<void()>& on_rejected);
 void web_webidl_reject_promise_with_pending_exception(Promise const&);
@@ -78,17 +76,6 @@ GC::Ref<Promise> create_resolved_promise_for(HTML::EnvironmentSettingsObject& se
 GC::Ref<Promise> create_resolved_promise_for(DOM::Node const& node)
 {
     return create_resolved_promise_for(HTML::relevant_settings_object(node));
-}
-
-// https://webidl.spec.whatwg.org/#a-promise-rejected-with
-GC::Ref<Promise> create_rejected_promise_for(HTML::EnvironmentSettingsObject& settings_object, GC::Ref<DOMException> exception)
-{
-    return *web_webidl_create_promise_rejected_with_dom_exception(settings_object, exception.ptr());
-}
-
-GC::Ref<Promise> create_rejected_promise_for(HTML::EnvironmentSettingsObject& settings_object, SimpleException exception)
-{
-    return *web_webidl_create_promise_rejected_with_simple_exception(settings_object, exception.type, move(exception.message).into_raw());
 }
 
 HTML::EnvironmentSettingsObject& promise_relevant_settings_object(Promise const& promise)
@@ -200,21 +187,6 @@ void mark_promise_as_handled(Promise const& promise)
 PromiseState promise_state(Promise const& promise)
 {
     return web_webidl_promise_state(promise);
-}
-
-GC::Ref<Promise> create_rejected_promise_from_exception(HTML::EnvironmentSettingsObject& settings_object, Exception exception)
-{
-    // NB: The exception object is created in the realm that owns the promise, which is also the current realm while
-    //     the promise is rejected.
-    HTML::TemporaryExecutionContext execution_context { settings_object };
-    return exception.visit(
-        [&](SimpleException& exception) { return create_rejected_promise_for(settings_object, move(exception)); },
-        [&](GC::Ref<DOMException> exception) { return create_rejected_promise_for(settings_object, exception); },
-        [&](PendingJavaScriptException) {
-            auto promise = create_promise_for(settings_object);
-            web_webidl_reject_promise_with_pending_exception(promise);
-            return promise;
-        });
 }
 
 void reject_promise_with_exception(HTML::EnvironmentSettingsObject& settings_object, Promise const& promise, Exception exception)
