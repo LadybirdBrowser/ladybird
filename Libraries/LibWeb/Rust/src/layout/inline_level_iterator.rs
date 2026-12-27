@@ -1830,8 +1830,14 @@ impl<'pass> InlineContentPreparer<'pass> {
             }));
         }
         prepared.can_resolve_text_directly = Self::can_resolve_text_directly(pass, &prepared);
-        prepared.wraps_between_items = Self::wraps_between_items(pass, block_container, &prepared);
-        prepared.inline_text_metrics = Self::inline_text_metrics(pass, block_container, &prepared);
+        let minimum_width = Self::minimum_width_for_prepared_lines(pass, block_container, &prepared);
+        let metrics = Self::inline_text_metrics(pass, block_container, &prepared);
+        if minimum_width.is_some() || metrics.is_some() {
+            prepared.line_layout = Some(Box::new(prepared_inline_content::PreparedLineLayout {
+                minimum_width,
+                metrics,
+            }));
+        }
         pass.return_inline_content_preparation_buffers(preparer.buffers);
         prepared
     }
@@ -1839,13 +1845,17 @@ impl<'pass> InlineContentPreparer<'pass> {
     /// Each normal wrap is at a single collapsing space or a boundary
     /// between prepared items. Overflow breaking can still apply to an
     /// oversized word, so the line builder must check the fit at this width.
-    fn wraps_between_items(pass: &LayoutPass<'_>, block: Node, prepared: &PreparedInlineContent) -> bool {
+    fn minimum_width_for_prepared_lines(
+        pass: &LayoutPass<'_>,
+        block: Node,
+        prepared: &PreparedInlineContent,
+    ) -> Option<CssPixels> {
         if !prepared.can_resolve_text_directly
             || prepared.box_events.is_empty()
             || !prepared.autospace_gaps.is_empty()
             || prepared.has_soft_hyphen
         {
-            return false;
+            return None;
         }
         let block_style = StyleValues::for_node(pass, block);
         if block_style.writing_mode() != writing_mode::HORIZONTAL_TB
@@ -1854,10 +1864,12 @@ impl<'pass> InlineContentPreparer<'pass> {
             || block_style.text_wrap_style() == text_wrap_style::BALANCE
             || line_builder::may_justify_lines(block_style)
         {
-            return false;
+            return None;
         }
         let mut previous_node = None;
         let mut after_space = true;
+        let mut minimum = CssPixels::default();
+        let mut word = CssPixels::default();
         for item in &prepared.items {
             if item.length_in_node() == 0
                 || item.has(
@@ -1867,31 +1879,40 @@ impl<'pass> InlineContentPreparer<'pass> {
                         | PreparedItem::PRESERVED_ASCII_WHITESPACE,
                 )
             {
-                return false;
+                return None;
             }
             if previous_node != Some(item.node()) {
                 let style = StyleValues::for_node(pass, pass.parent(item.node()));
                 if style.text_wrap_mode() != text_wrap_mode::WRAP
                     || style.white_space_collapse() != white_space_collapse::COLLAPSE
                 {
-                    return false;
+                    return None;
                 }
                 previous_node = Some(item.node());
             }
             let space = item.has(PreparedItem::COLLAPSIBLE_WHITESPACE);
             if space {
                 if after_space {
-                    return false;
+                    return None;
                 }
             } else if item.has(PreparedItem::TRAILING_WHITESPACE_IS_WHOLE_ITEM)
                 || item.shape().trailing_whitespace_length_in_code_units() != 0
             {
-                return false;
+                return None;
             }
+            let width = CssPixels::nearest_value_for_f32(item.shape().width());
+            if width <= CssPixels::default() {
+                return None;
+            }
+            if space || after_space || item.has(PreparedItem::CAN_BREAK_BEFORE) {
+                word = CssPixels::default();
+            }
+            word += width;
+            minimum = minimum.max(word);
             after_space = space;
         }
         if after_space {
-            return false;
+            return None;
         }
 
         // An isolate can require bidi resolution even when it leaves the
@@ -1899,7 +1920,7 @@ impl<'pass> InlineContentPreparer<'pass> {
         // of the positions on these lines is to prevent merging across a
         // gap or a change of shaping level within a text node.
         let Some(bidi) = &prepared.bidi else {
-            return true;
+            return Some(minimum);
         };
         if block_style.direction() != direction::LTR
             || bidi
@@ -1907,18 +1928,23 @@ impl<'pass> InlineContentPreparer<'pass> {
                 .iter()
                 .any(|paragraph| !paragraph.is_unidirectional_ltr || paragraph.alignment_direction != direction::LTR)
         {
-            return false;
+            return None;
         }
-        prepared.items.windows(2).enumerate().all(|(index, pair)| {
-            pair[0].node() != pair[1].node()
-                || bidi::can_merge_text(
-                    prepared.bidi_position(index),
-                    pair[0].length_in_node(),
-                    prepared
-                        .bidi_position(index + 1)
-                        .and_then(|pos| bidi.paragraphs.get(pos.paragraph).map(|paragraph| (pos, paragraph))),
-                )
-        })
+        prepared
+            .items
+            .windows(2)
+            .enumerate()
+            .all(|(index, pair)| {
+                pair[0].node() != pair[1].node()
+                    || bidi::can_merge_text(
+                        prepared.bidi_position(index),
+                        pair[0].length_in_node(),
+                        prepared
+                            .bidi_position(index + 1)
+                            .and_then(|pos| bidi.paragraphs.get(pos.paragraph).map(|paragraph| (pos, paragraph))),
+                    )
+            })
+            .then_some(minimum)
     }
 
     /// For alphabetic baselines and simple vertical-align shifts, placement
@@ -3870,7 +3896,7 @@ impl InlineLevelIterator {
             });
         }
         let prepared = context.prepare_inline_content();
-        if prepared.wraps_between_items && context.try_prepared_inline_lines(&prepared) {
+        if context.try_prepared_inline_lines(&prepared) {
             return None;
         }
         let iterator = prepared.resolve_items_for_run(context, AtomicInlineSizing::Layout);
