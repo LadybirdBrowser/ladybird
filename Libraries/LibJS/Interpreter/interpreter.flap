@@ -1207,6 +1207,15 @@ inline fn record_value_feedback(slot: ValueFeedbackIndex, value: Value) @profili
 # The value buckets of the sites of property lookup caches lie before the
 # others, in reverse order: the bucket of cache 0 is the last of them.
 inline fn record_cache_value_feedback(cache: ProfiledPropertyLookupCacheIndex, value: Value) @profiling {
+    record_cache_value_feedback_with_cage_base(primitive_storage_cage_base(), cache, value);
+}
+
+# For handlers that have the primitive storage cage base at hand already.
+inline fn record_cache_value_feedback_with_cage_base(
+    cage_base: u64,
+    cache: ProfiledPropertyLookupCacheIndex,
+    value: Value
+) @profiling {
     let executable = exec_ctx.executable;
     let index: u64 = alias(load(cache));
     # The complement of i is -(i + 1). Express the bucket address as a
@@ -1214,7 +1223,6 @@ inline fn record_cache_value_feedback(cache: ProfiledPropertyLookupCacheIndex, v
     let bucket_index: u64 = index ^ 0xffffffffffffffff;
     let unmasked: u64 = executable.value_feedback_buckets + bucket_index * 8;
     let offset = and_cage_offset_mask(unmasked);
-    let cage_base = primitive_storage_cage_base();
     store64([cage_base, offset], value);
 }
 
@@ -1273,6 +1281,18 @@ inline fn record_keyed_feedback_with_cage_base(cage_base: u64, slot: KeyedFeedba
     let executable = exec_ctx.executable;
     let keyed_feedback: u64 = cage_base + feedback_offset(executable.keyed_feedback, load(slot), KEYED_FEEDBACK_SIZE);
     or32_mem([keyed_feedback, KEYED_FEEDBACK_BITS], bits);
+}
+
+# Records what a read of a keyed property saw, and the value it got.
+inline fn record_keyed_read_feedback(
+    keyed_slot: KeyedFeedbackIndex,
+    bits: u32,
+    cache: ProfiledPropertyLookupCacheIndex,
+    value: Value
+) @profiling {
+    let cage_base = primitive_storage_cage_base();
+    record_keyed_feedback_with_cage_base(cage_base, keyed_slot, bits);
+    record_cache_value_feedback_with_cage_base(cage_base, cache, value);
 }
 
 inline fn record_typed_array_keyed_feedback(cage_base: u64, slot: KeyedFeedbackIndex, kind: u8) @profiling {
@@ -3410,8 +3430,7 @@ handler GetByValue(
         let keyed_value = keyed_object.named_properties[keyed_entry.property_offset];
         guard keyed_value is not Value<Accessor> else slow_without_cache;
         # NB: The runtime recorded multiple keys before the access gave up on its own cache.
-        record_keyed_feedback(keyed_feedback, KEYED_FEEDBACK_MULTIPLE_STRING_KEYS);
-        record_cache_value_feedback(cache, keyed_value);
+        record_keyed_read_feedback(keyed_feedback, KEYED_FEEDBACK_MULTIPLE_STRING_KEYS, cache, keyed_value);
         store(dst, keyed_value);
         dispatch_next;
     };
@@ -3462,8 +3481,7 @@ handler GetByValue(
         let signed_code_unit: i32 = alias(code_unit);
         let result: Value = call_helper_with_two_arguments(asm_helper_single_ascii_character_string, current_vm(), signed_code_unit);
         assert(extract_tag(result) == STRING_TAG);
-        record_keyed_feedback(keyed_feedback, KEYED_FEEDBACK_PRIMITIVE_BASE);
-        record_cache_value_feedback(cache, result);
+        record_keyed_read_feedback(keyed_feedback, KEYED_FEEDBACK_PRIMITIVE_BASE, cache, result);
         store(dst, result);
         dispatch_next;
     };
@@ -3482,8 +3500,7 @@ handler GetByValue(
                 # bound the access by the buffer that is really being addressed.
                 guard index < indexed_elements.capacity else slow;
                 let value = indexed_elements[index];
-                record_keyed_feedback(keyed_feedback, KEYED_FEEDBACK_INT32_INDEX_PACKED);
-                record_cache_value_feedback(cache, value);
+                record_keyed_read_feedback(keyed_feedback, KEYED_FEEDBACK_INT32_INDEX_PACKED, cache, value);
                 store(dst, value);
                 dispatch_next;
             },
@@ -3495,8 +3512,7 @@ handler GetByValue(
                 guard index < indexed_elements.capacity else slow;
                 let value = indexed_elements[index];
                 guard value is not Value<Empty> else slow;
-                record_keyed_feedback(keyed_feedback, KEYED_FEEDBACK_INT32_INDEX_HOLEY);
-                record_cache_value_feedback(cache, value);
+                record_keyed_read_feedback(keyed_feedback, KEYED_FEEDBACK_INT32_INDEX_HOLEY, cache, value);
                 store(dst, value);
                 dispatch_next;
             },
