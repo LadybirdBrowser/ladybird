@@ -13,7 +13,7 @@
 //! expanded as the interpreter's AArch64 code expands it, so that both tiers agree bit for bit.
 
 use super::{CodeGenerator, SCRATCH, SCRATCH_FPR, SCRATCH_FPR2, fpr, fpr_access, gpr};
-use crate::asm::aarch64::{MemOperand, VectorArrangement};
+use crate::asm::aarch64::{FloatSize, MemOperand, VectorArrangement};
 use crate::asm::{Fpr, Gpr, Width};
 use crate::convention::Register;
 use crate::ir::{Func, Op, Type, Value};
@@ -432,7 +432,7 @@ impl CodeGenerator<'_> {
             V128_ANY_TRUE => {
                 // umaxv s31, a.4s
                 self.asm.vector_across(true, true, 2, 0b01010, V31, a);
-                self.asm.fmov_to_gpr(dst, V31);
+                self.asm.float_to_gpr(FloatSize::Double, dst, V31);
                 self.asm.cmp_imm(Width::W64, dst, 0, false);
                 self.asm.cset(Width::W32, dst, crate::asm::aarch64::Cond::Ne);
             }
@@ -446,7 +446,7 @@ impl CodeGenerator<'_> {
                 };
                 self.misc(CMEQ_ZERO, size, V31, a);
                 self.asm.vector_across(true, true, 2, 0b01010, V31, V31);
-                self.asm.fmov_to_gpr(dst, V31);
+                self.asm.float_to_gpr(FloatSize::Double, dst, V31);
                 self.asm.cmp_imm(Width::W64, dst, 0, false);
                 self.asm.cset(Width::W32, dst, crate::asm::aarch64::Cond::Eq);
             }
