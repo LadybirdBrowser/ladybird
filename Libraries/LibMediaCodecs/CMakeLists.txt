@@ -26,7 +26,6 @@ set(SOURCES
     GpuDeviceFailure.cpp
     I420Conversion.cpp
     PlatformFeaturesFFI.cpp
-    RustProcessState.cpp
     VideoFrameMetadata.cpp
     VideoFramePool.cpp
     VideoSurface.cpp

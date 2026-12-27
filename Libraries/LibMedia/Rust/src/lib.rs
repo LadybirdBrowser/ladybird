@@ -57,8 +57,6 @@ pub mod sinks;
 pub mod subsampling;
 pub mod synchronized_wake_handler;
 #[cfg(any(test, feature = "test-support"))]
-mod test_stubs;
-#[cfg(any(test, feature = "test-support"))]
 #[allow(clippy::arithmetic_side_effects)]
 pub mod test_support;
 pub mod thread_safe_weakable;

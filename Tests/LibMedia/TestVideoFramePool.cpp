@@ -195,6 +195,25 @@ TEST_CASE(reallocation_replaces_the_largest_free_buffer)
     EXPECT_EQ(pool->allocated_byte_count(), slot_buffer_size + measured_slot_buffer_size(middle_byte_count));
 }
 
+TEST_CASE(planes_lay_out_at_aligned_offsets)
+{
+    // The same layouts as libmedia_rust's test of this name expects.
+    auto expect_layout = [](Gfx::IntSize size, u8 bit_depth, Media::Subsampling subsampling, bool has_alpha, Media::FramePlaneLayout const& expected) {
+        auto layout = MUST(Media::frame_plane_layout(size, bit_depth, subsampling, has_alpha));
+        EXPECT_EQ(layout.y_size, expected.y_size);
+        EXPECT_EQ(layout.u_offset, expected.u_offset);
+        EXPECT_EQ(layout.u_size, expected.u_size);
+        EXPECT_EQ(layout.v_offset, expected.v_offset);
+        EXPECT_EQ(layout.v_size, expected.v_size);
+        EXPECT_EQ(layout.alpha_offset, expected.alpha_offset);
+        EXPECT_EQ(layout.alpha_size, expected.alpha_size);
+        EXPECT_EQ(layout.total_byte_count, expected.total_byte_count);
+    };
+    expect_layout({ 2, 2 }, 8, { true, true }, false, { 4, 64, 1, 128, 1, 0, 0, 129 });
+    expect_layout({ 100, 50 }, 10, { true, false }, true, { 10'000, 10'048, 5'000, 15'104, 5'000, 20'160, 10'000, 30'160 });
+    expect_layout({ 5, 3 }, 8, { true, true }, true, { 15, 64, 6, 128, 6, 192, 15, 207 });
+}
+
 TEST_CASE(frame_layouts_beyond_the_size_limits_are_refused)
 {
     Media::Subsampling subsampling { true, true };

@@ -6,7 +6,7 @@
 
 use crate::color::coding_independent_code_points::MatrixCoefficients;
 use crate::color::color_metadata::ColorMetadata;
-use crate::gfx::{AlphaType, IntSize};
+use crate::gfx::{AlphaType, IntSize, Size};
 use crate::limits::video_frame_exceeds_limits;
 use crate::subsampling::Subsampling;
 use crate::video_frame::VideoFrame;
@@ -30,8 +30,7 @@ pub struct VideoFrameMetadata {
 // How a frame's planes lay out within a pool slot's bytes, aligned for cache- and
 // SIMD-friendly plane bases. Both the producer writing a decoded frame into a slot and a
 // consumer reading the frame from the slot's buffer derive the same layout.
-#[repr(C)]
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct FramePlaneLayout {
     pub y_size: usize,
     pub u_offset: usize,
@@ -44,41 +43,62 @@ pub struct FramePlaneLayout {
     pub total_byte_count: usize,
 }
 
-unsafe extern "C" {
-    fn ladybird_media_frame_plane_layout(
-        width: i32,
-        height: i32,
-        bit_depth: u8,
-        subsampling_x: bool,
-        subsampling_y: bool,
-        has_alpha: bool,
-        layout: *mut FramePlaneLayout,
-    ) -> bool;
+fn checked_frame_plane_layout(
+    size: IntSize,
+    bit_depth: u8,
+    subsampling: Subsampling,
+    has_alpha: bool,
+) -> Option<FramePlaneLayout> {
+    const PLANE_ALIGNMENT: usize = 64;
+
+    if size.is_empty() || !(1..=12).contains(&bit_depth) {
+        return None;
+    }
+    if video_frame_exceeds_limits(size.width() as u64, size.height() as u64) {
+        return None;
+    }
+    let component_size = if bit_depth <= 8 { 1 } else { 2 };
+    let plane_size = |size: Size<u32>| {
+        (size.width() as usize)
+            .checked_mul(size.height() as usize)?
+            .checked_mul(component_size)
+    };
+    let y_size = plane_size(size.to_type())?;
+    let chroma_size = plane_size(subsampling.subsampled_size(size.to_type()))?;
+
+    let u_offset = y_size.checked_next_multiple_of(PLANE_ALIGNMENT)?;
+    let v_offset = u_offset
+        .checked_add(chroma_size)?
+        .checked_next_multiple_of(PLANE_ALIGNMENT)?;
+    let end_of_chroma = v_offset.checked_add(chroma_size)?;
+    let (alpha_offset, alpha_size, total_byte_count) = if has_alpha {
+        let alpha_offset = end_of_chroma.checked_next_multiple_of(PLANE_ALIGNMENT)?;
+        (alpha_offset, y_size, alpha_offset.checked_add(y_size)?)
+    } else {
+        (0, 0, end_of_chroma)
+    };
+
+    Some(FramePlaneLayout {
+        y_size,
+        u_offset,
+        u_size: chroma_size,
+        v_offset,
+        v_size: chroma_size,
+        alpha_offset,
+        alpha_size,
+        total_byte_count,
+    })
 }
 
+// NB: Media::frame_plane_layout() of LibMediaCodecs has to give the same layouts.
 pub fn frame_plane_layout(
     size: IntSize,
     bit_depth: u8,
     subsampling: Subsampling,
     has_alpha: bool,
 ) -> ErrorOr<FramePlaneLayout> {
-    let mut layout = FramePlaneLayout::default();
-    // SAFETY: The function only reads its arguments, and writes the layout it is given.
-    let has_layout = unsafe {
-        ladybird_media_frame_plane_layout(
-            size.width(),
-            size.height(),
-            bit_depth,
-            subsampling.x(),
-            subsampling.y(),
-            has_alpha,
-            &raw mut layout,
-        )
-    };
-    if !has_layout {
-        return Err(Error::from_string_literal("Video frame has no plane layout"));
-    }
-    Ok(layout)
+    checked_frame_plane_layout(size, bit_depth, subsampling, has_alpha)
+        .ok_or(Error::from_string_literal("Video frame has no plane layout"))
 }
 
 impl VideoFrameMetadata {
