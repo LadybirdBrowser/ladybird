@@ -7,7 +7,6 @@
 use crate::rust_panic::abort_on_panic;
 use std::ffi::c_void;
 
-use crate::ffi::url::RustUrl;
 use crate::ffi::url::RustUrlByteSlice;
 use crate::pattern::ComponentResult;
 use crate::pattern::GroupMatch;
@@ -18,7 +17,6 @@ use crate::pattern::MatchInput;
 use crate::pattern::Pattern;
 use crate::pattern::PatternErrorOr;
 use crate::pattern::Result as MatchResult;
-use crate::url::Url;
 
 /// Opaque URLPattern handle.
 pub struct RustUrlPattern(Pattern);
@@ -550,79 +548,5 @@ pub unsafe extern "C" fn rust_url_pattern_exec_init(
             ctx,
             on_complete,
         )
-    })
-}
-
-/// Test a compiled pattern against a string input.
-///
-/// # Safety
-/// `pattern` must be valid. `input` must be valid for `input_len` bytes of UTF-8.
-/// If `base_url` is non-null, it must be valid for `base_url_len` bytes of UTF-8.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_url_pattern_test_string(
-    pattern: *const RustUrlPattern,
-    input: *const u8,
-    input_len: usize,
-    base_url: *const u8,
-    base_url_len: usize,
-) -> bool {
-    abort_on_panic(|| {
-        if pattern.is_null() || input.is_null() {
-            return false;
-        }
-
-        // SAFETY: caller guarantees pointers are valid.
-        let pattern = unsafe { &*pattern };
-        let input_bytes = unsafe { ak::slice_from_raw_parts(input, input_len) };
-        let Ok(input_str) = std::str::from_utf8(input_bytes) else {
-            return false;
-        };
-        let base_url = optional_string_from_raw(base_url, base_url_len);
-
-        matches!(
-            pattern.0.r#match(&MatchInput::String(input_str.to_string()), &base_url),
-            Ok(Some(_))
-        )
-    })
-}
-
-/// Test a compiled pattern against an init dictionary.
-///
-/// # Safety
-/// `pattern` and `input` must be valid pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_url_pattern_test_init(
-    pattern: *const RustUrlPattern,
-    input: *const RustUrlPatternInit,
-) -> bool {
-    abort_on_panic(|| {
-        if pattern.is_null() || input.is_null() {
-            return false;
-        }
-
-        // SAFETY: caller guarantees pointers are valid.
-        let pattern = unsafe { &*pattern };
-        let input = init_from_ffi(unsafe { &*input });
-
-        matches!(pattern.0.r#match(&MatchInput::Init(input), &None), Ok(Some(_)))
-    })
-}
-
-/// Test a compiled pattern against a parsed URL.
-///
-/// # Safety
-/// `pattern` and `input` must be valid pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_url_pattern_test_url(pattern: *const RustUrlPattern, input: *const RustUrl) -> bool {
-    abort_on_panic(|| {
-        if pattern.is_null() || input.is_null() {
-            return false;
-        }
-
-        // SAFETY: caller guarantees pointers are valid.
-        let pattern = unsafe { &*pattern };
-        let input = Url::from(unsafe { (*input).borrow() });
-
-        matches!(pattern.0.r#match(&MatchInput::Url(input), &None), Ok(Some(_)))
     })
 }
