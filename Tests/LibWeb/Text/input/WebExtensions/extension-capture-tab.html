@@ -11,13 +11,23 @@
                 body,
             });
             const otherURL = await page(`<!doctype html>
+                <script>internals.setManualRenderingOpportunities(true)<\/script>
+                <style>section { content-visibility: auto; contain-intrinsic-height: 40px; }</style>
                 <body style="margin: 0; height: 2000px; background: blue">
-                <div style="height: 40px; background: red"></div>`);
+                <section><section><div style="height: 40px; background: red"></div></section></section>`);
             // The first 300 pixels of the page are red. The visible viewport is blue after scrolling.
             const url = await page(`<!doctype html>
                 <style>
                     body { margin: 0; height: 5000px; background: blue; }
                     div { height: 300px; background: red; }
+                    section {
+                        position: absolute;
+                        left: 0;
+                        width: 200px;
+                        background: blue;
+                        content-visibility: auto;
+                        contain-intrinsic-height: 40px;
+                    }
                 </style>
                 <div></div>
                 <iframe width="1" height="1" src="moz-extension://${uuid}/page.html"></iframe>

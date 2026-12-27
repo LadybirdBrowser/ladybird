@@ -20,7 +20,6 @@
 #include <LibCore/Timer.h>
 #include <LibGfx/Bitmap.h>
 #include <LibGfx/ShareableBitmap.h>
-#include <LibIPC/ReplyScope.h>
 #include <LibThreading/ThreadPool.h>
 #include <LibURL/Parser.h>
 #include <LibUnicode/Locale.h>
@@ -1752,14 +1751,14 @@ private:
     bool m_reserved_removal_slot { false };
 };
 
-static ErrorOr<String> encode_tab_image(Gfx::Bitmap const& bitmap, Gfx::IntRect clip, Optional<u8> jpeg_quality, double scale)
+static ErrorOr<String> encode_tab_image(Gfx::Bitmap const& bitmap, Optional<u8> jpeg_quality, double scale)
 {
     auto width = bitmap.width() * scale;
     auto height = bitmap.height() * scale;
     if (!(width >= 1 && width <= Web::maximum_screenshot_dimension && height >= 1 && height <= Web::maximum_screenshot_dimension
             && width * height <= Web::maximum_tab_capture_pixels))
         return Error::from_string_literal("Invalid capture size");
-    auto canvas = TRY(Web::scale_screenshot(bitmap, { static_cast<int>(width), static_cast<int>(height) }, clip));
+    auto canvas = TRY(Web::scale_screenshot(bitmap, { static_cast<int>(width), static_cast<int>(height) }));
     auto encoded = TRY(Web::encode_screenshot_as_base64(*canvas, jpeg_quality));
     if (encoded.bytes().size() > 32 * MiB)
         return Error::from_string_literal("Tab image is too large");
@@ -1768,8 +1767,6 @@ static ErrorOr<String> encode_tab_image(Gfx::Bitmap const& bitmap, Gfx::IntRect 
     return String::formatted("\"data:{};base64,{}\"", mime, encoded);
 }
 
-// WebContent tells us which part of the image is in the document. The Compositor supplies
-// the image itself. The two can arrive in either order.
 struct PendingTabCapture : public RefCounted<PendingTabCapture>
     , public Weakable<PendingTabCapture> {
     static RefPtr<PendingTabCapture> try_create(String const& extension_id)
@@ -1789,33 +1786,27 @@ struct PendingTabCapture : public RefCounted<PendingTabCapture>
 
     static constexpr auto timeout = AK::Duration::from_seconds(15);
     String extension_id;
-    IPC::ReplyScope request;
     Compositing::ScreenshotRequestId request_id { 0 };
     MonotonicTime deadline = MonotonicTime::now() + timeout;
     NonnullRefPtr<Core::Timer> timer = Core::Timer::create_single_shot(timeout, {});
     Function<void(Optional<String>)> finish;
-    Optional<Gfx::ShareableBitmap> frame;
-    Optional<Gfx::IntRect> clip;
     Optional<u8> jpeg_quality;
     double scale { 1 };
 
     void fail()
     {
         auto protect = NonnullRefPtr { *this };
-        request.close();
         Application::the().cancel_screenshot(request_id);
         complete({});
     }
 
-    void encode_if_ready()
+    void encode(Gfx::ShareableBitmap frame)
     {
-        if (!frame.has_value() || !clip.has_value())
-            return;
         captures_being_encoded().set(request_id, *this);
-        Threading::ThreadPool::the().submit([frame = frame.release_value(), clip = *clip, jpeg_quality = jpeg_quality, scale = scale, deadline = deadline, event_loop = Core::EventLoop::current_weak(), request_id = request_id] mutable {
+        Threading::ThreadPool::the().submit([frame = move(frame), jpeg_quality = jpeg_quality, scale = scale, deadline = deadline, event_loop = Core::EventLoop::current_weak(), request_id = request_id] mutable {
             Optional<String> result;
             if (MonotonicTime::now() < deadline) {
-                if (auto encoded = encode_tab_image(*frame.bitmap(), clip, jpeg_quality, scale); !encoded.is_error())
+                if (auto encoded = encode_tab_image(*frame.bitmap(), jpeg_quality, scale); !encoded.is_error())
                     result = encoded.release_value();
             }
             frame = {};
@@ -1894,22 +1885,14 @@ static void capture_tab(NonnullRefPtr<PendingCall> const& call, ViewImplementati
             capture->fail();
             return;
         }
-        capture->frame = move(frame);
-        capture->encode_if_ready();
+        capture->encode(frame.release_value());
     });
     capture->timer->on_timeout = [weak_capture = capture->make_weak_ptr()] {
         if (weak_capture)
             weak_capture->fail();
     };
     capture->timer->start();
-    tab.page().async_take_tab_screenshot(capture->request_id, document_id, action.capture_rect, capture->request.track([capture](IPC::ReplyOr<Optional<Gfx::IntRect>> clip) {
-        if (clip.is_error() || !clip.value().has_value()) {
-            capture->fail();
-            return;
-        }
-        capture->clip = clip.release_value();
-        capture->encode_if_ready();
-    }));
+    tab.page().async_take_tab_screenshot(capture->request_id, document_id, action.capture_rect);
 }
 
 // Has the UI of the window pin the tab that tabs.create() opened, then move it to the index, and answers with the tab.

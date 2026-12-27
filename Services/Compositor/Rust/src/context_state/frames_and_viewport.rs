@@ -9,6 +9,7 @@
 use super::*;
 use crate::context_scene::RasterOfFrame;
 use crate::layer_plan::LayerPlanForFrame;
+use libgfx_rust::IntPoint;
 use std::fmt::Write;
 
 struct JsonWriter(String);
@@ -302,6 +303,31 @@ impl ContextState {
             .viewport_scroll_node_index()
             .and_then(|index| self.async_scroll_tree.scroll_offset_for_node(index, presented))
             .unwrap_or_default()
+    }
+
+    /// The part of a document screenshot that the viewport can reach, in pixels of the screenshot.
+    pub fn document_clip_for_screenshot(&self, origin: IntPoint, size: IntSize) -> IntRect {
+        let state = self.async_scroll_tree.state();
+        let (min, max) = state
+            .scroll_nodes
+            .iter()
+            .find(|node| node.is_viewport)
+            .map(|node| (node.min_scroll_offset, node.max_scroll_offset))
+            .unwrap_or_default();
+        let viewport = state.viewport_rect;
+        let left = (min.x.floor() as i32).saturating_sub(origin.x).clamp(0, size.width);
+        let top = (min.y.floor() as i32).saturating_sub(origin.y).clamp(0, size.height);
+        let right = viewport
+            .width
+            .saturating_add(max.x.ceil() as i32)
+            .saturating_sub(origin.x)
+            .clamp(0, size.width);
+        let bottom = viewport
+            .height
+            .saturating_add(max.y.ceil() as i32)
+            .saturating_sub(origin.y)
+            .clamp(0, size.height);
+        IntRect::new(left, top, right - left, bottom - top)
     }
 
     pub fn quantized_high_dynamic_range_headroom(&self) -> Option<f32> {
