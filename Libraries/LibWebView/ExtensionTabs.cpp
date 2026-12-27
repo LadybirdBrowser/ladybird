@@ -1887,13 +1887,14 @@ static void capture_tab(NonnullRefPtr<PendingCall> const& call, ViewImplementati
     // The compositor gives device pixels. An explicit scale replaces the device scale factor.
     capture->scale = action.capture_scale == 0 ? 1.0 : max(0.05, action.capture_scale) / tab.device_pixel_ratio();
     capture->jpeg_quality = action.jpeg_quality;
-    capture->request_id = Application::the().request_screenshot(tab.page(), [capture](Optional<Gfx::ShareableBitmap> frame) {
+    auto encode_frame = [capture](Optional<Gfx::ShareableBitmap> frame) {
         if (!frame.has_value() || !frame->bitmap()) {
             capture->fail();
             return;
         }
         capture->encode(frame.release_value());
-    });
+    };
+    capture->request_id = Application::the().request_screenshot(tab.page(), move(encode_frame), tab.page().compositor_context_id());
     capture->timer->on_timeout = [weak_capture = capture->make_weak_ptr()] {
         if (weak_capture)
             weak_capture->fail();

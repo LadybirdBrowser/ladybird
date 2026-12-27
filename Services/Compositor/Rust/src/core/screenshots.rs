@@ -13,6 +13,7 @@ use super::{CompositorCore, ContextOwnerCheckResult};
 use crate::host::{Timer, WebContentClientId};
 use crate::presenting::rect_of_size;
 use ak::time::{Duration, MonotonicTime};
+use libcompositing_rust::display_list::commands::CompositorContextId;
 use libcompositing_rust::ipc_types::compositor_control_server::messages::TakeScreenshotResponse;
 use libcompositing_rust::ipc_types::compositor_web_content_server::messages::{
     PrepareRemoteDescendantsForScreenshotResponse, ScreenshotFrameReady,
@@ -21,7 +22,6 @@ use libcompositing_rust::ipc_types::{
     Compositing_ScreenshotRequestId as ScreenshotRequestId, Gfx_AlphaType, SharedBitmap,
     Web_Bindings_PredefinedColorSpace,
 };
-use libcompositing_rust::scrolling::CompositorContextId;
 use libcompositing_rust::visual_context::world_transforms::translation_on_whole_device_pixels;
 use libcore_rust::anonymous_buffer::AnonymousBuffer;
 use libgfx_rust::{IntPoint, IntSize};
@@ -41,9 +41,30 @@ const STILL_IMAGE_LIMIT: Duration = Duration::from_seconds(10);
 
 pub(super) struct Screenshot {
     client: WebContentClientId,
+    required_context_id: Option<CompositorContextId>,
     reply: Reply<TakeScreenshotResponse>,
     /// None until the client names it.
     frame: Option<ScreenshotFrame>,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum FrameCheck {
+    Accept,
+    Ignore,
+    Fail,
+}
+
+impl Screenshot {
+    fn check_frame(&self, client: WebContentClientId, context_id: CompositorContextId) -> FrameCheck {
+        if self.client != client || self.frame.is_some() {
+            return FrameCheck::Ignore;
+        }
+        // A single WebContent process can own pages in several tabs. Only the requested tab may supply its frame.
+        if self.required_context_id.is_some_and(|required| required != context_id) {
+            return FrameCheck::Fail;
+        }
+        FrameCheck::Accept
+    }
 }
 
 struct ScreenshotFrame {
@@ -90,6 +111,7 @@ impl CompositorCore {
         &self,
         client: WebContentClientId,
         request_id: ScreenshotRequestId,
+        required_context_id: Option<CompositorContextId>,
         reply: Reply<TakeScreenshotResponse>,
     ) {
         // NB: The Browser waits on for a request that is let go of, so every screenshot that fails is answered.
@@ -104,6 +126,7 @@ impl CompositorCore {
         });
         let screenshot = Screenshot {
             client,
+            required_context_id,
             reply,
             frame: None,
         };
@@ -112,14 +135,21 @@ impl CompositorCore {
         assert!(replaced.is_none());
     }
 
-    fn client_is_to_name_frame_of_screenshot(
+    fn check_screenshot_request(
         &self,
         client: WebContentClientId,
         request_id: ScreenshotRequestId,
+        context_id: CompositorContextId,
     ) -> bool {
-        let screenshots = self.screenshots.borrow();
-        let screenshot = screenshots.get(&request_id);
-        screenshot.is_some_and(|screenshot| screenshot.client == client && screenshot.frame.is_none())
+        let check = self
+            .screenshots
+            .borrow()
+            .get(&request_id)
+            .map(|screenshot| screenshot.check_frame(client, context_id));
+        if check == Some(FrameCheck::Fail) {
+            self.fail_screenshot(request_id);
+        }
+        check == Some(FrameCheck::Accept)
     }
 
     /// Has each process that owns a descendant of the context in another process paint it, along with whatever lies below
@@ -132,7 +162,7 @@ impl CompositorCore {
         reply: Reply<PrepareRemoteDescendantsForScreenshotResponse>,
     ) {
         let reply = Rc::new(ReplyOncePainted(Some(reply)));
-        if !self.client_is_to_name_frame_of_screenshot(client, request_id)
+        if !self.check_screenshot_request(client, request_id, context_id)
             || self.check_context_owner(context_id, client) != ContextOwnerCheckResult::OwnedByClient
         {
             return;
@@ -174,7 +204,7 @@ impl CompositorCore {
             origin,
             relative_to_document,
         } = message;
-        if !self.client_is_to_name_frame_of_screenshot(client, request_id) {
+        if !self.check_screenshot_request(client, request_id, context_id) {
             return;
         }
         if self.check_context_owner(context_id, client) != ContextOwnerCheckResult::OwnedByClient
@@ -366,5 +396,30 @@ impl CompositorCore {
             self.fail_screenshot(request_id);
         }
         self.check_waiting_screenshots_soon();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_tab_capture_is_bound_to_the_requested_context() {
+        let client = WebContentClientId(1);
+        let tab = CompositorContextId(2);
+        let other = CompositorContextId(3);
+        let mut screenshot = Screenshot {
+            client,
+            required_context_id: Some(tab),
+            reply: Reply::new(libipc_rust::ReplyTo::nobody()),
+            frame: None,
+        };
+        assert_eq!(screenshot.check_frame(client, tab), FrameCheck::Accept);
+        assert_eq!(screenshot.check_frame(client, other), FrameCheck::Fail);
+        assert_eq!(screenshot.check_frame(WebContentClientId(4), tab), FrameCheck::Ignore);
+
+        // An element screenshot can name a different context, such as a child frame.
+        screenshot.required_context_id = None;
+        assert_eq!(screenshot.check_frame(client, other), FrameCheck::Accept);
     }
 }
