@@ -13,6 +13,7 @@ mod layer_overlay;
 mod layers;
 pub mod pacing;
 mod tile_keying;
+mod tile_surfaces;
 mod tiles;
 mod window_server;
 

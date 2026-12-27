@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<style>
+    body { margin: 0; }
+    #viewport { width: 700px; height: 500px; overflow: hidden; }
+    #content { margin-top: -940px; }
+    section { height: 170px; margin: 0 20px; background: silver; }
+    header { position: relative; height: 34px; }
+</style>
+<div id="viewport"><div id="content"></div></div>
+<script>
+    for (let i = 0; i < 20; ++i) {
+        const header = content.appendChild(document.createElement("section")).appendChild(document.createElement("header"));
+        header.style.background = "hsl(" + i * 67 + " 80% 50%)";
+    }
+    const headers = document.querySelectorAll("header");
+    const offsetOfHeaderThatSticks = 940 + 10 - 5 * 170;
+    headers[5].style.top = offsetOfHeaderThatSticks + "px";
+    headers[6].style.background = "black";
+</script>
