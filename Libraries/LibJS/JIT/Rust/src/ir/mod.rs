@@ -673,7 +673,11 @@ define_ops! {
         /// Splices a plain packed array through the runtime, or returns the
         /// empty value without observable effects. Inputs: the tagged receiver,
         /// int32 start and delete count, and the tagged values to insert.
-        CallArraySplice,
+        /// The output is the array of the removed elements, or undefined
+        /// without `returns_removed`.
+        CallArraySplice {
+            returns_removed: bool,
+        },
         /// ToObject of input 0, a primitive other than undefined and null, as
         /// the builtin function input 1 makes it (in its realm), through the
         /// runtime, or the empty value where that is not the running realm.

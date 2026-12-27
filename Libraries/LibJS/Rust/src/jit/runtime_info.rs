@@ -478,6 +478,7 @@ pub fn runtime_info(
         inlined_raw_native_exception: jit_function_address!(super::entry_exit::libjs_jit_inlined_raw_native_exception),
         array_push: jit_function_address!(super::calls::libjs_jit_array_push),
         array_splice: jit_function_address!(super::intrinsics::libjs_jit_array_splice),
+        array_splice_without_result: jit_function_address!(super::intrinsics::libjs_jit_array_splice_without_result),
         store_holey_element: jit_function_address!(super::calls::libjs_jit_store_holey_element),
         slice_arguments: jit_function_address!(super::calls::libjs_jit_slice_arguments),
         open_property_iteration: jit_function_address!(super::intrinsics::libjs_jit_open_property_iteration),

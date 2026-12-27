@@ -153,7 +153,15 @@ impl<'a> GraphBuilder<'a, '_> {
                 value
             });
         }
-        let result = self.emit(Op::CallArraySplice, &inputs, Some(Repr::Tagged));
+        // OPTIMIZATION: Programs mostly splice to change the array, and do not use the array of the removed elements.
+        let live = self.live_out(self.function.instruction_index);
+        let returns_removed = self
+            .function
+            .layout
+            .tracked_index(*dst)
+            .is_none_or(|slot| live.contains(slot));
+        self.release_slot_set(live);
+        let result = self.emit(Op::CallArraySplice { returns_removed }, &inputs, Some(Repr::Tagged));
         self.release_node_list(inputs);
         let result = self.branch_if_empty(&mut slow_paths, result);
         self.finish(slow_paths, result, *dst).map(Some)

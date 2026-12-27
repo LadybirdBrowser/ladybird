@@ -43,14 +43,50 @@ pub extern "C" fn libjs_jit_open_property_iteration(_vm: &Vm, receiver: u64) -> 
 }
 
 /// The packed-array path of Array.prototype.splice, without coercions or
-/// calls of species constructors. All checks precede its observable work.
+/// calls of species constructors, for calls whose result is used.
+///
+/// # Safety
+///
+/// Like `splice_packed_array()`.
+#[jit_abi]
+pub unsafe extern "C" fn libjs_jit_array_splice(
+    vm: &Vm,
+    receiver: u64,
+    start: i32,
+    delete_count: i32,
+    items: *const Value,
+    item_count: u32,
+) -> u64 {
+    // SAFETY: The caller promises the same.
+    unsafe { splice_packed_array::<true>(vm, receiver, start, delete_count, items, item_count) }
+}
+
+/// Like `libjs_jit_array_splice()`, for calls whose result is unused.
+///
+/// # Safety
+///
+/// Like `splice_packed_array()`.
+#[jit_abi]
+pub unsafe extern "C" fn libjs_jit_array_splice_without_result(
+    vm: &Vm,
+    receiver: u64,
+    start: i32,
+    delete_count: i32,
+    items: *const Value,
+    item_count: u32,
+) -> u64 {
+    // SAFETY: The caller promises the same.
+    unsafe { splice_packed_array::<false>(vm, receiver, start, delete_count, items, item_count) }
+}
+
+/// Splices a packed array, and returns the array of the removed elements with `RETURNS_REMOVED` or undefined without,
+/// or returns the empty value for other receivers. All checks precede the observable work.
 ///
 /// # Safety
 ///
 /// `items` points to `item_count` live, aligned values on the caller's native
 /// stack, outside any object's element storage, for the duration of the call.
-#[jit_abi]
-pub unsafe extern "C" fn libjs_jit_array_splice(
+unsafe fn splice_packed_array<const RETURNS_REMOVED: bool>(
     vm: &Vm,
     receiver: u64,
     start: i32,
@@ -83,20 +119,25 @@ pub unsafe extern "C" fn libjs_jit_array_splice(
     if u64::from(length - delete_count) + u64::from(item_count) > u64::from(u32::MAX) {
         return Value::EMPTY.0;
     }
-    let removed = Array::create(vm, realm, 0, None).must();
-    removed.set_indexed_property_elements_to_undefined(delete_count);
-    for index in 0..delete_count {
-        let value = array
-            .indexed_get(start + index)
-            .expect("packed arrays have every element")
-            .value;
-        removed.set_packed_indexed_element(index, value);
-    }
+    let result = if RETURNS_REMOVED {
+        let removed = Array::create(vm, realm, 0, None).must();
+        removed.set_indexed_property_elements_to_undefined(delete_count);
+        for index in 0..delete_count {
+            let value = array
+                .indexed_get(start + index)
+                .expect("packed arrays have every element")
+                .value;
+            removed.set_packed_indexed_element(index, value);
+        }
+        Value::from_object(removed)
+    } else {
+        Value::UNDEFINED
+    };
     // SAFETY: The caller keeps these values on its native stack, which GC
     // scans while allocating the result. Element storage growth does not collect.
     let items = unsafe { ak::slice_from_raw_parts(items, item_count as usize) };
     array.splice_packed_indexed_elements(start, delete_count, items.iter().copied());
-    Value::from_object(removed).0
+    result.0
 }
 
 /// The property key of a string or symbol, which converting runs no code for.

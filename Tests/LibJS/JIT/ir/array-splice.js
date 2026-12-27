@@ -20,7 +20,22 @@ jit.compile(deleteOnly);
 
 // CHECK-FUNCTION: deleteOnly
 // CHECK-PASS: graph building
-// CHECK: CallArraySplice
+// CHECK: CallArraySplice true (
+// CHECK-NOT: CallNative
+// CHECK: CallSlowPath Call
+
+// Nothing uses the array of the removed elements, so the call does not make it.
+function deleteStatement(array, start, count) {
+    array.splice(start, count);
+    return array;
+}
+jit.prepare(deleteStatement);
+for (let i = 0; i < 10; ++i) deleteStatement([1, 2, 3, 4], 1, 2);
+jit.compile(deleteStatement);
+
+// CHECK-FUNCTION: deleteStatement
+// CHECK-PASS: graph building
+// CHECK: CallArraySplice false (
 // CHECK-NOT: CallNative
 // CHECK: CallSlowPath Call
 
