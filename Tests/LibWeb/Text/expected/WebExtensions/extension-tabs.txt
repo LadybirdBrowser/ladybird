@@ -46,6 +46,7 @@ discard missing: error: Invalid tab ID: 999999
 discard active: undefined, discarded: false, warmup: undefined
 language of second page: und
 declared language without body text: fr
+long language subtag: und
 language after going back: es
 history length after loadReplace: 2
 back after loadReplace: ID first
@@ -55,6 +56,7 @@ toggleReaderMode: error: The specified tab cannot be placed into reader mode.
 saveAsPDF: not_saved, hide: undefined
 print: error: tabs.print() is not supported, moveInSuccession: undefined
 hidden: url false, title false, status complete
+language without page access: pt
 hidden updates: false
 hidden URL matched an onUpdated filter: false
 hidden query: false

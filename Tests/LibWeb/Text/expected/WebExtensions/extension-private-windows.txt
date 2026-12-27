@@ -12,6 +12,8 @@ navigate: true
 request seen by: allowed, incognito true
 content script of: allowed, inIncognitoContext true
 denied heard: false
+allowed private language: "de"
+denied private language: error: Invalid tab ID: <tab>
 query "firefox-default": {"normal":true,"private":false}
 query "firefox-private": {"normal":false,"private":true}
 query ["other","firefox-private"]: {"normal":false,"private":true}
@@ -35,6 +37,7 @@ download in normal with unknown: error: Illegal cookieStoreId: unknown
 open options page: true
 options page opened in a new tab: true
 deny: ""
+revoked private language: error: Invalid tab ID: <tab>
 denied private download: error: private browsing access not allowed
 denied normal download: [false,"firefox-default"]
 revoked private download: error: private browsing access not allowed

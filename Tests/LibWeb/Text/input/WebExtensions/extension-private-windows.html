@@ -56,7 +56,7 @@
         const target = await httpTestServer().createEcho("GET", `/private-windows-target-${uniqueID()}`, {
             status: 200,
             headers: { "Content-Type": "text/html" },
-            body: "<!doctype html><title>Page</title>",
+            body: '<!doctype html><html lang="de-AT"><title>Page</title>',
         });
         println(`navigate: ${await call(allowedPage, "update", { tabId: privateTab, url: target })}`);
         const request = await nextMessage(message => message.data.request?.url === target);
@@ -73,6 +73,10 @@
         println(
             `denied heard: ${messages.some(message => message.source === deniedPage && (message.data.request || message.data.content))}`
         );
+
+        const language = async page => (await call(page, "language", privateTab)).replace(String(privateTab), "<tab>");
+        println(`allowed private language: ${await language(allowedPage)}`);
+        println(`denied private language: ${await language(deniedPage)}`);
 
         const normal = JSON.parse(
             await internals.reportWindowForTesting(JSON.stringify({ tabs: ["new"], current: 0 }))
@@ -136,6 +140,7 @@
 
         println(`deny: "${await internals.setExtensionPrivateBrowsingAllowed(allowed.id, false)}"`);
         const reloadedPage = await frame(allowed.uuid);
+        println(`revoked private language: ${await language(reloadedPage)}`);
         // An extension that lost private access can still download in the normal store.
         for (const [label, page] of [
             ["denied", deniedPage],
