@@ -1568,6 +1568,11 @@ void WebContentClient::register_dedicated_worker(Web::PageId page_id, Web::HTML:
         page->register_dedicated_worker(move(request), move(end));
 }
 
+void WebContentClient::did_cancel_screenshot(Compositing::ScreenshotRequestId request_id)
+{
+    Application::the().web_content_did_cancel_screenshot(*this, request_id);
+}
+
 void WebContentClient::did_close_browsing_context(Web::PageId page_id)
 {
     if (auto* page = this->page(page_id)) {

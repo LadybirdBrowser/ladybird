@@ -159,8 +159,8 @@ endpoint WebContentClient routed by Web::PageId page_id
     did_pause_debugger(Web::PageId page_id, WebView::DebuggerPause pause) =|
     did_resume_debugger(Web::PageId page_id) =|
 
-    // The screenshot the Browser asked for won't be taken.
-    did_cancel_screenshot(Web::PageId page_id, Compositing::ScreenshotRequestId request_id) =|
+    // The page can already be gone when the process receives the request.
+    did_cancel_screenshot(Compositing::ScreenshotRequestId request_id) =|
 
     did_change_favicon(Web::PageId page_id, Web::HTML::CrossProcessId document_id, Optional<URL::URL> icon_url, Optional<Gfx::ShareableBitmap> favicon, Web::HTML::FaviconChangeCause cause) =|
 

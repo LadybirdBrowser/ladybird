@@ -2932,7 +2932,7 @@ void ConnectionFromClient::take_document_screenshot(Web::PageId page_id, Composi
 {
     auto page = this->page(page_id);
     if (!page.has_value())
-        return;
+        return async_did_cancel_screenshot(request_id);
 
     page->queue_screenshot_task(request_id, {}, from_the_viewport ? Web::ScreenshotOrigin::Viewport : Web::ScreenshotOrigin::Document);
 }
@@ -2941,7 +2941,7 @@ void ConnectionFromClient::take_tab_screenshot(Web::PageId page_id, Compositing:
 {
     auto client = page(page_id);
     if (!client.has_value())
-        return;
+        return async_did_cancel_screenshot(request_id);
 
     auto& page = client->page();
     auto document = page.local_top_level_document();
@@ -2970,7 +2970,7 @@ void ConnectionFromClient::take_dom_node_screenshot(Web::PageId page_id, Composi
 {
     auto page = this->page(page_id);
     if (!page.has_value())
-        return;
+        return async_did_cancel_screenshot(request_id);
 
     page->queue_screenshot_task(request_id, node_id);
 }

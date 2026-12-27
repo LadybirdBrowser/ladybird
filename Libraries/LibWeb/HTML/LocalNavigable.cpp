@@ -3384,17 +3384,18 @@ bool LocalNavigable::paint_next_frame_if_needed(DOM::UpdateLayoutReason layout_r
 void LocalNavigable::render_screenshot(Compositing::ScreenshotRequestId request_id, Gfx::IntSize size, PaintConfig paint_config, Function<void(Compositor::ScreenshotResult)>&& callback, Gfx::IntPoint origin, ScreenshotCoordinateSpace coordinate_space)
 {
     paint_config.records_whole_document = true;
-    render_screenshot_frame({ request_id, size, paint_config, origin, coordinate_space }, move(callback));
+    page().begin_screenshot(request_id, move(callback));
+    render_screenshot_frame({ request_id, size, paint_config, origin, coordinate_space });
 }
 
-void LocalNavigable::render_screenshot_frame(ScreenshotFrame frame, Function<void(Compositor::ScreenshotResult)> callback)
+void LocalNavigable::render_screenshot_frame(ScreenshotFrame frame)
 {
     if (has_been_destroyed() || !has_compositor_context()) {
-        fail_screenshot_frame(page(), frame.request_id, move(callback));
+        page().cancel_screenshot(frame.request_id);
         return;
     }
     if (page().is_compositor_lost()) {
-        render_screenshot_frame_once_compositor_reconnects(frame, move(callback));
+        retry_screenshot_on_compositor_reconnect(frame);
         return;
     }
 
@@ -3404,27 +3405,30 @@ void LocalNavigable::render_screenshot_frame(ScreenshotFrame frame, Function<voi
         return is<RemoteNavigable>(*navigable);
     });
     if (!has_remote_descendant) {
-        commit_screenshot_frame(frame, move(callback));
+        commit_screenshot_frame(frame);
         return;
     }
-    compositor_context().prepare_remote_descendants_for_screenshot(frame.request_id, [weak_this = GC::Weak { *this }, weak_page = GC::Weak { page() }, frame, callback = move(callback)]() mutable {
+    compositor_context().prepare_remote_descendants_for_screenshot(frame.request_id, [weak_this = GC::Weak { *this }, weak_page = GC::Weak { page() }, frame] {
         if (!weak_this) {
-            if (weak_page)
-                fail_screenshot_frame(*weak_page, frame.request_id, move(callback));
+            if (weak_page && weak_page->is_screenshot_pending(frame.request_id))
+                weak_page->cancel_screenshot(frame.request_id);
             return;
         }
-        weak_this->commit_screenshot_frame(frame, move(callback));
+        weak_this->commit_screenshot_frame(frame);
     });
 }
 
-void LocalNavigable::commit_screenshot_frame(ScreenshotFrame const& frame, Function<void(Compositor::ScreenshotResult)> callback)
+void LocalNavigable::commit_screenshot_frame(ScreenshotFrame const& frame)
 {
+    // The Browser can give up while remote descendants prepare their frames.
+    if (!page().is_screenshot_pending(frame.request_id))
+        return;
     if (has_been_destroyed() || !has_compositor_context()) {
-        fail_screenshot_frame(page(), frame.request_id, move(callback));
+        page().cancel_screenshot(frame.request_id);
         return;
     }
     if (page().is_compositor_lost()) {
-        render_screenshot_frame_once_compositor_reconnects(frame, move(callback));
+        retry_screenshot_on_compositor_reconnect(frame);
         return;
     }
 
@@ -3456,14 +3460,14 @@ void LocalNavigable::commit_screenshot_frame(ScreenshotFrame const& frame, Funct
     // A transport that has closed leaves no connection behind, possibly before the page hears of the loss.
     auto wait_for_lost_compositor = [&] {
         page().did_lose_compositor();
-        render_screenshot_frame_once_compositor_reconnects(frame, move(callback));
+        retry_screenshot_on_compositor_reconnect(frame);
     };
     if (!commit_frame(frame.paint_config)) {
         if (!compositor_context().connection()) {
             wait_for_lost_compositor();
             return;
         }
-        fail_screenshot_frame(page(), frame.request_id, move(callback));
+        page().cancel_screenshot(frame.request_id);
         return;
     }
     // The screenshot is of what the compositor composes, so every frame committed before it is presented first.
@@ -3474,34 +3478,19 @@ void LocalNavigable::commit_screenshot_frame(ScreenshotFrame const& frame, Funct
     }
 
     // A compositor that replaces a lost one is told of the frame again, until the Browser has the screenshot.
-    page().hold_screenshot_until_finished(frame.request_id, [weak_this = GC::Weak { *this }, frame](Page& page) {
-        if (!weak_this) {
-            fail_screenshot_frame(page, frame.request_id, {});
-            return;
-        }
-        weak_this->render_screenshot_frame(frame, {});
-    });
-    if (callback)
-        callback(Compositor::ScreenshotResult::FrameNamed);
+    retry_screenshot_on_compositor_reconnect(frame);
+    page().did_name_screenshot_frame(frame.request_id);
 }
 
-void LocalNavigable::render_screenshot_frame_once_compositor_reconnects(ScreenshotFrame const& frame, Function<void(Compositor::ScreenshotResult)> callback)
+void LocalNavigable::retry_screenshot_on_compositor_reconnect(ScreenshotFrame const& frame)
 {
-    page().when_compositor_reconnects([weak_this = GC::Weak { *this }, weak_page = GC::Weak { page() }, frame, callback = move(callback)]() mutable {
+    page().set_screenshot_retry(frame.request_id, [weak_this = GC::Weak { *this }, frame](Page& page) {
         if (!weak_this) {
-            if (weak_page)
-                fail_screenshot_frame(*weak_page, frame.request_id, move(callback));
+            page.cancel_screenshot(frame.request_id);
             return;
         }
-        weak_this->render_screenshot_frame(frame, move(callback));
+        weak_this->render_screenshot_frame(frame);
     });
-}
-
-void LocalNavigable::fail_screenshot_frame(Page& page, Compositing::ScreenshotRequestId request_id, Function<void(Compositor::ScreenshotResult)> callback)
-{
-    page.cancel_screenshot(request_id);
-    if (callback)
-        callback(Compositor::ScreenshotResult::Failed);
 }
 
 void LocalNavigable::reset_zoom()

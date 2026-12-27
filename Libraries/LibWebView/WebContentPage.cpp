@@ -1267,11 +1267,6 @@ void WebContentPage::did_resume_debugger()
         view().did_resume_debugger({});
 }
 
-void WebContentPage::did_cancel_screenshot(Compositing::ScreenshotRequestId request_id)
-{
-    Application::the().web_content_did_cancel_screenshot(client(), request_id);
-}
-
 void WebContentPage::did_output_js_console_message(ConsoleOutput console_output)
 {
     if (displays_tab()) {
