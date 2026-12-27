@@ -1195,6 +1195,37 @@ impl JSONObject {
         Ok(())
     }
 
+    /// The current value of an ordinary, writable, enumerable and configurable
+    /// own data property. A CreateDataProperty with that value has no effect.
+    #[inline]
+    fn json_default_data_property(vm: &Vm, object: Gc<Object>, key: &PropertyKey) -> Option<Value> {
+        if object.has_unimplemented_properties() || object.may_interfere_with_indexed_property_access() {
+            return None;
+        }
+        // NB: Host arrays can override [[DefineOwnProperty]], even for an
+        //     existing packed element. Check the exact class of the holder.
+        let class = class_of(object);
+        let property = if core::ptr::eq(class, Array::CLASS) && key.is_number() {
+            object.indexed_get(key.as_number())?
+        } else if core::ptr::eq(class, Object::CLASS)
+            && !object.has_intrinsic_accessors()
+            && !object.has_parameter_map()
+        {
+            object.storage_get(vm, key)?
+        } else {
+            return None;
+        };
+        (property.attributes == DEFAULT_ATTRIBUTES && !property.value.is_accessor()).then_some(property.value)
+    }
+
+    #[inline]
+    fn get_json_property(vm: &Vm, holder: Gc<Object>, key: &PropertyKey) -> ThrowCompletionOr<Value> {
+        match Self::json_default_data_property(vm, holder, key) {
+            Some(value) => Ok(value),
+            None => holder.get(vm, key),
+        }
+    }
+
     // 25.5.2.1 SerializeJSONProperty ( state, key, holder ), https://tc39.es/ecma262/#sec-serializejsonproperty
     // 1.4.1 SerializeJSONProperty ( state, key, holder ), https://tc39.es/proposal-json-parse-with-source/#sec-serializejsonproperty
     // Returns true if a value was serialized, false if the value was undefined (should be omitted).
@@ -1207,7 +1238,7 @@ impl JSONObject {
         Self::check_pending_cycles(vm, state)?;
 
         // 1. Let value be ? Get(holder, key).
-        let value = holder.get(vm, key)?;
+        let value = Self::get_json_property(vm, holder, key)?;
 
         Self::serialize_json_value(vm, state, key, Some(holder), value)
     }
@@ -1961,7 +1992,7 @@ impl JSONObject {
         let records = state.records;
 
         // 1. Let value be ? Get(holder, name).
-        let value = holder.get(vm, name)?;
+        let value = Self::get_json_property(vm, holder, name)?;
 
         // 2. Let context be OrdinaryObjectCreate(%Object.prototype%).
         // OPTIMIZATION: Allocate the context with the final shape once we know whether
@@ -2023,7 +2054,9 @@ impl JSONObject {
                 }
                 // 5.b.iv.5, 5.c.ii.4. Else,
                 //     a. Perform ? CreateDataProperty(value, propertyKey, newElement).
-                else {
+                // OPTIMIZATION: The callback can change the descriptor. Only skip the
+                //               write if the property still has the exact desired state.
+                else if Self::json_default_data_property(vm, value_object, key) != Some(new_element) {
                     value_object.create_data_property(vm, key, new_element, None, None)?;
                 }
                 Ok(())
