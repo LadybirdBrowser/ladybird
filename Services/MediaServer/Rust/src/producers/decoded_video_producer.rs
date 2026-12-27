@@ -1474,6 +1474,17 @@ impl ThreadData {
                     break;
                 }
 
+                // The newest picture of a live source is the one to show at the live position, even if it was due to
+                // end before that. Waiting for the next one would leave nothing to show until it arrives.
+                if let Some(newest_frame) =
+                    last_frame.take_if(|_| self.demuxer_track_control.reader_is_caught_up_with_live_source())
+                {
+                    let mut locker = self.take_lock();
+                    self.resolve_handled_seek_while_locked(&locker, seek_id);
+                    self.queue_frame(&mut locker, &newest_frame);
+                    return;
+                }
+
                 self.note_whether_decoder_has_decode_in_progress(decode_thread);
                 let coded_frame_result = decode_thread.reader.get_next_sample_for_track();
                 self.wait_state
@@ -1510,7 +1521,9 @@ impl ThreadData {
                 // be displayed (eventually, in reordered codecs).
                 let conservative_end_of_coded_frame =
                     VideoFrame::conservative_end_of(coded_frame.presentation_timestamp(), coded_frame.duration());
-                if conservative_end_of_coded_frame >= timestamp {
+                if conservative_end_of_coded_frame >= timestamp
+                    || self.demuxer_track_control.reader_is_caught_up_with_live_source()
+                {
                     decoding_for_output = true;
                 }
                 // Frames decoded for reference aren't output, so we need to ensure that we re-decode when seeking back

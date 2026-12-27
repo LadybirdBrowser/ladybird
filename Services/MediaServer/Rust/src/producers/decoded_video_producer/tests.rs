@@ -5,6 +5,8 @@
  */
 
 use super::*;
+use crate::decoder_registrations::raw_video_decoders;
+use crate::decoders::raw_yuv::RawYUVFormat;
 use crate::decoders::registry::install_video_decoders;
 use crate::decoders::registry::tests::lock_installed_decoders_for_test;
 use crate::live_demuxer::LiveDemuxer;
@@ -12,15 +14,19 @@ use crate::tests::streams::load_test_file;
 use crate::tests::withholding_video_decoder::{WithheldOutputs, WithholdingVideoDecoder};
 use crate::tests::*;
 use ak::ScopeGuard;
+use libcore_rust::anonymous_buffer::AnonymousBuffer;
 use libipc_rust::wire::Utf16String;
 use libmedia_rust::decoder_capabilities::DecoderCapabilities;
 use libmedia_rust::demuxer::ScanStateChangeHandler;
 use libmedia_rust::demuxer_scan_state::DemuxerScanState;
+use libmedia_rust::gfx::IntSize;
 use libmedia_rust::media_stream::{MediaStream, ReadBlockedChangeHandler};
 use libmedia_rust::media_time::MediaTimeProgression;
 use libmedia_rust::seek_mode::SeekMode;
 use libmedia_rust::track_type::TrackType;
 use libmedia_rust::video_decoder_registry::{VideoDecoderRegistration, VideoDecoderSet};
+use libmedia_rust::video_frame::VideoFramePixels;
+use libmedia_rust::video_frame_pool::VideoFrameStorage;
 #[cfg(cpp_media_libraries)]
 use libmediadecoders_rust::decoder_registrations::ffmpeg_video_decoders;
 #[cfg(cpp_media_libraries)]
@@ -1205,6 +1211,38 @@ fn a_live_track_whose_keyframe_no_decoder_takes_asks_for_each_next_one_without_f
     ));
     assert_eq!(REFUSED_DECODER_CREATIONS.load(Ordering::SeqCst), 2);
     assert_eq!(error_count.load(Ordering::SeqCst), 0);
+    live_demuxer.end();
+}
+
+#[test]
+fn a_live_seek_shows_the_newest_picture_even_if_it_is_late() {
+    let _installed_decoders = install_test_video_decoders();
+    install_video_decoders(vec![VideoDecoderSet::Registrations(raw_video_decoders())]);
+    let _restore_decoders = ScopeGuard::new(restore_test_video_decoders);
+
+    let event_loop = ManuallyPumpedEventLoop::create();
+    let clock = AnchoredClock::new(Duration::zero(), MediaTimeProgression::Stopped);
+    let live_demuxer = LiveDemuxer::create_for_video(event_loop.handle(), 1, Utf16String::default());
+    live_demuxer.set_playback_timing(clock.reader(), Arc::default());
+    let format = RawYUVFormat {
+        size: IntSize::new(16, 16),
+        ..RawYUVFormat::default()
+    };
+    let pixels = VideoFramePixels::SharedMemory(AnonymousBuffer::create(1024).unwrap());
+    live_demuxer.push_raw_video_picture(format, clock.anchor, Arc::new(VideoFrameStorage::new(pixels, 0, None)));
+
+    let track = live_demuxer.track();
+    let demuxer: Arc<dyn Demuxer> = live_demuxer.clone();
+    let producer = try_create_producer(&event_loop, demuxer, &track);
+    producer.set_error_handler(Some(fail_on_decoding_error()));
+    // The picture ends long before the target, and no other follows it.
+    let target = Duration::from_seconds(60);
+    producer.seek(target, InvalidateHeldData::No);
+    producer.start();
+
+    let frame = take_frame_within_time_limit(&*producer, &event_loop, Duration::from_seconds(5))
+        .expect("the newest picture should be shown");
+    assert!(frame.end() < target);
     live_demuxer.end();
 }
 
