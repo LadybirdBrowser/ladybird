@@ -1,0 +1,14 @@
+U+41: U+41
+U/**/+41: invalid
+U+/**/41: invalid
+U+4/**/1: invalid
+U+41-/**/5A: invalid
+U+4/**/?: invalid
+U+41, U+4/**/2: invalid
+/**/U+41/**/: U+41
+U+41/**/,/**/U+42: U+41, U+42
+U+41-5A, U+4??: U+41-5A, U+400-4FF
+FontFace U+41: parsed, U+41
+FontFace U/**/+41: SyntaxError, U+1357
+FontFace U+4/**/1: SyntaxError, U+1357
+FontFace U+41/**/,/**/U+42: parsed, U+41, U+42

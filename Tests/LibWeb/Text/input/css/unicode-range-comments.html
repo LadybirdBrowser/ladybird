@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const sheet = new CSSStyleSheet();
+        for (const range of [
+            "U+41",
+            "U/**/+41",
+            "U+/**/41",
+            "U+4/**/1",
+            "U+41-/**/5A",
+            "U+4/**/?",
+            "U+41, U+4/**/2",
+            "/**/U+41/**/",
+            "U+41/**/,/**/U+42",
+            "U+41-5A, U+4??",
+        ]) {
+            sheet.replaceSync(`@font-face { font-family: Test; src: local(Test); unicode-range: ${range}; }`);
+            const value = sheet.cssRules[0].style.getPropertyValue("unicode-range");
+            println(`${range}: ${value || "invalid"}`);
+        }
+
+        const face = new FontFace("Test", "local(Test)");
+        for (const range of ["U+41", "U/**/+41", "U+4/**/1", "U+41/**/,/**/U+42"]) {
+            face.unicodeRange = "U+1357";
+            let result = "parsed";
+            try {
+                face.unicodeRange = range;
+            } catch (error) {
+                result = error.name;
+            }
+            println(`FontFace ${range}: ${result}, ${face.unicodeRange}`);
+        }
+    });
+</script>
