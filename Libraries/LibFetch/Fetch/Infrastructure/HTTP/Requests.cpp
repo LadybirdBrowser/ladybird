@@ -514,69 +514,6 @@ StringView request_destination_to_string(Request::Destination destination)
     VERIFY_NOT_REACHED();
 }
 
-static Optional<Request::Destination> translate_potential_destination_impl(auto potential_destination)
-{
-    // 1. If potentialDestination is "fetch", then return the empty string.
-    if (potential_destination == "fetch"sv)
-        return {};
-
-    // 2. Assert: potentialDestination is a destination.
-    // 3. Return potentialDestination.
-    if (potential_destination == "audio"sv)
-        return Request::Destination::Audio;
-    if (potential_destination == "audioworklet"sv)
-        return Request::Destination::AudioWorklet;
-    if (potential_destination == "document"sv)
-        return Request::Destination::Document;
-    if (potential_destination == "embed"sv)
-        return Request::Destination::Embed;
-    if (potential_destination == "font"sv)
-        return Request::Destination::Font;
-    if (potential_destination == "frame"sv)
-        return Request::Destination::Frame;
-    if (potential_destination == "iframe"sv)
-        return Request::Destination::IFrame;
-    if (potential_destination == "image"sv)
-        return Request::Destination::Image;
-    if (potential_destination == "json"sv)
-        return Request::Destination::JSON;
-    if (potential_destination == "manifest"sv)
-        return Request::Destination::Manifest;
-    if (potential_destination == "object"sv)
-        return Request::Destination::Object;
-    if (potential_destination == "paintworklet"sv)
-        return Request::Destination::PaintWorklet;
-    if (potential_destination == "report"sv)
-        return Request::Destination::Report;
-    if (potential_destination == "script"sv)
-        return Request::Destination::Script;
-    if (potential_destination == "serviceworker"sv)
-        return Request::Destination::ServiceWorker;
-    if (potential_destination == "sharedworker"sv)
-        return Request::Destination::SharedWorker;
-    if (potential_destination == "style"sv)
-        return Request::Destination::Style;
-    if (potential_destination == "text"sv)
-        return Request::Destination::Text;
-    if (potential_destination == "track"sv)
-        return Request::Destination::Track;
-    if (potential_destination == "video"sv)
-        return Request::Destination::Video;
-    if (potential_destination == "webidentity"sv)
-        return Request::Destination::WebIdentity;
-    if (potential_destination == "worker"sv)
-        return Request::Destination::Worker;
-    if (potential_destination == "xslt"sv)
-        return Request::Destination::XSLT;
-    VERIFY_NOT_REACHED();
-}
-
-// https://fetch.spec.whatwg.org/#concept-potential-destination-translate
-Optional<Request::Destination> translate_potential_destination(Utf16View potential_destination)
-{
-    return translate_potential_destination_impl(potential_destination);
-}
-
 // https://fetch.spec.whatwg.org/#request-destination-script-like
 bool destination_is_script_like(Request::Destination destination)
 {
