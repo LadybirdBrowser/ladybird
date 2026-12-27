@@ -49,6 +49,13 @@ pub fn contains(geometry: &PathGeometry, x: f32, y: f32, fill_rule: WindingRule)
     }
     let mut crossings = Crossings::new(Point::new(f64::from(x), f64::from(y)));
     for segment in geometry.filled_segments() {
+        // A non-finite weight makes the contour undefined. Skipping just the conic
+        // would still let its implicit closing line contribute a crossing or tangent.
+        if let Segment::Conic(_, weight) = segment
+            && !weight.is_finite()
+        {
+            return false;
+        }
         crossings.add_segment(&Curve::from_segment(&segment));
     }
     crossings.contains(fill_rule)
@@ -171,7 +178,7 @@ impl Crossings {
                 self.add_crossing_of_line(*start, *end);
                 return;
             }
-            Curve::Conic(_, weight) if *weight < 0.0 || !weight.is_finite() => {
+            Curve::Conic(_, weight) if *weight < 0.0 => {
                 // Neither the control box nor the speed bound derived from it is reliable.
                 // An unbounded range keeps the search from stopping early.
                 self.add_curve_crossings(curve, f64::INFINITY);
@@ -418,6 +425,22 @@ mod tests {
                 assert!(contains(&path, x, y, rule));
                 assert!(contains(&path, 0.0, 0.0, rule));
                 assert!(!contains(&path, -x, -y, rule));
+            }
+        }
+    }
+
+    #[test]
+    fn a_non_finite_conic_weight_cannot_establish_a_hit() {
+        let point = |x| FloatPoint { x, y: 0.0 };
+        for weight in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
+            for (control, end) in [(0.0, 0.0), (1.0, 2.0)] {
+                let mut path = PathGeometry::new();
+                path.move_to(point(0.0));
+                path.conic_to(point(control), point(end), weight);
+                for rule in [WindingRule::Nonzero, WindingRule::EvenOdd] {
+                    assert!(!contains(&path, 0.0, 0.0, rule));
+                    assert!(!contains(&path, control, 0.0, rule));
+                }
             }
         }
     }
