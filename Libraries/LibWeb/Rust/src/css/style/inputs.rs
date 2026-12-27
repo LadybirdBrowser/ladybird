@@ -1412,7 +1412,9 @@ impl RetainedState {
         target: pipeline::PseudoElementTarget,
         style_record: u64,
     ) {
-        let held = self.held_pseudo_style_records.entry(node).or_default();
+        let held = self
+            .held_pseudo_style_records
+            .get_or_insert_with(node, Default::default);
         let slot = held.iter().position(|&(held_target, _)| held_target == target);
         match slot {
             Some(slot) if style_record == 0 => {

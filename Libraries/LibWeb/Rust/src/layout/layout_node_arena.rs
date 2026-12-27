@@ -14,6 +14,7 @@ use crate::cow_map::{CowMap, CowSet};
 use crate::css::computed_values::StyleGroupImageValues;
 use crate::css::css_pixels::{CssPixelPoint, FfiCssPixelPoint};
 use crate::css::style::bridge::{REBUILD_LEVEL, RELAYOUT_LEVEL};
+use crate::css::style::element_map::ElementMap;
 use crate::css::style::fast_hash::{FastMap as HashMap, FastSet as HashSet};
 use crate::css::style::tree::{StyleNodeID, TableSpans};
 use crate::css::style::{
@@ -1244,7 +1245,7 @@ struct StyleNodeTables {
     /// The maps are borrowed for writing only by the publication entry points, which can run while a
     /// tree build is under way: an element styled on the build's behalf replaces its style record,
     /// which republishes the resources its style names. No reader holds a borrow across a host call.
-    svg_attribute_facts: CowMap<StyleNodeID, super::svg_formatting_context::SvgAttributeFacts>,
+    svg_attribute_facts: ElementMap<super::svg_formatting_context::SvgAttributeFacts>,
     /// The parsed MathML attributes each MathML element published, keyed by its style node.
     math_attribute_facts: CowMap<StyleNodeID, super::math_formatting_context::MathAttributeFacts>,
     /// The `points` list each <polyline> and <polygon> published beside its facts.

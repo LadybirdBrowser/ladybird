@@ -62,7 +62,7 @@ impl<T> DerefMut for Column<T> {
 
 /// A directly indexed packed boolean column.
 #[derive(Clone, Default)]
-pub(super) struct BitColumn {
+pub(crate) struct BitColumn {
     words: crate::cow_column::CowVec<u64, 64>,
 }
 
@@ -82,12 +82,12 @@ impl PartialEq for BitColumn {
 impl Eq for BitColumn {}
 
 impl BitColumn {
-    pub(super) fn heap_size(&self) -> usize {
+    pub(crate) fn heap_size(&self) -> usize {
         self.words.row_bytes()
     }
 
     /// Set one bit and return whether its value changed and how many bytes of words the column grew by.
-    pub(super) fn set(&mut self, index: usize, value: bool) -> (bool, u64) {
+    pub(crate) fn set(&mut self, index: usize, value: bool) -> (bool, u64) {
         let word_index = index / u64::BITS as usize;
         let bytes_before = self.words.len() * size_of::<u64>();
         if self.words.len() <= word_index {
@@ -109,7 +109,7 @@ impl BitColumn {
         (true, growth)
     }
 
-    pub(super) fn contains(&self, index: usize) -> bool {
+    pub(crate) fn contains(&self, index: usize) -> bool {
         let word = index / u64::BITS as usize;
         let mask = 1_u64 << (index % u64::BITS as usize);
         self.words.get(word).is_some_and(|word| word & mask != 0)

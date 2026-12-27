@@ -45,7 +45,7 @@ pub(crate) use libweb_css_parser::css::style::atoms;
 pub(crate) mod boundary;
 pub mod bridge;
 pub mod cascade;
-mod column;
+pub(crate) mod column;
 pub mod compiler;
 pub(crate) mod component_matching;
 mod computed;
@@ -66,6 +66,7 @@ pub(crate) mod effect_descriptions;
 mod element_declarations;
 pub(crate) mod element_facts;
 mod element_host_facts;
+pub(crate) mod element_map;
 pub(crate) mod element_parts;
 mod engine;
 pub mod engine_calls;
@@ -161,8 +162,7 @@ use std::sync::Mutex;
 pub(crate) type SelectorAttributeNames = Arc<HashSet<StyleAtomID>>;
 
 /// The style record each pseudo-element of an element holds.
-type HeldPseudoStyleRecords =
-    crate::cow_map::CowMap<StyleNodeID, smallvec::SmallVec<[(pipeline::PseudoElementTarget, u64); 1]>>;
+type HeldPseudoStyleRecords = element_map::ElementMap<smallvec::SmallVec<[(pipeline::PseudoElementTarget, u64); 1]>>;
 
 /// What an element's arrival has to carry to reach the anchor of a `:has()` argument: a name whose raw identity is
 /// among `names` as its tag, ID, class or attribute name, or a state among `states`. Where an argument can be reached
