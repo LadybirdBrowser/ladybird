@@ -1,0 +1,9 @@
+Ladybird keeps registrations across browser launches and lets two
+files in one world communicate with their extension. Chrome for
+Testing 154.0.8037.57 shared globals and exchanged messages and
+ports in both directions. Persistence for an installed extension
+comes from reading DynamicScriptsStorageHelper in Chromium.
+
+Gecko exposes messaging in UserScriptContext. WebKit offers no
+corresponding permission in WebExtensionPermission.cpp. Neither
+engine was run for this comparison.
