@@ -1144,6 +1144,40 @@ impl ElementDataField {
         }
     }
 
+    /// Appends the attributes `attributes`, each a name and a value whose references pass to the list, which gets room
+    /// for all of them at once.
+    ///
+    /// # Safety
+    ///
+    /// Nothing may borrow an attribute of the list, nor may `attributes` use the list.
+    pub(super) unsafe fn extend(
+        &self,
+        attributes: impl ExactSizeIterator<Item = (NonNull<QualifiedNameImpl>, ak::Utf16String)>,
+    ) {
+        let count = attributes.len();
+        if count == 0 {
+            return;
+        }
+        self.reserve(count);
+        self.record_change();
+        let list = self.header();
+        // SAFETY: Guaranteed by the caller. The list has room for `count` more attributes, each written as append()
+        //         writes one.
+        unsafe {
+            let mut facts = (*list).attribute_name_facts.get();
+            let mut size = *(*list).size.get();
+            for (name, value) in attributes.take(count) {
+                facts |= name.as_ref().local_name_facts();
+                let attribute = list.add(1).cast::<Attribute>().add(size as usize);
+                attribute.cast::<NonNull<QualifiedNameImpl>>().write(name);
+                attribute.cast::<usize>().add(1).write(value.into_raw());
+                size += 1;
+            }
+            (*list).attribute_name_facts.set(facts);
+            *(*list).size.get() = size;
+        }
+    }
+
     /// Grow a full list or take a private copy of a shared one. Make room for one attribute on an element that
     /// has never had any, and twice the number we hold after that.
     #[inline(never)]

@@ -1579,9 +1579,20 @@ pub(crate) unsafe fn append_initial_attributes(
         // Install all the attributes, the ID and the parsed classes before running any
         // remaining steps. Use the original names and values for those steps in case
         // they change the element's attributes.
-        core.data().reserve(count);
+        let mut filter_bits = 0;
+        // SAFETY: The caller holds the names, and nothing borrows an attribute of the list.
+        unsafe {
+            core.data().extend(attributes.iter().map(|attribute| {
+                let name = attribute.name.as_ref();
+                filter_bits |= name.local_name_filter_bit();
+                (hold_qualified_name(name), attribute.value.clone())
+            }));
+        }
+        add_to_subtree_name_filter(element, filter_bits);
         for attribute in attributes {
-            append_an_attribute_to_new_element(main_thread, element, attribute, true);
+            // SAFETY: The caller holds the names.
+            let name = unsafe { attribute.name.as_ref() };
+            set_id_or_classes(main_thread, element, name, attribute.value.raw_identity());
         }
     }
 
