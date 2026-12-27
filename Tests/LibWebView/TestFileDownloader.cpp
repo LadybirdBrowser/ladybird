@@ -118,6 +118,8 @@ public:
         m_next_response = move(response);
     }
 
+    void cut_off_next_body() { m_cut_off_next_body.store(true); }
+
     Vector<ByteString> range_requests()
     {
         MutexLocker locker { m_mutex };
@@ -296,6 +298,9 @@ private:
 
         if (!write_all(client, response.string_view().bytes()))
             return true;
+        // The body repeats itself, so cut it off where a wrong offset for what follows would show.
+        if (m_cut_off_next_body.exchange(false))
+            length = 1'000'001;
         (void)write_all(client, m_body.bytes().slice(start, length));
         return true;
     }
@@ -323,6 +328,7 @@ private:
     Atomic<bool> m_shutting_down { false };
     Atomic<bool> m_hold_responses { false };
     Atomic<bool> m_stall_pending { false };
+    Atomic<bool> m_cut_off_next_body { false };
 
     Mutex m_mutex;
     Vector<ByteString> m_range_requests;
@@ -1001,6 +1007,15 @@ TEST_CASE(file_downloader)
         // Six minimum, but redistribution may add more depending on how the serial server interleaves with response validation.
         VERIFY(server.request_count() >= 6);
         VERIFY(server.range_requests().size() == server.request_count() - 1);
+    }
+
+    {
+        TestHttpServer server { body, RangeSupport::Yes };
+        server.cut_off_next_body();
+
+        auto path = run_download(server, test_directory, "cut-off.bin"sv);
+        expect_file_matches(path, body.bytes());
+        outln("first response cut off: {} requests, {} of them ranged", server.request_count(), server.range_requests().size());
     }
 
     {
