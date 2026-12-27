@@ -510,7 +510,7 @@ bool RequestServerManager::is_live_cache_path(ByteString const& path) const
     });
 }
 
-Vector<ByteString> RequestServerManager::dormant_site_cache_paths()
+Vector<ByteString> RequestServerManager::dormant_site_cache_paths(Optional<Error>* error)
 {
     Vector<ByteString> paths;
     Core::DirIterator iterator(sites_directory(), Core::DirIterator::SkipParentAndBaseDir);
@@ -519,6 +519,8 @@ Vector<ByteString> RequestServerManager::dormant_site_cache_paths()
         if (!is_live_cache_path(path))
             paths.append(move(path));
     }
+    if (error && iterator.has_error() && iterator.error().code() != ENOENT)
+        *error = iterator.error();
     return paths;
 }
 
@@ -612,29 +614,47 @@ NonnullRefPtr<Core::Promise<Requests::CacheSizes>> RequestServerManager::estimat
 NonnullRefPtr<Core::Promise<Empty>> RequestServerManager::clear_cache(UnixDateTime since, bool include_private_data)
 {
     struct Clearing : public RefCounted<Clearing> {
-        size_t pending { 0 };
+        size_t pending { 1 };
+        Optional<Error> error;
         NonnullRefPtr<Core::Promise<Empty>> promise { Core::Promise<Empty>::construct() };
     };
     auto clearing = adopt_ref(*new Clearing);
 
     // Dormant sites lose their whole cache if any file was used since the cutoff.
-    for (auto const& path : dormant_site_cache_paths()) {
-        if (last_use_of_site_cache(path) >= since)
-            (void)FileSystem::remove(path, FileSystem::RecursionMode::Allowed);
+    for (auto const& path : dormant_site_cache_paths(&clearing->error)) {
+        if (since != UnixDateTime::earliest() && last_use_of_site_cache(path) < since)
+            continue;
+        auto result = FileSystem::remove(path, FileSystem::RecursionMode::Allowed);
+        if (result.is_error() && !clearing->error.has_value())
+            clearing->error = result.release_error();
     }
     m_dormant_site_caches.clear();
 
-    auto settle = [clearing] {
-        if (--clearing->pending == 0)
+    // Let every live server finish, even if a dormant cache could not be removed.
+    auto settle = [clearing](Optional<Error> error = {}) {
+        if (error.has_value() && !clearing->error.has_value())
+            clearing->error = move(error);
+        if (--clearing->pending != 0)
+            return;
+        if (clearing->error.has_value())
+            clearing->promise->reject(clearing->error.release_value());
+        else
             clearing->promise->resolve({});
     };
 
-    clearing->pending = 1;
     for (auto& instance : m_instances) {
-        if (!include_private_data && instance->session()->is_private() == IsPrivate::Yes)
+        auto is_private = instance->session()->is_private() == IsPrivate::Yes;
+        if (!include_private_data && is_private)
             continue;
         ++clearing->pending;
-        instance->control_client().clear_cache(since)->when_resolved([settle](Empty) { settle(); }).when_rejected([settle](Error&) { settle(); });
+        auto request = instance->control_client().clear_cache(since);
+        request->when_resolved([settle](Empty) { settle(); })
+            .when_rejected([settle, is_private, instance = instance->make_weak_ptr()](Error& error) {
+                // Retiring a private server drops its entire in-memory cache.
+                if (is_private && !instance)
+                    return settle();
+                settle(move(error));
+            });
     }
     settle();
 

@@ -107,8 +107,9 @@ void remove(Extension const& extension, StringView options_json, ExtensionAPIRep
     auto clear_data = [include_private_data = extension.may_run_in(IsPrivate::Yes), removal = move(removal)](ExtensionAPIReply reply) {
         auto const& data = removal.as_object();
         using Delete = Application::ClearBrowsingDataOptions::Delete;
+        auto since = data.get_i64("since"sv).value();
         Application::ClearBrowsingDataOptions options {
-            .since = UnixDateTime::from_milliseconds_since_epoch(data.get_i64("since"sv).value()),
+            .since = since == 0 ? UnixDateTime::earliest() : UnixDateTime::from_milliseconds_since_epoch(since),
             .delete_cached_files = data.get_bool("cache"sv).value() ? Delete::Yes : Delete::No,
             .delete_download_history = data.get_bool("downloads"sv).value() ? Delete::Yes : Delete::No,
             .include_private_data = include_private_data,
@@ -117,7 +118,20 @@ void remove(Extension const& extension, StringView options_json, ExtensionAPIRep
             warnln("Unable to clear site data: {}", result.error());
             return reply("Could not clear site data"_string, {});
         }
-        Application::the().clear_browsing_data(options)->when_resolved([reply = move(reply)](Empty) { reply({}, {}); });
+        struct PendingRemoval : RefCounted<PendingRemoval> {
+            explicit PendingRemoval(ExtensionAPIReply reply)
+                : reply(move(reply))
+            {
+            }
+            ExtensionAPIReply reply;
+        };
+        auto pending = adopt_ref(*new PendingRemoval(move(reply)));
+        auto promise = Application::the().clear_browsing_data(options);
+        promise->when_resolved([pending](Empty) { pending->reply({}, {}); })
+            .when_rejected([pending](Error const& error) {
+                warnln("Unable to clear browsing data: {}", error);
+                pending->reply("Could not clear browsing data"_string, {});
+            });
     };
     if (clear_history)
         ExtensionPlaces::clear_history(extension, move(reply), move(clear_data));
