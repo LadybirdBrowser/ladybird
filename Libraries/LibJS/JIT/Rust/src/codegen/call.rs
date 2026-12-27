@@ -198,6 +198,28 @@ impl InlinedCallSite {
     }
 }
 
+/// The frame of an inlined call, which compiled code pushes for a slow path or call in the callee.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(super) struct InlineFrame<'a> {
+    /// The callee, an executable of the snapshot.
+    pub(super) executable: u32,
+    pub(super) call_pc: u32,
+    pub(super) return_pc: u32,
+    pub(super) dst: u32,
+    pub(super) passed_argument_count: u32,
+    /// The new target of a frame that constructs, which returns `this` unless its callee returns an object.
+    pub(super) construct_new_target: Option<CellId>,
+    /// The callee's `this`, if it has one.
+    pub(super) this: Option<Gpr>,
+    /// The address of the closure that a frame of an inlined closure runs, with its environments.
+    pub(super) closure: Option<Gpr>,
+    /// The slots of arguments with their constant values, or nothing where a value must be stored once the frame is
+    /// pushed. Other arguments are undefined.
+    pub(super) initial_arguments: &'a [(u32, Option<u64>)],
+    /// The size of the running frame if that is a frame of an inlined call pushed before.
+    pub(super) previous_frame_size: Option<i32>,
+}
+
 /// The fields of a new interpreter frame that do not depend on its function.
 struct FrameHeaderConstants {
     passed_argument_count: u32,
@@ -217,7 +239,7 @@ fn registers_of(operands: &[CallOperand]) -> RegisterList<Gpr> {
         .collect()
 }
 
-impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
+impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
     fn boxed_object(&self, cell: CellId) -> u64 {
         self.cell_encoding.value_of(cell, u64::from(value::OBJECT_TAG) << 48)
     }
@@ -2405,45 +2427,83 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         ]);
     }
 
-    /// Materializes the frame of an inlined call of the snapshot's executable `executable` from the running frame, like
-    /// the interpreter's inline calls do, uninitialized (with its reserved registers and arguments). JIT code checked at
-    /// entry that the interpreter stack has room for it. Frame slots address the new frame afterwards, but the VM only
-    /// knows of it after `emit_run_pushed_inline_frames()`, which the caller calls once it pushed the last frame.
-    ///
-    /// The frame is right after the running one if that is a frame of an inlined call pushed before, whose size is
-    /// `previous_frame_size`, and at the top of the interpreter stack otherwise. Returns the size of the new frame.
-    ///
-    /// `this` is the callee's `this`, if it has one. `initial_arguments` are the slots of arguments with their constant
-    /// values, or nothing where the caller must store a value right after this. Other arguments are undefined. `temps`
-    /// and a lowering floating point register are clobbered. A `construct` frame returns `this` unless its callee
-    /// returns an object. A frame of an inlined closure runs the `closure` (its address), with its environments.
-    #[allow(clippy::too_many_arguments)]
-    pub(super) fn emit_push_inline_frame(
-        &mut self,
-        executable: u32,
-        call_pc: u32,
-        return_pc: u32,
-        dst: u32,
-        passed_argument_count: u32,
-        construct_new_target: Option<CellId>,
-        this: Option<Gpr>,
-        closure: Option<Gpr>,
-        initial_arguments: &[(u32, Option<u64>)],
-        previous_frame_size: Option<i32>,
-        temps: [Gpr; 3],
-    ) -> Result<i32, CompileFailure> {
-        let snapshot = &self.snapshot.executables[executable as usize];
+    /// The size of `frame` and how many argument slots it has.
+    fn inline_frame_size(&self, frame: &InlineFrame<'_>) -> Result<(i32, u32), CompileFailure> {
+        let snapshot = &self.snapshot.executables[frame.executable as usize];
         let function = snapshot.function.ok_or(CompileFailure::InvalidBytecode {
-            pc: call_pc,
+            pc: frame.call_pc,
             reason: "inlined executable without a function",
         })?;
+        let argument_count = frame.passed_argument_count.max(function.formal_parameter_count);
+        let slot_count = snapshot.layout.arguments_base() + argument_count;
+        let slots = u64::from(self.runtime.offsets.execution_context_slots);
+        Ok((super::checked_i32(slots + 8 * u64::from(slot_count))?, argument_count))
+    }
+
+    /// Materializes the frame of an inlined call from the running frame, like the interpreter's inline calls do,
+    /// uninitialized (with its reserved registers and arguments). JIT code checked at entry that the interpreter stack
+    /// has room for it. Frame slots address the new frame afterwards, but the VM only knows of it after
+    /// `emit_run_pushed_inline_frames()`, which the caller calls once it pushed the last frame.
+    ///
+    /// The frame is right after the running one if that is a frame of an inlined call pushed before, and at the top of
+    /// the interpreter stack otherwise. Returns the size of the new frame. Clobbers `inline_frame_temps()` and a lowering
+    /// floating point register.
+    ///
+    /// The slow paths in an inlined callee push the same frame, so the code that does is out of line, once for each.
+    pub(super) fn emit_push_inline_frame(&mut self, frame: InlineFrame<'a>) -> Result<i32, CompileFailure> {
+        let (frame_size, _) = self.inline_frame_size(&frame)?;
+        let known = self.inline_frame_stubs.iter().rev().find(|(known, _)| *known == frame);
+        let label = known.map(|(_, label)| *label).unwrap_or_else(|| {
+            let label = self.masm.new_label();
+            self.inline_frame_stubs.push((frame, label));
+            label
+        });
+        self.masm.call(label);
+        Ok(frame_size)
+    }
+
+    /// The registers that pushing the frame of an inlined call clobbers.
+    pub(super) fn inline_frame_temps() -> [Gpr; 3] {
+        let mut registers = super::slow_path_calls::slow_path_saved_registers::<M>().iter();
+        core::array::from_fn(|_| registers.next().expect("there are enough caller-saved registers"))
+    }
+
+    /// The code of `emit_push_inline_frame()`. It runs with the return address where a call leaves it, so it does not
+    /// use the locals or call anything.
+    pub(super) fn emit_inline_frame_stubs(&mut self) -> Result<(), CompileFailure> {
+        let stubs = self.inline_frame_stubs.take();
+        if !stubs.is_empty() {
+            self.annotate(super::CodeAnnotation::Tail("frames of inlined calls"));
+        }
+        for (frame, label) in stubs {
+            self.masm.bind(label);
+            self.emit_inline_frame(&frame)?;
+            self.masm.ret();
+        }
+        Ok(())
+    }
+
+    fn emit_inline_frame(&mut self, frame: &InlineFrame<'_>) -> Result<(), CompileFailure> {
+        let &InlineFrame {
+            executable,
+            call_pc,
+            return_pc,
+            dst,
+            passed_argument_count,
+            construct_new_target,
+            this,
+            closure,
+            initial_arguments,
+            previous_frame_size,
+        } = frame;
+        let (_, argument_count) = self.inline_frame_size(frame)?;
+        let snapshot = &self.snapshot.executables[executable as usize];
+        let function = snapshot.function.expect("the frame has a size");
         let layout = snapshot.layout;
         let offsets = self.runtime.offsets;
-        let argument_count = passed_argument_count.max(function.formal_parameter_count);
         let arguments_base = layout.arguments_base();
         let slot_count = arguments_base + argument_count;
-        let frame_size = super::checked_i32(u64::from(offsets.execution_context_slots) + 8 * u64::from(slot_count))?;
-        let [new_frame, temp, function_register] = temps;
+        let [new_frame, temp, function_register] = Self::inline_frame_temps();
 
         // The caller is at its call, which is where stack traces show it.
         let program_counter = self.frame_field(offsets.execution_context_program_counter);
@@ -2526,7 +2586,7 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         self.spare_fields = constants;
         // Frame slots now address the new frame.
         self.masm.move64(self.pinned.frame, new_frame);
-        Ok(frame_size)
+        Ok(())
     }
 
     /// Makes the last frame that `emit_push_inline_frame()` pushed, of `frame_size` bytes, the running frame of the VM.

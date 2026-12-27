@@ -423,6 +423,8 @@ struct Codegen<'a, 'c, M: PortableMacroAssembler> {
     leave_tail: Label,
     /// The shared parts of slow path calls (see `SlowPathThunk`).
     slow_path_thunks: ZoneVec<'a, SlowPathThunk>,
+    /// The code that pushes frames of inlined calls (see `emit_push_inline_frame()`).
+    inline_frame_stubs: ZoneVec<'a, (call::InlineFrame<'a>, Label)>,
     /// Shared frame initialization for slow paths, after saving their registers.
     frame_initialization_stub: Option<Label>,
     /// While a `CallSlowPath` node that is a call is emitted: where the
@@ -586,6 +588,7 @@ pub fn generate<'a, M: PortableMacroAssembler>(
         leave_frame: None,
         leave_tail,
         slow_path_thunks: ZoneVec::new_in(work),
+        inline_frame_stubs: ZoneVec::new_in(work),
         frame_initialization_stub: None,
         slow_path_values: None,
         input_of_operand: ZoneMap::new_in(work),
@@ -610,6 +613,7 @@ pub fn generate<'a, M: PortableMacroAssembler>(
         codegen.emit_block(*block)?;
     }
     codegen.emit_deferred_code()?;
+    codegen.emit_inline_frame_stubs()?;
     codegen.emit_slow_path_thunks();
     codegen.emit_tails();
     codegen.emit_frame_initialization_stub()?;
