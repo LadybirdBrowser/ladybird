@@ -5858,7 +5858,6 @@ asm_handler_Call:
     ja .Lasm_Call.ssa_block_1
     mov r11, QWORD PTR [rbp - 48]
     mov QWORD PTR [r11 + 16], r9
-    mov r10d, r10d
     mov DWORD PTR [rax + 116], r10d
     cmp rdi, rdx
     jb .Lasm_Call.assert_predicate_failure_253
