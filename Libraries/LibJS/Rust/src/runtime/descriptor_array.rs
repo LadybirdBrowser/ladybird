@@ -270,6 +270,17 @@ impl DescriptorArray {
         entries[self.entry_index(entries.len(), enum_index)].metadata()
     }
 
+    /// The metadata of the property with the given enum index, if it has the key.
+    pub fn metadata_of_key_at_enum_index(
+        &self,
+        enum_index: u32,
+        property_key: &PropertyKey,
+    ) -> Option<PropertyMetadata> {
+        let entries = self.entries.borrow();
+        let entry = &entries[self.entry_index(entries.len(), enum_index)];
+        (entry.property_key == *property_key).then(|| entry.metadata())
+    }
+
     /// Whether the property with the given enum index has the key and the attributes.
     #[inline(always)]
     pub fn has_property_at_enum_index(

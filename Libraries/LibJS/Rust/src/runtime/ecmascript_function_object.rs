@@ -516,22 +516,14 @@ impl EcmascriptFunctionObject {
                 && *property_key == NAMES.prototype)
     }
 
-    /// The value of "length" or "name" while the function has not made them yet, which is the value making them gives
-    /// them, or `None`.
-    pub(crate) fn lazy_length_or_name(&self, vm: &Vm, property_key: &PropertyKey) -> Option<Value> {
+    /// The values of "length" and "name" while the function has not made them yet, which are the values making them
+    /// gives them, or `None`.
+    pub(crate) fn lazy_length_and_name(&self, vm: &Vm) -> Option<(Value, Value)> {
         if !self.has_flag(ecmascript_function_flags::HAS_LAZY_LENGTH_AND_NAME) {
             return None;
         }
-        if *property_key == NAMES.length {
-            return Some(Value::from_i32(self.function_length()));
-        }
-        if *property_key == NAMES.name {
-            return Some(Value::from_string(PrimitiveString::create_from_fly_string(
-                vm,
-                &self.name(),
-            )));
-        }
-        None
+        let name = PrimitiveString::create_from_fly_string(vm, &self.name());
+        Some((Value::from_i32(self.function_length()), Value::from_string(name)))
     }
 
     pub(crate) fn reify_lazy_property(&self, vm: &Vm, property_key: &PropertyKey) {

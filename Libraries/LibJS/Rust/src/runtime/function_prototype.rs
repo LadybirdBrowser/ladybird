@@ -332,20 +332,14 @@ impl FunctionPrototype {
         arguments: &[Value],
     ) -> ThrowCompletionOr<Option<Gc<BoundFunction>>> {
         let realm = vm.current_realm().expect("a native function runs in a realm");
-        // NB: Without running code, the steps below can only read "length" and "name" of Target as own data
-        //     properties, which reading runs no code for. Read them before creating F then, so that binding returns
-        //     None before doing any work where it cannot.
-        let own_length_and_name = if MAY_RUN_CODE {
-            None
-        } else {
-            let (Some(length), Some(name)) = (
-                own_data_property_value(vm, &target, &NAMES.length),
-                own_data_property_value(vm, &target, &NAMES.name),
-            ) else {
-                return Ok(None);
-            };
-            Some((length, name))
-        };
+        // OPTIMIZATION: Functions usually have "length" and "name" as own data properties, which reading runs no code
+        //               for. Read both at once then.
+        // NB: Without running code, the steps below cannot read them in any other way. So read them before creating F,
+        //     so that binding returns None before doing any work where it cannot.
+        let own_length_and_name = own_length_and_name(vm, target);
+        if !MAY_RUN_CODE && own_length_and_name.is_none() {
+            return Ok(None);
+        }
 
         // 3. Let F be ? BoundFunctionCreate(Target, thisArg, args).
         let Some((function, length_and_name_slots)) =
@@ -358,19 +352,13 @@ impl FunctionPrototype {
         let mut length = 0.0;
 
         // 5. Let targetHasLength be ? HasOwnProperty(Target, "length").
-        // OPTIMIZATION: When Target has an own "length" data property, which functions usually do, HasOwnProperty is
-        //               true and Get returns its value.
-        let own_length = match own_length_and_name {
-            Some((length, _)) => Some(length),
-            None => own_data_property_value(vm, &target, &NAMES.length),
-        };
-        let target_has_length = own_length.is_some() || target.has_own_property(vm, &NAMES.length)?;
+        let target_has_length = own_length_and_name.is_some() || target.has_own_property(vm, &NAMES.length)?;
 
         // 6. If targetHasLength is true, then
         if target_has_length {
             // a. Let targetLen be ? Get(Target, "length").
-            let target_length = match own_length {
-                Some(length) => length,
+            let target_length = match own_length_and_name {
+                Some((length, _)) => length,
                 None => target.get(vm, &NAMES.length)?,
             };
 
@@ -412,13 +400,8 @@ impl FunctionPrototype {
         }
 
         // 8. Let targetName be ? Get(Target, "name").
-        let own_name = match own_length_and_name {
-            Some((_, name)) => Some(name),
-            None => own_data_property_value(vm, &target, &NAMES.name),
-        };
-        let target_name = match own_name {
-            Some(name) => name,
-            // NB: Binding that may not run code read the name above.
+        let target_name = match own_length_and_name {
+            Some((_, name)) => name,
             None => target.get(vm, &NAMES.name)?,
         };
 
@@ -428,16 +411,14 @@ impl FunctionPrototype {
             LengthAndNameSlots::Premade => {
                 // OPTIMIZATION: F is not a native function, and targetName is a String by now, so SetFunctionName sets its
                 //               "name" to the string-concatenation of "bound", a space and targetName.
-                let target_name = target_name.is_string().then(|| target_name.as_string());
-                let target_name = target_name
-                    .as_ref()
-                    .map_or(Utf16View::EMPTY, |name| name.utf16_string_view());
+                let target_name = if target_name.is_string() {
+                    target_name.as_string()
+                } else {
+                    vm.empty_string()
+                };
                 function.initialize_direct(
                     BOUND_FUNCTION_NAME_OFFSET,
-                    Value::from_string(PrimitiveString::create_from_views(
-                        vm,
-                        &[Utf16View::Ascii(b"bound "), target_name],
-                    )),
+                    Value::from_string(bound_function_name(vm, target_name)),
                 );
             }
             LengthAndNameSlots::Absent => {
@@ -548,15 +529,46 @@ pub(crate) fn source_text_of_function(vm: &Vm, function: Gc<FunctionObject>) -> 
 /// How many arguments bind(), call() and proxies copy onto the stack rather than into a rooted list.
 pub(crate) const STACK_ARGUMENT_CAPACITY: usize = 16;
 
-/// The value of an own data property of `object` named `property_key`, if [[GetOwnProperty]] of the object is the
-/// ordinary one for that key and finds such a property, or the object is an ECMAScript function that has not made its
-/// "length" or "name" yet. Then HasOwnProperty is true and Get returns that value, and reading it runs no code.
-fn own_data_property_value(vm: &Vm, object: &Object, property_key: &PropertyKey) -> Option<Value> {
-    if let Some(value) = as_ecmascript_function_object(object.as_gc())
-        .and_then(|function| function.lazy_length_or_name(vm, property_key))
-    {
-        return Some(value);
+/// The string-concatenation of "bound", a space and `target_name`.
+///
+/// OPTIMIZATION: Programs bind the same few functions over and over, like the event handlers of each item in a list,
+///               and hardly ever look at the names. So share the string between them until the next collection.
+fn bound_function_name(vm: &Vm, target_name: Gc<PrimitiveString>) -> Gc<PrimitiveString> {
+    let bound = vm.cached_strings().bound;
+    if let Some(name) = vm.remembered_key_concatenation(bound, target_name) {
+        return name;
     }
+    let name = PrimitiveString::create_from_views(vm, &[bound.utf16_string_view(), target_name.utf16_string_view()]);
+    vm.remember_key_concatenation(bound, target_name, name);
+    name
+}
+
+/// The values of "length" and "name" of a function, if both are own data properties that reading runs no code for.
+/// Then HasOwnProperty is true and Get returns the value for both of them.
+fn own_length_and_name(vm: &Vm, function: Gc<FunctionObject>) -> Option<(Value, Value)> {
+    if let Some(length_and_name) =
+        as_ecmascript_function_object(function).and_then(|function| function.lazy_length_and_name(vm))
+    {
+        return Some(length_and_name);
+    }
+    // OPTIMIZATION: Functions are created with "length" and "name" as their first properties.
+    if function.has_ordinary_get_own_property_for(&NAMES.length)
+        && !function.has_intrinsic_accessors()
+        && let Some([length, name]) = function.shape().lookup_first_properties([&NAMES.length, &NAMES.name])
+    {
+        let (length, name) = (function.get_direct(length.offset), function.get_direct(name.offset));
+        return (!length.is_accessor() && !name.is_accessor()).then_some((length, name));
+    }
+    Some((
+        own_data_property_value(vm, &function, &NAMES.length)?,
+        own_data_property_value(vm, &function, &NAMES.name)?,
+    ))
+}
+
+/// The value of an own data property of `object` named `property_key`, if [[GetOwnProperty]] of the object is the
+/// ordinary one for that key and finds such a property. Then HasOwnProperty is true and Get returns that value, and
+/// reading it runs no code.
+fn own_data_property_value(vm: &Vm, object: &Object, property_key: &PropertyKey) -> Option<Value> {
     if !object.has_ordinary_get_own_property_for(property_key) {
         return None;
     }
