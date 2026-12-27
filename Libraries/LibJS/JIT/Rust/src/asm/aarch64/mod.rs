@@ -372,9 +372,10 @@ impl<'a> Assembler<'a> {
     }
 
     /// The offset of the next instruction. As the caller may keep it, the next instruction does not become a part of
-    /// the last one (see `load_store_pairing()`).
+    /// the last one (see `load_store_pairing()`), and the last one stays (see `CodeBuffer::note_jump()`).
     pub fn offset(&self) -> usize {
         self.pairable.set(None);
+        self.buffer.keep_last_jump();
         self.buffer.offset()
     }
 
@@ -430,6 +431,8 @@ impl<'a> Assembler<'a> {
     pub fn align_code(&mut self, alignment: usize) {
         assert!(alignment.is_power_of_two() && alignment >= 4);
         assert!(self.buffer.offset().is_multiple_of(4), "unaligned code offset");
+        // NB: Dropping a jump before an offset that is aligned already would move that offset.
+        self.buffer.keep_last_jump();
         while !self.buffer.offset().is_multiple_of(alignment) {
             self.nop();
         }
@@ -1181,6 +1184,12 @@ impl<'a> Assembler<'a> {
     /// `b label` (range +-128 MiB).
     pub fn b(&mut self, label: Label) {
         self.emit_with_fixup(0x1400_0000, label, FixupKind::A64Branch26);
+    }
+
+    /// Like `b()`, but takes no code if `label` is bound right after it.
+    pub fn b_unless_next(&mut self, label: Label) {
+        self.b(label);
+        self.buffer.note_jump(4, label);
     }
 
     /// `bl label`.

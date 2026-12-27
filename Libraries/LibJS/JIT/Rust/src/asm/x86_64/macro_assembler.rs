@@ -1109,7 +1109,7 @@ impl PortableMacroAssembler for MacroAssembler<'_> {
     }
 
     fn jump(&mut self, target: Label) {
-        self.assembler.jmp(target);
+        self.assembler.jmp_unless_next(target);
     }
 
     fn jump_passing_index(&mut self, index: u32, target: Label) {

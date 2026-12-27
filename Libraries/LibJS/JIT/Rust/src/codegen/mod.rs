@@ -1546,9 +1546,10 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
     /// Dumps every register, calls `libjs_jit_exit(VM*, ExecutionContext*,
     /// u32 exit_index, RegisterDump const*)` and returns `Resume`.
     fn emit_exit_stub(&mut self) {
-        self.annotate(CodeAnnotation::Tail("exit stub (shared by all exits)"));
+        // NB: The last exit site falls through to the stub, unless an annotation keeps the offset after it.
         let exit_stub = self.exit_stub;
         self.masm.bind(exit_stub);
+        self.annotate(CodeAnnotation::Tail("exit stub (shared by all exits)"));
         self.emit_store_passed_exit_index();
         self.emit_exit_runtime_call();
         self.masm.move_imm32(M::RETURN_GPRS[0], 0);
@@ -1559,9 +1560,10 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
     /// with `libjs_jit_exit()`, then leaves like any slow path that did
     /// not continue, with the control word saved in the locals.
     fn emit_leave_tail(&mut self) {
-        self.annotate(CodeAnnotation::Tail("leave stub (shared by all leaves)"));
+        // NB: The last leave falls through to the stub, unless an annotation keeps the offset after it.
         let leave_tail = self.leave_tail;
         self.masm.bind(leave_tail);
+        self.annotate(CodeAnnotation::Tail("leave stub (shared by all leaves)"));
         self.emit_store_passed_exit_index();
         self.emit_exit_runtime_call();
         let control = self.local_address(self.locals.leave_control);

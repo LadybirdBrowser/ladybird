@@ -361,6 +361,7 @@ pub trait PortableMacroAssembler: Sized {
     fn select32(&mut self, condition: Condition, lhs: Gpr, rhs: Gpr, dst: Gpr, if_true: Gpr, if_false: Gpr);
 
     // Control flow.
+    /// Takes no code if `target` is bound right after it.
     fn jump(&mut self, target: Label);
     /// Jumps to `target`, whose code starts with `store_passed_index()` and gets `index` there, in a reserved scratch
     /// register.

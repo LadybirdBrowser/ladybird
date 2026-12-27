@@ -10,6 +10,7 @@ use super::relocation::RelocationKind;
 use ak::Column;
 use ak::Zone;
 use ak::ZoneVec;
+use core::cell::Cell;
 
 /// Why assembling failed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -153,8 +154,18 @@ pub struct CodeBuffer<'a> {
     /// Where the code emitted so far holds cells in its instructions (see `crate::asm::relocation`). They are here, with
     /// the code, so that rewinding the code drops them too.
     cell_places: ZoneVec<'a, (u32, RelocationKind)>,
+    /// The jump emitted last, until something refers to the offset after it (see `note_jump()`).
+    last_jump: Cell<Option<TrailingJump>>,
     /// The first error hit while emitting; reported by `finish()`.
     error: Option<AsmError>,
+}
+
+/// A jump to a label that is not bound yet, at the end of the code.
+#[derive(Debug, Clone, Copy)]
+struct TrailingJump {
+    start: Checkpoint,
+    end: usize,
+    label: Label,
 }
 
 impl<'a> CodeBuffer<'a> {
@@ -167,6 +178,7 @@ impl<'a> CodeBuffer<'a> {
             labels: ZoneVec::new_in(work),
             fixups: ZoneVec::new_in(work),
             cell_places: ZoneVec::new_in(work),
+            last_jump: Cell::new(None),
             error: None,
         }
     }
@@ -254,8 +266,39 @@ impl<'a> CodeBuffer<'a> {
         }
     }
 
-    /// Binds `label` to the current offset and patches every reference to it.
+    /// Notes that the last `size` bytes are one jump to `label`, whose reference was added last. If `label` is bound
+    /// right after the jump, `bind()` drops the jump, unless something refers to the offset after it: another label
+    /// that is bound there, or a caller that said so with `keep_last_jump()`.
+    pub fn note_jump(&mut self, size: usize, label: Label) {
+        // NB: References to bound labels are patched already.
+        if self.label_offset(label).is_some() {
+            return;
+        }
+        self.last_jump.set(Some(TrailingJump {
+            start: Checkpoint {
+                offset: self.offset() - size,
+                fixup_count: self.fixups.len() - 1,
+                cell_place_count: self.cell_places.len(),
+            },
+            end: self.offset(),
+            label,
+        }));
+    }
+
+    /// Has the next `bind()` leave the code before it alone, since the caller keeps the current offset.
+    pub fn keep_last_jump(&self) {
+        self.last_jump.set(None);
+    }
+
+    /// Binds `label` to the current offset and patches every reference to it. Drops a jump to `label` right before it
+    /// (see `note_jump()`).
     pub fn bind(&mut self, label: Label) {
+        if let Some(jump) = self.last_jump.take()
+            && jump.label == label
+            && jump.end == self.offset()
+        {
+            self.rewind(jump.start);
+        }
         let offset = self.offset();
         let state = &mut self.labels[label.0 as usize];
         let LabelState::Unbound { first_fixup } = *state else {
@@ -332,6 +375,7 @@ impl<'a> CodeBuffer<'a> {
     /// Drops what was emitted after `checkpoint`, the references it made and the cells it holds. No label may have been
     /// bound since.
     pub fn rewind(&mut self, checkpoint: Checkpoint) {
+        self.last_jump.set(None);
         while self.fixups.len() > checkpoint.fixup_count {
             let fixup = self.fixups.pop().expect("there are fixups past the checkpoint");
             let state = &mut self.labels[fixup.label.0 as usize];
@@ -352,6 +396,8 @@ impl<'a> CodeBuffer<'a> {
     /// Pads with `filler` until the offset is a multiple of `alignment`.
     pub fn align_with(&mut self, alignment: usize, filler: u8) {
         assert!(alignment.is_power_of_two());
+        // NB: Dropping a jump before an offset that is aligned already would move that offset.
+        self.keep_last_jump();
         while !self.offset().is_multiple_of(alignment) {
             self.emit_u8(filler);
         }
@@ -458,6 +504,35 @@ mod tests {
         buffer.bind(label);
         let code = buffer.finish().unwrap();
         assert_eq!(code, [0xeb, 3, 0x90, 0xeb, 0]);
+    }
+
+    #[test]
+    fn a_jump_to_the_next_instruction_is_dropped() {
+        // Emits a jump to a label that is bound right after it, with `between` in between, and returns the code's size.
+        fn size_with(between: impl Fn(&mut CodeBuffer)) -> usize {
+            let (mut code, work) = (crate::asm::test_code(), crate::asm::test_work());
+            let mut buffer = CodeBuffer::new(&mut code, &work);
+            let label = buffer.new_label();
+            buffer.emit_u32(0x1400_0000);
+            buffer.add_fixup(label, 0, FixupKind::A64Branch26);
+            buffer.emit_u32(0x1400_0000);
+            buffer.add_fixup(label, 4, FixupKind::A64Branch26);
+            buffer.note_jump(4, label);
+            between(&mut buffer);
+            buffer.bind(label);
+            buffer.finish().unwrap().len()
+        }
+        assert_eq!(size_with(|_| {}), 4);
+        assert_eq!(size_with(|buffer| buffer.keep_last_jump()), 8);
+        assert_eq!(size_with(|buffer| buffer.align_with(8, 0)), 8);
+        assert_eq!(size_with(|buffer| buffer.emit_u32(0)), 12);
+        assert_eq!(
+            size_with(|buffer| {
+                let other = buffer.new_label();
+                buffer.bind(other);
+            }),
+            8
+        );
     }
 
     #[test]
