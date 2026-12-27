@@ -140,10 +140,9 @@ fn generate_stub<M: PortableMacroAssembler>(
             runtime,
             // NB: Stubs are shared by all code, and embed no cells.
             cell_encoding: super::cell_encoding(runtime),
-            embedded: zone.alloc(crate::relocation::EmbeddedCells::new_in(
+            embedded: zone.alloc(crate::relocation::EmbeddedCells::new(
                 &[],
                 super::cell_encoding(runtime),
-                &zone,
             )),
             stress: crate::snapshot::StressOptions::default(),
             pinned,

@@ -261,7 +261,8 @@ fn entry_at(memory: &ExecutableMemory, offset: u32) -> JitEntry {
 }
 
 impl JitCode {
-    /// Code in `memory` with its entry point at the start, and with `tables`, which have `layout`.
+    /// Code in `memory` with its entry point at the start, and with `tables`, which have `layout`. `embedded_cells` are
+    /// the cells of `Artifact::embedded_cells()`, which no collection moved since the code was compiled.
     pub fn new(
         memory: ExecutableMemory,
         tables: DataMemory,
@@ -271,19 +272,17 @@ impl JitCode {
         defer_gc: &DeferGc<'_>,
     ) -> Self {
         let entry = entry_at(&memory, 0);
-        let mut slots: CellSlots = embedded_cells.iter().map(|cell| (cell.as_ptr() as u64, None)).collect();
-        let (embedded_cells, function_cells, relocated_cells) =
-            split_function_cells(embedded_cells, &mut slots, defer_gc);
         // NB: Inlining a particular function embeds it. For calls guarded by shared
         //     code, exits recover the actual closure from the frame. Drop samples
         //     that no call needs so the snapshot does not retain their environments.
         for snapshot in &mut snapshot_executables {
             if let Some(InlinedFunction::Ecmascript(function)) = snapshot.function
-                && !slots.contains_key(&(function.as_ptr() as u64))
+                && index_of_cell(&embedded_cells, function.upcast()).is_none()
             {
                 snapshot.function = None;
             }
         }
+        let (embedded_cells, function_cells, relocated_cells) = split_function_cells(embedded_cells, defer_gc);
         Self {
             exit_count: Cell::new(0),
             interpreted_frames: RefCell::new(HashMap::default()),
@@ -605,8 +604,12 @@ impl JitCode {
     }
 }
 
-/// Where code keeps each cell it embeds, by the address of the cell, or none for a cell without a place yet.
-type CellSlots = HashMap<u64, Option<CellSlot>>;
+/// The index of `cell` in `embedded_cells`, which are in the order of their addresses.
+fn index_of_cell(embedded_cells: &[Gc<CellHeader>], cell: Gc<CellHeader>) -> Option<usize> {
+    embedded_cells
+        .binary_search_by_key(&cell.as_ptr(), |embedded| embedded.as_ptr())
+        .ok()
+}
 
 /// Cells that belong to ECMAScript functions, each with its function (see `JitCode::function_cells`).
 type FunctionCells = Vec<(Gc<CellHeader>, Gc<CellHeader>)>;
@@ -616,11 +619,8 @@ type FunctionCells = Vec<(Gc<CellHeader>, Gc<CellHeader>)>;
 /// keeps each cell that it embeds, in the order of `embedded_cells`.
 fn split_function_cells(
     mut embedded_cells: Vec<Gc<CellHeader>>,
-    slots: &mut CellSlots,
     _defer_gc: &DeferGc<'_>,
 ) -> (Vec<Gc<CellHeader>>, FunctionCells, Vec<RelocatedCell>) {
-    // The relocation table initially names exactly the embedded cells, with no slots assigned.
-    // Finish testing membership before adding environments that the code does not embed directly.
     let mut function_cells = Vec::new();
     for function in embedded_cells
         .iter()
@@ -636,28 +636,29 @@ fn split_function_cells(
         ]
         .into_iter()
         .flatten()
-        .filter(|cell| slots.contains_key(&(cell.as_ptr() as u64)));
+        .filter(|cell| index_of_cell(&embedded_cells, *cell).is_some());
         for cell in environment.into_iter().chain(embedded_code) {
             function_cells.push((function.upcast(), cell));
         }
     }
     let index = |index: usize| u32::try_from(index).expect("code embeds fewer than 4 G cells");
+    let mut function_slots = vec![None; embedded_cells.len()];
     for (position, &(_, cell)) in function_cells.iter().enumerate() {
-        slots
-            .entry(cell.as_ptr() as u64)
-            .or_default()
-            .get_or_insert(CellSlot::Function(index(position)));
+        // NB: The code may not embed an environment itself.
+        if let Some(embedded) = index_of_cell(&embedded_cells, cell) {
+            function_slots[embedded].get_or_insert(CellSlot::Function(index(position)));
+        }
     }
+    let mut function_slots = function_slots.into_iter();
     let mut retained = 0;
     let mut relocated_cells = Vec::with_capacity(embedded_cells.len());
     embedded_cells.retain(|cell| {
-        let address = cell.as_ptr() as u64;
-        let slot = *slots
-            .get_mut(&address)
-            .expect("every embedded cell has an entry")
-            .get_or_insert(CellSlot::Embedded(index(retained)));
+        let slot = function_slots
+            .next()
+            .flatten()
+            .unwrap_or(CellSlot::Embedded(index(retained)));
         relocated_cells.push(RelocatedCell {
-            held: Cell::new(address),
+            held: Cell::new(cell.as_ptr() as u64),
             slot,
         });
         let is_retained = matches!(slot, CellSlot::Embedded(_));
