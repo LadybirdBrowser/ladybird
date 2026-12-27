@@ -1305,31 +1305,6 @@ impl<'a> Assembler<'a> {
 
     // Scalar double floating point.
 
-    /// `fmov dd, dn`.
-    pub fn fmov(&mut self, rd_: Fpr, rn_: Fpr) {
-        self.emit(0x1e60_4000 | vn(rn_) | vd(rd_));
-    }
-
-    /// `fmov sd, wn` (bit copy).
-    pub fn fmov_single_from_gpr(&mut self, rd_: Fpr, rn_: Gpr) {
-        self.emit(0x1e27_0000 | rn(rn_) | vd(rd_));
-    }
-
-    /// `fmov wd, sn` (bit copy).
-    pub fn fmov_single_to_gpr(&mut self, rd_: Gpr, rn_: Fpr) {
-        self.emit(0x1e26_0000 | vn(rn_) | rd(rd_));
-    }
-
-    /// `fmov dd, xn` (bit copy). xn 31 is XZR.
-    pub fn fmov_from_gpr(&mut self, rd_: Fpr, rn_: Gpr) {
-        self.emit(0x9e67_0000 | rn(rn_) | vd(rd_));
-    }
-
-    /// `fmov xd, dn` (bit copy).
-    pub fn fmov_to_gpr(&mut self, rd_: Gpr, rn_: Fpr) {
-        self.emit(0x9e66_0000 | vn(rn_) | rd(rd_));
-    }
-
     /// `fmov dd, #value`. Panics if `value` is not encodable (see
     /// `encode_fp_immediate`).
     pub fn fmov_imm(&mut self, rd_: Fpr, value: f64) {
@@ -1337,78 +1312,6 @@ impl<'a> Assembler<'a> {
             panic!("{value} is not an encodable fmov immediate");
         };
         self.emit(0x1e60_1000 | (u32::from(imm8) << 13) | vd(rd_));
-    }
-
-    fn fp_data_processing_2(&mut self, opcode: u32, rd_: Fpr, rn_: Fpr, rm_: Fpr) {
-        self.emit(opcode | vm(rm_) | vn(rn_) | vd(rd_));
-    }
-
-    pub fn fadd(&mut self, rd_: Fpr, rn_: Fpr, rm_: Fpr) {
-        self.fp_data_processing_2(0x1e60_2800, rd_, rn_, rm_);
-    }
-
-    pub fn fsub(&mut self, rd_: Fpr, rn_: Fpr, rm_: Fpr) {
-        self.fp_data_processing_2(0x1e60_3800, rd_, rn_, rm_);
-    }
-
-    pub fn fmul(&mut self, rd_: Fpr, rn_: Fpr, rm_: Fpr) {
-        self.fp_data_processing_2(0x1e60_0800, rd_, rn_, rm_);
-    }
-
-    pub fn fdiv(&mut self, rd_: Fpr, rn_: Fpr, rm_: Fpr) {
-        self.fp_data_processing_2(0x1e60_1800, rd_, rn_, rm_);
-    }
-
-    /// `fmin`: NaN if either input is, and -0 below +0, like `Math.min`.
-    pub fn fmin(&mut self, rd_: Fpr, rn_: Fpr, rm_: Fpr) {
-        self.fp_data_processing_2(0x1e60_5800, rd_, rn_, rm_);
-    }
-
-    /// `fmax`: NaN if either input is, and +0 above -0, like `Math.max`.
-    pub fn fmax(&mut self, rd_: Fpr, rn_: Fpr, rm_: Fpr) {
-        self.fp_data_processing_2(0x1e60_4800, rd_, rn_, rm_);
-    }
-
-    pub fn fsqrt(&mut self, rd_: Fpr, rn_: Fpr) {
-        self.emit(0x1e61_c000 | vn(rn_) | vd(rd_));
-    }
-
-    /// Rounds toward minus infinity.
-    pub fn frintm(&mut self, rd_: Fpr, rn_: Fpr) {
-        self.emit(0x1e65_4000 | vn(rn_) | vd(rd_));
-    }
-
-    /// Rounds toward plus infinity.
-    pub fn frintp(&mut self, rd_: Fpr, rn_: Fpr) {
-        self.emit(0x1e64_c000 | vn(rn_) | vd(rd_));
-    }
-
-    pub fn fneg(&mut self, rd_: Fpr, rn_: Fpr) {
-        self.emit(0x1e61_4000 | vn(rn_) | vd(rd_));
-    }
-
-    pub fn fabs(&mut self, rd_: Fpr, rn_: Fpr) {
-        self.emit(0x1e60_c000 | vn(rn_) | vd(rd_));
-    }
-
-    /// `fcmp dn, dm`: NZCV = unordered 0011, less 1000, equal 0110, greater 0010.
-    pub fn fcmp(&mut self, rn_: Fpr, rm_: Fpr) {
-        self.emit(0x1e60_2000 | vm(rm_) | vn(rn_));
-    }
-
-    /// `scvtf dd, wn/xn`.
-    pub fn scvtf(&mut self, width: Width, rd_: Fpr, rn_: Gpr) {
-        self.emit(0x1e62_0000 | sf(width) | rn(rn_) | vd(rd_));
-    }
-
-    /// `fcvt dd, sn`: widens a float to a double.
-    pub fn fcvt_double_from_single(&mut self, rd_: Fpr, rn_: Fpr) {
-        self.emit(0x1e22_c000 | vn(rn_) | vd(rd_));
-    }
-
-    /// `fcvt sd, dn`: rounds a double to a float.
-    pub fn fcvt_single_from_double(&mut self, rd_: Fpr, rn_: Fpr) {
-        self.emit(0x1e62_4000 | vn(rn_) | vd(rd_));
     }
 
     /// `fcvt hd, dn`: rounds a double to a half.
@@ -1419,11 +1322,6 @@ impl<'a> Assembler<'a> {
     /// `fcvt dd, hn`: widens a half to a double.
     pub fn fcvt_double_from_half(&mut self, rd_: Fpr, rn_: Fpr) {
         self.emit(0x1ee2_c000 | vn(rn_) | vd(rd_));
-    }
-
-    /// `fcvtzs wd/xd, dn`: truncates toward zero, saturating; NaN gives 0.
-    pub fn fcvtzs(&mut self, width: Width, rd_: Gpr, rn_: Fpr) {
-        self.emit(0x1e78_0000 | sf(width) | vn(rn_) | rd(rd_));
     }
 
     /// `fjcvtzs wd, dn`: JavaScript ToInt32 (requires FEAT_JSCVT). Sets Z

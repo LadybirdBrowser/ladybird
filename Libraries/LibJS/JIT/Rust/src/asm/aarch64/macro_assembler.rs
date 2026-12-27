@@ -824,12 +824,12 @@ impl PortableMacroAssembler for MacroAssembler<'_> {
 
     fn load_float_as_double(&mut self, dst: Fpr, address: &Address) {
         self.load_store(MemOp::LdrS, dst.0, address);
-        self.assembler.fcvt_double_from_single(dst, dst);
+        self.assembler.float_convert(FloatSize::Single, dst, dst);
     }
 
     fn store_double_as_float(&mut self, address: &StoreAddress, src: Fpr) {
         let address = &self.store_target(address);
-        self.assembler.fcvt_single_from_double(FP_SCRATCH, src);
+        self.assembler.float_convert(FloatSize::Double, FP_SCRATCH, src);
         self.load_store(MemOp::StrS, FP_SCRATCH.0, address);
     }
 
@@ -1210,7 +1210,7 @@ impl PortableMacroAssembler for MacroAssembler<'_> {
 
     fn move_double(&mut self, dst: Fpr, src: Fpr) {
         if dst != src {
-            self.assembler.fmov(dst, src);
+            self.assembler.float_unary(FloatUnary::Mov, FloatSize::Double, dst, src);
         }
     }
 
@@ -1219,7 +1219,7 @@ impl PortableMacroAssembler for MacroAssembler<'_> {
         if encode_fp_immediate(value).is_some() {
             self.assembler.fmov_imm(dst, value);
         } else if bits == 0 {
-            self.assembler.fmov_from_gpr(dst, XZR);
+            self.assembler.gpr_to_float(FloatSize::Double, dst, XZR);
         } else {
             let label = self.constant(bits);
             self.assembler.ldr_literal_double(dst, label);
@@ -1227,57 +1227,66 @@ impl PortableMacroAssembler for MacroAssembler<'_> {
     }
 
     fn move_gpr_to_double(&mut self, dst: Fpr, src: Gpr) {
-        self.assembler.fmov_from_gpr(dst, src);
+        self.assembler.gpr_to_float(FloatSize::Double, dst, src);
     }
 
     fn move_double_to_gpr(&mut self, dst: Gpr, src: Fpr) {
-        self.assembler.fmov_to_gpr(dst, src);
+        self.assembler.float_to_gpr(FloatSize::Double, dst, src);
     }
 
     fn move_float_bits_to_double(&mut self, dst: Fpr, src: Gpr) {
-        self.assembler.fmov_single_from_gpr(dst, src);
-        self.assembler.fcvt_double_from_single(dst, dst);
+        self.assembler.gpr_to_float(FloatSize::Single, dst, src);
+        self.assembler.float_convert(FloatSize::Single, dst, dst);
     }
 
     fn move_double_as_float_bits(&mut self, dst: Gpr, src: Fpr) {
-        self.assembler.fcvt_single_from_double(FP_SCRATCH, src);
-        self.assembler.fmov_single_to_gpr(dst, FP_SCRATCH);
+        self.assembler.float_convert(FloatSize::Double, FP_SCRATCH, src);
+        self.assembler.float_to_gpr(FloatSize::Single, dst, FP_SCRATCH);
     }
 
     fn add_double(&mut self, dst: Fpr, lhs: Fpr, rhs: Fpr) {
-        self.assembler.fadd(dst, lhs, rhs);
+        self.assembler
+            .float_binary(FloatBinary::Add, FloatSize::Double, dst, lhs, rhs);
     }
 
     fn sub_double(&mut self, dst: Fpr, lhs: Fpr, rhs: Fpr) {
-        self.assembler.fsub(dst, lhs, rhs);
+        self.assembler
+            .float_binary(FloatBinary::Sub, FloatSize::Double, dst, lhs, rhs);
     }
 
     fn min_double(&mut self, dst: Fpr, lhs: Fpr, rhs: Fpr) {
-        self.assembler.fmin(dst, lhs, rhs);
+        self.assembler
+            .float_binary(FloatBinary::Min, FloatSize::Double, dst, lhs, rhs);
     }
 
     fn max_double(&mut self, dst: Fpr, lhs: Fpr, rhs: Fpr) {
-        self.assembler.fmax(dst, lhs, rhs);
+        self.assembler
+            .float_binary(FloatBinary::Max, FloatSize::Double, dst, lhs, rhs);
     }
 
     fn mul_double(&mut self, dst: Fpr, lhs: Fpr, rhs: Fpr) {
-        self.assembler.fmul(dst, lhs, rhs);
+        self.assembler
+            .float_binary(FloatBinary::Mul, FloatSize::Double, dst, lhs, rhs);
     }
 
     fn div_double(&mut self, dst: Fpr, lhs: Fpr, rhs: Fpr) {
-        self.assembler.fdiv(dst, lhs, rhs);
+        self.assembler
+            .float_binary(FloatBinary::Div, FloatSize::Double, dst, lhs, rhs);
     }
 
     fn sqrt_double(&mut self, dst: Fpr, src: Fpr) {
-        self.assembler.fsqrt(dst, src);
+        self.assembler
+            .float_unary(FloatUnary::Sqrt, FloatSize::Double, dst, src);
     }
 
     fn floor_double(&mut self, dst: Fpr, src: Fpr) {
-        self.assembler.frintm(dst, src);
+        self.assembler
+            .float_unary(FloatUnary::RoundDown, FloatSize::Double, dst, src);
     }
 
     fn ceil_double(&mut self, dst: Fpr, src: Fpr) {
-        self.assembler.frintp(dst, src);
+        self.assembler
+            .float_unary(FloatUnary::RoundUp, FloatSize::Double, dst, src);
     }
 
     fn trunc_double(&mut self, dst: Fpr, src: Fpr) {
@@ -1286,8 +1295,8 @@ impl PortableMacroAssembler for MacroAssembler<'_> {
     }
 
     fn round_double_to_float(&mut self, dst: Fpr, src: Fpr) {
-        self.assembler.fcvt_single_from_double(dst, src);
-        self.assembler.fcvt_double_from_single(dst, dst);
+        self.assembler.float_convert(FloatSize::Double, dst, src);
+        self.assembler.float_convert(FloatSize::Single, dst, dst);
     }
 
     fn round_double_to_half(&mut self, dst: Fpr, src: Fpr) {
@@ -1296,19 +1305,19 @@ impl PortableMacroAssembler for MacroAssembler<'_> {
     }
 
     fn neg_double(&mut self, dst: Fpr, src: Fpr) {
-        self.assembler.fneg(dst, src);
+        self.assembler.float_unary(FloatUnary::Neg, FloatSize::Double, dst, src);
     }
 
     fn abs_double(&mut self, dst: Fpr, src: Fpr) {
-        self.assembler.fabs(dst, src);
+        self.assembler.float_unary(FloatUnary::Abs, FloatSize::Double, dst, src);
     }
 
     fn convert_int32_to_double(&mut self, dst: Fpr, src: Gpr) {
-        self.assembler.scvtf(W32, dst, src);
+        self.assembler.convert_to_float(true, W32, FloatSize::Double, dst, src);
     }
 
     fn convert_int64_to_double(&mut self, dst: Fpr, src: Gpr) {
-        self.assembler.scvtf(W64, dst, src);
+        self.assembler.convert_to_float(true, W64, FloatSize::Double, dst, src);
     }
 
     fn branch_convert_double_to_int32_or_nan(&mut self, dst: Gpr, src: Fpr, fail: Label, nan: Label) {
@@ -1321,7 +1330,7 @@ impl PortableMacroAssembler for MacroAssembler<'_> {
             }
             let done = self.assembler.new_label();
             self.assembler.b_cond(Cond::Eq, done);
-            self.assembler.fcmp(src, src);
+            self.assembler.float_compare(FloatSize::Double, src, src);
             self.assembler.b_cond(Cond::Vc, fail);
             self.assembler.b(nan);
             self.assembler.bind(done);
@@ -1329,22 +1338,25 @@ impl PortableMacroAssembler for MacroAssembler<'_> {
         }
         // fcvtzs saturates and turns NaN into 0, so converting back and
         // comparing catches every inexact case ("ne" includes unordered).
-        self.assembler.fcvtzs(W32, dst, src);
-        self.assembler.scvtf(W32, FP_SCRATCH, dst);
-        self.assembler.fcmp(FP_SCRATCH, src);
+        self.assembler
+            .convert_to_integer(true, W32, FloatSize::Double, dst, src);
+        self.assembler
+            .convert_to_float(true, W32, FloatSize::Double, FP_SCRATCH, dst);
+        self.assembler.float_compare(FloatSize::Double, FP_SCRATCH, src);
         if nan != fail {
             self.assembler.b_cond(Cond::Vs, nan);
         }
         self.assembler.b_cond(Cond::Ne, fail);
         let done = self.assembler.new_label();
         self.assembler.cbnz(W32, dst, done);
-        self.assembler.fmov_to_gpr(VALUE_SCRATCH, src);
+        self.assembler.float_to_gpr(FloatSize::Double, VALUE_SCRATCH, src);
         self.assembler.tbnz(VALUE_SCRATCH, 63, fail);
         self.assembler.bind(done);
     }
 
     fn truncate_double_to_int64(&mut self, dst: Gpr, src: Fpr) {
-        self.assembler.fcvtzs(W64, dst, src);
+        self.assembler
+            .convert_to_integer(true, W64, FloatSize::Double, dst, src);
     }
 
     fn branch_double_to_int32_modular(&mut self, dst: Gpr, src: Fpr, large: Label) -> bool {
@@ -1354,7 +1366,8 @@ impl PortableMacroAssembler for MacroAssembler<'_> {
         }
         // NB: The conversion saturates, and subtracting 1 from the smallest int64 or -1 from the largest one overflows.
         //     NaN gives 0, like ToInt32.
-        self.assembler.fcvtzs(W64, dst, src);
+        self.assembler
+            .convert_to_integer(true, W64, FloatSize::Double, dst, src);
         const V: u32 = 1;
         self.assembler.cmp_imm(W64, dst, 1, false);
         self.assembler.ccmn_imm(W64, dst, 1, V, Cond::Vc);
@@ -1364,7 +1377,7 @@ impl PortableMacroAssembler for MacroAssembler<'_> {
     }
 
     fn branch_double(&mut self, condition: DoubleCondition, lhs: Fpr, rhs: Fpr, target: Label) {
-        self.assembler.fcmp(lhs, rhs);
+        self.assembler.float_compare(FloatSize::Double, lhs, rhs);
         match double_flags(condition) {
             DoubleFlags::Single(cond) => self.assembler.b_cond(cond, target),
             DoubleFlags::Either(first, second) => {
@@ -1375,7 +1388,7 @@ impl PortableMacroAssembler for MacroAssembler<'_> {
     }
 
     fn compare_double_set(&mut self, condition: DoubleCondition, dst: Gpr, lhs: Fpr, rhs: Fpr) {
-        self.assembler.fcmp(lhs, rhs);
+        self.assembler.float_compare(FloatSize::Double, lhs, rhs);
         self.set_double_condition(condition, dst);
     }
 

@@ -531,37 +531,37 @@ fn branches_and_misc() {
 #[test]
 fn scalar_doubles() {
     assert_encodings!(Assembler, disassembler::aarch64, {
-        "fmov d0, d1" => |a| a.fmov(D0, D1);
-        "fmov d0, x1" => |a| a.fmov_from_gpr(D0, X1);
-        "fmov d0, xzr" => |a| a.fmov_from_gpr(D0, XZR);
-        "fmov s0, w1" => |a| a.fmov_single_from_gpr(D0, X1);
-        "fmov s31, w30" => |a| a.fmov_single_from_gpr(D31, X30);
-        "fmov w0, s1" => |a| a.fmov_single_to_gpr(X0, D1);
-        "fmov w30, s31" => |a| a.fmov_single_to_gpr(X30, D31);
-        "fmov x0, d1" => |a| a.fmov_to_gpr(X0, D1);
+        "fmov d0, d1" => |a| a.float_unary(FloatUnary::Mov, FloatSize::Double, D0, D1);
+        "fmov d0, x1" => |a| a.gpr_to_float(FloatSize::Double, D0, X1);
+        "fmov d0, xzr" => |a| a.gpr_to_float(FloatSize::Double, D0, XZR);
+        "fmov s0, w1" => |a| a.gpr_to_float(FloatSize::Single, D0, X1);
+        "fmov s31, w30" => |a| a.gpr_to_float(FloatSize::Single, D31, X30);
+        "fmov w0, s1" => |a| a.float_to_gpr(FloatSize::Single, X0, D1);
+        "fmov w30, s31" => |a| a.float_to_gpr(FloatSize::Single, X30, D31);
+        "fmov x0, d1" => |a| a.float_to_gpr(FloatSize::Double, X0, D1);
         "fmov d0, #1.5" => |a| a.fmov_imm(D0, 1.5);
         "fmov d1, #-2.0" => |a| a.fmov_imm(D1, -2.0);
         "fmov d2, #0.125" => |a| a.fmov_imm(D2, 0.125);
         "fmov d3, #31.0" => |a| a.fmov_imm(D3, 31.0);
-        "fadd d0, d1, d2" => |a| a.fadd(D0, D1, D2);
-        "fsub d3, d4, d5" => |a| a.fsub(D3, D4, D5);
-        "fmul d29, d30, d31" => |a| a.fmul(D29, D30, D31);
-        "fdiv d16, d17, d8" => |a| a.fdiv(D16, D17, D8);
-        "fmin d0, d1, d2" => |a| a.fmin(D0, D1, D2);
-        "fmax d29, d30, d31" => |a| a.fmax(D29, D30, D31);
-        "fsqrt d0, d1" => |a| a.fsqrt(D0, D1);
-        "frintm d0, d1" => |a| a.frintm(D0, D1);
-        "frintp d30, d2" => |a| a.frintp(D30, D2);
-        "fneg d0, d1" => |a| a.fneg(D0, D1);
-        "fabs d0, d1" => |a| a.fabs(D0, D1);
-        "fcmp d0, d1" => |a| a.fcmp(D0, D1);
-        "scvtf d0, w1" => |a| a.scvtf(W32, D0, X1);
-        "scvtf d0, x1" => |a| a.scvtf(W64, D0, X1);
-        "fcvtzs w0, d1" => |a| a.fcvtzs(W32, X0, D1);
-        "fcvtzs x0, d1" => |a| a.fcvtzs(W64, X0, D1);
+        "fadd d0, d1, d2" => |a| a.float_binary(FloatBinary::Add, FloatSize::Double, D0, D1, D2);
+        "fsub d3, d4, d5" => |a| a.float_binary(FloatBinary::Sub, FloatSize::Double, D3, D4, D5);
+        "fmul d29, d30, d31" => |a| a.float_binary(FloatBinary::Mul, FloatSize::Double, D29, D30, D31);
+        "fdiv d16, d17, d8" => |a| a.float_binary(FloatBinary::Div, FloatSize::Double, D16, D17, D8);
+        "fmin d0, d1, d2" => |a| a.float_binary(FloatBinary::Min, FloatSize::Double, D0, D1, D2);
+        "fmax d29, d30, d31" => |a| a.float_binary(FloatBinary::Max, FloatSize::Double, D29, D30, D31);
+        "fsqrt d0, d1" => |a| a.float_unary(FloatUnary::Sqrt, FloatSize::Double, D0, D1);
+        "frintm d0, d1" => |a| a.float_unary(FloatUnary::RoundDown, FloatSize::Double, D0, D1);
+        "frintp d30, d2" => |a| a.float_unary(FloatUnary::RoundUp, FloatSize::Double, D30, D2);
+        "fneg d0, d1" => |a| a.float_unary(FloatUnary::Neg, FloatSize::Double, D0, D1);
+        "fabs d0, d1" => |a| a.float_unary(FloatUnary::Abs, FloatSize::Double, D0, D1);
+        "fcmp d0, d1" => |a| a.float_compare(FloatSize::Double, D0, D1);
+        "scvtf d0, w1" => |a| a.convert_to_float(true, W32, FloatSize::Double, D0, X1);
+        "scvtf d0, x1" => |a| a.convert_to_float(true, W64, FloatSize::Double, D0, X1);
+        "fcvtzs w0, d1" => |a| a.convert_to_integer(true, W32, FloatSize::Double, X0, D1);
+        "fcvtzs x0, d1" => |a| a.convert_to_integer(true, W64, FloatSize::Double, X0, D1);
         "fjcvtzs w0, d1" => |a| a.fjcvtzs(X0, D1);
-        "fcvt d0, s1" => |a| a.fcvt_double_from_single(D0, D1);
-        "fcvt s31, d8" => |a| a.fcvt_single_from_double(D31, D8);
+        "fcvt d0, s1" => |a| a.float_convert(FloatSize::Single, D0, D1);
+        "fcvt s31, d8" => |a| a.float_convert(FloatSize::Double, D31, D8);
     });
 }
 

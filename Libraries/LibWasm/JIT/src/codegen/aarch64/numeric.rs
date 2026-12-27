@@ -91,11 +91,11 @@ impl CodeGenerator<'_> {
                 self.asm.clz(width(ty), gpr(output), SCRATCH);
             }
             Op::Popcnt => {
-                self.asm.fmov_from_gpr(SCRATCH_FPR, gpr(a));
+                self.asm.gpr_to_float(FloatSize::Double, SCRATCH_FPR, gpr(a));
                 self.asm.vector_count_bits(SCRATCH_FPR, SCRATCH_FPR);
                 self.asm
                     .vector_add_across(VectorArrangement::B8, SCRATCH_FPR, SCRATCH_FPR);
-                self.asm.fmov_to_gpr(gpr(output), SCRATCH_FPR);
+                self.asm.float_to_gpr(FloatSize::Double, gpr(output), SCRATCH_FPR);
             }
             Op::Eqz => {
                 let input_type = func.node(node.args[0]).ty;
