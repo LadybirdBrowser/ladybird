@@ -45,6 +45,7 @@ pub(crate) struct PublishedPaintFacts {
     pub(crate) layer_images: Arc<LayerImagePaintFactsTable>,
     pub(crate) svg_paint_resources: Arc<SvgPaintResourceRows>,
     pub(crate) image_maps: Arc<crate::painting::image_map_areas::ImageMaps>,
+    pub(crate) first_line_styles: crate::layout::first_line::FirstLineStyleTable,
 }
 
 /// One published generation of a document's layout tree shape and paintable rows, and of the

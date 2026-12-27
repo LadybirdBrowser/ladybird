@@ -146,6 +146,8 @@ pub(in super::super) struct Live {
     /// composition the children inherit. The records computed on demand are those of one
     /// generation.
     pub(super) generation: u64,
+    /// What moves whenever the rules do, or what every computation may read of the document.
+    pub(super) rules_generation: u64,
     /// The records computed on demand in the current generation.
     pub(super) demanded: ForkReset<super::demand::DemandOverlay>,
     /// The elements whose installed record a read demanded below an element that is not displayed, which says so. A
@@ -2305,6 +2307,13 @@ impl Live {
                 .is_none_or(|inputs| !inputs.same_besides_viewport(&matched_declarations_inputs))
         {
             self.kept_hidden_records.forget();
+        }
+        if rebuilds_index
+            || updates_index
+            || base_urls_moved
+            || self.scratch.matched_declarations_inputs != Some(matched_declarations_inputs)
+        {
+            self.rules_generation += 1;
         }
         if self.scratch.matched_declarations_inputs != Some(matched_declarations_inputs) {
             self.scratch.matched_declarations.forget();
@@ -4618,6 +4627,7 @@ impl StyleEngine {
             hidden_by_composition: Vec::new(),
             deferring_passes: 0,
             generation: 0,
+            rules_generation: 0,
             demanded: Default::default(),
             kept_hidden: self
                 .retained

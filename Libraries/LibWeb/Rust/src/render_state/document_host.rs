@@ -1361,8 +1361,8 @@ impl DocumentHost {
         self.shared.svg_paint_resources_enrolled.load(Ordering::Relaxed)
     }
 
-    pub(crate) fn first_letter_styles_may_be_derived(&self) -> bool {
-        self.shared.first_letter_styles_derived.load(Ordering::Relaxed)
+    pub(crate) fn line_and_letter_styles_may_be_derived(&self) -> bool {
+        self.shared.line_and_letter_styles_derived.load(Ordering::Relaxed)
     }
 
     /// Whether some text row may wait for paint timing to look at it, where no frame flies whose layout may give a row

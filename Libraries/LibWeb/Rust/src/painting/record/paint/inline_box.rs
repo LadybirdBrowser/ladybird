@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+use crate::painting::first_line::LineStyles;
 use crate::painting::paint_read::{GeometryRead, PaintRead};
 use crate::painting::record::paint::background::BackgroundBox;
 use crate::painting::record::trace::Observer;
@@ -136,10 +137,15 @@ fn paint_pieces<O: Observer>(
             if piece.is_geometry_only_placeholder {
                 continue;
             }
+            let line_styles = LineStyles::of_line(recorder.source, root, piece.line_index);
+            if line_styles.first_line_opacity() == 0.0 {
+                continue;
+            }
             let border_box_rect = CssPixelRect::from(piece.border_box_rect).translated_by(root_position_of(piece));
             let padding_box_rect = piece.shrunken_by_present_edges(border_box_rect, border);
             let border_radii = recorder.piece_border_radii(paintable, piece);
-            if !background_is_propagated_to_root {
+            let style_on_line = line_styles.style(paintable);
+            if !background_is_propagated_to_root && let Some(style_on_line) = style_on_line {
                 let (area, slice) = background_boxes_of_piece(
                     *piece_index,
                     BackgroundBox {
@@ -148,15 +154,21 @@ fn paint_pieces<O: Observer>(
                     },
                     background_strip.as_deref(),
                 );
+                // FIXME: Padding and borders in font-relative lengths are others on a line with a ::first-line, which
+                //        background-origin, background-clip and the painted borders should follow.
                 background::paint_background_within(
                     recorder,
                     paintable,
+                    style_on_line,
                     BackgroundPart::InlinePiece(*piece_index),
                     area,
                     None,
                     slice,
                 );
             }
+            let Some(shadow_style) = style_on_line.or(style) else {
+                continue;
+            };
             if let (Some(strip), Some(style)) = (&shadow_strip, style) {
                 let strip_rect = strip.rect_of_piece_at(*piece_index, border_box_rect);
                 let strip_radii = crate::painting::visual_context::node_values::piece_border_radii_data(
@@ -167,7 +179,10 @@ fn paint_pieces<O: Observer>(
                 );
                 // NB: A slice ends only where the box breaks: On every other side, the shadow reaches out as far as
                 //     it does from the whole box.
-                let reach = shadow_layers
+                let reach = shadow_style
+                    .effects()
+                    .box_shadows
+                    .as_slice()
                     .iter()
                     .map(|layer| {
                         CssPixels::from_raw(layer.offset_x.saturating_abs())
@@ -204,6 +219,7 @@ fn paint_pieces<O: Observer>(
                     crate::painting::record::paint::shadow::paint_box_shadow(
                         recorder,
                         paintable,
+                        shadow_style,
                         strip_rect,
                         strip_rect.shrunken(border.top, border.right, border.bottom, border.left),
                         strip_radii,
@@ -213,6 +229,7 @@ fn paint_pieces<O: Observer>(
                 crate::painting::record::paint::shadow::paint_box_shadow(
                     recorder,
                     paintable,
+                    shadow_style,
                     border_box_rect,
                     padding_box_rect,
                     border_radii,
@@ -232,7 +249,12 @@ fn paint_pieces<O: Observer>(
             if piece.is_geometry_only_placeholder {
                 continue;
             }
-            let borders_data = style_borders_data(style, border, piece.present_edges, &converter);
+            let line_styles = LineStyles::of_line(recorder.source, root, piece.line_index);
+            if line_styles.first_line_opacity() == 0.0 {
+                continue;
+            }
+            let style_on_line = line_styles.style(paintable).unwrap_or(style);
+            let borders_data = style_borders_data(style_on_line, border, piece.present_edges, &converter);
             let border_radii = recorder.piece_border_radii(paintable, piece);
             paint_box_borders(
                 recorder,
@@ -259,6 +281,9 @@ fn paint_pieces<O: Observer>(
         for piece_index in piece_indices {
             let piece = &root_pieces[*piece_index as usize];
             if piece.is_geometry_only_placeholder {
+                continue;
+            }
+            if LineStyles::of_line(recorder.source, root, piece.line_index).first_line_opacity() == 0.0 {
                 continue;
             }
             let border_radii = recorder.piece_border_radii(paintable, piece);

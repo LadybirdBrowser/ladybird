@@ -300,6 +300,8 @@ pub(crate) fn is_painted_at_its_place_in_svg_content(arena: &impl PaintRead, sco
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) enum PaintProducer {
     BoxPhase(PaintPhase),
+    /// The background of the `::first-line` that the first formatted line of the scope's owner is in.
+    FirstLineBackground,
     ForegroundHitTest,
     ForegroundCommands,
     InlinePiece(u32),
@@ -651,6 +653,10 @@ impl<R: PaintRead, LeavesOut: PlanLeavesOut> PaintOrderBuilder<'_, R, LeavesOut>
         if root.is_invalid() || !arena.paintable_row_is_populated(root) {
             self.append_box_phase(PaintPhase::Foreground);
             return;
+        }
+        if root == paintable && crate::painting::first_line::has_first_line_pseudo_element(arena, root) {
+            self.items
+                .push(PaintOrderItem::Producer(PaintProducer::FirstLineBackground));
         }
         if !text_fragments_are_producers(arena, root) {
             self.append_box_phase(PaintPhase::Foreground);

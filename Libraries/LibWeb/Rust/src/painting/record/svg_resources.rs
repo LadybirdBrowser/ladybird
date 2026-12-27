@@ -311,6 +311,7 @@ impl<O: Observer> PaintRecorder<'_, O> {
                 image_rendering: crate::css::css_enums::image_rendering::AUTO,
                 is_root_element,
                 visible_device_rect: None,
+                style_on_line: None,
             };
             paint_background_slice(self, paintable, inputs, slice);
         };

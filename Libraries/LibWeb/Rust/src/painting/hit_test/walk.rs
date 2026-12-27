@@ -69,6 +69,7 @@ fn hit_tested_parts(producer: PaintProducer) -> SmallVec<[HitTestedPart; 2]> {
         PaintProducer::ForegroundHitTest => smallvec::smallvec![Phase(PaintPhase::Foreground)],
         PaintProducer::BoxPhase(_)
         | PaintProducer::ForegroundCommands
+        | PaintProducer::FirstLineBackground
         | PaintProducer::InlinePiece(_)
         | PaintProducer::TextFragment(_)
         | PaintProducer::ScopePreamble => SmallVec::new(),

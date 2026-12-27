@@ -4,7 +4,9 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+use crate::css::computed_value_views::ComputedValuesView;
 use crate::painting::display_list::recorder::ImageBlend;
+use crate::painting::first_line::{LineStyles, first_line_background_box};
 use crate::painting::paint_read::{GeometryRead, PaintRead};
 use crate::painting::record::trace::{Observer, Operation};
 
@@ -115,11 +117,10 @@ pub(super) fn background_contour<Arena: PaintRead>(
 
 /// The part of a border-box background covered by opaque borders, in device pixels.
 pub(super) fn opaque_border_insets(
-    source: &impl PaintRead,
-    paintable: NodeSlotId,
+    style: Option<ComputedValuesView<'_>>,
     converter: DevicePixelConverter,
 ) -> (i32, i32, i32, i32) {
-    let Some(style) = source.node_style_if_live(paintable) else {
+    let Some(style) = style else {
         return (0, 0, 0, 0);
     };
     if [
@@ -153,23 +154,50 @@ pub(crate) fn paint_background<O: Observer>(recorder: &mut PaintRecorder<'_, O>,
     paint_resolved_background(recorder, paintable, &inputs);
 }
 
+/// Paints the background of the `::first-line` that the first formatted line of `block` is in.
+pub(crate) fn paint_first_line_background<O: Observer>(recorder: &mut PaintRecorder<'_, O>, block: NodeSlotId) {
+    let source = recorder.source;
+    let space = recorder.space_inside(block);
+    let Some((rect, style)) = first_line_background_box(source, block, space) else {
+        return;
+    };
+    if style.visibility() != crate::css::css_enums::visibility::VISIBLE || style.effects().opacity == 0.0 {
+        return;
+    }
+    paint_background_within(
+        recorder,
+        block,
+        style,
+        BackgroundPart::FirstLine,
+        BackgroundBox::square(rect),
+        // NB: A ::first-line has no borders or padding.
+        Some((FfiPixelBox::default(), FfiPixelBox::default())),
+        None,
+    );
+}
+
 pub(super) fn paint_background_within<O: Observer>(
     recorder: &mut PaintRecorder<'_, O>,
     paintable: NodeSlotId,
+    style: ComputedValuesView<'_>,
     part: BackgroundPart,
     area: BackgroundBox,
     edges: Option<(FfiPixelBox, FfiPixelBox)>,
     slice: Option<BackgroundBox>,
 ) {
-    let layout_arena = recorder.source;
-    let Some(style) = layout_arena.node_style_if_live(paintable) else {
-        return;
+    // FIXME: Position the layers of a ::first-line with a fixed background-attachment against the viewport, where the
+    //        background of the box has no such layer.
+    // FIXME: Load the images that only a ::first-line names. The box keeps those of its own background under the same
+    //        layers, so without an owner such images are left out instead of painting as those.
+    let layer_image_facts_owner = match part {
+        BackgroundPart::FirstLine => NodeSlotId::INVALID,
+        _ => paintable,
     };
     let resolved = resolve_background_layers(
         recorder,
         paintable,
         style,
-        paintable,
+        layer_image_facts_owner,
         libgfx_rust::Color(style.background_color()),
         style.background().background_color_clip,
         area.rect,
@@ -183,6 +211,7 @@ pub(super) fn paint_background_within<O: Observer>(
         image_rendering: style.image_rendering(),
         is_root_element: false,
         visible_device_rect: None,
+        style_on_line: Some(style),
     };
     paint_background_slice(recorder, paintable, inputs, slice);
 }
@@ -309,14 +338,14 @@ fn paint_background_layers<O: Observer>(
     let background_rect = resolved.background_rect;
     let color_box = resolved.color_box;
     let layers = &resolved.layers;
-    let background_color_animation_effect = recorder
-        .source
-        .node_has_compositor_animation_frame(
+    let is_first_line = matches!(inputs.part, BackgroundPart::FirstLine);
+    let background_color_animation_effect = (!is_first_line
+        && recorder.source.node_has_compositor_animation_frame(
             paintable,
             crate::layout::node_data::CompositorAnimationFrameKind::BackgroundColor,
-        )
-        .then_some(recorder.recorder.accumulated_visual_context().effect)
-        .filter(|frame| !frame.is_none());
+        ))
+    .then_some(recorder.recorder.accumulated_visual_context().effect)
+    .filter(|frame| !frame.is_none());
 
     let border_box = BackgroundBox {
         rect: background_rect,
@@ -429,8 +458,13 @@ fn paint_background_layers<O: Observer>(
         let clips_to_mask_clip = layer.svg_mask.is_none();
         let unshrunken_clip_rect = converter.rounded_device_rect(css_clip_rect);
         let mut clip_rect = unshrunken_clip_rect;
-        if !is_root_element && layer.mask_composite.is_none() && layer.clip == css_enums::background_box::BORDER_BOX {
-            let (top, right, bottom, left) = opaque_border_insets(source, paintable, converter);
+        if !is_root_element
+            && !is_first_line
+            && layer.mask_composite.is_none()
+            && layer.clip == css_enums::background_box::BORDER_BOX
+        {
+            let style = inputs.style_on_line.or_else(|| source.node_style_if_live(paintable));
+            let (top, right, bottom, left) = opaque_border_insets(style, converter);
             clip_rect = clip_rect.shrunken(top, right, bottom, left);
         }
 
@@ -540,7 +574,7 @@ fn paint_background_layers<O: Observer>(
                                 paintable,
                                 layer,
                                 layer.background_positioning_area,
-                                inputs.image_rendering,
+                                inputs,
                                 css_clip_rect,
                                 clip_rect,
                                 ImageBlend::NORMAL,
@@ -588,7 +622,7 @@ fn paint_background_layers<O: Observer>(
                     paintable,
                     layer,
                     layer.background_positioning_area,
-                    inputs.image_rendering,
+                    inputs,
                     css_clip_rect,
                     clip_rect,
                     blend,
@@ -755,7 +789,7 @@ fn paint_attached_image_layer<O: Observer>(
                 paintable,
                 layer,
                 background_positioning_area,
-                inputs.image_rendering,
+                inputs,
                 css_clip_rect,
                 clip_rect,
                 blend,
@@ -793,7 +827,7 @@ fn paint_attached_image_layer<O: Observer>(
             paintable,
             layer,
             background_positioning_area,
-            inputs.image_rendering,
+            inputs,
             area,
             device_area,
             blend,
@@ -809,7 +843,7 @@ fn paint_image_layer<O: Observer>(
     paintable: NodeSlotId,
     layer: &ResolvedBackgroundLayer<'_>,
     mut background_positioning_area: CssPixelRect,
-    image_rendering: u8,
+    inputs: &BackgroundPaintInputs<'_>,
     css_clip_rect: CssPixelRect,
     clip_rect: IntRect,
     blend: ImageBlend,
@@ -911,9 +945,9 @@ fn paint_image_layer<O: Observer>(
     let image_y = image_rect.y;
 
     let gradient = gradient_paint_value(&image).map(|gradient_value| {
-        let style = recorder
-            .source
-            .node_style_if_live(paintable)
+        let style = inputs
+            .style_on_line
+            .or_else(|| recorder.source.node_style_if_live(paintable))
             .expect("a painted layer's layout node is live");
         (style, gradient_value)
     });
@@ -1066,7 +1100,7 @@ fn paint_image_layer<O: Observer>(
                 return;
             }
             let scaling_mode = to_gfx_scaling_mode(
-                image_rendering,
+                inputs.image_rendering,
                 (dest_rect.width, dest_rect.height),
                 (dest_rect.width, dest_rect.height),
             );
@@ -1181,7 +1215,7 @@ fn paint_image_layer<O: Observer>(
             if tile_count == 1.0 {
                 let source_rect = source_rect_for_visible_image_part(visible_rect, tile_device_rect, natural_size);
                 let scaling_mode = to_gfx_scaling_mode(
-                    image_rendering,
+                    inputs.image_rendering,
                     (
                         source_rect.width.round_ties_even() as i32,
                         source_rect.height.round_ties_even() as i32,
@@ -1207,7 +1241,7 @@ fn paint_image_layer<O: Observer>(
                 );
             } else if tile_count > 1.0 {
                 let scaling_mode = to_gfx_scaling_mode(
-                    image_rendering,
+                    inputs.image_rendering,
                     natural_size,
                     (tile_device_rect.width, tile_device_rect.height),
                 );
@@ -1306,7 +1340,7 @@ fn paint_image_layer<O: Observer>(
             tile_size,
             tile_step,
             to_gfx_scaling_mode(
-                image_rendering,
+                inputs.image_rendering,
                 (tile_size.width, tile_size.height),
                 (tile_size.width, tile_size.height),
             ),
@@ -1345,7 +1379,7 @@ fn paint_image_layer<O: Observer>(
                 &facts.content,
                 dest_rect,
                 None,
-                image_rendering,
+                inputs.image_rendering,
                 blend,
                 tile_role,
             );
@@ -1474,13 +1508,10 @@ fn append_text_clip_paths<O: Observer>(
             fragment_absolute_device_rect,
             scale,
         );
-        let stroke_width = recorder
-            .source
-            .node_style_if_live(fragment.style_source)
-            .unwrap()
-            .inherited_text()
-            .webkit_text_stroke_width
-            * scale;
+        let style = LineStyles::of_fragment(recorder.source, owner, fragment)
+            .style(fragment.style_source)
+            .unwrap();
+        let stroke_width = style.inherited_text().webkit_text_stroke_width * scale;
         for width in [0.0, stroke_width as f32]
             .into_iter()
             .take(if stroke_width > 0.0 { 2 } else { 1 })
@@ -1488,12 +1519,7 @@ fn append_text_clip_paths<O: Observer>(
             recorder.recorder.draw_glyph_run(
                 emission.baseline_start,
                 crate::painting::display_list::recorder::GlyphRunForRecording {
-                    font_smoothing: recorder
-                        .source
-                        .node_style_if_live(fragment.style_source)
-                        .unwrap()
-                        .inherited_text()
-                        .font_smoothing,
+                    font_smoothing: style.inherited_text().font_smoothing,
                     font_id: crate::painting::display_list::commands::FontResourceId(font_id),
                     horizontal_scale: run.horizontal_scale,
                     glyphs: run

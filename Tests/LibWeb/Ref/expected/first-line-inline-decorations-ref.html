@@ -1,0 +1,13 @@
+<!DOCTYPE html>
+<style>
+body { margin: 8px; font: 20px/1.5 SerenitySans; }
+p { color: transparent; }
+span { padding: 0 8px; border: 1px solid blue; background: transparent; }
+.shown span { border-right: 0; padding-right: 0; background: green; }
+.shown span + br + span { border-right: 1px solid blue; padding-right: 8px; border-left: 0; padding-left: 0; background: transparent; }
+.hidden span { visibility: hidden; border-right: 0; padding-right: 0; }
+.hidden span + br + span { visibility: visible; border-right: 1px solid blue; padding-right: 8px; border-left: 0; padding-left: 0; background: red; }
+.hidden span { outline: 3px solid lime; }
+</style>
+<p class="shown"><span>one</span><br><span>two</span></p>
+<p class="hidden"><span>one</span><br><span>two</span></p>

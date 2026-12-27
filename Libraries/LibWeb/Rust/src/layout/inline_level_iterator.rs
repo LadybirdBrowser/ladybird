@@ -1698,7 +1698,10 @@ impl PreparedInlineContent {
         }
         let mut entered_box_model_nodes = Vec::with_capacity(self.box_events.len() / 2);
         for node in self.box_events.iter().filter_map(InlineBoxEvent::entered_box) {
-            if context.run.fragments.is_some() && context.run.fragmentainer.is_none() {
+            if context.run.fragments.is_some()
+                && context.run.fragmentainer.is_none()
+                && !context.reads_first_line_styles()
+            {
                 context.place_inline_box(node);
             }
             entered_box_model_nodes.push(node);
@@ -1728,11 +1731,13 @@ impl PreparedInlineContent {
                 prepared: self,
             };
         }
-        let atomic_fork_candidates = if atomic_sizing != AtomicInlineSizing::Contributions {
-            context.atomic_inline_fork_candidates(&self.items)
-        } else {
-            Vec::new()
-        };
+        // NB: The items of the lines after a first line with styles of its own had their atomic inlines laid out already.
+        let atomic_fork_candidates =
+            if atomic_sizing != AtomicInlineSizing::Contributions && !context.reads_first_line_styles() {
+                context.atomic_inline_fork_candidates(&self.items)
+            } else {
+                Vec::new()
+            };
         let (entered_box_model_nodes, empty_inline_boxes, items) = RunItemResolver {
             context,
             prepared: &self,
@@ -3694,14 +3699,17 @@ impl<'context> RunItemResolver<'_, 'context> {
         if self.atomic_sizing == AtomicInlineSizing::Contributions {
             self.size_item_by_outer_inline_contributions(&mut item);
         } else {
-            let (content_baselines, box_cells) = self.context.dimension_box_on_line_with_ahead(
-                item_index,
-                node,
-                &self.atomic_fork_candidates,
-                &mut self.next_atomic_fork_candidate,
-                &mut self.atomic_laid_out_ahead,
-                &mut self.handed_over_atomic_to_runs_laid_out_ahead,
-            );
+            let laid_out = self.context.atomic_inline_laid_out_for_other_lines(node);
+            let (content_baselines, box_cells) = laid_out.unwrap_or_else(|| {
+                self.context.dimension_box_on_line_with_ahead(
+                    item_index,
+                    node,
+                    &self.atomic_fork_candidates,
+                    &mut self.next_atomic_fork_candidate,
+                    &mut self.atomic_laid_out_ahead,
+                    &mut self.handed_over_atomic_to_runs_laid_out_ahead,
+                )
+            });
             item.inline_size = box_cells.content_inline_size;
             item.padding_start = box_cells.padding_left;
             item.padding_end = box_cells.padding_right;
@@ -3781,7 +3789,8 @@ fn place_entered_inline_box(
     sides: used_values::RootInputCells,
     insets: abspos_engine::InFlowBoxInsets,
 ) {
-    if context.run.fragments.is_some() && context.run.fragmentainer.is_none() {
+    // NB: The items of the lines after a first line with styles of its own placed the box already.
+    if context.run.fragments.is_some() && context.run.fragmentainer.is_none() && !context.reads_first_line_styles() {
         formatting_context::place_child(
             context.run,
             node,
@@ -3954,6 +3963,26 @@ impl InlineLevelIterator {
 
     pub(crate) fn entered_inline_boxes(&self) -> &[Node] {
         &self.entered_box_model_nodes
+    }
+
+    /// How the layout of each atomic inline among the items left it.
+    pub(super) fn laid_out_atomic_inlines(&self) -> HashMap<Node, (DerivedBaselines, used_values::RootInputCells)> {
+        fn collect(items: &[Item], laid_out: &mut HashMap<Node, (DerivedBaselines, used_values::RootInputCells)>) {
+            for item in items {
+                if let Some(metrics) = item.atomic()
+                    && let Some(cells) = metrics.box_cells
+                {
+                    laid_out.insert(item.node, (metrics.content_baselines, cells));
+                } else if let Some(column) = item.ruby_column() {
+                    for child in column.items() {
+                        collect(std::slice::from_ref(child), laid_out);
+                    }
+                }
+            }
+        }
+        let mut laid_out = HashMap::default();
+        collect(self.items(), &mut laid_out);
+        laid_out
     }
 
     pub(crate) fn has_empty_inline_boxes(&self) -> bool {

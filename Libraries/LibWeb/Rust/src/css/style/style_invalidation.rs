@@ -1654,7 +1654,17 @@ fn pseudo_element_record_damage_of_views(
     originating: StyleRecordView<'_>,
     counter_styles_changed: bool,
 ) -> u32 {
-    use super::publication::pseudo_kind::{AFTER, BEFORE, MARKER};
+    use super::publication::pseudo_kind::{AFTER, BEFORE, FIRST_LINE, MARKER};
+    // NB: A ::first-line has no box. The layout tree compares the styles of the lines after each style update, and lays
+    //     out those whose style changed again.
+    if pseudo_kind == FIRST_LINE {
+        return StyleInvalidation {
+            level: INVALIDATION_REPAINT,
+            any_computed_value_changed: true,
+            ..StyleInvalidation::default()
+        }
+        .pack();
+    }
     let old_values = record_move.old.map(|record| record.computed_values());
     let new_values = record_move.new.map(|record| record.computed_values());
     let originating_values = originating.computed_values();

@@ -125,6 +125,8 @@ pub(crate) struct BackgroundPaintInputs<'a> {
     pub image_rendering: u8,
     pub is_root_element: bool,
     pub visible_device_rect: Option<libgfx_rust::IntRect>,
+    /// The style whose colors the gradients take, where that isn't the one the box holds.
+    pub style_on_line: Option<ComputedValuesView<'a>>,
 }
 
 fn mask_composite_to_compositing_and_blending_operator(compositing_operator: u8) -> CompositingAndBlendingOperator {
@@ -1066,7 +1068,10 @@ pub(crate) fn has_background_to_paint(
                 crate::layout::node_data::CompositorAnimationFrameKind::BackgroundColor,
             )
             || style_queries::background_layers_have_image(style)
-    })
+    }) || arena
+        .first_line_styles()
+        .get(&paintable)
+        .is_some_and(|style| libgfx_rust::Color(style.style().background_color()).alpha() != 0)
 }
 
 /// The root element paints its background over the whole canvas itself, unless it's hidden, transformed, or sticky — in
@@ -1161,5 +1166,6 @@ pub(crate) fn resolve_background_for_paint<'a, O: Observer>(
         image_rendering: source.image_rendering,
         is_root_element: source.is_root_element,
         visible_device_rect: None,
+        style_on_line: None,
     })
 }

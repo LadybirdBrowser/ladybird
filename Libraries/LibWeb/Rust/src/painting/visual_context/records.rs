@@ -114,6 +114,7 @@ pub(crate) enum BackgroundPart {
     Box,
     Fragment(usize),
     InlinePiece(u32),
+    FirstLine,
     Cell(u32),
 }
 

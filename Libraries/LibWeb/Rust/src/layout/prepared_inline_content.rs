@@ -687,7 +687,7 @@ impl PreparedInlineContent {
     ) -> Arc<Self> {
         let Some(memos) = pass
             .prepared_inline_content_memos()
-            .filter(|_| !pass.lays_out_with_position_option())
+            .filter(|_| !pass.lays_out_with_position_option() && !pass.reads_first_line_styles())
         else {
             return Arc::new(Self::prepare(pass, block_container, inline_basis));
         };

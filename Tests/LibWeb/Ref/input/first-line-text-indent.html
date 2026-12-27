@@ -1,0 +1,13 @@
+<!DOCTYPE html>
+<link rel="match" href="../expected/first-line-text-indent-ref.html">
+<style>
+body { margin: 8px; font: 20px/1.5 SerenitySans; }
+p { width: 200px; }
+.indent { text-indent: 40px; }
+.hanging { text-indent: 40px hanging; }
+.each-line { text-indent: 40px each-line; }
+p::first-line { color: green; }
+</style>
+<p class="indent">one two<br>three four five six seven eight</p>
+<p class="hanging">one two<br>three four five six seven eight</p>
+<p class="each-line">one two<br>three four five six seven eight</p>

@@ -488,6 +488,18 @@ impl RetainedState {
         self.published_pseudo_record(node, pseudo_kind::FIRST_LETTER).is_some()
     }
 
+    /// Whether the element holding `style_record` matches rules for `::first-line`.
+    pub(crate) fn style_record_matches_first_line_rules(&self, style_record: u64) -> bool {
+        self.host_record(style_record)
+            .is_some_and(|record| record.matches_first_line_rules())
+    }
+
+    /// Whether `style_record` is a sample of the animations of what holds it.
+    pub(crate) fn style_record_shows_animations(&self, style_record: u64) -> bool {
+        self.style_record_view(style_record)
+            .is_some_and(|view| view.animated_overlay.is_some())
+    }
+
     /// Whether publishing sampled custom properties requires another style computation.
     /// The sample has already resolved the target's custom declarations that read animated values,
     /// which `moved` holds with the animated ones.

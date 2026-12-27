@@ -1629,7 +1629,10 @@ pub(crate) struct LayoutNodeArena {
     /// The style record and custom property environment of the element containing the letter, as each
     /// `::first-letter` box's style was last derived from them.
     first_letter_parent_styles: CowMap<NodeSlotId, (u64, u64)>,
-    first_letter_styles_derived: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    /// Raised once the arena derives styles for the first letters or the first lines of elements, which the host has it
+    /// refresh after each style update from then on.
+    pub(super) line_and_letter_styles_derived: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    pub(super) first_line: super::first_line::FirstLineStyles,
     pub(crate) inline_boxes_lifted_out_of: CowMap<NodeSlotId, NodeSlotId>,
     /// Attribution of pending updates for partial relayout. Invariant: every update recorded
     /// since the last layout pass is either attributed to a boundary in the root set above, or
@@ -1843,7 +1846,8 @@ impl LayoutNodeArena {
             position_options_in_use: (Default::default()),
             last_successful_position_options: (Default::default()),
             first_letter_parent_styles: Default::default(),
-            first_letter_styles_derived: std::sync::Arc::default(),
+            line_and_letter_styles_derived: std::sync::Arc::default(),
+            first_line: Default::default(),
             inline_boxes_lifted_out_of: Default::default(),
             pending_updates_escape_partial_relayout: false,
             text_nodes_enrolled_for_content_sync: Default::default(),
@@ -2293,6 +2297,7 @@ impl LayoutNodeArena {
             if let Some(shown) = self.derived_styles_shown_before_host_installs.remove(&slot) {
                 arena_pinned_style_records.push(shown.record);
             }
+            arena_pinned_style_records.extend(self.forget_first_line_style(slot));
             self.free_unlinked_slot(slot);
         }
         self.stop_storing_rows_of_free_chunks(&rows);
@@ -3257,6 +3262,7 @@ impl LayoutNodeArena {
         if ends_or_starts_propagating_text_decorations {
             self.push_propagated_text_decoration_damage(id);
         }
+        self.note_first_line_rules(id);
         previous != style_record
     }
 
@@ -3483,6 +3489,10 @@ impl LayoutNodeArena {
         if self.node_style_record_is_derived(slot) {
             return Some("a box whose record the arena derived".into());
         }
+        // What a first line shows there derives from the style of the row, which only an update of the host's refreshes.
+        if self.first_line_styles().contains_key(&slot) {
+            return Some("a box on a first line with a style of its own".into());
+        }
         let parent = self.data(slot).parent.get();
         (!parent.is_invalid() && self.data(parent).kind.get() == NodeKind::TableWrapper).then(|| "a table box".into())
     }
@@ -3573,6 +3583,9 @@ impl LayoutNodeArena {
             && (kind == SampleKind::Transition || self.node_style_record_pinned_by_host(row) == 0)
             && self.node_style_node(row).is_some()
             && (parent.is_invalid() || self.data(parent).kind.get() != NodeKind::TableWrapper)
+            // NB: What the content of a first line shows there derives from the style of the row, which only an update
+            //     of the host's refreshes.
+            && !self.first_line_styles().contains_key(&row)
     }
 
     /// The anonymous boxes below the box `row` that inherit what they show from it, as the host reinherits them (see
@@ -3780,6 +3793,7 @@ impl LayoutNodeArena {
         self.enroll_text_children_for_content_sync(row);
         self.enroll_node_for_replaced_content_facts_sync_if_eligible(row);
         self.enroll_node_for_svg_paint_resources_sync(row);
+        self.note_first_line_rules(row);
         if self.style_move_keeps_layout_inputs(row, previous_payloads, Some(style.payloads)) {
             return;
         }
@@ -3883,8 +3897,8 @@ impl LayoutNodeArena {
         fork.style_engine = ArenaStyleEngine(engine);
         fork.svg_paint_resources.detach_enrolled_flag_for_fork();
         fork.first_paint_text_rows.detach_any_noted_flag_for_fork();
-        fork.first_letter_styles_derived = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(
-            self.first_letter_styles_derived
+        fork.line_and_letter_styles_derived = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(
+            self.line_and_letter_styles_derived
                 .load(std::sync::atomic::Ordering::Relaxed),
         ));
         fork
@@ -3895,8 +3909,8 @@ impl LayoutNodeArena {
         self.svg_paint_resources.share_enrolled_flag(flag);
     }
 
-    pub(crate) fn share_first_letter_styles_derived(&mut self, flag: std::sync::Arc<std::sync::atomic::AtomicBool>) {
-        self.first_letter_styles_derived = flag;
+    pub(crate) fn share_line_and_letter_styles_derived(&mut self, flag: std::sync::Arc<std::sync::atomic::AtomicBool>) {
+        self.line_and_letter_styles_derived = flag;
     }
 
     /// Shares with the host the flag raised while any text row waits for paint timing to look at it.
@@ -4829,7 +4843,7 @@ impl LayoutNodeArena {
             return;
         };
         self.first_letter_parent_styles.insert(slot, parent_style);
-        self.first_letter_styles_derived
+        self.line_and_letter_styles_derived
             .store(true, std::sync::atomic::Ordering::Relaxed);
     }
 
@@ -5662,6 +5676,7 @@ impl LayoutNodeArena {
         self.enroll_text_children_for_content_sync(slot);
         self.enroll_node_for_replaced_content_facts_sync_if_eligible(slot);
         self.enroll_node_for_svg_paint_resources_sync(slot);
+        self.note_first_line_rules(slot);
         if previously_pinned {
             self.with_style_engine(|engine| engine.unpin_layout_style_record(previous_style_record));
         }
@@ -5800,6 +5815,7 @@ impl LayoutNodeArena {
             layer_images: self.layer_image_paint_facts.clone(),
             svg_paint_resources: self.svg_paint_resources.publish(),
             image_maps: self.image_map_areas().snapshot(),
+            first_line_styles: self.first_line_styles().clone(),
         }
     }
 
@@ -7060,6 +7076,14 @@ impl LayoutNodeArena {
                 host_calls.shell_style_damaged(wrapper, damage);
             }
         }
+    }
+
+    /// The text node that `wrapper` was made for, if it is the wrapper of the text of a text node.
+    pub(super) fn text_node_in_wrapper(&self, wrapper: NodeSlotId) -> Option<StyleNodeID> {
+        self.text_wrappers
+            .get(&wrapper)
+            .map(|&(text, _)| text)
+            .filter(|text| text.element_index().is_none())
     }
 
     /// The record of the `display: contents` element that the text in `wrapper` inherits from, and how the style of

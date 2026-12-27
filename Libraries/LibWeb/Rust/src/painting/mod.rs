@@ -17,6 +17,7 @@ pub(crate) mod display_list_resources;
 pub(crate) mod drawn_image;
 pub(crate) mod dump;
 pub mod ffi;
+pub(crate) mod first_line;
 pub mod fragment_ownership;
 pub mod hit_test;
 pub mod host;

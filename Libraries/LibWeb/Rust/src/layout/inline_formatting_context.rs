@@ -1227,6 +1227,9 @@ impl CandidateLineCorners {
 struct FirstAndLastContentLineCorners {
     first: Option<CandidateLineCorners>,
     last: Option<CandidateLineCorners>,
+    /// The sides of the inline box on those lines, where they aren't the ones it has elsewhere.
+    first_sides: Option<used_values::RootInputCells>,
+    last_sides: Option<used_values::RootInputCells>,
 }
 
 pub(crate) fn compute(
@@ -1445,21 +1448,6 @@ pub(crate) fn compute(
         let sides = context.sides_of_entered_inline_box(node);
         let discovery_index = inline_tree_order.get(&node).copied().unwrap_or(node_index);
         let reversed = context.facts(node).inline_axis_is_reverse();
-        let (
-            border_padding_low,
-            border_padding_high,
-            border_padding_block_low,
-            border_padding_block_high,
-            margin_low,
-            margin_high,
-        ) = (
-            sides.border_box_left(false),
-            sides.border_box_right(false),
-            sides.border_box_top(false),
-            sides.border_box_bottom(false),
-            sides.margin_left,
-            sides.margin_right,
-        );
 
         let node_is_inline_containing_block = collect_inline_containing_block_rects
             && context
@@ -1485,6 +1473,27 @@ pub(crate) fn compute(
             let first_piece_on_line = previous_line != Some(line.line_index);
             let last_piece_on_line = lines.peek().is_none_or(|next| next.line_index != line.line_index);
             previous_line = Some(line.line_index);
+            let _reads = context.read_styles_of_line(line.line_index);
+            // NB: Sides in font-relative lengths are others on a first line that rules for ::first-line apply to.
+            let sides = match context.reads_first_line_styles.get() {
+                true => context.entered_inline_box(node).unwrap_or(sides),
+                false => sides,
+            };
+            let (
+                border_padding_low,
+                border_padding_high,
+                border_padding_block_low,
+                border_padding_block_high,
+                margin_low,
+                margin_high,
+            ) = (
+                sides.border_box_left(false),
+                sides.border_box_right(false),
+                sides.border_box_top(false),
+                sides.border_box_bottom(false),
+                sides.margin_left,
+                sides.margin_right,
+            );
             let inline_box_anchor = || {
                 let line_data = context.line_data();
                 let line_box = &line_data.line_boxes[line.line_index];
@@ -1607,12 +1616,14 @@ pub(crate) fn compute(
                 let first_line = *first_corner_line.get_or_insert(line.line_index);
                 if line.line_index == first_line {
                     corners.first.get_or_insert(source).unite(source);
+                    corners.first_sides = Some(sides);
                 }
                 if last_corner_line == Some(line.line_index) {
                     corners.last.as_mut().unwrap().unite(source);
                 } else {
                     last_corner_line = Some(line.line_index);
                     corners.last = Some(source);
+                    corners.last_sides = Some(sides);
                 }
             }
             if let Some(parent_index) = parent_index {
@@ -1723,28 +1734,26 @@ fn padding_box_rect_spanning_first_and_last_content_lines(
     let first = corners.first?;
     let last = corners.last?;
 
-    let (border_inline_low, border_inline_high, border_block_low, border_block_high) = (
-        sides.border_left,
-        sides.border_right,
-        sides.border_top,
-        sides.border_bottom,
-    );
+    let first_sides = corners.first_sides.as_ref().unwrap_or(sides);
+    let last_sides = corners.last_sides.as_ref().unwrap_or(sides);
     let direction_matches = inline_axis_is_reverse == container_inline_axis_is_reverse;
-    let (contracted_inline_low, contracted_inline_high) = if direction_matches {
-        (border_inline_low, border_inline_high)
-    } else {
-        Default::default()
+    let contracted = |border: CssPixels| {
+        if direction_matches {
+            border
+        } else {
+            CssPixels::default()
+        }
     };
 
-    let block_start = first.block_start + border_block_low;
-    let block_size = (last.block_end - border_block_high - block_start).max(CssPixels::default());
+    let block_start = first.block_start + first_sides.border_top;
+    let block_size = (last.block_end - last_sides.border_bottom - block_start).max(CssPixels::default());
     let (inline_low, inline_size) = if !container_inline_axis_is_reverse {
-        let start = first.inline_start + contracted_inline_low;
-        let end = last.inline_end - contracted_inline_high;
+        let start = first.inline_start + contracted(first_sides.border_left);
+        let end = last.inline_end - contracted(last_sides.border_right);
         (start, (end - start).max(CssPixels::default()))
     } else {
-        let start = first.inline_end - contracted_inline_high;
-        let end = last.inline_start + contracted_inline_low;
+        let start = first.inline_end - contracted(first_sides.border_right);
+        let end = last.inline_start + contracted(last_sides.border_left);
         let size = (start - end).max(CssPixels::default());
         (start - size, size)
     };
@@ -1837,6 +1846,28 @@ impl FragmentainerLineLimit {
     }
 }
 
+/// Where breaking items into lines stops before the items run out.
+enum LineLimit {
+    Fragmentainer(FragmentainerLineLimit),
+    /// Once the first formatted line ended.
+    FirstFormattedLine,
+}
+
+impl LineLimit {
+    fn is_reached(&mut self, context: &InlineFormattingContext<'_>) -> bool {
+        match self {
+            Self::Fragmentainer(limit) => limit.is_reached(context),
+            Self::FirstFormattedLine => {
+                let data = context.line_data();
+                let finished_line_count = data.line_boxes.len().saturating_sub(1);
+                data.line_boxes[..finished_line_count]
+                    .iter()
+                    .any(line_box::LineBoxData::counts_toward_widows_and_orphans)
+            }
+        }
+    }
+}
+
 enum PreparedLines {
     KeepAtWidths(std::ops::Range<CssPixels>),
     Reused(
@@ -1886,6 +1917,35 @@ pub(crate) struct InlineFormattingContext<'context> {
     text_box_trim_sides: TextBoxTrimSides,
     /// The formatted line laid out last, and how far text-box-trim moves its block-end edge up if it's the last one.
     text_box_trim_end_of_latest_formatted_line: Cell<Option<(usize, CssPixels)>>,
+    /// What this context keeps to lay out its first formatted line with the styles its content has there, where the
+    /// line has such styles. See [`super::first_line`].
+    first_line: Option<Box<FirstFormattedLine>>,
+    /// Whether the style reads see the styles that the first formatted line has.
+    reads_first_line_styles: Cell<bool>,
+}
+
+/// What an inline formatting context keeps of a first formatted line that has styles of its own.
+struct FirstFormattedLine {
+    /// The inline boxes this context entered, resolved with the styles they have on the line.
+    entered_inline_boxes: EnteredInlineBoxes,
+    /// How the layout of each atomic inline left it, which the items of the line and of the lines after it share.
+    laid_out_atomic_inlines: HashMap<Node, (formatting_context::DerivedBaselines, used_values::RootInputCells)>,
+    /// The index of the line, once it is laid out.
+    line_index: Cell<Option<usize>>,
+    /// The item after the line that the empty inline boxes before it were put on the line for.
+    item_after_empty_inline_boxes: Cell<Option<usize>>,
+}
+
+/// Has the style reads of an inline formatting context see the styles its content has on one line until it is dropped.
+struct LineStyleReads<'a> {
+    reads_first_line_styles: &'a Cell<bool>,
+    previous: bool,
+}
+
+impl Drop for LineStyleReads<'_> {
+    fn drop(&mut self) {
+        self.reads_first_line_styles.set(self.previous);
+    }
 }
 
 /// Whether text-box-trim trims the block-start side of the first formatted line of an inline formatting context, and
@@ -2011,7 +2071,66 @@ impl<'context> InlineFormattingContext<'context> {
             floats_laid_out_ahead_of_lines: RefCell::new(HashMap::default()),
             text_box_trim_sides,
             text_box_trim_end_of_latest_formatted_line: Cell::new(None),
+            first_line: None,
+            reads_first_line_styles: Cell::new(false),
         }
+    }
+
+    /// Whether rules for `::first-line` apply to the first formatted line of the containing block.
+    fn has_first_line_styles(&self) -> bool {
+        self.pass
+            .arena()
+            .first_line_styles()
+            .get(&self.containing_block)
+            .is_some_and(|style| style.pseudo_element().is_some())
+    }
+
+    pub(crate) fn reads_first_line_styles(&self) -> bool {
+        self.reads_first_line_styles.get()
+    }
+
+    /// Has the style reads see the styles on the first formatted line, if `is_first_line`, or on the other lines.
+    fn read_line_styles(&self, is_first_line: bool) -> LineStyleReads<'_> {
+        LineStyleReads {
+            previous: self.reads_first_line_styles.replace(is_first_line),
+            reads_first_line_styles: &self.reads_first_line_styles,
+        }
+    }
+
+    /// Has the style reads see the styles that the content of the line at `line_index` has.
+    fn read_styles_of_line(&self, line_index: usize) -> LineStyleReads<'_> {
+        let first_line = self.first_line.as_ref().and_then(|line| line.line_index.get());
+        self.read_line_styles(first_line == Some(line_index))
+    }
+
+    fn read_styles_of_last_line(&self) -> LineStyleReads<'_> {
+        self.read_styles_of_line(self.line_data().line_boxes.len().wrapping_sub(1))
+    }
+
+    /// The pass, with the style reads this context makes now.
+    fn pass_reading_line_styles(&self) -> LayoutPass<'context> {
+        if self.reads_first_line_styles.get() {
+            return self.pass.reading_first_line_styles();
+        }
+        self.pass
+    }
+
+    fn entered_inline_boxes(&self) -> &EnteredInlineBoxes {
+        match &self.first_line {
+            Some(first_line) if self.reads_first_line_styles.get() => &first_line.entered_inline_boxes,
+            _ => &self.entered_inline_boxes,
+        }
+    }
+
+    /// How the layout of `node`, an atomic inline, left it, where the items of the other lines had it laid out already.
+    pub(super) fn atomic_inline_laid_out_for_other_lines(
+        &self,
+        node: Node,
+    ) -> Option<(formatting_context::DerivedBaselines, used_values::RootInputCells)> {
+        if !self.reads_first_line_styles.get() {
+            return None;
+        }
+        self.first_line.as_ref()?.laid_out_atomic_inlines.get(&node).copied()
     }
 
     pub(crate) fn text_box_trim_sides(&self) -> TextBoxTrimSides {
@@ -2219,8 +2338,17 @@ impl<'context> InlineFormattingContext<'context> {
         }
     }
 
+    #[cold]
+    #[inline(never)]
+    fn first_line_style(&self, node: Node) -> StyleValues<'context> {
+        StyleValues::for_node(&self.pass.reading_first_line_styles(), node)
+    }
+
     #[inline]
     pub(crate) fn style(&self, node: Node) -> StyleValues<'context> {
+        if self.reads_first_line_styles.get() {
+            return self.first_line_style(node);
+        }
         StyleValues::for_node(&self.pass, node)
     }
 
@@ -2263,14 +2391,14 @@ impl<'context> InlineFormattingContext<'context> {
         sides: used_values::RootInputCells,
         insets: abspos_engine::InFlowBoxInsets,
     ) {
-        let EnteredInlineBoxes::Resolved(boxes) = &self.entered_inline_boxes else {
+        let EnteredInlineBoxes::Resolved(boxes) = self.entered_inline_boxes() else {
             unreachable!("all the inline boxes share the same metrics");
         };
         boxes.borrow_mut().insert(node, EnteredInlineBox { sides, insets });
     }
 
     pub(super) fn inline_text_metrics(&self) -> Option<&[prepared_inline_content::InlineTextMetrics]> {
-        let EnteredInlineBoxes::Plain { prepared, .. } = &self.entered_inline_boxes else {
+        let EnteredInlineBoxes::Plain { prepared, .. } = self.entered_inline_boxes() else {
             return None;
         };
         prepared.inline_text_metrics()
@@ -2357,26 +2485,30 @@ impl<'context> InlineFormattingContext<'context> {
         prepared: std::sync::Arc<prepared_inline_content::PreparedInlineContent>,
     ) {
         debug_assert!(prepared.can_resolve_text_directly);
-        self.entered_inline_boxes = EnteredInlineBoxes::Plain {
+        let boxes = EnteredInlineBoxes::Plain {
             prepared,
             nodes: Default::default(),
         };
+        match &mut self.first_line {
+            Some(first_line) if self.reads_first_line_styles.get() => first_line.entered_inline_boxes = boxes,
+            _ => self.entered_inline_boxes = boxes,
+        }
     }
 
     fn entered_inline_box(&self, node: Node) -> Option<used_values::RootInputCells> {
-        self.entered_inline_boxes.get(node).map(|entered| entered.sides)
+        self.entered_inline_boxes().get(node).map(|entered| entered.sides)
     }
 
     /// The sizes and box sides of `node`, an inline box this context entered.
     #[track_caller]
     pub(crate) fn sides_of_entered_inline_box(&self, node: Node) -> used_values::RootInputCells {
-        self.entered_inline_boxes.metrics(node).sides
+        self.entered_inline_boxes().metrics(node).sides
     }
 
     /// What placing `node`, an inline box this context entered, takes.
     #[track_caller]
     fn placed_entered_inline_box(&self, node: Node) -> formatting_context::PlacedChild {
-        let entered = self.entered_inline_boxes.metrics(node);
+        let entered = self.entered_inline_boxes().metrics(node);
         formatting_context::PlacedChild::new(fragment_tree::FragmentGeometry {
             cells: entered.sides,
             line_data: None,
@@ -2388,7 +2520,7 @@ impl<'context> InlineFormattingContext<'context> {
     /// containing block, summed.
     fn relative_insets_of_inline_ancestors(&self, first_ancestor: Node) -> InlineAncestorChainRelativeOffset {
         let used_insets_of_entered_inline_box = |ancestor| {
-            if let Some(entered) = self.entered_inline_boxes.get(ancestor) {
+            if let Some(entered) = self.entered_inline_boxes().get(ancestor) {
                 return entered.insets.used_insets.unwrap_or_default();
             }
             // NB: A floated inline node can hold inline content this context lays out among its lines, while its
@@ -2824,8 +2956,15 @@ impl<'context> InlineFormattingContext<'context> {
 
     fn apply_text_overflow(&self, reused_line_count: usize) {
         if self.text_overflow_applies() {
-            for line in &mut self.line_data_mut().line_boxes[reused_line_count..] {
+            for (index, line) in self
+                .line_data_mut()
+                .line_boxes
+                .iter_mut()
+                .enumerate()
+                .skip(reused_line_count)
+            {
                 if line.inline_length_before_block_ellipsis.is_none() {
+                    let _reads = self.read_styles_of_line(index);
                     apply_text_overflow_to_line(line, self);
                 }
             }
@@ -2938,6 +3077,9 @@ impl<'context> InlineFormattingContext<'context> {
             inline_basis,
         );
         let text_indentation = TextIndentation::of(self.style(self.containing_block), inline_basis);
+        if self.has_first_line_styles() {
+            return self.measure_with_first_line_styles(prepared, text_indentation);
+        }
         if let Some(sizes) = self.measure_prepared_text(&prepared, text_indentation) {
             if cfg!(debug_assertions) || run_repeatability::verification_is_enabled() {
                 assert_eq!(sizes, self.measure_resolved_items(prepared, text_indentation));
@@ -3048,6 +3190,38 @@ impl<'context> InlineFormattingContext<'context> {
         prepared: std::sync::Arc<prepared_inline_content::PreparedInlineContent>,
         text_indentation: TextIndentation,
     ) -> sizing_context::ContentInlineSizes {
+        let (min_content_lines, max_content_lines) = self.lines_of_resolved_items(prepared, text_indentation);
+        self.finish_content_sizes(min_content_lines, max_content_lines)
+    }
+
+    /// Measures the first line from the content as it is styled there, and the lines after it as it otherwise is.
+    fn measure_with_first_line_styles(
+        &mut self,
+        prepared: std::sync::Arc<prepared_inline_content::PreparedInlineContent>,
+        text_indentation: TextIndentation,
+    ) -> sizing_context::ContentInlineSizes {
+        let (mut min_content_lines, mut max_content_lines) = self.lines_of_resolved_items(prepared, text_indentation);
+        self.first_line = Some(Box::new(FirstFormattedLine {
+            entered_inline_boxes: EnteredInlineBoxes::Resolved(RefCell::default()),
+            laid_out_atomic_inlines: HashMap::default(),
+            line_index: Cell::new(None),
+            item_after_empty_inline_boxes: Cell::new(None),
+        }));
+        self.reads_first_line_styles.set(true);
+        let prepared = self.prepare_inline_content();
+        let (first_min_content_lines, first_max_content_lines) =
+            self.lines_of_resolved_items(prepared, text_indentation);
+        self.reads_first_line_styles.set(false);
+        min_content_lines.take_first_line_of(first_min_content_lines);
+        max_content_lines.take_first_line_of(first_max_content_lines);
+        self.finish_content_sizes(min_content_lines, max_content_lines)
+    }
+
+    fn lines_of_resolved_items(
+        &mut self,
+        prepared: std::sync::Arc<prepared_inline_content::PreparedInlineContent>,
+        text_indentation: TextIndentation,
+    ) -> (LinesWithoutLineBoxes<true>, LinesWithoutLineBoxes<false>) {
         let iterator = prepared.resolve_items_for_run(self, inline_level_iterator::AtomicInlineSizing::Contributions);
         let items = iterator.items();
         let prepared = iterator.prepared_content();
@@ -3067,7 +3241,7 @@ impl<'context> InlineFormattingContext<'context> {
         }
         max_content_lines.append_pending_start_edges();
         min_content_lines.append_pending_start_edges();
-        self.finish_content_sizes(min_content_lines.lines, max_content_lines.lines)
+        (min_content_lines.lines, max_content_lines.lines)
     }
 
     fn finish_content_sizes(
@@ -3201,7 +3375,7 @@ impl<'context> InlineFormattingContext<'context> {
         style: StyleValues<'_>,
         item_index: usize,
         can_break_before: bool,
-        mut line_limit: Option<&mut FragmentainerLineLimit>,
+        mut line_limit: Option<&mut LineLimit>,
         state_at_clamp_point: &mut Option<LineBuildingState<'builder, 'context>>,
     ) -> bool {
         let prepared = iterator.prepared_content();
@@ -3327,7 +3501,7 @@ impl<'context> InlineFormattingContext<'context> {
         style: StyleValues<'_>,
         item_index: usize,
         can_break_before: bool,
-        mut line_limit: Option<&mut FragmentainerLineLimit>,
+        mut line_limit: Option<&mut LineLimit>,
         state_at_clamp_point: &mut Option<LineBuildingState<'builder, 'context>>,
     ) -> bool {
         let prepared = iterator.prepared_content();
@@ -3560,7 +3734,16 @@ impl<'context> InlineFormattingContext<'context> {
             line_builder.set_balancing_reductions(reductions.clone());
             let mut group_items = iterator.duplicate(group_start..group_end + 1, look_ahead_end);
             let item_count = group_items.items().len();
-            self.break_items_into_lines(&mut group_items, &mut line_builder, item_count, None, None, None, None);
+            self.break_items_into_lines(
+                &mut group_items,
+                &mut line_builder,
+                item_count,
+                None,
+                None,
+                None,
+                None,
+                None,
+            );
             group_start = group_end + 1;
         }
         self.line_data_mut().line_boxes.clear();
@@ -3639,7 +3822,16 @@ impl<'context> InlineFormattingContext<'context> {
         line_builder.set_balancing_reductions(reductions);
         let mut group_items = iterator.duplicate(group, look_ahead_end);
         let item_count = group_items.items().len();
-        self.break_items_into_lines(&mut group_items, &mut line_builder, item_count, None, None, None, None);
+        self.break_items_into_lines(
+            &mut group_items,
+            &mut line_builder,
+            item_count,
+            None,
+            None,
+            None,
+            None,
+            None,
+        );
         let mut data = self.line_data_mut();
         let lines = &mut data.line_boxes;
         let mut end = lines.len();
@@ -3742,6 +3934,7 @@ impl<'context> InlineFormattingContext<'context> {
                 None,
                 item_state.clone(),
                 true,
+                None,
             );
             trial.update_last_line(false);
             let refit = trial.float_refit();
@@ -3771,9 +3964,10 @@ impl<'context> InlineFormattingContext<'context> {
         line_builder: &mut line_builder::LineBuilder<'builder, 'context>,
         item_count: usize,
         pending_resume_offset: Option<usize>,
-        line_limit: Option<FragmentainerLineLimit>,
+        line_limit: Option<LineLimit>,
         consumed_item_nodes: Option<Vec<(usize, Node)>>,
         blocks: Option<&mut block_formatting_context::FragmentationState>,
+        state_at_clamp_point: Option<LineBuildingState<'builder, 'context>>,
     ) -> BrokenLines<'builder, 'context> {
         self.break_items_into_lines_with_float_fitting(
             iterator,
@@ -3788,6 +3982,7 @@ impl<'context> InlineFormattingContext<'context> {
                 ..Default::default()
             },
             false,
+            state_at_clamp_point,
         )
     }
 
@@ -3970,15 +4165,15 @@ impl<'context> InlineFormattingContext<'context> {
         line_builder: &mut line_builder::LineBuilder<'builder, 'context>,
         item_count: usize,
         mut pending_resume_offset: Option<usize>,
-        mut line_limit: Option<FragmentainerLineLimit>,
+        mut line_limit: Option<LineLimit>,
         mut consumed_item_nodes: Option<Vec<(usize, Node)>>,
         mut blocks: Option<&mut block_formatting_context::FragmentationState>,
         mut item_state: InlineItemRunState,
         float_fit_trial: bool,
+        mut state_at_clamp_point: Option<LineBuildingState<'builder, 'context>>,
     ) -> BrokenLines<'builder, 'context> {
         let shares_items = iterator.shares_items();
         let mut absolute_boxes = Vec::new();
-        let mut state_at_clamp_point = None;
         let mut items_after_clamp_point = Vec::new();
         let mut stopped_at_line_limit = false;
         let mut needs_float_fitting = !float_fit_trial;
@@ -4043,8 +4238,15 @@ impl<'context> InlineFormattingContext<'context> {
                     line_builder.inline_position_of_next_content() + start_edges_before_transfer
                 });
             }
+            let first_line_has_empty_boxes_before_item = self
+                .first_line
+                .as_ref()
+                .is_some_and(|line| line.item_after_empty_inline_boxes.get() == Some(item_index));
             if iterator.has_empty_inline_boxes() {
-                for empty_box in iterator.empty_inline_boxes_before_last_item() {
+                for empty_box in iterator
+                    .empty_inline_boxes_before_last_item()
+                    .take_while(|_| !first_line_has_empty_boxes_before_item)
+                {
                     line_builder
                         .add_strut_of_empty_inline_box(empty_box.node, pending_leading_edges + empty_box.leading_edges);
                 }
@@ -4259,7 +4461,9 @@ impl<'context> InlineFormattingContext<'context> {
                 }
                 inline_level_iterator::ItemType::Element => {
                     line_builder.prepare_to_append_inline_content();
-                    if shares_items || float_fit_trial {
+                    // NB: The items of a first line with styles of its own take the metrics that other items have, which
+                    //     another fragmentainer may have laid the box out for.
+                    if shares_items || float_fit_trial || self.reads_first_line_styles() {
                         let cells = if self.laid_out_atomic_inline(item.node) {
                             self.placed_atomic_inline(item.node).geometry.cells
                         } else {
@@ -4316,6 +4520,13 @@ impl<'context> InlineFormattingContext<'context> {
                     }
                     needs_float_fitting = true;
                     if self.stops_at_line_clamp_point(line_builder, &mut state_at_clamp_point) {
+                        break;
+                    }
+                    // NB: The box is after the first formatted line, so it's laid out once, with the lines after that.
+                    if matches!(line_limit, Some(LineLimit::FirstFormattedLine))
+                        && line_limit.as_mut().is_some_and(|limit| limit.is_reached(self))
+                    {
+                        stopped_at_line_limit = true;
                         break;
                     }
                     let relative_insets = self.relative_insets_of_inline_ancestors(self.pass.parent(item.node));
@@ -4682,7 +4893,11 @@ impl<'context> InlineFormattingContext<'context> {
             .insert(item.node, insets.used_insets.unwrap_or_default());
     }
 
-    pub(crate) fn generate_line_boxes(&mut self, mut iterator: inline_level_iterator::InlineLevelIterator) {
+    pub(crate) fn generate_line_boxes(
+        &mut self,
+        mut iterator: inline_level_iterator::InlineLevelIterator,
+        first_line_items: Option<inline_level_iterator::InlineLevelIterator>,
+    ) {
         self.fragmented_inlines_in_pre_order = iterator.fragmented_inlines_in_pre_order(self);
         self.text_box_trim_end_of_latest_formatted_line.set(None);
         let mut blocks = self
@@ -4731,7 +4946,12 @@ impl<'context> InlineFormattingContext<'context> {
                     .iter()
                     .all(|item| item.type_ != inline_level_iterator::ItemType::BlockLevelBox),
         );
-        let balances_lines = self.balances_lines(&iterator, fragmentation.as_ref());
+        // NB: The first formatted line of a box resumed in this fragmentainer is in an earlier one.
+        let first_line_items = first_line_items.filter(|_| {
+            blocks.is_none() && resume.is_none_or(|resume| resume == fragmentation::LinePosition::default())
+        });
+        // FIXME: Balance the lines of blocks with a ::first-line too.
+        let balances_lines = first_line_items.is_none() && self.balances_lines(&iterator, fragmentation.as_ref());
         // NB: A reused first line box keeps the outside marker it was laid out with, and a reused line keeps how
         //     text-box-trim trimmed it.
         let (reused_lines, reused_item_count) = if self.parent.has_line_clamp()
@@ -4739,6 +4959,7 @@ impl<'context> InlineFormattingContext<'context> {
             || self.text_box_trim_sides.end
             || resume.is_some()
             || balances_lines
+            || first_line_items.is_some()
             || self.parent.pending_outside_marker_line().is_some()
             || self.facts(self.containing_block).is_list_item_box()
         {
@@ -4847,12 +5068,14 @@ impl<'context> InlineFormattingContext<'context> {
             .filter(|_| !self.parent.has_line_clamp())
             .and_then(|fragmentation| fragmentation.block_size)
             .filter(|_| self.fragments_lines.get())
-            .map(|block_size| FragmentainerLineLimit {
-                block_size,
-                widows: self.style(self.containing_block).widows().max(1) as usize,
-                checked_line_count: 0,
-                lines_past_end: 0,
-                minimum_line_block_size: None,
+            .map(|block_size| {
+                LineLimit::Fragmentainer(FragmentainerLineLimit {
+                    block_size,
+                    widows: self.style(self.containing_block).widows().max(1) as usize,
+                    checked_line_count: 0,
+                    lines_past_end: 0,
+                    minimum_line_block_size: None,
+                })
             });
         for (index, item) in resumed_floats {
             self.lay_out_float_on_line(
@@ -4876,22 +5099,61 @@ impl<'context> InlineFormattingContext<'context> {
         // Only a split can leave some of the boxes for another fragment.
         let consumed_item_nodes =
             (place_inline_boxes && (self.fragments_lines.get() || blocks.is_some())).then(Vec::new);
+        let first_line = first_line_items.map(|mut first_line_items| {
+            self.lay_out_first_formatted_line(&mut first_line_items, iterator.items(), consumed_item_nodes.is_some())
+        });
         let BrokenLines {
             mut absolute_boxes,
             state_at_clamp_point,
             items_after_clamp_point,
             stopped_at_line_limit,
             consumed_item_nodes,
-        } = self.break_items_into_lines(
-            &mut iterator,
-            &mut line_builder,
-            item_count,
-            pending_resume_offset,
-            line_limit,
-            consumed_item_nodes,
-            blocks.as_deref_mut(),
-        );
+        } = match first_line {
+            Some((first_line_builder, broken_lines, None)) => {
+                iterator.skip_items(item_count);
+                line_builder = first_line_builder;
+                broken_lines
+            }
+            Some((_, first_broken_lines, Some(resume))) => {
+                iterator.skip_items(resume.item_index);
+                self.current_line_start.set(resume);
+                let follows_forced_break = self
+                    .line_data()
+                    .line_boxes
+                    .last()
+                    .is_some_and(|line| line.has_forced_break);
+                line_builder = line_builder::LineBuilder::new_after_first_line(self, follows_forced_break);
+                let mut broken_lines = self.break_items_into_lines(
+                    &mut iterator,
+                    &mut line_builder,
+                    item_count,
+                    Some(resume.offset_in_node),
+                    line_limit,
+                    consumed_item_nodes,
+                    None,
+                    first_broken_lines.state_at_clamp_point,
+                );
+                broken_lines
+                    .absolute_boxes
+                    .splice(0..0, first_broken_lines.absolute_boxes);
+                if let Some(nodes) = &mut broken_lines.consumed_item_nodes {
+                    nodes.splice(0..0, first_broken_lines.consumed_item_nodes.into_iter().flatten());
+                }
+                broken_lines
+            }
+            None => self.break_items_into_lines(
+                &mut iterator,
+                &mut line_builder,
+                item_count,
+                pending_resume_offset,
+                line_limit,
+                consumed_item_nodes,
+                blocks.as_deref_mut(),
+                None,
+            ),
+        };
 
+        let reads_before_clamp_point = self.read_styles_of_last_line();
         if let Some(state_at_clamp_point) = state_at_clamp_point {
             line_builder.update_last_line(false);
             for line in &mut self.line_data_mut().line_boxes[state_at_clamp_point.current_line_index..] {
@@ -4952,6 +5214,8 @@ impl<'context> InlineFormattingContext<'context> {
                 );
             }
         }
+        drop(reads_before_clamp_point);
+        let last_line_reads = self.read_styles_of_last_line();
         if self.parent.line_clamp_reached() {
             let remaining_items = iterator.items().iter().map(|item| (item.type_, item.node));
             for (item_type, node) in items_after_clamp_point.into_iter().chain(remaining_items) {
@@ -4983,6 +5247,7 @@ impl<'context> InlineFormattingContext<'context> {
         if !self.parent.has_line_clamp() {
             line_builder.update_last_line(false);
         }
+        drop(last_line_reads);
         let containing_style = self.style(self.containing_block);
         if line_builder::may_justify_lines(containing_style) {
             let line_count = self.line_data().line_boxes.len();
@@ -5360,10 +5625,117 @@ impl<'context> InlineFormattingContext<'context> {
     pub(super) fn prepare_inline_content(&self) -> std::sync::Arc<prepared_inline_content::PreparedInlineContent> {
         let inline_basis = self.input.containing_block_constraints.inline_basis();
         prepared_inline_content::PreparedInlineContent::for_block_container(
-            self.pass,
+            self.pass_reading_line_styles(),
             self.containing_block,
             inline_basis,
         )
+    }
+
+    /// The items of the content as its first formatted line lays them out, where rules for `::first-line` apply to it.
+    /// `items` are those of the other lines.
+    fn first_line_items(
+        &mut self,
+        items: &inline_level_iterator::InlineLevelIterator,
+    ) -> Option<inline_level_iterator::InlineLevelIterator> {
+        use inline_level_iterator::ItemType;
+        if !self.has_first_line_styles() {
+            return None;
+        }
+        // NB: Content that starts with a block-level box has its first formatted line in there. The edges of inline boxes
+        //     that hold nothing form a line where nothing else does.
+        let has_inline_edges = || items.items().iter().any(|item| item.type_ == ItemType::InlineEdge);
+        let starts_with_block = items
+            .items()
+            .iter()
+            .find(|item| match item.type_ {
+                ItemType::FloatingElement | ItemType::AbsolutelyPositionedElement | ItemType::InlineEdge => false,
+                _ => !item.is_collapsible_whitespace,
+            })
+            .map_or_else(|| !has_inline_edges(), |item| item.type_ == ItemType::BlockLevelBox);
+        if starts_with_block {
+            return None;
+        }
+        self.first_line = Some(Box::new(FirstFormattedLine {
+            entered_inline_boxes: EnteredInlineBoxes::Resolved(RefCell::default()),
+            laid_out_atomic_inlines: items.laid_out_atomic_inlines(),
+            line_index: Cell::new(None),
+            item_after_empty_inline_boxes: Cell::new(None),
+        }));
+        self.reads_first_line_styles.set(true);
+        let first_line_items = self
+            .prepare_inline_content()
+            .resolve_items_for_run(self, inline_level_iterator::AtomicInlineSizing::Layout);
+        self.reads_first_line_styles.set(false);
+        Some(first_line_items)
+    }
+
+    /// Lays out the first formatted line, and any lines before it that hold nothing, from `iterator`, the items as that
+    /// line has them. Answers where the lines after it start among `items`, the items as those have them, if any do.
+    fn lay_out_first_formatted_line<'builder>(
+        &'builder self,
+        iterator: &mut inline_level_iterator::InlineLevelIterator,
+        items: &[inline_level_iterator::Item],
+        keeps_consumed_item_nodes: bool,
+    ) -> (
+        line_builder::LineBuilder<'builder, 'context>,
+        BrokenLines<'builder, 'context>,
+        Option<fragmentation::LinePosition>,
+    ) {
+        let _reads = self.read_line_styles(true);
+        let first_line = self.first_line.as_ref().expect("a first line with styles is laid out");
+        let item_count = iterator.items().len();
+        let keys: Vec<_> = iterator
+            .items()
+            .iter()
+            .map(|item| (item.type_, item.node, item.offset_in_node))
+            .collect();
+        self.current_line_start.set(fragmentation::LinePosition::default());
+        // NB: The builder of the other lines began a line already, with the indentation this one adds.
+        self.line_data_mut().line_boxes.clear();
+        let mut line_builder = line_builder::LineBuilder::new(self);
+        let mut broken_lines = self.break_items_into_lines(
+            iterator,
+            &mut line_builder,
+            item_count,
+            None,
+            Some(LineLimit::FirstFormattedLine),
+            keeps_consumed_item_nodes.then(Vec::new),
+            None,
+            None,
+        );
+        let mut data = self.line_data_mut();
+        let line_index = data
+            .line_boxes
+            .iter()
+            .position(line_box::LineBoxData::counts_toward_widows_and_orphans)
+            .unwrap_or(data.line_boxes.len().saturating_sub(1));
+        first_line.line_index.set(Some(line_index));
+        let next_line_start = data.line_boxes.get(line_index + 1).map(|line| line.start);
+        data.line_boxes.truncate(line_index + 1);
+        drop(data);
+        // NB: Whatever is on the line stays in a fragmentainer as long as the line does.
+        for (index, _) in self.positioned_floats.borrow_mut().iter_mut() {
+            *index = 0;
+        }
+        for (index, _) in self.deferred_float_items.borrow_mut().iter_mut() {
+            *index = 0;
+        }
+        if let Some(nodes) = &mut broken_lines.consumed_item_nodes {
+            nodes.retain(|(index, _)| {
+                next_line_start.is_none_or(|start| *index < start.item_index || start.offset_in_node > 0)
+            });
+            for (index, _) in nodes {
+                *index = 0;
+            }
+        }
+        let resume = next_line_start.map(|start| {
+            let resume = position_among_items(&keys, start, items);
+            if start.item_index < item_count - iterator.items().len() {
+                first_line.item_after_empty_inline_boxes.set(Some(resume.item_index));
+            }
+            resume
+        });
+        (line_builder, broken_lines, resume)
     }
 
     /// One text node with ordinary spaces can go straight from its prepared
@@ -5376,7 +5748,8 @@ impl<'context> InlineFormattingContext<'context> {
         let AvailableSize::Definite(available) = self.input.available_space.inline_size else {
             return false;
         };
-        if !prepared.tab_stops.is_empty()
+        if self.has_first_line_styles()
+            || !prepared.tab_stops.is_empty()
             || !prepared.autospace_gaps.is_empty()
             || prepared.bidi.is_some()
             || prepared.has_soft_hyphen
@@ -5585,7 +5958,8 @@ impl<'context> InlineFormattingContext<'context> {
         let Some(minimum) = prepared.minimum_width_for_prepared_lines() else {
             return false;
         };
-        if self.parent.has_line_clamp()
+        if self.has_first_line_styles()
+            || self.parent.has_line_clamp()
             || (self.run.fragmentainer.is_some() && self.parent.allows_unforced_breaks())
             || self.text_box_trim_sides.start
             || self.text_box_trim_sides.end
@@ -5741,7 +6115,8 @@ impl<'context> InlineFormattingContext<'context> {
                 .children(self.containing_block)
                 .all(|child| self.facts(child).is_text_node())
             && iterator.contains_only_unbreakable_text(self);
-        self.generate_line_boxes(iterator);
+        let first_line_items = self.first_line_items(&iterator);
+        self.generate_line_boxes(iterator, first_line_items);
         if uses_token_ink_metrics && let [line] = self.line_data.get_mut().line_boxes.as_mut_slice() {
             math_formatting_context::size_token_line_to_ink(line);
         }
@@ -6201,6 +6576,44 @@ impl<'context> InlineFormattingContext<'context> {
     }
 }
 
+/// Where `position`, a place among the items that `keys` names by type, node and offset in the node, is among `items`,
+/// which are the items of the same content resolved with other styles. Text can be divided into other items by its font.
+fn position_among_items(
+    keys: &[(inline_level_iterator::ItemType, Node, usize)],
+    position: fragmentation::LinePosition,
+    items: &[inline_level_iterator::Item],
+) -> fragmentation::LinePosition {
+    let Some(&(type_, node, item_offset)) = keys.get(position.item_index) else {
+        return fragmentation::LinePosition {
+            item_index: items.len(),
+            offset_in_node: 0,
+        };
+    };
+    let offset = position.offset_in_node.max(item_offset);
+    let is_same = |item: &inline_level_iterator::Item| item.type_ == type_ && item.node == node;
+    let item_index = if type_ == inline_level_iterator::ItemType::Text {
+        items
+            .iter()
+            .position(|item| is_same(item) && offset < item.offset_in_node + item.length_in_node)
+    } else {
+        // NB: The two edges of an inline box are items of the same node, and so are the breaks of preserved newlines.
+        let earlier = keys[..position.item_index]
+            .iter()
+            .filter(|key| (key.0, key.1) == (type_, node))
+            .count();
+        items
+            .iter()
+            .enumerate()
+            .filter(|(_, item)| is_same(item))
+            .nth(earlier)
+            .map(|(index, _)| index)
+    };
+    fragmentation::LinePosition {
+        item_index: item_index.unwrap_or(position.item_index.min(items.len())),
+        offset_in_node: offset,
+    }
+}
+
 /// The state of an inline formatting context and its parent that breaking items into lines changes beyond the lines.
 struct StateBeforeFindingLineBreaks {
     parent: block_formatting_context::StateBeforeFindingLineBreaks,
@@ -6345,6 +6758,8 @@ struct LinesWithoutLineBoxes<const MIN_CONTENT: bool> {
     text_indentation: TextIndentation,
     greatest_inline_size: CssPixels,
     first_line: Option<FirstLineMaxContent>,
+    first_line_inline_size: CssPixels,
+    greatest_inline_size_after_first_line: CssPixels,
     inline_size: CssPixels,
     has_fragments: bool,
     has_unattached_inline_box_edges: bool,
@@ -6437,9 +6852,14 @@ impl<const MIN_CONTENT: bool> LinesWithoutLineBoxes<MIN_CONTENT> {
 
     fn note_line(&mut self, inline_size: CssPixels) {
         let floats_beside_line = std::mem::take(&mut self.floats_beside_line);
-        self.greatest_inline_size = self
-            .greatest_inline_size
-            .max(inline_size + floats_beside_line.largest_inline_size_beside_one_line());
+        let inline_size_with_floats = inline_size + floats_beside_line.largest_inline_size_beside_one_line();
+        self.greatest_inline_size = self.greatest_inline_size.max(inline_size_with_floats);
+        if self.first_line.is_none() {
+            self.first_line_inline_size = inline_size_with_floats.max(CssPixels::default());
+        } else {
+            self.greatest_inline_size_after_first_line =
+                self.greatest_inline_size_after_first_line.max(inline_size_with_floats);
+        }
         self.first_line
             .get_or_insert(floats_beside_line.beside_first_line(inline_size.max(CssPixels::default())));
         self.inline_size = CssPixels::default();
@@ -6466,6 +6886,19 @@ impl<const MIN_CONTENT: bool> LinesWithoutLineBoxes<MIN_CONTENT> {
 
     fn note_float_on_line_of_its_own(&mut self, margin_box_inline_size: CssPixels) {
         self.greatest_inline_size = self.greatest_inline_size.max(margin_box_inline_size);
+        self.greatest_inline_size_after_first_line =
+            self.greatest_inline_size_after_first_line.max(margin_box_inline_size);
+    }
+
+    /// Replaces the first line with that of `other`, which measured the same content with other styles.
+    fn take_first_line_of(&mut self, mut other: Self) {
+        self.finish();
+        other.finish();
+        self.first_line = other.first_line;
+        self.first_line_inline_size = other.first_line_inline_size;
+        self.greatest_inline_size = self
+            .greatest_inline_size_after_first_line
+            .max(other.first_line_inline_size);
     }
 
     fn force_break(&mut self) {

@@ -1,0 +1,13 @@
+<!DOCTYPE html>
+<link rel="match" href="../expected/first-line-display-contents-ref.html">
+<style>
+body { margin: 8px; font: 20px/1.5 SerenitySans; }
+p { color: red; }
+p::first-line { font-size: 30px; }
+.contents { display: contents; color: green; }
+.before::before { content: "before "; }
+</style>
+<p><span class="contents">text</span><br>two</p>
+<p><span class="contents"><b>child</b></span><br>two</p>
+<p><span class="contents before"></span><br>two</p>
+<div><template shadowrootmode="open"><style>p { color: red; } p::first-line { font-size: 30px; } slot { color: green; }</style><p><slot></slot><br>two</p></template><b>slotted</b></div>

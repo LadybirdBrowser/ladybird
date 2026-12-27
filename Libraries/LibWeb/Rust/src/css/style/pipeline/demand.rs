@@ -529,7 +529,7 @@ impl Live {
         node: StyleNodeID,
         target: PseudoElementTarget,
         read: PseudoElementRead,
-        inheritance_parent: Option<StyleNodeID>,
+        inheritance_parent: Option<InheritanceParent<'_>>,
         starting_style: bool,
     ) -> DemandedPseudoElement {
         // https://drafts.csswg.org/css-pseudo-4/#highlight-cascade
@@ -539,10 +539,18 @@ impl Live {
         // read too.
         let styles_ancestor_highlights = super::super::publication::pseudo_kind::is_highlight(target.kind);
         let mut cells = RecordCells::default();
-        if styles_ancestor_highlights {
+        if styles_ancestor_highlights || matches!(inheritance_parent, Some(InheritanceParent::Record(_))) {
             cells.reserve(state.projection.element_slot_count());
         }
         let records = Records::new(state, &cells, Some(self.demand_records()));
+        let inheritance_parent = match inheritance_parent {
+            Some(InheritanceParent::Element(parent)) => Some(parent),
+            Some(InheritanceParent::Record(record)) => {
+                records.insert(node, record.clone(), None);
+                None
+            }
+            None => None,
+        };
         // A starting style inherits its element's after-change style, as an element's does.
         let records = match starting_style {
             true => records.inheriting_after_change_styles(),
@@ -603,6 +611,48 @@ impl Live {
         }
         demanded
     }
+}
+
+/// What the style that content has on a first formatted line was computed from, held to tell whether it moved since.
+pub(crate) struct FirstLineStyleInputs {
+    own: Arc<Record>,
+    parent: Arc<Record>,
+    element: Option<FirstLineElementInputs>,
+}
+
+struct FirstLineElementInputs {
+    node: StyleNodeID,
+    /// The record that the `::first-line` of the element has where it inherits from the element.
+    first_line: Option<Arc<Record>>,
+    rules_generation: u64,
+    matches: super::records::MatchList,
+    declarations: crate::css::style::element_declarations::HeldElementDeclarations,
+}
+
+impl PartialEq for FirstLineStyleInputs {
+    fn eq(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.own, &other.own) && Arc::ptr_eq(&self.parent, &other.parent) && self.element == other.element
+    }
+}
+
+impl PartialEq for FirstLineElementInputs {
+    fn eq(&self, other: &Self) -> bool {
+        self.node == other.node
+            && self.first_line.as_ref().map(Arc::as_ptr) == other.first_line.as_ref().map(Arc::as_ptr)
+            && self.rules_generation == other.rules_generation
+            // NB: Entries keep what they stand for until the rules move.
+            && self.matches == other.matches
+            && self.declarations == other.declarations
+    }
+}
+
+/// What a pseudo-element inherits from where that is not its originating element as it is styled.
+#[derive(Clone, Copy)]
+enum InheritanceParent<'a> {
+    Element(StyleNodeID),
+    /// The record its originating element has on a first formatted line.
+    /// https://drafts.csswg.org/css-pseudo-4/#first-line-inheritance
+    Record(&'a Arc<Record>),
 }
 
 impl StyleEngine {
@@ -1226,7 +1276,7 @@ impl StyleEngine {
         node: StyleNodeID,
         target: PseudoElementTarget,
         read: PseudoElementRead,
-        inheritance_parent: Option<StyleNodeID>,
+        inheritance_parent: Option<InheritanceParent<'_>>,
         starting_style: bool,
     ) -> DemandedPseudoElement {
         self.until_resolved(node, |engine| {
@@ -1249,38 +1299,177 @@ impl StyleEngine {
         node: StyleNodeID,
         text: StyleNodeID,
     ) -> Option<u64> {
-        use super::super::publication::pseudo_kind;
         let parent = self.retained.first_letter_inheritance_parent(node, text)?;
+        self.pseudo_element_record_inheriting_from(node, parent, super::super::publication::pseudo_kind::FIRST_LETTER)
+    }
+
+    /// What the style on a first formatted line of content that holds `own` elsewhere is computed from, where it inherits
+    /// from `parent` and `node` is the element that rules style it for, if any. None where the engine can't tell.
+    pub(crate) fn first_line_style_inputs(
+        &self,
+        node: Option<StyleNodeID>,
+        own: u64,
+        parent: u64,
+    ) -> Option<FirstLineStyleInputs> {
+        let element = match node {
+            Some(node) => {
+                let live = self.retained.live_style.as_ref()?;
+                let first_line = self
+                    .retained
+                    .computed_group_sets
+                    .pseudo_style_record(node, super::super::publication::pseudo_kind::FIRST_LINE);
+                Some(FirstLineElementInputs {
+                    node,
+                    first_line: first_line.and_then(|record| self.host_record(record.raw()).cloned()),
+                    rules_generation: live.rules_generation,
+                    matches: live.records.matches_of(node)?.clone(),
+                    declarations: self.retained.element_declarations.hold(node),
+                })
+            }
+            None => None,
+        };
+        let own = self.host_record(own)?.clone();
+        // NB: The sizes of containers and the place among siblings can move the style on the line without moving the one
+        //     elsewhere.
+        let reads_what_moves_alone = |record: &Record| {
+            let reads = &record.rare().reads;
+            reads.container_units != 0 || reads.reads_sibling_position
+        };
+        let first_line = element.as_ref().and_then(|element| element.first_line.as_deref());
+        if reads_what_moves_alone(&own) || first_line.is_some_and(reads_what_moves_alone) {
+            return None;
+        }
+        Some(FirstLineStyleInputs {
+            own,
+            parent: self.host_record(parent)?.clone(),
+            element,
+        })
+    }
+
+    /// The record of the `::first-line` of `block` for the first formatted line of `line_block`, which is `block` or a
+    /// block in it that starts with that line, or none where no rule styles it. The pseudo-element's box is nested in
+    /// `line_block`, so it inherits from that.
+    /// https://drafts.csswg.org/css-pseudo-4/#first-line-pseudo
+    pub(crate) fn first_line_record(&mut self, block: StyleNodeID, line_block: StyleNodeID) -> Option<u64> {
+        self.pseudo_element_record_inheriting_from(
+            block,
+            line_block,
+            super::super::publication::pseudo_kind::FIRST_LINE,
+        )
+    }
+
+    /// The record of the part of the inline `node` on a first formatted line, which inherits from `parent`, the record
+    /// the element it inherits from has on that line.
+    /// https://drafts.csswg.org/css-pseudo-4/#first-line-inheritance
+    pub(crate) fn first_line_record_of_inline(&mut self, node: StyleNodeID, parent: u64) -> Option<u64> {
         self.retained.live_style.as_ref()?;
-        let kind = pseudo_kind::FIRST_LETTER;
+        let parent = computed::FinalStyleRecordID::from_raw(parent)?;
+        let sets = &self.retained.computed_group_sets;
+        let parent_record = sets.installed_base_record(parent)?.clone();
+        let parent_environment = sets.style_record_custom_property_environment(parent.raw()).unwrap_or(0);
+        let derived = self.until_resolved(node, |engine| {
+            let live = engine.retained.live_style.take().expect("the engine owns the document");
+            let derived = live.derive_element(&engine.retained, node, Some(&parent_record));
+            engine.retained.live_style = Some(live);
+            match derived {
+                DerivedElement::WaitingOnFonts(fonts) => Err(super::Waits {
+                    fonts,
+                    random_bases: Vec::new(),
+                }),
+                derived => Ok(derived),
+            }
+        });
+        let Some(DerivedElement::Styled(record, _)) = derived else {
+            return None;
+        };
+        let environment = self.retained.record_environment(
+            node,
+            &record,
+            Some(&parent_record),
+            parent_environment,
+            &mut HashMap::default(),
+        );
+        let record = self.retained.record_in_environment(&record, environment);
+        let style_record = self.retained.install_record(&record, &mut HashMap::default());
+        self.retained.hold_demand_record(
+            computed::ComputedStyleTarget::new(node, super::super::publication::pseudo_kind::FIRST_LINE),
+            style_record,
+        );
+        Some(style_record.raw())
+    }
+
+    /// The record of the part on a first formatted line of the pseudo-element of `kind` of `node`, which inherits from
+    /// `parent`, the record its originating element has on that line, or none where no rule styles it.
+    pub(crate) fn first_line_record_of_pseudo_element(
+        &mut self,
+        node: StyleNodeID,
+        kind: u8,
+        parent: u64,
+    ) -> Option<u64> {
+        let parent = computed::FinalStyleRecordID::from_raw(parent)?;
+        let sets = &self.retained.computed_group_sets;
+        let parent_record = sets.installed_base_record(parent)?.clone();
+        let parent_environment = sets.style_record_custom_property_environment(parent.raw()).unwrap_or(0);
+        self.pseudo_element_record_over(
+            node,
+            kind,
+            InheritanceParent::Record(&parent_record),
+            (node, &parent_record, parent_environment),
+            super::super::publication::pseudo_kind::FIRST_LINE,
+        )
+    }
+
+    /// The record of the pseudo-element of `kind` of `node`, computed against `parent`, or none where no rule styles it.
+    fn pseudo_element_record_inheriting_from(
+        &mut self,
+        node: StyleNodeID,
+        parent: StyleNodeID,
+        kind: u8,
+    ) -> Option<u64> {
+        let sets = &self.retained.computed_group_sets;
+        let parent_record = sets.installed_base_record(sets.assigned_style_record(parent)?)?.clone();
+        let parent_environment = sets.custom_property_environment_identity(parent).unwrap_or(0);
+        self.pseudo_element_record_over(
+            node,
+            kind,
+            InheritanceParent::Element(parent),
+            (parent, &parent_record, parent_environment),
+            kind,
+        )
+    }
+
+    /// The record of the pseudo-element of `kind` of `node`, computed against `inheritance_parent`, whose element,
+    /// record and custom property environment `parent` names, held as the one demanded for `held_as`.
+    fn pseudo_element_record_over(
+        &mut self,
+        node: StyleNodeID,
+        kind: u8,
+        inheritance_parent: InheritanceParent<'_>,
+        parent: (StyleNodeID, &Arc<Record>, u64),
+        held_as: u8,
+    ) -> Option<u64> {
+        self.retained.live_style.as_ref()?;
         let DemandedPseudoElement::Styled(record) = self.demand_pseudo_element(
             node,
             PseudoElementTarget::of_kind(kind),
             PseudoElementRead::Styled,
-            Some(parent),
+            Some(inheritance_parent),
             false,
         ) else {
             return None;
         };
-        let parent_record = self.retained.computed_group_sets.assigned_style_record(parent)?;
-        let parent_record = self
-            .retained
-            .computed_group_sets
-            .installed_base_record(parent_record)?
-            .clone();
-        let parent_environment = self
-            .retained
-            .computed_group_sets
-            .custom_property_environment_identity(parent)
-            .unwrap_or(0);
-        let mut minted = HashMap::default();
-        let pseudo_environment =
-            self.retained
-                .pseudo_element_environment(parent, &record, &parent_record, parent_environment, &mut minted);
+        let (parent, parent_record, parent_environment) = parent;
+        let pseudo_environment = self.retained.pseudo_element_environment(
+            parent,
+            &record,
+            parent_record,
+            parent_environment,
+            &mut HashMap::default(),
+        );
         let record = self.retained.record_in_environment(&record, pseudo_environment);
         let style_record = self.retained.install_record(&record, &mut HashMap::default());
         self.retained
-            .hold_demand_record(computed::ComputedStyleTarget::new(node, kind), style_record);
+            .hold_demand_record(computed::ComputedStyleTarget::new(node, held_as), style_record);
         Some(style_record.raw())
     }
 }

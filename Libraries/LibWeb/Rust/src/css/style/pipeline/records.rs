@@ -863,7 +863,12 @@ impl Record {
         self.header.installed_record()
     }
 
-    /// The pseudo-elements of the element that generate a box.
+    /// Whether the element holding the record matches rules for `::first-line`.
+    pub(crate) fn matches_first_line_rules(&self) -> bool {
+        self.pseudo_element_styles().bits() & (1 << super::super::publication::pseudo_kind::FIRST_LINE) != 0
+    }
+
+    /// The pseudo-elements of the element that rules style.
     pub(in super::super) fn pseudo_element_styles(&self) -> PseudoElementStyles {
         self.rare().pseudo_element_styles
     }

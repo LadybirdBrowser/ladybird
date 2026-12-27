@@ -1,0 +1,14 @@
+<!doctype html>
+<title>CSS Pseudo Test: Query ::first-line computed style before outer block ::first-line matches</title>
+<link rel="help" href="https://drafts.csswg.org/css-pseudo-4/#first-line-pseudo">
+<link rel="match" href="../../../../expected/wpt-import/css/css-pseudo/first-line-green-ref.html">
+<style>
+  #outer::first-line { color: green }
+</style>
+<div id="outer">
+  <div id="inner"></div>
+</div>
+<script>
+  getComputedStyle(inner, "::first-line").color;
+  inner.appendChild(document.createTextNode("This text should be green."));
+</script>

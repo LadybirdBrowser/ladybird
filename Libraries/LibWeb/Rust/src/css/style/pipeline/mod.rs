@@ -54,6 +54,7 @@ mod write_once;
 use super::*;
 use bloom::{attribute_hash, class_hash, id_hash, tag_hash};
 pub(super) use cascade::DeclaredOnly;
+pub(crate) use demand::FirstLineStyleInputs;
 pub(super) use live::Live;
 pub(super) use live::SettlingComposition;
 #[cfg(test)]
@@ -71,14 +72,16 @@ pub(super) use self_check::SelfCheckSettings;
 use smallvec::SmallVec;
 
 /// The pseudo-elements a pass styles beside their element, in the order the host installs them.
-pub(super) const PSEUDO_ELEMENT_KINDS: [u8; 9] = {
+pub(super) const PSEUDO_ELEMENT_KINDS: [u8; 10] = {
     use super::publication::pseudo_kind::{
-        AFTER, BACKDROP, BEFORE, FIRST_LETTER, MARKER, SEARCH_TEXT, SEARCH_TEXT_CURRENT, SELECTION, SPELLING_ERROR,
+        AFTER, BACKDROP, BEFORE, FIRST_LETTER, FIRST_LINE, MARKER, SEARCH_TEXT, SEARCH_TEXT_CURRENT, SELECTION,
+        SPELLING_ERROR,
     };
     [
         BEFORE,
         AFTER,
         FIRST_LETTER,
+        FIRST_LINE,
         SELECTION,
         SEARCH_TEXT,
         SEARCH_TEXT_CURRENT,
