@@ -187,7 +187,7 @@ impl<'a> Utf16View<'a> {
         }
     }
 
-    /// Mirrors AK::Utf16View::is_code_unit_less_than: compares the code units in order, and a proper prefix is less.
+    /// Compares code units in order. A proper prefix sorts first.
     pub fn is_code_unit_less_than(self, other: Utf16View<'_>) -> bool {
         self.as_ak_view() < other.as_ak_view()
     }

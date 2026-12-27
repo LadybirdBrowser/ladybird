@@ -190,7 +190,6 @@ pub fn calendar_date_to_iso_date(calendar: &str, year: i32, month: u8, day: u8) 
     icu::calendar_date_to_iso_date(calendar, year, month, day).map(ISODate::from)
 }
 
-/// Unicode::iso_year_and_month_code_to_iso_date.
 pub fn iso_year_and_month_code_to_iso_date(
     calendar: &str,
     year: i32,
@@ -210,12 +209,10 @@ pub fn calendar_days_in_month(calendar: &str, arithmetic_year: i32, ordinal_mont
     icu::calendar_days_in_month(calendar, arithmetic_year, ordinal_month)
 }
 
-/// Unicode::calendar_max_days_in_month_code.
 pub fn calendar_max_days_in_month_code(calendar: &str, month_code: Utf16View<'_>) -> u8 {
     icu::calendar_max_days_in_month_code(calendar, &month_code_as_ascii(month_code))
 }
 
-/// Unicode::calendar_year_contains_month_code.
 pub fn calendar_year_contains_month_code(calendar: &str, arithmetic_year: i32, month_code: Utf16View<'_>) -> bool {
     icu::year_contains_month_code(calendar, arithmetic_year, &month_code_as_ascii(month_code))
 }
