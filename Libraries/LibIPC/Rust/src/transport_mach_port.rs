@@ -505,12 +505,7 @@ fn start_mach_io_thread() -> std::io::Result<&'static SharedIoThread> {
         &IO_THREAD,
         "IPC IO (Mach)",
         || SharedIoThread::new().map_err(|error| KernelError(error).into()),
-        |io_thread| {
-            // NB: This thread only relays messages between the kernel and the threads that own the transports. If
-            //     it ran below them, every message would wait on a lower-priority wakeup.
-            mach::set_current_thread_qos_to_user_interactive();
-            io_thread.run();
-        },
+        SharedIoThread::run,
     )
 }
 

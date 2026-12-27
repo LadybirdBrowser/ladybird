@@ -16,6 +16,7 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock};
 use std::time::Duration;
 
 use ak::error::ErrorOr;
+use ak::thread_qos::{ThreadQoS, set_current_thread_qos};
 use ak::time::MonotonicTime;
 
 use crate::Attachment;
@@ -618,6 +619,9 @@ pub(crate) fn start_shared_io_thread<IoThread: Send + Sync + 'static>(
         let created = Arc::clone(&created);
         move || {
             IS_SHARED_IO_THREAD.set(true);
+            // NB: This thread only relays messages between the kernel and the threads that own the transports. If it
+            //     ran below them, every message would wait on a lower-priority wakeup. It still works at a lower class.
+            let _ = set_current_thread_qos(ThreadQoS::UserInteractive, 0);
             run(&created);
         }
     })?;

@@ -182,15 +182,6 @@ impl From<KernelError> for std::io::Error {
     }
 }
 
-/// Runs the calling thread at the user-interactive quality of service, as `Threading::Thread::set_qos()` does.
-pub fn set_current_thread_qos_to_user_interactive() {
-    // NB: The call only changes how the calling thread is scheduled. A thread that keeps its default quality of
-    //     service still works, so a failure is not an error.
-    unsafe {
-        libc::pthread_set_qos_class_self_np(libc::qos_class_t::QOS_CLASS_USER_INTERACTIVE, 0);
-    }
-}
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PortRight {
     Send,

@@ -56,8 +56,8 @@ fn receivers_with_arrivals() -> &'static mpsc::Sender<Weak<EncodedAudioReceiver>
         std::thread::Builder::new()
             .name("Audio Sending".into())
             .spawn(move || {
-                #[cfg(target_vendor = "apple")]
-                libipc_rust::mach::set_current_thread_qos_to_user_interactive();
+                // NB: The thread still works at a lower class.
+                let _ = ak::thread_qos::set_current_thread_qos(ak::thread_qos::ThreadQoS::UserInteractive, 0);
                 for receiver in receivers {
                     if let Some(receiver) = receiver.upgrade() {
                         let mut handler = receiver.clone();
