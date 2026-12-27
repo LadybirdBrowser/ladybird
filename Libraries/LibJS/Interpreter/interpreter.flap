@@ -675,6 +675,7 @@ inline fn store_relational_result(
     ) else slow;
 }
 
+# Compares two values whose tags are both `lhs_tag`. The callers have compared int32 values already.
 inline fn equality_same_tag(
     lhs: Value,
     rhs: Value,
@@ -686,9 +687,9 @@ inline fn equality_same_tag(
     else slow: Label
 ) {
     match lhs_tag {
-        INT32_TAG | BOOLEAN_TAG => other_compare,
-        OBJECT_TAG | SYMBOL_TAG => other_compare,
         STRING_TAG => string_compare,
+        OBJECT_TAG => object_compare,
+        BOOLEAN_TAG | SYMBOL_TAG => other_compare,
         BIGINT_TAG => bigint_compare,
         _ => check_nullish,
     }
@@ -719,8 +720,17 @@ inline fn equality_same_tag(
         goto slow;
     };
 
+    let object_compare = || {
+        record_arith_feedback(feedback, ARITH_FEEDBACK_OBJECT_PAIR);
+        goto compare_identity;
+    };
+
     let other_compare = || {
-        record_identity_equality_feedback(feedback, lhs_tag);
+        record_arith_feedback(feedback, ARITH_FEEDBACK_OTHER);
+        goto compare_identity;
+    };
+
+    let compare_identity = || {
         guard lhs is not rhs else equal;
         goto not_equal;
     };
@@ -1151,14 +1161,6 @@ inline fn record_arith_feedback(slot: ArithFeedbackIndex, bits: i32) @profiling 
     let offset = feedback_offset(executable.arith_feedback, load(slot), 1);
     let cage_base = primitive_storage_cage_base();
     or8_mem([cage_base, offset], bits);
-}
-
-inline fn record_identity_equality_feedback(slot: ArithFeedbackIndex, tag: ValueTag) @profiling {
-    let mut bits: i32 = ARITH_FEEDBACK_OTHER;
-    if tag == OBJECT_TAG {
-        bits = ARITH_FEEDBACK_OBJECT_PAIR;
-    }
-    record_arith_feedback(slot, bits);
 }
 
 inline fn arith_feedback_bits(value: Value) -> i32 {
