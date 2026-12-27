@@ -41,6 +41,12 @@ addEventListener("message", async ({ data: { first, second, redirect } }) => {
         await go("redirect", () => tabs.update(id, { url: redirect }));
         await go("redirect after form", () => submit(redirect));
         await go("reload destination", () => tabs.reload(id));
+        await go(
+            "replace",
+            () => run(`history.replaceState(null, "", ${JSON.stringify(redirect)})`),
+            "onHistoryStateUpdated"
+        );
+        await go("reload through redirect", () => tabs.reload(id));
     } catch (error) {
         lines.push(error.message);
     } finally {
