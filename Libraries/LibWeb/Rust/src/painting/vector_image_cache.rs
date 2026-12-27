@@ -5,14 +5,14 @@
  */
 
 //! The records an SVG image's document was rendered as, which the document keeps for the sizes, scales and color
-//! schemes the pages that draw it asked for, until what it shows changes.
+//! schemes the pages that draw it asked for, until what it shows changes. Any thread that records a page reaches them.
 
 use crate::css::css_pixels::CssPixels;
 use crate::painting::host::FfiVectorImageRenderRequest;
 use crate::painting::vector_image_records::VectorImageRecords;
 use crate::render_state::DocumentHost;
 use libgfx_rust::FloatSize;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 /// What an SVG image is rendered for, as C++ names it.
 #[repr(C)]
@@ -96,16 +96,55 @@ impl VectorImageCache {
         );
         self.renderings.drain(..self.renderings.len() - kept);
     }
+}
 
-    pub(crate) fn clear(&mut self) {
-        self.renderings.clear();
+/// What an SVG image shows until it draws itself differently, which gives the image another one. The boxes that draw the
+/// image name it, so that a thread that records them finds the renderings without the image's document.
+///
+/// Each is equal to itself alone. What compares one holds it, so its address names no other meanwhile.
+pub(crate) struct VectorImage {
+    renderings: Mutex<VectorImageCache>,
+}
+
+impl VectorImage {
+    pub(crate) fn new() -> Arc<Self> {
+        Arc::new(Self {
+            renderings: Mutex::default(),
+        })
+    }
+
+    pub(crate) fn renderings(&self) -> MutexGuard<'_, VectorImageCache> {
+        self.renderings.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+impl PartialEq for VectorImage {
+    fn eq(&self, other: &Self) -> bool {
+        std::ptr::eq(self, other)
+    }
+}
+
+impl Eq for VectorImage {}
+
+impl std::hash::Hash for VectorImage {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        std::ptr::from_ref(self).hash(state);
+    }
+}
+
+impl std::fmt::Debug for VectorImage {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_tuple("VectorImage")
+            .field(&std::ptr::from_ref(self))
+            .finish()
     }
 }
 
 impl DocumentHost {
     /// The records this SVG image's document was rendered as for `key`, if it keeps them.
     pub(crate) fn vector_image(&self, key: &VectorImageKey) -> Option<Arc<VectorImageRecords>> {
-        self.vector_images().get(key)
+        self.shown_vector_image().renderings().get(key)
     }
 }
 
@@ -139,7 +178,7 @@ pub unsafe extern "C" fn render_state_keep_last_recording_as_vector_image(
             viewport_size,
         ))
     });
-    host.vector_images().keep(
+    host.shown_vector_image().renderings().keep(
         VectorImageKey::of(key),
         vector_image.unwrap_or_else(VectorImageRecords::empty),
     );
@@ -161,7 +200,7 @@ pub unsafe extern "C" fn render_state_keep_image_frame_as_vector_image(
 ) {
     // SAFETY: The caller keeps the frame live for the call.
     let frame = unsafe { libgfx_rust::image_frame::ImageFrameHandle::retain(image_frame) };
-    host.vector_images().keep(
+    host.shown_vector_image().renderings().keep(
         VectorImageKey::of(key),
         VectorImageRecords::drawing_image_frame(frame, size),
     );
@@ -184,7 +223,7 @@ pub extern "C" fn render_state_set_vector_image_force_dark(
 /// Has the SVG image document of `host` forget its renderings: what it shows changed.
 #[unsafe(no_mangle)]
 pub extern "C" fn render_state_forget_vector_images(host: &DocumentHost) {
-    host.vector_images().clear();
+    host.forget_shown_vector_image();
 }
 
 #[cfg(test)]

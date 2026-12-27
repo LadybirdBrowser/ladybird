@@ -722,16 +722,9 @@ pub(crate) fn paint_image_content<O: Observer>(
             paint_drawn_image(recorder, image, dest_rect, image_rendering, blend, force_dark_role);
         }
         ImageContent::Vector {
-            content_identity,
+            image,
             has_active_view_box,
-        } => recorder.paint_vector_image(
-            source,
-            *content_identity,
-            *has_active_view_box,
-            dest_rect,
-            object_size,
-            blend,
-        ),
+        } => recorder.paint_vector_image(source, image, *has_active_view_box, dest_rect, object_size, blend),
         ImageContent::None => {}
     }
 }
@@ -1066,7 +1059,7 @@ fn paint_image_layer<O: Observer>(
                 dest_rect.y = first_tile_start(dest_rect.y, clip_rect.y, dest_rect.height);
             }
         }
-        if let crate::painting::image_content::ImageContent::Vector { content_identity, .. } = &facts.content {
+        if let crate::painting::image_content::ImageContent::Vector { image, .. } = &facts.content {
             use crate::painting::record::vector_images::{
                 VectorImageRenderGeometry, VectorImageRenderRequest, vector_image_render_geometry,
             };
@@ -1138,7 +1131,7 @@ fn paint_image_layer<O: Observer>(
                 geometry.css_width,
                 geometry.css_height,
                 geometry.raster_scale,
-                *content_identity,
+                std::sync::Arc::clone(image),
                 recorder.vector_image_color_scheme(vector_image_source.owner()),
                 recorder.vector_image_classifies_for_force_dark(),
             ));

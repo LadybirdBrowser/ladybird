@@ -219,18 +219,6 @@ impl EmbedderValue for DecodedImageData {
 
 type DataRef = Gc<EmbedderCell<DecodedImageData>>;
 
-thread_local! {
-    static NEXT_VECTOR_CONTENT_IDENTITY: Cell<u64> = const { Cell::new(1) };
-}
-
-fn next_vector_content_identity() -> u64 {
-    NEXT_VECTOR_CONTENT_IDENTITY.with(|identity| {
-        let next = identity.get();
-        identity.set(next + 1);
-        next
-    })
-}
-
 fn facts(kind: DecodedImageKind, natural_size: (i32, i32), content: *const c_void) -> DecodedImageDataFacts {
     DecodedImageDataFacts {
         kind,
@@ -239,7 +227,6 @@ fn facts(kind: DecodedImageKind, natural_size: (i32, i32), content: *const c_voi
         natural_width: natural_size.0,
         natural_height: natural_size.1,
         content,
-        vector_content_identity: Cell::new(0),
     }
 }
 
@@ -564,7 +551,6 @@ impl DecodedImageData {
             return;
         }
 
-        this.facts.vector_content_identity.set(next_vector_content_identity());
         vector.natural_size.set(None);
         vector.rendered_frames.borrow_mut().clear();
         vector.force_dark_verdicts.borrow_mut().clear();
@@ -732,7 +718,6 @@ pub unsafe extern "C" fn web_rust_decoded_image_data_create_vector(root: NonNull
     // SAFETY: Guaranteed by the caller.
     let vm = unsafe { crate::bindings::cpp_cell::vm_of_cell(root.as_ptr()) };
     let facts = facts(DecodedImageKind::Vector, (0, 0), root.as_ptr());
-    facts.vector_content_identity.set(next_vector_content_identity());
     into_raw(DECODED_IMAGE_DATA_CLASS.allocate(vm, |_| DecodedImageData {
         facts,
         clients: Rc::new(ImageClients::default()),

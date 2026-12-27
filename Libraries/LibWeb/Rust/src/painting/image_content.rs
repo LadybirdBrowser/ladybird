@@ -5,8 +5,10 @@
  */
 
 use crate::painting::drawn_image::DrawnImage;
+use crate::painting::vector_image_cache::VectorImage;
 use libgfx_rust::image_frame::ImageFrameHandle;
 use std::ffi::c_void;
+use std::sync::Arc;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) enum ImageContent {
@@ -14,7 +16,7 @@ pub(crate) enum ImageContent {
     None,
     Raster(DrawnImage),
     Vector {
-        content_identity: u64,
+        image: Arc<VectorImage>,
         has_active_view_box: bool,
     },
 }

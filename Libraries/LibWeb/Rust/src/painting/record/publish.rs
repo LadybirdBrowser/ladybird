@@ -162,24 +162,28 @@ pub(crate) fn publish_with_vector_images(
     })
 }
 
-/// The records the host rendered the SVG images of `pending` as for the recording published last with `recorder`, those
-/// of each of the images, or none where one of the images is new to that recording.
-pub(crate) fn published_vector_image_records(
+/// The records of the SVG images of `pending`, those of each of the images, or none where one of the images has yet to be
+/// rendered for its request: those the recording published last with `recorder` drew, or those the image keeps.
+pub(crate) fn kept_vector_image_records(
     pending: &PendingRecording,
     recorder: &RecorderState,
 ) -> Option<Vec<Arc<VectorImageRecords>>> {
-    let published = recorder.published_recording.as_ref()?;
+    let published = recorder.published_recording.as_ref();
     pending
         .recording
         .resources
         .vector_image_render_requests
         .iter()
         .map(|request| {
-            let id = published
-                .vector_image_ids_by_request
-                .iter()
-                .find_map(|(published_request, id)| (published_request == request).then_some(*id))?;
-            published.resources.vector_images.get(&id).cloned()
+            published
+                .and_then(|published| {
+                    let id = published
+                        .vector_image_ids_by_request
+                        .iter()
+                        .find_map(|(published_request, id)| (published_request == request).then_some(*id))?;
+                    published.resources.vector_images.get(&id).cloned()
+                })
+                .or_else(|| request.kept_rendering())
         })
         .collect()
 }
@@ -193,7 +197,7 @@ fn drawn_vector_image_ids(
     published: Option<&RecordingOutput>,
 ) -> Vec<(VectorImageRenderRequest, u64)> {
     let mut drawn: Vec<(VectorImageRenderRequest, u64)> =
-        requests.iter().copied().zip(resolved_ids.iter().copied()).collect();
+        requests.iter().cloned().zip(resolved_ids.iter().copied()).collect();
     let carried = published.map_or(&[][..], |published| &published.vector_image_ids_by_request[..]);
     if carried.is_empty() {
         return drawn;
@@ -212,11 +216,11 @@ fn drawn_vector_image_ids(
             },
         );
     }
-    for &(request, id) in carried {
-        if drawn_ids.contains(&DisplayListResourceId(id))
-            && !drawn.iter().any(|(drawn_request, _)| *drawn_request == request)
+    for (request, id) in carried {
+        if drawn_ids.contains(&DisplayListResourceId(*id))
+            && !drawn.iter().any(|(drawn_request, _)| drawn_request == request)
         {
-            drawn.push((request, id));
+            drawn.push((request.clone(), *id));
         }
     }
     drawn

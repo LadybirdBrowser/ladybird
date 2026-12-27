@@ -8,7 +8,10 @@ use crate::css::css_pixels::{CssPixelSize, CssPixels};
 use crate::layout::node_data::NodeSlotId;
 use crate::painting::display_list::commands::DisplayListResourceId;
 use crate::painting::host::{FfiLayerImageList, FfiVectorImageRenderRequest};
+use crate::painting::vector_image_cache::{FfiVectorImageKey, VectorImage, VectorImageKey};
+use crate::painting::vector_image_records::VectorImageRecords;
 use libgfx_rust::{AffineTransform, FloatRect, FloatSize, IntSize};
+use std::sync::Arc;
 
 pub(crate) const VECTOR_IMAGE_PLACEHOLDER_TAG: u64 = 1 << 63;
 
@@ -41,15 +44,15 @@ impl VectorImageSource {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub(crate) struct VectorImageRenderRequest {
     pub source: VectorImageSource,
     css_width_raw: i32,
     css_height_raw: i32,
     raster_scale_bits: u32,
-    /// What the SVG image shows, which the host renders it from: a request with the same identity, size, scale and
+    /// What the SVG image shows, which the host renders it from: a request with the same image, size, scale and
     /// color scheme renders the same display list.
-    content_identity: u64,
+    image: Arc<VectorImage>,
     /// The color scheme the host renders the SVG image in.
     color_scheme: u8,
     classifies_for_force_dark: bool,
@@ -61,7 +64,7 @@ impl VectorImageRenderRequest {
         css_width: CssPixels,
         css_height: CssPixels,
         raster_scale: f32,
-        content_identity: u64,
+        image: Arc<VectorImage>,
         color_scheme: u8,
         classifies_for_force_dark: bool,
     ) -> Self {
@@ -70,10 +73,24 @@ impl VectorImageRenderRequest {
             css_width_raw: css_width.raw_value(),
             css_height_raw: css_height.raw_value(),
             raster_scale_bits: raster_scale.to_bits(),
-            content_identity,
+            image,
             color_scheme,
             classifies_for_force_dark,
         }
+    }
+
+    /// The records the image keeps for the request, if it was rendered for it before. Only the host classifies an image
+    /// for force dark, each time a recording draws it.
+    pub(crate) fn kept_rendering(&self) -> Option<Arc<VectorImageRecords>> {
+        if self.classifies_for_force_dark {
+            return None;
+        }
+        self.image.renderings().get(&VectorImageKey::of(&FfiVectorImageKey {
+            css_width: CssPixels::from_raw(self.css_width_raw),
+            css_height: CssPixels::from_raw(self.css_height_raw),
+            raster_scale: self.raster_scale(),
+            color_scheme: self.color_scheme,
+        }))
     }
 
     pub(crate) fn raster_scale(&self) -> f32 {
@@ -82,7 +99,7 @@ impl VectorImageRenderRequest {
 
     /// The request as the host reads it, which finds the image data of a layer's image among the style images of
     /// `host_tables`.
-    pub(crate) fn to_ffi(self, host_tables: Option<&crate::layout::HostTables>) -> FfiVectorImageRenderRequest {
+    pub(crate) fn to_ffi(&self, host_tables: Option<&crate::layout::HostTables>) -> FfiVectorImageRenderRequest {
         let (owner, is_replaced_content, layer_image_data) = match self.source {
             VectorImageSource::Layer {
                 owner,
