@@ -956,6 +956,10 @@ impl MomentumFlingEstimator {
     /// The displacement left to travel, including the delta given; momentum that has not yet decayed far enough to
     /// tell where it is headed reports no estimate.
     pub fn estimate_remaining_displacement(&mut self, momentum_delta: CssPixelPoint) -> Option<CssPixelPoint> {
+        // A step without movement says nothing about how the momentum decays.
+        if momentum_delta.is_zero() {
+            return None;
+        }
         let previous_momentum_delta = self.previous_momentum_delta;
         self.previous_momentum_delta = Some(momentum_delta);
 

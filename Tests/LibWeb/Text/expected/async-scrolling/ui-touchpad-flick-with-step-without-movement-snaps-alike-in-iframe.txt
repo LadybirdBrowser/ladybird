@@ -1,0 +1,6 @@
+page: 600
+page, with a step without movement: 600
+page, with a step of almost no movement: 600
+frame: 600
+frame, with a step without movement: 600
+frame, with a step of almost no movement: 600
