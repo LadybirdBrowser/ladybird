@@ -1,0 +1,3 @@
+Scale: 2
+Before: left
+After: left

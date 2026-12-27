@@ -69,6 +69,27 @@ pub(crate) struct VisualContextUpdateOutcome {
     pub(crate) values_may_have_changed: bool,
 }
 
+impl VisualContextUpdateOutcome {
+    /// What this update and `other` came to together.
+    fn merged_with(self, other: Self) -> Self {
+        Self {
+            performed_full_build: self.performed_full_build || other.performed_full_build,
+            structural_epoch_changed: self.structural_epoch_changed || other.structural_epoch_changed,
+            requires_display_list_recording: self.requires_display_list_recording
+                || other.requires_display_list_recording,
+            values_may_have_changed: self.values_may_have_changed || other.values_may_have_changed,
+        }
+    }
+}
+
+/// What the updates of the visual contexts that ran in flight came to since the host's last one, and the rows as the
+/// last of them left them.
+#[derive(Clone)]
+pub(crate) struct UpdateInFlight {
+    outcome: VisualContextUpdateOutcome,
+    rows_version: crate::layout::RowsVersion,
+}
+
 /// What preparing for rendering answers: its outcome, and the scroll offsets the new overflow moved out of range,
 /// each clamped into it, for the host to store.
 pub(crate) struct RenderingPreparation {
@@ -99,6 +120,12 @@ pub(crate) fn prepare_for_clock_tick(
     arena: &mut LayoutNodeArena,
     viewport: NodeSlotId,
 ) -> Result<Option<ClockTickVisualContexts>, VisualContextsNeedHost> {
+    // NB: The compositor may not have the tree of such an update, which leaves nothing dirty.
+    if arena.paint_state().visual_context.update_in_flight.is_some() {
+        return Err(VisualContextsNeedHost(
+            "an update in flight the host has yet to take over",
+        ));
+    }
     // Recording reads overflow, and settling it notes a flip in scrollability for the check below.
     arena.settle_scrollable_overflow();
     if arena.svg_paint_resources().needs_sync()
@@ -485,7 +512,18 @@ fn update_visual_contexts(
     let inputs = callbacks.viewport(main_thread).visual_context_tree_inputs;
     let started = painting_timing_enabled().then(std::time::Instant::now);
     let outcome = run(read, host, PassEffect::RewritesRows, |arena| {
-        committed_viewport(arena).map(|viewport| update_accumulated_visual_contexts(arena, viewport, inputs))
+        committed_viewport(arena).map(|viewport| {
+            let in_flight = arena.paint_state_mut().visual_context.update_in_flight.take();
+            // OPTIMIZATION: Nothing the update reads was written since the one in flight, so it would change nothing.
+            if let Some(in_flight) = &in_flight
+                && in_flight.rows_version == arena.rows_version()
+                && arena.paint_state().visual_context.is_up_to_date_with(inputs)
+            {
+                return in_flight.outcome;
+            }
+            let outcome = update_accumulated_visual_contexts(arena, viewport, inputs);
+            outcome.merged_with(in_flight.map_or_else(Default::default, |in_flight| in_flight.outcome))
+        })
     });
     let Some(outcome) = outcome else {
         return;
@@ -612,6 +650,29 @@ fn sync_svg_paint_resources(
     }))
 }
 
+/// Brings the visual contexts of `arena` up to date with the layout that a round in flight committed, as the host's
+/// next update would, which finds them up to date and takes over what this one changed. Where the host has yet to
+/// resolve an SVG paint resource, or to build the first tree, all of it is left to the host.
+pub(crate) fn update_visual_contexts_in_flight(arena: &mut LayoutNodeArena) {
+    let Some(viewport) = committed_viewport(arena) else {
+        return;
+    };
+    let visual_context = &arena.paint_state().visual_context;
+    let Some(inputs) = visual_context
+        .last_tree_inputs
+        .filter(|_| visual_context.tree.is_some() && !arena.svg_paint_resources().needs_sync())
+    else {
+        return;
+    };
+    let before = arena.paint_state_mut().visual_context.update_in_flight.take();
+    let outcome = update_accumulated_visual_contexts(arena, viewport, inputs);
+    let rows_version = arena.rows_version();
+    arena.paint_state_mut().visual_context.update_in_flight = Some(UpdateInFlight {
+        outcome: outcome.merged_with(before.map_or_else(Default::default, |before| before.outcome)),
+        rows_version,
+    });
+}
+
 /// Prepares `arena` for rendering. The sticky constraints the new overflow moved are refreshed with `sticky_inputs`, the
 /// inputs of the visual context tree, unless there are none: a visual context update is pending, which refreshes them.
 pub(crate) fn prepare_for_rendering(
@@ -722,6 +783,12 @@ pub(crate) fn update_visual_viewport_transform(arena: &mut LayoutNodeArena, inpu
         std::sync::Arc::make_mut(tree).set_visual_viewport_transform(
             crate::painting::visual_context::node_values::visual_viewport_transform_data(inputs),
         );
+    }
+    // NB: An update in flight builds every box with the inputs of the last one.
+    if let Some(last) = &mut paint_state.visual_context.last_tree_inputs {
+        last.visual_viewport_offset_x = inputs.visual_viewport_offset_x;
+        last.visual_viewport_offset_y = inputs.visual_viewport_offset_y;
+        last.visual_viewport_scale = inputs.visual_viewport_scale;
     }
 }
 

@@ -285,8 +285,9 @@ impl RenderState {
     fn run_round(
         &mut self,
         round: crate::layout::SealedRound,
+        stop: &crate::stage_thread::StopWord,
     ) -> Option<(crate::layout::FlownRound, crate::layout::row_reads::RowSnapshot)> {
-        let mut round = round.run(&mut self.arena)?;
+        let mut round = round.run(&mut self.arena, stop)?;
         let shell_style_changes = round.take_shell_style_changes();
         if !shell_style_changes.is_empty() {
             self.owed.push(shell_style_changes);
@@ -1040,7 +1041,7 @@ pub(crate) fn fly(host: &DocumentHost, job: FrameJob, _license: &crate::painting
                     state.apply(changes.drain(..));
                     match job {
                         FrameJob::Style(job) => (Some(job.run(state)), None),
-                        FrameJob::Round(round) if !stop.is_said() => (None, state.run_round(round)),
+                        FrameJob::Round(round) if !stop.is_said() => (None, state.run_round(round, stop)),
                         FrameJob::Round(_) => (None, None),
                     }
                 });
