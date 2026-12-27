@@ -25,7 +25,7 @@ use crate::dom::element::Element;
 use crate::dom::id_map::get_an_element_by_id;
 use crate::dom::node::Node;
 use crate::dom::node_class::NodeClassId;
-use crate::dom::node_ref::NodeRef;
+use crate::dom::node_ref::{NodeRef, RawNodeRef};
 use crate::dom::strings::units_equal_ascii;
 use crate::html::decoded_image::{DecodedImageKind, facts_of};
 use crate::html::image_provider::natural_size_of_image_data;
@@ -52,9 +52,14 @@ use crate::svg::svg_fe_image_element;
 use liburl_rust::url::ExcludeFragment;
 
 unsafe extern "C" {
-    /// A frame of the C++ HTML::DecodedImageData `image_data` of `width` by `height` pixels, allocated with `new` for
-    /// the caller to adopt, or null if it has none.
-    fn web_html_decoded_image_data_frame(image_data: NonNull<c_void>, width: i32, height: i32) -> *mut c_void;
+    /// A frame of the C++ HTML::DecodedImageData `image_data` of `width` by `height` pixels, as `element` draws it,
+    /// allocated with `new` for the caller to adopt, or null if it has none.
+    fn web_html_decoded_image_data_frame(
+        image_data: NonNull<c_void>,
+        element: RawNodeRef,
+        width: i32,
+        height: i32,
+    ) -> *mut c_void;
 }
 
 /// The value of the attribute of `element` in no namespace whose local name is `name`, as the code units of a filter
@@ -339,7 +344,9 @@ fn set_image(primitive: &mut SvgFilterPrimitive, element: Element<'_>, dest_widt
         frame_height = ((natural_height * scale).ceil() as i32).max(1);
     }
     // SAFETY: The element keeps its image data alive.
-    let frame = unsafe { web_html_decoded_image_data_frame(image_data, frame_width, frame_height) };
+    let frame = unsafe {
+        web_html_decoded_image_data_frame(image_data, NodeRef::from(element.node()), frame_width, frame_height)
+    };
     if frame.is_null() {
         return;
     }

@@ -70,7 +70,7 @@ bool web_drag_data_store_generate_drag_image(DOM::Element& element, NativeDragIm
         if (natural_size.is_empty())
             return true;
         auto device_size = natural_size.to_type<double>().scaled(page.client().device_pixels_per_css_pixel()).to_rounded<int>();
-        if (auto frame = shown_image_of(*image_element)->default_frame(device_size); frame.has_value())
+        if (auto frame = shown_image_of(*image_element)->default_frame(up_to_date_vector_image_color_scheme_of(*image_element), device_size); frame.has_value())
             *image = hand_over(Painting::snapshot_image_frame(compositor_host, *frame, device_size), natural_size);
         return true;
     }

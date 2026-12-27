@@ -128,12 +128,19 @@ struct VectorImageKey {
     color_scheme: u8,
 }
 
+/// A frame an SVG image was rendered into.
+struct RenderedFrame {
+    size: (i32, i32),
+    color_scheme: u8,
+    frame: ImageFrameHandle,
+}
+
 /// What the cell holds for an SVG image.
 struct Vector {
     /// The SVG::SVGSVGElement at the root of the image's document, which the facts name.
     root: CppCell,
     natural_size: Cell<Option<VectorNaturalSize>>,
-    rendered_frames: RefCell<Vec<((i32, i32), ImageFrameHandle)>>,
+    rendered_frames: RefCell<Vec<RenderedFrame>>,
     force_dark_verdicts: RefCell<Vec<ForceDarkVerdict>>,
     /// The scheme the image's document answers `prefers-color-scheme` with: the used scheme of what last drew it.
     color_scheme: Cell<u8>,
@@ -188,8 +195,8 @@ impl ExternalMemorySize for DecodedImageData {
             Content::Vector(vector) => {
                 let frames = vector.rendered_frames.borrow();
                 frames.iter().fold(
-                    frames.capacity() * core::mem::size_of::<((i32, i32), ImageFrameHandle)>(),
-                    |size, (_, frame)| size.saturating_add(frame.size_in_bytes()),
+                    frames.capacity() * core::mem::size_of::<RenderedFrame>(),
+                    |size, rendered| size.saturating_add(rendered.frame.size_in_bytes()),
                 )
             }
         }
@@ -327,7 +334,6 @@ impl Vector {
         let color_scheme_changed = self.color_scheme.get() != color_scheme;
         if color_scheme_changed {
             self.color_scheme.set(color_scheme);
-            self.rendered_frames.borrow_mut().clear();
             self.natural_size.set(None);
         }
 
@@ -384,24 +390,24 @@ impl Vector {
         });
     }
 
-    fn current_frame(&self, size: (i32, i32)) -> *const c_void {
+    fn current_frame(&self, size: (i32, i32), color_scheme: u8) -> *const c_void {
         if size.0 <= 0 || size.1 <= 0 {
             return core::ptr::null();
         }
-        if let Some((_, frame)) = self
+        if let Some(rendered) = self
             .rendered_frames
             .borrow()
             .iter()
-            .find(|(frame_size, _)| *frame_size == size)
+            .find(|rendered| rendered.size == size && rendered.color_scheme == color_scheme)
         {
-            return frame.as_raw();
+            return rendered.frame.as_raw();
         }
 
         let key = VectorImageKey {
             css_width: CssPixels::from_integer(i64::from(size.0)),
             css_height: CssPixels::from_integer(i64::from(size.1)),
             raster_scale: 1.0,
-            color_scheme: self.color_scheme.get(),
+            color_scheme,
         };
         let host = self.render_at_scale(key);
         if host.is_null() {
@@ -431,7 +437,11 @@ impl Vector {
         if frames.len() > 10 {
             frames.remove(0);
         }
-        frames.push((size, frame));
+        frames.push(RenderedFrame {
+            size,
+            color_scheme,
+            frame,
+        });
         raw
     }
 
@@ -858,16 +868,17 @@ pub extern "C" fn web_rust_decoded_image_data_vector_natural_size(
     *natural_size = data.vector().natural_size();
 }
 
-/// The Gfx::DecodedImageFrame of an SVG image rendered at the size, which the image keeps alive until it is next asked
-/// for a frame, or null.
+/// The Gfx::DecodedImageFrame of an SVG image rendered at the size in the color scheme, which the image keeps alive
+/// until it is next asked for a frame, or null.
 #[unsafe(no_mangle)]
 pub extern "C" fn web_rust_decoded_image_data_vector_frame(
     cell: &EmbedderCell<DecodedImageData>,
     width: i32,
     height: i32,
+    color_scheme: u8,
 ) -> *const c_void {
     let (_, data) = lent(cell);
-    data.vector().current_frame((width, height))
+    data.vector().current_frame((width, height), color_scheme)
 }
 
 /// Writes how to paint an SVG image into a destination rectangle of the size, which the visual context chain shows at the

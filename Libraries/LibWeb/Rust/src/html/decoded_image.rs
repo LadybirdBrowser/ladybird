@@ -19,6 +19,12 @@ use std::rc::Rc;
 
 use hashbrown::HashMap;
 
+use crate::css::computed_value_views::ComputedValuesView;
+use crate::css::custom_properties::Utf16SliceExt;
+use crate::css::retained_fly_string::RetainedUtf16FlyString;
+use crate::dom::element::as_element;
+use crate::dom::entry_node::EntryNode;
+
 unsafe extern "C" {
     /// Tells each client among the `count` slots at `slots` that is not null that its image data changed. Rereads each
     /// slot as it gets to it, as a client told before may unregister one after it.
@@ -137,6 +143,45 @@ pub const SHARED_RESOURCE_REQUEST_STATE_FETCHING: u8 = 1;
 pub unsafe fn facts_of<'a>(cell: NonNull<c_void>) -> &'a DecodedImageDataFacts {
     // SAFETY: Guaranteed by the caller; the facts are at that offset in the cell.
     unsafe { &*cell.as_ptr().cast::<u8>().add(DECODED_IMAGE_DATA_FACTS_OFFSET).cast() }
+}
+
+/// The color scheme an SVG image drawn with `style` renders in: that of the style where it or its document opts into
+/// `light` or `dark`, and otherwise `fallback`, the preferred one.
+pub(crate) fn vector_image_color_scheme(
+    style: Option<ComputedValuesView<'_>>,
+    document_supports_light_or_dark: bool,
+    fallback: u8,
+) -> u8 {
+    let names_light_or_dark = |schemes: &[RetainedUtf16FlyString]| {
+        schemes.iter().any(|scheme| {
+            let scheme = scheme.to_utf16();
+            scheme.eq_ignore_ascii_case("light") || scheme.eq_ignore_ascii_case("dark")
+        })
+    };
+    // INTEROP: Images use the preferred scheme when neither the element nor its document opts into a supported scheme.
+    //          Controls still default to light.
+    style
+        .and_then(|style| {
+            let ui = style.inherited_ui();
+            (document_supports_light_or_dark || names_light_or_dark(ui.color_schemes.as_slice()))
+                .then_some(ui.color_scheme)
+        })
+        .unwrap_or(fallback)
+}
+
+/// The color scheme an SVG image that `element` draws other than in its box renders in, as [`vector_image_color_scheme`]
+/// answers it.
+#[unsafe(no_mangle)]
+pub extern "C" fn rust_html_element_vector_image_color_scheme(
+    element: EntryNode<'_>,
+    document_supports_light_or_dark: bool,
+    fallback: u8,
+) -> u8 {
+    let (main_thread, element) = element.enter();
+    let style = as_element(&main_thread, element)
+        .installed_style()
+        .map(|style| style.computed_values());
+    vector_image_color_scheme(style, document_supports_light_or_dark, fallback)
 }
 
 /// The index that marks a client registered while the clients were being told of a change, which waits to join them.
