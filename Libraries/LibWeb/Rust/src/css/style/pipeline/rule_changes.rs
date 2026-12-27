@@ -345,6 +345,11 @@ impl RuleIndexChanges {
         !self.died.is_empty()
     }
 
+    /// Whether `entry` died or moved against another in the cascade order.
+    pub(super) fn entry_left(&self, entry: u32) -> bool {
+        self.before[entry as usize]
+    }
+
     /// The entries that died.
     pub(super) fn died(&self) -> &[u32] {
         &self.died

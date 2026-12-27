@@ -627,10 +627,7 @@ impl Live {
         if transaction.restyles_everything {
             self.pending_everything = true;
         }
-        if transaction.restyles_everything
-            || !transaction.environment.is_empty()
-            || !transaction.rule_changes.is_empty()
-        {
+        if transaction.restyles_everything || !transaction.environment.is_empty() {
             self.scratch.matched_declarations.forget();
         }
         let changes = state.projection.changes();
@@ -2248,6 +2245,7 @@ impl Live {
         let index = RuleIndex::build(&state.rules, state.process_rule_indexes());
         self.counts.note_index_build(&index);
         self.kept_hidden_records.forget();
+        self.scratch.matched_declarations.forget();
         let renumbering = index.renumbering_from(&self.index);
         self.records.renumber_matches(&renumbering);
         self.hints.renumber_reasons(&renumbering);
@@ -2308,10 +2306,7 @@ impl Live {
         {
             self.kept_hidden_records.forget();
         }
-        if rebuilds_index
-            || updates_index
-            || self.scratch.matched_declarations_inputs != Some(matched_declarations_inputs)
-        {
+        if self.scratch.matched_declarations_inputs != Some(matched_declarations_inputs) {
             self.scratch.matched_declarations.forget();
             self.scratch.matched_declarations_inputs = Some(matched_declarations_inputs);
         } else if base_urls_moved {
@@ -2341,6 +2336,7 @@ impl Live {
             self.counts.note_index_update(&self.index, changes.arrived_entries);
             self.kept_hidden_records
                 .note_rule_index_update(state, &self.index, &self.records, &changes);
+            self.scratch.matched_declarations.note_rule_index_update(&changes);
             if hinted && !changes.is_empty() {
                 let roots = rule_change_roots(state, root, &changes.scopes, &self.records, &self.hints);
                 let hints = &mut self.hints;
