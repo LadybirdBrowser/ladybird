@@ -1185,10 +1185,7 @@ void ViewImplementation::load_html(StringView html)
 
     prepare_for_navigation_after_crash();
     m_last_stopped_navigation.clear();
-    auto navigation = traversable().prepare_navigation(URL::about_srcdoc(), Utf16String::from_utf8(html));
-    if (!m_page_source_pending)
-        m_navigation_id_of_browser_html = navigation.navigation_id;
-    traversable().begin_navigation(move(navigation));
+    traversable().navigate(URL::about_srcdoc(), Utf16String::from_utf8(html));
     if (traversable().has_uncommitted_navigation())
         set_loading_state(true);
 }
@@ -5436,7 +5433,6 @@ SessionHistorySnapshot ViewImplementation::session_history_snapshot() const
         .used_steps = session_history.used_steps(),
         .current_used_step_index = session_history.current_used_step_index(),
         .document_states_holding_local_file_content = session_history.document_states_holding_local_file_content(),
-        .document_states_with_browser_html = session_history.document_states_with_browser_html(),
     };
 }
 
