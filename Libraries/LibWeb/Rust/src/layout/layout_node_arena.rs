@@ -3249,14 +3249,15 @@ impl LayoutNodeArena {
         crate::css::computed_values::style_payloads_layout_inputs_equal(previous, new, is_svg_box)
     }
 
-    /// Whether the box `slot` is one the host has work for as its style moves. Replaced content, form controls, list
-    /// items, tables and SVG take facts from their element the host publishes as it styles them, and a box that holds a
-    /// style of the arena's or one the host pins is styled in a way of its own. So is a table box, whose wrapper may
-    /// take properties of it and so give it a style of the arena's, which its layout node hears of only as the host
-    /// installs its record.
+    /// Whether the box `slot` is one the host has work for as its style moves. The host styles the boxes the render side
+    /// does not (see [`Self::box_takes_style_moves`]), and publishes the paint facts that images and media take from
+    /// their element. A box that holds a style of the arena's or one the host pins is styled in a way of its own. So is
+    /// a table box, whose wrapper may take properties of it and so give it a style of the arena's, which its layout node
+    /// hears of only as the host installs its record.
     fn box_is_styled_by_host(&self, slot: NodeSlotId) -> bool {
         let parent = self.data(slot).parent.get();
-        !kind_is_plain_box(self.data(slot).kind.get())
+        !self.box_takes_style_moves(slot)
+            || super::node_facts::kind_takes_paint_facts_from_element(self.data(slot).kind.get())
             || self.node_style_record_is_derived(slot)
             || self.node_style_record_pinned_by_host(slot) != 0
             || (!parent.is_invalid() && self.data(parent).kind.get() == NodeKind::TableWrapper)
