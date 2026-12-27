@@ -534,7 +534,9 @@ void HubConnection::extension_restore_closed_session(Optional<u64> closed_sessio
     auto* window = Application::the().non_private_window_if_any();
     if (auto* active_window = Application::the().active_window_if_any(); active_window && active_window->is_private() == WebView::IsPrivate::No)
         window = active_window;
-    auto* tab = Application::the().reopen_recently_closed_tab(window, closed_session->id, Application::ReopenClosedWindow::InNewWindow);
+    auto* tab = closed_session->was_window
+        ? Application::the().reopen_closed_window_for_extension(*closed_session)
+        : Application::the().reopen_recently_closed_tab(window, closed_session->id);
     if (!tab) {
         reply("The session could not be reopened"_string, 0, false);
         return;

@@ -37,6 +37,7 @@
 #include <LibWebView/CrashReportOutbox.h>
 #include <LibWebView/CrashReportStore.h>
 #include <LibWebView/ExtensionPlaces.h>
+#include <LibWebView/ExtensionTabs.h>
 #include <LibWebView/FaviconStore.h>
 #include <LibWebView/HistoryStore.h>
 #include <LibWebView/NotificationBackend.h>
@@ -1958,23 +1959,73 @@ Tab* Application::reopen_recently_closed_tab(BrowserWindow* target_window, Optio
             window->restore_extension_values(*unit.extension_values);
     }
 
+    return reopen_tabs(*window, unit, restoring_to_source_window);
+}
+
+Tab* Application::reopen_closed_window_for_extension(RecentlyClosedSessionUnit const& closed_window)
+{
+    if (!closed_window.was_window || !closed_window.tab_count || closed_window.tab_count > WebView::WindowReport::max_view_count)
+        return nullptr;
+
+    // The ordinary UI can leave a failed tab in the window for the user to reload. An extension
+    // needs either the entire window or the original session ID so it can try again.
+    auto window = make<BrowserWindow>(Vector<URL::URL> {});
+    if (!window->session_window_id().has_value())
+        return nullptr;
+    auto& session = window->session();
+    ArmedScopeGuard discard_empty_window = [&] { session.window_detached(*window->session_window_id()); };
+
+    // The hidden window owns these tabs. Don't insert them, transfer saved values or tell
+    // extensions about them until all the views are open.
+    Vector<Tab*> prepared_tabs;
+    for (size_t i = 0; i < closed_window.tab_count; ++i) {
+        auto* tab = new Tab(window.ptr(), {}, { .wait_for_window_report = true });
+        if (!tab->view().view_id())
+            return nullptr;
+        prepared_tabs.append(tab);
+    }
+
+    auto result = session.take_closed_unit(closed_window.id, prepared_tabs.size());
+    if (result.is_error() || !result.value().has_value())
+        return nullptr;
+    auto unit = result.value().release_value();
+    discard_empty_window.disarm();
+    auto* restored_window = window.leak_ptr();
+    auto configuration = unit.geometry.has_value() ? window_configuration_for(*unit.geometry) : configuration_for_new_window();
+    present_window(*restored_window, configuration, ShowWindow::Yes);
+    if (unit.extension_values)
+        restored_window->restore_extension_values(*unit.extension_values);
+    auto batch = restored_window->batch_reports_to_hub();
+    return reopen_tabs(*restored_window, unit, false, prepared_tabs);
+}
+
+Tab* Application::reopen_tabs(BrowserWindow& window, ClosedSessionUnit& unit, bool restoring_to_source_window, ReadonlySpan<Tab*> prepared_tabs)
+{
     Optional<int> next_insertion_index;
     if (restoring_to_source_window && unit.source_tab_index.has_value())
-        next_insertion_index = static_cast<int>(clamp(*unit.source_tab_index, 0, static_cast<i64>(window->tab_count())));
+        next_insertion_index = static_cast<int>(clamp(*unit.source_tab_index, 0, static_cast<i64>(window.tab_count())));
 
     QPointer<Tab> tab_to_activate;
-    i64 restored_tab_index = 0;
+    size_t restored_tab_index = 0;
     for (auto& closed_tab : unit.tabs) {
         auto location = next_insertion_index.has_value() ? BrowserWindow::TabLocation::at_index(*next_insertion_index) : BrowserWindow::TabLocation::end();
         Optional<SessionStore::ReopenedTab> reopened;
         if (closed_tab.tab_id.has_value())
             reopened = SessionStore::ReopenedTab { .unit_id = unit.id, .tab_id = *closed_tab.tab_id, .active_url = closed_tab.active_url, .current_used_step_index = closed_tab.current_used_step_index };
-        auto batch = window->batch_reports_to_hub();
-        auto& tab = window->create_new_tab(Web::HTML::ActivateTab::No, location, { .extension_values = move(closed_tab.extension_values) }, move(reopened));
+        auto batch = window.batch_reports_to_hub();
+        auto open_tab = [&]() -> Tab& {
+            if (prepared_tabs.is_empty())
+                return window.create_new_tab(Web::HTML::ActivateTab::No, location, { .extension_values = move(closed_tab.extension_values) }, move(reopened));
+            auto& tab = *prepared_tabs[restored_tab_index];
+            if (closed_tab.extension_values)
+                closed_tab.extension_values->restore(tab.view().view_id());
+            return window.insert_new_tab(tab, Web::HTML::ActivateTab::No, location, move(reopened));
+        };
+        auto& tab = open_tab();
         if (next_insertion_index.has_value())
             ++*next_insertion_index;
 
-        if (restored_tab_index == unit.active_tab_index)
+        if (static_cast<i64>(restored_tab_index) == unit.active_tab_index)
             tab_to_activate = &tab;
 
         if (!closed_tab.history.has_value() || tab.view().restore_session_history_from_snapshot(closed_tab.history.release_value()).is_error())
@@ -1985,19 +2036,19 @@ Tab* Application::reopen_recently_closed_tab(BrowserWindow* target_window, Optio
             Optional<int> pinned_index;
             if (restoring_to_source_window && unit.source_tab_index.has_value())
                 pinned_index = static_cast<int>(*unit.source_tab_index);
-            window->pin_tab(tab, pinned_index);
+            window.pin_tab(tab, pinned_index);
         }
         ++restored_tab_index;
     }
 
     // Pinning a reopened tab can move it, so its index is resolved only now.
     if (tab_to_activate) {
-        if (auto index = window->tab_index(tab_to_activate); index >= 0)
-            window->activate_tab(index);
+        if (auto index = window.tab_index(tab_to_activate); index >= 0)
+            window.activate_tab(index);
     }
 
     update_reopen_recently_closed_actions();
-    if (auto* hub = HubConnection::the_if_connected(); hub && is_private == WebView::IsPrivate::No)
+    if (auto* hub = HubConnection::the_if_connected(); hub && window.is_private() == WebView::IsPrivate::No)
         hub->async_closed_sessions_changed();
     return tab_to_activate;
 }

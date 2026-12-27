@@ -590,6 +590,12 @@ static void schedule_tick()
 
 static_assert(WindowReport::max_view_count == FFI::WINDOW_REPORT_MAX_TABS);
 
+void wait_for_window_report(u64 tab_id)
+{
+    FFI::web_extensions_window_model_wait_for_window_report(&window_model(), tab_id);
+    schedule_tick();
+}
+
 bool window_did_report(WindowReport const& report)
 {
     Vector<u64> view_ids;

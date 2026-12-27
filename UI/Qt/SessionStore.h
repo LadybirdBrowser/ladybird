@@ -276,7 +276,7 @@ public:
         Yes,
     };
     Vector<RecentlyClosedSessionUnit> recently_closed_units(size_t limit, IncludeWindowTabs = IncludeWindowTabs::No) const;
-    ErrorOr<Optional<ClosedSessionUnit>> take_closed_unit(SessionWindowId);
+    ErrorOr<Optional<ClosedSessionUnit>> take_closed_unit(SessionWindowId, Optional<size_t> expected_window_size = {});
     ErrorOr<bool> forget_closed_unit(Optional<SessionWindowId> source_window_id, SessionWindowId unit_id);
     ErrorOr<void> remove_entries_accessed_since(UnixDateTime);
 
@@ -535,7 +535,7 @@ private:
         ErrorOr<IdAllocators> create_id_allocators();
         ErrorOr<WebView::SessionHistorySnapshot> load_tab_snapshot(SessionTabId, size_t current_used_step_index);
         ErrorOr<Vector<ClosedUnit>> load_closed_units();
-        ErrorOr<Vector<ClosedSessionTab>> take_closed_unit(SessionWindowId);
+        ErrorOr<Vector<ClosedSessionTab>> take_closed_unit(SessionWindowId, Optional<size_t> expected_window_size);
         ErrorOr<bool> compact_closed_unit(SessionWindowId);
 
         NonnullRefPtr<Database::Database> database;

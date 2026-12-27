@@ -140,6 +140,8 @@ Optional<u64> focused_window();
 
 // The UI reported one of its windows. Returns whether the Hub took the report.
 WEBVIEW_API bool window_did_report(WindowReport const&);
+// A tab prepared for a window restore will either appear in a report or close without being shown.
+WEBVIEW_API void wait_for_window_report(u64 tab_id);
 
 using WindowRequestCallback = Function<void(Optional<String> error, Optional<u64> window_key)>;
 using WindowRequestHandler = Function<void(WindowRequest const&, WindowRequestCallback)>;

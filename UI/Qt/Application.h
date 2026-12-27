@@ -160,6 +160,7 @@ public:
     };
     // Reopens the given closed tab or window, or else the one closed most recently, and gives the tab that it activated.
     Tab* reopen_recently_closed_tab(BrowserWindow* target_window, Optional<SessionWindowId> = {}, ReopenClosedWindow = ReopenClosedWindow::InNewWindow);
+    Tab* reopen_closed_window_for_extension(RecentlyClosedSessionUnit const&);
     void open_file();
     static void choose_file_to_open(QWidget*, WebView::IsPrivate, Function<void(URL::URL)> on_chosen);
     // A picker goes away with its parent, unanswered.
@@ -271,6 +272,7 @@ private:
     explicit Application();
 
     void present_window(BrowserWindow&, WindowConfiguration const&, ShowWindow);
+    Tab* reopen_tabs(BrowserWindow&, ClosedSessionUnit&, bool restoring_to_source_window, ReadonlySpan<Tab*> prepared_tabs = {});
     ExtensionWindow& open_extension_window(URL::URL const&, String const& extension_name, WindowConfiguration const&);
 
     // The page settings the Hub had in effect when this process started.

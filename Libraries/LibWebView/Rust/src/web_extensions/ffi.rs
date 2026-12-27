@@ -3882,6 +3882,11 @@ pub extern "C" fn web_extensions_window_model_set_opener(model: &mut WindowModel
 }
 
 #[unsafe(no_mangle)]
+pub extern "C" fn web_extensions_window_model_wait_for_window_report(model: &mut WindowModel, tab_id: u64) {
+    abort_on_panic(|| model.wait_for_window_report(tab_id));
+}
+
+#[unsafe(no_mangle)]
 pub extern "C" fn web_extensions_window_model_keep_tab_links(model: &mut WindowModel, tab_id: u64) {
     abort_on_panic(|| model.keep_tab_links(tab_id));
 }

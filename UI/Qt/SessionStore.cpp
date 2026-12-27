@@ -1393,7 +1393,7 @@ ErrorOr<Vector<SessionStore::ClosedUnit>> SessionStore::PersistedStorage::load_c
     return units;
 }
 
-ErrorOr<Vector<ClosedSessionTab>> SessionStore::PersistedStorage::take_closed_unit(SessionWindowId unit_id)
+ErrorOr<Vector<ClosedSessionTab>> SessionStore::PersistedStorage::take_closed_unit(SessionWindowId unit_id, Optional<size_t> expected_window_size)
 {
     Vector<ClosedSessionTab> tabs;
     TRY(database->transaction([&]() -> ErrorOr<void> {
@@ -1432,6 +1432,8 @@ ErrorOr<Vector<ClosedSessionTab>> SessionStore::PersistedStorage::take_closed_un
                     tab_rows.append(validated_row.release_value());
                 return {};
             }));
+        if (expected_window_size.has_value() && tab_rows.size() != *expected_window_size)
+            return Error::from_string_literal("Could not read all the tabs of the closed window");
         for (auto tab_id : corrupt_tabs)
             TRY(delete_tab_rows(tab_id));
         if (!corrupt_tabs.is_empty())
@@ -2503,11 +2505,13 @@ Vector<RecentlyClosedSessionUnit> SessionStore::recently_closed_units(size_t lim
     return units;
 }
 
-ErrorOr<Optional<ClosedSessionUnit>> SessionStore::take_closed_unit(SessionWindowId unit_id)
+ErrorOr<Optional<ClosedSessionUnit>> SessionStore::take_closed_unit(SessionWindowId unit_id, Optional<size_t> expected_window_size)
 {
     auto unit = m_transient_storage.closed_units().first_matching([&](auto const& unit) { return unit.session_id == unit_id; });
     if (!unit.has_value())
         return Optional<ClosedSessionUnit> {};
+    if (expected_window_size.has_value() && (unit->kind != UnitKind::ClosedWindow || unit->tabs.size() != *expected_window_size))
+        return Error::from_string_literal("The closed window changed while reopening it");
 
     ClosedSessionUnit result {
         .id = unit_id,
@@ -2522,7 +2526,7 @@ ErrorOr<Optional<ClosedSessionUnit>> SessionStore::take_closed_unit(SessionWindo
     };
 
     if (m_persisted_storage.has_value()) {
-        result.tabs = TRY(m_persisted_storage->take_closed_unit(unit_id));
+        result.tabs = TRY(m_persisted_storage->take_closed_unit(unit_id, expected_window_size));
         if (!result.tabs.is_empty())
             m_units_being_reopened.set(unit_id, unit->closed_time);
 

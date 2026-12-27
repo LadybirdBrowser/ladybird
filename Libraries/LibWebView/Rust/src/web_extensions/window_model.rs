@@ -324,6 +324,14 @@ impl WindowModel {
         self.update(has_ui, now, &[], None)
     }
 
+    /// A window restore may take longer than the grace period while the UI opens the other tabs.
+    /// It either reports the whole window or closes the prepared views without ever showing them.
+    pub fn wait_for_window_report(&mut self, tab_id: u64) {
+        if let Some(deadline) = self.awaiting_report.get_mut(&tab_id) {
+            *deadline = NEVER;
+        }
+    }
+
     /// The view of a tab closed.
     pub fn tab_closed(&mut self, tab_id: u64, has_ui: bool, now: u64) -> Vec<Event> {
         // A tab may close before the UI ever reports it.
@@ -1455,6 +1463,23 @@ mod tests {
                 },
             ]
         );
+    }
+
+    #[test]
+    fn a_tab_being_restored_waits_for_its_window_or_closes_unannounced() {
+        let mut model = model_with_window();
+        for id in [3, 4] {
+            assert!(model.tab_opened(id, false, true, 0).is_empty());
+            model.wait_for_window_report(id);
+        }
+        assert_eq!(model.next_deadline(), None);
+        let now = UNREPORTED_TAB_GRACE_PERIOD_MS * 2;
+        assert!(model.tick(true, now).is_empty());
+        assert!(model.tab_closed(3, true, now).is_empty());
+        let events = model.report(report(20, &[4], Some(0), false), true, now).unwrap();
+        assert!(events.contains(&Event::TabCreated(4)));
+        assert_eq!(model.placement_of(4).unwrap().window_id, 2);
+        assert_eq!(model.next_deadline(), None);
     }
 
     #[test]

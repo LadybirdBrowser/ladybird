@@ -120,6 +120,7 @@ struct Hub::NewViewRequest {
     Optional<u64> page_host_id;
     bool websites_prefer_dark;
     bool is_tab;
+    bool wait_for_window_report;
     Optional<u64> restore_extension_values_from;
     Optional<Hub::TabToDuplicate> duplicate;
 }

@@ -81,6 +81,7 @@ struct DeferredTab {
 };
 
 struct InitialTabState {
+    bool wait_for_window_report { false };
     RefPtr<SavedSessionValues> extension_values {};
     Optional<Hub::TabToDuplicate> duplicate {};
 };

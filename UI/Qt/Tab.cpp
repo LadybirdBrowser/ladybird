@@ -178,6 +178,7 @@ void Tab::initialize(Optional<u64> hub_view_id, InitialTabState state)
         .owner_view_id = {},
         .id_of_page_host_in_hub = m_window->tab_widget().page_host().id_in_hub(),
         .is_tab = true,
+        .wait_for_window_report = state.wait_for_window_report,
         .duplicate = state.duplicate,
     };
     if (state.extension_values)

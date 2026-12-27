@@ -233,6 +233,8 @@ void hub_create_view(Arguments::CreateView& arguments, void* reply)
         state.crash_overlay_active = true;
         return respond(reply, static_cast<u64>(0), state);
     }
+    if (request.wait_for_window_report)
+        WebView::ExtensionTabs::wait_for_window_report(view->view_id());
     // The Hub can announce the tab to extensions before the UI reports its window. Finish
     // restoring or duplicating it here so tabs.onCreated sees the values and can edit them.
     if (request.restore_extension_values_from.has_value())
