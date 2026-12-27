@@ -46,8 +46,6 @@ public:
     [[nodiscard]] NonnullRefPtr<HeaderList const> with_normalized_values() const;
     void delete_(StringView name);
     void set(Header);
-    void combine(Header);
-    [[nodiscard]] Vector<Header> sort_and_combine() const;
 
     struct ExtractHeaderParseFailure { };
     [[nodiscard]] Variant<Empty, Vector<ByteString>, ExtractHeaderParseFailure> extract_header_list_values(StringView) const;
