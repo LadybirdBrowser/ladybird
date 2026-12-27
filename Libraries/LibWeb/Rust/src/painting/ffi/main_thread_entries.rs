@@ -1148,21 +1148,6 @@ fn landed_recording_stands(host: &crate::render_state::DocumentHost, version: cr
     })
 }
 
-/// `tree` with the compositor's animations sampled at the time the query reads them at, where it reads them so, kept in
-/// `sampled`; otherwise `tree` itself.
-fn tree_as_the_query_reads_it<'tree>(
-    tree: &'tree crate::painting::visual_context::VisualContextTree,
-    callbacks: &crate::painting::host::FfiHitTestQueryCallbacks,
-    sampled: &'tree mut Option<crate::painting::visual_context::VisualContextTree>,
-) -> &'tree crate::painting::visual_context::VisualContextTree {
-    match callbacks.visual_animation_sample_time_ns() {
-        Some(sample_time_ns) if tree.has_visual_animations() => {
-            sampled.insert(tree.with_visual_animation_samples(sample_time_ns))
-        }
-        _ => tree,
-    }
-}
-
 #[unsafe(no_mangle)]
 pub extern "C" fn layout_hit_test_items_on_screen_generation(host: &crate::render_state::DocumentHost) -> u64 {
     host.recording().hit_test_items_generation()
@@ -1197,13 +1182,23 @@ fn with_point_query<R>(
     let callbacks =
         crate::painting::host::FfiHitTestQueryCallbacks::for_host_query(query, scroll_state.device_offsets());
     host.read_rows_measured_for_hit_testing(read, |rows, source| {
-        let Some(tree) = rows.visual_context_tree.as_deref() else {
+        let Some(tree) = rows.visual_context_tree.as_ref() else {
             return default;
         };
-        let mut sampled = None;
-        let tree = tree_as_the_query_reads_it(tree, &callbacks, &mut sampled);
-        let world = callbacks.build_world_transforms(tree);
-        let callbacks = &callbacks.with_world_transforms(&world);
+        // A sample belongs to this query alone. Otherwise share the snapshot's transforms with viewport mappings
+        // and subsequent hit tests, regardless of the point being tested.
+        let (sampled_tree, sampled_world, cached_world);
+        let (tree, world) = if let Some(time) = callbacks.visual_animation_sample_time_ns()
+            && tree.has_visual_animations()
+        {
+            sampled_tree = tree.with_visual_animation_samples(time);
+            sampled_world = callbacks.build_world_transforms(&sampled_tree);
+            (&sampled_tree, &sampled_world)
+        } else {
+            cached_world = scroll_state.world_transforms(tree);
+            (tree.as_ref(), cached_world.as_ref())
+        };
+        let callbacks = &callbacks.with_world_transforms(world);
         answer(
             rows,
             source,
