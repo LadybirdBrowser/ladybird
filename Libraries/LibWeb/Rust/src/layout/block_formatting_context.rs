@@ -1152,6 +1152,7 @@ struct CleanChildToCheck {
 
 /// What laying out a child ahead of the walk over its siblings leaves of the child, which that walk places.
 struct OutcomeOfChildLaidOutAhead {
+    float_count_before_box: usize,
     geometry: fragment_tree::FragmentGeometry,
     cells: used_values::RootInputCells,
     content_offset: FfiCssPixelPoint,
@@ -1172,6 +1173,7 @@ struct InFlowSiblings {
 
 struct InFlowChildJob {
     child: Node,
+    margins_before_box: CollapsedMargins,
     input: LayoutInput,
     key: in_flow_block_cache::InFlowBlockKey,
     validity: fc_run_cache::FcRunCacheValidity,
@@ -1298,6 +1300,7 @@ fn lay_out_in_flow_child_ahead(
     } = *siblings;
     let InFlowChildJob {
         child,
+        margins_before_box,
         input,
         key,
         validity,
@@ -1329,6 +1332,7 @@ fn lay_out_in_flow_child_ahead(
                 x: containing_block_inline_position_in_root,
                 y: CssPixels::default(),
             };
+            flow.margin_state_mut().margins_since_reset = margins_before_box;
             let outcome = flow.lay_out_child_ahead_of_its_walk(
                 &run,
                 child,
@@ -1353,7 +1357,7 @@ fn lay_out_in_flow_child_ahead(
             let (read_start_from_border_box, floats_in_reach) = flow.floats_in_reach_of_contents_laid_out_here(
                 child,
                 float_reads,
-                0,
+                outcome.float_count_before_box,
                 &outcome.cells,
                 outcome.content_offset,
                 containing_block_position_in_root,
@@ -1377,14 +1381,14 @@ fn lay_out_in_flow_child_ahead(
                 ),
                 margins_left_by_contents: Some(outcome.margins_left_by_contents),
                 floats_read_by_contents: in_flow_block_cache::FloatsReadByContents {
-                    margins_before_box: CollapsedMargins::default(),
+                    margins_before_box,
                     stored_in_open_top_margin_group: false,
                     read_before_top_margins_settled: float_reads.before_top_margins_settled,
                     read_start_from_border_box,
                     floats_in_reach,
                 },
                 floats_placed_by_contents: flow.floats_placed_by_contents_since(
-                    0,
+                    outcome.float_count_before_box,
                     outcome.content_offset,
                     containing_block_position_in_root,
                 ),
@@ -6385,8 +6389,69 @@ impl<'pass> BlockFormattingContext<'pass> {
         }
     }
 
+    /// A paragraph laid out ahead of its siblings normally sees no floats. If it wrapped around a
+    /// rectangular float last time, try the same exclusion at the new width. The placement walk
+    /// checks the actual floats against the ones the lines read in floats_read_by_contents_still_stand().
+    fn predict_float_beside_paragraph(
+        &self,
+        node: Node,
+        container: BlockContainer,
+        container_inline_start: CssPixels,
+    ) -> Option<FloatingBox> {
+        let pass = &self.run.pass;
+        let store = pass.in_flow_block_cache_store()?;
+        let (previous, inline_offset) = pass
+            .arena()
+            .with_current_committed_fragment_link(node, |link| {
+                store.with_memo_shown_by(
+                    node.slot_index(),
+                    link.fragment.identity,
+                    |_| true,
+                    |memo| {
+                        let [float] = memo.floats_in_reach() else { return None };
+                        Some((*float, memo.content_inline_offset))
+                    },
+                )
+            })
+            .flatten()?;
+        let width = container.cells.content_inline_size;
+        if previous.has_shape
+            || pass.frame.writing_mode() != writing_mode::HORIZONTAL_TB
+            || !self.prepared_inline_content(node, width)?.can_resolve_text_directly
+        {
+            return None;
+        }
+        let mut inline_start = container_inline_start + inline_offset;
+        if previous.side == FloatSide::Right {
+            inline_start += width - fragment_tree::committed_content_size_of(pass, container.node).width;
+        }
+        let rect = previous
+            .margin_box_rect_from_box
+            .translated(inline_start, self.margin_state().pending_margin_for_next_box());
+        let root_width = self.root_cells.content_inline_size;
+        // NB: Only the margin box matters to these lines. Anchor it to the container so it
+        //     stays outside the paragraph's margin group. It is an input to this job and must
+        //     never be returned as a float the paragraph placed.
+        Some(FloatingBox {
+            box_: container.node,
+            side: previous.side,
+            offset_from_edge: if previous.side == FloatSide::Left {
+                rect.x
+            } else {
+                root_width - rect.x
+            },
+            left_margin_edge_to_content_edge: CssPixels::default(),
+            left_content_edge_to_right_margin_edge: rect.width,
+            bottom_margin_edge: rect.bottom(),
+            margin_box_rect_in_root_coordinate_space: rect,
+            containing_block_inline_extent_in_root: (CssPixels::default(), root_width),
+            percentage_basis_inline_size: None,
+            has_shape: false,
+        })
+    }
+
     /// Lays out `node`, an in-flow block container and the first box of this flow, for the walk over its siblings to
-    /// place. That walk also works out what `node` clears, as no float is placed here to clear.
+    /// place. That walk also works out what `node` clears.
     fn lay_out_child_ahead_of_its_walk(
         &self,
         run: &FormattingContextRun<'pass>,
@@ -6413,6 +6478,15 @@ impl<'pass> BlockFormattingContext<'pass> {
             facts.has_quirky_block_start_margin(),
         );
         self.margin_state_mut().update_open_top_margin_group();
+        if facts.children_are_inline()
+            && !facts.is_list_item_box()
+            && facts.style().clear() == clear::NONE
+            && let Some(float) =
+                self.predict_float_beside_paragraph(node, block_container, containing_block_position_in_root.x)
+        {
+            self.floats.borrow_mut().push(float);
+        }
+        let float_count_before_box = self.floating_box_count();
         if !sizing.sizes_to_contents {
             self.resolve_block_size_known_ahead_of_contents(sized_child, &input);
         }
@@ -6428,6 +6502,7 @@ impl<'pass> BlockFormattingContext<'pass> {
             },
         );
         OutcomeOfChildLaidOutAhead {
+            float_count_before_box,
             geometry: unplaced.child_to_place.geometry,
             cells: self.metrics_of(sized_child),
             content_offset: unplaced
@@ -7768,8 +7843,26 @@ impl<'pass> BlockFormattingContext<'pass> {
                 return ChildAheadPlan::ReusesStoredLayout;
             }
             let validity = fc_run_cache::run_root_validity(pass, child);
+            // OPTIMIZATION: If a descendant reads floats before the top margins settle, a different
+            //               incoming margin can make the walk lay out the whole subtree again. Try the
+            //               previous sibling's last collapsed margin. The walk checks this guess like
+            //               any other float input before using the result.
+            let mut margins_before_box = CollapsedMargins::default();
+            let previous = pass.previous_sibling(child);
+            if !self.facts(child).children_are_inline()
+                && !previous.is_invalid()
+                && let Some(margin) = pass
+                    .arena()
+                    .with_current_committed_fragment_link(previous, |link| {
+                        link.placement.block_end_margin_collapsed_in_flow()
+                    })
+                    .flatten()
+            {
+                margins_before_box = margins_before_box.with_margin(margin);
+            }
             return ChildAheadPlan::Job(ChildJobAhead::InFlow(InFlowChildJob {
                 child,
+                margins_before_box,
                 input,
                 key: key.clone(),
                 validity,
