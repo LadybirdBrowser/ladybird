@@ -1,0 +1,11 @@
+Ladybird hosts a popup without an opener in the process of the document
+that opened it only if that process has hosted nothing but tabs of the
+popup’s origin.
+
+Blink never reuses the opener’s SiteInstance for such a popup: If
+opener_suppressed is set, WebContentsImpl::CreateNewWindow() creates a
+SiteInstance in a new BrowsingInstance. WebKit moves the popup’s first
+navigation to a new process in WebProcessPool’s
+processForNavigationInternal(), unless the popup is of the same site as
+its opener, has a name, or loads a blob URL. All of this comes from
+reading the sources only.
