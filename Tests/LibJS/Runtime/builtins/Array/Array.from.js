@@ -359,6 +359,48 @@ describe("objects iterated by the array iterator", () => {
         expect(closed).toEqual([3, 3]);
     });
 
+    test("errors that the mapping function did not throw leave the iterator open", () => {
+        const prototype = Object.getPrototypeOf([].values());
+        let closed = 0;
+        prototype.return = function () {
+            ++closed;
+            return {};
+        };
+        try {
+            const source = iteratedLikeAnArray({
+                length: 2,
+                0: 1,
+                get 1() {
+                    throw new EvalError();
+                },
+            });
+            expect(() => Array.from(source, value => value)).toThrow(EvalError);
+
+            // The iterator throws at the step after the last element.
+            const typedArray = new Uint8Array(new ArrayBuffer(2, { maxByteLength: 2 }), 0, 2);
+            const calls = [];
+            expect(() =>
+                Array.from(typedArray, (value, index) => {
+                    calls.push(index);
+                    if (index === 1) typedArray.buffer.resize(0);
+                })
+            ).toThrow(TypeError);
+            expect(calls).toEqual([0, 1]);
+        } finally {
+            delete prototype.return;
+        }
+        expect(closed).toBe(0);
+    });
+
+    test("mapping functions that shrink a typed array", () => {
+        const buffer = new ArrayBuffer(4, { maxByteLength: 4 });
+        const mapped = Array.from(new Uint8Array(buffer), (value, index) => {
+            if (index === 1) buffer.resize(3);
+            return index;
+        });
+        expect(mapped).toEqual([0, 1, 2]);
+    });
+
     test("a next method that is replaced", () => {
         const prototype = Object.getPrototypeOf([].values());
         const next = prototype.next;

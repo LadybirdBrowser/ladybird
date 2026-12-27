@@ -95,6 +95,40 @@ async function AsyncIteratorClose(iteratorRecord, completionValue, isThrowComple
 }
 
 /**
+ * The loop of 23.1.2.1 Array.from ( items [ , mapper [ , thisArg ] ] ) with a mapper over the values of a builtin array
+ * iterator, https://tc39.es/ecma262/#sec-array.from
+ *
+ * NB: The iterator reads the length of its array-like and then one element at each step, so nothing needs the iterator
+ *     itself until the mapper throws.
+ */
+function MapArrayIteratorValues(target, arrayLike, isTypedArray, mapper, thisArg) {
+    let k = 0;
+    for (; isTypedArray || k < ToLength(arrayLike.length); ++k) {
+        const value = arrayLike[k];
+
+        // NB: No element of a typed array is undefined, so this is the end, or the typed array is out of bounds, where
+        //     the iterator throws.
+        if (isTypedArray && value === undefined) {
+            ValidateTypedArray(arrayLike);
+            break;
+        }
+
+        let mappedValue;
+        try {
+            mappedValue = Call(mapper, thisArg, value, k);
+        } catch (error) {
+            CloseArrayIteratorAndThrow(arrayLike, k + 1, error);
+        }
+        CreateDataPropertyOrThrow(target, k, mappedValue);
+    }
+
+    // 1. Perform ? Set(A, "length", F(k), true).
+    // OPTIMIZATION: The array has the k elements that were added to it, so its length is k already, unless that is more
+    //               than an array can have.
+    if (k > 4294967295) target.length = k;
+}
+
+/**
  * The loops of 23.2.2.1 %TypedArray%.from ( source [ , mapper [ , thisArg ] ] ) with a mapper,
  * https://tc39.es/ecma262/#sec-%typedarray%.from
  */

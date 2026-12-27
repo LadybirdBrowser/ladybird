@@ -19,11 +19,11 @@ use crate::runtime::array::Array;
 use crate::runtime::array_buffer::Order;
 use crate::runtime::canonical_index::{CanonicalIndex, CanonicalIndexType};
 use crate::runtime::common_property_names::NAMES;
-use crate::runtime::completion::ThrowCompletionOr;
+use crate::runtime::completion::{Throw, ThrowCompletionOr};
 use crate::runtime::error::ErrorKind;
 use crate::runtime::error_types::ErrorType;
 use crate::runtime::function_object::FunctionObject;
-use crate::runtime::iterator::{BuiltinIteratorNext, BuiltinIteratorStep};
+use crate::runtime::iterator::{BuiltinIteratorNext, BuiltinIteratorStep, IteratorRecordImpl, iterator_close};
 use crate::runtime::object::{
     MayInterfereWithIndexedPropertyAccess, ORDINARY_OBJECT_METHODS, PropertyKind, define_object_class,
 };
@@ -67,6 +67,30 @@ pub fn packed_array_iteration_is_unobservable(
     iterator_method: Gc<FunctionObject>,
 ) -> bool {
     array.is_simple_packed_array() && uses_builtin_array_iterator(vm, realm, iterator_method)
+}
+
+/// The iterator that a call of the iterator method of `items` made, where makes_builtin_array_iterator() was true of
+/// it, as it is after `steps` steps.
+///
+/// NB: GetIteratorFromMethod reads the next method before anything reads from `items`, so this is the builtin method
+///     that array iterators had then, also if the page has replaced it since.
+pub(crate) fn builtin_array_iterator_after_steps(
+    vm: &Vm,
+    realm: Gc<Realm>,
+    items: Value,
+    steps: u64,
+) -> IteratorRecordImpl {
+    let iterator = ArrayIterator::create(vm, realm, items, PropertyKind::Value);
+    iterator.index.set(steps);
+    let next_method = Value::from_object(realm_watchpoints::array_iterator_builtin_next(realm));
+    IteratorRecordImpl::new(Some(iterator.upcast()), next_method, false)
+}
+
+/// CloseArrayIteratorAndThrow ( arrayLike, steps, error ), for builtin files.
+pub(crate) fn close_array_iterator_and_throw_abstract_operation(vm: &Vm) -> ThrowCompletionOr<Value> {
+    let realm = vm.current_realm().expect("a builtin runs in a realm");
+    let iterator = builtin_array_iterator_after_steps(vm, realm, vm.argument(0), vm.argument(1).as_f64() as u64);
+    iterator_close(vm, &iterator, Throw::new(vm.argument(2)).into()).into_throw_completion_or()
 }
 
 #[repr(C)]
