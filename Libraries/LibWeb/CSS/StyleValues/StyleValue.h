@@ -182,18 +182,6 @@ public:
     static ValueComparingNonnullRefPtr<StyleValue const> adopt_rust_style_value_data(StyleValueFFI::StyleValueData const*);
     static ValueComparingNonnullRefPtr<StyleValue const> create_guaranteed_invalid();
 
-    // Mint a fresh typed facade for a Rust payload child, taking a new strong reference.
-    static ValueComparingNonnullRefPtr<StyleValue const> wrap_rust_child(StyleValueFFI::RetainedStyleValueData const& child)
-    {
-        return adopt_rust_style_value_data(StyleValueFFI::rust_style_value_retain(static_cast<StyleValueFFI::StyleValueData const*>(child.pointer)));
-    }
-    static ValueComparingRefPtr<StyleValue const> wrap_rust_child_or_null(StyleValueFFI::RetainedStyleValueData const& child)
-    {
-        if (!child.pointer)
-            return nullptr;
-        return wrap_rust_child(child);
-    }
-
     String to_string(SerializationMode) const;
     Utf16String to_utf16_string(SerializationMode) const;
     void serialize(StringBuilder&, SerializationMode) const;

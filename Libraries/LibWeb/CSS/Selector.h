@@ -7,7 +7,6 @@
 
 #pragma once
 
-#include <AK/Optional.h>
 #include <AK/Utf16String.h>
 #include <LibWeb/CSS/PseudoElement.h>
 
@@ -19,6 +18,5 @@ namespace Web::CSS {
 }
 
 Utf16String serialize_pseudo_element(PseudoElement);
-Optional<PseudoElement> pseudo_element_from_ffi(u8);
 
 }
