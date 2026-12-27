@@ -19,6 +19,7 @@ set(SOURCES
     InheritedHandles.cpp
     MimeData.cpp
     Notifier.cpp
+    Platform/ProcessPriority.cpp
     Platform/ThreadQoS.cpp
     Resource.cpp
     ResourceImplementation.cpp

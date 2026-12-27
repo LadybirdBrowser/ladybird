@@ -24,6 +24,8 @@ pub mod event_loop_handle;
 #[cfg(target_vendor = "apple")]
 pub mod io_surface;
 pub mod process;
+#[cfg(feature = "ffi")]
+mod process_priority_ffi;
 #[cfg(unix)]
 pub mod system;
 #[cfg(any(test, feature = "test-support"))]
