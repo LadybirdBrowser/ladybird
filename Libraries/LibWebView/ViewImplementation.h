@@ -304,7 +304,8 @@ public:
     bool discard_requested() const { return m_discard_requested; }
     void request_discard(DiscardReason);
     void discard_for_extension(Function<void()> on_complete);
-    bool is_discarded() const { return m_deferred_first_load.has_value() || m_document_discarded; }
+    bool has_discarded_document() const { return m_document_discarded; }
+    bool is_discarded() const { return m_deferred_first_load.has_value() || has_discarded_document(); }
     [[nodiscard]] bool ensure_page_for_discarded_tab();
     // The UI may keep a tab that the Hub asked it to discard, such as one with an unfinished edit of its address.
     void did_decline_discard();

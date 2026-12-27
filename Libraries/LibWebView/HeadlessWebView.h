@@ -35,18 +35,24 @@ public:
     void close_child_web_views()
     {
         for (auto& child : m_child_web_views) {
-            // Children sharing a crashed WebContent process are discarded by their pending crash callbacks.
-            if (!child->handle().is_empty() && child->page().is_open()) {
-                // A dialog left open by a test pauses the event loop that runs the close.
-                // Dismiss it without asking the page to show another prompt.
-                if (child->m_pending_dialog != Web::PendingDialog::None) {
-                    child->on_request_dismiss_dialog();
-                    child->force_close();
-                } else {
-                    child->request_close();
-                }
-                child->schedule_forced_close();
+            if (child->handle().is_empty())
+                continue;
+            if (!child->page().is_open()) {
+                // A crashed page still has a crash callback that removes the child.
+                // A tab discarded by an extension has no renderer left to answer a close.
+                if (child->has_discarded_document())
+                    discard_child_web_view(*child);
+                continue;
             }
+            // A dialog left open by a test pauses the event loop that runs the close.
+            // Dismiss it without asking the page to show another prompt.
+            if (child->m_pending_dialog != Web::PendingDialog::None) {
+                child->on_request_dismiss_dialog();
+                child->force_close();
+            } else {
+                child->request_close();
+            }
+            child->schedule_forced_close();
         }
     }
 
