@@ -13,6 +13,7 @@
 #include <AK/ByteString.h>
 #include <AK/InsertionSort.h>
 #include <AK/NeverDestroyed.h>
+#include <AK/Queue.h>
 #include <AK/ScopeGuard.h>
 #include <AK/TemporaryChange.h>
 #include <AK/Utf16String.h>
@@ -4494,21 +4495,19 @@ static bool visible_page_background_is_dark(DOM::Document const& document, Layou
             dark_samples |= samples & ~image_samples;
     };
 
-    // A fixed box can cover the viewport even inside a collapsed wrapper. Search breadth-first so a deep subtree
-    // can't exhaust the budget before we reach the other wrappers near the root.
-    static constexpr size_t box_budget = 256;
-    size_t visited_boxes = 0;
-    Vector<Layout::Node const*, 32> queue { viewport };
-    for (size_t index = 0; index < queue.size() && visited_boxes < box_budget; ++index) {
-        for (auto const* child = queue[index]->first_child(); child && visited_boxes < box_budget; child = child->next_sibling()) {
+    Queue<Layout::Node const*, 32> queue;
+    if (auto const* first_child = viewport->first_child())
+        queue.enqueue(first_child);
+    while (!queue.is_empty()) {
+        for (auto const* child = queue.dequeue(); child; child = child->next_sibling()) {
             if (!child->is_box() && !child->is_inline_node())
                 continue;
-            ++visited_boxes;
             auto const& box = as<Layout::NodeWithStyle>(*child);
             if (box.opacity() != 1 || Layout::RustFFI::layout_row_has_css_transform(box.document_host(), Layout::Node::slot_id(&box))
                 || Layout::RustFFI::layout_row_alters_what_it_paints(box.document_host(), Layout::Node::slot_id(&box)))
                 continue;
-            queue.append(&box);
+            if (auto const* first_child = box.first_child())
+                queue.enqueue(first_child);
             if (!box.is_box())
                 continue;
             auto color = box.background_color();
