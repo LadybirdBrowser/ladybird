@@ -7,6 +7,8 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
+use libgfx_rust::IntSize;
+
 use crate::css::computed_value_types::ComputedResolvedTransform;
 use crate::layout::node_data::NodeSlotId;
 use crate::painting::host::{FfiSvgGradientDescription, FfiSvgPatternDescription};
@@ -60,6 +62,8 @@ pub(crate) struct PublishedSvgFilter {
     pub failed: bool,
     pub region: crate::painting::host::visual_context::FfiSvgFilterRegion,
     pub primitives: Vec<SvgFilterPrimitive>,
+    /// The size of the filtered element that the SVG images the filter draws were rendered for, if it draws any.
+    pub vector_images_rendered_for: Option<IntSize>,
 }
 
 #[derive(Clone, Default)]
@@ -250,6 +254,19 @@ impl SvgPaintResources {
         }
         self.needs_sync = true;
         true
+    }
+
+    /// Has the host resolve the enrolled resources again where a filter draws an SVG image rendered for another size of
+    /// the box than `size_of` answers.
+    pub(crate) fn note_filtered_boxes_resized(&mut self, size_of: impl Fn(NodeSlotId) -> IntSize) {
+        let any_resized = self.rows.iter().any(|(slot, row)| {
+            [&row.filter, &row.backdrop_filter]
+                .into_iter()
+                .flatten()
+                .filter_map(|filter| filter.vector_images_rendered_for)
+                .any(|size| size != size_of(*slot))
+        });
+        self.needs_sync |= any_resized;
     }
 
     /// Whether the host is to resolve the enrolled resources again.

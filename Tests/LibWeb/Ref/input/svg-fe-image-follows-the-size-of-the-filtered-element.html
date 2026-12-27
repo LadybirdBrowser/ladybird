@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<html class="reftest-wait">
+<link rel="match" href="../expected/svg-fe-image-follows-the-size-of-the-filtered-element-ref.html">
+<svg id="svg" width="20" height="20">
+    <filter id="filter" x="0" y="0" width="1" height="1">
+        <feImage href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'><circle cx='5' cy='5' r='5' fill='teal'/></svg>"/>
+    </filter>
+    <rect width="100%" height="100%" filter="url(#filter)"/>
+</svg>
+<script>
+const frame = () => new Promise(resolve => requestAnimationFrame(resolve));
+onload = async () => {
+    await frame();
+    await frame();
+    svg.setAttribute("width", 300);
+    svg.setAttribute("height", 300);
+    await frame();
+    await frame();
+    document.documentElement.classList.remove("reftest-wait");
+};
+</script>
