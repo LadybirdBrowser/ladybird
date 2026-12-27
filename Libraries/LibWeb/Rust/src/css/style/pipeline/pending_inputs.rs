@@ -118,29 +118,37 @@ impl StyleEngine {
         }
         self.ensure_invalidation_answerable();
         let current = self.current_invalidation();
+        let mut unmoving = FastSet::default();
         self.retained.projection.any_change_since_seal(|node, change| {
-            current.is_none_or(|(live, map)| self.change_may_affect_layout_geometry(live, map, node, change))
+            current.is_none_or(|(live, map)| {
+                self.change_may_affect_layout_geometry(live, map, node, change, &mut unmoving)
+            })
         })
     }
 
     /// Whether settling `change`, a pending change to one element's facts or relations, may move
     /// layout geometry: whether the elements it restyles may come to match, or stop matching, a
-    /// rule that may move geometry, or substitute the element's attributes.
+    /// rule that may move geometry, or substitute the element's attributes. `unmoving` holds the
+    /// facts asked about before, which no rule that may move geometry tests.
     fn change_may_affect_layout_geometry(
         &self,
         live: &Live,
         map: &InvalidationMap,
         node: StyleNodeID,
         change: ElementChange,
+        unmoving: &mut FastSet<Trigger>,
     ) -> bool {
         let program = &self.retained.rules;
         let rule_moves = |entry: u32| program.rule_may_affect_layout_geometry(live.index.rule_of(entry));
-        let moves = |trigger: Trigger| {
-            map.effects(&trigger).any(|effect| rule_moves(effect.entry))
-                || map.lone_entries(&trigger).any(rule_moves)
-                || map
-                    .queries_testing(&trigger)
-                    .any(|(query, _)| rule_moves(map.relative_entry(query)))
+        // OPTIMIZATION: The same class often changes on many elements at once, so the rules testing a fact are
+        //               only read the first time it is asked about.
+        let mut moves = |trigger: Trigger| {
+            unmoving.insert(trigger)
+                && (map.effects(&trigger).any(|effect| rule_moves(effect.entry))
+                    || map.lone_entries(&trigger).any(rule_moves)
+                    || map
+                        .queries_testing(&trigger)
+                        .any(|(query, _)| rule_moves(map.relative_entry(query))))
         };
         let feature = match change {
             ElementChange::State(fact) => return moves(Trigger::State(fact)),
