@@ -1,0 +1,38 @@
+button: edits [], label changed: false
+button in an editing host: abcd
+submit: edits [], label changed: false
+submit in an editing host: abcd
+reset: edits [], label changed: false
+reset in an editing host: abcd
+image: edits [], label changed: false
+image in an editing host: abcd
+checkbox: edits [], label changed: false
+checkbox in an editing host: abcd
+radio: edits [], label changed: false
+radio in an editing host: abcd
+color: edits [], label changed: false
+color in an editing host: abcd
+file: edits [], label changed: false
+file in an editing host: abcd
+range: edits [], label changed: false
+range in an editing host: abcd
+submitted from: checkbox
+checkbox: edits on Enter []
+submitted from: radio
+radio: edits on Enter []
+submitted from: range
+range: edits on Enter []
+submitted from: date
+date: edits on Enter []
+default button: trusted=true, shiftKey=true
+submitted from: checkbox
+Enter on a button that got the focus from a keydown listener
+Enter on a checkbox that got the focus from a keydown listener
+submitted from: checkbox
+Enter on a date that got the focus from a keydown listener
+submitted from: date
+Enter on a button that got the focus from a keypress listener
+Enter on a checkbox that got the focus from a keypress listener
+Enter on a date that got the focus from a keypress listener
+selects all: true
+scrolls: true

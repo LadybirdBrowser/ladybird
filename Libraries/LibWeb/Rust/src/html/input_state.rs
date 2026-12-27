@@ -131,9 +131,7 @@ pub const INPUT_FACT_SUPPORTS_A_PICKER: u32 = 1 << 20;
 /// The element is a submit button.
 /// https://html.spec.whatwg.org/multipage/forms.html#concept-submit-button
 pub const INPUT_FACT_IS_SUBMIT_BUTTON: u32 = 1 << 21;
-/// The control can have a text editing cursor.
-pub const INPUT_FACT_CAN_HAVE_TEXT_EDITING_CURSOR: u32 = 1 << 22;
-pub const INPUT_FACT_DATA_LIST_SUGGESTIONS: u32 = 1 << 23;
+pub const INPUT_FACT_DATA_LIST_SUGGESTIONS: u32 = 1 << 22;
 
 /// What applies to the states that edit text on one line: the Text, Search, Telephone and Password states.
 /// NB: For web compatibility, the Email and Number states are one line plain text edit controls as well, which the URL
@@ -149,8 +147,7 @@ const TEXT_EDIT: u32 = INPUT_FACT_VALUE_MODE_VALUE
     | INPUT_FACT_MAXLENGTH_APPLIES
     | INPUT_FACT_CHANGE_EVENT_APPLIES
     | INPUT_FACT_HAS_SELECTABLE_TEXT
-    | INPUT_FACT_IS_SINGLE_LINE
-    | INPUT_FACT_CAN_HAVE_TEXT_EDITING_CURSOR;
+    | INPUT_FACT_IS_SINGLE_LINE;
 
 /// What applies to the dates and times states: the Date, Month, Week, Time and Local Date and Time states.
 /// NB: These are edited one field at a time, and hold no text to select.
@@ -160,23 +157,21 @@ const DATE_AND_TIME: u32 = INPUT_FACT_VALUE_MODE_VALUE
     | INPUT_FACT_READONLY_APPLIES
     | INPUT_FACT_CHANGE_EVENT_APPLIES
     | INPUT_FACT_HAS_DATE_PICKER
-    | INPUT_FACT_SUPPORTS_A_PICKER
-    | INPUT_FACT_CAN_HAVE_TEXT_EDITING_CURSOR;
+    | INPUT_FACT_SUPPORTS_A_PICKER;
 
 /// What applies to the Checkbox and Radio Button states.
 const CHECKABLE: u32 = INPUT_FACT_VALUE_MODE_DEFAULT_ON
     | INPUT_FACT_REQUIRED_APPLIES
     | INPUT_FACT_CHECKED_APPLIES
     | INPUT_FACT_CHANGE_EVENT_APPLIES
-    | INPUT_FACT_HAS_INPUT_ACTIVATION_BEHAVIOR
-    | INPUT_FACT_CAN_HAVE_TEXT_EDITING_CURSOR;
+    | INPUT_FACT_HAS_INPUT_ACTIVATION_BEHAVIOR;
 
 /// What applies to an input element in each type attribute state, as INPUT_FACT_* bits, by INPUT_TYPE_STATE_*.
 /// https://html.spec.whatwg.org/multipage/input.html#do-not-apply
 #[unsafe(no_mangle)]
 pub static ladybird_input_type_facts: [u32; INPUT_TYPE_STATE_COUNT] = [
     // Hidden
-    INPUT_FACT_VALUE_MODE_DEFAULT | INPUT_FACT_CAN_HAVE_TEXT_EDITING_CURSOR,
+    INPUT_FACT_VALUE_MODE_DEFAULT,
     // Text
     TEXT_EDIT | INPUT_FACT_DATA_LIST_SUGGESTIONS,
     // Search
@@ -209,18 +204,16 @@ pub static ladybird_input_type_facts: [u32; INPUT_TYPE_STATE_COUNT] = [
         | INPUT_FACT_PLACEHOLDER_APPLIES
         | INPUT_FACT_CHANGE_EVENT_APPLIES
         | INPUT_FACT_HAS_SELECTABLE_TEXT
-        | INPUT_FACT_IS_SINGLE_LINE
-        | INPUT_FACT_CAN_HAVE_TEXT_EDITING_CURSOR,
+        | INPUT_FACT_IS_SINGLE_LINE,
     // Range
-    INPUT_FACT_VALUE_MODE_VALUE | INPUT_FACT_CHANGE_EVENT_APPLIES | INPUT_FACT_CAN_HAVE_TEXT_EDITING_CURSOR,
+    INPUT_FACT_VALUE_MODE_VALUE | INPUT_FACT_CHANGE_EVENT_APPLIES,
     // Color
     INPUT_FACT_VALUE_MODE_VALUE
         | INPUT_FACT_SELECT_APPLIES
         | INPUT_FACT_CHANGE_EVENT_APPLIES
         | INPUT_FACT_HAS_INPUT_ACTIVATION_BEHAVIOR
         | INPUT_FACT_USES_BUTTON_LAYOUT
-        | INPUT_FACT_SUPPORTS_A_PICKER
-        | INPUT_FACT_CAN_HAVE_TEXT_EDITING_CURSOR,
+        | INPUT_FACT_SUPPORTS_A_PICKER,
     // Checkbox
     CHECKABLE,
     // Radio Button
@@ -233,8 +226,7 @@ pub static ladybird_input_type_facts: [u32; INPUT_TYPE_STATE_COUNT] = [
         | INPUT_FACT_CHANGE_EVENT_APPLIES
         | INPUT_FACT_HAS_INPUT_ACTIVATION_BEHAVIOR
         | INPUT_FACT_USES_BUTTON_LAYOUT
-        | INPUT_FACT_SUPPORTS_A_PICKER
-        | INPUT_FACT_CAN_HAVE_TEXT_EDITING_CURSOR,
+        | INPUT_FACT_SUPPORTS_A_PICKER,
     // Submit Button
     INPUT_FACT_VALUE_MODE_DEFAULT
         | INPUT_FACT_HAS_INPUT_ACTIVATION_BEHAVIOR
@@ -242,10 +234,7 @@ pub static ladybird_input_type_facts: [u32; INPUT_TYPE_STATE_COUNT] = [
         | INPUT_FACT_IS_SUBMIT_BUTTON,
     // Image Button
     // NB: Although the Image Button state is a submit button, it does not use button layout.
-    INPUT_FACT_VALUE_MODE_DEFAULT
-        | INPUT_FACT_HAS_INPUT_ACTIVATION_BEHAVIOR
-        | INPUT_FACT_IS_SUBMIT_BUTTON
-        | INPUT_FACT_CAN_HAVE_TEXT_EDITING_CURSOR,
+    INPUT_FACT_VALUE_MODE_DEFAULT | INPUT_FACT_HAS_INPUT_ACTIVATION_BEHAVIOR | INPUT_FACT_IS_SUBMIT_BUTTON,
     // Reset Button
     INPUT_FACT_VALUE_MODE_DEFAULT | INPUT_FACT_HAS_INPUT_ACTIVATION_BEHAVIOR | INPUT_FACT_USES_BUTTON_LAYOUT,
     // Button
