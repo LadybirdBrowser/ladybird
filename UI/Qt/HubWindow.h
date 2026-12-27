@@ -40,11 +40,10 @@ public:
     virtual void cancel_window_close_preflight() = 0;
     virtual bool is_window_close_approved() const = 0;
     // Close just this window, asking about downloads if it is now the last one.
-    bool close_after_preflight();
+    virtual void request_window_close(Function<void(bool closed)> on_complete) = 0;
 
 protected:
     explicit HubWindow(QWidget&);
-    bool is_confirming_close() const { return m_is_confirming_close; }
     String const& title_preface() const { return m_title_preface; }
     virtual void title_preface_changed() = 0;
 
@@ -54,7 +53,6 @@ protected:
 private:
     QWidget& m_widget;
     u64 m_hub_window_key { 0 };
-    bool m_is_confirming_close { false };
     String m_title_preface;
 };
 

@@ -1498,7 +1498,7 @@ bool BrowserWindow::close_tab(int index, SessionStore::KeepForReopening keep_for
 {
     // The window's download prompt runs an event loop. Removing its last tab here
     // would leave an empty window if the user cancels the close.
-    if (m_tabs_container->count() == 1 && is_confirming_close())
+    if (m_tabs_container->count() == 1 && m_is_deciding_on_downloads)
         return false;
 
     cancel_window_close_preflight();
@@ -3018,7 +3018,7 @@ void BrowserWindow::wheelEvent(QWheelEvent* event)
 
 void BrowserWindow::closeEvent(QCloseEvent* event)
 {
-    if (is_confirming_close()) {
+    if (m_is_deciding_on_downloads) {
         event->ignore();
         return;
     }
@@ -3072,6 +3072,48 @@ void BrowserWindow::closeEvent(QCloseEvent* event)
         if (auto* hub = HubConnection::the_if_connected(); hub && is_private() == WebView::IsPrivate::No)
             hub->async_closed_tabs_changed();
     }
+}
+
+void BrowserWindow::request_window_close(Function<void(bool)> on_complete)
+{
+    if (m_is_deciding_on_downloads) {
+        on_complete(false);
+        return;
+    }
+    request_close_preflight([weak_this = QPointer { this }, on_complete = AK::move(on_complete)](bool approved) mutable {
+        if (!approved) {
+            on_complete(false);
+            return;
+        }
+        // Ask about downloads outside the page's reply, once we know which window closes last.
+        QTimer::singleShot(0, qApp, [weak_this, on_complete = AK::move(on_complete)] {
+            on_complete(!weak_this || weak_this->close_after_preflight());
+        });
+    });
+}
+
+bool BrowserWindow::close_after_preflight()
+{
+    if (m_is_deciding_on_downloads || !m_window_close_approved)
+        return false;
+
+    // Another window may have closed, or a download started, while the pages were deciding.
+    QPointer weak_this { this };
+    m_is_deciding_on_downloads = true;
+    auto stop_downloads = prepare_to_stop_downloads_on_close();
+    if (!weak_this)
+        return true;
+    m_is_deciding_on_downloads = false;
+
+    // The prompt runs an event loop in which a navigation can withdraw the approval.
+    if (!m_window_close_approved)
+        return false;
+    if (!stop_downloads) {
+        cancel_window_close_preflight();
+        return false;
+    }
+    stop_downloads();
+    return close();
 }
 
 void BrowserWindow::request_close_preflight(Function<void(bool approved)> on_complete)
