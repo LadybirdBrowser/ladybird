@@ -113,7 +113,7 @@ impl TouchEvent {
         event_init_dict: TouchEventInit<'_>,
     ) -> WebIdlResult<Ref<Self>> {
         let modifiers = &event_init_dict.parent;
-        let ui_event = UIEvent::new::<Self>(cx.realm(), &r#type, &modifiers.parent);
+        let ui_event = UIEvent::new::<Self>(&r#type, &modifiers.parent);
         Ok(Self::create(
             cx.vm(),
             ui_event,
@@ -225,14 +225,14 @@ impl TouchEvent {
     }
 }
 
-pub(crate) fn create_touch_event_for_create_event(vm: &Vm, time_stamp: f64) -> Ref<TouchEvent> {
+pub(crate) fn create_touch_event_for_create_event(vm: &Vm) -> Ref<TouchEvent> {
     let modifiers = TouchEventModifiers {
         alt_key: false,
         meta_key: false,
         ctrl_key: false,
         shift_key: false,
     };
-    let ui_event = UIEvent::new_for_create_event::<TouchEvent>(EventKind::Other, time_stamp);
+    let ui_event = UIEvent::new_for_create_event::<TouchEvent>(EventKind::Other);
     TouchEvent::create(vm, ui_event, &[], &[], &[], modifiers)
 }
 

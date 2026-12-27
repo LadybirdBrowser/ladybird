@@ -38,9 +38,18 @@ pub enum CrossOriginIsolationMode {
 
 /// The values that the algorithms of a settings object were defined with.
 pub enum EnvironmentSettingsObjectAlgorithms {
-    Window,
+    Window {
+        initial_document_timing: OnceCell<InitialDocumentTiming>,
+    },
     Worker(WorkerEnvironmentSettingsObjectAlgorithms),
     Worklet(WorkletEnvironmentSettingsObjectAlgorithms),
+}
+
+/// When the initial about:blank document was replaced, and how to express the times of events created before then.
+pub struct InitialDocumentTiming {
+    pub unsafe_replacement_time: f64,
+    pub time_origin: f64,
+    pub cross_origin_isolated_capability: bool,
 }
 
 /// https://html.spec.whatwg.org/multipage/workers.html#set-up-a-worker-environment-settings-object
@@ -231,7 +240,9 @@ fn create_state(algorithms: EnvironmentSettingsObjectAlgorithms) -> NonNull<Envi
 #[unsafe(no_mangle)]
 pub extern "C" fn rust_html_create_window_environment_settings_object_state() -> NonNull<EnvironmentSettingsObjectState>
 {
-    create_state(EnvironmentSettingsObjectAlgorithms::Window)
+    create_state(EnvironmentSettingsObjectAlgorithms::Window {
+        initial_document_timing: OnceCell::new(),
+    })
 }
 
 /// The state of the settings object of a WorkerGlobalScope, which the settings object owns.

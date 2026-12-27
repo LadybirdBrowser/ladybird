@@ -9,7 +9,7 @@
 use core::cell::Cell;
 
 use ak::Utf16String;
-use libjs_rust::api::{Gc, GcRefCell, MarkedVec, Realm, Trace, Vm};
+use libjs_rust::api::{GcRefCell, MarkedVec, Trace, Vm};
 
 use crate::bindings::interface::{Ref, Wrappable, allocate};
 use crate::bindings::promise::{WebIdlPromise, queue_a_microtask};
@@ -64,13 +64,8 @@ impl ExtendableEvent {
         }
     }
 
-    pub(crate) fn create(
-        vm: &Vm,
-        realm: Gc<Realm>,
-        event_type: &Utf16String,
-        event_init: &ExtendableEventInit,
-    ) -> Ref<Self> {
-        let event = Event::new::<Self>(realm, event_type, &event_init.parent);
+    pub(crate) fn create(vm: &Vm, event_type: &Utf16String, event_init: &ExtendableEventInit) -> Ref<Self> {
+        let event = Event::new::<Self>(event_type, &event_init.parent);
         allocate(vm, |_| Self::new(event))
     }
 
@@ -80,7 +75,7 @@ impl ExtendableEvent {
         r#type: Utf16String,
         event_init_dict: ExtendableEventInit,
     ) -> WebIdlResult<Ref<Self>> {
-        Ok(Self::create(cx.vm(), cx.realm(), &r#type, &event_init_dict))
+        Ok(Self::create(cx.vm(), &r#type, &event_init_dict))
     }
 
     // https://w3c.github.io/ServiceWorker/#extendableevent-active

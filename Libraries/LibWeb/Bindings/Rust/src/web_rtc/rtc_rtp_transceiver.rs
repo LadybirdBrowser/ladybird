@@ -267,7 +267,7 @@ impl RTCRtpTransceiver {
     }
 
     /// https://w3c.github.io/webrtc-pc/#dom-rtcrtptransceiver-stop
-    pub(crate) fn stop(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<()> {
+    pub(crate) fn stop(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<()> {
         // 1. Let transceiver be the RTCRtpTransceiver object on which the method is invoked.
         // 2. Let connection be the RTCPeerConnection object associated with transceiver.
         let connection = self.connection;
@@ -283,7 +283,7 @@ impl RTCRtpTransceiver {
         }
 
         // 5. Stop sending and receiving with transceiver.
-        self.stop_sending_and_receiving(cx.vm(), false);
+        self.stop_sending_and_receiving(false);
 
         // 6. Update the negotiation-needed flag for connection.
         RTCPeerConnection::update_negotiation_needed_flag(&connection);
@@ -389,7 +389,7 @@ impl RTCRtpTransceiver {
     }
 
     /// https://w3c.github.io/webrtc-pc/#stop-sending-and-receiving
-    fn stop_sending_and_receiving(&self, vm: &Vm, disappear: bool) {
+    fn stop_sending_and_receiving(&self, disappear: bool) {
         // 1. Let sender be transceiver.[[Sender]].
         let sender = self.sender;
 
@@ -408,7 +408,7 @@ impl RTCRtpTransceiver {
 
         // 5. If disappear is false, execute the steps for receiver.[[ReceiverTrack]] to be ended. This fires an event.
         if !disappear {
-            receiver.track_value().end(vm);
+            receiver.track_value().end();
         }
 
         // 6. Set transceiver.[[Direction]] to "inactive".
@@ -419,10 +419,10 @@ impl RTCRtpTransceiver {
     }
 
     /// https://w3c.github.io/webrtc-pc/#stop-the-rtcrtptransceiver
-    pub(super) fn stop_the_transceiver(&self, vm: &Vm, disappear: bool) {
+    pub(super) fn stop_the_transceiver(&self, disappear: bool) {
         // 1. If transceiver.[[Stopping]] is false, stop sending and receiving with transceiver and disappear.
         if !self.stopping.get() {
-            self.stop_sending_and_receiving(vm, disappear);
+            self.stop_sending_and_receiving(disappear);
         }
 
         // 2. Set transceiver.[[Stopped]] to true.

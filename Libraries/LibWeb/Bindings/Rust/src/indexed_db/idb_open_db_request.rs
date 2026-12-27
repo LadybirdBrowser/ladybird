@@ -12,7 +12,7 @@
 use core::ffi::c_void;
 use core::ptr::NonNull;
 
-use libjs_rust::api::{Gc, Realm, Trace, Vm};
+use libjs_rust::api::{Trace, Vm};
 
 use crate::bindings::event_target::{CppEventTarget, GetTheParent};
 use crate::bindings::interface::{Ref, Wrappable, allocate, inherits};
@@ -43,9 +43,9 @@ impl GetTheParent for IDBOpenDBRequest {
 
 impl IDBOpenDBRequest {
     // NOTE: The source of an open request is always null.
-    pub(crate) fn create(vm: &Vm, realm: Gc<Realm>) -> Ref<IDBOpenDBRequest> {
+    pub(crate) fn create(vm: &Vm) -> Ref<IDBOpenDBRequest> {
         let request = allocate(vm, |_| IDBOpenDBRequest {
-            request: IDBRequest::new(realm, IDBRequestSource::Empty),
+            request: IDBRequest::new(IDBRequestSource::Empty),
         });
         request.request.event_target().set_owner(request);
         request

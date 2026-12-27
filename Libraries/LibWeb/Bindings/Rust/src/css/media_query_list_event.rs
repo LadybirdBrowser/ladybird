@@ -7,7 +7,7 @@
 //! MediaQueryListEvent, https://drafts.csswg.org/cssom-view/#mediaquerylistevent
 
 use ak::Utf16String;
-use libjs_rust::api::{Gc, Realm, Trace, Vm};
+use libjs_rust::api::{Trace, Vm};
 
 use crate::bindings::WebIdlResult;
 use crate::bindings::interface::{Ref, Wrappable, allocate};
@@ -39,11 +39,10 @@ impl Wrappable for MediaQueryListEvent {}
 impl MediaQueryListEvent {
     pub(crate) fn create(
         vm: &Vm,
-        realm: Gc<Realm>,
         event_name: &Utf16String,
         event_init: MediaQueryListEventInit,
     ) -> Ref<MediaQueryListEvent> {
-        let event = Event::new::<MediaQueryListEvent>(realm, event_name, &event_init.parent);
+        let event = Event::new::<MediaQueryListEvent>(event_name, &event_init.parent);
         allocate(vm, |_| MediaQueryListEvent {
             event,
             media: event_init.media,
@@ -56,7 +55,7 @@ impl MediaQueryListEvent {
         r#type: Utf16String,
         event_init_dict: MediaQueryListEventInit,
     ) -> WebIdlResult<Ref<MediaQueryListEvent>> {
-        Ok(Self::create(cx.vm(), cx.realm(), &r#type, event_init_dict))
+        Ok(Self::create(cx.vm(), &r#type, event_init_dict))
     }
 
     pub(crate) fn media(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {

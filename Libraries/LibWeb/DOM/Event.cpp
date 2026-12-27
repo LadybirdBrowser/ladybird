@@ -11,7 +11,6 @@
 #include <LibWeb/HTML/BrowsingContext.h>
 #include <LibWeb/HTML/Window.h>
 #include <LibWeb/HTML/WindowProxy.h>
-#include <LibWeb/HighResolutionTime/TimeOrigin.h>
 
 namespace Web::DOM {
 
@@ -29,7 +28,7 @@ static_assert(offsetof(RustFFI::EventPath, capacity) == 12);
 static_assert(offsetof(RustFFI::EventPath, touch_targets) == 16);
 static_assert(offsetof(RustFFI::EventPath, touch_target_count) == 24);
 static_assert(offsetof(RustFFI::EventPath, event_kind) == 28);
-static_assert(sizeof(RustFFI::EventCore) == 88 && alignof(RustFFI::EventCore) == 8);
+static_assert(sizeof(RustFFI::EventCore) == 80 && alignof(RustFFI::EventCore) == 8);
 static_assert(offsetof(RustFFI::EventCore, target) == 0);
 static_assert(offsetof(RustFFI::EventCore, related_target) == 4);
 static_assert(offsetof(RustFFI::EventCore, current_target) == 8);
@@ -47,27 +46,15 @@ static_assert(offsetof(RustFFI::EventCore, is_trusted) == 22);
 static_assert(offsetof(RustFFI::EventCore, is_for_one_world) == 23);
 static_assert(offsetof(RustFFI::EventCore, path) == 24);
 static_assert(offsetof(RustFFI::EventCore, type) == 56);
-static_assert(offsetof(RustFFI::EventCore, time_stamp) == 64);
+static_assert(offsetof(RustFFI::EventCore, touch_target_list) == 64);
 
 // Defined in Bindings/Rust/src/dom/event.rs.
-extern "C" Event* web_dom_event_create(FlatPtr type, bool bubbles, bool cancelable, bool composed, HighResolutionTime::DOMHighResTimeStamp);
+extern "C" Event* web_dom_event_create(FlatPtr type, bool bubbles, bool cancelable, bool composed);
 
 // https://dom.spec.whatwg.org/#concept-event-create
-GC::Ref<Event> Event::create(HTML::EnvironmentSettingsObject const& relevant_settings_object, Utf16FlyString const& event_name, EventInit const& event_init)
+GC::Ref<Event> Event::create(Utf16FlyString const& event_name, EventInit const& event_init)
 {
-    return create(event_name, event_init, HighResolutionTime::current_high_resolution_time(relevant_settings_object));
-}
-
-// https://dom.spec.whatwg.org/#concept-event-create
-GC::Ref<Event> Event::create(Utf16FlyString const& event_name, HighResolutionTime::DOMHighResTimeStamp time_stamp)
-{
-    return create(event_name, {}, time_stamp);
-}
-
-// https://dom.spec.whatwg.org/#concept-event-create
-GC::Ref<Event> Event::create(Utf16FlyString const& event_name, EventInit const& event_init, HighResolutionTime::DOMHighResTimeStamp time_stamp)
-{
-    return *web_dom_event_create(event_name.raw_identity(), event_init.bubbles, event_init.cancelable, event_init.composed, time_stamp);
+    return *web_dom_event_create(event_name.raw_identity(), event_init.bubbles, event_init.cancelable, event_init.composed);
 }
 
 void Event::prevent_default()

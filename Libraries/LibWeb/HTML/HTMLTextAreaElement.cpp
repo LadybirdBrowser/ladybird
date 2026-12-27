@@ -12,8 +12,6 @@
 #include <LibWeb/DOM/Text.h>
 #include <LibWeb/HTML/EventNames.h>
 #include <LibWeb/HTML/HTMLTextAreaElement.h>
-#include <LibWeb/HTML/Scripting/Environments.h>
-#include <LibWeb/HighResolutionTime/TimeOrigin.h>
 #include <LibWeb/UIEvents/InputEvent.h>
 
 namespace Web::DOM {
@@ -27,7 +25,7 @@ void RustFFI::web_html_text_area_step(Node* text_area, TextAreaStep step)
         return;
     case TextAreaStep::FireClearInputEvent: {
         UIEvents::InputEventOptions input_event_init;
-        auto input_event = UIEvents::create_input_event_from_platform_event(HTML::EventNames::input, input_event_init, {}, HighResolutionTime::current_high_resolution_time(HTML::relevant_settings_object(element)));
+        auto input_event = UIEvents::create_input_event_from_platform_event(HTML::EventNames::input, input_event_init);
         element.dispatch_event(input_event);
         return;
     }

@@ -17,7 +17,6 @@ use libjs_rust::api::{Gc, Object, RecordedCell, Trace, Value, Vm};
 use crate::bindings::WebIdlResult;
 use crate::bindings::cpp_cell::{LentCppCell, cpp_class};
 use crate::bindings::environment_settings_object::CppEnvironmentSettingsObject;
-use crate::bindings::event_target::current_high_resolution_time;
 use crate::bindings::interface::{Ref, Wrappable, allocate, cell_into_abi};
 use crate::bindings::lent_string::LentUtf16FlyString;
 use crate::bindings::world::{self, BrandedCallContext, StoredValue};
@@ -45,13 +44,8 @@ inherits_event!(CustomEvent, Event, event);
 impl Wrappable for CustomEvent {}
 
 impl CustomEvent {
-    pub(crate) fn create(
-        vm: &Vm,
-        time_stamp: f64,
-        event_name: &Utf16String,
-        event_init: CustomEventInit,
-    ) -> Ref<CustomEvent> {
-        let event = Event::new_at::<CustomEvent>(time_stamp, event_name, &event_init.parent);
+    pub(crate) fn create(vm: &Vm, event_name: &Utf16String, event_init: CustomEventInit) -> Ref<CustomEvent> {
+        let event = Event::new::<CustomEvent>(event_name, &event_init.parent);
         allocate(vm, |_| CustomEvent {
             event,
             detail: RecordedCell::new(event_init.detail),
@@ -63,12 +57,7 @@ impl CustomEvent {
         r#type: Utf16String,
         event_init_dict: CustomEventInit,
     ) -> WebIdlResult<Ref<CustomEvent>> {
-        Ok(Self::create(
-            cx.vm(),
-            current_high_resolution_time(cx.realm()),
-            &r#type,
-            event_init_dict,
-        ))
+        Ok(Self::create(cx.vm(), &r#type, event_init_dict))
     }
 
     // https://dom.spec.whatwg.org/#dom-customevent-detail
@@ -102,7 +91,6 @@ impl CustomEvent {
 /// `interface_name` is the Web::Bindings::InterfaceName of the detail.
 #[unsafe(no_mangle)]
 pub extern "C" fn web_rust_custom_event_create_with_interface_detail(
-    time_stamp: f64,
     r#type: LentUtf16FlyString<'_>,
     detail_settings_object: &LentCppCell<cpp_class::EnvironmentSettingsObject>,
     interface_name: u16,
@@ -115,27 +103,22 @@ pub extern "C" fn web_rust_custom_event_create_with_interface_detail(
     let wrapper = NonNull::new(wrapper.cast::<Object>()).expect("the bindings return the wrapper of the object");
     // SAFETY: The bindings return a live wrapper.
     let detail = Value::from_object(unsafe { Gc::from_non_null(wrapper) });
-    create_trusted_custom_event(vm, time_stamp, &r#type.to_utf16_fly_string().into(), detail)
+    create_trusted_custom_event(vm, &r#type.to_utf16_fly_string().into(), detail)
 }
 
-pub(crate) fn create_trusted_custom_event(
-    vm: &Vm,
-    time_stamp: f64,
-    r#type: &Utf16String,
-    detail: Value,
-) -> *mut c_void {
+pub(crate) fn create_trusted_custom_event(vm: &Vm, r#type: &Utf16String, detail: Value) -> *mut c_void {
     let event_init = CustomEventInit {
         parent: EventInit::default(),
         detail: detail.into(),
     };
-    let event = CustomEvent::create(vm, time_stamp, r#type, event_init);
+    let event = CustomEvent::create(vm, r#type, event_init);
     cell_into_abi(event)
 }
 
-pub(crate) fn create_custom_event_for_create_event(vm: &Vm, time_stamp: f64) -> Ref<CustomEvent> {
+pub(crate) fn create_custom_event_for_create_event(vm: &Vm) -> Ref<CustomEvent> {
     let event_init = CustomEventInit {
         parent: EventInit::default(),
         detail: StoredValue::NULL,
     };
-    CustomEvent::create(vm, time_stamp, &Utf16String::from_utf8(""), event_init)
+    CustomEvent::create(vm, &Utf16String::from_utf8(""), event_init)
 }

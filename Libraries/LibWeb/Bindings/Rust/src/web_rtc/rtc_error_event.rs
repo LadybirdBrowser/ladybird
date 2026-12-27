@@ -44,7 +44,7 @@ impl RTCErrorEvent {
         event_init_dict: RTCErrorEventInit,
     ) -> WebIdlResult<Ref<RTCErrorEvent>> {
         let event_init: &EventInit = &event_init_dict.parent;
-        let event = Event::new::<RTCErrorEvent>(cx.realm(), &r#type, event_init);
+        let event = Event::new::<RTCErrorEvent>(&r#type, event_init);
         let object = allocate(cx.vm(), |_| RTCErrorEvent { event });
         Ok(object)
     }

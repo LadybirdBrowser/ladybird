@@ -364,13 +364,8 @@ impl BaseAudioContext {
                 continue;
             };
             self.queue_a_media_element_task(vm, node, |_, node| {
-                node.event_target().dispatch_event(Event::create(
-                    node.context_value().realm(),
-                    "ended",
-                    false,
-                    false,
-                    false,
-                ));
+                node.event_target()
+                    .dispatch_event(Event::create("ended", false, false, false));
             });
         }
     }
@@ -397,7 +392,7 @@ impl BaseAudioContext {
 
     pub(crate) fn dispatch_statechange(&self) {
         self.event_target
-            .dispatch_event(Event::create(self.realm(), "statechange", false, false, false));
+            .dispatch_event(Event::create("statechange", false, false, false));
     }
 
     pub(super) fn audio_worklet_value(&self, vm: &Vm) -> Ref<AudioWorklet> {

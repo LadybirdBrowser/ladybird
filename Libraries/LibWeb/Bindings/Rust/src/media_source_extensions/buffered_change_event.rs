@@ -44,7 +44,7 @@ impl BufferedChangeEvent {
         event_init_dict: BufferedChangeEventInit,
     ) -> WebIdlResult<Ref<BufferedChangeEvent>> {
         let event_init = event_init_dict.parent;
-        let event = Event::new::<BufferedChangeEvent>(cx.realm(), &r#type, &event_init);
+        let event = Event::new::<BufferedChangeEvent>(&r#type, &event_init);
         let object = allocate(cx.vm(), |_| BufferedChangeEvent { event });
         Ok(object)
     }

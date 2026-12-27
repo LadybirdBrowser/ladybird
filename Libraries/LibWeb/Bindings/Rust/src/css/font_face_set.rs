@@ -630,7 +630,7 @@ impl FontFaceSet {
             cancelable: false,
             composed: false,
         };
-        let event = FontFaceSetLoadEvent::create(vm, self.realm, &Utf16String::from_utf8(name), event_init, &fontfaces);
+        let event = FontFaceSetLoadEvent::create(vm, &Utf16String::from_utf8(name), event_init, &fontfaces);
         self.event_target.dispatch_event(event);
     }
 

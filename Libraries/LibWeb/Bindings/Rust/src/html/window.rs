@@ -1157,7 +1157,6 @@ fn posted_message_task_steps(vm: &Vm, posted_message: Gc<EmbedderCell<PostedMess
             event_init.source = source;
             let event = MessageEvent::create(
                 vm,
-                target_realm,
                 &Utf16String::from_utf8("messageerror"),
                 event_init,
                 Some(origin.clone()),
@@ -1186,13 +1185,7 @@ fn posted_message_task_steps(vm: &Vm, posted_message: Gc<EmbedderCell<PostedMess
         event_init.data = message_clone.into();
         event_init.source = source;
         event_init.ports = new_ports;
-        let event = MessageEvent::create(
-            vm,
-            target_realm,
-            &Utf16String::from_utf8("message"),
-            event_init,
-            Some(origin.clone()),
-        );
+        let event = MessageEvent::create(vm, &Utf16String::from_utf8("message"), event_init, Some(origin.clone()));
         target_window.dispatch_event(event);
     });
 }

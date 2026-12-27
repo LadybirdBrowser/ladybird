@@ -48,8 +48,8 @@ impl CompositionEvent {
         })
     }
 
-    pub(crate) fn create_for_create_event(vm: &Vm, time_stamp: f64) -> Ref<Self> {
-        let ui_event = UIEvent::new_for_create_event::<Self>(EventKind::Other, time_stamp);
+    pub(crate) fn create_for_create_event(vm: &Vm) -> Ref<Self> {
+        let ui_event = UIEvent::new_for_create_event::<Self>(EventKind::Other);
         Self::create(vm, ui_event, Utf16String::default())
     }
 
@@ -58,7 +58,7 @@ impl CompositionEvent {
         r#type: Utf16String,
         event_init_dict: CompositionEventInit,
     ) -> WebIdlResult<Ref<Self>> {
-        let ui_event = UIEvent::new::<Self>(cx.realm(), &r#type, &event_init_dict.parent);
+        let ui_event = UIEvent::new::<Self>(&r#type, &event_init_dict.parent);
         Ok(Self::create(cx.vm(), ui_event, event_init_dict.data))
     }
 

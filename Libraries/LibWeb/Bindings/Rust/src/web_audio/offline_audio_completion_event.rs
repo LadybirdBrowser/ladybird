@@ -44,7 +44,7 @@ impl OfflineAudioCompletionEvent {
         r#type: Utf16String,
         event_init_dict: OfflineAudioCompletionEventInit,
     ) -> WebIdlResult<Ref<Self>> {
-        let event = Event::new::<OfflineAudioCompletionEvent>(cx.realm(), &r#type, &event_init_dict.parent);
+        let event = Event::new::<OfflineAudioCompletionEvent>(&r#type, &event_init_dict.parent);
         Ok(Self::create(cx.vm(), event, event_init_dict.rendered_buffer))
     }
 

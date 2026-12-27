@@ -9,7 +9,7 @@
 //! WebGLContextEvent, https://registry.khronos.org/webgl/specs/latest/1.0/#5.15
 
 use ak::Utf16String;
-use libjs_rust::api::{Gc, Realm, Trace, Vm};
+use libjs_rust::api::{Trace, Vm};
 
 use crate::bindings::WebIdlResult;
 use crate::bindings::interface::{Ref, Wrappable, allocate};
@@ -36,11 +36,10 @@ impl Wrappable for WebGLContextEvent {}
 impl WebGLContextEvent {
     pub(crate) fn create(
         vm: &Vm,
-        realm: Gc<Realm>,
         event_name: &Utf16String,
         event_init: &WebGLContextEventInit,
     ) -> Ref<WebGLContextEvent> {
-        let event = Event::new::<WebGLContextEvent>(realm, event_name, &event_init.parent);
+        let event = Event::new::<WebGLContextEvent>(event_name, &event_init.parent);
         allocate(vm, |_| WebGLContextEvent {
             event,
             status_message: event_init.status_message.clone(),
@@ -52,7 +51,7 @@ impl WebGLContextEvent {
         r#type: Utf16String,
         event_init: WebGLContextEventInit,
     ) -> WebIdlResult<Ref<WebGLContextEvent>> {
-        Ok(Self::create(cx.vm(), cx.realm(), &r#type, &event_init))
+        Ok(Self::create(cx.vm(), &r#type, &event_init))
     }
 
     pub(crate) fn status_message(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {

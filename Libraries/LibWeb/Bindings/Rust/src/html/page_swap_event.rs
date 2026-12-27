@@ -44,7 +44,7 @@ impl PageSwapEvent {
         event_init_dict: PageSwapEventInit,
     ) -> WebIdlResult<Ref<PageSwapEvent>> {
         let event_init = event_init_dict.parent;
-        let event = Event::new::<PageSwapEvent>(cx.realm(), &r#type, &event_init);
+        let event = Event::new::<PageSwapEvent>(&r#type, &event_init);
         let object = allocate(cx.vm(), |_| PageSwapEvent {
             event,
             activation: event_init_dict.activation,

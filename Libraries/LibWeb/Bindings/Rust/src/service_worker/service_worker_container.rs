@@ -939,7 +939,7 @@ fn dispatch_client_message(vm: &Vm, realm: Gc<Realm>, message: ClientMessage) {
         event_init.origin = UsvString::from_utf8(&message.origin);
         event_init.source = Some(MessageEventSource::ServiceWorker(source));
         let Ok(deserialize_record) = deserialize_record else {
-            let event = MessageEvent::create(vm, realm, &Utf16String::from_utf8("messageerror"), event_init, None);
+            let event = MessageEvent::create(vm, &Utf16String::from_utf8("messageerror"), event_init, None);
             event.event().core().set_is_trusted(true);
             destination.event_target.dispatch_event(event);
             return;
@@ -960,7 +960,7 @@ fn dispatch_client_message(vm: &Vm, realm: Gc<Realm>, message: ClientMessage) {
         //        the ports attribute initialized to newPorts.
         event_init.data = deserialize_record.deserialized.into();
         event_init.ports = new_ports;
-        let event = MessageEvent::create(vm, realm, &Utf16String::from_utf8("message"), event_init, None);
+        let event = MessageEvent::create(vm, &Utf16String::from_utf8("message"), event_init, None);
         event.event().core().set_is_trusted(true);
         destination.event_target.dispatch_event(event);
     });
@@ -979,7 +979,7 @@ pub(crate) fn notify_controller_change(vm: &Vm, realm: Gc<Realm>) {
         realm,
         |vm, realm| {
             let container = ServiceWorkerContainer::of_service_worker_client(vm, realm);
-            let event = Event::create(realm, "controllerchange", false, false, false);
+            let event = Event::create("controllerchange", false, false, false);
             event.core().set_is_trusted(true);
             container.event_target.dispatch_event(event);
         },

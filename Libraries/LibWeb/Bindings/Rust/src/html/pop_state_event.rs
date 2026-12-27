@@ -11,7 +11,6 @@ use ak::Utf16String;
 use libjs_rust::api::{Trace, Vm};
 
 use crate::bindings::WebIdlResult;
-use crate::bindings::event_target::current_high_resolution_time;
 use crate::bindings::interface::{Ref, Wrappable, allocate};
 use crate::bindings::world::{self, BrandedCallContext, StoredValue};
 use crate::dom::event::inherits_event;
@@ -38,13 +37,8 @@ inherits_event!(PopStateEvent, Event, event);
 impl Wrappable for PopStateEvent {}
 
 impl PopStateEvent {
-    pub(crate) fn create(
-        vm: &Vm,
-        time_stamp: f64,
-        event_name: &Utf16String,
-        event_init: PopStateEventInit,
-    ) -> Ref<PopStateEvent> {
-        let event = Event::new_at::<PopStateEvent>(time_stamp, event_name, &event_init.parent);
+    pub(crate) fn create(vm: &Vm, event_name: &Utf16String, event_init: PopStateEventInit) -> Ref<PopStateEvent> {
+        let event = Event::new::<PopStateEvent>(event_name, &event_init.parent);
         allocate(vm, |_| PopStateEvent {
             event,
             state: event_init.state,
@@ -57,12 +51,7 @@ impl PopStateEvent {
         r#type: Utf16String,
         event_init_dict: PopStateEventInit,
     ) -> WebIdlResult<Ref<PopStateEvent>> {
-        Ok(Self::create(
-            cx.vm(),
-            current_high_resolution_time(cx.realm()),
-            &r#type,
-            event_init_dict,
-        ))
+        Ok(Self::create(cx.vm(), &r#type, event_init_dict))
     }
 
     // https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-popstateevent-state

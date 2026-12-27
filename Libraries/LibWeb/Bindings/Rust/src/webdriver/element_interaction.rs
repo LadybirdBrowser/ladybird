@@ -11,7 +11,6 @@ use core::ffi::c_void;
 use ak::{Span, Utf16FlyString, Utf16String};
 use libjs_rust::api::{MarkedVec, Vm};
 use libweb_rust::dom::bindings as dom_bindings;
-use libweb_rust::dom::event::EventKind;
 use libweb_rust::dom::node::NodeCell;
 use libweb_rust::dom::node_class::NodeClassId;
 use libweb_rust::html::mouse_selection::elements_from_point;
@@ -22,14 +21,13 @@ use libweb_rust::webdriver::{
 };
 
 use crate::bindings::dom_node::DomNode;
-use crate::bindings::event_target::{CppEventTarget, current_high_resolution_time_of_node_document};
-use crate::bindings::interface::allocate;
+use crate::bindings::event_target::CppEventTarget;
 use crate::bindings::promise::{TaskSource, queue_a_task};
 use crate::bindings::world::on_main_thread;
 use crate::dom::document::CppDocument;
 use crate::dom::document_or_shadow_root::active_element_of;
 use crate::dom::element::set_inner_html_to_compliant_input;
-use crate::dom::event::{AnyEvent, Event, EventInit};
+use crate::dom::event::{AnyEvent, Event};
 use crate::html::html_insertion::fragment_serializing_algorithm_steps;
 use crate::html::navigable_scrolling::ScrollBehavior;
 use crate::html::navigable_scrolling::scroll_into_view::scroll_element_into_view;
@@ -107,25 +105,13 @@ fn dispatch(target: DomNode, event: impl Into<AnyEvent>) {
 }
 
 /// Fires an event of the type at the target, using Event.
-fn fire_an_event(vm: &Vm, target: DomNode, event_type: &str) {
-    let time_stamp = current_high_resolution_time_of_node_document(target.cell());
-    let event_type = Utf16FlyString::from_utf8(event_type);
-    let init = EventInit::default();
-    dispatch(
-        target,
-        allocate(vm, |_| {
-            Event::new_of_kind::<Event>(EventKind::Other, event_type, &init, time_stamp)
-        }),
-    );
+fn fire_an_event(target: DomNode, event_type: &str) {
+    dispatch(target, Event::create(event_type, false, false, false));
 }
 
 /// Fires an event of the type at the target, using MouseEvent.
 fn fire_a_mouse_event(vm: &Vm, target: DomNode, event_type: &str) {
-    let time_stamp = current_high_resolution_time_of_node_document(target.cell());
-    dispatch(
-        target,
-        create_mouse_event(vm, &Utf16FlyString::from_utf8(event_type), time_stamp),
-    );
+    dispatch(target, create_mouse_event(vm, &Utf16FlyString::from_utf8(event_type)));
 }
 
 /// Steps 4 to 13 of https://w3c.github.io/webdriver/#dfn-element-click
@@ -201,7 +187,7 @@ pub(super) fn click_an_element(
     // 6. If element is not disabled:
     if !webdriver::is_actually_disabled(cx, element.cell()) {
         // 1. Fire an input event at parent node.
-        fire_an_event(vm, parent_node, "input");
+        fire_an_event(parent_node, "input");
 
         // 2. Let previous selectedness be equal to element selectedness.
         // 3. If element’s container has the multiple attribute, toggle the element’s selectedness state by setting it
@@ -212,7 +198,7 @@ pub(super) fn click_an_element(
 
         // 4. If previous selectedness is false, fire a change event at parent node.
         if !previous_selectedness {
-            fire_an_event(vm, parent_node, "change");
+            fire_an_event(parent_node, "change");
         }
     }
 

@@ -342,7 +342,7 @@ void web_html_the_end_run(DOM::Document& document, TheEndOperation operation)
 
 void web_html_the_end_fire_load_event_at_svg_element(SVG::SVGSVGElement& svg_element)
 {
-    svg_element.dispatch_event(DOM::Event::create(EventNames::load, HighResolutionTime::current_high_resolution_time(HTML::relevant_settings_object(svg_element))));
+    svg_element.dispatch_event(DOM::Event::create(EventNames::load));
 }
 
 void web_html_the_end_queue_task(DOM::Document& document, Platform::Timer& timer, TheEndTask task)

@@ -45,7 +45,7 @@ impl SpeechRecognitionEvent {
         r#type: Utf16String,
         event_init_dict: SpeechRecognitionEventInit,
     ) -> WebIdlResult<Ref<Self>> {
-        let event = Event::new::<SpeechRecognitionEvent>(cx.realm(), &r#type, &event_init_dict.parent);
+        let event = Event::new::<SpeechRecognitionEvent>(&r#type, &event_init_dict.parent);
         let object = allocate(cx.vm(), |_| Self {
             event,
             result_index: event_init_dict.result_index,

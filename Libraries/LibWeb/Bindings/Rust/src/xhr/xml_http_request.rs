@@ -578,14 +578,7 @@ fn is_legacy_uppercased_byte_less_than(a: &[u8], b: &[u8]) -> bool {
 }
 
 // https://xhr.spec.whatwg.org/#concept-event-fire-progress
-fn fire_progress_event(
-    vm: &Vm,
-    realm: Gc<Realm>,
-    target: &CppEventTarget,
-    event_name: &str,
-    transmitted: u64,
-    length: u64,
-) {
+fn fire_progress_event(vm: &Vm, target: &CppEventTarget, event_name: &str, transmitted: u64, length: u64) {
     // To fire a progress event named e at target, given transmitted and length, means to fire an event named e at target, using ProgressEvent,
     // with the loaded attribute initialized to transmitted, and if length is not 0, with the lengthComputable attribute initialized to true
     // and the total attribute initialized to length.
@@ -599,7 +592,7 @@ fn fire_progress_event(
         loaded: transmitted as f64,
         total: length as f64,
     };
-    let event = ProgressEvent::create(vm, realm, &Utf16String::from_ascii(event_name.as_bytes()), event_init);
+    let event = ProgressEvent::create(vm, &Utf16String::from_ascii(event_name.as_bytes()), event_init);
     target.dispatch_event(event);
 }
 
@@ -676,23 +669,16 @@ impl XMLHttpRequest {
     }
 
     fn fire_event(&self, event_name: &str) {
-        let event = Event::create(self.realm, event_name, false, false, false);
+        let event = Event::create(event_name, false, false, false);
         self.event_target().dispatch_event(event);
     }
 
     fn fire_progress_event(&self, vm: &Vm, event_name: &str, transmitted: u64, length: u64) {
-        fire_progress_event(vm, self.realm, self.event_target(), event_name, transmitted, length);
+        fire_progress_event(vm, self.event_target(), event_name, transmitted, length);
     }
 
     fn fire_upload_progress_event(&self, vm: &Vm, event_name: &str, transmitted: u64, length: u64) {
-        fire_progress_event(
-            vm,
-            self.realm,
-            self.upload_object.event_target(),
-            event_name,
-            transmitted,
-            length,
-        );
+        fire_progress_event(vm, self.upload_object.event_target(), event_name, transmitted, length);
     }
 
     fn restart_timeout_timer(this: Ref<Self>, vm: &Vm) {

@@ -7,7 +7,7 @@
 //! InstallEvent, https://w3c.github.io/ServiceWorker/#installevent-interface
 
 use ak::Utf16String;
-use libjs_rust::api::{Gc, Realm, Trace, Vm};
+use libjs_rust::api::{Trace, Vm};
 
 use crate::bindings::WebIdlResult;
 use crate::bindings::interface::{Ref, Wrappable, allocate};
@@ -28,13 +28,8 @@ impl Wrappable for InstallEvent {}
 inherits_event!(InstallEvent, ExtendableEvent, extendable_event);
 
 impl InstallEvent {
-    pub(crate) fn create(
-        vm: &Vm,
-        realm: Gc<Realm>,
-        event_type: &Utf16String,
-        event_init: &ExtendableEventInit,
-    ) -> Ref<Self> {
-        let event = Event::new::<Self>(realm, event_type, &event_init.parent);
+    pub(crate) fn create(vm: &Vm, event_type: &Utf16String, event_init: &ExtendableEventInit) -> Ref<Self> {
+        let event = Event::new::<Self>(event_type, &event_init.parent);
         allocate(vm, |_| Self {
             extendable_event: ExtendableEvent::new(event),
         })
@@ -45,6 +40,6 @@ impl InstallEvent {
         r#type: Utf16String,
         event_init_dict: ExtendableEventInit,
     ) -> WebIdlResult<Ref<Self>> {
-        Ok(Self::create(cx.vm(), cx.realm(), &r#type, &event_init_dict))
+        Ok(Self::create(cx.vm(), &r#type, &event_init_dict))
     }
 }

@@ -55,8 +55,8 @@ impl DragEvent {
         })
     }
 
-    pub(crate) fn create_for_create_event(vm: &Vm, time_stamp: f64) -> Ref<Self> {
-        let ui_event = UIEvent::new_for_create_event::<Self>(EventKind::MouseEvent, time_stamp);
+    pub(crate) fn create_for_create_event(vm: &Vm) -> Ref<Self> {
+        let ui_event = UIEvent::new_for_create_event::<Self>(EventKind::MouseEvent);
         Self::create(vm, MouseEvent::new(ui_event, MouseEventData::default()), None, false)
     }
 
@@ -66,7 +66,7 @@ impl DragEvent {
         init: DragEventInit,
     ) -> WebIdlResult<Ref<Self>> {
         let mouse = &init.parent;
-        let mouse_event = mouse.create_event::<Self>(cx.realm(), &name, EventKind::MouseEvent);
+        let mouse_event = mouse.create_event::<Self>(&name, EventKind::MouseEvent);
         let object = Self::create(cx.vm(), mouse_event, init.data_transfer, false);
         object.event().set_related_target_to_wrapped(mouse.related_target);
         Ok(object)

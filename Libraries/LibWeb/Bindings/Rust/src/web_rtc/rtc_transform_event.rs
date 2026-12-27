@@ -12,8 +12,6 @@ use ak::Utf16String;
 use libjs_rust::api::{Trace, Vm};
 
 use crate::bindings::WebIdlResult;
-use crate::bindings::cpp_cell::{LentCppCell, cpp_class};
-use crate::bindings::environment_settings_object::CppEnvironmentSettingsObject;
 use crate::bindings::interface::{Ref, Wrappable, allocate, cell_from_abi, cell_into_abi};
 use crate::bindings::world::BrandedCallContext;
 use crate::dom::event::inherits_event;
@@ -43,14 +41,9 @@ impl RTCTransformEvent {
 ///
 /// `transformer` must be a live RTCRtpScriptTransformer.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_rust_rtc_transform_event_create(
-    settings: &LentCppCell<cpp_class::EnvironmentSettingsObject>,
-    transformer: *mut c_void,
-) -> *mut c_void {
+pub unsafe extern "C" fn web_rust_rtc_transform_event_create(transformer: *mut c_void) -> *mut c_void {
     let vm = Vm::of_this_thread();
-    let realm = CppEnvironmentSettingsObject::from_lent(settings).realm();
-    let event =
-        Event::new::<RTCTransformEvent>(realm, &Utf16String::from_ascii(b"rtctransform"), &EventInit::default());
+    let event = Event::new::<RTCTransformEvent>(&Utf16String::from_ascii(b"rtctransform"), &EventInit::default());
     // SAFETY: The caller passes a live RTCRtpScriptTransformer.
     let transformer = unsafe { cell_from_abi::<RTCRtpScriptTransformer>(transformer) };
     cell_into_abi(allocate(vm, |_| RTCTransformEvent { event, transformer }))

@@ -259,7 +259,6 @@ impl RTCPeerConnection {
             });
             self.dispatch_event(RTCPeerConnectionIceEvent::create(
                 vm,
-                self.realm(),
                 &Utf16String::from_ascii(b"icecandidate"),
                 RTCPeerConnectionIceEventInit {
                     parent: PLAIN_EVENT_INIT,
@@ -331,7 +330,7 @@ impl RTCPeerConnection {
 
             // The backend only tells us of a track once media has arrived for it, which is when a receiver's track
             // stops being muted.
-            receiver.track_value().set_muted(vm, false);
+            receiver.track_value().set_muted(false);
         });
     }
 
@@ -532,7 +531,6 @@ impl RTCPeerConnection {
             agent::register_data_channel(message.channel_id, channel);
             self.dispatch_event(RTCDataChannelEvent::create(
                 vm,
-                self.realm(),
                 &Utf16String::from_ascii(b"datachannel"),
                 RTCDataChannelEventInit {
                     parent: PLAIN_EVENT_INIT,

@@ -482,7 +482,6 @@ impl Navigation {
         };
         let event = NavigationCurrentEntryChangeEvent::create(
             vm,
-            self.realm(),
             &Utf16String::from_utf8("currententrychange"),
             &event_init,
             navigation_type,
@@ -1147,7 +1146,7 @@ impl Navigation {
             // 7. Fire an event named navigateerror at navigation using ErrorEvent, with additional attributes initialized
             //    according to errorInfo.
             let error_info = extract_error_information(vm, reason);
-            let event = error_info.create_error_event(vm, realm, "navigateerror", false);
+            let event = error_info.create_error_event(vm, "navigateerror", false);
             self.event_target.dispatch_event(event);
 
             // 8. If navigation's transition is null, then return.
@@ -1317,7 +1316,7 @@ impl Navigation {
                 event.finish(vm, true);
 
                 // 7. Fire an event named navigatesuccess at navigation.
-                let navigatesuccess = Event::create(navigation.realm(), "navigatesuccess", false, false, false);
+                let navigatesuccess = Event::create("navigatesuccess", false, false, false);
                 navigation.event_target.dispatch_event(navigatesuccess);
 
                 // 8. If navigation's transition is not null, then resolve navigation's transition's finished promise with undefined.
@@ -2173,7 +2172,7 @@ impl Navigation {
             for index in 0..disposed_nhes.len() {
                 let disposed_nhe = disposed_nhes.get(index).expect("the index is in bounds");
                 // 1. Fire an event named dispose at disposedNHE.
-                let dispose = Event::create(realm, "dispose", false, false, false);
+                let dispose = Event::create("dispose", false, false, false);
                 disposed_nhe.event_target().dispatch_event(dispose);
             }
 

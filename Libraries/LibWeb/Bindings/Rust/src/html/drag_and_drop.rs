@@ -28,7 +28,6 @@ use libweb_rust::html::drag_and_drop as dom_steps;
 use super::drag_data_store::{DragDataStore, DragImage, FileBytes, NativeFileBytes};
 use super::drag_event::DragEvent;
 use crate::bindings::dom_node::DomNode;
-use crate::bindings::event_target::current_high_resolution_time_of_node_document;
 use crate::bindings::interface::Ref;
 use crate::bindings::lent_string::LentUtf16String;
 use crate::dom::event::EventInterface;
@@ -154,19 +153,18 @@ impl DragAndDropOperation {
     /// Steps 9 to 11 of the drag-and-drop processing model, for a new operation, which the pointers hold while the dragstart
     /// event is dispatched, so that input that arrives meanwhile goes to it. The operation goes on if this answers Handled;
     /// otherwise it ended. https://html.spec.whatwg.org/multipage/dnd.html#drag-and-drop-processing-model
-    pub(crate) fn fire_drag_start(&self, vm: &Vm, document: DomNode, input: &DragAndDropInput) -> DragAndDropResult {
+    pub(crate) fn fire_drag_start(&self, vm: &Vm, input: &DragAndDropInput) -> DragAndDropResult {
         let _iteration = self
             .start_iteration()
             .expect("no iteration of a new operation is running");
-        let result = fire_drag_start(self, vm, document, input);
-        self.run_deferred_end(vm, document, result)
+        let result = fire_drag_start(self, vm, input);
+        self.run_deferred_end(vm, result)
     }
 
     /// https://html.spec.whatwg.org/multipage/dnd.html#fire-a-dnd-event
     fn fire_a_drag_and_drop_event(
         &self,
         vm: &Vm,
-        document: DomNode,
         target: Option<DomNode>,
         name: &str,
         input: &DragAndDropInput,
@@ -192,12 +190,10 @@ impl DragAndDropOperation {
         //     relatedTarget attribute to related target, and its dataTransfer attribute to dataTransfer.
         //     If e is not dragleave or dragend, then initialize event's cancelable attribute to true.
         // NB: The event is composed, as the "create an event" AO in step 9 should make it.
-        let time_stamp = current_high_resolution_time_of_node_document(document.cell());
         let r#type = Utf16FlyString::from_utf8(name);
         let cancelable = name != "dragleave" && name != "dragend";
         let event = UIEventData {
             r#type: r#type.raw_identity(),
-            time_stamp,
             view,
             detail: 0,
             bubbles: true,
@@ -243,12 +239,12 @@ impl DragAndDropOperation {
 
     /// Runs the last iteration for an end that arrived while the iteration that answered `result` was running, unless
     /// that iteration ended the operation itself. Answers what the event handler goes on with.
-    fn run_deferred_end(&self, vm: &Vm, document: DomNode, result: DragAndDropResult) -> DragAndDropResult {
+    fn run_deferred_end(&self, vm: &Vm, result: DragAndDropResult) -> DragAndDropResult {
         let Some(deferred_end) = self.deferred_end.take() else {
             return result;
         };
         if !self.has_ended() {
-            self.stop(vm, document, deferred_end.cancelled, &deferred_end.input);
+            self.stop(vm, deferred_end.cancelled, &deferred_end.input);
             // NB: Ends that arrived while the last iteration was running have nothing left to end.
             self.deferred_end.take();
         }
@@ -291,13 +287,7 @@ impl DragAndDropOperation {
     }
 
     /// https://html.spec.whatwg.org/multipage/dnd.html#drag-and-drop-processing-model:queue-a-task
-    pub(crate) fn handle_drag_move(
-        &self,
-        vm: &Vm,
-        document: DomNode,
-        node: DomNode,
-        input: &DragAndDropInput,
-    ) -> DragAndDropResult {
+    pub(crate) fn handle_drag_move(&self, vm: &Vm, node: DomNode, input: &DragAndDropInput) -> DragAndDropResult {
         // 1. If the user agent is still performing the previous iteration of the sequence (if any) when the next
         //    iteration becomes due, return for this iteration (effectively "skipping missed frames" of the
         //    drag-and-drop operation).
@@ -306,20 +296,14 @@ impl DragAndDropOperation {
         };
 
         self.show_drag_feedback(input);
-        let result = self.run_a_move_iteration(vm, document, node, input);
-        self.run_deferred_end(vm, document, result)
+        let result = self.run_a_move_iteration(vm, node, input);
+        self.run_deferred_end(vm, result)
     }
 
     /// Steps 2 to 4 of an iteration of the drag-and-drop operation as the pointer moves over `node`.
-    fn run_a_move_iteration(
-        &self,
-        vm: &Vm,
-        document: DomNode,
-        node: DomNode,
-        input: &DragAndDropInput,
-    ) -> DragAndDropResult {
+    fn run_a_move_iteration(&self, vm: &Vm, node: DomNode, input: &DragAndDropInput) -> DragAndDropResult {
         let fire = |target: Option<DomNode>, name: &str, related_target: Option<DomNode>| {
-            self.fire_a_drag_and_drop_event(vm, document, target, name, input, related_target)
+            self.fire_a_drag_and_drop_event(vm, target, name, input, related_target)
         };
 
         // 2. Fire a DND event named drag at the source node. If this event is canceled, the user agent must set the
@@ -416,20 +400,14 @@ impl DragAndDropOperation {
 
         // Step 4 continues in stop().
         if drag_event_cancelled {
-            return self.stop(vm, document, Cancelled::Yes, input);
+            return self.stop(vm, Cancelled::Yes, input);
         }
 
         DragAndDropResult::Handled
     }
 
     /// The user ends the drag-and-drop operation by dropping what they drag, or by canceling it.
-    pub(crate) fn handle_drag_end(
-        &self,
-        vm: &Vm,
-        document: DomNode,
-        cancelled: Cancelled,
-        input: &DragAndDropInput,
-    ) -> DragAndDropResult {
+    pub(crate) fn handle_drag_end(&self, vm: &Vm, cancelled: Cancelled, input: &DragAndDropInput) -> DragAndDropResult {
         // NB: An end that arrives while an iteration is running ends the operation after it.
         let Some(_iteration) = self.start_iteration() else {
             let earlier_end = self.deferred_end.take();
@@ -439,7 +417,7 @@ impl DragAndDropOperation {
             })));
             return DragAndDropResult::Skipped;
         };
-        let result = self.stop(vm, document, cancelled, input);
+        let result = self.stop(vm, cancelled, input);
         // NB: Ends that arrived while the last iteration was running have nothing left to end.
         self.deferred_end.take();
         result
@@ -447,10 +425,8 @@ impl DragAndDropOperation {
 
     /// Runs the last iteration, then stops the drag-and-drop operation.
     /// https://html.spec.whatwg.org/multipage/dnd.html#drag-and-drop-processing-model:event-dnd-drag-3
-    fn stop(&self, vm: &Vm, document: DomNode, cancelled: Cancelled, input: &DragAndDropInput) -> DragAndDropResult {
-        let fire = |target: Option<DomNode>, name: &str| {
-            self.fire_a_drag_and_drop_event(vm, document, target, name, input, None)
-        };
+    fn stop(&self, vm: &Vm, cancelled: Cancelled, input: &DragAndDropInput) -> DragAndDropResult {
+        let fire = |target: Option<DomNode>, name: &str| self.fire_a_drag_and_drop_event(vm, target, name, input, None);
         let result = self.run_the_last_iteration(vm, cancelled, fire);
         self.reset();
         result
@@ -698,15 +674,9 @@ pub(crate) fn start_drag_and_drop(
 }
 
 /// Steps 9 to 11 of the drag-and-drop processing model.
-fn fire_drag_start(
-    operation: &DragAndDropOperation,
-    vm: &Vm,
-    document: DomNode,
-    input: &DragAndDropInput,
-) -> DragAndDropResult {
+fn fire_drag_start(operation: &DragAndDropOperation, vm: &Vm, input: &DragAndDropInput) -> DragAndDropResult {
     // 9. Fire a DND event named dragstart at the source node.
-    let drag_event =
-        operation.fire_a_drag_and_drop_event(vm, document, operation.source_node, "dragstart", input, None);
+    let drag_event = operation.fire_a_drag_and_drop_event(vm, operation.source_node, "dragstart", input, None);
 
     // If the event is canceled, then the drag-and-drop operation should not occur; return.
     if drag_event.event().core().canceled() {

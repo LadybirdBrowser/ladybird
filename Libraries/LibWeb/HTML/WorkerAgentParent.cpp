@@ -22,7 +22,6 @@
 #include <LibWeb/HTML/Window.h>
 #include <LibWeb/HTML/Worker.h>
 #include <LibWeb/HTML/WorkerAgentParent.h>
-#include <LibWeb/HighResolutionTime/TimeOrigin.h>
 #include <LibWeb/Page/Page.h>
 #include <LibWebCommon/ContentSecurityPolicy/Directives/Names.h>
 #include <LibWebCommon/HTML/PolicyContainers.h>
@@ -215,13 +214,9 @@ void WorkerAgentParent::dispatch_error_event()
 {
     // See: https://html.spec.whatwg.org/multipage/workers.html#worker-processing-model, onComplete handler for fetching script.
     // 1. Queue a global task on the DOM manipulation task source given worker's relevant global object to fire an event named error at worker.
-    auto outside_settings = GC::Ref { *m_outside_settings };
-    auto event_target = GC::Ref { *m_worker_event_target };
-    queue_global_task(Task::Source::DOMManipulation, *outside_settings,
-        GC::create_function(GC::Heap::the(), GC::captures(event_target, outside_settings), [](auto& event_target, auto& outside_settings) {
-            event_target->dispatch_event(DOM::Event::create(
-                EventNames::error,
-                HighResolutionTime::current_high_resolution_time(*outside_settings)));
+    queue_global_task(Task::Source::DOMManipulation, *m_outside_settings,
+        GC::create_function(GC::Heap::the(), GC::captures(GC::Ref { *m_worker_event_target }), [](auto& event_target) {
+            event_target->dispatch_event(DOM::Event::create(EventNames::error));
         }));
 }
 

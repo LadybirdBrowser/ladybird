@@ -132,7 +132,7 @@ pub(crate) fn fire_a_page_transition_event(
     // the cancelable attribute initialized to true,
     // the bubbles attribute initialized to true,
     // NB: The event stays on the stack while listeners run, which keeps it alive.
-    let event = dispatch::create_page_transition_event(main_thread, window, event_name, persisted);
+    let event = dispatch::create_page_transition_event(main_thread, event_name, persisted);
 
     // and legacy target override flag set.
     let associated_document = WindowCore::of_event_target(&window)

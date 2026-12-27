@@ -11,7 +11,6 @@
 #include <LibWeb/DOM/EventTarget.h>
 #include <LibWeb/DOM/RustFFI.h>
 #include <LibWeb/Export.h>
-#include <LibWebCommon/HighResolutionTime/DOMHighResTimeStamp.h>
 
 namespace Web::DOM {
 
@@ -29,11 +28,7 @@ public:
     template<typename T>
     bool fast_is() const = delete;
 
-    // NB: This takes the relevant settings object of the global object that the event is created in, which gives the
-    //     time stamp of the event.
-    [[nodiscard]] static GC::Ref<Event> create(HTML::EnvironmentSettingsObject const& relevant_settings_object, Utf16FlyString const& event_name, EventInit const& event_init = {});
-    [[nodiscard]] static GC::Ref<Event> create(Utf16FlyString const& event_name, HighResolutionTime::DOMHighResTimeStamp);
-    [[nodiscard]] static GC::Ref<Event> create(Utf16FlyString const& event_name, EventInit const& event_init, HighResolutionTime::DOMHighResTimeStamp);
+    [[nodiscard]] static GC::Ref<Event> create(Utf16FlyString const& event_name, EventInit const& event_init = {});
 
     Utf16FlyString const& type() const { return core().type; }
 

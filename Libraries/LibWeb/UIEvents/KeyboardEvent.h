@@ -11,7 +11,6 @@
 #include <AK/Utf16FlyString.h>
 #include <LibGC/Ptr.h>
 #include <LibWeb/Forward.h>
-#include <LibWebCommon/HighResolutionTime/DOMHighResTimeStamp.h>
 #include <LibWebCommon/UIEvents/KeyCode.h>
 
 namespace Web::UIEvents {
@@ -20,7 +19,7 @@ namespace Web::UIEvents {
 // Implemented in Bindings/Rust/src/ui_events/keyboard_event.rs.
 
 // A new KeyboardEvent for a key event from the platform, which bubbles, is cancelable and is composed.
-GC::Ref<DOM::Event> create_keyboard_event_from_platform_event(HighResolutionTime::DOMHighResTimeStamp time_stamp, Utf16FlyString const& event_name, KeyCode, unsigned modifiers, u32 code_point, bool repeat, KeyCode physical_key = KeyCode::Key_Invalid, KeyCode unmodified_key = KeyCode::Key_Invalid);
+GC::Ref<DOM::Event> create_keyboard_event_from_platform_event(Utf16FlyString const& event_name, KeyCode, unsigned modifiers, u32 code_point, bool repeat, KeyCode physical_key = KeyCode::Key_Invalid, KeyCode unmodified_key = KeyCode::Key_Invalid);
 
 // The keyCode of the event, if it is a KeyboardEvent.
 Optional<u32> keyboard_event_key_code(DOM::Event const&);

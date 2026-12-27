@@ -39,9 +39,9 @@ inherits_event!(TextEvent, UIEvent, ui_event);
 impl Wrappable for TextEvent {}
 
 impl TextEvent {
-    pub(crate) fn create_for_create_event(vm: &Vm, time_stamp: f64) -> Ref<Self> {
+    pub(crate) fn create_for_create_event(vm: &Vm) -> Ref<Self> {
         allocate(vm, |_| Self {
-            ui_event: UIEvent::new_for_create_event::<Self>(EventKind::Other, time_stamp),
+            ui_event: UIEvent::new_for_create_event::<Self>(EventKind::Other),
             data: RefCell::new(Utf16String::default()),
         })
     }

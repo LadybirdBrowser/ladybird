@@ -120,7 +120,7 @@ inherits_event!(FetchEvent, ExtendableEvent, extendable_event);
 
 impl FetchEvent {
     fn create(vm: &Vm, realm: Gc<Realm>, event_type: &Utf16String, event_init: FetchEventInit) -> Ref<Self> {
-        let event = Event::new::<Self>(realm, event_type, &event_init.parent.parent);
+        let event = Event::new::<Self>(event_type, &event_init.parent.parent);
 
         // When an event is created the attribute must be initialized to a promise resolved with undefined.
         let preload_response = event_init

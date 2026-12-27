@@ -1346,7 +1346,7 @@ impl MediaDevices {
             TaskSource::DOMManipulation,
             this,
             |_, this| {
-                let event = Event::create(this.window.realm(), "devicechange", false, false, false);
+                let event = Event::create("devicechange", false, false, false);
                 this.event_target.dispatch_event(event);
             },
         );
@@ -2399,10 +2399,10 @@ impl MediaDevices {
             self.window.realm().global_object(),
             TaskSource::DOMManipulation,
             (self.window.clone(), tracks),
-            |vm, (window, tracks)| {
+            |_, (window, tracks)| {
                 with_temporary_execution_context_and_callbacks(window.realm(), || {
                     for track in &tracks.0 {
-                        track.end(vm);
+                        track.end();
                     }
                 });
             },

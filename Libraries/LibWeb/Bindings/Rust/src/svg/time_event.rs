@@ -32,15 +32,15 @@ inherits_event!(TimeEvent, Event, event);
 impl Wrappable for TimeEvent {}
 
 impl TimeEvent {
-    /// A new trusted TimeEvent whose time stamp is the given one, for the implementation to fire.
+    /// A trusted TimeEvent with the creation time recorded when it was queued.
     pub(crate) fn create(
         vm: &Vm,
-        time_stamp: f64,
+        unsafe_creation_time: f64,
         r#type: &Utf16String,
         view: Option<CppInterface>,
         detail: i32,
     ) -> Ref<Self> {
-        let event = Event::new_at::<TimeEvent>(time_stamp, r#type, &EventInit::default());
+        let event = Event::new_at::<TimeEvent>(unsafe_creation_time, r#type, &EventInit::default());
         allocate(vm, |_| Self {
             event,
             view: RecordedCell::new(view),

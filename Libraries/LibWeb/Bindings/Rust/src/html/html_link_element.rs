@@ -144,11 +144,10 @@ fn device_pixel_ratio(environment: &CppEnvironmentSettingsObject) -> f64 {
 }
 
 fn fire_an_event(element: &CppElement, name: &str) {
-    let realm = element.relevant_settings_object().realm();
     // SAFETY: The element is live, and is an EventTarget whose cell starts where the element's does, as EventTarget is
     //         its primary base class.
     let event_target = unsafe { CppEventTarget::from_raw(element.as_ptr()) };
-    event_target.dispatch_event(Event::create(realm, name, false, false, false));
+    event_target.dispatch_event(Event::create(name, false, false, false));
 }
 
 fn fetch_generation_of(el: &CppElement) -> u64 {

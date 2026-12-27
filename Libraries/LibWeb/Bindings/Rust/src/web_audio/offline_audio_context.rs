@@ -342,7 +342,6 @@ impl OfflineAudioContext {
                         // 4.5.2. Queue a media element task to fire an event named complete at the OfflineAudioContext using OfflineAudioCompletionEvent whose renderedBuffer property is set to buffer.
                         context.context.queue_a_media_element_task(vm, context, |vm, context| {
                             let event = Event::new::<OfflineAudioCompletionEvent>(
-                                context.context.realm(),
                                 &Utf16String::from_ascii(b"complete"),
                                 &EventInit::default(),
                             );

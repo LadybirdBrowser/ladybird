@@ -11,10 +11,8 @@ use core::cell::RefCell;
 use core::ffi::c_void;
 
 use ak::Utf16String;
-use libjs_rust::api::{CellRoot, EmbedderCell, Gc, Realm, Vm};
+use libjs_rust::api::{CellRoot, EmbedderCell, Vm};
 
-use crate::bindings::cpp_cell::{LentCppCell, cpp_class};
-use crate::bindings::environment_settings_object::settings_object_argument;
 use crate::bindings::event_target::CppEventTarget;
 use crate::bindings::interface::{Ref, Wrapped, upcast, with_temporary_execution_context_and_callbacks};
 use crate::bindings::promise::get_promise_for_wait_for_all;
@@ -110,7 +108,6 @@ fn event_is_not_active(vm: &Vm, event: Ref<ExtendableEvent>) {
 
 fn dispatch(
     vm: &Vm,
-    realm: Gc<Realm>,
     global: CppEventTarget,
     kind: LifecycleEvent,
     ctx: *mut c_void,
@@ -129,15 +126,13 @@ fn dispatch(
         // 11.3.1.1. Let e be the result of creating an event with InstallEvent.
         // 11.3.1.2. Initialize e's type attribute to install.
         LifecycleEvent::Install => {
-            let event = InstallEvent::create(vm, realm, &Utf16String::from_ascii(b"install"), &event_init);
+            let event = InstallEvent::create(vm, &Utf16String::from_ascii(b"install"), &event_init);
             upcast(event)
         }
         // https://w3c.github.io/ServiceWorker/#activation-algorithm
         // 10.1.1.1. Let e be the result of creating an event with ExtendableEvent.
         // 10.1.1.2. Initialize e's type attribute to activate.
-        LifecycleEvent::Activate => {
-            ExtendableEvent::create(vm, realm, &Utf16String::from_ascii(b"activate"), &event_init)
-        }
+        LifecycleEvent::Activate => ExtendableEvent::create(vm, &Utf16String::from_ascii(b"activate"), &event_init),
     };
     event.event().core().set_is_trusted(true);
 
@@ -165,27 +160,24 @@ fn dispatch(
 ///
 /// # Safety
 ///
-/// The settings object must be live, and the pointer must be the live global EventTarget of its realm. `on_finished`
-/// must be callable with `ctx` for as long as the process runs the worker.
+/// `global` must be a live global EventTarget. `on_finished` must be callable with `ctx` for as long as the process
+/// runs the worker.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn web_rust_service_worker_dispatch_lifecycle_event(
-    settings_object: &LentCppCell<cpp_class::EnvironmentSettingsObject>,
     global: *mut c_void,
     kind: u8,
     ctx: *mut c_void,
     on_finished: OnLifecycleEventFinished,
 ) {
-    // SAFETY: The caller passes a live settings object and its global EventTarget.
-    let (vm, realm, global) = unsafe {
-        let (vm, realm) = settings_object_argument(settings_object);
-        (vm, realm, CppEventTarget::from_raw(global))
-    };
+    let vm = Vm::of_this_thread();
+    // SAFETY: The caller passes a live global EventTarget.
+    let global = unsafe { CppEventTarget::from_raw(global) };
     let kind = match kind {
         0 => LifecycleEvent::Install,
         1 => LifecycleEvent::Activate,
         _ => unreachable!("C++ passes a ServiceWorkerLifecycleEvent"),
     };
-    dispatch(vm, realm, global, kind, ctx, on_finished);
+    dispatch(vm, global, kind, ctx, on_finished);
 }
 
 /// Sets the timed out flag of the lifecycle event in flight, if there is one.

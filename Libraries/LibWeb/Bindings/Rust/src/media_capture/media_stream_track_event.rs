@@ -7,7 +7,7 @@
 //! MediaStreamTrackEvent, https://w3c.github.io/mediacapture-main/#mediastreamtrackevent
 
 use ak::Utf16String;
-use libjs_rust::api::{Gc, Realm, Trace, Vm};
+use libjs_rust::api::{Trace, Vm};
 
 use super::media_stream_track::AnyMediaStreamTrack;
 use crate::bindings::WebIdlResult;
@@ -37,12 +37,11 @@ impl Wrappable for MediaStreamTrackEvent {}
 impl MediaStreamTrackEvent {
     pub(crate) fn create(
         vm: &Vm,
-        realm: Gc<Realm>,
         event_name: &Utf16String,
         event_init: &EventInit,
         track: AnyMediaStreamTrack,
     ) -> Ref<MediaStreamTrackEvent> {
-        let event = Event::new::<MediaStreamTrackEvent>(realm, event_name, event_init);
+        let event = Event::new::<MediaStreamTrackEvent>(event_name, event_init);
         allocate(vm, |_| MediaStreamTrackEvent { event, track })
     }
 
@@ -53,7 +52,6 @@ impl MediaStreamTrackEvent {
     ) -> WebIdlResult<Ref<MediaStreamTrackEvent>> {
         Ok(Self::create(
             cx.vm(),
-            cx.realm(),
             &r#type,
             &event_init_dict.parent,
             event_init_dict.track,

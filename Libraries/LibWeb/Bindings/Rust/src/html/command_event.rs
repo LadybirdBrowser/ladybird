@@ -15,7 +15,6 @@ use libjs_rust::api::{Trace, Vm};
 use crate::bindings::WebIdlResult;
 use crate::bindings::conversions::CppInterface;
 use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class};
-use crate::bindings::event_target::current_high_resolution_time;
 use crate::bindings::interface::{Ref, Wrappable, allocate, cell_into_abi};
 use crate::bindings::lent_string::{LentUtf16FlyString, LentUtf16String};
 use crate::bindings::world::BrandedCallContext;
@@ -46,13 +45,12 @@ impl Wrappable for CommandEvent {}
 impl CommandEvent {
     fn create(
         vm: &Vm,
-        time_stamp: f64,
         event_name: &Utf16String,
         event_init: &EventInit,
         source: Option<CppCell>,
         command: Utf16String,
     ) -> Ref<CommandEvent> {
-        let event = Event::new_at::<CommandEvent>(time_stamp, event_name, event_init);
+        let event = Event::new::<CommandEvent>(event_name, event_init);
         allocate(vm, |_| CommandEvent { event, source, command })
     }
 
@@ -64,7 +62,6 @@ impl CommandEvent {
         let source = event_init_dict.source.map(CppInterface::cell);
         Ok(Self::create(
             cx.vm(),
-            current_high_resolution_time(cx.realm()),
             &r#type,
             &event_init_dict.parent,
             source,
@@ -87,10 +84,8 @@ impl CommandEvent {
     }
 }
 
-#[allow(clippy::too_many_arguments, reason = "C++ passes each member of the dictionary")]
 #[unsafe(no_mangle)]
 pub extern "C" fn web_rust_command_event_create(
-    time_stamp: f64,
     r#type: LentUtf16FlyString<'_>,
     bubbles: bool,
     cancelable: bool,
@@ -106,13 +101,6 @@ pub extern "C" fn web_rust_command_event_create(
     };
     let r#type: Utf16String = r#type.to_utf16_fly_string().into();
     let source = CppCell::from_lent(source);
-    let event = CommandEvent::create(
-        vm,
-        time_stamp,
-        &r#type,
-        &event_init,
-        Some(source),
-        command.to_utf16_string(),
-    );
+    let event = CommandEvent::create(vm, &r#type, &event_init, Some(source), command.to_utf16_string());
     cell_into_abi(event)
 }

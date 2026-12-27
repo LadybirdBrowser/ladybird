@@ -191,11 +191,8 @@ impl ScriptProcessorNode {
             (start_frame + (config.block_count * config.buffer_size) as u64) as f64 / f64::from(sample_rate);
         let realm = self.node.context_value().realm();
         with_temporary_execution_context_and_callbacks(realm, || {
-            let event = Event::new::<AudioProcessingEvent>(
-                realm,
-                &Utf16String::from_ascii(b"audioprocess"),
-                &EventInit::default(),
-            );
+            let event =
+                Event::new::<AudioProcessingEvent>(&Utf16String::from_ascii(b"audioprocess"), &EventInit::default());
             let event = AudioProcessingEvent::create(vm, event, playback_time, input_buffer, output_buffer);
             self.node.event_target().dispatch_event(event);
         });

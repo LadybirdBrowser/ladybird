@@ -38,7 +38,7 @@ impl KeyFrameRequestEvent {
             cancelable: false,
             composed: false,
         };
-        let event = Event::new::<KeyFrameRequestEvent>(cx.realm(), &r#type, event_init);
+        let event = Event::new::<KeyFrameRequestEvent>(&r#type, event_init);
         let object = allocate(cx.vm(), |_| KeyFrameRequestEvent { event });
         Ok(object)
     }

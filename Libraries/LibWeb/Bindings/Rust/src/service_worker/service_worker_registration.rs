@@ -310,7 +310,7 @@ pub(crate) fn service_worker_update_found(vm: &Vm, registration_id: u64) {
 
     // 2. For each registrationObject of registrationObjects, fire an event on registrationObject named updatefound.
     for registration_object in objects.values().iter() {
-        let event = Event::create(registration_object.realm, "updatefound", false, false, false);
+        let event = Event::create("updatefound", false, false, false);
         event.core().set_is_trusted(true);
         registration_object.event_target.dispatch_event(event);
     }

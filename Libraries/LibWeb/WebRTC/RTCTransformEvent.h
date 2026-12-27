@@ -14,6 +14,6 @@ namespace Web::WebRTC {
 
 // https://w3c.github.io/webrtc-encoded-transform/#rtctransformevent
 // RTCTransformEvent is implemented in Bindings/Rust/src/web_rtc/rtc_transform_event.rs.
-WEB_API GC::Ref<DOM::Event> create_rtc_transform_event(HTML::EnvironmentSettingsObject&, RTCRtpScriptTransformer&);
+WEB_API GC::Ref<DOM::Event> create_rtc_transform_event(RTCRtpScriptTransformer&);
 
 }

@@ -12,7 +12,6 @@ use libjs_rust::api::{Trace, Vm};
 
 use crate::bindings::WebIdlResult;
 use crate::bindings::conversions::UsvString;
-use crate::bindings::event_target::current_high_resolution_time;
 use crate::bindings::interface::{Ref, Wrappable, allocate};
 use crate::bindings::world::BrandedCallContext;
 use crate::dom::event::inherits_event;
@@ -39,13 +38,8 @@ inherits_event!(HashChangeEvent, Event, event);
 impl Wrappable for HashChangeEvent {}
 
 impl HashChangeEvent {
-    pub(crate) fn create(
-        vm: &Vm,
-        time_stamp: f64,
-        event_name: &Utf16String,
-        event_init: HashChangeEventInit,
-    ) -> Ref<HashChangeEvent> {
-        let event = Event::new_at::<HashChangeEvent>(time_stamp, event_name, &event_init.parent);
+    pub(crate) fn create(vm: &Vm, event_name: &Utf16String, event_init: HashChangeEventInit) -> Ref<HashChangeEvent> {
+        let event = Event::new::<HashChangeEvent>(event_name, &event_init.parent);
         allocate(vm, |_| HashChangeEvent {
             event,
             old_url: event_init.old_url,
@@ -58,12 +52,7 @@ impl HashChangeEvent {
         r#type: Utf16String,
         event_init_dict: HashChangeEventInit,
     ) -> WebIdlResult<Ref<HashChangeEvent>> {
-        Ok(Self::create(
-            cx.vm(),
-            current_high_resolution_time(cx.realm()),
-            &r#type,
-            event_init_dict,
-        ))
+        Ok(Self::create(cx.vm(), &r#type, event_init_dict))
     }
 
     // https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-hashchangeevent-oldurl
@@ -77,11 +66,11 @@ impl HashChangeEvent {
     }
 }
 
-pub(crate) fn create_hash_change_event_for_create_event(vm: &Vm, time_stamp: f64) -> Ref<HashChangeEvent> {
+pub(crate) fn create_hash_change_event_for_create_event(vm: &Vm) -> Ref<HashChangeEvent> {
     let event_init = HashChangeEventInit {
         parent: EventInit::default(),
         old_url: UsvString::from_ascii(b""),
         new_url: UsvString::from_ascii(b""),
     };
-    HashChangeEvent::create(vm, time_stamp, &Utf16String::from_utf8(""), event_init)
+    HashChangeEvent::create(vm, &Utf16String::from_utf8(""), event_init)
 }

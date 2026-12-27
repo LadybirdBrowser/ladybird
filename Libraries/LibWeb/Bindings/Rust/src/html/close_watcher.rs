@@ -79,7 +79,7 @@ fn fire_cancel_event(object: InterfaceObjectRef, cancelable: bool) -> bool {
     let object = interface_cell(&object).object::<CloseWatcher>();
     object
         .event_target
-        .dispatch_event(Event::create(object.realm, "cancel", false, cancelable, false))
+        .dispatch_event(Event::create("cancel", false, cancelable, false))
 }
 
 /// Fires an event named close at `object`, a CloseWatcher object.
@@ -87,7 +87,7 @@ fn fire_close_event(object: InterfaceObjectRef) {
     let object = interface_cell(&object).object::<CloseWatcher>();
     object
         .event_target
-        .dispatch_event(Event::create(object.realm, "close", false, false, false));
+        .dispatch_event(Event::create("close", false, false, false));
 }
 
 fn close_watcher_exception(exception: CloseWatcherException) -> crate::bindings::Exception {

@@ -85,7 +85,7 @@ impl InputEvent {
         r#type: Utf16String,
         event_init_dict: InputEventInit<'_>,
     ) -> WebIdlResult<Ref<Self>> {
-        let ui_event = UIEvent::new::<Self>(cx.realm(), &r#type, &event_init_dict.parent);
+        let ui_event = UIEvent::new::<Self>(&r#type, &event_init_dict.parent);
         let target_ranges = event_init_dict.target_ranges.values();
         Ok(Self::create(
             cx.vm(),

@@ -12,7 +12,6 @@ use libjs_rust::api::{GcRefCell, Trace, Vm};
 
 use crate::bindings::WebIdlResult;
 use crate::bindings::conversions::UsvString;
-use crate::bindings::event_target::current_high_resolution_time;
 use crate::bindings::interface::{Ref, Wrappable, allocate};
 use crate::bindings::world::BrandedCallContext;
 use crate::dom::event::inherits_event;
@@ -52,13 +51,8 @@ inherits_event!(StorageEvent, Event, event);
 impl Wrappable for StorageEvent {}
 
 impl StorageEvent {
-    pub(crate) fn create(
-        vm: &Vm,
-        time_stamp: f64,
-        event_name: &Utf16String,
-        event_init: StorageEventInit,
-    ) -> Ref<StorageEvent> {
-        let event = Event::new_at::<StorageEvent>(time_stamp, event_name, &event_init.parent);
+    pub(crate) fn create(vm: &Vm, event_name: &Utf16String, event_init: StorageEventInit) -> Ref<StorageEvent> {
+        let event = Event::new::<StorageEvent>(event_name, &event_init.parent);
         allocate(vm, |_| StorageEvent {
             event,
             state: GcRefCell::new(StorageEventState {
@@ -76,12 +70,7 @@ impl StorageEvent {
         r#type: Utf16String,
         event_init_dict: StorageEventInit,
     ) -> WebIdlResult<Ref<StorageEvent>> {
-        Ok(Self::create(
-            cx.vm(),
-            current_high_resolution_time(cx.realm()),
-            &r#type,
-            event_init_dict,
-        ))
+        Ok(Self::create(cx.vm(), &r#type, event_init_dict))
     }
 
     pub(crate) fn key(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Option<Utf16String>> {

@@ -15,8 +15,10 @@ use liburl_rust::origin::Origin;
 use liburl_rust::{FfiOrigin, RustUrl, Url};
 use libweb_rust::dom::event_target::EVENT_TARGET_IS_SERVICE_WORKER_GLOBAL_SCOPE;
 use libweb_rust::domurl;
-use libweb_rust::html::environments::{EnvironmentSettingsObjectAlgorithms, EnvironmentSettingsObjectCore};
-use libwebcommon_rust::high_resolution_time::clocks::coarsen_time;
+use libweb_rust::html::environments::{
+    EnvironmentSettingsObjectAlgorithms, EnvironmentSettingsObjectCore, InitialDocumentTiming,
+};
+use libwebcommon_rust::high_resolution_time::clocks::{coarsen_time, unsafe_shared_current_time};
 
 use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class};
 use crate::bindings::global_object::CppWindow;
@@ -116,11 +118,13 @@ impl CppEnvironmentSettingsObject {
     //         alive. So the bindings refuse to call into a realm whose global object is a Window whose associated
     //         Document isn't fully active. See https://github.com/whatwg/webidl/issues/993.
     pub(crate) fn is_of_inactive_window(&self) -> bool {
-        matches!(self.core().algorithms(), EnvironmentSettingsObjectAlgorithms::Window)
-            && self
-                .window()
-                .associated_document_if_any()
-                .is_some_and(|document| !document.is_fully_active())
+        matches!(
+            self.core().algorithms(),
+            EnvironmentSettingsObjectAlgorithms::Window { .. }
+        ) && self
+            .window()
+            .associated_document_if_any()
+            .is_some_and(|document| !document.is_fully_active())
     }
 
     /// The global object of the settings object of a WorkerGlobalScope.
@@ -183,7 +187,7 @@ impl CppEnvironmentSettingsObject {
             // 3. If global is a WorkletGlobalScope, then return true.
             // NOTE: Worklets can only be created in secure contexts.
             EnvironmentSettingsObjectAlgorithms::Worklet(_) => return true,
-            EnvironmentSettingsObjectAlgorithms::Window => {}
+            EnvironmentSettingsObjectAlgorithms::Window { .. } => {}
         }
 
         // NB: LibWebCommon runs the remaining steps, which the Hub process also needs.
@@ -205,7 +209,7 @@ impl CppEnvironmentSettingsObject {
     /// https://html.spec.whatwg.org/multipage/webappapis.html#concept-settings-object-has-cross-site-ancestor
     pub(crate) fn has_cross_site_ancestor(&self) -> bool {
         match self.core().algorithms() {
-            EnvironmentSettingsObjectAlgorithms::Window => {
+            EnvironmentSettingsObjectAlgorithms::Window { .. } => {
                 window_environment_settings_object::has_cross_site_ancestor(&self.window())
             }
             EnvironmentSettingsObjectAlgorithms::Worker(worker) => {
@@ -218,7 +222,7 @@ impl CppEnvironmentSettingsObject {
     /// https://html.spec.whatwg.org/multipage/webappapis.html#concept-settings-object-cross-origin-isolated-capability
     pub(crate) fn cross_origin_isolated_capability(&self) -> bool {
         match self.core().algorithms() {
-            EnvironmentSettingsObjectAlgorithms::Window => {
+            EnvironmentSettingsObjectAlgorithms::Window { .. } => {
                 window_environment_settings_object::cross_origin_isolated_capability(
                     &self.window(),
                     self.core().agent_cluster_cross_origin_isolation_mode(),
@@ -242,10 +246,36 @@ impl CppEnvironmentSettingsObject {
         self.core().agent_cluster_is_origin_keyed()
     }
 
+    /// A Window reused by a navigation gets a new time origin. Keep the timing of the initial document so that
+    /// events created in it can still report their original timestamps, even on their first read after navigation.
+    pub(crate) fn record_initial_document_timing(&self) {
+        let EnvironmentSettingsObjectAlgorithms::Window {
+            initial_document_timing,
+        } = self.core().algorithms()
+        else {
+            unreachable!("only a Window can be reused by a navigation");
+        };
+        initial_document_timing.get_or_init(|| InitialDocumentTiming {
+            unsafe_replacement_time: unsafe_shared_current_time(),
+            time_origin: self.time_origin(),
+            cross_origin_isolated_capability: self.cross_origin_isolated_capability(),
+        });
+    }
+
+    pub(crate) fn initial_document_timing(&self) -> Option<&InitialDocumentTiming> {
+        let EnvironmentSettingsObjectAlgorithms::Window {
+            initial_document_timing,
+        } = self.core().algorithms()
+        else {
+            return None;
+        };
+        initial_document_timing.get()
+    }
+
     /// https://html.spec.whatwg.org/multipage/webappapis.html#concept-settings-object-time-origin
     pub(crate) fn time_origin(&self) -> f64 {
         match self.core().algorithms() {
-            EnvironmentSettingsObjectAlgorithms::Window => {
+            EnvironmentSettingsObjectAlgorithms::Window { .. } => {
                 window_environment_settings_object::time_origin(&self.window())
             }
             EnvironmentSettingsObjectAlgorithms::Worker(worker) => {
@@ -258,7 +288,9 @@ impl CppEnvironmentSettingsObject {
     /// https://html.spec.whatwg.org/multipage/webappapis.html#concept-settings-object-origin
     pub(crate) fn origin(&self) -> Origin {
         match self.core().algorithms() {
-            EnvironmentSettingsObjectAlgorithms::Window => window_environment_settings_object::origin(&self.window()),
+            EnvironmentSettingsObjectAlgorithms::Window { .. } => {
+                window_environment_settings_object::origin(&self.window())
+            }
             EnvironmentSettingsObjectAlgorithms::Worker(worker) => worker_environment_settings_object::origin(worker),
             EnvironmentSettingsObjectAlgorithms::Worklet(worklet) => worklet.origin.clone(),
         }
@@ -277,7 +309,7 @@ impl CppEnvironmentSettingsObject {
     /// https://html.spec.whatwg.org/multipage/webappapis.html#api-base-url
     pub(crate) fn api_base_url(&self) -> Url {
         match self.core().algorithms() {
-            EnvironmentSettingsObjectAlgorithms::Window => {
+            EnvironmentSettingsObjectAlgorithms::Window { .. } => {
                 window_environment_settings_object::api_base_url(&self.window())
             }
             EnvironmentSettingsObjectAlgorithms::Worker(_) => {
@@ -318,7 +350,10 @@ impl CppEnvironmentSettingsObject {
 
         // 3. Otherwise, if environment's relevant global object is a Window object, set encoding to environment's
         //    relevant global object's associated Document's character encoding.
-        if matches!(self.core().algorithms(), EnvironmentSettingsObjectAlgorithms::Window) {
+        if matches!(
+            self.core().algorithms(),
+            EnvironmentSettingsObjectAlgorithms::Window { .. }
+        ) {
             encoding = self.window().associated_document().character_encoding();
         }
 

@@ -10,12 +10,10 @@
 #include <LibWeb/HTML/AudioTrackList.h>
 #include <LibWeb/HTML/EventNames.h>
 #include <LibWeb/HTML/HTMLMediaElement.h>
-#include <LibWeb/HTML/Scripting/Environments.h>
 #include <LibWeb/HTML/TextTrack.h>
 #include <LibWeb/HTML/TextTrackList.h>
 #include <LibWeb/HTML/TrackEvent.h>
 #include <LibWeb/HTML/VideoTrackList.h>
-#include <LibWeb/HighResolutionTime/TimeOrigin.h>
 #include <LibWeb/MediaSourceExtensions/MediaSource.h>
 
 namespace Web::MediaSourceExtensions {
@@ -50,7 +48,7 @@ static void queue_media_element_track_event(HTML::HTMLMediaElement& media_elemen
 {
     HTML::queue_a_media_element_task(media_element, GC::create_function(GC::Heap::the(), GC::captures(GC::Ref { track }, added), [](auto& track, auto& added, HTML::HTMLMediaElement& media_element) {
         auto const& type = added ? HTML::EventNames::addtrack : HTML::EventNames::removetrack;
-        auto event = HTML::create_track_event(HighResolutionTime::current_high_resolution_time(HTML::relevant_settings_object(media_element)), type, track);
+        auto event = HTML::create_track_event(type, track);
         if constexpr (kind == TrackListKind::Audio)
             HTML::media_audio_tracks(media_element)->event_target()->dispatch_event(event);
         else if constexpr (kind == TrackListKind::Video)

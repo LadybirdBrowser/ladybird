@@ -14,7 +14,6 @@
 #include <LibWeb/Bindings/RustInterface.h>
 #include <LibWeb/Export.h>
 #include <LibWeb/Forward.h>
-#include <LibWebCommon/HighResolutionTime/DOMHighResTimeStamp.h>
 #include <LibWebCommon/Page/InputEvent.h>
 #include <LibWebCommon/PixelUnits.h>
 #include <LibWebCommon/WebIDL/Types.h>
@@ -86,7 +85,7 @@ struct MouseEventData {
 // A MouseEvent whose attributes but the type have their default values.
 
 // A MouseEvent with the type, view, detail, related target and state of the event, which is a mouse event.
-GC::Ref<DOM::Event> create_mouse_event_from_mouse_event(DOM::Event const&, HighResolutionTime::DOMHighResTimeStamp);
+GC::Ref<DOM::Event> create_mouse_event_from_mouse_event(DOM::Event const&);
 
 // The state of the event with the values of the attributes, if it is a mouse event.
 Optional<MouseEventData> mouse_event_attributes(DOM::Event const&);

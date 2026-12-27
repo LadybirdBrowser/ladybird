@@ -398,12 +398,12 @@ impl DocumentVisualViewport {
         if last_sizes.viewport != sizes.viewport
             && let Some(window) = self.document.window()
         {
-            dispatch::fire_an_event_at(&mut self.main_thread, self.document, window, dispatch::RESIZE, 0);
+            dispatch::fire_an_event_at(&mut self.main_thread, window, dispatch::RESIZE, 0);
         }
         if last_sizes.visual_viewport != sizes.visual_viewport
             && let Some(event_target) = self.event_target()
         {
-            dispatch::fire_an_event_at(&mut self.main_thread, self.document, event_target, dispatch::RESIZE, 0);
+            dispatch::fire_an_event_at(&mut self.main_thread, event_target, dispatch::RESIZE, 0);
         }
     }
 }

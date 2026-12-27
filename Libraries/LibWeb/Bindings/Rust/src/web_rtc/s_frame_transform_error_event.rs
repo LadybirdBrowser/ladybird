@@ -54,7 +54,7 @@ impl SFrameTransformErrorEvent {
         event_init_dict: SFrameTransformErrorEventInit,
     ) -> WebIdlResult<Ref<SFrameTransformErrorEvent>> {
         let event_init: &EventInit = &event_init_dict.parent;
-        let event = Event::new::<SFrameTransformErrorEvent>(cx.realm(), &r#type, event_init);
+        let event = Event::new::<SFrameTransformErrorEvent>(&r#type, event_init);
         let object = allocate(cx.vm(), |_| SFrameTransformErrorEvent { event });
         Ok(object)
     }

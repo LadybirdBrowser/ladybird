@@ -11,13 +11,12 @@
 #include <AK/Variant.h>
 #include <LibGC/Ptr.h>
 #include <LibWeb/Forward.h>
-#include <LibWebCommon/HighResolutionTime/DOMHighResTimeStamp.h>
 
 namespace Web::HTML {
 
 using TrackType = Variant<GC::Ref<VideoTrack>, GC::Ref<AudioTrack>, GC::Ref<TextTrack>>;
 
-// The Event of a new trusted TrackEvent whose time stamp is the given one, for the implementation to fire.
-GC::Ref<DOM::Event> create_track_event(HighResolutionTime::DOMHighResTimeStamp, Utf16FlyString const& type, TrackType const& track);
+// A trusted TrackEvent.
+GC::Ref<DOM::Event> create_track_event(Utf16FlyString const& type, TrackType const& track);
 
 }

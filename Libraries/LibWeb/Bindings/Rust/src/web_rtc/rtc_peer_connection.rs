@@ -464,7 +464,7 @@ impl RTCPeerConnection {
     }
 
     pub(super) fn fire_simple_event(&self, event_name: &str) {
-        self.dispatch_event(Event::create(self.realm, event_name, false, false, false));
+        self.dispatch_event(Event::create(event_name, false, false, false));
     }
 
     fn a_promise_rejected_with(&self, vm: &Vm, exception: Exception) -> StoredPromise {
@@ -545,7 +545,7 @@ impl RTCPeerConnection {
                 continue;
             }
             // 4.2. Stop the RTCRtpTransceiver with transceiver and disappear.
-            transceiver.stop_the_transceiver(vm, disappear);
+            transceiver.stop_the_transceiver(disappear);
         }
         if let Some(helper) = agent::existing_helper() {
             helper.post(messages::ClosePeerConnection { pc_id: self.pc_id });

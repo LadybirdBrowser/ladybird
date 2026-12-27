@@ -88,9 +88,8 @@ impl PictureInPictureWindow {
     }
 
     fn fire_resize_event(&self) {
-        let realm = self.video.relevant_settings_object().realm();
         self.event_target
-            .dispatch_event(Event::create(realm, RESIZE, false, false, false));
+            .dispatch_event(Event::create(RESIZE, false, false, false));
     }
 
     /// https://w3c.github.io/picture-in-picture/#dom-pictureinpicturewindow-width

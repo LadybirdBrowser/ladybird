@@ -229,7 +229,7 @@ pub(crate) fn service_worker_state_changed(vm: &Vm, worker: &ServiceWorkerDescri
         worker_object.state.set(worker.state);
 
         // 5. Fire an event named statechange at workerObj.
-        let event = Event::create(worker_object.realm, "statechange", false, false, false);
+        let event = Event::create("statechange", false, false, false);
         event.core().set_is_trusted(true);
         worker_object.event_target.dispatch_event(event);
     }

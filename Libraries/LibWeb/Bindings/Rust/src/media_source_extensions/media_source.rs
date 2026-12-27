@@ -439,8 +439,8 @@ impl MediaSource {
 
     /// Queues a task to fire an event named the name at the target, an object of this MediaSource.
     pub(crate) fn queue_a_task_to_fire_an_event(&self, vm: &Vm, target: &CppEventTarget, name: &'static str) {
-        self.queue_a_media_source_task(vm, (target.clone(), self.realm, name), |_, (target, realm, name)| {
-            target.dispatch_event(Event::create(realm, name, false, false, false));
+        self.queue_a_media_source_task(vm, (target.clone(), name), |_, (target, name)| {
+            target.dispatch_event(Event::create(name, false, false, false));
         });
     }
 
@@ -452,13 +452,9 @@ impl MediaSource {
         name: &'static str,
         track: VideoTrackOrAudioTrackOrTextTrack,
     ) {
-        self.queue_a_media_source_task(
-            vm,
-            (list.clone(), self.realm, name, track),
-            |vm, (list, realm, name, track)| {
-                list.dispatch_event(create_track_event(vm, realm, name, track));
-            },
-        );
+        self.queue_a_media_source_task(vm, (list.clone(), name, track), |vm, (list, name, track)| {
+            list.dispatch_event(create_track_event(vm, name, track));
+        });
     }
 
     pub(crate) fn queue_addtrack_event(

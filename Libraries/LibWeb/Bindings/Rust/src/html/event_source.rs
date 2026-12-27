@@ -704,13 +704,7 @@ impl EventSource {
         let mut event_init = MessageEventInit::new(vm);
         event_init.data = Value::from_string(PrimitiveString::create(vm, Utf16String::from_utf8(data_buffer))).into();
         event_init.last_event_id = Utf16String::from_utf8(&last_event_id);
-        let event = MessageEvent::create(
-            vm,
-            this.realm,
-            &Utf16String::from_utf8(r#type),
-            event_init,
-            Some(origin.clone()),
-        );
+        let event = MessageEvent::create(vm, &Utf16String::from_utf8(r#type), event_init, Some(origin.clone()));
 
         // 7. Set the data buffer and the event type buffer to the empty string.
         event_type.clear();
@@ -726,6 +720,6 @@ impl EventSource {
     }
 
     fn create_associated_event(&self, event_name: &str) -> Ref<Event> {
-        Event::create(self.realm, event_name, false, false, false)
+        Event::create(event_name, false, false, false)
     }
 }

@@ -6,9 +6,12 @@ createEvent within creation interval: true
 createEvent unchanged after dispatch: true
 adopted click in destination realm: true
 adopted click within creation interval: true
+unchanged after navigation: true
+first read after navigation within creation interval: true
+new document uses its own time origin: true
 unchanged after removing iframe: true
 cancel within creation interval: true
-historyUndo beforeinput within creation interval: false
-historyUndo input within creation interval: false
-historyRedo beforeinput within creation interval: false
-historyRedo input within creation interval: false
+historyUndo beforeinput within creation interval: true
+historyUndo input within creation interval: true
+historyRedo beforeinput within creation interval: true
+historyRedo input within creation interval: true

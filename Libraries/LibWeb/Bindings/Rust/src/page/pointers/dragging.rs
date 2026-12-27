@@ -95,11 +95,11 @@ impl Pointers {
                 // NB: The operation is that of the pointers while the dragstart event is dispatched, so that the input that
                 //     arrives meanwhile goes to it.
                 self.drag_and_drop.replace(Some(operation));
-                self.finish_iteration(context, operation.fire_drag_start(vm, document, &input))
+                self.finish_iteration(context, operation.fire_drag_start(vm, &input))
             }
             (_, None) => return EventResult::Cancelled,
             (DragInputType::Move, Some(operation)) => {
-                self.finish_iteration(context, operation.handle_drag_move(vm, document, node, &input))
+                self.finish_iteration(context, operation.handle_drag_move(vm, node, &input))
             }
             (DragInputType::End | DragInputType::Drop, Some(operation)) => {
                 let cancelled = if input_type == DragInputType::Drop {
@@ -107,7 +107,7 @@ impl Pointers {
                 } else {
                     Cancelled::Yes
                 };
-                let result = operation.handle_drag_end(vm, document, cancelled, &input);
+                let result = operation.handle_drag_end(vm, cancelled, &input);
                 if result != DragAndDropResult::Skipped {
                     self.drag_and_drop.replace(None);
                 }
@@ -164,7 +164,7 @@ impl Pointers {
                 coordinates.input(input.screen_position, input.button, input.buttons, input.modifiers),
                 context.input_event_id,
             );
-            match operation.handle_drag_end(vm, document, Cancelled::Yes, &input) {
+            match operation.handle_drag_end(vm, Cancelled::Yes, &input) {
                 // NB: A cancelation that arrives while an iteration of the operation is running ends it after that
                 //     iteration, and changes nothing here.
                 DragAndDropResult::Skipped => return EventResult::Handled,

@@ -44,7 +44,7 @@ impl RTCDTMFToneChangeEvent {
         event_init_dict: RTCDTMFToneChangeEventInit,
     ) -> WebIdlResult<Ref<RTCDTMFToneChangeEvent>> {
         let event_init: &EventInit = &event_init_dict.parent;
-        let event = Event::new::<RTCDTMFToneChangeEvent>(cx.realm(), &r#type, event_init);
+        let event = Event::new::<RTCDTMFToneChangeEvent>(&r#type, event_init);
         let object = allocate(cx.vm(), |_| RTCDTMFToneChangeEvent { event });
         Ok(object)
     }
