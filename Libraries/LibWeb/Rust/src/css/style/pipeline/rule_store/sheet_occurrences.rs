@@ -47,15 +47,19 @@ impl StyleEngine {
             if !conditions_hold || state.published.last() == Some(&sheet) {
                 return;
             }
-        } else {
-            let entries = &mut state.occurrences;
-            entries.retain(|entry| entry.identity != identity);
-            let position = entries
-                .iter()
-                .position(|entry| entry.identity == before)
-                .unwrap_or(entries.len());
-            entries.insert(position, entry);
+            let mut active = state.published.clone();
+            active.retain(|published| *published != sheet);
+            active.push(sheet);
+            self.publish_active_sheets(scope, active);
+            return;
         }
+        let entries = &mut state.occurrences;
+        entries.retain(|entry| entry.identity != identity);
+        let position = entries
+            .iter()
+            .position(|entry| entry.identity == before)
+            .unwrap_or(entries.len());
+        entries.insert(position, entry);
         self.publish_sheet_occurrences(scope);
     }
 
@@ -103,8 +107,12 @@ impl StyleEngine {
             }
         }
         active.reverse();
-        let old = std::mem::replace(&mut state.published, active);
-        let active = state.published.clone();
+        self.publish_active_sheets(scope, active);
+    }
+
+    fn publish_active_sheets(&mut self, scope: TreeScopeID, active: ScopeSheets) {
+        let state = self.host.sheet_occurrences.get_mut(&scope).unwrap();
+        let old = std::mem::replace(&mut state.published, active.clone());
 
         if state.occurrences.is_empty() {
             self.host.sheet_occurrences.remove(&scope);
@@ -117,19 +125,18 @@ impl StyleEngine {
             return;
         }
 
-        if self.current_sheets_in_scope(scope) == old.as_slice() {
-            self.stage_sheets_in_scope(scope, active);
-            return;
-        }
-
-        let old_set: HashSet<_> = old.iter().copied().collect();
         // Preserve legacy attachments, including the document's user and user-agent sheets.
-        let mut sheets: ScopeSheets = self
-            .current_sheets_in_scope(scope)
-            .iter()
-            .copied()
-            .filter(|sheet| !old_set.contains(sheet))
-            .collect();
+        let current = self.current_sheets_in_scope(scope);
+        let mut sheets = if let Some(legacy) = current.strip_suffix(old.as_slice()) {
+            ScopeSheets::from_slice(legacy)
+        } else {
+            let old_set: HashSet<_> = old.iter().copied().collect();
+            current
+                .iter()
+                .copied()
+                .filter(|sheet| !old_set.contains(sheet))
+                .collect()
+        };
         sheets.extend_from_slice(&active);
         self.stage_sheets_in_scope(scope, sheets);
     }
