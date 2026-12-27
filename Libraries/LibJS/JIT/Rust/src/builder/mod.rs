@@ -2301,7 +2301,7 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
         // NB: The slow path reads its operands from the frame, and a slot it
         //     writes keeps its old value if it throws first. The other values
         //     only reach the frames if the slow path does not continue in
-        //     compiled code (see `codegen::LeaveFrame`).
+        //     compiled code (see `Codegen::leave_frame`).
         let writes_only_operands = !info.reads_whole_frame;
         // NB: Calls with inputs have their result as their value, and their
         //     frame state gives the destination its old value where the call
