@@ -203,6 +203,18 @@ impl ArenaHandle {
         }
     }
 
+    /// A fork of this fork that shares no row with it or with the arena it was made from, linked to `engine`, the detached
+    /// fork of its style engine. A fork of a fork takes rows of its own, but for the memos of the layout passes, which it
+    /// starts without.
+    pub(crate) fn detached_fork(&self, engine: crate::css::style::StyleEngineHandle) -> Self {
+        let mut fork = Self {
+            arena: self.arena.fork(engine),
+            layout_scratch: Default::default(),
+        };
+        fork.layout_scratch.apply_memo_invalidations(&mut fork.arena);
+        fork
+    }
+
     /// Lets go of what the layout passes work in, for a document that has not laid out in a while.
     pub(crate) fn trim_scratch(&mut self) {
         self.layout_scratch.trim();

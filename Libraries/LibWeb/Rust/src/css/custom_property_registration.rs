@@ -182,6 +182,24 @@ pub fn register(
     host_of(document).queue_change(ArenaChange::Style(StyleChange::RecordCustomPropertyRegistrationChange));
 }
 
+/// Whether the initial value of a custom property registered in `document` computes from its viewport.
+pub(crate) fn initial_values_read_the_viewport(document: NodeRef) -> bool {
+    let Some(style) = document.document_core().style().get() else {
+        return false;
+    };
+    [
+        &style.registered_property_set,
+        &style.registered_properties_from_css_property_rules,
+    ]
+    .into_iter()
+    .any(|registrations| {
+        registrations
+            .borrow()
+            .values()
+            .any(|registration| registration.computed_initial_value_depends_on_viewport_metrics.get())
+    })
+}
+
 /// What the initial value of the custom property registered with the name whose raw identity is `name` computes to,
 /// retained for the caller, or null where it is not registered or has no initial value.
 #[unsafe(no_mangle)]

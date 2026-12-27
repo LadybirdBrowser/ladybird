@@ -24,6 +24,8 @@ use crate::layout::{FlownRound, HostTables, RowsVersion};
 use crate::painting::paint_read::PaintSource;
 use crate::painting::record::recorder_state::PageRectMemo;
 use crate::painting::recording_slot::{RecordingAnswer, RecordingSlot};
+use crate::painting::vector_image_cache::VectorImageKey;
+use crate::painting::vector_image_records::VectorImageRecords;
 use crate::painting::visual_animation::VisualAnimation;
 use crate::render_state::TaskBoundary;
 use crate::stage_thread::InFlight;
@@ -90,8 +92,10 @@ pub struct DocumentHost {
     scroll_state: RefCell<Rc<ScrollStateSnapshot>>,
     /// The visual context trees the viewport mappings the host hands C++ map through.
     viewport_mapping_trees: RefCell<crate::painting::viewport_mapping::ViewportMappingTrees>,
-    /// The display lists the document was rendered as where it is an SVG image's.
+    /// What the document shows where it is an SVG image's.
     vector_image: RefCell<Option<Arc<crate::painting::vector_image_cache::VectorImage>>>,
+    /// The rendering of the SVG image the host draws, or drew last.
+    held_vector_image: RefCell<Option<(VectorImageKey, Arc<VectorImageRecords>)>>,
     /// What the host's scopes of a read lend the entries they call.
     begun_read: BegunRead,
     /// The writes the host queued that the render state has not applied yet, in the order the host made them.
@@ -250,6 +254,7 @@ impl DocumentHost {
             scroll_state: RefCell::default(),
             viewport_mapping_trees: RefCell::default(),
             vector_image: RefCell::default(),
+            held_vector_image: RefCell::default(),
             begun_read: BegunRead::of_host(),
             changes: ChangeQueue::default(),
             flown_style: RefCell::default(),
@@ -1855,9 +1860,24 @@ impl DocumentHost {
         Arc::clone(vector_image.get_or_insert_with(crate::painting::vector_image_cache::VectorImage::new))
     }
 
+    pub(crate) fn shown_vector_image_if_any(&self) -> Option<Arc<crate::painting::vector_image_cache::VectorImage>> {
+        self.vector_image.borrow().clone()
+    }
+
     /// Notes that the document shows something else as an SVG image from now on.
     pub(crate) fn forget_shown_vector_image(&self) {
         self.vector_image.take();
+        self.held_vector_image.take();
+    }
+
+    pub(crate) fn held_vector_image(&self, key: &VectorImageKey) -> Option<Arc<VectorImageRecords>> {
+        let held = self.held_vector_image.borrow();
+        held.as_ref()
+            .and_then(|(held_key, vector_image)| (held_key == key).then(|| vector_image.clone()))
+    }
+
+    pub(crate) fn hold_vector_image(&self, key: VectorImageKey, vector_image: Arc<VectorImageRecords>) {
+        self.held_vector_image.replace(Some((key, vector_image)));
     }
 
     /// Takes `device_offsets`, the offsets the render state refreshed, as the document's scroll state.

@@ -2766,6 +2766,18 @@ void Document::evaluate_media_rules()
     invalidate_dark_color_scheme_query_cache();
 }
 
+bool Document::style_follows_viewport(Layout::BegunRead const& read)
+{
+    auto const& steady = m_steady_viewport_for_media_rules;
+    if (steady.wider_than != every_viewport.wider_than || steady.narrower_than != every_viewport.narrower_than
+        || steady.taller_than != every_viewport.taller_than || steady.shorter_than != every_viewport.shorter_than)
+        return true;
+    if (!m_elements_with_viewport_dependent_style.is_empty())
+        return true;
+    auto axes = to_underlying(StyleEnvironmentChange::ViewportWidth | StyleEnvironmentChange::ViewportHeight);
+    return !style_computer().style_engine().viewport_dependent_style_nodes(read, axes).is_empty();
+}
+
 // https://html.spec.whatwg.org/multipage/interaction.html#has-focus-steps
 bool Document::has_focus() const
 {

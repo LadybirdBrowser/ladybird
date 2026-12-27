@@ -1274,6 +1274,7 @@ pub extern "C" fn style_engine_trim_scratch(host: &DocumentHost, read: &crate::r
     with_engine(read, host, StyleEngine::trim_scratch);
     // NB: A document that stopped styling stopped laying out, too.
     host.ask(read, |state| state.arena_handle_mut().trim_scratch());
+    host.trim_vector_image();
 }
 
 /// The name and the value of each of the engine's counters.

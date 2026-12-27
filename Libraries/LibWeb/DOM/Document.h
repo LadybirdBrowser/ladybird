@@ -451,6 +451,8 @@ public:
     void invalidate_style_for_viewport_change(CSSPixelSize previous_viewport_size);
     // Restyle the elements whose style computed from what `changes` names of the document's environment.
     void record_style_environment_change(StyleEnvironmentChange changes);
+    // Whether an element's style or a media rule reads the size of the viewport.
+    bool style_follows_viewport(Layout::BegunRead const&);
     void add_element_with_viewport_dependent_style(Element& element) { m_elements_with_viewport_dependent_style.set(element); }
     bool suppresses_attribute_style_invalidation() const { return m_suppresses_attribute_style_invalidation; }
     void set_suppresses_attribute_style_invalidation(bool suppresses) { m_suppresses_attribute_style_invalidation = suppresses; }
