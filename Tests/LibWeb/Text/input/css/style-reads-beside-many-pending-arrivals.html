@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<style>
+    .list + .after { color: rgb(0, 0, 255); }
+    .list:empty + .after { color: rgb(255, 0, 0); }
+    .row { width: 1px; }
+    .row:last-child { width: 2px; }
+</style>
+<div id="lists">
+    <div class="list"></div>
+    <div class="after"></div>
+    <div class="list"></div>
+    <div class="after"></div>
+</div>
+<div id="elsewhere"></div>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const lists = document.querySelectorAll(".list");
+        const afters = document.querySelectorAll(".after");
+        const color = element => getComputedStyle(element).color;
+        const widths = list => Array.from(list.children, row => getComputedStyle(row).width).join(" ");
+        const addRows = (parent, count) => {
+            for (let i = 0; i < count; ++i) {
+                const row = document.createElement("div");
+                row.className = "row";
+                parent.append(row);
+            }
+        };
+        println(`Before: ${color(afters[0])}, ${color(afters[1])}`);
+
+        // More nodes than are looked at one by one, under parents that alternate.
+        for (let i = 0; i < 4; ++i) {
+            addRows(elsewhere, 2);
+            addRows(lists[0], 1);
+        }
+        println(`Rows in the first list: ${color(afters[0])}, ${color(afters[1])}`);
+        println(`Widths: ${widths(lists[0])}`);
+
+        // The nodes that arrived first are gone again when the last ones arrive.
+        for (let i = 0; i < 10; ++i) {
+            lists[1].textContent = "";
+            addRows(lists[1], 3);
+        }
+        lists[0].textContent = "";
+        println(`Rows in the second list: ${color(afters[0])}, ${color(afters[1])}`);
+        println(`Widths: ${widths(lists[1])}`);
+
+        // The parent of the pending nodes leaves with them and comes back.
+        addRows(lists[0], 8);
+        const list = lists[0];
+        const next = list.nextSibling;
+        list.remove();
+        println(`List gone: ${color(afters[0])}`);
+        next.before(list);
+        println(`List back: ${color(afters[0])}`);
+        println(`Widths: ${widths(list)}`);
+
+        // A shadow tree takes many at once.
+        const root = elsewhere.attachShadow({ mode: "open" });
+        root.innerHTML = "<style>i { color: rgb(0, 128, 0); }</style>";
+        for (let i = 0; i < 8; ++i)
+            root.append(document.createElement("i"));
+        println(`In a shadow tree: ${color(root.lastChild)}`);
+    });
+</script>

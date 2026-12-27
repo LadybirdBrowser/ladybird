@@ -70,17 +70,101 @@ pub enum HiddenChildArrivals {
     MayWait,
 }
 
-/// When more than this many nodes are pending, follow the marks from the document.
-const MAX_LISTED_ARRIVALS: usize = 4096;
+/// When more than this many nodes are pending, their parents are listed in their place. Sorting the nodes in tree order
+/// takes comparisons that can each walk an entire sibling list.
+const MAX_SORTED_ARRIVALS: usize = 4;
+
+/// When the parents listed are more than this many, follow the marks from the document.
+const MAX_LISTED_PARENTS: usize = 4096;
+
+/// Where the nodes marked since the last take-in are.
+enum ListedArrivals {
+    /// The nodes marked, at most [`MAX_SORTED_ARRIVALS`].
+    Nodes(Vec<WeakNode>),
+    /// The parents of the nodes marked, each listed once for the nodes marked under it in a row.
+    ///
+    /// NB: A node keeps its parent while it is pending: a move takes in the pending arrivals before it, and a node that
+    ///     left is marked anew where it is inserted again.
+    Parents(Vec<WeakNode>),
+    /// A mark is missing, so the marks have to be followed from the document.
+    Unlisted,
+}
+
+impl Default for ListedArrivals {
+    fn default() -> Self {
+        Self::Nodes(Vec::new())
+    }
+}
+
+impl ListedArrivals {
+    fn list(&mut self, node: NodeRef) {
+        if let Self::Nodes(nodes) = self {
+            if nodes.len() == MAX_SORTED_ARRIVALS {
+                nodes.retain(|listed| listed.get().is_some_and(is_pending));
+            }
+            if nodes.len() < MAX_SORTED_ARRIVALS {
+                nodes.push(WeakNode::new(node));
+                return;
+            }
+            let nodes = std::mem::replace(self, Self::Parents(Vec::new()));
+            for node in nodes.pending_nodes() {
+                self.list_parent_of(node);
+            }
+        }
+        self.list_parent_of(node);
+    }
+
+    fn list_parent_of(&mut self, node: NodeRef) {
+        let Self::Parents(parents) = self else {
+            return;
+        };
+        let Some(parent) = node.parent() else {
+            *self = Self::Unlisted;
+            return;
+        };
+        if parents.last().and_then(WeakNode::get) == Some(parent) {
+            return;
+        }
+        if parents.len() == MAX_LISTED_PARENTS {
+            *self = Self::Unlisted;
+            return;
+        }
+        parents.push(WeakNode::new(parent));
+    }
+
+    /// The nodes listed themselves that are still pending.
+    fn pending_nodes(&self) -> impl Iterator<Item = NodeRef> + '_ {
+        let nodes = match self {
+            Self::Nodes(nodes) => nodes.as_slice(),
+            Self::Parents(_) | Self::Unlisted => &[],
+        };
+        nodes.iter().filter_map(WeakNode::get).filter(|&node| is_pending(node))
+    }
+
+    /// The parents listed that are still connected. The nodes marked under one may have left it since.
+    fn connected_parents(&self) -> impl Iterator<Item = NodeRef> + '_ {
+        let parents = match self {
+            Self::Parents(parents) => parents.as_slice(),
+            Self::Nodes(_) | Self::Unlisted => &[],
+        };
+        parents
+            .iter()
+            .filter_map(WeakNode::get)
+            .filter(|parent| parent.is_connected())
+    }
+}
+
+fn is_pending(node: NodeRef) -> bool {
+    node.is_connected() && has(node, CPP_NODE_STYLE_ARRIVAL_PENDING)
+}
 
 #[derive(Default)]
 pub(crate) struct Arrivals {
     /// The arrivals noted since the last take-in. Nodes that waited and left the tree again are counted too.
     pending: Cell<usize>,
-    /// The nodes marked since the last take-in, unless `unlisted` says a mark is missing. Also lets
-    /// reads in other parts of the tree leave the arrivals pending.
-    listed: RefCell<Vec<WeakNode>>,
-    unlisted: Cell<bool>,
+    /// The nodes marked since the last take-in. Also lets reads in other parts of the tree leave the
+    /// arrivals pending.
+    listed: RefCell<ListedArrivals>,
     /// The keys as the engine last said, which may have moved since.
     keys_version: Cell<u64>,
     keys: RefCell<Arc<RelationalArrivalKeys>>,
@@ -133,32 +217,6 @@ impl Arrivals {
     fn set_may_have_waiting_children(&self, document: NodeRef, value: bool) {
         self.may_have_waiting_children.set(value);
         self.publish(document);
-    }
-
-    fn list(&self, node: NodeRef) {
-        if self.unlisted.get() {
-            return;
-        }
-        let mut listed = self.listed.borrow_mut();
-        if listed.len() == MAX_LISTED_ARRIVALS {
-            listed.retain(|weak_node| {
-                weak_node
-                    .get()
-                    .is_some_and(|node| node.is_connected() && node.cpp_flags().has(CPP_NODE_STYLE_ARRIVAL_PENDING))
-            });
-            if listed.len() == MAX_LISTED_ARRIVALS {
-                self.unlisted.set(true);
-                listed.clear();
-                return;
-            }
-        }
-        listed.push(WeakNode::new(node));
-    }
-
-    /// The nodes listed, or none where a node was marked that the list does not hold.
-    fn take_listed(&self) -> Option<Vec<WeakNode>> {
-        let listed = std::mem::take(&mut *self.listed.borrow_mut());
-        (!self.unlisted.replace(false)).then_some(listed)
     }
 
     pub(crate) fn has_pending(&self) -> bool {
@@ -224,7 +282,7 @@ pub(super) fn has_associated_animations(element: NodeRef) -> bool {
 fn mark_style_arrival_pending(host: &DocumentHost, node: NodeRef) {
     let arrivals = &host.engine_memo().arrivals;
     arrivals.note_pending(host, node.document());
-    arrivals.list(node);
+    arrivals.listed.borrow_mut().list(node);
     set(node, CPP_NODE_STYLE_ARRIVAL_PENDING, true);
     let mut ancestor = node.parent_or_shadow_host();
     while let Some(current) = ancestor {
@@ -328,7 +386,7 @@ fn element_can_wait_to_arrive(main_thread: &MainThread<'_>, element: NodeRef, ke
 /// The children that waited become subtrees waiting to arrive like any other. Whoever releases them outside of a take-in
 /// notes that they arrive as the input is next submitted.
 fn release_waiting_children(arrivals: &Arrivals, element: NodeRef) {
-    arrivals.unlisted.set(true);
+    *arrivals.listed.borrow_mut() = ListedArrivals::Unlisted;
     set(element, CPP_NODE_CHILD_STYLE_ARRIVALS_WAIT, false);
     set(element, CPP_NODE_DESCENDANT_STYLE_ARRIVAL_PENDING, true);
     if let Some(shadow_root) = element.shadow_root() {
@@ -582,32 +640,33 @@ fn common_ancestor(a: NodeRef, b: NodeRef) -> NodeRef {
 fn take_listed_arrival_roots(
     main_thread: &mut MainThread<'_>,
     document: NodeRef,
-    listed: &[WeakNode],
+    listed: &ListedArrivals,
     roots: &mut PendingArrivalRoots<'_, '_>,
     decision: &mut HiddenChildArrivalDecision<'_>,
 ) -> Option<NodeRef> {
-    let pending = listed.iter().filter_map(WeakNode::get).filter(|node| {
-        node.is_connected() && has(*node, CPP_NODE_STYLE_ARRIVAL_PENDING) && node.document() == document
-    });
-
-    // Each comparison can walk the entire sibling list.
-    const MAX_SORTED_ARRIVALS: usize = 4;
-    if listed.len() > MAX_SORTED_ARRIVALS {
-        return pending
-            .map(|node| {
-                if node.root().is_shadow_root() {
-                    document
-                } else {
-                    node.parent().unwrap_or(document)
-                }
-            })
-            .reduce(common_ancestor);
+    let in_document = |node: &NodeRef| node.document() == document;
+    match listed {
+        ListedArrivals::Nodes(_) => {}
+        ListedArrivals::Parents(_) => {
+            return listed
+                .connected_parents()
+                .filter(in_document)
+                .map(|parent| {
+                    if parent.root().is_shadow_root() {
+                        document
+                    } else {
+                        parent
+                    }
+                })
+                .reduce(common_ancestor);
+        }
+        ListedArrivals::Unlisted => return Some(document),
     }
 
     // A NodeRef on the stack keeps the node alive.
     let mut found = [document; MAX_SORTED_ARRIVALS];
     let mut count = 0;
-    for node in pending {
+    for node in listed.pending_nodes().filter(in_document) {
         if node.root().is_shadow_root() {
             return Some(document);
         }
@@ -677,7 +736,7 @@ fn take_in_pending_style_arrivals(
     arrivals.pending.set(0);
     arrivals.publish(document);
     if !has(document, CPP_NODE_DESCENDANT_STYLE_ARRIVAL_PENDING) {
-        let _ = arrivals.take_listed();
+        arrivals.listed.take();
         return;
     }
     // Children that wait in a display:none subtree go on waiting until a node connects, something notes they may have
@@ -707,11 +766,11 @@ fn take_in_pending_style_arrivals(
             may_wait: hidden_child_arrivals == HiddenChildArrivals::MayWait,
             keys: None,
         };
-        let walk_from = match arrivals.take_listed() {
-            Some(listed) if !arrivals.may_have_waiting_children.get() => {
-                take_listed_arrival_roots(main_thread, document, &listed, &mut roots, &mut decision)
-            }
-            _ => Some(document),
+        let listed = arrivals.listed.take();
+        let walk_from = if arrivals.may_have_waiting_children.get() {
+            Some(document)
+        } else {
+            take_listed_arrival_roots(main_thread, document, &listed, &mut roots, &mut decision)
         };
         if let Some(root) = walk_from {
             let waits_below = collect_pending_style_arrival_roots(main_thread, root, &mut roots, &mut decision);
@@ -827,10 +886,7 @@ pub unsafe extern "C" fn style_engine_pending_arrivals_cannot_affect_chain(
     chain_len: usize,
 ) -> bool {
     let arrivals = &host.engine_memo().arrivals;
-    if !host.engine_memo().initial_features.is_empty()
-        || arrivals.unlisted.get()
-        || arrivals.may_have_waiting_children.get()
-    {
+    if !host.engine_memo().initial_features.is_empty() || arrivals.may_have_waiting_children.get() {
         return false;
     }
     // SAFETY: Guaranteed by the caller.
@@ -839,29 +895,30 @@ pub unsafe extern "C" fn style_engine_pending_arrivals_cannot_affect_chain(
     // NB: An arrival can change whether its parent is :empty, which a sibling combinator reads from the parent's
     //     following siblings and their subtrees.
     let mut parents_whose_emptiness_may_move_the_chain = Vec::new();
-    for node in arrivals.listed.borrow().iter().filter_map(WeakNode::get) {
-        if !node.is_connected() || !has(node, CPP_NODE_STYLE_ARRIVAL_PENDING) {
-            continue;
-        }
-        if node.root().is_shadow_root() {
+    let mut cannot_affect_chain_below = |parent: NodeRef| {
+        // NB: The chain ends at the document element, so it does not tell whether that is what arrived.
+        if parent.root().is_shadow_root() || !parent.is_element() || chain_contains(parent) {
             return false;
         }
-        let Some(parent) = node.parent_or_shadow_host() else {
-            return false;
-        };
-        if chain_contains(node) || chain_contains(parent) {
-            return false;
-        }
-        if !parent
+        if parent
             .parent()
             .is_some_and(|grandparent| grandparent.is_element() && chain_contains(grandparent))
         {
-            continue;
+            let Some(parent_id) = parent.style_node_id() else {
+                return false;
+            };
+            parents_whose_emptiness_may_move_the_chain.push(parent_id);
         }
-        let Some(parent_id) = parent.style_node_id() else {
-            return false;
-        };
-        parents_whose_emptiness_may_move_the_chain.push(parent_id);
+        true
+    };
+    let listed = arrivals.listed.borrow();
+    if matches!(*listed, ListedArrivals::Unlisted)
+        || !listed
+            .pending_nodes()
+            .all(|node| !chain_contains(node) && node.parent().is_some_and(&mut cannot_affect_chain_below))
+        || !listed.connected_parents().all(&mut cannot_affect_chain_below)
+    {
+        return false;
     }
     parents_whose_emptiness_may_move_the_chain.is_empty()
         || !with_engine(read, host, |engine| {
