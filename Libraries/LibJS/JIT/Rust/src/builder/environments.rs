@@ -137,21 +137,20 @@ impl GraphBuilder<'_, '_> {
             _ => Op::LoadEnvironmentBinding { index },
         };
         let binding = self.emit(load, &[environment], Some(Repr::Tagged));
-        // NB: Reading an uninitialized binding of a declarative environment
-        //     throws a ReferenceError, so the instruction continues with the
-        //     binding's value only.
-        let binding = if read != BindingRead::Checked {
-            binding
-        } else {
-            self.check_initialized(binding)?
-        };
-        let binding = match self.snapshot[self.function.executable.captured_bindings]
+        let captured = self.snapshot[self.function.executable.captured_bindings]
             .iter()
             .find(|(captured, _)| *captured == coordinate)
-            .map(|(_, value)| *value)
-        {
-            Some(value) => self.speculate_binding_value(binding, value),
-            None => binding,
+            .map(|(_, value)| *value);
+        let binding = if let Some(constant) = captured.and_then(|value| self.speculate_binding_value(binding, value)) {
+            // NB: An uninitialized binding fails the check for the constant, so it needs no check of its own.
+            constant
+        } else if read == BindingRead::Checked {
+            // NB: Reading an uninitialized binding of a declarative environment
+            //     throws a ReferenceError, so the instruction continues with the
+            //     binding's value only.
+            self.check_initialized(binding)?
+        } else {
+            binding
         };
         self.write(dst, binding)?;
         Ok(Flow::Continue)
