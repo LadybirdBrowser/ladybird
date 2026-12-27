@@ -7,6 +7,7 @@
 //! The threads that help the thread that owns a heap mark it. They live as long as the process, and wait for the next
 //! collection in between, so a collection does not pay for creating them.
 
+use ak::thread_qos::{ThreadQoS, set_current_thread_qos};
 use core::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Condvar, Mutex, MutexGuard, OnceLock, PoisonError};
 
@@ -91,7 +92,12 @@ impl Pool {
                 .take_while(|&index| {
                     std::thread::Builder::new()
                         .name("GC marker".into())
-                        .spawn(move || pool.run_helper(index))
+                        .spawn(move || {
+                            // NB: The thread that collects waits for every helper, so one that does not get a core
+                            //     holds up the collection. A helper still works at a lower class.
+                            let _ = set_current_thread_qos(ThreadQoS::UserInitiated, 0);
+                            pool.run_helper(index);
+                        })
                         .is_ok()
                 })
                 .count();
