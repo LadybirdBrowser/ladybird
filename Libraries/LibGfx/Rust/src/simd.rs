@@ -14,8 +14,13 @@
 mod lanes {
     #[cfg(target_arch = "aarch64")]
     use core::arch::aarch64::{
-        float64x2_t as DoubleVector, vaddq_f64 as add_f64, vdivq_f64 as div_f64, vdupq_n_f64 as broadcast,
-        vmulq_f64 as mul_f64, vsqrtq_f64 as sqrt_f64, vsubq_f64 as sub_f64,
+        float32x4_t as FloatVector, float64x2_t as DoubleVector, vaddq_f32 as add_f32, vaddq_f64 as add_f64,
+        vdivq_f64 as div_f64, vdupq_n_f64 as broadcast, vmulq_f32 as mul_f32, vmulq_f64 as mul_f64,
+        vsqrtq_f64 as sqrt_f64, vsubq_f32 as sub_f32, vsubq_f64 as sub_f64,
+    };
+    #[cfg(target_arch = "x86_64")]
+    use core::arch::x86_64::{
+        __m128 as FloatVector, _mm_add_ps as add_f32, _mm_mul_ps as mul_f32, _mm_sub_ps as sub_f32,
     };
     #[cfg(all(target_arch = "x86_64", not(target_feature = "avx")))]
     use core::arch::x86_64::{
@@ -29,7 +34,10 @@ mod lanes {
     };
 
     #[derive(Clone, Copy)]
-    pub(crate) struct Doubles(DoubleVector);
+    pub(crate) struct Doubles(pub(crate) DoubleVector);
+
+    #[derive(Clone, Copy)]
+    pub(crate) struct Floats(FloatVector);
 
     pub(crate) const DOUBLE_LANES: usize = size_of::<DoubleVector>() / size_of::<f64>();
 
@@ -43,6 +51,18 @@ mod lanes {
     pub(crate) fn unpack_doubles(vector: Doubles) -> [f64; DOUBLE_LANES] {
         // SAFETY: As above, in the opposite direction.
         unsafe { core::mem::transmute::<DoubleVector, [f64; DOUBLE_LANES]>(vector.0) }
+    }
+
+    #[inline(always)]
+    pub(crate) fn pack_floats(values: [f32; 4]) -> Floats {
+        // SAFETY: Both types contain exactly four floats and accept all bit patterns.
+        Floats(unsafe { core::mem::transmute::<[f32; 4], FloatVector>(values) })
+    }
+
+    #[inline(always)]
+    pub(crate) fn unpack_floats(vector: Floats) -> [f32; 4] {
+        // SAFETY: As above, in the opposite direction.
+        unsafe { core::mem::transmute::<FloatVector, [f32; 4]>(vector.0) }
     }
 
     impl Doubles {
@@ -79,6 +99,9 @@ mod lanes {
     binary_operation!(Doubles, Sub, sub, sub_f64);
     binary_operation!(Doubles, Mul, mul, mul_f64);
     binary_operation!(Doubles, Div, div, div_f64);
+    binary_operation!(Floats, Add, add, add_f32);
+    binary_operation!(Floats, Sub, sub, sub_f32);
+    binary_operation!(Floats, Mul, mul, mul_f32);
 
     impl core::ops::Mul<f64> for Doubles {
         type Output = Self;
@@ -103,6 +126,14 @@ mod lanes {
     }
 
     pub(crate) fn unpack_doubles(value: Doubles) -> [f64; DOUBLE_LANES] {
+        [value]
+    }
+
+    pub(crate) fn pack_floats([value]: [f32; 1]) -> f32 {
+        value
+    }
+
+    pub(crate) fn unpack_floats(value: f32) -> [f32; 1] {
         [value]
     }
 }
