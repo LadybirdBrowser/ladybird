@@ -1,0 +1,17 @@
+Ladybird delivers messages and ports from user scripts to dedicated
+listeners, and routes tab messages and connections back to the user
+scripts. Chrome for Testing 154.0.8037.57 did both. The Hub checks
+the worlds authorized for each document. IsValidMessagingSource()
+in Chromium checks the script types injected in the process.
+
+In Chromium, GetEventForChannel() picks the dedicated events. In
+Gecko, UserScriptContext passes the world ID to sendRuntimeMessage().
+WebKit dispatches ordinary runtime messages to onMessage() in
+WebExtensionAPIRuntimeCocoa.mm and has no corresponding user-script
+events. The source comparisons are separate from the Chrome run.
+
+A user script whose message has no receiver finds the error in
+runtime.lastError during its callback. Chrome for Testing did the
+same, with its message “Could not establish connection. Receiving
+end does not exist.” Outside a callback, Chrome has no lastError
+property there, and Ladybird has one that’s undefined.
