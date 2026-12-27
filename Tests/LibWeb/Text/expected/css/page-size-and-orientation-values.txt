@@ -1,0 +1,34 @@
+size: initial (important)
+initial
+size: inherit (important)
+inherit
+size: unset (important)
+unset
+size: revert (important)
+revert
+size: revert-layer (important)
+revert-layer
+size: var(--page) (important)
+var(--page)
+size: env(page-size) (important)
+env(page-size)
+["size","var(--paper); margin: 1px","landscape","important"]
+["size","var(--paper) )","landscape","important"]
+["size","var(--paper) f(;)","var(--paper) f(;)",""]
+page-orientation: initial (important)
+initial
+page-orientation: inherit (important)
+inherit
+page-orientation: unset (important)
+unset
+page-orientation: revert (important)
+revert
+page-orientation: revert-layer (important)
+revert-layer
+page-orientation: var(--page) (important)
+var(--page)
+page-orientation: env(page-size) (important)
+env(page-size)
+["page-orientation","var(--paper); margin: 1px","rotate-left","important"]
+["page-orientation","var(--paper) )","rotate-left","important"]
+["page-orientation","var(--paper) f(;)","var(--paper) f(;)",""]

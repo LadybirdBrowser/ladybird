@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const sheet = new CSSStyleSheet();
+        for (const [name, fallback] of [["size", "landscape"], ["page-orientation", "rotate-left"]]) {
+            for (const value of ["initial", "inherit", "unset", "revert", "revert-layer", "var(--page)", "env(page-size)"]) {
+                sheet.replaceSync(`@page { ${name}: ${fallback}; ${name}: ${value} !important; }`);
+                const { style } = sheet.cssRules[0];
+                println(`${name}: ${style.getPropertyValue(name)} (${style.getPropertyPriority(name)})`);
+                style.cssText = "";
+                style.setProperty(name, value);
+                println(style.getPropertyValue(name));
+            }
+
+            for (const value of ["var(--paper); margin: 1px", "var(--paper) )", "var(--paper) f(;)"]) {
+                sheet.replaceSync(`@page { ${name}: ${fallback} !important; }`);
+                const { style } = sheet.cssRules[0];
+                style.setProperty(name, value);
+                println(JSON.stringify([name, value, style.getPropertyValue(name), style.getPropertyPriority(name)]));
+            }
+        }
+    });
+</script>
