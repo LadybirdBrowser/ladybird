@@ -240,7 +240,15 @@ impl Path {
 
     /// Adds all the subpaths of the other path to this one.
     pub fn append_path(&mut self, other: &Path) {
-        self.geometry_mut().append_path(&other.geometry);
+        self.geometry_mut().append_path(&other.geometry, None);
+    }
+
+    pub fn append_transformed_path(&mut self, other: &Path, transform: AffineTransform) {
+        self.geometry_mut().append_path(&other.geometry, Some(transform));
+    }
+
+    pub fn transform(&mut self, transform: AffineTransform) {
+        self.geometry_mut().transform(transform);
     }
 
     pub fn set_fill_rule(&mut self, fill_rule: WindingRule) {
@@ -647,6 +655,66 @@ mod tests {
             PathElement::Segment(Segment::Conic([d, a, c], 0.5)),
             PathElement::Close([c, a]),
         ]));
+    }
+
+    #[test]
+    fn transformed_paths_check_every_point_and_keep_conic_weights() {
+        let mut arc = Path::new();
+        arc.move_to(point(1.0, 0.0));
+        arc.conic_to(point(2.0, 1.0), point(0.0, 1.0), 0.75);
+        let transformed = arc.copy_transformed([2.0, 1.0, -1.0, 2.0, 3.0, 4.0]);
+        let mut path = Path::new();
+        path.move_to(point(f32::INFINITY, 0.0));
+        path.append_path(&transformed);
+        assert!(path.geometry.has_geometry());
+        assert_eq!(path.verbs(), &[PathVerb::Move, PathVerb::Conic]);
+        assert_eq!(path.points(), &[point(5.0, 5.0), point(6.0, 8.0), point(2.0, 6.0)]);
+        assert_eq!(path.conic_weights(), &[0.75]);
+
+        // Only the control point overflows. The endpoint must still be transformed.
+        let overflow = arc.copy_transformed([f32::MAX, 0.0, 0.0, 2.0, 0.0, 3.0]);
+        assert!(!overflow.geometry.has_geometry());
+        assert_eq!(overflow.last_point(), point(0.0, 5.0));
+        path.append_path(&overflow);
+        assert!(path.geometry.has_geometry());
+        assert_eq!(path.verbs(), &[PathVerb::Move, PathVerb::Conic]);
+    }
+
+    #[test]
+    fn mapping_into_a_path_matches_appending_a_transformed_copy() {
+        let mut source = Path::new();
+        source.move_to(point(1.0, -0.0));
+        source.conic_to(point(2.0, 1.0), point(0.0, 1.0), 0.75);
+        for transform in [
+            AffineTransform::identity(),
+            AffineTransform::new(1.0, 2.0, -3.0, 4.0, 5.0, -6.0),
+            // Only the control point overflows.
+            AffineTransform::new(f32::MAX, 0.0, 0.0, 1.0, 0.0, 0.0),
+        ] {
+            let copy = source.copy_transformed(transform.values);
+            let mut in_place = source.clone();
+            in_place.identity.set(1).unwrap();
+            in_place.transform(transform);
+            assert!(in_place.identity.get().is_none());
+            assert_eq!(in_place, copy);
+
+            for x in [7.0, f32::INFINITY] {
+                let mut actual = Path::new();
+                actual.move_to(point(0.0, 0.0));
+                actual.line_to(point(1.0, 1.0));
+                actual.move_to(point(x, 8.0));
+                let mut expected = actual.clone();
+                expected.append_path(&copy);
+                actual.append_transformed_path(&source, transform);
+                assert_eq!(actual, expected);
+                assert_eq!(actual.geometry.has_geometry(), expected.geometry.has_geometry());
+
+                // Closing also tests the stored opening point of the last subpath.
+                actual.close();
+                expected.close();
+                assert_eq!(actual, expected);
+            }
+        }
     }
 
     #[test]
