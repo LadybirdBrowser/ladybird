@@ -444,6 +444,27 @@ impl InlineContentPreparationBuffers {
 }
 
 impl PreparedInlineContent {
+    /// An empty inline box or one with padding may need the full item resolver.
+    /// Both can still be measured outside a column when the lines stay together.
+    /// Absolutely positioned children only leave their static positions on the lines.
+    pub(super) fn can_measure_as_unbroken_text(&self, pass: &LayoutPass<'_>) -> bool {
+        self.items
+            .iter()
+            .all(|item| matches!(item.type_(), ItemType::Text | ItemType::AbsolutelyPositionedElement))
+            && self
+                .box_events
+                .iter()
+                .filter_map(InlineBoxEvent::entered_box)
+                .all(|node| {
+                    let facts = NodeFacts::new(pass, node);
+                    let style = facts.style();
+                    style.display() == FfiDisplay::inline()
+                        && style.position() == crate::css::css_enums::positioning::STATIC
+                        && !facts.insets_use_anchor_functions()
+                        && !crate::painting::style_queries::references_svg_resource(style.mask())
+                })
+    }
+
     pub(super) fn bidi_position(&self, item_index: usize) -> Option<bidi::Position> {
         self.bidi.as_ref()?.positions.get(item_index).copied().flatten()
     }

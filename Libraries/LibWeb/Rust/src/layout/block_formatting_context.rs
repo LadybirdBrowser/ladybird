@@ -5124,6 +5124,16 @@ impl<'pass> BlockFormattingContext<'pass> {
             containing_block_position_in_root,
             interrupted_inline_content,
         )?;
+        Some(self.block_level_box_outcome(node, block_container, containing_block_position_in_root, laid_out))
+    }
+
+    fn block_level_box_outcome(
+        &self,
+        node: Node,
+        block_container: BlockContainer,
+        containing_block_position_in_root: FfiCssPixelPoint,
+        laid_out: LaidOutBlockLevelBox,
+    ) -> BlockLevelBoxOutcome {
         let content_offset = laid_out.content_offset.unwrap_or_default();
         let laid_out_box = laid_out.laid_out_box;
         let cells = laid_out_box.cells;
@@ -5157,7 +5167,7 @@ impl<'pass> BlockFormattingContext<'pass> {
                     + outcome.border_box_bottom(),
             );
         }
-        Some(outcome)
+        outcome
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -5317,13 +5327,15 @@ impl<'pass> BlockFormattingContext<'pass> {
                 .as_ref()
                 .filter(|column| !column.keeps_box_layouts)
             {
-                if let Some(placed_child) = self.place_column_layout_if_it_stands(
-                    column,
-                    node,
-                    block_container,
-                    containing_block_position_in_root,
-                    fragment_facts,
-                ) {
+                if let Some(layout) = column.box_layouts.layout_of(node)
+                    && let Some(placed_child) = self.place_column_layout_if_it_stands(
+                        &layout,
+                        node,
+                        block_container,
+                        containing_block_position_in_root,
+                        fragment_facts,
+                    )
+                {
                     return Some(placed_child);
                 }
             } else {
@@ -6978,21 +6990,68 @@ impl<'pass> BlockFormattingContext<'pass> {
         })
     }
 
-    /// Places a child from the layout the column kept while measuring the contents of the multicol container.
+    /// Try a measurement made on another thread only where we would suppress unforced breaks inside the child.
+    /// Keep it for subsequent columns only once it has been placed in the measurement walk.
+    fn place_column_child_laid_out_ahead(
+        &self,
+        column: &fragmentation::Fragmentainer<'_>,
+        ahead: &mut ChildrenLaidOutAhead,
+        node: Node,
+        block_container: BlockContainer,
+        containing_block_position_in_root: FfiCssPixelPoint,
+    ) -> Option<BlockLevelBoxOutcome> {
+        let layout = ahead.take_layout_for(node)?;
+        // NB: The positions of out-of-flow children travel with the lines. Keep them
+        //     relative to this box until the column places the paragraph.
+        let payloads = layout.root.payloads_past_run();
+        if !self.fragmentainer_has_content.get()
+            || layout.host_findings.is_some()
+            || !payloads.anchor_candidates.is_empty()
+            || !payloads.inline_containing_block_rects.is_empty()
+            || !payloads.abspos_containing_block_info.is_empty()
+        {
+            return None;
+        }
+        // A later column must be able to fit all the lines, even in a box with a specified height.
+        let last_line = layout.root.fragment.line_data.as_ref()?.lines.last()?;
+        if last_line.block_end > layout.kept.cells.content_block_size {
+            return None;
+        }
+        let layout = fragmentation::ColumnBoxLayout {
+            block_size_that_stays_unbroken: layout.kept.cells.border_box_block_size(false),
+            kept: layout.kept,
+            root: layout.root,
+        };
+        let _percentage_block_size_dependency_tracking = self
+            .run
+            .state
+            .track_percentage_block_size_dependency_while_laying_out(node);
+        let placed = self.place_column_layout_if_it_stands(
+            &layout,
+            node,
+            block_container,
+            containing_block_position_in_root,
+            Default::default(),
+        )?;
+        self.forget_memo(node);
+        column.box_layouts.keep(node, layout);
+        Some(self.block_level_box_outcome(node, block_container, containing_block_position_in_root, placed))
+    }
+
+    /// Places a child from a measurement of its unbroken contents.
     fn place_column_layout_if_it_stands(
         &self,
-        fragmentainer: &fragmentation::Fragmentainer<'_>,
+        layout: &fragmentation::ColumnBoxLayout,
         node: Node,
         block_container: BlockContainer,
         containing_block_position_in_root: FfiCssPixelPoint,
         fragment_facts: run_state::FragmentFactsDecidedByParent,
     ) -> Option<LaidOutBlockLevelBox> {
-        let layout = fragmentainer.box_layouts.layout_of(node)?;
         let (content_offset, fold) = self.place_uncommitted_layout_if_it_stands(
             UncommittedChildLayout {
                 node,
                 kept: layout.kept.clone(),
-                root: fragment_tree::RunRootFragment::propagating_nothing(layout.fragment.clone()),
+                root: layout.root.clone(),
                 host_findings: None,
             },
             block_container,
@@ -7151,10 +7210,18 @@ impl<'pass> BlockFormattingContext<'pass> {
         if !facts.children_are_inline() || facts.is_list_item_box() {
             return false;
         }
-        let pass = &self.run.pass;
-        pass.prepared_inline_content_memos()
-            .and_then(|memos| memos.kept(node, fc_run_cache::run_root_validity(pass, node), inline_size))
+        self.prepared_inline_content(node, inline_size)
             .is_some_and(|prepared| prepared.can_resolve_text_directly)
+    }
+
+    fn prepared_inline_content(
+        &self,
+        node: Node,
+        inline_size: CssPixels,
+    ) -> Option<std::sync::Arc<prepared_inline_content::PreparedInlineContent>> {
+        let pass = &self.run.pass;
+        pass.prepared_inline_content_memos()?
+            .kept(node, fc_run_cache::run_root_validity(pass, node), inline_size)
     }
 
     fn floats_read_by_contents_still_stand(
@@ -7463,7 +7530,7 @@ impl<'pass> BlockFormattingContext<'pass> {
                 node,
                 fragmentation::ColumnBoxLayout {
                     kept: KeptLayout { memo, cells, baselines },
-                    fragment: placed.fragment,
+                    root: fragment_tree::RunRootFragment::propagating_nothing(placed.fragment),
                     block_size_that_stays_unbroken,
                 },
             );
@@ -7652,6 +7719,22 @@ impl<'pass> BlockFormattingContext<'pass> {
         }
     }
 
+    /// A column measures these lines without breaking them. A paragraph of text, static
+    /// inline boxes and out-of-flow markers has no forced breaks or floats inside it.
+    fn can_measure_ahead_in_column(&self, child: Node, child_space: ChildSpace) -> bool {
+        let facts = self.facts(child);
+        self.keeps_memo_ahead(child)
+            && facts.children_are_inline()
+            && !facts.node_has_size_containment()
+            // A job outside a column would balance these lines, unlike the measurement inside it.
+            && facts.style().text_wrap_style() != text_wrap_style::BALANCE
+            && fragmentation::avoids_column_break_inside(facts.style().break_inside())
+            && !facts.insets_use_anchor_functions()
+            && !crate::painting::style_queries::references_svg_resource(facts.style().mask())
+            && self.prepared_inline_content(child, child_space.constraints.inline_basis())
+                .is_some_and(|prepared| prepared.can_measure_as_unbroken_text(&self.run.pass))
+    }
+
     /// Lays out `first_child` and the siblings after it that a block container can lay out on other threads, which the
     /// walk over them then takes.
     fn lay_out_children_ahead_from(
@@ -7676,7 +7759,9 @@ impl<'pass> BlockFormattingContext<'pass> {
         let table_cell_basis = self.table_cell_basis_of_children_of(&block_container);
         // Each in-flow job starts at the top of the run's root. The root can ignore
         // quirky margins that the placement walk here keeps.
-        let in_flow_key = if self.can_start_in_flow_jobs.get() && self.run.fragmentainer.is_none() {
+        let measuring_column = self.keeps_column_box_layouts() && self.allows_unforced_breaks();
+        let in_flow_key = if self.can_start_in_flow_jobs.get() && (self.run.fragmentainer.is_none() || measuring_column)
+        {
             self.in_flow_block_key_of(
                 block_container.node,
                 self.facts(self.run.box_).ignores_quirky_margins_at_its_edges(),
@@ -7701,6 +7786,9 @@ impl<'pass> BlockFormattingContext<'pass> {
         let store = pass.in_flow_block_cache_store();
         let mut kept_by_kind: [Option<bool>; 2] = [None, None];
         let siblings = pass.siblings_from(first_child, Node::INVALID).filter(|&child| {
+            if measuring_column {
+                return self.can_measure_ahead_in_column(child, child_space);
+            }
             let data = pass.node_data(child);
             if node_facts::has_flag(data, NodeFlag::NeedsLayoutUpdate)
                 || !node_facts::has_flag(data, NodeFlag::HasCommittedFragmentLink)
@@ -7755,7 +7843,9 @@ impl<'pass> BlockFormattingContext<'pass> {
         if !has_in_flow_jobs {
             return ChildrenLaidOutAhead::default();
         }
-        self.can_start_in_flow_jobs.set(false);
+        if !measuring_column {
+            self.can_start_in_flow_jobs.set(false);
+        }
         tasks.retain(Option::is_some);
         ChildrenLaidOutAhead {
             tasks: tasks.into_iter(),
@@ -7816,7 +7906,10 @@ impl<'pass> BlockFormattingContext<'pass> {
             .as_ref()
             .and_then(|state| state.resume.as_ref()?.resume_child())
             .unwrap_or(first_child);
-        let mut lays_out_children_ahead = fragmentainer.is_none();
+        let mut lays_out_children_ahead = fragmentainer.is_none()
+            || (self.keeps_column_box_layouts()
+                && self.allows_unforced_breaks()
+                && fragmentainer.is_some_and(|column| column.incoming.is_none()));
         let mut ahead = ChildrenLaidOutAhead::default();
         let mut summary = ChildrenSummary::default();
         let mut deferred_floats = Vec::new();
@@ -7896,24 +7989,40 @@ impl<'pass> BlockFormattingContext<'pass> {
                     containing_block_position_in_root,
                 );
             }
-            if let Some(fold) =
-                self.place_child_laid_out_ahead(&mut ahead, child, block_container, containing_block_position_in_root)
-            {
-                self.fold_in(&mut summary, block_container.node, child, Some(fold));
-                continue;
-            }
+            let measured = if let Some(column) = fragmentainer.as_ref() {
+                self.place_column_child_laid_out_ahead(
+                    column,
+                    &mut ahead,
+                    child,
+                    block_container,
+                    containing_block_position_in_root,
+                )
+            } else {
+                if let Some(fold) = self.place_child_laid_out_ahead(
+                    &mut ahead,
+                    child,
+                    block_container,
+                    containing_block_position_in_root,
+                ) {
+                    self.fold_in(&mut summary, block_container.node, child, Some(fold));
+                    continue;
+                }
+                None
+            };
             let invisible = self.line_clamp_reached() && !self.facts(child).is_absolutely_positioned();
             if invisible {
                 self.laying_out_invisible_line_clamp_content.set(true);
             }
-            let outcome = self.layout_block_level_box(
-                run,
-                child,
-                block_container,
-                child_space.layout_input(),
-                containing_block_position_in_root,
-                None,
-            );
+            let outcome = measured.or_else(|| {
+                self.layout_block_level_box(
+                    run,
+                    child,
+                    block_container,
+                    child_space.layout_input(),
+                    containing_block_position_in_root,
+                    None,
+                )
+            });
             if invisible {
                 self.laying_out_invisible_line_clamp_content.set(false);
             }

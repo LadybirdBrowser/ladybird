@@ -227,7 +227,7 @@ pub(crate) struct LineRootFragmentation {
 /// columns place wherever the box stays unbroken.
 pub(super) struct ColumnBoxLayout {
     pub(super) kept: block_formatting_context::KeptLayout,
-    pub(super) fragment: std::sync::Arc<fragment_tree::Fragment>,
+    pub(super) root: fragment_tree::RunRootFragment,
     /// How far a column has to reach below the start of the box's border box for nothing in the box to break.
     pub(super) block_size_that_stays_unbroken: CssPixels,
 }
