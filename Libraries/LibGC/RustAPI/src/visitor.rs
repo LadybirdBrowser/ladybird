@@ -151,7 +151,8 @@ pub unsafe fn record_cell_slots(
         start,
         end: start + size,
         is_in_heap_region,
-        slots: Vec::new(),
+        // NB: Room for the slots of nearly all cells that code copies, so that the list rarely grows.
+        slots: Vec::with_capacity(8),
         complete: true,
     };
     // NB: The visitor holds no LibGC visitor, so no trace can hand one to LibGC or to C++ visit code: it gets None
