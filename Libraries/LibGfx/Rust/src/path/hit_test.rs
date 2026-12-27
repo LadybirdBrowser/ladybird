@@ -151,7 +151,7 @@ impl Crossings {
     /// Count ray crossings and collect the unit tangents where a segment passes through the point.
     #[inline(always)]
     pub(super) fn add_segment(&mut self, curve: &Curve) {
-        // A curve stays within the bounds of its control points.
+        // With finite nonnegative weights a curve stays within the bounds of its control points.
         #[inline(always)]
         fn x_range<const N: usize>(controls: &[Point; N], y: f64) -> Option<(f64, f64)> {
             if controls.iter().all(|p| p.y < y) || controls.iter().all(|p| p.y > y) {
@@ -169,6 +169,12 @@ impl Crossings {
         let range = match curve {
             Curve::Line([start, end]) => {
                 self.add_crossing_of_line(*start, *end);
+                return;
+            }
+            Curve::Conic(_, weight) if *weight < 0.0 || !weight.is_finite() => {
+                // Neither the control box nor the speed bound derived from it is reliable.
+                // An unbounded range keeps the search from stopping early.
+                self.add_curve_crossings(curve, f64::INFINITY);
                 return;
             }
             Curve::Conic(p, _) | Curve::Quad(p) => x_range(p, point.y),
@@ -393,6 +399,27 @@ mod tests {
         assert_eq!(crossings(&curve, Point::new(0.0, -1.0)), (1, 0));
         assert_eq!(crossings(&curve, Point::new(0.0, 1.0)), (0, 0));
         assert_eq!(crossings(&curve, Point::new(5.0, 0.0)), (0, 0));
+    }
+
+    #[test]
+    fn a_negative_weight_can_take_a_conic_outside_its_control_box() {
+        let point = |x, y| FloatPoint { x, y };
+        // Each conic passes through the origin halfway along the curve. The fill extends
+        // from there to the line closing the contour, beyond the controls in x or y.
+        for (start, control, end, x, y) in [
+            (point(1.0, -1.0), point(2.0, 0.0), point(1.0, 1.0), 0.5, 0.0),
+            (point(-1.0, -1.0), point(-2.0, 0.0), point(-1.0, 1.0), -0.5, 0.0),
+            (point(-1.0, 1.0), point(0.0, 2.0), point(1.0, 1.0), 0.0, 0.5),
+        ] {
+            let mut path = PathGeometry::new();
+            path.move_to(start);
+            path.conic_to(control, end, -0.5);
+            for rule in [WindingRule::Nonzero, WindingRule::EvenOdd] {
+                assert!(contains(&path, x, y, rule));
+                assert!(contains(&path, 0.0, 0.0, rule));
+                assert!(!contains(&path, -x, -y, rule));
+            }
+        }
     }
 
     #[test]
