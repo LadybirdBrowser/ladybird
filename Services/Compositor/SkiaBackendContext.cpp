@@ -21,6 +21,10 @@
 #include <gpu/ganesh/GrDirectContext.h>
 #include <stdlib.h>
 
+#ifdef AK_LIBC_GLIBC
+#    include <malloc.h>
+#endif
+
 #ifdef USE_DIRECTX
 #    include <AK/Windows.h>
 #    include <Compositor/SkiaDirect3DMemoryAllocator.h>
@@ -42,10 +46,12 @@ constexpr bool AllocatedWithSystemAllocator<skgpu::VulkanExtensions> = true;
 #endif
 
 #ifdef AK_OS_MACOS
+#    include <dlfcn.h>
 #    include <gpu/ganesh/GrBackendSurface.h>
 #    include <gpu/ganesh/mtl/GrMtlBackendContext.h>
 #    include <gpu/ganesh/mtl/GrMtlBackendSurface.h>
 #    include <gpu/ganesh/mtl/GrMtlDirectContext.h>
+#    include <malloc/malloc.h>
 #endif
 
 namespace Gfx {
@@ -59,6 +65,7 @@ static constexpr auto skia_deferred_cleanup_resource_age = std::chrono::seconds(
 static constexpr auto skia_deferred_cleanup_resource_age = std::chrono::seconds(1);
 #endif
 static constexpr auto skia_idle_cleanup_delay = AK::Duration::from_seconds(1);
+static constexpr auto skia_idle_cache_release_delay = AK::Duration::from_seconds(10);
 
 static constexpr size_t resource_cache_high_watermark(size_t limit)
 {
@@ -216,9 +223,48 @@ void SkiaBackendContext::purge_unused_resources_once_idle()
             auto& context = *sk_context();
             context.checkAsyncWorkCompletion();
             context.purgeUnlockedResources(GrPurgeResourceOptions::kAllResources);
+            m_idle_cache_release_timer->restart();
+        });
+        m_idle_cache_release_timer = Core::Timer::create_single_shot(skia_idle_cache_release_delay - skia_idle_cleanup_delay, [this] {
+            release_caches_that_drawing_fills_again();
         });
     }
+    m_idle_cache_release_timer->stop();
     m_idle_cleanup_timer->restart();
+}
+
+static void release_glyph_caches_of_system()
+{
+#ifdef AK_OS_MACOS
+    // NB: CoreGraphics keeps the glyphs it rasterized for as long as the process lives, and has no public way to let go
+    //     of them.
+    static auto const reset_all_font_caches = reinterpret_cast<void (*)()>(dlsym(RTLD_DEFAULT, "CGFontCacheResetAllCaches"));
+    if (reset_all_font_caches)
+        reset_all_font_caches();
+#endif
+}
+
+static void return_free_heap_memory_to_system()
+{
+#if defined(AK_OS_MACOS)
+    malloc_zone_pressure_relief(nullptr, 0);
+#elif defined(AK_LIBC_GLIBC)
+    malloc_trim(0);
+#elif defined(AK_OS_WINDOWS)
+    HEAP_OPTIMIZE_RESOURCES_INFORMATION information { HEAP_OPTIMIZE_RESOURCES_CURRENT_VERSION, 0 };
+    HeapSetInformation(nullptr, HeapOptimizeResources, &information, sizeof(information));
+#endif
+}
+
+void SkiaBackendContext::release_caches_that_drawing_fills_again()
+{
+    auto& context = *sk_context();
+    context.freeGpuResources();
+    context.checkAsyncWorkCompletion();
+    context.purgeUnlockedResources(GrPurgeResourceOptions::kAllResources);
+    SkGraphics::PurgeFontCache();
+    release_glyph_caches_of_system();
+    return_free_heap_memory_to_system();
 }
 
 void SkiaBackendContext::perform_post_flush_cleanup()
