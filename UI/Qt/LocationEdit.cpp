@@ -775,7 +775,6 @@ void LocationEdit::set_url_is_hidden(bool url_is_hidden)
         return;
 
     m_url_is_hidden = url_is_hidden;
-    m_has_user_edited_hidden_url = false;
 
     if (m_url_is_hidden)
         set_text_and_restart_editing({});
@@ -819,6 +818,13 @@ bool LocationEdit::event(QEvent* event)
         set_field_hovered(false);
     else if (event->type() == QEvent::DynamicPropertyChange && static_cast<QDynamicPropertyChangeEvent*>(event)->propertyName() == "autocompleteOpen" && m_is_editing_location)
         show_focus_ring_at_once();
+
+    // NB: No event tells the field that the focus went elsewhere in the window while the window was inactive.
+    if (event->type() == QEvent::WindowActivate && window()->focusWidget() != this && !m_omnibox.is_editing()) {
+        m_has_user_edited_text = false;
+        if (exchange(m_url_changed_under_edited_text, false) && m_url.has_value())
+            setText(display_url());
+    }
     return QLineEdit::event(event);
 }
 
@@ -989,6 +995,7 @@ void LocationEdit::focusInEvent(QFocusEvent* event)
         setText(editing_url());
 
     m_omnibox.begin_editing(ak_string_from_qstring(text()));
+    m_has_user_edited_text = !m_url_is_hidden && !should_defer_full_url && m_url.has_value() && text() != editing_url();
 
     highlight_location();
     show_focus_ring();
@@ -1019,13 +1026,20 @@ void LocationEdit::focusOutEvent(QFocusEvent* event)
 
     m_omnibox.end_editing();
     m_should_show_full_url_on_mouse_release = false;
-
-    if (m_url_is_hidden) {
-        set_url_is_hidden(false);
-        if (text().isEmpty() && m_url.has_value())
-            setText(display_url());
-    } else if (m_url.has_value() && (text() == editing_url() || text() == serialized_url())) {
+    // Edited text outlasts a switch to another window, from which the user may bring the rest of it.
+    auto keeps_edited_text = event->reason() == Qt::ActiveWindowFocusReason;
+    auto shows_url = m_url.has_value()
+        && (m_url_is_hidden
+                ? text().isEmpty()
+                : text() == editing_url() || text() == serialized_url() || (m_url_changed_under_edited_text && !keeps_edited_text));
+    set_url_is_hidden(false);
+    if (shows_url) {
         setText(display_url());
+        keeps_edited_text = false;
+    }
+    if (!keeps_edited_text) {
+        m_has_user_edited_text = false;
+        m_url_changed_under_edited_text = false;
     }
 
     deselect();
@@ -1698,6 +1712,8 @@ void LocationEdit::highlight_location()
 void LocationEdit::set_text_and_restart_editing(QString const& text)
 {
     setText(text);
+    m_has_user_edited_text = false;
+    m_url_changed_under_edited_text = false;
     // Qt ends a composition here without sending an event. The text was not highlighted while it lasted.
     if (exchange(m_is_composing, false))
         highlight_location();
@@ -1718,16 +1734,30 @@ void LocationEdit::set_text_and_restart_editing(QString const& text)
 
 void LocationEdit::set_url(Optional<URL::URL> url)
 {
+    // NB: The text can also be a completion of what the user typed. There's no editing session in an inactive window.
+    auto user_input = m_omnibox.is_editing() ? qstring_from_ak_string(m_omnibox.query()) : text();
+    auto is_in_use = m_omnibox.is_editing() || (!isActiveWindow() && window()->focusWidget() == this);
+    auto keeps_text = is_in_use && m_has_user_edited_text
+        && (m_url_is_hidden || m_url_changed_under_edited_text || !m_url.has_value() || user_input != editing_url());
     m_url = AK::move(url);
 
-    if (m_url_is_hidden) {
-        if (!m_has_user_edited_hidden_url)
-            set_text_and_restart_editing({});
+    if (keeps_text) {
+        m_url_changed_under_edited_text = !m_url_is_hidden;
+    } else if (m_url_is_hidden) {
+        set_text_and_restart_editing({});
     } else if (m_url.has_value()) {
         // NB: A parked editing session still owns the omnibox, so it gets the text a focused omnibox would.
         auto is_editing = hasFocus() || m_parked_editing_session.has_value();
+        auto selection_length = m_parked_editing_session.has_value() ? m_parked_editing_session->selection_length : selectedText().length();
+        auto was_all_selected = is_editing && selection_length > 0 && selection_length == text().length();
         set_text_and_restart_editing(is_editing ? editing_url() : display_url());
-        setCursorPosition(0);
+        auto length = static_cast<int>(text().length());
+        if (was_all_selected && m_parked_editing_session.has_value())
+            m_parked_editing_session = ParkedEditingSession { .cursor_position = length, .selection_start = 0, .selection_length = length };
+        else if (was_all_selected)
+            selectAll();
+        else
+            setCursorPosition(0);
     }
 
     update_location_icon();
@@ -1798,8 +1828,7 @@ QString LocationEdit::serialized_url() const
 
 void LocationEdit::text_was_edited()
 {
-    if (m_url_is_hidden)
-        m_has_user_edited_hidden_url = true;
+    m_has_user_edited_text = true;
 
     bool cursor_at_end = !hasSelectedText() && cursorPosition() == text().length();
     m_omnibox.text_edited(ak_string_from_qstring(text()), cursor_at_end);
