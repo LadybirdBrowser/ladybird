@@ -515,7 +515,8 @@ Vector<ByteString> RequestServerManager::dormant_site_cache_paths(Optional<Error
     Vector<ByteString> paths;
     Core::DirIterator iterator(sites_directory(), Core::DirIterator::SkipParentAndBaseDir);
     while (iterator.has_next()) {
-        auto path = iterator.next_full_path();
+        // DirIterator appends '/' even on Windows. Compare with the same separators as cache_path_for_site().
+        auto path = LexicalPath::canonicalized_path(iterator.next_full_path());
         if (!is_live_cache_path(path))
             paths.append(move(path));
     }

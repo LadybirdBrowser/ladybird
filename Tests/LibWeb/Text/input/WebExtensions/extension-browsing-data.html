@@ -40,14 +40,14 @@
                 await (await fetch(disk, { headers: { "X-Ladybird-Enable-Disk-Cache": "1" } })).text();
             };
             const check = async clear => {
-                // Use a fresh cache file for each case. Replacing a file just deleted on Windows
-                // can fail while a previous reader still has it open.
+                // A clear must leave the live cache directory usable for new entries.
                 const disk = await make();
                 await loadDisk(disk);
                 await loadDisk(disk);
                 if ((await count(disk)) !== 1) println("disk cache miss before clearing");
                 await clear();
                 await run({ memory });
+                await loadDisk(disk);
                 await loadDisk(disk);
                 println(`server requests: memory ${await count(memory)}, disk ${await count(disk)}`);
             };
