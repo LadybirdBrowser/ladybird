@@ -632,9 +632,9 @@ pub fn lowering_info(node: &Node) -> LoweringInfo {
         // The object's elements.
         Op::LoadElementsCapacity | Op::PopElement => plain.with_temps(1),
         Op::AppendElement => plain.with_immediate(2).with_temps(1),
-        Op::CallArrayPush | Op::CallStoreHoleyElement | Op::OpenArrayIteration | Op::OpenPropertyIteration => {
-            plain.saving_registers()
-        }
+        Op::CallArrayPush | Op::CallStoreHoleyElement | Op::OpenArrayIteration => plain.saving_registers(),
+        // The receiver, its shape or an object of its prototype chain, and the keys.
+        Op::OpenPropertyIteration => plain.with_temps(3).saving_registers(),
         Op::LoadArrayIteratorArray | Op::LoadArrayIteratorIndex => plain,
         Op::StoreArrayIteratorIndex | Op::FinishArrayIterator => plain,
         Op::LoadPropertyIteratorKeyCount | Op::LoadPropertyIteratorKey => plain,

@@ -3040,6 +3040,12 @@ pub struct RuntimeLayout {
     pub array_flag_is_proxy_target: u8,
     /// `Shape::prototype`.
     pub shape_prototype: u32,
+    /// `Shape::storage`: a word with `shape_extra_tag` set if it is the
+    /// address of the shape's `ShapeExtra` plus that tag.
+    pub shape_storage: u32,
+    pub shape_extra_tag: u64,
+    /// `ShapeExtra::property_iterator_cache` (compressed cell pointer, may be null).
+    pub shape_extra_property_iterator_cache: u32,
     /// `Object::Flag::IsTypedArray`.
     pub object_flag_is_typed_array: u16,
     /// `Object::Flag::IsHTMLDDA`.
@@ -3253,6 +3259,10 @@ pub struct RuntimeLayout {
     pub property_iterator_shape_is_dictionary: u32,
     /// `ObjectPropertyIteratorCacheData::shape_dictionary_generation` (u32).
     pub property_iterator_shape_dictionary_generation: u32,
+    /// `ObjectPropertyIteratorCacheData::receiver_has_magical_length` (bool).
+    pub property_iterator_receiver_has_magical_length: u32,
+    /// `ObjectPropertyIteratorCacheData::prototype_chain_needs_enumeration_check` (bool).
+    pub property_iterator_prototype_chain_needs_enumeration_check: u32,
     /// `ObjectPropertyIteratorCacheData::indexed_property_count` (u32).
     pub property_iterator_indexed_property_count: u32,
     /// `ObjectPropertyIteratorCacheData::prototype_chain_validity` (cell pointer, may be null).
@@ -3311,6 +3321,9 @@ pub struct RuntimeLayout {
     /// `ObjectMethods::internal_is_extensible`, which is null for objects
     /// whose [[IsExtensible]] is the ordinary one.
     pub object_methods_is_extensible: u32,
+    /// `ObjectMethods::eligible_for_own_property_enumeration_fast_path`,
+    /// which is null for objects that always are eligible.
+    pub object_methods_property_enumeration_check: u32,
     /// The entries of the VM's keyed property lookup cache, which remembers
     /// lookups of names on shapes for keyed accesses whose own caches do not
     /// have them, or 0 if JIT code does not look in it. The primary slot
