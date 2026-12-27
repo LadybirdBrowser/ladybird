@@ -187,25 +187,12 @@ impl Sink {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use libcore_rust::anonymous_buffer::{AnonymousBuffer, WritableSharedMemoryMapping};
     use libmedia_rust::test_support::create_test_frame;
-    use std::sync::atomic::{AtomicU64, Ordering};
 
-    struct PageOfWebContent(WritableSharedMemoryMapping);
-
-    impl PageOfWebContent {
-        fn create() -> (Self, VideoFramePresentationPage) {
-            let buffer = AnonymousBuffer::create(VideoFramePresentationPage::SHARED_MEMORY_SIZE).unwrap();
-            let mapping = buffer.map_read_write().unwrap();
-            (Self(mapping), VideoFramePresentationPage::create(buffer).unwrap())
-        }
-
-        // Answers the generation that is held.
-        fn hold_current_generation(&self) -> u64 {
-            // SAFETY: The page begins with the word that packs the generation above 16 bits of hold count.
-            let generation_and_holds = unsafe { &*self.0.as_mut_ptr().cast::<AtomicU64>() };
-            generation_and_holds.fetch_add(1, Ordering::Relaxed) >> 16
-        }
+    fn page_of_web_content_and_compositor() -> (VideoFramePresentationPage, VideoFramePresentationPage) {
+        let web_content = VideoFramePresentationPage::allocate().unwrap();
+        let compositor = web_content.share().unwrap();
+        (web_content, compositor)
     }
 
     // Every frame kept for a hold keeps its buffer open in the Compositor, so a WebContent holding one frame after
@@ -214,7 +201,7 @@ mod tests {
     fn holds_keep_only_so_many_frames_past_their_presentation() {
         const MAX: usize = VideoFrameHolds::MAX_RETAINED_FRAME_COUNT;
         let handle = VideoSinkHandle(1);
-        let (page_of_web_content, page) = PageOfWebContent::create();
+        let (page_of_web_content, page) = page_of_web_content_and_compositor();
         let mut holds = VideoFrameHolds::default();
         holds.add_sink(handle, page);
 
@@ -232,7 +219,7 @@ mod tests {
         let mut held_generations = Vec::new();
         for index in 0..=MAX {
             present(&mut holds, &frames[index % 2]);
-            held_generations.push(page_of_web_content.hold_current_generation());
+            held_generations.push(page_of_web_content.hold_current_generation().unwrap());
         }
         present(&mut holds, &frames[(MAX + 1) % 2]);
 
@@ -245,7 +232,7 @@ mod tests {
         assert!(!holds.release_hold(handle, held_generations[MAX]));
         assert!(holds.release_hold(handle, held_generations[0]));
         present(&mut holds, &frames[0]);
-        let generation = page_of_web_content.hold_current_generation();
+        let generation = page_of_web_content.hold_current_generation().unwrap();
         present(&mut holds, &frames[1]);
         assert!(holds.held_frame(handle, generation).is_some());
     }
@@ -253,7 +240,7 @@ mod tests {
     #[test]
     fn a_held_frame_outlives_its_sink() {
         let handle = VideoSinkHandle(1);
-        let (page_of_web_content, page) = PageOfWebContent::create();
+        let (page_of_web_content, page) = page_of_web_content_and_compositor();
         let mut holds = VideoFrameHolds::default();
         holds.add_sink(handle, page);
         let frame = create_test_frame(Duration::zero(), Duration::from_milliseconds(40));
@@ -263,7 +250,7 @@ mod tests {
             DisplayingVideoSinkFrameCounts::default(),
             MonotonicTime::from_nanoseconds(1),
         );
-        let generation = page_of_web_content.hold_current_generation();
+        let generation = page_of_web_content.hold_current_generation().unwrap();
 
         holds.remove_sink(handle);
         let held_frame = holds.held_frame(handle, generation).unwrap();

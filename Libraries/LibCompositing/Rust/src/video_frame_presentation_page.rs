@@ -4,8 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-//! The Compositor's side of `Compositing::VideoFramePresentationPage`, the shared memory through which WebContent learns
-//! of the frame that a video sink presents, and holds it.
+//! The shared memory through which WebContent learns of the frame that a video sink presents, and holds it.
 
 use ak::seq_lock::SeqLock;
 use ak::shared_memory_value::{DurationRepresentation, SharedMemoryCodec};
@@ -115,6 +114,15 @@ impl From<DurationRepresentation> for TimeRecord {
     }
 }
 
+impl From<TimeRecord> for DurationRepresentation {
+    fn from(record: TimeRecord) -> Self {
+        Self {
+            seconds: record.seconds,
+            nanoseconds: record.nanoseconds,
+        }
+    }
+}
+
 impl From<PresentedFrame> for PresentedFrameRecord {
     fn from(frame: PresentedFrame) -> Self {
         Self {
@@ -128,6 +136,27 @@ impl From<PresentedFrame> for PresentedFrameRecord {
             frame_is_up_to_date: frame.frame_is_up_to_date.into(),
             padding: [0; 7],
         }
+    }
+}
+
+impl PresentedFrameRecord {
+    /// The Compositor writes the record that WebContent reads, so WebContent must not believe a time that is not a
+    /// Duration or dimensions that no decoded frame could have.
+    fn validate(self, max_frame_dimension: u32) -> Option<PresentedFrame> {
+        if self.width > max_frame_dimension || self.height > max_frame_dimension {
+            return None;
+        }
+        Some(PresentedFrame {
+            generation: self.generation,
+            presented_frame_count: self.presented_frame_count,
+            dropped_frame_count: self.dropped_frame_count,
+            media_time: Duration::from_shared_memory_representation(self.media_time.into()).unwrap_or_default(),
+            presentation_time: MonotonicTime::from_shared_memory_representation(self.presentation_time.into())
+                .unwrap_or_default(),
+            width: self.width,
+            height: self.height,
+            frame_is_up_to_date: self.frame_is_up_to_date != 0,
+        })
     }
 }
 
@@ -150,6 +179,16 @@ impl VideoFramePresentationPage {
         Ok(Self { buffer, mapping })
     }
 
+    pub fn allocate() -> Result<Self, &'static str> {
+        let buffer = AnonymousBuffer::create(Self::SHARED_MEMORY_SIZE)
+            .map_err(|_| "Video frame presentation page cannot be allocated")?;
+        Self::create(buffer)
+    }
+
+    pub fn share(&self) -> Result<Self, &'static str> {
+        Self::create(self.buffer.share())
+    }
+
     fn shared_state(&self) -> &SharedState {
         // SAFETY: The page-aligned mapping holds the whole state for as long as this lives, all of it atomics.
         unsafe { &*self.mapping.as_mut_ptr().cast::<SharedState>() }
@@ -168,6 +207,42 @@ impl VideoFramePresentationPage {
                 .generation_and_holds
                 .swap(replacement.pack(), Ordering::Relaxed),
         )
+    }
+
+    pub fn current_generation(&self) -> u64 {
+        GenerationAndHolds::unpack(self.shared_state().generation_and_holds.load(Ordering::Relaxed)).generation
+    }
+
+    pub fn hold_current_generation(&self) -> Option<u64> {
+        self.hold(None)
+    }
+
+    #[must_use]
+    pub fn hold_generation(&self, generation: u64) -> bool {
+        self.hold(Some(generation)).is_some()
+    }
+
+    fn hold(&self, required_generation: Option<u64>) -> Option<u64> {
+        let word = &self.shared_state().generation_and_holds;
+        let mut expected = word.load(Ordering::Relaxed);
+        for _ in 0..MAX_COMPARE_EXCHANGE_ATTEMPTS_BEFORE_ASSUMING_A_MISBEHAVING_PEER {
+            let current = GenerationAndHolds::unpack(expected);
+            if current.generation == Self::RETIRED_GENERATION || current.hold_count == MAX_HOLD_COUNT {
+                return None;
+            }
+            if required_generation.is_some_and(|required| required != current.generation) {
+                return None;
+            }
+            let held = GenerationAndHolds {
+                generation: current.generation,
+                hold_count: current.hold_count + 1,
+            };
+            match word.compare_exchange(expected, held.pack(), Ordering::Relaxed, Ordering::Relaxed) {
+                Ok(_) => return Some(current.generation),
+                Err(actual) => expected = actual,
+            }
+        }
+        None
     }
 
     pub fn release_hold_if_current(&self, generation: u64) -> ReleaseResult {
@@ -196,6 +271,13 @@ impl VideoFramePresentationPage {
     pub fn publish_presented_frame(&self, frame: PresentedFrame) {
         self.shared_state().presented_frame.store(frame.into());
     }
+
+    pub fn presented_frame(&self, max_frame_dimension: u32) -> Option<PresentedFrame> {
+        self.shared_state()
+            .presented_frame
+            .read()?
+            .validate(max_frame_dimension)
+    }
 }
 
 impl Encode for VideoFramePresentationPage {
@@ -213,27 +295,47 @@ impl Decode for VideoFramePresentationPage {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
-    fn page_with_holds(generation: u64, hold_count: u64) -> VideoFramePresentationPage {
-        let buffer = AnonymousBuffer::create(VideoFramePresentationPage::SHARED_MEMORY_SIZE).unwrap();
-        let page = VideoFramePresentationPage::create(buffer).unwrap();
-        page.replace_generation(generation);
-        page.shared_state()
-            .generation_and_holds
-            .fetch_add(hold_count, Ordering::Relaxed);
-        page
+    pub(crate) fn page_of_web_content_and_compositor() -> (VideoFramePresentationPage, VideoFramePresentationPage) {
+        let web_content = VideoFramePresentationPage::allocate().unwrap();
+        let compositor = web_content.share().unwrap();
+        (web_content, compositor)
     }
 
     #[test]
-    fn the_holds_on_a_generation_are_counted_until_it_is_replaced() {
-        let page = page_with_holds(1, 2);
-        assert_eq!(page.release_hold_if_current(1), ReleaseResult::Released);
-        let replaced = page.replace_generation(2);
-        assert_eq!((replaced.generation, replaced.hold_count), (1, 1));
-        assert_eq!(page.release_hold_if_current(1), ReleaseResult::NotCurrent);
-        assert_eq!(page.release_hold_if_current(2), ReleaseResult::NotHeld);
+    fn holds_are_counted_on_the_generation_they_were_taken_on() {
+        let (web_content, compositor) = page_of_web_content_and_compositor();
+        assert_eq!(compositor.replace_generation(1).generation, 0);
+        assert_eq!(web_content.hold_current_generation(), Some(1));
+        assert!(web_content.hold_generation(1));
+        assert!(!web_content.hold_generation(2));
+
+        let replaced = compositor.replace_generation(2);
+        assert_eq!((replaced.generation, replaced.hold_count), (1, 2));
+        assert_eq!(web_content.current_generation(), 2);
+        assert!(!web_content.hold_generation(1));
+    }
+
+    #[test]
+    fn holds_are_released_in_place_only_while_their_generation_is_current() {
+        let (web_content, compositor) = page_of_web_content_and_compositor();
+        compositor.replace_generation(1);
+        assert_eq!(web_content.hold_current_generation(), Some(1));
+        assert_eq!(web_content.release_hold_if_current(1), ReleaseResult::Released);
+        assert_eq!(web_content.release_hold_if_current(1), ReleaseResult::NotHeld);
+
+        assert_eq!(web_content.hold_current_generation(), Some(1));
+        assert_eq!(compositor.replace_generation(2).hold_count, 1);
+        assert_eq!(web_content.release_hold_if_current(1), ReleaseResult::NotCurrent);
+    }
+
+    #[test]
+    fn a_retired_sink_cannot_be_held() {
+        let (web_content, compositor) = page_of_web_content_and_compositor();
+        compositor.replace_generation(VideoFramePresentationPage::RETIRED_GENERATION);
+        assert_eq!(web_content.hold_current_generation(), None);
     }
 
     #[test]
@@ -249,8 +351,8 @@ mod tests {
 
     #[test]
     fn a_presented_frame_is_published_whole() {
-        let page = page_with_holds(1, 0);
-        page.publish_presented_frame(PresentedFrame {
+        let (web_content, compositor) = page_of_web_content_and_compositor();
+        let frame = PresentedFrame {
             generation: 1,
             presented_frame_count: 3,
             dropped_frame_count: 2,
@@ -259,21 +361,30 @@ mod tests {
             width: 1920,
             height: 1080,
             frame_is_up_to_date: true,
+        };
+        compositor.publish_presented_frame(frame);
+        assert_eq!(web_content.presented_frame(1920), Some(frame));
+    }
+
+    #[test]
+    fn forged_presented_frames_are_not_believed() {
+        let (web_content, compositor) = page_of_web_content_and_compositor();
+        let mut record = PresentedFrameRecord::from(PresentedFrame {
+            width: 1920,
+            height: 1080,
+            ..PresentedFrame::default()
         });
-        let record = page.shared_state().presented_frame.read().unwrap();
-        assert_eq!(record.generation, 1);
-        assert_eq!((record.presented_frame_count, record.dropped_frame_count), (3, 2));
-        assert_eq!(
-            (record.media_time.seconds, record.media_time.nanoseconds),
-            (-2, 500_000_000)
-        );
-        assert_eq!(
-            (record.presentation_time.seconds, record.presentation_time.nanoseconds),
-            (2, 1)
-        );
-        assert_eq!(
-            (record.width, record.height, record.frame_is_up_to_date),
-            (1920, 1080, 1)
-        );
+        record.media_time = TimeRecord {
+            seconds: 3,
+            nanoseconds: 2_000_000_000,
+            padding: 0,
+        };
+        compositor.shared_state().presented_frame.store(record);
+        let read_back = web_content.presented_frame(1920).unwrap();
+        assert_eq!((read_back.media_time, read_back.width), (Duration::zero(), 1920));
+
+        record.width = 1921;
+        compositor.shared_state().presented_frame.store(record);
+        assert_eq!(web_content.presented_frame(1920), None);
     }
 }
