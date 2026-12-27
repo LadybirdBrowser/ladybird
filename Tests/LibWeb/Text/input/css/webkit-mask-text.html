@@ -1,0 +1,20 @@
+<!DOCTYPE html>
+<div id="target"></div>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const element = document.getElementById("target");
+        const style = getComputedStyle(element);
+        for (const property of ["mask-clip", "mask-origin", "mask"]) {
+            println(`-webkit-${property}: ${CSS.supports(`-webkit-${property}`, "text")}`);
+            println(`${property}: ${CSS.supports(property, "text")}`);
+        }
+        element.style.setProperty("-webkit-mask-clip", "TEXT");
+        println(`clip: ${element.style.getPropertyValue("-webkit-mask-clip")} -> ${style.maskClip}`);
+        for (const value of ["text", "padding-box text", "text content", "text text"]) {
+            element.style.cssText = "";
+            element.style.setProperty("-webkit-mask", value);
+            println(`${value}: ${style.maskOrigin}, ${style.maskClip}`);
+        }
+    });
+</script>

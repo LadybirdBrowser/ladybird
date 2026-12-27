@@ -4033,12 +4033,15 @@ fn parse_coordinating_value_list(context: &ParseContext, property: u16, values: 
             //     parser path.
             return ParseOutcome::NotHandled;
         }
-        // INTEROP: Chromium and WebKit preserve these names until computed-value time.
+        // INTEROP: Chromium and WebKit accept short box names and a text clip on the
+        //          prefixed properties. Keep the standard grammar available through the
+        //          aliases too, as in Firefox.
         if legacy_boxes
-            && let Some(box_name) =
-                parse_specific_keyword(value, &[keyword::BORDER, keyword::PADDING, keyword::CONTENT])
+            && let Some(name) = value.ident().and_then(keyword_from_ascii_case_insensitive)
+            && (matches!(name, keyword::BORDER | keyword::PADDING | keyword::CONTENT)
+                || (property == property_id::MASK_CLIP && name == keyword::TEXT))
         {
-            parsed_values.push(box_name);
+            parsed_values.push(StyleValueData::Keyword { keyword: name });
             continue;
         }
         let Some(parsed) = parse_single_property_leaf(context, property, value) else {

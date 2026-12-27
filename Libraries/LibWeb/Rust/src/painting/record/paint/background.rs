@@ -225,7 +225,10 @@ pub(crate) fn paint_resolved_background<O: Observer>(
         .iter()
         .any(|layer| layer.compositing_and_blending_operator != CompositingAndBlendingOperator::Normal);
     // https://drafts.csswg.org/css-backgrounds-4/#valdef-background-clip-text
-    let clips_to_text = resolved.clips_any_part_to_text() && !inputs.is_root_element;
+    // INTEROP: The root background ignores background-clip, but Chromium still clips
+    //          mask images on the root element to the text for -webkit-mask-clip: text.
+    let clips_to_text = resolved.clips_any_part_to_text()
+        && (!inputs.is_root_element || layers.iter().any(|layer| layer.mask_composite.is_some()));
     let text_clip_fragments = if clips_to_text {
         text_clip_fragments(recorder, paintable)
     } else {
@@ -419,9 +422,10 @@ fn paint_background_layers<O: Observer>(
 
     // Background layers are ordered front-to-back, so we paint them in reverse.
     for layer in layers.iter().rev() {
-        if omit_text_clipped && layer.clip == css_enums::background_box::TEXT {
-            continue;
-        }
+        // NB: An empty text clip turns a mask image transparent. It still participates
+        //     in compositing, e.g. intersecting with it clears the accumulated mask.
+        let paint_image =
+            layer.image.is_some() && !(omit_text_clipped && layer.clip == css_enums::background_box::TEXT);
         let clip_box = background_box_for(layer.clip, border_box, padding, border);
         let css_clip_rect = layer_clip_rect(layer);
         let clips_to_mask_clip = layer.svg_mask.is_none();
@@ -441,7 +445,7 @@ fn paint_background_layers<O: Observer>(
             painted_mask_layer = true;
         }
 
-        let text_mask = text_mask_per_part.filter(|_| layer.clip == css_enums::background_box::TEXT);
+        let text_mask = text_mask_per_part.filter(|_| paint_image && layer.clip == css_enums::background_box::TEXT);
         let blend = if text_mask.is_some() {
             // The masked group applies the layer's operator.
             ImageBlend::NORMAL
@@ -452,7 +456,7 @@ fn paint_background_layers<O: Observer>(
             }
         };
         if (layer.attachment != css_enums::background_attachment::SCROLL || is_root_element)
-            && layer.image.is_some()
+            && paint_image
             && text_mask.is_none()
             && !recorder.recorder.is_recording_inside_group()
             && !recorder.is_recording_svg_resource_content()
@@ -530,8 +534,8 @@ fn paint_background_layers<O: Observer>(
                     recorder.recorder.fill_rect_transparent(unshrunken_clip_rect);
                 }
                 recorder.record_with_inline_clips(content_clips, |recorder| {
-                    recorder.trace_paint(Operation::Named(Some(paintable), "mask-layer"), |recorder| {
-                        if layer.image.is_some() {
+                    let paint_mask_layer = |recorder: &mut PaintRecorder<'_, O>| {
+                        if paint_image {
                             paint_image_layer(
                                 recorder,
                                 paintable,
@@ -545,6 +549,22 @@ fn paint_background_layers<O: Observer>(
                             );
                         } else if let Some(mask_box) = layer.svg_mask {
                             recorder.record_css_mask_layer_svg_mask(paintable, mask_box);
+                        }
+                    };
+                    recorder.trace_paint(Operation::Named(Some(paintable), "mask-layer"), |recorder| {
+                        // NB: Clip the image to the glyphs before converting its luminance
+                        //     or compositing it with the lower mask layers.
+                        if let Some(fragments) = text_mask {
+                            paint_masked_by_text(
+                                recorder,
+                                paintable,
+                                fragments,
+                                background_rect,
+                                CompositingAndBlendingOperator::Normal,
+                                paint_mask_layer,
+                            );
+                        } else {
+                            paint_mask_layer(recorder);
                         }
                     });
                 });
@@ -563,7 +583,7 @@ fn paint_background_layers<O: Observer>(
         }
 
         let paint_layer = |recorder: &mut PaintRecorder<'_, O>| {
-            if layer.image.is_some() {
+            if paint_image {
                 paint_image_layer(
                     recorder,
                     paintable,

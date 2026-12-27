@@ -1,0 +1,8 @@
+-webkit-mask-clip CSSKeywordValue: text
+-webkit-mask-clip CSSKeywordValue: text
+-webkit-mask-clip String: text
+mask-clip: TypeError
+mask-clip: TypeError
+mask-clip: TypeError
+TypeError: border-box
+TypeError: border-box

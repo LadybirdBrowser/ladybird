@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<link rel="match" href="../../expected/green-100x100-ref.html" />
+<link rel="stylesheet" href="../../data/fonts/ahem.css" />
+<style>
+    body {
+        margin: 0;
+    }
+    div {
+        width: 200px;
+        height: 50px;
+        font: 50px/1 Ahem;
+        color: transparent;
+        background: green;
+        -webkit-mask-clip: text;
+        mask-image: linear-gradient(white, white);
+    }
+    .intersection {
+        -webkit-mask-clip: text, border-box;
+        mask-image: linear-gradient(black, black), linear-gradient(black, black);
+        mask-composite: intersect;
+    }
+    .luminance {
+        mask-mode: luminance;
+    }
+    :empty.intersection {
+        background: red;
+    }
+</style>
+<div class="intersection">XX</div>
+<div class="luminance">XX</div>
+<div class="intersection"></div>

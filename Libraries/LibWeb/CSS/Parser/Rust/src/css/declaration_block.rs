@@ -1548,11 +1548,15 @@ impl DeclarationBlock {
     /// The specified value as read through the requested name in CSSOM and Typed OM.
     pub fn cssom_value(&self, property_id: u16, name: &Utf16String) -> Option<RetainedStyleValueData> {
         let (value, _) = self.cssom_declaration(property_id, name)?;
-        // NB: The standard longhand only accepts the corresponding -box keywords.
+        // NB: Standard longhands can express the short boxes with -box keywords, but
+        //     mask-clip has no standard spelling for text, even in a single layer of a list.
         if let Some(alias) = required_webkit_box_alias(property_id, value.data())
             && !name.as_units().eq_ignore_ascii_case(alias)
         {
             let standard = crate::css::style_compute::compute_legacy_box_names(value.data())?;
+            if required_webkit_box_alias(property_id, &standard).is_some() {
+                return None;
+            }
             return Some(RetainedStyleValueData::from_arc(standard));
         }
         Some(value)

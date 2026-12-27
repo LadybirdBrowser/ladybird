@@ -1,0 +1,16 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        for (const value of ["text", "text, border-box", "content-box"]) {
+            const source = document.createElement("div").style;
+            const copy = document.createElement("div").style;
+            source.mask = value.includes(",") ? "none, none" : "none";
+            source.setProperty("-webkit-mask-clip", value);
+            println(`${value} valid mask-clip: ${!source.maskClip || CSS.supports("mask-clip", source.maskClip)}`);
+            println(`${value} valid mask: ${!source.mask || CSS.supports("mask", source.mask)}`);
+            copy.setProperty("-webkit-mask", source.getPropertyValue("-webkit-mask"));
+            println(`${value} copied prefixed mask: ${copy.getPropertyValue("-webkit-mask-clip")}`);
+        }
+    });
+</script>

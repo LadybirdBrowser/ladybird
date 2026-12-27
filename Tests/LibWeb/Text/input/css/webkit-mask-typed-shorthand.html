@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        function roundTrip(name, text) {
+            const parsed = CSSStyleValue.parse(name, text);
+            const string = String(parsed);
+            const element = document.createElement("div");
+            element.style.setProperty(name, string);
+            const copy = element.style.getPropertyValue(name);
+            const read = element.attributeStyleMap.get(name);
+            const target = document.createElement("div");
+            target.attributeStyleMap.set(name, CSSStyleValue.parseAll(name, text)[0]);
+            const typedCopy = target.style.getPropertyValue(name);
+            return [string, copy, String(read), typedCopy].join(" | ");
+        }
+
+        for (const [name, text] of [
+            ["-webkit-mask", "text"],
+            ["-WEBKIT-MASK", "content-box text"],
+            ["-webkit-mask", "text, border-box"],
+            ["-webkit-mask", "padding"],
+            ["-WEBKIT-MASK", "content border"],
+            ["-webkit-mask", "none"],
+            ["mask", "padding"],
+            ["mask", "text"],
+        ]) {
+            try {
+                println(`${name} ${text}: ${roundTrip(name, text)}`);
+            } catch (error) {
+                println(`${name} ${text}: ${error.name}`);
+            }
+        }
+
+        const target = document.createElement("div");
+        try {
+            const parsed = CSSStyleValue.parse("-webkit-mask", "text");
+            target.attributeStyleMap.set("mask", parsed);
+            println("Accepted text for mask");
+        } catch (error) {
+            println("Standard assignment: " + error.name);
+        }
+
+        for (const clip of ["text", "border-box, text"]) {
+            const source = document.createElement("div");
+            source.style.setProperty("-webkit-mask-clip", clip, "important");
+            const name = source.style.item(0);
+            const copy = document.createElement("div");
+            copy.style.setProperty(name, source.style.getPropertyValue(name), source.style.getPropertyPriority(name));
+            println(`${name}: ${copy.style.getPropertyValue("-webkit-mask-clip")} ${copy.style.getPropertyPriority(name)}`);
+
+            const map = source.attributeStyleMap;
+            const [key] = map.keys();
+            println(`${key}: ${key && map.getAll(key).join(", ")}`);
+            println(`mask-clip: ${map.has("mask-clip")}, ${map.get("mask-clip")}, [${map.getAll("mask-clip")}]`);
+        }
+    });
+</script>

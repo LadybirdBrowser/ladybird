@@ -1,0 +1,15 @@
+-webkit-mask text: border-box text | border-box text | border-box text | border-box text
+-WEBKIT-MASK content-box text: content-box text | content-box text | content-box text | content-box text
+-webkit-mask text, border-box: border-box text, none | border-box text, none | border-box text, none | border-box text, none
+-webkit-mask padding: padding | padding | padding | padding
+-WEBKIT-MASK content border: content border | content border | content border | content border
+-webkit-mask none: none | none | none | none
+mask padding: TypeError
+mask text: TypeError
+Standard assignment: TypeError
+-webkit-mask-clip: text important
+-webkit-mask-clip: text
+mask-clip: false, undefined, []
+-webkit-mask-clip: border-box, text important
+-webkit-mask-clip: border-box, text
+mask-clip: false, undefined, []
