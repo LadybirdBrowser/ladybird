@@ -6,30 +6,9 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#include <AK/ByteBuffer.h>
-#include <LibWeb/WebIDL/AbstractOperations.h>
 #include <LibWeb/WebIDL/CallbackType.h>
 
 namespace Web::WebIDL {
-
-// NB: The Rust bindings get the copy, in Libraries/LibWeb/Bindings/Rust/src/webidl/buffers.rs.
-extern "C" bool web_webidl_get_buffer_source_copy(void* buffer_source, ByteBuffer* bytes, u8* (*allocate)(ByteBuffer*, size_t));
-
-// https://webidl.spec.whatwg.org/#dfn-get-buffer-source-copy
-ErrorOr<ByteBuffer> get_buffer_source_copy(void* buffer_source)
-{
-    ByteBuffer bytes;
-    auto copied = web_webidl_get_buffer_source_copy(buffer_source, &bytes, [](ByteBuffer* bytes, size_t length) -> u8* {
-        auto buffer = ByteBuffer::create_uninitialized(length);
-        if (buffer.is_error())
-            return nullptr;
-        *bytes = buffer.release_value();
-        return bytes->data();
-    });
-    if (!copied)
-        return Error::from_errno(ENOMEM);
-    return bytes;
-}
 
 extern "C" {
 // Defined in Bindings/Rust/src/webidl/callback_type.rs.
