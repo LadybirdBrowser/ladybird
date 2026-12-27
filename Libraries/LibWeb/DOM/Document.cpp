@@ -3612,7 +3612,7 @@ void Document::stop_observing_video_viewport_intersection(HTML::HTMLVideoElement
         m_video_viewport_intersection_observer->unobserve(video);
 }
 
-bool Document::video_intersects_viewport(HTML::HTMLVideoElement const& video) const
+Optional<bool> Document::video_intersects_viewport(HTML::HTMLVideoElement const& video) const
 {
     if (!m_video_viewport_intersection_observer)
         return false;

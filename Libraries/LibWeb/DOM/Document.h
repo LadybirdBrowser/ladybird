@@ -906,8 +906,9 @@ public:
 
     void start_observing_video_viewport_intersection(HTML::HTMLVideoElement&);
     void stop_observing_video_viewport_intersection(HTML::HTMLVideoElement&);
-    // Whether the last update of intersection observations found the video near enough to the viewport to be shown.
-    bool video_intersects_viewport(HTML::HTMLVideoElement const&) const;
+    // Whether the last update of intersection observations found the video near enough to the viewport to be shown, or
+    // nothing if no update has observed it yet.
+    Optional<bool> video_intersects_viewport(HTML::HTMLVideoElement const&) const;
 
     // https://html.spec.whatwg.org/multipage/browsing-the-web.html#unload-counter
     u32 unload_counter() const { return m_document_core.unload_counter; }

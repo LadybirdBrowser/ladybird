@@ -780,7 +780,8 @@ VideoFrameCounts video_frame_counts_since_last_load(HTMLMediaElement const& elem
     return video_frame_counts(element) - presentation(element).video_frame_counts_at_last_load;
 }
 
-static bool video_sink_should_tick(HTMLMediaElement const& element, DocumentWasLaidOut document_was_laid_out)
+// Gives nothing if that depends on where a video is that no rendering update has observed yet.
+static Optional<bool> video_sink_should_tick(HTMLMediaElement const& element, DocumentWasLaidOut document_was_laid_out)
 {
     Layout::ForcedReadScope read { element.document() };
     if (presentation(element).video_frame_was_recently_captured)
@@ -814,12 +815,14 @@ void sync_video_sink_ticking(HTMLMediaElement const& element, DocumentWasLaidOut
         return;
 
     auto should_tick = video_sink_should_tick(element, document_was_laid_out);
-    if (presentation(element).video_sink_is_ticking == should_tick)
+    // NB: A video attached beside a rendering update in flight is first observed by the next one. Its sink stays
+    //     undecided until then, since the input of one that doesn't tick can end without being decoded.
+    if (!should_tick.has_value() || presentation(element).video_sink_is_ticking == should_tick)
         return;
     presentation(element).video_sink_is_ticking = should_tick;
 
     if (has_playback_manager(element))
-        playback_manager_of(element).set_video_sink_ticking(handle.value(), should_tick);
+        playback_manager_of(element).set_video_sink_ticking(handle.value(), *should_tick);
 }
 
 // Visible documents re-evaluate sink ticking in a rendering update, once layout has settled. Hidden documents skip
