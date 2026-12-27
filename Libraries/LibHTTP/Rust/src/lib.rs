@@ -22,7 +22,7 @@ mod rust_panic;
 pub mod authentication;
 pub mod cache;
 pub mod cookie;
-#[cfg(feature = "disk-cache")]
+#[cfg(any(feature = "disk-cache", test))]
 pub mod disk_cache;
 #[cfg(feature = "cpp")]
 pub mod ffi;

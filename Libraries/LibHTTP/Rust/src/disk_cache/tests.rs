@@ -495,12 +495,42 @@ mod cache_index {
         state
             .index
             .remove_entries_accessed_before(UnixDateTime::now(), &mut |_, _| {});
-        state
-            .index
-            .remove_entries_accessed_since(UnixDateTime::earliest(), &mut |_, _| {});
+        assert!(
+            state
+                .index
+                .remove_entries_accessed_since(UnixDateTime::earliest(), |_, _| Ok(()))
+                .is_err()
+        );
         assert!(state.index.find_entry(&key(1), &request_headers).is_some());
 
         state.index.remove_entry(&key(1), &NO_VARY_KEY);
+        assert!(state.index.find_entry(&key(1), &request_headers).is_none());
+    }
+
+    #[test]
+    fn a_failed_cache_index_deletion_can_be_retried() {
+        let mut state = create_cache_index("a_failed_cache_index_deletion_can_be_retried");
+        let request_headers = HeaderList::new();
+        let response_headers = headers(&[("Cache-Control", "max-age=60")]);
+        create_entry_of_size(
+            &mut state.index,
+            1,
+            "https://example.com/",
+            &request_headers,
+            &response_headers,
+            10,
+        )
+        .unwrap();
+        state.database.execute_raw("PRAGMA query_only=ON;").unwrap();
+        for since in [UnixDateTime::earliest(), UnixDateTime::from_milliseconds_since_epoch(0)] {
+            assert!(state.index.remove_entries_accessed_since(since, |_, _| Ok(())).is_err());
+            assert!(state.index.find_entry(&key(1), &request_headers).is_some());
+        }
+        state.database.execute_raw("PRAGMA query_only=OFF;").unwrap();
+        state
+            .index
+            .remove_entries_accessed_since(UnixDateTime::earliest(), |_, _| Ok(()))
+            .unwrap();
         assert!(state.index.find_entry(&key(1), &request_headers).is_none());
     }
 
@@ -996,9 +1026,11 @@ mod cache_index {
         let mut removed_entries = Vec::new();
         state
             .index
-            .remove_entries_accessed_since(UnixDateTime::earliest(), &mut |cache_key, _| {
+            .remove_entries_accessed_since(UnixDateTime::earliest(), |cache_key, _| {
                 removed_entries.push(cache_key.bytes[31]);
-            });
+                Ok(())
+            })
+            .unwrap();
 
         assert_eq!(removed_entries.len(), 2);
         assert!(state.index.find_entry(&key(1), &request_headers).is_none());
@@ -1528,6 +1560,32 @@ mod disk_cache {
     }
 
     #[test]
+    fn clearing_the_cache_keeps_track_of_files_that_could_not_be_removed() {
+        let cache = TestDiskCache::new("clearing_the_cache_keeps_track_of_files_that_could_not_be_removed");
+        let (_, request) = create_request();
+        let request_headers = create_cacheable_request_headers();
+        let response_headers = create_cacheable_response_headers();
+        let url = "https://example.com/blocked";
+        store_cache_entry(&cache, &request, url, &request_headers, &response_headers, b"blocked");
+        let other = "https://example.com/other";
+        store_cache_entry(&cache, &request, other, &request_headers, &response_headers, b"other");
+
+        // Make removing one file fail even when the tests run with elevated privileges.
+        let path = path_of_cache_entry(&cache, url);
+        let saved = path.with_extension("saved");
+        std::fs::rename(&path, &saved).unwrap();
+        std::fs::create_dir(&path).unwrap();
+        assert!(cache.remove_entries_accessed_since(UnixDateTime::earliest()).is_err());
+        assert!(!path_of_cache_entry(&cache, other).exists());
+
+        std::fs::remove_dir(&path).unwrap();
+        std::fs::rename(saved, &path).unwrap();
+        cache.remove_entries_accessed_since(UnixDateTime::earliest()).unwrap();
+        assert!(!path.exists());
+        assert_eq!(total_cache_size(&cache), 0);
+    }
+
+    #[test]
     fn clearing_the_cache_removes_responses_still_being_written() {
         let disk_cache = TestDiskCache::new("clearing_the_cache_removes_responses_still_being_written");
         let (_, request) = create_request();
@@ -1542,7 +1600,9 @@ mod disk_cache {
             .unwrap();
         writer.write_data(b"hello").unwrap();
 
-        disk_cache.remove_entries_accessed_since(UnixDateTime::earliest());
+        disk_cache
+            .remove_entries_accessed_since(UnixDateTime::earliest())
+            .unwrap();
 
         assert!(writer.flush(&request_headers).is_err());
         assert!(open_cache_entry(&disk_cache, &request, url, &request_headers).is_none());
@@ -1716,7 +1776,9 @@ mod disk_cache {
 
         assert!(open_cache_entry(&disk_cache, &request, url, &request_headers).is_some());
 
-        disk_cache.remove_entries_accessed_since(UnixDateTime::earliest());
+        disk_cache
+            .remove_entries_accessed_since(UnixDateTime::earliest())
+            .unwrap();
     }
 
     fn open_stale_cache_entry(
