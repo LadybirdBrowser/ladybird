@@ -125,11 +125,6 @@ impl TabAccess {
         } else {
             frame_ids.unwrap_or_else(|| vec![0])
         };
-        // NB: An empty list of frames or documents is not wrong, and nothing goes into it.
-        if !all_frames && frame_ids.is_empty() && document_ids.is_empty() {
-            return Ok(Action::Result("[]".to_owned()));
-        }
-
         let world = match optional_string(details, "world")? {
             None | Some("ISOLATED") => ContentScriptWorld::Isolated,
             Some("MAIN") if kind == InjectionKind::Script => ContentScriptWorld::Main,
@@ -145,6 +140,10 @@ impl TabAccess {
         } else {
             RunAt::DocumentIdle
         };
+        // An empty selection still needs valid injection options.
+        if !all_frames && frame_ids.is_empty() && document_ids.is_empty() {
+            return Ok(Action::Result("[]".to_owned()));
+        }
         Ok(Action::Inject {
             tab_id,
             injection: Injection {

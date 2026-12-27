@@ -76,6 +76,7 @@ addEventListener("message", async event => {
         `frame document twice: ${await run({ func: () => location.hostname }, { documentIds: [frameDocumentId, frameDocumentId] })}`
     );
     lines.push(`no documents: ${await run({ func: () => 1 }, { documentIds: [] })}`);
+    lines.push(`invalid world without documents: ${await run({ func: () => 1, world: "BAD" }, { documentIds: [] })}`);
     lines.push(`bad document ID: ${await run({ func: () => 1 }, { documentIds: ["xyz"] })}`);
     lines.push(
         `missing document: ${await run(
@@ -88,6 +89,9 @@ addEventListener("message", async event => {
     lines.push(`document and all frames: ${await run({ func: () => 1 }, { documentIds: [topId], allFrames: true })}`);
     lines.push(`frame 0: ${await run({ func: () => location.hostname }, { frameIds: [0] })}`);
     lines.push(`no frames: ${await run({ func: () => 1 }, { frameIds: [] })}`);
+    lines.push(
+        `invalid timing without frames: ${await run({ func: () => 1, injectImmediately: "yes" }, { frameIds: [] })}`
+    );
     lines.push(`no such frame: ${await run({ func: () => 1 }, { frameIds: [0, 2 ** 53] })}`);
     lines.push(`undefined: ${await run({ func: () => undefined })}`);
     const [cloned] = await browser.scripting.executeScript({
@@ -120,6 +124,9 @@ addEventListener("message", async event => {
     const color = () => run({ func: () => getComputedStyle(document.body).color });
     const css = { target: { tabId: tab.id }, css: "body { color: rgb(1, 2, 3) }" };
     const wrongFrame = { ...css, target: wrongTarget };
+    const emptyTarget = { tabId: tab.id, documentIds: [] };
+    const invalidOrigin = { ...css, target: emptyTarget, origin: "BAD" };
+    lines.push(`invalid origin without documents: ${await describe(browser.scripting.insertCSS(invalidOrigin))}`);
     lines.push(`invalid insert: ${await rejected("insertCSS", wrongFrame)}, color ${await color()}`);
     lines.push(`insertCSS: ${await describe(browser.scripting.insertCSS(css))}, color ${await color()}`);
     const wrongOrigin = { ...css, cssOrigin: "user" };
