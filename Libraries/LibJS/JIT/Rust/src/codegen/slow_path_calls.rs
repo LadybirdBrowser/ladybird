@@ -398,15 +398,6 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
             self.masm.call(stub);
             self.masm.bind(initialized);
         }
-        self.leave_frame = self.leave_frame_of(node).map(|node| super::LeaveFrame {
-            node,
-            restore: saved
-                .iter()
-                .enumerate()
-                .map(|(index, register)| (*register, self.locals.saves + 8 * index as u32))
-                .collect(),
-            restore_floats: Some(node),
-        });
         // NB: In an inlined callee, the slow path runs in the published
         //     frames of the inlined calls.
         let (published, registers) = self.emit_publish_frames(node, &saved)?;

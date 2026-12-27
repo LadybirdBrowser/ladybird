@@ -412,9 +412,13 @@ struct Codegen<'a, 'c, M: PortableMacroAssembler> {
     /// Out of line code for slow paths that do not continue with the next
     /// instruction, emitted with the tails.
     leave_stubs: ZoneVec<'a, LeaveStub<'a>>,
-    /// How the slow path of the node being emitted leaves compiled code, if
-    /// it writes the node's frame state then (see `LeaveFrame`).
-    leave_frame: Option<LeaveFrame>,
+    /// The node being emitted, if its slow path writes the node's frame state when it does not continue in compiled
+    /// code: before it returns to the interpreter, it writes the frame state into the compiled function's frame through
+    /// `RuntimeInfo::jit_exit`, which finds the values like for an exit but knows from the `SiteKind::Leave` that the
+    /// code keeps running. Compiled code only writes the slots a slow path reads before calling it, so this is where
+    /// the other values reach the frame. Slow paths and calls in inlined callees run in frames the runtime published
+    /// with their headers only (see `SiteKind::Publish`), which the leave fills as far as they are still on the stack.
+    leave_frame: Option<NodeId>,
     /// The shared code that writes the frame state of a leave.
     leave_tail: Label,
     /// Shared frame initialization for slow paths, after saving their registers.
@@ -479,31 +483,13 @@ pub(super) enum InputRegisters {
     Dumped,
 }
 
-/// What a slow path that does not continue in compiled code does before it
-/// returns to the interpreter: it writes the frame state of `node` into the
-/// compiled function's frame through `RuntimeInfo::jit_exit`, which finds
-/// the values like for an exit but knows from the `SiteKind::Leave` that
-/// the code keeps running. Compiled code only writes the slots a slow
-/// path reads before calling it, so this is where the other values reach
-/// the frame. Slow paths and calls in inlined callees run in frames the
-/// runtime published with their headers only (see `SiteKind::Publish`),
-/// which the leave fills as far as they are still on the stack.
-#[derive(Debug, Clone, Copy)]
-struct LeaveFrame {
-    node: NodeId,
-    /// Registers a slow path saved, with where, to restore first.
-    restore: RegisterList<(Gpr, u32)>,
-    /// The slow path call whose saved floating point registers (see `Codegen::saved_floats_of()`) to restore too.
-    restore_floats: Option<NodeId>,
-}
-
 /// The out of line part of a slow path call: what runs when the slow path
 /// does not continue with the next instruction.
 #[derive(Clone, Copy)]
 struct LeaveStub<'a> {
     label: Label,
     /// See `Codegen::leave_frame`.
-    leave_frame: Option<LeaveFrame>,
+    leave_frame: Option<NodeId>,
     /// Outputs that are also inputs, stored back if the frame still runs.
     input_outputs: &'a [(OutputSource, u32)],
     /// See `Codegen::leave_arguments`.
@@ -1041,7 +1027,7 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
         let mut outgoing_bytes = 0;
         let mut record_bytes = 0;
         // NB: Slow paths that do not continue write their frame state like
-        //     exits do (see `LeaveFrame`).
+        //     exits do (see `Codegen::leave_frame`).
         let has_exits = self
             .graph
             .nodes
@@ -1569,15 +1555,20 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
         self.emit_return(JitStatus::Resume);
     }
 
-    /// Writes the frame state of the leave whose index is in the locals,
-    /// with `libjs_jit_exit()`, then leaves like any slow path that did
-    /// not continue, with the control word saved in the locals.
+    /// Writes the frame state of the leave whose index was passed, with `libjs_jit_exit()`, then leaves like any slow
+    /// path that did not continue, with the control word that is in the first return register.
     fn emit_leave_tail(&mut self) {
         // NB: The last leave falls through to the stub, unless an annotation keeps the offset after it.
         let leave_tail = self.leave_tail;
         self.masm.bind(leave_tail);
         self.annotate(CodeAnnotation::Tail("leave stub (shared by all leaves)"));
         self.emit_store_passed_exit_index();
+        // NB: Nothing runs the frame again once the interpreter is to exit, which needs no frame state.
+        let exit_interpreter = self.exit_interpreter;
+        self.masm
+            .branch64_imm(Condition::LessThan, M::RETURN_GPRS[0], 0, exit_interpreter);
+        let control = self.local_address(self.locals.leave_control);
+        self.masm.store64(&control, M::RETURN_GPRS[0]);
         self.emit_exit_runtime_call();
         let control = self.local_address(self.locals.leave_control);
         self.masm.load64(M::RETURN_GPRS[0], &control);
@@ -1849,11 +1840,7 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
         if self.graph.has_virtual_arguments {
             self.find_virtual_arguments_slots(node_id);
         }
-        self.leave_frame = self.leave_frame_of(node_id).map(|node| LeaveFrame {
-            node,
-            restore: RegisterList::new(),
-            restore_floats: None,
-        });
+        self.leave_frame = self.leave_frame_of(node_id);
         match &node.op {
             Op::Constant(_) | Op::Phi | Op::VirtualObject { .. } | Op::Refine { .. } => {
                 unreachable!("constants, phis, virtual objects and refinements have no code")
@@ -3890,29 +3877,16 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
     /// The out of line code of a slow path call that did not continue.
     fn emit_leave_stub(&mut self, stub: LeaveStub<'a>) -> Result<(), CompileFailure> {
         self.masm.bind(stub.label);
-        if let Some(leave_frame) = stub.leave_frame {
+        if let Some(node) = stub.leave_frame {
             if !stub.input_outputs.is_empty() {
                 self.emit_store_input_outputs(stub.input_outputs)?;
             }
-            // NB: Nothing runs the frame again once the interpreter is to
-            //     exit, which needs no frame state.
-            let exit_interpreter = self.exit_interpreter;
-            self.masm
-                .branch64_imm(Condition::LessThan, M::RETURN_GPRS[0], 0, exit_interpreter);
             if stub.leave_arguments.is_empty() {
-                self.emit_catch_in_frame(&leave_frame)?;
+                self.emit_catch_in_frame(node)?;
             }
-            let control = self.local_address(self.locals.leave_control);
-            self.masm.store64(&control, M::RETURN_GPRS[0]);
-            for (register, offset) in leave_frame.restore.iter() {
-                let address = self.local_address(*offset);
-                self.masm.load64(*register, &address);
-            }
-            if let Some(node) = leave_frame.restore_floats {
-                self.emit_restore_floats(node, None);
-            }
+            // NB: The site has the values in registers that a slow path saved in the saves area.
             let index = u32::try_from(self.sites.len()).expect("site count fits in u32");
-            self.sites.push((leave_frame.node, SiteKind::Leave));
+            self.sites.push((node, SiteKind::Leave));
             let leave_tail = self.leave_tail;
             self.masm.jump_passing_index(index, leave_tail);
             return Ok(());
@@ -3926,7 +3900,7 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
     }
 
     /// Continues in the catch entry of the handler that caught an exception
-    /// thrown at the node of `leave_frame` in the compiled function's frame,
+    /// thrown at `node` in the compiled function's frame,
     /// if the handler has one (see `builder::osr`): writes the values of the
     /// node's frame state into the frame like `translate::leave()` does,
     /// runs the handler's `Catch`, and jumps to the entry, which loads the
@@ -3938,14 +3912,12 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
     ///     code keeps running, and whatever leaves it later writes a whole
     ///     frame state, which clears them before the interpreter sees the
     ///     frame.
-    fn emit_catch_in_frame(&mut self, leave_frame: &LeaveFrame) -> Result<(), CompileFailure> {
-        let Some((handler_pc, exception_dst, entry_pc, entry)) = self.catch_entry_of(leave_frame.node)? else {
+    fn emit_catch_in_frame(&mut self, node: NodeId) -> Result<(), CompileFailure> {
+        let Some((handler_pc, exception_dst, entry_pc, entry)) = self.catch_entry_of(node)? else {
             return Ok(());
         };
         let mut values = self.spare_frame_values.take();
-        self.with_site_source(leave_frame.node, SiteKind::Leave, |site| {
-            site.root_frame_values(&mut values)
-        })?;
+        self.with_site_source(node, SiteKind::Leave, |site| site.root_frame_values(&mut values))?;
         let writable = |location: &ValueLocation| {
             !matches!(
                 location,
@@ -3985,13 +3957,7 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
         self.masm
             .branch64_imm(Condition::Equal, scratch, value::EMPTY as i64, leave);
         self.masm.move64(self.pinned.frame, root_frame);
-        for (register, offset) in leave_frame.restore.iter() {
-            let address = self.local_address(*offset);
-            self.masm.load64(*register, &address);
-        }
-        if let Some(node) = leave_frame.restore_floats {
-            self.emit_restore_floats(node, None);
-        }
+        // NB: The values in registers that a slow path saved are in the saves area.
         self.emit_register_dump();
         // NB: Like the runtime, initializes a frame that nothing observed
         //     yet before writing the frame state into it.
