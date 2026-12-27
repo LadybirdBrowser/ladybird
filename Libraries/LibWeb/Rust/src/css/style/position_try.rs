@@ -399,33 +399,37 @@ impl TacticContext {
                         Some(moved) => RetainedStyleValueData::from_arc(StyleValueArc::new(moved)),
                         None => anchor_side.clone_retained(),
                     },
-                    fallback_value: fallback_value.clone_retained(),
+                    fallback_value: self.moved_value(fallback_value, side),
                 })))
             }
-            StyleValueData::AnchorSize(anchor_size_payload)
-                if anchor_size_payload.has_anchor_size && self.mapping.transposes() =>
-            {
+            StyleValueData::AnchorSize(anchor_size_payload) => {
                 let AnchorSizePayload {
                     has_anchor_name,
                     anchor_name,
+                    has_anchor_size,
                     anchor_size: size,
                     fallback_value,
-                    ..
                 } = &**anchor_size_payload;
+                let moved_size = match *size {
+                    size if !*has_anchor_size || !self.mapping.transposes() => size,
+                    anchor_size::WIDTH => anchor_size::HEIGHT,
+                    anchor_size::HEIGHT => anchor_size::WIDTH,
+                    anchor_size::BLOCK => anchor_size::INLINE,
+                    anchor_size::INLINE => anchor_size::BLOCK,
+                    anchor_size::SELF_BLOCK => anchor_size::SELF_INLINE,
+                    anchor_size::SELF_INLINE => anchor_size::SELF_BLOCK,
+                    size => size,
+                };
+                let moved_fallback = self.moved_value(fallback_value, side);
+                if moved_size == *size && moved_fallback.pointer() == fallback_value.pointer() {
+                    return None;
+                }
                 Some(StyleValueData::AnchorSize(StyleValueBox::new(AnchorSizePayload {
                     has_anchor_name: *has_anchor_name,
                     anchor_name: anchor_name.clone(),
-                    has_anchor_size: true,
-                    anchor_size: match *size {
-                        anchor_size::WIDTH => anchor_size::HEIGHT,
-                        anchor_size::HEIGHT => anchor_size::WIDTH,
-                        anchor_size::BLOCK => anchor_size::INLINE,
-                        anchor_size::INLINE => anchor_size::BLOCK,
-                        anchor_size::SELF_BLOCK => anchor_size::SELF_INLINE,
-                        anchor_size::SELF_INLINE => anchor_size::SELF_BLOCK,
-                        size => size,
-                    },
-                    fallback_value: fallback_value.clone_retained(),
+                    has_anchor_size: *has_anchor_size,
+                    anchor_size: moved_size,
+                    fallback_value: moved_fallback,
                 })))
             }
             StyleValueData::Calculated(calculated_payload) => {
