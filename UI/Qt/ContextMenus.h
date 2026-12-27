@@ -25,7 +25,9 @@ enum class ExtensionMenuLocation {
     Bookmark,
 };
 
+u64 allocate_browser_menu_request_id();
+
 // Include the extensions' items and keep them up to date while the menu is open.
-void add_extension_menus(QMenu&, RemoteView&, ExtensionMenuLocation, Vector<WebView::ExtensionMenu> const&, u64 request_id = 0, Optional<String> overriding_extension = {});
+void add_extension_menus(QMenu&, RemoteView&, ExtensionMenuLocation, Vector<WebView::ExtensionMenu> const&, u64 request_id, Optional<String> overriding_extension = {});
 
 }

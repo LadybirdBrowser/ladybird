@@ -41,6 +41,7 @@ onClicked: {"menuItemId":"box","editable":false,"wasChecked":true,"checked":fals
 button after update: Box again, Second (checked), ---, Parent, Child (child), Off (disabled), All
     of other extensions: false
     shown: {"menuIds":["box","second","separator","parent","child","off","all"],"contexts":["action","all"],"editable":false}
+previous opening: The menu has no such item
 removeAll: undefined
 refresh: undefined
 after removing all: (empty)
