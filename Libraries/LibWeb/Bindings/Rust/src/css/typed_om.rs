@@ -96,8 +96,14 @@ pub(crate) fn style_value_list(values: Vec<RetainedStyleValue>) -> RetainedStyle
     typed_om::style_value_list(values, false)
 }
 
-pub(crate) fn comma_separated_style_value_list(values: Vec<RetainedStyleValue>) -> RetainedStyleValue {
-    typed_om::style_value_list(values, true)
+pub(crate) fn comma_separated_style_value_list(values: Vec<RetainedStyleValue>) -> WebIdlResult<RetainedStyleValue> {
+    // https://drafts.csswg.org/css-values-4/#value-defs
+    // All CSS properties also accept the CSS-wide keyword values as the sole component of their property value.
+    // NB: set() handles a single CSS-wide keyword without building a list. append() always takes list items.
+    if values.iter().any(RetainedStyleValue::is_css_wide_keyword) {
+        return Err(Exception::type_error("A CSS-wide keyword cannot be a list item"));
+    }
+    Ok(typed_om::style_value_list(values, true))
 }
 
 // https://drafts.css-houdini.org/css-typed-om-1/#parse-a-cssstylevalue

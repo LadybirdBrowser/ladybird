@@ -1146,7 +1146,10 @@ where
         (Rule::At(rule), ParsedRuleKind::Keyframes) => {
             let values = non_whitespace(&rule.prelude);
             match values.as_slice() {
-                [value] if value.string().is_some() => {
+                // https://drafts.csswg.org/css-animations-1/#keyframes
+                // The <string> additionally excludes the empty string (but allows the string "none" and other
+                // excluded keywords).
+                [value] if value.string().is_some_and(|name| !name.is_empty()) => {
                     ParsedRulePrelude::Name(value.string().unwrap().to_vec().into_boxed_slice().into())
                 }
                 [value] if value.ident().is_some_and(|name| is_valid_custom_ident(name, &["none"])) => {

@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<style>
+    @keyframes EASE { from { opacity: 0.25; } }
+    @keyframes fade { from { letter-spacing: 3px; } }
+</style>
+<body>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        for (const method of ["set", "append"]) {
+            const target = document.createElement("div");
+            target.style.animationDuration = "1s";
+            target.style.animationPlayState = "paused";
+            const map = target.attributeStyleMap;
+            if (method === "set") {
+                map.set("animation-name", '"EASE"', '"fade"');
+            } else {
+                map.set("animation-name", '"fade"');
+                map.append("animation-name", '"EASE"');
+            }
+            document.body.appendChild(target);
+            println(method + ": " + target.style.animationName);
+            const style = getComputedStyle(target);
+            println("computed: " + style.animationName);
+            println("effects: " + style.opacity + ", " + style.letterSpacing);
+            println("animations: " + target.getAnimations().map(animation => animation.animationName).join(", "));
+            target.remove();
+        }
+
+        const target = document.createElement("div");
+        const map = target.attributeStyleMap;
+        map.set("animation-name", new CSSKeywordValue("LINEAR"), "none");
+        println("keywords: " + target.style.animationName);
+        map.set("animation-name", '"none"', '"inherit"');
+        println("strings: " + target.style.animationName);
+    });
+</script>

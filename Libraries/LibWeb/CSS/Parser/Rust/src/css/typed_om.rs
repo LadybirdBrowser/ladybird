@@ -942,7 +942,12 @@ pub fn keyword_style_value(
         return None;
     }
 
-    let Some(keyword) = keyword else {
+    // NB: Animation names are case-sensitive. An identifier like EASE is a keyframe name even
+    //     if it is also a keyword of a different property. Only none and CSS-wide keywords
+    //     are keywords of animation-name.
+    let Some(keyword) = keyword
+        .filter(|&keyword| property_id != property_id::ANIMATION_NAME || is_css_wide || keyword == keyword::NONE)
+    else {
         return Some(RetainedStyleValue::from_arc(StyleValueArc::new(
             StyleValueData::CustomIdent {
                 custom_ident: CssString::from_utf16(units.as_ref()),

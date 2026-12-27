@@ -167,7 +167,6 @@ fn parse_font_family(context: &ParseContext, values: &[ComponentValue]) -> Optio
             };
             Some(StyleValueData::String {
                 serialize_without_quotes: font_family_name_can_be_unquoted(string.units()),
-                is_valid_animation_name_custom_ident: is_valid_custom_ident(string.units(), &["none"]),
                 string,
             })
         })
