@@ -11,6 +11,7 @@
 use super::commit::{CommitNotifications, FfiCommitMessageKind};
 use super::committed_layout_reads::CommittedRect;
 use super::formatting_context::{FfiLayoutHostCallbacks, LayoutStageFacts, lay_out_boundaries, lay_out_root};
+use super::fragment_tree::SizeHeld;
 use super::host_tables::ShellFacts;
 use super::layout_changes::{LayoutChange, LayoutWrite};
 use super::layout_node_arena::{OwedImageResources, sync_enrolled_content_for_layout};
@@ -88,34 +89,35 @@ pub(crate) fn awaits_layout_in_skipped_contents(host: &DocumentHost, read: &Begu
     })
 }
 
-/// Whether the committed size of the box `node` of `host`'s document still holds while layout work is pending, in
-/// `read`. See [`LayoutNodeArena::committed_box_size_holds`].
+/// Which committed sizes of the box `node` of `host`'s document still hold while layout work is pending, in `read`. See
+/// [`LayoutNodeArena::committed_box_sizes_that_hold`].
 ///
 /// `chain` names the elements whose boxes the box is laid out in, from its own element up. `inherited_from` names every element
 /// that the element of the box inherits its style through. None of those may be marked to have its box built again.
 /// `viewport` is the viewport of the document now, where it is scrolled to and its size.
-pub(crate) fn committed_box_size_holds(
+pub(crate) fn committed_box_sizes_that_hold(
     host: &DocumentHost,
     read: &BegunRead,
     node: NodeSlotId,
     chain: &[u32],
     inherited_from: &[u32],
     viewport: CssPixelRect,
-    reads_block_size: bool,
-) -> bool {
+) -> SizeHeld {
+    let mut sizes = SizeHeld::NONE;
     committed_layout_answers_read(host, read, inherited_from, |arena| {
-        arena.committed_box_size_holds(
+        sizes = arena.committed_box_sizes_that_hold(
             node,
             chain,
             (viewport.width.raw_value(), viewport.height.raw_value()),
             (viewport.x.raw_value(), viewport.y.raw_value()),
-            reads_block_size,
-        )
-    })
+        );
+        sizes != SizeHeld::NONE
+    });
+    sizes
 }
 
 /// How the committed border box of the box `node` still holds, with its place in the viewport, while layout work is
-/// pending. A read of its client rects can then take them as they stand. See [`committed_box_size_holds`].
+/// pending. A read of its client rects can then take them as they stand. See [`committed_box_sizes_that_hold`].
 ///
 /// Where the committed place is a place in the document, the caller has to take the scroll offset of the viewport off
 /// it.

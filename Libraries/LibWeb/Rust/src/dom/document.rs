@@ -70,7 +70,7 @@ use super::strings::BorrowedString;
 use super::strings::FlyStringField;
 use super::tree::shadow_including_inclusive_descendants;
 use crate::css::css_enums::scroll_snap_strictness;
-use crate::css::css_pixels::CssPixelPoint;
+use crate::css::css_pixels::{CssPixelPoint, CssPixelRect};
 use crate::css::element_states::link_href;
 use crate::css::scroll_state::snapshot_post_layout_state;
 use crate::css::style::arrival_walk::has_pending_list_box_updates;
@@ -114,8 +114,9 @@ use crate::html::the_end::release_service_worker_jobs;
 use crate::layout::CommittedRect;
 use crate::layout::FfiLayoutUpdateInputs;
 use crate::layout::committed_box_rect_holds;
-use crate::layout::committed_box_size_holds;
+use crate::layout::committed_box_sizes_that_hold;
 use crate::layout::document_host_update_layout_is_running;
+use crate::layout::fragment_tree::SizeHeld;
 use crate::layout::known_layout_staleness as known_layout_staleness_of_host;
 use crate::layout::layout_changes;
 use crate::layout::layout_is_up_to_date as layout_of_host_is_up_to_date;
@@ -2114,49 +2115,54 @@ fn elements_box_is_laid_out_in(main_thread: &MainThread<'_>, element: NodeRef) -
     Some(elements)
 }
 
-/// The slot of the box that the committed layout left for `element`, with the elements it is laid out in, where layout
-/// work is pending that a read of its geometry may leave to the next rendering update. Otherwise none, with layout
-/// brought up to date for the read as update_layout_if_needed_for_node() does for `reason`. It makes no layout node, so
-/// a read leaves the layout nodes as they were.
-fn committed_box_of_element(
+/// Whether layout work is pending that a read of the geometry of `element` may leave to the next rendering update, if
+/// the committed layout answers it. Otherwise layout is brought up to date for the read, as
+/// update_layout_if_needed_for_node() does for `reason`.
+fn geometry_read_may_leave_layout_pending(
     main_thread: &mut MainThread<'_>,
     element: NodeRef,
     reason: UpdateLayoutReason,
-) -> Option<(NodeSlotId, ElementsBoxIsLaidOutIn)> {
+) -> bool {
     let document = element.document();
     match layout_for_geometry_read(main_thread, element) {
+        LayoutForGeometryRead::Pending => return true,
         LayoutForGeometryRead::UpToDate => {
             lay_out_skipped_contents_for_read(main_thread, document, [element], reason);
-            return None;
         }
         LayoutForGeometryRead::NeedsUpdateAfterStyleUpdate => {
             // NB: The style is up to date now, so update_layout_if_needed_for_node() may find nothing pending.
             update_layout_sampling(main_thread, document, reason, ThrottledAnimationSamplingScope::Element);
             lay_out_skipped_contents_for_read(main_thread, document, [element], reason);
-            return None;
         }
-        LayoutForGeometryRead::Pending => {
-            // NB: The layout is not up to date, so this is the box as the committed layout left it. The proof that the
-            //     caller asks for checks that it is still the box of the element.
-            if let Some(elements) = elements_box_is_laid_out_in(main_thread, element)
-                && !pending_tree_build_may_reconcile_stale_list_above(document, &elements.inherited_from)
-                && let Some(host) = layout_node_arena_host(document, false)
-                && let Some(slot) = layout_node(main_thread, host, element)
-                && render_state_has_paintable_row(host, slot)
-                // NB: A layout round forgets the changes in skipped contents, which it does not lay out.
-                && !crate::layout::awaits_layout_in_skipped_contents(
-                    host,
-                    host.begun_read_of_script_call(forced_read()),
-                    slot,
-                )
-            {
-                return Some((slot, elements));
-            }
-        }
-        LayoutForGeometryRead::NeedsUpdate => {}
+        LayoutForGeometryRead::NeedsUpdate => update_layout_if_needed_for_node(main_thread, element, reason),
     }
-    update_layout_if_needed_for_node(main_thread, element, reason);
-    None
+    false
+}
+
+/// The slot of the box that the committed layout left for `element`, with the elements it is laid out in, for a read
+/// that geometry_read_may_leave_layout_pending() lets leave layout pending. It makes no layout node, so a read leaves
+/// the layout nodes as they were.
+fn committed_box_of_element(
+    main_thread: &MainThread<'_>,
+    element: NodeRef,
+) -> Option<(NodeSlotId, ElementsBoxIsLaidOutIn)> {
+    let document = element.document();
+    // NB: The layout is not up to date, so this is the box as the committed layout left it. The proof that the caller
+    //     asks for checks that it is still the box of the element.
+    let elements = elements_box_is_laid_out_in(main_thread, element)?;
+    if pending_tree_build_may_reconcile_stale_list_above(document, &elements.inherited_from) {
+        return None;
+    }
+    let host = layout_node_arena_host(document, false)?;
+    let slot = layout_node(main_thread, host, element)?;
+    let answers = render_state_has_paintable_row(host, slot)
+        // NB: A layout round forgets the changes in skipped contents, which it does not lay out.
+        && !crate::layout::awaits_layout_in_skipped_contents(
+            host,
+            host.begun_read_of_script_call(forced_read()),
+            slot,
+        );
+    answers.then_some((slot, elements))
 }
 
 /// Whether a pending layout tree build may mark a list whose item counters are stale, in a way that reaches the boxes of
@@ -2172,6 +2178,43 @@ fn pending_tree_build_may_reconcile_stale_list_above(document: NodeRef, inherite
     }
 }
 
+/// The box of an element whose committed size answered a read while layout work was pending.
+pub(crate) struct CommittedSizeRead {
+    /// The style nodes of the element and of those it inherits its style through.
+    inherited_from: SmallVec<[u32; 32]>,
+    slot: NodeSlotId,
+    /// The sizes of the box that hold whatever the pending layout does.
+    sizes: SizeHeld,
+    viewport: CssPixelRect,
+    /// The host's [`DocumentHost::state_writes`] as of the answer.
+    state_writes: u64,
+}
+
+/// The box of `element` and those of its sizes that hold whatever the pending layout does, if any.
+fn committed_size_of_element(
+    main_thread: &MainThread<'_>,
+    element: NodeRef,
+    viewport: CssPixelRect,
+) -> Option<CommittedSizeRead> {
+    let (slot, elements) = committed_box_of_element(main_thread, element)?;
+    let (host, read) = begin_layout_read(element.document());
+    let sizes = committed_box_sizes_that_hold(
+        host,
+        read,
+        slot,
+        &elements.laid_out_in,
+        &elements.inherited_from,
+        viewport,
+    );
+    (sizes != SizeHeld::NONE).then(|| CommittedSizeRead {
+        inherited_from: elements.inherited_from,
+        slot,
+        sizes,
+        viewport,
+        state_writes: host.state_writes(),
+    })
+}
+
 /// The slot of the box of `element`, where the committed layout answers a read of its size for `reason`. Otherwise none,
 /// with layout brought up to date for the read.
 // OPTIMIZATION: Layout says which sizes of a box follow from its style and its layout input alone, and which boxes have
@@ -2183,28 +2226,50 @@ pub(super) fn box_whose_committed_size_answers_read(
     element: NodeRef,
     reason: UpdateLayoutReason,
 ) -> Option<NodeSlotId> {
-    let reads_block_size = match reason {
-        UpdateLayoutReason::ElementClientHeight | UpdateLayoutReason::HTMLElementOffsetHeight => true,
-        UpdateLayoutReason::ElementClientWidth | UpdateLayoutReason::HTMLElementOffsetWidth => false,
+    let size_read = match reason {
+        UpdateLayoutReason::ElementClientHeight | UpdateLayoutReason::HTMLElementOffsetHeight => {
+            SizeHeld::INLINE.with(SizeHeld::BLOCK)
+        }
+        UpdateLayoutReason::ElementClientWidth | UpdateLayoutReason::HTMLElementOffsetWidth => SizeHeld::INLINE,
         _ => unreachable!("only a read of a size asks for the box whose size answers it"),
     };
-    let (slot, elements) = committed_box_of_element(main_thread, element, reason)?;
-    let document = element.document();
-    let (host, read) = begin_layout_read(document);
-    let viewport = viewport_rect(document);
-    if !committed_box_size_holds(
-        host,
-        read,
-        slot,
-        &elements.laid_out_in,
-        &elements.inherited_from,
-        viewport,
-        reads_block_size,
-    ) {
-        update_layout_if_needed_for_node(main_thread, element, reason);
+    if !geometry_read_may_leave_layout_pending(main_thread, element, reason) {
         return None;
     }
-    Some(slot)
+    let document = element.document();
+    let viewport = viewport_rect(document);
+    let host = host_of(document);
+    let mut last_read = host.committed_size_read().borrow_mut();
+    // OPTIMIZATION: Script tends to read the width and the height of an element one after the other. The last answer
+    //               stands until something it follows from is written. No style input is pending here, so whatever
+    //               changed in the DOM has reached the render state, and counts as a write of it. The lists with stale
+    //               item counters are the document's own, so they are checked again.
+    let last_answer_stands = last_read.as_ref().is_some_and(|last| {
+        last.state_writes == host.state_writes()
+            && last.viewport == viewport
+            && element.style_node_id().map(|node| node.raw()) == last.inherited_from.first().copied()
+            && !pending_tree_build_may_reconcile_stale_list_above(document, &last.inherited_from)
+    });
+    if !last_answer_stands {
+        *last_read = committed_size_of_element(main_thread, element, viewport);
+    } else if cfg!(debug_assertions) {
+        let proven = committed_size_of_element(main_thread, element, viewport);
+        assert!(
+            proven
+                .zip(last_read.as_ref())
+                .is_some_and(|(proven, last)| proven.slot == last.slot && proven.sizes == last.sizes),
+            "a write that the host did not count changed the committed size of a box"
+        );
+    }
+    let slot = last_read
+        .as_ref()
+        .filter(|last| last.sizes.holds(size_read))
+        .map(|last| last.slot);
+    drop(last_read);
+    if slot.is_none() {
+        update_layout_if_needed_for_node(main_thread, element, reason);
+    }
+    slot
 }
 
 /// The slot of the box of `element`, where the committed layout answers a read of its client rects, and the scroll offset
@@ -2218,7 +2283,13 @@ pub(super) fn box_whose_committed_rect_answers_read(
     element: NodeRef,
 ) -> Option<(NodeSlotId, CssPixelPoint)> {
     let reason = UpdateLayoutReason::ElementGetClientRects;
-    let (slot, elements) = committed_box_of_element(main_thread, element, reason)?;
+    if !geometry_read_may_leave_layout_pending(main_thread, element, reason) {
+        return None;
+    }
+    let Some((slot, elements)) = committed_box_of_element(main_thread, element) else {
+        update_layout_if_needed_for_node(main_thread, element, reason);
+        return None;
+    };
     let document = element.document();
     let (host, read) = begin_layout_read(document);
     let viewport = viewport_rect(document);

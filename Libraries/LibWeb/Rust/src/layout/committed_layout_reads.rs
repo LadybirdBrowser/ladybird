@@ -104,33 +104,33 @@ impl LayoutNodeArena {
         self.row_has_change_of_its_own(row) && self.row_has_row_marked_for_layout_inside(row)
     }
 
-    /// Whether the committed size of the box `node` still holds while layout work is pending. The read is of its
-    /// inline size and, where `reads_block_size`, of its block size.
+    /// Which committed sizes of the box `node` still hold while layout work is pending: both, its inline size alone, or
+    /// neither.
     ///
     /// `chain` names the elements whose boxes the box is in now, from its own element up. The box and its ancestors in
     /// the committed layout have to be theirs. The viewport has to have the size that the last complete layout used,
     /// and has to keep its scroll offset (see [`Self::viewport_scroll_offset_holds`]).
-    pub(crate) fn committed_box_size_holds(
+    pub(crate) fn committed_box_sizes_that_hold(
         &mut self,
         node: NodeSlotId,
         chain: &[u32],
         viewport_size: (i32, i32),
         viewport_scroll_offset: (i32, i32),
-        reads_block_size: bool,
-    ) -> bool {
-        let sizes = if reads_block_size {
-            SizeHeld::INLINE.with(SizeHeld::BLOCK)
-        } else {
-            SizeHeld::INLINE
-        };
-        self.committed_boxes_are_those_of(node, chain, viewport_size)
-            && self.committed_geometry_holds(node, GeometryNeeded::Sizes(sizes))
-            && self.viewport_scroll_offset_holds(node, viewport_size, viewport_scroll_offset)
+    ) -> SizeHeld {
+        if !self.committed_boxes_are_those_of(node, chain, viewport_size)
+            || !self.viewport_scroll_offset_holds(node, viewport_size, viewport_scroll_offset)
+        {
+            return SizeHeld::NONE;
+        }
+        [SizeHeld::INLINE.with(SizeHeld::BLOCK), SizeHeld::INLINE]
+            .into_iter()
+            .find(|&sizes| self.committed_geometry_holds(node, GeometryNeeded::Sizes(sizes)))
+            .unwrap_or(SizeHeld::NONE)
     }
 
     /// Whether the committed border box of the box `node` still holds, with its place in the viewport, while layout
     /// work is pending. No ancestor but the viewport may transform or scroll the box. See
-    /// [`Self::committed_box_size_holds`].
+    /// [`Self::committed_box_sizes_that_hold`].
     pub(crate) fn committed_box_rect_holds(
         &mut self,
         node: NodeSlotId,

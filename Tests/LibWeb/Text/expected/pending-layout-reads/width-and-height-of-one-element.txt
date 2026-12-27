@@ -1,0 +1,11 @@
+no write: 200, then 200x40, as laid out
+own height: 200, then 200x55, as laid out
+container width: 200, then 150x40, as laid out
+class on the body: 200, then 200x90, as laid out
+moved to another container: 200, then 35x40, as laid out
+removed: 200, then 0x0, as laid out
+display none on the container: 200, then 0x0, as laid out
+style sheet: 200, then 200x65, as laid out
+text elsewhere: 200, then 200x40, as laid out
+other: 70x30
+read of another element: 200, then 200x40, as laid out

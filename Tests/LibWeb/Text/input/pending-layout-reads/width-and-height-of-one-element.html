@@ -1,0 +1,88 @@
+<!doctype html>
+<script src="../include.js"></script>
+<style>
+    #outer {
+        width: 400px;
+    }
+    #target {
+        width: 50%;
+        height: 40px;
+    }
+    #other {
+        width: 70px;
+        height: 30px;
+    }
+    .tall #target {
+        height: 90px;
+    }
+</style>
+<div id="outer"><div id="target"></div></div>
+<div id="other"></div>
+<div id="text">x</div>
+<script>
+    // Reads the width and the height of one element with layout pending, with a write between the two reads. The height
+    // has to be the one a full layout gives.
+    test(() => {
+        const outer = document.getElementById("outer");
+        const target = document.getElementById("target");
+        const other = document.getElementById("other");
+        const text = document.getElementById("text");
+        let round = 0;
+
+        const check = (name, write, undo) => {
+            text.textContent = `text ${round++}`;
+            const width = target.offsetWidth;
+            write();
+            const height = target.offsetHeight;
+            const widthAgain = target.offsetWidth;
+            document.body.style.display = "none";
+            document.body.offsetWidth;
+            document.body.style.display = "";
+            const same = height === target.offsetHeight && widthAgain === target.offsetWidth;
+            println(`${name}: ${width}, then ${widthAgain}x${height}, ${same ? "as laid out" : "STALE"}`);
+            undo?.();
+            document.body.offsetWidth;
+        };
+
+        check("no write", () => {});
+        check(
+            "own height",
+            () => (target.style.height = "55px"),
+            () => (target.style.height = "")
+        );
+        check(
+            "container width",
+            () => (outer.style.width = "300px"),
+            () => (outer.style.width = "")
+        );
+        check(
+            "class on the body",
+            () => (document.body.className = "tall"),
+            () => (document.body.className = "")
+        );
+        check(
+            "moved to another container",
+            () => other.appendChild(target),
+            () => outer.appendChild(target)
+        );
+        check(
+            "removed",
+            () => target.remove(),
+            () => outer.appendChild(target)
+        );
+        check(
+            "display none on the container",
+            () => (outer.style.display = "none"),
+            () => (outer.style.display = "")
+        );
+        const sheet = document.createElement("style");
+        sheet.textContent = "#target { height: 65px !important }";
+        check(
+            "style sheet",
+            () => document.head.appendChild(sheet),
+            () => sheet.remove()
+        );
+        check("text elsewhere", () => (text.textContent = "more text"));
+        check("read of another element", () => println(`other: ${other.offsetWidth}x${other.offsetHeight}`));
+    });
+</script>

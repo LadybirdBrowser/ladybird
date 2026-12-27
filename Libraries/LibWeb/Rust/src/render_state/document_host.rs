@@ -18,6 +18,7 @@ use crate::css::style::rule_writes::{PublishedRules, RuleWrite};
 use crate::css::style::style_job::{SealedStyleInputs, StyleJobAnswer};
 use crate::css::style::tree::StyleNodeID;
 use crate::css::transition::HoverTransitions;
+use crate::dom::document::CommittedSizeRead;
 use crate::layout::row_reads::{MeasuredOverflow, RowIdentities, RowSnapshot, RowStyles};
 use crate::layout::tree_update_marks::{LayoutTreeUpdateMarkWrite, LayoutTreeUpdateMarks};
 use crate::layout::{FlownRound, HostTables, RowsVersion};
@@ -104,6 +105,11 @@ pub struct DocumentHost {
     /// is: nothing was written to it since, queued, in place or by a job. Preparing them again would find nothing
     /// to do.
     paint_preparation_is_current: Cell<bool>,
+    /// How many times the render state or the layout tree update marks may have changed for the host: with each write
+    /// it queued, held, set aside or made to the marks, each job that writes, and each frame it took in.
+    state_writes: Cell<u64>,
+    /// The last box whose committed size answered a read while layout work was pending.
+    committed_size_read: RefCell<Option<CommittedSizeRead>>,
     /// What the next preparation of the paint and hit testing properties owes, and what the ones before left for the
     /// document's frames.
     paint_preparation: crate::painting::paint_passes::PaintPreparationNotes,
@@ -255,6 +261,8 @@ impl DocumentHost {
             flown_style: RefCell::default(),
             applied_writes_beside_flown_style: Cell::new(false),
             paint_preparation_is_current: Cell::new(false),
+            state_writes: Cell::new(0),
+            committed_size_read: RefCell::default(),
             paint_preparation: Default::default(),
             flown_round: RefCell::default(),
             in_job: Cell::new(false),
@@ -354,6 +362,7 @@ impl DocumentHost {
     /// Writes `change` to the document's render state, before anything that reads what it changes: the render owner
     /// applies it ahead of the host's next job. A write never reaches the render state as the host makes it.
     pub(crate) fn queue_change(&self, change: ArenaChange) {
+        self.count_state_write();
         crate::css::style::host_atoms::note_attr_names_read_by_change(self, &change);
         if change.stales_paint_preparation() {
             self.note_render_state_write();
@@ -524,6 +533,19 @@ impl DocumentHost {
     /// from it stale.
     pub(super) fn note_render_state_write(&self) {
         self.paint_preparation_is_current.set(false);
+    }
+
+    fn count_state_write(&self) {
+        self.state_writes.set(self.state_writes.get() + 1);
+    }
+
+    /// A number that stays the same only while neither the render state nor the layout tree update marks change.
+    pub(crate) fn state_writes(&self) -> u64 {
+        self.state_writes.get()
+    }
+
+    pub(crate) fn committed_size_read(&self) -> &RefCell<Option<CommittedSizeRead>> {
+        &self.committed_size_read
     }
 
     /// Writes `write` to the document's style sheets in its style engine, behind the writes queued before it.
@@ -808,6 +830,7 @@ impl DocumentHost {
             owed,
         }: Landing,
     ) {
+        self.count_state_write();
         self.changes.give_back(changes);
         let marks_written_beside_style = match style {
             Some(_) => std::mem::take(&mut self.marks.borrow_mut().written_beside_flight),
@@ -863,6 +886,7 @@ impl DocumentHost {
     /// Makes `write` to the document's layout tree update marks, answering what it answers, or to the marks the host
     /// made beside the frame in flight that has them, for the document's to take once the frame lands.
     pub(crate) fn write_marks(&self, write: LayoutTreeUpdateMarkWrite) -> bool {
+        self.count_state_write();
         let mut marks = self.marks.borrow_mut();
         let marks = &mut *marks;
         if let Some(here) = &mut marks.here {
@@ -1233,6 +1257,7 @@ impl DocumentHost {
             panic!("the host drains a style update that flew and has landed");
         };
         *flown = Some(FlownStyle::Draining);
+        self.count_state_write();
         self.changes.stop_holding_style();
         // NB: The marks the drain makes are the update's own.
         let mut marks = self.marks.borrow_mut();
@@ -1277,6 +1302,7 @@ impl DocumentHost {
     /// Sets the writes the host queued aside, for it to read its render state as a frame that flew left it, until
     /// queue_writes_set_aside().
     pub(crate) fn set_writes_aside(&self) {
+        self.count_state_write();
         self.changes.set_aside();
     }
 
@@ -1285,6 +1311,7 @@ impl DocumentHost {
     pub(crate) fn queue_writes_set_aside(&self) -> bool {
         // The paint and hit testing properties prepared while they were set aside read the render state as it was
         // before them.
+        self.count_state_write();
         let stales_paint_preparation = self.changes.queue_set_aside();
         let marks_set_aside = std::mem::take(&mut self.marks.borrow_mut().set_aside);
         for write in marks_set_aside {
@@ -1316,6 +1343,7 @@ impl DocumentHost {
     }
 
     fn queue_held_style(&self) {
+        self.count_state_write();
         self.changes
             .queue_held_style(|queued| self.engine_memo.follow_queued(queued));
     }
@@ -1411,6 +1439,7 @@ impl DocumentHost {
         );
         if writes {
             self.note_render_state_write();
+            self.count_state_write();
         }
         self.take_frame_in(wait);
         self.publish_element_writes();
