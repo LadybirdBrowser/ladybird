@@ -137,7 +137,9 @@ pub fn sniff_encoding_after_prescan(input: &[u8], document: &DocumentFacts<'_>) 
         .map(|domain| domain.rsplit(|&byte| byte == b'.').next().unwrap_or(domain))
         .filter(|tld| !tld.is_empty());
     let detected_encoding = detect_encoding(input, tld, document.is_file_url);
-    SniffedEncoding::tentative(detected_encoding)
+    // INTEROP: As with an inherited encoding, a late declaration in the body cannot override
+    //          the detected encoding once the prescan has finished.
+    SniffedEncoding::certain(detected_encoding)
 
     // 9. Otherwise, return an implementation-defined or user-specified default character encoding, with the confidence
     //    tentative. In controlled environments or in environments where the encoding of documents can be prescribed

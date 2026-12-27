@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<meta charset="UTF-8">
+<script src="../include.js"></script>
+<script>
+    asyncTest(async done => {
+        for (const [label, script] of [
+            ["No write", ""],
+            ["Text", "document.write('abc')"],
+            ["Inserted meta", "document.write('<meta charset=windows-1253>')"],
+        ]) {
+            for (const offset of [500, 2050]) {
+                const html = "<body>".padEnd(offset, "a")
+                    + "<script>" + script + "<\/script>"
+                    + '<meta charset="windows-1251"><p>é</p>'
+                    + '<script>parent.postMessage(document.characterSet + " " + document.querySelector("p").textContent, "*")<\/script>';
+                const url = URL.createObjectURL(new Blob([html], { type: "text/html" }));
+                const frame = document.createElement("iframe");
+                // An opaque origin prevents the frame from inheriting the parent document's encoding.
+                frame.sandbox = "allow-scripts";
+                const response = new Promise(resolve => {
+                    function listener(event) {
+                        if (event.source !== frame.contentWindow)
+                            return;
+                        removeEventListener("message", listener);
+                        resolve(event.data);
+                    }
+                    addEventListener("message", listener);
+                });
+                frame.src = url;
+                document.body.appendChild(frame);
+                println(label + " at " + offset + ": " + await response);
+                frame.remove();
+                URL.revokeObjectURL(url);
+            }
+        }
+        done();
+    });
+</script>
