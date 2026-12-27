@@ -18,7 +18,7 @@ describe("errors", () => {
         test(`requires at least one argument (${T.name})`, () => {
             expect(() => {
                 new T().every();
-            }).toThrowWithMessage(TypeError, "TypedArray.prototype.every() requires at least one argument");
+            }).toThrowWithMessage(TypeError, "undefined is not a function");
         });
 
         test(`callback must be a function (${T.name})`, () => {

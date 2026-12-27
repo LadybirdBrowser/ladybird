@@ -162,7 +162,9 @@ use crate::runtime::typed_array::{
     Uint32ArrayConstructor, Uint32ArrayPrototype,
 };
 use crate::runtime::typed_array_constructor::TypedArrayConstructor;
-use crate::runtime::typed_array_prototype::TypedArrayPrototype;
+use crate::runtime::typed_array_prototype::{
+    TypedArrayPrototype, typed_array_species_create_abstract_operation, validate_typed_array_abstract_operation,
+};
 use crate::runtime::weak_map_constructor::WeakMapConstructor;
 use crate::runtime::weak_map_prototype::WeakMapPrototype;
 use crate::runtime::weak_ref_constructor::WeakRefConstructor;
@@ -488,6 +490,8 @@ define_intrinsics! {
     some_array_prototype_function: NullableMember<NativeJavaScriptBackedFunction>,
 
     array_species_create_abstract_operation_function: NullableMember<FunctionObject>,
+    typed_array_species_create_abstract_operation_function: NullableMember<FunctionObject>,
+    validate_typed_array_abstract_operation_function: NullableMember<FunctionObject>,
 
     default_collator: NullableMember<Collator>,
 }
@@ -970,26 +974,32 @@ native_javascript_backed_function_accessors!(array_prototype_source, create_arra
     some_array_prototype_function: "some", 1;
 });
 
-impl Intrinsics {
-    /// The function behind `ArraySpeciesCreate()` in builtin files.
-    pub fn array_species_create_abstract_operation_function(&self, vm: &Vm) -> Gc<FunctionObject> {
-        if let Some(function) = self.array_species_create_abstract_operation_function.get() {
-            return function;
+/// The accessors of the native functions behind abstract operations in builtin files, which are made when asked for.
+macro_rules! native_abstract_operation_accessors {
+    ($($accessor:ident: $name:literal, $function:expr, $length:literal;)*) => {
+        impl Intrinsics {
+            $(
+                pub fn $accessor(&self, vm: &Vm) -> Gc<FunctionObject> {
+                    if let Some(function) = self.$accessor.get() {
+                        return function;
+                    }
+                    let name = PropertyKey::from(Utf16FlyString::from_utf8($name));
+                    let function =
+                        RawNativeFunction::create(vm, $function, $length, &name, Some(self.realm), None, None).upcast();
+                    self.$accessor.set(Some(function));
+                    function
+                }
+            )*
         }
-        let function = RawNativeFunction::create(
-            vm,
-            ARRAY_SPECIES_CREATE_FUNCTION,
-            2,
-            &PropertyKey::from(Utf16FlyString::from_utf8("ArraySpeciesCreate")),
-            Some(self.realm),
-            None,
-            None,
-        )
-        .upcast();
-        self.array_species_create_abstract_operation_function
-            .set(Some(function));
-        function
-    }
+    };
+}
+
+native_abstract_operation_accessors! {
+    array_species_create_abstract_operation_function: "ArraySpeciesCreate", ARRAY_SPECIES_CREATE_FUNCTION, 2;
+    typed_array_species_create_abstract_operation_function:
+        "TypedArraySpeciesCreate", raw_native!(typed_array_species_create_abstract_operation), 2;
+    validate_typed_array_abstract_operation_function:
+        "ValidateTypedArray", raw_native!(validate_typed_array_abstract_operation), 1;
 }
 
 /// The function behind `ArraySpeciesCreate()` in builtin files.

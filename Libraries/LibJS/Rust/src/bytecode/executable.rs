@@ -2594,6 +2594,12 @@ fn constant_value(vm: &Vm, constant: &ConstantValue) -> Value {
                 AbstractOperationKind::ArraySpeciesCreate => {
                     return Value::from_object(intrinsics.array_species_create_abstract_operation_function(vm));
                 }
+                AbstractOperationKind::TypedArraySpeciesCreate => {
+                    return Value::from_object(intrinsics.typed_array_species_create_abstract_operation_function(vm));
+                }
+                AbstractOperationKind::ValidateTypedArray => {
+                    return Value::from_object(intrinsics.validate_typed_array_abstract_operation_function(vm));
+                }
                 AbstractOperationKind::AsyncIteratorClose => {
                     intrinsics.async_iterator_close_abstract_operation_function(vm)
                 }

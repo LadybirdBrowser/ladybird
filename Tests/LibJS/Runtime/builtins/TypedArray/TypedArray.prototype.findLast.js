@@ -28,7 +28,7 @@ describe("errors", () => {
         test(`requires at least one argument (${T.name})`, () => {
             expect(() => {
                 new T().findLast();
-            }).toThrowWithMessage(TypeError, "TypedArray.prototype.findLast() requires at least one argument");
+            }).toThrowWithMessage(TypeError, "undefined is not a function");
         });
 
         test(`callback must be a function (${T.name})`, () => {

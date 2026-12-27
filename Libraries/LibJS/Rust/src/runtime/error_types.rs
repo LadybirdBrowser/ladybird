@@ -276,7 +276,6 @@ define_error_types! {
     TypedArrayOutOfRangeByteOffsetOrLength => "Typed array range {}:{} is out of range for buffer with length {}",
     TypedArrayOverflow => "Overflow in {}",
     TypedArrayOverflowOrOutOfBounds => "Overflow or out of bounds in {}",
-    TypedArrayPrototypeOneArg => "TypedArray.prototype.{}() requires at least one argument",
     TypedArrayTypeIsNot => "Typed array {} element type is not {}",
     UnknownIdentifier => "'{}' is not defined",
     URIMalformed => "URI malformed",

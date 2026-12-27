@@ -113,3 +113,15 @@ declare function ArgumentCount(): number;
  * Creates a new array like the given one with the given length, using its species constructor.
  */
 declare function ArraySpeciesCreate(originalArray: object, length: number): object;
+
+/**
+ * Validates the given value like ValidateTypedArray does and returns the length of the typed array, all that the
+ * record is good for.
+ * @throws {TypeError} If {@link value} is not a typed array or is out of bounds
+ */
+declare function ValidateTypedArray(value: any): number;
+
+/**
+ * Creates a new typed array like the given one with the given length, using its species constructor.
+ */
+declare function TypedArraySpeciesCreate(exemplar: object, length: number): object;
