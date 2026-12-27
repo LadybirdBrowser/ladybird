@@ -72,6 +72,7 @@ use crate::runtime::function_environment::{
 };
 use crate::runtime::object::{ObjectMethods, PropertyKind};
 use crate::runtime::proxy_object::ProxyObject;
+use crate::runtime::shape::{ROOM_FOR_MORE_PROPERTIES, shape_flag};
 use crate::runtime::value_storage;
 
 // JIT code compresses and decodes the compressed cell pointers of cells like the runtime does.
@@ -222,6 +223,9 @@ fn runtime_layout() -> RuntimeLayout {
         //     elements.
         named_properties_capacity: -(INDEXED_ELEMENTS_HEADER_SIZE as i32),
         shape_property_count: offset(offset_of!(Shape, property_count)),
+        shape_flags: offset(offset_of!(Shape, flags)),
+        shape_flag_objects_outgrow_storage: shape_flag::OBJECTS_OUTGROW_STORAGE,
+        room_for_more_properties: ROOM_FOR_MORE_PROPERTIES as u8,
         typed_array_cached_data_offset: offset(offset_of!(TypedArrayBase, window.cached_data_offset)),
         typed_array_cached_data_offset_invalid: TYPED_ARRAY_CACHED_DATA_OFFSET_INVALID as u64,
         typed_array_array_length: offset(offset_of!(TypedArrayBase, window.length.length)),

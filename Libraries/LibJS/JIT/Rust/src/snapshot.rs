@@ -3109,6 +3109,12 @@ pub struct RuntimeLayout {
     pub named_properties_capacity: i32,
     /// `Shape::property_count` (u32).
     pub shape_property_count: u32,
+    /// `Shape::flags` (u8).
+    pub shape_flags: u32,
+    /// The flag of shapes whose objects are known to outgrow their named property storage.
+    pub shape_flag_objects_outgrow_storage: u8,
+    /// How many more properties named property storage has room for where it grows to such a shape.
+    pub room_for_more_properties: u8,
     /// `TypedArrayBase::cached_data_offset` (u64): the offset of the
     /// element data in the primitive storage cage, or
     /// `typed_array_cached_data_offset_invalid`.

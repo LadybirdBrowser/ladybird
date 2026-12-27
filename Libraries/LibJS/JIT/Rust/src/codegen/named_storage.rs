@@ -7,11 +7,11 @@
 //! Growing the named property storage of objects in JIT code, for property
 //! additions the storage has no room for, like
 //! `Object::ensure_named_storage_capacity()`: a storage cell of the size
-//! class for half again the old capacity (or the new property count, if that is
-//! more), allocated per the allocation contract (see `ArrayAllocationInfo`),
-//! with the old values copied over and the rest `undefined`. Storage cells
-//! never start a collection, so nothing can collect between the allocation
-//! and the store of the new shape.
+//! class for `Shape::capacity_for_storage_growth()`, allocated per the
+//! allocation contract (see `ArrayAllocationInfo`), with the old values
+//! copied over and the rest `undefined`. Storage cells never start a
+//! collection, so nothing can collect between the allocation and the store of
+//! the new shape.
 //!
 //! Every addition that may need it calls one subroutine out of line, which
 //! keeps every register but the scratch register, in which it returns
@@ -161,13 +161,24 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         self.masm.load32(old_capacity, &Address::new(storage, capacity_offset));
         self.masm.bind(have_capacity);
 
-        // The size class for half again the old capacity, or the new property
-        // count if that is more.
-        self.masm.load64(capacity, &self.save_address(1));
-        self.masm.load32(
-            capacity,
-            &Address::new(capacity, self.runtime.layout.shape_property_count as i32),
+        // The size class for half again the old capacity, or for the new property count if that is more, with room for
+        // more properties if objects of the new shape are known to get more. Runtime code notes that in the shape.
+        let layout = self.runtime.layout;
+        self.masm.load64(storage, &self.save_address(1));
+        self.masm
+            .load32(capacity, &Address::new(storage, layout.shape_property_count as i32));
+        let have_needed_capacity = self.masm.new_label();
+        self.masm
+            .load8(scratch, &Address::new(storage, layout.shape_flags as i32));
+        self.masm.branch_test32(
+            Condition::Zero,
+            scratch,
+            layout.shape_flag_objects_outgrow_storage.into(),
+            have_needed_capacity,
         );
+        self.masm
+            .add32_imm(capacity, capacity, layout.room_for_more_properties.into());
+        self.masm.bind(have_needed_capacity);
         self.masm.shr32_imm(scratch, old_capacity, 1);
         self.masm.add32(scratch, scratch, old_capacity);
         let at_least_needed = self.masm.new_label();
