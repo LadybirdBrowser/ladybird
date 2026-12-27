@@ -658,6 +658,7 @@ pub(crate) fn update_visual_contexts_in_flight(arena: &mut LayoutNodeArena) {
     let Some(viewport) = committed_viewport(arena) else {
         return;
     };
+    note_filtered_boxes_resized(arena);
     let visual_context = &arena.paint_state().visual_context;
     let Some(inputs) = visual_context
         .last_tree_inputs
@@ -976,9 +977,22 @@ pub(crate) enum ResolvedSvgPaintResource {
     },
 }
 
+/// Has the host resolve the SVG paint resources of `arena` again where layout gave a box another size than the one that
+/// the images its filter draws were rendered for.
+pub(crate) fn note_filtered_boxes_resized(arena: &mut LayoutNodeArena) {
+    if !arena.svg_paint_resources().has_enrolled_entries() {
+        return;
+    }
+    let mut resources = std::mem::take(arena.svg_paint_resources_mut());
+    let rows = arena.paintable_rows();
+    resources.note_filtered_boxes_resized(|slot| crate::svg::filter::filtered_box_size(&rows, slot));
+    *arena.svg_paint_resources_mut() = resources;
+}
+
 /// What the host resolves of the enrolled SVG paint resources, if they changed since they were
 /// resolved last. A row that went away, or whose filters name no SVG filter any more, leaves them.
 pub(crate) fn svg_paint_resource_requests(arena: &mut LayoutNodeArena) -> Option<Vec<SvgPaintResourceRequest>> {
+    note_filtered_boxes_resized(arena);
     if !arena.svg_paint_resources_mut().take_needs_sync() {
         return None;
     }

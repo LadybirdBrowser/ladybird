@@ -12,7 +12,8 @@ use super::{DetachedFork, DocumentHost, RenderState};
 use crate::css::css_pixels::{CssPixelRect, CssPixels};
 use crate::layout::ClockRound;
 use crate::painting::paint_passes::{
-    refresh_scroll_state, rendering_preparation_pending, update_accumulated_visual_contexts,
+    note_filtered_boxes_resized, refresh_scroll_state, rendering_preparation_pending,
+    update_accumulated_visual_contexts,
 };
 use crate::painting::record::RecordingInputs;
 use crate::painting::record::publish::{
@@ -95,6 +96,7 @@ impl VectorImageFork {
         let arena = self.state.arena.arena_mut();
         let viewport = arena.layout_root();
         arena.settle_scrollable_overflow();
+        note_filtered_boxes_resized(arena);
         if arena.svg_paint_resources().needs_sync() {
             return Err(ForkNeedsHost::ForEverySize);
         }

@@ -13,7 +13,7 @@ use core::ptr::NonNull;
 
 use libgfx_rust::image_frame::ImageFrameHandle;
 use libgfx_rust::{
-    Color, CompositingAndBlendingOperator, FloatRect, IntRect, InterpolationColorSpace, enclosing_int_rect,
+    Color, CompositingAndBlendingOperator, FloatRect, IntRect, IntSize, InterpolationColorSpace, enclosing_int_rect,
 };
 
 use crate::css::css_enums::color_interpolation;
@@ -27,7 +27,7 @@ use crate::dom::node::Node;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_ref::NodeRef;
 use crate::dom::strings::units_equal_ascii;
-use crate::html::decoded_image::facts_of;
+use crate::html::decoded_image::{DecodedImageKind, facts_of};
 use crate::html::image_provider::natural_size_of_image_data;
 use crate::html::microsyntaxes::code_units;
 use crate::html::presentational_hints::attribute_in_no_namespace;
@@ -595,6 +595,21 @@ pub(crate) fn filter_fits_primitive_budget(filter: Node<'_>, primitives_used: &m
     true
 }
 
+/// The size that a filter of the box in `slot` renders the images it draws for.
+pub(crate) fn filtered_box_size(rows: &impl GeometryRead, slot: NodeSlotId) -> IntSize {
+    let rect = page_rect_or_default(rows, slot).on_page();
+    let rect = enclosing_int_rect(FloatRect {
+        x: rect.x.to_float(),
+        y: rect.y.to_float(),
+        width: rect.width.to_float(),
+        height: rect.height.to_float(),
+    });
+    IntSize {
+        width: rect.width,
+        height: rect.height,
+    }
+}
+
 /// Resolves the SVG filter that the `url()` value `url` of the filter list of the row in `slot` names, of the layout of
 /// `document`, into `published`.
 pub(crate) fn resolve_filter_reference(
@@ -632,14 +647,15 @@ pub(crate) fn resolve_filter_reference(
     if primitive_has_no_style {
         return SvgPaintResourceResolution::NotYet;
     }
-    let rect = page_rect_or_default(rows, slot).on_page();
-    let dest_size = enclosing_int_rect(FloatRect {
-        x: rect.x.to_float(),
-        y: rect.y.to_float(),
-        width: rect.width.to_float(),
-        height: rect.height.to_float(),
-    });
-    push_filter_primitives(filter, published, dest_size.width, dest_size.height);
+    let size = filtered_box_size(rows, slot);
+    push_filter_primitives(filter, published, size.width, size.height);
+    published.vector_images_rendered_for = filter
+        .children()
+        .filter(|child| child.class_id() == NodeClassId::SVGFEImageElement)
+        .filter_map(|child| svg_fe_image_element::image_data(NodeRef::from(child)))
+        // SAFETY: The element keeps its image data alive.
+        .any(|image_data| unsafe { facts_of(image_data) }.kind == DecodedImageKind::Vector)
+        .then_some(size);
     SvgPaintResourceResolution::Resolved
 }
 
