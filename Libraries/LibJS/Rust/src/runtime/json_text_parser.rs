@@ -970,18 +970,31 @@ impl<'a, 'vm, C: CodeUnit> Parser<'a, 'vm, C> {
         {
             return object;
         }
+        let remaining = &keys[prefix..];
+        let (shape, offsets) = if remaining.is_empty() {
+            (self.realm.new_object_shape(), Vec::new())
+        } else {
+            Shape::create_for_default_properties(self.vm, self.realm, remaining)
+        };
         let object = if prefix != 0 {
-            let object = Object::create_with_premade_shape_for_indexed_elements(self.vm, self.realm.new_object_shape());
+            let object = Object::create_with_premade_shape_for_indexed_elements(self.vm, shape);
             object.set_packed_indexed_property_elements(&values[..prefix]);
             object
         } else {
-            Object::create(self.vm, self.realm, Some(self.realm.object_prototype()))
+            Object::create_with_premade_shape(self.vm, shape)
         };
-        for (key, &value) in keys[prefix..].iter().zip(&values[prefix..]) {
+
+        // OPTIMIZATION: Only the suffix starting at the first duplicate or array
+        //               index needs individual writes. Later values replace earlier ones.
+        let (named, remainder) = values[prefix..].split_at(remaining.len() - offsets.len());
+        if !named.is_empty() {
+            object.initialize_direct_values(named);
+        }
+        for ((key, &value), offset) in remaining[named.len()..].iter().zip(remainder).zip(offsets) {
             if key.is_number() {
-                object.indexed_put(key.as_number(), value, DEFAULT_ATTRIBUTES);
+                object.indexed_put(offset, value, DEFAULT_ATTRIBUTES);
             } else {
-                object.define_direct_property(self.vm, key, value, DEFAULT_ATTRIBUTES);
+                object.initialize_direct(offset, value);
             }
         }
         object
