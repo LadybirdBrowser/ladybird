@@ -167,8 +167,8 @@ impl ClientConnection {
                     let pump = pump.clone();
                     let control_loop = control_loop.clone();
                     move || {
-                        #[cfg(target_vendor = "apple")]
-                        libipc_rust::mach::set_current_thread_qos_to_user_interactive();
+                        // NB: The thread still works at a lower class.
+                        let _ = ak::thread_qos::set_current_thread_qos(ak::thread_qos::ThreadQoS::UserInteractive, 0);
                         pump_thread_main(&pump, &control_loop);
                     }
                 })
