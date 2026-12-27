@@ -5029,6 +5029,60 @@ fn strict_equality_of_strings_by_length_and_storage() {
 }
 
 #[test]
+fn strict_equality_to_a_constant_short_string() {
+    let short = |bytes: &[u8]| fake_string_of_length(bytes.len() as u32, short_string_word(bytes));
+    let long = |length: u32| fake_string_of_length(length, fake_string_data(&vec![1; length as usize], false));
+    let boolean = |boolean| if boolean { value::TRUE } else { value::FALSE };
+    let constant = short(b"abc");
+    let compile = |comparison| {
+        let instruction = compare_instruction(comparison, r(5), argument(0), OperationInput::Operand(c(0)));
+        let program = assemble(|_| {
+            vec![
+                Instruction::Enter,
+                instruction.clone(),
+                Instruction::Return { value: r(5) },
+            ]
+        });
+        let (snapshot, compiled) = compile_program(&program, |snapshot| {
+            snapshot.executables[0].feedback.arith = snapshot.add(&[GENERAL_FEEDBACK]);
+            let mut constants = snapshot[snapshot.executables[0].constants].to_vec();
+            let mut words = vec![0; constants.len()];
+            constants[0] = constant;
+            words[0] = short_string_word(b"abc");
+            snapshot.executables[0].constants = snapshot.add(&constants);
+            snapshot.executables[0].short_string_constants = snapshot.add(&words);
+        });
+        move |argument: u64| instruction_result(run_compiled_program(&snapshot, &compiled, &[argument], |_| {}))
+    };
+    let (equals, not_equals) = (
+        compile(Comparison::StrictlyEquals),
+        compile(Comparison::StrictlyInequals),
+    );
+    let deferred = |length: u32| with_length(fake_string_with_storage(short_string_word(b"abc"), true), length);
+    for (argument, equal) in [
+        (constant, true),
+        (short(b"abc"), true),
+        (short(b"abd"), false),
+        (short(b"ab"), false),
+        (short(b"abcd"), false),
+        (long(20), false),
+        // Strings of other lengths are different before they are resolved.
+        (deferred(20), false),
+        (value::int32(3), false),
+        (value::UNDEFINED, false),
+        (double(1.5), false),
+    ] {
+        assert_eq!(equals(argument), (boolean(equal), 0));
+        assert_eq!(not_equals(argument), (boolean(!equal), 0));
+    }
+    // Strings of the same length that are not short, or not resolved, need the slow path.
+    for argument in [long(3), deferred(3)] {
+        assert_eq!(equals(argument).1, 1);
+        assert_eq!(not_equals(argument).1, 1);
+    }
+}
+
+#[test]
 fn short_string_concatenations_through_the_fly_string_cache() {
     const MULTIPLIER: u64 = 0x9e37_79b1_85eb_ca87;
     let index = |word: u64| (word.wrapping_mul(MULTIPLIER) >> 54) as usize;

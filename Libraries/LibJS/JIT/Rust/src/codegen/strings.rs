@@ -146,6 +146,52 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         self.deferred_equality_calls.push((node, slow, comparison_use));
     }
 
+    /// `StringEqualsValue` where string 0 is the short string with the storage word `short_string`: compares the length
+    /// and the storage word of value 1 to constants.
+    pub(in crate::codegen) fn emit_short_string_equals_value(&mut self, node: NodeId, equal: bool, short_string: u64) {
+        let (lhs, rhs, output) = (self.input(node, 0), self.input(node, 1), self.output(node));
+        let string = self.temp(node, 0);
+        let (comparison_use, if_true, if_false) = self.comparison_use();
+        let (same, different) = if equal {
+            (if_true, if_false)
+        } else {
+            (if_false, if_true)
+        };
+        let slow = self.masm.new_label();
+        let layout = self.runtime.layout;
+        self.masm.branch64(Condition::Equal, lhs, rhs, same);
+        self.branch_on_tag(Condition::NotEqual, rhs, value::STRING_TAG, string, different);
+        self.emit_unbox_cell(string, rhs);
+        // NB: The code units of short strings are bytes. Deferred strings have their length too.
+        let length = (short_string & 0xFF) >> layout.utf16_short_string_byte_count_shift;
+        self.masm.branch32_memory_imm(
+            Condition::NotEqual,
+            &Address::new(string, layout.primitive_string_length as i32),
+            length as i32,
+            different,
+        );
+        self.branch_if_string_is_deferred(string, slow);
+        self.masm
+            .load64(string, &Address::new(string, layout.primitive_string_storage as i32));
+        self.masm
+            .branch64_imm(Condition::Equal, string, short_string.cast_signed(), same);
+        // Short strings with other words are different. The runtime compares the others.
+        self.masm
+            .branch_test32(Condition::Zero, string, u32::from(layout.utf16_short_string_flag), slow);
+        match comparison_use {
+            ComparisonUse::Value { done } => {
+                self.masm.bind(different);
+                self.masm.move_imm64(output, u64::from(!equal));
+                self.masm.jump(done);
+                self.masm.bind(same);
+                self.masm.move_imm64(output, u64::from(equal));
+                self.masm.bind(done);
+            }
+            ComparisonUse::Branch { if_true, if_false } => self.jump_to(if equal { if_false } else { if_true }),
+        }
+        self.deferred_equality_calls.push((node, slow, comparison_use));
+    }
+
     /// What the comparison being emitted does with its result, and the
     /// labels it goes to where it is true and where it is false.
     fn comparison_use(&mut self) -> (ComparisonUse, Label, Label) {
