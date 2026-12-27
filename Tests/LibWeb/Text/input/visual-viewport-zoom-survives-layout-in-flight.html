@@ -1,0 +1,42 @@
+<!doctype html>
+<style>
+    body {
+        margin: 0;
+        height: 2000px;
+    }
+    .row {
+        display: flex;
+    }
+    #left,
+    #right {
+        width: 400px;
+        height: 300px;
+    }
+</style>
+<div class="row">
+    <div id="left"></div>
+    <div id="right"></div>
+</div>
+<script src="include.js"></script>
+<script>
+    asyncTest(async done => {
+        await animationFrame();
+        await animationFrame();
+        const resized = new Promise(resolve => visualViewport.addEventListener("resize", resolve, { once: true }));
+        internals.pinch(0, 0, 1.0);
+        await resized;
+        await animationFrame();
+        const before = internals.hitTest(500, 150).node.id;
+
+        // The layout of the next rendering update flies, and this makes it update the visual contexts of every box.
+        document.body.style.overflow = "hidden";
+        await animationFrame();
+        await animationFrame();
+        const after = internals.hitTest(500, 150).node.id;
+
+        println(`Scale: ${visualViewport.scale}`);
+        println(`Before: ${before}`);
+        println(`After: ${after}`);
+        done();
+    });
+</script>

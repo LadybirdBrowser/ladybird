@@ -34,6 +34,8 @@ pub struct VisualContextState {
     pub(crate) backgrounds_clipped_by_other_boxes: crate::cow_map::CowSet<NodeSlotId>,
     // Subtrees queried by effects whose positioned descendants can escape their clip.
     pub(crate) positioned_descendants: crate::cow_map::CowMap<NodeSlotId, super::box_build::PositionedDescendants>,
+    // The updates that ran in flight, which the host's next update takes over.
+    pub(crate) update_in_flight: Option<crate::painting::paint_passes::UpdateInFlight>,
     // What the updates did since a test began tracing them.
     pub(crate) trace: Option<super::trace::VisualContextTrace>,
 }
@@ -41,6 +43,11 @@ pub struct VisualContextState {
 impl VisualContextState {
     pub fn structural_epoch(&self) -> u64 {
         self.tree.as_ref().map_or(0, |tree| tree.structural_epoch)
+    }
+
+    /// Whether the last update was made with `inputs`, and no box is marked to be updated since.
+    pub(crate) fn is_up_to_date_with(&self, inputs: crate::painting::host::FfiVisualContextTreeInputs) -> bool {
+        self.last_tree_inputs == Some(inputs) && self.dirty_boxes.is_empty()
     }
 
     pub fn clear_scroll_state(&mut self) {

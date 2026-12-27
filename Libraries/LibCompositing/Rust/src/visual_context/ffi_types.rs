@@ -10,7 +10,7 @@
 use libgfx_rust::{FloatMatrix4x4, FloatPoint, translation_matrix};
 use libipc_rust::wire::{Decode, Encode};
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 #[repr(C)]
 pub struct FfiVisualContextTreeInputs {
     pub device_pixels_per_css_pixel: f64,
