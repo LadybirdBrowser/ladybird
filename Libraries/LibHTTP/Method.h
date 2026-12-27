@@ -6,7 +6,6 @@
 
 #pragma once
 
-#include <AK/ByteString.h>
 #include <AK/StringView.h>
 #include <AK/Utf16View.h>
 
@@ -15,6 +14,5 @@ namespace HTTP {
 [[nodiscard]] bool is_method(StringView);
 [[nodiscard]] bool is_cors_safelisted_method(StringView);
 [[nodiscard]] bool is_forbidden_method(StringView);
-[[nodiscard]] ByteString normalize_method(StringView);
 
 }

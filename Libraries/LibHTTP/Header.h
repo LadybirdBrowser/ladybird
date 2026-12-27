@@ -29,11 +29,9 @@ struct Header {
 [[nodiscard]] bool is_header_value(StringView);
 [[nodiscard]] StringView normalize_header_value(StringView);
 
-[[nodiscard]] bool is_forbidden_request_header(StringView name, StringView value);
 [[nodiscard]] bool is_forbidden_response_header_name(StringView);
 
 [[nodiscard]] Vector<String> get_decode_and_split_header_value(StringView value);
-[[nodiscard]] Vector<ByteString> convert_header_names_to_a_sorted_lowercase_set(ReadonlySpan<ByteString> header_names);
 
 struct RangeHeaderValue {
     Optional<u64> start;

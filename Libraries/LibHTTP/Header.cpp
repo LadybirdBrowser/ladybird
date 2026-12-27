@@ -68,12 +68,6 @@ StringView normalize_header_value(StringView potential_value)
     return potential_value.substring_view(normalized.offset, normalized.length);
 }
 
-// https://fetch.spec.whatwg.org/#forbidden-header-name
-bool is_forbidden_request_header(StringView name, StringView value)
-{
-    return FFI::http_is_forbidden_request_header(name.bytes(), value.bytes());
-}
-
 // https://fetch.spec.whatwg.org/#forbidden-response-header-name
 bool is_forbidden_response_header_name(StringView header_name)
 {
@@ -86,19 +80,6 @@ Vector<String> get_decode_and_split_header_value(StringView value)
     Vector<String> values;
     FFI::http_get_decode_and_split_header_value(value.bytes(), &values, append_string_from_ffi);
     return values;
-}
-
-// https://fetch.spec.whatwg.org/#convert-header-names-to-a-sorted-lowercase-set
-Vector<ByteString> convert_header_names_to_a_sorted_lowercase_set(ReadonlySpan<ByteString> header_names)
-{
-    Vector<ReadonlyBytes, 32> lent_header_names;
-    lent_header_names.ensure_capacity(header_names.size());
-    for (auto const& name : header_names)
-        lent_header_names.unchecked_append(name.bytes());
-
-    Vector<ByteString> header_names_set;
-    FFI::http_convert_header_names_to_a_sorted_lowercase_set(lent_header_names.span(), &header_names_set, append_byte_string_from_ffi);
-    return header_names_set;
 }
 
 // https://fetch.spec.whatwg.org/#build-a-content-range
