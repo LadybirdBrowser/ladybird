@@ -2066,15 +2066,9 @@ struct Vm<'a, I: Input> {
 }
 
 impl<'a, I: Input> Vm<'a, I> {
+    /// Makes a VM that `reset()` has to prepare before each run, as the scratch still holds what the last match left.
     fn new(program: &'a Program, input: I, start_pos: usize, scratch: &'a mut VmScratch) -> Self {
-        let reg_count = program.register_count as usize;
-        // Ensure registers are the right size.
-        scratch.registers.resize(reg_count, -1);
-        scratch.registers.fill(-1);
-        scratch.backtrack_stack.clear();
-        scratch.register_trail.clear();
-        scratch.modifier_stack.clear();
-        scratch.modifier_trail.clear();
+        scratch.registers.resize(program.register_count as usize, -1);
         Self {
             program,
             input,
@@ -2140,6 +2134,8 @@ impl<'a, I: Input> Vm<'a, I> {
     }
 
     fn run_at_single_position(&mut self, hints: &PatternHints) -> VmResult {
+        let start = self.pos;
+        self.reset(start);
         if hints.required_literal.is_none() {
             return self.run();
         }
@@ -2148,7 +2144,6 @@ impl<'a, I: Input> Vm<'a, I> {
         // Keep the literal check for patterns that would otherwise spend their match budget backtracking.
         // NB: A literal costs a step for each of its code units, so the pass gets a step for each code unit of the
         //     literals after their first too.
-        let start = self.pos;
         let single_pass_steps = self.program.instructions.len() as u64 + self.program.literals.len() as u64;
         self.step_limit = self.step_limit.min(single_pass_steps + 1);
         self.next_checkpoint = self.next_interrupt_poll.min(self.step_limit);
