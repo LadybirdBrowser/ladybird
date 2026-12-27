@@ -1,0 +1,14 @@
+When a renderer asks for a blob URL’s entry, Ladybird’s browser process
+gives it only if that process hosts an environment of the entry’s
+origin, or the top-level document created at that URL. Blink’s browser
+process checks too: BlobURLStoreImpl::ResolveAsURLLoaderFactory() and
+ResolveAsBlobURLToken() compare the entry’s storage key with the one the
+store was bound with, and let a top-level blob document fetch itself.
+But they refuse only a different partition of the same origin there.
+Gecko’s parent process has the triggering principal, which the content
+process names, checked against the blob’s principal, and compares the
+partition keys (BlobURLProtocolHandler::GetDataEntry()). WebKit’s
+network process compares the top-level origin a request comes with to
+the one that registered the URL (BlobRegistryImpl::blobDataFromURL()).
+Ladybird compares origins alone, as its storage keys don’t have a
+top-level site yet. All of this comes from reading the engines’ source.
