@@ -145,6 +145,7 @@ public:
     }
     bool has_pending_close_request() const;
     void request_window_close_preflight(Function<void(bool)> on_complete);
+    bool is_window_close_preflight_current() const;
     void cancel_window_close_preflight();
     Function<void()> prepare_for_window_close();
 

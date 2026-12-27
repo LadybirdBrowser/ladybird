@@ -1559,7 +1559,7 @@ public:
         if (!check.has_value() || (*check)->m_view.ptr() != &view || (*check)->m_approved_documents.is_empty())
             return false;
         auto& traversable = view.traversable();
-        if (traversable.has_open_dialog() || document_ids(traversable) != (*check)->m_approved_documents)
+        if (traversable.has_open_dialog() || traversable.active_document_ids() != (*check)->m_approved_documents)
             return false;
 
         // The UI is about to remove this tab. Commit the close on the Hub's event loop
@@ -1596,16 +1596,6 @@ private:
         return *checks;
     }
 
-    static Vector<Web::HTML::CrossProcessId> document_ids(CanonicalNavigable const& root)
-    {
-        Vector<Web::HTML::CrossProcessId> ids;
-        root.for_each_in_inclusive_subtree([&](CanonicalNavigable const& navigable) {
-            ids.append(navigable.active_document().id());
-            return IterationDecision::Continue;
-        });
-        return ids;
-    }
-
     void start()
     {
         auto& traversable = m_view->traversable();
@@ -1628,7 +1618,7 @@ private:
             }
         }
 
-        traversable.request_close_preflight([self = NonnullRefPtr { *this }, documents = document_ids(traversable)](bool approved) mutable {
+        traversable.request_close_preflight([self = NonnullRefPtr { *this }, documents = traversable.active_document_ids()](bool approved) mutable {
             if (!self->m_view) {
                 self->answer(true);
                 return;
@@ -1645,7 +1635,7 @@ private:
             // A dialog can open after we asked and keep the page from answering
             // until the check times out. A handler can also change the frames.
             // Don't close the dialog or a new frame we haven't asked.
-            if (current.has_open_dialog() || document_ids(current) != documents) {
+            if (current.has_open_dialog() || current.active_document_ids() != documents) {
                 self->answer(false);
                 return;
             }

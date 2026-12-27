@@ -1159,6 +1159,8 @@ void BrowserWindow::initialize_tab(Tab* tab, Optional<SessionStore::ReopenedTab>
 {
     // NB: A tab that had no view, such as a discarded one, has one once it loads.
     QObject::connect(tab, &Tab::loaded, this, [this] {
+        // A queued background tab can load during a download prompt. Its page hasn't agreed to close.
+        cancel_window_close_preflight();
         report_window_to_hub();
     });
 
@@ -1554,8 +1556,7 @@ bool BrowserWindow::close_tab(int index, SessionStore::KeepForReopening keep_for
 
     if (m_tabs_container->count() == 0) {
         // We already asked about downloads before removing the last tab.
-        m_window_close_approved = true;
-        close();
+        close_after_checks();
     }
 
     return true;
@@ -3026,9 +3027,10 @@ void BrowserWindow::closeEvent(QCloseEvent* event)
         event->ignore();
         return;
     }
-    if (!m_window_close_approved) {
+    if (!is_closing_after_checks()) {
         event->ignore();
-        if (!m_window_close_coordinator.is_running())
+        // The pages can agree synchronously, before the next turn asks about downloads.
+        if (!m_window_close_approved && !m_window_close_coordinator.is_running())
             begin_window_close_preflight();
         return;
     }
@@ -3120,23 +3122,34 @@ bool BrowserWindow::close_after_preflight()
     // The prompt runs an event loop in which a navigation can withdraw the approval.
     if (!m_window_close_approved)
         return false;
-    if (!stop_downloads) {
+    if (!stop_downloads || !is_window_close_approved()) {
         cancel_window_close_preflight();
         return false;
     }
     stop_downloads();
-    return close();
+    return close_after_checks();
+}
+
+bool BrowserWindow::is_window_close_approved() const
+{
+    if (!m_window_close_approved)
+        return false;
+    for (auto const& tab : m_window_close_approved_tabs) {
+        if (tab && !tab->is_window_close_preflight_current())
+            return false;
+    }
+    return true;
 }
 
 void BrowserWindow::request_close_preflight(Function<void(bool approved)> on_complete)
 {
-    if (m_window_close_approved) {
+    if (is_window_close_approved()) {
         on_complete(true);
         return;
     }
 
     // A close the user already started on this window gives way to the caller's check, which asks every page again.
-    if (m_window_close_coordinator.is_running())
+    if (m_window_close_coordinator.is_running() || m_window_close_approved)
         cancel_window_close_preflight();
 
     begin_window_close_preflight(AK::move(on_complete));

@@ -16,6 +16,7 @@
 #include <LibWebCommon/CSS/PreferredContrast.h>
 #include <LibWebCommon/CSS/PreferredMotion.h>
 #include <LibWebCommon/HTML/ActivateTab.h>
+#include <LibWebCommon/HTML/CrossProcessId.h>
 #include <LibWebCommon/Loader/NavigatorCompatibilityMode.h>
 #include <LibWebCommon/MediaSession/MediaSessionState.h>
 #include <LibWebCommon/HTML/VisibilityState.h>
@@ -158,6 +159,7 @@ endpoint HubServer
     terminate_process(u64 child_id) => (bool terminated)
 
     view_needs_beforeunload_check(u64 view_id) => (bool needs_check)
+    view_close_preflight_state(u64 view_id) => (bool needs_check, Vector<Web::HTML::CrossProcessId> document_ids)
     view_confirm_extension_close(u64 view_id) => (bool confirmed)
     view_session_history_traversal_items(u64 view_id, i32 direction) => (Vector<WebView::ViewImplementation::SessionHistoryTraversalItem> items)
     view_session_history_snapshot(u64 view_id) => (Optional<WebView::SessionHistorySnapshot> snapshot)

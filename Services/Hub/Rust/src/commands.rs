@@ -371,6 +371,14 @@ impl Handler for Rc<Service> {
         Ok(messages::ViewNeedsBeforeunloadCheckResponse { needs_check })
     }
 
+    fn view_close_preflight_state(
+        &mut self,
+        message: messages::ViewClosePreflightState,
+    ) -> Result<messages::ViewClosePreflightStateResponse, Misbehavior> {
+        let view = self.browser.with_traversable(message.view_id);
+        Ok(message.apply(view))
+    }
+
     fn view_confirm_extension_close(
         &mut self,
         message: messages::ViewConfirmExtensionClose,

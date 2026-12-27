@@ -251,7 +251,7 @@ public:
     // The tab showing this view, if it's one of this window's.
     Tab* tab_for_view(RemoteView const&) const;
     Tab& create_new_tab(Web::HTML::ActivateTab, Optional<u64> hub_view_id);
-    virtual bool is_window_close_approved() const override { return m_window_close_approved; }
+    virtual bool is_window_close_approved() const override;
     bool is_deciding_on_downloads() const { return m_is_deciding_on_downloads; }
     void report_activation_to_session_store();
     virtual void cancel_window_close_preflight() override;

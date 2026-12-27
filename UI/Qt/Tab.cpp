@@ -1503,6 +1503,11 @@ void Tab::request_window_close_preflight(Function<void(bool)> on_complete)
     });
 }
 
+bool Tab::is_window_close_preflight_current() const
+{
+    return !is_loaded() || m_page_dialogs->is_close_preflight_current();
+}
+
 void Tab::cancel_window_close_preflight()
 {
     // Dismissing a prompt on behalf of the window must not resume a tab close.

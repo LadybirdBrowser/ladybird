@@ -19,6 +19,7 @@
 #include <LibRequests/RequestClient.h>
 #include <LibWebCommon/Loader/UserAgent.h>
 #include <LibWebView/BrowsingSession.h>
+#include <LibWebView/CanonicalTraversable.h>
 #include <LibWebView/CrashReportStore.h>
 #include <LibWebView/DefaultBrowser.h>
 #include <LibWebView/ExtensionActions.h>
@@ -377,6 +378,13 @@ bool hub_terminate_process(u64 child_id)
 bool hub_view_needs_beforeunload_check(View const* view)
 {
     return view->needs_beforeunload_check();
+}
+
+void hub_view_close_preflight_state(View* view, void* reply)
+{
+    if (!view)
+        return respond(reply, false, Vector<Web::HTML::CrossProcessId> {});
+    return respond(reply, view->needs_beforeunload_check(), view->traversable().active_document_ids());
 }
 
 bool hub_view_confirm_extension_close(View* view)

@@ -690,7 +690,11 @@ void PageDialogs::request_close_preflight(Function<void(bool)> on_complete)
     if (m_javascript_dialog->type() != JavaScriptDialog::Type::BeforeUnload)
         m_javascript_dialog->dismiss();
 
-    if (!m_view.needs_beforeunload_check()) {
+    // Even a page without a beforeunload handler can gain a new iframe while the
+    // user is deciding whether to stop downloads or leave another page.
+    auto state = m_view.close_preflight_state();
+    m_documents_to_close = state.take_document_ids();
+    if (!state.needs_check()) {
         on_complete(true);
         return;
     }
@@ -700,6 +704,11 @@ void PageDialogs::request_close_preflight(Function<void(bool)> on_complete)
     });
 }
 
+bool PageDialogs::is_close_preflight_current() const
+{
+    return m_documents_to_close == m_view.close_preflight_state().document_ids();
+}
+
 bool PageDialogs::is_asking_user_to_leave() const
 {
     return m_javascript_dialog->type() == JavaScriptDialog::Type::BeforeUnload;
@@ -707,6 +716,7 @@ bool PageDialogs::is_asking_user_to_leave() const
 
 void PageDialogs::cancel_close_preflight()
 {
+    m_documents_to_close.clear();
     if (m_javascript_dialog->type() == JavaScriptDialog::Type::BeforeUnload)
         m_javascript_dialog->dismiss();
     m_already_requested_close = false;

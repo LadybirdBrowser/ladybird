@@ -110,6 +110,7 @@ public:
     void open_dialog(WebContentPage&, Web::PendingDialog, Utf16String const&, DialogReply, Optional<Web::HTML::CrossProcessId> check_id = {});
     void close_dialog(Web::PendingDialog, bool accepted = false, Optional<Utf16String> const& response = {}, Optional<Web::HTML::CrossProcessId> check_id = {});
     void definitely_close_top_level_traversable(bool prompt_to_unload);
+    Vector<Web::HTML::CrossProcessId> active_document_ids() const;
     void request_close_preflight(Function<void(bool)>);
     void run_webdriver_commands_waiting_for_a_document();
     // The history populations of the navigable whose navigation params the UI process fetches see each change of its
