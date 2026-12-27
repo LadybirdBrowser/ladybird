@@ -1,0 +1,4 @@
+plain text before the declaration: true
+After the declaration: windows-1252, Ã©Ã©
+unresolved text before the declaration: true
+After the declaration: windows-1252, Ã©Ã©

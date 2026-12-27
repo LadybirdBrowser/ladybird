@@ -1,0 +1,6 @@
+head: replacement, �
+inside: replacement, �
+outside: UTF-8, intact
+whole: UTF-8, intact
+Text visible before the declaration: true
+streamed: UTF-8, intact

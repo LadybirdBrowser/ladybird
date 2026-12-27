@@ -33,6 +33,10 @@ impl EncodingDeclarationPrescan {
         }
     }
 
+    pub fn can_start_parsing(&self) -> bool {
+        self.scanner.can_start_parsing()
+    }
+
     /// Scans the document bytes that arrived since the last call.
     pub fn scan(&mut self, input: &[u8], input_complete: bool) -> EncodingDeclarationScanResult {
         let mut encoding = None;
@@ -53,8 +57,16 @@ impl EncodingDeclarationPrescan {
         match result {
             MetaCharsetScanResult::NeedMoreInput => EncodingDeclarationScanResult::NeedMoreInput,
             MetaCharsetScanResult::NotFound => EncodingDeclarationScanResult::NotFound,
-            MetaCharsetScanResult::Found => {
+            MetaCharsetScanResult::Found | MetaCharsetScanResult::FoundAfterBodyTextLimit => {
                 let mut encoding = encoding.expect("a found declaration names an encoding");
+                // https://encoding.spec.whatwg.org/#replacement-decoder
+                // INTEROP: The replacement decoder cannot reproduce even an ASCII prefix. Like Firefox,
+                //          ignore this declaration once body text could have reached the DOM. Apply the
+                //          same limit even if the whole response arrives in one chunk.
+                if encoding == "replacement" && result == MetaCharsetScanResult::FoundAfterBodyTextLimit {
+                    return EncodingDeclarationScanResult::NotFound;
+                }
+
                 // https://html.spec.whatwg.org/multipage/parsing.html#prescan-a-byte-stream-to-determine-its-encoding
                 // If charset is UTF-16BE/LE, then set charset to UTF-8.
                 // If charset is x-user-defined, then set charset to windows-1252.
