@@ -1,0 +1,103 @@
+<!doctype html>
+<script src="../include.js"></script>
+<body>
+    <script>
+        // Each case toggles the class "on" of an element, which moves one selector that it matches, and reads the
+        // element's style before, with and after it.
+        const cases = [
+            {
+                name: "loses to one rule",
+                rules: ".on { width: 1px; height: 1px } #x { width: 2px; height: 2px }",
+            },
+            {
+                name: "loses to several rules",
+                rules: ".on { width: 1px; height: 1px } #x { width: 2px } div#x { height: 3px }",
+            },
+            {
+                name: "loses one longhand only",
+                rules: ".on { width: 1px; height: 1px } #x { width: 2px }",
+            },
+            {
+                name: "loses to a rule that beats another",
+                rules: "#x { width: 2px } .on { width: 1px } .y { width: 3px; height: 3px }",
+            },
+            {
+                name: "a lower selector of the rule stays, others win",
+                rules: "div, .on { width: 1px } #x { width: 2px }",
+            },
+            {
+                name: "a lower selector of the rule stays, the rule wins",
+                rules: "div, .on { width: 1px; height: 1px } .y { width: 2px }",
+                also: "div.on { height: 4px }",
+            },
+            {
+                name: "a lower selector of the rule stays, the rule starts to win",
+                rules: "div, .on.on { width: 1px } .y { width: 2px }",
+            },
+            {
+                name: "a higher selector of the rule stays",
+                rules: ".on, #x { width: 1px } .y { width: 2px }",
+            },
+            {
+                name: "a higher selector of the rule stays below another rule",
+                rules: ".on, .y { width: 1px } #x { width: 2px }",
+            },
+            {
+                name: "the rule above is of a lower layer",
+                rules: "@layer a { #x { width: 2px } } .on { width: 1px }",
+            },
+            {
+                name: "the rule above reverts its layer",
+                rules: "@layer a { div { width: 5px } } .on { width: 1px } #x { width: revert-layer }",
+            },
+            {
+                name: "the rule above reverts to the next one",
+                rules: "div { width: 9px } .on { width: 1px } #x { width: revert-rule }",
+            },
+            {
+                name: "the rule above reverts to the next one once substituted",
+                rules: "div { width: 9px } .on { width: 1px } #x { width: var(--none, revert-rule) }",
+            },
+            {
+                name: "the rule above reverts to the next one by a logical property",
+                rules: "div { width: 9px } .on { width: 1px } #x { width: 2px; inline-size: revert-rule }",
+            },
+            {
+                name: "a higher selector of the rule stays, the rule reverts to the next one",
+                rules: ".on, #x { width: revert-rule } .y { width: 2px }",
+            },
+            {
+                name: "the declaration above is important",
+                rules: ".on { width: 1px } .y { width: 2px !important }",
+            },
+            {
+                name: "the declaration is important",
+                rules: ".on { width: 1px !important } #x { width: 2px }",
+            },
+        ];
+
+        test(() => {
+            const style = document.createElement("style");
+            document.head.append(style);
+            for (const { name, rules, also = "" } of cases) {
+                style.textContent = rules + also;
+                const element = document.createElement("div");
+                element.id = "x";
+                element.className = "y";
+                document.body.append(element);
+                const read = () => {
+                    const { width, height } = getComputedStyle(element);
+                    return `${width} ${height}`;
+                };
+                const values = [read()];
+                element.classList.add("on");
+                values.push(read());
+                element.classList.remove("on");
+                values.push(read());
+                println(`${name}: ${values.join(", ")}`);
+                element.remove();
+            }
+            style.remove();
+        });
+    </script>
+</body>

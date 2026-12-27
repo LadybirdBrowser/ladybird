@@ -16,7 +16,10 @@ use super::bloom::AncestorFilter;
 use super::matching::{ElementMatch, Matcher};
 use super::records::{MatchList, RetainedRecords};
 use super::rules::{BoundSegment, RuleIndex, ScopeGroupID};
-use crate::css::property_metadata::{FIRST_LONGHAND_PROPERTY_ID, LAST_LONGHAND_PROPERTY_ID};
+use crate::css::property_metadata::{
+    FIRST_LONGHAND_PROPERTY_ID, LAST_LONGHAND_PROPERTY_ID, longhand_is_logical_alias, property_logical_group,
+};
+use crate::css::style_value::StyleValueData;
 use smallvec::SmallVec;
 use std::collections::hash_map::Entry;
 
@@ -684,11 +687,37 @@ fn loses_every_longhand(
             }
             let above = state.rules.declared_properties_of(above_rule);
             *reads_left = reads_left.saturating_sub(above.len());
-            above
-                .iter()
-                .any(|above| above.property() == property && !above.important())
+            takes_longhand(state, above_rule, above, property)
         })
     })
+}
+
+/// Whether the longhand `property` goes to `rule`, which declares `declared`, or to what is above it.
+fn takes_longhand(state: &RetainedState, rule: RuleID, declared: &[DeclarationEntry], property: u16) -> bool {
+    // NB: Of a logical property and its physical counterpart, a rule decides both with the later one. Which of its
+    //     group is the counterpart depends on the writing mode, so take each of the other kind for it.
+    let may_decide = |other: u16| {
+        other == property
+            || (property_logical_group(property).is_some()
+                && property_logical_group(property) == property_logical_group(other)
+                && longhand_is_logical_alias(property) != longhand_is_logical_alias(other))
+    };
+    // `revert-rule` leaves the longhand to the next rule below, and a value may become it once substituted.
+    let may_revert_rule = |index: usize, declaration: &DeclarationEntry| match declaration.operator() {
+        CascadeOperator::RevertRule => true,
+        CascadeOperator::Declared => matches!(
+            state.rules.declarations_of(rule).written(index).data(),
+            StyleValueData::Unresolved(_) | StyleValueData::PendingSubstitution { .. }
+        ),
+        _ => false,
+    };
+    declared
+        .iter()
+        .any(|declaration| declaration.property() == property && !declaration.important())
+        && !declared
+            .iter()
+            .enumerate()
+            .any(|(index, declaration)| may_decide(declaration.property()) && may_revert_rule(index, declaration))
 }
 
 fn cascade_key_of(
