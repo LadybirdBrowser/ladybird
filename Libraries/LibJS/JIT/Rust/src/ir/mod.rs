@@ -1402,10 +1402,12 @@ define_ops! {
             equal: bool,
         },
         /// `StringsEqual` for string 0 and value 1, which need not be a string.
-        /// String 0 is known to be interned if `interned`.
+        /// String 0 is known to be interned if `interned`, and to be the short
+        /// string with the storage word `short_string` if that is not 0.
         StringEqualsValue {
             equal: bool,
             interned: bool,
+            short_string: u64,
         },
         /// The concatenation of the strings 0 and 1, or the empty value where
         /// only the slow path makes it. An empty string concatenates to the

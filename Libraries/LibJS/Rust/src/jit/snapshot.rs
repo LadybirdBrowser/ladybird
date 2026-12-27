@@ -1589,6 +1589,13 @@ impl SnapshotBuilder<'_> {
                 .constants()
                 .iter()
                 .all(|constant| !constant.is_string() || constant.as_string().is_interned()),
+            short_string_constants: self.list(executable.constants().iter().map(|constant| {
+                if constant.is_string() {
+                    constant.as_string().short_ascii_word().unwrap_or(0)
+                } else {
+                    0
+                }
+            })),
             exception_handlers: self.list(executable.exception_handlers().iter().map(|handler| ExceptionHandler {
                 start_offset: handler.start_offset,
                 end_offset: handler.end_offset,

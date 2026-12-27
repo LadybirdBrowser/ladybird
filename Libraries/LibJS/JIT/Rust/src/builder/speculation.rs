@@ -845,10 +845,22 @@ impl<'a> GraphBuilder<'a, '_> {
                 (rhs, rhs_operand, lhs)
             };
             let executable = &self.function.executable;
-            let interned = executable.string_constants_are_interned
-                && matches!(self.function.layout.slot_kind(string_operand), SlotKind::Constant(_));
+            let (interned, short_string) = match self.function.layout.slot_kind(string_operand) {
+                SlotKind::Constant(index) => (
+                    executable.string_constants_are_interned,
+                    self.snapshot[executable.short_string_constants]
+                        .get(index as usize)
+                        .copied()
+                        .unwrap_or(0),
+                ),
+                _ => (false, 0),
+            };
             let result = self.emit(
-                Op::StringEqualsValue { equal, interned },
+                Op::StringEqualsValue {
+                    equal,
+                    interned,
+                    short_string,
+                },
                 &[string, other],
                 Some(Repr::Bool),
             );

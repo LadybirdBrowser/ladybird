@@ -2450,7 +2450,10 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
             Op::Float64ToUint8Clamped => self.emit_float64_to_uint8_clamped(node_id),
             Op::Uint32ToFloat64 => self.emit_uint32_to_float64(node_id),
             Op::StringsEqual { equal } => self.emit_strings_equal(node_id, *equal, false, false),
-            Op::StringEqualsValue { equal, interned } => self.emit_strings_equal(node_id, *equal, true, *interned),
+            Op::StringEqualsValue {
+                equal, short_string, ..
+            } if *short_string != 0 => self.emit_short_string_equals_value(node_id, *equal, *short_string),
+            Op::StringEqualsValue { equal, interned, .. } => self.emit_strings_equal(node_id, *equal, true, *interned),
             Op::ConcatenateStrings { key } => self.emit_concatenate_strings(node_id, *key)?,
             Op::IntegerToString => self.emit_integer_to_string(node_id),
             Op::StringAddress => {

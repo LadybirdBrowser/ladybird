@@ -93,6 +93,8 @@ pub struct ExecutableSnapshot {
     pub constants: List<u64>,
     /// Whether every string in `constants` is interned.
     pub string_constants_are_interned: bool,
+    /// The storage word of every value in `constants` that is a short string, 0 for the others.
+    pub short_string_constants: List<u64>,
     pub exception_handlers: List<ExceptionHandler>,
     /// Places where speculation already failed. The compiler never repeats a
     /// speculation of the same kind at the same pc.
