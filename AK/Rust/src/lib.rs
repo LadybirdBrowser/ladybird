@@ -76,6 +76,8 @@ pub const STATIC_STRING_OFFSET_SHIFT: u32 = 8;
 pub const SHORT_STRING_BYTE_COUNT_SHIFT: u32 = 2;
 /// Set in `Utf16StringDataHeader::flags` when the storage holds UTF-16 code units rather than Latin-1 bytes.
 pub const HAS_UTF16_STORAGE: u32 = 1;
+/// Set in `Utf16StringDataHeader::flags` once `Utf16StringDataHeader::hash` holds the hash of the string.
+pub const HAS_HASH: u32 = 1 << 1;
 /// Set in `Utf16StringDataHeader::flags` when Latin-1 storage holds a byte above 0x7F. Without it, Latin-1 storage is
 /// ASCII.
 pub const CONTAINS_NON_ASCII: u32 = 1 << 3;
