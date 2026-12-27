@@ -3,9 +3,6 @@ document
     group collapsed
       button name="Closed"
         text leaf name="Closed"
-      text leaf name="
-  Hidden content
-"
     group expanded
       button name="Open"
         text leaf name="Open"

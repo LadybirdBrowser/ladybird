@@ -23,8 +23,7 @@
         visit(JSON.parse(internals.dumpAccessibilityTree()));
         for (const button of document.querySelectorAll("button")) {
             const name = button.ariaLabel;
-            const rendered = button.getClientRects().length > 0;
-            println(`${name}: ${buttons.has(name) === rendered ? "PASS" : "FAIL"}`);
+            println(`${name}: ${buttons.has(name) ? "exposed" : "not exposed"}`);
         }
     });
 </script>

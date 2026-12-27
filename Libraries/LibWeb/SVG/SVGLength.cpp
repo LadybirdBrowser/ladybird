@@ -70,6 +70,15 @@ size_t web_svg_animated_length(SVGElement& element, size_t name)
     return CSS::wrap_computed_longhand_slot(value)->to_utf16_string(CSS::SerializationMode::Normal).into_raw();
 }
 
+void update_layout_for_viewport_size(SVGElement& element, DOM::UpdateLayoutReason reason)
+{
+    element.document().update_layout(reason);
+    // NB: The viewport may be in contents that an element skips, which are only laid out for a read of what is in them.
+    element.document().update_layout_if_needed_for_node(element, reason);
+    if (auto const* viewport_element = static_cast<SVGElement const*>(Layout::RustFFI::rust_svg_owner_svg_element(&element)))
+        element.document().update_layout_if_needed_for_node(*viewport_element, reason);
+}
+
 Gfx::Size<double> viewport_size_for_percentage_resolution(Layout::BegunRead const& read, SVGElement const& element)
 {
     auto committed_geometry = [&](SVGElement const& svg_element) -> Optional<Layout::RustFFI::SvgGeometry> {
@@ -100,7 +109,7 @@ void web_svg_length_viewport_size(SVGElement& element, double* out_width, double
 {
     // NB: Make sure the SVG layout is up to date so the viewport size is up to date.
     Layout::ForcedReadScope read { element.document() };
-    element.document().update_layout(DOM::UpdateLayoutReason::SVGLengthValue);
+    update_layout_for_viewport_size(element, DOM::UpdateLayoutReason::SVGLengthValue);
 
     auto viewport = viewport_size_for_percentage_resolution(read, element);
     *out_width = viewport.width();

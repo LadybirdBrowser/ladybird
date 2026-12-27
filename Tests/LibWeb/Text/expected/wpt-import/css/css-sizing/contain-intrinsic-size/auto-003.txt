@@ -2,5 +2,5 @@ Harness status: OK
 
 Found 1 tests
 
-1 Fail
-Fail	contain-intrinsic-size: auto
+1 Pass
+Pass	contain-intrinsic-size: auto

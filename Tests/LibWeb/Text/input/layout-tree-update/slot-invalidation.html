@@ -26,13 +26,18 @@
 <script>
     test(() => {
         const nestedDetailsContent = document.getElementById('nested-details-content');
-        println(nestedDetailsContent.getBoundingClientRect().width);
+        // NB: Contents that are skipped have a width too, but are not visible.
+        const outerContent = document.querySelector('#outer-details > div');
+        const printContent = () => {
+            println(`width: ${nestedDetailsContent.getBoundingClientRect().width}, visible: ${nestedDetailsContent.checkVisibility()}, outer visible: ${outerContent.checkVisibility()}`);
+        };
+        printContent();
         const outerDetails = document.getElementById('outer-details');
         outerDetails.open = true;
-        println(nestedDetailsContent.getBoundingClientRect().width);
+        printContent();
         const innerDetails = document.getElementById('inner-details');
         innerDetails.open = true;
-        println(nestedDetailsContent.getBoundingClientRect().width);
+        printContent();
     });
 </script>
 </html>

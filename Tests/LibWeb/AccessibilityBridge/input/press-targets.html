@@ -46,7 +46,9 @@
     }
 
     function probe() {
-        const rendered = buttons.filter(button => button.getClientRects().length).map(button => button.textContent);
+        // NB: A button in skipped contents has client rects, but its text is not rendered.
+        const texts = document.body.innerText.split(/\s+/);
+        const rendered = buttons.map(button => button.textContent).filter(text => texts.includes(text));
         result.textContent = `Rendered=${rendered} clicks=${clicks} active=${navigator.userActivation.hasBeenActive}`;
     }
 </script>

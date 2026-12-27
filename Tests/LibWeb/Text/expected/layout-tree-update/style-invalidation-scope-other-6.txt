@@ -5,7 +5,7 @@ PRESERVED: content-visibility visible -> hidden on inline-block in table-header-
 PRESERVED: content-visibility visible -> hidden on inline-block in table-header-group | preceding sibling
 PRESERVED: content-visibility visible -> hidden on inline-block in table-header-group | preceding sibling descendant
 RECREATED: content-visibility visible -> hidden on inline-block in table-header-group | target
-REMOVED: content-visibility visible -> hidden on inline-block in table-header-group | target descendant
+RECREATED: content-visibility visible -> hidden on inline-block in table-header-group | target descendant
 PRESERVED: content-visibility visible -> hidden on inline-block in table-header-group | following sibling
 PRESERVED: content-visibility visible -> hidden on inline-block in table-header-group | following sibling descendant
 STATS: content-visibility visible -> hidden on inline-block in table-header-group | rebuilt [Box<SECTION>#DOM-parent]

@@ -64,7 +64,7 @@ use crate::layout::script_entries::{
 };
 use crate::layout::text_chunker::GraphemeSegmenter;
 use crate::painting::client_rects::{bounding_client_rect, can_compute_client_rects_without_visual_context_update};
-use crate::painting::paint_read::PaintRead;
+use crate::painting::paint_read::{GeometryRead as _, PaintRead};
 use crate::painting::paintable_data::SELECTION_STATE_FULL;
 use crate::painting::viewport_mapping::{ResolvedViewportMapping, ViewportSpace};
 use crate::render_state::DocumentHost;
@@ -624,6 +624,14 @@ impl<'a, 'b> Build<'a, 'b> {
         if !self.can_expose_children(node) {
             return;
         }
+        // https://drafts.csswg.org/css-contain-2/#valdef-content-visibility-hidden
+        // The skipped contents of a content-visibility: hidden element are not accessible, as with display: none. Those
+        // of a content-visibility: auto element stay accessible.
+        if node.is_element()
+            && crate::dom::element_visibility::skips_contents_for_content_visibility_hidden(self.main_thread, node)
+        {
+            return;
+        }
         let start = stack.len();
         let mut children_from = node;
         let mut assigned_nodes = 0;
@@ -648,8 +656,17 @@ impl<'a, 'b> Build<'a, 'b> {
                 }
             }
         } else {
+            // NB: The children of a host whose user agent shadow tree stays out are slotted in it, where a slot may skip
+            //     its contents, as that of a closed details element does.
+            let has_internal_shadow_root = children_from == node && node.shadow_root().is_some();
             for child in children_from.children() {
-                if !elements_only || child.is_element() {
+                if (!elements_only || child.is_element())
+                    && !(has_internal_shadow_root
+                        && crate::dom::element_visibility::is_in_content_visibility_hidden_skipped_contents(
+                            self.main_thread,
+                            child,
+                        ))
+                {
                     stack.push(child);
                 }
             }
@@ -795,6 +812,20 @@ struct TextRow {
     slot: NodeSlotId,
 }
 
+/// The box whose rect stands in for that of `slot`, a box or text in contents that an element with
+/// content-visibility: auto skips. Those are exposed, but have no layout of their own.
+fn box_skipping_unlaid_contents_around(host: &DocumentHost, slot: NodeSlotId) -> Option<NodeSlotId> {
+    host.read_rows(forced_read(), false, |rows| {
+        let nearest_laid_out = core::iter::successors(Some(slot), |&slot| {
+            rows.node(slot)
+                .map(|row| row.parent)
+                .filter(|parent| !parent.is_invalid())
+        })
+        .find(|&slot| rows.paintable_row_is_populated(slot))?;
+        (nearest_laid_out != slot && rows.node(nearest_laid_out)?.skips_contents).then_some(nearest_laid_out)
+    })
+}
+
 impl Build<'_, '_> {
     /// The rect that getBoundingClientRect() answers for `element`, read from the layout as it is.
     fn bounding_client_rect(&mut self, element: NodeRef) -> CssPixelRect {
@@ -805,6 +836,7 @@ impl Build<'_, '_> {
         let Some((host, slot)) = self.row_of(element) else {
             return CssPixelRect::default();
         };
+        let slot = box_skipping_unlaid_contents_around(host, slot).unwrap_or(slot);
         let Some(viewport_mapping) = self.viewport_mapping.as_ref() else {
             return CssPixelRect::default();
         };
@@ -871,6 +903,14 @@ impl Build<'_, '_> {
     /// AccessibilityRenderObject::boundingBoxRect takes RenderText::absoluteQuads; LocalAccessible::ParentRelativeBounds
     /// unions the text frame's in-flow rects). None when the text renders no fragment.
     fn text_bounding_client_rect(&mut self, row: &TextRow) -> Option<CssPixelRect> {
+        if let Some(skipping_box) = box_skipping_unlaid_contents_around(row.host, row.slot) {
+            self.ensure_viewport_mapping();
+            let viewport_mapping = self.viewport_mapping.as_ref()?;
+            return Some(row.host.read_rows(forced_read(), false, |rows| {
+                bounding_client_rect(rows, skipping_box, &viewport_mapping.mapping())
+            }));
+        }
+
         // NB: The same test as getClientRects() of a range makes for a text node, see cssom_view.rs, for a row.
         let facts = viewport_and_page_facts(self.document);
         let can_skip_visual_context_update = self.document.cpp_flags().has_layout_box()

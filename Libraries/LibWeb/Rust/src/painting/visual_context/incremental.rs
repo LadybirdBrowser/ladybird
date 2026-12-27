@@ -799,7 +799,8 @@ pub(crate) fn update_visual_context_tree<Arena: PaintableRowsWrite>(
                          cascade: ChildCascade,
                          visit_every_child: bool| {
         let pushed_children_begin = stack.len();
-        paint_order::for_each_paint_child(layout_arena, parent, |child| {
+        // NB: What a script had laid out in skipped contents has a context too, which places it in the viewport.
+        paint_order::for_each_laid_out_child(layout_arena, parent, |child| {
             if visit_every_child || plan.work.contains_key(&child) || plan.ancestors_of_work.contains(&child) {
                 stack.push(PendingBox {
                     slot: child,
@@ -1101,7 +1102,7 @@ pub(crate) fn debug_assert_every_live_node_is_owned(
         assert!(!owned[index as usize], "{kind} {index} is claimed twice");
         owned[index as usize] = true;
     }
-    paint_order::for_each_in_paint_subtree(layout_arena, viewport, |slot| {
+    paint_order::for_each_in_laid_out_subtree(layout_arena, viewport, |slot| {
         let Some(handles) = layout_arena.paintable_visual_context_node_handles(slot) else {
             return;
         };

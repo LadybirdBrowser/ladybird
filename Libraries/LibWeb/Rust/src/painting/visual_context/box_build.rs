@@ -275,13 +275,13 @@ impl PositionedDescendants {
             return known;
         }
         let mut used = Self::default();
-        paint_order::for_each_paint_child(arena, slot, |child| {
+        paint_order::for_each_laid_out_child(arena, slot, |child| {
             match style_queries::position(arena, child) {
                 positioning::ABSOLUTE => used.absolute = true,
                 positioning::FIXED => used.fixed = true,
                 _ => {}
             }
-            if (used.absolute && used.fixed) || paint_order::first_paint_child(arena, child).is_none() {
+            if (used.absolute && used.fixed) || paint_order::first_laid_out_child(arena, child).is_none() {
                 return;
             }
             let (absolute_cb, fixed_cb) = style_queries::establishes_positioning_containing_blocks(arena, child);

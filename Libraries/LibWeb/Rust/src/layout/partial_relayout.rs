@@ -407,6 +407,7 @@ impl LayoutNodeArena {
     }
 
     pub(crate) fn take_partial_relayout_boundary_roots(&mut self) -> Vec<NodeSlotId> {
+        self.skipped_contents_changes_await_layout = false;
         std::mem::take(&mut self.partial_relayout_boundary_roots).roots
     }
 
@@ -445,7 +446,9 @@ impl LayoutNodeArena {
         !(root.is_invalid()
             || self.needs_full_layout_tree_update()
             || self.pending_updates_escape_partial_relayout
-            || (registered_root_slots.is_empty() && !self.child_list_changes_await_build)
+            || (registered_root_slots.is_empty()
+                && !self.child_list_changes_await_build
+                && !self.skipped_contents_changes_await_layout)
             || self.node_needs_layout_update(root)
             || facts.container_query_evaluation_is_pending
             || facts.should_collect_devtools_layout_data)
@@ -575,7 +578,14 @@ impl LayoutNodeArena {
             }
         }
 
+        let mut skipped_rebuilt_subtrees = false;
         for &rebuilt_root in rebuilt_subtree_root_slots {
+            // NB: A subtree rebuilt in the contents of a box that skips them is not laid out, and changes nothing around
+            //     the box, which has size containment.
+            if !self.nearest_ancestor_skipping_contents(rebuilt_root).is_invalid() {
+                skipped_rebuilt_subtrees = true;
+                continue;
+            }
             // Every rebuilt subtree must lie inside a boundary for its dirt to be confined.
             // The rebuilt box itself may qualify with its committed row still pending; boundaries
             // above it were not replaced and must have one.
@@ -597,6 +607,9 @@ impl LayoutNodeArena {
             true
         });
 
+        if partial_relayout_roots.is_empty() && skipped_rebuilt_subtrees && registered_root_slots.is_empty() {
+            return Some(Vec::new());
+        }
         if partial_relayout_roots.is_empty()
             || partial_relayout_roots
                 .iter()
@@ -953,6 +966,30 @@ impl LayoutNodeArena {
         );
     }
 
+    /// The nearest ancestor of `node` that skips its contents, where the next layout does not lay them out, or an invalid
+    /// id where there is none.
+    /// https://drafts.csswg.org/css-contain-2/#skips-its-contents
+    fn nearest_ancestor_skipping_contents(&self, node: NodeSlotId) -> NodeSlotId {
+        if !self.may_skip_contents() {
+            return NodeSlotId::INVALID;
+        }
+        let mut child = node;
+        let mut ancestor = self.data(node).parent.get();
+        while !ancestor.is_invalid() {
+            let data = self.data(ancestor);
+            // NB: The mask and the clip path of a box are laid out where it skips its contents.
+            if data.skips_contents()
+                && !self.lays_out_skipped_contents_of(ancestor)
+                && !matches!(self.data(child).kind.get(), NodeKind::SVGClipBox | NodeKind::SVGMaskBox)
+            {
+                return ancestor;
+            }
+            child = ancestor;
+            ancestor = data.parent.get();
+        }
+        NodeSlotId::INVALID
+    }
+
     fn set_needs_layout_update_with(
         &mut self,
         node: NodeSlotId,
@@ -960,6 +997,14 @@ impl LayoutNodeArena {
         anonymous_children: AnonymousChildren,
         invalidation: AncestorInvalidation,
     ) {
+        // OPTIMIZATION: A box that skips its contents has size containment and lays out none of them, so a change in
+        //               them reaches neither it nor its ancestors. The walks below stop there, and the box marks its
+        //               contents for layout when it lays them out again.
+        let stop_at = self.nearest_ancestor_skipping_contents(node);
+        if !stop_at.is_invalid() {
+            self.skipped_contents_changes_await_layout = true;
+            self.rows_with_changed_skipped_contents.insert(stop_at);
+        }
         let data = self.data(node);
         let (node_was_already_dirty, node_is_box, first_child, parent) = {
             (
@@ -989,7 +1034,18 @@ impl LayoutNodeArena {
             // NB: A dirty node does not imply that its whole ancestor chain was bumped for the current epoch values or
             //     had its intrinsic sizes reset: the walk that dirtied it may have stopped resetting below it. Doing
             //     either again is free.
-            self.invalidate_ancestors_for_change_below(parent, invalidation, ancestor_intrinsic_sizes);
+            if stop_at.is_invalid() {
+                self.invalidate_ancestors_for_change_below(parent, invalidation, ancestor_intrinsic_sizes);
+            } else {
+                let mut ancestor = parent;
+                while !ancestor.is_invalid() && ancestor != stop_at {
+                    ancestor = self.invalidate_ancestor_for_change_below(
+                        ancestor,
+                        invalidation,
+                        &mut ancestor_intrinsic_sizes,
+                    );
+                }
+            }
             return;
         }
 
@@ -1020,7 +1076,7 @@ impl LayoutNodeArena {
         let mut marks_ancestors_for_layout_update = propagate_through_ancestors;
         let mut descendant = node;
         let mut ancestor = parent;
-        while !ancestor.is_invalid() {
+        while !ancestor.is_invalid() && ancestor != stop_at {
             if !marks_ancestors_for_layout_update
                 && self.ancestor_is_already_invalidated(ancestor, invalidation, ancestor_intrinsic_sizes)
             {
@@ -1045,7 +1101,9 @@ impl LayoutNodeArena {
                         {
                             self.record_partial_relayout_escape();
                         }
-                        self.register_partial_relayout_boundary_root(ancestor);
+                        if stop_at.is_invalid() {
+                            self.register_partial_relayout_boundary_root(ancestor);
+                        }
                         marks_ancestors_for_layout_update = false;
                     }
                 }
@@ -1054,7 +1112,7 @@ impl LayoutNodeArena {
             ancestor = ancestor_parent;
         }
 
-        if !propagate_through_ancestors {
+        if !propagate_through_ancestors && stop_at.is_invalid() {
             self.register_partial_relayout_boundary_root(node);
         }
     }

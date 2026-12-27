@@ -22,11 +22,13 @@ mod planned_style_fact {
     pub(crate) const MAY_ESTABLISH_POSITIONING_CONTAINING_BLOCKS: u32 = 1 << 7;
     pub(crate) const IS_ABSOLUTELY_POSITIONED: u32 = 1 << 8;
     /// The box has size containment or is a size container, which a box's replaced content facts follow.
-    pub(crate) const HAS_SIZE_CONTAINMENT_OR_IS_SIZE_CONTAINER: u32 = 1 << 9;
+    pub(crate) const MAY_HAVE_SIZE_CONTAINMENT: u32 = 1 << 9;
     pub(crate) const POSITION_ALONE_ESTABLISHES_CONTAINING_BLOCK: u32 = 1 << 10;
     /// The style has `auto` in contain-intrinsic-size, so the box is to remember its size.
     pub(crate) const HAS_AUTO_CONTAIN_INTRINSIC_SIZE: u32 = 1 << 11;
     pub(crate) const MAY_ISOLATE_ANCESTORS: u32 = 1 << 12;
+    /// The style has a content-visibility other than visible, so the box may skip its contents.
+    pub(crate) const MAY_SKIP_CONTENTS: u32 = 1 << 13;
     /// Where the SVG paint resource kinds the row enrolls start, in the bits above the others.
     pub(crate) const SVG_PAINT_RESOURCE_KINDS_SHIFT: u32 = 16;
 }
@@ -50,6 +52,9 @@ pub(crate) fn planned_record_style_facts(style: ComputedValuesView<'_>) -> u32 {
     if style.content_visibility() == crate::css::css_enums::content_visibility::AUTO {
         facts |= HAS_AUTO_CONTENT_VISIBILITY;
     }
+    if style.content_visibility() != crate::css::css_enums::content_visibility::VISIBLE {
+        facts |= MAY_SKIP_CONTENTS;
+    }
     if style.contain_intrinsic_width_has_auto() || style.contain_intrinsic_height_has_auto() {
         facts |= HAS_AUTO_CONTAIN_INTRINSIC_SIZE;
     }
@@ -70,8 +75,11 @@ pub(crate) fn planned_record_style_facts(style: ComputedValuesView<'_>) -> u32 {
     if style.is_absolutely_positioned() {
         facts |= IS_ABSOLUTELY_POSITIONED;
     }
-    if style.has_size_containment() || style.is_size_container() {
-        facts |= HAS_SIZE_CONTAINMENT_OR_IS_SIZE_CONTAINER;
+    if style.has_size_containment()
+        || style.is_size_container()
+        || style.content_visibility() == crate::css::css_enums::content_visibility::AUTO
+    {
+        facts |= MAY_HAVE_SIZE_CONTAINMENT;
     }
     if crate::painting::style_queries::may_isolate_ancestors(style) {
         facts |= MAY_ISOLATE_ANCESTORS;
@@ -165,7 +173,7 @@ pub(crate) fn planned_style_flags(style_facts: u32) -> u32 {
 /// notes once for all rows of a plan (see [`LayoutNodeArena::note_planned_style_may_have_facts`]).
 pub(crate) fn planned_style_may_have_facts(style_facts: u32) -> u32 {
     use planned_style_fact::*;
-    style_facts & (HAS_AUTO_CONTENT_VISIBILITY | HAS_SCROLL_SNAP_AREA | MAY_ISOLATE_ANCESTORS)
+    style_facts & (HAS_AUTO_CONTENT_VISIBILITY | HAS_SCROLL_SNAP_AREA | MAY_ISOLATE_ANCESTORS | MAY_SKIP_CONTENTS)
 }
 
 /// Whether a row stamped completely by a plan, `row`, with a record whose facts are `style_facts` (see
@@ -174,7 +182,7 @@ fn planned_row_enrolls_for_replaced_content_facts(row: &NodeData, style_facts: u
     let kind = row.kind.get();
     (super::super::node_facts::node_may_have_replaced_content_facts(row)
         || (super::super::node_facts::kind_is_box(kind)
-            && style_facts & planned_style_fact::HAS_SIZE_CONTAINMENT_OR_IS_SIZE_CONTAINER != 0))
+            && style_facts & planned_style_fact::MAY_HAVE_SIZE_CONTAINMENT != 0))
         && kind != NodeKind::SVGSVGBox
 }
 
@@ -266,6 +274,7 @@ impl LayoutNodeArena {
     pub(crate) fn note_planned_style_may_have_facts(&mut self, facts: u32) {
         use planned_style_fact::*;
         self.may_have_auto_content_visibility |= facts & HAS_AUTO_CONTENT_VISIBILITY != 0;
+        self.may_skip_contents |= facts & MAY_SKIP_CONTENTS != 0;
         self.may_have_scroll_snap_areas |= facts & HAS_SCROLL_SNAP_AREA != 0;
         self.may_have_blending_or_backdrop_filters |= facts & MAY_ISOLATE_ANCESTORS != 0;
     }

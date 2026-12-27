@@ -1895,7 +1895,9 @@ impl<'pass> BlockFormattingContext<'pass> {
             laid_out_block_size_of_box_avoiding_floats: Cell::new(None),
             float_reads: Cell::new(FloatReads::default()),
             can_start_in_flow_jobs: Cell::new(true),
-            verifies_reused_layouts: cfg!(debug_assertions) || run.pass.arena().verifies_reused_layouts(),
+            // NB: A kept layout holds the skipped contents a script had laid out, which a fresh one leaves out.
+            verifies_reused_layouts: (cfg!(debug_assertions) || run.pass.arena().verifies_reused_layouts())
+                && !run.pass.arena().keeps_layout_of_skipped_contents(),
             clean_children_to_check: RefCell::new(Vec::new()),
             derived_baselines_of_root_box: Cell::new(DerivedBaselines::default()),
             last_in_flow_child_of_root: Cell::new(None),

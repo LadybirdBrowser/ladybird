@@ -14,6 +14,7 @@
 //! https://dom.spec.whatwg.org/#interface-document
 
 use crate::dom::entry_node::EntryNode;
+use crate::html::offset_parent::flat_tree_parent_element;
 use core::ffi::c_void;
 use core::ptr::NonNull;
 use core::sync::atomic::{AtomicU64, Ordering};
@@ -1141,6 +1142,11 @@ pub(super) fn remove_render_blocking_element(main_thread: &mut MainThread<'_>, d
 
     repaint_container(main_thread, document);
 
+    request_rendering_update(document);
+}
+
+/// Has the event loop update the rendering of `document` again.
+pub(crate) fn request_rendering_update(document: NodeRef) {
     // SAFETY: The document is live.
     unsafe { web_dom_document_request_rendering_update(document) };
 }
@@ -1482,6 +1488,39 @@ pub enum UpdateLayoutReason {
 }
 
 impl UpdateLayoutReason {
+    /// Whether a read for the reason of a node in the contents an element skips needs their layout.
+    fn reads_layout_of_skipped_contents(self) -> bool {
+        self.reads_layout_geometry()
+            || matches!(
+                self,
+                Self::ElementIsFocusableScrollContainer
+                    | Self::HTMLTextAreaElementHardWrap
+                    | Self::ResolvedCSSStyleDeclarationProperty
+                    | Self::SVGGraphicsElementGetCTM
+                    | Self::SVGGraphicsElementGetScreenCTM
+                    | Self::SVGLengthValue
+                    | Self::SVGPathLength
+            )
+    }
+
+    /// Whether the layout is painted or hit, unlike one that a script reads.
+    fn shows_layout(self) -> bool {
+        matches!(
+            self,
+            Self::DocumentCaretPositionFromPoint
+                | Self::DocumentElementFromPoint
+                | Self::DocumentElementsFromPoint
+                | Self::EventHandlerHandleMouseDown
+                | Self::EventHandlerHandleMouseMove
+                | Self::EventHandlerHandleMouseWheel
+                | Self::EventHandlerShowContextMenu
+                | Self::HTMLEventLoopRenderingUpdate
+                | Self::InternalsHitTest
+                | Self::ProcessScreenshot
+                | Self::RasterizeElement
+        )
+    }
+
     /// Whether up-to-date layout geometry is all that a read for the reason needs, so that the read can be answered from
     /// what committed layout already holds. A read that also consults computed style, paint state or the visual context
     /// tree is not one of these, and neither is anything that mutates.
@@ -2086,10 +2125,14 @@ fn committed_box_of_element(
 ) -> Option<(NodeSlotId, ElementsBoxIsLaidOutIn)> {
     let document = element.document();
     match layout_for_geometry_read(main_thread, element) {
-        LayoutForGeometryRead::UpToDate => return None,
+        LayoutForGeometryRead::UpToDate => {
+            lay_out_skipped_contents_for_read(main_thread, document, [element], reason);
+            return None;
+        }
         LayoutForGeometryRead::NeedsUpdateAfterStyleUpdate => {
             // NB: The style is up to date now, so update_layout_if_needed_for_node() may find nothing pending.
             update_layout_sampling(main_thread, document, reason, ThrottledAnimationSamplingScope::Element);
+            lay_out_skipped_contents_for_read(main_thread, document, [element], reason);
             return None;
         }
         LayoutForGeometryRead::Pending => {
@@ -2100,6 +2143,12 @@ fn committed_box_of_element(
                 && let Some(host) = layout_node_arena_host(document, false)
                 && let Some(slot) = layout_node(main_thread, host, element)
                 && render_state_has_paintable_row(host, slot)
+                // NB: A layout round forgets the changes in skipped contents, which it does not lay out.
+                && !crate::layout::awaits_layout_in_skipped_contents(
+                    host,
+                    host.begun_read_of_script_call(forced_read()),
+                    slot,
+                )
             {
                 return Some((slot, elements));
             }
@@ -2208,10 +2257,17 @@ pub(crate) fn update_layout_if_needed_for_node(
     node: NodeRef,
     reason: UpdateLayoutReason,
 ) {
-    use DocumentLayoutStep as Step;
     if !node.is_connected() {
         return;
     }
+    bring_layout_up_to_date_for_node(main_thread, node, reason);
+    if reason.reads_layout_of_skipped_contents() {
+        lay_out_skipped_contents_for_read(main_thread, node.document(), [node], reason);
+    }
+}
+
+fn bring_layout_up_to_date_for_node(main_thread: &mut MainThread<'_>, node: NodeRef, reason: UpdateLayoutReason) {
+    use DocumentLayoutStep as Step;
     let document = node.document();
     layout_step(main_thread, document, Step::ObserveIntersectionsInLayoutInFlight);
 
@@ -2241,6 +2297,66 @@ pub(crate) fn update_layout_if_needed_for_node(
     update_layout_sampling(main_thread, document, reason, ThrottledAnimationSamplingScope::Element);
 }
 
+/// https://drafts.csswg.org/css-contain-2/#skips-its-contents
+/// Lays out the contents around the boxes of `nodes`, nodes of `document`, that an element skips, where those boxes
+/// have no layout that is up to date because of that, so that the read for `reason` finds their layout. Layout is up to
+/// date otherwise.
+pub(crate) fn lay_out_skipped_contents_for_read(
+    main_thread: &mut MainThread<'_>,
+    document: NodeRef,
+    nodes: impl IntoIterator<Item = NodeRef>,
+    reason: UpdateLayoutReason,
+) {
+    let Some(host) = layout_node_arena_host(document, false) else {
+        return;
+    };
+    if host.known_arena_facts().is_some_and(|facts| !facts.may_skip_contents) {
+        return;
+    }
+    let slots: Vec<NodeSlotId> = {
+        let (host, read) = begin_layout_read(document);
+        nodes
+            .into_iter()
+            .filter_map(|node| {
+                // NB: The contents of a display: contents element are laid out with those of the box it is in.
+                core::iter::successors(Some(node), |&node| {
+                    (!node.is_element()
+                        || as_element(main_thread, node)
+                            .installed_style()
+                            .is_some_and(|style| style.computed_values().display().is_contents()))
+                    .then(|| flat_tree_parent_element(node))
+                    .flatten()
+                })
+                .find_map(|node| layout_node(main_thread, host, node))
+            })
+            .filter(|&slot| crate::layout::awaits_layout_in_skipped_contents(host, read, slot))
+            .collect()
+    };
+    if slots.is_empty() {
+        return;
+    }
+    for slot in slots {
+        crate::layout::layout_changes::lay_out_skipped_contents_around(host, slot);
+    }
+    update_layout_sampling(main_thread, document, reason, ThrottledAnimationSamplingScope::Element);
+    crate::layout::layout_changes::stop_laying_out_skipped_contents(host);
+}
+
+/// https://drafts.csswg.org/css-contain-2/#skips-its-contents
+/// Has the next layout of `document` discard what scripts had laid out in skipped contents, which must not show.
+fn discard_layout_of_skipped_contents(document: NodeRef) {
+    if let Some(host) = layout_node_arena_host(document, false) {
+        crate::layout::layout_changes::discard_layout_of_skipped_contents(host);
+    }
+}
+
+/// See [`discard_layout_of_skipped_contents`], for a rendering update that does not begin with [`update_layout`].
+#[unsafe(no_mangle)]
+pub extern "C" fn rust_dom_document_discard_layout_of_skipped_contents(document: EntryNode<'_>) {
+    let (_, document) = document.enter();
+    discard_layout_of_skipped_contents(document);
+}
+
 /// Whether a layout update samples the throttled animations of the whole document, or its caller has sampled those that
 /// the element it reads shows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -2268,6 +2384,10 @@ fn update_layout_sampling(
     //     the elements over what those writes replace. What was written since is the next layout update's.
     if layout_state(document).reads_layout_as_it_flew {
         return;
+    }
+
+    if reason.shows_layout() {
+        discard_layout_of_skipped_contents(document);
     }
 
     layout_step(

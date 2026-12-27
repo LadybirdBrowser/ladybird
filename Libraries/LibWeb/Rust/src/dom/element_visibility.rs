@@ -6,7 +6,7 @@
 
 //! Whether elements are visible, skip their contents or are relevant to the user, as their style and layout have it.
 
-use libcompositing_rust::css_pixels::CssPixelRect;
+use libcompositing_rust::css_pixels::{CssPixelRect, CssPixels};
 use libcompositing_rust::node_slot_id::NodeSlotId;
 
 use crate::css::css_enums::{content_visibility, visibility};
@@ -16,11 +16,17 @@ use crate::css::style::computed_style_read::{
 };
 use crate::css::style::element_facts::box_kind_for_layout;
 use crate::css::style::pipeline::Record;
+use crate::css::style::scope_sheets::layout_node_arena_host;
 use crate::dom::bindings::{OnMainThread, main_thread_and_node};
 use crate::dom::box_description::dom_node_of_row;
-use crate::dom::cssom_view::{document_element, host_of, layout_node, viewport_rect};
+use crate::dom::cssom_view::{
+    document_element, first_and_stop_node_of_range, forced_read, host_of, layout_node, next_in_pre_order,
+    principal_box, viewport_and_page_facts, viewport_rect,
+};
 use crate::dom::dispatch;
-use crate::dom::document::{UpdateLayoutReason, update_layout, update_layout_if_needed_for_node};
+use crate::dom::document::{
+    UpdateLayoutReason, request_rendering_update, update_layout, update_layout_if_needed_for_node,
+};
 use crate::dom::element::as_element;
 use crate::dom::element_core::{
     ELEMENT_STATE_CAPTURED_IN_A_VIEW_TRANSITION, ELEMENT_STATE_IS_CLOSE_TO_THE_VIEWPORT,
@@ -29,18 +35,24 @@ use crate::dom::element_core::{
 use crate::dom::entry_node::EntryNode;
 use crate::dom::hooks::{self, FocusStep};
 use crate::dom::node::NodeCell;
+use crate::dom::node_class::NodeClassId;
+use crate::dom::node_core::DocumentCell;
 use crate::dom::node_ref::NodeRef;
 use crate::dom::queries::flat_tree_parent;
 use crate::dom::rare_extras::{ensure_rare_extras, rare_extras};
-use crate::dom::top_layer::is_in_top_layer;
+use crate::dom::top_layer::{top_layer_element, top_layer_len};
 use crate::html::event_loop::task::{TaskSource, queue_an_element_task_with_discard_steps};
 use crate::html::focus::focused_area;
 use crate::html::offset_parent::flat_tree_parent_element;
+use crate::layout::is_in_skipped_contents;
 use crate::layout::node_data::NodeFlag;
 use crate::layout::node_kind_for_element_box_kind;
 use crate::layout::tree_plan::planner::kind_can_have_children;
+use crate::painting::client_rects;
 use crate::painting::ffi::render_state_has_paintable_row;
-use crate::painting::paintable_geometry::page_rect_or_default;
+use crate::painting::intersection_observer::intersection_rect;
+use crate::painting::paint_read::{GeometryRead as _, PaintRead};
+use crate::painting::viewport_mapping::{ViewportMapping, resolved_viewport_mapping_sampled_at};
 use crate::render_state::BegunRead;
 use crate::selection::core::selection_object_of;
 use crate::stage::MainThread;
@@ -103,7 +115,7 @@ fn can_generate_boxes_in_flat_tree(main_thread: &mut MainThread<'_>, element: No
         let Some(style) = installed_style(main_thread, parent) else {
             return false;
         };
-        if content_visibility_hidden_skips_contents(style) {
+        if content_visibility_hidden_skips_contents(parent, style) {
             return false;
         }
         let values = style.computed_values();
@@ -160,7 +172,11 @@ fn check_visibility_steps(main_thread: &mut MainThread<'_>, element: NodeRef, op
 
     // 1. If this does not have an associated box, return false.
     let has_box = host_of(main_thread, element).is_some_and(|host| {
-        layout_node(main_thread, host, element).is_some_and(|slot| render_state_has_paintable_row(host, slot))
+        // NB: An element in skipped contents has a box, though one that is not laid out.
+        layout_node(main_thread, host, element).is_some_and(|slot| {
+            render_state_has_paintable_row(host, slot)
+                || is_in_skipped_contents(host, host.begun_read_of_script_call(forced_read()), slot)
+        })
     });
     if !has_box {
         return false;
@@ -199,13 +215,13 @@ fn check_visibility_steps(main_thread: &mut MainThread<'_>, element: NodeRef, op
 
     // 5. If the contentVisibilityAuto dictionary member of options is true and an ancestor of this in the flat tree
     //    skips its contents due to content-visibility: auto, return false.
-    // FIXME: Currently we do not skip any content if content-visibility is auto: https://drafts.csswg.org/css-contain-2/#proximity-to-the-viewport
-    let skipped_contents_due_to_content_visibility_auto = false;
+    // NB: The boxes of an ancestor with content-visibility: hidden were ruled out above, so any that skips its contents
+    //     has content-visibility: auto.
     if options.content_visibility_auto
-        && skipped_contents_due_to_content_visibility_auto
-        && flat_tree_inclusive_ancestor_elements(element)
-            .skip(1)
-            .any(|ancestor| has_content_visibility(ancestor, content_visibility::AUTO))
+        && host_of(main_thread, element).is_some_and(|host| {
+            layout_node(main_thread, host, element)
+                .is_some_and(|slot| is_in_skipped_contents(host, host.begun_read_of_script_call(forced_read()), slot))
+        })
     {
         return false;
     }
@@ -251,26 +267,38 @@ fn set_proximity_to_the_viewport(element: NodeRef, proximity: ProximityToTheView
     }
 }
 
-/// Determines the proximity to the viewport of `element`, whose box has the rect `absolute_rect`.
+/// Determines the proximity to the viewport of `element`, whose box is `slot`.
 /// https://drafts.csswg.org/css-contain/#proximity-to-the-viewport
-fn determine_proximity_to_the_viewport(element: NodeRef, absolute_rect: CssPixelRect) {
+fn determine_proximity_to_the_viewport(
+    element: NodeRef,
+    rows: &impl PaintRead,
+    slot: NodeSlotId,
+    viewport_size: CssPixelRect,
+    viewport_mapping: &ViewportMapping<'_>,
+) {
     // An element that has content-visibility: auto is in one of three states when it comes to its proximity to the viewport:
 
     // - The element is close to the viewport: In this state, the element is considered "on-screen": its paint
     //   containment box's overflow clip edge intersects with the viewport, or a user-agent defined margin around the
     //   viewport.
-    let viewport = viewport_rect(element.document());
     // NOTE: This margin is meant to allow the user agent to begin preparing for an element to be in the
     // viewport soon. A margin of 50% is suggested as a reasonable default.
-    let viewport_with_margin = CssPixelRect::new(
-        viewport.x - viewport.width / 2,
-        viewport.y - viewport.height / 2,
-        viewport.width + viewport.width,
-        viewport.height + viewport.height,
-    );
-    // FIXME: We don't have paint containment or the overflow clip edge yet, so this is just using the absolute rect for now.
+    // NB: Scroll containers get the margin too, so that an element is ready before it is scrolled into view in one.
+    let with_margin =
+        |rect: CssPixelRect| rect.inflated(rect.height / 2, rect.width / 2, rect.height / 2, rect.width / 2);
+    // FIXME: We don't have paint containment or the overflow clip edge yet, so this is just using the bounding box for now.
     // NB: As with an intersection observer, an empty box that touches the viewport is close to it.
-    if absolute_rect.edge_adjacent_intersects(viewport_with_margin) {
+    let is_close = intersection_rect(
+        rows,
+        slot,
+        client_rects::bounding_client_rect(rows, principal_box(rows, slot), viewport_mapping),
+        NodeSlotId::INVALID,
+        with_margin(viewport_size),
+        viewport_mapping,
+        with_margin,
+    )
+    .is_some();
+    if is_close {
         set_proximity_to_the_viewport(element, ProximityToTheViewport::CloseToTheViewport);
         return;
     }
@@ -289,40 +317,68 @@ fn determine_proximity_to_the_viewport(element: NodeRef, absolute_rect: CssPixel
     // NOTE: This function is what does the computation to determine the element's proximity to the viewport, so this is not the case.
 }
 
+/// The elements that are relevant to the user because of what is in them, wherever they are.
+struct ElementsWithRelevantContents(crate::fast_hash::FastSet<NodeRef>);
+
+impl ElementsWithRelevantContents {
+    /// https://drafts.csswg.org/css-contain/#relevant-to-the-user
+    fn of(main_thread: &MainThread<'_>, document: NodeRef) -> Self {
+        let mut elements = Self(Default::default());
+
+        // Either the element or its contents are focused, as described in the focus section of the HTML spec.
+        if let Some(focused_area) = focused_area(document) {
+            elements.insert_around(focused_area);
+        }
+
+        // Either the element or its contents are selected, where selection is described in the selection API.
+        if let Some((start, end)) = selection_object_of(document).and_then(|selection| selection.points(main_thread)) {
+            for node in nodes_touched_by_range(start, end) {
+                elements.insert_around(node);
+            }
+        }
+
+        // Either the element or its contents are placed in the top layer.
+        for index in 0..top_layer_len(document) {
+            elements.insert_around(top_layer_element(document, index));
+        }
+
+        // The element has a flat tree descendant that is captured in a view transition.
+        // FIXME: inclusive_descendants() doesn't walk the shadow trees of the document.
+        if document.document_core().cell(DocumentCell::ViewTransitions).is_some() {
+            for node in document.inclusive_descendants() {
+                if node
+                    .element_core()
+                    .is_some_and(|core| core.has_state_flag(ELEMENT_STATE_CAPTURED_IN_A_VIEW_TRANSITION))
+                    && let Some(parent) = flat_tree_parent_element(node)
+                {
+                    elements.insert_around(parent);
+                }
+            }
+        }
+        elements
+    }
+
+    /// Adds `node`, if it is an element, and its flat tree ancestors.
+    fn insert_around(&mut self, node: NodeRef) {
+        let start = if node.is_element() {
+            Some(node)
+        } else {
+            flat_tree_parent_element(node)
+        };
+        for element in start.into_iter().flat_map(flat_tree_inclusive_ancestor_elements) {
+            if !self.0.insert(element) {
+                break;
+            }
+        }
+    }
+}
+
 /// https://drafts.csswg.org/css-contain/#relevant-to-the-user
-fn is_relevant_to_the_user(main_thread: &MainThread<'_>, element: NodeRef) -> bool {
+fn is_relevant_to_the_user(with_relevant_contents: &ElementsWithRelevantContents, element: NodeRef) -> bool {
     // An element is relevant to the user if any of the following conditions are true:
-
-    // The element is close to the viewport.
-    if proximity_to_the_viewport(element) == ProximityToTheViewport::CloseToTheViewport {
-        return true;
-    }
-
-    // Either the element or its contents are focused, as described in the focus section of the HTML spec.
-    if focused_area(element.document()).is_some_and(|focused_area| element.is_inclusive_ancestor_of(focused_area)) {
-        return true;
-    }
-
-    // Either the element or its contents are selected, where selection is described in the selection API.
-    if selection_object_of(element.document())
-        .is_some_and(|selection| selection.contains_node_steps(main_thread, element, true))
-    {
-        return true;
-    }
-
-    element
-        .inclusive_descendants()
-        .filter(|node| node.is_element())
-        .any(|node| {
-            // Either the element or its contents are placed in the top layer.
-            is_in_top_layer(node)
-                // The element has a flat tree descendant that is captured in a view transition.
-                // FIXME: inclusive_descendants() doesn't walk the flat tree. For example, it doesn't walk from a slot to its assigned slottable.
-                || (node != element
-                    && node
-                        .element_core()
-                        .is_some_and(|core| core.has_state_flag(ELEMENT_STATE_CAPTURED_IN_A_VIEW_TRANSITION)))
-        })
+    // The element is close to the viewport, or what is in it makes it relevant.
+    proximity_to_the_viewport(element) == ProximityToTheViewport::CloseToTheViewport
+        || with_relevant_contents.0.contains(&element)
 }
 
 /// https://drafts.csswg.org/css-contain-2/#skips-its-contents
@@ -341,7 +397,99 @@ pub fn skips_its_contents(cx: impl OnMainThread, element: &NodeCell) -> bool {
 
     // https://drafts.csswg.org/css-contain-2/#valdef-content-visibility-auto
     // If the element is not relevant to the user, it also skips its contents.
-    content_visibility == content_visibility::AUTO && !is_relevant_to_the_user(&main_thread, element)
+    // OPTIMIZATION: What makes an element relevant for its contents takes a walk of the document to find, which one
+    //               that is close to the viewport does not need.
+    content_visibility == content_visibility::AUTO
+        && proximity_to_the_viewport(element) != ProximityToTheViewport::CloseToTheViewport
+        && !is_relevant_to_the_user(
+            &ElementsWithRelevantContents::of(&main_thread, element.document()),
+            element,
+        )
+}
+
+/// https://drafts.csswg.org/css-contain-2/#relevant-to-the-user
+/// Determines anew whether the elements with content-visibility: auto among `nodes` and their flat tree ancestors are
+/// relevant to the user, as focus or the selection just moved to or from them, so that a script that reads their layout
+/// next finds them skipping their contents or not as they now should. Their proximity to the viewport stays as the last
+/// rendering update determined it. Elements that were relevant only for what was in them, and no longer are, need not be
+/// among those: focus or the selection may have left them as nodes were removed from them.
+pub(crate) fn update_relevance_to_the_user_around(
+    main_thread: &MainThread<'_>,
+    document: NodeRef,
+    nodes: impl IntoIterator<Item = NodeRef>,
+) {
+    let Some(host) = layout_node_arena_host(document, false) else {
+        return;
+    };
+    if host
+        .known_arena_facts()
+        .is_some_and(|facts| !facts.may_have_auto_content_visibility)
+    {
+        return;
+    }
+    let with_relevant_contents = ElementsWithRelevantContents::of(main_thread, document);
+    let mut met = crate::fast_hash::FastSet::default();
+    let mut relevant_for_contents = host.elements_relevant_for_their_contents().take();
+    // NB: These come first, as a removed element's StyleNodeID may by now be that of one of the elements below.
+    let mut relevance = Vec::new();
+    if !relevant_for_contents.is_empty() {
+        let still_relevant: crate::fast_hash::FastSet<_> = with_relevant_contents
+            .0
+            .iter()
+            .filter_map(|element| element.style_node_id())
+            .collect();
+        relevant_for_contents.retain(|style_node| {
+            let is_relevant = still_relevant.contains(style_node);
+            if !is_relevant {
+                relevance.push((*style_node, false));
+            }
+            is_relevant
+        });
+    }
+    for node in nodes {
+        let start = if node.is_element() {
+            Some(node)
+        } else {
+            flat_tree_parent_element(node)
+        };
+        for element in start.into_iter().flat_map(flat_tree_inclusive_ancestor_elements) {
+            if !met.insert(element) {
+                break;
+            }
+            let has_auto_content_visibility = installed_style(main_thread, element)
+                .is_some_and(|style| style.computed_values().content_visibility() == content_visibility::AUTO);
+            if let (true, Some(style_node)) = (has_auto_content_visibility, element.style_node_id()) {
+                let is_relevant = is_relevant_to_the_user(&with_relevant_contents, element);
+                relevance.push((style_node, is_relevant));
+                if is_relevant
+                    && proximity_to_the_viewport(element) != ProximityToTheViewport::CloseToTheViewport
+                    && !relevant_for_contents.contains(&style_node)
+                {
+                    relevant_for_contents.push(style_node);
+                }
+            }
+        }
+    }
+    host.elements_relevant_for_their_contents()
+        .replace(relevant_for_contents);
+    if !relevance.is_empty() {
+        crate::layout::layout_changes::set_elements_relevant_to_the_user(host, relevance);
+    }
+}
+
+/// Does [`update_relevance_to_the_user_around`] for what the selection of `document` selects.
+pub(crate) fn update_relevance_to_the_user_of_selection(main_thread: &MainThread<'_>, document: NodeRef) {
+    if let Some((start, end)) = selection_object_of(document).and_then(|selection| selection.points(main_thread)) {
+        update_relevance_to_the_user_around(main_thread, document, nodes_touched_by_range(start, end));
+    }
+}
+
+/// The nodes a range from `start` to `end` touches: its boundary point nodes and the nodes it includes.
+pub(crate) fn nodes_touched_by_range(start: (NodeRef, u32), end: (NodeRef, u32)) -> impl Iterator<Item = NodeRef> {
+    let (first_node, stop_node) = first_and_stop_node_of_range(start, end);
+    core::iter::successors(first_node, |&node| next_in_pre_order(node))
+        .take_while(move |&node| Some(node) != stop_node)
+        .chain([start.0, end.0])
 }
 
 /// https://drafts.csswg.org/css-view-transitions-1/#captured-in-a-view-transition
@@ -353,10 +501,16 @@ pub fn set_captured_in_a_view_transition(cx: impl OnMainThread, element: &NodeCe
 }
 
 /// Determines the proximity to the viewport of the elements of `document` with an 'auto' used value of
-/// 'content-visibility', and answers hadInitialVisibleContentVisibilityDetermination.
+/// 'content-visibility', and answers hadInitialVisibleContentVisibilityDetermination, or whether an element started to
+/// show its contents where the rendering update `lays_out_shown_contents`.
 /// https://html.spec.whatwg.org/multipage/webappapis.html#update-the-rendering
 #[unsafe(no_mangle)]
-pub extern "C" fn rust_dom_determine_content_visibility(document: EntryNode<'_>, read: &BegunRead) -> bool {
+pub extern "C" fn rust_dom_determine_content_visibility(
+    document: EntryNode<'_>,
+    read: &BegunRead,
+    lays_out_shown_contents: &mut bool,
+    visual_animation_sample_time_ns: i64,
+) -> bool {
     let (mut main_thread, document) = document.enter();
 
     // 2. Let hadInitialVisibleContentVisibilityDetermination be false.
@@ -370,7 +524,33 @@ pub extern "C" fn rust_dom_determine_content_visibility(document: EntryNode<'_>,
         return false;
     }
     let boxes: Vec<NodeSlotId> = host.host_tables().boxes_with_auto_content_visibility.borrow().clone();
+    if boxes.is_empty() {
+        return false;
+    }
+    let with_relevant_contents = ElementsWithRelevantContents::of(&main_thread, document);
+    let mut starts_showing_contents = false;
+    let mut relevance = Vec::with_capacity(boxes.len());
+    let mut relevant_for_contents = Vec::new();
+    let viewport = viewport_rect(document);
+    let viewport_size = CssPixelRect::new(
+        CssPixels::default(),
+        CssPixels::default(),
+        viewport.width,
+        viewport.height,
+    );
+    // NB: The compositor may have moved the boxes since the main thread last sampled its animations.
+    let viewport_mapping = resolved_viewport_mapping_sampled_at(
+        &main_thread,
+        host,
+        read,
+        Some(visual_animation_sample_time_ns),
+        viewport_and_page_facts(document).device_pixels_per_css_pixel as f32,
+    );
     for slot in boxes {
+        // NB: A box in the contents another box skips is not laid out, so it waits for that box to show them.
+        if !host.read_rows(read, false, |rows| rows.paintable_row_is_populated(slot)) {
+            continue;
+        }
         let Some(element) =
             dom_node_of_row(&main_thread, document, &host.fresh_rows(read), slot).filter(|node| node.is_element())
         else {
@@ -380,22 +560,71 @@ pub extern "C" fn rust_dom_determine_content_visibility(document: EntryNode<'_>,
         // 1. Let checkForInitialDetermination be true if element's proximity to the viewport is not determined and it is not relevant to the user. Otherwise, let checkForInitialDetermination be false.
         let check_for_initial_determination = proximity_to_the_viewport(element)
             == ProximityToTheViewport::NotDetermined
-            && !is_relevant_to_the_user(&main_thread, element);
+            && !is_relevant_to_the_user(&with_relevant_contents, element);
 
         // 2. Determine proximity to the viewport for element.
-        let absolute_rect = host.read_rows(read, false, |rows| page_rect_or_default(rows, slot).on_page());
-        determine_proximity_to_the_viewport(element, absolute_rect);
+        host.read_rows(read, false, |rows| {
+            determine_proximity_to_the_viewport(element, rows, slot, viewport_size, &viewport_mapping.mapping());
+        });
 
         // 3. If checkForInitialDetermination is true and element is now relevant to the user, then set hadInitialVisibleContentVisibilityDetermination to true.
-        let is_relevant = is_relevant_to_the_user(&main_thread, element);
+        let is_relevant = is_relevant_to_the_user(&with_relevant_contents, element);
         if check_for_initial_determination && is_relevant {
             had_initial_visible_content_visibility_determination = true;
         }
 
+        if let Some(style_node) = element.style_node_id() {
+            relevance.push((style_node, is_relevant));
+            if is_relevant && proximity_to_the_viewport(element) != ProximityToTheViewport::CloseToTheViewport {
+                relevant_for_contents.push(style_node);
+            }
+        }
+        starts_showing_contents |= is_relevant
+            && host.read_rows(read, false, |rows| {
+                rows.node(slot).is_some_and(|row| row.skips_contents)
+            });
+
         // NB: The element skips its contents exactly where it is not relevant to the user.
         queue_content_visibility_auto_state_change_event_if_needed(&mut main_thread, element, !is_relevant);
     }
+    crate::layout::layout_changes::set_elements_relevant_to_the_user(host, relevance);
+    host.elements_relevant_for_their_contents()
+        .replace(relevant_for_contents);
+    // AD-HOC: Contents that show for another reason than an initial determination are laid out in the same rendering
+    //         update too, so that they do not miss from the frame that scrolled to them. What that layout moves into view
+    //         waits for the next one, as laying out what shows could go on moving things.
+    if starts_showing_contents && !had_initial_visible_content_visibility_determination {
+        if core::mem::replace(lays_out_shown_contents, false) {
+            return true;
+        }
+        request_rendering_update(document);
+    }
     had_initial_visible_content_visibility_determination
+}
+
+/// Has the next layout of `document`, whose layout is up to date, lay out the contents of every element with
+/// content-visibility: auto, for a screenshot of more than the viewport, or for an SVG image. The next rendering update of
+/// a document that has any determines which are relevant to the user again.
+#[unsafe(no_mangle)]
+pub extern "C" fn rust_dom_show_contents_of_auto_content_visibility(document: EntryNode<'_>) {
+    let (main_thread, document) = document.enter();
+    let Some(host) = document.document_core().style_engine_host() else {
+        return;
+    };
+    let boxes: Vec<NodeSlotId> = host.host_tables().boxes_with_auto_content_visibility.borrow().clone();
+    if boxes.is_empty() {
+        return;
+    }
+    let read = host.begun_read_of_script_call(forced_read());
+    let relevance = boxes
+        .into_iter()
+        .filter_map(|slot| dom_node_of_row(&main_thread, document, &host.fresh_rows(read), slot)?.style_node_id())
+        .map(|style_node| (style_node, true))
+        .collect();
+    crate::layout::layout_changes::set_elements_relevant_to_the_user(host, relevance);
+    if !document.document_core().is_decoded_svg() {
+        request_rendering_update(document);
+    }
 }
 
 /// Whether a contentvisibilityautostatechange event was fired at the element, of its CONTENT_VISIBILITY_AUTO_* flags.
@@ -462,7 +691,8 @@ fn queue_content_visibility_auto_state_change_event_if_needed(
 
             // NB: Script may have changed whether the element is relevant to the user, by focusing it for example,
             //     since its proximity to the viewport was determined.
-            let skips_its_contents = !is_relevant_to_the_user(main_thread, element);
+            let with_relevant_contents = ElementsWithRelevantContents::of(main_thread, element.document());
+            let skips_its_contents = !is_relevant_to_the_user(&with_relevant_contents, element);
             if !content_visibility_auto_state_changed(state, skips_its_contents) {
                 set_content_visibility_auto_state(main_thread, element, state);
                 return;
@@ -487,7 +717,7 @@ fn queue_content_visibility_auto_state_change_event_if_needed(
 // skips its contents only if it has a principal box that is not an internal table or ruby box (except a table cell),
 // and not a non-atomic inline-level box.
 // https://drafts.csswg.org/css-contain-2/#containment-size
-fn content_visibility_hidden_skips_contents(style: &Record) -> bool {
+fn content_visibility_hidden_skips_contents(element: NodeRef, style: &Record) -> bool {
     let style = style.computed_values();
     if style.content_visibility() != content_visibility::HIDDEN {
         return false;
@@ -500,10 +730,19 @@ fn content_visibility_hidden_skips_contents(style: &Record) -> bool {
     if display.is_internal() && !display.is_table_cell() {
         return false;
     }
+    // NB: An inline fieldset behaves as an inline-block, and an <svg> element is an atomic inline-level box, as layout has
+    //     it too, see LayoutNodeArena::element_box_skips_contents().
     if display.is_inline_outside() && display.is_flow_inside() {
-        return false;
+        return element.class_id() == NodeClassId::HTMLFieldSetElement
+            || element.class_id() == NodeClassId::SVGSVGElement;
     }
     true
+}
+
+/// Whether `element` skips its contents because it has content-visibility: hidden. Style must be up to date.
+/// https://drafts.csswg.org/css-contain-2/#skips-its-contents
+pub(crate) fn skips_contents_for_content_visibility_hidden(main_thread: &MainThread<'_>, element: NodeRef) -> bool {
+    installed_style(main_thread, element).is_some_and(|style| content_visibility_hidden_skips_contents(element, style))
 }
 
 /// Whether `element` is in the skipped contents of a content-visibility: hidden ancestor. Style must be up to date.
@@ -511,7 +750,7 @@ fn content_visibility_hidden_skips_contents(style: &Record) -> bool {
 pub(crate) fn is_in_content_visibility_hidden_skipped_contents(main_thread: &MainThread<'_>, element: NodeRef) -> bool {
     flat_tree_inclusive_ancestor_elements(element)
         .skip(1)
-        .any(|ancestor| installed_style(main_thread, ancestor).is_some_and(content_visibility_hidden_skips_contents))
+        .any(|ancestor| skips_contents_for_content_visibility_hidden(main_thread, ancestor))
 }
 
 /// See [`is_in_content_visibility_hidden_skipped_contents`], for C++.

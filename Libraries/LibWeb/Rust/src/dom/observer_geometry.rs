@@ -7,14 +7,13 @@
 //! What ResizeObserver reads from the boxes of its targets.
 //! https://drafts.csswg.org/resize-observer-1/
 
-use crate::css::computed_value_views::containment_applies_to_principal_box;
-use crate::css::css_enums::{content_visibility, writing_mode};
+use crate::css::css_enums::writing_mode;
 use crate::dom::cssom_view::{effective_zoom, forced_read, host_of, layout_node, viewport_and_page_facts};
 use crate::dom::node::NodeCell;
 use crate::dom::node_ref::NodeRef;
 use crate::layout::node_data::NodeKind;
 use crate::painting::paint_read::{GeometryRead as _, PaintRead};
-use crate::painting::{paintable_geometry, style_queries};
+use crate::painting::paintable_geometry;
 use crate::stage::MainThread;
 use crate::stage::OnMainThread;
 
@@ -165,8 +164,7 @@ pub fn calculate_box_size(cx: impl OnMainThread, target: &NodeCell, observed_box
     calculate_box_size_of(target, target_box.as_ref(), observed_box)
 }
 
-/// Whether `target` is among the skipped contents of a flat-tree ancestor, which content-visibility: hidden makes skip
-/// its contents.
+/// Whether `target` is among the skipped contents of a flat-tree ancestor.
 /// https://drafts.csswg.org/css-contain-2/#skips-its-contents
 pub fn is_in_skipped_contents(cx: impl OnMainThread, target: &NodeCell) -> bool {
     let (main_thread, target) = crate::dom::bindings::main_thread_and_node(cx, target);
@@ -184,12 +182,15 @@ pub fn is_in_skipped_contents(cx: impl OnMainThread, target: &NodeCell) -> bool 
     if ancestor_rows.is_empty() {
         return false;
     }
+    if layout_node(&main_thread, host, target).is_some_and(|slot| {
+        crate::layout::is_in_skipped_contents(host, host.begun_read_of_script_call(forced_read()), slot)
+    }) {
+        return true;
+    }
     host.read_rows(forced_read(), false, |rows| {
-        ancestor_rows.into_iter().any(|slot| {
-            rows.node_style_if_live(slot)
-                .is_some_and(|style| style.content_visibility() == content_visibility::HIDDEN)
-                && containment_applies_to_principal_box(style_queries::display(rows, slot))
-        })
+        ancestor_rows
+            .into_iter()
+            .any(|slot| rows.node(slot).is_some_and(|row| row.skips_contents))
     })
 }
 

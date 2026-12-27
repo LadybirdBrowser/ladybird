@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html class="reftest-wait">
+<link rel="match" href="../expected/content-visibility-skipped-contents-read-by-script-ref.html" />
+<style>
+.hidden { content-visibility: hidden; height: 50px; background: green; margin: 10px 0; }
+</style>
+<svg width="0" height="0" style="position: absolute">
+    <mask id="mask"><rect width="100" height="50" fill="white" /></mask>
+</svg>
+<div class="hidden">text <span>secret</span></div>
+<div class="hidden"><div style="position: relative; z-index: 1; width: 50px; height: 50px; background: red"></div></div>
+<div class="hidden"><div style="opacity: 0.5; width: 50px; height: 50px; background: red"></div></div>
+<div class="hidden" style="overflow: auto"><div style="height: 1000px; background: red"></div></div>
+<div class="hidden" style="mask: url(#mask)"></div>
+<script>
+    const read = () => {
+        for (const child of document.querySelectorAll(".hidden > *")) child.getBoundingClientRect();
+    };
+    requestAnimationFrame(() => {
+        read();
+        for (const box of document.querySelectorAll(".hidden")) box.style.outline = "1px solid blue";
+        requestAnimationFrame(() => {
+            read();
+            document.documentElement.classList.remove("reftest-wait");
+        });
+    });
+</script>
+</html>

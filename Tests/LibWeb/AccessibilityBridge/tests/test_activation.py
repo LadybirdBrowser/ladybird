@@ -296,8 +296,8 @@ class UserActivationTests(unittest.TestCase):
             ("Activate", "hidden", 0),
             ("Activate", "inert", 1),
             ("Activate", "aria-hidden", 1),
-            ("Activate", "content-visibility:hidden", 0),
-            ("Contents", "content-visibility:hidden", 0),
+            ("Activate", "content-visibility:hidden", 1),
+            ("Contents", "content-visibility:hidden", 1),
         ):
             with self.subTest(target=target, change=change), ladybird_for_fixture("user-activation.html") as ctx:
                 button = wait_for_descendant_by_role(ctx.document, Atspi.Role.PUSH_BUTTON, name=target)

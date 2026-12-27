@@ -295,6 +295,21 @@ impl SelectionCore {
 
         // NB: The old range stays alive on the stack, where the conservative scan finds it.
         hooks::selection_range_changed(main_thread, self.document(), old_range, range);
+
+        let touched_nodes = [old_range, range].into_iter().flatten().flat_map(|range| {
+            // SAFETY: The old range stays alive on the stack, and the selection keeps the new one alive.
+            let ((start, start_offset), (end, end_offset)) =
+                range_boundary_points(main_thread, unsafe { range.as_ref() });
+            crate::dom::element_visibility::nodes_touched_by_range(
+                (NodeRef::from(start), start_offset),
+                (NodeRef::from(end), end_offset),
+            )
+        });
+        crate::dom::element_visibility::update_relevance_to_the_user_around(
+            main_thread,
+            self.document(),
+            touched_nodes,
+        );
     }
 
     pub(crate) fn is_collapsed_steps(&self, main_thread: &MainThread<'_>) -> bool {

@@ -286,8 +286,9 @@ fn scrollable_overflow_of<'link>(
     let kind = row.kind();
     let style = row.style();
 
-    // Replaced SVG viewports clip their content
-    if kind == NodeKind::SVGSVGBox {
+    // Replaced SVG viewports clip their content, and a box that skips its contents has none to scroll over, even where a
+    // script had them laid out.
+    if kind == NodeKind::SVGSVGBox || row.skips_contents() {
         return FragmentScrollableOverflow::padding_box_only(own.padding_box);
     }
 

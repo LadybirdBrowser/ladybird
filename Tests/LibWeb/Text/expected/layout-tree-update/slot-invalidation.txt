@@ -1,3 +1,3 @@
-0
-0
-724
+width: 724, visible: false, outer visible: false
+width: 724, visible: false, outer visible: true
+width: 724, visible: true, outer visible: true

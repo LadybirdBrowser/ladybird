@@ -71,6 +71,18 @@ fn read_arena<A, R>(host: &DocumentHost, read: &BegunRead, args: A, answer: fn(&
     host.ask(read, |state| answer(state.arena_mut(), args))
 }
 
+/// See [`LayoutNodeArena::is_in_skipped_contents`].
+pub(crate) fn is_in_skipped_contents(host: &DocumentHost, read: &BegunRead, node: NodeSlotId) -> bool {
+    read_arena(host, read, node, |arena, node| arena.is_in_skipped_contents(node))
+}
+
+/// See [`LayoutNodeArena::awaits_layout_in_skipped_contents`].
+pub(crate) fn awaits_layout_in_skipped_contents(host: &DocumentHost, read: &BegunRead, node: NodeSlotId) -> bool {
+    read_arena(host, read, node, |arena, node| {
+        arena.awaits_layout_in_skipped_contents(node)
+    })
+}
+
 /// Whether the committed size of the box `node` of `host`'s document still holds while layout work is pending, in
 /// `read`. See [`LayoutNodeArena::committed_box_size_holds`].
 ///

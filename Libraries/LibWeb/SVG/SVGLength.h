@@ -21,4 +21,7 @@ class SVGLength final : public Bindings::RustInterfaceCell {
 // The size of the SVG viewport that the percentages of the lengths of the element resolve against.
 Gfx::Size<double> viewport_size_for_percentage_resolution(Layout::BegunRead const&, SVGElement const&);
 
+// Brings layout up to date for viewport_size_for_percentage_resolution() to read.
+void update_layout_for_viewport_size(SVGElement&, DOM::UpdateLayoutReason);
+
 }

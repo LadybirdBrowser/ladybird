@@ -2656,6 +2656,7 @@ pub(crate) fn preserve_main_world_wrapper(main_thread: &mut MainThread<'_>, node
 #[inline]
 pub(crate) fn selected_range_changed(main_thread: &mut MainThread<'_>, document: NodeRef) {
     (hooks(main_thread).selected_range_changed)(document);
+    crate::dom::element_visibility::update_relevance_to_the_user_of_selection(main_thread, document);
 }
 
 /// Has the page of `document` update the primary selection to the text selected in its focused navigable.

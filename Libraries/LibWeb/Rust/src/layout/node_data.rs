@@ -270,6 +270,9 @@ pub(crate) enum ElementFact {
     IsHtmlSelectElement = 1 << 0,
     IsDropDownSelectElement = 1 << 1,
     RendersFieldsetLegend = 1 << 2,
+    /// The element skips its contents, so layout treats its box as empty and nothing below it is laid out or painted.
+    /// https://drafts.csswg.org/css-contain-2/#skips-its-contents
+    SkipsContents = 1 << 3,
 }
 
 /// Facts a node takes from its ancestors. They are derived when the node is attached or its
@@ -419,6 +422,10 @@ impl NodeData {
         };
     }
 
+    pub(crate) fn skips_contents(&self) -> bool {
+        self.element_facts.get() & ElementFact::SkipsContents as u8 != 0
+    }
+
     pub(crate) fn is_rendered_legend(&self) -> bool {
         self.element_facts.get() & ElementFact::RendersFieldsetLegend as u8 != 0
     }
@@ -438,6 +445,7 @@ impl NodeData {
 pub(crate) struct PaintNode {
     pub(crate) generation: u8,
     pub(crate) is_rendered_legend: bool,
+    pub(crate) skips_contents: bool,
     pub(crate) kind: NodeKind,
     pub(crate) generated_for: u8,
     pub(crate) dom_paint_facts: u8,
@@ -462,6 +470,7 @@ impl Default for PaintNode {
         Self {
             generation: 0,
             is_rendered_legend: false,
+            skips_contents: false,
             kind: NodeKind::Unset,
             generated_for: 0,
             dom_paint_facts: 0,
@@ -492,6 +501,7 @@ impl PaintNode {
         Self {
             generation: data.slot_generation.get(),
             is_rendered_legend: data.is_rendered_legend(),
+            skips_contents: data.skips_contents(),
             kind: data.kind.get(),
             generated_for: data.generated_for.get(),
             dom_paint_facts: data.dom_paint_facts.get(),

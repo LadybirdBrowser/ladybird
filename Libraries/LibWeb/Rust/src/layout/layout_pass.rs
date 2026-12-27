@@ -496,14 +496,25 @@ impl<'arena> LayoutPass<'arena> {
         self.node_data(node).parent.get()
     }
 
+    /// The first child of `node`, which is none for a box whose element skips its contents: layout treats such a box
+    /// as empty. https://drafts.csswg.org/css-contain-2/#skips-its-contents
     #[inline]
     pub(crate) fn first_child(&self, node: Node) -> Node {
-        self.node_data(node).first_child.get()
+        let data = self.node_data(node);
+        if data.skips_contents() && !self.arena().lays_out_skipped_contents_of(node) {
+            return NodeSlotId::INVALID;
+        }
+        data.first_child.get()
     }
 
+    /// The last child of `node`, which is none where [`Self::first_child`] is.
     #[inline]
     pub(crate) fn last_child(&self, node: Node) -> Node {
-        self.node_data(node).last_child.get()
+        let data = self.node_data(node);
+        if data.skips_contents() && !self.arena().lays_out_skipped_contents_of(node) {
+            return NodeSlotId::INVALID;
+        }
+        data.last_child.get()
     }
 
     #[inline]

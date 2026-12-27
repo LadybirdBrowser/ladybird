@@ -3355,6 +3355,14 @@ bool LocalNavigable::paint_next_frame_if_needed(DOM::UpdateLayoutReason layout_r
     if (auto document = active_document()) {
         if (lay_out_first == LayOutFirst::Yes)
             document->update_layout(layout_reason);
+        // NB: A document that has just loaded may not have had a rendering update, which determines what elements with
+        //     content-visibility: auto show.
+        if (layout_reason == DOM::UpdateLayoutReason::ProcessScreenshot && document->has_boxes_with_auto_content_visibility()) {
+            Layout::ForcedReadScope read { *document };
+            bool lays_out_shown_contents = true;
+            DOM::RustFFI::rust_dom_determine_content_visibility(document.ptr(), read, &lays_out_shown_contents, MonotonicTime::now().nanoseconds());
+            document->update_layout(layout_reason);
+        }
         if (CSS::web_css_font_computer_should_defer_initial_paint(document->font_computer()))
             return false;
     }
@@ -3414,8 +3422,16 @@ void LocalNavigable::commit_screenshot_frame(ScreenshotFrame const& frame, Funct
     // from the screenshot, so paint it first as the rendering update would, after preparing the canvases.
     // NB: The wait for the remote descendants lets tasks run, and one can change the document after the layout that
     //     the screenshot was asked for with, so it's laid out again before it's painted.
-    if (auto document = active_document())
+    if (auto document = active_document()) {
         document->update_layout(DOM::UpdateLayoutReason::ProcessScreenshot);
+        // NB: A rendering update during the wait has what is outside the viewport skip its contents again, which a
+        //     screenshot of more than the viewport shows.
+        Gfx::IntRect viewport_rect { {}, viewport_size_in_device_pixels() };
+        if (!viewport_rect.contains(Gfx::IntRect { frame.origin, frame.size })) {
+            DOM::RustFFI::rust_dom_show_contents_of_auto_content_visibility(document.ptr());
+            document->update_layout(DOM::UpdateLayoutReason::ProcessScreenshot);
+        }
+    }
     page().prepare_canvas_contexts_for_compositing();
     auto navigables = hosted_inclusive_descendant_navigables();
     for (auto& navigable : navigables.in_reverse()) {

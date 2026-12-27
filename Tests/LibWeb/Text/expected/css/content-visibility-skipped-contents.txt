@@ -1,0 +1,18 @@
+nested content-visibility: auto is laid out
+item out of view in scroller: 50
+item scrolled into view is laid out
+width: 100
+width after change: 50
+checkVisibility(): true
+computed width: 200px
+scrollHeight: 120
+range rects: 1
+checkVisibility() with contentVisibilityAuto: false
+skipped flex and grid items: 50,50
+off-screen table is laid out: true
+height in scroll container: 1000, its scrollHeight: 100
+width in table cell: 300
+cell keeps its size: true
+details innerText: "Title"
+found in hidden: false
+found in auto: true

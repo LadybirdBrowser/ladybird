@@ -17,7 +17,7 @@ PRESERVED: content-visibility auto -> hidden on inline-grid in block flex | DOM 
 PRESERVED: content-visibility auto -> hidden on inline-grid in block flex | preceding sibling
 PRESERVED: content-visibility auto -> hidden on inline-grid in block flex | preceding sibling descendant
 RECREATED: content-visibility auto -> hidden on inline-grid in block flex | target
-REMOVED: content-visibility auto -> hidden on inline-grid in block flex | target descendant
+RECREATED: content-visibility auto -> hidden on inline-grid in block flex | target descendant
 PRESERVED: content-visibility auto -> hidden on inline-grid in block flex | following sibling
 PRESERVED: content-visibility auto -> hidden on inline-grid in block flex | following sibling descendant
 STATS: content-visibility auto -> hidden on inline-grid in block flex | rebuilt [Box<SECTION>#DOM-parent]
@@ -29,7 +29,7 @@ PRESERVED: content-visibility hidden -> auto on table-cell in inline flow-root |
 PRESERVED: content-visibility hidden -> auto on table-cell in inline flow-root | preceding sibling
 PRESERVED: content-visibility hidden -> auto on table-cell in inline flow-root | preceding sibling descendant
 RECREATED: content-visibility hidden -> auto on table-cell in inline flow-root | target
-CREATED: content-visibility hidden -> auto on table-cell in inline flow-root | target descendant
+RECREATED: content-visibility hidden -> auto on table-cell in inline flow-root | target descendant
 PRESERVED: content-visibility hidden -> auto on table-cell in inline flow-root | following sibling
 PRESERVED: content-visibility hidden -> auto on table-cell in inline flow-root | following sibling descendant
 STATS: content-visibility hidden -> auto on table-cell in inline flow-root | rebuilt [BlockContainer<SECTION>#DOM-parent]

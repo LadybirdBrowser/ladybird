@@ -646,7 +646,6 @@ struct DescendantFacts {
     type_facts: u32,
     /// See `bridge::element_construction_fact`.
     construction_facts: u32,
-    content_visibility: u8,
     pseudos: LayoutPseudoElements,
     may_change_counters: bool,
     /// See [`crate::painting::style_queries::has_style_containment`].
@@ -1446,7 +1445,6 @@ impl<'a> Planner<'a> {
                     let descendant_facts = DescendantFacts {
                         type_facts: inputs.adjustment_facts,
                         construction_facts: inputs.construction_facts,
-                        content_visibility: summary.map_or(0, |summary| summary.content_visibility),
                         pseudos: engine.layout_pseudo_elements(identity),
                         may_change_counters: summary.is_none_or(|summary| summary.may_change_counters),
                         has_style_containment: shared
@@ -1898,7 +1896,6 @@ impl<'a> Planner<'a> {
                     descendant_facts: DescendantFacts {
                         type_facts: 0,
                         construction_facts: 0,
-                        content_visibility: 0,
                         pseudos: LayoutPseudoElements::default(),
                         may_change_counters: false,
                         has_style_containment: false,
@@ -2426,6 +2423,11 @@ impl<'a> Planner<'a> {
             box_facts = (box_facts & !box_fact::OF_DISPLAY) | box_facts_of_display(display) | box_fact::RENDERED_LEGEND;
         }
         self.places_boxes_of_unbound_nodes |= is_unbound;
+        // SAFETY: The style record the row is planned with stays pinned while the plan is made.
+        let skips_contents = content_visibility != crate::css::css_enums::content_visibility::VISIBLE
+            && self
+                .arena
+                .element_box_skips_contents(kind, flags, unsafe { payloads.view() }, Some(element));
         let planned = PlanNode {
             style: Some(payloads),
             ..PlanNode::new(kind, flags, box_facts)
@@ -2436,6 +2438,9 @@ impl<'a> Planner<'a> {
             };
             *row.flags.get_mut() |= stamp.flags;
             *row.element_facts.get_mut() = stamp.element_facts;
+            if skips_contents {
+                *row.element_facts.get_mut() |= crate::layout::node_data::ElementFact::SkipsContents as u8;
+            }
             if matches!(kind, NodeKind::BlockContainer | NodeKind::ListItemBox) {
                 row.style_establishes_block_context = Some(stamp.establishes_block_context);
             }
@@ -2500,7 +2505,6 @@ impl<'a> Planner<'a> {
         let descendant_facts = DescendantFacts {
             type_facts,
             construction_facts,
-            content_visibility,
             pseudos,
             may_change_counters,
             has_style_containment,
@@ -2525,7 +2529,6 @@ impl<'a> Planner<'a> {
         let DescendantFacts {
             type_facts,
             construction_facts,
-            content_visibility,
             pseudos,
             may_change_counters,
             has_style_containment,
@@ -2540,16 +2543,6 @@ impl<'a> Planner<'a> {
         let has_assigned_nodes = !assigned_nodes.is_empty();
         let planned = self.tree.node(node);
         let (kind, flags, facts) = (planned.kind(), planned.flags(), planned.facts());
-        // https://drafts.csswg.org/css-contain-2/#content-visibility
-        // content-visibility applies to elements for which layout containment can apply, which an inline box is not. An
-        // inline fieldset is one, as it behaves as an inline-block, and so is any replaced box.
-        let content_visibility_hidden = content_visibility == crate::css::css_enums::content_visibility::HIDDEN
-            && planned.style().is_none_or(|style| {
-                crate::layout::node_facts::kind_is_replaced_box(kind)
-                    || crate::css::computed_value_views::containment_applies_to_principal_box(
-                        crate::layout::tree_builder::used_display_of_box(kind, flags, style.display()),
-                    )
-            });
         // https://drafts.csswg.org/css-tables-3/#fixup-algorithm
         // 1. Remove irrelevant boxes:
         // The following boxes are discarded as if they were display:none:
@@ -2566,7 +2559,8 @@ impl<'a> Planner<'a> {
         // that the box is clipped or masked as one above it is.
         let plans_svg_resources = element_box_depth <= MAX_ELEMENT_BOX_DEPTH;
         // NB: Neither the children nor the pseudo-elements of a box whose children are discarded get a box.
-        let children_are_discarded = content_visibility_hidden || is_table_column || is_at_depth_limit;
+        // NB: A box whose element skips its contents keeps the boxes of its contents, which layout leaves out.
+        let children_are_discarded = is_table_column || is_at_depth_limit;
         let enclosing_in_column_group_list = std::mem::replace(&mut self.in_column_group_list, is_table_column_group);
         // https://w3c.github.io/mathml-core/#space-mspace
         // The mspace empty element represents a blank space of any desired size, as set by its attributes.
@@ -2637,7 +2631,7 @@ impl<'a> Planner<'a> {
         }
 
         // A copy of SVG resource content that only the depth limit empties leaves the boxes of the other copies bound.
-        if content_visibility_hidden || is_table_column || (is_at_depth_limit && !self.in_svg_resource_content) {
+        if is_table_column || (is_at_depth_limit && !self.in_svg_resource_content) {
             self.stale_subtrees
                 .push((element, StaleSubtreeScope::DescendantsBoundedToRoot));
         }

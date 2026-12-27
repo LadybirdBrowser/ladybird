@@ -3,7 +3,9 @@
 <script src="../include.js"></script>
 <script>
     test(() => {
-        // An inline fieldset behaves as an inline-block, so content-visibility applies and its children have no box.
-        println(`child has a box: ${child.getClientRects().length > 0}`);
+        // An inline fieldset behaves as an inline-block, so content-visibility applies and it is sized as if empty.
+        const fieldsetWidth = fieldset.getBoundingClientRect().width;
+        const childWidth = child.getBoundingClientRect().width;
+        println(`fieldset skips its contents: ${childWidth > 0 && fieldsetWidth < childWidth}`);
     });
 </script>
