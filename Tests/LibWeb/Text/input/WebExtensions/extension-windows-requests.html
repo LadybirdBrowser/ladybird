@@ -3,7 +3,10 @@
 <script>
     // Extensions ask the UI to move tabs and to open, change and close windows. This page plays the part of the UI: it
     // hands each request to the extension's page, which reports the windows that changed and then answers it.
-    promiseTest(async () => {
+    // This test and extension-tabs-remove-unload.html fill the same pool of pending close requests.
+    promiseTest(() => httpTestServer().withLock("extension-close-quota", runTest));
+
+    async function runTest() {
         // NB: A second question while one waits is refused, and leaves the first one waiting.
         let firstRequest = internals.windowRequestForTesting();
         println(`second question: ${await internals.windowRequestForTesting()}`);
@@ -33,5 +36,5 @@
             document.body.appendChild(iframe);
         });
         for (const line of lines) println(line);
-    });
+    }
 </script>
