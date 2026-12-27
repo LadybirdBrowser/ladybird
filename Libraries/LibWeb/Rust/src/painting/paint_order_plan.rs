@@ -17,7 +17,9 @@ use crate::layout::node_facts::{self, NodeShape};
 use crate::painting::paint_read::{PaintRead, PaintRow};
 use crate::painting::paintable_data::PaintableFlag;
 use crate::painting::record::PaintPhase;
-use crate::painting::stacking_context::entries::{OverlayAfterHoistedBoxes, StackingContextEntries, slot_order};
+use crate::painting::stacking_context::entries::{
+    NonzeroZIndexChildContext, OverlayAfterHoistedBoxes, StackingContextEntries, slot_order,
+};
 use crate::painting::{node_painting, paint_order, style_queries};
 use smallvec::SmallVec;
 
@@ -141,7 +143,7 @@ pub(crate) fn overlays_after_hoisted_boxes(
 ) -> Vec<OverlayAfterHoistedBoxes> {
     let mut last_box_inside = FastMap::<NodeSlotId, (u32, usize)>::default();
     let mut enclosing_contexts = FastMap::<NodeSlotId, Option<NodeSlotId>>::default();
-    for (position, hoisted) in boxes_painted_after_in_flow_content(entries).enumerate() {
+    for (position, hoisted) in HoistedScopes::new(entries).boxes().enumerate() {
         if !arena.paintable_row_is_populated(hoisted) {
             continue;
         }
@@ -164,14 +166,73 @@ pub(crate) fn overlays_after_hoisted_boxes(
         .collect()
 }
 
-/// The boxes a stacking context paints after its in-flow content, in paint order: those at stack level zero, then the
-/// child contexts with a positive z-index.
-fn boxes_painted_after_in_flow_content(entries: &StackingContextEntries) -> impl Iterator<Item = NodeSlotId> + '_ {
-    entries
-        .stack_level_zero_boxes
-        .iter()
-        .copied()
-        .chain(entries.positive_z_index_child_contexts().iter().map(|entry| entry.slot))
+/// Merge the boxes at stack level zero and above with the scroller overlays painted after them.
+/// The recorder walks this order forwards and a topmost hit test walks it backwards.
+pub(crate) struct HoistedScopes<'a> {
+    zero: &'a [NodeSlotId],
+    positive: &'a [NonzeroZIndexChildContext],
+    remaining_boxes: std::ops::Range<usize>,
+    overlays: &'a [OverlayAfterHoistedBoxes],
+}
+
+impl<'a> HoistedScopes<'a> {
+    pub(crate) fn new(entries: &'a StackingContextEntries) -> Self {
+        let zero = &entries.stack_level_zero_boxes;
+        let positive = entries.positive_z_index_child_contexts();
+        Self {
+            zero,
+            positive,
+            remaining_boxes: 0..zero.len() + positive.len(),
+            overlays: &entries.overlays_after_hoisted_boxes,
+        }
+    }
+
+    fn boxes(&self) -> impl Iterator<Item = NodeSlotId> {
+        self.remaining_boxes.clone().map(|position| self.box_at(position))
+    }
+
+    fn box_at(&self, position: usize) -> NodeSlotId {
+        if position < self.zero.len() {
+            self.zero[position]
+        } else {
+            self.positive[position - self.zero.len()].slot
+        }
+    }
+
+    fn overlay(entry: &OverlayAfterHoistedBoxes) -> PaintScope {
+        PaintScope {
+            owner: entry.scroller,
+            kind: PaintScopeKind::OverlayAfterHoistedBoxes,
+        }
+    }
+}
+
+impl Iterator for HoistedScopes<'_> {
+    type Item = PaintScope;
+
+    fn next(&mut self) -> Option<PaintScope> {
+        if let Some((overlay, rest)) = self.overlays.split_first()
+            && overlay.position as usize + 1 == self.remaining_boxes.start
+        {
+            self.overlays = rest;
+            return Some(Self::overlay(overlay));
+        }
+        let position = self.remaining_boxes.next()?;
+        Some(PaintScope::stacking_context(self.box_at(position)))
+    }
+}
+
+impl DoubleEndedIterator for HoistedScopes<'_> {
+    fn next_back(&mut self) -> Option<PaintScope> {
+        if let Some((overlay, rest)) = self.overlays.split_last()
+            && overlay.position as usize + 1 == self.remaining_boxes.end
+        {
+            self.overlays = rest;
+            return Some(Self::overlay(overlay));
+        }
+        let position = self.remaining_boxes.next_back()?;
+        Some(PaintScope::stacking_context(self.box_at(position)))
+    }
 }
 
 /// The containing block chain of `node`, nearest first, up to the first box that establishes a stacking context.
@@ -218,7 +279,7 @@ fn enclosing_stacking_context(
     context
 }
 
-/// Whether `paintable` is a child of an SVG box. SVG content paints in tree order, so the walk of that content paints
+/// Whether a hoisted box is a child of an SVG box. SVG content paints in tree order, so the walk of that content paints
 /// a child that establishes a stacking context between its siblings, and the stacking context around the SVG content
 /// does not paint it after its own in-flow content.
 /// https://svgwg.org/svg2-draft/render.html#RenderingOrder
@@ -227,10 +288,11 @@ fn enclosing_stacking_context(
 /// "[...] the back to front stacking order for a stacking context created by an SVG element is:
 ///  - the background and borders of the element forming the stacking context, if any
 ///  - descendants, in tree order"
-pub(crate) fn is_painted_at_its_place_in_svg_content(arena: &impl PaintRead, paintable: NodeSlotId) -> bool {
-    paint_order::paint_parent(arena, paintable)
-        .and_then(|parent| arena.node_kind_if_live(parent))
-        .is_some_and(|kind| kind == NodeKind::SVGSVGBox || node_facts::kind_is_svg_box(kind))
+pub(crate) fn is_painted_at_its_place_in_svg_content(arena: &impl PaintRead, scope: PaintScope) -> bool {
+    scope.kind == PaintScopeKind::PaintedAsStackingContext
+        && paint_order::paint_parent(arena, scope.owner)
+            .and_then(|parent| arena.node_kind_if_live(parent))
+            .is_some_and(|kind| kind == NodeKind::SVGSVGBox || node_facts::kind_is_svg_box(kind))
 }
 
 /// A producer of the scope's owner in paint order. A box phase is up to three producers of the
@@ -386,6 +448,12 @@ impl PaintOrderInputs {
         self
     }
 
+    pub(crate) fn for_row(arena: &impl PaintRead, row: NodeSlotId) -> Self {
+        arena
+            .prepared_paint_order_inputs(row)
+            .unwrap_or_else(|| Self::gather(arena, row))
+    }
+
     pub(crate) fn gather(arena: &impl PaintRead, row: NodeSlotId) -> Self {
         arena.with_committed_fragment_link(row, |link| Self::gather_with_link(arena, row, link))
     }
@@ -502,6 +570,11 @@ impl PaintScopePlan {
 pub(crate) trait PlanLeavesOut {
     const LEAVES_OUT_THE_SAME_CHILD_SCOPES_IN_EVERY_PHASE: bool = false;
 
+    /// A topmost hit test can walk the hoisted boxes directly when it reaches this place in the plan.
+    fn defers_scopes_after_in_flow_content(&mut self, _before_item: usize) -> bool {
+        false
+    }
+
     fn leaves_out_child_scope(&mut self, child: PaintScope, child_inputs: PaintOrderInputs) -> bool;
     fn leaves_out_line(&mut self, line_root: NodeSlotId, line_index: u32) -> bool;
 
@@ -543,10 +616,7 @@ impl<R: PaintRead, LeavesOut: PlanLeavesOut> PaintOrderBuilder<'_, R, LeavesOut>
         {
             return inputs;
         }
-        let inputs = self
-            .layout_arena
-            .prepared_paint_order_inputs(row)
-            .unwrap_or_else(|| PaintOrderInputs::gather(self.layout_arena, row));
+        let inputs = PaintOrderInputs::for_row(self.layout_arena, row);
         self.last_inputs.set(Some((row, inputs)));
         inputs
     }
@@ -673,10 +743,9 @@ impl<R: PaintRead, LeavesOut: PlanLeavesOut> PaintOrderBuilder<'_, R, LeavesOut>
         self.append_child_scope(PaintScope::stacking_context(owner));
     }
 
-    fn append_hoisted_stacking_context(&mut self, owner: NodeSlotId) {
+    fn append_hoisted_scope(&mut self, scope: PaintScope) {
         // NB: A hit test leaves out most of these, which takes less than finding what paints them.
-        let scope = PaintScope::stacking_context(owner);
-        if !self.leaves_out_child_scope(scope) && !is_painted_at_its_place_in_svg_content(self.layout_arena, owner) {
+        if !self.leaves_out_child_scope(scope) && !is_painted_at_its_place_in_svg_content(self.layout_arena, scope) {
             self.items.push(PaintOrderItem::Scope(scope));
         }
     }
@@ -748,7 +817,7 @@ impl<R: PaintRead, LeavesOut: PlanLeavesOut> PaintOrderBuilder<'_, R, LeavesOut>
         // https://github.com/w3c/csswg-drafts/issues/2717
         if let Some(entries) = &entries {
             for entry in entries.negative_z_index_child_contexts() {
-                self.append_hoisted_stacking_context(entry.slot);
+                self.append_hoisted_scope(PaintScope::stacking_context(entry.slot));
             }
         }
 
@@ -778,36 +847,19 @@ impl<R: PaintRead, LeavesOut: PlanLeavesOut> PaintOrderBuilder<'_, R, LeavesOut>
         self.append_descendants(paintable, StackingContextPaintPhase::Foreground);
 
         // Draw positioned descendants with z-index `0` or `auto` in tree order. (step 8)
-        // Here, we treat non-positioned stacking contexts as if they were positioned, because CSS 2.0 spec does not
-        // account for new properties like `transform` and `opacity` that can create stacking contexts.
-        // https://github.com/w3c/csswg-drafts/issues/2717
-        let mut overlays = entries
-            .as_ref()
-            .map_or(&[][..], |entries| entries.overlays_after_hoisted_boxes.as_slice())
-            .iter()
-            .peekable();
-        let mut position = 0;
-        if let Some(entries) = &entries {
-            for &descendant in &entries.stack_level_zero_boxes {
-                debug_assert!(self.layout_arena.paintable_row_is_populated(descendant));
-                if self.layout_arena.paintable_row_is_populated(descendant) {
-                    self.append_hoisted_stacking_context(descendant);
-                }
-                self.append_overlays_after(position, &mut overlays);
-                position += 1;
-            }
-        }
-
         // Stacking contexts formed by positioned descendants with z-indices greater than or equal
         // to 1 in z-index order (smallest first) then tree order. (Step 9)
         // Here, we treat non-positioned stacking contexts as if they were positioned, because CSS 2.0 spec does not
         // account for new properties like `transform` and `opacity` that can create stacking contexts.
         // https://github.com/w3c/csswg-drafts/issues/2717
-        if let Some(entries) = &entries {
-            for entry in entries.positive_z_index_child_contexts() {
-                self.append_hoisted_stacking_context(entry.slot);
-                self.append_overlays_after(position, &mut overlays);
-                position += 1;
+        if let Some(entries) = &entries
+            && !self.leaves_out.defers_scopes_after_in_flow_content(self.items.len())
+        {
+            for scope in HoistedScopes::new(entries) {
+                debug_assert!(self.layout_arena.paintable_row_is_populated(scope.owner));
+                if self.layout_arena.paintable_row_is_populated(scope.owner) {
+                    self.append_hoisted_scope(scope);
+                }
             }
         }
 
@@ -830,23 +882,6 @@ impl<R: PaintRead, LeavesOut: PlanLeavesOut> PaintOrderBuilder<'_, R, LeavesOut>
                 || crate::painting::chrome_geometry::has_resizer(self.layout_arena, paintable));
         if has_own_chrome {
             self.append_own_overlay(paintable);
-        }
-    }
-
-    fn append_overlays_after(
-        &mut self,
-        position: u32,
-        overlays: &mut std::iter::Peekable<std::slice::Iter<'_, OverlayAfterHoistedBoxes>>,
-    ) {
-        while let Some(overlay) = overlays.next_if(|overlay| overlay.position == position) {
-            debug_assert!(self.layout_arena.paintable_row_is_populated(overlay.scroller));
-            if !self.layout_arena.paintable_row_is_populated(overlay.scroller) {
-                continue;
-            }
-            self.append_child_scope(PaintScope {
-                owner: overlay.scroller,
-                kind: PaintScopeKind::OverlayAfterHoistedBoxes,
-            });
         }
     }
 
@@ -1088,6 +1123,45 @@ mod tests {
     use crate::css::css_pixels::CssPixels;
     use crate::layout::LayoutNodeArena;
     use crate::layout::node_data::NodeFlag;
+
+    #[test]
+    fn hoisted_scopes_keep_nested_scroller_overlays_in_both_walk_directions() {
+        let mut arena = LayoutNodeArena::new();
+        let [first, second, positive, inner, outer] = std::array::from_fn(|_| arena.allocate_for_test().slot);
+        let entries = StackingContextEntries {
+            stack_level_zero_boxes: vec![first, second],
+            child_contexts_with_nonzero_z_index: vec![NonzeroZIndexChildContext {
+                z_index: 1,
+                slot: positive,
+            }],
+            overlays_after_hoisted_boxes: vec![
+                OverlayAfterHoistedBoxes {
+                    scroller: inner,
+                    position: 1,
+                },
+                OverlayAfterHoistedBoxes {
+                    scroller: outer,
+                    position: 1,
+                },
+            ],
+            ..Default::default()
+        };
+        let expected = [
+            PaintScope::stacking_context(first),
+            PaintScope::stacking_context(second),
+            PaintScope {
+                owner: inner,
+                kind: PaintScopeKind::OverlayAfterHoistedBoxes,
+            },
+            PaintScope {
+                owner: outer,
+                kind: PaintScopeKind::OverlayAfterHoistedBoxes,
+            },
+            PaintScope::stacking_context(positive),
+        ];
+        assert!(HoistedScopes::new(&entries).eq(expected));
+        assert!(HoistedScopes::new(&entries).rev().eq(expected.into_iter().rev()));
+    }
 
     #[test]
     fn geometry_is_not_an_ordering_input_but_flex_item_participation_is() {

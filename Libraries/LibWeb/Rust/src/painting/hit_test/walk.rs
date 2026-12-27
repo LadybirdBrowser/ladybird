@@ -18,7 +18,8 @@ use crate::painting::display_list::commands::ContextRef;
 use crate::painting::host::FfiHitTestQueryCallbacks;
 use crate::painting::ink_overflow::HitTestBoundOfLine;
 use crate::painting::paint_order_plan::{
-    PaintOrderInputs, PaintOrderItem, PaintProducer, PaintScope, PaintScopeKind, PaintScopePlan, PlanLeavesOut,
+    HoistedScopes, PaintOrderInputs, PaintOrderItem, PaintProducer, PaintScope, PaintScopeKind, PaintScopePlan,
+    PlanLeavesOut, is_painted_at_its_place_in_svg_content,
 };
 use crate::painting::paint_read::PaintRead;
 use crate::painting::paintable_data::PaintableFlag;
@@ -89,10 +90,19 @@ fn own_accumulated_2d_scale(
 struct WhatThePointMisses<'walk, 'a, R: PaintRead> {
     walk: &'walk mut PointWalk<'a, R>,
     owner: PlacedOwner,
+    deferred_scopes_at: &'walk mut Option<usize>,
 }
 
 impl<R: PaintRead> PlanLeavesOut for WhatThePointMisses<'_, '_, R> {
     const LEAVES_OUT_THE_SAME_CHILD_SCOPES_IN_EVERY_PHASE: bool = true;
+
+    fn defers_scopes_after_in_flow_content(&mut self, before_item: usize) -> bool {
+        if self.walk.wanted != Wanted::Topmost {
+            return false;
+        }
+        *self.deferred_scopes_at = Some(before_item);
+        true
+    }
 
     fn leaves_out_child_scope(&mut self, child: PaintScope, child_inputs: PaintOrderInputs) -> bool {
         self.walk.point_misses_child_scope(child, child_inputs, self.owner)
@@ -370,13 +380,18 @@ impl<R: PaintRead> PointWalk<'_, R> {
     fn scope(&mut self, scope: PaintScope, owner_content_origin: PagePoint) -> Flow {
         let rows = self.rows;
         let owner = self.placed_owner(scope.owner, owner_content_origin);
+        let mut deferred_scopes_at = None;
         let plan = if self.skips_scopes_the_point_misses {
             let paint_overlay = self.paint_overlay;
             PaintScopePlan::build_leaving_out(
                 rows,
                 scope,
                 paint_overlay,
-                &mut WhatThePointMisses { walk: self, owner },
+                &mut WhatThePointMisses {
+                    walk: self,
+                    owner,
+                    deferred_scopes_at: &mut deferred_scopes_at,
+                },
             )
         } else {
             PaintScopePlan::build(rows, scope, self.paint_overlay)
@@ -386,7 +401,9 @@ impl<R: PaintRead> PointWalk<'_, R> {
         {
             return Flow::Continue;
         }
-        for item in plan.items.iter().rev() {
+        // The deferred scopes immediately precede the context's outline in paint order.
+        debug_assert!(deferred_scopes_at.is_none_or(|index| index < plan.items.len()));
+        for (index, item) in plan.items.iter().enumerate().rev() {
             let flow = match *item {
                 PaintOrderItem::Producer(producer) => hit_tested_parts(producer)
                     .into_iter()
@@ -400,6 +417,28 @@ impl<R: PaintRead> PointWalk<'_, R> {
                 }
             };
             if flow == Flow::Stop {
+                return Flow::Stop;
+            }
+            if deferred_scopes_at == Some(index) && self.hoisted_scopes(owner) == Flow::Stop {
+                return Flow::Stop;
+            }
+        }
+        Flow::Continue
+    }
+
+    // Test a hoisted box only when the walk reaches it. A hit can end the walk before we have
+    // to map the point into any of the boxes behind it.
+    fn hoisted_scopes(&mut self, owner: PlacedOwner) -> Flow {
+        let rows = self.rows;
+        let entries = rows.stacking_context_entries(owner.slot).unwrap();
+        for child in HoistedScopes::new(&entries).rev() {
+            if !rows.paintable_row_is_populated(child.owner)
+                || self.point_misses_child_scope(child, PaintOrderInputs::for_row(rows, child.owner), owner)
+                || is_painted_at_its_place_in_svg_content(rows, child)
+            {
+                continue;
+            }
+            if self.scope(child, self.content_origin_of_child(child.owner, owner)) == Flow::Stop {
                 return Flow::Stop;
             }
         }
