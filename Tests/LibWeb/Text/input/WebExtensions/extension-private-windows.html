@@ -92,6 +92,8 @@
             `move to private window: ${await call(allowedPage, "move", { tabId: normalTab, windowId: privateWindow })}`
         );
 
+        const download = (page, incognito, cookieStoreId) =>
+            call(page, "download", { filename: `${uniqueID()}.txt`, incognito, cookieStoreId });
         for (const [incognito, cookieStoreId] of [
             [false, "firefox-default"],
             [true, "firefox-private"],
@@ -99,7 +101,7 @@
             [true, "firefox-default"],
             [false, "unknown"],
         ]) {
-            const result = await call(allowedPage, "download", { filename: `${uniqueID()}.txt`, incognito, cookieStoreId });
+            const result = await download(allowedPage, incognito, cookieStoreId);
             println(`download in ${incognito ? "private" : "normal"} with ${cookieStoreId}: ${result}`);
         }
 
@@ -116,6 +118,14 @@
 
         println(`deny: "${await internals.setExtensionPrivateBrowsingAllowed(allowed.id, false)}"`);
         const reloadedPage = await frame(allowed.uuid);
+        // An extension that lost private access can still download in the normal store.
+        for (const [label, page] of [
+            ["denied", deniedPage],
+            ["revoked", reloadedPage],
+        ]) {
+            println(`${label} private download: ${await download(page, true, "firefox-private")}`);
+            println(`${label} normal download: ${await download(page, false, "firefox-default")}`);
+        }
         println(
             `after deny tab: ${(await call(reloadedPage, "get", privateTab)).replace(String(privateTab), "<tab>")}`
         );

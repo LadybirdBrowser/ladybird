@@ -26,4 +26,8 @@ download in normal with unknown: error: Illegal cookieStoreId: unknown
 open options page: true
 options page opened in a new tab: true
 deny: ""
+denied private download: error: private browsing access not allowed
+denied normal download: [false,"firefox-default"]
+revoked private download: error: private browsing access not allowed
+revoked normal download: [false,"firefox-default"]
 after deny tab: error: Invalid tab ID: <tab>
