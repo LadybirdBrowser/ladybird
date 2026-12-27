@@ -137,3 +137,21 @@ test("repeated object shapes keep each object's property values in order", () =>
     ]);
     expect(Object.keys(objects[5])).toEqual(["0", "a", "b"]);
 });
+
+test("Latin-1 strings and keys preserve each byte, including valid UTF-8 sequences", () => {
+    const keys = ["é", "\xc3\xa9", "\xff", "naïve", "café".repeat(12)];
+    const entries = keys.map(key => `"${key}":"${key}"`);
+    const object = "{" + entries.join(",") + "}";
+    for (const parsed of JSON.parse(`[${object},${object}]`)) {
+        expect(Object.keys(parsed)).toEqual(keys);
+        for (const key of keys) expect(parsed[key]).toBe(key);
+    }
+
+    for (const length of [0, 1, 7, 8, 15, 16, 31, 32, 63, 64]) {
+        const prefix = "ÿ".repeat(length);
+        const value = prefix + "ç";
+        expect(JSON.parse(`"${value}"`)).toBe(value);
+        expect(JSON.parse(`"${prefix}\\u00e7"`)).toBe(value);
+        expect(() => JSON.parse(`"${prefix}\x1fç"`)).toThrow(SyntaxError);
+    }
+});

@@ -518,7 +518,7 @@ pub fn is_json_special_code_unit(code_unit: u32) -> bool {
 /// The high bit of the first special byte in this word is set in the result. Bits in later
 /// bytes can be set as well. A word with no special bytes gives zero.
 #[inline(always)]
-pub(crate) fn json_special_byte_lanes(word: u64) -> u64 {
+fn json_special_byte_lanes(word: u64) -> u64 {
     const LOWEST_BITS: u64 = 0x0101_0101_0101_0101;
     const HIGHEST_BITS: u64 = LOWEST_BITS << 7;
     let is_zero = |lanes: u64| lanes.wrapping_sub(LOWEST_BITS) & !lanes;
@@ -528,43 +528,95 @@ pub(crate) fn json_special_byte_lanes(word: u64) -> u64 {
     (quotation_marks | reverse_solidi | control_characters) & HIGHEST_BITS
 }
 
-/// The position of the first code unit of Latin-1 text that a JSON string cannot hold as it is, if it has one.
-fn latin1_json_special_code_unit_position(bytes: &[u8]) -> Option<usize> {
-    let (chunks, remainder) = bytes.as_chunks::<8>();
+#[cfg(all(target_arch = "x86_64", target_feature = "avx2"))]
+const JSON_BLOCK_SIZE: usize = 32;
+#[cfg(not(all(target_arch = "x86_64", target_feature = "avx2")))]
+const JSON_BLOCK_SIZE: usize = 16;
+
+/// OPTIMIZATION: The same comparisons find the end of a string in the parser and the next character
+///               to escape in the serializer. The comparisons vectorize, but finding the first set
+///               lane needs a movemask on x86 or a narrowing shift on ARM.
+#[inline(always)]
+fn first_json_special_byte(bytes: &[u8; JSON_BLOCK_SIZE]) -> Option<usize> {
+    let mut lanes = [0u8; JSON_BLOCK_SIZE];
+    for (lane, &byte) in lanes.iter_mut().zip(bytes) {
+        *lane = if is_json_special_code_unit(u32::from(byte)) {
+            0xff
+        } else {
+            0
+        };
+    }
+    #[cfg(target_arch = "x86_64")]
+    {
+        use core::arch::x86_64::*;
+        #[cfg(target_feature = "avx2")]
+        // SAFETY: AVX2 is enabled and lanes holds 32 bytes.
+        let mask = unsafe { _mm256_movemask_epi8(_mm256_loadu_si256(lanes.as_ptr().cast())) as u32 };
+        #[cfg(not(target_feature = "avx2"))]
+        // SAFETY: SSE2 is part of x86-64 and lanes holds 16 bytes.
+        let mask = unsafe { _mm_movemask_epi8(_mm_loadu_si128(lanes.as_ptr().cast())) as u32 };
+        (mask != 0).then(|| mask.trailing_zeros() as usize)
+    }
+    #[cfg(all(target_arch = "aarch64", target_endian = "little"))]
+    {
+        use core::arch::aarch64::*;
+        // SAFETY: NEON is available and lanes holds 16 bytes. Keep four bits of each byte.
+        let mask = unsafe {
+            let pairs = vreinterpretq_u16_u8(vld1q_u8(lanes.as_ptr()));
+            vget_lane_u64::<0>(vreinterpret_u64_u8(vshrn_n_u16::<4>(pairs)))
+        };
+        (mask != 0).then(|| (mask.trailing_zeros() / 4) as usize)
+    }
+    #[cfg(not(any(target_arch = "x86_64", all(target_arch = "aarch64", target_endian = "little"))))]
+    lanes.iter().position(|&lane| lane != 0)
+}
+
+/// The position of the first quote, backslash or control character, or the end of the text.
+#[inline]
+pub(crate) fn latin1_json_special_code_unit_position(bytes: &[u8]) -> usize {
+    let mut remaining = bytes;
+    while let Some((chunk, tail)) = remaining.split_first_chunk::<JSON_BLOCK_SIZE>() {
+        if let Some(position) = first_json_special_byte(chunk) {
+            return bytes.len() - remaining.len() + position;
+        }
+        remaining = tail;
+    }
+    bytes.len() - remaining.len() + first_json_special_byte_in_tail(remaining)
+}
+
+// NB: Keep the tail out of the parser's loop. A closing quote usually occurs well before the end of the input.
+#[inline(never)]
+fn first_json_special_byte_in_tail(bytes: &[u8]) -> usize {
+    let (chunks, rest) = bytes.as_chunks::<8>();
     for (index, chunk) in chunks.iter().enumerate() {
         let lanes = json_special_byte_lanes(u64::from_le_bytes(*chunk));
         if lanes != 0 {
-            return Some(index * 8 + lanes.trailing_zeros() as usize / 8);
+            return index * 8 + (lanes.trailing_zeros() / 8) as usize;
         }
     }
-    remainder
-        .iter()
-        .position(|byte| is_json_special_code_unit(u32::from(*byte)))
-        .map(|position| chunks.len() * 8 + position)
+    chunks.len() * 8
+        + rest
+            .iter()
+            .position(|&byte| is_json_special_code_unit(u32::from(byte)))
+            .unwrap_or(rest.len())
 }
 
-/// Whether Latin-1 text has a code unit that a JSON string cannot hold as it is.
-///
-/// OPTIMIZATION: Most strings have none, so the lanes of their words are collected and looked at together. The last
-///               bytes of the text are read as a word that overlaps the one before, and text shorter than a word as two
-///               halves that overlap, so that no byte is looked at alone.
+/// OPTIMIZATION: The last block overlaps the previous one so the tail needs no scalar loop.
+///               For shorter strings check whole words, loading two overlapping halves below eight bytes.
 #[inline]
 fn latin1_has_json_special_code_unit(bytes: &[u8]) -> bool {
-    let length = bytes.len();
-    let word = if let Some(last_word) = bytes.last_chunk::<8>() {
-        // NB: Text that has such a code unit is not read to its end: the lanes are looked at after every four words.
-        let (blocks, rest) = bytes.as_chunks::<32>();
-        for block in blocks {
-            let (chunks, _) = block.as_chunks::<8>();
-            let mut lanes = 0;
-            for chunk in chunks {
-                lanes |= json_special_byte_lanes(u64::from_le_bytes(*chunk));
-            }
-            if lanes != 0 {
+    let word = if let Some(last) = bytes.last_chunk::<JSON_BLOCK_SIZE>() {
+        let mut remaining = bytes;
+        while remaining.len() > JSON_BLOCK_SIZE {
+            let (block, tail) = remaining.split_first_chunk().expect("at least one block remains");
+            if first_json_special_byte(block).is_some() {
                 return true;
             }
+            remaining = tail;
         }
-        let (chunks, _) = rest.as_chunks::<8>();
+        return first_json_special_byte(last).is_some();
+    } else if let Some(last_word) = bytes.last_chunk::<8>() {
+        let (chunks, _) = bytes.as_chunks::<8>();
         let mut lanes = json_special_byte_lanes(u64::from_le_bytes(*last_word));
         for chunk in chunks {
             lanes |= json_special_byte_lanes(u64::from_le_bytes(*chunk));
@@ -575,8 +627,8 @@ fn latin1_has_json_special_code_unit(bytes: &[u8]) -> bool {
     } else if let (Some(first), Some(last)) = (bytes.first_chunk::<2>(), bytes.last_chunk::<2>()) {
         // NB: The lanes that no byte fills hold spaces, which are not special.
         u64::from(u16::from_le_bytes(*first)) | (u64::from(u16::from_le_bytes(*last)) << 16) | 0x2020_2020_0000_0000
-    } else if length == 1 {
-        u64::from(bytes[0]) | 0x2020_2020_2020_2000
+    } else if bytes.len() == 1 {
+        return is_json_special_code_unit(u32::from(bytes[0]));
     } else {
         return false;
     };
@@ -857,8 +909,20 @@ impl Utf16StringBuilder {
                 // OPTIMIZATION: Latin-1 text has no surrogates, so the runs between the code units that need escaping are
                 //               appended as they are.
                 self.append_code_unit(u16::from(b'"'));
-                while let Some(position) = latin1_json_special_code_unit_position(units) {
-                    self.append(Utf16View::Latin1(&units[..position]));
+                loop {
+                    let position = if let Some(&first) = units.first()
+                        && is_json_special_code_unit(u32::from(first))
+                    {
+                        0
+                    } else {
+                        latin1_json_special_code_unit_position(units)
+                    };
+                    if position == units.len() {
+                        break;
+                    }
+                    if position > 0 {
+                        self.append(Utf16View::Latin1(&units[..position]));
+                    }
                     self.append_json_escape(u16::from(units[position]), &mut remaining)?;
                     units = &units[position + 1..];
                 }
@@ -1280,6 +1344,25 @@ pub fn string_from_utf8_with_replacement_character(bytes: &[u8]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn json_scans_latin1_in_byte_order() {
+        for byte in [0x00, 0x1f, 0x20, 0x22, 0x5c, 0x7f, 0x80, 0xff] {
+            for length in 1..=97 {
+                for index in 0..length {
+                    let mut buffer = [0xe9; 97];
+                    buffer[index] = byte;
+                    let units = &buffer[..length];
+                    let special = matches!(byte, 0x00..=0x1f | 0x22 | 0x5c);
+                    assert_eq!(
+                        latin1_json_special_code_unit_position(units),
+                        if special { index } else { length }
+                    );
+                    assert_eq!(latin1_has_json_special_code_unit(units), special);
+                }
+            }
+        }
+    }
 
     #[test]
     fn json_scans_utf16_in_code_unit_order() {
