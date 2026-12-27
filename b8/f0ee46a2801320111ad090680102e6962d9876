@@ -1,0 +1,24 @@
+In a name from content, Ladybird puts a space on both sides of a child
+whose box isn’t inline flow (a block, or an inline-block, e.g.), of a
+line break, and of an image that has a name. An element without a box
+adds no space, except in the content of a hidden element that
+aria-labelledby refers to. There, every element is set apart.
+
+All 36 cases in names-with-elements-between-text.html give the same name
+in Chrome 159 and Firefox 162, and Ladybird matches them.
+
+Blink decides that in ShouldInsertSpaceBetweenObjectsIfNeeded(), which
+compares each two rendered children: It adds a space if they’re in
+different block flows, if either is an atomic inline or a control, or if
+either got its name from an attribute, as an image does. Gecko adds the
+spaces around a block, an inline-block, or a table cell in
+nsTextEquivUtils::AppendFromAccessible(), and around every name in
+AppendString(). For a line break, AppendTextEquivFromTextContent() adds
+a newline, which LocalAccessible::Name() then compresses.
+
+WebKit adds a space in shouldPrependSpace(), by the display of either
+neighbor or if either is a control. That’s from reading its source only.
+
+If the content adds only spaces, then Ladybird goes on to the title, as
+Gecko does: nsTextEquivUtils::GetNameFromSubtree() ignores a name that’s
+only whitespace.
