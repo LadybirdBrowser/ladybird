@@ -159,6 +159,28 @@ fn equals_ascii_case_insensitive(value: &[u16], expected: &[u8]) -> bool {
 
 include!(concat!(env!("OUT_DIR"), "/selector_pseudo_generated.rs"));
 
+impl PseudoElementType {
+    // https://drafts.csswg.org/selectors-4/#logical-combination
+    // INTEROP: These pseudo-elements allow logical combinations but no other pseudo-classes.
+    //          Forgiving lists can discard invalid arguments and leave an empty list.
+    #[must_use]
+    pub fn only_allows_logical_pseudo_classes(self) -> bool {
+        matches!(
+            self,
+            Self::Before
+                | Self::After
+                | Self::FirstLetter
+                | Self::FirstLine
+                | Self::Marker
+                | Self::Backdrop
+                | Self::Slotted
+                | Self::Highlight
+                | Self::Selection
+                | Self::SpellingError
+        )
+    }
+}
+
 /// Selector specificity, compared component by component.
 #[derive(Clone, Copy, Debug, Default, Hash, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Specificity {

@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<div id="probe" class="host"></div>
+<script>
+    test(() => {
+        const host = document.getElementById("probe");
+        const shadow = host.attachShadow({ mode: "open" });
+        const style = document.createElement("style");
+        shadow.appendChild(style);
+
+        for (const prefix of [":host", ":host(.host)", ".host"]) {
+            for (const pseudo of ["::before", "::selection"]) {
+                for (const suffix of ["", ":not(:is())", ":is(:not(:is()))", ":not(:not(:is()))"]) {
+                    const selector = prefix + pseudo + suffix;
+                    style.textContent = selector + ' { content: "x"; color: rgb(2, 4, 6); }';
+                    const matched = getComputedStyle(host, pseudo).color === "rgb(2, 4, 6)";
+                    println(`${selector}: ${style.sheet.cssRules.length} rule, matched ${matched}`);
+                }
+            }
+        }
+    });
+</script>
