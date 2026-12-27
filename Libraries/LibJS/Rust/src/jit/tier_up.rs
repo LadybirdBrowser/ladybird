@@ -358,6 +358,7 @@ fn tier_up(vm: &Vm, executable: Gc<Executable>, pc: u32, is_loop: bool) {
 /// a loop back edge, the running frame may continue in JIT code. Returns 0 to continue interpreting, 1 to continue
 /// interpreting the running execution context at its program counter after JIT code ran,
 /// and -1 to leave the interpreter.
+#[inline]
 pub fn tier_up_check(vm: &Vm, encoded_pc: u64) -> i64 {
     if vm.did_reach_jit_native_stack_limit() {
         let executable = vm.current_executable();
