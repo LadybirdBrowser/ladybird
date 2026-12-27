@@ -179,6 +179,49 @@ pub(super) fn lay_out_speculatively_in_parallel<J: Send, R: Send>(
     })
 }
 
+/// Only overlap placement with an independent run when the thread doing
+/// the placement is outside the pool. Leave nested forks to the jobs.
+pub(super) fn pool_for_sibling_during_placement(pass: &LayoutPass<'_>) -> Option<std::sync::Arc<rayon::ThreadPool>> {
+    if FORK_SETTINGS.mode != ForkMode::OnStyleLayoutThreads || rayon::current_thread_index().is_some() {
+        return None;
+    }
+    style_layout_pool(pass).filter(|pool| pool.current_num_threads() > 1)
+}
+
+/// The walk can write the subtrees of the siblings up to, but excluding,
+/// the independent run. Both sides can read the rows of common ancestors.
+/// Join before even probing the cache of the sibling laid out here.
+pub(super) fn while_laying_out_sibling<R>(
+    pool: &rayon::ThreadPool,
+    pass: LayoutPass<'_>,
+    first: Node,
+    later: formatting_context::ChildRunShape,
+    walk: impl FnOnce() -> R,
+) -> R {
+    let stop = later.node;
+    pool.in_place_scope(|scope| {
+        scope.spawn(move |_| {
+            with_subtree_lease(
+                || SubtreeLease::of(pass.arena(), stop),
+                || {
+                    let findings = run_state::HostFindingsSink::default();
+                    formatting_context::lay_out_shape_for_its_result(
+                        pass.on_this_thread().noting_host_findings_in(&findings),
+                        later,
+                    );
+                },
+            );
+        });
+        with_subtree_lease(
+            || SubtreeLease {
+                label_past_subtree: pass.arena().node_pre_order_label(stop),
+                ..SubtreeLease::of(pass.arena(), first)
+            },
+            walk,
+        )
+    })
+}
+
 /// Run each task on its own thread's pass. The task chooses whether
 /// to keep the findings it collects for its caller.
 pub(super) fn lay_out_in_parallel<J: Send, R: Send>(
@@ -398,6 +441,14 @@ struct SubtreeLease {
 
 thread_local! {
     static SUBTREE_LEASE_OF_THIS_THREAD: std::cell::Cell<Option<SubtreeLease>> = const { std::cell::Cell::new(None) };
+}
+
+fn with_subtree_lease<R>(lease: impl FnOnce() -> SubtreeLease, run: impl FnOnce() -> R) -> R {
+    if FORK_SETTINGS.verifies_subtree_leases {
+        lease().while_held(run)
+    } else {
+        run()
+    }
 }
 
 impl SubtreeLease {
