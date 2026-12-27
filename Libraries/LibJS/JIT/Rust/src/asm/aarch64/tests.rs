@@ -909,7 +909,10 @@ mod macro_assembler {
             "mov w17, #0xfffa; cmp x17, x0, lsr #0x30; b.ne 0x0" => |m| backward!(m, |m: &mut MacroAssembler, l| m.branch_high16(Condition::NotEqual, X0, 0xfffa, X0, l));
             "mov w17, #0x7ffa0000; cmp x17, x0, lsr #0x20; b.eq 0x0" => |m| backward!(m, |m: &mut MacroAssembler, l| m.branch_high32(Condition::Equal, X0, 0x7ffa_0000, X0, l));
             "cmn x0, #0x1; b.lt 0x0" => |m| backward!(m, |m: &mut MacroAssembler, l| m.branch64_imm(Condition::LessThan, X0, -1, l));
-            "mov x17, #0x10000000000; cmp x0, x17; b.eq 0x0" => |m| backward!(m, |m: &mut MacroAssembler, l| m.branch64_imm(Condition::Equal, X0, 1 << 40, l));
+            "eor x17, x0, #0x10000000000; cbz x17, 0x0" => |m| backward!(m, |m: &mut MacroAssembler, l| m.branch64_imm(Condition::Equal, X0, 1 << 40, l));
+            "eor x17, x0, #0x100000000; cmp x17, #0x75; b.ne 0x0" => |m| backward!(m, |m: &mut MacroAssembler, l| m.branch64_imm(Condition::NotEqual, X0, (1 << 32) | 0x75, l));
+            "mov x17, #0x7ffb000000000000; cmp x0, x17; b.eq 0x0" => |m| backward!(m, |m: &mut MacroAssembler, l| m.branch64_imm(Condition::Equal, X0, 0x7ffb << 48, l));
+            "mov x17, #0x10000000000; cmp x0, x17; b.lt 0x0" => |m| backward!(m, |m: &mut MacroAssembler, l| m.branch64_imm(Condition::LessThan, X0, 1 << 40, l));
             "tbnz x0, #0x30, 0x0" => |m| backward!(m, |m: &mut MacroAssembler, l| m.branch_test64(Condition::NonZero, X0, 1 << 48, l));
             "tst x0, #0xffff000000000000; b.eq 0x0" => |m| backward!(m, |m: &mut MacroAssembler, l| m.branch_test64(Condition::Zero, X0, 0xffff_0000_0000_0000, l));
             "tbnz w0, #0x1f, 0x0" => |m| backward!(m, |m: &mut MacroAssembler, l| m.branch32_imm(Condition::LessThan, X0, 0, l));

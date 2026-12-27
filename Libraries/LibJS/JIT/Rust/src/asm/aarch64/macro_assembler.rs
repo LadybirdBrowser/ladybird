@@ -140,6 +140,20 @@ fn arithmetic_immediate(imm: u64) -> Option<(u32, bool)> {
     }
 }
 
+/// `imm` as the bits that one `eor` can flip and the rest, such that comparing a value to `imm` for equality takes fewer
+/// instructions by flipping the former and comparing to the latter than by building `imm` in a register.
+fn split_equality_immediate(width: Width, imm: i64) -> Option<(u64, i64)> {
+    if arithmetic_immediate(imm.unsigned_abs()).is_some() {
+        return None;
+    }
+    let imm = imm.cast_unsigned() & all_ones(width);
+    let low = imm & 0xfff;
+    let high = imm ^ low;
+    // NB: Comparing to zero takes no instruction but the branch.
+    let saves_instruction = low == 0 || Assembler::mov_imm_instruction_count(imm) > 1;
+    (saves_instruction && encode_logical_immediate(high, width).is_some()).then_some((high, low.cast_signed()))
+}
+
 /// The mask with every bit of a value of `width`.
 const fn all_ones(width: Width) -> u64 {
     match width {
@@ -514,6 +528,15 @@ impl MacroAssembler<'_> {
                 Condition::GreaterThanOrEqual => return self.branch_if_sign_is(width, lhs, false, target),
                 _ => {}
             }
+        }
+        if matches!(condition, Condition::Equal | Condition::NotEqual)
+            && let Some((high, low)) = split_equality_immediate(width, imm)
+        {
+            if width == W64 {
+                self.pool.check_plain_bits(imm.cast_unsigned());
+            }
+            self.assembler.eor_imm(width, VALUE_SCRATCH, lhs, high);
+            return self.branch_compare_imm(width, condition, VALUE_SCRATCH, low, target);
         }
         self.compare_imm(width, lhs, imm);
         self.assembler.b_cond(condition_code(condition), target);
