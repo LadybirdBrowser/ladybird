@@ -1126,6 +1126,69 @@ impl Utf16StringBuilder {
         }
     }
 
+    /// Append the separator, quoted property name and colon in one reservation
+    /// on the common path. On failure the caller discards the partial output.
+    pub(crate) fn try_append_json_key(&mut self, name: Utf16View<'_>, first: bool, limit: usize) -> Option<()> {
+        #[inline(always)]
+        fn key_space<T: Element + Copy + From<u8>>(output: &mut CodeUnitBuffer<T>, length: usize) -> &mut [T] {
+            let [comma, open, text @ .., close, colon] = output.append_space(length + 4) else {
+                unreachable!("the punctuation always fits")
+            };
+            *comma = T::from(b',');
+            *open = T::from(b'"');
+            *close = T::from(b'"');
+            *colon = T::from(b':');
+            text
+        }
+
+        #[inline(always)]
+        fn append_bytes<T: Element + Copy + From<u8>>(
+            output: &mut CodeUnitBuffer<T>,
+            units: &[u8],
+            remaining: usize,
+            needs_escapes: bool,
+        ) -> Option<()> {
+            if needs_escapes {
+                output.push(T::from(b','));
+                append_json_bytes(output, units, remaining, true)?;
+                output.push(T::from(b':'));
+                return Some(());
+            }
+            let text = key_space(output, units.len());
+            if units.len() <= 32 {
+                copy_short_bytes(text, units);
+            } else {
+                copy_bytes(text, units);
+            }
+            Some(())
+        }
+
+        if !first {
+            let remaining = limit.checked_sub(self.len() + name.length_in_code_units() + 4)?;
+            match name {
+                Utf16View::Ascii(units) | Utf16View::Latin1(units) => {
+                    let needs_escapes = latin1_has_json_special_code_unit(units);
+                    return match &mut self.storage {
+                        BuilderStorage::Latin1(bytes) => append_bytes(bytes, units, remaining, needs_escapes),
+                        BuilderStorage::Utf16(words) => append_bytes(words, units, remaining, needs_escapes),
+                    };
+                }
+                Utf16View::Utf16(units) => {
+                    if let BuilderStorage::Utf16(words) = &mut self.storage
+                        && utf16_json_escape_position(units).is_none()
+                    {
+                        key_space(words, units.len()).copy_from_slice(units);
+                        return Some(());
+                    }
+                }
+            }
+            self.append_ascii(",");
+        }
+        self.try_append_quoted_escaped_for_json(name, limit.checked_sub(1)?)?;
+        self.append_ascii(":");
+        Some(())
+    }
+
     /// Mirrors AK::Utf16StringBuilder::append_quoted_escaped_for_json(): the string as a JSON string literal, which
     /// QuoteJSONString specifies.
     /// Returns None if the result would exceed limit. The caller must discard any partial output in that case.
@@ -1722,6 +1785,18 @@ mod tests {
             builder.truncate(1);
             assert!(builder.try_append_quoted_escaped_for_json(string, length).is_some());
             assert_eq!(builder.len(), length);
+
+            // A key also has a colon, and all but the first have a comma.
+            for first in [true, false] {
+                let key_length = length + 1 + usize::from(!first);
+                for mut builder in [Utf16StringBuilder::new(), Utf16StringBuilder::with_utf16_capacity(1)] {
+                    builder.append_ascii("{");
+                    assert!(builder.try_append_json_key(string, first, key_length - 1).is_none());
+                    builder.truncate(1);
+                    assert!(builder.try_append_json_key(string, first, key_length).is_some());
+                    assert_eq!(builder.len(), key_length);
+                }
+            }
         }
     }
 }

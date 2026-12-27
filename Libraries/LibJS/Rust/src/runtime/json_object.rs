@@ -426,6 +426,16 @@ impl StringifyBuilder {
         }
     }
 
+    #[inline]
+    fn append_json_named_key(&mut self, key: &PropertyKey, first: bool) {
+        if !self.overflowed {
+            self.overflowed = self
+                .text
+                .try_append_json_key(Utf16View::of_fly_string(key.as_string()), first, MAX_STRING_LENGTH)
+                .is_none();
+        }
+    }
+
     fn append_quoted_escaped_for_json(&mut self, view: Utf16View<'_>) {
         if !self.overflowed {
             self.overflowed = self
@@ -466,11 +476,7 @@ impl StringifyCachedProperty {
 
     #[inline(never)]
     fn append_uncached_key(&self, builder: &mut StringifyBuilder, first: bool) {
-        if !first {
-            builder.append_ascii(",");
-        }
-        builder.append_quoted_escaped_for_json(Utf16View::of_fly_string(self.property.as_string()));
-        builder.append_ascii(":");
+        builder.append_json_named_key(&self.property, first);
     }
 }
 
@@ -499,16 +505,14 @@ impl StringifyShapeInfo {
 
             // OPTIMIZATION: Bound the space retained by the cache. Larger keys are quoted on demand.
             let start = keys.len();
-            keys.append_ascii(",");
             if keys
-                .try_append_quoted_escaped_for_json(
+                .try_append_json_key(
                     Utf16View::of_fly_string(property_key.as_string()),
-                    u16::MAX as usize - 1,
+                    false,
+                    u16::MAX as usize,
                 )
-                .is_some()
+                .is_none()
             {
-                keys.append_ascii(":");
-            } else {
                 keys.truncate(start);
             }
             properties.push(StringifyCachedProperty {
@@ -675,6 +679,16 @@ fn can_use_direct_property_access(object: Gc<Object>) -> bool {
         && !object.shape().is_dictionary()
         && (object.indexed_storage_kind() == IndexedStorageKind::None
             || (core::ptr::eq(class_of(object), Object::CLASS) && !object.may_interfere_with_indexed_property_access()))
+}
+
+fn can_serialize_json_dictionary(object: Gc<Object>) -> bool {
+    core::ptr::eq(class_of(object), Object::CLASS)
+        && object.shape().is_dictionary()
+        && object.eligible_for_own_property_enumeration_fast_path()
+        && !object.has_intrinsic_accessors()
+        && !object.has_parameter_map()
+        && !object.has_unimplemented_properties()
+        && !object.may_interfere_with_indexed_property_access()
 }
 
 #[inline(always)]
@@ -1464,13 +1478,7 @@ impl JSONObject {
         if key.is_number() {
             append_json_index(&mut state.builder, key.as_number(), omit_comma);
         } else {
-            if !omit_comma {
-                state.builder.append_ascii(",");
-            }
-            state
-                .builder
-                .append_quoted_escaped_for_json(Utf16View::of_fly_string(key.as_string()));
-            state.builder.append_ascii(":");
+            state.builder.append_json_named_key(key, omit_comma);
         }
         if state.has_gap {
             state.builder.append_ascii(" ");
@@ -1651,6 +1659,112 @@ impl JSONObject {
         Self::serialize_json_object_property(vm, state, object, &PropertyKey::from(index), first)
     }
 
+    /// Serialize a dictionary of data properties without collecting the names or
+    /// looking them up again. No user code or GC can run while the table is borrowed.
+    /// On failure the caller discards the partial output before running any code.
+    fn append_json_dictionary_primitives(builder: &mut StringifyBuilder, object: &Object, first: &mut bool) -> bool {
+        match object.indexed_storage_kind() {
+            IndexedStorageKind::None => {}
+            IndexedStorageKind::Dictionary => {
+                for index in object.indexed_indices() {
+                    let element = object.indexed_get(index).expect("only present indices are listed");
+                    if !element.attributes.is_enumerable() || element.value.is_undefined() || element.value.is_symbol()
+                    {
+                        continue;
+                    }
+                    append_json_index(builder, index, *first);
+                    if !append_json_primitive(builder, element.value) {
+                        return false;
+                    }
+                    *first = false;
+                }
+            }
+            IndexedStorageKind::Packed | IndexedStorageKind::Holey => {
+                if Self::append_json_indexed_primitives(builder, object, first) != object.indexed_packed_element_count()
+                {
+                    return false;
+                }
+            }
+        }
+        let mut complete = true;
+        object.shape().for_each_property_in_insertion_order(|key, metadata| {
+            if !metadata.attributes.is_enumerable() || !key.is_string() {
+                return ControlFlow::Continue(());
+            }
+            let value = object.get_direct(metadata.offset);
+            if value.is_undefined() || value.is_symbol() {
+                return ControlFlow::Continue(());
+            }
+            builder.append_json_named_key(key, *first);
+            if !append_json_primitive(builder, value) {
+                complete = false;
+                return ControlFlow::Break(());
+            }
+            *first = false;
+            if builder.overflowed {
+                ControlFlow::Break(())
+            } else {
+                ControlFlow::Continue(())
+            }
+        });
+        complete
+    }
+
+    fn serialize_json_dictionary_properties(
+        vm: &Vm,
+        state: &mut StringifyState<'_>,
+        object: Gc<Object>,
+        first: &mut bool,
+    ) -> ThrowCompletionOr<()> {
+        let mark = state.builder.len();
+        if Self::append_json_dictionary_primitives(&mut state.builder, &object, first) {
+            return Ok(());
+        }
+        state.builder.truncate(mark);
+        *first = true;
+        // NB: Snapshot the named keys before an indexed getter can change them.
+        //     A dictionary can change in place, so check both its identity and its
+        //     generation before using a saved offset after a callback.
+        let shape = object.shape();
+        let generation = shape.dictionary_generation();
+        let mut properties = Vec::with_capacity(shape.property_count() as usize);
+        shape.for_each_property_in_insertion_order(|key, metadata| {
+            if metadata.attributes.is_enumerable()
+                && let Some(key) = NonSymbolPropertyKey::new(key.clone())
+            {
+                properties.push((key, metadata.offset));
+            }
+            ControlFlow::Continue(())
+        });
+
+        if object.indexed_storage_kind() != IndexedStorageKind::None {
+            Self::serialize_json_indexed_properties(vm, state, object, first)?;
+        }
+        for (key, offset) in properties {
+            Self::check_text_length(vm, state)?;
+            if object.shape() == shape && shape.dictionary_generation() == generation {
+                let value = object.get_direct(offset);
+                if !value.is_accessor() {
+                    if value.is_undefined() || value.is_symbol() {
+                        continue;
+                    }
+                    let mark = state.builder.len();
+                    state.builder.append_json_named_key(&key, *first);
+                    if append_json_primitive(&mut state.builder, value)
+                        || Self::serialize_json_value(vm, state, &key, Some(object), value)?
+                    {
+                        *first = false;
+                    } else {
+                        state.builder.truncate(mark);
+                    }
+                    continue;
+                }
+            }
+            Self::serialize_json_object_property(vm, state, object, &key, first)?;
+        }
+        Ok(())
+    }
+
     /// Serializes an object that is_fast_plain_json_object() accepts, when there is no property list. Values that
     /// run no code are appended as they are read, and the object is looked for among the ones being serialized only
     /// before code runs (see StringifyObjectStack::push_without_cycle_check()).
@@ -1769,6 +1883,8 @@ impl JSONObject {
             }
         } else if state.replacer_function.is_none() && !state.has_gap && can_use_direct_property_access(object) {
             Self::serialize_json_shape_properties::<false>(vm, state, object, &mut first)?;
+        } else if state.replacer_function.is_none() && !state.has_gap && can_serialize_json_dictionary(object) {
+            Self::serialize_json_dictionary_properties(vm, state, object, &mut first)?;
         } else {
             Self::serialize_json_own_properties(vm, state, object, &mut first)?;
         }
