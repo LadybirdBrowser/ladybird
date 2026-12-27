@@ -99,6 +99,10 @@ impl CompositorConnection {
         (!connection.is_null()).then(|| unsafe { Rc::from_raw(connection) })
     }
 
+    pub(super) fn shared(&self) -> Rc<Self> {
+        self.this.upgrade().expect("a connection that is lent is alive")
+    }
+
     pub fn is_open(&self) -> bool {
         self.connection.connection().is_open()
     }

@@ -6,6 +6,7 @@
 
 //! The connections of this process to the Compositor, one for each thread that draws.
 
+pub mod active_video_sink;
 pub mod connection;
 mod ffi;
 mod ffi_for_testing;

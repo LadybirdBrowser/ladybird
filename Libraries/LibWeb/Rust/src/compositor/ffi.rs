@@ -7,6 +7,7 @@
 //! What C++ calls of a connection to the compositor, as the functions of `Web::Compositor::CompositorConnection`, and
 //! what the connection calls of C++.
 
+use super::active_video_sink::{ActiveVideoSink, VideoFrameCounts};
 use super::connection::CompositorConnection;
 use super::registered_resources::register_encoded_image;
 use crate::paint_stage;
@@ -18,8 +19,6 @@ use libcompositing_rust::display_list::commands::{
 };
 use libcompositing_rust::ipc_types::compositor_web_content_server::messages::*;
 use libcompositing_rust::ipc_types::{Compositing_ScreenshotRequestId, Compositing_WindowResizingInProgress};
-use libcompositing_rust::video_frame_presentation_page::VideoFramePresentationPage;
-use libcore_rust::anonymous_buffer::{AnonymousBuffer, RawSharedMemoryHandle};
 use libgfx_rust::image_frame::ImageFrameHandle;
 use libgfx_rust::{IntPoint, IntSize};
 use libipc_rust::cpp_connection::encode_for_cpp;
@@ -255,62 +254,85 @@ pub extern "C" fn compositor_connection_invalidate_keyboard_scroll_state(
     });
 }
 
+/// A sink that the caller owns until it hands it to `active_video_sink_destroy()`.
+#[unsafe(no_mangle)]
+pub extern "C" fn active_video_sink_create(handle: u64) -> *mut ActiveVideoSink {
+    Box::into_raw(Box::new(ActiveVideoSink::new(VideoSinkHandle(handle))))
+}
+
 /// # Safety
 ///
-/// `page` must be the memory of a `Compositing::VideoFramePresentationPage`, which the caller lends.
+/// `sink` must be null or a sink that the caller owns, which nothing uses after this.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn compositor_connection_add_video_sink(
-    connection: &CompositorConnection,
-    video_sink_handle: u64,
-    page: RawSharedMemoryHandle,
-    page_size: u64,
-) {
-    // SAFETY: Guaranteed by the caller.
-    let page = unsafe { AnonymousBuffer::share_lent(page, page_size) };
-    let Ok(presentation_page) = VideoFramePresentationPage::create(page) else {
-        ak::dbgln!("Could not share the presentation page of a video sink with the compositor");
-        return;
-    };
-    connection.add_video_sink(AddVideoSink {
-        video_sink_handle: VideoSinkHandle(video_sink_handle),
-        presentation_page,
-    });
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn compositor_connection_remove_video_sink(connection: &CompositorConnection, video_sink_handle: u64) {
-    connection.post(RemoveVideoSink {
-        video_sink_handle: VideoSinkHandle(video_sink_handle),
-    });
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn compositor_connection_release_video_frame_hold(
-    connection: &CompositorConnection,
-    video_sink_handle: u64,
-    generation: u64,
-) {
-    connection.post(ReleaseVideoFrameHold {
-        video_sink_handle: VideoSinkHandle(video_sink_handle),
-        generation,
-    });
-}
-
-/// Waits for the compositor to say that the sink's frame follows its clock, until the deadline in nanoseconds if there
-/// is one.
-#[unsafe(no_mangle)]
-pub extern "C" fn compositor_connection_bring_video_sink_up_to_date(
-    connection: &CompositorConnection,
-    video_sink_handle: u64,
-    deadline: Option<&i64>,
-) {
-    let request = BringVideoSinkUpToDate {
-        video_sink_handle: VideoSinkHandle(video_sink_handle),
-    };
-    match deadline {
-        Some(deadline) => connection.request_until(request, MonotonicTime::from_nanoseconds(*deadline)),
-        None => _ = connection.request(request),
+pub unsafe extern "C" fn active_video_sink_destroy(sink: *mut ActiveVideoSink) {
+    if !sink.is_null() {
+        // SAFETY: Guaranteed by the caller.
+        drop(unsafe { Box::from_raw(sink) });
     }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn active_video_sink_handle(sink: &ActiveVideoSink) -> u64 {
+    sink.handle().0
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn active_video_sink_register_with(sink: &ActiveVideoSink, connection: &CompositorConnection) {
+    sink.register_with(connection.shared());
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn active_video_sink_unregister(sink: &ActiveVideoSink) {
+    sink.unregister();
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn active_video_sink_frame_is_up_to_date(sink: &ActiveVideoSink) -> bool {
+    sink.frame_is_up_to_date()
+}
+
+/// The deadline is in nanoseconds.
+#[unsafe(no_mangle)]
+pub extern "C" fn active_video_sink_bring_frame_up_to_date(sink: &ActiveVideoSink, deadline: Option<&i64>) {
+    sink.bring_frame_up_to_date(deadline.copied().map(MonotonicTime::from_nanoseconds));
+}
+
+#[repr(C)]
+pub struct FfiPresentedVideoFrame {
+    pub presented_frames: u64,
+    pub media_time_in_seconds: f64,
+    pub presentation_time_in_seconds: f64,
+    pub width: u32,
+    pub height: u32,
+}
+
+/// Answers whether there is such a frame.
+#[unsafe(no_mangle)]
+pub extern "C" fn active_video_sink_hold_presented_frame_for_video_frame_callbacks(
+    sink: &ActiveVideoSink,
+    out_frame: &mut FfiPresentedVideoFrame,
+) -> bool {
+    let Some(presented_frame) = sink.hold_presented_frame_for_video_frame_callbacks() else {
+        return false;
+    };
+    *out_frame = FfiPresentedVideoFrame {
+        presented_frames: presented_frame.presented_frame_count,
+        media_time_in_seconds: presented_frame.media_time.to_seconds_f64(),
+        presentation_time_in_seconds: presented_frame.presentation_time.to_seconds_f64(),
+        width: presented_frame.width,
+        height: presented_frame.height,
+    };
+    true
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn active_video_sink_release_frame_held_for_video_frame_callbacks(sink: &ActiveVideoSink) {
+    sink.release_frame_held_for_video_frame_callbacks();
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn active_video_sink_frame_counts(sink: &ActiveVideoSink) -> VideoFrameCounts {
+    sink.frame_counts()
 }
 
 /// Answers whether the compositor could be reached.

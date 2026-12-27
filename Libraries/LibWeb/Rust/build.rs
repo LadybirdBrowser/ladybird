@@ -2007,6 +2007,7 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
     generate_ffi_header(
         compositor_config,
         &[
+            manifest_dir.join("src/compositor/active_video_sink.rs"),
             manifest_dir.join("src/compositor/ffi.rs"),
             manifest_dir.join("src/compositor/ffi_for_testing.rs"),
             manifest_dir.join("src/render_state/clock/render_clock.rs"),

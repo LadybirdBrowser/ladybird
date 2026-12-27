@@ -10,13 +10,14 @@
 use core::cell::Cell;
 
 use libcompositing_rust::display_list::canvas_2d_recorder::{AlphaType, ColorSpace};
-use libcompositing_rust::display_list::commands::{CanvasId, ImageFrameResourceId, VideoSinkHandle};
+use libcompositing_rust::display_list::commands::{CanvasId, ImageFrameResourceId};
 use libcompositing_rust::ipc_types::Compositing_WebGL_WebGLVersion;
 use libcompositing_rust::ipc_types::compositor_web_content_server::messages::{
     CreateWebglContext, DestroyWebglContext, WebglClearDrawingBuffer, WebglCommands, WebglCommandsFromSharedBuffer,
     WebglDrainCommandBuffer, WebglPresentCanvas, WebglReadBackDrawingBuffer, WebglReadBufferSubData, WebglReadPixels,
     WebglSetCommandBuffer, WebglSyncCall,
 };
+use libcompositing_rust::video_frame_hold::VideoFrameHold;
 use libcompositing_rust::webgl::ImageSource;
 use libgfx_rust::image_frame::ImageFrameHandle;
 use libgfx_rust::{IntRect, IntSize};
@@ -25,7 +26,6 @@ use std::rc::Rc;
 
 use super::proxy::transport::{ReadPixelsResult, SharedMemory, Transport};
 use super::state::MAX_WEBGL_DRAWING_BUFFER_DIMENSION;
-use crate::canvas_2d::canvas::CapturedVideoFrame;
 use crate::compositor_connection::SharedBuffer;
 
 fn rect_inside_largest_drawing_buffer(x: i32, y: i32, width: i32, height: i32) -> Option<IntRect> {
@@ -52,7 +52,7 @@ impl SharedMemory for SharedBuffer {
 
 pub(crate) enum Frame {
     Image(ImageFrameHandle),
-    Video(CapturedVideoFrame),
+    Video(Rc<VideoFrameHold>),
     /// The canvas of a 2D context, by its canvas id.
     Canvas2D(u64),
 }
@@ -125,9 +125,9 @@ impl RemoteContext {
                     Frame::Image(image_frame) => {
                         ImageSource::RegisteredImageFrame(ImageFrameResourceId(image_frame.id()))
                     }
-                    Frame::Video(video_frame) => ImageSource::HeldVideoFrame {
-                        sink_handle: VideoSinkHandle(video_frame.sink_handle),
-                        generation: video_frame.generation,
+                    Frame::Video(hold) => ImageSource::HeldVideoFrame {
+                        sink_handle: hold.sink_handle(),
+                        generation: hold.generation(),
                     },
                     Frame::Canvas2D(canvas_id) => ImageSource::Canvas2D(CanvasId(*canvas_id)),
                 })
@@ -149,8 +149,8 @@ impl RemoteContext {
             return;
         }
         for frame in frames {
-            if let Frame::Video(video_frame) = frame {
-                video_frame.hold.note_sent_to_compositor();
+            if let Frame::Video(hold) = frame {
+                hold.note_sent_to_compositor();
             }
         }
     }

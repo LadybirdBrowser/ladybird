@@ -12,7 +12,6 @@
  */
 
 #include <LibCompositing/CanvasColorSpace.h>
-#include <LibCompositing/Video/VideoFrameHold.h>
 #include <LibGfx/AffineTransform.h>
 #include <LibGfx/Bitmap.h>
 #include <LibGfx/DecodedImageFrame.h>
@@ -85,14 +84,6 @@ struct ImageSourceFacts {
     i32 height { 0 };
 };
 
-// `CapturedVideoFrameAbi` of Bindings/Rust/src/canvas_2d/canvas.rs.
-struct CapturedVideoFrame {
-    // A Compositing::VideoFrameHold with a reference that Rust takes over.
-    Compositing::VideoFrameHold* hold { nullptr };
-    u64 sink_handle { 0 };
-    u64 generation { 0 };
-};
-
 }
 
 // NB: The color space crosses the bridge as its underlying value, which canvas_2d/exports.rs reads in this order.
@@ -115,7 +106,7 @@ void web_canvas_2d_canvas_update_style_for_filter(void* canvas);
 Gfx::DecodedImageFrame* web_canvas_2d_image_frame_from_pixels(u8 const* first_row, size_t pitch, i32 width, i32 height, u8 color_space);
 void web_canvas_2d_image_source_facts(void* source, CanvasImageSourceKind, ImageSourceFactsWanted, ImageSourceFacts* out_facts);
 Gfx::DecodedImageFrame* web_canvas_2d_image_source_frame(void* source, CanvasImageSourceKind, i32 raster_width, i32 raster_height, bool premultiply_alpha, bool* out_rasterized);
-bool web_canvas_2d_capture_video_frame(void* source, CapturedVideoFrame* out_frame);
+Compositor::RustFFI::ActiveVideoSink const* web_canvas_2d_video_sink_to_capture(void* source);
 bool web_canvas_2d_video_transport(void* source, Compositor::CompositorHost::Canvas2DTransport* out_transport);
 }
 
@@ -321,19 +312,9 @@ Gfx::DecodedImageFrame* web_canvas_2d_image_source_frame(void* source, CanvasIma
     return new Gfx::DecodedImageFrame { frame.release_value() };
 }
 
-bool web_canvas_2d_capture_video_frame(void* source, CapturedVideoFrame* out_frame)
+Compositor::RustFFI::ActiveVideoSink const* web_canvas_2d_video_sink_to_capture(void* source)
 {
-    auto& video = as<HTMLVideoElement>(*static_cast<GC::Cell*>(source));
-    auto captured_frame = capture_current_video_frame(video);
-    if (!captured_frame.has_value())
-        return false;
-    VERIFY(captured_frame->hold);
-    *out_frame = {
-        .hold = &captured_frame->hold.release_nonnull().leak_ref(),
-        .sink_handle = captured_frame->sink_handle.value(),
-        .generation = captured_frame->generation,
-    };
-    return true;
+    return video_sink_to_capture(as<HTMLVideoElement>(*static_cast<GC::Cell*>(source)));
 }
 
 bool web_canvas_2d_video_transport(void* source, Compositor::CompositorHost::Canvas2DTransport* out_transport)

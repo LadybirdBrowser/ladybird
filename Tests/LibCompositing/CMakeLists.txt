@@ -5,7 +5,6 @@ set(TEST_SOURCES
     TestPausedDebuggerOverlay.cpp
     TestPictureInPictureControls.cpp
     TestUIOverlays.cpp
-    TestVideoFrameHold.cpp
 )
 
 target_sources(TestLibCompositing PRIVATE ${TEST_SOURCES})
