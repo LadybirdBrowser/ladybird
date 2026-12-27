@@ -6,7 +6,8 @@
 
 //! CSSSkew, https://drafts.css-houdini.org/css-typed-om-1/#cssskew
 
-use ak::{Utf16String, math};
+use ak::Utf16String;
+use libgfx_rust::trigonometry;
 use libjs_rust::api::{GcRefCell, Trace, Vm};
 use libweb_rust::typed_om::{RetainedStyleValue, TransformFunction, transformation_style_value};
 
@@ -135,8 +136,8 @@ impl CSSSkew {
 
         // NB: Matrix4 is row by row, so the element m21 is in the first row and m12 in the second.
         let mut matrix = Matrix4::identity();
-        matrix.elements[0][1] = f64::from(math::tan(ax_rad as f32));
-        matrix.elements[1][0] = f64::from(math::tan(ay_rad as f32));
+        matrix.elements[0][1] = f64::from(trigonometry::tan(ax_rad as f32));
+        matrix.elements[1][0] = f64::from(trigonometry::tan(ay_rad as f32));
 
         Ok(create_dom_matrix(vm, matrix, self.transform_component.raw_is_2d()))
     }
