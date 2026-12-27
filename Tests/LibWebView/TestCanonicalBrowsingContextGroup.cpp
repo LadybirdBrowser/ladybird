@@ -44,7 +44,7 @@ static WebView::CanonicalNavigation::Start navigation_for_testing(Utf16String na
         .url = URL::about_blank(),
         .navigation_id = navigation_id,
         .sequence_number = sequence_number,
-        .state = WebView::CanonicalNavigation::CheckingIfUnloadingIsCanceled { start_request_for_testing(), {} },
+        .state = WebView::CanonicalNavigation::CheckingIfUnloadingIsCanceled { start_request_for_testing() },
         .history_entry = move(history_entry),
     };
 }

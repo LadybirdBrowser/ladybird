@@ -1157,47 +1157,48 @@ void ViewImplementation::set_has_system_focus(bool has_system_focus)
 
 void ViewImplementation::load_from_browser_ui(URL::URL const& url, Web::Bindings::NavigationHistoryBehavior history_handling)
 {
-    load(traversable().prepare_navigation(url, {}, history_handling), {}, StartedInBrowserUI::Yes, ShowPendingURL::Yes);
+    load(traversable().prepare_navigation(url, {}, history_handling), WebContentPage::BrowserUI {});
 }
 
 void ViewImplementation::load_for_extension(URL::URL const& url)
 {
     // NB: An extension can load a URL that a page gave it.
-    load(traversable().prepare_navigation(url), {}, StartedInBrowserUI::Yes, ShowPendingURL::No);
+    load(traversable().prepare_navigation(url), WebContentPage::BrowserUI {}, ShowPendingURL::No);
 }
 
 // A navigation a page asked the browser's UI to start for it — a link opened with a middle-click, e.g. — whose
 // source is still that page.
 void ViewImplementation::load(WebContentPage::NavigationFromPage navigation)
 {
-    load(move(navigation.descriptor), move(navigation.source), StartedInBrowserUI::No, ShowPendingURL::No);
+    load(move(navigation.descriptor), move(navigation.source));
 }
 
-void ViewImplementation::load(Web::HTML::PreparedNavigationDescriptor navigation)
+void ViewImplementation::load(Web::HTML::PreparedNavigationDescriptor navigation, WebContentPage::NavigationInitiator initiator)
 {
-    load(move(navigation), {}, StartedInBrowserUI::No, ShowPendingURL::Yes);
+    auto show_pending_url = initiator.has<WebContentPage::SourceOfNavigation>() ? ShowPendingURL::No : ShowPendingURL::Yes;
+    load(move(navigation), move(initiator), show_pending_url);
 }
 
-void ViewImplementation::load(Web::HTML::PreparedNavigationDescriptor navigation, Optional<WebContentPage::SourceOfNavigation> source, StartedInBrowserUI started_in_browser_ui, ShowPendingURL show_pending_url)
+void ViewImplementation::load(Web::HTML::PreparedNavigationDescriptor navigation, WebContentPage::NavigationInitiator initiator, ShowPendingURL show_pending_url)
 {
     // NB: A page can't have the browser's UI load a file: URL that its own navigation couldn't.
-    if (navigation.url.scheme() == "file"sv && navigation.source_snapshot_params.fetch_client.has_value()) {
-        if (!source.has_value() || source->may_read_local_file == MayReadLocalFile::No)
+    if (auto const* source = initiator.get_pointer<WebContentPage::SourceOfNavigation>()) {
+        if (navigation.url.scheme() == "file"sv && source->may_read_local_file == MayReadLocalFile::No)
+            return;
+        if (!source->may_navigate_to(navigation.url))
             return;
     }
-    if (source.has_value() && !source->may_navigate_to(navigation.url))
-        return;
 
     // AD-HOC: See is_url_too_long_to_navigate_to(). The navigation only fails, and the view stays as it is.
     if (Web::HTML::is_url_too_long_to_navigate_to(navigation.url)) {
-        traversable().begin_navigation(move(navigation));
+        traversable().begin_navigation(move(navigation), move(initiator));
         return;
     }
 
     if (on_before_browser_initiated_navigation)
         on_before_browser_initiated_navigation();
 
-    prepare_for_navigation_after_crash(NavigationToRetry { prepare_navigation_to_retry(navigation), source, started_in_browser_ui, show_pending_url });
+    prepare_for_navigation_after_crash(navigation, initiator, show_pending_url);
     m_last_stopped_navigation.clear();
     if (navigation.url.scheme() != "javascript"sv) {
         if (navigation.url.fragment().has_value() && navigation.url.fragment()->contains(":~:"sv))
@@ -1211,7 +1212,7 @@ void ViewImplementation::load(Web::HTML::PreparedNavigationDescriptor navigation
             m_browser_ui_load_timer->stop();
         start_browser_ui_load_timer();
     }
-    traversable().begin_navigation(move(navigation), move(source), started_in_browser_ui);
+    traversable().begin_navigation(move(navigation), move(initiator));
     if (traversable().has_uncommitted_navigation())
         set_loading_state(true);
     dump_session_history("load"sv);
@@ -1338,7 +1339,7 @@ void ViewImplementation::did_request_certificate_warning(Badge<WebContentPage>, 
     }
 
     m_certificate_warning = move(warning);
-    load(traversable().prepare_navigation(URL::about_certificate(), {}, Web::Bindings::NavigationHistoryBehavior::Replace));
+    load(traversable().prepare_navigation(URL::about_certificate(), {}, Web::Bindings::NavigationHistoryBehavior::Replace), WebContentPage::UserAgent {});
 }
 
 void ViewImplementation::answer_certificate_warning(Badge<CertificateUI>, URL::URL const& url, StringView fingerprint, bool trust)
@@ -1351,21 +1352,21 @@ void ViewImplementation::answer_certificate_warning(Badge<CertificateUI>, URL::U
     if (!trust) {
         // NB: Never send the form to a server whose certificate the user declined.
         m_declined_certificate = warning->certificate;
-        load(traversable().prepare_navigation(warning->url, {}, Web::Bindings::NavigationHistoryBehavior::Replace));
+        load(traversable().prepare_navigation(warning->url, {}, Web::Bindings::NavigationHistoryBehavior::Replace), WebContentPage::UserAgent {});
         return;
     }
 
     RequestServerManager::the().trust_certificate(session(), warning->certificate);
 
     if (!warning->form_submission.has_value()) {
-        load(traversable().prepare_navigation(warning->url, {}, Web::Bindings::NavigationHistoryBehavior::Replace));
+        load(traversable().prepare_navigation(warning->url, {}, Web::Bindings::NavigationHistoryBehavior::Replace), WebContentPage::UserAgent {});
         return;
     }
 
     auto navigation = traversable().prepare_navigation(warning->url, warning->form_submission.release_value(), Web::Bindings::NavigationHistoryBehavior::Replace);
     navigation.csp_navigation_type = Web::ContentSecurityPolicy::Directives::NavigationType::FormSubmission;
     navigation.initiator_origin_snapshot = move(warning->form_initiator_origin);
-    load(move(navigation));
+    load(move(navigation), WebContentPage::UserAgent {});
 }
 
 void ViewImplementation::reload(BypassCache bypass_cache)
@@ -1388,7 +1389,7 @@ void ViewImplementation::reload(BypassCache bypass_cache)
         auto const& warning = *m_certificate_warning;
         if (!settings.config_variable_as_bool(ConfigVariableID::OfferToTrustSelfSignedCertificates)
             || (!Requests::is_only_self_signed(warning.certificate.errors) && !settings.config_variable_as_bool(ConfigVariableID::OfferToTrustInvalidCertificates))) {
-            load(traversable().prepare_navigation(warning.url, {}, Web::Bindings::NavigationHistoryBehavior::Replace));
+            load(traversable().prepare_navigation(warning.url, {}, Web::Bindings::NavigationHistoryBehavior::Replace), WebContentPage::UserAgent {});
             return;
         }
     }
@@ -1396,7 +1397,7 @@ void ViewImplementation::reload(BypassCache bypass_cache)
     if (auto id = exchange(m_error_document_to_retry_after_certificate_settings_change, {}); id.has_value()) {
         auto const& entry = traversable().session_history().current_entry();
         if (entry.document_state->id == *id && !entry.document_state->resource.has<Web::HTML::POSTResource>()) {
-            load(traversable().prepare_navigation(entry.url, {}, Web::Bindings::NavigationHistoryBehavior::Replace));
+            load(traversable().prepare_navigation(entry.url, {}, Web::Bindings::NavigationHistoryBehavior::Replace), WebContentPage::UserAgent {});
             return;
         }
     }
@@ -5467,8 +5468,8 @@ Optional<ViewImplementation&> ViewImplementation::find_view_by_handle(StringView
 void ViewImplementation::load_for_webdriver_navigation(URL::URL const& url)
 {
     auto navigation = traversable().prepare_navigation(url);
-    prepare_for_navigation_after_crash(NavigationToRetry { prepare_navigation_to_retry(navigation) });
-    traversable().begin_navigation(move(navigation));
+    prepare_for_navigation_after_crash(navigation, WebContentPage::UserAgent {}, ShowPendingURL::No);
+    traversable().begin_navigation(move(navigation), WebContentPage::UserAgent {});
 }
 
 void ViewImplementation::did_start_webdriver_navigation()
@@ -5874,7 +5875,7 @@ ViewImplementation::CrashState ViewImplementation::crash_state_for_web_content_p
         if (navigation && navigation->current_url() == failed_url)
             navigation_to_retry = navigation_to_retry_for(*navigation);
         if (!navigation_to_retry.has_value())
-            navigation_to_retry = NavigationToRetry { traversable().prepare_navigation(failed_url) };
+            navigation_to_retry = NavigationToRetry { traversable().prepare_navigation(failed_url), WebContentPage::UserAgent {} };
     }
 
     return { .failed_url = move(failed_url), .navigation_to_retry = move(navigation_to_retry) };
@@ -6000,15 +6001,24 @@ Optional<NavigationToRetry> ViewImplementation::navigation_to_retry_for(Canonica
 void ViewImplementation::retry_navigation(NavigationToRetry retry, Web::Bindings::NavigationHistoryBehavior history_handling)
 {
     retry.descriptor.history_handling = history_handling;
-    load(move(retry.descriptor), move(retry.source), retry.started_in_browser_ui, retry.show_pending_url);
+    load(move(retry.descriptor), move(retry.initiator), retry.show_pending_url);
 }
 
-void ViewImplementation::prepare_for_navigation_after_crash(Optional<NavigationToRetry> navigation_to_retry)
+void ViewImplementation::prepare_for_navigation_after_crash()
 {
     if (!m_crash_state.has_value())
         return;
 
-    m_crash_state->navigation_to_retry = move(navigation_to_retry);
+    m_crash_state->navigation_to_retry.clear();
+    m_crash_state->recovery_started = true;
+}
+
+void ViewImplementation::prepare_for_navigation_after_crash(Web::HTML::PreparedNavigationDescriptor const& navigation, WebContentPage::NavigationInitiator const& initiator, ShowPendingURL show_pending_url)
+{
+    if (!m_crash_state.has_value())
+        return;
+
+    m_crash_state->navigation_to_retry = NavigationToRetry { prepare_navigation_to_retry(navigation), initiator, show_pending_url };
     m_crash_state->recovery_started = true;
 }
 

@@ -222,10 +222,10 @@ static bool navigation_must_be_a_replace(URL::URL const& url, CanonicalDocument 
 }
 
 // https://html.spec.whatwg.org/multipage/browsing-the-web.html#navigate
-// NB: This is a navigation from the browser's UI, whose sourceDocument is null.
+// NB: This navigation has no sourceDocument.
 void CanonicalNavigable::navigate(URL::URL url, Web::HTML::DocumentResource document_resource, Web::Bindings::NavigationHistoryBehavior history_handling)
 {
-    begin_navigation(prepare_navigation(move(url), move(document_resource), history_handling));
+    begin_navigation(prepare_navigation(move(url), move(document_resource), history_handling), WebContentPage::UserAgent {});
 }
 
 // Steps 1 to 7 of navigate, for a navigation from the browser's UI.
@@ -290,7 +290,7 @@ bool CanonicalNavigable::is_navigation_refused_by_extension_popup(URL::URL const
 }
 
 // https://html.spec.whatwg.org/multipage/browsing-the-web.html#navigate
-void CanonicalNavigable::begin_navigation(Web::HTML::PreparedNavigationDescriptor navigation, Optional<WebContentPage::SourceOfNavigation> source, StartedInBrowserUI started_in_browser_ui)
+void CanonicalNavigable::begin_navigation(Web::HTML::PreparedNavigationDescriptor navigation, WebContentPage::NavigationInitiator initiator)
 {
     auto& traversable = top_level_traversable();
     auto const& url = navigation.url;
@@ -307,7 +307,7 @@ void CanonicalNavigable::begin_navigation(Web::HTML::PreparedNavigationDescripto
     // AD-HOC: While the navigable is handed to another page, continue against the document activated next.
     if (m_handoff.has_value()) {
         auto blob_url = BlobURLHandle::for_url(blob_url_store(), url);
-        m_handoff->waiting_navigations.append({ move(navigation), move(source), started_in_browser_ui, move(blob_url) });
+        m_handoff->waiting_navigations.append({ move(navigation), move(initiator), move(blob_url) });
         return;
     }
 
@@ -449,19 +449,19 @@ void CanonicalNavigable::begin_navigation(Web::HTML::PreparedNavigationDescripto
         .user_involvement = user_involvement,
     };
     worker->async_set_ongoing_navigation(id(), navigation_id);
-    admit_navigation(move(navigation.url), move(navigation.navigation_id), move(start_request), move(source), *worker, started_in_browser_ui);
+    admit_navigation(move(navigation.url), move(navigation.navigation_id), move(start_request), move(initiator), *worker);
 }
 
-void CanonicalNavigable::admit_navigation(URL::URL url, Utf16String navigation_id, Web::HTML::NavigationStartRequest start_request, Optional<WebContentPage::SourceOfNavigation> source, WebContentPage& worker, StartedInBrowserUI started_in_browser_ui)
+void CanonicalNavigable::admit_navigation(URL::URL url, Utf16String navigation_id, Web::HTML::NavigationStartRequest start_request, WebContentPage::NavigationInitiator initiator, WebContentPage& worker)
 {
-    NavigationToRetry retry { prepare_navigation_to_retry(url, start_request), source, started_in_browser_ui };
+    NavigationToRetry retry { prepare_navigation_to_retry(url, start_request), move(initiator) };
 
     // AD-HOC: Step 25 waits while a navigation being finalized is to activate a document in another page, so that it
     //         runs in the page hosting the navigable once that is settled.
     auto waits_for_worker = has_document_to_activate_in_another_page();
     auto state = waits_for_worker
-        ? CanonicalNavigation::State { CanonicalNavigation::WaitingForWorker { move(start_request), move(source), worker } }
-        : CanonicalNavigation::State { CanonicalNavigation::CheckingIfUnloadingIsCanceled { move(start_request), move(source) } };
+        ? CanonicalNavigation::State { CanonicalNavigation::WaitingForWorker { move(start_request), worker } }
+        : CanonicalNavigation::State { CanonicalNavigation::CheckingIfUnloadingIsCanceled { move(start_request) } };
     set_ongoing_navigation({
         .url = move(url),
         .navigation_id = navigation_id,
@@ -469,7 +469,6 @@ void CanonicalNavigable::admit_navigation(URL::URL url, Utf16String navigation_i
         .sequence_number = top_level_traversable().next_sequence_number(),
         .state = move(state),
         .page = waits_for_worker ? nullptr : &worker,
-        .started_in_browser_ui = started_in_browser_ui,
     });
     if (!waits_for_worker)
         worker.begin_navigation_unload_check(*this, navigation_id);
@@ -505,7 +504,7 @@ void CanonicalNavigable::continue_navigation_waiting_for_worker()
         waiting.start_request.checked_if_unloading_is_canceled = false;
     }
 
-    navigation->state = CanonicalNavigation::CheckingIfUnloadingIsCanceled { move(waiting.start_request), move(waiting.source) };
+    navigation->state = CanonicalNavigation::CheckingIfUnloadingIsCanceled { move(waiting.start_request) };
     navigation->page = worker;
     worker->begin_navigation_unload_check(*this, navigation->navigation_id);
 }
@@ -2381,7 +2380,7 @@ void CanonicalNavigable::end_handoff(Web::HTML::CrossProcessId operation_id)
         for (auto& waiting : handoff.waiting_navigations) {
             if (!weak_this)
                 return;
-            weak_this->begin_navigation(move(waiting.navigation), move(waiting.source), waiting.started_in_browser_ui);
+            weak_this->begin_navigation(move(waiting.navigation), move(waiting.initiator));
         }
         if (weak_this)
             weak_this->top_level_traversable().run_webdriver_commands_waiting_for_a_document();

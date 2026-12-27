@@ -241,7 +241,7 @@ TEST_CASE(a_reload_does_not_run_a_stopped_javascript_url_of_another_origin)
     auto navigation = view->traversable().prepare_navigation(URL::Parser::basic_parse("javascript:document.title = 'Ran'"sv).release_value());
     navigation.initiator_origin_snapshot = server.url("localhost"sv, "/"sv).origin();
     navigation.user_involvement = Web::HTML::UserNavigationInvolvement::None;
-    view->traversable().begin_navigation(move(navigation));
+    view->traversable().begin_navigation(move(navigation), WebView::WebContentPage::UserAgent {});
     EXPECT(view->traversable().has_uncommitted_navigation());
     view->stop_loading();
 
@@ -475,7 +475,7 @@ TEST_CASE(a_navigation_waiting_for_a_handoff_keeps_its_revoked_blob)
             return;
         EXPECT(view->traversable().is_being_handed_over());
         started = true;
-        view->load(view->traversable().prepare_navigation(url));
+        view->load(view->traversable().prepare_navigation(url), WebView::WebContentPage::UserAgent {});
         handle = {};
     };
     view->start_sending_console_output(true, false);
@@ -646,7 +646,7 @@ TEST_CASE(only_a_pending_navigation_that_the_user_started_changes_the_displayed_
     EXPECT_EQ(view->displayed_url(), pending);
 
     auto new_tab = fixture.create_view();
-    new_tab->load(new_tab->traversable().prepare_navigation(pending));
+    new_tab->load(new_tab->traversable().prepare_navigation(pending), WebView::WebContentPage::UserAgent {});
     EXPECT_EQ(new_tab->displayed_url(), pending);
 }
 

@@ -1497,11 +1497,11 @@ void WebDriverBiDi::await_a_navigation(CanonicalNavigable& navigable, URL::URL u
 
     if (navigable.is_top_level_traversable()) {
         if (auto view = static_cast<CanonicalTraversable&>(navigable).view(); view.has_value()) {
-            view->load(move(navigation));
+            view->load(move(navigation), WebContentPage::UserAgent {});
             return;
         }
     }
-    navigable.begin_navigation(move(navigation));
+    navigable.begin_navigation(move(navigation), WebContentPage::UserAgent {});
 }
 
 void WebDriverBiDi::await_navigation_completion(Web::HTML::CrossProcessId navigable_id, Utf16String const& navigation_id, WaitCondition wait_condition, CommandResult on_complete)
