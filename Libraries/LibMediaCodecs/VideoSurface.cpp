@@ -4,9 +4,6 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#include <AK/AllOf.h>
-#include <AK/CharacterTypes.h>
-#include <AK/String.h>
 #include <LibMediaCodecs/VideoSurface.h>
 
 #ifdef AK_OS_MACOS
@@ -47,28 +44,6 @@ bool VideoSurface::has_alpha() const
         return format->has_alpha;
 #endif
     return false;
-}
-
-String VideoSurface::describe_format() const
-{
-#if defined(AK_OS_MACOS)
-    auto pixel_format = m_io_surface.pixel_format();
-    char four_character_code[] = {
-        static_cast<char>(pixel_format >> 24),
-        static_cast<char>((pixel_format >> 16) & 0xff),
-        static_cast<char>((pixel_format >> 8) & 0xff),
-        static_cast<char>(pixel_format & 0xff),
-    };
-    if (!all_of(ReadonlySpan<char> { four_character_code }, is_ascii_printable))
-        return MUST(String::formatted("IOSurface {:#010x}", pixel_format));
-    return MUST(String::formatted("IOSurface {}", StringView { four_character_code, sizeof(four_character_code) }));
-#elif defined(AK_OS_LINUX)
-    return MUST(String::formatted("dma-buf {}", m_dma_buf.format()));
-#elif defined(AK_OS_WINDOWS)
-    return m_bit_depth > 8 ? "Direct3D 12 P010"_string : "Direct3D 12 NV12"_string;
-#else
-    return "Surface"_string;
-#endif
 }
 
 #ifdef AK_OS_MACOS
