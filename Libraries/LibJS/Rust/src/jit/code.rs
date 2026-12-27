@@ -14,6 +14,7 @@ use libgc_api::Trace;
 pub use libjs_abi::INLINED_CALL_SITE_BIT;
 use libjs_jit::artifact::{Artifact, FrameView, Layout, Patch, SiteView};
 use libjs_jit::bytecode::{EnvironmentCoordinate, decode_instruction};
+pub use libjs_jit::code::JitStatus as EntryStatus;
 use libjs_jit::code::{EmbeddedCell, ExitKind};
 use libjs_jit::relocation::{self, CellEncoding};
 
@@ -38,20 +39,6 @@ use crate::layout::property_lookup_cache::PropertyLookupCacheEntryType;
 use crate::layout::realm::Realm;
 use crate::layout::shape::Shape;
 use crate::runtime::native_javascript_backed_function::NativeJavaScriptBackedFunction;
-
-/// The status word of what JIT code returns, `libjs_jit::code::JitStatus`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[repr(u64)]
-pub enum EntryStatus {
-    /// `value` is the encoded return value. The frame is still the running execution context; the caller pops it like
-    /// the interpreter's Return.
-    Returned = 0,
-    /// Continue interpreting the running execution context at its program counter: an exit wrote the frame state
-    /// back, or a slow path routed an exception to a handler.
-    Resume = 1,
-    /// An exception propagates out of the interpreter invocation, like a slow path returning a negative control word.
-    ExitInterpreter = 2,
-}
 
 /// What JIT code returns, in two registers by the SysV and AAPCS64 ABIs.
 #[repr(C)]
