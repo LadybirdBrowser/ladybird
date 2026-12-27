@@ -19,7 +19,7 @@ use crate::gc::visitor::{EdgeStores, Visitor};
 use crate::interpreter::vm::{CHARACTERS_TO_ATOM_CACHE_SIZE, StringToAtomCacheEntry, Vm};
 use crate::layout::cell::{CellHeaderTail, Gc};
 use crate::layout::member::Member;
-use crate::layout::primitive_string::{DEFERRED_KIND_MASK, INTERNED_FLAG};
+use crate::layout::primitive_string::{COMPARED_AS_ROPE_FLAG, DEFERRED_KIND_MASK, INTERNED_FLAG};
 pub use crate::layout::primitive_string::{DeferredKind, INLINE_STRING_CAPACITY, InlineString, PrimitiveString};
 use crate::layout::value::Value;
 use crate::runtime::abstract_operations::max_js_string_length;
@@ -1052,6 +1052,44 @@ impl PrimitiveString {
         self.deferred_kind_and_flags
             .set(self.deferred_kind_and_flags.get() | INTERNED_FLAG);
     }
+
+    /// The halves of this string if it is a rope that was not compared before, and neither half is a rope.
+    fn halves_for_first_comparison(&self) -> Option<(Gc<PrimitiveString>, Gc<PrimitiveString>)> {
+        let flags = self.deferred_kind_and_flags.get();
+        if flags & (DEFERRED_KIND_MASK | COMPARED_AS_ROPE_FLAG) != DeferredKind::Rope as u8 {
+            return None;
+        }
+        self.deferred_kind_and_flags.set(flags | COMPARED_AS_ROPE_FLAG);
+        let (lhs, rhs) = self.as_rope_string().halves();
+        let has_rope = lhs.has_deferred_kind(DeferredKind::Rope) || rhs.has_deferred_kind(DeferredKind::Rope);
+        (!has_rope).then_some((lhs, rhs))
+    }
+
+    /// Whether this string equals `other`, which is as long as it, if one of them is a rope.
+    // NB: This is not inlined, so that comparisons without ropes cost no more for it.
+    #[inline(never)]
+    fn equals_with_rope(&self, other: &PrimitiveString) -> bool {
+        // OPTIMIZATION: Programs put strings together only to compare them once. Compare the halves of a rope then,
+        //               instead of building the string. A rope that is compared again becomes one string, which is
+        //               cheaper to compare.
+        if let Some(halves) = self.halves_for_first_comparison() {
+            return other.is_concatenation_of(halves);
+        }
+        if let Some(halves) = other.halves_for_first_comparison() {
+            return self.is_concatenation_of(halves);
+        }
+        self.utf16_string_view() == other.utf16_string_view()
+    }
+
+    /// Whether this string is the concatenation of `lhs` and `rhs`, which together are as long as it.
+    fn is_concatenation_of(&self, (lhs, rhs): (Gc<PrimitiveString>, Gc<PrimitiveString>)) -> bool {
+        let view = self.utf16_string_view();
+        let (lhs, rhs) = (lhs.utf16_string_view(), rhs.utf16_string_view());
+        let start = view.substring_view(0, lhs.length_in_code_units());
+        let end = view.substring_view(lhs.length_in_code_units(), rhs.length_in_code_units());
+        // NB: Strings that differ often have the same start, like "item-1" and "item-2".
+        end == rhs && start == lhs
+    }
 }
 
 impl PartialEq for PrimitiveString {
@@ -1070,6 +1108,9 @@ impl PartialEq for PrimitiveString {
         }
         if let (Some(string), Some(other_string)) = (self.resolved_utf16_string(), other.resolved_utf16_string()) {
             return string == other_string;
+        }
+        if self.has_deferred_kind(DeferredKind::Rope) || other.has_deferred_kind(DeferredKind::Rope) {
+            return self.equals_with_rope(other);
         }
         self.utf16_string_view() == other.utf16_string_view()
     }
