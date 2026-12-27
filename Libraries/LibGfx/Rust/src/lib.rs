@@ -52,6 +52,7 @@ pub mod sfnt;
 mod system_fonts;
 pub mod text_layout;
 mod text_shaping;
+pub mod trigonometry;
 pub mod typeface;
 pub mod typeface_source;
 pub mod woff;
