@@ -20,14 +20,13 @@
 #include <AK/WeakPtr.h>
 #include <AK/Weakable.h>
 #include <LibHTTP/Cache/CacheMode.h>
-#include <LibHTTP/Cookie/Cookie.h>
 #include <LibHTTP/Forward.h>
-#include <LibHTTP/NetworkIsolationKey.h>
 #include <LibRequests/CacheState.h>
 #include <LibRequests/Forward.h>
 #include <LibRequests/NetworkError.h>
 #include <LibURL/URL.h>
 #include <LibWebView/BrowsingSession.h>
+#include <LibWebView/DownloadRequestContext.h>
 #include <LibWebView/Forward.h>
 
 namespace Core {
@@ -98,8 +97,7 @@ public:
     };
 
     struct RetryRequest {
-        HTTP::Cookie::SameSiteContext same_site_context;
-        Optional<HTTP::NetworkIsolationKey> network_isolation_key {};
+        DownloadRequestContext request_context;
         RequestCredentials credentials { RequestCredentials::Include };
         MayReplaceDestination may_replace_destination { MayReplaceDestination::No };
     };
@@ -112,7 +110,7 @@ public:
         No,
         Yes,
     };
-    u64 adopt_download(IsPrivate, URL::URL const&, LexicalPath, Optional<u64> total_size, HTTP::Cookie::SameSiteContext, Optional<HTTP::NetworkIsolationKey>, int request_server_client_id, u64 request_server_request_id, int owner_client_id, MayIssueOwnRequests, Optional<RequestCredentials> retry_credentials = {}, ResponseFinished = {});
+    u64 adopt_download(IsPrivate, URL::URL const&, LexicalPath, Optional<u64> total_size, DownloadRequestContext, int request_server_client_id, u64 request_server_request_id, int owner_client_id, MayIssueOwnRequests, Optional<RequestCredentials> retry_credentials = {}, ResponseFinished = {});
     u64 start_download(IsPrivate, URL::URL const&, LexicalPath, Optional<u64> total_size = {}, MayReplaceDestination = MayReplaceDestination::No, Optional<RetryRequest> = {});
     bool has_active_downloads() const;
     bool has_unresumable_downloads() const;

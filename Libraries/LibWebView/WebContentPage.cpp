@@ -286,7 +286,7 @@ static bool handle_as_a_download(IsPrivate is_private, URL::URL const& response_
         return false;
     }
     auto const& lease = body.get<NavigationLoader::ResponseBodyForDownload>();
-    auto download_id = file_downloader.adopt_download(is_private, response_url, destination.release_value(), Web::response_content_length(header_list), lease.same_site_context, lease.network_isolation_key, lease.transfer_lease.source_client_id, lease.transfer_lease.source_request_id, lease.owner_client_id, may_issue_own_requests, retry_credentials, move(report_download_finished));
+    auto download_id = file_downloader.adopt_download(is_private, response_url, destination.release_value(), Web::response_content_length(header_list), lease.request_context, lease.transfer_lease.source_client_id, lease.transfer_lease.source_request_id, lease.owner_client_id, may_issue_own_requests, retry_credentials, move(report_download_finished));
     return is_download_in_progress(file_downloader, download_id);
 }
 
@@ -4870,8 +4870,7 @@ void WebContentPage::did_request_hyperlink_download(Web::HTML::SerializedEnviron
                         NavigationLoader::ResponseBodyForDownload lease_body {
                             .transfer_lease = *lease,
                             .owner_client_id = handle->request()->request_server_client_id(),
-                            .same_site_context = request->same_site_context(),
-                            .network_isolation_key = Web::Fetch::Infrastructure::determine_the_network_partition_key(*request),
+                            .request_context = DownloadRequestContext { *request },
                         };
                         // RequestServer ignores the stop of a request it moved, and ends one whose adoption it rejected.
                         FileDownloader::ResponseFinished stop_source_and_report = [weak_handle = handle->make_weak_ptr<Web::Fetch::Engine::NetworkTransportHandle>(), report = move(report_download_finished)](u64 decoded_size, Requests::RequestTimingInfo const* timing, Optional<StringView> error) {
@@ -4987,7 +4986,7 @@ void WebContentPage::handle_navigation_response_as_a_download(NavigationLoader& 
     };
     // NB: A retry sends a GET request, which would not repeat a form submission.
     Optional<FileDownloader::RequestCredentials> retry_credentials;
-    if (body->same_site_context.is_safe_method)
+    if (body->request_context.same_site_context().is_safe_method)
         retry_credentials = FileDownloader::RequestCredentials::Include;
 
     // NB: A download that failed before adopting the response body leaves the loader to stop it.
