@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        for (const size of [
+            "calc(1em * 50% / 50%)",
+            "calc(1em * (50% / 50%))",
+            "calc(1px * 50% / 50%)",
+            "calc(1em * 50% / 25%) circle",
+            "circle calc(25% / 50% * 1em)",
+            "circle calc(1em / 50% * 25%)",
+            "circle calc(1em * 50% / 2px)",
+            "calc(1em + 2%)",
+            "calc(1px + 0%)",
+            "circle calc(2% - 2% + 1em)",
+            "calc(1px * (50% + 1em) / 50%)",
+            "circle calc(1em + 1px)",
+            "ellipse calc(1em * 50% / 50%)",
+            "ellipse calc(1em + 2%) 20px",
+            "calc(1em * 50% / 50%) 20%",
+            "calc(1em * 50% / 50%) at top left",
+            "calc(1em * 50% / 50%) in srgb",
+        ]) {
+            const gradient = `radial-gradient(${size}, red, blue)`;
+            println(`${size}: ${CSS.supports("background-image", gradient)}`);
+        }
+    });
+</script>
