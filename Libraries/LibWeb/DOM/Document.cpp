@@ -3393,8 +3393,11 @@ void Document::take_unload_timing_of_replaced_document(UnloadOfReplacedDocument 
 }
 
 // https://w3c.github.io/webappsec-permissions-policy/#algo-is-feature-enabled
-static PermissionsPolicy::FeatureValue is_feature_enabled_in_document_for_origin(PolicyControlledFeature feature, Document const& document, URL::Origin const& origin)
+// NB: The only origin this is asked about is that of the document, which takes a copy to get, so get it once.
+static PermissionsPolicy::FeatureValue is_feature_enabled_in_document_for_its_origin(PolicyControlledFeature feature, Document const& document)
 {
+    auto origin = document.origin();
+
     // 1. Let policy be document's permissions policy.
     auto const& policy = document.permissions_policy();
 
@@ -3402,7 +3405,7 @@ static PermissionsPolicy::FeatureValue is_feature_enabled_in_document_for_origin
 
     // 3. Let result be the result of calling Check permissions policy, given policy, feature, origin, and document's
     //    origin.
-    auto result = PermissionsPolicy::check_permissions_policy(policy, feature, origin, document.origin());
+    auto result = PermissionsPolicy::check_permissions_policy(policy, feature, origin, origin);
 
     // FIXME: 4. Let report-only result be the result of calling Check permissions policy, given report-only policy,
     //           feature, origin, and document's origin.
@@ -3425,7 +3428,7 @@ bool Document::is_allowed_to_use_feature(PolicyControlledFeature feature) const
 
     // 3. If the result of running is feature enabled in document for origin on feature, document, and document's origin
     //    is "Enabled", then return true.
-    if (is_feature_enabled_in_document_for_origin(feature, *this, origin()) == PermissionsPolicy::FeatureValue::Enabled)
+    if (is_feature_enabled_in_document_for_its_origin(feature, *this) == PermissionsPolicy::FeatureValue::Enabled)
         return true;
 
     // 4. Return false.

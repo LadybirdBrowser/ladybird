@@ -265,6 +265,11 @@ fn is_focusable_by_default(main_thread: &MainThread<'_>, element: NodeRef) -> bo
     element.class_id().is_a(NodeClassId::SVGElement) && svg::focus::is_focusable_by_default(main_thread, element)
 }
 
+/// Whether the element's tabindex value is non-null, or the element is determined by the user agent to be focusable.
+fn has_tabindex_value_or_is_focusable_by_default(main_thread: &MainThread<'_>, element: NodeRef) -> bool {
+    tabindex_value(main_thread, element).is_some() || is_focusable_by_default(main_thread, element)
+}
+
 /// https://html.spec.whatwg.org/multipage/interaction.html#focusable-area
 pub(crate) fn is_focusable(main_thread: &mut MainThread<'_>, element: NodeRef) -> bool {
     if !element.is_element() {
@@ -293,7 +298,7 @@ pub(crate) fn is_focusable(main_thread: &mut MainThread<'_>, element: NodeRef) -
     // Elements that meet all the following criteria:
 
     // * the element's tabindex value is non-null, or the element is determined by the user agent to be focusable;
-    if tabindex_value(main_thread, element).is_none() && !is_focusable_by_default(main_thread, element) {
+    if !has_tabindex_value_or_is_focusable_by_default(main_thread, element) {
         return false;
     }
 
@@ -334,7 +339,20 @@ pub(crate) fn is_focusable_area(main_thread: &mut MainThread<'_>, node: NodeRef)
         return false;
     }
 
-    is_focusable(main_thread, node) || is_focusable_scroll_container(main_thread, node)
+    if is_focusable(main_thread, node) {
+        return true;
+    }
+
+    // OPTIMIZATION: An element that is not focusable in spite of its tabindex value or its kind is disabled, inert,
+    //               not visible or not being rendered, and so is no focusable scrollable region either. This saves
+    //               bringing its style up to date again, as for each focus() call on a hidden control.
+    // NB: The shapes of an area element are focusable by the rendering of its image, not its own.
+    if node.class_id() != NodeClassId::HTMLAreaElement
+        && has_tabindex_value_or_is_focusable_by_default(main_thread, node)
+    {
+        return false;
+    }
+    is_focusable_scroll_container(main_thread, node)
 }
 
 /// Whether the element is focusable only as a scrollable region, with no tabindex value, and holds a suitable
