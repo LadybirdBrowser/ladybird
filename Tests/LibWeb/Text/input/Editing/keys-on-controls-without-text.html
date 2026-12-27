@@ -1,0 +1,76 @@
+<!doctype html>
+<script src="../include.js"></script>
+<form id="page"><button id="submitter">Submit</button></form>
+<div id="host" contenteditable></div>
+<div id="source" tabindex="0"></div>
+<div id="spacer" style="height: 5000px"></div>
+<script>
+    asyncTest(async done => {
+        const types = ["button", "submit", "reset", "image", "checkbox", "radio", "color", "file", "range"];
+        const edits = [];
+        for (const name of ["beforeinput", "input"]) addEventListener(name, event => edits.push(event.type), true);
+
+        const focusNew = (type, parent) => {
+            const control = Object.assign(document.createElement("input"), { type });
+            parent.append(control);
+            control.focus();
+            edits.length = 0;
+            return control;
+        };
+
+        for (const type of types) {
+            const control = focusNew(type, page);
+            const width = control.offsetWidth;
+            internals.sendText(control, "x");
+            internals.sendKey(control, "Backspace");
+            internals.sendKey(control, "Delete");
+            const labelChanged = control.offsetWidth !== width;
+            println(`${type}: edits [${edits}], label changed: ${labelChanged}`);
+            control.remove();
+
+            host.textContent = "abcd";
+            getSelection().collapse(host.firstChild, 2);
+            const editable = focusNew(type, host);
+            internals.sendText(editable, "x");
+            println(`${type} in an editing host: ${host.textContent}`);
+        }
+
+        host.remove();
+        page.addEventListener("submit", event => {
+            event.preventDefault();
+            println(`submitted from: ${document.activeElement.type}`);
+        });
+        for (const type of ["checkbox", "radio", "range", "date"]) {
+            const control = focusNew(type, page);
+            internals.sendKey(control, "Return");
+            println(`${type}: edits on Enter [${edits}]`);
+            control.remove();
+        }
+
+        const submitting = focusNew("checkbox", page);
+        submitter.addEventListener("click", event => {
+            println(`default button: trusted=${event.isTrusted}, shiftKey=${event.shiftKey}`);
+        }, { once: true });
+        internals.sendKey(submitting, "Return", internals.MOD_SHIFT);
+        submitting.remove();
+
+        for (const name of ["keydown", "keypress"]) {
+            for (const type of ["button", "checkbox", "date"]) {
+                const control = focusNew(type, page);
+                source.addEventListener(name, () => control.focus(), { once: true });
+                println(`Enter on a ${type} that got the focus from a ${name} listener`);
+                internals.sendKey(source, "Return");
+                control.remove();
+            }
+        }
+
+        const checkbox = focusNew("checkbox", page);
+        internals.sendKey(checkbox, "A", internals.MOD_PLATFORM_CTRL);
+        println(`selects all: ${getSelection().containsNode(spacer)}`);
+        const scrolled = new Promise(resolve => addEventListener("scroll", resolve, { once: true }));
+        internals.sendKey(checkbox, "Down");
+        await scrolled;
+        println(`scrolls: ${scrollY > 0}`);
+        done();
+    });
+</script>
