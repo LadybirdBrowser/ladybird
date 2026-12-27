@@ -748,10 +748,11 @@ fn visit_node(graph: &mut Graph, node_id: NodeId, facts: &mut Facts, decisions: 
                 || facts.is_checked_value(value, expected) && can_remove_check(facts, value, Some(Established::Value));
             if !remove {
                 facts.set_checked_value(value, expected);
-                // A checked load of a property or a global binding makes it
-                // known to hold the constant.
-                if let Some(location @ (Location::Named { .. } | Location::GlobalBinding { .. })) =
-                    loaded_location(graph, decisions, value)
+                // A checked load of a property or a binding makes it known
+                // to hold the constant.
+                if let Some(
+                    location @ (Location::Named { .. } | Location::GlobalBinding { .. } | Location::Binding { .. }),
+                ) = loaded_location(graph, decisions, value)
                     && facts.contents(location) == Some(value)
                 {
                     let constant = graph.constant(expected);

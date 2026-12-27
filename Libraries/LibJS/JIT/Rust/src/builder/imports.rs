@@ -81,7 +81,7 @@ impl GraphBuilder<'_, '_> {
                 // the module that declares the binding, inlined here, is known to change it. The binding was
                 // initialized, and bindings stay that way.
                 let loaded = self.emit(Op::LoadEnvironmentBinding { index }, &[environment], Some(Repr::Tagged));
-                self.speculate_binding_value(loaded, value)
+                self.speculate_binding_value(loaded, value).unwrap_or(loaded)
             }
         }
     }
