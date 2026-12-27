@@ -312,6 +312,10 @@ pub fn new_regexp(vm: &Vm, pc: u32, instruction: &op::NewRegExp, values: &mut op
     );
     regexp_object.set_realm(realm);
     regexp_object.set_legacy_features_enabled(true);
+    // OPTIMIZATION: Every RegExp object of the literal has the same pattern and flags, so a new one does not have to look
+    //               its compiled regex up by them.
+    let regex = executable.regex_of_literal(pc, || vm.regex_cache().get(&regexp_object.regex_cache_key()));
+    regexp_object.set_cached_regex(regex);
     values.dst = Value::from_object(regexp_object);
     SlowPathControl::continue_at(pc + op::NewRegExp::LENGTH)
 }
