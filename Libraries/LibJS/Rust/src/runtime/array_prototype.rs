@@ -2174,22 +2174,10 @@ fn join_elements_without_running_code(
             if elements[0].is_object() {
                 special_property_cache::object_to_string(&elements[0].as_object())?;
             }
-            // NB: Decline before copying anything where the result could pass the maximum length: the length of the
-            //     separators and the strings is known, and a number or a boolean adds at most
-            //     MAX_LENGTH_OF_NUMBER_OR_BOOLEAN code units. The builtin then throws for the results that are too long.
-            //     The string of an object counts when it is appended, so that it is only looked up once.
-            const MAX_LENGTH_OF_NUMBER_OR_BOOLEAN: u64 = 32;
-            let mut longest_result = length.saturating_sub(1) * separator.length_in_code_units() as u64;
-            for element in elements {
-                if element.is_string() {
-                    longest_result += element.as_string().length_in_utf16_code_units() as u64;
-                } else if element.is_number() || element.is_boolean() {
-                    longest_result += MAX_LENGTH_OF_NUMBER_OR_BOOLEAN;
-                } else if !element.is_nullish() && !element.is_object() {
-                    return None;
-                }
-            }
-            if longest_result > max_js_string_length() as u64 {
+            // NB: The builtin throws for results longer than a string can be. Decline those before copying the
+            //     separators or an element that makes them too long.
+            let max_length = max_js_string_length() as u64;
+            if (length - 1).saturating_mul(separator.length_in_code_units() as u64) > max_length {
                 return None;
             }
             let mut builder = join_builder(length, separator);
@@ -2197,7 +2185,11 @@ fn join_elements_without_running_code(
             while let [element, following @ ..] = rest {
                 rest = following;
                 if element.is_string() {
-                    builder.append(element.as_string().utf16_string_view());
+                    let string = element.as_string();
+                    if (builder.len() + string.length_in_utf16_code_units()) as u64 > max_length {
+                        return None;
+                    }
+                    builder.append(string.utf16_string_view());
                 } else if element.is_number() {
                     append_number_to_string(&mut builder, element.as_f64());
                 } else if element.is_boolean() {
@@ -2215,8 +2207,7 @@ fn join_elements_without_running_code(
                         })
                         .count();
                     rest = &rest[alike..];
-                    longest_result += string.length_in_code_units() as u64 * (alike as u64 + 1);
-                    if longest_result > max_js_string_length() as u64 {
+                    if builder.len() as u64 + string.length_in_code_units() as u64 * (alike as u64 + 1) > max_length {
                         return None;
                     }
                     builder.append(string);
@@ -2226,15 +2217,14 @@ fn join_elements_without_running_code(
                         let length = separator.length_in_code_units() + string.length_in_code_units();
                         builder.append_copies_of_end(length, alike - 1);
                     }
+                } else if !element.is_nullish() {
+                    return None;
                 }
                 if !rest.is_empty() {
                     builder.append(separator);
                 }
             }
-            if builder.len() > max_js_string_length() {
-                return None;
-            }
-            Some(builder.to_utf16_string())
+            (builder.len() as u64 <= max_length).then(|| builder.to_utf16_string())
         })
     }
 }
