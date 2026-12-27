@@ -594,11 +594,11 @@ pub struct CharactersToAtomCacheEntry {
     pub fly_string: Option<Utf16FlyString>,
 }
 
-/// Remembers the string that the concatenation of the strings `lhs` and `rhs` made when it became a property key, so
-/// that JIT code takes that string for a later concatenation of the same two strings (see
-/// RopeString::remember_key_concatenations()). The three are string values, or 0 in an entry that remembers nothing.
-/// JIT code reads the entries, which it finds by a shift, so their size is a power of two (see
-/// RuntimeLayout::key_concatenation_cache).
+/// Remembers the string that the concatenation of the strings `lhs` and `rhs` made when it became a property key (see
+/// RopeString::remember_key_concatenations()) or the name of a bound function, so that JIT code takes that string for
+/// a later concatenation of the same two strings, and binding for the name of a later function. The three are string
+/// values, or 0 in an entry that remembers nothing. JIT code reads the entries, which it finds by a shift, so their
+/// size is a power of two (see RuntimeLayout::key_concatenation_cache).
 #[repr(align(32))]
 pub struct KeyConcatenationCacheEntry {
     pub lhs: Cell<u64>,
@@ -656,6 +656,8 @@ pub struct CachedStrings {
     pub object_String: Gc<PrimitiveString>,
     pub object_Number: Gc<PrimitiveString>,
     pub object_Boolean: Gc<PrimitiveString>,
+    /// What the names of bound functions start with.
+    pub bound: Gc<PrimitiveString>,
 }
 
 macro_rules! define_well_known_symbols {
@@ -1079,6 +1081,7 @@ impl Vm {
             object_String: create_interned("[object String]"),
             object_Number: create_interned("[object Number]"),
             object_Boolean: create_interned("[object Boolean]"),
+            bound: create_interned("bound "),
         });
 
         let _ = self.well_known_symbols.set(WellKnownSymbols::create(self));
@@ -2535,6 +2538,17 @@ impl Vm {
 
     pub fn key_concatenation_cache(&self) -> &[KeyConcatenationCacheEntry; KEY_CONCATENATION_CACHE_SIZE] {
         &self.key_concatenation_cache
+    }
+
+    /// The concatenation of `lhs` and `rhs`, if remember_key_concatenation() was told of it since the last collection.
+    pub fn remembered_key_concatenation(
+        &self,
+        lhs: Gc<PrimitiveString>,
+        rhs: Gc<PrimitiveString>,
+    ) -> Option<Gc<PrimitiveString>> {
+        let (lhs, rhs) = (Value::from_string(lhs).0, Value::from_string(rhs).0);
+        let entry = &self.key_concatenation_cache[key_concatenation_cache_index(lhs, rhs)];
+        (entry.lhs.get() == lhs && entry.rhs.get() == rhs).then(|| Value::from_bits(entry.string.get()).as_string())
     }
 
     /// Remembers that `string` is the concatenation of `lhs` and `rhs`, see KeyConcatenationCacheEntry.

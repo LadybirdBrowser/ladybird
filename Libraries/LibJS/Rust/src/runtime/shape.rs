@@ -1821,6 +1821,23 @@ impl Shape {
         self.descriptors()?.lookup(property_key, self.property_count())
     }
 
+    /// OPTIMIZATION: lookup() of keys that are likely the first ones of the shape, in that order. Returns `None` where
+    ///               they are not, or where the shape is a dictionary.
+    pub fn lookup_first_properties<const N: usize>(
+        &self,
+        property_keys: [&PropertyKey; N],
+    ) -> Option<[PropertyMetadata; N]> {
+        if self.is_dictionary() || (self.property_count() as usize) < N {
+            return None;
+        }
+        let descriptors = self.descriptors()?;
+        let mut metadata = [PropertyMetadata::default(); N];
+        for (index, property_key) in property_keys.into_iter().enumerate() {
+            metadata[index] = descriptors.metadata_of_key_at_enum_index(index as u32, property_key)?;
+        }
+        Some(metadata)
+    }
+
     #[cold]
     #[inline(never)]
     fn dictionary_lookup(&self, property_key: &PropertyKey) -> Option<PropertyMetadata> {
