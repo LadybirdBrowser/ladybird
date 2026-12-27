@@ -2558,6 +2558,8 @@ impl Backend for Aarch64Backend {
                 let scratch = verified_register(scratch);
                 if operation == BinaryOperation::Xor && operand_register(rhs) == Some(destination) {
                     emit!(emit.output, Aarch64; Opcode::MoveImmediateDecimal(IntegerWidth::U64) => [register destination, immediate 0];);
+                } else if operation == BinaryOperation::Xor && matches!(rhs, AllocatedOperand::Immediate(-1)) {
+                    emit!(emit.output, Aarch64; Opcode::BitwiseNot(IntegerWidth::U64) => [register destination];);
                 } else if operation == BinaryOperation::And
                     && matches!(rhs, AllocatedOperand::Immediate(value) if *value as u64 == 0xffff_ffff)
                 {
