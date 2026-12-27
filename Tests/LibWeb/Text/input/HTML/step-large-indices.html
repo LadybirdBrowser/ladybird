@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        for (const [min, step, values, max = "10"] of [
+            ["-4503599627370495", "1", ["1.1", "1.5", "2.5", "2.9"]],
+            ["-9007199254740992", "1", ["1", "1.1", "1.5"]],
+            ["-9007199254740991", "2", ["0.9", "2", "2.1"]],
+            ["-13510798882111484", "3", ["1", "2.1", "2.5"]],
+            ["-4503599627370495", "3", ["4503599627370495", "4503599627370497", "4503599627370498"], "1e16"],
+            ["-4503599627370491", "5", ["4503599627370496"], "1e16"],
+            ["-1", "3", ["9007199254740989"], "1e16"],
+            ["-450359962737049.5", "0.1", ["1.05", "1.06"]],
+            ["-900719925474099.1", "0.2", ["1.1", "1.2"]],
+        ]) {
+            for (const type of ["range", "number"]) {
+                const input = Object.assign(document.createElement("input"), { type, min, max, step });
+                for (const value of values) {
+                    input.value = value;
+                    const initial = input.value;
+                    const mismatch = input.validity.stepMismatch;
+                    input.stepUp();
+                    const up = input.value;
+                    input.value = value;
+                    input.stepDown();
+                    println(`${type} ${min} ${step} ${value}: ${initial}, mismatch: ${mismatch}, up: ${up}, down: ${input.value}`);
+                }
+            }
+        }
+
+        const number = document.createElement("input");
+        number.type = "number";
+        for (const [base, step, value, count] of [
+            ["-1", "3", "9007199254740989", 1],
+            ["1", "3", "-9007199254740989", 1],
+            ["-1", "3", "9007199254740986", 2],
+            ["1", "3", "-9007199254740986", 2],
+            ["-1", "5", "9007199254740989", 1],
+            ["0", "0.1", "0.2", 1],
+        ]) {
+            number.defaultValue = base;
+            number.step = step;
+            number.value = value;
+            number.stepUp(count);
+            const up = number.value;
+            number.value = value;
+            number.stepDown(count);
+            println(`number base ${base} step ${step} value ${value} count ${count}: up: ${up}, down: ${number.value}`);
+        }
+
+        // The nearest step can round back to the original number at the limit of double precision.
+        for (const [base, value] of [["-1", "9007199254740992"], ["1", "-9007199254740992"]]) {
+            number.defaultValue = base;
+            number.step = "2";
+            for (const count of [1, 2]) {
+                number.value = value;
+                const mismatch = number.validity.stepMismatch;
+                if (value.startsWith("-"))
+                    number.stepUp(count);
+                else
+                    number.stepDown(count);
+                println(`number base ${base} value ${value}: mismatch: ${mismatch}, ${count} toward zero: ${number.value}`);
+            }
+        }
+
+        // The intermediate step (9007199254740993) cannot be stored exactly in a double.
+        number.defaultValue = "-1";
+        number.step = "2";
+        number.value = "9007199254740994";
+        number.stepDown(2);
+        println(`stepping past an unrepresentable neighbor: ${number.value}`);
+
+        for (const [min, step, value] of [
+            ["-20", "2", "5"],
+            ["-2", "0.1", "0.15"],
+            ["-1.2", "2", "10"],
+        ]) {
+            const input = Object.assign(document.createElement("input"), { type: "number", min, step });
+            for (const count of [2, 0, -2]) {
+                input.value = value;
+                input.stepUp(count);
+                const up = input.value;
+                input.value = value;
+                input.stepDown(count);
+                println(`number min ${min} step ${step} value ${value} count ${count}: up: ${up}, down: ${input.value}`);
+            }
+        }
+
+        const belowMinimum = Object.assign(document.createElement("input"), { type: "number", min: "1", step: "3" });
+        belowMinimum.value = "-6";
+        belowMinimum.stepUp(0);
+        const clampedUp = belowMinimum.value;
+        belowMinimum.value = "-6";
+        belowMinimum.stepDown(0);
+        println(`zero steps below min: ${clampedUp}, ${belowMinimum.value}`);
+
+        const rounded = Object.assign(document.createElement("input"), { type: "number", min: "-1", step: "1.5" });
+        rounded.value = "9007199254741000";
+        rounded.stepUp(2);
+        const roundedUp = rounded.valueAsNumber;
+        rounded.value = "9007199254741000";
+        rounded.stepDown(2);
+        println(`indistinguishable adjacent values: ${roundedUp}, ${rounded.valueAsNumber}`);
+
+        const input = Object.assign(document.createElement("input"), { type: "number", min: "-1e18", step: "2" });
+        for (const value of ["1.1", "2", "2.5"]) {
+            input.value = value;
+            println(`number ${input.min} ${input.step} ${value}: mismatch: ${input.validity.stepMismatch}`);
+        }
+    });
+</script>

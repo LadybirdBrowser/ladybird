@@ -449,8 +449,7 @@ pub(crate) fn validation_message(main_thread: &mut MainThread<'_>, element: Node
     }
 
     if input_type.is_some() && flags & VALIDITY_STEP_MISMATCH != 0 {
-        let [lower, upper] = input::nearest_step_values(main_thread, element)
-            .map(|value| value.map(|value| input::display_value(main_thread, element, value)));
+        let [lower, upper] = input::nearest_step_values(main_thread, element);
         let suggestion = match (lower, upper) {
             (Some(a), Some(b)) if a != b => Some(format!("{a} or {b}")),
             (Some(value), _) | (_, Some(value)) => Some(value),

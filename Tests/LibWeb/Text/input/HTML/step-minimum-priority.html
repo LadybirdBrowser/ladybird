@@ -1,0 +1,20 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        for (const type of ["number", "range"]) {
+            const field = document.createElement("input");
+            field.type = type;
+            field.max = "1e16";
+            field.step = "2";
+            for (const min of ["9007199254740992.5", "9.0071992547409925e15", "9007199254740992", "", "invalid"]) {
+                field.min = min;
+                for (const base of ["9007199254740993", ""]) {
+                    field.defaultValue = base;
+                    field.value = "9007199254740994";
+                    println(type + " min=" + min + " default=" + base + " => " + field.value + " " + field.validity.stepMismatch);
+                }
+            }
+        }
+    });
+</script>
