@@ -1,44 +1,3 @@
-:root {
-    --indigo-10: #a5a6f2;
-    --indigo-20: #8a88eb;
-    --indigo-30: #6851d6;
-    --indigo-40: #553fc4;
-    --indigo-50: #4d37b8;
-    --indigo-60: #3c28a1;
-    --indigo-80: #301f82;
-    --indigo-100: #2a1373;
-    --indigo-300: #260f73;
-    --indigo-500: #1d0c59;
-    --indigo-900: #190c4a;
-    --indigo: var(--indigo-100);
-
-    --violet-10: #e0d4ff;
-    --violet-20: #cab5ff;
-    --violet-30: #c3abff;
-    --violet-40: #b496ff;
-    --violet-50: #ab8ef5;
-    --violet-60: #9d7cf2;
-    --violet-80: #936fed;
-    --violet-100: #8a64e5;
-    --violet-300: #8257e6;
-    --violet-500: #7a4ce6;
-    --violet-900: #6a39db;
-    --violet: var(--violet-100);
-
-    --slate-blue-10: #cbe0f7;
-    --slate-blue-20: #c1d9f5;
-    --slate-blue-30: #b6d2f2;
-    --slate-blue-40: #a8c8ed;
-    --slate-blue-50: #97bce6;
-    --slate-blue-60: #86add9;
-    --slate-blue-80: #77a1d1;
-    --slate-blue-100: #6d98cc;
-    --slate-blue-300: #5c8ecc;
-    --slate-blue-500: #5484bf;
-    --slate-blue-900: #4872a3;
-    --slate-blue: var(--slate-blue-100);
-}
-
 /**
  * The Quiet design's colors for Ladybird's own pages.
  */
@@ -63,16 +22,12 @@
         --edge: rgba(0, 0, 0, 0.1);
         --popover-shadow: 0 14px 36px rgba(0, 0, 0, 0.16);
         --dialog-shadow: 0 18px 40px rgba(0, 0, 0, 0.22);
-        --field-edge: rgba(0, 0, 0, 0.04);
         --link: #0a66d0;
         --checkbox-edge: #6e6e75;
         --error: #b3261e;
         --success: #208a3a;
-        --warning: #8a4700;
-        --warning-icon: #b25d00;
         --badge-background: rgba(106, 57, 219, 0.12);
         --badge-text: #4d2bb0;
-        --brand: #6a39db;
         --switch-off: #bcbcc2;
         --preview-tab: #ffffff;
         --preview-sidebar-active: #e2e2e6;
@@ -104,16 +59,12 @@
         --edge: rgba(255, 255, 255, 0.12);
         --popover-shadow: 0 14px 36px rgba(0, 0, 0, 0.45);
         --dialog-shadow: 0 18px 40px rgba(0, 0, 0, 0.55);
-        --field-edge: rgba(255, 255, 255, 0.06);
         --link: #6aa8ff;
         --checkbox-edge: #9a9aa2;
         --error: #ff9a8f;
         --success: #30b14f;
-        --warning: #f2a33a;
-        --warning-icon: #f2a33a;
         --badge-background: rgba(150, 110, 255, 0.22);
         --badge-text: #c9b5ff;
-        --brand: #7a4ce6;
         --switch-off: #48484e;
         --preview-tab: #2e2e31;
         --preview-sidebar-active: #46464a;
@@ -139,20 +90,13 @@
     --focus-ring: rgba(10, 122, 255, 0.16);
 
     /* Names that the pages' own styles use for the colors above. */
-    --text-color: var(--text);
     --secondary-text-color: var(--muted);
-    --placeholder-color: var(--muted);
     --border-color: var(--separator);
-    --separator-color: var(--separator-soft);
     --card-background-color: var(--page);
     --item-hover-color: var(--control);
     --menu-background-color: var(--surface);
-    --toggle-background-color: var(--switch-off);
     --toggle-disabled-background-color: var(--control);
     --toggle-disabled-knob-color: var(--muted);
-    --secondary-button-color: var(--control);
-    --secondary-button-hover: var(--control-hover);
-    --secondary-button-active: var(--control-pressed);
 
     /* A neutral fill laid over a colored control under the pointer, as the toolbar's hover fill takes on the tint of the
        surface below it. */
