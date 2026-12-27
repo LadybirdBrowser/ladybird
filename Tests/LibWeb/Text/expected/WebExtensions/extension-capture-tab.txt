@@ -1,6 +1,9 @@
 before click: true
 after click: data:image/png, size: true, color: blue
+resized and restored: true
+same size: data:image/png, size: true, color: blue
 named tab with activeTab: true
+document crop with activeTab: true
 callback: data:image/jpeg, size: true, color: blue
 unknown window: true
 bad format: true

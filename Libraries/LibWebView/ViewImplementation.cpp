@@ -4827,7 +4827,7 @@ void ViewImplementation::apply_zoom_for_current_host()
 void ViewImplementation::set_device_pixel_ratio_for_testing(WebContentPage& page, double device_pixel_ratio)
 {
     m_device_pixel_ratio = device_pixel_ratio;
-    page.async_set_viewport(viewport_size(), m_device_pixel_ratio, m_is_fullscreen);
+    send_viewport_to_page(page);
 }
 
 Gfx::IntRect ViewImplementation::rect_fitting_frame(Gfx::IntSize frame_size, Gfx::IntSize target_size)
@@ -4835,9 +4835,22 @@ Gfx::IntRect ViewImplementation::rect_fitting_frame(Gfx::IntSize frame_size, Gfx
     return Compositing::rect_fitting_frame(frame_size, target_size);
 }
 
+void ViewImplementation::send_viewport_to_page(WebContentPage& page)
+{
+    // The UI can send the same viewport again. Only a change to the size or scale
+    // invalidates a capture, even if a later resize restores the original values.
+    auto size = viewport_size();
+    if (size != m_last_sent_viewport_size || m_device_pixel_ratio != m_last_sent_device_pixel_ratio) {
+        ++m_viewport_generation;
+        m_last_sent_viewport_size = size;
+        m_last_sent_device_pixel_ratio = m_device_pixel_ratio;
+    }
+    page.async_set_viewport(size, m_device_pixel_ratio, m_is_fullscreen);
+}
+
 void ViewImplementation::handle_resize()
 {
-    page().async_set_viewport(viewport_size(), m_device_pixel_ratio, m_is_fullscreen);
+    send_viewport_to_page(page());
     if (m_page_host)
         m_page_host->fit_of_view_changed({}, *this);
 
@@ -5396,7 +5409,7 @@ void ViewImplementation::prepare_page_for_tab(WebContentPage& page)
     Application::the().update_compositor_context_scales_frames_to_fit(page.compositor_context_id(), m_scales_frames_to_fit);
     if (m_page_host)
         m_page_host->view_prepared_page({}, page);
-    page.async_set_viewport(viewport_size(), m_device_pixel_ratio, m_is_fullscreen);
+    send_viewport_to_page(page);
     Application::the().update_compositor_viewport(page.compositor_context_id(), viewport_size().to_type<int>(), m_device_pixel_ratio);
 }
 
