@@ -167,10 +167,7 @@ pub fn array_append(
         let rhs_map = source.and_then(|object| object.downcast::<Map>());
         let mut iterator_record = None;
 
-        if (rhs_array.is_some()
-            || source.is_some_and(|object| object.has_parameter_map())
-            || rhs_set.is_some()
-            || rhs_map.is_some())
+        if let Some(source) = source
             && matches!(
                 lhs_array.indexed_storage_kind(),
                 IndexedStorageKind::None | IndexedStorageKind::Packed
@@ -192,8 +189,7 @@ pub fn array_append(
             // OPTIMIZATION: The built-in array iterator yields the packed elements of a simple array
             //               or unmapped arguments whose length still matches the number of elements.
             let realm = current_realm(vm);
-            if let Some(source) = source
-                && uses_builtin_array_iterator(vm, realm, iterator_method)
+            if uses_builtin_array_iterator(vm, realm, iterator_method)
                 && (rhs_array.is_some_and(|array| array.is_simple_packed_array())
                     || is_packed_unmapped_arguments(realm, &source))
                 && source.indexed_packed_element_count() <= u32::MAX - lhs_size
@@ -221,6 +217,16 @@ pub fn array_append(
                     let entry = Array::create_from(vm, realm, &[key, value]);
                     lhs_array.indexed_append(Value::from_object(entry), DEFAULT_ATTRIBUTES);
                 });
+                return SlowPathControl::continue_at(pc + op::ArrayAppend::LENGTH);
+            }
+
+            // OPTIMIZATION: Making a builtin array iterator cannot be observed, so take its steps without one.
+            if makes_builtin_array_iterator(vm, realm, &source, iterator_method) {
+                let mut index = 0.0;
+                while let Some((element, next_index)) = asm_try!(vm, pc, fast_array_mode_step(vm, &source, index)) {
+                    lhs_array.indexed_append(element, DEFAULT_ATTRIBUTES);
+                    index = next_index.as_f64();
+                }
                 return SlowPathControl::continue_at(pc + op::ArrayAppend::LENGTH);
             }
 
