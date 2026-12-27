@@ -1,5 +1,5 @@
 inline: exposed
-contents: not exposed
+contents: exposed
 inline-block: not exposed
 block: not exposed
 row: exposed

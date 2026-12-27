@@ -1,14 +1,19 @@
 <!DOCTYPE html>
-<link rel="match" href="../expected/content-visibility-hidden-on-display-contents-ref.html" />
+<link rel="match" href="../expected/content-visibility-on-display-contents-ref.html" />
 <style>
     .contents { display: contents; content-visibility: hidden; }
     .contents::before { content: "before "; }
     .contents::after { content: " after"; }
+    #counters { counter-reset: n 10; }
+    #counters::after { content: counter(n); }
+    #counters b { counter-increment: n; }
+    #counters div { display: contents; content-visibility: auto; }
     #host { display: block; }
 </style>
 <div class="contents">text <b>child</b></div>
 <div id="toggled" style="display: contents"><p>toggled</p></div>
 <div id="host"><p>slotted</p></div>
+<div id="counters"><div><b>counted</b></div> </div>
 <script>
     host.attachShadow({ mode: "open" }).innerHTML = "<slot style='content-visibility: hidden'></slot>";
     document.body.offsetWidth;
