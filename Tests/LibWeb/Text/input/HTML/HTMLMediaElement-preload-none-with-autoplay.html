@@ -1,0 +1,35 @@
+<!doctype html>
+<body></body>
+<script src="../include.js"></script>
+<script>
+    internals.setAutoplayPolicy("block-audio");
+
+    function insertVideo({ muted, autoplay }) {
+        const video = document.createElement("video");
+        video.muted = muted;
+        video.autoplay = autoplay;
+        video.preload = "none";
+        video.src = "../../../Assets/test-webm.webm";
+        document.body.append(video);
+        video.pause();
+        return video;
+    }
+
+    const next = (video, event) => new Promise(resolve => video.addEventListener(event, resolve, { once: true }));
+
+    asyncTest(async done => {
+        const notMuted = insertVideo({ muted: false, autoplay: true });
+        const withoutAutoplay = insertVideo({ muted: true, autoplay: false });
+        await Promise.all([next(notMuted, "suspend"), next(withoutAutoplay, "suspend")]);
+
+        const mutedAutoplay = insertVideo({ muted: true, autoplay: true });
+        await next(mutedAutoplay, "canplaythrough");
+
+        const describe = video =>
+            `${video.readyState === HTMLMediaElement.HAVE_NOTHING ? "has nothing" : "has data"}, ${video.paused ? "paused" : "plays"}`;
+        println(`Muted, with autoplay: ${describe(mutedAutoplay)}`);
+        println(`Not muted, with autoplay: ${describe(notMuted)}`);
+        println(`Muted, without autoplay: ${describe(withoutAutoplay)}`);
+        done();
+    });
+</script>

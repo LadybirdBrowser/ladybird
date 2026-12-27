@@ -1,0 +1,3 @@
+Muted, with autoplay: has data, paused
+Not muted, with autoplay: has nothing, paused
+Muted, without autoplay: has nothing, paused
