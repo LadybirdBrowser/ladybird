@@ -8,15 +8,16 @@
 
 use crate::painting::record::trace::Observer;
 
-use crate::css::css_enums::visibility;
+use crate::css::css_enums::{empty_cells, visibility};
 use crate::css::display::FfiDisplay;
 use crate::fast_hash::FastMap;
 use crate::layout::LayoutNodeArena;
-use crate::layout::node_data::{NodeFlag, NodeSlotId};
+use crate::layout::node_data::{NodeFlag, NodeKind, NodeSlotId};
+use crate::layout::node_facts::NodeShape;
 use crate::painting::border_radii::BorderRadii;
 use crate::painting::display_list::builder::PendingInlineClip;
 use crate::painting::paint_order;
-use crate::painting::paint_read::PaintRead;
+use crate::painting::paint_read::{PaintRead, PaintRow};
 use crate::painting::paintable_geometry;
 use crate::painting::record::PaintRecorder;
 use crate::painting::record::change_ticks::RowPaintChange;
@@ -40,6 +41,41 @@ fn cell_shows_backgrounds(arena: &impl PaintRead, cell: NodeSlotId) -> bool {
         && arena
             .node_style_if_live(cell)
             .is_some_and(|style| style.visibility() == visibility::VISIBLE)
+        && !is_empty_cell_hidden_by_property(arena, cell)
+}
+
+/// https://www.w3.org/TR/CSS22/tables.html#empty-cells
+pub(crate) fn is_empty_cell_hidden_by_property(arena: &impl PaintRead, node: NodeSlotId) -> bool {
+    arena
+        .node_style_if_live(node)
+        .is_some_and(|style| style.empty_cells() == empty_cells::HIDE && style.display().is_table_cell())
+        && !paintable_geometry::committed_uses_collapsing_borders_model(arena, node)
+        && !has_content_of_cell(arena, node)
+}
+
+/// "Cells are empty unless they contain one or more of the following: floating content (including empty elements),
+/// in-flow content (including empty elements) other than white space that has been collapsed away by the 'white-space'
+/// property handling."
+fn has_content_of_cell(arena: &impl PaintRead, node: NodeSlotId) -> bool {
+    let has_text = arena
+        .committed_side_data(node)
+        .inline_content
+        .as_ref()
+        .is_some_and(|content| {
+            content
+                .fragments
+                .iter()
+                .any(|fragment| fragment.length_in_code_units() != 0)
+                || content.lines.iter().any(|line| line.forced_break.is_some())
+        });
+    has_text
+        || arena.children(node).any(|child| {
+            arena.node(child).is_some_and(|row| {
+                row.kind() != NodeKind::TextNode
+                    && !row.style().is_some_and(|style| style.is_absolutely_positioned())
+                    && (row.is_dom_backed() || row.generated_for() != 0 || has_content_of_cell(arena, child))
+            })
+        })
 }
 
 /// Paints the background of a table row, row group, column or column group.

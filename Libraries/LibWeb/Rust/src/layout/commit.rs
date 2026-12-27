@@ -915,7 +915,14 @@ impl<'tree> Commit<'_, 'tree> {
                     crate::painting::visual_context::dirty::VisualContextUpdateScope::FreshTree,
                 );
         }
-        if change.placement_changed || change.box_properties_changed {
+        if change.placement_changed
+            || change.box_properties_changed
+            || (change.fragment_identity_changed
+                && self
+                    .arena()
+                    .node_style_if_live(node)
+                    .is_some_and(|style| style.empty_cells() == crate::css::css_enums::empty_cells::HIDE))
+        {
             self.arena_mut().note_backgrounds_behind_cell_changed(node);
         }
         let painted_geometry_lives_in_enclosing_line_root = {

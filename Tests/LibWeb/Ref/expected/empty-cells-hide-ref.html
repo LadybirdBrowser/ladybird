@@ -1,0 +1,14 @@
+<!DOCTYPE html>
+<style>
+    table { border-spacing: 4px; clear: left; float: left; }
+    .collapse { border-collapse: collapse; }
+    .tall { clear: none; }
+    td { width: 20px; height: 20px; padding: 0; background: blue; border: 2px solid green; }
+    .tall td { height: 580px; }
+    .hidden { background: none; border-color: transparent; }
+</style>
+<table><tr><td><td><td><td><td><td><td><td></tr></table>
+<table><tr><td><td class="hidden"><td class="hidden"><td class="hidden"><td class="hidden"><td class="hidden"></tr></table>
+<table><tr><td><td><td class="hidden"></tr></table>
+<table class="collapse"><tr><td><td><td></tr></table>
+<table class="tall"><tr><td><td class="hidden"><td></tr></table>

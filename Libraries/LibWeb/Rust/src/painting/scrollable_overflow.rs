@@ -264,7 +264,7 @@ impl LayoutNodeArena {
         let overflow_changed = previous.overflow_x() != style.overflow_x()
             || previous.overflow_y() != style.overflow_y()
             || overflow_directions_are_positive(previous) != overflow_directions_are_positive(style);
-        if previous.visibility() != style.visibility() {
+        if previous.visibility() != style.visibility() || previous.empty_cells() != style.empty_cells() {
             self.note_backgrounds_behind_cell_changed(slot);
         }
         if transform_changed {

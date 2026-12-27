@@ -700,9 +700,8 @@ impl<O: Observer> PaintRecorder<'_, O> {
         };
         let effects = style.effects();
         let is_visible = crate::painting::style_queries::is_visible(self.source, paintable);
-        let empty_cells_property_applies = self.display(paintable).is_internal_table()
-            && style.empty_cells() == crate::css::css_enums::empty_cells::HIDE
-            && crate::painting::paint_order::first_paint_child(self.source, paintable).is_none();
+        let empty_cells_property_applies =
+            paint::table_backgrounds::is_empty_cell_hidden_by_property(self.source, paintable);
         let has_backdrop_filter = effects.backdrop_filter.operations.length != 0;
         let paints_border_image = paint::border_image::paints_border_image(style);
         let mut facts = BasePaintFacts {
