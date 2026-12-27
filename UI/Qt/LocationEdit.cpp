@@ -514,16 +514,13 @@ LocationEdit::LocationEdit(QWidget* parent, WebView::Settings& settings, Nonnull
         auto ctrl_held = QApplication::keyboardModifiers() & Qt::ControlModifier;
         auto append_tld = ctrl_held ? WebView::AppendTLD::Yes : WebView::AppendTLD::No;
 
-        auto url = WebView::url_for_omnibox_destination(input, destination_kind, m_settings.search_engine_settings().engine, append_tld);
-        auto classified_input = WebView::classify_user_input(input, append_tld);
-        if (destination_kind == WebView::OmniboxDestinationKind::Search
-            || classified_input.classification != WebView::UserInputClassification::ExternalURL)
-            set_url(url);
-
-        if (append_tld == WebView::AppendTLD::Yes && classified_input.classification == WebView::UserInputClassification::InternalURL)
-            destination_kind = WebView::OmniboxDestinationKind::URL;
+        auto destination = WebView::resolve_omnibox_destination(input, destination_kind, m_settings.search_engine_settings().engine, append_tld);
+        destination.visit(
+            [&](auto const& destination) { set_url(destination.url); },
+            [](WebView::OmniboxExternalURL const&) { },
+            [&](Empty) { set_url({}); });
         if (on_navigation)
-            on_navigation(input, AK::move(url), destination_kind);
+            on_navigation(AK::move(input), AK::move(destination));
     };
 
     connect(m_autocomplete, &Autocomplete::suggestion_clicked, this, [this](int suggestion_index) {

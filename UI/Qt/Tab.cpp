@@ -31,7 +31,6 @@
 #endif
 #include <UI/Qt/Menu.h>
 #include <UI/Qt/Motion.h>
-#include <UI/Qt/NotificationBar.h>
 #include <UI/Qt/PageDialogs.h>
 #include <UI/Qt/PagePrompts.h>
 #include <UI/Qt/Popover.h>
@@ -333,7 +332,7 @@ void Tab::initialize(Optional<u64> hub_view_id)
     };
     WebView::ViewImplementation::NavigationListener search_listener;
     search_listener.on_load_start = [this](URL::URL const& url) {
-        dismiss_host_suggestion();
+        dismiss_location_bar_notification();
         if (!m_single_word_search.has_value() || m_single_word_search->search_url != url)
             return;
         auto search = m_single_word_search.release_value();
@@ -341,7 +340,7 @@ void Tab::initialize(Optional<u64> hub_view_id)
     };
     search_listener.on_load_finish = [this](URL::URL const&) {
         if (m_host_lookup.awaiting_commit())
-            dismiss_host_suggestion();
+            dismiss_location_bar_notification();
     };
     view().add_navigation_listener(AK::move(search_listener));
     view().on_single_word_host_resolved = [this](u64 lookup_id, URL::URL url) {
@@ -352,7 +351,7 @@ void Tab::initialize(Optional<u64> hub_view_id)
         m_window->on_tab_load_start(*this);
     };
     view().on_load_from_user_input = [this] {
-        m_window->on_tab_navigated_by_user(*this);
+        did_start_user_navigation();
     };
     set_loading(view().is_loading());
 
@@ -364,13 +363,13 @@ void Tab::initialize(Optional<u64> hub_view_id)
     };
 
     view().on_url_change = [this](auto const& url) {
-        if (m_host_lookup.committed())
-            dismiss_host_suggestion();
+        if (!m_host_lookup.awaiting_commit())
+            dismiss_location_bar_notification();
         m_location_edit->set_url(url);
     };
 
-    m_location_edit->on_navigation = [this](auto input, auto fallback_url, auto destination_kind) {
-        location_edit_return_pressed(AK::move(input), AK::move(fallback_url), destination_kind);
+    m_location_edit->on_navigation = [this](auto input, auto destination) {
+        location_edit_return_pressed(AK::move(input), AK::move(destination));
     };
     QObject::connect(m_location_edit, &LocationEdit::focus_return_requested, this, [this] {
         view().setFocus();
@@ -748,60 +747,80 @@ void Tab::navigate(URL::URL const& url)
     view().load_from_user_input(url);
 }
 
-void Tab::load_html(StringView html)
+void Tab::did_start_user_navigation()
 {
-    view().load_html(html);
+    ++m_user_navigation_id;
+    dismiss_location_bar_notification();
+    m_single_word_search.clear();
+    m_window->on_tab_navigated_by_user(*this);
 }
 
-void Tab::dismiss_host_suggestion()
+void Tab::dismiss_location_bar_notification()
 {
     m_host_lookup.cancel();
-    if (m_host_suggestion) {
-        m_host_suggestion->hide();
-        m_host_suggestion->deleteLater();
-        m_host_suggestion = nullptr;
+    if (m_location_bar_notification) {
+        m_location_bar_notification->hide();
+        m_location_bar_notification->deleteLater();
+        m_location_bar_notification = nullptr;
     }
+}
+
+void Tab::show_location_bar_notification(QString const& message, Vector<NotificationBar::Button> buttons, Function<void()> on_link)
+{
+    m_location_bar_notification = new NotificationBar(*this, message, AK::move(buttons), [this] { dismiss_location_bar_notification(); }, AK::move(on_link));
+    static_cast<QBoxLayout*>(layout())->insertWidget(0, m_location_bar_notification);
+    m_location_bar_notification->show();
 }
 
 void Tab::show_host_suggestion(URL::URL const& url)
 {
     auto address = qstring_from_ak_string(url.serialize()).toHtmlEscaped();
     auto message = QStringLiteral("Did you mean to go to <a href=\"%1\">%1</a>?").arg(address);
-    auto follow_link = [this, url] {
-        dismiss_host_suggestion();
-        navigate(url);
-    };
-    m_host_suggestion = new NotificationBar(*this, message, {}, [this] { dismiss_host_suggestion(); }, AK::move(follow_link));
-    static_cast<QBoxLayout*>(layout())->insertWidget(0, m_host_suggestion);
-    m_host_suggestion->show();
+    show_location_bar_notification(message, {}, [this, url] { navigate(url); });
 }
 
-void Tab::location_edit_return_pressed(String input, Optional<URL::URL> fallback_url, WebView::OmniboxDestinationKind destination_kind)
+void Tab::show_location_bar_error(QString const& message)
+{
+    Vector<NotificationBar::Button> buttons;
+    buttons.append({ QStringLiteral("Choose a search engine…"), [this] { navigate(WebView::search_settings_url()); } });
+    show_location_bar_notification(message, AK::move(buttons));
+}
+
+void Tab::location_edit_return_pressed(String input, WebView::OmniboxDestination destination)
 {
     if (input.is_empty())
         return;
 
-    dismiss_host_suggestion();
-    m_single_word_search.clear();
-    view().set_next_history_visit_transition(WebView::HistoryVisitTransition::Omnibox);
-    if (destination_kind == WebView::OmniboxDestinationKind::Search) {
-        m_window->on_tab_navigated_by_user(*this);
-        if (fallback_url.has_value()) {
+    did_start_user_navigation();
+
+    auto load = [this](URL::URL const& url) {
+        view().set_next_history_visit_transition(WebView::HistoryVisitTransition::Omnibox);
+        view().load(url);
+    };
+    destination.visit(
+        [&](WebView::OmniboxNavigation const& navigation) {
+            load(navigation.url);
+        },
+        [&](WebView::OmniboxSearch const& search) {
             if (WebView::single_label_hostname(input).has_value())
-                m_single_word_search = SingleWordSearch { *fallback_url, input };
-            view().load(*fallback_url);
-        } else {
-            view().load_navigation_error_page(input);
-        }
-    } else {
-        view().load_from_user_input(input, AK::move(fallback_url));
-    }
-
-    auto is_external_url = destination_kind == WebView::OmniboxDestinationKind::URL
-        && WebView::classify_user_input(input).classification == WebView::UserInputClassification::ExternalURL;
-    if (is_external_url)
-        m_location_edit->set_url(view().displayed_url());
-
+                m_single_word_search = SingleWordSearch { search.url, input };
+            load(search.url);
+        },
+        [&](WebView::OmniboxExternalURL const& external) {
+            m_location_edit->set_url(view().displayed_url());
+            view().open_external_url_from_user_input(external.url, [tab = QPointer { this }, navigation_id = m_user_navigation_id, load, input, fallback_search_url = external.fallback_search_url] {
+                if (!tab || tab->m_user_navigation_id != navigation_id)
+                    return;
+                if (fallback_search_url.has_value())
+                    load(*fallback_search_url);
+                else
+                    tab->show_location_bar_error(QStringLiteral("No application is available to open “%1”.").arg(qstring_from_ak_string(input)));
+            });
+        },
+        [&](Empty) {
+            m_location_edit->set_url(view().displayed_url());
+            show_location_bar_error(QStringLiteral("Unable to create a search URL for “%1”.").arg(qstring_from_ak_string(input)));
+        });
     view().setFocus();
 }
 

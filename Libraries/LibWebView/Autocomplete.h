@@ -108,6 +108,7 @@ enum class LocalSuggestionsAreComplete {
     Yes,
 };
 
+WEBVIEW_API URL::URL search_settings_url();
 WEBVIEW_API String autocomplete_suggestion_display_text(AutocompleteSuggestion const&);
 WEBVIEW_API Vector<AutocompleteMatchRange> autocomplete_match_ranges(StringView input, StringView text);
 // Remote suggestions for the previous text stay while the ones for the new text load, so that the list keeps its rows.
