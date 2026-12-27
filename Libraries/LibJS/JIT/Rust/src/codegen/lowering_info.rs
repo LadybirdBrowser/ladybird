@@ -194,6 +194,8 @@ pub enum Record {
     /// The operands of the slow path of its instruction, and the stack arguments of its call, which the frame layout
     /// sizes from the bytecode (see `Codegen::lay_out_frame()`).
     SlowPathOperands,
+    /// Nothing, but the arguments of its `Call` are at the bottom of the machine frame for the call stub.
+    CallArguments,
 }
 
 /// What the lowering of a node needs (see `lowering_info()`).
@@ -752,6 +754,7 @@ fn slow_path_record(opcode: crate::bytecode::OpCode, on_values: bool) -> Record 
         Some(SlowPathCall::Record) => Record::SlowPathOperands,
         // NB: Binary slow paths called on values write their result into the record.
         Some(SlowPathCall::BinaryValues) if on_values => Record::Bytes(8),
+        Some(SlowPathCall::JitCall) if on_values && opcode == crate::bytecode::OpCode::Call => Record::CallArguments,
         Some(SlowPathCall::BinaryValues | SlowPathCall::JumpValues | SlowPathCall::JitCall) | None => Record::None,
     }
 }
