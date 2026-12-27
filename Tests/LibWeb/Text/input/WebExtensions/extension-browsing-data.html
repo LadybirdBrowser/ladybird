@@ -35,26 +35,28 @@
                 headers: { "Access-Control-Allow-Origin": "*", "Cache-Control": "max-age=3600" },
             });
             const memory = await make();
-            const disk = await make();
             const count = async url => await (await fetch(server.recordedRequestCountURL(url), { cache: "no-store" })).json();
-            const load = async () => {
-                await run({ memory });
+            const loadDisk = async disk => {
                 await (await fetch(disk, { headers: { "X-Ladybird-Enable-Disk-Cache": "1" } })).text();
+            };
+            const check = async clear => {
+                // Use a fresh cache file for each case. Replacing a file just deleted on Windows
+                // can fail while a previous reader still has it open.
+                const disk = await make();
+                await loadDisk(disk);
+                await loadDisk(disk);
+                if ((await count(disk)) !== 1) println("disk cache miss before clearing");
+                await clear();
+                await run({ memory });
+                await loadDisk(disk);
                 println(`server requests: memory ${await count(memory)}, disk ${await count(disk)}`);
             };
-            await load();
-            await load();
-            await run("filtered");
-            await load();
-            await run("clear");
-            await load();
-            await load();
-            await run("callback");
-            await load();
-            await run("remove");
-            await load();
-            println(`normal windows only: ${await regular.remove("removeCache", {})}`);
-            await load();
+            await run({ memory });
+            await check(() => run("filtered"));
+            await check(() => run("clear"));
+            await check(() => run("callback"));
+            await check(() => run("remove"));
+            await check(async () => println(`normal windows only: ${await regular.remove("removeCache", {})}`));
             await run({ closeTab: privateTab });
         } finally {
             internals.setHttpMemoryCacheEnabled(previous);
