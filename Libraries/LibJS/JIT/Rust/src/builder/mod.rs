@@ -397,6 +397,9 @@ fn loops_replacing_environments<'w>(
     )
 }
 
+/// Builds an instruction, or returns `None`, having built nothing, if it is not one that it is for.
+type InstructionBuilder<Builder> = fn(&mut Builder, &Instruction) -> Result<Option<Flow>, CompileFailure>;
+
 /// What ends the instruction currently being built.
 enum Flow {
     /// The block continues with the next instruction.
@@ -1504,6 +1507,54 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
         }
     }
 
+    /// What builds a `Call`, in the order they are asked.
+    const CALL_BUILDERS: [InstructionBuilder<Self>; 21] = [
+        Self::try_build_builtin_call,
+        Self::try_build_this_value_call,
+        Self::try_build_console_assert,
+        Self::try_build_is_extensible,
+        Self::try_build_array_push,
+        Self::try_build_array_pop,
+        Self::try_build_is_prototype_of,
+        Self::try_build_array_splice,
+        Self::try_build_math_min_max,
+        Self::try_build_math_imul,
+        Self::try_build_number_predicate,
+        Self::try_build_parse_int,
+        Self::try_build_date_call,
+        Self::try_build_array_is_array,
+        Self::try_build_array_of,
+        Self::try_build_has_own_property,
+        Self::try_build_has_property_call,
+        Self::try_build_builtin_constructor_call,
+        Self::try_build_helper_call,
+        Self::try_build_arguments_slice,
+        Self::try_inline_call,
+    ];
+
+    /// What builds a `CallConstruct`, in the order they are asked.
+    const CONSTRUCT_BUILDERS: [InstructionBuilder<Self>; 5] = [
+        Self::try_build_object_construct,
+        Self::try_build_array_construct,
+        Self::try_build_helper_construct,
+        Self::try_native_construct,
+        Self::try_inline_construct,
+    ];
+
+    /// Builds `instruction` with the first of `builders` that can. Returns `None`, having built nothing, if none can.
+    fn build_first(
+        &mut self,
+        builders: &[InstructionBuilder<Self>],
+        instruction: &Instruction,
+    ) -> Result<Option<Flow>, CompileFailure> {
+        for build in builders {
+            if let Some(flow) = build(self, instruction)? {
+                return Ok(Some(flow));
+            }
+        }
+        Ok(None)
+    }
+
     fn write(&mut self, operand: Operand, value: NodeId) -> Result<(), CompileFailure> {
         if operand.raw() >= self.function.layout.arguments_base() + self.function.layout.number_of_arguments {
             return Err(CompileFailure::InvalidBytecode {
@@ -1833,92 +1884,17 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
             }
             Instruction::CallConstruct { .. } => {
                 self.prepare_generic_call(instruction);
-                if let Some(flow) = self.try_build_object_construct(instruction)? {
-                    return Ok(Some(flow));
-                }
-                if let Some(flow) = self.try_build_array_construct(instruction)? {
-                    return Ok(Some(flow));
-                }
-                if let Some(flow) = self.try_build_helper_construct(instruction)? {
-                    return Ok(Some(flow));
-                }
-                if let Some(flow) = self.try_native_construct(instruction)? {
-                    return Ok(Some(flow));
-                }
-                return self.try_inline_construct(instruction);
+                return self.build_first(&Self::CONSTRUCT_BUILDERS, instruction);
             }
             Instruction::Call { .. } => {
                 self.prepare_generic_call(instruction);
-                if let Some(flow) = self.try_build_builtin_call(instruction)? {
-                    return Ok(Some(flow));
-                }
-                if let Some(flow) = self.try_build_this_value_call(instruction)? {
-                    return Ok(Some(flow));
-                }
-                if let Some(flow) = self.try_build_console_assert(instruction)? {
-                    return Ok(Some(flow));
-                }
-                if let Some(flow) = self.try_build_is_extensible(instruction)? {
-                    return Ok(Some(flow));
-                }
-                if let Some(flow) = self.try_build_array_push(instruction)? {
-                    return Ok(Some(flow));
-                }
-                if let Some(flow) = self.try_build_array_pop(instruction)? {
-                    return Ok(Some(flow));
-                }
-                if let Some(flow) = self.try_build_is_prototype_of(instruction)? {
-                    return Ok(Some(flow));
-                }
-                if let Some(flow) = self.try_build_array_splice(instruction)? {
-                    return Ok(Some(flow));
-                }
-                if let Some(flow) = self.try_build_math_min_max(instruction)? {
-                    return Ok(Some(flow));
-                }
-                if let Some(flow) = self.try_build_math_imul(instruction)? {
-                    return Ok(Some(flow));
-                }
-                if let Some(flow) = self.try_build_number_predicate(instruction)? {
-                    return Ok(Some(flow));
-                }
-                if let Some(flow) = self.try_build_parse_int(instruction)? {
-                    return Ok(Some(flow));
-                }
-                if let Some(flow) = self.try_build_date_call(instruction)? {
-                    return Ok(Some(flow));
-                }
-                if let Some(flow) = self.try_build_array_is_array(instruction)? {
-                    return Ok(Some(flow));
-                }
-                if let Some(flow) = self.try_build_array_of(instruction)? {
-                    return Ok(Some(flow));
-                }
-                if let Some(flow) = self.try_build_has_own_property(instruction)? {
-                    return Ok(Some(flow));
-                }
-                if let Some(flow) = self.try_build_has_property_call(instruction)? {
-                    return Ok(Some(flow));
-                }
-                if let Some(flow) = self.try_build_builtin_constructor_call(instruction)? {
-                    return Ok(Some(flow));
-                }
-                if let Some(flow) = self.try_build_helper_call(instruction)? {
-                    return Ok(Some(flow));
-                }
-                if let Some(flow) = self.try_build_arguments_slice(instruction)? {
-                    return Ok(Some(flow));
-                }
-                if let Some(flow) = self.try_inline_call(instruction)? {
+                if let Some(flow) = self.build_first(&Self::CALL_BUILDERS, instruction)? {
                     return Ok(Some(flow));
                 }
                 if let Some(forwarded) = self.forwarded_arguments(instruction) {
                     return self.build_forwarding_call(instruction, forwarded).map(Some);
                 }
-                if let Some(flow) = self.try_direct_call(instruction)? {
-                    return Ok(Some(flow));
-                }
-                return Ok(None);
+                return self.try_direct_call(instruction);
             }
             Instruction::CreateDataPropertyOrThrow {
                 object,

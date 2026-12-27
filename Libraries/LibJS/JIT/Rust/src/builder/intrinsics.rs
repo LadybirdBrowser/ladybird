@@ -136,16 +136,7 @@ impl<'a> GraphBuilder<'a, '_> {
         {
             return Ok(None);
         }
-        let realm = self
-            .function
-            .executable
-            .function
-            .map_or(self.runtime.realm, |function| function.realm);
-        if self
-            .call_feedback(*call_feedback)
-            .and_then(|feedback| feedback.native_call)
-            .map(|native| native.realm)
-            != Some(realm)
+        if !self.calls_native_of_own_realm(*call_feedback)
             || self.checked_intrinsic_callee(*call_feedback, *callee)?.is_none()
         {
             return Ok(None);
@@ -1344,15 +1335,10 @@ impl<'a> GraphBuilder<'a, '_> {
             return Ok(None);
         };
         // NB: The runtime helper runs in the realm of the calling code.
-        let realm = self
-            .function
-            .executable
-            .function
-            .map_or(self.runtime.realm, |function| function.realm);
         if arguments.is_empty()
             || arguments.len() > 2
             || arguments.iter().any(|operand| self.holds_virtual_arguments(*operand))
-            || feedback.native_call.map(|native| native.realm) != Some(realm)
+            || !self.calls_native_of_own_realm(call_feedback)
             || !self.may_speculate(ExitKind::BadCallTarget)
         {
             return Ok(None);
@@ -1822,11 +1808,7 @@ impl<'a> GraphBuilder<'a, '_> {
         if self.peek_intrinsic_callee(call_feedback) != Some(Intrinsic::ObjectConstructor) {
             return Ok(None);
         }
-        let realm = self
-            .function
-            .executable
-            .function
-            .map_or(self.runtime.realm, |function| function.realm);
+        let realm = self.calling_realm();
         let Some(new_object_shape) = self.function.executable.new_object_shape else {
             return Ok(None);
         };
@@ -2081,16 +2063,19 @@ impl<'a> GraphBuilder<'a, '_> {
         self.finish(slow_paths, object, dst).map(Some)
     }
 
-    /// Whether the single native callee that a call site saw is of the realm of the calling code.
-    fn calls_native_of_own_realm(&self, call_feedback: u16) -> bool {
-        let realm = self
-            .function
+    /// The realm of the code that is being built, which can be that of an inlined callee.
+    pub(super) fn calling_realm(&self) -> CellId {
+        self.function
             .executable
             .function
-            .map_or(self.runtime.realm, |function| function.realm);
+            .map_or(self.runtime.realm, |function| function.realm)
+    }
+
+    /// Whether the single native callee that a call site saw is of the realm of the calling code.
+    fn calls_native_of_own_realm(&self, call_feedback: u16) -> bool {
         self.call_feedback(call_feedback)
             .and_then(|feedback| feedback.native_call)
-            .is_some_and(|native| native.realm == realm)
+            .is_some_and(|native| native.realm == self.calling_realm())
     }
 
     /// Builds calls of the `String`, `Array`, `Object` and `Boolean`
@@ -2240,11 +2225,7 @@ impl<'a> GraphBuilder<'a, '_> {
             return Ok(None);
         }
         // NB: Helpers run in the realm of the calling code.
-        let realm = self
-            .function
-            .executable
-            .function
-            .map_or(self.runtime.realm, |function| function.realm);
+        let realm = self.calling_realm();
         if native_call.map(|native| native.realm) != Some(realm) {
             return Ok(None);
         }
