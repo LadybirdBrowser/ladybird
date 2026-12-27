@@ -40,5 +40,16 @@
         measure(100);
         document.getElementById("float").style.height = "0px";
         measure(98);
+
+        // A non-wrapping span can be part of a word across inline boundaries.
+        // A space within such a span must not become a break opportunity.
+        word.style.letterSpacing = "";
+        word.style.whiteSpace = "nowrap";
+        word.textContent = "c";
+        for (const width of [80, 79, 81])
+            measure(width);
+        word.textContent = "c d";
+        for (const width of [80, 100, 79])
+            measure(width);
     });
 </script>

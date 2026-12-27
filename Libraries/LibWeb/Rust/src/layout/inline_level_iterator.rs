@@ -1868,6 +1868,7 @@ impl<'pass> InlineContentPreparer<'pass> {
             return None;
         }
         let mut previous_node = None;
+        let mut wraps = true;
         let mut after_space = true;
         let mut minimum = CssPixels::default();
         let mut word = CssPixels::default();
@@ -1884,16 +1885,18 @@ impl<'pass> InlineContentPreparer<'pass> {
             }
             if previous_node != Some(item.node()) {
                 let style = StyleValues::for_node(pass, pass.parent(item.node()));
-                if style.text_wrap_mode() != text_wrap_mode::WRAP
-                    || style.white_space_collapse() != white_space_collapse::COLLAPSE
-                {
+                if style.white_space_collapse() != white_space_collapse::COLLAPSE {
                     return None;
                 }
+                wraps = style.text_wrap_mode() == text_wrap_mode::WRAP;
                 previous_node = Some(item.node());
             }
             let space = item.has(PreparedItem::COLLAPSIBLE_WHITESPACE);
             if space {
-                if after_space {
+                // NB: The prepared line breaker wraps at every space. Elsewhere
+                //     CAN_BREAK_BEFORE already accounts for nowrap, including
+                //     boundaries between text nodes with different styles.
+                if after_space || !wraps {
                     return None;
                 }
             } else if item.has(PreparedItem::TRAILING_WHITESPACE_IS_WHOLE_ITEM)
