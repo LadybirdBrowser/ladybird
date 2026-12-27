@@ -26,7 +26,7 @@ use std::fmt::Write;
 mod declarations;
 mod shorthand;
 
-use crate::css::css_enums::keyword;
+use crate::css::css_enums::{keyword, keyword_from_ascii_case_insensitive};
 use crate::css::css_tokenizer::TokenizerInput;
 use crate::css::display::FfiDisplay;
 pub use declarations::serialize_a_css_declaration_block;
@@ -2933,8 +2933,20 @@ fn serialize_shorthand(
             } else {
                 serialize_style_value(&mut initial_sink, &shorthand::initial(sub_properties[index]), mode);
             }
-            if value_sink.content_equals(&initial_sink)
-                || value_sink.content_equals_ascii_case_insensitive(&initial_sink)
+            // INTEROP: Like Chromium, keep the position if the counter style name would otherwise
+            //          parse as a position keyword. Keyword matching ignores ASCII case, but the
+            //          counter style name itself is case-sensitive.
+            let keep_position = sub_properties[index] == property_id::LIST_STYLE_POSITION
+                && match longhand(property_id::LIST_STYLE_TYPE) {
+                    Some(StyleValueData::CounterStyle(style)) => matches!(
+                        keyword_from_ascii_case_insensitive(style.name.units()),
+                        Some(keyword::INSIDE | keyword::OUTSIDE)
+                    ),
+                    _ => false,
+                };
+            if !keep_position
+                && (value_sink.content_equals(&initial_sink)
+                    || value_sink.content_equals_ascii_case_insensitive(&initial_sink))
             {
                 continue;
             }

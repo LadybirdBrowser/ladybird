@@ -1,0 +1,13 @@
+outside outside -> outside, outside
+OUTSIDE outside -> outside, outside
+outside Outside -> outside, Outside
+OUTSIDE OUTSIDE -> outside, OUTSIDE
+outside inside -> outside, inside
+outside Inside -> outside, Inside
+inside Inside -> inside, Inside
+outside none outside -> outside, outside
+outside url("data:,a") outside -> outside, outside
+outside url("data:,a") Outside -> outside, Outside
+inside outside -> inside, outside
+outside -> outside, disc
+outside "outside" -> outside, "outside"
