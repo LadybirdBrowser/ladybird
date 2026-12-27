@@ -1809,3 +1809,31 @@ fn jumps_pass_their_indices() {
         }
     }
 }
+
+#[test]
+fn stores_in_tables() {
+    let mut table = [0u8; 16];
+    let address = table.as_mut_ptr() as u64;
+    for index in [RDI, RSI, RAX, R8, R13] {
+        let code = assemble(|masm| {
+            masm.move64(R9, index);
+            masm.move64(index, RDI);
+            masm.store_imm8_in_table(address, index, 1);
+            masm.move64(index, R9);
+            masm.ret();
+        });
+        // SAFETY: The code implements `Binary`, and stores to the table.
+        let function: Binary = unsafe { code.function() };
+        table.fill(0);
+        function(5, 0);
+        // SAFETY: The table is alive. The compiler does not know that the code wrote to it.
+        let stored = unsafe { (&raw const table).read_volatile() };
+        assert!(
+            stored
+                .iter()
+                .enumerate()
+                .all(|(position, byte)| *byte == u8::from(position == 5)),
+            "{index:?}: {stored:?}"
+        );
+    }
+}

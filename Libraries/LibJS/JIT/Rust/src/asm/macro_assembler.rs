@@ -204,6 +204,8 @@ pub trait PortableMacroAssembler: Sized {
     fn store32(&mut self, address: &StoreAddress, src: Gpr);
     fn store64(&mut self, address: &StoreAddress, src: Gpr);
     fn store_imm8(&mut self, address: &StoreAddress, imm: u8);
+    /// Stores `imm` to byte `index` of the table at the absolute address `table`, which is not in a cell.
+    fn store_imm8_in_table(&mut self, table: u64, index: Gpr, imm: u8);
     fn store_imm16(&mut self, address: &StoreAddress, imm: u16);
     fn store_imm32(&mut self, address: &StoreAddress, imm: u32);
     fn store_imm64(&mut self, address: &StoreAddress, imm: u64);
