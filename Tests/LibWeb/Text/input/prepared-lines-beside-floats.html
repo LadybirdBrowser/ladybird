@@ -1,0 +1,43 @@
+<!doctype html>
+<script src="include.js"></script>
+<style>
+    @font-face { font-family: Ahem; src: url(../../Ref/data/fonts/Ahem.ttf); }
+    #container { display: flow-root; width: 160px; font: 10px/10px Ahem; }
+    #left { float: left; width: 30px; height: 10px; }
+    #right { float: right; width: 40px; height: 20px; }
+    p { margin: 0; }
+</style>
+<div id="container">
+    <div id="left"></div>
+    <div id="right"></div>
+    <p><span id="text">aa bb c<span>c</span> dd ee ff gg hh ii jj kk ll mm nn</span></p>
+</div>
+<script>
+    promiseTest(async () => {
+        await document.fonts.load("10px Ahem");
+        const container = document.getElementById("container");
+        const text = document.getElementById("text");
+        const left = document.getElementById("left");
+        const right = document.getElementById("right");
+
+        function measure() {
+            const origin = container.getBoundingClientRect();
+            const lines = Array.from(text.getClientRects(), line =>
+                `(${line.x - origin.x},${line.y - origin.y})+${line.width}`);
+            println(lines.join(" "));
+        }
+
+        // Each float ends on a different line. Change the order they end in.
+        measure();
+        left.style.height = "30px";
+        measure();
+        // The third word spans two text nodes and just fits the first line.
+        right.style.width = "50px";
+        measure();
+        right.style.width = "51px";
+        measure();
+        // A word wider than the first line can push content below the floats.
+        text.innerHTML = "aaaa<span>bbbb</span> cc dd ee ff gg hh";
+        measure();
+    });
+</script>

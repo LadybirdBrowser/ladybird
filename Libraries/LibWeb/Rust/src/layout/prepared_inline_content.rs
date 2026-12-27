@@ -11,6 +11,15 @@ use libgfx_rust::font::FontHandle;
 use libgfx_rust::text_layout::{ShapingLanguage, SharedShape};
 use std::sync::Arc;
 
+/// Only text with plain inline boxes needs these metrics.
+pub(super) struct PreparedLineLayout {
+    /// The widest unbreakable word, which can span several text nodes.
+    pub(super) minimum_width: Option<CssPixels>,
+    /// The block's metrics followed by any differing inline subtrees,
+    /// ordered by node index for lookup after line breaking.
+    pub(super) metrics: Option<Box<[InlineTextMetrics]>>,
+}
+
 pub(crate) struct PreparedInlineContent {
     pub(super) validity: FcRunCacheValidity,
     pub(super) items: Box<[PreparedItem]>,
@@ -25,10 +34,7 @@ pub(crate) struct PreparedInlineContent {
     pub(super) soft_wraps: Box<[(u32, std::ops::Range<u32>)]>,
     pub(super) has_soft_hyphen: bool,
     pub(super) can_resolve_text_directly: bool,
-    pub(super) wraps_between_items: bool,
-    /// The block's metrics followed by any differing inline subtrees,
-    /// ordered by node index for lookup after line breaking.
-    pub(super) inline_text_metrics: Option<Box<[InlineTextMetrics]>>,
+    pub(super) line_layout: Option<Box<PreparedLineLayout>>,
     pub(super) bidi: Option<Box<PreparedBidi>>,
     /// The spaces that text-autospace inserts before text items, ordered by item.
     pub(super) autospace_gaps: Box<[AutospaceGap]>,
@@ -435,8 +441,7 @@ impl InlineContentPreparationBuffers {
             soft_wraps: self.soft_wraps.drain(..).collect(),
             has_soft_hyphen: std::mem::take(&mut self.has_soft_hyphen),
             can_resolve_text_directly: false,
-            wraps_between_items: false,
-            inline_text_metrics: None,
+            line_layout: None,
             bidi: None,
             autospace_gaps: self.autospace_gaps.drain(..).collect(),
         }
@@ -463,6 +468,14 @@ impl PreparedInlineContent {
                         && !facts.insets_use_anchor_functions()
                         && !crate::painting::style_queries::references_svg_resource(style.mask())
                 })
+    }
+
+    pub(super) fn minimum_width_for_prepared_lines(&self) -> Option<CssPixels> {
+        self.line_layout.as_deref()?.minimum_width
+    }
+
+    pub(super) fn inline_text_metrics(&self) -> Option<&[InlineTextMetrics]> {
+        self.line_layout.as_deref()?.metrics.as_deref()
     }
 
     pub(super) fn bidi_position(&self, item_index: usize) -> Option<bidi::Position> {
@@ -696,10 +709,12 @@ impl PreparedInlineContent {
                     .then(|| "different text item resolution".to_owned())
             })
             .or_else(|| {
-                (self.wraps_between_items != fresh.wraps_between_items).then(|| "different item breaks".to_owned())
+                (self.minimum_width_for_prepared_lines() != fresh.minimum_width_for_prepared_lines())
+                    .then(|| "different item breaks".to_owned())
             })
             .or_else(|| {
-                (self.inline_text_metrics != fresh.inline_text_metrics).then(|| "different inline alignment".to_owned())
+                (self.inline_text_metrics() != fresh.inline_text_metrics())
+                    .then(|| "different inline alignment".to_owned())
             })
             .or_else(|| (self.bidi != fresh.bidi).then(|| "different paragraph bidi data".to_owned()))
     }
@@ -720,9 +735,10 @@ impl PreparedInlineContentMemos {
                     return 0;
                 }
                 shallow
+                    + content.line_layout.as_deref().map_or(0, size_of_val)
                     + size_of_val(&*content.items)
                     + size_of_val(&*content.box_events)
-                    + content.inline_text_metrics.as_deref().map_or(0, size_of_val)
+                    + content.inline_text_metrics().map_or(0, size_of_val)
                     + crate::heap_size::small_vec_bytes(&content.fonts)
                     + size_of_val(&*content.tab_stops)
                     + size_of_val(&*content.soft_wraps)
