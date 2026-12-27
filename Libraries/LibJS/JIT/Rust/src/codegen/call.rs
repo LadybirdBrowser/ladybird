@@ -1500,9 +1500,7 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
             }
             None => self.masm.move_imm64(M::RETURN_GPRS[0], value::UNDEFINED),
         }
-        for _ in 0..site.depth {
-            self.emit_pop_inline_frame();
-        }
+        self.emit_pop_inline_frames(site.depth);
         Ok(())
     }
 
@@ -2398,8 +2396,12 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
     }
 
     /// Materializes the frame of an inlined call of the snapshot's executable `executable` from the running frame, like
-    /// the interpreter's inline calls do, uninitialized (with its reserved registers and arguments), and makes it the
-    /// running frame. JIT code checked at entry that the interpreter stack has room for it.
+    /// the interpreter's inline calls do, uninitialized (with its reserved registers and arguments). JIT code checked at
+    /// entry that the interpreter stack has room for it. Frame slots address the new frame afterwards, but the VM only
+    /// knows of it after `emit_run_pushed_inline_frames()`, which the caller calls once it pushed the last frame.
+    ///
+    /// The frame is right after the running one if that is a frame of an inlined call pushed before, whose size is
+    /// `previous_frame_size`, and at the top of the interpreter stack otherwise. Returns the size of the new frame.
     ///
     /// `this` is the callee's `this`, if it has one. `initial_arguments` are the slots of arguments with their constant
     /// values, or nothing where the caller must store a value right after this. Other arguments are undefined. `temps`
@@ -2417,8 +2419,9 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         this: Option<Gpr>,
         closure: Option<Gpr>,
         initial_arguments: &[(u32, Option<u64>)],
+        previous_frame_size: Option<i32>,
         temps: [Gpr; 3],
-    ) -> Result<(), CompileFailure> {
+    ) -> Result<i32, CompileFailure> {
         let snapshot = &self.snapshot.executables[executable as usize];
         let function = snapshot.function.ok_or(CompileFailure::InvalidBytecode {
             pc: call_pc,
@@ -2431,15 +2434,17 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         let slot_count = arguments_base + argument_count;
         let frame_size = super::checked_i32(u64::from(offsets.execution_context_slots) + 8 * u64::from(slot_count))?;
         let [new_frame, temp, function_register] = temps;
-        let vm = self.pinned.vm;
-        let vm_field = |offset: u32| StoreAddress::outside_heap(Address::new(vm, offset as i32));
 
         // The caller is at its call, which is where stack traces show it.
         let program_counter = self.frame_field(offsets.execution_context_program_counter);
         self.masm.store_imm32(&program_counter, call_pc);
-        self.masm.load64(new_frame, &vm_field(offsets.vm_interpreter_stack_top));
-        self.masm.add64_imm(temp, new_frame, i64::from(frame_size));
-        self.masm.store64(&vm_field(offsets.vm_interpreter_stack_top), temp);
+        match previous_frame_size {
+            Some(size) => self.masm.add64_imm(new_frame, self.pinned.frame, i64::from(size)),
+            None => self.masm.load64(
+                new_frame,
+                &Address::new(self.pinned.vm, offsets.vm_interpreter_stack_top as i32),
+            ),
+        }
 
         let header = FrameHeader {
             function,
@@ -2509,23 +2514,42 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
             &[],
         )?;
         self.spare_fields = constants;
-        self.masm
-            .store64(&vm_field(offsets.vm_running_execution_context), new_frame);
         // Frame slots now address the new frame.
         self.masm.move64(self.pinned.frame, new_frame);
-        Ok(())
+        Ok(frame_size)
     }
 
-    /// Pops the running frame, the frame of an inlined call that compiled
-    /// code or the runtime pushed for a slow path, like the runtime unwinds
-    /// an inline frame, and makes its caller the running frame again.
-    pub(super) fn emit_pop_inline_frame(&mut self) {
+    /// Makes the last frame that `emit_push_inline_frame()` pushed, of `frame_size` bytes, the running frame of the VM.
+    /// Clobbers `temp`.
+    pub(super) fn emit_run_pushed_inline_frames(&mut self, frame_size: i32, temp: Gpr) {
+        let offsets = self.runtime.offsets;
+        let (vm, frame) = (self.pinned.vm, self.pinned.frame);
+        self.masm.add64_imm(temp, frame, i64::from(frame_size));
+        self.masm.store64(
+            &StoreAddress::outside_heap(Address::new(vm, offsets.vm_interpreter_stack_top as i32)),
+            temp,
+        );
+        self.masm.store64(
+            &StoreAddress::outside_heap(Address::new(vm, offsets.vm_running_execution_context as i32)),
+            frame,
+        );
+    }
+
+    /// Pops the `count` innermost frames, the frames of inlined calls that
+    /// compiled code or the runtime pushed for a slow path, like the runtime
+    /// unwinds inline frames, and makes the caller of the outermost one the
+    /// running frame again.
+    pub(super) fn emit_pop_inline_frames(&mut self, count: usize) {
         let offsets = self.runtime.offsets;
         let (vm, frame, scratch) = (self.pinned.vm, self.pinned.frame, self.pinned.scratch);
-        self.masm.load64(
-            scratch,
-            &Address::new(frame, offsets.execution_context_caller_frame as i32),
-        );
+        let caller_frame = Address::new(frame, offsets.execution_context_caller_frame as i32);
+        let Some(inner_frames) = count.checked_sub(1) else {
+            return;
+        };
+        for _ in 0..inner_frames {
+            self.masm.load64(frame, &caller_frame);
+        }
+        self.masm.load64(scratch, &caller_frame);
         self.masm.store64(
             &StoreAddress::outside_heap(Address::new(vm, offsets.vm_interpreter_stack_top as i32)),
             frame,

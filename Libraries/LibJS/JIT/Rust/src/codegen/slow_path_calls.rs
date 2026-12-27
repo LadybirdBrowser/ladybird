@@ -224,9 +224,7 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
     /// Pops the frames `emit_publish_frames()` published, once the slow path
     /// or call continues in compiled code with its result in its output.
     pub(super) fn emit_pop_published_frames(&mut self, published: PublishedFrames) {
-        for _ in 0..published.count {
-            self.emit_pop_inline_frame();
-        }
+        self.emit_pop_inline_frames(published.count);
         if let Some(done) = published.big_int_operation_done {
             self.masm.bind(done);
         }
@@ -479,6 +477,7 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         };
         // NB: The new target of the frame of the level above.
         let mut new_target = None;
+        let mut previous_frame_size = None;
         for level in (0..depth - 1).rev() {
             let (caller, _) = frame_at(level + 1);
             let (callee, values) = frame_at(level);
@@ -569,7 +568,7 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
                 Location::Constant(bits, _) => Some((slot, Some(value::boxed_constant(bits, repr)))),
                 _ => Some((slot, None)),
             }));
-            self.emit_push_inline_frame(
+            previous_frame_size = Some(self.emit_push_inline_frame(
                 callee.executable,
                 caller.pc,
                 call.next_pc(),
@@ -579,8 +578,9 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
                 this,
                 closure,
                 &initial_arguments,
+                previous_frame_size,
                 [temps[0], temps[1], temps[2]],
-            )?;
+            )?);
             for (slot, location, repr) in
                 arguments.filter(|(_, location, _)| !matches!(location, Location::Constant(..)))
             {
@@ -588,6 +588,9 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
                 self.emit_frame_value(scratch, location, repr, saved);
                 self.masm.store64(&address, scratch);
             }
+        }
+        if let Some(frame_size) = previous_frame_size {
+            self.emit_run_pushed_inline_frames(frame_size, scratch);
         }
         Ok(())
     }
