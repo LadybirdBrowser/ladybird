@@ -1,0 +1,30 @@
+<!doctype html>
+<script src="../../include.js"></script>
+<script src="frame-in-flight.js"></script>
+<div id="text">short</div>
+<video id="video"></video>
+<script>
+    // The rendering update whose layout is in flight when the video gets its metadata observes no intersection of the
+    // video. That must not stop the decoding of the video, which has no duration and so would end without its error.
+    asyncTest(async done => {
+        for (const name of ["loadedmetadata", "ended", "error"]) video.addEventListener(name, () => println(name));
+        const failed = new Promise(resolve => video.addEventListener("error", resolve, { once: true }));
+
+        const state = await whileRecordingInFlight(
+            () => {
+                text.firstChild.data = "a much longer text";
+            },
+            async state => {
+                const { promise, resolve } = Promise.withResolvers();
+                video.addEventListener("loadedmetadata", resolve, { once: true });
+                video.src = "../../../../Assets/corrupt-video.webm";
+                await promise;
+                return state;
+            },
+            "layout"
+        );
+        await failed;
+        println(`state beside the video: ${state}`);
+        done();
+    });
+</script>

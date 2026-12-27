@@ -595,12 +595,17 @@ pub extern "C" fn web_intersection_observer_unobserve(
     );
 }
 
+/// Whether an update of intersection observations has observed the target yet. `is_intersecting` is set to whether the
+/// last one found it intersecting.
 #[unsafe(no_mangle)]
 pub extern "C" fn web_intersection_observer_target_is_intersecting(
     observer: &InterfaceCell,
     target: &LentCppCell<cpp_class::Element>,
+    is_intersecting: &mut bool,
 ) -> bool {
-    observer
+    let observed = observer
         .implementation::<IntersectionObserver>()
-        .target_is_intersecting(CppCell::from_lent(target).as_ptr())
+        .target_is_intersecting(CppCell::from_lent(target).as_ptr());
+    *is_intersecting = observed.unwrap_or(false);
+    observed.is_some()
 }

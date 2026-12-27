@@ -318,13 +318,15 @@ impl IntersectionObserver {
             .retain(|observed_target| observed_target.target.get().is_some());
     }
 
-    /// Whether the last update of intersection observations found the target intersecting.
-    pub(crate) fn target_is_intersecting(&self, target: *mut c_void) -> bool {
+    /// Whether the last update of intersection observations found the target intersecting, or nothing if no update has
+    /// observed it yet.
+    pub(crate) fn target_is_intersecting(&self, target: *mut c_void) -> Option<bool> {
         self.observation_targets
             .borrow()
             .iter()
             .find(|observed_target| observed_target.is_target(target))
-            .is_some_and(|observed_target| observed_target.previous_is_intersecting)
+            .filter(|observed_target| observed_target.previous_threshold_index.is_some())
+            .map(|observed_target| observed_target.previous_is_intersecting)
     }
 
     // https://w3c.github.io/IntersectionObserver/#dom-intersectionobserver-observe

@@ -28,7 +28,7 @@ extern "C" {
 void* web_intersection_observer_create_internal(void* document, void* callback, size_t root_margin, size_t scroll_margin);
 void web_intersection_observer_observe(void* observer, void* target);
 void web_intersection_observer_unobserve(void* observer, void* target);
-bool web_intersection_observer_target_is_intersecting(void* observer, void* target);
+bool web_intersection_observer_target_is_intersecting(void* observer, void* target, bool* is_intersecting);
 void* web_intersection_observer_create_lazy_load_callback(DOM::Document&, HTML::EnvironmentSettingsObject&);
 
 // Called by Bindings/Rust/src/intersection_observer.
@@ -54,9 +54,12 @@ void IntersectionObserver::unobserve(DOM::Element& target)
     web_intersection_observer_unobserve(this, static_cast<GC::Cell*>(&target));
 }
 
-bool IntersectionObserver::target_is_intersecting(DOM::Element& target) const
+Optional<bool> IntersectionObserver::target_is_intersecting(DOM::Element& target) const
 {
-    return web_intersection_observer_target_is_intersecting(const_cast<IntersectionObserver*>(this), static_cast<GC::Cell*>(&target));
+    bool is_intersecting = false;
+    if (!web_intersection_observer_target_is_intersecting(const_cast<IntersectionObserver*>(this), static_cast<GC::Cell*>(&target), &is_intersecting))
+        return {};
+    return is_intersecting;
 }
 
 GC::Ref<WebIDL::CallbackType> create_lazy_load_intersection_observer_callback(DOM::Document& document)
