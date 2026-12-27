@@ -2269,6 +2269,7 @@ static void handle_request(WebContentPage& page, Extension const& extension, Can
         struct Batch : RefCounted<Batch> {
             size_t pending;
             NonnullRefPtr<PendingCall> call;
+            WeakPtr<ViewImplementation> single_tab;
             Batch(size_t count, NonnullRefPtr<PendingCall> call)
                 : pending(count)
                 , call(move(call))
@@ -2276,11 +2277,16 @@ static void handle_request(WebContentPage& page, Extension const& extension, Can
             }
             void complete()
             {
-                if (--pending == 0)
-                    call->respond({});
+                if (--pending != 0)
+                    return;
+                if (single_tab && single_tab->has_discarded_document())
+                    return call->respond({}, tab_json(call->extension, *single_tab));
+                call->respond({});
             }
         };
         auto batch = make_ref_counted<Batch>(action.tab_ids.size() + 1, call);
+        if (action.tab_ids.size() == 1)
+            batch->single_tab = view_of_tab(action.tab_ids.first())->make_weak_ptr();
         for (auto tab_id : action.tab_ids)
             view_of_tab(tab_id)->discard_for_extension([batch] { batch->complete(); });
         batch->complete();

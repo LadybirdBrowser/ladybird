@@ -1,5 +1,7 @@
 child frames: 1
 pinned: true, popup: true, discarded: false,false,false
+Chrome blocked: undefined, active: undefined
+Chrome already discarded: undefined
 discarded: false,true,true, requests: 2
 no history target: false,true,true, requests: 2
 kept: true, Load 1, muted: true, index: 1
@@ -14,6 +16,9 @@ zoom after activation: 1.25
 other storage: second, requests: 4
 updates: true/true,false/false
 updates: true/true,false/false
+Chrome promise: true, true, true
 discard again: false,true,false
 activate during forward: Load 3, discarded: false,false,false
+browser result: undefined, discarded: true
 back: Load 4, first,7
+Chrome callback: true, true, true
