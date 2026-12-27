@@ -239,3 +239,30 @@ test("predictions preserve indexed properties, duplicates and insertion order", 
     }
     expect(records[2]).toEqual({ 2: null, b: 1, a: true, c: 3 });
 });
+
+test("long significands and decimal exponents are rounded once", () => {
+    const literals = [
+        "-0.0e+15",
+        "-1e-99999999999999999999",
+        "0e+99999999999999999999",
+        "1.25E+000000012",
+        "9007199254740991e-22",
+        "9007199254740992e+22",
+        "9007199254740993e-1",
+        "-9007199254740995e-1",
+        "9007199254740992e23",
+        "9999999999999999999",
+        "18446744073709551616",
+        "1.00000000000000011102230246251565404236316680908203125",
+        "2.2250738585072014e-308",
+        "1" + "0".repeat(200) + "e-200",
+        "-0." + "0".repeat(200) + "1e+201",
+    ];
+    for (const prefix of ["", "☃"]) {
+        const input = '["' + prefix + '",' + literals.join(",") + "]";
+        const parsed = JSON.parse(input);
+        for (let i = 0; i < literals.length; ++i) {
+            expect(Object.is(parsed[i + 1], Number(literals[i]))).toBeTrue();
+        }
+    }
+});

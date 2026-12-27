@@ -12,12 +12,14 @@ use core::cell::{Cell, RefCell};
 use core::hash::{BuildHasher, Hash, Hasher};
 
 use ak::{Utf16FlyString, Utf16String};
+use smallvec::SmallVec;
 
 use crate::gc::gc_ref_cell::ref_cell_for_trace;
 use crate::gc::sweep::Sweep;
 use crate::gc::visitor::{Trace, Visitor};
 use crate::gc::weak::{GcWeak, SweptAfterCollection};
 use crate::interpreter::vm::Vm;
+use crate::json_number;
 use crate::layout::cell::Gc;
 use crate::layout::object::Object;
 use crate::layout::shape::MAX_TRANSITIONS_BEFORE_CONVERTING_TO_DICTIONARY;
@@ -35,6 +37,14 @@ use crate::utf16::{Utf16View, latin1_json_special_code_unit_position, utf16_json
 
 /// The code units of a JSON text: Latin-1 bytes or UTF-16 code units.
 trait CodeUnit: Copy + Eq + Hash + From<u8> + Into<u32> + 'static {
+    /// The value and length of a run of digits in the next eight units, if supported.
+    fn digit_chunk(_units: &[Self]) -> Option<(u64, usize)> {
+        None
+    }
+
+    /// Convert a validated decimal literal when its digits or exponent need the full float parser.
+    fn parse_float_literal(units: &[Self]) -> f64;
+
     fn make_primitive_string(vm: &Vm, units: &[Self]) -> Gc<PrimitiveString>;
     fn make_fly_string(units: &[Self]) -> Utf16FlyString;
     fn equals_utf16_view(units: &[Self], view: Utf16View<'_>) -> bool;
@@ -100,6 +110,18 @@ fn slices_equal_fast<C: CodeUnit>(lhs: &[C], rhs: &[C]) -> bool {
 }
 
 impl CodeUnit for u8 {
+    #[inline(always)]
+    fn digit_chunk(units: &[u8]) -> Option<(u64, usize)> {
+        json_number::digit_chunk(units)
+    }
+
+    fn parse_float_literal(units: &[u8]) -> f64 {
+        core::str::from_utf8(units)
+            .expect("a JSON number is ASCII")
+            .parse()
+            .expect("a JSON number is a valid float literal")
+    }
+
     fn make_primitive_string(vm: &Vm, units: &[u8]) -> Gc<PrimitiveString> {
         if units.len() <= INLINE_STRING_CAPACITY && units.is_ascii() {
             return PrimitiveString::create_from_ascii(vm, units);
@@ -149,6 +171,11 @@ impl CodeUnit for u8 {
 }
 
 impl CodeUnit for u16 {
+    fn parse_float_literal(units: &[u16]) -> f64 {
+        let bytes: SmallVec<[u8; 64]> = units.iter().map(|&unit| unit as u8).collect();
+        u8::parse_float_literal(&bytes)
+    }
+
     fn make_primitive_string(vm: &Vm, units: &[u16]) -> Gc<PrimitiveString> {
         if units.len() <= INLINE_STRING_CAPACITY {
             let mut ascii = [0u8; INLINE_STRING_CAPACITY];
@@ -1015,31 +1042,12 @@ impl<'a, 'vm, C: CodeUnit> Parser<'a, 'vm, C> {
         }
     }
 
-    #[inline]
+    #[inline(always)]
     fn parse_number(&mut self, first: u32) -> ThrowCompletionOr<Value> {
-        /// The powers of ten that a double holds exactly, up to the one that the digits below can need.
-        const POWERS_OF_TEN: [f64; 16] = [
-            1e0, 1e1, 1e2, 1e3, 1e4, 1e5, 1e6, 1e7, 1e8, 1e9, 1e10, 1e11, 1e12, 1e13, 1e14, 1e15,
-        ];
-        /// NB: A number of this many decimal digits is below 2^53, so a double holds it exactly.
-        const MAX_EXACT_DIGITS: usize = 15;
-
-        let start = self.position;
-        let units = self.units;
-        let unit_at = |position: usize| -> Option<u32> { units.get(position).map(|unit| (*unit).into()) };
-        let digit_at = |position: usize| -> Option<u64> {
-            unit_at(position)
-                .filter(|unit| (0x30..=0x39).contains(unit))
-                .map(|unit| u64::from(unit - 0x30))
-        };
-        let is_negative = first == 0x2D;
-        let integer_start = start + usize::from(is_negative);
-
-        // The first code unit is either a minus sign or the first digit.
-        // NB: The digits are collected as a number while they are found, which is the number they spell as long as
-        //     there are few enough of them. More of them wrap, and are parsed again below.
-        let mut digits = if is_negative {
-            let Some(digit) = digit_at(integer_start) else {
+        let negative = first == 0x2D;
+        let integer_start = self.position + usize::from(negative);
+        let mut digits = if negative {
+            let Some(digit) = self.digit_at(integer_start) else {
                 return json_malformed(self.vm);
             };
             digit
@@ -1048,82 +1056,100 @@ impl<'a, 'vm, C: CodeUnit> Parser<'a, 'vm, C> {
         };
         let mut position = integer_start + 1;
         if digits != 0 {
-            while let Some(digit) = digit_at(position) {
+            while let Some(digit) = self.digit_at(position) {
                 digits = digits.wrapping_mul(10).wrapping_add(digit);
                 position += 1;
             }
         }
-        let integer_digit_count = position - integer_start;
 
-        let mut fraction_digit_count = 0;
+        // OPTIMIZATION: Keep small integers in the caller and leave fractional parts,
+        //               exponents and long literals to a separate function.
+        let integer_length = position - integer_start;
+        let next = self.units.get(position).map(|&unit| unit.into());
+        if integer_length <= 9 && !matches!(next, Some(0x2E | 0x45 | 0x65)) {
+            self.position = position;
+            if negative && digits == 0 {
+                return Ok(Value::from_f64(-0.0));
+            }
+            let value = digits as i32;
+            return Ok(Value::from_i32(if negative { -value } else { value }));
+        }
+        self.parse_decimal(position, digits, integer_length, negative)
+    }
+
+    #[inline(always)]
+    fn digit_at(&self, position: usize) -> Option<u64> {
+        let digit = self.units.get(position).map(|&unit| unit.into())?.wrapping_sub(0x30);
+        (digit < 10).then_some(u64::from(digit))
+    }
+
+    #[inline(always)]
+    fn fraction_digits(&self, mut position: usize, mut digits: u64) -> (usize, u64) {
+        const POWERS_OF_TEN: [u64; 9] = [1, 10, 100, 1_000, 10_000, 100_000, 1_000_000, 10_000_000, 100_000_000];
+        while let Some((chunk, length)) = C::digit_chunk(&self.units[position..]) {
+            digits = digits.wrapping_mul(POWERS_OF_TEN[length]).wrapping_add(chunk);
+            position += length;
+            if length < 8 {
+                return (position, digits);
+            }
+        }
+        while let Some(digit) = self.digit_at(position) {
+            digits = digits.wrapping_mul(10).wrapping_add(digit);
+            position += 1;
+        }
+        (position, digits)
+    }
+
+    #[inline(never)]
+    fn parse_decimal(
+        &mut self,
+        mut position: usize,
+        mut digits: u64,
+        integer_length: usize,
+        negative: bool,
+    ) -> ThrowCompletionOr<Value> {
+        let unit_at = |position: usize| self.units.get(position).map(|&unit| unit.into());
+        let mut fraction_length = 0;
         if unit_at(position) == Some(0x2E) {
             position += 1;
             let fraction_start = position;
-            while let Some(digit) = digit_at(position) {
-                digits = digits.wrapping_mul(10).wrapping_add(digit);
-                position += 1;
-            }
-            fraction_digit_count = position - fraction_start;
-            if fraction_digit_count == 0 {
+            (position, digits) = self.fraction_digits(position, digits);
+            fraction_length = position - fraction_start;
+            if fraction_length == 0 {
                 return json_malformed(self.vm);
             }
         }
-        let mut has_exponent = false;
+
+        let mut exponent = 0;
         if matches!(unit_at(position), Some(0x45 | 0x65)) {
-            has_exponent = true;
             position += 1;
-            if matches!(unit_at(position), Some(0x2B | 0x2D)) {
+            let sign = unit_at(position);
+            if matches!(sign, Some(0x2B | 0x2D)) {
                 position += 1;
             }
-            if digit_at(position).is_none() {
+            let exponent_start = position;
+            while let Some(digit) = self.digit_at(position) {
+                // NB: An exponent this large is outside the fast path even with 19 fractional digits.
+                exponent = (exponent * 10 + digit as i32).min(100);
+                position += 1;
+            }
+            if position == exponent_start {
                 return json_malformed(self.vm);
             }
-            while digit_at(position).is_some() {
-                position += 1;
+            if sign == Some(0x2D) {
+                exponent = -exponent;
             }
         }
+        let start = self.position;
         self.position = position;
 
-        if !has_exponent {
-            // OPTIMIZATION: An integer of up to nine digits is exactly its value, which needs no float parsing.
-            if fraction_digit_count == 0 && integer_digit_count <= 9 {
-                let value = digits as i32;
-                if is_negative {
-                    if value == 0 {
-                        return Ok(Value::from_f64(-0.0));
-                    }
-                    return Ok(Value::from_i32(-value));
-                }
-                return Ok(Value::from_i32(value));
-            }
-
-            // OPTIMIZATION: A double holds the digits and the power of ten of the fraction exactly when there are few
-            //               enough digits, and then dividing the one by the other rounds once, to the number the
-            //               literal means.
-            if integer_digit_count + fraction_digit_count <= MAX_EXACT_DIGITS {
-                let value = digits as f64 / POWERS_OF_TEN[fraction_digit_count];
-                return Ok(Value::from_f64(if is_negative { -value } else { value }));
-            }
+        // NB: Up to 19 digits fit in u64. Longer inputs may have wrapped while accumulating
+        //     the significand, so always use the full literal for those.
+        if integer_length + fraction_length <= 19
+            && let Some(value) = json_number::scale_significand(digits, exponent - fraction_length as i32)
+        {
+            return Ok(Value::from_f64(if negative { -value } else { value }));
         }
-
-        // NB: The units of a number are ASCII digits and signs, so each one is a byte of its literal.
-        let units = &self.units[start..self.position];
-        let mut buffer = [0u8; 64];
-        let mut long_literal = Vec::new();
-        let literal = match buffer.get_mut(..units.len()) {
-            Some(bytes) => bytes,
-            None => {
-                long_literal.resize(units.len(), 0);
-                &mut long_literal[..]
-            }
-        };
-        for (byte, unit) in literal.iter_mut().zip(units) {
-            *byte = (*unit).into() as u8;
-        }
-        let value: f64 = core::str::from_utf8(literal)
-            .ok()
-            .and_then(|literal| literal.parse().ok())
-            .expect("a JSON number is a valid float literal");
-        Ok(Value::from_f64(value))
+        Ok(Value::from_f64(C::parse_float_literal(&self.units[start..position])))
     }
 }

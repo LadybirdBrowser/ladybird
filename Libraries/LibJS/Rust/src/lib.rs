@@ -130,6 +130,7 @@ pub mod jit_compile_pool;
 pub mod jit_hints;
 #[cfg(feature = "jit")]
 pub mod jit_options;
+mod json_number;
 #[cfg(not(test))]
 pub mod layout;
 #[cfg(not(test))]
