@@ -206,6 +206,8 @@ static void closed_session_restored(Request request, Optional<String> const& err
             json = was_window ? ExtensionTabs::window_json_of_tab(*extension, *tab) : ExtensionTabs::tab_json(*extension, *tab);
         if (json.has_value())
             request.reply({}, MUST(String::formatted("{{\"lastModified\":{},\"{}\":{}}}", last_modified, was_window ? "window"sv : "tab"sv, *json)));
+        else if (was_window)
+            request.reply("The restored window is no longer available"_string, {});
         else
             request.reply({}, MUST(String::formatted("{{\"lastModified\":{}}}", last_modified)));
     });

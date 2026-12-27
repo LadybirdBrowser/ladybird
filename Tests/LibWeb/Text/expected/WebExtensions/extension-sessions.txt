@@ -41,6 +41,7 @@ extra window ID: Incorrect argument types for sessions.forgetClosedWindow.
 forget window: undefined
 forget window again: Could not find the closed window
 kept individual tab: true
+restored window already gone: The restored window is no longer available
 closed tab keeps access time: true
 released tab: undefined
 gone window: undefined

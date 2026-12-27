@@ -180,6 +180,10 @@
         println(`kept individual tab: ${kept.tab.sessionId === keep.tab.sessionId}`);
         await call("tabs.remove", replacement.tabs[1]);
         await call("tabs.remove", other.tabs[0]);
+        // A window that closed before the UI's reply cannot be described by a timestamp alone.
+        await closeWindow();
+        println(`restored window already gone: ${(await call("restore")).error}`);
+        await nextMessage(message => message.changed);
         const closeIndividual = async () => {
             await close("https://hidden.test/", 2850, windowKey, sourceView);
             return (await call("getRecentlyClosed", { maxResults: 1 })).result[0].tab;
