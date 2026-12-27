@@ -209,8 +209,6 @@ Vector<GC::Root<LocalNavigable>> LocalNavigable::child_navigables() const
 {
     Vector<GC::Root<LocalNavigable>> results;
     for (auto& entry : all_local_navigables()) {
-        if (entry.current_session_history_entry()->step() == SessionHistoryEntry::Pending::Tag)
-            continue;
         if (entry.parent().ptr() == this)
             results.append(entry);
     }
