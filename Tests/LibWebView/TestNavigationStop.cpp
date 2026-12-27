@@ -230,6 +230,33 @@ TEST_CASE(a_stop_for_a_navigation_that_another_replaced_leaves_the_other)
     EXPECT_EQ(view->url(), page_url);
 }
 
+TEST_CASE(a_reload_does_not_run_a_stopped_javascript_url_of_another_origin)
+{
+    TestFixture fixture { "TestStoppedJavaScriptURL"sv };
+    Test::PageServer server { [](StringView) { return Test::PageResponse { .body = "<title>Page</title>"sv }; } };
+    auto view = fixture.create_view();
+    auto url = server.url("127.0.0.1"sv, "/"sv);
+    load_page(*view, url);
+
+    auto navigation = view->traversable().prepare_navigation(URL::Parser::basic_parse("javascript:document.title = 'Ran'"sv).release_value());
+    navigation.initiator_origin_snapshot = server.url("localhost"sv, "/"sv).origin();
+    navigation.user_involvement = Web::HTML::UserNavigationInvolvement::None;
+    view->traversable().begin_navigation(move(navigation));
+    EXPECT(view->traversable().has_uncommitted_navigation());
+    view->stop_loading();
+
+    IGNORE_USE_IN_ESCAPING_LAMBDA bool ran = false;
+    IGNORE_USE_IN_ESCAPING_LAMBDA bool reloaded = false;
+    view->on_title_change = [&](auto const& title) { ran |= title == "Ran"sv; };
+    view->on_load_finish = [&](auto const&) { reloaded = true; };
+    view->reload();
+    spin_until("the reload"sv, [&] { return ran || (reloaded && !view->is_loading()); });
+    view->on_title_change = nullptr;
+    view->on_load_finish = nullptr;
+    EXPECT(!ran);
+    EXPECT_EQ(view->url(), url);
+}
+
 TEST_CASE(a_stop_while_the_response_is_awaited_ends_the_navigation)
 {
     TestFixture fixture { "TestNavigationStopAwaitedResponse"sv };
