@@ -598,6 +598,10 @@ fn viewport_propagated_overflow_invalidation() -> StyleInvalidation {
 fn property_invalidation(property: u16, old: ComputedValuesView<'_>, new: ComputedValuesView<'_>) -> StyleInvalidation {
     let old_display = old.display();
     let new_display = new.display();
+    // NB: content-visibility has no effect on an element without a principal box, whose children keep their boxes.
+    if property == property_id::CONTENT_VISIBILITY && old_display.is_contents() && new_display.is_contents() {
+        return StyleInvalidation::default();
+    }
     if property == property_id::POSITION && old.is_absolutely_positioned() != new.is_absolutely_positioned() {
         return StyleInvalidation::full();
     }
