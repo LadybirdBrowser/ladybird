@@ -18,10 +18,14 @@ pub enum DeferredKind {
     /// The ASCII characters are stored in the string cell itself, and only copied into a UTF-16 string when something
     /// needs a string of its own.
     Inline,
+    /// Latin-1 bytes stored after the header.
+    InlineLatin1,
+    /// Native UTF-16 code units stored after the header.
+    InlineUtf16,
 }
 
 /// The bits of PrimitiveString::deferred_kind_and_flags that hold its DeferredKind.
-pub const DEFERRED_KIND_MASK: u8 = 0b11;
+pub const DEFERRED_KIND_MASK: u8 = 0b111;
 
 /// The flag of PrimitiveString::deferred_kind_and_flags that says the string is interned: it is the only interned
 /// string with its contents, so two interned strings are equal if and only if they are the same string.
@@ -44,13 +48,15 @@ const _: () = {
     assert!(size_of::<PrimitiveString>() == 16);
 };
 
-/// The most ASCII characters an inline string holds.
+/// The number of bytes used when assembling a short ASCII string in a fixed-size buffer.
 pub const INLINE_STRING_CAPACITY: usize = 32;
 
-/// OPTIMIZATION: A string of a few ASCII characters, which are stored in the cell rather than in storage of their own
-///               that would have to be allocated and freed.
+/// OPTIMIZATION: The code units follow the header in a fixed-size cell. Each capacity has
+///               its own class and allocator. All classes store bytes or u16s at the same offset.
 #[repr(C)]
 pub struct InlineString {
     pub base: PrimitiveString,
-    pub characters: [u8; INLINE_STRING_CAPACITY],
+    pub characters: [u16; INLINE_STRING_CAPACITY / 2],
 }
+
+const _: () = assert!(size_of::<InlineString>() == 48);

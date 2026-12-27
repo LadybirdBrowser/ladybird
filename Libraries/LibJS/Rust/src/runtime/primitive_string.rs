@@ -14,7 +14,7 @@ use libgc_api::Trace;
 use libgc_api::capi;
 use smallvec::SmallVec;
 
-use crate::gc::class::{Class, ExternalMemorySize, GcCell, class_of, define_cell};
+use crate::gc::class::{Class, ExternalMemorySize, GcCell, cast_ref, class_of, define_cell, downcast_ref};
 use crate::gc::visitor::{EdgeStores, Visitor};
 use crate::interpreter::vm::{CHARACTERS_TO_ATOM_CACHE_SIZE, StringToAtomCacheEntry, Vm};
 use crate::layout::cell::{CellHeaderTail, Gc};
@@ -77,12 +77,12 @@ const _: () = {
 enum DeferredString {
     Rope(RopeParts),
     Substring(SubstringParts),
-    Inline,
+    Inline(DeferredKind),
 }
 
 impl Drop for PrimitiveString {
     fn drop(&mut self) {
-        if self.deferred_kind() == DeferredKind::None {
+        if self.has_deferred_kind(DeferredKind::None) {
             // SAFETY: Only resolved strings hold an owning UTF-16 string. It is never replaced.
             unsafe { ManuallyDrop::drop(&mut self.storage.get_mut().resolved) };
         }
@@ -104,7 +104,7 @@ unsafe impl Trace for PrimitiveString {
                 // SAFETY: As above, the tag and contents cannot change during marking.
                 unsafe { &(*self.storage.get()).substring }.source.trace(visitor);
             }
-            DeferredKind::None | DeferredKind::Inline => {}
+            DeferredKind::None | DeferredKind::Inline | DeferredKind::InlineLatin1 | DeferredKind::InlineUtf16 => {}
         }
     }
 
@@ -312,9 +312,7 @@ impl PrimitiveString {
         if characters.len() < size_of::<usize>() || characters.len() > INLINE_STRING_CAPACITY {
             return Self::create(vm, Utf16String::from_ascii(characters));
         }
-        let mut inline_characters = [0; INLINE_STRING_CAPACITY];
-        copy_few_bytes(&mut inline_characters, characters);
-        Self::create_from_inline_characters(vm, inline_characters, characters.len())
+        InlineString::create(vm, Utf16View::Ascii(characters))
     }
 
     #[inline(always)]
@@ -324,8 +322,7 @@ impl PrimitiveString {
         Self::create_from_nontrivial_fly_string(vm, &to_utf16_fly_string(&string))
     }
 
-    /// Creates a string of the first `length` of `characters`, which are ASCII. The rest of them must be zero, as strings
-    /// are compared by the whole array.
+    /// Creates a string of the first `length` of `characters`, which are ASCII.
     fn create_from_inline_characters(
         vm: &Vm,
         characters: [u8; INLINE_STRING_CAPACITY],
@@ -333,11 +330,10 @@ impl PrimitiveString {
     ) -> Gc<PrimitiveString> {
         // The callers already handled empty strings and single ASCII characters.
         debug_assert!((2..=INLINE_STRING_CAPACITY).contains(&length));
-        debug_assert!(characters[length..].iter().all(|&character| character == 0));
         if length < size_of::<usize>() {
             return Self::create_from_short_ascii(vm, &characters, length);
         }
-        vm.heap().allocate(|_| InlineString::new(characters, length)).upcast()
+        InlineString::create(vm, Utf16View::Ascii(&characters[..length]))
     }
 
     pub fn create_from_utf16_view(vm: &Vm, string: Utf16View<'_>) -> Gc<PrimitiveString> {
@@ -637,7 +633,7 @@ impl PrimitiveString {
             }
         }
 
-        if string.deferred_kind() == DeferredKind::Substring {
+        if string.has_deferred_kind(DeferredKind::Substring) {
             let (source, offset) = string.as_substring().source_and_offset();
             return Self::create_from_substring(vm, source, offset + code_unit_offset, code_unit_length);
         }
@@ -662,7 +658,13 @@ impl PrimitiveString {
                     substring: ManuallyDrop::new(parts),
                 },
             ),
-            DeferredString::Inline => (DeferredKind::Inline, StringStorage { inline: 0 }),
+            DeferredString::Inline(kind) => {
+                assert!(matches!(
+                    kind,
+                    DeferredKind::Inline | DeferredKind::InlineLatin1 | DeferredKind::InlineUtf16
+                ));
+                (kind, StringStorage { inline: 0 })
+            }
         };
         Self {
             storage: UnsafeCell::new(storage),
@@ -712,7 +714,7 @@ impl PrimitiveString {
     pub fn fly_string(&self, vm: &Vm) -> Utf16FlyString {
         // OPTIMIZATION: A string that is not resolved yet resolves into the fly string of its key, so that every later
         //               key of it is its own storage. The keyed access caches of the JIT tell keys apart by that storage.
-        if self.deferred_kind() != DeferredKind::None {
+        if !self.has_deferred_kind(DeferredKind::None) {
             return self.resolve_into_fly_string(vm);
         }
         let string = self
@@ -788,14 +790,24 @@ impl PrimitiveString {
         if let Some(string) = self.resolved_utf16_string() {
             return Utf16View::of_string(string);
         }
+        if let Some(view) = self.inline_string_view() {
+            return view;
+        }
         self.unresolved_utf16_string_view()
     }
 
-    fn unresolved_utf16_string_view(&self) -> Utf16View<'_> {
-        if self.deferred_kind() == DeferredKind::Inline {
-            return Utf16View::Ascii(self.as_inline_string().characters());
+    #[inline]
+    fn inline_string_view(&self) -> Option<Utf16View<'_>> {
+        match self.deferred_kind() {
+            DeferredKind::Inline | DeferredKind::InlineLatin1 | DeferredKind::InlineUtf16 => {
+                Some(InlineString::view(self))
+            }
+            _ => None,
         }
-        if self.deferred_kind() == DeferredKind::Substring {
+    }
+
+    fn unresolved_utf16_string_view(&self) -> Utf16View<'_> {
+        if self.has_deferred_kind(DeferredKind::Substring) {
             let (source_string, offset) = self.as_substring().source_and_offset();
             // SAFETY: This substring keeps its source alive until it resolves, and resolving cannot collect
             // garbage, so the source outlives every view a caller may hold without collecting.
@@ -814,8 +826,8 @@ impl PrimitiveString {
     /// A view of the string's own code units, resolving a rope or a substring first. Unlike utf16_string_view(), the
     /// view stays valid for as long as the string lives, since a resolved string never changes.
     pub fn resolved_utf16_string_view(&self) -> Utf16View<'_> {
-        if self.deferred_kind() == DeferredKind::Inline {
-            return Utf16View::Ascii(self.as_inline_string().characters());
+        if let Some(view) = self.inline_string_view() {
+            return view;
         }
         self.resolve_if_needed();
         Utf16View::of_string(
@@ -825,7 +837,7 @@ impl PrimitiveString {
     }
 
     fn resolved_utf16_string(&self) -> Option<&Utf16String> {
-        if self.deferred_kind() != DeferredKind::None {
+        if !self.has_deferred_kind(DeferredKind::None) {
             return None;
         }
         // SAFETY: The tag selects the resolved string, which is never replaced.
@@ -833,7 +845,7 @@ impl PrimitiveString {
     }
 
     fn set_resolved_utf16_string(&self, string: Utf16String) {
-        assert!(self.deferred_kind() != DeferredKind::None);
+        assert!(!self.has_deferred_kind(DeferredKind::None));
         self.count_storage(size_of_new_storage(&string));
         // SAFETY: No reference to the parts escapes a read of a deferred string. They need no destructor.
         //         This is the only change to a string's external memory. Remember it for the next collection.
@@ -858,7 +870,7 @@ impl PrimitiveString {
 
     #[inline]
     fn resolve_if_needed(&self) {
-        if self.deferred_kind() != DeferredKind::None {
+        if !self.has_deferred_kind(DeferredKind::None) {
             self.resolve();
         }
     }
@@ -869,7 +881,9 @@ impl PrimitiveString {
             DeferredKind::None => {}
             DeferredKind::Rope => self.as_rope_string().resolve(),
             DeferredKind::Substring => self.as_substring().resolve(),
-            DeferredKind::Inline => self.as_inline_string().resolve(),
+            DeferredKind::Inline | DeferredKind::InlineLatin1 | DeferredKind::InlineUtf16 => {
+                self.set_resolved_utf16_string(InlineString::view(self).to_utf16_string());
+            }
         }
     }
 
@@ -877,7 +891,7 @@ impl PrimitiveString {
     /// returns that fly string.
     #[inline(never)]
     fn resolve_into_fly_string(&self, vm: &Vm) -> Utf16FlyString {
-        if self.deferred_kind() == DeferredKind::Rope {
+        if self.has_deferred_kind(DeferredKind::Rope) {
             self.as_rope_string()
                 .remember_key_concatenations(vm, REMEMBERED_KEY_CONCATENATION_DEPTH);
         }
@@ -886,7 +900,7 @@ impl PrimitiveString {
         let length = self.length_in_utf16_code_units();
         let few_ascii_characters = if length > KEY_STRING_MAX_LENGTH {
             None
-        } else if self.deferred_kind() == DeferredKind::Rope {
+        } else if self.has_deferred_kind(DeferredKind::Rope) {
             self.append_ascii_characters(&mut rope_characters, &mut 0)
                 .then(|| &rope_characters[..length])
         } else {
@@ -901,7 +915,9 @@ impl PrimitiveString {
                 DeferredKind::None => unreachable!("only deferred strings are resolved"),
                 DeferredKind::Rope => to_utf16_fly_string(&self.as_rope_string().concatenation()),
                 DeferredKind::Substring => to_utf16_fly_string(&self.utf16_string_view().to_utf16_string()),
-                DeferredKind::Inline => self.utf16_string_view().to_utf16_fly_string(),
+                DeferredKind::Inline | DeferredKind::InlineLatin1 | DeferredKind::InlineUtf16 => {
+                    self.utf16_string_view().to_utf16_fly_string()
+                }
             },
         };
         // NB: The storage is new unless something else has the fly string as well. From here on, this string does.
@@ -918,7 +934,7 @@ impl PrimitiveString {
     /// `offset` on, and moves `offset` past them. Returns false, with some of them copied, if the string or a piece of
     /// it is not kept as ASCII.
     fn append_ascii_characters(&self, characters: &mut [u8; KEY_STRING_MAX_LENGTH], offset: &mut usize) -> bool {
-        if self.deferred_kind() == DeferredKind::Rope {
+        if self.has_deferred_kind(DeferredKind::Rope) {
             // NB: The halves of a rope are not empty, so a rope this short is not deep either.
             let (lhs, rhs) = self.as_rope_string().halves();
             return lhs.append_ascii_characters(characters, offset) && rhs.append_ascii_characters(characters, offset);
@@ -968,20 +984,15 @@ impl PrimitiveString {
     #[inline(always)]
     fn flat_ascii_characters(&self) -> Option<&[u8]> {
         match self.deferred_kind() {
-            DeferredKind::Inline => Some(self.as_inline_string().characters()),
+            DeferredKind::Inline => Some(InlineString::bytes(self)),
             DeferredKind::None => match Utf16View::of_string(self.resolved_utf16_string()?) {
                 Utf16View::Ascii(characters) => Some(characters),
                 Utf16View::Latin1(_) | Utf16View::Utf16(_) => None,
             },
-            DeferredKind::Rope | DeferredKind::Substring => None,
+            DeferredKind::Rope | DeferredKind::Substring | DeferredKind::InlineLatin1 | DeferredKind::InlineUtf16 => {
+                None
+            }
         }
-    }
-
-    fn as_inline_string(&self) -> &InlineString {
-        debug_assert!(self.header_class().is_subclass_of(InlineString::CLASS));
-        // SAFETY: Only InlineString creates strings that are deferred as inline strings, and it starts with its
-        //         PrimitiveString.
-        unsafe { &*core::ptr::from_ref(self).cast::<InlineString>() }
     }
 
     fn as_rope_string(&self) -> &RopeString {
@@ -1001,12 +1012,20 @@ impl PrimitiveString {
         class_of(Gc::from_ref(self))
     }
 
+    // OPTIMIZATION: Testing the bits directly for one kind saves checking the range of the discriminant.
+    #[inline]
+    fn has_deferred_kind(&self, kind: DeferredKind) -> bool {
+        self.deferred_kind_and_flags.get() & DEFERRED_KIND_MASK == kind as u8
+    }
+
     pub fn deferred_kind(&self) -> DeferredKind {
         match self.deferred_kind_and_flags.get() & DEFERRED_KIND_MASK {
             0 => DeferredKind::None,
             1 => DeferredKind::Rope,
             2 => DeferredKind::Substring,
             3 => DeferredKind::Inline,
+            4 => DeferredKind::InlineLatin1,
+            5 => DeferredKind::InlineUtf16,
             _ => unreachable!("a string has a valid deferred kind"),
         }
     }
@@ -1024,7 +1043,7 @@ impl PrimitiveString {
     }
 
     pub(crate) fn set_interned(&self) {
-        assert!(self.deferred_kind() == DeferredKind::None);
+        assert!(self.has_deferred_kind(DeferredKind::None));
         self.deferred_kind_and_flags
             .set(self.deferred_kind_and_flags.get() | INTERNED_FLAG);
     }
@@ -1041,10 +1060,8 @@ impl PartialEq for PrimitiveString {
         if self.length_in_utf16_code_units() != other.length_in_utf16_code_units() {
             return false;
         }
-        if self.deferred_kind() == DeferredKind::Inline && other.deferred_kind() == DeferredKind::Inline {
-            // OPTIMIZATION: The storage after the characters of an inline string is zeroed. So, compare all of the storage,
-            //               whose size is fixed, which is cheaper than a call to memcmp for the characters.
-            return self.as_inline_string().characters == other.as_inline_string().characters;
+        if self.has_deferred_kind(DeferredKind::Inline) && other.has_deferred_kind(DeferredKind::Inline) {
+            return InlineString::bytes(self) == InlineString::bytes(other);
         }
         if let (Some(string), Some(other_string)) = (self.resolved_utf16_string(), other.resolved_utf16_string()) {
             return string == other_string;
@@ -1088,7 +1105,7 @@ impl RopeString {
 
     fn concatenation(&self) -> Utf16String {
         let (lhs, rhs) = self.halves();
-        let string = if lhs.deferred_kind() != DeferredKind::Rope && rhs.deferred_kind() != DeferredKind::Rope {
+        let string = if !lhs.has_deferred_kind(DeferredKind::Rope) && !rhs.has_deferred_kind(DeferredKind::Rope) {
             Utf16String::from_units_concatenation([
                 lhs.utf16_string_view().as_units(),
                 rhs.utf16_string_view().as_units(),
@@ -1117,7 +1134,7 @@ impl RopeString {
             return;
         }
         for half in [lhs, rhs] {
-            if half.deferred_kind() == DeferredKind::Rope {
+            if half.has_deferred_kind(DeferredKind::Rope) {
                 half.as_rope_string().remember_key_concatenations(vm, depth - 1);
             }
         }
@@ -1169,9 +1186,9 @@ impl RopeString {
         let mut pending = SmallVec::<[Gc<PrimitiveString>; 8]>::new();
         let mut current = Gc::from_ref(&self.base);
         loop {
-            while current.deferred_kind() == DeferredKind::Rope {
+            while current.has_deferred_kind(DeferredKind::Rope) {
                 let (lhs, rhs) = current.as_rope_string().halves();
-                if rhs.deferred_kind() == DeferredKind::Rope {
+                if rhs.has_deferred_kind(DeferredKind::Rope) {
                     pending.push(lhs);
                     current = rhs;
                 } else {
@@ -1215,20 +1232,92 @@ impl Substring {
     }
 }
 
+// NB: Each capacity has a distinct GC cell type. The interpreter and JIT read the characters
+//     at a common offset. Arrays of u16 give us the alignment needed for either encoding.
+macro_rules! define_inline_string {
+    ($name:ident, $size:literal) => {
+        #[repr(C)]
+        #[derive(Trace)]
+        struct $name {
+            base: PrimitiveString,
+            characters: [u16; $size / 2],
+        }
+
+        const _: () = assert!(core::mem::offset_of!($name, characters) == core::mem::offset_of!(InlineString, characters));
+        define_cell!($name, PrimitiveString, extends: [PrimitiveString]);
+    };
+}
+
+define_inline_string!(InlineString16, 16);
+define_inline_string!(InlineString48, 48);
+define_inline_string!(InlineString64, 64);
+define_inline_string!(InlineString128, 128);
+
 impl InlineString {
-    fn new(characters: [u8; INLINE_STRING_CAPACITY], length: usize) -> Self {
-        Self {
-            base: PrimitiveString::new_deferred(Self::CLASS, DeferredString::Inline, length),
-            characters,
+    pub(super) const MAX_BYTE_LENGTH: usize = 128;
+
+    /// Store the code units in the smallest inline string class that holds them.
+    pub(super) fn create(vm: &Vm, view: Utf16View<'_>) -> Gc<PrimitiveString> {
+        let length = view.length_in_code_units();
+        let (kind, bytes) = match view {
+            Utf16View::Ascii(bytes) => (DeferredKind::Inline, bytes),
+            Utf16View::Latin1(bytes) => (DeferredKind::InlineLatin1, bytes),
+            Utf16View::Utf16(units) => (DeferredKind::InlineUtf16, bytemuck::cast_slice(units)),
+        };
+        macro_rules! allocate {
+            ($name:ident, $size:literal) => {{
+                const _: () = assert!(!$name::CLASS.shares_allocator());
+                let base = PrimitiveString::new_deferred($name::CLASS, DeferredString::Inline(kind), length);
+                let mut characters = [0u16; $size / 2];
+                if $size <= INLINE_STRING_CAPACITY {
+                    copy_few_bytes(bytemuck::cast_slice_mut(&mut characters), bytes);
+                } else {
+                    bytemuck::cast_slice_mut(&mut characters)[..bytes.len()].copy_from_slice(bytes);
+                }
+                vm.heap().allocate(|_| $name { base, characters }).upcast()
+            }};
+        }
+        match bytes.len() {
+            0..=16 => allocate!(InlineString16, 16),
+            17..=32 => allocate!(InlineString, 32),
+            33..=48 => allocate!(InlineString48, 48),
+            49..=64 => allocate!(InlineString64, 64),
+            65..=128 => allocate!(InlineString128, 128),
+            _ => unreachable!(),
         }
     }
 
-    fn characters(&self) -> &[u8] {
-        &self.characters[..self.base.length_in_utf16_code_units()]
+    #[inline(always)]
+    fn storage(string: &PrimitiveString) -> &[u16] {
+        if let Some(inline) = downcast_ref::<_, InlineString16>(string) {
+            &inline.characters
+        } else if let Some(inline) = downcast_ref::<_, InlineString>(string) {
+            &inline.characters
+        } else if let Some(inline) = downcast_ref::<_, InlineString48>(string) {
+            &inline.characters
+        } else if let Some(inline) = downcast_ref::<_, InlineString64>(string) {
+            &inline.characters
+        } else {
+            &cast_ref::<_, InlineString128>(string).characters
+        }
     }
 
-    fn resolve(&self) {
-        self.base
-            .set_resolved_utf16_string(Utf16String::from_ascii(self.characters()));
+    #[inline]
+    fn bytes(string: &PrimitiveString) -> &[u8] {
+        let length = string.length_in_utf16_code_units();
+        &bytemuck::cast_slice(Self::storage(string))[..length]
+    }
+
+    #[inline(always)]
+    fn view(string: &PrimitiveString) -> Utf16View<'_> {
+        let length = string.length_in_utf16_code_units();
+        let kind = string.deferred_kind();
+        let storage = Self::storage(string);
+        match kind {
+            DeferredKind::Inline => Utf16View::Ascii(&bytemuck::cast_slice(storage)[..length]),
+            DeferredKind::InlineLatin1 => Utf16View::Latin1(&bytemuck::cast_slice(storage)[..length]),
+            DeferredKind::InlineUtf16 => Utf16View::Utf16(&storage[..length]),
+            _ => unreachable!(),
+        }
     }
 }

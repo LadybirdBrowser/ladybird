@@ -222,6 +222,10 @@ impl Class {
                 | ClassId::RopeString
                 | ClassId::Substring
                 | ClassId::InlineString
+                | ClassId::InlineString16
+                | ClassId::InlineString48
+                | ClassId::InlineString64
+                | ClassId::InlineString128
                 | ClassId::Shape
                 | ClassId::DescriptorArray
                 | ClassId::DictionaryPropertyTable

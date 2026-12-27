@@ -263,6 +263,33 @@ test("nested records can share predicted keys without changing an outer record",
     expect(JSON.parse(input)).toEqual([a.expected, a.expected, b.expected, a.expected]);
 });
 
+test("parsed strings keep their contents across property access and conversion", () => {
+    for (const unit of ["a", "é", "水", "\ud800"]) {
+        for (const length of [1, 7, 8, 9, 15, 16, 17, 23, 24, 25, 31, 32, 33, 47, 48, 49, 63, 64, 65, 127, 128, 129]) {
+            const prefix = unit.repeat(length - 1);
+            const string = prefix + "x";
+            const other = prefix + "y";
+            const text = JSON.stringify([string, other]);
+            const [a, b] = JSON.parse(text);
+            const [c] = JSON.parse(text);
+            expect(a).toBe(string);
+            expect(a).toBe(c);
+            expect(a === b).toBeFalse();
+            expect(a[0]).toBe(string[0]);
+            expect(a.charCodeAt(length - 1)).toBe(120);
+            expect(a.slice(0, -1)).toBe(prefix);
+            expect(JSON.stringify([a, b])).toBe(text);
+
+            // Turning a parsed string into a property key can change how its contents are stored.
+            const object = { [a]: b, [b]: c };
+            expect(object[c]).toBe(other);
+            expect(object[other]).toBe(string);
+            expect(a).toBe(c);
+            expect(Object.keys(object)).toEqual([string, other]);
+        }
+    }
+});
+
 test("long significands and decimal exponents are rounded once", () => {
     const literals = [
         "-0.0e+15",

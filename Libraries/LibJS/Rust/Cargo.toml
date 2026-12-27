@@ -18,6 +18,7 @@ thread-sanitizer = []
 #   python3 Meta/CMake/flatpak/generate-cargo-sources.py
 [dependencies]
 ak = { path = "../../../AK/Rust" }
+bytemuck = "1"
 foldhash = "0.2"
 getrandom = "0.4"
 hashbrown = { version = "0.17.1", default-features = false }
