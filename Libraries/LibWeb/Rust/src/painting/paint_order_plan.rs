@@ -570,8 +570,8 @@ impl PaintScopePlan {
 pub(crate) trait PlanLeavesOut {
     const LEAVES_OUT_THE_SAME_CHILD_SCOPES_IN_EVERY_PHASE: bool = false;
 
-    /// A topmost hit test can walk the hoisted boxes directly when it reaches this place in the plan.
-    fn defers_scopes_after_in_flow_content(&mut self, _before_item: usize) -> bool {
+    /// A topmost hit test can visit the hoisted boxes directly when only the preceding items remain.
+    fn defers_scopes_after_in_flow_content(&mut self, _preceding_items: usize) -> bool {
         false
     }
 
