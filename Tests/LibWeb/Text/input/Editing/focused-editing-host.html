@@ -1,0 +1,60 @@
+<!doctype html>
+<script src="../include.js"></script>
+<div id="late" tabindex="0">late one</div>
+<div contenteditable>outer <span id="nested" tabindex="0" contenteditable>nested one</span></div>
+<div contenteditable>other <span id="focusable" tabindex="0">text</span><input id="checkbox" type="checkbox" /></div>
+<p id="paragraph">paragraph one</p>
+<script>
+    test(() => {
+        const wordModifier = navigator.platform.startsWith("Mac") ? internals.MOD_ALT : internals.MOD_CTRL;
+        const results = [];
+        const check = (name, target, text) => {
+            const original = text.data;
+            getSelection().collapse(text, original.indexOf(" "));
+            internals.sendKey(target, "Delete", wordModifier);
+            results.push(`${name}, deleting a word: "${text.data}"`);
+            text.data = original;
+            getSelection().collapse(text, 0);
+            internals.sendKey(target, "A", internals.MOD_PLATFORM_CTRL);
+            results.push(`${name}, selecting all: "${getSelection().toString().trim()}"`);
+        };
+
+        late.focus();
+        late.contentEditable = "true";
+        check("made editable after the focus", late, late.firstChild);
+
+        nested.focus();
+        check("nested editing host", nested, nested.firstChild);
+
+        for (const child of [focusable, checkbox]) {
+            for (const start of [late.firstChild, paragraph.firstChild, null]) {
+                late.focus();
+                getSelection().removeAllRanges();
+                if (start) getSelection().collapse(start, 0);
+                internals.sendKey(child, "A", internals.MOD_PLATFORM_CTRL);
+                const place = start ? `the caret in ${start.parentNode.id}` : "no caret";
+                results.push(`${child.id} focused, ${place}, selecting all: "${getSelection().toString().trim()}"`);
+            }
+        }
+
+        const edits = [];
+        for (const name of ["beforeinput", "input"]) addEventListener(name, event => edits.push(event.type), true);
+        for (const start of [late.firstChild, paragraph.firstChild]) {
+            late.focus();
+            getSelection().setBaseAndExtent(start, 0, start, 2);
+            internals.sendKey(focusable, "X", internals.MOD_PLATFORM_CTRL);
+            internals.sendKey(focusable, "Delete");
+            internals.sendText(focusable, "x");
+            internals.sendKey(focusable, "Left");
+            const { anchorOffset, focusOffset } = getSelection();
+            results.push(`editing with ${start.parentNode.id} selected: "${start.data}", events [${edits}]`);
+            results.push(`selected: ${anchorOffset} to ${focusOffset}`);
+        }
+
+        for (const element of document.querySelectorAll("div")) element.remove();
+        document.designMode = "on";
+        check("design mode", document.documentElement, paragraph.firstChild);
+        document.designMode = "off";
+        for (const result of results) println(result);
+    });
+</script>

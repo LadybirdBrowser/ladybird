@@ -1460,7 +1460,7 @@ impl<'a, 'm> MouseSelector<'a, 'm> {
         // Selection driven through an input events target (a text control or editing host) is constrained to that
         // target's scope, so the selection keeps tracking the mouse after it leaves the target.
         let target = self.state.target();
-        let constraint_scope = target.and_then(|target| target.mouse_selection_scope());
+        let constraint_scope = target.and_then(|target| target.mouse_selection_scope(self.main_thread));
 
         // AD-HOC: The spec ends a selection that a user drags into a user-select: none element at that element's boundary.
         //         But over the empty part of an absolutely positioned user-select: none box, the selection stays as it is:
