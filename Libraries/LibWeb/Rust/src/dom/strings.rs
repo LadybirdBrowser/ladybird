@@ -13,6 +13,7 @@ use ak::Utf16StringUnits;
 use ak::character_types::is_ascii_space;
 use core::cell::UnsafeCell;
 use core::marker::PhantomData;
+use core::sync::atomic::Ordering;
 
 super::trace::fields_without_cells!(FlyStringField, OptionalFlyStringField, OptionalStringField, StringField);
 
@@ -498,16 +499,21 @@ pub fn ascii_lowercase_short_raw(raw: usize) -> usize {
 ///
 /// `raw` must be the raw word of a live string, which lives for the call.
 pub unsafe fn string_hash(raw: usize) -> u32 {
-    if raw != 0 && !is_unique_raw(raw) {
-        // SAFETY: The string is live, see the safety section, and its storage starts with its header.
-        let header = unsafe { &*core::ptr::with_exposed_provenance::<ak::Utf16StringDataHeader>(raw) };
-        let hash = header.hash.load(core::sync::atomic::Ordering::Relaxed);
-        if hash != 0 {
-            return hash;
-        }
-    }
     // SAFETY: The string is live, see the safety section.
-    units_hash(&unsafe { ak::utf16_string_units(&raw) })
+    let work_out_hash = || units_hash(&unsafe { ak::utf16_string_units(&raw) });
+    if raw == 0 || is_unique_raw(raw) {
+        return work_out_hash();
+    }
+    // SAFETY: The string is live, see the safety section, and its storage starts with its header.
+    let header = unsafe { &*core::ptr::with_exposed_provenance::<ak::Utf16StringDataHeader>(raw) };
+    let mut hash = header.hash.load(Ordering::Relaxed);
+    if hash == 0 {
+        hash = work_out_hash();
+        // NB: Every thread that works out the hash of the string stores the same one. AK reads it once the flag is set.
+        header.hash.store(hash, Ordering::Relaxed);
+        header.flags.fetch_or(ak::HAS_HASH, Ordering::Release);
+    }
+    hash
 }
 
 /// The hash AK gives a string with the code units `units`, as AK::Utf16View::hash() works it out.
