@@ -1153,11 +1153,11 @@ NonnullRefPtr<PendingResponse> scheme_fetch(Infrastructure::FetchParams const& f
             return error;
 
         auto origin_is_allowed = [&] {
-            // Only a client that itself came from a file:// URL may reach the local file system. Traversing back to a
-            // file:// entry fetches it with the client of the document it replaces, though, and the UI process reads
-            // the file of an entry that held local file content.
+            // Only a client that itself came from a file:// URL may reach the local file system. Traversing to a file://
+            // entry or reloading it fetches it with the client of the document it replaces, though, which can be an
+            // error page or the PDF viewer. The Hub process decides whether the entry may read the file.
             if (request->current_url().scheme() == "file"sv)
-                return origin->is_file_origin() || (request->mode() == Infrastructure::Request::Mode::Navigate && request->history_navigation());
+                return origin->is_file_origin() || (request->mode() == Infrastructure::Request::Mode::Navigate && (request->history_navigation() || request->reload_navigation()));
 
             return can_load_bundled_resources(request);
         };
