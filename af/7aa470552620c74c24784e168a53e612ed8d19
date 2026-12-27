@@ -1,0 +1,12 @@
+Ladybird checks the certificate of an HTTPS proxy against the same root
+certificates as that of a site.
+
+Blink does the same: HttpProxyConnectJob::DoTransportConnect() starts an
+SSLConnectJob for the proxy, which verifies with the CertVerifier of the
+SSLClientContext that connections to sites use, too. So does Gecko: Its
+nsSSLIOLayerAddToSocket() sets the same AuthCertificateHook() for each
+TLS socket, whether it goes to a proxy or to a site.
+
+WebKit’s libcurl port sets CURLOPT_CAINFO alone, in setCACertPath(), so
+libcurl keeps to its built-in path for a proxy there. All three were
+read in their sources only, and not run.
