@@ -1,0 +1,21 @@
+Ladybird doesn’t navigate to a URL longer than 2 MiB, or to a data: URL
+longer than 32 MiB. Checked with URLs of 0.5, 1.5, 3, 20, and 40 MiB in
+Chrome 159, Firefox 162, and WebKit 26.5: None of the three loads a
+3 MiB http: URL in a frame. Firefox’s limit is 1 MiB, and Chrome and
+WebKit still take 1.5 MiB. Chrome refuses a data: URL of 3 MiB, while
+Firefox and WebKit load one of 20 MiB, but not one of 40 MiB.
+
+pushState() with a URL that’s too long throws a SecurityError, as in
+Firefox. Chrome and WebKit accept one of 3 MiB there, and WebKit throws
+a QuotaExceededError once the URLs of a page add up to too much. Setting
+location.hash to a fragment that’s too long does nothing, and
+navigation.navigate() rejects with an AbortError, both as in WebKit.
+
+A frame with a URL that’s too long gets about:blank and a load event, as
+in Firefox. Chrome shows about:blank#blocked there, also with a load
+event, and WebKit leaves about:blank there, but fires no load event.
+
+A service worker’s redirect of a frame to a URL that’s too long fails in
+Ladybird, and in all three others at 3 MiB. In a precommit handler,
+redirect() throws a SyntaxError for one, as Firefox does. Chrome accepts
+one of 3 MiB there, and WebKit 26.5 doesn’t run precommit handlers.
