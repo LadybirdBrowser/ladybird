@@ -2272,19 +2272,27 @@ impl JSONObject {
         let reviver = vm.argument(1);
 
         // 1. Let jsonString be ? ToString(text).
-        let json_string = text.to_utf16_string(vm)?;
+        // OPTIMIZATION: The argument keeps a string alive throughout the parse. Use its code units
+        //               directly, including those stored inline in the string cell.
+        let input;
+        let converted;
+        let json_string = if text.is_string() {
+            input = text.as_string();
+            input.resolved_utf16_string_view()
+        } else {
+            converted = text.to_utf16_string(vm)?;
+            Utf16View::of_string(&converted)
+        };
 
         // 2. Let parseResult be ? ParseJSON(jsonString).
         // 3. Let unfiltered be parseResult.[[Value]].
-        // NB: We build the JSON Parse Record snapshot inline during parsing, but only
-        //     when a reviver is present and may observe the matched source text.
-        let mut root_record = reviver.is_function().then(|| JSONParseRecords::new(vm));
-        let unfiltered = Self::parse_json(vm, Utf16View::of_string(&json_string), root_record.as_mut())?;
-
         // 4. If IsCallable(reviver) is false, return unfiltered.
-        let Some(root_record) = root_record else {
-            return Ok(unfiltered);
-        };
+        // OPTIMIZATION: Only a reviver can observe the parse records.
+        if !reviver.is_function() {
+            return parse_json_text(vm, realm, json_string);
+        }
+        let mut root_record = JSONParseRecords::new(vm);
+        let unfiltered = Self::parse_json(vm, json_string, Some(&mut root_record))?;
 
         // 5. Let root be OrdinaryObjectCreate(%Object.prototype%).
         let root = Object::create(vm, realm, Some(realm.object_prototype()));

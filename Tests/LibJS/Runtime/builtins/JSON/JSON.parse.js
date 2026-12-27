@@ -16,6 +16,28 @@ test("basic functionality", () => {
     });
 });
 
+test("JSON text from a concatenation, a substring, or a conversion", () => {
+    for (const word of ["abc", "café", "水".repeat(80)]) {
+        const text = '["' + word + '",1]';
+        const part = ("prefix" + text + "suffix").slice(6, -6);
+        expect(JSON.parse(text)).toEqual([word, 1]);
+        expect(JSON.parse(part, null)).toEqual([word, 1]);
+        expect(JSON.parse(part, (key, value) => value)).toEqual([word, 1]);
+    }
+
+    let calls = 0;
+    const input = {
+        toString() {
+            ++calls;
+            return JSON.parse('"[42]"');
+        },
+    };
+    expect(JSON.parse(input)).toEqual([42]);
+    expect(calls).toBe(1);
+    expect(() => JSON.parse(Symbol())).toThrow(TypeError);
+    expect(() => JSON.parse("\uFEFF{}")).toThrow(SyntaxError);
+});
+
 test("syntax errors", () => {
     [
         undefined,
@@ -329,5 +351,14 @@ test("repeated string values with identical prefixes and suffixes", () => {
     for (let i = 0; i < 3; ++i) {
         expect(JSON.parse('"abcdefgh"')).toBe("abcdefgh");
         expect(JSON.parse(text)).toEqual(values);
+    }
+});
+
+test("long strings that differ away from both ends and the middle", () => {
+    for (const unit of ["x", "é", "水"]) {
+        const first = unit.repeat(12) + "a" + unit.repeat(48);
+        const second = unit.repeat(12) + "b" + unit.repeat(48);
+        const values = [first, second, first, second];
+        expect(JSON.parse(JSON.stringify(values))).toEqual(values);
     }
 });
