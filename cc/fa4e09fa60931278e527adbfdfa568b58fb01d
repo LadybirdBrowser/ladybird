@@ -1,0 +1,5 @@
+Ladybird ignores a whole cosmetic filter rule if its style has url(),
+src(), image(), image-set(), an escape, or a comment, or if a brace in
+it would end the rule. In uBlock Origin 1.78.2 running in Firefox 162,
+rules like those have no effect, and make no request, either. That comes
+from running it with a list of test rules, not from its source.
