@@ -2124,7 +2124,9 @@ mod tests {
 
     #[test]
     fn a_tree_without_sorting_context_roots_resolves_to_empty_contexts() {
-        assert!(tree().resolve_sorting_contexts().is_empty());
+        let tree = tree();
+        assert!(tree.resolve_sorting_contexts().is_empty());
+        assert!(!WorldTransforms::new(&tree, &[], None).has_sorting_contexts());
     }
 
     #[test]
@@ -2138,6 +2140,7 @@ mod tests {
 
         let contexts = tree.resolve_sorting_contexts();
         assert!(!contexts.is_empty());
+        assert!(WorldTransforms::new(&tree, &[], None).has_sorting_contexts());
         assert_eq!(contexts.leaf_by_node[context_root.0 as usize], context_root);
         assert_eq!(contexts.context_by_node[context_root.0 as usize], context_root);
         assert_eq!(

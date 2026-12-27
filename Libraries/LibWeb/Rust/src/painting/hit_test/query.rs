@@ -40,14 +40,19 @@ impl<'a> DepthSortingState<'a> {
         }
     }
 
-    fn sorting_contexts(&mut self) -> &SortingContexts {
-        self.sorting_contexts
-            .get_or_insert_with(|| self.tree.resolve_sorting_contexts())
+    fn sorting_contexts(&mut self) -> Option<&SortingContexts> {
+        if !self.world_transforms.has_sorting_contexts() {
+            return None;
+        }
+        Some(
+            self.sorting_contexts
+                .get_or_insert_with(|| self.tree.resolve_sorting_contexts()),
+        )
     }
 
     pub(super) fn group_for(&mut self, spatial: SpatialNodeIndex) -> Option<u32> {
-        let contexts = self.sorting_contexts();
-        if contexts.is_empty() || contexts.leaf_by_node[spatial.0 as usize] == NO_SORTING_CONTEXT {
+        let contexts = self.sorting_contexts()?;
+        if contexts.leaf_by_node[spatial.0 as usize] == NO_SORTING_CONTEXT {
             None
         } else {
             Some(
@@ -59,10 +64,7 @@ impl<'a> DepthSortingState<'a> {
     }
 
     pub(super) fn depth_key_for(&mut self, spatial: SpatialNodeIndex) -> Option<i64> {
-        let contexts = self.sorting_contexts();
-        if contexts.is_empty() {
-            return None;
-        }
+        let contexts = self.sorting_contexts()?;
         let leaf = contexts.leaf_by_node[spatial.0 as usize];
         if leaf == NO_SORTING_CONTEXT {
             return None;
