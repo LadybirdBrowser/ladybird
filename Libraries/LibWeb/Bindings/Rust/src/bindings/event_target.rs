@@ -23,36 +23,22 @@ use crate::bindings::callback::{CallbackInterface, event_handler_value};
 use crate::bindings::cpp_cell::{CppCell, LentCppCell, WeakCppCell, cpp_class};
 use crate::bindings::environment_settings_object::{relevant_settings_object, settings_object_of_realm};
 use crate::bindings::interface::{Interface, Ref, Wrappable, cell_from_abi, cell_into_abi};
-use crate::bindings::services::web_bindings_relevant_settings_object_of_node_document;
 use crate::bindings::world::{BrandedCallContext, on_main_thread};
 use crate::dom::event::AnyEvent;
 use crate::dom::event_handlers::{event_handler_idl_attribute_value, other_world_of_running_script};
 use crate::dom::event_target::{FlattenedOptions, add_an_event_listener, dispatch};
 use crate::html::window_or_worker_global_scope::{global_scope_objects, global_scope_objects_if_any};
-use libweb_rust::dom::node::NodeCell;
 
 unsafe extern "C" {
     fn web_bindings_create_event_target() -> *mut c_void;
     fn web_high_resolution_time_current_high_resolution_time(settings_object: *mut c_void) -> f64;
 }
 
-/// The current high resolution time of the global object of the realm, which is the time stamp of an event that is
-/// created in the realm. https://w3c.github.io/hr-time/#dfn-current-high-resolution-time
+/// https://w3c.github.io/hr-time/#dfn-current-high-resolution-time
 pub(crate) fn current_high_resolution_time(realm: Gc<Realm>) -> f64 {
     // SAFETY: The realm and its global object are live.
     unsafe {
         web_high_resolution_time_current_high_resolution_time(relevant_settings_object(realm.global_object()).as_ptr())
-    }
-}
-
-/// The current high resolution time of the relevant global object of the node document of `node`, which is the time
-/// stamp of an event that the user agent creates for it. https://w3c.github.io/hr-time/#dfn-current-high-resolution-time
-pub(crate) fn current_high_resolution_time_of_node_document(node: &NodeCell) -> f64 {
-    // SAFETY: The node is live, and LibWeb returns a live settings object.
-    unsafe {
-        web_high_resolution_time_current_high_resolution_time(web_bindings_relevant_settings_object_of_node_document(
-            core::ptr::from_ref(node).cast_mut().cast(),
-        ))
     }
 }
 

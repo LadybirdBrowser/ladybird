@@ -8,7 +8,7 @@
 //! GamepadEvent, https://w3c.github.io/gamepad/#dom-gamepadevent
 
 use ak::Utf16String;
-use libjs_rust::api::{Gc, Realm, Trace, Vm};
+use libjs_rust::api::{Trace, Vm};
 
 use crate::bindings::WebIdlResult;
 use crate::bindings::interface::{Ref, Wrappable, allocate};
@@ -36,13 +36,8 @@ inherits_event!(GamepadEvent, Event, event);
 impl Wrappable for GamepadEvent {}
 
 impl GamepadEvent {
-    pub(crate) fn create(
-        vm: &Vm,
-        realm: Gc<Realm>,
-        event_name: &Utf16String,
-        event_init: GamepadEventInit,
-    ) -> Ref<GamepadEvent> {
-        let event = Event::new::<GamepadEvent>(realm, event_name, &event_init.parent);
+    pub(crate) fn create(vm: &Vm, event_name: &Utf16String, event_init: GamepadEventInit) -> Ref<GamepadEvent> {
+        let event = Event::new::<GamepadEvent>(event_name, &event_init.parent);
         allocate(vm, |_| GamepadEvent {
             event,
             gamepad: event_init.gamepad,
@@ -54,7 +49,7 @@ impl GamepadEvent {
         r#type: Utf16String,
         event_init_dict: GamepadEventInit,
     ) -> WebIdlResult<Ref<GamepadEvent>> {
-        Ok(Self::create(cx.vm(), cx.realm(), &r#type, event_init_dict))
+        Ok(Self::create(cx.vm(), &r#type, event_init_dict))
     }
 
     pub(crate) fn gamepad(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Option<Ref<Gamepad>>> {

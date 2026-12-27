@@ -24,7 +24,6 @@ use libwebcommon_rust::infra::strings::normalize_newlines;
 use libwebcommon_rust::mime_sniff::mime_type::MimeType;
 
 use crate::bindings::cpp_cell::{LentCppCell, cpp_class};
-use crate::bindings::event_target::current_high_resolution_time_of_node_document;
 use crate::bindings::global_object::CppWindow;
 use crate::bindings::lent_string::LentUtf16String;
 use crate::clipboard::clipboard::{SystemClipboardRepresentation, insert_system_clipboard_item};
@@ -49,7 +48,6 @@ unsafe extern "C" {
 /// https://w3c.github.io/clipboard-apis/#fire-a-clipboard-event
 fn fire_a_clipboard_event(target: &NodeCell, event_name: &str, store: &Rc<DragDataStore>) -> bool {
     let vm = Vm::of_this_thread();
-    let time_stamp = current_high_resolution_time_of_node_document(target);
     let event_init = EventInit {
         bubbles: true,
         cancelable: true,
@@ -57,7 +55,6 @@ fn fire_a_clipboard_event(target: &NodeCell, event_name: &str, store: &Rc<DragDa
     };
     let event = ClipboardEvent::create(
         vm,
-        time_stamp,
         &Utf16String::from_utf8(event_name),
         &event_init,
         Some(DataTransfer::create(vm, store.clone())),

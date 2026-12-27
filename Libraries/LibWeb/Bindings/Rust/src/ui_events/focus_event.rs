@@ -19,7 +19,6 @@ use super::ui_event::{UIEvent, UIEventData, UIEventInit};
 use crate::bindings::WebIdlResult;
 use crate::bindings::conversions::CppInterface;
 use crate::bindings::dom_node::wrap_wrappable;
-use crate::bindings::event_target::current_high_resolution_time_of_node_document;
 use crate::bindings::interface::{Ref, Wrappable, allocate};
 use crate::bindings::world::BrandedCallContext;
 use crate::dom::event::AnyEvent;
@@ -50,9 +49,9 @@ inherits_event!(FocusEvent, UIEvent, ui_event);
 impl Wrappable for FocusEvent {}
 
 impl FocusEvent {
-    pub(crate) fn create_for_create_event(vm: &Vm, time_stamp: f64) -> Ref<Self> {
+    pub(crate) fn create_for_create_event(vm: &Vm) -> Ref<Self> {
         allocate(vm, |_| Self {
-            ui_event: UIEvent::new_for_create_event::<Self>(EventKind::Other, time_stamp),
+            ui_event: UIEvent::new_for_create_event::<Self>(EventKind::Other),
         })
     }
 
@@ -61,7 +60,7 @@ impl FocusEvent {
         r#type: Utf16String,
         event_init_dict: FocusEventInit,
     ) -> WebIdlResult<Ref<Self>> {
-        let ui_event = UIEvent::new::<Self>(cx.realm(), &r#type, &event_init_dict.parent);
+        let ui_event = UIEvent::new::<Self>(&r#type, &event_init_dict.parent);
         let object = allocate(cx.vm(), |_| Self { ui_event });
         object
             .event()
@@ -101,7 +100,6 @@ pub(crate) fn create_focus_event(
     // SAFETY: The target is live, and LibWeb returns the live relevant WindowProxy of its node document.
     let view =
         unsafe { web_html_relevant_window_proxy(core::ptr::from_ref(target).cast_mut().cast(), core::ptr::null_mut()) };
-    let time_stamp = current_high_resolution_time_of_node_document(target);
     let (r#type, bubbles) = match event_type {
         FocusEventType::Focus => (FOCUS, false),
         FocusEventType::Blur => (BLUR, false),
@@ -110,7 +108,6 @@ pub(crate) fn create_focus_event(
     };
     let event = UIEventData {
         r#type,
-        time_stamp,
         view,
         detail: 0,
         bubbles,

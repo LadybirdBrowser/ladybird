@@ -27,7 +27,6 @@ use libweb_rust::html::session_history_entry::SessionHistoryEntry;
 
 use crate::bindings::conversions::UsvString;
 use crate::bindings::cpp_cell::{LentCppCell, cpp_class};
-use crate::bindings::event_target::current_high_resolution_time_of_node_document;
 use crate::bindings::global_object::window_from_global_object;
 use crate::bindings::interface::with_temporary_execution_context;
 use crate::bindings::promise::{TaskSource, queue_a_global_task};
@@ -209,7 +208,6 @@ pub(crate) fn update_document_for_history_step_application(
             // FIXME: Initialise hasUAVisualTransition
             let pop_state_event = PopStateEvent::create(
                 vm,
-                current_high_resolution_time_of_node_document(document.cell()),
                 &Utf16String::from_utf8("popstate"),
                 PopStateEventInit {
                     parent: EventInit::default(),
@@ -229,7 +227,6 @@ pub(crate) fn update_document_for_history_step_application(
             if old_url.fragment() != new_url.fragment() {
                 let hash_change_event = HashChangeEvent::create(
                     vm,
-                    current_high_resolution_time_of_node_document(document.cell()),
                     &Utf16String::from_utf8("hashchange"),
                     HashChangeEventInit {
                         parent: EventInit::default(),

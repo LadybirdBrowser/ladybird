@@ -319,7 +319,6 @@ impl BroadcastChannel {
                 //    origin initialized to sourceOrigin, and then abort these steps.
                 let event = MessageEvent::create(
                     vm,
-                    target_realm,
                     &Utf16String::from_utf8("messageerror"),
                     MessageEventInit::new(vm),
                     Some(message.source_origin.clone()),
@@ -334,7 +333,6 @@ impl BroadcastChannel {
             event_init.data = data.into();
             let event = MessageEvent::create(
                 vm,
-                target_realm,
                 &Utf16String::from_utf8("message"),
                 event_init,
                 Some(message.source_origin.clone()),

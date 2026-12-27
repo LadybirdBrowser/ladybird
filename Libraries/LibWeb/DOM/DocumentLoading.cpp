@@ -34,7 +34,6 @@
 #include <LibWeb/HTML/Scripting/Environments.h>
 #include <LibWeb/HTML/SharedResourceRequest.h>
 #include <LibWeb/HTML/Window.h>
-#include <LibWeb/HighResolutionTime/TimeOrigin.h>
 #include <LibWeb/Infra/SerializedURL.h>
 #include <LibWeb/Namespace.h>
 #include <LibWeb/Platform/EventLoopPlugin.h>
@@ -68,7 +67,7 @@ static void add_pdf_viewer_ready_listener(DOM::Document& document, GC::Ref<Fetch
 
     auto callback = WebIDL::create_native_callback(document.relevant_settings_object(), GC::create_function(GC::Heap::the(), GC::captures(document, js_response), [](DOM::Document& document, GC::Ref<Fetch::Response>& js_response, DOM::Event*) {
         auto& settings_object = document.relevant_settings_object();
-        document.dispatch_event(*DOM::create_custom_event(HighResolutionTime::current_high_resolution_time(settings_object), "ladybirdpdf"_utf16_fly_string, settings_object, *js_response));
+        document.dispatch_event(*DOM::create_custom_event("ladybirdpdf"_utf16_fly_string, settings_object, *js_response));
     }));
     document.add_event_listener("ladybirdviewerready"_utf16_fly_string, *callback, {});
 }

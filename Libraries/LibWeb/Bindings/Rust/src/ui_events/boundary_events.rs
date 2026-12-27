@@ -233,6 +233,6 @@ pub(crate) fn move_mouse_boundary(
     let viewport_position = input.map(PlatformPointerInput::viewport_position);
     crossing.dispatch_events(vm, document, viewport_position, types, |event| {
         // SAFETY: The view is null or the live WindowProxy of the document, which is live.
-        unsafe { create_mouse_boundary_event(vm, view, document, event, input) }
+        unsafe { create_mouse_boundary_event(vm, view, event, input) }
     });
 }

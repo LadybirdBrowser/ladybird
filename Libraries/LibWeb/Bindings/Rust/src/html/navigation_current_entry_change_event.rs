@@ -9,7 +9,7 @@
 //! https://html.spec.whatwg.org/multipage/nav-history-apis.html#the-navigationcurrententrychangeevent-interface
 
 use ak::Utf16String;
-use libjs_rust::api::{Gc, Realm, Trace, Vm};
+use libjs_rust::api::{Trace, Vm};
 
 use crate::bindings::WebIdlResult;
 use crate::bindings::interface::{Ref, Wrappable, allocate};
@@ -43,13 +43,12 @@ impl Wrappable for NavigationCurrentEntryChangeEvent {}
 impl NavigationCurrentEntryChangeEvent {
     pub(crate) fn create(
         vm: &Vm,
-        realm: Gc<Realm>,
         event_name: &Utf16String,
         event_init: &EventInit,
         navigation_type: Option<NavigationType>,
         from: Ref<NavigationHistoryEntry>,
     ) -> Ref<NavigationCurrentEntryChangeEvent> {
-        let event = Event::new::<NavigationCurrentEntryChangeEvent>(realm, event_name, event_init);
+        let event = Event::new::<NavigationCurrentEntryChangeEvent>(event_name, event_init);
         allocate(vm, |_| NavigationCurrentEntryChangeEvent {
             event,
             navigation_type,
@@ -64,7 +63,6 @@ impl NavigationCurrentEntryChangeEvent {
     ) -> WebIdlResult<Ref<NavigationCurrentEntryChangeEvent>> {
         Ok(Self::create(
             cx.vm(),
-            cx.realm(),
             &r#type,
             &event_init_dict.parent,
             event_init_dict.navigation_type,

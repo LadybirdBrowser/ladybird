@@ -7,7 +7,7 @@
 //! RTCPeerConnectionIceEvent, https://w3c.github.io/webrtc-pc/#rtcpeerconnectioniceevent
 
 use ak::Utf16String;
-use libjs_rust::api::{Gc, Realm, Trace, Vm};
+use libjs_rust::api::{Trace, Vm};
 
 use crate::bindings::WebIdlResult;
 use crate::bindings::interface::{Ref, Wrappable, allocate};
@@ -39,11 +39,10 @@ impl Wrappable for RTCPeerConnectionIceEvent {}
 impl RTCPeerConnectionIceEvent {
     pub(super) fn create(
         vm: &Vm,
-        realm: Gc<Realm>,
         event_name: &Utf16String,
         event_init: RTCPeerConnectionIceEventInit,
     ) -> Ref<RTCPeerConnectionIceEvent> {
-        let event = Event::new::<RTCPeerConnectionIceEvent>(realm, event_name, &event_init.parent);
+        let event = Event::new::<RTCPeerConnectionIceEvent>(event_name, &event_init.parent);
         allocate(vm, |_| RTCPeerConnectionIceEvent {
             event,
             candidate: event_init.candidate,
@@ -57,7 +56,7 @@ impl RTCPeerConnectionIceEvent {
         r#type: Utf16String,
         event_init_dict: RTCPeerConnectionIceEventInit,
     ) -> WebIdlResult<Ref<RTCPeerConnectionIceEvent>> {
-        Ok(Self::create(cx.vm(), cx.realm(), &r#type, event_init_dict))
+        Ok(Self::create(cx.vm(), &r#type, event_init_dict))
     }
 
     // https://w3c.github.io/webrtc-pc/#dom-rtcpeerconnectioniceevent-candidate

@@ -329,7 +329,7 @@ pub unsafe extern "C" fn web_rust_html_storage_for_each_item(
     }
 }
 
-pub(crate) fn create_storage_event_for_create_event(vm: &Vm, time_stamp: f64) -> Ref<StorageEvent> {
+pub(crate) fn create_storage_event_for_create_event(vm: &Vm) -> Ref<StorageEvent> {
     let event_init = StorageEventInit {
         parent: EventInit::default(),
         key: None,
@@ -338,17 +338,15 @@ pub(crate) fn create_storage_event_for_create_event(vm: &Vm, time_stamp: f64) ->
         url: UsvString::from_utf8(""),
         storage_area: None,
     };
-    StorageEvent::create(vm, time_stamp, &Utf16String::from_utf8(""), event_init)
+    StorageEvent::create(vm, &Utf16String::from_utf8(""), event_init)
 }
 
 /// # Safety
 ///
 /// Each port must be live, and so must the source if it is not null. The type, the port array and the origin are lent
 /// for the call, and the data string is given up.
-#[allow(clippy::too_many_arguments, reason = "C++ passes each member of the dictionary")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn web_rust_html_create_message_event(
-    time_stamp: f64,
     r#type: LentUtf16FlyString<'_>,
     data: usize,
     ports: *const *mut c_void,
@@ -372,7 +370,7 @@ pub unsafe extern "C" fn web_rust_html_create_message_event(
     // SAFETY: An origin that is not null is lent for the call.
     let origin = (!origin.is_null()).then(|| unsafe { (*origin).to_origin() });
     let r#type: Utf16String = r#type.to_utf16_fly_string().into();
-    let event = MessageEvent::create_at(vm, time_stamp, &r#type, event_init, origin);
+    let event = MessageEvent::create(vm, &r#type, event_init, origin);
     cell_into_abi(event)
 }
 

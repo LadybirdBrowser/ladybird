@@ -38,7 +38,7 @@ WebUIConnection::WebUIConnection(NonnullOwnPtr<IPC::Transport> transport, Web::D
     Web::Internals::install_web_ui(*m_document);
 
     Web::HTML::queue_a_task(Web::HTML::Task::Source::Unspecified, nullptr, m_document, GC::create_function(GC::Heap::the(), GC::captures(*m_document), [](auto& document) {
-        document.dispatch_event(Web::DOM::Event::create(Web::HTML::relevant_settings_object(document), web_ui_loaded_event()));
+        document.dispatch_event(Web::DOM::Event::create(web_ui_loaded_event()));
     }));
 }
 

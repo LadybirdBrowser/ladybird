@@ -22,7 +22,7 @@ use liburl_rust::url::{BasicParseOptions, ExcludeFragment, basic_parse};
 
 use crate::bindings::conversions::UsvString;
 use crate::bindings::environment_settings_object::CppEnvironmentSettingsObject;
-use crate::bindings::event_target::{CppEventTarget, current_high_resolution_time};
+use crate::bindings::event_target::CppEventTarget;
 use crate::bindings::global_object::{CppWindow, window_from_global_object, worker_global_scope_from_global_object};
 use crate::bindings::interface::with_temporary_execution_context_and_callbacks;
 use crate::bindings::promise::{TaskSource, queue_a_task};
@@ -367,7 +367,7 @@ impl Violation {
             TaskSource::Unspecified,
             (self, settings_object.clone()),
             |vm, (violation, settings_object)| {
-                violation.fire_an_event(vm, &settings_object);
+                violation.fire_an_event(vm);
                 violation.send_reports(vm, &settings_object);
             },
         );
@@ -408,7 +408,7 @@ impl Violation {
     }
 
     /// Steps 3.1 to 3.3 of reporting the violation.
-    fn fire_an_event(&self, vm: &Vm, settings_object: &CppEnvironmentSettingsObject) {
+    fn fire_an_event(&self, vm: &Vm) {
         // 3. If target implements EventTarget, fire an event named securitypolicyviolation that uses the
         //    SecurityPolicyViolationEvent interface at target with its attributes initialized as follows:
         let Some(event_target) = self.event_target() else {
@@ -473,12 +473,8 @@ impl Violation {
             //    violation's sample
             sample: self.sample.clone(),
         };
-        let event = SecurityPolicyViolationEvent::create(
-            vm,
-            current_high_resolution_time(settings_object.realm()),
-            &Utf16String::from_ascii(b"securitypolicyviolation"),
-            event_init,
-        );
+        let event =
+            SecurityPolicyViolationEvent::create(vm, &Utf16String::from_ascii(b"securitypolicyviolation"), event_init);
         event_target.dispatch_event(event);
     }
 

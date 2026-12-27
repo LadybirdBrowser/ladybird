@@ -614,19 +614,8 @@ fn text_track_list(element: &NodeCell) -> Ref<TextTrackList> {
     unsafe { cell_from_abi(text_tracks) }
 }
 
-fn dispatch_track_event(
-    vm: &Vm,
-    this: &DomNode,
-    list: &CppEventTarget,
-    name: &'static str,
-    track: VideoTrackOrAudioTrackOrTextTrack,
-) {
-    list.dispatch_event(create_track_event(
-        vm,
-        realm_of_node_document(this.as_ptr()),
-        name,
-        track,
-    ));
+fn dispatch_track_event(vm: &Vm, list: &CppEventTarget, name: &'static str, track: VideoTrackOrAudioTrackOrTextTrack) {
+    list.dispatch_event(create_track_event(vm, name, track));
 }
 
 /// https://html.spec.whatwg.org/multipage/media.html#media-data-processing-steps-list
@@ -670,7 +659,6 @@ fn on_audio_track_added(vm: &Vm, this: &DomNode, track: &Track) {
     //    initialized to the new AudioTrack object.
     dispatch_track_event(
         vm,
-        this,
         audio_tracks.event_target(),
         "addtrack",
         VideoTrackOrAudioTrackOrTextTrack::AudioTrack(audio_track),
@@ -719,7 +707,6 @@ fn on_video_track_added(vm: &Vm, this: &DomNode, track: &Track) {
     //    initialized to the new VideoTrack object.
     dispatch_track_event(
         vm,
-        this,
         video_tracks.event_target(),
         "addtrack",
         VideoTrackOrAudioTrackOrTextTrack::VideoTrack(video_track),
@@ -770,7 +757,6 @@ pub(crate) fn on_media_stream_track_added(vm: &Vm, this: &DomNode, track: &Track
         }
         dispatch_track_event(
             vm,
-            this,
             video_tracks.event_target(),
             "addtrack",
             VideoTrackOrAudioTrackOrTextTrack::VideoTrack(video_track),
@@ -788,7 +774,6 @@ pub(crate) fn on_media_stream_track_added(vm: &Vm, this: &DomNode, track: &Track
 
     dispatch_track_event(
         vm,
-        this,
         audio_tracks.event_target(),
         "addtrack",
         VideoTrackOrAudioTrackOrTextTrack::AudioTrack(audio_track),
@@ -830,7 +815,6 @@ pub(crate) fn on_media_stream_track_removed(this: &DomNode, track_identifier: u6
             //    VideoTrack object representing the track.
             dispatch_track_event(
                 vm,
-                this,
                 video_tracks.event_target(),
                 "removetrack",
                 VideoTrackOrAudioTrackOrTextTrack::VideoTrack(video_track),
@@ -858,7 +842,6 @@ pub(crate) fn on_media_stream_track_removed(this: &DomNode, track_identifier: u6
         remove_audio_track(vm, this, audio_track);
         dispatch_track_event(
             vm,
-            this,
             audio_tracks.event_target(),
             "removetrack",
             VideoTrackOrAudioTrackOrTextTrack::AudioTrack(audio_track),

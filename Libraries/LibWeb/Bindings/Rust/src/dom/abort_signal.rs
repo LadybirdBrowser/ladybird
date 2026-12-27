@@ -366,7 +366,7 @@ impl AbortSignal {
 
         // 3. Fire an event named abort at signal.
         self.event_target
-            .dispatch_event(Event::create(realm, "abort", false, false, false));
+            .dispatch_event(Event::create("abort", false, false, false));
     }
 
     // https://dom.spec.whatwg.org/#dom-abortsignal-throwifaborted

@@ -74,7 +74,6 @@ use crate::bindings::dom_node::{
     validate_and_extract_exception, validity_exception,
 };
 use crate::bindings::environment_settings_object::{CppEnvironmentSettingsObject, relevant_settings_object};
-use crate::bindings::event_target::current_high_resolution_time_of_node_document;
 use crate::bindings::global_object::{CppWindow, window_from_global_object};
 use crate::bindings::interface::{Ref, cell_from_abi, cell_into_abi};
 use crate::bindings::lent_string::LentUtf16FlyString;
@@ -1646,13 +1645,8 @@ pub(crate) fn import_node(
 }
 
 /// https://dom.spec.whatwg.org/#dom-document-createevent
-pub(crate) fn create_event(
-    this: &DomNode,
-    cx: &BrandedCallContext<'_>,
-    interface: Utf16String,
-) -> WebIdlResult<AnyEvent> {
+pub(crate) fn create_event(_: &DomNode, cx: &BrandedCallContext<'_>, interface: Utf16String) -> WebIdlResult<AnyEvent> {
     let vm = cx.vm();
-    let time_stamp = current_high_resolution_time_of_node_document(this.cell());
 
     // NB: This is named event here, since we do step 5 and 6 as soon as possible for each case.
     // 1. Let constructor be null.
@@ -1663,47 +1657,47 @@ pub(crate) fn create_event(
     if let Utf16StringUnits::Ascii(interface) = interface.as_units() {
         let is = |name: &str| interface.eq_ignore_ascii_case(name.as_bytes());
         if is("beforeunloadevent") {
-            event = Some(create_before_unload_event_for_create_event(vm, time_stamp).into());
+            event = Some(create_before_unload_event_for_create_event(vm).into());
         } else if is("compositionevent") {
-            event = Some(CompositionEvent::create_for_create_event(vm, time_stamp).into());
+            event = Some(CompositionEvent::create_for_create_event(vm).into());
         } else if is("customevent") {
-            event = Some(create_custom_event_for_create_event(vm, time_stamp).into());
+            event = Some(create_custom_event_for_create_event(vm).into());
         } else if is("devicemotionevent") {
             // FIXME: Create DeviceMotionEvent
-            event = Some(Event::create_for_create_event(vm, time_stamp).into());
+            event = Some(Event::create_for_create_event().into());
         } else if is("deviceorientationevent") {
             // FIXME: Create DeviceOrientationEvent
-            event = Some(Event::create_for_create_event(vm, time_stamp).into());
+            event = Some(Event::create_for_create_event().into());
         } else if is("dragevent") {
-            event = Some(DragEvent::create_for_create_event(vm, time_stamp).into());
+            event = Some(DragEvent::create_for_create_event(vm).into());
         } else if is("event") || is("events") {
-            event = Some(Event::create_for_create_event(vm, time_stamp).into());
+            event = Some(Event::create_for_create_event().into());
         } else if is("focusevent") {
-            event = Some(FocusEvent::create_for_create_event(vm, time_stamp).into());
+            event = Some(FocusEvent::create_for_create_event(vm).into());
         } else if is("hashchangeevent") {
-            event = Some(create_hash_change_event_for_create_event(vm, time_stamp).into());
+            event = Some(create_hash_change_event_for_create_event(vm).into());
         } else if is("htmlevents") {
-            event = Some(Event::create_for_create_event(vm, time_stamp).into());
+            event = Some(Event::create_for_create_event().into());
         } else if is("keyboardevent") {
-            event = Some(create_keyboard_event_for_create_event(vm, time_stamp).into());
+            event = Some(create_keyboard_event_for_create_event(vm).into());
         } else if is("messageevent") {
-            event = Some(MessageEvent::create_for_create_event(vm, time_stamp).into());
+            event = Some(MessageEvent::create_for_create_event(vm).into());
         } else if is("mouseevent") || is("mouseevents") {
-            event = Some(MouseEvent::create_for_create_event(vm, time_stamp).into());
+            event = Some(MouseEvent::create_for_create_event(vm).into());
         } else if is("storageevent") {
-            event = Some(create_storage_event_for_create_event(vm, time_stamp).into());
+            event = Some(create_storage_event_for_create_event(vm).into());
         } else if is("svgevents") {
-            event = Some(Event::create_for_create_event(vm, time_stamp).into());
+            event = Some(Event::create_for_create_event().into());
         } else if is("textevent") {
-            event = Some(TextEvent::create_for_create_event(vm, time_stamp).into());
+            event = Some(TextEvent::create_for_create_event(vm).into());
         } else if is("touchevent") {
             // INTEROP: Blink gates this legacy factory on touch feature detection even though its constructor is
             //          exposed.
             if maximum_touch_points() > 0 {
-                event = Some(create_touch_event_for_create_event(vm, time_stamp).into());
+                event = Some(create_touch_event_for_create_event(vm).into());
             }
         } else if is("uievent") || is("uievents") {
-            event = Some(UIEvent::create_for_create_event(vm, time_stamp).into());
+            event = Some(UIEvent::create_for_create_event(vm).into());
         }
     }
 
@@ -1720,7 +1714,7 @@ pub(crate) fn create_event(
     // 6. Initialize event’s type attribute to the empty string.
     // 7. Initialize event’s timeStamp attribute to the result of calling current high resolution time with this’s
     //    relevant global object.
-    // NOTE: This is handled by each constructor.
+    // NB: The constructor captures the time, and the getter converts it in the event’s realm.
 
     // 8. Initialize event’s isTrusted attribute to false.
     event.core().set_is_trusted(false);
@@ -2537,13 +2531,13 @@ unsafe fn create_and_initialize(
     //     active window.
     // NB: These steps ran when navigationParams was prepared.
     let window = if let Some(window) = window_to_reuse {
+        let settings = window.relevant_settings_object();
+        settings.record_initial_document_timing();
+
         // AD-HOC: The spec leaves the reused window's environment settings object with the creation URL of the initial
         //         about:blank document, so CookieStore and the Clients API would see about:blank in place of the URL of
         //         the document that replaced it. See https://github.com/whatwg/html/issues/2456
-        window
-            .relevant_settings_object()
-            .core()
-            .set_creation_url(creation_url.clone());
+        settings.core().set_creation_url(creation_url.clone());
         window
     }
     // 11. Otherwise:

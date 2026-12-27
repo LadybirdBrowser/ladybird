@@ -1149,8 +1149,7 @@ impl CookieStore {
                         changed: Some(changed_list),
                         deleted: Some(deleted_list),
                     };
-                    let event =
-                        CookieChangeEvent::create(vm, this.realm, &Utf16String::from_utf8("change"), event_init);
+                    let event = CookieChangeEvent::create(vm, &Utf16String::from_utf8("change"), event_init);
 
                     // 7. Dispatch event at target.
                     this.event_target.dispatch_event(event);

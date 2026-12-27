@@ -60,8 +60,8 @@ pub struct FfiPendingAnimationEvent {
     pub timeline_time: OptionalTimeValue,
     /// https://www.w3.org/TR/web-animations-1/#scheduled-event-time
     pub scheduled_event_time: OptionalNumber,
-    /// The time the event was queued at, which is its time stamp.
-    pub time_stamp: f64,
+    /// The moment on the monotonic clock when the event was queued, in milliseconds.
+    pub unsafe_creation_time: f64,
 }
 
 /// An event of the queue and the animation it is of, which the queue holds.

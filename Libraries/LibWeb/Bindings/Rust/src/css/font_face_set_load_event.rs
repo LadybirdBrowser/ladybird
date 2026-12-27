@@ -8,7 +8,7 @@
 //! FontFaceSetLoadEvent, https://drafts.csswg.org/css-font-loading/#fontfacesetloadevent
 
 use ak::Utf16String;
-use libjs_rust::api::{Gc, MarkedVec, Realm, Trace, Vm};
+use libjs_rust::api::{MarkedVec, Trace, Vm};
 
 use crate::bindings::WebIdlResult;
 use crate::bindings::conversions::{FrozenArray, WorldArrays};
@@ -40,12 +40,11 @@ impl Wrappable for FontFaceSetLoadEvent {}
 impl FontFaceSetLoadEvent {
     pub(crate) fn create(
         vm: &Vm,
-        realm: Gc<Realm>,
         event_name: &Utf16String,
         event_init: EventInit,
         fontfaces: &MarkedVec<'_, Ref<FontFace>>,
     ) -> Ref<FontFaceSetLoadEvent> {
-        let event = Event::new::<FontFaceSetLoadEvent>(realm, event_name, &event_init);
+        let event = Event::new::<FontFaceSetLoadEvent>(event_name, &event_init);
         allocate(vm, |_| FontFaceSetLoadEvent {
             event,
             fontfaces: fontfaces.to_vec(),
@@ -63,13 +62,7 @@ impl FontFaceSetLoadEvent {
         for font_face in event_init_dict.fontfaces.values().iter() {
             fontfaces.push(*font_face);
         }
-        Ok(Self::create(
-            cx.vm(),
-            cx.realm(),
-            &r#type,
-            event_init_dict.parent,
-            &fontfaces,
-        ))
+        Ok(Self::create(cx.vm(), &r#type, event_init_dict.parent, &fontfaces))
     }
 
     // https://drafts.csswg.org/css-font-loading/#dom-fontfacesetloadevent-fontfaces

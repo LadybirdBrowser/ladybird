@@ -7,7 +7,8 @@
 //! TransitionEvent, https://drafts.csswg.org/css-transitions-2/#interface-transitionevent-idl
 
 use ak::Utf16String;
-use libjs_rust::api::{Gc, Realm, Trace, Vm};
+use libjs_rust::api::{Trace, Vm};
+use libwebcommon_rust::high_resolution_time::clocks::unsafe_shared_current_time;
 
 use super::animation_event::EventAnimation;
 use super::css_transition::CSSTransition;
@@ -54,28 +55,23 @@ impl Wrappable for TransitionEvent {
 }
 
 impl TransitionEvent {
-    pub(crate) fn create(
-        vm: &Vm,
-        realm: Gc<Realm>,
-        event_name: &Utf16String,
-        event_init: TransitionEventInit,
-    ) -> Ref<TransitionEvent> {
+    pub(crate) fn create(vm: &Vm, event_name: &Utf16String, event_init: TransitionEventInit) -> Ref<TransitionEvent> {
         let animation = event_init
             .animation
             .as_ref()
             .map(|animation| EventAnimation::of_object(animation.parent()));
-        Self::create_for_animation(vm, realm, event_name, event_init, animation)
+        Self::create_for_animation(vm, unsafe_shared_current_time(), event_name, event_init, animation)
     }
 
     /// A new event that names `animation` in place of the animation of `event_init`.
     pub(crate) fn create_for_animation(
         vm: &Vm,
-        realm: Gc<Realm>,
+        unsafe_creation_time: f64,
         event_name: &Utf16String,
         event_init: TransitionEventInit,
         animation: Option<EventAnimation>,
     ) -> Ref<TransitionEvent> {
-        let event = Event::new::<TransitionEvent>(realm, event_name, &event_init.parent);
+        let event = Event::new_at::<TransitionEvent>(unsafe_creation_time, event_name, &event_init.parent);
         allocate(vm, |_| TransitionEvent {
             event,
             property_name: event_init.property_name,
@@ -90,7 +86,7 @@ impl TransitionEvent {
         r#type: Utf16String,
         transition_event_init_dict: TransitionEventInit,
     ) -> WebIdlResult<Ref<TransitionEvent>> {
-        Ok(Self::create(cx.vm(), cx.realm(), &r#type, transition_event_init_dict))
+        Ok(Self::create(cx.vm(), &r#type, transition_event_init_dict))
     }
 
     pub(crate) fn property_name(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {

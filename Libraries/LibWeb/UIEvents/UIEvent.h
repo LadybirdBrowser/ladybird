@@ -11,7 +11,6 @@
 #include <LibGC/Ptr.h>
 #include <LibWeb/DOM/Event.h>
 #include <LibWeb/Forward.h>
-#include <LibWebCommon/HighResolutionTime/DOMHighResTimeStamp.h>
 
 namespace Web::UIEvents {
 
@@ -27,7 +26,6 @@ struct UIEventInit : public DOM::EventInit {
 // Laid out as UIEventData in Bindings/Rust/src/ui_events/ui_event.rs.
 struct UIEventData {
     FlatPtr type { 0 };
-    HighResolutionTime::DOMHighResTimeStamp time_stamp { 0 };
     GC::Ptr<HTML::WindowProxy> view;
     i32 detail { 0 };
     bool bubbles { false };
@@ -36,6 +34,6 @@ struct UIEventData {
 };
 
 // NB: The data borrows the type.
-UIEventData ui_event_data(Utf16FlyString const& type, UIEventInit const&, HighResolutionTime::DOMHighResTimeStamp);
+UIEventData ui_event_data(Utf16FlyString const& type, UIEventInit const&);
 
 }

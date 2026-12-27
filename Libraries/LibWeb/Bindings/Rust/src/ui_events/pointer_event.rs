@@ -321,7 +321,7 @@ impl PointerEvent {
         let mouse = &event_init_dict.parent;
         let object = Self::create(
             cx.vm(),
-            mouse.create_event::<Self>(cx.realm(), &r#type, EventKind::PointerEvent),
+            mouse.create_event::<Self>(&r#type, EventKind::PointerEvent),
             data,
             Utf16FlyString::from_utf16_string(&event_init_dict.pointer_type),
             &event_init_dict.coalesced_events.values(),

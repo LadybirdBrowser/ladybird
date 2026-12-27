@@ -508,7 +508,6 @@ impl MessagePort {
                 // If this throws an exception, catch it, fire an event named messageerror at messageEventTarget, using MessageEvent, and then return.
                 let event = MessageEvent::create(
                     vm,
-                    target_realm,
                     &Utf16String::from_utf8("messageerror"),
                     MessageEventInit::new(vm),
                     None,
@@ -533,7 +532,7 @@ impl MessagePort {
             let mut event_init = MessageEventInit::new(vm);
             event_init.data = message_clone.into();
             event_init.ports = new_ports;
-            let event = MessageEvent::create(vm, target_realm, &Utf16String::from_utf8("message"), event_init, None);
+            let event = MessageEvent::create(vm, &Utf16String::from_utf8("message"), event_init, None);
             message_event_target.dispatch_event(event);
         });
     }

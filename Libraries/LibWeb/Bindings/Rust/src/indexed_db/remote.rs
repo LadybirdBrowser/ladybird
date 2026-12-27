@@ -82,7 +82,6 @@ struct PendingOpen {
 #[derive(Trace)]
 struct PendingDelete {
     request: AnyIDBRequest,
-    realm: Gc<Realm>,
     on_complete: FunctionWith<DeleteResult>,
 }
 
@@ -409,21 +408,17 @@ pub(crate) fn open_a_database_connection(
 // https://w3c.github.io/IndexedDB/#delete-a-database
 pub(crate) fn delete_a_database(
     vm: &Vm,
-    realm: Gc<Realm>,
     client_id: u64,
     name: &Utf16String,
     request: AnyIDBRequest,
     on_complete: FunctionWith<DeleteResult>,
 ) {
     let request_id = next_id(vm);
-    remote(vm).remote().deletes.borrow_mut(vm).insert(
-        (client_id, request_id),
-        PendingDelete {
-            request,
-            realm,
-            on_complete,
-        },
-    );
+    remote(vm)
+        .remote()
+        .deletes
+        .borrow_mut(vm)
+        .insert((client_id, request_id), PendingDelete { request, on_complete });
     // NB: The backend queues and deletes the database; the agent fires versionchange and blocked.
     send(
         client_id,
@@ -651,31 +646,24 @@ pub(crate) fn handle_event(vm: &Vm, client_id: u64, event: Event) {
                 .opens
                 .borrow()
                 .get(&(client_id, request))
-                .map(|pending| (pending.realm, pending.request))
+                .map(|pending| pending.request)
                 .or_else(|| {
                     remote
                         .deletes
                         .borrow()
                         .get(&(client_id, request))
-                        .map(|pending| (pending.realm, pending.request))
+                        .map(|pending| pending.request)
                 });
-            let Some((realm, request)) = target else {
+            let Some(request) = target else {
                 return;
             };
             queue_a_database_task(
                 vm,
                 create_function(
                     vm,
-                    (realm, request, NoCells((old_version, new_version))),
-                    |vm, &(realm, request, NoCells((old_version, new_version))), ()| {
-                        fire_a_version_change_event(
-                            vm,
-                            realm,
-                            "blocked",
-                            request.event_target(),
-                            old_version,
-                            new_version,
-                        );
+                    (request, NoCells((old_version, new_version))),
+                    |vm, &(request, NoCells((old_version, new_version))), ()| {
+                        fire_a_version_change_event(vm, "blocked", request.event_target(), old_version, new_version);
                     },
                 ),
             );
@@ -711,7 +699,6 @@ pub(crate) fn handle_event(vm: &Vm, client_id: u64, event: Event) {
                         if !entry.close_pending() {
                             fire_a_version_change_event(
                                 vm,
-                                entry.realm(),
                                 "versionchange",
                                 entry.event_target(),
                                 old_version,

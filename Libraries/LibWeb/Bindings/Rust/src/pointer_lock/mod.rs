@@ -160,9 +160,9 @@ pub(crate) fn page_id_of_document(document: DomNode) -> u64 {
     unsafe { web_pointer_lock_page_id(document.as_ptr()) }
 }
 
-fn fire_a_pointer_lock_event(realm: Gc<Realm>, document: DomNode, event_name: &str) {
+fn fire_a_pointer_lock_event(document: DomNode, event_name: &str) {
     // INTEROP: The spec fires an event that does not bubble, but most engines fire one that bubbles to the window.
-    let event = Event::create(realm, event_name, true, false, false);
+    let event = Event::create(event_name, true, false, false);
     // SAFETY: The node is a live document, which is an EventTarget.
     unsafe { CppEventTarget::from_raw(document.as_ptr()) }.dispatch_event(event);
 }
@@ -221,9 +221,9 @@ fn queue_a_task_to_fail(vm: &Vm, element: DomNode, promise: StoredPromise, error
         vm,
         realm.global_object(),
         TaskSource::UserInteraction,
-        (node_document(element, cx), realm, promise, error as u32),
-        |vm, (document, realm, promise, error)| {
-            fire_a_pointer_lock_event(realm, document, "pointerlockerror");
+        (node_document(element, cx), promise, error as u32),
+        |vm, (document, promise, error)| {
+            fire_a_pointer_lock_event(document, "pointerlockerror");
             with_temporary_execution_context_and_callbacks(promise.realm(), || {
                 promise.reject_with_exception(vm, LockRequestError::from_u32(error).exception());
             });
@@ -242,9 +242,9 @@ fn queue_a_task_to_succeed(vm: &Vm, element: DomNode, promise: StoredPromise) {
         vm,
         realm.global_object(),
         TaskSource::UserInteraction,
-        (node_document(element, cx), realm, promise),
-        |vm, (document, realm, promise)| {
-            fire_a_pointer_lock_event(realm, document, "pointerlockchange");
+        (node_document(element, cx), promise),
+        |vm, (document, promise)| {
+            fire_a_pointer_lock_event(document, "pointerlockchange");
             with_temporary_execution_context_and_callbacks(promise.realm(), || {
                 promise.resolve(vm, world::Value::UNDEFINED);
             });
@@ -510,8 +510,8 @@ fn exit_pointer_lock(vm: &Vm, page_id: u64, end: LockEnd) {
         vm,
         state.realm.global_object(),
         TaskSource::UserInteraction,
-        (document, state.realm),
-        |_, (document, realm)| fire_a_pointer_lock_event(realm, document, "pointerlockchange"),
+        document,
+        |_, document| fire_a_pointer_lock_event(document, "pointerlockchange"),
     );
 
     // 3. Exit the pointer lock state by setting pointer-lock target, pointer-lock options, and cursor position to null.

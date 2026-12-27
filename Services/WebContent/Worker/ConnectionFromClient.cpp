@@ -639,7 +639,7 @@ void ConnectionFromClient::run_transform_init(u64 transform_id, Web::HTML::Seria
         GC::create_function(GC::Heap::the(), GC::captures(global_scope, GC::Ref { *transformer }), [](auto& global_scope, auto& transformer) {
             auto& settings_object = Web::HTML::relevant_settings_object(*global_scope);
             Web::HTML::TemporaryExecutionContext context(settings_object, Web::HTML::TemporaryExecutionContext::CallbacksEnabled::Yes);
-            global_scope->dispatch_event(Web::WebRTC::create_rtc_transform_event(settings_object, transformer));
+            global_scope->dispatch_event(Web::WebRTC::create_rtc_transform_event(transformer));
         }));
 }
 

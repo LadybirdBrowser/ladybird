@@ -9,9 +9,7 @@
 #include <LibWeb/DOM/Node.h>
 #include <LibWeb/HTML/EventNames.h>
 #include <LibWeb/HTML/LocalNavigable.h>
-#include <LibWeb/HTML/Scripting/Environments.h>
 #include <LibWeb/HTML/WindowProxy.h>
-#include <LibWeb/HighResolutionTime/TimeOrigin.h>
 #include <LibWeb/UIEvents/EventNames.h>
 #include <LibWeb/UIEvents/InputTypes.h>
 #include <LibWeb/UIEvents/UIEvent.h>
@@ -27,11 +25,10 @@ struct UserInputEventData {
 // Called by Bindings/Rust/src/ui_events/ui_event.rs.
 extern "C" void web_ui_events_prepare_user_input_event(DOM::Node* target, DOM::RustFFI::UserInputEventType, DOM::RustFFI::InputType, UserInputEventData*);
 
-UIEventData ui_event_data(Utf16FlyString const& type, UIEventInit const& event_init, HighResolutionTime::DOMHighResTimeStamp time_stamp)
+UIEventData ui_event_data(Utf16FlyString const& type, UIEventInit const& event_init)
 {
     return {
         .type = type.raw_identity(),
-        .time_stamp = time_stamp,
         .view = event_init.view,
         .detail = event_init.detail,
         .bubbles = event_init.bubbles,
@@ -69,7 +66,6 @@ static Utf16FlyString const& user_input_event_type(DOM::RustFFI::UserInputEventT
 void web_ui_events_prepare_user_input_event(DOM::Node* target, DOM::RustFFI::UserInputEventType type, DOM::RustFFI::InputType input_type, UserInputEventData* data)
 {
     using Type = DOM::RustFFI::UserInputEventType;
-    auto& document = target->document();
     UIEventInit event_init;
     event_init.bubbles = true;
     // https://w3c.github.io/uievents/#event-type-compositionstart
@@ -83,9 +79,9 @@ void web_ui_events_prepare_user_input_event(DOM::Node* target, DOM::RustFFI::Use
     //          keyboard events they accompany.
     event_init.composed = true;
     if (type == Type::TextInput || type == Type::CompositionStart || type == Type::CompositionUpdate || type == Type::CompositionEnd)
-        event_init.view = document.navigable()->active_window_proxy();
+        event_init.view = target->document().navigable()->active_window_proxy();
     *data = {
-        .ui_event = ui_event_data(user_input_event_type(type), event_init, HighResolutionTime::current_high_resolution_time(HTML::relevant_settings_object(document))),
+        .ui_event = ui_event_data(user_input_event_type(type), event_init),
         .input_type_name = type == DOM::RustFFI::UserInputEventType::BeforeInput ? InputTypes::input_type_name(input_type) : 0,
     };
 }

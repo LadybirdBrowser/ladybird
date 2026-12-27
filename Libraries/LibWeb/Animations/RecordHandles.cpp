@@ -273,7 +273,7 @@ enum class StyleUpdateScope : u8 {
     Document,
 };
 void web_animation_update_style_of_element(DOM::Node*, bool has_pseudo_element, u8 pseudo_element, StyleUpdateScope);
-void web_animation_append_pending_playback_event(DOM::Document*, RustFFI::AnimationCell const*, RustFFI::PlaybackEventType, RustFFI::OptionalTimeValue current_time, RustFFI::OptionalTimeValue timeline_time, RustFFI::OptionalNumber scheduled_event_time, double time_stamp);
+void web_animation_append_pending_playback_event(DOM::Document*, RustFFI::AnimationCell const*, RustFFI::PlaybackEventType, RustFFI::OptionalTimeValue current_time, RustFFI::OptionalTimeValue timeline_time, RustFFI::OptionalNumber scheduled_event_time, double unsafe_creation_time);
 }
 
 // NB: Script observes a CSS animation or transition with the style of its owning element computed, and the play state
@@ -322,7 +322,7 @@ void web_animation_update_style_of_element(DOM::Node* node, bool has_pseudo_elem
     node->document().update_style_for_element(owning_element, DOM::Document::StyleUpdateMode::OnlyIfNeeded);
 }
 
-void web_animation_append_pending_playback_event(DOM::Document* document, RustFFI::AnimationCell const* animation, RustFFI::PlaybackEventType type, RustFFI::OptionalTimeValue current_time, RustFFI::OptionalTimeValue timeline_time, RustFFI::OptionalNumber scheduled_event_time, double time_stamp)
+void web_animation_append_pending_playback_event(DOM::Document* document, RustFFI::AnimationCell const* animation, RustFFI::PlaybackEventType type, RustFFI::OptionalTimeValue current_time, RustFFI::OptionalTimeValue timeline_time, RustFFI::OptionalNumber scheduled_event_time, double unsafe_creation_time)
 {
     document->append_pending_animation_event(AnimationRef { *animation }, {
                                                                               .kind = RustFFI::PendingAnimationEventKind::Playback,
@@ -334,7 +334,7 @@ void web_animation_append_pending_playback_event(DOM::Document* document, RustFF
                                                                               .current_time = current_time,
                                                                               .timeline_time = timeline_time,
                                                                               .scheduled_event_time = scheduled_event_time,
-                                                                              .time_stamp = time_stamp,
+                                                                              .unsafe_creation_time = unsafe_creation_time,
                                                                           });
 }
 

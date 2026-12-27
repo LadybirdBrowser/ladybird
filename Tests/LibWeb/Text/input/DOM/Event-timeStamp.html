@@ -4,7 +4,8 @@
 <input>
 <script>
     promiseTest(async () => {
-        const other = document.querySelector("iframe").contentWindow;
+        const iframe = document.querySelector("iframe");
+        const other = iframe.contentWindow;
         const button = other.document.createElement("button");
         let click;
         button.onclick = event => { click = event; };
@@ -13,6 +14,7 @@
         button.click();
         const constructed = new other.MouseEvent("click");
         const legacy = other.document.createEvent("MouseEvents");
+        const unread = new other.Event("unread");
         const after = other.performance.now();
 
         // First read the timestamps later, through a getter from another realm.
@@ -34,8 +36,20 @@
         println(`adopted click in destination realm: ${click instanceof Event}`);
         println(`adopted click within creation interval: ${beforeClick <= click.timeStamp && click.timeStamp <= afterClick}`);
 
+        // A navigation can reuse the initial about:blank document's Window with a new time origin.
         const saved = constructed.timeStamp;
-        document.querySelector("iframe").remove();
+        const loaded = new Promise(resolve => { iframe.onload = resolve; });
+        iframe.srcdoc = "<body>second document";
+        await loaded;
+        println(`unchanged after navigation: ${constructed.timeStamp === saved}`);
+        println(`first read after navigation within creation interval: ${before <= unread.timeStamp && unread.timeStamp <= after}`);
+
+        const beforeNew = other.performance.now();
+        const fresh = new other.Event("fresh");
+        const afterNew = other.performance.now();
+        println(`new document uses its own time origin: ${beforeNew <= fresh.timeStamp && fresh.timeStamp <= afterNew}`);
+
+        iframe.remove();
         println(`unchanged after removing iframe: ${constructed.timeStamp === saved}`);
 
         // The animation queues the event now and dispatches it in a later rendering update.

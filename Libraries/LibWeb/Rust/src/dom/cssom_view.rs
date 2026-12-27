@@ -1976,13 +1976,13 @@ fn run_the_scroll_steps(main_thread: &mut MainThread<'_>, document: NodeRef) {
         };
         // 1. If target is a Document, and type is "scroll" or "scrollend", fire an event named type that bubbles at target.
         if target.as_node().is_some_and(NodeRef::is_document) {
-            dispatch::fire_an_event_at(main_thread, document, target, event_type, EVENT_INIT_BUBBLES);
+            dispatch::fire_an_event_at(main_thread, target, event_type, EVENT_INIT_BUBBLES);
         }
         // FIXME: 2. Otherwise, if type is "scrollsnapchange", then:
         // FIXME: 3. Otherwise, if type is "scrollsnapchanging", then:
         // 4. Otherwise, fire an event named type at target.
         else {
-            dispatch::fire_an_event_at(main_thread, document, target, event_type, 0);
+            dispatch::fire_an_event_at(main_thread, target, event_type, 0);
         }
     }
 

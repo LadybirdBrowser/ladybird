@@ -48,7 +48,7 @@ impl RTCPeerConnectionIceErrorEvent {
         event_init_dict: RTCPeerConnectionIceErrorEventInit,
     ) -> WebIdlResult<Ref<RTCPeerConnectionIceErrorEvent>> {
         let event_init: &EventInit = &event_init_dict.parent;
-        let event = Event::new::<RTCPeerConnectionIceErrorEvent>(cx.realm(), &r#type, event_init);
+        let event = Event::new::<RTCPeerConnectionIceErrorEvent>(&r#type, event_init);
         let object = allocate(cx.vm(), |_| RTCPeerConnectionIceErrorEvent { event });
         Ok(object)
     }

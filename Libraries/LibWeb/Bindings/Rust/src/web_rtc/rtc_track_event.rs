@@ -7,7 +7,7 @@
 //! RTCTrackEvent, https://w3c.github.io/webrtc-pc/#rtctrackevent
 
 use ak::Utf16String;
-use libjs_rust::api::{Gc, MarkedVec, Realm, Trace, Vm};
+use libjs_rust::api::{MarkedVec, Trace, Vm};
 
 use crate::bindings::WebIdlResult;
 use crate::bindings::conversions::{FrozenArray, WorldArrays};
@@ -46,10 +46,8 @@ inherits_event!(RTCTrackEvent, Event, event);
 impl Wrappable for RTCTrackEvent {}
 
 impl RTCTrackEvent {
-    #[allow(clippy::too_many_arguments, reason = "the members of an RTCTrackEventInit")]
     pub(super) fn create(
         vm: &Vm,
-        realm: Gc<Realm>,
         event_name: &Utf16String,
         event_init: &EventInit,
         receiver: Ref<RTCRtpReceiver>,
@@ -57,7 +55,7 @@ impl RTCTrackEvent {
         streams: &[Ref<MediaStream>],
         transceiver: Ref<RTCRtpTransceiver>,
     ) -> Ref<RTCTrackEvent> {
-        let event = Event::new::<RTCTrackEvent>(realm, event_name, event_init);
+        let event = Event::new::<RTCTrackEvent>(event_name, event_init);
         allocate(vm, |_| RTCTrackEvent {
             event,
             receiver,
@@ -80,7 +78,6 @@ impl RTCTrackEvent {
         let streams = event_init_dict.streams;
         Ok(Self::create(
             cx.vm(),
-            cx.realm(),
             &r#type,
             &event_init_dict.parent,
             receiver,

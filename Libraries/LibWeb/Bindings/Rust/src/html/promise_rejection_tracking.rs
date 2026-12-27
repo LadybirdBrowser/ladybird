@@ -46,14 +46,12 @@ fn global_event_target(realm: Gc<Realm>) -> CppEventTarget {
 ///     of the window's principal realm, but script of another world must not see what a promise was rejected with.
 fn create_promise_rejection_event(
     vm: &Vm,
-    realm: Gc<Realm>,
     event_name: &str,
     cancelable: bool,
     promise: Gc<Promise>,
 ) -> Ref<PromiseRejectionEvent> {
     let event = PromiseRejectionEvent::create(
         vm,
-        realm,
         &Utf16String::from_utf8(event_name),
         PromiseRejectionEventInit {
             parent: EventInit {
@@ -164,7 +162,7 @@ pub(crate) fn host_promise_rejection_tracker(vm: &Vm, promise: Gc<Promise>, oper
                 TaskSource::DOMManipulation,
                 (realm, promise),
                 |vm, (realm, promise)| {
-                    let event = create_promise_rejection_event(vm, realm, "rejectionhandled", false, promise);
+                    let event = create_promise_rejection_event(vm, "rejectionhandled", false, promise);
                     global_event_target(realm).dispatch_event(event);
                 },
             );
@@ -233,7 +231,7 @@ fn fire_unhandled_rejection_events(vm: &Vm, (realm, list): (Gc<Realm>, Vec<Pendi
         //    PromiseRejectionEvent, with the cancelable attribute initialized to true, the promise attribute
         //    initialized to p, and the reason attribute initialized to the value of p's [[PromiseResult]] internal
         //    slot.
-        let event = create_promise_rejection_event(vm, realm, "unhandledrejection", true, promise);
+        let event = create_promise_rejection_event(vm, "unhandledrejection", true, promise);
         let not_handled = global_event_target(realm).dispatch_event(event);
 
         // 3. If notHandled is false, then the promise rejection is handled. Otherwise, the promise rejection is not

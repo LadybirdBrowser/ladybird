@@ -11,12 +11,10 @@
 #include <LibGC/Ptr.h>
 #include <LibWeb/DOM/Event.h>
 #include <LibWeb/Forward.h>
-#include <LibWebCommon/HighResolutionTime/DOMHighResTimeStamp.h>
 
 namespace Web::HTML {
 
-// The Event of a new trusted ErrorEvent whose time stamp is the given one, with the message, for the
-// implementation to fire.
-GC::Ref<DOM::Event> create_error_event(HighResolutionTime::DOMHighResTimeStamp, Utf16FlyString const& type, Utf16String const& message);
+// A trusted ErrorEvent with the given message.
+GC::Ref<DOM::Event> create_error_event(Utf16FlyString const& type, Utf16String const& message);
 
 }

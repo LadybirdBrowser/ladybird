@@ -10,11 +10,10 @@
 #include <LibGC/Ptr.h>
 #include <LibWeb/DOM/Event.h>
 #include <LibWeb/Forward.h>
-#include <LibWebCommon/HighResolutionTime/DOMHighResTimeStamp.h>
 
 namespace Web::HTML {
 
-// The Event of a new trusted FormDataEvent whose time stamp is the given one, for the implementation to fire.
-GC::Ref<DOM::Event> create_form_data_event(HighResolutionTime::DOMHighResTimeStamp, Utf16FlyString const& type, DOM::EventInit const&, XHR::FormData&);
+// A trusted FormDataEvent.
+GC::Ref<DOM::Event> create_form_data_event(Utf16FlyString const& type, DOM::EventInit const&, XHR::FormData&);
 
 }

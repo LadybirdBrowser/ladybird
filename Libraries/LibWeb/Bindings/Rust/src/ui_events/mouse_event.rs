@@ -14,7 +14,7 @@ use core::mem::offset_of;
 
 use ak::Utf16String;
 use libcompositing_rust::css_pixels::{CssPixelPoint, CssPixels};
-use libjs_rust::api::{Gc, Realm, Trace, Vm};
+use libjs_rust::api::{Trace, Vm};
 use libweb_rust::dom::bindings::{self as dom_bindings, EventCell};
 use libweb_rust::dom::cssom_view::with_mouse_event_geometry;
 use libweb_rust::dom::direct_getters::{Field, FieldKind, flag16};
@@ -137,14 +137,9 @@ impl MouseEventInit {
     }
 
     /// The caller sets the related target once the object is allocated.
-    pub(crate) fn create_event<T: EventInterface>(
-        &self,
-        realm: Gc<Realm>,
-        r#type: &Utf16String,
-        kind: EventKind,
-    ) -> MouseEvent {
+    pub(crate) fn create_event<T: EventInterface>(&self, r#type: &Utf16String, kind: EventKind) -> MouseEvent {
         MouseEvent::new(
-            UIEvent::new_of_kind::<T>(kind, realm, r#type, &self.parent.parent),
+            UIEvent::new_of_kind::<T>(kind, r#type, &self.parent.parent),
             self.data(),
         )
     }
@@ -198,9 +193,9 @@ impl MouseEvent {
         self.ui_event.set_which((i32::from(data.button) + 1) as u32);
     }
 
-    pub(crate) fn create_for_create_event(vm: &Vm, time_stamp: f64) -> Ref<Self> {
+    pub(crate) fn create_for_create_event(vm: &Vm) -> Ref<Self> {
         allocate(vm, |_| {
-            let ui_event = UIEvent::new_for_create_event::<Self>(EventKind::MouseEvent, time_stamp);
+            let ui_event = UIEvent::new_for_create_event::<Self>(EventKind::MouseEvent);
             Self::new(ui_event, MouseEventData::default())
         })
     }
@@ -210,7 +205,7 @@ impl MouseEvent {
         r#type: Utf16String,
         event_init_dict: MouseEventInit,
     ) -> WebIdlResult<Ref<Self>> {
-        let mouse_event = event_init_dict.create_event::<Self>(cx.realm(), &r#type, EventKind::MouseEvent);
+        let mouse_event = event_init_dict.create_event::<Self>(&r#type, EventKind::MouseEvent);
         let mut data = mouse_event.data.get();
         // NB: Unlike a click that the page's own script dispatches, one that script of another world dispatches may open
         //     a link in a background tab.
@@ -515,15 +510,10 @@ pub(crate) extern "C" fn web_ui_events_mouse_event_attributes(event: &EventCell,
 }
 
 #[unsafe(no_mangle)]
-pub(crate) extern "C" fn web_ui_events_create_mouse_event_from_mouse_event(
-    original: &EventCell,
-    time_stamp: f64,
-) -> *mut c_void {
+pub(crate) extern "C" fn web_ui_events_create_mouse_event_from_mouse_event(original: &EventCell) -> *mut c_void {
     let original = AnyEvent::of_cell(original);
     let mouse_event = MouseEvent::of_event(original).expect("the event is a mouse event");
-    let ui_event = mouse_event
-        .ui_event
-        .clone_as::<MouseEvent>(EventKind::MouseEvent, time_stamp);
+    let ui_event = mouse_event.ui_event.clone_as::<MouseEvent>(EventKind::MouseEvent);
     let object = allocate(Vm::of_this_thread(), |_| {
         MouseEvent::new(ui_event, mouse_event.data.get())
     });

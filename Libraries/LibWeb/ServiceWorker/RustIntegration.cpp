@@ -67,7 +67,7 @@ void web_rust_service_worker_ready(GC::Cell& callback, FfiServiceWorkerRegistrat
 void web_rust_service_worker_message_to_client(HTML::EnvironmentSettingsObject&, FfiServiceWorkerDescriptor const* source, ReadonlyBytes origin, HTML::SerializedTransferRecord* record);
 void web_rust_service_worker_enable_client_message_queue(HTML::EnvironmentSettingsObject&);
 void web_rust_service_worker_notify_controller_change(HTML::EnvironmentSettingsObject&);
-void web_rust_service_worker_dispatch_lifecycle_event(HTML::EnvironmentSettingsObject&, DOM::EventTarget* global, u8 kind, void* ctx, void (*on_finished)(void*, bool failed));
+void web_rust_service_worker_dispatch_lifecycle_event(DOM::EventTarget* global, u8 kind, void* ctx, void (*on_finished)(void*, bool failed));
 void web_rust_service_worker_time_out_lifecycle_event();
 u64 web_rust_service_worker_dispatch_message_event(HTML::EnvironmentSettingsObject&, DOM::EventTarget* global, FfiServiceWorkerClientSnapshot const*, FfiServiceWorkerDescriptor const*, URL::FFI::FfiOrigin const* origin, HTML::SerializedTransferRecord* record, void* ctx, void (*on_pending_events_changed)(void*, bool));
 u64 web_rust_service_worker_dispatch_fetch_event(HTML::EnvironmentSettingsObject&, DOM::EventTarget* global, Fetch::Request* request, ReadonlyBytes client_id, ReadonlyBytes resulting_client_id, ReadonlyBytes replaces_client_id, WebIDL::Promise* preload_response, void* ctx, void (*on_settled)(void*, u8 outcome, void* response, void* response_body_reader), void (*on_ended)(void*), void* pending_events_ctx, void (*on_pending_events_changed)(void*, bool));
@@ -398,7 +398,7 @@ void enable_client_message_queue(HTML::EnvironmentSettingsObject& settings)
 
 void dispatch_lifecycle_event(ServiceWorkerGlobalScope& global, ServiceWorkerLifecycleEvent event, void* ctx, void (*on_finished)(void*, bool failed))
 {
-    web_rust_service_worker_dispatch_lifecycle_event(HTML::relevant_settings_object(global), &global, to_underlying(event), ctx, on_finished);
+    web_rust_service_worker_dispatch_lifecycle_event(&global, to_underlying(event), ctx, on_finished);
 }
 
 void time_out_lifecycle_event()

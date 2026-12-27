@@ -491,7 +491,7 @@ impl WebSocket {
 
     fn dispatch_simple_event(&self, event_name: &str) {
         self.event_target
-            .dispatch_event(Event::create(self.realm, event_name, false, false, false));
+            .dispatch_event(Event::create(event_name, false, false, false));
     }
 
     // https://websockets.spec.whatwg.org/#feedback-from-the-protocol
@@ -563,8 +563,7 @@ impl WebSocket {
                 let mut event_init = MessageEventInit::new(vm);
                 event_init.data = data_for_event.into();
                 let origin = this.url.get().expect("The constructor sets the URL").origin();
-                let event =
-                    MessageEvent::create(vm, realm, &Utf16String::from_utf8("message"), event_init, Some(origin));
+                let event = MessageEvent::create(vm, &Utf16String::from_utf8("message"), event_init, Some(origin));
                 this.event_target.dispatch_event(event);
             },
         );
@@ -643,7 +642,6 @@ impl WebSocket {
                 //    WebSocket
                 let event = CloseEvent::create(
                     vm,
-                    this.realm,
                     &Utf16String::from_ascii(b"close"),
                     CloseEventInit {
                         parent: EventInit {

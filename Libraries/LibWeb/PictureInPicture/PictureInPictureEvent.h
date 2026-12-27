@@ -10,10 +10,9 @@
 #include <LibGC/Ptr.h>
 #include <LibWeb/DOM/Event.h>
 #include <LibWeb/Forward.h>
-#include <LibWebCommon/HighResolutionTime/DOMHighResTimeStamp.h>
 
 namespace Web::PictureInPicture {
 
-GC::Ref<DOM::Event> create_picture_in_picture_event(HighResolutionTime::DOMHighResTimeStamp, Utf16FlyString const& event_name, DOM::EventInit const&, PictureInPictureWindow& window);
+GC::Ref<DOM::Event> create_picture_in_picture_event(Utf16FlyString const& event_name, DOM::EventInit const&, PictureInPictureWindow& window);
 
 }

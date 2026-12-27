@@ -159,7 +159,7 @@ impl PermissionStatus {
 
         // 4. Queue a task on the permissions task source to fire an event named change at status.
         queue_a_global_task(vm, global, TaskSource::Permissions, this, |_, this| {
-            let event = Event::create(this.realm, "change", false, false, false);
+            let event = Event::create("change", false, false, false);
             this.event_target.dispatch_event(event);
         });
     }

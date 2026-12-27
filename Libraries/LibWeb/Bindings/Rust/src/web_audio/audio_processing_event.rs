@@ -57,7 +57,7 @@ impl AudioProcessingEvent {
         r#type: Utf16String,
         event_init_dict: AudioProcessingEventInit,
     ) -> WebIdlResult<Ref<Self>> {
-        let event = Event::new::<AudioProcessingEvent>(cx.realm(), &r#type, &event_init_dict.parent);
+        let event = Event::new::<AudioProcessingEvent>(&r#type, &event_init_dict.parent);
         Ok(Self::create(
             cx.vm(),
             event,

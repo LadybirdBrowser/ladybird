@@ -12,7 +12,6 @@ use libjs_rust::api::{Trace, Vm};
 
 use crate::bindings::WebIdlResult;
 use crate::bindings::conversions::UsvString;
-use crate::bindings::event_target::current_high_resolution_time;
 use crate::bindings::interface::{Ref, Wrappable, allocate};
 use crate::bindings::world::BrandedCallContext;
 use crate::dom::event::inherits_event;
@@ -74,11 +73,10 @@ impl Wrappable for SecurityPolicyViolationEvent {}
 impl SecurityPolicyViolationEvent {
     pub(crate) fn create(
         vm: &Vm,
-        time_stamp: f64,
         event_name: &Utf16String,
         event_init: SecurityPolicyViolationEventInit,
     ) -> Ref<SecurityPolicyViolationEvent> {
-        let event = Event::new_at::<SecurityPolicyViolationEvent>(time_stamp, event_name, &event_init.parent);
+        let event = Event::new::<SecurityPolicyViolationEvent>(event_name, &event_init.parent);
         allocate(vm, |_| SecurityPolicyViolationEvent {
             event,
             attributes: SecurityPolicyViolationEventAttributes {
@@ -103,12 +101,7 @@ impl SecurityPolicyViolationEvent {
         r#type: Utf16String,
         event_init_dict: SecurityPolicyViolationEventInit,
     ) -> WebIdlResult<Ref<SecurityPolicyViolationEvent>> {
-        Ok(Self::create(
-            cx.vm(),
-            current_high_resolution_time(cx.realm()),
-            &r#type,
-            event_init_dict,
-        ))
+        Ok(Self::create(cx.vm(), &r#type, event_init_dict))
     }
 
     pub(crate) fn document_uri(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<UsvString> {

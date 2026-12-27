@@ -15,10 +15,10 @@ namespace Web::HTML {
 
 extern "C" {
 // Defined in Bindings/Rust/src/html/exports.rs.
-DOM::Event* web_rust_html_create_message_event(HighResolutionTime::DOMHighResTimeStamp time_stamp, FlatPtr type, FlatPtr data, MessagePort* const* ports, size_t count, MessagePort* source, URL::FFI::FfiOrigin const* origin);
+DOM::Event* web_rust_html_create_message_event(FlatPtr type, FlatPtr data, MessagePort* const* ports, size_t count, MessagePort* source, URL::FFI::FfiOrigin const* origin);
 }
 
-GC::Ref<DOM::Event> create_message_event(HighResolutionTime::DOMHighResTimeStamp time_stamp, Utf16FlyString const& type, MessageEventInit const& event_init, Optional<URL::Origin> const& origin)
+GC::Ref<DOM::Event> create_message_event(Utf16FlyString const& type, MessageEventInit const& event_init, Optional<URL::Origin> const& origin)
 {
     GC::RootVector<MessagePort*> ports;
     ports.ensure_capacity(event_init.ports.size());
@@ -26,7 +26,7 @@ GC::Ref<DOM::Event> create_message_event(HighResolutionTime::DOMHighResTimeStamp
         ports.unchecked_append(port.ptr());
 
     auto create = [&](URL::FFI::FfiOrigin const* ffi_origin) {
-        return web_rust_html_create_message_event(time_stamp, type.raw_identity(), Utf16String { event_init.data }.into_raw(), ports.data(), ports.size(), event_init.source.ptr(), ffi_origin);
+        return web_rust_html_create_message_event(type.raw_identity(), Utf16String { event_init.data }.into_raw(), ports.data(), ports.size(), event_init.source.ptr(), ffi_origin);
     };
     if (!origin.has_value())
         return *create(nullptr);

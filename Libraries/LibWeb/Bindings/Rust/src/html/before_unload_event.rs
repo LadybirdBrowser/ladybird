@@ -35,8 +35,8 @@ inherits_event!(BeforeUnloadEvent, Event, event);
 impl Wrappable for BeforeUnloadEvent {}
 
 impl BeforeUnloadEvent {
-    fn create(vm: &Vm, time_stamp: f64, event_name: &Utf16String, event_init: &EventInit) -> Ref<BeforeUnloadEvent> {
-        let event = Event::new_at::<BeforeUnloadEvent>(time_stamp, event_name, event_init);
+    fn create(vm: &Vm, event_name: &Utf16String, event_init: &EventInit) -> Ref<BeforeUnloadEvent> {
+        let event = Event::new::<BeforeUnloadEvent>(event_name, event_init);
         allocate(vm, |_| BeforeUnloadEvent {
             event,
             return_value: RefCell::new(Utf16String::from_utf8("")),
@@ -67,7 +67,6 @@ impl BeforeUnloadEvent {
 
 #[unsafe(no_mangle)]
 pub extern "C" fn web_rust_before_unload_event_create(
-    time_stamp: f64,
     r#type: LentUtf16FlyString<'_>,
     bubbles: bool,
     cancelable: bool,
@@ -80,13 +79,13 @@ pub extern "C" fn web_rust_before_unload_event_create(
         composed,
     };
     let r#type: Utf16String = r#type.to_utf16_fly_string().into();
-    let event = BeforeUnloadEvent::create(vm, time_stamp, &r#type, &event_init);
+    let event = BeforeUnloadEvent::create(vm, &r#type, &event_init);
     cell_into_abi(event)
 }
 
-pub(crate) fn create_before_unload_event_for_create_event(vm: &Vm, time_stamp: f64) -> Ref<BeforeUnloadEvent> {
+pub(crate) fn create_before_unload_event_for_create_event(vm: &Vm) -> Ref<BeforeUnloadEvent> {
     let event_init = EventInit::default();
-    BeforeUnloadEvent::create(vm, time_stamp, &Utf16String::from_utf8(""), &event_init)
+    BeforeUnloadEvent::create(vm, &Utf16String::from_utf8(""), &event_init)
 }
 
 /// Returns false if the event is not a BeforeUnloadEvent. The caller adopts `return_value`.

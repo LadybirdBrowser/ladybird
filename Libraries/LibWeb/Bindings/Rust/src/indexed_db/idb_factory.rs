@@ -79,7 +79,7 @@ impl IDBFactory {
         };
 
         // 4. Let request be a new open request.
-        let request = IDBOpenDBRequest::create(vm, realm);
+        let request = IDBOpenDBRequest::create(vm);
 
         // 5. Run these steps in parallel:
         // NB: We could defer these steps, but it wouldn't be observable anyway, since open_a_database_connection() will
@@ -115,13 +115,9 @@ impl IDBFactory {
                                 request.set_done(true);
 
                                 // 4. Fire an event named error at request with its bubbles and cancelable attributes initialized to true.
-                                request.event_target().dispatch_event(Event::create(
-                                    request.realm(),
-                                    "error",
-                                    true,
-                                    true,
-                                    false,
-                                ));
+                                request
+                                    .event_target()
+                                    .dispatch_event(Event::create("error", true, true, false));
                             }
                             // 2. Otherwise:
                             Ok(connection) => {
@@ -132,13 +128,9 @@ impl IDBFactory {
                                 request.set_done(true);
 
                                 // 3. Fire an event named success at request.
-                                request.event_target().dispatch_event(Event::create(
-                                    request.realm(),
-                                    "success",
-                                    false,
-                                    false,
-                                    false,
-                                ));
+                                request
+                                    .event_target()
+                                    .dispatch_event(Event::create("success", false, false, false));
                             }
                         }
                     }),
@@ -207,7 +199,7 @@ impl IDBFactory {
         };
 
         // 3. Let request be a new open request.
-        let request = IDBOpenDBRequest::create(vm, realm);
+        let request = IDBOpenDBRequest::create(vm);
 
         // 4. Run these steps in parallel:
         // NB: We could defer these steps, but it wouldn't be observable anyway, since delete_a_database() will
@@ -220,7 +212,7 @@ impl IDBFactory {
             storage_key,
             name,
             AnyIDBRequest::IDBOpenDBRequest(request),
-            create_function_with(vm, (realm, request), |vm, &(realm, request), result: DeleteResult| {
+            create_function_with(vm, request, |vm, &request, result: DeleteResult| {
                 // 2. Set request’s processed flag to true.
                 let request = AnyIDBRequest::IDBOpenDBRequest(request);
                 request.set_processed(true);
@@ -228,27 +220,23 @@ impl IDBFactory {
                 // 3. Queue a database task to run these steps:
                 queue_a_database_task(
                     vm,
-                    create_function(vm, (realm, request, result), |vm, &(realm, request, ref result), ()| {
+                    create_function(vm, (request, result), |vm, &(request, ref result), ()| {
                         match result {
                             // 1. If result is an error, set request’s error to result, set request’s done flag to true, and fire an event
                             //    named error at request with its bubbles and cancelable attributes initialized to true.
                             Err(error) => {
                                 request.set_error(vm, Some(error.clone()));
                                 request.set_done(true);
-                                request.event_target().dispatch_event(Event::create(
-                                    request.realm(),
-                                    "error",
-                                    true,
-                                    true,
-                                    false,
-                                ));
+                                request
+                                    .event_target()
+                                    .dispatch_event(Event::create("error", true, true, false));
                             }
                             // 2. Otherwise, set request’s result to undefined, set request’s done flag to true, and fire a version change
                             //    event named success at request with result and null.
                             Ok(value) => {
                                 request.set_result(Value::UNDEFINED);
                                 request.set_done(true);
-                                fire_a_version_change_event(vm, realm, "success", request.event_target(), *value, None);
+                                fire_a_version_change_event(vm, "success", request.event_target(), *value, None);
                             }
                         }
                     }),

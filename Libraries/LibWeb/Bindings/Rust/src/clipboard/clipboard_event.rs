@@ -11,7 +11,6 @@ use ak::Utf16String;
 use libjs_rust::api::{Trace, Vm};
 
 use crate::bindings::WebIdlResult;
-use crate::bindings::event_target::current_high_resolution_time;
 use crate::bindings::interface::{Ref, Wrappable, allocate};
 use crate::bindings::world::BrandedCallContext;
 use crate::dom::event::inherits_event;
@@ -39,12 +38,11 @@ impl Wrappable for ClipboardEvent {}
 impl ClipboardEvent {
     pub(crate) fn create(
         vm: &Vm,
-        time_stamp: f64,
         event_name: &Utf16String,
         event_init: &EventInit,
         clipboard_data: Option<Ref<DataTransfer>>,
     ) -> Ref<ClipboardEvent> {
-        let event = Event::new_at::<ClipboardEvent>(time_stamp, event_name, event_init);
+        let event = Event::new::<ClipboardEvent>(event_name, event_init);
         allocate(vm, |_| ClipboardEvent { event, clipboard_data })
     }
 
@@ -55,7 +53,6 @@ impl ClipboardEvent {
     ) -> WebIdlResult<Ref<ClipboardEvent>> {
         Ok(Self::create(
             cx.vm(),
-            current_high_resolution_time(cx.realm()),
             &r#type,
             &event_init_dict.parent,
             event_init_dict.clipboard_data,

@@ -676,7 +676,7 @@ impl KeyboardEvent {
         r#type: Utf16String,
         event_init_dict: KeyboardEventInit,
     ) -> WebIdlResult<Ref<Self>> {
-        let ui_event = UIEvent::new::<Self>(cx.realm(), &r#type, &event_init_dict.parent.parent);
+        let ui_event = UIEvent::new::<Self>(&r#type, &event_init_dict.parent.parent);
         let code = Utf16FlyString::from_utf16_string(&event_init_dict.code);
         Ok(Self::create(cx.vm(), ui_event, event_init_dict, code))
     }
@@ -970,7 +970,7 @@ fn create_keyboard_event_from_platform_event(
     KeyboardEvent::create(vm, ui_event, init, Utf16FlyString::from_utf8(code))
 }
 
-pub(crate) fn create_keyboard_event_for_create_event(vm: &Vm, time_stamp: f64) -> Ref<KeyboardEvent> {
+pub(crate) fn create_keyboard_event_for_create_event(vm: &Vm) -> Ref<KeyboardEvent> {
     let init = KeyboardEventInit {
         parent: plain_event_modifier_init(false, false, false),
         key: Utf16String::from_utf8(""),
@@ -981,7 +981,7 @@ pub(crate) fn create_keyboard_event_for_create_event(vm: &Vm, time_stamp: f64) -
         char_code: 0,
         key_code: 0,
     };
-    let ui_event = UIEvent::new_for_create_event::<KeyboardEvent>(EventKind::Other, time_stamp);
+    let ui_event = UIEvent::new_for_create_event::<KeyboardEvent>(EventKind::Other);
     KeyboardEvent::create(vm, ui_event, init, ak::fly_string!(""))
 }
 

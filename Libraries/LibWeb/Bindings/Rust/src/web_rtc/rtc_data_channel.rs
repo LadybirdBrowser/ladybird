@@ -314,7 +314,7 @@ impl RTCDataChannel {
 
     fn fire_simple_event(&self, event_name: &str) {
         self.event_target
-            .dispatch_event(Event::create(self.realm, event_name, false, false, false));
+            .dispatch_event(Event::create(event_name, false, false, false));
     }
 
     /// Applies what the underlying data transport of the channel reported, and fires the event that tells script.
@@ -359,7 +359,7 @@ impl RTCDataChannel {
     fn fire_message_event(&self, vm: &Vm, data: Value) {
         let mut event_init = MessageEventInit::new(vm);
         event_init.data = data.into();
-        let event = MessageEvent::create(vm, self.realm, &Utf16String::from_ascii(b"message"), event_init, None);
+        let event = MessageEvent::create(vm, &Utf16String::from_ascii(b"message"), event_init, None);
         self.event_target.dispatch_event(event);
     }
 }

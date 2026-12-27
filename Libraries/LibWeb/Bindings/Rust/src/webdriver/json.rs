@@ -24,7 +24,6 @@ use crate::bindings::conversions::{window_proxy_cell, window_proxy_from_object};
 use crate::bindings::cpp_cell::{LentCppCell, cpp_class};
 use crate::bindings::dom_node::{DomNode, wrap_node_in_realm};
 use crate::bindings::environment_settings_object::CppEnvironmentSettingsObject;
-use crate::bindings::event_target::current_high_resolution_time;
 use crate::bindings::interface::{implementation_if_wrapper, with_temporary_execution_context};
 use crate::bindings::lent_string::LentUtf16FlyString;
 use crate::dom::collection::{is_html_collection, is_node_list};
@@ -860,12 +859,7 @@ pub extern "C" fn web_webdriver_json_deserialize_into_custom_event(
                 return core::ptr::null_mut();
             }
         };
-        create_trusted_custom_event(
-            vm,
-            current_high_resolution_time(realm),
-            &r#type.to_utf16_fly_string().into(),
-            detail,
-        )
+        create_trusted_custom_event(vm, &r#type.to_utf16_fly_string().into(), detail)
     })
 }
 

@@ -7,7 +7,7 @@
 //! RTCDataChannelEvent, https://w3c.github.io/webrtc-pc/#rtcdatachannelevent
 
 use ak::Utf16String;
-use libjs_rust::api::{Gc, Realm, Trace, Vm};
+use libjs_rust::api::{Trace, Vm};
 
 use crate::bindings::WebIdlResult;
 use crate::bindings::interface::{Ref, Wrappable, allocate};
@@ -37,11 +37,10 @@ impl Wrappable for RTCDataChannelEvent {}
 impl RTCDataChannelEvent {
     pub(super) fn create(
         vm: &Vm,
-        realm: Gc<Realm>,
         event_name: &Utf16String,
         event_init: RTCDataChannelEventInit,
     ) -> Ref<RTCDataChannelEvent> {
-        let event = Event::new::<RTCDataChannelEvent>(realm, event_name, &event_init.parent);
+        let event = Event::new::<RTCDataChannelEvent>(event_name, &event_init.parent);
         allocate(vm, |_| RTCDataChannelEvent {
             event,
             channel: event_init.channel,
@@ -54,7 +53,7 @@ impl RTCDataChannelEvent {
         r#type: Utf16String,
         event_init_dict: RTCDataChannelEventInit,
     ) -> WebIdlResult<Ref<RTCDataChannelEvent>> {
-        Ok(Self::create(cx.vm(), cx.realm(), &r#type, event_init_dict))
+        Ok(Self::create(cx.vm(), &r#type, event_init_dict))
     }
 
     // https://w3c.github.io/webrtc-pc/#dom-datachannelevent-channel

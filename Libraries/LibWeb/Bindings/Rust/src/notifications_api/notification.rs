@@ -741,7 +741,7 @@ impl Notification {
                 if let Some(window) = &this.window {
                     window.give_transient_activation();
                 }
-                let event = Event::create(this.realm, "click", false, true, false);
+                let event = Event::create("click", false, true, false);
                 let into_focus = this.event_target.dispatch_event(event);
 
                 // 2. If intoFocus is true, then the user agent should bring the notification's related browsing context's
@@ -803,7 +803,7 @@ impl Notification {
             TaskSource::Unspecified,
             (this, event_name),
             |_, (this, event_name)| {
-                let event = Event::create(this.realm, event_name, false, false, false);
+                let event = Event::create(event_name, false, false, false);
                 this.event_target.dispatch_event(event);
             },
         );

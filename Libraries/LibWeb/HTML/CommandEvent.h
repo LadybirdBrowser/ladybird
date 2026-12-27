@@ -11,11 +11,10 @@
 #include <LibGC/Ptr.h>
 #include <LibWeb/DOM/Event.h>
 #include <LibWeb/Forward.h>
-#include <LibWebCommon/HighResolutionTime/DOMHighResTimeStamp.h>
 
 namespace Web::HTML {
 
-// The Event of a new trusted CommandEvent whose time stamp is the given one, for the implementation to fire.
-GC::Ref<DOM::Event> create_command_event(HighResolutionTime::DOMHighResTimeStamp, Utf16FlyString const& type, DOM::EventInit const&, DOM::Element& source, Utf16String const& command);
+// A trusted CommandEvent.
+GC::Ref<DOM::Event> create_command_event(Utf16FlyString const& type, DOM::EventInit const&, DOM::Element& source, Utf16String const& command);
 
 }

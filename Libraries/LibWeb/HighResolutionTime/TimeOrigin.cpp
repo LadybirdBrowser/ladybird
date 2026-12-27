@@ -11,6 +11,7 @@
 namespace Web::HighResolutionTime {
 
 extern "C" {
+double web_high_resolution_time_relative_high_resolution_time(double, HTML::EnvironmentSettingsObject const&);
 double web_high_resolution_time_current_high_resolution_time(HTML::EnvironmentSettingsObject&);
 double web_high_resolution_time_get_time_origin_timestamp(HTML::EnvironmentSettingsObject&);
 double web_high_resolution_time_estimated_monotonic_time_of_the_unix_epoch();
@@ -35,22 +36,10 @@ DOMHighResTimeStamp current_high_resolution_time(HTML::EnvironmentSettingsObject
     return HighResolutionTime::relative_high_resolution_time(HighResolutionTime::unsafe_shared_current_time(), global_settings_object);
 }
 
-// https://w3c.github.io/hr-time/#dfn-relative-high-resolution-coarse-time
-static DOMHighResTimeStamp relative_high_resolution_coarsen_time(DOMHighResTimeStamp coarsen_time, HTML::EnvironmentSettingsObject const& global_settings_object)
-{
-    // The relative high resolution coarse time given a moment from the monotonic clock coarseTime and a global object global, is the duration from global's relevant settings object's time origin to coarseTime.
-    auto time_origin = global_settings_object.time_origin();
-    return coarsen_time - time_origin;
-}
-
 // https://w3c.github.io/hr-time/#dfn-relative-high-resolution-time
 DOMHighResTimeStamp relative_high_resolution_time(DOMHighResTimeStamp time, HTML::EnvironmentSettingsObject const& global_settings_object)
 {
-    // 1. Let coarse time be the result of calling coarsen time with time and global’s relevant settings object’s cross-origin isolated capability.
-    auto coarse_time = coarsen_time(time, global_settings_object.cross_origin_isolated_capability());
-
-    // 2. Return the relative high resolution coarse time for coarse time and global.
-    return relative_high_resolution_coarsen_time(coarse_time, global_settings_object);
+    return web_high_resolution_time_relative_high_resolution_time(time, global_settings_object);
 }
 
 extern "C" {

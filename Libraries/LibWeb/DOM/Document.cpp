@@ -209,7 +209,7 @@ struct PendingAnimationEventHost {
 extern "C" {
 
 // Defined in Bindings/Rust/src/animations/animation.rs.
-void web_animation_dispatch_pending_animation_events(Document*, Animations::RustFFI::DocumentAnimations*, PendingAnimationEventHost const*);
+void web_animation_dispatch_pending_animation_events(Animations::RustFFI::DocumentAnimations*, PendingAnimationEventHost const*);
 
 // Defined in Rust/src/dom/document_loading.rs.
 void rust_dom_document_populate_with_html_head_and_body(Document&);
@@ -2865,13 +2865,13 @@ void Document::run_the_printing_steps()
     //     that are in this process.
     auto fire_print_event = [&](Utf16FlyString const& event_name) {
         auto& window = HTML::relevant_window(*this);
-        window.dispatch_event(Event::create(event_name, HighResolutionTime::current_high_resolution_time(HTML::relevant_settings_object(window))));
+        window.dispatch_event(Event::create(event_name));
         for (auto const& child_navigable : document_tree_child_navigables()) {
             auto* local_child_navigable = as_if<HTML::LocalNavigable>(*child_navigable);
             if (!local_child_navigable)
                 continue;
             if (auto child_window = local_child_navigable->active_window())
-                child_window->dispatch_event(Event::create(event_name, HighResolutionTime::current_high_resolution_time(HTML::relevant_settings_object(*child_window))));
+                child_window->dispatch_event(Event::create(event_name));
         }
     };
 
@@ -4152,7 +4152,6 @@ void Document::update_animations_and_send_events(double timestamp)
         Animations::RustFFI::FfiQueueAnimationEventsHost host {
             .context = &animations,
             .keep_alive = Animations::web_animation_keep_alive_in,
-            .time_stamp = [](void*, void* element) { return HighResolutionTime::current_high_resolution_time(HTML::relevant_settings_object(*static_cast<DOM::Element*>(element))); },
             .perform = Animations::web_animation_perform_host_effect,
         };
         auto provisional = CSS::StyleEngineFFI::style_engine_is_in_style_stabilization_epoch(this);
@@ -4180,7 +4179,7 @@ void Document::update_animations_and_send_events(double timestamp)
         .keep_alive = [](void* context, Animations::RustFFI::AnimationCell const* animation) { Animations::web_animation_keep_alive_in(context, animation); },
         .dispatch_at_element = [](void*, void* element, void* event) { static_cast<Element*>(element)->dispatch_event(*static_cast<Event*>(event)); },
     };
-    web_animation_dispatch_pending_animation_events(this, m_animations, &host);
+    web_animation_dispatch_pending_animation_events(m_animations, &host);
 
     // AD-HOC: Nothing else re-requests a rendering update while time-driven animations are running, since
     //         Document::set_needs_animated_style_update() only requests a frame when its flag flips from
@@ -5334,7 +5333,7 @@ void* web_dom_document_create_active_refresh_timer(Node* document, u32 time, voi
 
 bool web_html_fire_beforeunload(Node* document, bool* return_value_is_empty)
 {
-    auto event = HTML::create_before_unload_event(HighResolutionTime::current_high_resolution_time(HTML::relevant_settings_object(*document)), HTML::EventNames::beforeunload, { .cancelable = true });
+    auto event = HTML::create_before_unload_event(HTML::EventNames::beforeunload, { .cancelable = true });
     auto event_firing_result = HTML::relevant_window(*document).dispatch_event(*event);
     *return_value_is_empty = HTML::before_unload_event_return_value(*event)->is_empty();
     return event_firing_result;

@@ -17,13 +17,13 @@ DOM::Event* web_ui_events_create_keyboard_event_from_platform_event(UIEventData 
 bool web_ui_events_keyboard_event_key_code(DOM::Event const*, u32* key_code);
 }
 
-GC::Ref<DOM::Event> create_keyboard_event_from_platform_event(HighResolutionTime::DOMHighResTimeStamp time_stamp, Utf16FlyString const& event_name, KeyCode platform_key, unsigned modifiers, u32 code_point, bool repeat, KeyCode physical_key, KeyCode unmodified_key)
+GC::Ref<DOM::Event> create_keyboard_event_from_platform_event(Utf16FlyString const& event_name, KeyCode platform_key, unsigned modifiers, u32 code_point, bool repeat, KeyCode physical_key, KeyCode unmodified_key)
 {
     UIEventInit event_init;
     event_init.bubbles = true;
     event_init.cancelable = true;
     event_init.composed = true;
-    auto event = ui_event_data(event_name, event_init, time_stamp);
+    auto event = ui_event_data(event_name, event_init);
     return *web_ui_events_create_keyboard_event_from_platform_event(&event, platform_key, modifiers, code_point, repeat, physical_key, unmodified_key);
 }
 

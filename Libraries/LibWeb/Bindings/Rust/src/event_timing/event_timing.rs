@@ -445,6 +445,7 @@ fn compute_interaction_id(vm: &Vm, event: AnyEvent, window: &CppWindow) -> u64 {
 fn initialize_event_timing(
     vm: &Vm,
     event: AnyEvent,
+    window: &CppWindow,
     processing_start: f64,
     interaction_id: u64,
 ) -> Ref<PerformanceEventTiming> {
@@ -462,7 +463,7 @@ fn initialize_event_timing(
     PerformanceEventTiming::create(
         vm,
         event.core().r#type().into(),
-        event.core().time_stamp(),
+        event.time_stamp_for(&window.relevant_settings_object()),
         processing_start,
         event.core().cancelable(),
         interaction_id,
@@ -828,7 +829,7 @@ pub(crate) fn initialize_event_timing_of_dispatch(
 
     // 2. Let timingEntry be the result of initializing event timing given event, the current high resolution time, and
     //    interactionId.
-    let timing_entry = initialize_event_timing(vm, event, processing_start, interaction_id);
+    let timing_entry = initialize_event_timing(vm, event, &window, processing_start, interaction_id);
     // SAFETY: The entry is a live PerformanceEventTiming.
     Some(unsafe { EventTimingEntry::from_cell(timing_entry.as_non_null().cast()) })
 }

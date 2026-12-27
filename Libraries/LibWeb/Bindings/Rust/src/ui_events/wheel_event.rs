@@ -146,7 +146,7 @@ impl WheelEvent {
         let mouse = &event_init_dict.parent;
         let object = Self::create(
             cx.vm(),
-            mouse.create_event::<Self>(cx.realm(), &r#type, EventKind::MouseEvent),
+            mouse.create_event::<Self>(&r#type, EventKind::MouseEvent),
             event_init_dict.delta_x,
             event_init_dict.delta_y,
             event_init_dict.delta_z,

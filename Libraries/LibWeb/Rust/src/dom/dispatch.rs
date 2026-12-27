@@ -144,21 +144,18 @@ pub struct EventHooks {
     /// `input_type`, an interned string, and the data attribute `data`.
     pub create_input_event:
         fn(target: &NodeCell, input_type: ak::Utf16FlyString, data: Option<&ak::Utf16String>) -> EventRef,
-    /// Creates a trusted Event in the relevant realm of `target`, whose type is the interned string `event_type`, and
-    /// whose bubbles, cancelable and composed attributes are as the EVENT_INIT_* bits `init` say. Its timeStamp is the
-    /// current high resolution time of the relevant global object of `target`.
-    pub create_event: fn(target: &NodeCell, event_type: ak::Utf16FlyString, init: u8) -> EventRef,
+    /// Creates a trusted Event whose type is the interned string `event_type` and whose bubbles, cancelable and
+    /// composed attributes are as the EVENT_INIT_* bits `init` say.
+    pub create_event: fn(event_type: ak::Utf16FlyString, init: u8) -> EventRef,
     /// Creates the trusted FocusEvent of the type `event_type` that is to be fired at `target` or at the relevant
     /// global object of its node document, a Window. Its relatedTarget is `related_target`, its view is that Window's
     /// WindowProxy, and it is composed.
     pub create_focus_event:
         fn(target: &NodeCell, event_type: FocusEventType, related_target: Option<&NodeCell>) -> EventRef,
     /// See [`create_page_transition_event`].
-    pub create_page_transition_event:
-        fn(window: &EventTargetCell, event_name: ak::Utf16FlyString, persisted: bool) -> EventRef,
-    /// Creates the trusted ContentVisibilityAutoStateChangeEvent named contentvisibilityautostatechange that is to be
-    /// fired at `target`, whose skipped attribute is `skipped`.
-    pub create_content_visibility_auto_state_change_event: fn(target: &NodeCell, skipped: bool) -> EventRef,
+    pub create_page_transition_event: fn(event_name: ak::Utf16FlyString, persisted: bool) -> EventRef,
+    /// Creates a trusted ContentVisibilityAutoStateChangeEvent whose skipped attribute is `skipped`.
+    pub create_content_visibility_auto_state_change_event: fn(skipped: bool) -> EventRef,
     /// See [`add_event_handler_listener`].
     pub add_event_handler_listener: AddEventHandlerListener,
     /// See [`connect_storage_for_storage_event_listener`].
@@ -327,12 +324,12 @@ pub(crate) fn create_beforeinput_event(
     (hooks(main_thread).create_beforeinput_event)(target.cell(), event)
 }
 
-/// Creates a trusted event for `target`, whose type is the interned string whose raw word is `event_type`, which the
+/// Creates a trusted event whose type is the interned string whose raw word is `event_type`, which the
 /// caller keeps alive, with the EVENT_INIT_* bits `init`.
-fn create_event(main_thread: &mut MainThread<'_>, target: NodeRef, event_type: usize, init: u8) -> EventRef {
+fn create_event(main_thread: &mut MainThread<'_>, event_type: usize, init: u8) -> EventRef {
     // SAFETY: The caller keeps the interned string alive.
     let event_type = unsafe { ak::Utf16FlyString::from_raw_borrowed(event_type) };
-    (hooks(main_thread).create_event)(target.cell(), event_type, init)
+    (hooks(main_thread).create_event)(event_type, init)
 }
 
 /// `event_name` is the raw word of an interned string that the caller keeps alive.
@@ -340,13 +337,12 @@ fn create_event(main_thread: &mut MainThread<'_>, target: NodeRef, event_type: u
 /// Allocates. Runs no script.
 pub(crate) fn create_page_transition_event(
     main_thread: &mut MainThread<'_>,
-    window: EventTargetRef,
     event_name: usize,
     persisted: bool,
 ) -> EventRef {
     // SAFETY: The caller keeps the interned string alive.
     let event_name = unsafe { ak::Utf16FlyString::from_raw_borrowed(event_name) };
-    (hooks(main_thread).create_page_transition_event)(window.cell(), event_name, persisted)
+    (hooks(main_thread).create_page_transition_event)(event_name, persisted)
 }
 
 /// Fires an event named `event_type`, the raw word of an interned string that the caller keeps alive, at `target`,
@@ -364,7 +360,7 @@ pub(crate) fn fire_an_event(main_thread: &mut MainThread<'_>, target: NodeRef, e
     // 4. Initialize event's type attribute to e.
     // 5. Initialize any other IDL attributes of event as described in the invocation of this algorithm.
     // NB: The event stays on the stack while listeners run, which keeps it alive.
-    let event = create_event(main_thread, target, event_type, init);
+    let event = create_event(main_thread, event_type, init);
 
     // 6. Let result be the result of dispatching event at target, with legacy target override flag set if set.
     dispatch_event_at(main_thread, event, EventTargetRef::from(target)).not_canceled
@@ -380,7 +376,7 @@ pub(crate) fn fire_an_event(main_thread: &mut MainThread<'_>, target: NodeRef, e
 /// Can run script, allocate and change the tree.
 pub(crate) fn fire_an_event_at_the_window(main_thread: &mut MainThread<'_>, document: NodeRef, event_type: usize) {
     // NB: The event stays on the stack while listeners run, which keeps it alive.
-    let event = create_event(main_thread, document, event_type, 0);
+    let event = create_event(main_thread, event_type, 0);
     let window = relevant_window(main_thread, document.into()).expect("the document has a Window");
     let mut legacy_output_did_listeners_throw = false;
     dispatch_event(
@@ -393,16 +389,10 @@ pub(crate) fn fire_an_event_at_the_window(main_thread: &mut MainThread<'_>, docu
 }
 
 /// Fires an event whose type is the interned string whose raw word is `event_type`, with the EVENT_INIT_* bits `init`,
-/// at `target`, which is `document` or is in it.
-pub(crate) fn fire_an_event_at(
-    main_thread: &mut MainThread<'_>,
-    document: NodeRef,
-    target: EventTargetRef,
-    event_type: usize,
-    init: u8,
-) {
+/// at `target`.
+pub(crate) fn fire_an_event_at(main_thread: &mut MainThread<'_>, target: EventTargetRef, event_type: usize, init: u8) {
     // NB: The event stays on the stack while listeners run, which keeps it alive.
-    let event = create_event(main_thread, document, event_type, init);
+    let event = create_event(main_thread, event_type, init);
     dispatch_event_at(main_thread, event, target);
 }
 
@@ -461,7 +451,7 @@ pub(crate) fn fire_content_visibility_auto_state_change_event(
     skipped: bool,
 ) {
     // NB: The event stays on the stack while listeners run, which keeps it alive.
-    let event = (hooks(main_thread).create_content_visibility_auto_state_change_event)(target.cell(), skipped);
+    let event = (hooks(main_thread).create_content_visibility_auto_state_change_event)(skipped);
     dispatch_event_at(main_thread, event, EventTargetRef::from(target));
 }
 
@@ -2159,7 +2149,6 @@ mod tests {
                 true,
                 false,
                 composed,
-                0.0,
             ),
         })
     }

@@ -164,12 +164,11 @@ impl SpeechRecognition {
             cx.vm(),
             realm.global_object(),
             TaskSource::Permissions,
-            (*this, realm),
-            |vm, (this, realm)| {
+            *this,
+            |vm, this| {
                 if this.state.replace(State::Idle) == State::Starting {
                     let error = SpeechRecognitionErrorEvent::create(
                         vm,
-                        realm,
                         &Utf16String::from_utf8("error"),
                         SpeechRecognitionErrorEventInit {
                             parent: Default::default(),
@@ -180,7 +179,7 @@ impl SpeechRecognition {
                     this.event_target.dispatch_event(error);
                 }
 
-                let end = Event::create(realm, "end", false, false, false);
+                let end = Event::create("end", false, false, false);
                 this.event_target.dispatch_event(end);
             },
         );

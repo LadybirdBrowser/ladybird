@@ -284,7 +284,7 @@ impl FileReader {
     }
 
     fn fire_event(&self, event_name: &str) {
-        let event = Event::create(self.realm, event_name, false, false, false);
+        let event = Event::create(event_name, false, false, false);
         self.event_target.dispatch_event(event);
     }
 

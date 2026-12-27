@@ -8,7 +8,7 @@
 //! CookieChangeEvent, https://cookiestore.spec.whatwg.org/#cookiechangeevent
 
 use ak::Utf16String;
-use libjs_rust::api::{Gc, Realm, Trace, Vm};
+use libjs_rust::api::{Trace, Vm};
 
 use crate::bindings::WebIdlResult;
 #[cfg(web_idl_bindings)]
@@ -47,11 +47,10 @@ impl Wrappable for CookieChangeEvent {}
 impl CookieChangeEvent {
     pub(crate) fn create(
         vm: &Vm,
-        realm: Gc<Realm>,
         event_name: &Utf16String,
         event_init: CookieChangeEventInit,
     ) -> Ref<CookieChangeEvent> {
-        let event = Event::new::<CookieChangeEvent>(realm, event_name, &event_init.parent);
+        let event = Event::new::<CookieChangeEvent>(event_name, &event_init.parent);
         allocate(vm, |_| CookieChangeEvent {
             event,
             changed: event_init.changed.unwrap_or_default(),
@@ -66,7 +65,7 @@ impl CookieChangeEvent {
         r#type: Utf16String,
         event_init_dict: CookieChangeEventInit,
     ) -> WebIdlResult<Ref<CookieChangeEvent>> {
-        Ok(Self::create(cx.vm(), cx.realm(), &r#type, event_init_dict))
+        Ok(Self::create(cx.vm(), &r#type, event_init_dict))
     }
 
     #[cfg(web_idl_bindings)]

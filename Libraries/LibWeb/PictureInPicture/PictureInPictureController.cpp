@@ -12,7 +12,6 @@
 #include <LibWeb/HTML/LocalTraversableNavigable.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
 #include <LibWeb/HTML/Scripting/TemporaryExecutionContext.h>
-#include <LibWeb/HighResolutionTime/TimeOrigin.h>
 #include <LibWeb/Page/Page.h>
 #include <LibWeb/PictureInPicture/PictureInPictureController.h>
 #include <LibWeb/PictureInPicture/PictureInPictureEvent.h>
@@ -64,7 +63,7 @@ static void reject_promise_with_invalid_state_error(WebIDL::Promise& promise, Ut
 
 static void fire_picture_in_picture_event(DOM::Element& element, Utf16FlyString const& event_name, PictureInPictureWindow& window)
 {
-    auto event = create_picture_in_picture_event(HighResolutionTime::current_high_resolution_time(HTML::relevant_settings_object(element)), event_name, { .bubbles = true }, window);
+    auto event = create_picture_in_picture_event(event_name, { .bubbles = true }, window);
     element.dispatch_event(event);
 }
 

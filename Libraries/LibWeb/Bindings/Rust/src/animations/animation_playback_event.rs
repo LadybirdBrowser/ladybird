@@ -8,7 +8,8 @@
 
 use ak::Utf16String;
 use libcompositing_rust::animation_timing::{TimeValue, TimeValueType};
-use libjs_rust::api::{Gc, Realm, Trace, Vm};
+use libjs_rust::api::{Trace, Vm};
+use libwebcommon_rust::high_resolution_time::clocks::unsafe_shared_current_time;
 
 use crate::bindings::WebIdlResult;
 use crate::bindings::interface::{Ref, Wrappable, allocate};
@@ -54,11 +55,11 @@ pub(crate) fn time_value_as_css_numberish(vm: &Vm, time: TimeValue) -> CSSNumber
 impl AnimationPlaybackEvent {
     pub(crate) fn create(
         vm: &Vm,
-        realm: Gc<Realm>,
+        unsafe_creation_time: f64,
         event_name: &Utf16String,
         event_init: AnimationPlaybackEventInit,
     ) -> Ref<AnimationPlaybackEvent> {
-        let event = Event::new::<AnimationPlaybackEvent>(realm, event_name, &event_init.parent);
+        let event = Event::new_at::<AnimationPlaybackEvent>(unsafe_creation_time, event_name, &event_init.parent);
         allocate(vm, |_| AnimationPlaybackEvent {
             event,
             current_time: event_init.current_time,
@@ -71,7 +72,12 @@ impl AnimationPlaybackEvent {
         r#type: Utf16String,
         event_init_dict: AnimationPlaybackEventInit,
     ) -> WebIdlResult<Ref<AnimationPlaybackEvent>> {
-        Ok(Self::create(cx.vm(), cx.realm(), &r#type, event_init_dict))
+        Ok(Self::create(
+            cx.vm(),
+            unsafe_shared_current_time(),
+            &r#type,
+            event_init_dict,
+        ))
     }
 
     pub(crate) fn current_time(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Option<CSSNumberish>> {

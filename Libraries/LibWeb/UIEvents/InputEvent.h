@@ -14,7 +14,6 @@
 #include <LibGC/Ptr.h>
 #include <LibWeb/Export.h>
 #include <LibWeb/Forward.h>
-#include <LibWebCommon/HighResolutionTime/DOMHighResTimeStamp.h>
 
 namespace Web::UIEvents {
 
@@ -30,6 +29,6 @@ struct InputEventOptions {
 
 // An input event from the platform, which bubbles and is composed, and which is cancelable if it is a beforeinput
 // event.
-WEB_API GC::Ref<DOM::Event> create_input_event_from_platform_event(Utf16FlyString const& type, InputEventOptions const&, ReadonlySpan<GC::Ref<DOM::StaticRange>> target_ranges = {}, HighResolutionTime::DOMHighResTimeStamp = 0);
+WEB_API GC::Ref<DOM::Event> create_input_event_from_platform_event(Utf16FlyString const& type, InputEventOptions const&, ReadonlySpan<GC::Ref<DOM::StaticRange>> target_ranges = {});
 
 }

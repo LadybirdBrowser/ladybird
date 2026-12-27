@@ -50,6 +50,7 @@ use crate::css::transition::{
 };
 use crate::dom::element_tree_positions::compare_elements_in_tree_order_for_composite_order;
 use crate::render_state::{ArenaChange, DocumentHost};
+use libwebcommon_rust::high_resolution_time::clocks::unsafe_shared_current_time;
 use smallvec::SmallVec;
 use std::cmp::Ordering;
 use std::ffi::c_void;
@@ -2190,8 +2191,6 @@ pub extern "C" fn animations_document_animations_append_event(
 pub struct FfiQueueAnimationEventsHost {
     pub context: *mut c_void,
     pub keep_alive: FfiKeepAlive,
-    /// The time stamp of an event queued for the host's `DOM::Element` `element` now.
-    pub time_stamp: unsafe extern "C" fn(context: *mut c_void, element: NonNull<c_void>) -> f64,
     pub perform: HostEffectPerformer,
 }
 
@@ -2231,7 +2230,7 @@ pub unsafe extern "C" fn animations_document_animations_queue_events(
             _ => None,
         };
         if let Some(animation_element) = smil_animation_element {
-            let mut time_stamp = None;
+            let mut unsafe_creation_time = None;
             let queue = |current: &AnimationHandle, time_event_type, detail| {
                 // NB: A time event is scheduled at the origin-relative time of the current time of a document timeline.
                 let timeline = current.borrow().timeline().cloned();
@@ -2241,9 +2240,6 @@ pub unsafe extern "C" fn animations_document_animations_queue_events(
                         timeline.convert_a_timeline_time_to_an_origin_relative_time(timeline.current_time())
                     })
                     .into();
-                // SAFETY: The animation keeps its animation element alive.
-                let time_stamp =
-                    *time_stamp.get_or_insert_with(|| unsafe { (host.time_stamp)(host.context, animation_element) });
                 let event = FfiPendingAnimationEvent {
                     kind: PendingAnimationEventKind::Time,
                     css_event_type: super::css_events::FfiCssEventType::AnimationStart,
@@ -2254,7 +2250,7 @@ pub unsafe extern "C" fn animations_document_animations_queue_events(
                     current_time: OptionalTimeValue::UNRESOLVED,
                     timeline_time: OptionalTimeValue::UNRESOLVED,
                     scheduled_event_time,
-                    time_stamp,
+                    unsafe_creation_time: *unsafe_creation_time.get_or_insert_with(unsafe_shared_current_time),
                 };
                 // NB: The events go to the queue of the animation element's node document, which it may have moved to.
                 // SAFETY: The animation element's node document is live, and the borrow ends here.
@@ -2273,13 +2269,7 @@ pub unsafe extern "C" fn animations_document_animations_queue_events(
             // SAFETY: This runs on the main thread, and the animation keeps its animation element alive.
             unsafe { crate::svg::animation::queue_time_events_if_necessary(animation_element, queue) };
         } else if !events.as_slice().is_empty() {
-            let owner = animation
-                .borrow()
-                .owning_element()
-                .expect("a CSS animation or transition with events has an owning element");
-            // NB: Each event takes the time stamp of when it is queued.
-            // SAFETY: The animation keeps its owning element alive.
-            let time_stamp = unsafe { (host.time_stamp)(host.context, owner.element) };
+            let unsafe_creation_time = unsafe_shared_current_time();
             for css_event in events.as_slice() {
                 let event = FfiPendingAnimationEvent {
                     kind: PendingAnimationEventKind::Css,
@@ -2291,7 +2281,7 @@ pub unsafe extern "C" fn animations_document_animations_queue_events(
                     current_time: OptionalTimeValue::UNRESOLVED,
                     timeline_time: OptionalTimeValue::UNRESOLVED,
                     scheduled_event_time: events.scheduled_event_time,
-                    time_stamp,
+                    unsafe_creation_time,
                 };
                 // SAFETY: Guaranteed by the caller; the borrow ends before the host performs anything.
                 unsafe { &mut *animations }.pending_events.append(

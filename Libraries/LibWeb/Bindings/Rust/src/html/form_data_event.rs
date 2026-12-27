@@ -13,7 +13,6 @@ use ak::Utf16String;
 use libjs_rust::api::{Trace, Vm};
 
 use crate::bindings::WebIdlResult;
-use crate::bindings::event_target::current_high_resolution_time;
 use crate::bindings::interface::{InterfaceCell, Ref, Wrappable, allocate, cell_into_abi};
 use crate::bindings::lent_string::LentUtf16FlyString;
 use crate::bindings::world::BrandedCallContext;
@@ -40,13 +39,8 @@ inherits_event!(FormDataEvent, Event, event);
 impl Wrappable for FormDataEvent {}
 
 impl FormDataEvent {
-    pub(crate) fn create(
-        vm: &Vm,
-        time_stamp: f64,
-        event_name: &Utf16String,
-        event_init: FormDataEventInit,
-    ) -> Ref<FormDataEvent> {
-        let event = Event::new_at::<FormDataEvent>(time_stamp, event_name, &event_init.parent);
+    pub(crate) fn create(vm: &Vm, event_name: &Utf16String, event_init: FormDataEventInit) -> Ref<FormDataEvent> {
+        let event = Event::new::<FormDataEvent>(event_name, &event_init.parent);
         allocate(vm, |_| FormDataEvent {
             event,
             form_data: event_init.form_data,
@@ -58,12 +52,7 @@ impl FormDataEvent {
         r#type: Utf16String,
         event_init_dict: FormDataEventInit,
     ) -> WebIdlResult<Ref<FormDataEvent>> {
-        Ok(Self::create(
-            cx.vm(),
-            current_high_resolution_time(cx.realm()),
-            &r#type,
-            event_init_dict,
-        ))
+        Ok(Self::create(cx.vm(), &r#type, event_init_dict))
     }
 
     // https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#dom-formdataevent-formdata
@@ -74,7 +63,6 @@ impl FormDataEvent {
 
 #[unsafe(no_mangle)]
 pub extern "C" fn web_rust_form_data_event_create(
-    time_stamp: f64,
     r#type: LentUtf16FlyString<'_>,
     bubbles: bool,
     cancelable: bool,
@@ -91,6 +79,6 @@ pub extern "C" fn web_rust_form_data_event_create(
         form_data: form_data.object::<FormData>(),
     };
     let r#type: Utf16String = r#type.to_utf16_fly_string().into();
-    let event = FormDataEvent::create(vm, time_stamp, &r#type, event_init);
+    let event = FormDataEvent::create(vm, &r#type, event_init);
     cell_into_abi(event)
 }

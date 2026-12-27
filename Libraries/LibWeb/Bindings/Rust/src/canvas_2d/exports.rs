@@ -90,10 +90,7 @@ pub(crate) fn notify_backing_storage_lost(context: Ref<RenderingContext2D<OnScre
 
             // 5. Let shouldRestore be the result of firing an event named contextlost at canvas, with the cancelable
             //    attribute initialized to true.
-            let Some(realm) = canvas.relevant_realm() else {
-                return;
-            };
-            let event = Event::create(realm, "contextlost", false, true, false);
+            let event = Event::create("contextlost", false, true, false);
             let should_restore = canvas.event_target().dispatch_event(event);
 
             // 6. If shouldRestore is false, then abort these steps.
@@ -112,11 +109,7 @@ pub(crate) fn notify_backing_storage_lost(context: Ref<RenderingContext2D<OnScre
             context.set_context_lost(false);
 
             // 9. Fire an event named contextrestored at canvas.
-            // NB: A contextlost listener can move the canvas to another document, so look its realm up again.
-            let Some(realm) = canvas.relevant_realm() else {
-                return;
-            };
-            let event = Event::create(realm, "contextrestored", false, false, false);
+            let event = Event::create("contextrestored", false, false, false);
             canvas.event_target().dispatch_event(event);
         },
     );

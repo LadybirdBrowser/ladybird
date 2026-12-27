@@ -9,7 +9,7 @@
 //! CloseEvent, https://websockets.spec.whatwg.org/#the-closeevent-interface
 
 use ak::Utf16String;
-use libjs_rust::api::{Gc, Realm, Trace, Vm};
+use libjs_rust::api::{Trace, Vm};
 
 use crate::bindings::WebIdlResult;
 use crate::bindings::conversions::UsvString;
@@ -43,14 +43,9 @@ inherits_event!(CloseEvent, Event, event);
 impl Wrappable for CloseEvent {}
 
 impl CloseEvent {
-    /// A new CloseEvent in the realm, which is trusted unless the bindings construct it for script.
-    pub(crate) fn create(
-        vm: &Vm,
-        realm: Gc<Realm>,
-        event_name: &Utf16String,
-        event_init: CloseEventInit,
-    ) -> Ref<CloseEvent> {
-        let event = Event::new::<CloseEvent>(realm, event_name, &event_init.parent);
+    /// A new CloseEvent, which is trusted unless the bindings construct it for script.
+    pub(crate) fn create(vm: &Vm, event_name: &Utf16String, event_init: CloseEventInit) -> Ref<CloseEvent> {
+        let event = Event::new::<CloseEvent>(event_name, &event_init.parent);
         allocate(vm, |_| CloseEvent {
             event,
             was_clean: event_init.was_clean,
@@ -64,7 +59,7 @@ impl CloseEvent {
         r#type: Utf16String,
         event_init_dict: CloseEventInit,
     ) -> WebIdlResult<Ref<CloseEvent>> {
-        Ok(Self::create(cx.vm(), cx.realm(), &r#type, event_init_dict))
+        Ok(Self::create(cx.vm(), &r#type, event_init_dict))
     }
 
     // https://websockets.spec.whatwg.org/#dom-closeevent-wasclean

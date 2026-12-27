@@ -226,10 +226,9 @@ impl MediaStreamTrack {
         }
     }
 
-    fn fire_event(&self, vm: &Vm, event_name: &str) {
-        let realm = vm.current_realm().expect("a track's event is fired in a realm");
+    fn fire_event(&self, event_name: &str) {
         self.event_target
-            .dispatch_event(Event::create(realm, event_name, false, false, false));
+            .dispatch_event(Event::create(event_name, false, false, false));
     }
 
     /// https://w3c.github.io/mediacapture-main/#dom-mediastreamtrack-kind
@@ -271,7 +270,7 @@ impl MediaStreamTrack {
     }
 
     /// https://w3c.github.io/mediacapture-main/#set-track-muted
-    pub(crate) fn set_muted(&self, vm: &Vm, muted: bool) {
+    pub(crate) fn set_muted(&self, muted: bool) {
         // 1. If track.[[Muted]] is already newState, then abort these steps.
         if self.muted.get() == muted {
             return;
@@ -286,7 +285,7 @@ impl MediaStreamTrack {
         let event_name = if muted { "mute" } else { "unmute" };
 
         // 4. Fire an event named eventName on track.
-        self.fire_event(vm, event_name);
+        self.fire_event(event_name);
     }
 
     /// https://w3c.github.io/mediacapture-main/#dom-mediastreamtrack-readystate
@@ -372,7 +371,7 @@ impl MediaStreamTrack {
     }
 
     /// https://w3c.github.io/mediacapture-main/#track-ended
-    pub(crate) fn end(&self, vm: &Vm) {
+    pub(crate) fn end(&self) {
         // 1. If track's [[ReadyState]] has the value "ended" already, then abort these steps.
         if !self.is_live() {
             return;
@@ -384,7 +383,7 @@ impl MediaStreamTrack {
         self.stop_steps();
 
         // 4. Fire an event named ended at the object.
-        self.fire_event(vm, "ended");
+        self.fire_event("ended");
     }
 
     /// https://w3c.github.io/mediacapture-main/#dom-mediastreamtrack-getcapabilities
@@ -552,7 +551,7 @@ pub extern "C" fn web_rust_media_stream_track_muted(track: &InterfaceCell) -> bo
 
 #[unsafe(no_mangle)]
 pub extern "C" fn web_rust_media_stream_track_set_muted(track: &InterfaceCell, muted: bool) {
-    AnyMediaStreamTrack::from_abi(track).set_muted(Vm::of_this_thread(), muted);
+    AnyMediaStreamTrack::from_abi(track).set_muted(muted);
 }
 
 #[unsafe(no_mangle)]
@@ -562,7 +561,7 @@ pub extern "C" fn web_rust_media_stream_track_stop(track: &InterfaceCell) {
 
 #[unsafe(no_mangle)]
 pub extern "C" fn web_rust_media_stream_track_end(track: &InterfaceCell) {
-    AnyMediaStreamTrack::from_abi(track).end(Vm::of_this_thread());
+    AnyMediaStreamTrack::from_abi(track).end();
 }
 
 /// The settings and capabilities of a track of a display that the user selected, whose frames are of the size given,

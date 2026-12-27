@@ -20,7 +20,7 @@ use libjs_rust::api::{
 use crate::bindings::conversions::UsvString;
 use crate::bindings::cpp_cell::vm_of_cell;
 use crate::bindings::environment_settings_object::{CppEnvironmentSettingsObject, settings_object_of_realm};
-use crate::bindings::event_target::{CppEventTarget, current_high_resolution_time};
+use crate::bindings::event_target::CppEventTarget;
 use crate::bindings::global_object::{
     is_dedicated_worker_global_scope, window_from_global_object, worker_global_scope_from_global_object,
 };
@@ -60,15 +60,8 @@ pub(crate) struct ErrorInformation {
 }
 
 impl ErrorInformation {
-    /// A new trusted ErrorEvent in the realm, of the type, whose additional attributes are initialized according to
-    /// the error information.
-    pub(crate) fn create_error_event(
-        &self,
-        vm: &Vm,
-        realm: Gc<Realm>,
-        r#type: &str,
-        cancelable: bool,
-    ) -> Ref<ErrorEvent> {
+    /// A trusted ErrorEvent of the given type, initialized with the error information.
+    pub(crate) fn create_error_event(&self, vm: &Vm, r#type: &str, cancelable: bool) -> Ref<ErrorEvent> {
         let event_init = ErrorEventInit {
             parent: EventInit {
                 bubbles: false,
@@ -81,12 +74,7 @@ impl ErrorInformation {
             colno: self.colno,
             error: Some(self.error),
         };
-        ErrorEvent::create(
-            vm,
-            current_high_resolution_time(realm),
-            &Utf16String::from_utf8(r#type),
-            event_init,
-        )
+        ErrorEvent::create(vm, &Utf16String::from_utf8(r#type), event_init)
     }
 }
 
@@ -463,7 +451,7 @@ pub(crate) fn report_an_exception(
         // 2. If global implements EventTarget, then set notHandled to the result of firing an event named
         //    error at global, using ErrorEvent, with the cancelable attribute initialized to true, and
         //    additional attributes initialized according to errorInfo.
-        let event = error_info.create_error_event(vm, realm, "error", true);
+        let event = error_info.create_error_event(vm, "error", true);
         // NB: The global is that of the realm of the script whose exception this is, and the event is dispatched only
         //     to the listeners of the wrapper world of that realm: script of another world must not see what that
         //     script threw, nor where.
@@ -589,7 +577,7 @@ pub unsafe extern "C" fn web_html_fire_worker_error_event(
 
     // 2. Set notHandled to the result of firing an event named error at workerObject, using ErrorEvent, with the
     //    cancelable attribute initialized to true, and additional attributes initialized according to errorInfo.
-    let event = error_info.create_error_event(vm, realm, "error", true);
+    let event = error_info.create_error_event(vm, "error", true);
     // SAFETY: The caller passes the live EventTarget of the Worker object.
     let not_handled = unsafe { CppEventTarget::from_raw(worker) }.dispatch_event(event);
 

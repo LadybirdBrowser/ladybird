@@ -7,7 +7,7 @@
 //! ExtendableMessageEvent, https://w3c.github.io/ServiceWorker/#extendablemessageevent-interface
 
 use ak::Utf16String;
-use libjs_rust::api::{Gc, MarkedVec, Must, Object, Realm, Trace, Value, Vm};
+use libjs_rust::api::{MarkedVec, Must, Object, Trace, Value, Vm};
 use liburl_rust::origin::Origin;
 
 use crate::bindings::WebIdlResult;
@@ -79,13 +79,12 @@ pub(crate) struct ExtendableMessageEventFields {
 impl ExtendableMessageEvent {
     pub(crate) fn create(
         vm: &Vm,
-        realm: Gc<Realm>,
         event_type: &Utf16String,
         event_init: &ExtendableEventInit,
         fields: ExtendableMessageEventFields,
         ports: &MarkedVec<'_, Ref<MessagePort>>,
     ) -> Ref<Self> {
-        let event = Event::new::<Self>(realm, event_type, &event_init.parent);
+        let event = Event::new::<Self>(event_type, &event_init.parent);
         allocate(vm, |_| Self {
             extendable_event: ExtendableEvent::new(event),
             data: fields.data,
@@ -104,7 +103,6 @@ impl ExtendableMessageEvent {
     ) -> WebIdlResult<Ref<Self>> {
         Ok(Self::create(
             cx.vm(),
-            cx.realm(),
             &r#type,
             &event_init_dict.parent,
             ExtendableMessageEventFields {

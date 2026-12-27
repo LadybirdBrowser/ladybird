@@ -233,19 +233,13 @@ impl MediaStream {
     }
 
     fn fire_track_event(&self, vm: &Vm, event_name: &str, track: AnyMediaStreamTrack) {
-        let realm = vm.current_realm().expect("a track event is fired in a realm");
         let event_init = EventInit {
             bubbles: false,
             cancelable: false,
             composed: false,
         };
-        let event = MediaStreamTrackEvent::create(
-            vm,
-            realm,
-            &Utf16String::from_ascii(event_name.as_bytes()),
-            &event_init,
-            track,
-        );
+        let event =
+            MediaStreamTrackEvent::create(vm, &Utf16String::from_ascii(event_name.as_bytes()), &event_init, track);
         self.event_target.dispatch_event(event);
     }
 

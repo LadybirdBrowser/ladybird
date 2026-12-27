@@ -154,7 +154,6 @@ pub(crate) fn run_upgrade_for_backend(
 // https://w3c.github.io/IndexedDB/#fire-a-version-change-event
 pub(crate) fn fire_a_version_change_event(
     vm: &Vm,
-    realm: Gc<Realm>,
     event_name: &str,
     target: &CppEventTarget,
     old_version: u64,
@@ -175,7 +174,7 @@ pub(crate) fn fire_a_version_change_event(
 
     // 1. Let event be the result of creating an event using IDBVersionChangeEvent.
     // 2. Set event’s type attribute to e.
-    let event = IDBVersionChangeEvent::create(vm, realm, &Utf16String::from_utf8(event_name), &event_init);
+    let event = IDBVersionChangeEvent::create(vm, &Utf16String::from_utf8(event_name), &event_init);
 
     // 6. Let legacyOutputDidListenersThrowFlag be false.
     // 7. Dispatch event at target with legacyOutputDidListenersThrowFlag.
@@ -359,13 +358,9 @@ pub(crate) fn close_a_database_connection(
 
                 // 4. If the forced flag is true, then fire an event named close at connection.
                 if forced {
-                    connection.event_target().dispatch_event(Event::create(
-                        connection.realm(),
-                        "close",
-                        false,
-                        false,
-                        false,
-                    ));
+                    connection
+                        .event_target()
+                        .dispatch_event(Event::create("close", false, false, false));
                 }
 
                 if let Some(on_complete) = on_complete {
@@ -470,7 +465,6 @@ pub(crate) fn upgrade_a_database(
                 //       with old version and version.
                 let did_throw = fire_a_version_change_event(
                     vm,
-                    realm,
                     "upgradeneeded",
                     request.event_target(),
                     old_version,
@@ -536,7 +530,7 @@ pub(crate) fn delete_a_database(
         return;
     };
     // NB: The backend queues and deletes the database; the agent fires the events in steps 6 and 8.
-    remote::delete_a_database(vm, realm, client_id, &name, request, on_complete);
+    remote::delete_a_database(vm, client_id, &name, request, on_complete);
 }
 
 // https://w3c.github.io/IndexedDB/#abort-an-upgrade-transaction
@@ -649,7 +643,7 @@ pub(crate) fn abort_a_transaction(vm: &Vm, transaction: Ref<IDBTransaction>, err
                 //      attributes initialized to true.
                 request
                     .event_target()
-                    .dispatch_event(Event::create(request.realm(), "error", true, true, false));
+                    .dispatch_event(Event::create("error", true, true, false));
             }),
         );
     }
@@ -673,7 +667,7 @@ pub(crate) fn abort_a_transaction(vm: &Vm, transaction: Ref<IDBTransaction>, err
             // 7.2. Fire an event named abort at transaction with its bubbles attribute initialized to true.
             transaction
                 .event_target()
-                .dispatch_event(Event::create(transaction.realm(), "abort", true, false, false));
+                .dispatch_event(Event::create("abort", true, false, false));
 
             // 7.3. If transaction is an upgrade transaction, then:
             if transaction.is_upgrade_transaction() {
@@ -936,13 +930,9 @@ pub(crate) fn commit_a_transaction(vm: &Vm, transaction: Ref<IDBTransaction>) {
                             IDBTransaction::set_finished(vm, transaction);
 
                             // 2.5.3. Fire an event named complete at transaction.
-                            transaction.event_target().dispatch_event(Event::create(
-                                transaction.realm(),
-                                "complete",
-                                false,
-                                false,
-                                false,
-                            ));
+                            transaction
+                                .event_target()
+                                .dispatch_event(Event::create("complete", false, false, false));
 
                             // 2.5.4. If transaction is an upgrade transaction, then let request be the request
                             //        associated with transaction and set request’s transaction to null.
@@ -1264,7 +1254,7 @@ pub(crate) fn fire_an_error_event(vm: &Vm, request: AnyIDBRequest) {
     // 1. Let event be the result of creating an event using Event.
     // 2. Set event’s type attribute to "error".
     // 3. Set event’s bubbles and cancelable attributes to true.
-    let event = Event::create(request.realm(), "error", true, true, false);
+    let event = Event::create("error", true, true, false);
 
     // 4. Let transaction be request’s transaction.
     let transaction = request.transaction_object().expect("the request has a transaction");
@@ -1317,7 +1307,7 @@ pub(crate) fn fire_a_success_event(vm: &Vm, request: AnyIDBRequest) {
     // 1. Let event be the result of creating an event using Event.
     // 2. Set event’s type attribute to "success".
     // 3. Set event’s bubbles and cancelable attributes to false.
-    let event = Event::create(request.realm(), "success", false, false, false);
+    let event = Event::create("success", false, false, false);
 
     // 4. Let transaction be request’s transaction.
     let transaction = request.transaction_object().expect("the request has a transaction");
@@ -1375,9 +1365,7 @@ pub(crate) fn asynchronously_execute_a_remote_request(
     assert!(transaction.state() == TransactionState::Active);
 
     // 3. If request was not given, let request be a new request with source as source.
-    let request = request_input.unwrap_or_else(|| {
-        AnyIDBRequest::IDBRequest(IDBRequest::create(vm, transaction.connection_object().realm(), source))
-    });
+    let request = request_input.unwrap_or_else(|| AnyIDBRequest::IDBRequest(IDBRequest::create(vm, source)));
 
     // Set the two-way binding. (Missing spec step)
     // FIXME: https://github.com/w3c/IndexedDB/issues/433
@@ -1593,11 +1581,7 @@ pub(crate) fn queue_the_creation_of_an_index(vm: &Vm, handle: Ref<IDBObjectStore
 
     // NB: The request has no transaction, so that nothing observes it, and the events fired at it if the transaction
     //     aborts first go nowhere.
-    let request = AnyIDBRequest::IDBRequest(IDBRequest::create(
-        vm,
-        transaction.connection_object().realm(),
-        IDBRequestSource::ObjectStore(handle),
-    ));
+    let request = AnyIDBRequest::IDBRequest(IDBRequest::create(vm, IDBRequestSource::ObjectStore(handle)));
     transaction.request_list().enqueue_remote(vm, request);
 
     // Requests after createIndex() wait for population, including renames. Use the backend's names at population start.

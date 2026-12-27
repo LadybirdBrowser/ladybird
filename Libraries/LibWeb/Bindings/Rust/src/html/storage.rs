@@ -17,7 +17,6 @@ use libweb_rust::dom::event_target::EventTargetCell;
 
 use crate::bindings::conversions::UsvString;
 use crate::bindings::environment_settings_object::{CppEnvironmentSettingsObject, relevant_settings_object};
-use crate::bindings::event_target::current_high_resolution_time;
 use crate::bindings::global_object::{CppWindow, relevant_global_object, window_from_global_object};
 use crate::bindings::interface::{Ref, Wrappable, allocate};
 use crate::bindings::promise::{TaskSource, queue_a_global_task};
@@ -198,12 +197,7 @@ pub(crate) fn dispatch_storage_events(
                     url: change.url.clone(),
                     storage_area: Some(remote_storage),
                 };
-                let event = StorageEvent::create(
-                    vm,
-                    current_high_resolution_time(remote_storage.realm),
-                    &Utf16String::from_utf8("storage"),
-                    event_init,
-                );
+                let event = StorageEvent::create(vm, &Utf16String::from_utf8("storage"), event_init);
                 remote_storage.window().as_event_target().dispatch_event(event);
             },
         );
