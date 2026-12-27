@@ -697,10 +697,7 @@ void hub_gamepad_states_changed(Arguments::GamepadStatesChanged& arguments)
 
 void hub_system_time_zone_changed()
 {
-    WebView::WebContentClient::for_each_client([](WebView::WebContentClient& client) {
-        client.async_system_time_zone_changed();
-        return IterationDecision::Continue;
-    });
+    WebView::Application::the().system_time_zone_did_change();
 }
 
 void hub_translator_languages_changed()
