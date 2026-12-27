@@ -1861,6 +1861,10 @@ private:
 // during a navigation, and a background tab may not have a backing store at all.
 static void capture_tab(NonnullRefPtr<PendingCall> const& call, ViewImplementation& tab, bool visible_only, ExtensionTabsAction const& action)
 {
+    if (tab.is_discarded()) {
+        call->respond("Cannot capture a discarded tab"_string);
+        return;
+    }
     if (!call->extension->may_capture_tab(tab, visible_only)) {
         call->respond(visible_only ? "Missing activeTab permission"_string : "Missing <all_urls> permission"_string);
         return;

@@ -70,6 +70,15 @@ addEventListener("message", async ({ data: { width, height, otherURL } }) => {
         lines.push(`granted: ${await click(() => browser.permissions.request(permissions))}`);
         lines.push(`named tab: ${await describe(await named(tab.id), width, height)}`);
 
+        other = await tabs.create({ url: otherURL, active: false, discarded: true });
+        const result = await named(other.id).then(
+            () => "captured",
+            error => error.message
+        );
+        lines.push(`before first load: ${result}, still discarded: ${(await tabs.get(other.id)).discarded}`);
+        await tabs.remove(other.id);
+        other = null;
+
         // A rectangle stays relative to the document even if the page scrolls while the
         // browser is waiting for the extension frame to paint.
         const [timer] = await tabs.executeScript(tab.id, {
