@@ -212,6 +212,7 @@ impl EventPath {
     }
 
     /// Appends an item, and its touch target list, whose length is the path's touch target count.
+    #[inline(always)]
     pub(super) fn append(
         &self,
         item: EventPathItem,
