@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html class="reftest-wait">
+<link rel="match" href="../expected/iframe-sticky-headers-sharing-tile-surfaces-ref.html">
+<style>
+    body { margin: 0; }
+    iframe { display: block; width: 700px; height: 500px; border: 0; }
+</style>
+<iframe></iframe>
+<script>
+    // The tiles of the sticky headers are so short that they share surfaces, below each other. One header changes while
+    // the others stay as they are.
+    const iframe = document.querySelector("iframe");
+    iframe.srcdoc = `<!DOCTYPE html>
+        <style>
+            body { margin: 0; }
+            section { height: 170px; margin: 0 20px; background: silver; }
+            header { position: sticky; top: 10px; height: 34px; }
+        </style>
+        <body>
+        <script>
+            for (let i = 0; i < 20; ++i) {
+                const header = document.body.appendChild(document.createElement("section")).appendChild(document.createElement("header"));
+                header.style.background = "hsl(" + i * 67 + " 80% 50%)";
+            }
+        <\/script>`;
+    const frame = () => new Promise(resolve => requestAnimationFrame(resolve));
+    window.onload = async () => {
+        const changeHeader = () => iframe.contentDocument.querySelectorAll("header")[6].style.background = "black";
+        if (!window.internals) {
+            iframe.contentWindow.scrollTo(0, 940);
+            changeHeader();
+            document.documentElement.classList.remove("reftest-wait");
+            return;
+        }
+        const scrollBy = async distance => {
+            while (internals.compositorWheelTargetAt(100, 100, 0, distance).document !== iframe.contentDocument)
+                await frame();
+            const scrollEnded = new Promise(resolve => iframe.contentDocument.addEventListener("scrollend", resolve, { once: true }));
+            await internals.wheelThroughUIProcess(100, 100, 0, distance);
+            await scrollEnded;
+        };
+        for (let i = 0; i < 4; ++i)
+            await scrollBy(300);
+        await scrollBy(-260);
+        changeHeader();
+        for (let i = 0; i < 4; ++i)
+            await frame();
+        internals.signalTestIsDone("PASS");
+    };
+</script>
