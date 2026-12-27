@@ -342,3 +342,31 @@ test("global replace finds a match after a start position that runs out of backt
     const string = "x" + "a".repeat(32) + "!z";
     expect(string.replace(/x(?:(a|aa)+)+b|z/g, "Z")).toBe("x" + "a".repeat(32) + "!Z");
 });
+
+test("global regexp without captures and a replacement that is not plain text", () => {
+    const indices = [];
+    const upper = (match, index, string) => {
+        expect(string).toBe("a1b2é3");
+        indices.push(index);
+        return `<${match}>`;
+    };
+    expect("a1b2é3".replace(/[0-9]/g, upper)).toBe("a<1>b<2>é<3>");
+    expect(indices).toEqual([1, 3, 5]);
+    expect(RegExp.lastMatch).toBe("3");
+
+    expect("a1b2".replace(/[0-9]/g, "[$&|$`]")).toBe("a[1|a]b[2|a1b]");
+    expect("ab".replace(/(?:)/g, (match, index) => index)).toBe("0a1b2");
+    expect("\u{1f600}".replace(/(?:)/g, () => "-")).toBe("-\ud83d-\ude00-");
+    expect("\u{1f600}".replace(/(?:)/gu, () => "-")).toBe("-\u{1f600}-");
+
+    const regexp = /x/g;
+    regexp.lastIndex = 2;
+    expect("xaxbx".replace(regexp, () => "y")).toBe("yayby");
+    expect(regexp.lastIndex).toBe(0);
+});
+
+test("replacement function that uses the same regexp", () => {
+    const regexp = /[a-c]/g;
+    const result = "a-b-c".replace(regexp, match => "xaxbxcx".replace(regexp, () => match));
+    expect(result).toBe("xaxaxax-xbxbxbx-xcxcxcx");
+});

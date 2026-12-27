@@ -2055,40 +2055,63 @@ impl RegExpPrototype {
         let string_view = string.utf16_string_view();
         let length = string_view.length_in_code_units();
         let mut slots = Vec::new();
-        let mut last_index = 0;
-        while last_index <= length {
-            let exec_result = exec_with_unicode_last_index(&compiled_regex, string_view, last_index, full_unicode);
-            if exec_result.result == MatchResult::LimitExceeded {
-                // NB: Only a global RegExp object matches again after a match. The steps have set its lastIndex to 0
-                //     before the first match, and to where they were to match next after each one.
-                let state = StateAtLimit {
-                    legacy_match: Self::legacy_match_of_slots(vm, realm, typed_regexp, string, &slots, slots_per_match),
-                    last_index: global.then(|| u32_from_usize(last_index)),
+        // OPTIMIZATION: Where there are no captures, the slots are what find_all() finds in one go. It advances one code
+        //               unit after an empty match, so Unicode patterns take the loop, and so does a search that exceeds
+        //               the limit.
+        if global
+            && !full_unicode
+            && slots_per_match == 2
+            && let Some(matches) = compiled_regex.find_all(string_view, 0)
+        {
+            slots.reserve_exact(matches.len() * slots_per_match);
+            slots.extend(
+                matches
+                    .iter()
+                    .flat_map(|found| [found.start() as i32, found.end() as i32]),
+            );
+        } else {
+            let mut last_index = 0;
+            while last_index <= length {
+                let exec_result = exec_with_unicode_last_index(&compiled_regex, string_view, last_index, full_unicode);
+                if exec_result.result == MatchResult::LimitExceeded {
+                    // NB: Only a global RegExp object matches again after a match. The steps have set its lastIndex to 0
+                    //     before the first match, and to where they were to match next after each one.
+                    let state = StateAtLimit {
+                        legacy_match: Self::legacy_match_of_slots(
+                            vm,
+                            realm,
+                            typed_regexp,
+                            string,
+                            &slots,
+                            slots_per_match,
+                        ),
+                        last_index: global.then(|| u32_from_usize(last_index)),
+                    };
+                    return Err(Stop::BacktrackLimitExceeded(state).throw(vm, regexp_object));
+                }
+                if exec_result.result != MatchResult::Match {
+                    break;
+                }
+                // NB: Most searches find nothing, and so need no room. One that is global usually finds more than one match.
+                if slots.is_empty() {
+                    slots = Vec::with_capacity(slots_per_match * if global { 8 } else { 1 });
+                }
+                for slot in 0..slots_per_match {
+                    slots.push(capture_slot(&compiled_regex, slot));
+                }
+                if !global {
+                    break;
+                }
+                let MatchPair {
+                    start: match_start,
+                    end: match_end,
+                } = compiled_regex.whole_match();
+                last_index = if match_end == match_start {
+                    advance_string_index(string_view, match_end as u64, full_unicode) as usize
+                } else {
+                    match_end
                 };
-                return Err(Stop::BacktrackLimitExceeded(state).throw(vm, regexp_object));
             }
-            if exec_result.result != MatchResult::Match {
-                break;
-            }
-            // NB: Most searches find nothing, and so need no room. One that is global usually finds more than one match.
-            if slots.is_empty() {
-                slots = Vec::with_capacity(slots_per_match * if global { 8 } else { 1 });
-            }
-            for slot in 0..slots_per_match {
-                slots.push(capture_slot(&compiled_regex, slot));
-            }
-            if !global {
-                break;
-            }
-            let MatchPair {
-                start: match_start,
-                end: match_end,
-            } = compiled_regex.whole_match();
-            last_index = if match_end == match_start {
-                advance_string_index(string_view, match_end as u64, full_unicode) as usize
-            } else {
-                match_end
-            };
         }
 
         // NB: A global search ends with a RegExpBuiltinExec that finds nothing, which sets lastIndex to 0, and one that
