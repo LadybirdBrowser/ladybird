@@ -7,7 +7,7 @@
 //! The data of a path: its verbs, the points that they use and the weights of its conics, and the
 //! rules by which the operations of `Path` add to them.
 
-use super::arcs;
+use super::{EllipseRotation, arcs};
 use crate::geometry::FloatPoint;
 use crate::matrix::AffineTransform;
 use crate::paint_enums::WindingRule;
@@ -301,6 +301,13 @@ impl PathGeometry {
         self.push_point(point);
     }
 
+    fn extend_points(&mut self, points: &[FloatPoint]) {
+        self.has_only_finite_points &= points
+            .iter()
+            .fold(true, |finite, &point| finite & is_finite_point(point));
+        self.points.extend_from_slice(points);
+    }
+
     pub fn contour_quad_to(&mut self, control: FloatPoint, point: FloatPoint) {
         self.start_contour_for_segment();
         self.verbs.push(PathVerb::Quad);
@@ -321,14 +328,14 @@ impl PathGeometry {
         self.conic_weights.push(weight);
     }
 
-    /// Append two conics with the same non-unit weight to the current contour.
-    pub(super) fn contour_conic_pair(&mut self, points: [FloatPoint; 4], weight: f32) {
+    /// Append conics with the same non-unit weight to the current contour.
+    pub(super) fn contour_conics<const N: usize>(&mut self, conics: [[FloatPoint; 2]; N], weight: f32) {
         debug_assert_ne!(weight, 1.0);
         self.start_contour_for_segment();
-        self.verbs.extend_from_slice(&[PathVerb::Conic; 2]);
-        self.has_only_finite_points &= points.into_iter().all(is_finite_point);
-        self.points.extend_from_slice(&points);
-        self.conic_weights.extend_from_slice(&[weight; 2]);
+        self.verbs.extend_from_slice(&[PathVerb::Conic; N]);
+        let points = conics.as_flattened();
+        self.extend_points(points);
+        self.conic_weights.extend_from_slice(&[weight; N]);
     }
 
     pub fn contour_cubic_to(&mut self, control1: FloatPoint, control2: FloatPoint, point: FloatPoint) {
@@ -383,12 +390,12 @@ impl PathGeometry {
         self.contour_cubic_to(control1, control2, point);
     }
 
-    /// An arc of an ellipse, with the parameters of the SVG path command. The rotation is in radians.
+    /// An arc of an ellipse, with the parameters of the SVG path command.
     pub fn elliptical_arc_to(
         &mut self,
         point: FloatPoint,
         radii: (f32, f32),
-        x_axis_rotation: f32,
+        rotation: EllipseRotation,
         large_arc: bool,
         sweep: bool,
     ) {
@@ -396,29 +403,24 @@ impl PathGeometry {
             self.move_to(point);
             return;
         }
-        arcs::append_elliptical_arc(self, point, radii, x_axis_rotation, large_arc, sweep);
+        arcs::append_elliptical_arc(self, point, radii, rotation, large_arc, sweep);
     }
 
     pub fn arc_to(&mut self, point: FloatPoint, radius: f32, large_arc: bool, sweep: bool) {
-        self.elliptical_arc_to(point, (radius, radius), 0.0, large_arc, sweep);
+        self.elliptical_arc_to(point, (radius, radius), 0.0.into(), large_arc, sweep);
     }
 
-    /// An arc of the ellipse with the given center, radii and rotation, from the current point, which is on the
-    /// ellipse, to the given point, turning by the sweep angle on the unit circle that the ellipse is a mapping of. A
-    /// positive angle turns from the x axis to the y axis. The rotation is in radians.
-    pub fn elliptical_arc_around_center_to(
+    pub fn ellipse_through(
         &mut self,
-        point: FloatPoint,
+        opposite: FloatPoint,
         center: FloatPoint,
         radii: (f32, f32),
-        x_axis_rotation: f32,
-        sweep_angle: f64,
+        rotation: EllipseRotation,
+        sweep: bool,
     ) {
-        if !self.has_current_point {
-            self.move_to(point);
-            return;
+        if self.has_current_point {
+            arcs::append_ellipse(self, opposite, center, radii, rotation, sweep);
         }
-        arcs::append_elliptical_arc_around_center(self, point, center, radii, x_axis_rotation, sweep_angle);
     }
 
     /// Closes the subpath, and starts the next one where it started.

@@ -14,7 +14,7 @@ use liballocator::BoxedSlice;
 use crate::geometry::{FloatPoint, FloatRect, FloatSize};
 use crate::matrix::AffineTransform;
 use crate::paint_enums::WindingRule;
-pub use arcs::elliptical_arc_tangent_angles;
+pub use arcs::{CornerRadius, EllipseRotation, TangentArc, elliptical_arc_tangent_angles};
 pub use geometry::PathVerb;
 use geometry::{PathElement, PathGeometry, Segment};
 pub use measure::PathVertex;
@@ -162,6 +162,7 @@ impl Path {
         }
     }
 
+    #[inline]
     fn geometry_mut(&mut self) -> &mut PathGeometry {
         self.identity.take();
         &mut self.geometry
@@ -202,41 +203,35 @@ impl Path {
         self.geometry_mut().cubic_bezier_curve_to(c1, c2, point);
     }
 
-    /// An arc of an ellipse, with the parameters of the SVG path command. The rotation is in radians.
+    /// An arc of an ellipse, with the parameters of the SVG path command.
+    /// The rotation can be given in radians or as a precomputed ellipse rotation.
     pub fn elliptical_arc_to(
         &mut self,
         point: FloatPoint,
         radii: FloatSize,
-        x_axis_rotation: f32,
+        rotation: impl Into<EllipseRotation>,
         large_arc: bool,
         sweep: bool,
     ) {
         self.geometry_mut()
-            .elliptical_arc_to(point, (radii.width, radii.height), x_axis_rotation, large_arc, sweep);
+            .elliptical_arc_to(point, (radii.width, radii.height), rotation.into(), large_arc, sweep);
     }
 
     pub fn arc_to(&mut self, point: FloatPoint, radius: f32, large_arc: bool, sweep: bool) {
         self.geometry_mut().arc_to(point, radius, large_arc, sweep);
     }
 
-    /// An arc of an ellipse, from the current point on it to the given point, with the center of the ellipse and the
-    /// angle that the arc turns by on the unit circle that the ellipse is a mapping of, as a caller that knows them
-    /// gives them. A positive angle turns from the x axis to the y axis. The rotation is in radians.
-    pub fn elliptical_arc_around_center_to(
+    /// Trace a full ellipse from the current point, through its opposite and back.
+    pub fn ellipse_through(
         &mut self,
-        point: FloatPoint,
+        opposite: FloatPoint,
         center: FloatPoint,
         radii: FloatSize,
-        x_axis_rotation: f32,
-        sweep_angle: f64,
+        rotation: EllipseRotation,
+        sweep: bool,
     ) {
-        self.geometry_mut().elliptical_arc_around_center_to(
-            point,
-            center,
-            (radii.width, radii.height),
-            x_axis_rotation,
-            sweep_angle,
-        );
+        self.geometry_mut()
+            .ellipse_through(opposite, center, (radii.width, radii.height), rotation, sweep);
     }
 
     pub fn close(&mut self) {
@@ -921,23 +916,31 @@ mod tests {
             width: 3.0,
             height: 3.0,
         };
-        around_center.elliptical_arc_around_center_to(
-            point(2.0, 7.0),
-            point(5.0, 7.0),
-            radii,
-            0.0,
-            std::f64::consts::PI,
-        );
-        around_center.elliptical_arc_around_center_to(
-            point(8.0, 7.0),
-            point(5.0, 7.0),
-            radii,
-            0.0,
-            std::f64::consts::PI,
-        );
+        around_center.ellipse_through(point(2.0, 7.0), point(5.0, 7.0), radii, 0.0.into(), true);
 
         assert_eq!(around_center.verbs().len(), 5);
         assert!(around_center == by_end_points);
+    }
+
+    #[test]
+    fn an_ellipse_with_one_endpoint_at_the_center_keeps_the_other_half() {
+        let center = point(16_777_216.0, 1.0);
+        let edge = point(16_777_215.0, 1.0);
+        let radii = FloatSize {
+            width: 1.0,
+            height: 1.0,
+        };
+        for (start, opposite) in [(center, edge), (edge, center)] {
+            let mut path = Path::new();
+            path.move_to(start);
+            path.ellipse_through(opposite, center, radii, 0.0.into(), true);
+            let mut expected = [PathVerb::Move, PathVerb::Line, PathVerb::Conic, PathVerb::Conic];
+            if start == edge {
+                expected[1..].reverse();
+            }
+            assert_eq!(path.verbs(), expected);
+            assert_eq!(path.last_point(), start);
+        }
     }
 
     #[test]
