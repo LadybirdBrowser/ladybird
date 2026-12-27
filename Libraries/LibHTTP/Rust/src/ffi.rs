@@ -250,25 +250,6 @@ pub extern "C" fn http_parse_single_range_header_value(
     })
 }
 
-/// Calls `on_header` with each header that sorting and combining the header list gives.
-///
-/// # Safety
-///
-/// `on_header` must be safe to call with `ctx`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn http_header_list_sort_and_combine(
-    headers: Span<'_, FfiHeader<'_>>,
-    ctx: *mut c_void,
-    on_header: OnHeader,
-) {
-    abort_on_panic(|| {
-        for header in &headers.as_slice().sort_and_combine() {
-            // SAFETY: The caller passes a callback for `ctx`.
-            unsafe { on_header(ctx, Span::new(&header.name), Span::new(&header.value)) };
-        }
-    });
-}
-
 /// Calls `on_value` with each value extracted from the headers of the name, if the list has any and extracting them
 /// succeeds.
 ///
