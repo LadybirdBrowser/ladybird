@@ -19,18 +19,4 @@ Optional<AutoplayPolicy> autoplay_policy_from_string(Utf16View string)
     return {};
 }
 
-Utf16View autoplay_policy_to_string(AutoplayPolicy policy)
-{
-    switch (policy) {
-    case AutoplayPolicy::AllowAudioAndVideo:
-        return u"allow-audio-and-video"sv;
-    case AutoplayPolicy::BlockAudio:
-        return u"block-audio"sv;
-    case AutoplayPolicy::BlockAudioAndVideo:
-        return u"block-audio-and-video"sv;
-    }
-
-    VERIFY_NOT_REACHED();
-}
-
 }
