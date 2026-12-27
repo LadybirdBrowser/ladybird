@@ -5,6 +5,7 @@
  */
 
 use liballocator::Vector;
+use smallvec::SmallVec;
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::hash::{Hash, Hasher};
@@ -341,20 +342,8 @@ fn exec_with_unicode_last_index(
 }
 
 fn legacy_capture_slots(compiled_regex: &EcmaScriptRegex, n_capture_groups: u32) -> LegacyCaptureSlots {
-    LegacyCaptureSlots::new(n_capture_groups as usize, |slot| capture_slot(compiled_regex, slot))
-}
-
-/// Capture slot `slot` of the last exec, or -1 for a group that did not participate.
-fn capture_slot(compiled_regex: &EcmaScriptRegex, slot: usize) -> i32 {
-    let Some(capture) = compiled_regex.capture(u32_from_usize(slot / 2)) else {
-        return -1;
-    };
-    let index = if slot.is_multiple_of(2) {
-        capture.start
-    } else {
-        capture.end
-    };
-    index as i32
+    let slots = compiled_regex.capture_slots();
+    LegacyCaptureSlots::new(n_capture_groups as usize, |slot| slots[slot])
 }
 
 /// The length of a string of `length` code units and `more` after them, or None where it is longer than the longest
@@ -854,10 +843,13 @@ fn regexp_builtin_match_or_failure(
     })))
 }
 
+/// NB: Most calls find a few matches at most, whose slots need no allocation.
+type MatchSlots = SmallVec<[i32; 16]>;
+
 /// The capture slots of the matches RegExpPrototype::find_replace_matches_natively() found, slots_per_match of them for
 /// every match, -1 for captures that did not participate.
 struct NativeReplaceMatches {
-    slots: Vec<i32>,
+    slots: MatchSlots,
     slots_per_match: usize,
 }
 
@@ -2050,7 +2042,7 @@ impl RegExpPrototype {
 
         let string_view = string.utf16_string_view();
         let length = string_view.length_in_code_units();
-        let mut slots = Vec::new();
+        let mut slots = MatchSlots::new();
         // OPTIMIZATION: Where there are no captures, the slots are what find_all() finds in one go. It advances one code
         //               unit after an empty match, so Unicode patterns take the loop, and so does a search that exceeds
         //               the limit.
@@ -2088,13 +2080,7 @@ impl RegExpPrototype {
                 if exec_result.result != MatchResult::Match {
                     break;
                 }
-                // NB: Most searches find nothing, and so need no room. One that is global usually finds more than one match.
-                if slots.is_empty() {
-                    slots = Vec::with_capacity(slots_per_match * if global { 8 } else { 1 });
-                }
-                for slot in 0..slots_per_match {
-                    slots.push(capture_slot(&compiled_regex, slot));
-                }
+                slots.extend_from_slice(&compiled_regex.capture_slots());
                 if !global {
                     break;
                 }
@@ -2283,9 +2269,6 @@ impl RegExpPrototype {
             return Ok(Value::from_string(string));
         }
 
-        let string_data = string.utf16_string();
-        let string_view = Utf16View::of_string(&string_data);
-
         // OPTIMIZATION: Steps 13 to 17 can read the matches and captures directly from the input when
         //               matching ran natively and the replacement is a string.
         if let Some(matches) = &native_matches
@@ -2299,9 +2282,13 @@ impl RegExpPrototype {
                     end: slots[1] as usize,
                     capture_slots: &slots[2..],
                 });
-            let result = replace_with_template(vm, string_view, Utf16View::of_string(template), matches)?;
+            let template = Utf16View::of_string(template);
+            let result = replace_with_template(vm, string.utf16_string_view(), template, matches)?;
             return Ok(Value::from_string(PrimitiveString::create(vm, result)));
         }
+
+        let string_data = string.utf16_string();
+        let string_view = Utf16View::of_string(&string_data);
 
         // 13. Let accumulatedResult be the empty String.
         // NB: Most results are about as long as S.

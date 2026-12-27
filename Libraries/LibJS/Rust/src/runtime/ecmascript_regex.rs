@@ -138,6 +138,12 @@ impl EcmaScriptRegex {
         })
     }
 
+    /// The start and end of each capture group of the last exec(), which must have matched, group 0 first. Both are -1
+    /// for a group that did not participate.
+    pub fn capture_slots(&self) -> Ref<'_, [i32]> {
+        Ref::map(self.capture_buffer.borrow(), Vec::as_slice)
+    }
+
     /// The whole match of the last exec(), which must have matched.
     pub fn whole_match(&self) -> MatchPair {
         self.capture(0).expect("a match captures group 0")
