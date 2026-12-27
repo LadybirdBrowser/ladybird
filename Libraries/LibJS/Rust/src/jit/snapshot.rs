@@ -1002,7 +1002,7 @@ impl SnapshotBuilder<'_> {
         let mut snapshot = ForwardedCallSnapshot {
             forwarding,
             target: self.cell(target),
-            target_intrinsic: intrinsic_of(self.vm, Some(target)),
+            target_intrinsic: intrinsic_in_realm(self.vm, Some(target), caller.realm),
             argument_count: u32::from(call.forwarded_argument_count.get()),
             inline_executable: match bound {
                 Some(bound) if bound.bound_arguments().len() > ForwardedCallSnapshot::MAX_INLINED_BOUND_ARGUMENTS => {
@@ -1058,7 +1058,6 @@ impl SnapshotBuilder<'_> {
         target: Gc<CellHeader>,
         caller: &Entry,
     ) {
-        snapshot.target_intrinsic = intrinsic_in_realm(self.vm, Some(target), caller.realm);
         let closures = call.flags.get() & call_feedback_flags::FORWARDED_CLOSURES != 0;
         // NB: The template of a direct call's function environment is one of the executable whose call it is, and the
         //     builtin calls its callback, not the executable this site is in. Like methods of prototypes, callbacks
