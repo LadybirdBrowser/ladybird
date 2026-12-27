@@ -2198,11 +2198,6 @@ void PageClient::page_did_post_message_to_service_worker(Web::ServiceWorker::Ser
     client().async_did_post_message_to_service_worker(m_id, source, service_worker_id, move(message));
 }
 
-void PageClient::page_did_update_resource_count(i32 count_waiting)
-{
-    client().async_did_update_resource_count(m_id, count_waiting);
-}
-
 PageClient::NewWebViewResult PageClient::page_did_request_new_web_view(Web::HTML::ActivateTab activate_tab, Web::HTML::WebViewHints hints, Web::HTML::CrossProcessId current_navigable_id, Utf16String const& name, Web::HTML::TokenizedFeature::NoOpener no_opener, Optional<URL::URL> current_document_base_url)
 {
     // FIXME: Create an abstraction to let this WebContent process know about a new process we create?

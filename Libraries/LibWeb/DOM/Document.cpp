@@ -2188,7 +2188,6 @@ void RustFFI::web_dom_document_did_change_number_of_things_delaying_the_load_eve
 {
     auto& document = as<Document>(*node);
     set_rendering_pending(document, RenderingPendingReason::LoadEventDelayers, number);
-    document.page().client().page_did_update_resource_count(number);
 }
 
 void RustFFI::web_dom_document_report_navigable_state_to_remote_container(Node* document)
