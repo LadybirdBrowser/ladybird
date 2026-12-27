@@ -35,7 +35,9 @@ addEventListener("message", async event => {
     lines.push(`undefined: ${value === undefined}`);
     const [map] = await browser.tabs.executeScript(tab.id, { code: "new Map([[1, new Date(42)]])" });
     lines.push(`cloned result: ${map instanceof Map && map.get(1) instanceof Date && map.get(1).getTime() === 42}`);
-    lines.push(`uncloneable result: ${await run({ code: "document.body" })}`);
+    const changePage = "document.body.dataset.count = Number(document.body.dataset.count || 0) + 1; () => 1";
+    lines.push(`uncloneable result: ${await run({ code: changePage })}`);
+    lines.push(`injection count: ${await run({ code: "Number(document.body.dataset.count)" })}`);
     lines.push(`uncloneable child: ${await run({ code: "window === top ? 42 : () => 1", allFrames: true })}`);
     lines.push(`uncloneable parent: ${await run({ code: "window === top ? document.body : 43", allFrames: true })}`);
     lines.push(`page globals: ${await run({ code: "typeof pageGlobal" })}`);

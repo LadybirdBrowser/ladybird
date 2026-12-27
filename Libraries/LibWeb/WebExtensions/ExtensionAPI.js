@@ -2611,10 +2611,9 @@
         for (let i = 0; i < results.length; ++i) {
             try {
                 results[i] = decodeScriptResult(results[i]);
-            } catch (error) {
-                if (results.length === 1) throw error;
-                // tabs.executeScript has no per-frame error field. Keep the null placeholder
-                // that JSON serialization used to give an uncloneable result.
+            } catch {
+                // The script already ran. Keep the legacy null placeholder even when only
+                // one frame replied, as tabs.executeScript has no per-frame error field.
                 results[i] = null;
             }
         }
