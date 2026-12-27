@@ -301,6 +301,8 @@ pub trait PortableMacroAssembler: Sized {
 
     // Compares, tests and branches.
     fn branch32(&mut self, condition: Condition, lhs: Gpr, rhs: Gpr, target: Label);
+    /// Branches to `target` unless `value` is below both `first` and `second` as unsigned numbers.
+    fn branch32_unless_below_both(&mut self, value: Gpr, first: Gpr, second: Gpr, target: Label);
     fn branch32_imm(&mut self, condition: Condition, lhs: Gpr, imm: i32, target: Label);
     fn branch64(&mut self, condition: Condition, lhs: Gpr, rhs: Gpr, target: Label);
     /// Branches to `target` if the stack pointer is below the 64-bit limit

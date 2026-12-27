@@ -295,6 +295,7 @@ fn constant_condition(graph: &Graph, condition: BranchCondition, input: NodeId, 
         | BranchCondition::PropertyIteratorCacheValid
         | BranchCondition::ElementsKind(_)
         | BranchCondition::IndexInBounds
+        | BranchCondition::IndexInBothBounds
         | BranchCondition::MagicalLength
         | BranchCondition::Extensible
         | BranchCondition::OrdinaryIsExtensible

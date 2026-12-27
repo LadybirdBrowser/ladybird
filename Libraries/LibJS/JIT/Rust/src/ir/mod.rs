@@ -151,6 +151,9 @@ pub enum BranchCondition {
     /// `Repr::Int32` input 1: is it an index within that count, like
     /// `Op::CheckBounds` checks?
     IndexInBounds,
+    /// Like `IndexInBounds`, with two counts, the `Repr::Int32` inputs 1 and
+    /// 2: is the index within both?
+    IndexInBothBounds,
     /// The input is the `Repr::Pointer` of an object: does it have a
     /// magical length, like an array?
     MagicalLength,
@@ -927,6 +930,9 @@ define_ops! {
         /// `Repr::Int32` count input 1 (as an unsigned number) from here on.
         /// Exits with `ExitKind::OutOfBounds` where it is not.
         CheckBounds,
+        /// Like `CheckBounds`, with two counts, the `Repr::Int32` inputs 1 and
+        /// 2, which the index must both be below.
+        CheckBothBounds,
         /// Element input 1 (a `Repr::Int32` index, which must be below the
         /// object's `LoadElementsLength` and `LoadElementsCapacity`, or its
         /// `LoadTypedArrayLength`) of the object at the `Repr::Pointer` input 0,

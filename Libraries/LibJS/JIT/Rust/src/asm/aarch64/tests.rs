@@ -296,6 +296,8 @@ fn conditional_select_and_condition_codes() {
         "csinc w0, w1, w2, ne" => |a| a.csinc(W32, X0, X1, X2, Cond::Ne);
         "csinv x0, x1, x2, lt" => |a| a.csinv(W64, X0, X1, X2, Cond::Lt);
         "csneg x0, x1, x2, ge" => |a| a.csneg(W64, X0, X1, X2, Cond::Ge);
+        "ccmp x0, x1, #0x0, eq" => |a| a.ccmp(W64, X0, X1, 0, Cond::Eq);
+        "ccmp w3, w4, #0x2, lo" => |a| a.ccmp(W32, X3, X4, 2, Cond::Lo);
         "cset w0, lt" => |a| a.cset(W32, X0, Cond::Lt);
         "csetm x0, hi" => |a| a.csetm(W64, X0, Cond::Hi);
     });

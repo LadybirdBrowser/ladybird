@@ -1000,6 +1000,12 @@ impl<'a> Assembler<'a> {
         self.conditional_select(0x5a80_0400, width, rd_, rn_, rm_, cond);
     }
 
+    /// `ccmp rn, rm, #flags, cond`: sets the flags like `cmp rn, rm` if cond, and to `flags` (NZCV) otherwise.
+    pub fn ccmp(&mut self, width: Width, rn_: Gpr, rm_: Gpr, flags: u32, cond: Cond) {
+        assert!(flags < 16);
+        self.emit(0x7a40_0000 | sf(width) | rm(rm_) | ((cond as u32) << 12) | rn(rn_) | flags);
+    }
+
     /// `cset rd, cond`: cond ? 1 : 0.
     pub fn cset(&mut self, width: Width, rd_: Gpr, cond: Cond) {
         self.csinc(width, rd_, XZR, XZR, cond.invert());

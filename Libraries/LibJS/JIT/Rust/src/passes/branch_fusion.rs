@@ -56,7 +56,7 @@ fn mirrored(comparison: Comparison) -> Comparison {
 }
 
 /// How many nodes and frame states use each node.
-fn count_uses<'w>(graph: &Graph, work: &'w Zone) -> ZoneVec<'w, u32> {
+pub(super) fn count_uses<'w>(graph: &Graph, work: &'w Zone) -> ZoneVec<'w, u32> {
     let mut uses = ZoneVec::from_elem_in(0u32, graph.nodes.len(), work);
     let mut frame_state_uses = ZoneVec::from_elem_in(0u32, graph.frame_states.len(), work);
     for block in &graph.blocks {

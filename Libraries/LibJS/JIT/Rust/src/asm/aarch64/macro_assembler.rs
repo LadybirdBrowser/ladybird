@@ -1128,6 +1128,14 @@ impl PortableMacroAssembler for MacroAssembler<'_> {
         self.assembler.b_cond(condition_code(condition), target);
     }
 
+    fn branch32_unless_below_both(&mut self, value: Gpr, first: Gpr, second: Gpr, target: Label) {
+        // NB: Where the value is not below the first number, the flags say the same of the second one.
+        const CARRY: u32 = 0b0010;
+        self.assembler.cmp(W32, value, first);
+        self.assembler.ccmp(W32, value, second, CARRY, Cond::Lo);
+        self.assembler.b_cond(Cond::Hs, target);
+    }
+
     fn branch32_imm(&mut self, condition: Condition, lhs: Gpr, imm: i32, target: Label) {
         self.branch_compare_imm(W32, condition, lhs, i64::from(imm), target);
     }

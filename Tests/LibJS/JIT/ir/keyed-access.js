@@ -25,8 +25,7 @@ jit.compile(sum);
 // CHECK-NOT: CallSlowPath GetLength
 // CHECK: BranchElementsKind Packed
 // CHECK: LoadElementsCapacity
-// CHECK-NEXT: Uint32Min
-// CHECK-NEXT: BranchIndexInBounds
+// CHECK-NEXT: BranchIndexInBothBounds
 // CHECK: LoadElementAt Packed
 // CHECK: cold:
 // CHECK: Exit SlowPath
@@ -202,3 +201,19 @@ jit.compile(pairs);
 // CHECK-NOT: LoadElementsLength
 // CHECK: [[NEXT:v[0-9]+]]:int32 = CheckBounds ({{v[0-9]+}}, [[BOUND]])
 // CHECK-NEXT: LoadElementAt Packed ({{v[0-9]+}}, [[NEXT]])
+
+// A bound that a single check uses is not computed: the check compares the index with the length and the capacity.
+
+function second(a) {
+    return a[1];
+}
+jit.prepare(second);
+for (let i = 0; i < 10; ++i) second([1, 2, 3]);
+jit.compile(second);
+
+// CHECK-FUNCTION: second
+// CHECK-PASS: frame initialization
+// CHECK: [[LENGTH:v[0-9]+]]:int32 = LoadElementsLength
+// CHECK-NEXT: [[CAPACITY:v[0-9]+]]:int32 = LoadElementsCapacity
+// CHECK-NEXT: CheckBothBounds (#i32:1, [[LENGTH]], [[CAPACITY]])
+// CHECK-NEXT: LoadElementAt Packed

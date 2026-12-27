@@ -992,6 +992,11 @@ impl PortableMacroAssembler for MacroAssembler<'_> {
         });
     }
 
+    fn branch32_unless_below_both(&mut self, value: Gpr, first: Gpr, second: Gpr, target: Label) {
+        self.branch32(Condition::AboveOrEqual, value, first, target);
+        self.branch32(Condition::AboveOrEqual, value, second, target);
+    }
+
     fn branch32_imm(&mut self, condition: Condition, lhs: Gpr, imm: i32, target: Label) {
         self.branch_group(|m| {
             m.compare_imm(W32, lhs, i64::from(imm));

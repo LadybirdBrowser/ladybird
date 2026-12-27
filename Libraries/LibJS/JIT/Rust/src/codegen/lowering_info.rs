@@ -478,6 +478,7 @@ pub fn lowering_info(node: &Node) -> LoweringInfo {
         },
         Op::CheckTypedArrayStorage => plain,
         Op::CheckBounds => plain.with_immediate(0).with_immediate(1),
+        Op::CheckBothBounds => plain.with_immediate(0),
         Op::LoadElementAt { kind } => plain.with_immediate(1).keeping_typed_array_alive(*kind),
         // The elements or the element address. Stores of integer and tagged constants store immediates.
         Op::StoreElementAt { kind } => {
@@ -707,6 +708,7 @@ fn branch_lowering_info(condition: BranchCondition, plain: LoweringInfo) -> Lowe
         | BranchCondition::NonNegativeInt32
         | BranchCondition::ElementsKind(_)
         | BranchCondition::IndexInBounds
+        | BranchCondition::IndexInBothBounds
         | BranchCondition::MagicalLength
         | BranchCondition::Extensible
         | BranchCondition::OrdinaryIsExtensible

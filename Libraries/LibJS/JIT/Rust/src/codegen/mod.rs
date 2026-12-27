@@ -2035,6 +2035,7 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
                 }
             }
             Op::CheckBounds => self.emit_check_bounds(node_id),
+            Op::CheckBothBounds => self.emit_check_both_bounds(node_id),
             Op::LoadElementAt { kind } => self.emit_load_element_at(node_id, *kind),
             Op::StoreElementAt { kind } => self.emit_store_element_at(node_id, *kind),
             Op::LoadDataViewValue { element } => self.emit_load_data_view_value(node_id, *element),
@@ -3073,6 +3074,15 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
             BranchCondition::IndexInBounds => {
                 let count = self.input(node, 1);
                 self.masm.branch32(when(Condition::Below), input, count, target);
+            }
+            BranchCondition::IndexInBothBounds => {
+                let (first, second) = (self.input(node, 1), self.input(node, 2));
+                let outside = if invert { target } else { self.masm.new_label() };
+                self.masm.branch32_unless_below_both(input, first, second, outside);
+                if !invert {
+                    self.masm.jump(target);
+                    self.masm.bind(outside);
+                }
             }
             BranchCondition::Shape(_) => unreachable!("only refinements of shape switch cases test one shape"),
             BranchCondition::Float64(_) => unreachable!("float64 comparisons branch above"),
