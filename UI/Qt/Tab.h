@@ -25,6 +25,7 @@
 #include <LibWebView/TabPerformanceStats.h>
 #include <UI/Qt/FindInPageWidget.h>
 #include <UI/Qt/LocationEdit.h>
+#include <UI/Qt/NotificationBar.h>
 #include <UI/Qt/PageDialogs.h>
 #include <UI/Qt/SessionStore.h>
 #include <UI/Qt/WebContentView.h>
@@ -48,7 +49,6 @@ class BookmarkPopover;
 class BrowserWindow;
 enum class ChromeIcon;
 class MessagePopover;
-class NotificationBar;
 class PagePrompts;
 
 class HyperlinkLabel final : public QLabel {
@@ -120,7 +120,6 @@ public:
     void did_get_real_size() { m_has_had_real_size = true; }
 
     void navigate(URL::URL const&);
-    void load_html(StringView);
 
     void open_file();
 
@@ -222,9 +221,12 @@ private:
     void initialize(Optional<u64> hub_view_id);
     FindInPageWidget& ensure_find_in_page();
 
-    void dismiss_host_suggestion();
+    void did_start_user_navigation();
+    void dismiss_location_bar_notification();
+    void show_location_bar_notification(QString const&, Vector<NotificationBar::Button>, Function<void()> on_link = {});
     void show_host_suggestion(URL::URL const&);
-    void location_edit_return_pressed(String, Optional<URL::URL>, WebView::OmniboxDestinationKind);
+    void show_location_bar_error(QString const&);
+    void location_edit_return_pressed(String input, WebView::OmniboxDestination);
     virtual void resizeEvent(QResizeEvent*) override;
     virtual void hideEvent(QHideEvent*) override;
     virtual void showEvent(QShowEvent*) override;
@@ -274,7 +276,8 @@ private:
     };
     Optional<SingleWordSearch> m_single_word_search;
     WebView::SingleWordHostLookup m_host_lookup;
-    NotificationBar* m_host_suggestion { nullptr };
+    u64 m_user_navigation_id { 0 };
+    NotificationBar* m_location_bar_notification { nullptr };
     FindInPageWidget* m_find_in_page { nullptr };
     Optional<WakeLock::DisplaySleepInhibitor> m_screen_display_sleep_inhibitor;
     BrowserWindow* m_window { nullptr };

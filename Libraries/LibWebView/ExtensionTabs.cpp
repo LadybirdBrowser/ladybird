@@ -18,6 +18,7 @@
 #include <AK/Weakable.h>
 #include <LibCore/EventLoop.h>
 #include <LibCore/Timer.h>
+#include <LibURL/Parser.h>
 #include <LibWebView/Application.h>
 #include <LibWebView/CanonicalNavigable.h>
 #include <LibWebView/CanonicalTraversable.h>
@@ -29,7 +30,6 @@
 #include <LibWebView/ExtensionPorts.h>
 #include <LibWebView/ExtensionRegistry.h>
 #include <LibWebView/ExtensionTabs.h>
-#include <LibWebView/Omnibox.h>
 #include <LibWebView/RequestServerManager.h>
 #include <LibWebView/Settings.h>
 #include <LibWebView/ViewImplementation.h>
@@ -1706,7 +1706,7 @@ static void handle_request(WebContentPage& page, Extension const& extension, Can
             reject(action.search_engine.has_value() ? MUST(String::formatted("{} was not found", *action.search_engine)) : "There is no search engine"_string);
             return;
         }
-        auto url = url_for_omnibox_destination(action.string, OmniboxDestinationKind::Search, engine, AppendTLD::No);
+        auto url = URL::Parser::basic_parse(engine->format_search_query_for_navigation(action.string.bytes_as_string_view().trim_whitespace()));
         if (!url.has_value()) {
             reject("The search could not be made"_string);
             return;

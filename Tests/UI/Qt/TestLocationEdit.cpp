@@ -11,13 +11,17 @@
 #include <UI/Qt/StringUtils.h>
 
 #include <QAction>
+#include <QApplication>
 #include <QClipboard>
+#include <QContextMenuEvent>
 #include <QCoreApplication>
 #include <QFocusEvent>
 #include <QGuiApplication>
 #include <QKeyEvent>
 #include <QListView>
+#include <QMenu>
 #include <QMouseEvent>
+#include <QTimer>
 #include <QToolButton>
 #include <QVBoxLayout>
 #include <QWidget>
@@ -31,6 +35,8 @@ public:
 
     virtual void query(WebView::AutocompleteQueryID query_id, String, size_t) override
     {
+        if (defer_suggestions)
+            return;
         Vector<WebView::AutocompleteSuggestion> suggestions;
         for (auto const& text : suggestion_texts) {
             WebView::AutocompleteSuggestion suggestion;
@@ -42,6 +48,7 @@ public:
 
     virtual void cancel() override { }
 
+    bool defer_suggestions { false };
     Vector<String> suggestion_texts;
 };
 
@@ -86,6 +93,72 @@ void commit_text(Ladybird::LocationEdit& field, QString const& text)
     QCoreApplication::sendEvent(&field, &event);
 }
 
+}
+
+static Optional<URL::URL> url_of(WebView::OmniboxDestination const& destination)
+{
+    return destination.visit(
+        [](auto const& destination) -> Optional<URL::URL> { return destination.url; },
+        [](Empty) -> Optional<URL::URL> { return {}; });
+}
+
+TEST_CASE(return_before_suggestions_arrive_respects_the_search_engine_setting)
+{
+    auto settings = WebView::Settings::create_from_json(R"({"searchEngine":{"engine":null}})"sv);
+    QWidget window;
+    auto provider = make<TestSuggestionProvider>();
+    provider->defer_suggestions = true;
+    Ladybird::LocationEdit field(&window, settings, move(provider));
+    window.show();
+    window.activateWindow();
+
+    auto submit = [&] {
+        field.setFocus();
+        QCoreApplication::processEvents();
+        field.selectAll();
+        commit_text(field, QStringLiteral("red panda"));
+        QKeyEvent enter(QEvent::KeyPress, Qt::Key_Return, Qt::NoModifier);
+        QCoreApplication::sendEvent(&field, &enter);
+    };
+    Optional<URL::URL> destination;
+    field.on_navigation = [&](auto, auto const& resolved) { destination = url_of(resolved); };
+    submit();
+    EXPECT(destination.has_value() && destination->serialize() == "about:settings#search"sv);
+
+    settings.apply_changes(R"({"searchEngine":{"engine":"Google"}})"sv);
+    destination.clear();
+    submit();
+    auto const& engine = settings.search_engine_settings().engine;
+    VERIFY(engine.has_value());
+    EXPECT(destination.has_value() && destination->serialize() == engine->format_search_query_for_navigation("red panda"sv));
+}
+
+TEST_CASE(paste_and_go_without_a_search_engine_opens_search_settings)
+{
+    auto settings = WebView::Settings::create_from_json(R"({"searchEngine":{"engine":null}})"sv);
+    QWidget window;
+    Ladybird::LocationEdit field(&window, settings, make<TestSuggestionProvider>());
+    window.show();
+    window.activateWindow();
+    field.setFocus();
+    QCoreApplication::processEvents();
+
+    Optional<URL::URL> destination;
+    field.on_navigation = [&](auto, auto const& resolved) { destination = url_of(resolved); };
+    QGuiApplication::clipboard()->setText("red panda");
+    QString const action_text = "Paste and Go to red panda";
+    QTimer::singleShot(0, &window, [&] {
+        auto* menu = qobject_cast<QMenu*>(QApplication::activePopupWidget());
+        VERIFY(menu);
+        menu->close();
+        for (auto* action : menu->actions()) {
+            if (action->text() == action_text)
+                action->trigger();
+        }
+    });
+    QContextMenuEvent event(QContextMenuEvent::Keyboard, QPoint(-1, -1), QPoint(-1, -1));
+    QCoreApplication::sendEvent(&field, &event);
+    EXPECT(destination.has_value() && destination->serialize() == "about:settings#search"sv);
 }
 
 TEST_CASE(zoom_indicator_hides_while_editing_or_when_the_url_is_hidden)

@@ -103,14 +103,12 @@ public:
     void load_new_tab_page();
     void load(URL::URL const& url, Web::Bindings::NavigationHistoryBehavior navigation_history_behavior = Web::Bindings::NavigationHistoryBehavior::Auto);
     void load_from_user_input(URL::URL const&);
-    void load_from_user_input(StringView input);
-    void load_from_user_input(StringView input, Optional<URL::URL> fallback_url);
+    void open_external_url_from_user_input(URL::URL const&, Function<void()> on_handler_unavailable = {});
     void open_url_in_new_tab(URL::URL const&, Web::HTML::ActivateTab);
     void open_url_in_new_window(URL::URL const&, WebView::IsPrivate);
     void load(Web::HTML::PreparedNavigationDescriptor navigation);
     void set_next_history_visit_transition(WebView::HistoryVisitTransition transition) { HubConnection::the().async_view_set_next_history_visit_transition(view_id(), move(transition)); }
     void load_html(StringView html) { HubConnection::the().async_view_load_html(view_id(), html); }
-    void load_navigation_error_page(StringView input);
     void reload(WebView::BypassCache bypass_cache = WebView::BypassCache::No);
     void stop_loading() { HubConnection::the().async_view_stop_loading(view_id()); }
     bool is_loading() const { return m_state.is_loading; }
@@ -362,7 +360,6 @@ private:
         URL::Origin initiator_origin;
         Function<void()> on_handler_unavailable;
     };
-    void open_external_url_from_user_input(URL::URL const&, Function<void()> on_handler_unavailable = {});
     void open_next_external_url();
     void open_external_url_with_handler(PendingExternalURL, RefPtr<WebView::ExternalURLHandler>);
     void finish_external_url();

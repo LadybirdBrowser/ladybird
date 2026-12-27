@@ -284,6 +284,25 @@ TEST_CASE(autocomplete)
     }
 
     {
+        WebView::Autocomplete autocomplete { *app, WebView::IsPrivate::No };
+        bool completed = false;
+        autocomplete.on_autocomplete_query_complete = [&](auto, auto const& suggestions, WebView::AutocompleteResultKind kind) {
+            if (kind != WebView::AutocompleteResultKind::Final)
+                return;
+            VERIFY(!suggestions.is_empty());
+            EXPECT_EQ(suggestions.first().source, WebView::AutocompleteSuggestionSource::LiteralURL);
+            EXPECT_EQ(suggestions.first().text, "unknown:value"sv);
+            EXPECT(suggestions.contains([](auto const& suggestion) {
+                return suggestion.source == WebView::AutocompleteSuggestionSource::ChooseSearchEngine && !suggestion.can_be_automatically_selected;
+            }));
+            completed = true;
+        };
+        autocomplete.query_autocomplete_engine(106, "unknown:value"_string);
+        app->complete_next_external_url_handler_query(false);
+        Core::EventLoop::current().spin_until([&] { return completed; });
+    }
+
+    {
         auto history = WebView::HistoryStore::create();
         WebView::Autocomplete autocomplete { *app, WebView::IsPrivate::No };
         Vector<WebView::AutocompleteBookmark> bookmarks;

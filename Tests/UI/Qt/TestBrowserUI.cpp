@@ -2040,12 +2040,55 @@ TEST_CASE(page_does_not_get_the_rest_of_a_key_press_that_closed_a_dialog)
     store.remove_item(folder);
 }
 
-TEST_CASE(navigation_error_page_shows_the_input_as_text)
+TEST_CASE(unhandled_external_address_without_search_keeps_the_current_page)
 {
-    auto& window = Application::the().new_window({ URL::about_blank() });
-    window.view().load_navigation_error_page("<script>document.title = 'Script ran'</script>"sv);
-    EXPECT(QTest::qWaitFor([&] { return !window.view().title().is_empty() && window.view().title() != "about:blank"_utf16 && !window.view().is_loading(); }));
-    EXPECT_EQ(window.view().title(), "Error!"_utf16);
+    auto url = URL::Parser::basic_parse("data:text/html,<title>Ready</title>"sv).release_value();
+    auto& window = Application::the().new_window({ url });
+    VERIFY(QTest::qWaitFor([&] { return window.view().title() == "Ready"_utf16 && !window.view().is_loading(); }));
+    auto& tab = *window.current_tab();
+    auto input = "ladybird-test-unhandled:<b>value</b>"_string;
+    tab.location_edit().on_navigation(input, WebView::resolve_omnibox_destination(input, WebView::OmniboxDestinationKind::URL, {}, WebView::AppendTLD::No));
+
+    auto notification = [&] { return tab.findChild<QWidget*>("LadybirdNotificationBar"); };
+    VERIFY(QTest::qWaitFor([&] { return notification() && notification()->isVisible(); }));
+    EXPECT_EQ(window.view().url(), url);
+    auto* label = notification()->findChild<QLabel*>();
+    VERIFY(label);
+    EXPECT_EQ(label->textFormat(), Qt::PlainText);
+    EXPECT(label->text().contains("ladybird-test-unhandled:<b>value</b>"));
+    auto* button = notification()->findChild<QPushButton*>();
+    VERIFY(button);
+    button->click();
+    EXPECT(QTest::qWaitFor([&] { return window.view().url().serialize() == "about:settings#search"sv; }));
+    EXPECT(!notification() || !notification()->isVisible());
+    window.close();
+}
+
+TEST_CASE(going_back_within_a_document_dismisses_the_address_bar_error)
+{
+    Test::PageServer server { [](StringView) { return Test::PageResponse { .body = "<title>Ready</title>"sv }; } };
+    auto url = server.url("127.0.0.1"sv, "/"sv);
+    auto& window = Application::the().new_window({ url });
+    auto& view = window.view();
+    auto& tab = *window.current_tab();
+    VERIFY(QTest::qWaitFor([&] { return view.title() == "Ready"_utf16 && !view.is_loading(); }));
+
+    auto url_with_fragment = url;
+    url_with_fragment.set_fragment("fragment"sv);
+    tab.navigate(url_with_fragment);
+    VERIFY(QTest::qWaitFor([&] { return view.url() == url_with_fragment && !view.is_loading() && view.navigate_back_action().isEnabled(); }));
+
+    tab.location_edit().on_navigation("ladybird-test-unhandled:value"_string, WebView::OmniboxExternalURL { *URL::Parser::basic_parse("ladybird-test-unhandled:value"sv), {} });
+    auto shows_error = [&] {
+        auto* notification = tab.findChild<QWidget*>("LadybirdNotificationBar");
+        return notification && notification->isVisible();
+    };
+    VERIFY(QTest::qWaitFor(shows_error));
+
+    // The document stays, so nothing is loaded.
+    view.navigate_back_action().trigger();
+    VERIFY(QTest::qWaitFor([&] { return view.url() == url; }));
+    EXPECT(QTest::qWaitFor([&] { return !shows_error(); }));
     window.close();
 }
 
