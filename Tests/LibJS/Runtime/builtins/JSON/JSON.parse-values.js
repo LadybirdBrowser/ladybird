@@ -178,3 +178,64 @@ test("invalid code units after an escape are rejected", () => {
         expect(() => JSON.parse(text + '"')).toThrow(SyntaxError);
     }
 });
+
+test("predictions for wide and nested objects survive changes to the key sequence", () => {
+    function record(length, offset) {
+        const value = {};
+        for (let i = 0; i < length; ++i) value["property" + i] = offset + i;
+        return value;
+    }
+    const records = [];
+    for (const width of [13, 35, 128, 129, 128, 64, 1]) {
+        const first = record(width, 10);
+        const second = record(width, 20);
+        const changed = record(width - 1, 30);
+        changed["property" + width] = 100;
+        records.push(first, second, changed, { nested: first, next: [second, changed] });
+    }
+    for (const space of ["", "  "]) {
+        const text = JSON.stringify(records, null, space);
+        expect(JSON.parse(text)).toEqual(records);
+        gc();
+        expect(JSON.parse(text)).toEqual(records);
+    }
+});
+
+test("matching prefixes still require complete keys, values and delimiters", () => {
+    const row = '{"id":0,"other":{"id":1},"end":false}';
+    const prefix = "[" + row + ",";
+    const changed = '{"id":2,"other":{"id":3},"other":[1],"0":"first"}';
+    expect(JSON.parse(prefix + changed + "]")[1]).toEqual({ 0: "first", id: 2, other: [1] });
+    for (let i = 0; i < row.length; ++i) {
+        expect(() => JSON.parse(prefix + row.slice(0, i) + "]")).toThrow(SyntaxError);
+    }
+});
+
+test("predictions preserve indexed properties, duplicates and insertion order", () => {
+    const row = value =>
+        '{"b":1,"2":false,"a":null,"\\u0032":' +
+        value +
+        ',"4294967294":3,"4294967295":4,"-0":5,"b":' +
+        value +
+        ',"__proto__":7}';
+    const changed = '{"b":1,"2":false,"a":true,"\\u0032":null,"c":3}';
+    const input = "[" + [row(8), row(9), changed, row(10), row(11)].join(",") + "]";
+    const records = JSON.parse(input);
+    for (const [index, value] of [
+        [0, 8],
+        [1, 9],
+        [3, 10],
+        [4, 11],
+    ]) {
+        const record = records[index];
+        expect(Object.getPrototypeOf(record)).toBe(Object.prototype);
+        expect(Object.keys(record)).toEqual(["2", "4294967294", "b", "a", "4294967295", "-0", "__proto__"]);
+        expect(record[2]).toBe(value);
+        expect(record.b).toBe(value);
+        expect(record[4294967294]).toBe(3);
+        expect(record["4294967295"]).toBe(4);
+        expect(record["-0"]).toBe(5);
+        expect(record.__proto__).toBe(7);
+    }
+    expect(records[2]).toEqual({ 2: null, b: 1, a: true, c: 3 });
+});
