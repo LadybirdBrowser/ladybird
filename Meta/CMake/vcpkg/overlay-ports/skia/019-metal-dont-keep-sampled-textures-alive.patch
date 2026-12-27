@@ -1,0 +1,15 @@
+diff --git a/src/gpu/ganesh/mtl/GrMtlPipelineState.h b/src/gpu/ganesh/mtl/GrMtlPipelineState.h
+index 67c50b3..098fa4a 100644
+--- a/src/gpu/ganesh/mtl/GrMtlPipelineState.h
++++ b/src/gpu/ganesh/mtl/GrMtlPipelineState.h
+@@ -96,7 +96,9 @@ private:
+ 
+     struct SamplerBindings {
+         GrMtlSampler*  fSampler;
+-        id<MTLTexture> fTexture;
++        // Ladybird: Pipelines are cached, so a strong reference would keep the textures of the last
++        // draw with each of them alive until it draws again.
++        __unsafe_unretained id<MTLTexture> fTexture;
+ 
+         SamplerBindings(GrSamplerState state, GrTexture* texture, GrMtlGpu*);
+     };

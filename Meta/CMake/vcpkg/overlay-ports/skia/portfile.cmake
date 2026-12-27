@@ -27,6 +27,7 @@ vcpkg_from_github(
         016-direct3d-plane-slice.patch
         017-metal-draw-uploads.patch
         018-direct3d-heap-size.patch
+        019-metal-dont-keep-sampled-textures-alive.patch
 )
 
 # De-vendor
