@@ -519,6 +519,15 @@ impl MacroAssembler<'_> {
         self.assembler.b_cond(condition_code(condition), target);
     }
 
+    /// Compares the bits of `value` from bit `shift` up with `imm` for equality or inequality.
+    fn branch_high_bits(&mut self, condition: Condition, value: Gpr, imm: u32, shift: u8, target: Label) {
+        // CMP can shift its right operand. Equality is symmetric, so put the constant on the left.
+        assert!(matches!(condition, Condition::Equal | Condition::NotEqual));
+        self.assembler.mov_imm(W32, VALUE_SCRATCH, u64::from(imm));
+        self.assembler.subs(W64, XZR, VALUE_SCRATCH, value, Shift::Lsr, shift);
+        self.assembler.b_cond(condition_code(condition), target);
+    }
+
     fn set_double_condition(&mut self, condition: DoubleCondition, dst: Gpr) {
         match double_flags(condition) {
             DoubleFlags::Single(cond) => self.assembler.cset(W32, dst, cond),
@@ -1074,11 +1083,11 @@ impl PortableMacroAssembler for MacroAssembler<'_> {
     }
 
     fn branch_high16(&mut self, condition: Condition, value: Gpr, imm: u16, _temp: Gpr, target: Label) {
-        // CMP can shift its right operand. Equality is symmetric, so put the constant on the left.
-        assert!(matches!(condition, Condition::Equal | Condition::NotEqual));
-        self.assembler.mov_imm(W32, VALUE_SCRATCH, u64::from(imm));
-        self.assembler.subs(W64, XZR, VALUE_SCRATCH, value, Shift::Lsr, 48);
-        self.assembler.b_cond(condition_code(condition), target);
+        self.branch_high_bits(condition, value, u32::from(imm), 48, target);
+    }
+
+    fn branch_high32(&mut self, condition: Condition, value: Gpr, imm: u32, _temp: Gpr, target: Label) {
+        self.branch_high_bits(condition, value, imm, 32, target);
     }
 
     fn branch64_cell(&mut self, condition: Condition, lhs: Gpr, cell: CellConstant, target: Label) {

@@ -103,7 +103,14 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
     /// `extract_and_branch_on_tag`, since this may leave `temp` unchanged.
     pub(super) fn branch_on_tag(&mut self, condition: Condition, value: Gpr, tag: u16, temp: Gpr, target: Label) {
         const { assert!(value::TAG_SHIFT == 48) };
-        self.masm.branch_high16(condition, value, tag, temp, target);
+        if tag & value::CELL_TAG_BITS == value::CELL_TAG_BITS {
+            self.masm.branch_high16(condition, value, tag, temp, target);
+        } else {
+            // NB: The values that are neither doubles nor cells, and NaN, have only zeros between their tag and the low
+            //     32 bits. Those 32 bits make an immediate that x86-64 decodes fast, other than the tag alone.
+            self.masm
+                .branch_high32(condition, value, u32::from(tag) << 16, temp, target);
+        }
     }
 
     /// Branches to `target` where the tag of `value` compares to `tag` by

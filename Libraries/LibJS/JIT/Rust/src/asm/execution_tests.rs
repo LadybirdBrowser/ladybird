@@ -462,7 +462,7 @@ fn evaluate_comparison(condition: Condition, width: Width, lhs: u64, rhs: u64) -
 #[test]
 fn branches_on_the_high_word() {
     for condition in [Condition::Equal, Condition::NotEqual] {
-        for tag in [0u16, 0x7ff9, 0xff7f, 0xff80, 0xfff9, 0xfffa, 0xffff] {
+        for tag in [0u16, 0xff80, 0xfff9, 0xfffa, 0xffff] {
             for temp in [RAX, RDI] {
                 let code = assemble(|masm| {
                     let taken = masm.new_label();
@@ -482,6 +482,32 @@ fn branches_on_the_high_word() {
                     (u64::from(tag) << 48) | 0xffff_ffff_ffff,
                 ] {
                     let expected = evaluate_comparison(condition, Width::W64, bits >> 48, u64::from(tag));
+                    assert_eq!(branch(bits, 0), u64::from(expected));
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn branches_on_the_high_half() {
+    for condition in [Condition::Equal, Condition::NotEqual] {
+        for high in [1u32, 0x7ffa_0000, 0xfffa_0000, u32::MAX] {
+            for temp in [RAX, RDI] {
+                let code = assemble(|masm| {
+                    let taken = masm.new_label();
+                    masm.branch_high32(condition, RDI, high, temp, taken);
+                    masm.move_imm32(RAX, 0);
+                    masm.ret();
+                    masm.bind(taken);
+                    masm.move_imm32(RAX, 1);
+                    masm.ret();
+                });
+                // SAFETY: The function implements `Binary`.
+                let branch: Binary = unsafe { code.function() };
+                let bits = u64::from(high) << 32;
+                for bits in [0, u64::MAX, bits, bits | 0xffff_ffff, bits ^ 1 << 32, bits ^ 1 << 63] {
+                    let expected = evaluate_comparison(condition, Width::W64, bits >> 32, u64::from(high));
                     assert_eq!(branch(bits, 0), u64::from(expected));
                 }
             }

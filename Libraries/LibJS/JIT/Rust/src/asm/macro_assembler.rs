@@ -309,9 +309,11 @@ pub trait PortableMacroAssembler: Sized {
     /// at `limit` (unsigned).
     fn branch_if_stack_pointer_below(&mut self, limit: &Address, target: Label);
     fn branch64_imm(&mut self, condition: Condition, lhs: Gpr, imm: i64, target: Label);
-    /// Compares the high 16 bits of the value with an immediate for equality or
-    /// inequality. May clobber `temp`, which can be the value register.
+    /// Compares the high 16 bits of the value with an immediate, which must fit in a byte as a signed number, for
+    /// equality or inequality. May clobber `temp`, which can be the value register.
     fn branch_high16(&mut self, condition: Condition, value: Gpr, imm: u16, temp: Gpr, target: Label);
+    /// Like `branch_high16()`, for the high 32 bits.
+    fn branch_high32(&mut self, condition: Condition, value: Gpr, imm: u32, temp: Gpr, target: Label);
     /// Compares `lhs` with `cell`, which the code holds where `finish()` lists it.
     fn branch64_cell(&mut self, condition: Condition, lhs: Gpr, cell: CellConstant, target: Label);
     /// Compares the 32-bit value at `address` with `imm`.
