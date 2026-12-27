@@ -68,11 +68,13 @@ fn record_element_relinked(
     dom_inputs::stage_element_relinked(host, element, assigned_slot, old_assigned_slot, None);
 }
 
+/// Records the departure of `element`. `previous_siblings` tells whether its previous siblings still stand in the
+/// engine's tree where it is the root of the departing subtree, and is none for an element below the root.
 fn record_element_disconnecting(
     main_thread: &mut MainThread<'_>,
     host: Option<&DocumentHost>,
     element: NodeRef,
-    previous_siblings: PreviousSiblings,
+    previous_siblings: Option<PreviousSiblings>,
 ) {
     let (Some(host), Some(style_node)) = (host, element.style_node_id()) else {
         return;
@@ -95,13 +97,21 @@ fn record_element_disconnecting(
 
     arrival_walk::cancel_deferred_element_initial_features(host, element);
 
-    identify_style_tree_parent_of(host, element);
-    let assigned_slot = assigned_slot_identity_of(element);
     host.engine_memo()
         .arrivals
         .request_frame_for_first_recorded_input(host, element.document(), true);
-    let read = element.read(main_thread).as_element().expect("the node is an element");
-    dom_inputs::stage_element_departure(host, read, previous_siblings, assigned_slot);
+    if let Some(previous_siblings) = previous_siblings {
+        identify_style_tree_parent_of(host, element);
+        let assigned_slot = assigned_slot_identity_of(element);
+        let read = element.read(main_thread).as_element().expect("the node is an element");
+        dom_inputs::stage_element_departure(host, read, previous_siblings, assigned_slot);
+    } else {
+        host.engine_memo()
+            .projection
+            .borrow_mut()
+            .writes()
+            .record_departure_with_neighbors(style_node);
+    }
 
     // Dropping the identity is what makes a second removal a no-op rather than a double retirement.
     host.engine_memo().style_nodes.unregister(host, style_node);
@@ -200,7 +210,7 @@ fn record_subtree_disconnecting(
         }));
     }
     // NB: The scope of each shadow tree is numbered as the walk enters it, which the engine reads from the shadow root
-    //     as an element in that tree departs.
+    //     as it departs.
     let scopes = document.document_core().style_engine_host();
     let mut departed = SmallVec::new();
     let mut departing_texts = Vec::new();
@@ -210,11 +220,7 @@ fn record_subtree_disconnecting(
                 // Children that waited leave with the element, which takes them in again as a whole wherever it
                 // arrives.
                 arrivals::set(node, CPP_NODE_CHILD_STYLE_ARRIVALS_WAIT, false);
-                let previous_siblings = if node == root {
-                    root_previous_siblings
-                } else {
-                    PreviousSiblings::Departed
-                };
+                let previous_siblings = (node == root).then_some(root_previous_siblings);
                 let style_node = node.style_node_id();
                 record_element_disconnecting(main_thread, host, node, previous_siblings);
                 departed.extend(style_node);

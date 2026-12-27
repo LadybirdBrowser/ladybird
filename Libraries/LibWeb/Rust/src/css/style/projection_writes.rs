@@ -67,6 +67,15 @@ impl ProjectionWrites<'_> {
         }
     }
 
+    /// Write the departure of an element whose parent and siblings all depart with it. Their links to it go away as
+    /// they are retired themselves, so only the element's own row is written.
+    pub(in crate::css::style) fn record_departure_with_neighbors(&mut self, node: StyleNodeID) {
+        if self.projection.relations_were_written(node) && self.projection.written_relations(node).is_none() {
+            return;
+        }
+        self.projection.write_relations(node, None);
+    }
+
     /// Stage one structural delta and the neighbor rows it derives.
     fn stage_tree_delta(&mut self, node: StyleNodeID, old: Option<TreeRelations>, new: Option<TreeRelations>) {
         self.stage_tree_neighbors(node, old, new);

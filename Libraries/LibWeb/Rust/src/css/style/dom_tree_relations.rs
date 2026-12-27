@@ -61,9 +61,9 @@ pub(super) fn tree_scope_of(root: Node<'_>) -> TreeScopeID {
     }
 }
 
-/// Whether the previous siblings of an element still stand in the engine's tree. A subtree leaves in tree order, so
-/// below its root every previous sibling has already departed and none is left to name, and scanning past them would
-/// make removing a wide subtree quadratic.
+/// Whether the previous siblings of an element still stand in the engine's tree. Children that leave together leave in
+/// tree order, so every previous sibling has already departed and none is left to name, and scanning past them would
+/// make removing many children quadratic.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum PreviousSiblings {
     Arrived,
