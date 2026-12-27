@@ -1,0 +1,7 @@
+If the elements that aria-labelledby refers to give no text, Ladybird
+goes on to the element’s aria-label, its label or alt text, its content,
+and its title, in that order.
+
+Chrome 159 and Firefox 162 do the same: Every case in
+names-with-empty-aria-labelledby-targets.html gives the same role and
+name in both. That’s from running them, not from reading their source.
