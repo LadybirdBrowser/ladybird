@@ -511,7 +511,6 @@ pub enum TrimMode {
 /// Whether a code unit is one that a JSON string cannot hold as it is: a quotation mark, a reverse solidus or a
 /// control character.
 pub fn is_json_special_code_unit(code_unit: u32) -> bool {
-    // Keep these comparisons independent so we can vectorize the scan over UTF-16 below.
     (code_unit < 0x20) | (code_unit == 0x22) | (code_unit == 0x5C)
 }
 
@@ -528,47 +527,30 @@ fn json_special_byte_lanes(word: u64) -> u64 {
     (quotation_marks | reverse_solidi | control_characters) & HIGHEST_BITS
 }
 
-#[cfg(all(target_arch = "x86_64", target_feature = "avx2"))]
-const JSON_BLOCK_SIZE: usize = 32;
-#[cfg(not(all(target_arch = "x86_64", target_feature = "avx2")))]
-const JSON_BLOCK_SIZE: usize = 16;
+#[cfg(target_feature = "avx512bw")]
+type JsonBytes = wide::u8x64;
+#[cfg(all(target_feature = "avx2", not(target_feature = "avx512bw")))]
+type JsonBytes = wide::u8x32;
+#[cfg(not(any(target_feature = "avx2", target_feature = "avx512bw")))]
+type JsonBytes = wide::u8x16;
+
+const JSON_BLOCK_SIZE: usize = JsonBytes::LANES as usize;
+
+macro_rules! json_special_bytes {
+    ($block:ty, $bytes:expr) => {{
+        let bytes = <$block>::from_array($bytes);
+        bytes.simd_lt(<$block>::splat(0x20))
+            | bytes.simd_eq(<$block>::splat(b'"'))
+            | bytes.simd_eq(<$block>::splat(b'\\'))
+    }};
+}
 
 /// OPTIMIZATION: The same comparisons find the end of a string in the parser and the next character
-///               to escape in the serializer. The comparisons vectorize, but finding the first set
-///               lane needs a movemask on x86 or a narrowing shift on ARM.
+///               to escape in the serializer. The lowest set bit is the first special byte.
 #[inline(always)]
 fn first_json_special_byte(bytes: &[u8; JSON_BLOCK_SIZE]) -> Option<usize> {
-    let mut lanes = [0u8; JSON_BLOCK_SIZE];
-    for (lane, &byte) in lanes.iter_mut().zip(bytes) {
-        *lane = if is_json_special_code_unit(u32::from(byte)) {
-            0xff
-        } else {
-            0
-        };
-    }
-    #[cfg(target_arch = "x86_64")]
-    {
-        use core::arch::x86_64::*;
-        #[cfg(target_feature = "avx2")]
-        // SAFETY: AVX2 is enabled and lanes holds 32 bytes.
-        let mask = unsafe { _mm256_movemask_epi8(_mm256_loadu_si256(lanes.as_ptr().cast())) as u32 };
-        #[cfg(not(target_feature = "avx2"))]
-        // SAFETY: SSE2 is part of x86-64 and lanes holds 16 bytes.
-        let mask = unsafe { _mm_movemask_epi8(_mm_loadu_si128(lanes.as_ptr().cast())) as u32 };
-        (mask != 0).then(|| mask.trailing_zeros() as usize)
-    }
-    #[cfg(all(target_arch = "aarch64", target_endian = "little"))]
-    {
-        use core::arch::aarch64::*;
-        // SAFETY: NEON is available and lanes holds 16 bytes. Keep four bits of each byte.
-        let mask = unsafe {
-            let pairs = vreinterpretq_u16_u8(vld1q_u8(lanes.as_ptr()));
-            vget_lane_u64::<0>(vreinterpret_u64_u8(vshrn_n_u16::<4>(pairs)))
-        };
-        (mask != 0).then(|| (mask.trailing_zeros() / 4) as usize)
-    }
-    #[cfg(not(any(target_arch = "x86_64", all(target_arch = "aarch64", target_endian = "little"))))]
-    lanes.iter().position(|&lane| lane != 0)
+    let mask = json_special_bytes!(JsonBytes, *bytes).to_bitmask();
+    (mask != 0).then(|| mask.trailing_zeros() as usize)
 }
 
 /// The position of the first quote, backslash or control character, or the end of the text.
@@ -602,7 +584,7 @@ fn first_json_special_byte_in_tail(bytes: &[u8]) -> usize {
 }
 
 /// OPTIMIZATION: The last block overlaps the previous one so the tail needs no scalar loop.
-///               For shorter strings check whole words, loading two overlapping halves below eight bytes.
+///               For shorter strings check overlapping loads of half the block size or smaller.
 #[inline]
 fn latin1_has_json_special_code_unit(bytes: &[u8]) -> bool {
     let word = if let Some(last) = bytes.last_chunk::<JSON_BLOCK_SIZE>() {
@@ -615,13 +597,12 @@ fn latin1_has_json_special_code_unit(bytes: &[u8]) -> bool {
             remaining = tail;
         }
         return first_json_special_byte(last).is_some();
-    } else if let Some(last_word) = bytes.last_chunk::<8>() {
-        let (chunks, _) = bytes.as_chunks::<8>();
-        let mut lanes = json_special_byte_lanes(u64::from_le_bytes(*last_word));
-        for chunk in chunks {
-            lanes |= json_special_byte_lanes(u64::from_le_bytes(*chunk));
-        }
-        return lanes != 0;
+    } else if let (Some(first), Some(last)) = (bytes.first_chunk::<32>(), bytes.last_chunk::<32>()) {
+        return (json_special_bytes!(wide::u8x32, *first) | json_special_bytes!(wide::u8x32, *last)).any();
+    } else if let (Some(first), Some(last)) = (bytes.first_chunk::<16>(), bytes.last_chunk::<16>()) {
+        return (json_special_bytes!(wide::u8x16, *first) | json_special_bytes!(wide::u8x16, *last)).any();
+    } else if let (Some(first), Some(last)) = (bytes.first_chunk::<8>(), bytes.last_chunk::<8>()) {
+        return json_special_bytes!(wide::u8x16, bytemuck::cast([*first, *last])).any();
     } else if let (Some(first), Some(last)) = (bytes.first_chunk::<4>(), bytes.last_chunk::<4>()) {
         u64::from(u32::from_le_bytes(*first)) | (u64::from(u32::from_le_bytes(*last)) << 32)
     } else if let (Some(first), Some(last)) = (bytes.first_chunk::<2>(), bytes.last_chunk::<2>()) {
@@ -709,56 +690,66 @@ fn append_escaped_latin1<T: Element + Copy + From<u8>>(
     Some(())
 }
 
-/// Packs lanes that are all ones or all zeros into one byte per lane, with the first lane in the lowest byte.
-///
-/// OPTIMIZATION: Processors have an instruction for this, which compilers do not find: they widen the lanes to 64 bits
-///               and combine them one by one instead.
 #[inline(always)]
-fn pack_mask_lanes(lanes: [u16; 8]) -> u64 {
-    #[cfg(target_arch = "x86_64")]
-    // SAFETY: Every x86-64 processor has SSE2, and the load reads the 16 bytes of the array.
-    unsafe {
-        use core::arch::x86_64::{_mm_cvtsi128_si64, _mm_loadu_si128, _mm_packs_epi16};
-        let lanes = _mm_loadu_si128(lanes.as_ptr().cast());
-        _mm_cvtsi128_si64(_mm_packs_epi16(lanes, lanes)).cast_unsigned()
+fn json_special_unit_mask<const CHECK_SURROGATES: bool>(units: wide::u16x8) -> u32 {
+    use wide::u16x8;
+    let mut special =
+        units.simd_lt(u16x8::splat(0x20)) | units.simd_eq(u16x8::splat(0x22)) | units.simd_eq(u16x8::splat(0x5c));
+    if CHECK_SURROGATES {
+        special |= (units & u16x8::splat(0xf800)).simd_eq(u16x8::splat(0xd800));
     }
-    #[cfg(all(target_arch = "aarch64", target_endian = "little"))]
-    // SAFETY: Every AArch64 processor that we support has NEON, and the load reads the 16 bytes of the array.
-    unsafe {
-        use core::arch::aarch64::{vget_lane_u64, vld1q_u16, vmovn_u16, vreinterpret_u64_u8};
-        vget_lane_u64::<0>(vreinterpret_u64_u8(vmovn_u16(vld1q_u16(lanes.as_ptr()))))
-    }
-    #[cfg(not(any(target_arch = "x86_64", all(target_arch = "aarch64", target_endian = "little"))))]
-    u64::from_le_bytes(lanes.map(|lane| lane as u8))
+    special.to_bitmask()
 }
 
 /// UTF-16 strings need the same checks when parsing and quoting JSON, except that
 /// quoting also has to find surrogates to decide whether to escape them.
 #[inline]
 pub(crate) fn utf16_json_special_code_unit_position<const CHECK_SURROGATES: bool>(units: &[u16]) -> Option<usize> {
-    let special_lane = |unit: u16| {
-        let special =
-            is_json_special_code_unit(u32::from(unit)) | (CHECK_SURROGATES && is_unicode_surrogate(u32::from(unit)));
-        if special { 0xffff } else { 0 }
-    };
-    // This gives the compiler eight independent comparisons to vectorize.
-    // Pack the results into one byte per code unit: the lowest set bit identifies the first match.
+    #[cfg(target_feature = "avx512bw")]
+    type Block = wide::u16x32;
+    #[cfg(not(target_feature = "avx512bw"))]
+    type Block = wide::u16x16;
+
     let mut remaining = units;
-    while let Some((chunk, tail)) = remaining.split_first_chunk::<8>() {
-        let mask = pack_mask_lanes(chunk.map(special_lane));
+    while let Some((chunk, tail)) = remaining.split_first_chunk::<{ Block::LANES as usize }>() {
+        let words = Block::from_array(*chunk);
+        let special =
+            words.simd_lt(Block::splat(0x20)) | words.simd_eq(Block::splat(0x22)) | words.simd_eq(Block::splat(0x5c));
+        let matches = if CHECK_SURROGATES {
+            special | (words & Block::splat(0xf800)).simd_eq(Block::splat(0xd800))
+        } else {
+            special
+        };
+        let mut mask = matches.to_bitmask();
+        if CHECK_SURROGATES && mask != 0 {
+            // OPTIMIZATION: Clear both bits of each complete pair. Leave a high surrogate
+            //               in the last lane for the caller to check against the next block.
+            let prefix = words & Block::splat(0xfc00);
+            let high = prefix.simd_eq(Block::splat(0xd800)).to_bitmask();
+            let low = prefix.simd_eq(Block::splat(0xdc00)).to_bitmask();
+            let pairs = high & (low >> 1);
+            mask &= !(pairs | (pairs << 1));
+        }
         if mask != 0 {
-            return Some(units.len() - remaining.len() + (mask.trailing_zeros() / 8) as usize);
+            return Some(units.len() - remaining.len() + mask.trailing_zeros() as usize);
+        }
+        remaining = tail;
+    }
+    while let Some((chunk, tail)) = remaining.split_first_chunk::<8>() {
+        let mask = json_special_unit_mask::<CHECK_SURROGATES>(wide::u16x8::from_array(*chunk));
+        if mask != 0 {
+            return Some(units.len() - remaining.len() + mask.trailing_zeros() as usize);
         }
         remaining = tail;
     }
     // Four to seven units fit in two overlapping loads. A hit in the overlap
     // always wins in the first half, so only adjust indices in the second.
     if let (Some(&[a, b, c, d]), Some(&[e, f, g, h])) = (remaining.first_chunk(), remaining.last_chunk()) {
-        let mask = pack_mask_lanes([a, b, c, d, e, f, g, h].map(special_lane));
+        let mask = json_special_unit_mask::<CHECK_SURROGATES>(wide::u16x8::from_array([a, b, c, d, e, f, g, h]));
         if mask == 0 {
             return None;
         }
-        let index = (mask.trailing_zeros() / 8) as usize;
+        let index = mask.trailing_zeros() as usize;
         return Some(if index < 4 {
             units.len() - remaining.len() + index
         } else {
@@ -1412,9 +1403,9 @@ mod tests {
     #[test]
     fn json_scans_latin1_in_byte_order() {
         for byte in [0x00, 0x1f, 0x20, 0x22, 0x5c, 0x7f, 0x80, 0xff] {
-            for length in 1..=97 {
+            for length in 1..=129 {
                 for index in 0..length {
-                    let mut buffer = [0xe9; 97];
+                    let mut buffer = [0xe9; 129];
                     buffer[index] = byte;
                     let units = &buffer[..length];
                     let special = matches!(byte, 0x00..=0x1f | 0x22 | 0x5c);
@@ -1433,9 +1424,9 @@ mod tests {
         for unit in [
             0x00, 0x1f, 0x20, 0x22, 0x5c, 0x122, 0xd7ff, 0xd800, 0xdfff, 0xe000, 0xffff,
         ] {
-            for len in 1..=39 {
+            for len in 1..=97 {
                 for index in 0..len {
-                    let mut buffer = [0x100; 39];
+                    let mut buffer = [0x100; 97];
                     buffer[index] = unit;
                     let units = &buffer[..len];
                     let special = matches!(unit, 0x00..=0x1f | 0x22 | 0x5c);
@@ -1454,6 +1445,26 @@ mod tests {
         let units = [0x100, 0xd800, 0x100, 0x22, 0x5c, 0x100, 0x100, 0x00];
         assert_eq!(utf16_json_special_code_unit_position::<false>(&units), Some(3));
         assert_eq!(utf16_json_special_code_unit_position::<true>(&units), Some(1));
+    }
+
+    #[test]
+    fn json_preserves_surrogate_pairs_across_blocks() {
+        for start in 0..=65 {
+            for length in 1..=35 {
+                let mut units = vec![0x100; start];
+                for _ in 0..length {
+                    units.extend_from_slice(&[0xdbff, 0xdc00]);
+                }
+                let end = units.len();
+                assert_eq!(utf16_json_escape_position(&units), None);
+                for unit in [0x00, 0x1f, 0x22, 0x5c, 0xd800, 0xdfff] {
+                    units.push(unit);
+                    units.extend_from_slice(&[0xdbff, 0xdc00]);
+                    assert_eq!(utf16_json_escape_position(&units), Some(end));
+                    units.truncate(end);
+                }
+            }
+        }
     }
 
     #[test]

@@ -2278,6 +2278,7 @@ dependencies = [
  "num-traits",
  "rustc-demangle",
  "smallvec",
+ "wide",
  "zmij",
 ]
 
@@ -4726,6 +4727,15 @@ dependencies = [
  "log",
  "rustc-demangle",
  "tokio",
+]
+
+[[package]]
+name = "wide"
+version = "1.8.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "bbd369bff78f02972ae98b7c4f78e737b626266f55d779fb1e40e91babb72a09"
+dependencies = [
+ "bytemuck",
 ]
 
 [[package]]
