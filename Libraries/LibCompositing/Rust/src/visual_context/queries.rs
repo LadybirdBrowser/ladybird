@@ -12,6 +12,7 @@ use super::{
     device_offset_for_index,
 };
 use libgfx_rust::{CompositingAndBlendingOperator, FloatMatrix4x4, FloatPoint, FloatRect, IntPoint, IntRect};
+use smallvec::SmallVec;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ClipBehavior {
@@ -54,7 +55,7 @@ impl ClipData {
 // Clips attach to a path in non-decreasing depth order, so the steps still to apply before a clip always start where
 // the previous clip left off.
 struct SpatialChainWalk {
-    chain: Vec<SpatialNodeIndex>,
+    chain: SmallVec<[SpatialNodeIndex; 8]>,
     // Through a 3D transform, per-node 2D inverses would lose the depth.
     maps_point_onto_each_plane_through_flattened_matrix: bool,
     point: FloatPoint,
@@ -258,12 +259,9 @@ impl VisualContextTree {
         screen_point: FloatPoint,
         clip_behavior: ClipBehavior,
     ) -> Option<FloatPoint> {
-        let mut clip_chain: Vec<ClipNodeIndex> = Vec::with_capacity(8);
-        clip_chain.extend(self.clip_chain_from(context.clip));
-        clip_chain.reverse();
-
         let mut context_walk = self.begin_hit_test_walk(world, context.spatial, screen_point);
-        for clip_index in clip_chain {
+        let clip_chain: SmallVec<[ClipNodeIndex; 8]> = self.clip_chain_from(context.clip).collect();
+        for &clip_index in clip_chain.iter().rev() {
             let clip = &self.clip_nodes[clip_index.0 as usize];
             let mut clip_walk;
             let walk = if context_walk.chain.contains(&clip.spatial) {
@@ -1063,6 +1061,28 @@ mod tests {
         }));
         assert!(tree.tombstone_effect_slot(effect));
         assert!(!tree.context_is_valid(context));
+    }
+
+    #[test]
+    fn hit_testing_walks_deep_clip_and_transform_chains_from_the_root() {
+        let mut tree = identity_tree();
+        let mut context = ContextRef::default();
+        for _ in 0..20 {
+            context.spatial = tree.append_spatial(
+                SpatialData::Transform(transform(translation_matrix(1.0, 0.0, 0.0))),
+                context.spatial,
+            );
+            context.clip = tree.append_clip(
+                clip(FloatRect::new(0.0, 0.0, 30.0, 10.0), ClipMode::Intersect),
+                context.clip,
+                context.spatial,
+            );
+        }
+
+        let hit = |x| hit_test_point(&tree, context, point(x, 5.0), &[], ClipBehavior::Respect);
+        assert_eq!(hit(25.0), Some(point(5.0, 5.0)));
+        assert_eq!(hit(19.0), None);
+        assert_eq!(hit(32.0), None);
     }
 
     #[test]

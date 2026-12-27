@@ -19,6 +19,7 @@ libcore_rust = { path = "../../LibCore/Rust" }
 libimagedecoderclient_rust = { path = "../../LibImageDecoderClient/Rust" }
 libipc_rust = { path = "../../LibIPC/Rust" }
 rustc-demangle = "0.1"
+smallvec = { version = "1", features = ["union"] }
 
 [build-dependencies]
 cbindgen = { version = "0.29", default-features = false }
