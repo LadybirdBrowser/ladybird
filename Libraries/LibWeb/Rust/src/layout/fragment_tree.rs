@@ -999,8 +999,14 @@ impl Fragment {
     }
 
     /// Whether the fragment holds the very lines and child fragments `previous` holds, placed the same way.
+    // NB: Where the lines of a vertical writing mode are on the physical plane depends on the size of the content box.
     pub(crate) fn holds_same_contents_as(&self, previous: &Fragment) -> bool {
         same_allocation(self.line_data.as_ref(), previous.line_data.as_ref())
+            && (self.sides.content_size == previous.sides.content_size
+                || self
+                    .line_data
+                    .as_ref()
+                    .is_none_or(|lines| lines.writing_mode == crate::css::css_enums::writing_mode::HORIZONTAL_TB))
             && self.children.len() == previous.children.len()
             && self
                 .children

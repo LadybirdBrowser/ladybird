@@ -1,0 +1,8 @@
+vertical-rl, 40px to 80px: PASS
+vertical-rl, 80px to 40px: PASS
+vertical-lr, 40px to 80px: PASS
+vertical-lr, 80px to 40px: PASS
+sideways-rl, 40px to 80px: PASS
+sideways-rl, 80px to 40px: PASS
+sideways-lr, 40px to 80px: PASS
+sideways-lr, 80px to 40px: PASS
