@@ -32,7 +32,7 @@ namespace Ladybird {
 
 static HashMap<u64, RemoteView*> s_views;
 
-RemoteView::RemoteView(QWidget& widget, Optional<u64> view_id, Hub::View::InitialState initial_state)
+RemoteView::RemoteView(QWidget& widget, Optional<u64> view_id, Hub::NewViewRequest initial_state)
     : WebView::BookmarkStoreObserver(Application::bookmark_store())
     , m_widget(widget)
     , m_is_private(initial_state.is_private)
@@ -73,21 +73,9 @@ RemoteView::RemoteView(QWidget& widget, Optional<u64> view_id, Hub::View::Initia
         s_views.set(m_view_id, this);
 }
 
-bool RemoteView::open_view(Hub::View::InitialState initial_state)
+bool RemoteView::open_view(Hub::NewViewRequest initial_state)
 {
-    auto view = HubConnection::the().create_view({
-        .is_private = initial_state.is_private,
-        .device_pixel_ratio = initial_state.device_pixel_ratio,
-        .maximum_frames_per_second = initial_state.maximum_frames_per_second,
-        .display_id = initial_state.display_id,
-        .high_dynamic_range_headroom = initial_state.high_dynamic_range_headroom,
-        .system_theme = move(initial_state.system_theme),
-        .screen_rects = move(initial_state.screen_rects),
-        .owner_view_id = initial_state.owner_view_id,
-        .page_host_id = initial_state.page_host_id,
-        .websites_prefer_dark = initial_state.websites_prefer_dark,
-        .is_tab = initial_state.is_tab,
-    });
+    auto view = HubConnection::the().create_view(move(initial_state));
     m_view_id = view.view_id();
     m_state = view.take_state();
     return m_view_id != 0;

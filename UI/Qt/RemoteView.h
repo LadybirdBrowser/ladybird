@@ -44,7 +44,7 @@ public:
     };
 
     // Shows the view that the Hub has made, if any, or else makes a new one.
-    RemoteView(QWidget&, Optional<u64> view_id, Hub::View::InitialState);
+    RemoteView(QWidget&, Optional<u64> view_id, Hub::NewViewRequest);
     virtual ~RemoteView();
 
     static RemoteView* find(u64 view_id);
@@ -317,7 +317,7 @@ protected:
 private:
     virtual void bookmarks_changed() override { update_bookmark_action(); }
 
-    bool open_view(Hub::View::InitialState);
+    bool open_view(Hub::NewViewRequest);
     void retry_opening_view();
 
     void update_view_actions();
@@ -345,7 +345,7 @@ private:
     // 0 names no view: The Hub couldn't open the tab's page, so it keeps what it's asked for until Reload opens one.
     u64 m_view_id { 0 };
     Optional<u64> m_tab_successor;
-    Optional<Hub::View::InitialState> m_initial_state_to_open_view_with;
+    Optional<Hub::NewViewRequest> m_initial_state_to_open_view_with;
     struct DeferredLoad {
         URL::URL url;
         Web::Bindings::NavigationHistoryBehavior navigation_history_behavior;
