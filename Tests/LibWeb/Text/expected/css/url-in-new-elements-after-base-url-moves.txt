@@ -1,0 +1,4 @@
+first base URL: 10px, url("https://example.com/first/paint.svg#paint")
+first base URL again: 10px, url("https://example.com/first/paint.svg#paint")
+second base URL: 10px, url("https://example.com/second/paint.svg#paint")
+back to the first: 10px, url("https://example.com/first/paint.svg#paint")

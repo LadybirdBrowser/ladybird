@@ -175,6 +175,8 @@ struct LiveScratch {
     /// The inputs of the document the entries of the matched declarations cache read, as they
     /// were when the last pass started.
     matched_declarations_inputs: Option<MatchedDeclarationsInputs>,
+    /// Which base URLs a `url()` resolved against when the last pass started.
+    base_urls_version: u64,
     /// The DOM order version of the tree the memos measured where siblings stand in, where the
     /// transaction they measured it for moved no element, so the tree before it was the same.
     memos_dom_order_version: Option<u64>,
@@ -416,8 +418,8 @@ impl InitialStyleInputs {
 
 /// What every computation may read of the document, which the elements reading it are restyled for
 /// as it moves, and the entries of the matched declarations cache do not hold on to: what the
-/// initial style computes from, the viewport, the color schemes, the custom property registrations
-/// and what a `url()` resolves against.
+/// initial style computes from, the viewport, the color schemes and the custom property
+/// registrations.
 #[derive(Clone, Copy, PartialEq, Eq)]
 struct MatchedDeclarationsInputs {
     initial_style: InitialStyleInputs,
@@ -426,7 +428,6 @@ struct MatchedDeclarationsInputs {
     preferred_color_scheme: u8,
     supported_color_schemes: Option<(u8, [u8; 4])>,
     custom_property_registration_generation: u64,
-    style_sheet_resource_contexts_version: u64,
 }
 
 impl MatchedDeclarationsInputs {
@@ -450,7 +451,6 @@ impl MatchedDeclarationsInputs {
                 inputs.document_supported_scheme_codes,
             )),
             custom_property_registration_generation: inputs.custom_property_registration_generation,
-            style_sheet_resource_contexts_version: inputs.style_sheet_resource_contexts_version,
         }
     }
 }
@@ -2294,7 +2294,13 @@ impl Live {
         let reordered_scopes = std::mem::take(&mut self.reordered_scopes);
         let layered_scopes = std::mem::take(&mut self.layered_scopes);
         let matched_declarations_inputs = MatchedDeclarationsInputs::of(&state.document_style_computation_inputs);
+        let base_urls_version = state
+            .document_style_computation_inputs
+            .style_sheet_resource_contexts_version;
+        let base_urls_moved =
+            std::mem::replace(&mut self.scratch.base_urls_version, base_urls_version) != base_urls_version;
         if keyframes_moved.is_some()
+            || base_urls_moved
             || self
                 .scratch
                 .matched_declarations_inputs
@@ -2308,6 +2314,11 @@ impl Live {
         {
             self.scratch.matched_declarations.forget();
             self.scratch.matched_declarations_inputs = Some(matched_declarations_inputs);
+        } else if base_urls_moved {
+            // NB: Every history.pushState() moves them in a document without a <base>.
+            self.scratch
+                .matched_declarations
+                .forget_reading(StyleEnvironment::BASE_URLS);
         }
         self.scratch.matched_declarations.prepare(slot_count);
         if rebuilds_index {
