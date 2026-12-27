@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const matrix = document.createElementNS("http://www.w3.org/2000/svg", "feConvolveMatrix");
+        const { orderX, orderY } = matrix;
+        function printOrder(label) {
+            println(`${label}: base ${orderX.baseVal} ${orderY.baseVal}, anim ${orderX.animVal} ${orderY.animVal}`);
+        }
+
+        for (const order of [
+            "16777217", "16777217 1", "1 16777217", "16777217,123456789",
+            "2147483647 1", "2147483648", "1 4294967295", "5 1e40",
+        ]) {
+            matrix.setAttribute("order", order);
+            printOrder(order);
+        }
+
+        for (const [label, dimension] of [["orderX", orderX], ["orderY", orderY]]) {
+            matrix.setAttribute("order", "5 7");
+            dimension.baseVal = 16777217;
+            printOrder(`Set ${label}`);
+            matrix.setAttribute("order", matrix.getAttribute("order"));
+            printOrder(`Reparse ${label}`);
+        }
+    });
+</script>
