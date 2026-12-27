@@ -1,0 +1,62 @@
+<!doctype html>
+<script src="../include.js"></script>
+<iframe></iframe>
+<input>
+<script>
+    promiseTest(async () => {
+        const other = document.querySelector("iframe").contentWindow;
+        const button = other.document.createElement("button");
+        let click;
+        button.onclick = event => { click = event; };
+
+        const before = other.performance.now();
+        button.click();
+        const constructed = new other.MouseEvent("click");
+        const legacy = other.document.createEvent("MouseEvents");
+        const after = other.performance.now();
+
+        // First read the timestamps later, through a getter from another realm.
+        await animationFrame();
+        legacy.initEvent("click", false, false);
+        const { get } = Object.getOwnPropertyDescriptor(Event.prototype, "timeStamp");
+        for (const [name, event] of [["click()", click], ["new MouseEvent", constructed], ["createEvent", legacy]]) {
+            const timeStamp = get.call(event);
+            println(`${name} within creation interval: ${before <= timeStamp && timeStamp <= after}`);
+            document.dispatchEvent(event);
+            println(`${name} unchanged after dispatch: ${event.timeStamp === timeStamp}`);
+        }
+
+        // The adopted button keeps its wrapper, but its next click belongs to its new document.
+        document.body.append(button);
+        const beforeClick = performance.now();
+        button.click();
+        const afterClick = performance.now();
+        println(`adopted click in destination realm: ${click instanceof Event}`);
+        println(`adopted click within creation interval: ${beforeClick <= click.timeStamp && click.timeStamp <= afterClick}`);
+
+        const saved = constructed.timeStamp;
+        document.querySelector("iframe").remove();
+        println(`unchanged after removing iframe: ${constructed.timeStamp === saved}`);
+
+        // The animation queues the event now and dispatches it in a later rendering update.
+        const animation = document.body.animate({ opacity: [0, 1] }, 1000);
+        const canceled = new Promise(resolve => { animation.oncancel = resolve; });
+        const beforeCancel = performance.now();
+        animation.cancel();
+        const afterCancel = performance.now();
+        const cancel = await canceled;
+        println(`cancel within creation interval: ${beforeCancel <= cancel.timeStamp && cancel.timeStamp <= afterCancel}`);
+
+        const input = document.querySelector("input");
+        internals.sendText(input, "x");
+        const events = [];
+        input.onbeforeinput = input.oninput = event => events.push(event);
+        const modifiers = internals.MOD_CTRL | internals.MOD_SUPER;
+        const beforeHistory = performance.now();
+        internals.sendKey(input, "Z", modifiers);
+        internals.sendKey(input, "Z", modifiers | internals.MOD_SHIFT);
+        const afterHistory = performance.now();
+        for (const { type, inputType, timeStamp } of events)
+            println(`${inputType} ${type} within creation interval: ${beforeHistory <= timeStamp && timeStamp <= afterHistory}`);
+    });
+</script>

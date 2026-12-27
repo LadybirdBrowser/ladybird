@@ -21,6 +21,7 @@
             for (const c of coalesced) {
                 println(`  type=${c.type} clientX=${c.clientX} clientY=${c.clientY} buttons=${c.buttons}`);
                 println(`  isTrusted=${c.isTrusted} bubbles=${c.bubbles} cancelable=${c.cancelable}`);
+                println(`  same timeStamp=${c.timeStamp === event.timeStamp}`);
                 println(`  same target=${c.target === event.target} same pointerId=${c.pointerId === event.pointerId} same pointerType=${c.pointerType === event.pointerType} same isPrimary=${c.isPrimary === event.isPrimary}`);
                 println(`  own coalesced=${c.getCoalescedEvents().length} own predicted=${c.getPredictedEvents().length}`);
             }
