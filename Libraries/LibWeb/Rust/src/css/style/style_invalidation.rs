@@ -794,9 +794,7 @@ fn property_invalidation(property: u16, old: ComputedValuesView<'_>, new: Comput
             && !result.recompute_descendants
         {
             needs_repaint = false;
-            // With will-change, a box can become opaque or lose its transform or filter without a repaint.
-            result.background_visibility_changed = will_change_covers_property
-                && value_creates_stacking_context(property, old) != value_creates_stacking_context(property, new);
+            result.background_visibility_changed = true;
         }
     }
     if needs_repaint || result.affects_hit_testing {

@@ -293,6 +293,8 @@ impl UniqueNodeIdColumn {
 pub(crate) struct PaintableRowStore {
     rows: CowColumn<PaintableData, PAINTABLE_SLOTS_PER_CHUNK>,
     pub(crate) ink_overflow: CowColumn<crate::painting::ink_overflow::InkOverflow, PAINTABLE_SLOTS_PER_CHUNK>,
+    pub(crate) background_geometry_epoch: u64,
+    pub(crate) changed_background_leaf: Option<NodeSlotId>,
     pub(crate) ink_overflow_stamp: u64,
     /// Names what the rows say can be hit, and where: it moves with every write that can change a hit-test item.
     /// Scrolling and selecting change none.
@@ -791,6 +793,8 @@ impl LayoutNodeArena {
         PublishedRows {
             geometry_epoch: store.absolute_rect_memo_epoch,
             ink_overflow: store.ink_overflow.publish(),
+            background_geometry_epoch: store.background_geometry_epoch,
+            changed_background_leaf: store.changed_background_leaf,
             ink_overflow_stamp: store.ink_overflow_stamp,
             hit_test_items_stamp: store.hit_test_items_stamp,
             paint_change_stamps: store.paint_change_stamps.publish(),

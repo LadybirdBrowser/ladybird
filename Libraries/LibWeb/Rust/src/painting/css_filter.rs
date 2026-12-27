@@ -20,6 +20,25 @@ const FILTER_KIND_HUE_ROTATE: u8 = 2;
 const FILTER_KIND_COLOR: u8 = 3;
 pub(crate) const FILTER_KIND_URL: u8 = 4;
 
+pub(crate) fn background_opacity(filter: &ComputedFilter) -> Option<f32> {
+    let mut opacity = 1.0;
+    for operation in filter.operations.as_slice() {
+        match operation.kind {
+            FILTER_KIND_BLUR | FILTER_KIND_HUE_ROTATE if operation.amount == 0.0 => {}
+            FILTER_KIND_COLOR => match ColorFilterType::from_i32(i32::from(operation.color_operation))? {
+                ColorFilterType::Opacity => opacity *= operation.amount.min(1.0),
+                ColorFilterType::Brightness | ColorFilterType::Contrast | ColorFilterType::Saturate
+                    if operation.amount == 1.0 => {}
+                ColorFilterType::Invert | ColorFilterType::Grayscale | ColorFilterType::Sepia
+                    if operation.amount == 0.0 => {}
+                _ => return None,
+            },
+            _ => return None,
+        }
+    }
+    Some(opacity)
+}
+
 pub(crate) fn can_spread(filter: &ComputedFilter) -> bool {
     filter
         .operations

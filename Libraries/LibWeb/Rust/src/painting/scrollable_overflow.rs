@@ -259,6 +259,8 @@ impl LayoutNodeArena {
             || previous.overflow_y() != style.overflow_y()
             || overflow_directions_are_positive(previous) != overflow_directions_are_positive(style);
         if transform_changed {
+            self.paintable_rows.background_geometry_epoch += 1;
+            self.paintable_rows.changed_background_leaf = None;
             self.request_containing_block_ink_overflow_recalculation(slot);
         }
         if !transform_changed && !overflow_changed {

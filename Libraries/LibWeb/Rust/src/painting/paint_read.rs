@@ -627,6 +627,10 @@ impl<'a> PaintSource<'a> {
         )
     }
 
+    pub(crate) fn background_geometry(&self) -> (u64, Option<NodeSlotId>) {
+        (self.rows.background_geometry_epoch, self.rows.changed_background_leaf)
+    }
+
     fn rows(&self) -> &'a PublishedRows {
         self.rows
     }

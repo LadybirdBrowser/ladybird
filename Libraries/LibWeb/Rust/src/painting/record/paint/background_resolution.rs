@@ -12,6 +12,8 @@ use crate::css::css_enums;
 use crate::css::css_pixels::CssPixels;
 use crate::css::css_pixels::{CssPixelPoint, CssPixelRect, CssPixelSize};
 use crate::css::style_value::StyleValueData;
+use crate::fast_hash::FastMap;
+use crate::layout::RowsVersion;
 use crate::layout::node_data::{NodeFlag, NodeSlotId};
 use crate::layout::replaced_sizing::{SizeWithAspectRatio, run_default_sizing_algorithm};
 use crate::painting::border_radii::BorderRadii;
@@ -28,7 +30,10 @@ use crate::painting::style_queries;
 use crate::painting::visual_context::node_values::{
     border_radii_data, mix_blend_mode_to_compositing_and_blending_operator,
 };
-use libgfx_rust::CompositingAndBlendingOperator;
+use libcompositing_rust::force_dark::canvas_is_already_dark;
+use libgfx_rust::{Color, CompositingAndBlendingOperator, FloatPoint};
+use smallvec::SmallVec;
+use std::rc::Rc;
 
 #[derive(Clone, Copy)]
 pub(crate) struct LayerImageSource<'a> {
@@ -412,7 +417,6 @@ fn layer_image_source(
     })
 }
 
-// The clip boxes nest, so the outermost clip of any non-empty image layer covers their union.
 fn background_image_clip(style: ComputedValuesView<'_>) -> Option<u8> {
     use css_enums::background_box;
     let background = style.background();
@@ -434,68 +438,384 @@ fn background_image_clip(style: ComputedValuesView<'_>) -> Option<u8> {
     outermost
 }
 
+type OverflowClips = FastMap<(NodeSlotId, NodeSlotId), u64>;
+
 // Sample the initial containing block so scrolling can't change the decision. Stagger the points in the 8x8 grid
 // so a horizontal or vertical edge crosses one sample at a time, instead of a whole row or column.
-fn samples_inside(viewport: CssPixelRect, rect: CssPixelRect, radii: BorderRadii) -> u64 {
-    if !rect.intersects(viewport) {
-        return 0;
+#[derive(Clone)]
+struct BackgroundSamples {
+    points: Rc<[CssPixelPoint; 64]>,
+    viewport: CssPixelRect,
+    clip: u64,
+    opacity: f32,
+    transform_root: NodeSlotId,
+}
+
+impl BackgroundSamples {
+    fn new(viewport: CssPixelRect) -> Self {
+        let points = std::array::from_fn(|index| {
+            let (row, column) = (index / 8, index % 8);
+            let x = viewport.x + viewport.width.scaled(((column * 8 + row) as f64 + 0.5) / 64.0);
+            let y = viewport.y + viewport.height.scaled(((row * 8 + 7 - column) as f64 + 0.5) / 64.0);
+            CssPixelPoint::new(x, y)
+        });
+        Self {
+            points: Rc::new(points),
+            viewport,
+            clip: u64::MAX,
+            opacity: 1.0,
+            transform_root: NodeSlotId::INVALID,
+        }
     }
-    if rect.contains_rect(viewport) && !radii.has_any_radius() {
-        return u64::MAX;
+
+    fn matching(&self, mut remaining: u64, contains: impl Fn(CssPixelPoint) -> bool) -> u64 {
+        let mut samples = 0;
+        while remaining != 0 {
+            let index = remaining.trailing_zeros();
+            remaining &= remaining - 1;
+            if contains(self.points[index as usize]) {
+                samples |= 1 << index;
+            }
+        }
+        samples
     }
-    let mut samples = 0;
-    for row in 0..8 {
-        for column in 0..8 {
-            let x = viewport.x + viewport.width.scaled((f64::from(column * 8 + row) + 0.5) / 64.0);
-            let y = viewport.y + viewport.height.scaled((f64::from(row * 8 + 7 - column) + 0.5) / 64.0);
-            if radii.contains(CssPixelPoint::new(x, y), rect) {
-                samples |= 1 << (row * 8 + column);
+
+    fn inside(&self, rect: CssPixelRect, radii: BorderRadii, mask: u64) -> u64 {
+        if self.transform_root.is_invalid() {
+            if !rect.intersects(self.viewport) {
+                return 0;
+            }
+            if rect.contains_rect(self.viewport) && !radii.has_any_radius() {
+                return mask;
+            }
+        }
+        self.matching(mask, |point| radii.contains(point, rect))
+    }
+
+    fn overflow_clip_mask(&self, arena: &impl PaintRead, id: NodeSlotId, clips: &mut OverflowClips) -> u64 {
+        if id == self.transform_root {
+            return u64::MAX;
+        }
+        let mut pending = SmallVec::<[NodeSlotId; 8]>::new();
+        let mut container = arena.node_containing_block_if_live(id);
+        let mut mask = u64::MAX;
+        while let Some(block) = container.filter(|slot| arena.paintable_row_is_populated(*slot)) {
+            if let Some(&cached) = clips.get(&(self.transform_root, block)) {
+                mask = cached;
+                break;
+            }
+            pending.push(block);
+            if block == self.transform_root {
+                break;
+            }
+            container = arena.node_containing_block_if_live(block);
+        }
+        for block in pending.into_iter().rev() {
+            if mask != 0
+                && let Some((rect, radii)) = crate::painting::visual_context::node_values::overflow_clip(arena, block)
+            {
+                mask = self.inside(rect, radii, mask);
+            }
+            clips.insert((self.transform_root, block), mask);
+        }
+        mask
+    }
+
+    fn enter(
+        &mut self,
+        arena: &impl PaintRead,
+        id: NodeSlotId,
+        style: ComputedValuesView<'_>,
+        clips: &mut OverflowClips,
+    ) -> Option<()> {
+        use crate::css::style::style_value_is_none;
+        use crate::painting::visual_context::{basic_shapes, node_values};
+        let effects = style.effects();
+        if effects.mix_blend_mode != css_enums::mix_blend_mode::NORMAL
+            || !style_value_is_none(style.mask().mask_image.data())
+            || !style_value_is_none(style.mask().mask_border_source.data())
+        {
+            return None;
+        }
+        self.opacity *= effects.opacity * crate::painting::css_filter::background_opacity(&effects.filter)?;
+        if self.opacity == 0.0 {
+            return None;
+        }
+        if style_queries::has_css_transform(arena, id, style) {
+            let (transform, _) = node_values::compute_transform(arena, id, 1.0)?;
+            let matrix = transform.matrix_including_origin();
+            if !matrix.is_2d_affine() {
+                return None;
+            }
+            let inverse = matrix.extract_2d_affine().inverse()?;
+            self.clip &= self.overflow_clip_mask(arena, id, clips);
+            self.transform_root = id;
+            if !inverse.is_identity() {
+                for point in Rc::make_mut(&mut self.points) {
+                    let mapped = inverse.map_point(FloatPoint {
+                        x: point.x.to_float(),
+                        y: point.y.to_float(),
+                    });
+                    *point = CssPixelPoint::new(
+                        CssPixels::nearest_value_for_f32(mapped.x),
+                        CssPixels::nearest_value_for_f32(mapped.y),
+                    );
+                }
+            }
+        }
+        if let Some(clip) = node_values::compute_css_clip_data(arena, id, 1.0) {
+            self.clip = self.matching(self.clip, |point| {
+                clip.rect.contains_point(FloatPoint {
+                    x: point.x.to_float(),
+                    y: point.y.to_float(),
+                })
+            });
+        }
+        if style_queries::clip_path_has_value(style.mask()) {
+            let (path, _, rule) = basic_shapes::compute_basic_shape_clip_path_data(arena, id, 1.0)?;
+            self.clip = self.matching(self.clip, |point| {
+                path.contains(point.x.to_float(), point.y.to_float(), rule)
+            });
+        }
+        (self.clip != 0).then_some(())
+    }
+
+    fn background(
+        &self,
+        arena: &impl PaintRead,
+        id: NodeSlotId,
+        style: ComputedValuesView<'_>,
+        clips: &mut OverflowClips,
+    ) -> (u64, u64) {
+        use crate::painting::paintable_geometry::first_fragment_border_box_rect;
+        let color = Color(style.background_color()).with_opacity(self.opacity);
+        if color.alpha() == 0 && !style_queries::background_layers_have_image(style) {
+            return (0, 0);
+        }
+        let dark = canvas_is_already_dark(Color::from_rgb(255, 255, 255).blend(color));
+        let light = !canvas_is_already_dark(Color::from_rgb(0, 0, 0).blend(color));
+        let image_clip = background_image_clip(style);
+        if !dark && !light && image_clip.is_none() {
+            return (0, 0);
+        }
+        let border_box = BackgroundBox {
+            rect: first_fragment_border_box_rect(arena, id),
+            radii: border_radii_data(style, arena, id),
+        };
+        let padding = committed_padding(arena, id);
+        let border = committed_border_box_edges(arena, id);
+        let samples = |clip| {
+            let area = background_box_for(clip, border_box, padding, border);
+            self.inside(area.rect, area.radii, self.clip)
+        };
+        let color_clip = style.background().background_color_clip;
+        let color = if (!dark && !light) || color_clip == css_enums::background_box::TEXT {
+            0
+        } else {
+            samples(color_clip)
+        };
+        let images = match image_clip {
+            Some(clip) if clip == color_clip && (dark || light) => color,
+            Some(clip) => samples(clip),
+            None => 0,
+        };
+        let visible = color | images;
+        if visible == 0 {
+            return (0, 0);
+        }
+        let visible = visible & self.overflow_clip_mask(arena, id, clips);
+        (visible, if dark { visible & !images } else { 0 })
+    }
+}
+
+pub(crate) struct BackgroundSampleTree {
+    root: NodeSlotId,
+    viewport: CssPixelRect,
+    geometry_epoch: u64,
+    version: RowsVersion,
+    canvas: u64,
+    dark_samples: u64,
+    rows: Vec<(NodeSlotId, usize)>,
+}
+
+impl BackgroundSampleTree {
+    fn covers_sample(arena: &impl PaintRead, id: NodeSlotId, samples: &BackgroundSamples) -> bool {
+        use crate::painting::paintable_geometry::first_fragment_border_box_rect;
+        let rect = first_fragment_border_box_rect(arena, id);
+        rect.intersects(samples.viewport) && samples.points.iter().any(|point| rect.contains_point(*point))
+    }
+
+    fn collect(arena: &impl PaintRead, root: NodeSlotId, samples: &BackgroundSamples) -> Vec<(NodeSlotId, usize)> {
+        use crate::layout::node_data::NodeKind;
+        use crate::layout::node_facts::{NodeShape, kind_is_box};
+        use crate::painting::paint_read::PaintRow;
+
+        let mut rows = Vec::new();
+        let Some(first) = arena.node_first_child_if_live(root) else {
+            return rows;
+        };
+        let mut pending = vec![(first, 0, false)];
+        let mut path = Vec::new();
+        let mut kept = 0;
+        while let Some((id, depth, transformed)) = pending.pop() {
+            let Some(row) = arena.node(id) else { continue };
+            if !row.next_sibling().is_invalid() {
+                pending.push((row.next_sibling(), depth, transformed));
+            }
+            let is_box = kind_is_box(row.kind());
+            if !is_box && row.kind() != NodeKind::InlineNode {
+                continue;
+            }
+            path.truncate(depth);
+            kept = kept.min(depth);
+            path.push((id, depth));
+            let transformed = transformed
+                || row
+                    .style()
+                    .is_some_and(|style| style_queries::has_css_transform(arena, id, style));
+            if is_box
+                && arena.paintable_row_is_populated(id)
+                && (transformed || Self::covers_sample(arena, id, samples))
+            {
+                rows.extend_from_slice(&path[kept..]);
+                kept = path.len();
+            }
+            if !row.first_child().is_invalid() {
+                pending.push((row.first_child(), depth + 1, transformed));
+            }
+        }
+        rows
+    }
+}
+
+#[derive(Default)]
+struct SampledBackground {
+    visible: u64,
+    dark: u64,
+    order: i32,
+    stack_level: (i32, bool),
+    paint_parent: usize,
+    children: SmallVec<[usize; 1]>,
+}
+
+impl SampledBackground {
+    fn group_in_order_modified_document_order(backgrounds: &mut [Self]) {
+        let mut pending = vec![0];
+        while let Some(index) = pending.pop() {
+            let mut children = std::mem::take(&mut backgrounds[index].children);
+            children.sort_by_key(|&child| backgrounds[child].order);
+            pending.extend(children.into_iter().rev());
+            if index != 0 {
+                let parent = backgrounds[index].paint_parent;
+                backgrounds[parent].children.push(index);
             }
         }
     }
-    samples
+
+    fn resolve(backgrounds: &mut [Self]) -> u64 {
+        Self::group_in_order_modified_document_order(backgrounds);
+        for index in (0..backgrounds.len()).rev() {
+            let mut children = std::mem::take(&mut backgrounds[index].children);
+            children.sort_by_key(|&child| backgrounds[child].stack_level);
+            for child in children {
+                let visible = backgrounds[child].visible;
+                backgrounds[index].visible |= visible;
+                backgrounds[index].dark = (backgrounds[index].dark & !visible) | backgrounds[child].dark;
+            }
+        }
+        backgrounds[0].dark
+    }
 }
 
-pub(crate) fn background_samples(arena: &impl PaintRead, id: NodeSlotId, viewport: CssPixelRect) -> (u64, u64) {
-    use crate::painting::paintable_geometry::first_fragment_border_box_rect;
-    use crate::painting::visual_context::node_values::overflow_clip;
-
-    if !arena.paintable_row_is_populated(id) {
-        return (0, 0);
-    }
-    let Some(style) = arena.node_style_if_live(id) else {
-        return (0, 0);
+pub(crate) fn dark_background_samples(
+    arena: &crate::painting::paint_read::PaintSource<'_>,
+    version: RowsVersion,
+    cache: &mut Option<BackgroundSampleTree>,
+    root: NodeSlotId,
+    viewport: CssPixelRect,
+    canvas: u64,
+    canvas_sources: [NodeSlotId; 2],
+) -> u64 {
+    use crate::layout::node_facts::kind_is_box;
+    let (geometry_epoch, changed_leaf) = arena.background_geometry();
+    let initial = BackgroundSamples::new(viewport);
+    let still_outside = |tree: &BackgroundSampleTree| {
+        geometry_epoch == tree.geometry_epoch + 1
+            && changed_leaf.is_some_and(|leaf| {
+                !BackgroundSampleTree::covers_sample(arena, leaf, &initial)
+                    && !tree.rows.iter().any(|&(id, _)| id == leaf)
+            })
     };
-    let border_box = BackgroundBox {
-        rect: first_fragment_border_box_rect(arena, id),
-        radii: border_radii_data(style, arena, id),
-    };
-    let padding = committed_padding(arena, id);
-    let border = committed_border_box_edges(arena, id);
-    let samples = |clip| {
-        let area = background_box_for(clip, border_box, padding, border);
-        samples_inside(viewport, area.rect, area.radii)
-    };
-    let color_clip = style.background().background_color_clip;
-    let color = if color_clip == css_enums::background_box::TEXT {
-        0
-    } else {
-        samples(color_clip)
-    };
-    let images = match background_image_clip(style) {
-        Some(clip) if clip == color_clip => color,
-        Some(clip) => samples(clip),
-        None => 0,
-    };
-    let mut visible = color | images;
-    let mut container = arena.node_containing_block_if_live(id);
-    while let Some(block) = container.filter(|slot| visible != 0 && arena.paintable_row_is_populated(*slot)) {
-        if let Some((rect, radii)) = overflow_clip(arena, block) {
-            visible &= samples_inside(viewport, rect, radii);
+    let tree = match cache {
+        Some(tree)
+            if tree.root == root
+                && tree.viewport == viewport
+                && tree.version.has_population_of(version)
+                && (tree.geometry_epoch == geometry_epoch || still_outside(tree)) =>
+        {
+            tree.geometry_epoch = geometry_epoch;
+            if tree.canvas == canvas && tree.version.has_styles_of(version) {
+                return tree.dark_samples;
+            }
+            tree.version = version;
+            tree.canvas = canvas;
+            tree
         }
-        container = arena.node_containing_block_if_live(block);
+        _ => cache.insert(BackgroundSampleTree {
+            root,
+            viewport,
+            geometry_epoch,
+            version,
+            canvas,
+            dark_samples: canvas,
+            rows: BackgroundSampleTree::collect(arena, root, &initial),
+        }),
+    };
+    let mut backgrounds = Vec::with_capacity(tree.rows.len() + 1);
+    backgrounds.push(SampledBackground {
+        dark: canvas,
+        ..Default::default()
+    });
+    let mut clips = OverflowClips::default();
+    let mut stack = vec![(initial, 0, 0, 0)];
+    for &(id, depth) in &tree.rows {
+        stack.truncate(depth + 1);
+        let Some((mut samples, parent, mut group, mut context)) = stack.get(depth).cloned() else {
+            continue;
+        };
+        let mut background = SampledBackground::default();
+        if let Some(style) = arena.node_style_if_live(id)
+            && arena.paintable_row_is_populated(id)
+        {
+            if samples.enter(arena, id, style, &mut clips).is_none() {
+                continue;
+            }
+            if !canvas_sources.contains(&id)
+                && arena.node_kind_if_live(id).is_some_and(kind_is_box)
+                && style.visibility() == css_enums::visibility::VISIBLE
+            {
+                (background.visible, background.dark) = samples.background(arena, id, style, &mut clips);
+            }
+        }
+        let index = backgrounds.len();
+        let establishes_context = style_queries::establishes_stacking_context(arena, id);
+        let starts_group = establishes_context || style_queries::is_positioned(arena, id);
+        background.order = crate::painting::paint_order::order_for_painting(arena, id);
+        background.stack_level = (style_queries::effective_z_index(arena, id).unwrap_or(0), starts_group);
+        background.paint_parent = if starts_group { context } else { group };
+        if starts_group {
+            group = index;
+        }
+        if establishes_context {
+            context = index;
+        }
+        backgrounds[parent].children.push(index);
+        backgrounds.push(background);
+        stack.push((samples, index, group, context));
     }
-    (color & visible, images & visible)
+    let dark_samples = SampledBackground::resolve(&mut backgrounds);
+    tree.dark_samples = dark_samples;
+    dark_samples
 }
 
 fn computed_background_layers(style: ComputedValuesView<'_>, facts_owner: NodeSlotId) -> Vec<ComputedLayer<'_>> {

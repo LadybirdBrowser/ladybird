@@ -72,6 +72,8 @@ pub struct DocumentHost {
     /// The first sample of the transitions a step the host read from the style update starts, by element, which
     /// the sample the host takes next reads.
     fresh_transition_sample: Cell<Option<(u32, crate::css::transition::FreshTransitionSample)>>,
+    pub(crate) background_sample_tree:
+        RefCell<Option<crate::painting::record::paint::background_resolution::BackgroundSampleTree>>,
     /// The absolute rects the host's reads of the rows computed, kept for as long as the geometry they were computed
     /// from stays.
     absolute_rects: RefCell<AbsoluteRectMemo>,
@@ -218,6 +220,7 @@ impl DocumentHost {
             rows: RefCell::default(),
             style_update: RefCell::default(),
             fresh_transition_sample: Cell::default(),
+            background_sample_tree: RefCell::default(),
             absolute_rects: RefCell::default(),
             compositor_animations: RefCell::default(),
             has_published_compositor_animations: Cell::new(false),

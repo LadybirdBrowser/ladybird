@@ -287,58 +287,24 @@ pub extern "C" fn layout_row_paintable_layout_node_shell(
     shell_of(host, read, populated.then_some(slot))
 }
 
-/// The z-index a box paints at, where it has one that applies; the boxes of the top layer have the highest.
 #[unsafe(no_mangle)]
-pub extern "C" fn layout_row_effective_z_index(host: &DocumentHost, id: NodeSlotId, z_index: &mut i32) -> bool {
-    read_rows(host, |rows| {
-        match crate::painting::style_queries::effective_z_index(rows, id) {
-            Some(value) => {
-                *z_index = value;
-                true
-            }
-            None => false,
-        }
-    })
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn layout_row_order_for_painting(host: &DocumentHost, id: NodeSlotId) -> i32 {
-    read_rows(host, |rows| crate::painting::paint_order::order_for_painting(rows, id))
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn layout_row_background_samples(
+pub extern "C" fn layout_dark_background_samples(
     host: &DocumentHost,
-    id: NodeSlotId,
+    root: NodeSlotId,
     viewport: &super::FfiCssPixelRect,
-    image_samples: &mut u64,
+    canvas: u64,
+    document_element: NodeSlotId,
+    canvas_source: NodeSlotId,
 ) -> u64 {
-    let (color, images) = read_rows(host, |rows| {
-        crate::painting::record::paint::background_resolution::background_samples(rows, id, (*viewport).into())
-    });
-    *image_samples = images;
-    color
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn layout_row_alters_what_it_paints(host: &DocumentHost, id: NodeSlotId) -> bool {
-    read_rows(host, |rows| {
-        rows.node_style_if_live(id)
-            .is_some_and(crate::painting::style_queries::alters_what_it_paints)
-    })
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn layout_row_establishes_stacking_context(host: &DocumentHost, id: NodeSlotId) -> bool {
-    read_rows(host, |rows| {
-        crate::painting::style_queries::establishes_stacking_context(rows, id)
-    })
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn layout_row_has_css_transform(host: &DocumentHost, id: NodeSlotId) -> bool {
-    read_rows(host, |rows| {
-        rows.node_style_if_live(id)
-            .is_some_and(|style| crate::painting::style_queries::has_css_transform(rows, id, style))
+    host.read_rows_with_snapshot(node_read(), |snapshot, rows| {
+        crate::painting::record::paint::background_resolution::dark_background_samples(
+            rows,
+            snapshot.version(),
+            &mut host.background_sample_tree.borrow_mut(),
+            root,
+            (*viewport).into(),
+            canvas,
+            [document_element, canvas_source],
+        )
     })
 }

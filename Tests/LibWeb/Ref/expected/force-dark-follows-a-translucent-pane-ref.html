@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<html class="reftest-wait">
+<style>
+    html { color-scheme: dark; }
+    body { background: #111; }
+    aside { position: fixed; inset: 0 75% 0 0; background: #333; }
+    section { position: fixed; inset: 0; opacity: 0.9; }
+    main { position: absolute; inset: 0 0 0 37.5%; background: #1c1c1e; }
+</style>
+<aside></aside>
+<section><main></main></section>
+<script>
+    internals.setForceDarkEnabled(false);
+    const frame = () => new Promise(resolve => requestAnimationFrame(resolve));
+    (async () => {
+        await frame();
+        await frame();
+        await frame();
+        document.documentElement.classList.remove("reftest-wait");
+    })();
+</script>

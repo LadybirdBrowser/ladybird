@@ -1,0 +1,15 @@
+<!DOCTYPE html>
+<html class="reftest-wait">
+<link rel="match" href="../expected/force-dark-filters-a-light-page-declaring-dark-ref.html">
+<style>
+    html { color-scheme: dark; background: black; }
+    main { position: fixed; inset: 0; overflow: hidden; }
+    div { position: absolute; inset: 0; background: white; }
+    div:first-child { clip-path: inset(0 50% 0 0); }
+    div:last-child { clip-path: inset(0 0 0 50%); }
+</style>
+<main><div></div><div></div></main>
+<script>
+    internals.setForceDarkEnabled(true);
+    requestAnimationFrame(() => requestAnimationFrame(() => document.documentElement.classList.remove("reftest-wait")));
+</script>

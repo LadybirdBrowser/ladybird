@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html class="reftest-wait">
+<link rel="match" href="../expected/force-dark-filters-a-light-message-pane-ref.html">
+<style>
+    html { color-scheme: dark; }
+    body { background: #111; }
+    aside { position: fixed; inset: 0 75% 0 0; background: #333; }
+    section { position: fixed; inset: 0; }
+    main { position: absolute; inset: 0 0 0 37.5%; background: white; }
+</style>
+<aside></aside>
+<section></section>
+<script>
+    internals.setForceDarkEnabled(true);
+    const section = document.querySelector("section");
+    const frame = () => new Promise(resolve => requestAnimationFrame(resolve));
+    (async () => {
+        await frame();
+        await frame();
+        await new Promise(resolve => setTimeout(resolve, 0));
+        section.innerHTML = "<div>".repeat(320) + "<main></main>" + "</div>".repeat(320);
+        await frame();
+        document.documentElement.classList.remove("reftest-wait");
+    })();
+</script>

@@ -573,6 +573,24 @@ impl<'tree> Commit<'_, 'tree> {
             "committed path-like fragment carries no computed SVG path"
         );
         let row_existed_before_this_commit = prepared_row == PreparedRow::ExistedBeforeThisCommit;
+        if row_existed_before_this_commit {
+            let inline_boxes_changed = link_change.inline_content_changed
+                && [previous_inline_content.as_ref(), fragment.line_data.as_ref()]
+                    .into_iter()
+                    .flatten()
+                    .any(|lines| !lines.inline_box_pieces.is_empty());
+            if link_change.placement_changed
+                || link_change.box_properties_changed
+                || link_change.child_sequence_changed
+                || inline_boxes_changed
+                || is_or_was_fragmented
+            {
+                let leaf = self.arena().data(node).first_child.get().is_invalid() && fragment.children.is_empty();
+                let rows = &mut self.arena_mut().paintable_rows;
+                rows.background_geometry_epoch += 1;
+                rows.changed_background_leaf = leaf.then_some(node);
+            }
+        }
         let new_parent = self.note_fragment_link_change(
             node,
             link,
