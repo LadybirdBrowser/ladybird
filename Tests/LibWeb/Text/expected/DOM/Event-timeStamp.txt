@@ -4,7 +4,7 @@ new MouseEvent within creation interval: true
 new MouseEvent unchanged after dispatch: true
 createEvent within creation interval: true
 createEvent unchanged after dispatch: true
-adopted click in destination realm: false
+adopted click in destination realm: true
 adopted click within creation interval: true
 unchanged after removing iframe: true
 cancel within creation interval: true
