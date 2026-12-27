@@ -52,10 +52,26 @@ extern "C" {
 HTML::DecodedImageData* web_rust_decoded_image_data_create_vector(SVGSVGElement&);
 }
 
-static GC::Ref<SVGPageClient> shared_svg_page_client_for_page(GC::Ref<Page> host_page)
+static GC::WeakHashMap<Page, SVGPageClient>& shared_svg_page_clients()
 {
     static NeverDestroyed<GC::WeakHashMap<Page, SVGPageClient>> page_clients;
-    if (auto* page_client = page_clients->get(host_page))
+    return *page_clients;
+}
+
+void redraw_svg_images_for_preference_change(Page& host_page)
+{
+    GC::Ptr<SVGPageClient> page_client = shared_svg_page_clients().get(host_page);
+    if (!page_client)
+        return;
+    // NB: The SVG page hosts the images that its images draw themselves.
+    redraw_svg_images_for_preference_change(page_client->page());
+    page_client->request_frame();
+}
+
+static GC::Ref<SVGPageClient> shared_svg_page_client_for_page(GC::Ref<Page> host_page)
+{
+    auto& page_clients = shared_svg_page_clients();
+    if (auto* page_client = page_clients.get(host_page))
         return *page_client;
 
     auto page_client = SVGPageClient::create(*host_page);
@@ -63,7 +79,7 @@ static GC::Ref<SVGPageClient> shared_svg_page_client_for_page(GC::Ref<Page> host
     page->set_is_scripting_enabled(false);
     page_client->m_svg_page = page.ptr();
     page->set_top_level_traversable(HTML::LocalTraversableNavigable::create_a_new_top_level_traversable(page, nullptr, {}));
-    page_clients->set(host_page, page_client);
+    page_clients.set(host_page, page_client);
     return page_client;
 }
 

@@ -64,6 +64,7 @@
 #include <LibWeb/PictureInPicture/PictureInPictureController.h>
 #include <LibWeb/Platform/EventLoopPlugin.h>
 #include <LibWeb/PointerLock/PointerLock.h>
+#include <LibWeb/SVG/SVGDecodedImageData.h>
 #include <LibWeb/Selection/Selection.h>
 #include <LibWeb/ServiceWorker/ServiceWorkerGlobalScope.h>
 #include <LibWeb/WebDriver/JSON.h>
@@ -2039,6 +2040,7 @@ void Page::invalidate_style_for_preference_change()
             }));
         }
     }
+    SVG::redraw_svg_images_for_preference_change(*this);
     m_client->request_frame();
 }
 

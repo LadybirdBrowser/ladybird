@@ -100,6 +100,9 @@ private:
     size_t m_frame_request_suppression_count { 0 };
 };
 
+// Has the SVG images of the page draw themselves again: their media queries read the preferences of the page.
+void redraw_svg_images_for_preference_change(Page&);
+
 class WEB_API ScopedSVGImageDocument {
     AK_MAKE_NONCOPYABLE(ScopedSVGImageDocument);
 
