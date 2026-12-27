@@ -1,0 +1,13 @@
+Ladybird hosts a sandboxed document of a blob URL with the sandboxed
+documents of the origin that made the blob. If that origin is opaque,
+then the document goes to the process of the agent of that origin, or to
+one of its own if there’s none.
+
+Blink also goes by the blob’s origin: The SiteInfo of a sandboxed frame
+has the site URL of its document’s URL, and is_sandboxed set. For a blob
+of an opaque origin, SiteInfo::GetAgentClusterKeyForBlobURL() makes the
+whole URL the site, so that each such blob gets a process of its own.
+Gecko isolates a sandboxed document by the precursor of its null
+principal, in IsolationOptionsForNavigation(). For a blob URL, that’s
+the principal that created the blob. All of this comes from reading the
+sources only.
