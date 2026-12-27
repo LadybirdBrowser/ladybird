@@ -3603,22 +3603,30 @@ void ServiceWorkerRegistry::clear_registrations_for_testing(URL::Origin const& t
             job_queue.shrink(1);
     }
 
-    clear_registrations_matching([&](Registration const& registration) { return is_of_test(registration.key.partition); });
+    if (auto result = clear_registrations_matching([&](Registration const& registration) { return is_of_test(registration.key.partition); }); result.is_error())
+        warnln("Unable to clear service worker registrations: {}", result.error());
     m_cache_storage.remove_caches_of_partitions_matching([&](Partition const& partition) { return is_of_test(partition); });
 }
 
-void ServiceWorkerRegistry::clear_registrations_matching(Function<bool(Registration const&)> const& matches)
+ErrorOr<void> ServiceWorkerRegistry::clear_registrations_matching(Function<bool(Registration const&)> const& matches)
 {
     Vector<RegistrationKey> registration_keys;
+    Vector<ServiceWorkerRegistrationId> stored_ids;
     for (auto& [key, registration] : m_registration_map) {
-        if (matches(*registration))
-            registration_keys.append(key);
+        if (!matches(*registration))
+            continue;
+        registration_keys.append(key);
+        if (registration->is_stored)
+            stored_ids.append(registration->id);
     }
+    // Keep the registrations and their workers runnable until all stored rows have been removed.
+    if (!stored_ids.is_empty())
+        TRY(m_session.service_worker_store->delete_registrations(stored_ids));
     for (auto const& key : registration_keys) {
         auto registration = m_registration_map.take(key);
         if (!registration.has_value())
             continue;
-        forget_stored_registration(**registration, KeepWorkersRunnable::No);
+        (*registration)->is_stored = false;
         clear_registration(**registration);
     }
 
@@ -3631,20 +3639,22 @@ void ServiceWorkerRegistry::clear_registrations_matching(Function<bool(Registrat
     }
     for (auto& registration : unregistered_registrations)
         clear_registration(*registration);
+    return {};
 }
 
 // FIXME: Clear the registrations of an origin whose response has the `Clear-Site-Data` header with "storage".
 void ServiceWorkerRegistry::clear_site_data_since(UnixDateTime since)
 {
-    clear_registrations_since(since);
+    if (auto result = clear_registrations_since(since); result.is_error())
+        warnln("Unable to clear service worker registrations: {}", result.error());
     clear_caches_since(since);
 }
 
-void ServiceWorkerRegistry::clear_registrations_since(UnixDateTime since, Function<bool(URL::Origin const&)> const& matches)
+ErrorOr<void> ServiceWorkerRegistry::clear_registrations_since(UnixDateTime since, Function<bool(URL::Origin const&)> const& matches)
 {
     // A registration that changed is written, with the time of the change, once what changed it is done.
     store_changed_registrations();
-    clear_registrations_matching([&](Registration const& registration) {
+    return clear_registrations_matching([&](Registration const& registration) {
         return registration.last_write >= since && (!matches || matches(registration.key.partition.storage_key.origin));
     });
 }
@@ -3656,7 +3666,8 @@ void ServiceWorkerRegistry::clear_caches_since(UnixDateTime since, Function<bool
 
 void ServiceWorkerRegistry::clear_site_data_of(Web::StorageAPI::StorageKey const& storage_key)
 {
-    clear_registrations_matching([&](Registration const& registration) { return registration.key.partition.storage_key == storage_key; });
+    if (auto result = clear_registrations_matching([&](Registration const& registration) { return registration.key.partition.storage_key == storage_key; }); result.is_error())
+        warnln("Unable to clear service worker registrations: {}", result.error());
     m_cache_storage.remove_caches_of_partitions_matching([&](ServiceWorkerPartition const& partition) { return partition.storage_key == storage_key; });
 }
 
