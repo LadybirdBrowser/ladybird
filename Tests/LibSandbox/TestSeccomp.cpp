@@ -32,6 +32,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/ioctl.h>
+#include <sys/ipc.h>
 #include <sys/mman.h>
 #include <sys/prctl.h>
 #include <sys/resource.h>
@@ -725,6 +726,34 @@ TEST_CASE(common_runtime_refuses_memory_locking_without_crashing)
             VERIFY(errno == EPERM);
 #endif
             VERIFY(munmap(pool, size) == 0);
+        });
+
+    EXPECT(WIFEXITED(status));
+    if (WIFEXITED(status))
+        EXPECT_EQ(WEXITSTATUS(status), 0);
+}
+
+TEST_CASE(common_runtime_refuses_system_v_ipc_without_crashing)
+{
+    auto status = run_with_policy(
+        [](auto&) { },
+        [] {
+#ifdef __NR_shmget
+            VERIFY(syscall(__NR_shmget, IPC_PRIVATE, 1, IPC_CREAT | 0600) == -1);
+            VERIFY(errno == EPERM);
+#endif
+#ifdef __NR_shmdt
+            VERIFY(syscall(__NR_shmdt, nullptr) == -1);
+            VERIFY(errno == EPERM);
+#endif
+#ifdef __NR_semget
+            VERIFY(syscall(__NR_semget, IPC_PRIVATE, 1, IPC_CREAT | 0600) == -1);
+            VERIFY(errno == EPERM);
+#endif
+#ifdef __NR_msgget
+            VERIFY(syscall(__NR_msgget, IPC_PRIVATE, IPC_CREAT | 0600) == -1);
+            VERIFY(errno == EPERM);
+#endif
         });
 
     EXPECT(WIFEXITED(status));
