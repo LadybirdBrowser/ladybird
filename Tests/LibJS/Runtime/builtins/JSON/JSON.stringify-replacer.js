@@ -35,6 +35,27 @@ test("basic functionality", () => {
     expect(string).toBe('{"var1":"foo","var2":42,"obj":{"subarr":[3]}}');
 });
 
+test("toJSON and the replacer both receive string keys for large indices", () => {
+    const calls = [];
+    const item = {
+        toJSON(key) {
+            calls.push(["toJSON", key]);
+            return "item";
+        },
+    };
+    const object = { 999: item, 1000: item, 4294967294: item, 4294967295: item, é: item };
+    JSON.stringify(object, (key, value) => {
+        if (value === "item") calls.push(["replacer", key]);
+        return value;
+    });
+    expect(calls).toEqual(
+        Object.keys(object).flatMap(key => [
+            ["toJSON", key],
+            ["replacer", key],
+        ])
+    );
+});
+
 test("array replacers keep the first occurrence of each converted key", () => {
     for (const count of [0, 29, 30, 31, 128, 40000]) {
         const keys = Array.from({ length: count }, (_, i) => "k" + i);

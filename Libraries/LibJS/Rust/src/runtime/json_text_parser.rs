@@ -303,6 +303,16 @@ struct JsonParseTables {
     predictions: [ObjectPrediction; PREDICTED_OBJECT_SLOTS],
 }
 
+/// A reviver's source string is often a short number whose digits do not recur.
+pub(super) fn create_json_string(vm: &Vm, text: Utf16View<'_>) -> Gc<PrimitiveString> {
+    match text {
+        Utf16View::Ascii(bytes) if (2..size_of::<usize>()).contains(&bytes.len()) => InlineString::create(vm, text),
+        Utf16View::Ascii(bytes) => u8::make_primitive_string(vm, bytes, StringContents::Ascii),
+        Utf16View::Latin1(bytes) => u8::make_primitive_string(vm, bytes, StringContents::Unknown),
+        Utf16View::Utf16(units) => u16::make_primitive_string(vm, units, StringContents::Unknown),
+    }
+}
+
 /// Parses `text` as a JSON text, and returns the value of its parse node as ParseJSON does, or throws a SyntaxError
 /// if it is not a valid JSON text as specified in ECMA-404.
 pub(super) fn parse_json_text<'vm>(

@@ -85,6 +85,43 @@ test("invalid text is rejected before the first reviver call", () => {
     expect(calls).toBe(0);
 });
 
+test("each reviver receives a fresh ordinary context with a writable source", () => {
+    const contexts = [];
+    const result = JSON.parse('{"999":-0,"1000":42,"4294967294":"foo","4294967295":[]}', (key, value, context) => {
+        expect(typeof key).toBe("string");
+        expect(Object.getPrototypeOf(context)).toBe(Object.prototype);
+        expect(Object.hasOwn(context, "seen")).toBeFalse();
+        contexts.push([key, Object.getOwnPropertyDescriptor(context, "source")]);
+        context.seen = true;
+        context.source = "changed";
+        return value;
+    });
+    const descriptor = value => ({ value, configurable: true, enumerable: true, writable: true });
+    expect(contexts).toEqual([
+        ["999", descriptor("-0")],
+        ["1000", descriptor("42")],
+        ["4294967294", descriptor('"foo"')],
+        ["4294967295", undefined],
+        ["", undefined],
+    ]);
+    expect(Object.is(result[999], -0)).toBeTrue();
+});
+
+test("matching the original value distinguishes signed zero and compares strings by value", () => {
+    const sources = [];
+    JSON.parse('[0,-0,0,"a long string with \\u00e9 in it"]', function (key, value, context) {
+        if (key === "0") {
+            this[1] = 0;
+            this[2] = -0;
+            this[3] = ["a long string", "with é in it"].join(" ");
+        } else if (key !== "") {
+            sources.push(context.source);
+        }
+        return value;
+    });
+    expect(sources).toEqual([undefined, undefined, '"a long string with \\u00e9 in it"']);
+});
+
 test("reviver context has no source for forward-modified values", () => {
     const result = JSON.parse("[1, 2]", function (key, value, { source }) {
         if (key === "0") this[1] = { injected: true };

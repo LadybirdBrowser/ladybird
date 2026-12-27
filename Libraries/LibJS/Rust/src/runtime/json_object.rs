@@ -32,14 +32,14 @@ use crate::runtime::completion::{Must, ThrowCompletionOr};
 use crate::runtime::error::ErrorKind;
 use crate::runtime::error_types::ErrorType;
 use crate::runtime::function_object::FunctionObject;
-use crate::runtime::json_text_parser::parse_json_text;
+use crate::runtime::json_text_parser::{create_json_string, parse_json_text};
 use crate::runtime::native_function::raw_native;
 use crate::runtime::number_object::NumberObject;
 use crate::runtime::object::{
     IntegrityLevel, MayInterfereWithIndexedPropertyAccess, ORDINARY_OBJECT_METHODS, PropertyKind, define_object_class,
 };
-use crate::runtime::primitive_string::PrimitiveString;
-use crate::runtime::property_attributes::{Attribute, PropertyAttributes};
+use crate::runtime::primitive_string::{InlineString, PrimitiveString};
+use crate::runtime::property_attributes::{Attribute, DEFAULT_ATTRIBUTES, PropertyAttributes};
 use crate::runtime::property_key::{NonSymbolPropertyKey, PropertyKey};
 use crate::runtime::raw_json_object::RawJSONObject;
 use crate::runtime::realm::Realm;
@@ -106,6 +106,14 @@ pub struct JSONParseRecords<'vm> {
     properties: Vec<JSONPropertyRecords>,
 }
 
+struct ReviverState<'a, 'vm> {
+    reviver: Gc<FunctionObject>,
+    records: &'a JSONParseRecords<'vm>,
+    text: Utf16View<'a>,
+    empty_shape: Gc<Shape>,
+    source_shape: Gc<Shape>,
+}
+
 impl<'vm> JSONParseRecords<'vm> {
     const ROOT: usize = 0;
 
@@ -164,8 +172,11 @@ impl<'vm> JSONParseRecords<'vm> {
         *index = NonZeroU32::new(u32::try_from(self.properties.len()).expect("the entry index fits in u32"));
     }
 
-    fn value(&self, record: usize) -> Value {
-        self.values.get(record).expect("the record exists")
+    fn matches_value(&self, record: usize, value: Value) -> bool {
+        // OPTIMIZATION: The original value is usually still in the slot. Equal
+        //               representations imply SameValue, including for signed zero.
+        let original = self.values.get(record).expect("the record exists");
+        original == value || same_value(original, value)
     }
 }
 
@@ -1258,7 +1269,7 @@ impl JSONObject {
             // b. If IsCallable(toJSON) is true, then
             if to_json.is_function() {
                 // i. Set value to ? Call(toJSON, value, « key »).
-                let key_string = Value::from_string(PrimitiveString::create(vm, key.to_utf16_string()));
+                let key_string = Self::json_property_name(vm, key);
                 value = call(vm, to_json, value, &[key_string])?;
             }
         }
@@ -1266,7 +1277,7 @@ impl JSONObject {
         // 3. If state.[[ReplacerFunction]] is not undefined, then
         if let Some(replacer_function) = state.replacer_function {
             // a. Set value to ? Call(state.[[ReplacerFunction]], holder, « key, value »).
-            let key_string = Value::from_string(PrimitiveString::create(vm, key.to_utf16_string()));
+            let key_string = Self::json_property_name(vm, key);
             let holder = holder.expect("a replacer function has a holder to see");
             value = call_function_object(vm, replacer_function, Value::from_object(holder), &[key_string, value])?;
         }
@@ -1864,15 +1875,15 @@ impl JSONObject {
         // NB: The records keep every value they reference alive themselves.
 
         // 9. Return ? InternalizeJSONProperty(root, rootName, reviver, snapshot).
-        Self::internalize_json_property(
-            vm,
-            root,
-            &root_name,
-            reviver.as_function(),
-            &root_record,
-            json_string,
-            Some(JSONParseRecords::ROOT),
-        )
+        let empty_shape = realm.new_object_shape();
+        let state = ReviverState {
+            reviver: reviver.as_function(),
+            records: &root_record,
+            text: json_string,
+            empty_shape,
+            source_shape: empty_shape.create_put_transition(vm, &NAMES.source, DEFAULT_ATTRIBUTES),
+        };
+        Self::internalize_json_property(vm, root, &root_name, &state, Some(JSONParseRecords::ROOT))
     }
 
     // 25.5.1.1 ParseJSON ( text ), https://tc39.es/ecma262/#sec-ParseJSON
@@ -1901,14 +1912,24 @@ impl JSONObject {
         Ok(result)
     }
 
+    /// Keys passed to a reviver, replacer or toJSON method are always strings.
+    fn json_property_name(vm: &Vm, key: &PropertyKey) -> Value {
+        // OPTIMIZATION: Array indices larger than the numeric string cache are normally
+        //               used only once. Write them directly into a small string cell.
+        if key.is_number() && key.as_number() as usize >= vm.numeric_string_cache().len() {
+            let digits = DecimalDigits::new(u64::from(key.as_number()));
+            Value::from_string(InlineString::create(vm, Utf16View::Ascii(digits.as_bytes())))
+        } else {
+            key.to_value(vm)
+        }
+    }
+
     // 25.5.1.4 InternalizeJSONProperty ( holder, name, reviver, parseRecord ), https://tc39.es/ecma262/#sec-internalizejsonproperty
     fn internalize_json_property(
         vm: &Vm,
         holder: Gc<Object>,
         name: &PropertyKey,
-        reviver: Gc<FunctionObject>,
-        records: &JSONParseRecords<'_>,
-        text: Utf16View<'_>,
+        state: &ReviverState<'_, '_>,
         parse_record: Option<usize>,
     ) -> ThrowCompletionOr<Value> {
         // NB: A reviver can replace a value with an arbitrarily deep object graph, which would otherwise run out of
@@ -1917,13 +1938,15 @@ impl JSONObject {
             return vm.throw_completion(ErrorKind::InternalError, ErrorType::CallStackSizeExceeded, &[]);
         }
 
-        let realm = vm.current_realm().expect("JSON is parsed in a realm");
+        let records = state.records;
 
         // 1. Let value be ? Get(holder, name).
         let value = holder.get(vm, name)?;
 
         // 2. Let context be OrdinaryObjectCreate(%Object.prototype%).
-        let context = Object::create(vm, realm, Some(realm.object_prototype()));
+        // OPTIMIZATION: Allocate the context with the final shape once we know whether
+        //               it has a source. No code runs between the two steps.
+        let mut source = None;
 
         // 3. If parseRecord is a JSON Parse Record and SameValue(parseRecord.[[Value]], value) is true, then
         // NB: A primitive has no children. Only arrays use element records and only
@@ -1931,20 +1954,16 @@ impl JSONObject {
         let mut element_records = 0..0;
         let mut entry_records = None;
         if let Some(record) = parse_record
-            && same_value(records.value(record), value)
+            && records.matches_value(record, value)
         {
             // a. If value is not an Object, then
             match &records.records[record] {
-                JSONParseRecord::Primitive(source) => {
+                JSONParseRecord::Primitive(range) => {
                     // i. Let parseNode be parseRecord.[[ParseNode]].
                     // ii. Assert: parseNode is neither an ArrayLiteral Parse Node nor an ObjectLiteral Parse Node.
                     // iii. Let sourceText be the source text matched by parseNode.
-                    let source_text = text.substring_view(source.start as usize, source.len());
-                    // iv. Perform ! CreateDataPropertyOrThrow(context, "source", CodePointsToString(sourceText)).
-                    let source = PrimitiveString::create_from_utf16_view(vm, source_text);
-                    context
-                        .create_data_property_or_throw(vm, &NAMES.source, Value::from_string(source))
-                        .must();
+                    let source_text = state.text.substring_view(range.start as usize, range.len());
+                    source = Some(create_json_string(vm, source_text));
                 }
                 JSONParseRecord::Container { next, entries } => {
                     // b. Let elementRecords be parseRecord.[[Elements]].
@@ -1958,6 +1977,15 @@ impl JSONObject {
         //     a. Let elementRecords be a new empty List.
         //     b. Let entryRecords be a new empty List.
 
+        let context = if let Some(source) = source {
+            // 3.a.iv. Perform ! CreateDataPropertyOrThrow(context, "source", CodePointsToString(sourceText)).
+            let context = Object::create_with_premade_shape(vm, state.source_shape);
+            context.initialize_direct(0, Value::from_string(source));
+            context
+        } else {
+            Object::create_with_premade_shape(vm, state.empty_shape)
+        };
+
         // 5. If value is an Object, then
         if value.is_object() {
             // a. Let isArray be ? IsArray(value).
@@ -1967,8 +1995,7 @@ impl JSONObject {
             let process_property = |key: &PropertyKey, child_record: Option<usize>| -> ThrowCompletionOr<()> {
                 // 5.b.iv.3. Let newElement be ? InternalizeJSONProperty(value, propertyKey, reviver, elementRecord).
                 // 5.c.ii.2. Let newElement be ? InternalizeJSONProperty(value, propertyKey, reviver, entryRecord).
-                let new_element =
-                    Self::internalize_json_property(vm, value_object, key, reviver, records, text, child_record)?;
+                let new_element = Self::internalize_json_property(vm, value_object, key, state, child_record)?;
                 // 5.b.iv.4, 5.c.ii.3. If newElement is undefined, then
                 //     a. Perform ? value.[[Delete]](propertyKey).
                 if new_element.is_undefined() {
@@ -2023,10 +2050,10 @@ impl JSONObject {
         }
 
         // 6. Return ? Call(reviver, holder, « name, value, context »).
-        let name_string = Value::from_string(PrimitiveString::create(vm, name.to_utf16_string()));
+        let name_string = Self::json_property_name(vm, name);
         call_function_object(
             vm,
-            reviver,
+            state.reviver,
             Value::from_object(holder),
             &[name_string, value, Value::from_object(context)],
         )
