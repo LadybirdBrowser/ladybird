@@ -28,6 +28,7 @@ vcpkg_from_github(
         017-metal-draw-uploads.patch
         018-direct3d-heap-size.patch
         019-metal-dont-keep-sampled-textures-alive.patch
+        020-purge-unused-coretext-typefaces.patch
 )
 
 # De-vendor

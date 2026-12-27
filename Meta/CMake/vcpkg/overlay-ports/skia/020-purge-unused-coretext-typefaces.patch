@@ -1,0 +1,32 @@
+diff --git a/src/ports/SkTypeface_mac_ct.cpp b/src/ports/SkTypeface_mac_ct.cpp
+index f52a5e5..aa98465 100644
+--- a/src/ports/SkTypeface_mac_ct.cpp
++++ b/src/ports/SkTypeface_mac_ct.cpp
+@@ -168,9 +168,6 @@ static bool find_by_CTFontRef(SkTypeface* cached, void* context) {
+ sk_sp<SkTypeface> SkTypeface_Mac::Make(SkUniqueCFRef<CTFontRef> font,
+                                        OpszVariation opszVariation,
+                                        std::unique_ptr<SkStreamAsset> providedData) {
+-    static SkMutex gTFCacheMutex;
+-    static SkTypefaceCache gTFCache;
+-
+     SkASSERT(font);
+     const bool isFromStream(providedData);
+ 
+@@ -188,12 +185,14 @@ sk_sp<SkTypeface> SkTypeface_Mac::Make(SkUniqueCFRef<CTFontRef> font,
+         return makeTypeface();
+     }
+ 
+-    SkAutoMutexExclusive ama(gTFCacheMutex);
+-    sk_sp<SkTypeface> face = gTFCache.findByProcAndRef(find_by_CTFontRef, (void*)font.get());
++    // Ladybird: The shared cache is the one that SkGraphics::PurgeFontCache() empties. A cache only for
++    // this function would keep up to 1024 unused typefaces, and the data of the web fonts among them.
++    sk_sp<SkTypeface> face =
++            SkTypefaceCache::FindByProcAndRef(find_by_CTFontRef, (void*)font.get());
+     if (!face) {
+         face = makeTypeface();
+         if (face) {
+-            gTFCache.add(face);
++            SkTypefaceCache::Add(face);
+         }
+     }
+     return face;
