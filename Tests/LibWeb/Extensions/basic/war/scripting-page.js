@@ -105,6 +105,26 @@ addEventListener("message", async event => {
         `properties: ${!!data && Object.hasOwn(data, "missing")}, ${Number.isNaN(data?.number)}, ${data?.re}, ${data?.big === 42n}`
     );
     lines.push(`uncloneable: ${await run({ func: () => () => null })}`);
+    for (const failTop of [false, true]) {
+        try {
+            const results = await browser.scripting.executeScript({
+                target: { tabId: tab.id, allFrames: true },
+                func: failTop => ((window === top) === failTop ? () => null : "ok"),
+                args: [failTop],
+            });
+            const failed = results[failTop ? 0 : 1];
+            const other = results[failTop ? 1 : 0];
+            const matched = results.every(
+                ({ frameId, documentId }, i) =>
+                    frameId === documents[i].frameId && documentId === documents[i].documentId
+            );
+            lines.push(
+                `uncloneable ${failTop ? "top" : "child"}: ${matched}, ${failed.error instanceof Error}, ${"result" in failed}, ${other.result}`
+            );
+        } catch (error) {
+            lines.push(`lost both results: ${error.message}`);
+        }
+    }
     const [json] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: () => undefined });
     lines.push(`chrome undefined: ${json.result === null}`);
     lines.push(

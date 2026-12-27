@@ -2601,7 +2601,7 @@
     }
 
     // A structured clone is a string even when the script returned null or undefined. A null on the wire
-    // means serialization failed, which rejects the call even for scripting.executeScript().
+    // means serialization failed.
     function decodeScriptResult(value) {
         if (value === null) throw new ErrorConstructor("The script result could not be cloned");
         return decodeMessage(value);
@@ -2617,7 +2617,17 @@
     function scriptingResults(results, isChrome) {
         for (let i = 0; i < results.length; ++i) {
             if (typeof results[i].error === "string") results[i].error = new ErrorConstructor(results[i].error);
-            else if (!isChrome) results[i].result = decodeScriptResult(results[i].result);
+            else if (!isChrome) {
+                try {
+                    results[i].result = decodeScriptResult(results[i].result);
+                } catch (error) {
+                    // Reject a single failed result like Firefox. With multiple results, report the error
+                    // on its frame so an uncloneable value cannot hide another frame's result.
+                    if (results.length === 1) throw error;
+                    delete results[i].result;
+                    results[i].error = error;
+                }
+            }
         }
         return results;
     }
