@@ -44,20 +44,6 @@ pub struct RustUrlPatternInit {
     pub base_url: RustUrlByteSlice,
 }
 
-#[repr(u8)]
-#[allow(dead_code)]
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum RustUrlPatternComponent {
-    Protocol,
-    Username,
-    Password,
-    Hostname,
-    Port,
-    Pathname,
-    Search,
-    Hash,
-}
-
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct RustUrlPatternGroup {
@@ -187,19 +173,6 @@ fn init_to_ffi(init: &Init) -> RustUrlPatternInit {
         hash,
         has_base_url,
         base_url,
-    }
-}
-
-fn component_pattern_string(pattern: &Pattern, component: RustUrlPatternComponent) -> &str {
-    match component {
-        RustUrlPatternComponent::Protocol => &pattern.protocol_component().pattern_string,
-        RustUrlPatternComponent::Username => &pattern.username_component().pattern_string,
-        RustUrlPatternComponent::Password => &pattern.password_component().pattern_string,
-        RustUrlPatternComponent::Hostname => &pattern.hostname_component().pattern_string,
-        RustUrlPatternComponent::Port => &pattern.port_component().pattern_string,
-        RustUrlPatternComponent::Pathname => &pattern.pathname_component().pattern_string,
-        RustUrlPatternComponent::Search => &pattern.search_component().pattern_string,
-        RustUrlPatternComponent::Hash => &pattern.hash_component().pattern_string,
     }
 }
 
@@ -407,30 +380,6 @@ pub unsafe extern "C" fn rust_url_pattern_free(pattern: *mut RustUrlPattern) {
     if !pattern.is_null() {
         // SAFETY: pointer originates from `Box::into_raw` in a create function.
         drop(unsafe { Box::from_raw(pattern) });
-    }
-}
-
-/// Return a component's canonical pattern string as a borrowed slice.
-///
-/// The returned slice is valid until `pattern` is freed.
-///
-/// # Safety
-/// `pattern` must be a valid pointer returned by a create function.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_url_pattern_component_pattern_string(
-    pattern: *const RustUrlPattern,
-    component: RustUrlPatternComponent,
-) -> RustUrlByteSlice {
-    if pattern.is_null() {
-        return empty_byte_slice();
-    }
-
-    // SAFETY: caller guarantees pattern is valid.
-    let pattern = unsafe { &*pattern };
-    let pattern_string = component_pattern_string(&pattern.0, component);
-    RustUrlByteSlice {
-        data: pattern_string.as_ptr(),
-        length: pattern_string.len(),
     }
 }
 
