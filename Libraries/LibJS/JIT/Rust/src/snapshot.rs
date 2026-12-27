@@ -3325,29 +3325,10 @@ pub struct RuntimeLayout {
     /// that string-keyed stores change, or 0 if JIT code does not look in it.
     pub keyed_store_cache_entries: u64,
     pub keyed_lookup_cache_index_bits: u32,
-    /// The size of an entry, a power of two.
-    pub keyed_lookup_cache_entry_size: u32,
-    /// The offsets in an entry of its type (u32, a
-    /// `PropertyLookupCache::Entry::Type`), property offset (u32), dictionary
-    /// generation (u32), shape (cell pointer) and name identity (word).
-    pub keyed_lookup_cache_entry_type: u32,
-    pub keyed_lookup_cache_property_offset: u32,
-    pub keyed_lookup_cache_dictionary_generation: u32,
-    pub keyed_lookup_cache_shape: u32,
+    /// The offset in an entry of its name identity (word). The other parts of
+    /// the entries of the keyed caches are where those of a
+    /// `PropertyLookupCache::Entry` are.
     pub keyed_lookup_cache_name: u32,
-    /// The offset in an entry of the object (a cell pointer) that holds the
-    /// property of a `GetPropertyInPrototypeChain` entry, or 0 if JIT code
-    /// does not use such entries.
-    pub keyed_lookup_cache_prototype: u32,
-    /// The offset in an entry of the prototype chain validity (a cell
-    /// pointer, or null for shapes without a prototype) that a
-    /// `GetMissingProperty` entry relies on, or 0 if JIT code does not use
-    /// such entries.
-    pub keyed_lookup_cache_prototype_chain_validity: u32,
-    /// The offset in an entry of the store cache of the shape (a cell
-    /// pointer) that an `AddOwnProperty` entry gives the objects it adds
-    /// the property to, or 0 if JIT code does not use such entries.
-    pub keyed_lookup_cache_new_shape: u32,
     /// The tag bits of `PropertyLookupCache::data` of a polymorphic cache,
     /// whose entries follow its most recently used one.
     pub property_lookup_cache_polymorphic_tag: u64,

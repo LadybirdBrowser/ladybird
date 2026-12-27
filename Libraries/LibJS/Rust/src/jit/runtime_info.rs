@@ -392,15 +392,7 @@ fn runtime_layout() -> RuntimeLayout {
         keyed_lookup_cache_entries: 0,
         keyed_store_cache_entries: 0,
         keyed_lookup_cache_index_bits: 0,
-        keyed_lookup_cache_entry_size: 0,
-        keyed_lookup_cache_entry_type: 0,
-        keyed_lookup_cache_property_offset: 0,
-        keyed_lookup_cache_dictionary_generation: 0,
-        keyed_lookup_cache_shape: 0,
         keyed_lookup_cache_name: 0,
-        keyed_lookup_cache_prototype: 0,
-        keyed_lookup_cache_prototype_chain_validity: 0,
-        keyed_lookup_cache_new_shape: 0,
     }
 }
 
@@ -423,15 +415,7 @@ pub fn runtime_info(
     layout.keyed_lookup_cache_entries = keyed_lookup_cache.entries;
     layout.keyed_store_cache_entries = vm.keyed_property_store_cache().jit_layout().entries;
     layout.keyed_lookup_cache_index_bits = keyed_lookup_cache.index_bits;
-    layout.keyed_lookup_cache_entry_size = keyed_lookup_cache.entry_size;
-    layout.keyed_lookup_cache_entry_type = keyed_lookup_cache.entry_type;
-    layout.keyed_lookup_cache_property_offset = keyed_lookup_cache.property_offset;
-    layout.keyed_lookup_cache_dictionary_generation = keyed_lookup_cache.shape_dictionary_generation;
-    layout.keyed_lookup_cache_shape = keyed_lookup_cache.shape;
     layout.keyed_lookup_cache_name = keyed_lookup_cache.property_name;
-    layout.keyed_lookup_cache_prototype = keyed_lookup_cache.prototype;
-    layout.keyed_lookup_cache_prototype_chain_validity = keyed_lookup_cache.prototype_chain_validity;
-    layout.keyed_lookup_cache_new_shape = keyed_lookup_cache.new_shape;
     layout.single_ascii_character_strings = vm.single_ascii_character_strings_address();
     layout.utf16_static_string_data = ak::static_string_data_address().expose_provenance() as u64;
     layout.fly_string_cache = vm.fly_string_cache().as_ptr().expose_provenance() as u64;

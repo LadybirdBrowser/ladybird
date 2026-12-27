@@ -67,9 +67,10 @@ pub(in crate::codegen) struct DeferredVmCacheProbe {
     pub(in crate::codegen) probe: VmCacheProbe,
 }
 
-/// What a `DeferredVmCacheProbe` does with its arguments, which are those of
-/// `emit_vm_named_cache_get()` (and for its lessons, the cache of the get) for
-/// gets and of `emit_keyed_store_cache_put()` for puts.
+/// What a `DeferredVmCacheProbe` does. A get has the arguments of
+/// `emit_vm_named_cache_get()` and, for its lessons, the cache of the get. A
+/// put goes on at `matched` with the entry it finds, as with one of its own
+/// cache.
 pub(in crate::codegen) enum VmCacheProbe {
     Get {
         executable: u32,
@@ -81,10 +82,8 @@ pub(in crate::codegen) enum VmCacheProbe {
     },
     Put {
         name: u64,
-        source: Gpr,
-        storage: Gpr,
+        matched: Label,
         miss: Label,
-        stored: Label,
     },
 }
 
@@ -97,16 +96,6 @@ pub(in crate::codegen) struct CacheRegisters {
     pub(in crate::codegen) object: Gpr,
     pub(in crate::codegen) shape: Gpr,
     pub(in crate::codegen) entry: Gpr,
-}
-
-/// The offsets in a cache entry of the parts of an addition (see
-/// `Codegen::emit_add_own_property()`).
-#[derive(Clone, Copy)]
-pub(super) struct AdditionEntryFields {
-    pub entry_type: i32,
-    pub prototype_chain_validity: i32,
-    pub new_shape: i32,
-    pub property_offset: i32,
 }
 
 impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
@@ -231,26 +220,38 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         );
     }
 
-    /// For a keyed get whose cache entry for the shape of the receiver is for
-    /// a property of a prototype: branches to `miss` unless the prototype
-    /// chain is unchanged (its validity is at `validity`), and puts the
-    /// prototype (at `prototype`) in `object`. The entry applies to every
-    /// object of the shape: objects that answer for some keys before their
-    /// prototype chain does, like typed arrays, share shapes only with
-    /// objects of their own class (see the NB at the root shapes of
-    /// `Intrinsics`). Clobbers `shape` and the scratch register.
-    pub(super) fn load_keyed_prototype_holder(
-        &mut self,
-        object: Gpr,
-        shape: Gpr,
-        validity: &Address,
-        prototype: &Address,
-        miss: Label,
-    ) {
-        self.masm.load64(shape, validity);
+    /// For the `GetPropertyInPrototypeChain` entry in `registers.entry`:
+    /// branches to `miss` unless the prototype chain is unchanged, and puts
+    /// the object that has the property in `registers.object`. That is the
+    /// entry's prototype, or the object itself in an entry without one, which
+    /// is for the value an accessor of the chain keeps on the object. The
+    /// entry applies to every object of the shape: objects that answer for
+    /// some keys before their prototype chain does, like typed arrays, share
+    /// shapes only with objects of their own class (see the NB at the root
+    /// shapes of `Intrinsics`). Clobbers the shape register and the scratch
+    /// register.
+    pub(super) fn load_inherited_property_holder(&mut self, registers: &CacheRegisters, miss: Label) {
+        let layout = self.runtime.layout;
+        let scratch = self.pinned.scratch;
+        let &CacheRegisters { object, shape, entry } = registers;
+        self.masm.load64(
+            shape,
+            &Address::new(
+                entry,
+                layout.property_lookup_cache_entry_prototype_chain_validity as i32,
+            ),
+        );
         self.masm.branch_test64(Condition::Zero, shape, u64::MAX, miss);
         self.branch_unless_prototype_chain_valid(shape, miss);
-        self.masm.load64(object, prototype);
+        let holder_is_object = self.masm.new_label();
+        self.masm.load64(
+            scratch,
+            &Address::new(entry, layout.property_lookup_cache_entry_prototype as i32),
+        );
+        self.masm
+            .branch_test64(Condition::Zero, scratch, u64::MAX, holder_is_object);
+        self.masm.move64(object, scratch);
+        self.masm.bind(holder_is_object);
     }
 
     /// Branches to `miss` unless the dictionary generation of the shape in
@@ -265,7 +266,7 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
 
     /// The address of the named property of `holder` the cache entry is for.
     /// Uses the shape register and the scratch register.
-    fn cached_property_address(&mut self, registers: &CacheRegisters, holder: Gpr) -> Address {
+    pub(super) fn cached_property_address(&mut self, registers: &CacheRegisters, holder: Gpr) -> Address {
         let scratch = self.pinned.scratch;
         let layout = self.runtime.layout;
         self.masm.load32(
@@ -452,25 +453,9 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         self.masm.move_imm64(output, value::UNDEFINED);
         self.masm.jump(done);
 
-        // Properties found in a prototype need its chain to be unchanged. An
-        // entry of the chain without a prototype is for the value an accessor
-        // of the chain keeps on the object.
+        // Properties found in a prototype need its chain to be unchanged.
         self.masm.bind(inherited);
-        self.masm.load64(
-            shape,
-            &Address::new(
-                entry,
-                layout.property_lookup_cache_entry_prototype_chain_validity as i32,
-            ),
-        );
-        self.masm.branch_test64(Condition::Zero, shape, u64::MAX, probe);
-        self.branch_unless_prototype_chain_valid(shape, probe);
-        self.masm.load64(
-            scratch,
-            &Address::new(entry, layout.property_lookup_cache_entry_prototype as i32),
-        );
-        self.masm.branch_test64(Condition::Zero, scratch, u64::MAX, own);
-        self.masm.move64(object, scratch);
+        self.load_inherited_property_holder(&registers, probe);
         self.masm.bind(own);
 
         let property = self.cached_property_address(&registers, object);
@@ -562,26 +547,15 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         let &CacheRegisters { object, shape, entry } = registers;
         let scratch = self.pinned.scratch;
         let layout = self.runtime.layout;
-        if layout.keyed_lookup_cache_entries == 0
-            || layout.keyed_lookup_cache_prototype == 0
-            || layout.keyed_lookup_cache_prototype_chain_validity == 0
-        {
-            self.masm.jump(miss);
+        let entries = layout.keyed_lookup_cache_entries;
+        if !self.emit_vm_keyed_cache_entry(KeyName::Identity(name), registers, entries, miss) {
             return;
         }
-        // Fold the constant name at compile time as the keyed probe does at runtime.
-        let folded_name = (name ^ (name >> 32)) as u32;
-        self.masm.xor32_imm(entry, shape, folded_name);
-        self.emit_keyed_cache_entry_address(entry, layout.keyed_lookup_cache_entries);
-        self.masm.move_imm64(scratch, name);
-        self.emit_match_keyed_cache_entry(entry, scratch, shape, miss);
-        let expected = Address::new(entry, layout.keyed_lookup_cache_dictionary_generation as i32);
-        self.branch_unless_dictionary_generation_is(shape, expected, scratch, miss);
 
         let (own, inherited) = (self.masm.new_label(), self.masm.new_label());
         self.masm.load32(
             scratch,
-            &Address::new(entry, layout.keyed_lookup_cache_entry_type as i32),
+            &Address::new(entry, layout.property_lookup_cache_entry_type as i32),
         );
         self.masm.branch32_imm(
             Condition::Equal,
@@ -601,30 +575,21 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
             layout.property_lookup_cache_entry_type_get_missing_property as i32,
             miss,
         );
-        let validity = Address::new(entry, layout.keyed_lookup_cache_prototype_chain_validity as i32);
+        let validity = Address::new(
+            entry,
+            layout.property_lookup_cache_entry_prototype_chain_validity as i32,
+        );
         self.branch_unless_property_absence_applies(object, shape, &validity, miss);
         self.masm.move_imm64(output, value::UNDEFINED);
         self.masm.jump(done);
 
         // Properties found in a prototype need its chain to be unchanged.
         self.masm.bind(inherited);
-        self.masm.load64(shape, &validity);
-        self.masm.branch_test64(Condition::Zero, shape, u64::MAX, miss);
-        self.branch_unless_prototype_chain_valid(shape, miss);
-        self.masm
-            .load64(object, &Address::new(entry, layout.keyed_lookup_cache_prototype as i32));
+        self.load_inherited_property_holder(registers, miss);
 
         self.masm.bind(own);
-        self.masm.load32(
-            scratch,
-            &Address::new(entry, layout.keyed_lookup_cache_property_offset as i32),
-        );
-        self.masm.load64(
-            shape,
-            &Address::new(object, self.runtime.offsets.object_named_properties as i32),
-        );
-        self.masm
-            .load64(output, &Address::indexed(shape, scratch, Scale::Eight, 0));
+        let property = self.cached_property_address(registers, object);
+        self.masm.load64(output, &property);
         self.masm.jump(done);
     }
 
@@ -720,6 +685,9 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         let not_found = vm_cache.unwrap_or(probe);
         self.probe_entries_after_first(&registers, was_megamorphic, MegamorphicKey::Named, found, not_found);
         self.branch_unless_dictionary_generation_matches(shape, entry, not_found);
+        // NB: An entry of the VM's keyed store cache continues here too.
+        let matched = self.masm.new_label();
+        self.masm.bind(matched);
         self.masm.branch32_memory_imm(
             Condition::NotEqual,
             &Address::new(entry, layout.property_lookup_cache_entry_type as i32),
@@ -728,18 +696,15 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         );
         self.masm.bind(transition);
         let storage = self.temp(node, 3);
-        let fields = self.site_addition_entry_fields();
-        self.emit_add_own_property(node, &registers, fields, source, storage, probe);
+        self.emit_add_own_property(node, &registers, source, storage, probe);
         if let (Some(name), Some(vm_cache)) = (vm_cache_name, vm_cache) {
             self.deferred_vm_cache_probes.push(DeferredVmCacheProbe {
                 node,
                 entry: vm_cache,
                 probe: VmCacheProbe::Put {
                     name,
-                    source,
-                    storage,
+                    matched,
                     miss: probe,
-                    stored,
                 },
             });
         }
@@ -748,29 +713,27 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         Ok(())
     }
 
-    /// Branches to `miss` unless the entry in register `entry`, laid out like
-    /// `fields` says, is an `AddOwnProperty` entry.
-    pub(super) fn branch_unless_entry_adds_property(&mut self, entry: Gpr, fields: &AdditionEntryFields, miss: Label) {
+    /// Branches to `miss` unless the entry in register `entry` is an
+    /// `AddOwnProperty` entry.
+    pub(super) fn branch_unless_entry_adds_property(&mut self, entry: Gpr, miss: Label) {
         self.masm.branch32_memory_imm(
             Condition::NotEqual,
-            &Address::new(entry, fields.entry_type),
+            &Address::new(entry, self.runtime.layout.property_lookup_cache_entry_type as i32),
             self.runtime.layout.property_lookup_cache_entry_type_add_own_property as i32,
             miss,
         );
     }
 
     /// Adds the property of the `AddOwnProperty` entry in `registers.entry`,
-    /// laid out like `fields` says and found for the shape of the object in
-    /// `registers.object`, like `asm_try_put_by_id_cache()` does: the object
-    /// takes the entry's new shape, and `source` goes in the new property's
-    /// slot. Storage that must grow grows out of line (see
-    /// `named_storage`), or the addition is left to `miss`. Uses `storage`
-    /// and clobbers the shape register.
+    /// found for the shape of the object in `registers.object`, like
+    /// `asm_try_put_by_id_cache()` does: the object takes the entry's new
+    /// shape, and `source` goes in the new property's slot. Storage that must
+    /// grow grows out of line (see `named_storage`), or the addition is left
+    /// to `miss`. Uses `storage` and clobbers the shape register.
     pub(super) fn emit_add_own_property(
         &mut self,
         node: NodeId,
         registers: &CacheRegisters,
-        fields: AdditionEntryFields,
         source: Gpr,
         storage: Gpr,
         miss: Label,
@@ -790,12 +753,20 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         self.masm
             .branch_test32(Condition::NonZero, scratch, u32::from(flags), miss);
         let valid_chain = self.masm.new_label();
-        self.masm
-            .load64(shape, &Address::new(entry, fields.prototype_chain_validity));
+        self.masm.load64(
+            shape,
+            &Address::new(
+                entry,
+                layout.property_lookup_cache_entry_prototype_chain_validity as i32,
+            ),
+        );
         self.masm.branch_test64(Condition::Zero, shape, u64::MAX, valid_chain);
         self.branch_unless_prototype_chain_valid(shape, miss);
         self.masm.bind(valid_chain);
-        self.masm.load64(shape, &Address::new(entry, fields.new_shape));
+        self.masm.load64(
+            shape,
+            &Address::new(entry, layout.property_lookup_cache_entry_new_shape as i32),
+        );
         self.masm.branch_test64(Condition::Zero, shape, u64::MAX, miss);
 
         // The capacity of the inline or heap storage must hold every
@@ -834,20 +805,11 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         self.masm.bind(has_room);
         let shape_field = Address::new(object, offsets.object_shape as i32);
         self.store_compressed_cell_in_cell(&shape_field, shape, shape);
-        self.masm.load32(scratch, &Address::new(entry, fields.property_offset));
+        self.masm.load32(
+            scratch,
+            &Address::new(entry, layout.property_lookup_cache_entry_property_offset as i32),
+        );
         self.store_value_in_cell(&Address::indexed(storage, scratch, Scale::Eight, 0), source);
-    }
-
-    /// Where an entry of a property lookup cache keeps the parts of an
-    /// addition.
-    pub(super) fn site_addition_entry_fields(&self) -> AdditionEntryFields {
-        let layout = self.runtime.layout;
-        AdditionEntryFields {
-            entry_type: layout.property_lookup_cache_entry_type as i32,
-            prototype_chain_validity: layout.property_lookup_cache_entry_prototype_chain_validity as i32,
-            new_shape: layout.property_lookup_cache_entry_new_shape as i32,
-            property_offset: layout.property_lookup_cache_entry_property_offset as i32,
-        }
     }
 
     /// The probes of the VM's keyed caches of megamorphic named accesses, out
@@ -873,15 +835,11 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
                         self.emit_vm_cache_lesson(deferred.node, &registers, executable, cache, name, loaded)?;
                     }
                 }
-                VmCacheProbe::Put {
-                    name,
-                    source,
-                    storage,
-                    miss,
-                    stored,
-                } => {
-                    let key = KeyName::Identity(name);
-                    self.emit_keyed_store_cache_put(deferred.node, key, source, registers, storage, miss, stored);
+                VmCacheProbe::Put { name, matched, miss } => {
+                    let entries = self.runtime.layout.keyed_store_cache_entries;
+                    if self.emit_vm_keyed_cache_entry(KeyName::Identity(name), &registers, entries, miss) {
+                        self.masm.jump(matched);
+                    }
                 }
             }
         }

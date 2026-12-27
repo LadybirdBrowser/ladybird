@@ -937,12 +937,15 @@ pub struct KeyedPropertyLookup {
     pub entry_type: PropertyLookupCacheEntryType,
     pub property_offset: u32,
     pub shape_dictionary_generation: u32,
-    pub shape: Option<Gc<Shape>>,
-    pub prototype: Option<Gc<Object>>,
-    pub prototype_chain_validity: Option<Gc<WatchpointSet>>,
+    /// Whether this is a `ChangeOwnProperty` entry of the keyed property store cache, which are all for data
+    /// properties (see PropertyLookupCacheEntry::writes_data_property).
+    pub writes_data_property: bool,
     /// The shape that adding the property to an object of `shape` gives it, for `AddOwnProperty` entries of the
     /// keyed property store cache.
     pub new_shape: Option<Gc<Shape>>,
+    pub shape: Option<Gc<Shape>>,
+    pub prototype: Option<Gc<Object>>,
+    pub prototype_chain_validity: Option<Gc<WatchpointSet>>,
 }
 
 impl KeyedPropertyLookup {
@@ -968,10 +971,11 @@ impl Default for KeyedPropertyLookup {
             entry_type: PropertyLookupCacheEntryType::Empty,
             property_offset: 0,
             shape_dictionary_generation: 0,
+            writes_data_property: false,
+            new_shape: None,
             shape: None,
             prototype: None,
             prototype_chain_validity: None,
-            new_shape: None,
         }
     }
 }
@@ -1018,19 +1022,28 @@ const _: () = {
 // NB: The interpreter compares the name of an entry with the identity of a string, a word.
 const _: () = assert!(size_of::<Option<Utf16FlyString>>() == size_of::<u64>());
 
-/// Where JIT code finds the parts of the VM's keyed property lookup cache it reads.
+// NB: JIT code reads an entry of the VM's keyed caches like one of an instruction's own cache.
+const _: () = {
+    use core::mem::offset_of;
+    type Site = PropertyLookupCacheEntry;
+    type Entry = KeyedPropertyLookupCacheEntry;
+    assert!(size_of::<Entry>() == size_of::<Site>());
+    assert!(offset_of!(Entry, lookup.entry_type) == offset_of!(Site, entry_type));
+    assert!(offset_of!(Entry, lookup.property_offset) == offset_of!(Site, property_offset));
+    assert!(offset_of!(Entry, lookup.shape_dictionary_generation) == offset_of!(Site, shape_dictionary_generation));
+    assert!(offset_of!(Entry, lookup.writes_data_property) == offset_of!(Site, writes_data_property));
+    assert!(offset_of!(Entry, lookup.new_shape) == offset_of!(Site, new_shape));
+    assert!(offset_of!(Entry, lookup.shape) == offset_of!(Site, shape));
+    assert!(offset_of!(Entry, lookup.prototype) == offset_of!(Site, prototype));
+    assert!(offset_of!(Entry, lookup.prototype_chain_validity) == offset_of!(Site, prototype_chain_validity));
+};
+
+/// Where JIT code finds the entries of the VM's keyed property lookup cache, and the name in one. The other parts of
+/// an entry are where a PropertyLookupCacheEntry has them.
 pub struct KeyedPropertyLookupCacheLayout {
     pub entries: u64,
     pub index_bits: u32,
-    pub entry_size: u32,
-    pub entry_type: u32,
-    pub property_offset: u32,
-    pub shape_dictionary_generation: u32,
-    pub shape: u32,
     pub property_name: u32,
-    pub prototype: u32,
-    pub prototype_chain_validity: u32,
-    pub new_shape: u32,
 }
 
 /// Keep the displaced entry beside its replacement. With each pair aligned, compiled code
@@ -1081,22 +1094,12 @@ impl KeyedPropertyLookupCache {
         (hash.wrapping_mul(MEGAMORPHIC_HASH_MULTIPLIER) >> (32 - KEYED_PROPERTY_LOOKUP_CACHE_INDEX_BITS)) as usize
     }
 
-    /// Where JIT code finds the entries and their parts. The entries stay where they are for as long as the VM lives.
+    /// Where JIT code finds the entries and their names. The entries stay where they are for as long as the VM lives.
     pub fn jit_layout(&self) -> KeyedPropertyLookupCacheLayout {
-        use core::mem::offset_of;
-        let lookup = offset_of!(KeyedPropertyLookupCacheEntry, lookup);
         KeyedPropertyLookupCacheLayout {
             entries: self.entries.borrow().as_ptr() as u64,
             index_bits: KEYED_PROPERTY_LOOKUP_CACHE_INDEX_BITS,
-            entry_size: size_of::<KeyedPropertyLookupCacheEntry>() as u32,
-            entry_type: (lookup + offset_of!(KeyedPropertyLookup, entry_type)) as u32,
-            property_offset: (lookup + offset_of!(KeyedPropertyLookup, property_offset)) as u32,
-            shape_dictionary_generation: (lookup + offset_of!(KeyedPropertyLookup, shape_dictionary_generation)) as u32,
-            shape: (lookup + offset_of!(KeyedPropertyLookup, shape)) as u32,
-            property_name: offset_of!(KeyedPropertyLookupCacheEntry, property_name) as u32,
-            prototype: (lookup + offset_of!(KeyedPropertyLookup, prototype)) as u32,
-            prototype_chain_validity: (lookup + offset_of!(KeyedPropertyLookup, prototype_chain_validity)) as u32,
-            new_shape: (lookup + offset_of!(KeyedPropertyLookup, new_shape)) as u32,
+            property_name: core::mem::offset_of!(KeyedPropertyLookupCacheEntry, property_name) as u32,
         }
     }
 
