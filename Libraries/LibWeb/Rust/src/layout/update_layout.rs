@@ -103,7 +103,7 @@ pub(crate) fn committed_box_size_holds(
     viewport: CssPixelRect,
     reads_block_size: bool,
 ) -> bool {
-    committed_layout_answers_read(host, read, inherited_from, |arena| {
+    committed_layout_answers_read(host, read, node, inherited_from, |arena| {
         arena.committed_box_size_holds(
             node,
             chain,
@@ -128,7 +128,7 @@ pub(crate) fn committed_box_rect_holds(
     viewport: CssPixelRect,
 ) -> CommittedRect {
     let mut committed_rect = CommittedRect::DoesNotHold;
-    committed_layout_answers_read(host, read, inherited_from, |arena| {
+    committed_layout_answers_read(host, read, node, inherited_from, |arena| {
         committed_rect = arena.committed_box_rect_holds(
             node,
             chain,
@@ -140,12 +140,13 @@ pub(crate) fn committed_box_rect_holds(
     committed_rect
 }
 
-/// Whether the committed layout answers a read of a box, as `holds` says of the boxes. `inherited_from` names the
-/// elements that the element of the box inherits its style through. None of them may be marked to have its box built
-/// again.
+/// Whether the committed layout answers a read of the box `node`, as `holds` says of the boxes. `inherited_from` names
+/// the elements that the element of the box inherits its style through. None of them may be marked to have its box
+/// built again.
 fn committed_layout_answers_read(
     host: &DocumentHost,
     read: &BegunRead,
+    node: NodeSlotId,
     inherited_from: &[u32],
     holds: impl FnOnce(&mut LayoutNodeArena) -> bool,
 ) -> bool {
@@ -156,7 +157,10 @@ fn committed_layout_answers_read(
     };
     host.ask(read, |state| {
         let arena = state.arena_mut();
-        super::tree_builder::pending_build_keeps_boxes_of(arena, inherited_from, checked_generation) && holds(arena)
+        super::tree_builder::pending_build_keeps_boxes_of(arena, inherited_from, checked_generation)
+            // NB: A layout round forgets the changes in skipped contents, which it does not lay out.
+            && !arena.awaits_layout_in_skipped_contents(node)
+            && holds(arena)
     })
 }
 
