@@ -47,8 +47,6 @@ WEB_API GC::Ref<Promise> create_promise_for(HTML::Window const&);
 WEB_API GC::Ref<Promise> create_resolved_promise_for(HTML::EnvironmentSettingsObject&);
 WEB_API GC::Ref<Promise> create_resolved_promise_for(HTML::EnvironmentSettingsObject&, GC::Ref<Bindings::Wrappable>);
 WEB_API GC::Ref<Promise> create_resolved_promise_for(DOM::Node const&);
-WEB_API GC::Ref<Promise> create_rejected_promise_for(HTML::EnvironmentSettingsObject&, GC::Ref<DOMException>);
-WEB_API GC::Ref<Promise> create_rejected_promise_for(HTML::EnvironmentSettingsObject&, SimpleException);
 WEB_API HTML::EnvironmentSettingsObject& promise_relevant_settings_object(Promise const&);
 WEB_API void resolve_promise(Promise const&);
 // NB: Resolves the promise with a boolean.
@@ -83,7 +81,6 @@ WEB_API void mark_promise_as_handled(Promise const&);
 WEB_API PromiseState promise_state(Promise const&);
 
 // Non-spec, convenience methods.
-WEB_API GC::Ref<Promise> create_rejected_promise_from_exception(HTML::EnvironmentSettingsObject&, Exception);
 WEB_API void reject_promise_with_exception(HTML::EnvironmentSettingsObject&, Promise const&, Exception);
 WEB_API void reject_promise_with_exception(Promise const&, Exception);
 
@@ -103,13 +100,6 @@ void resolve_promise(Promise const& promise, ReadonlySpan<GC::Ref<T>> objects)
 {
     static_assert(sizeof(GC::Ref<T>) == sizeof(void*));
     resolve_promise(promise, T::s_interface_name, ReadonlySpan<void*> { reinterpret_cast<void* const*>(objects.data()), objects.size() });
-}
-
-template<typename E>
-requires(IsBaseOf<DOMException, E>)
-GC::Ref<Promise> create_rejected_promise_for(HTML::EnvironmentSettingsObject& settings_object, GC::Ref<E> exception)
-{
-    return create_rejected_promise_for(settings_object, GC::Ref<DOMException> { exception });
 }
 
 template<typename E>

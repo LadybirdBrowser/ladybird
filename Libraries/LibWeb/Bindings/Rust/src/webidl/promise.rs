@@ -26,9 +26,8 @@ use crate::bindings::interface::InterfaceCell;
 use crate::bindings::lent_string::LentUtf16String;
 use crate::bindings::pending_exception::take_pending_exception;
 use crate::bindings::promise::{
-    ReactionSteps, WebIdlPromise, create_promise, create_rejected_promise, create_resolved_promise,
-    mark_promise_as_handled, promise_from_abi, promise_object, promise_realm, react_to_promise, reject_promise,
-    resolve_promise, upon_fulfillment,
+    ReactionSteps, WebIdlPromise, create_promise, create_resolved_promise, mark_promise_as_handled, promise_from_abi,
+    promise_object, promise_realm, react_to_promise, reject_promise, resolve_promise, upon_fulfillment,
 };
 use crate::bindings::world::BrandedCallContext;
 use crate::bindings::world::with_call_context;
@@ -89,19 +88,6 @@ pub extern "C" fn web_webidl_create_promise_resolved_with_undefined(
     let vm = Vm::of_this_thread();
     let realm = realm_of_settings(settings);
     promise_into_abi(create_resolved_promise(vm, realm, Value::UNDEFINED))
-}
-
-/// create_rejected_promise(), for C++, with the wrapper of a DOMException in the wrapper world of the realm:
-/// https://webidl.spec.whatwg.org/#a-promise-rejected-with
-#[unsafe(no_mangle)]
-pub extern "C" fn web_webidl_create_promise_rejected_with_dom_exception(
-    settings: &LentCppCell<cpp_class::EnvironmentSettingsObject>,
-    exception: &InterfaceCell,
-) -> *mut c_void {
-    let vm = Vm::of_this_thread();
-    let realm = realm_of_settings(settings);
-    let wrapper = with_call_context(vm, realm, |cx| AnyDOMException::of_cell(exception).wrap(cx));
-    promise_into_abi(create_rejected_promise(vm, realm, Value::from_object(wrapper)))
 }
 
 /// resolve_promise(), for C++, with undefined: https://webidl.spec.whatwg.org/#resolve
@@ -333,20 +319,6 @@ pub extern "C" fn web_webidl_reject_promise_with_simple_exception(
     let realm = settings.map_or_else(|| promise_realm(promise), realm_of_settings);
     let reason = simple_exception_value(vm, realm, r#type, message);
     reject_promise(vm, promise, reason);
-}
-
-/// create_rejected_promise(), for C++, with a new error of the type with the message, created in the realm:
-/// https://webidl.spec.whatwg.org/#a-promise-rejected-with
-#[unsafe(no_mangle)]
-pub extern "C" fn web_webidl_create_promise_rejected_with_simple_exception(
-    settings: &LentCppCell<cpp_class::EnvironmentSettingsObject>,
-    r#type: SimpleExceptionType,
-    message: Utf16String,
-) -> *mut c_void {
-    let vm = Vm::of_this_thread();
-    let realm = realm_of_settings(settings);
-    let reason = simple_exception_value(vm, realm, r#type, message);
-    promise_into_abi(create_rejected_promise(vm, realm, reason))
 }
 
 fn fulfill_with_undefined(_: &BrandedCallContext<'_>, (): (), _: Value) -> WebIdlResult<Value> {
