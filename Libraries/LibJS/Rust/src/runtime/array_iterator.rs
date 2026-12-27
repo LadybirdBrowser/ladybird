@@ -260,9 +260,10 @@ pub fn iterated_array_like_element(vm: &Vm, array: &Object, index: u64) -> Throw
     // a. Let elementKey be ! ToString(indexNumber).
     // b. Let elementValue be ? Get(array, elementKey).
     // OPTIMIZATION: For objects that don't interfere with indexed property access, we try looking directly at storage.
-    // NB: The index is passed to the storage as the u32 it takes, which truncates indices past 2^32 - 1.
-    let storage_index = index as u32;
-    if !array.may_interfere_with_indexed_property_access() {
+    // NB: The storage only has elements at indices of 32 bits. Properties past them have string keys.
+    if !array.may_interfere_with_indexed_property_access()
+        && let Ok(storage_index) = u32::try_from(index)
+    {
         if let Some(element) = array.indexed_get(storage_index) {
             if !element.value.is_accessor() {
                 return Ok(element.value);
