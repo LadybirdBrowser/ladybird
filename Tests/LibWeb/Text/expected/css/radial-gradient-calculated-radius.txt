@@ -1,0 +1,17 @@
+calc(1em * 50% / 50%): true
+calc(1em * (50% / 50%)): true
+calc(1px * 50% / 50%): true
+calc(1em * 50% / 25%) circle: true
+circle calc(25% / 50% * 1em): true
+circle calc(1em / 50% * 25%): true
+circle calc(1em * 50% / 2px): false
+calc(1em + 2%): false
+calc(1px + 0%): false
+circle calc(2% - 2% + 1em): false
+calc(1px * (50% + 1em) / 50%): false
+circle calc(1em + 1px): true
+ellipse calc(1em * 50% / 50%): false
+ellipse calc(1em + 2%) 20px: true
+calc(1em * 50% / 50%) 20%: true
+calc(1em * 50% / 50%) at top left: true
+calc(1em * 50% / 50%) in srgb: true

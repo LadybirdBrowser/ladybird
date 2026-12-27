@@ -1322,9 +1322,11 @@ pub(crate) fn parse_calculated_numeric_value_allowing_size_keyword(
             });
         }
     }
-    let root = match parse_a_calc_function_node(
+    parse_typed_calculation(
         name,
         values,
+        value_type,
+        range,
         crate::css::parser::calc_parser::CalcParserContext {
             percentages_resolve_as,
             // AD-HOC: Number and length contexts keep accepting percentages, which a later type check can still
@@ -1345,7 +1347,18 @@ pub(crate) fn parse_calculated_numeric_value_allowing_size_keyword(
             allow_random_functions: context_allows_random_functions(context),
             parse_context: Some(context),
         },
-    ) {
+    )
+}
+
+pub(crate) fn parse_typed_calculation(
+    name: &[u16],
+    values: &[ComponentValue],
+    value_type: u8,
+    range: NumericRange,
+    context: crate::css::parser::calc_parser::CalcParserContext<'_>,
+) -> Option<StyleValueData> {
+    let percentages_resolve_as = context.percentages_resolve_as;
+    let root = match parse_a_calc_function_node(name, values, context) {
         Ok(root) => root,
         Err(CalcParseError::Invalid | CalcParseError::NotHandled) => return None,
     };

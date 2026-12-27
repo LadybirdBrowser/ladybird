@@ -6,12 +6,14 @@
 
 // Parsed values use the thread-confined shared graph owned by the C++ style objects.
 
+use super::calc_parser::CalcParserContext;
 use super::component_value::{ComponentKind, ComponentValue, trim_whitespace};
 use super::token_stream::TokenStream;
 use super::value_parser::{
     NumericRange, ParseContext, ParseOutcome, equals_ascii_case_insensitive, parse_length_from_stream,
     parse_length_percentage_from_stream, parse_number_from_stream,
 };
+use super::value_parser::{context_allows_random_functions, parse_length_value, parse_typed_calculation};
 use crate::css::css_enums::{keyword, keyword_from_ascii_case_insensitive};
 use crate::css::css_path::CssPath;
 use crate::css::css_tokenizer::ParserTokenKind;
@@ -700,6 +702,50 @@ fn radial_size(components: Vec<RadialComponent>) -> Option<StyleValueData> {
         extent_1: extent[1],
         value_1: std::mem::replace(&mut value[1], RetainedStyleValueData::none()),
     })))
+}
+
+// https://drafts.csswg.org/css-images-3/#radial-gradient-syntax
+pub(crate) fn parse_radial_gradient_size(
+    context: &ParseContext,
+    property: u16,
+    tokens: &mut TokenStream<'_>,
+) -> Option<StyleValueData> {
+    tokens.discard_whitespace();
+    // NB: A single radius is a length. Decide before parsing a calculation, since
+    //     treating its percentages as lengths can change the type even when they
+    //     cancel, as in calc(1em * 50% / 50%). A second radius cannot be a keyword.
+    if tokens.next_token().ident().is_none() {
+        let mut after_first = tokens.clone();
+        after_first.discard_a_token();
+        after_first.discard_whitespace();
+        if after_first.next_token().is_comma() || after_first.next_token().ident().is_some() {
+            let radius = if let Some((name, values)) = tokens.next_token().function() {
+                // INTEROP: Chromium and WebKit allow percentage factors in this length,
+                //          but the final type must be a length without a percentage basis.
+                parse_typed_calculation(
+                    name,
+                    values,
+                    VALUE_TYPE_LENGTH,
+                    NumericRange::NON_NEGATIVE,
+                    CalcParserContext {
+                        percentages_resolve_as: None,
+                        allow_percentages: true,
+                        property,
+                        random_function_index: context.random_function_index,
+                        allowed_color_channels: 0,
+                        allow_size_keyword: false,
+                        allow_random_functions: context_allows_random_functions(context),
+                        parse_context: Some(context),
+                    },
+                )
+            } else {
+                parse_length_value(context, property, tokens.next_token(), NumericRange::NON_NEGATIVE)
+            }?;
+            tokens.discard_a_token();
+            return radial_size(vec![RadialComponent::Value(radius)]);
+        }
+    }
+    parse_radial_size(context, property, tokens)
 }
 
 pub(crate) fn parse_radial_size(
