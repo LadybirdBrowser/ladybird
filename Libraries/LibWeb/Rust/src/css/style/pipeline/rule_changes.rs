@@ -651,20 +651,17 @@ fn loses_every_longhand(
         return false;
     }
     let priority = cascade_key_of(placement, view, false);
-    // NB: Collect only the stayed entries that outrank `entry` once rather than re-reading views
-    //     and placements for every declaration in `declared`.
-    let mut above_rules: SmallVec<[RuleID; 8]> = SmallVec::new();
+    // OPTIMIZATION: Most entries that lose do so to one of the first above them, so stop as soon as each
+    //               longhand is taken rather than find everything above `entry` first.
+    // NB: Another entry of the same rule may stay. Above `entry`, it counts as those of other rules do. Below it,
+    //     the rule still loses each longhand to the same entries without `entry`.
+    let mut kept: SmallVec<[u16; 8]> = declared.iter().map(|declaration| declaration.property()).collect();
     for &other in stayed.iter().rev() {
         if *reads_left == 0 {
             return false;
         }
         *reads_left -= 1;
         let other_view = entries.view(other as usize);
-        let other_rule = index.rule_of_view(other_view);
-        // NB: The entries of a rule decide by the greatest specificity among them.
-        if other_rule == rule {
-            return false;
-        }
         let other_placement = entries.placement_of(other_view);
         if !holds_by_its_rule(other_view)
             || other_placement.group != placement.group
@@ -674,22 +671,15 @@ fn loses_every_longhand(
         {
             continue;
         }
-        above_rules.push(other_rule);
+        let above_rule = index.rule_of_view(other_view);
+        let above = state.rules.declared_properties_of(above_rule);
+        *reads_left = reads_left.saturating_sub(above.len() * kept.len());
+        kept.retain(|property| !takes_longhand(state, above_rule, above, *property));
+        if kept.is_empty() {
+            return true;
+        }
     }
-    if above_rules.is_empty() {
-        return false;
-    }
-    declared.iter().all(|declaration| {
-        let property = declaration.property();
-        above_rules.iter().any(|&above_rule| {
-            if *reads_left == 0 {
-                return false;
-            }
-            let above = state.rules.declared_properties_of(above_rule);
-            *reads_left = reads_left.saturating_sub(above.len());
-            takes_longhand(state, above_rule, above, property)
-        })
-    })
+    false
 }
 
 /// Whether the longhand `property` goes to `rule`, which declares `declared`, or to what is above it.
