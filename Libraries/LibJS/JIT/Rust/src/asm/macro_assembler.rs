@@ -386,6 +386,9 @@ pub trait PortableMacroAssembler: Sized {
     fn call_register(&mut self, target: Gpr);
     /// Calls an absolute address (through a scratch register).
     fn call_absolute(&mut self, address: u64);
+    /// Jumps to an absolute address (through a scratch register), with the return address of the caller where a call left
+    /// it, so that the code there returns to the caller.
+    fn jump_absolute(&mut self, address: u64);
     /// Calls the function at the address in `target` by the C calling convention of the host, with a pointer to two
     /// words of stack, which the function fills in, and then `argument`, and leaves the two words in `RETURN_GPRS`.
     /// `target` and `argument` are callee-saved registers.
