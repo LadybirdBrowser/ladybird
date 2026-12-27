@@ -250,7 +250,7 @@ void NodeWithStyle::attach_style_resources(CSS::StyleRecordID style_record, Pain
     if (!background_image_element && is_generated_for_pseudo_element())
         background_image_element = pseudo_element_generator().ptr();
     auto const* style = holds_image_values == Painting::StyleHoldsImageValues::Yes ? m_style_record : nullptr;
-    RustFFI::layout_attach_style_images(document_host(), slot_id(this), style, &document, &document.css_image_resources(), document.page().client().device_pixels_per_css_pixel(), background_image_element);
+    RustFFI::layout_attach_style_images(document_host(), slot_id(this), style, &document, &document.css_image_resources(), document.page().client().device_pixels_per_css_pixel_for_style(), background_image_element);
     Painting::push_paint_facts_after_style_attach(*this, dom_node);
 }
 

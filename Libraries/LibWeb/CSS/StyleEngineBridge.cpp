@@ -376,7 +376,7 @@ void StyleEngineFFI::web_css_fill_document_computation_inputs(DOM::Node const* d
     auto document_base_url = document.serialized_base_url();
     inputs->initial_font_size_raw = InitialValues::font_size().raw_value();
     inputs->default_font_size_raw = StyleComputer::default_user_font_size().raw_value();
-    inputs->device_pixels_per_css_pixel = document.page().client().device_pixels_per_css_pixel();
+    inputs->device_pixels_per_css_pixel = document.page().client().device_pixels_per_css_pixel_for_style();
     inputs->font_environment_generation = web_css_font_computer_environment_generation(document.font_computer());
     inputs->preferred_color_scheme = static_cast<u8>(to_underlying(document.page().preferred_color_scheme()));
     inputs->document_base_url = reinterpret_cast<FfiHostHandle>(document_base_url.bytes().data());

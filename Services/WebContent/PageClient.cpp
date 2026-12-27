@@ -65,6 +65,7 @@
 #include <LibWeb/Painting/BoxViews.h>
 #include <LibWeb/Platform/EventLoopPlugin.h>
 #include <LibWeb/PointerLock/PointerLock.h>
+#include <LibWeb/SVG/SVGDecodedImageData.h>
 #include <LibWeb/Streams/ReadableStreamDefaultReader.h>
 #include <LibWeb/WebDriver/Actions.h>
 #include <LibWeb/WebDriver/BiDi/BiDi.h>
@@ -741,12 +742,14 @@ void PageClient::set_viewport(Web::DevicePixelSize const& size, double device_pi
 // at and their compositor contexts present at. The local roots take theirs from the UI process or the pages around them.
 void PageClient::device_pixels_per_css_pixel_did_change()
 {
+    auto changes = Web::DOM::StyleEnvironmentChange::DevicePixelRatio | Web::DOM::StyleEnvironmentChange::MediaFeatures;
     for (auto const& navigable : page().hosted_navigables()) {
         if (!navigable->is_local_root())
             navigable->set_viewport_size(navigable->viewport_rect().size(), Web::InvalidateDisplayList::PaintCommandsAndHitTestList);
         if (auto document = navigable->active_document())
-            document->record_style_environment_change(Web::DOM::StyleEnvironmentChange::DevicePixelRatio | Web::DOM::StyleEnvironmentChange::MediaFeatures);
+            document->record_style_environment_change(changes);
     }
+    Web::SVG::redraw_svg_images_for_environment_change(page(), changes);
     request_frame();
 }
 

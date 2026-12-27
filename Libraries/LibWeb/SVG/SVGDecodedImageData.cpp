@@ -58,13 +58,14 @@ static GC::WeakHashMap<Page, SVGPageClient>& shared_svg_page_clients()
     return *page_clients;
 }
 
-void redraw_svg_images_for_preference_change(Page& host_page)
+void redraw_svg_images_for_environment_change(Page& host_page, DOM::StyleEnvironmentChange changes)
 {
     GC::Ptr<SVGPageClient> page_client = shared_svg_page_clients().get(host_page);
     if (!page_client)
         return;
     // NB: The SVG page hosts the images that its images draw themselves.
-    redraw_svg_images_for_preference_change(page_client->page());
+    redraw_svg_images_for_environment_change(page_client->page(), changes);
+    page_client->record_style_environment_change(changes);
     page_client->request_frame();
 }
 
@@ -445,6 +446,12 @@ void SVGPageClient::visit_edges(Visitor& visitor)
     Base::visit_edges(visitor);
     visitor.visit(m_host_page);
     visitor.visit(m_svg_page);
+}
+
+void SVGPageClient::record_style_environment_change(DOM::StyleEnvironmentChange changes)
+{
+    for (auto& svg_image_data : m_svg_image_data)
+        svg_image_data.svg_document().record_style_environment_change(changes);
 }
 
 void SVGPageClient::register_svg_image_data(HTML::DecodedImageData& svg_image_data)

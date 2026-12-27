@@ -2023,8 +2023,9 @@ void Page::invalidate_style_for_preference_change()
     if (!has_top_level_traversable())
         return;
 
-    auto invalidate_document = [](DOM::Document& document) {
-        document.record_style_environment_change(DOM::StyleEnvironmentChange::ColorScheme | DOM::StyleEnvironmentChange::MediaFeatures);
+    auto changes = DOM::StyleEnvironmentChange::ColorScheme | DOM::StyleEnvironmentChange::MediaFeatures;
+    auto invalidate_document = [changes](DOM::Document& document) {
+        document.record_style_environment_change(changes);
         document.update_favicon(HTML::FaviconChangeCause::MediaQuery);
     };
 
@@ -2042,7 +2043,7 @@ void Page::invalidate_style_for_preference_change()
             }));
         }
     }
-    SVG::redraw_svg_images_for_preference_change(*this);
+    SVG::redraw_svg_images_for_environment_change(*this, changes);
     m_client->request_frame();
 }
 

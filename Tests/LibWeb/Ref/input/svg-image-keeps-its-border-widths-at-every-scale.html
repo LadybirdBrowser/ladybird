@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<html class="reftest-wait">
+<link rel="match" href="../expected/svg-image-keeps-its-border-widths-at-every-scale-ref.html">
+<style>
+body { margin: 0; }
+img { display: block; width: 100px; height: 60px; }
+.scaled { transform-origin: 0 0; transform: scale(1.7); }
+</style>
+<img>
+<div class="scaled"><img></div>
+<script>
+// The media rule has the image compute its style again as its size changes.
+const source = "data:image/svg+xml," + encodeURIComponent(`
+    <svg xmlns="http://www.w3.org/2000/svg" style="box-sizing: border-box; border: 5px solid red; border-radius: 12px">
+        <style>@media (min-width: 1px) { unused { fill: red } }</style>
+        <rect width="100%" height="100%" fill="green"/>
+    </svg>`);
+const images = [...document.querySelectorAll("img")];
+const frame = () => new Promise(resolve => requestAnimationFrame(resolve));
+(async () => {
+    for (const image of images)
+        image.src = source;
+    await Promise.all(images.map(image => image.decode()));
+    for (const [width, height] of [[100, 60], [190, 41], [215, 90], [300, 63]]) {
+        for (const image of images) {
+            image.style.width = `${width}px`;
+            image.style.height = `${height}px`;
+        }
+        await frame();
+        await frame();
+    }
+    document.documentElement.classList.remove("reftest-wait");
+})();
+</script>
