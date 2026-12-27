@@ -9,6 +9,16 @@ unsafe extern "C" {
     fn ladybird_core_process_write_profile_counters();
 }
 
+unsafe extern "C" {
+    // The function of LibCore/RustProcessState.h.
+    safe fn ladybird_core_process_next_unique_id() -> u64;
+}
+
+/// Returns a number that no other call in the process returns, and never zero.
+pub fn next_unique_id() -> u64 {
+    ladybird_core_process_next_unique_id()
+}
+
 /// Ends the process at once, as Core::Process::terminate_immediately() does. Nothing that is registered to run at exit
 /// runs, and on Windows, no DLL is told that the process is detaching.
 pub fn terminate_immediately(status: i32) -> ! {

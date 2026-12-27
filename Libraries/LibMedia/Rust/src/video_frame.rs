@@ -15,12 +15,9 @@ use crate::video_surface::VideoSurface;
 use ak::error::{Error, ErrorOr};
 use ak::time::Duration;
 use libcore_rust::anonymous_buffer::{AnonymousBuffer, duplicate_anonymous_buffer};
+use libcore_rust::process::next_unique_id;
 use libipc_rust::wire::{Decode, Encode};
 use std::sync::Arc;
-
-unsafe extern "C" {
-    fn ladybird_media_process_next_video_frame_id() -> u64;
-}
 
 #[derive(Encode, Decode)]
 pub enum VideoFramePixels {
@@ -36,11 +33,6 @@ impl VideoFramePixels {
             Self::Surface(surface) => Self::Surface(surface.clone()),
         })
     }
-}
-
-fn next_frame_id() -> u64 {
-    // SAFETY: The counter is an atomic on the other side of the boundary.
-    unsafe { ladybird_media_process_next_video_frame_id() }
 }
 
 // Alpha that is the luma of another picture, held in storage apart from the storage of this frame's colour.
@@ -84,7 +76,7 @@ impl VideoFrame {
                 .set_matrix_coefficients(MatrixCoefficients::Unspecified);
         }
         Self {
-            id: next_frame_id(),
+            id: next_unique_id(),
             timestamp,
             duration,
             size,
