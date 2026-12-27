@@ -195,7 +195,7 @@ void StyleEngineFFI::web_css_with_style_computation_environment(DOM::Node const*
         .document_base_url_length = document_base_url_bytes.size(),
         .style_sheet_resource_contexts = nullptr,
         .style_sheet_resource_context_count = 0,
-        .device_pixels_per_css_pixel = document.page().client().device_pixels_per_css_pixel(),
+        .device_pixels_per_css_pixel = document.page().client().device_pixels_per_css_pixel_for_style(),
         .initial_font_size_raw = InitialValues::font_size().raw_value(),
         .default_font_size_raw = StyleComputer::default_user_font_size().raw_value(),
         .root_effective_zoom = 0,
@@ -344,7 +344,7 @@ StyleRecordID StyleComputer::intern_document_style(Layout::BegunRead const& read
     u8 supported_scheme_codes[4] {};
     ComputedValuesFFI::FfiDocumentLonghandInput const input {
         .color_scheme_input = color_scheme_input_of(document(), supported_scheme_codes),
-        .device_pixels_per_css_pixel = m_document->page().client().device_pixels_per_css_pixel(),
+        .device_pixels_per_css_pixel = m_document->page().client().device_pixels_per_css_pixel_for_style(),
         .initial_font_size_raw = InitialValues::font_size().raw_value(),
         .default_font_size_raw = default_user_font_size().raw_value(),
     };

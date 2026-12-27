@@ -770,6 +770,8 @@ public:
     virtual double zoom_level() const = 0;
     virtual double device_pixel_ratio() const = 0;
     virtual double device_pixels_per_css_pixel() const = 0;
+    // The device pixels per CSS pixel that style is computed with, which e.g. border widths are snapped to.
+    virtual double device_pixels_per_css_pixel_for_style() const { return device_pixels_per_css_pixel(); }
     virtual double maximum_frames_per_second() const { return 60.0; }
     // Answers whether the dedicated worker of this client will hear of a display tick, or of a refusal to wait for one.
     virtual bool wait_for_display_tick() { return false; }
