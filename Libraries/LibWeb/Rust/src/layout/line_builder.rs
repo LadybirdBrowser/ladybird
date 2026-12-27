@@ -1573,12 +1573,12 @@ impl<'builder, 'context> LineBuilder<'builder, 'context> {
     // The style of the box that an inline-level box is aligned against, which is its parent inline box, or the block
     // container for a box the containing block holds directly.
     fn parent_style(&self, node: Node) -> StyleValues<'_> {
-        let parent = if node == self.context().containing_block {
-            NodeSlotId::INVALID
-        } else {
-            self.context().parent_node(node)
-        };
-        if parent.is_invalid() {
+        let containing_block = self.context().containing_block;
+        if node == containing_block {
+            return self.containing_style();
+        }
+        let parent = self.context().parent_node(node);
+        if parent.is_invalid() || parent == containing_block {
             self.containing_style()
         } else {
             self.style(parent)
@@ -1790,7 +1790,9 @@ impl<'builder, 'context> LineBuilder<'builder, 'context> {
             metrics.effective_box_block_start_offset = atomic_inline.margin_top + atomic_inline.border_box_top(false);
             metrics.effective_box_block_end_offset =
                 atomic_inline.margin_bottom + atomic_inline.border_box_bottom(false);
-            metrics.dominant_baseline_shift = self.atomic_inline_baseline(fragment).1;
+            if self.dominant_baseline_is_central() {
+                metrics.dominant_baseline_shift = self.atomic_inline_baseline(fragment).1;
+            }
         }
         metrics
     }
