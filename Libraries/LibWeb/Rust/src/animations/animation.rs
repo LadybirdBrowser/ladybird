@@ -90,6 +90,10 @@ pub enum CssAnimationFlag {
     ScriptSetRangeStart = 1 << 2,
     /// Script set the end of the attachment range, which `animation-range-end` no longer changes.
     ScriptSetRangeEnd = 1 << 3,
+    /// See [`AnimationRecord::is_dropped_by_style`].
+    DroppedByStyle = 1 << 4,
+    /// See [`AnimationRecord::is_revived_by_script`].
+    RevivedByScript = 1 << 5,
 }
 
 /// The state of a CSS animation.
@@ -169,6 +173,10 @@ pub(crate) struct CssTransitionState {
     pub(crate) initial_ready_time: Option<f64>,
     /// Whether the transition is one the hover of a clock lane started, which the host took in.
     pub(crate) adopted_from_lane: bool,
+    /// See [`AnimationRecord::is_dropped_by_style`].
+    pub(crate) dropped_by_style: bool,
+    /// See [`AnimationRecord::is_revived_by_script`].
+    pub(crate) revived_by_script: bool,
     /// The effect the transition was started with, which it keeps whatever script sets as its associated effect. Its
     /// timing function shapes the transition's interval.
     pub(crate) effect_started_with: Option<EffectHandle>,
@@ -435,6 +443,48 @@ impl AnimationRecord {
             element,
             pseudo_element: self.owning_pseudo_element,
         })
+    }
+
+    /// Whether the style of the owning element no longer has the CSS animation or transition. It still names the element
+    /// for the events it owes.
+    #[must_use]
+    pub(crate) fn is_dropped_by_style(&self) -> bool {
+        match &self.kind {
+            AnimationKind::CssAnimation(state) => state.has_flag(CssAnimationFlag::DroppedByStyle),
+            AnimationKind::CssTransition(state) => state.dropped_by_style,
+            AnimationKind::Script | AnimationKind::Smil { .. } => false,
+        }
+    }
+
+    pub(crate) fn note_dropped_by_style(&mut self) {
+        match &mut self.kind {
+            AnimationKind::CssAnimation(state) => state.set_flag(CssAnimationFlag::DroppedByStyle),
+            AnimationKind::CssTransition(state) => state.dropped_by_style = true,
+            AnimationKind::Script | AnimationKind::Smil { .. } => {}
+        }
+    }
+
+    /// Whether script changed the play state of the CSS animation or transition after the style of the owning element
+    /// dropped it. It sends the element no CSS events as it runs, as one without an owning element.
+    #[must_use]
+    pub(crate) fn is_revived_by_script(&self) -> bool {
+        match &self.kind {
+            AnimationKind::CssAnimation(state) => state.has_flag(CssAnimationFlag::RevivedByScript),
+            AnimationKind::CssTransition(state) => state.revived_by_script,
+            AnimationKind::Script | AnimationKind::Smil { .. } => false,
+        }
+    }
+
+    /// Notes that script changed the play state of the animation other than by canceling it.
+    pub(crate) fn note_revived_by_script(&mut self) {
+        if !self.is_dropped_by_style() {
+            return;
+        }
+        match &mut self.kind {
+            AnimationKind::CssAnimation(state) => state.set_flag(CssAnimationFlag::RevivedByScript),
+            AnimationKind::CssTransition(state) => state.revived_by_script = true,
+            AnimationKind::Script | AnimationKind::Smil { .. } => {}
+        }
     }
 
     pub(crate) fn set_owning_element(&mut self, owning_element: Option<OwningElement>) {

@@ -15,7 +15,9 @@ use super::effect::{AnimationEffectCell, AnimationEffectId, CompositorAnimationS
 use super::ffi::{FfiKeepAlive, element_tree_order};
 use super::host_timing::{FfiAnimationKind, FfiAnimationTimingState, FfiCompositorAnchorKind};
 use super::keyframes::{KeyframeSet, KeyframeValue};
-use super::throttling::{can_skip_per_frame_animation_tick, can_skip_per_frame_style_update};
+use super::throttling::{
+    can_skip_per_frame_animation_tick, can_skip_per_frame_style_update, is_held_in_skipped_contents,
+};
 use super::timing::{AnimationEffectPhase, AnimationPlayState, TimeValueType};
 use crate::css::absolutize::{Absolutized, ElementFacts, absolutize_with_element_facts};
 use crate::css::computed_value_views::ComputedValuesView;
@@ -1909,6 +1911,9 @@ pub unsafe extern "C" fn animations_document_service_compositor_animation_wakeup
     // SAFETY: Guaranteed by the caller, and the borrow ends before any sample is asked for.
     let candidates = candidates_of(unsafe { &mut *animations }, None);
     for (animation, effect) in candidates {
+        if is_held_in_skipped_contents(&animation) {
+            continue;
+        }
         let state = animation.borrow().timing_state(Some(timestamp));
         let Some(current_time) = state.current_time_at_timestamp.get() else {
             continue;

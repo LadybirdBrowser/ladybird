@@ -240,6 +240,8 @@ mod tests {
             provisional: false,
             initial_ready_time: None,
             adopted_from_lane: false,
+            dropped_by_style: false,
+            revived_by_script: false,
             effect_started_with: None,
         }));
         animation.borrow_mut().set_owning_element(owner);

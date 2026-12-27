@@ -753,6 +753,48 @@ pub(crate) fn is_in_content_visibility_hidden_skipped_contents(main_thread: &Mai
         .any(|ancestor| skips_contents_for_content_visibility_hidden(main_thread, ancestor))
 }
 
+/// Whether any of `elements` has a box that skips its contents, as last laid out. One with content-visibility: auto that
+/// was not yet determined to be close to the viewport or not does not count: a rendering update may show its contents.
+fn any_skips_contents(main_thread: &MainThread<'_>, element: NodeRef, elements: impl Iterator<Item = NodeRef>) -> bool {
+    let Some(host) = host_of(main_thread, element) else {
+        return false;
+    };
+    // OPTIMIZATION: Each rendering update asks this of every running CSS animation.
+    if host.known_arena_facts().is_some_and(|facts| !facts.may_skip_contents) {
+        return false;
+    }
+    let rows: Vec<NodeSlotId> = elements
+        .filter(|&element| {
+            proximity_to_the_viewport(element) != ProximityToTheViewport::NotDetermined
+                || skips_contents_for_content_visibility_hidden(main_thread, element)
+        })
+        .filter_map(|element| layout_node(main_thread, host, element))
+        .collect();
+    !rows.is_empty()
+        && host.read_rows(forced_read(), false, |read| {
+            rows.iter()
+                .any(|&row| read.node(row).is_some_and(|row| row.skips_contents))
+        })
+}
+
+/// Whether `element` is in contents that an element around it skips, for C++. See [`any_skips_contents`].
+#[unsafe(no_mangle)]
+pub extern "C" fn rust_dom_is_in_skipped_contents(element: EntryNode<'_>) -> bool {
+    let (main_thread, element) = element.enter();
+    any_skips_contents(
+        &main_thread,
+        element,
+        flat_tree_inclusive_ancestor_elements(element).skip(1),
+    )
+}
+
+/// Whether `element` skips its contents, for C++. See [`any_skips_contents`].
+#[unsafe(no_mangle)]
+pub extern "C" fn rust_dom_skips_contents(element: EntryNode<'_>) -> bool {
+    let (main_thread, element) = element.enter();
+    any_skips_contents(&main_thread, element, std::iter::once(element))
+}
+
 /// See [`is_in_content_visibility_hidden_skipped_contents`], for C++.
 #[unsafe(no_mangle)]
 pub extern "C" fn rust_dom_is_in_content_visibility_hidden_skipped_contents(element: EntryNode<'_>) -> bool {

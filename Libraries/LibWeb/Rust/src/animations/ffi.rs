@@ -30,6 +30,7 @@ use super::procedures::{self, AnimationError, DidSeek, Invalidate, Procedures, S
 use super::provisional_transitions::TransitionTarget;
 use super::rendering_trace::note_rendering_trace_event;
 use super::snapshot::{CompactEffectTiming, EffectTimingSnapshot};
+use super::throttling::is_held_in_skipped_contents;
 use super::timeline::{
     ScrollTimelineSource, ScrollTimelineState, TimelineCell, TimelineHandle, TimelineKind, ViewTimelineInset,
     ViewTimelineInsetEdge, ViewTimelineState,
@@ -1254,9 +1255,10 @@ pub unsafe extern "C" fn animations_document_animations_prepare_to_observe_css_a
     host: &FfiObserveCssAnimationEventsHost,
 ) {
     // SAFETY: Guaranteed by the caller, and the borrow ends before the host performs anything.
-    let effects_to_synchronize: Vec<(AnimationHandle, EffectHandle)> = unsafe { &mut *animations }
-        .set_mut(DocumentAnimationSetKind::Associated)
-        .iter()
+    let document = unsafe { &mut *animations };
+    let associated = document.associated_animations();
+    let effects_to_synchronize: Vec<(AnimationHandle, EffectHandle)> = associated
+        .into_iter()
         .filter_map(|animation| {
             let effect = {
                 let record = animation.borrow();
@@ -1265,7 +1267,10 @@ pub unsafe extern "C" fn animations_document_animations_prepare_to_observe_css_a
                 }
                 record.effect()?.clone()
             };
-            let skipped = effect.borrow().has_flag(EffectFlag::PerFrameAnimationTickWasSkipped);
+            // NB: An animation in skipped contents sends the events it owes once a rendering update finds them shown.
+            let skipped = effect.borrow().has_flag(EffectFlag::PerFrameAnimationTickWasSkipped)
+                && !document.held_in_skipped_contents.contains(&animation)
+                && !is_held_in_skipped_contents(&animation);
             skipped.then_some((animation, effect))
         })
         .collect();
@@ -1483,6 +1488,8 @@ unsafe fn start_a_provisional_transition(start: TransitionStart, timeline: Optio
             provisional: true,
             initial_ready_time: start.initial_ready_time,
             adopted_from_lane: false,
+            dropped_by_style: false,
+            revived_by_script: false,
             effect_started_with: None,
         }
     };
@@ -1551,9 +1558,9 @@ fn discard_provisional_transition(animation: &AnimationHandle) {
     .expect("discarding a provisional transition does not throw");
 }
 
-/// Cancels `animation`, invalidating the style of its target as `invalidate` asks, in an execution context the host
-/// opens through `in_execution_context` with `context` where it is not idle, having the host perform what that asks for
-/// through `perform`.
+/// Cancels `animation`, which the style of its owning element no longer has, invalidating the style of its target as
+/// `invalidate` asks, in an execution context the host opens through `in_execution_context` with `context` where it is
+/// not idle, having the host perform what that asks for through `perform`.
 fn cancel_animation(
     animation: &AnimationHandle,
     invalidate: Invalidate,
@@ -1570,6 +1577,7 @@ fn cancel_animation(
     } else {
         in_host_execution_context(in_execution_context, context, animation, cancel);
     }
+    animation.borrow_mut().note_dropped_by_style();
 }
 
 pub(crate) struct TransitionStep<'a> {
@@ -2214,6 +2222,9 @@ pub unsafe extern "C" fn animations_document_animations_queue_events(
     }
     let mut queued_count = 0;
     for animation in &associated {
+        if is_held_in_skipped_contents(animation) {
+            continue;
+        }
         let events = animation.borrow_mut().take_css_events();
         let smil_animation_element = match *animation.borrow().kind() {
             AnimationKind::Smil { animation_element, .. } => Some(animation_element),

@@ -1,0 +1,7 @@
+Animations after style dropped one: 0
+Dropped animation finished in hidden contents: finished
+Script animation finished in hidden contents: finished
+Ended while hidden: 0
+child ended, shown: true
+container::before ended, shown: true
+Opacity once shown: 0

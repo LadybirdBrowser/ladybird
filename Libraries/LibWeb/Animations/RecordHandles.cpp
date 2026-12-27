@@ -222,6 +222,10 @@ static bool target_fact_holds(DOM::Element& target, u32 fact)
         });
         return !has_visible_descendant;
     }
+    case RustFFI::TARGET_FACT_IN_SKIPPED_CONTENTS:
+        return DOM::RustFFI::rust_dom_is_in_skipped_contents(&target);
+    case RustFFI::TARGET_FACT_SKIPS_CONTENTS:
+        return DOM::RustFFI::rust_dom_skips_contents(&target);
     case RustFFI::TARGET_FACT_UNSEEN_IN_TRANSPARENT_SUBTREE: {
         Layout::ForcedReadScope read { target.document() };
         return transparent_ancestor_hiding_target(target, read);
