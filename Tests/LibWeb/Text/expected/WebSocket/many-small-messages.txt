@@ -1,0 +1,2 @@
+messages: 20000, in order: true
+close, clean: true

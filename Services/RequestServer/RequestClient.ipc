@@ -1,4 +1,3 @@
-#include <LibCore/AnonymousBuffer.h>
 #include <LibHTTP/Header.h>
 #include <LibRequests/NetworkError.h>
 #include <LibRequests/CacheState.h>
@@ -19,8 +18,7 @@ endpoint RequestClient
     // Websocket API
     // FIXME: See if this can be merged with the regular APIs
     websocket_connected(u64 websocket_id) =|
-    websocket_received(u64 websocket_id, bool is_text, ByteBuffer data) =|
-    websocket_received_shared(u64 websocket_id, bool is_text, Core::AnonymousBuffer data) =|
+    websocket_received(u64 websocket_id, bool is_text, ByteBuffer data, bool is_final_part) =|
     websocket_transmitted(u64 websocket_id, u64 message_byte_count, u64 fragment_count) =|
     websocket_errored(u64 websocket_id, i32 message) =|
     websocket_closed(u64 websocket_id, u16 code, ByteString reason, bool clean) =|

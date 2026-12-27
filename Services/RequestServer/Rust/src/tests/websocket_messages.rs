@@ -4,11 +4,13 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-//! How much of what a client sends over a WebSocket RequestServer holds for it.
+//! How much of what a client and a server send each other over a WebSocket RequestServer holds.
 
 use std::sync::Mutex;
+use std::time::Duration;
 
-use libwebsocket_rust::{FRAGMENT_OVERHEAD, MAXIMUM_UNWRITTEN_MESSAGE_SIZE};
+use libipc_rust::wire::ByteString;
+use libwebsocket_rust::{FRAGMENT_OVERHEAD, MAXIMUM_UNWRITTEN_MESSAGE_SIZE, ReadyState};
 
 use tokio::io::AsyncReadExt as _;
 use tokio::net::TcpListener;
@@ -16,12 +18,14 @@ use tokio::sync::oneshot;
 
 use super::certificate_exceptions::{SELF_SIGNED_A_CERTIFICATE, SELF_SIGNED_A_KEY, run_test_trusting};
 use super::harness::{
-    ReadsMessages, TIMEOUT, TestClient, TestService, accept_websocket, default_options, network_isolation_key,
-    run_test, start_websocket_server, websocket_connect, websocket_finish, websocket_handshake_response,
+    ANSWER_TO_FIRST_MESSAGE, ReadsMessages, TIMEOUT, TestClient, TestService, accept_websocket, default_options,
+    network_isolation_key, run_test, start_websocket_server, start_websocket_server_with_frames, websocket_connect,
+    websocket_finish, websocket_handshake_response,
 };
 use super::tls_server::{ApplicationProtocol, TlsServer};
 use crate::ipc_types::{RequestServer_SiteBinding, request_client, request_server, request_server_control_client};
 use crate::server::{MAXIMUM_CLOSE_REASON_SIZE, MAXIMUM_FINISHING_WEBSOCKET_SIZE_PER_SITE};
+use crate::websocket::{MAXIMUM_UNTAKEN_SIZE, PART_OVERHEAD};
 
 const LARGEST_FRAGMENT: usize = (MAXIMUM_UNWRITTEN_MESSAGE_SIZE - FRAGMENT_OVERHEAD) as usize;
 /// What the opening handshake counts for is more than nothing, and less than this.
@@ -131,7 +135,7 @@ fn what_a_client_sent_is_written_after_it_is_gone() {
             let (client_is_gone, wait_for_client_to_go) = oneshot::channel();
             let server = tokio::task::spawn_local(async move {
                 let (mut socket, _) = listener.accept().await.expect("a connection");
-                accept_websocket(&mut socket, "hello").await.expect("a handshake");
+                accept_websocket(&mut socket, &[]).await.expect("a handshake");
                 wait_for_client_to_go.await.expect("the client goes");
                 // The header of a masked frame with a 64-bit length, and its data.
                 let mut message = vec![0; 14 + message_size];
@@ -198,7 +202,7 @@ fn what_waits_for_a_secure_connection_is_written_after_the_client_is_gone() {
             ApplicationProtocol::Unnegotiated,
             move |stream| {
                 let head = stream.read_request_head().expect("an opening handshake");
-                stream.write_all(&websocket_handshake_response(&head, "hello"));
+                stream.write_all(&websocket_handshake_response(&head, b"\x81\x05hello"));
                 wait_for_client.recv_timeout(TIMEOUT).expect("the client sends");
                 let mut buffer = vec![0; 16 * 1024];
                 let mut size = 0;
@@ -240,6 +244,35 @@ fn what_waits_for_a_secure_connection_is_written_after_the_client_is_gone() {
         tell_server.send(()).expect("the server waits");
         let received_size = received_size.await.expect("the server reads");
         assert_eq!(received_size, TOTAL_SIZE);
+    });
+}
+
+#[test]
+fn what_a_gone_client_did_not_take_does_not_keep_its_messages_from_being_written() {
+    run_test(default_options(), async |mut service| {
+        const INCOMING_SIZE: usize = 32 * MAXIMUM_UNTAKEN_SIZE as usize;
+        // More than the system buffers for a connection.
+        const FRAGMENT_SIZE: usize = 8 * 1024 * 1024;
+
+        let listener = TcpListener::bind(("127.0.0.1", 0)).await.expect("a local port");
+        let url = format!("ws://{}/", listener.local_addr().expect("the address of the listener"));
+        let server = tokio::task::spawn_local(async move {
+            let (mut socket, _) = listener.accept().await.expect("a connection");
+            let mut frame = vec![0x82, 127];
+            frame.extend_from_slice(&(INCOMING_SIZE as u64).to_be_bytes());
+            frame.resize(frame.len() + INCOMING_SIZE, 0);
+            // This only returns once RequestServer has read most of it.
+            accept_websocket(&mut socket, &frame).await.expect("a handshake");
+            // The rest ends with the connection, so only the first fragment is sure to arrive.
+            let mut first_frame = vec![0; 14 + FRAGMENT_SIZE];
+            socket.read_exact(&mut first_frame).await.expect("the whole frame");
+        });
+
+        let mut client = connect_to(&mut service, &url, None).await;
+        receive_until_full(&mut client).await;
+        assert!(client.finish_websocket(1, &[FRAGMENT_SIZE; 2]).await);
+        drop(client);
+        server.await.expect("the server gets the first fragment");
     });
 }
 
@@ -362,4 +395,193 @@ fn giving_up_on_a_websocket_does_not_close_it_cleanly() {
         assert_eq!(closed.code, 1006);
         assert!(!closed.clean);
     });
+}
+
+const LARGE_MESSAGE_SIZE: usize = 64 * 1024 * 1024;
+
+fn large_message() -> Vec<u8> {
+    large_frame(0x82)
+}
+
+fn large_frame(first_byte: u8) -> Vec<u8> {
+    let mut frame = vec![first_byte, 127];
+    frame.extend_from_slice(&(LARGE_MESSAGE_SIZE as u64).to_be_bytes());
+    frame.resize(frame.len() + LARGE_MESSAGE_SIZE, 0);
+    frame
+}
+
+async fn next_part(client: &mut TestClient) -> request_client::messages::WebsocketReceived {
+    client
+        .wait_for(|message| match message {
+            request_client::Message::WebsocketReceived(part) => Some(part),
+            _ => None,
+        })
+        .await
+}
+
+/// Receives message parts without reporting any as taken, until no more of them arrive. Returns how many there were,
+/// and the size of their data.
+async fn receive_until_full(client: &mut TestClient) -> (u64, u64) {
+    let (mut byte_count, mut part_count) = (0, 0);
+    while byte_count + part_count * PART_OVERHEAD < MAXIMUM_UNTAKEN_SIZE {
+        byte_count += next_part(client).await.data.len() as u64;
+        part_count += 1;
+    }
+    let next = tokio::time::timeout(Duration::from_millis(200), next_part(client)).await;
+    assert!(next.is_err());
+    (byte_count, part_count)
+}
+
+fn took(byte_count: u64, part_count: u64) -> request_server::messages::WebsocketTookMessageData {
+    request_server::messages::WebsocketTookMessageData {
+        websocket_id: 1,
+        byte_count,
+        part_count,
+    }
+}
+
+#[test]
+fn a_client_gets_the_rest_of_a_message_once_it_took_the_parts_before() {
+    run_test(default_options(), async |mut service| {
+        let (url, _) = start_websocket_server_with_frames(large_message(), ReadsMessages::Yes).await;
+        let mut client = connect_to(&mut service, &url, None).await;
+        let (mut received, part_count) = receive_until_full(&mut client).await;
+        client.post(took(received, part_count));
+
+        loop {
+            let part = next_part(&mut client).await;
+            assert!(!part.is_text);
+            let byte_count = part.data.len() as u64;
+            received += byte_count;
+            assert_eq!(part.is_final_part, received == LARGE_MESSAGE_SIZE as u64);
+            if part.is_final_part {
+                break;
+            }
+            client.post(took(byte_count, 1));
+        }
+    });
+}
+
+#[test]
+fn frames_that_come_after_what_a_client_has_not_taken_are_acted_on_later() {
+    run_test(default_options(), async |mut service| {
+        // A fragment, a ping, the last fragment, and a Close frame with code 1000.
+        let mut frames = large_frame(0x02);
+        frames.extend_from_slice(&[0x89, 0, 0x80, 1, 7, 0x88, 2, 0x03, 0xe8]);
+        let (url, _) = start_websocket_server_with_frames(frames, ReadsMessages::Yes).await;
+        let mut client = connect_to(&mut service, &url, None).await;
+        let (byte_count, part_count) = receive_until_full(&mut client).await;
+        client.post(took(byte_count, part_count));
+        loop {
+            let part = next_part(&mut client).await;
+            client.post(took(part.data.len() as u64, 1));
+            if part.is_final_part {
+                assert_eq!(part.data, [7]);
+                break;
+            }
+        }
+        client
+            .wait_for(|message| {
+                matches!(
+                    message,
+                    request_client::Message::WebsocketReadyStateChanged(change)
+                        if change.ready_state == ReadyState::Closing as u32
+                )
+                .then_some(())
+            })
+            .await;
+    });
+}
+
+#[test]
+fn a_client_that_takes_nothing_gets_a_limited_number_of_empty_messages() {
+    run_test(default_options(), async |mut service| {
+        let message_count = 8 * MAXIMUM_UNTAKEN_SIZE / PART_OVERHEAD;
+        let frames = [0x82, 0].repeat(message_count as usize);
+        let (url, _) = start_websocket_server_with_frames(frames, ReadsMessages::Yes).await;
+        let mut client = connect_to(&mut service, &url, None).await;
+
+        let mut received = MAXIMUM_UNTAKEN_SIZE / PART_OVERHEAD;
+        for _ in 0..received {
+            next_part(&mut client).await;
+        }
+        while tokio::time::timeout(Duration::from_millis(200), next_part(&mut client))
+            .await
+            .is_ok()
+        {
+            received += 1;
+        }
+        assert!(received < message_count / 2);
+        client.post(took(0, received));
+        next_part(&mut client).await;
+    });
+}
+
+#[test]
+fn a_websocket_closes_while_its_client_takes_nothing() {
+    run_test(default_options(), async |mut service| {
+        let (url, _) = start_websocket_server_with_frames(large_message(), ReadsMessages::UntilTheFirst).await;
+        let mut client = connect_to(&mut service, &url, None).await;
+        receive_until_full(&mut client).await;
+
+        client.post(request_server::messages::WebsocketClose {
+            websocket_id: 1,
+            code: 1000,
+            reason: ByteString(Vec::new()),
+        });
+        client
+            .wait_for(|message| match message {
+                request_client::Message::WebsocketReceived(_) => panic!("The message goes on after the close"),
+                request_client::Message::WebsocketClosed(_) => Some(()),
+                _ => None,
+            })
+            .await;
+    });
+}
+
+#[test]
+fn a_client_gets_what_arrived_before_writing_failed() {
+    run_test(default_options(), async |mut service| {
+        let frames = [0x82, 0].repeat((MAXIMUM_UNTAKEN_SIZE / PART_OVERHEAD) as usize);
+        let (url, _) = start_websocket_server_with_frames(frames, ReadsMessages::UntilTheFirst).await;
+        let mut client = connect_to(&mut service, &url, None).await;
+        let (byte_count, part_count) = receive_until_full(&mut client).await;
+
+        // The server answers the first of these and closes the connection, so writing the later ones fails.
+        let fragment_count = 20;
+        for _ in 0..fragment_count {
+            client.post(fragment(1));
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        client.post(took(byte_count, part_count));
+
+        let mut written_fragment_count = 0;
+        let answer = client
+            .wait_for(|message| match message {
+                request_client::Message::WebsocketTransmitted(transmitted) => {
+                    written_fragment_count += transmitted.fragment_count;
+                    None
+                }
+                request_client::Message::WebsocketReceived(part) => Some(part.data),
+                _ => None,
+            })
+            .await;
+        assert!(written_fragment_count < fragment_count);
+        assert_eq!(answer, ANSWER_TO_FIRST_MESSAGE);
+        client
+            .wait_for(|message| matches!(message, request_client::Message::WebsocketClosed(_)).then_some(()))
+            .await;
+    });
+}
+
+#[test]
+fn a_client_that_takes_more_than_it_was_sent_is_disconnected() {
+    for (byte_count, part_count) in [("hello".len() as u64 + 1, 1), (0, 2), (u64::MAX, 1), (0, u64::MAX)] {
+        run_test(default_options(), async move |mut service| {
+            let mut client = connect(&mut service, ReadsMessages::Yes).await;
+            next_part(&mut client).await;
+            client.post(took(byte_count, part_count));
+            client.wait_until_closed().await;
+        });
+    }
 }

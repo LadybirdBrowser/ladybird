@@ -1561,6 +1561,14 @@ impl request_server::Handler for ClientHandler {
         Ok(())
     }
 
+    fn websocket_took_message_data(&mut self, took: messages::WebsocketTookMessageData) -> Result<(), Misbehavior> {
+        let websocket = self.client.websockets.borrow().get(&took.websocket_id).cloned();
+        // NB: The connection may have ended in the meantime.
+        websocket.map_or(Ok(()), |websocket| {
+            websocket.client_took_message_data(took.byte_count, took.part_count)
+        })
+    }
+
     fn websocket_close(&mut self, close: messages::WebsocketClose) -> Result<(), Misbehavior> {
         let Self { server, client } = self;
         check_close_reason(&close.reason.0)?;
