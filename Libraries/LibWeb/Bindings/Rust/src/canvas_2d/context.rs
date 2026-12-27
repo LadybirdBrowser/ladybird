@@ -26,6 +26,7 @@ use libjs_rust::api::{DeferGc, ForeignCellSlot, Gc, GcRefCell, GcRefMut, Realm, 
 use libweb_rust::canvas_values::{CanvasFontMetrics, CanvasParsedFont, CanvasStyleValue, parse_color};
 
 use super::canvas::{Canvas, FontSelection, ResolvedFont, font_metrics_of};
+use super::compositor_memory::CompositorMemory;
 use super::drawing_state::{CanvasColor, DrawingState, FillOrStrokeStyle};
 use super::host::CompositorTransport;
 use crate::bindings::interface::Wrappable;
@@ -193,6 +194,8 @@ pub(crate) struct ContextState {
     path_transform: Cell<AffineTransform>,
     #[gc(untraced)]
     backing_storage: RefCell<Option<BackingStorage>>,
+    #[gc(untraced)]
+    backing_storage_memory: CompositorMemory,
     /// OPTIMIZATION: A readback requires a synchronous IPC to the Compositor, so its pixels are reused while no
     /// drawing command has changed them.
     #[gc(untraced)]
@@ -244,6 +247,7 @@ impl ContextState {
             path: RefCell::new(empty_path()),
             path_transform: Cell::new(AffineTransform::identity()),
             backing_storage: RefCell::new(None),
+            backing_storage_memory: CompositorMemory::default(),
             cached_readback: RefCell::new(None),
             color_cache: RefCell::new(Vec::new()),
             font_cache: RefCell::new(Vec::new()),
@@ -338,33 +342,21 @@ impl ContextState {
 
     fn external_memory_size(&self) -> usize {
         // NB: LibGC asks while it sweeps, when nothing borrows these mutably.
-        let mut size = self
+        let readback_size = self
             .cached_readback
             .try_borrow()
             .ok()
             .and_then(|readback| readback.as_ref().map(|readback| readback.pixels.size_in_bytes()))
             .unwrap_or(0);
-        let has_backing_storage = self
-            .backing_storage
-            .try_borrow()
-            .is_ok_and(|backing_storage| backing_storage.is_some());
-        if !has_backing_storage {
-            return size;
-        }
-        let surface_size = self.size.get();
-        if surface_size.width <= 0 || surface_size.height <= 0 {
-            return size;
-        }
-        let pixel_size = usize::try_from(surface_size.width)
-            .ok()
-            .zip(usize::try_from(surface_size.height).ok())
-            .and_then(|(width, height)| width.checked_mul(height))
-            .and_then(|pixels| pixels.checked_mul(4));
-        let Some(pixel_size) = pixel_size else {
-            return usize::MAX;
-        };
-        size = size.saturating_add(pixel_size);
-        size
+        readback_size.saturating_add(self.backing_storage_memory.size())
+    }
+
+    /// The bytes of the pixels of the backing storage.
+    fn backing_storage_size(&self) -> usize {
+        let size = self.size.get();
+        let width = usize::try_from(size.width).unwrap_or(0);
+        let height = usize::try_from(size.height).unwrap_or(0);
+        width.saturating_mul(height).saturating_mul(4)
     }
 
     /// https://html.spec.whatwg.org/multipage/canvas.html#concept-canvas-alpha
@@ -399,6 +391,8 @@ impl ContextState {
             return false;
         }
         self.backing_storage.replace(Some(BackingStorage { recorder }));
+        self.canvas
+            .set_size_in_compositor(&self.backing_storage_memory, self.backing_storage_size());
         true
     }
 
@@ -417,6 +411,13 @@ impl ContextState {
         self.cached_readback.replace(None);
         let backing_storage = self.backing_storage.take();
         drop(backing_storage);
+        self.canvas.set_size_in_compositor(&self.backing_storage_memory, 0);
+    }
+
+    /// Gives up the backing storage of a canvas that a collection found dead.
+    pub(crate) fn finalize_backing_storage(&self) {
+        self.backing_storage_memory.did_collect();
+        self.discard_backing_storage();
     }
 
     /// Readies the recorder of the canvas to record, which it is unless the context is lost or the canvas has no

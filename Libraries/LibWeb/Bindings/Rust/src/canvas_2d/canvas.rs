@@ -45,6 +45,7 @@ use crate::bindings::interface::{Ref, cell_into_abi};
 use crate::bindings::services::web_bindings_relevant_settings_object_of_node_document;
 use crate::bindings::world::on_main_thread;
 use crate::bindings::wrapper::wrap_wrappable_in_realm;
+use crate::canvas_2d::compositor_memory::CompositorMemory;
 use crate::css::font_computer::{FontComputerRef, font_computer_for_font_source};
 use crate::dom::document::CppDocument;
 use crate::html::canvas_text_drawing_styles::{
@@ -246,6 +247,12 @@ impl Canvas {
             Self::Element(cell) => cell,
             Self::Offscreen(canvas) => NonNull::new(cell_into_abi(canvas)).expect("a cell is not null"),
         }
+    }
+
+    /// Notes the size that the bitmap of the canvas, or another object of its context, has in the Compositor now.
+    pub(crate) fn set_size_in_compositor(self, memory: &CompositorMemory, size: usize) {
+        // SAFETY: The context that holds the canvas keeps its cell alive.
+        unsafe { memory.set_size(self.cell(), size) };
     }
 
     /// The cell of the canvas element, or null for an OffscreenCanvas.

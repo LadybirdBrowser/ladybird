@@ -51,10 +51,12 @@ use super::web_gl_vertex_array_object_oes::WebGLVertexArrayObjectOES;
 use crate::bindings::interface::{Inherits, Interface, Ref, Wrappable};
 use crate::bindings::{Exception, WebIdlResult};
 use crate::canvas_2d::canvas::{Canvas, CanvasImageSourceKind, capture_video_frame, image_frame_from_pixels};
+use crate::canvas_2d::compositor_memory::CompositorMemory;
 use crate::html::canvas_bitmap::ReadIn;
 use crate::html::html_canvas_element::{self, canvas_element};
 use libcompositing_rust::display_list::canvas_2d_recorder::ColorSpace;
 use libcompositing_rust::webgl::texture_upload::texture_export_format;
+use libgfx_rust::IntSize;
 
 pub(crate) const MAX_WEBGL_DRAWING_BUFFER_DIMENSION: i32 = 16384;
 
@@ -116,6 +118,12 @@ unsafe impl<V: Version> Trace for RenderingContext<V> {
 impl<V: Version> Wrappable for RenderingContext<V> {
     fn relevant_realm(&self) -> Option<Gc<Realm>> {
         self.state.canvas().relevant_realm()
+    }
+
+    const OWNS_EXTERNAL_MEMORY: bool = true;
+
+    fn external_memory_size(&self) -> usize {
+        self.state.drawing_buffer_memory.size()
     }
 }
 
@@ -192,6 +200,9 @@ pub(crate) struct ContextState {
     canvas_cell: ForeignCellSlot,
     #[gc(untraced = "canvas_cell keeps the canvas alive")]
     canvas: Canvas,
+    #[gc(untraced)]
+    drawing_buffer_memory: CompositorMemory,
+
 
     /// https://www.khronos.org/registry/webgl/specs/latest/1.0/#context-creation-parameters
     #[gc(untraced)]
@@ -303,6 +314,7 @@ impl ContextState {
             realm: parameters.realm,
             canvas_cell,
             canvas: parameters.canvas,
+            drawing_buffer_memory: CompositorMemory::default(),
             context_creation_parameters: parameters.context_attributes,
             actual_context_parameters: parameters.context_attributes,
             supported_opengl_extensions: RefCell::new(parameters.supported_opengl_extensions),
@@ -356,6 +368,31 @@ impl ContextState {
 
     pub(crate) fn set_context_ref(&self, context_ref: ContextRef) {
         self.context_ref.set(Some(context_ref));
+    }
+
+    /// Gives the drawing buffer the size that the canvas has now.
+    pub(crate) fn resize_drawing_buffer(&self, canvas_size: IntSize) {
+        self.proxy.set_drawing_buffer_size(
+            drawing_buffer_dimension(canvas_size.width),
+            drawing_buffer_dimension(canvas_size.height),
+        );
+        if !self.context_lost.get() {
+            self.count_drawing_buffer(canvas_size);
+        }
+    }
+
+    /// Counts the memory of a drawing buffer for a canvas of the size towards the next collection.
+    pub(crate) fn count_drawing_buffer(&self, canvas_size: IntSize) {
+        // NB: The Compositor draws into one buffer while it shows another.
+        let mut bytes_per_pixel = 2 * 4;
+        if self.actual_context_parameters.depth || self.actual_context_parameters.stencil {
+            bytes_per_pixel += 4;
+        }
+        let dimension = |canvas_dimension| usize::try_from(drawing_buffer_dimension(canvas_dimension)).unwrap_or(0);
+        let size = dimension(canvas_size.width)
+            .saturating_mul(dimension(canvas_size.height))
+            .saturating_mul(bytes_per_pixel);
+        self.canvas.set_size_in_compositor(&self.drawing_buffer_memory, size);
     }
 
     pub(crate) fn context_ref(&self) -> ContextRef {
@@ -906,6 +943,7 @@ impl ContextState {
             return false;
         }
         self.proxy.set_lost();
+        self.canvas.set_size_in_compositor(&self.drawing_buffer_memory, 0);
         // NB: The next getError() has to return CONTEXT_LOST_WEBGL, once.
         self.error.set(GL_CONTEXT_LOST_WEBGL);
         true
@@ -943,6 +981,7 @@ impl ContextState {
     /// The new replayer context has no GL objects: the page creates its objects anew once told of the restore.
     pub(crate) fn restore(&self, vm: &Vm, transport: RemoteContext, supported_opengl_extensions: Vec<Vec<u8>>) {
         self.proxy.restore(transport);
+        self.count_drawing_buffer(self.canvas.bitmap_size());
         self.supported_opengl_extensions.replace(supported_opengl_extensions);
         self.enabled_extensions
             .borrow_mut(vm)

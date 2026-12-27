@@ -53,7 +53,7 @@ use crate::html::offscreen_canvas::{OffscreenCanvas, PlaceholderLink, serialize_
 use crate::html::predefined_color_space::PredefinedColorSpace;
 use crate::media_capture::media_stream::MediaStream;
 use crate::web_gl::exports::create_context;
-use crate::web_gl::state::{ContextRef, ContextState as WebGLContext, WebGLVersion, drawing_buffer_dimension};
+use crate::web_gl::state::{ContextRef, ContextState as WebGLContext, WebGLVersion};
 use crate::web_gl::web_gl_rendering_context::WebGLRenderingContext;
 use crate::web_gl::web_gl_rendering_context_base::WebGLContextAttributes;
 use crate::web_gl::web_gl2_rendering_context::WebGL2RenderingContext;
@@ -492,10 +492,7 @@ pub extern "C" fn web_html_canvas_element_did_change_dimensions(canvas: &NodeCel
         context.set_size(size);
         context.reset_to_default_state();
     } else if let Some(state) = context_of(&canvas).1.as_ref().and_then(RenderingContext::webgl_state) {
-        state.proxy.set_drawing_buffer_size(
-            drawing_buffer_dimension(size.width),
-            drawing_buffer_dimension(size.height),
-        );
+        state.resize_drawing_buffer(size);
     }
 }
 
@@ -532,7 +529,7 @@ pub extern "C" fn web_html_canvas_element_ensure_backing_storage(canvas: &NodeCe
 pub extern "C" fn web_html_canvas_element_finalize(canvas: &NodeCell) {
     let canvas = element_from(canvas);
     if let Some(context) = context_2d(&canvas) {
-        context.discard_backing_storage();
+        context.finalize_backing_storage();
     } else if context_of(&canvas).0 == CanvasContextMode::Placeholder
         && let Some(canvas_id) = presentation(canvas.cell()).placeholder_canvas_id.get()
     {
