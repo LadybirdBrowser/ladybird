@@ -121,19 +121,29 @@ impl Path2D {
             return Ok(());
         }
 
-        // 4. Create a copy of all the subpaths in path. Let c be this copy.
-        // 5. Transform all the coordinates and lines in c by the transform matrix matrix.
-        let copy = path.path.borrow().copy_transformed(matrix.to_affine_transform().values);
+        // OPTIMIZATION: Copy the points into the destination and transform them there.
+        //               Only self-addition needs a separate snapshot.
+        let transform = matrix.to_affine_transform();
+        let add = |source: &Path| {
+            // 4. Create a copy of all the subpaths in path. Let c be this copy.
+            // 5. Transform all the coordinates and lines in c by the transform matrix matrix.
+            // 6. Let (x, y) be the last point in the last subpath of c.
+            let xy = transform.map_point(source.last_point());
 
-        // 6. Let (x, y) be the last point in the last subpath of c.
-        let xy = copy.last_point();
+            self.build(|destination| {
+                // 7. Add all the subpaths in c to a.
+                destination.append_transformed_path(source, transform);
 
-        // 7. Add all the subpaths in c to a.
-        // FIXME: Is this correct?
-        self.build(|path| path.append_path(&copy));
-
-        // 8. Create a new subpath in a with (x, y) as the only point in the subpath.
-        self.build(|path| canvas_path::move_to(path, xy.x, xy.y));
+                // 8. Create a new subpath in a with (x, y) as the only point in the subpath.
+                canvas_path::move_to(destination, xy.x, xy.y);
+            });
+        };
+        if core::ptr::eq(&raw const self.path, &raw const path.path) {
+            let snapshot = path.path.borrow().clone();
+            add(&snapshot);
+        } else {
+            add(&path.path.borrow());
+        }
 
         Ok(())
     }

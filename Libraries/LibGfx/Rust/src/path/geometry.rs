@@ -118,8 +118,21 @@ pub struct PathGeometry {
     last_move_to: FloatPoint,
 }
 
+// Share the vectorized loop between copies, in-place maps and appends.
+#[inline(never)]
+fn transform_points(points: &mut [FloatPoint], transform: AffineTransform) -> bool {
+    // Accumulate the checks alongside the vectorized mapping, including after an overflow.
+    let mut finite = true;
+    for point in points {
+        *point = transform.map_point(*point);
+        finite &= is_finite_point(*point);
+    }
+    finite
+}
+
 fn is_finite_point(point: FloatPoint) -> bool {
-    point.x.is_finite() && point.y.is_finite()
+    // Test both coordinates without a branch so we can check several points in parallel.
+    point.x.is_finite() & point.y.is_finite()
 }
 
 impl Default for PathGeometry {
@@ -284,15 +297,14 @@ impl PathGeometry {
     }
 
     fn start_of_last_contour(&self) -> FloatPoint {
-        let mut point_index = 0;
-        let mut start = FloatPoint::default();
-        for verb in &self.verbs {
+        let mut point_index = self.points.len();
+        for verb in self.verbs.iter().rev() {
+            point_index -= verb.stored_point_count();
             if *verb == PathVerb::Move {
-                start = self.points[point_index];
+                return self.points[point_index];
             }
-            point_index += verb.stored_point_count();
         }
-        start
+        FloatPoint::default()
     }
 
     pub fn contour_line_to(&mut self, point: FloatPoint) {
@@ -435,24 +447,41 @@ impl PathGeometry {
     /// Adds the subpaths of the other path. A move that ends this path starts nothing, so it does
     /// not stay in front of the other path's first move. A path without geometry adds no subpaths,
     /// but what it remembers for the operations that follow carries over.
-    pub fn append_path(&mut self, other: &PathGeometry) {
-        if other.has_only_finite_points {
-            self.append_mapped(other, |point| point);
+    pub fn append_path(&mut self, other: &PathGeometry, transform: Option<AffineTransform>) {
+        if other.has_geometry() {
+            let trailing_move = self.remove_trailing_move();
+            let start = self.points.len();
+            self.points.extend_from_slice(&other.points);
+            if transform.is_none_or(|transform| transform_points(&mut self.points[start..], transform)) {
+                self.verbs.extend_from_slice(&other.verbs);
+                self.conic_weights.extend_from_slice(&other.conic_weights);
+            } else {
+                // A non-finite transformed copy contributes no contours.
+                self.points.truncate(start);
+                if let Some(point) = trailing_move {
+                    self.contour_move_to(point);
+                }
+            }
         }
         if other.has_current_point {
             self.has_current_point = true;
-            self.last_move_to = other.last_move_to;
+            self.last_move_to =
+                transform.map_or(other.last_move_to, |transform| transform.map_point(other.last_move_to));
         }
     }
 
-    /// Adds the contours of the other path with its points mapped, as for glyph outlines. The state of
-    /// Path is left as it was; update_state_from_contours() sets it.
-    pub fn append_mapped(&mut self, other: &PathGeometry, map: impl Fn(FloatPoint) -> FloatPoint) {
-        self.append_mapped_contours(&other.verbs, &other.points, &other.conic_weights, map);
+    fn remove_trailing_move(&mut self) -> Option<FloatPoint> {
+        if self.verbs.last() != Some(&PathVerb::Move) {
+            return None;
+        }
+        self.verbs.pop();
+        let point = self.last_point();
+        self.pop_point();
+        Some(point)
     }
 
-    /// Adds contours given as the verbs, points and conic weights of a path, with their points mapped, as
-    /// append_mapped() does.
+    /// Adds contours with their points mapped, as for glyph outlines. The state of Path is left
+    /// as it was, for update_state_from_contours() to set.
     pub fn append_mapped_contours(
         &mut self,
         verbs: &[PathVerb],
@@ -463,10 +492,7 @@ impl PathGeometry {
         if verbs.is_empty() {
             return;
         }
-        if self.verbs.last() == Some(&PathVerb::Move) {
-            self.verbs.pop();
-            self.pop_point();
-        }
+        self.remove_trailing_move();
         let first_appended_point = self.points.len();
         self.verbs.extend_from_slice(verbs);
         self.points.extend(points.iter().map(|point| map(*point)));
@@ -490,13 +516,10 @@ impl PathGeometry {
     }
 
     pub fn transform(&mut self, transform: AffineTransform) {
-        for point in &mut self.points {
-            *point = transform.map_point(*point);
-        }
+        self.has_only_finite_points = transform_points(&mut self.points, transform);
         if self.has_current_point {
             self.last_move_to = transform.map_point(self.last_move_to);
         }
-        self.recompute_finiteness();
     }
 
     fn recompute_finiteness(&mut self) {

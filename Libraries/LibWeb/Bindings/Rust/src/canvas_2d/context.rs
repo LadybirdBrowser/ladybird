@@ -335,8 +335,7 @@ impl ContextState {
 
     /// Transforms every point of the current default path.
     pub(crate) fn transform_path(&self, transform: AffineTransform) {
-        let transformed = self.path.borrow().copy_transformed(transform.values);
-        self.path.replace(transformed);
+        self.path_mut().transform(transform);
     }
 
     fn external_memory_size(&self) -> usize {

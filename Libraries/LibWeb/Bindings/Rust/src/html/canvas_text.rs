@@ -41,7 +41,7 @@ impl ContextState {
             letter_spacing,
             word_spacing,
         );
-        let path = path_of_runs(&runs);
+        let mut path = path_of_runs(&runs);
         let text_width: f32 = runs.iter().map(|run| run.width).sum();
         let transform = text_transform(
             &self.drawing_state(),
@@ -51,7 +51,8 @@ impl ContextState {
             text_width,
             max_width,
         );
-        path.copy_transformed(transform.values)
+        path.transform(transform);
+        path
     }
 }
 
