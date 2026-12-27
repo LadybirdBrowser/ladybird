@@ -1,0 +1,10 @@
+scrolled: 120,30,60,70
+visible page has boxes after a release: true,true
+hidden page has boxes after a release: false,false
+same layout while hidden: true
+has boxes again: true,true
+hidden page has boxes after another release: false,false
+shown page has boxes: true,true
+same layout once shown: true
+hit test finds the text: text
+scroll events: 0, resize observations: 1

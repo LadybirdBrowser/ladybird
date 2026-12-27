@@ -210,6 +210,9 @@ public:
     void decoded_svg_document_with_animations_did_request_frame(DOM::Document&);
 
     [[nodiscard]] Vector<GC::Root<DOM::Document>> documents_in_this_event_loop_matching(Function<bool(DOM::Document&)> callback) const;
+    // Lets go of what the hidden documents were laid out and painted with, see Document::release_rendering_while_hidden().
+    void release_rendering_of_hidden_documents();
+
     void add_stats(JsonObject&) const;
 
     Vector<GC::Root<HTML::Window>> same_loop_windows() const;

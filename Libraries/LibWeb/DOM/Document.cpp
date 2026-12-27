@@ -978,6 +978,17 @@ void Document::tear_down_layout_tree()
     set_needs_full_layout_tree_update();
 }
 
+void Document::release_rendering_while_hidden()
+{
+    // NB: Nothing renders a hidden document, and the next layout makes everything again. Its style stays, as scripts ask
+    //     for that without a layout.
+    if (!hidden() || !is_fully_active() || !has_layout_root())
+        return;
+    stop_compositor_animation_timers();
+    tear_down_layout_tree();
+    Layout::RustFFI::document_host_release_frames(m_layout_node_arena->host());
+}
+
 void Document::tear_down_layout_tree_for_svg_image_document()
 {
     tear_down_layout_tree();
@@ -3161,7 +3172,7 @@ void Document::run_lifecycle_operation(RustFFI::DocumentLifecycleOperation opera
         // AD-HOC: A destroyed document presents no frame again, so it lets go of the frames it presented and published,
         //         which would otherwise keep its whole layout and paint state alive until it is collected.
         if (m_layout_node_arena)
-            Layout::RustFFI::document_host_release_frames_of_destroyed_document(m_layout_node_arena->host());
+            Layout::RustFFI::document_host_release_frames(m_layout_node_arena->host());
         return;
     case RemoveTasks:
         HTML::main_thread_event_loop().task_queue().remove_tasks_matching([this](auto& task) {

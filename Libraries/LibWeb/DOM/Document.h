@@ -496,6 +496,9 @@ public:
 
     void invalidate_layout_tree(InvalidateLayoutTreeReason);
 
+    // Lets go of the layout tree of a hidden document, and of what it was painted with, until something needs them again.
+    void release_rendering_while_hidden();
+
     void tear_down_layout_tree_for_svg_image_document();
 
     Layout::NodeWithStyle const* layout_node(Layout::BegunRead const& read) const;

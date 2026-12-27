@@ -959,6 +959,15 @@ impl RecordingSlot {
             recorder.forget_published_recording();
         }
     }
+
+    /// Lets go of the recording the document published last and of what its recordings leave for the next one to reuse,
+    /// so that the next one records from scratch. A recording in flight keeps what it has.
+    pub(crate) fn release_recordings(&mut self) {
+        self.discard_pending_recording();
+        if let Recorder::Here(recorder) = &mut self.recorder {
+            recorder.release_recordings();
+        }
+    }
 }
 
 #[cfg(test)]

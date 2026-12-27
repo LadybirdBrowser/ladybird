@@ -2352,6 +2352,15 @@ Optional<TaskID> EventLoop::currently_running_task_id()
     return {};
 }
 
+void EventLoop::release_rendering_of_hidden_documents()
+{
+    // NB: A rendering update that runs a nested event loop still reads the layout of its documents after that.
+    if (m_running_rendering_task)
+        return;
+    for (auto& document : documents_in_this_event_loop_matching([](auto const& document) { return document.hidden(); }))
+        document->release_rendering_while_hidden();
+}
+
 Vector<GC::Root<DOM::Document>> EventLoop::documents_in_this_event_loop_matching(Function<bool(DOM::Document&)> callback) const
 {
     ensure_documents_sorted();
