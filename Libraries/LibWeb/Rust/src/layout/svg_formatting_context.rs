@@ -1577,7 +1577,6 @@ impl SvgShapeGeometry {
     }
 
     fn svg_rect_path(&self, style: StyleValues<'_>) -> libgfx_rust::path::Path {
-        let mut path = libgfx_rust::path::Path::new();
         let computed_width = style.width();
         let computed_height = style.height();
         // NB: The geometry is in user units, which a transform can scale up a lot, as objectBoundingBox content units
@@ -1602,106 +1601,31 @@ impl SvgShapeGeometry {
         // Non-positive dimensions disable rendering. In particular, a negative width or height is
         // an invalid geometry value rather than a rectangle extending in the opposite direction.
         if width <= 0.0 || height <= 0.0 {
-            return path;
+            return libgfx_rust::path::Path::new();
         }
 
         let (rx, ry) = Self::svg_rect_corner_radii(style, width as f32, height as f32);
-        let radii = FloatSize { width: rx, height: ry };
-        let corner = (rx > 0.0) && (ry > 0.0);
-        let x_axis_rotation = 0.0;
-        let large_arc_flag = false;
-        let sweep_flag = true;
-
+        // https://svgwg.org/svg2-draft/shapes.html#RectElement
         // 1. perform an absolute moveto operation to location (x+rx,y);
-        path.move_to(FloatPoint {
-            x: (x + rx as f64) as f32,
-            y: y as f32,
-        });
         // 2. perform an absolute horizontal lineto with parameter x+width-rx;
-        path.line_to(FloatPoint {
-            x: (x + width - rx as f64) as f32,
-            y: y as f32,
-        });
         // 3. if both rx and ry are greater than zero, perform an absolute elliptical arc operation
         //    to coordinate (x+width,y+ry), where rx and ry are used as the equivalent parameters
         //    to the elliptical arc command, the x-axis-rotation and large-arc-flag are set to
         //    zero, the sweep-flag is set to one;
-        if corner {
-            path.elliptical_arc_to(
-                FloatPoint {
-                    x: (x + width) as f32,
-                    y: (y + ry as f64) as f32,
-                },
-                radii,
-                x_axis_rotation,
-                large_arc_flag,
-                sweep_flag,
-            );
-        }
         // 4. perform an absolute vertical lineto parameter y+height-ry;
-        path.line_to(FloatPoint {
-            x: (x + width) as f32,
-            y: (y + height - ry as f64) as f32,
-        });
         // 5. if both rx and ry are greater than zero, perform an absolute elliptical arc operation
         //    to coordinate (x+width-rx,y+height), using the same parameters as previously;
-        if corner {
-            path.elliptical_arc_to(
-                FloatPoint {
-                    x: (x + width - rx as f64) as f32,
-                    y: (y + height) as f32,
-                },
-                radii,
-                x_axis_rotation,
-                large_arc_flag,
-                sweep_flag,
-            );
-        }
         // 6. perform an absolute horizontal lineto parameter x+rx;
-        path.line_to(FloatPoint {
-            x: (x + rx as f64) as f32,
-            y: (y + height) as f32,
-        });
         // 7. if both rx and ry are greater than zero, perform an absolute elliptical arc operation
         //    to coordinate (x,y+height-ry), using the same parameters as previously;
-        if corner {
-            path.elliptical_arc_to(
-                FloatPoint {
-                    x: x as f32,
-                    y: (y + height - ry as f64) as f32,
-                },
-                radii,
-                x_axis_rotation,
-                large_arc_flag,
-                sweep_flag,
-            );
-        }
         // 8. perform an absolute vertical lineto parameter y+ry
-        path.line_to(FloatPoint {
-            x: x as f32,
-            y: (y + ry as f64) as f32,
-        });
         // 9. if both rx and ry are greater than zero, perform an absolute elliptical arc operation
         //    with a segment-completing close path operation, using the same parameters as
         //    previously.
-        if corner {
-            path.elliptical_arc_to(
-                FloatPoint {
-                    x: (x + rx as f64) as f32,
-                    y: y as f32,
-                },
-                radii,
-                x_axis_rotation,
-                large_arc_flag,
-                sweep_flag,
-            );
-        }
-        path.close();
-        path
+        libgfx_rust::path::Path::rounded_rect(x, y, x + width, y + height, [FloatSize { width: rx, height: ry }; 4])
     }
 
     fn svg_circle_path(&self, style: StyleValues<'_>) -> libgfx_rust::path::Path {
-        let mut path = libgfx_rust::path::Path::new();
         let svg_reset = style.svg_reset();
         let cx = user_units_of(&svg_reset.cx, self.viewport_width);
         let cy = user_units_of(&svg_reset.cy, self.viewport_height);
@@ -1715,25 +1639,18 @@ impl SvgShapeGeometry {
 
         // A zero radius disables rendering.
         if r == 0.0 {
-            return path;
+            return libgfx_rust::path::Path::new();
         }
-        let large_arc = false;
-        let sweep = true;
+        // https://svgwg.org/svg2-draft/shapes.html#CircleElement
         // 1. A move-to command to the point cx+r,cy;
-        path.move_to(FloatPoint { x: cx + r, y: cy });
         // 2. arc to cx,cy+r;
-        path.arc_to(FloatPoint { x: cx, y: cy + r }, r, large_arc, sweep);
         // 3. arc to cx-r,cy;
-        path.arc_to(FloatPoint { x: cx - r, y: cy }, r, large_arc, sweep);
         // 4. arc to cx,cy-r;
-        path.arc_to(FloatPoint { x: cx, y: cy - r }, r, large_arc, sweep);
         // 5. arc with a segment-completing close path operation.
-        path.arc_to(FloatPoint { x: cx + r, y: cy }, r, large_arc, sweep);
-        path
+        libgfx_rust::path::Path::ellipse(FloatPoint { x: cx, y: cy }, FloatSize { width: r, height: r })
     }
 
     fn svg_ellipse_path(&self, style: StyleValues<'_>) -> libgfx_rust::path::Path {
-        let mut path = libgfx_rust::path::Path::new();
         let svg_reset = style.svg_reset();
         let computed_rx = &svg_reset.rx;
         let computed_ry = &svg_reset.ry;
@@ -1768,49 +1685,16 @@ impl SvgShapeGeometry {
             ry = rx;
         }
         if rx <= 0.0 || ry <= 0.0 {
-            return path;
+            return libgfx_rust::path::Path::new();
         }
-        let radii = FloatSize { width: rx, height: ry };
-
-        let x_axis_rotation = 0.0;
-        let large_arc = false;
-        // NB: Spec says sweep should be false, but it's wrong. https://github.com/w3c/svgwg/issues/765
-        let sweep = true;
+        // https://svgwg.org/svg2-draft/shapes.html#EllipseElement
         // 1. A move-to command to the point cx+rx,cy;
-        path.move_to(FloatPoint { x: cx + rx, y: cy });
         // 2. arc to cx,cy+ry;
-        path.elliptical_arc_to(
-            FloatPoint { x: cx, y: cy + ry },
-            radii,
-            x_axis_rotation,
-            large_arc,
-            sweep,
-        );
         // 3. arc to cx-rx,cy;
-        path.elliptical_arc_to(
-            FloatPoint { x: cx - rx, y: cy },
-            radii,
-            x_axis_rotation,
-            large_arc,
-            sweep,
-        );
         // 4. arc to cx,cy-ry;
-        path.elliptical_arc_to(
-            FloatPoint { x: cx, y: cy - ry },
-            radii,
-            x_axis_rotation,
-            large_arc,
-            sweep,
-        );
         // 5. arc with a segment-completing close path operation.
-        path.elliptical_arc_to(
-            FloatPoint { x: cx + rx, y: cy },
-            radii,
-            x_axis_rotation,
-            large_arc,
-            sweep,
-        );
-        path
+        // NB: Spec says sweep should be false, but it's wrong. https://github.com/w3c/svgwg/issues/765
+        libgfx_rust::path::Path::ellipse(FloatPoint { x: cx, y: cy }, FloatSize { width: rx, height: ry })
     }
 
     fn svg_line_path(&self, attributes: &SvgAttributeFacts) -> libgfx_rust::path::Path {

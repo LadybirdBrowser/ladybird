@@ -7,6 +7,7 @@
 //! The data of a path: its verbs, the points that they use and the weights of its conics, and the
 //! rules by which the operations of `Path` add to them.
 
+use super::curves::Point;
 use super::{EllipseRotation, arcs};
 use crate::geometry::FloatPoint;
 use crate::matrix::AffineTransform;
@@ -118,6 +119,21 @@ pub struct PathGeometry {
     last_move_to: FloatPoint,
 }
 
+/// Control and end points of four clockwise quarter turns from the rightmost point.
+pub(super) fn ellipse_quarters(center: Point, radius_x: f64, radius_y: f64) -> [[FloatPoint; 2]; 4] {
+    let at = |x, y| FloatPoint {
+        x: (center.x + x) as f32,
+        y: (center.y + y) as f32,
+    };
+    let start = at(radius_x, 0.0);
+    [
+        [at(radius_x, radius_y), at(0.0, radius_y)],
+        [at(-radius_x, radius_y), at(-radius_x, 0.0)],
+        [at(-radius_x, -radius_y), at(0.0, -radius_y)],
+        [at(radius_x, -radius_y), start],
+    ]
+}
+
 // Share the vectorized loop between copies, in-place maps and appends.
 #[inline(never)]
 fn transform_points(points: &mut [FloatPoint], transform: AffineTransform) -> bool {
@@ -143,10 +159,14 @@ impl Default for PathGeometry {
 
 impl PathGeometry {
     pub fn new() -> Self {
+        Self::with_capacity(0, 0, 0)
+    }
+
+    pub(super) fn with_capacity(verbs: usize, points: usize, conics: usize) -> Self {
         Self {
-            verbs: Vector::new(),
-            points: Vector::new(),
-            conic_weights: Vector::new(),
+            verbs: Vector::with_capacity(verbs),
+            points: Vector::with_capacity(points),
+            conic_weights: Vector::with_capacity(conics),
             fill_rule: WindingRule::Nonzero,
             has_only_finite_points: true,
             has_current_point: false,
@@ -400,6 +420,19 @@ impl PathGeometry {
             self.move_to(control1);
         }
         self.contour_cubic_to(control1, control2, point);
+    }
+
+    /// Trace an axis-aligned ellipse clockwise from its rightmost point.
+    pub(super) fn add_ellipse(&mut self, center: Point, radius_x: f64, radius_y: f64) {
+        let quarters = ellipse_quarters(center, radius_x, radius_y);
+        self.move_to(quarters[3][1]);
+        if radius_x == 0.0 || radius_y == 0.0 {
+            for [_, end] in quarters {
+                self.contour_line_to(end);
+            }
+            return;
+        }
+        self.contour_conics(quarters, std::f32::consts::FRAC_1_SQRT_2);
     }
 
     /// An arc of an ellipse, with the parameters of the SVG path command.

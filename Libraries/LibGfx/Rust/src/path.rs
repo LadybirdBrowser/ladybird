@@ -150,6 +150,43 @@ impl std::fmt::Debug for Path {
     }
 }
 
+/// The tangent points and control of each quarter ellipse, clockwise from the top right.
+/// Keep the edge positions in double precision until the points are stored, as for SVG.
+fn rounded_rect_corners(
+    left: f64,
+    top: f64,
+    right: f64,
+    bottom: f64,
+    [tl, tr, br, bl]: [FloatSize; 4],
+) -> [(FloatPoint, FloatPoint, FloatPoint); 4] {
+    let point = |x: f64, y: f64| FloatPoint {
+        x: x as f32,
+        y: y as f32,
+    };
+    [
+        (
+            point(right - f64::from(tr.width), top),
+            point(right, top),
+            point(right, top + f64::from(tr.height)),
+        ),
+        (
+            point(right, bottom - f64::from(br.height)),
+            point(right, bottom),
+            point(right - f64::from(br.width), bottom),
+        ),
+        (
+            point(left + f64::from(bl.width), bottom),
+            point(left, bottom),
+            point(left, bottom - f64::from(bl.height)),
+        ),
+        (
+            point(left, top + f64::from(tl.height)),
+            point(left, top),
+            point(left + f64::from(tl.width), top),
+        ),
+    ]
+}
+
 impl Path {
     pub fn new() -> Self {
         Self::from_geometry(PathGeometry::new())
@@ -201,6 +238,18 @@ impl Path {
 
     pub fn cubic_bezier_curve_to(&mut self, c1: FloatPoint, c2: FloatPoint, point: FloatPoint) {
         self.geometry_mut().cubic_bezier_curve_to(c1, c2, point);
+    }
+
+    /// The four quarters of an axis-aligned ellipse with non-negative radii, starting at its rightmost point.
+    pub fn ellipse(center: FloatPoint, radii: FloatSize) -> Self {
+        // One move followed by four conics.
+        let mut geometry = PathGeometry::with_capacity(5, 9, 4);
+        geometry.add_ellipse(
+            curves::Point::from_float(center),
+            f64::from(radii.width),
+            f64::from(radii.height),
+        );
+        Self::from_geometry(geometry)
     }
 
     /// An arc of an ellipse, with the parameters of the SVG path command.
@@ -292,6 +341,77 @@ impl Path {
         hit_test::surely_covers_rect(&self.geometry, rect, winding_rule)
     }
 
+    /// A closed polygon with a corner radius clamped to half of each edge.
+    pub fn polygon(vertices: &[FloatPoint], requested_radius: f32) -> Self {
+        let Some(&first) = vertices.first() else {
+            return Self::new();
+        };
+        let count = vertices.len();
+        if requested_radius <= 0.0 || count < 3 {
+            let mut path = PathGeometry::with_capacity(count + 2, count + 1, 0);
+            path.move_to(first);
+            for &vertex in &vertices[1..] {
+                path.line_to(vertex);
+            }
+            path.close();
+            return Self::from_geometry(path);
+        }
+
+        // https://drafts.csswg.org/css-shapes-1/#funcdef-basic-shape-polygon
+        // The length is the radius of a circle whose center lies on the bisector of the smaller angle of the vertex, and
+        // that is tangential to both sides of the vertex. To avoid rounding more than half of any line segment, the
+        // rounding of each vertex must be clamped separately such that the radius is never more than the smaller of
+        // tan(angle/2) segment / 2 evaluated against both vertex line segments.
+
+        // Each vertex contributes one line and at most two conics.
+        let mut path = PathGeometry::with_capacity(3 * count + 3, 5 * count + 2, 2 * count);
+        let corner = |index: usize| {
+            let previous = if index == 0 { count - 1 } else { index - 1 };
+            let next = if index + 1 == count { 0 } else { index + 1 };
+            TangentArc::new(
+                vertices[previous],
+                vertices[index],
+                vertices[next],
+                CornerRadius::ClampedToHalfEdges(requested_radius),
+            )
+        };
+        // NB: The outline starts where the rounding of the first vertex ends, which is the first vertex where that isn't
+        //     rounded, so an offset-path starts at its initial position, and ends with the rest of that rounding.
+        let first_corner = corner(0);
+        path.move_to(first_corner.map_or(first, TangentArc::end));
+        for index in (1..count).chain([0]) {
+            let arc = if index == 0 { first_corner } else { corner(index) };
+            if let Some(arc) = arc {
+                path.line_to(arc.start());
+                if arc.start() != arc.end() {
+                    arc.for_each_conic(|control, end, weight| path.conic_to(control, end, weight));
+                }
+            } else {
+                path.line_to(vertices[index]);
+            }
+        }
+        path.close();
+        Self::from_geometry(path)
+    }
+
+    /// Trace a rectangle clockwise from the top left. Supply the resolved radii in that
+    /// order, using two zero radii for a square corner.
+    pub fn rounded_rect(left: f64, top: f64, right: f64, bottom: f64, radii: [FloatSize; 4]) -> Self {
+        let corners = rounded_rect_corners(left, top, right, bottom, radii);
+        // The four edges, up to four conics and the moves before and after the closed contour.
+        let conics = radii.iter().filter(|radius| !radius.is_empty()).count();
+        let mut geometry = PathGeometry::with_capacity(7 + conics, 6 + 2 * conics, conics);
+        geometry.move_to(corners[3].2);
+        for (from, corner, to) in corners {
+            geometry.line_to(from);
+            if from != to {
+                geometry.conic_to(corner, to, std::f32::consts::FRAC_1_SQRT_2);
+            }
+        }
+        geometry.close();
+        Self::from_geometry(geometry)
+    }
+
     pub fn matches_rounded_rect(&self, rect: FloatRect, radii: [FloatSize; 4]) -> bool {
         let [tl, tr, br, bl] = radii.map(|radius| {
             if radius.is_empty() {
@@ -307,32 +427,20 @@ impl Path {
         {
             return false;
         }
-        let (left, top, right, bottom) = (rect.x, rect.y, rect.right(), rect.bottom());
-        let point = |x, y| FloatPoint { x, y };
-        let start = point(left + tl.width, top);
+        let corners = rounded_rect_corners(
+            f64::from(rect.x),
+            f64::from(rect.y),
+            f64::from(rect.right()),
+            f64::from(rect.bottom()),
+            [tl, tr, br, bl],
+        );
+        let start = corners[3].2;
         let mut elements = self.geometry.elements();
         if elements.next() != Some(PathElement::MoveTo(start)) {
             return false;
         }
         let mut current = start;
-        for (from, corner, to) in [
-            (
-                point(right - tr.width, top),
-                point(right, top),
-                point(right, top + tr.height),
-            ),
-            (
-                point(right, bottom - br.height),
-                point(right, bottom),
-                point(right - br.width, bottom),
-            ),
-            (
-                point(left + bl.width, bottom),
-                point(left, bottom),
-                point(left, bottom - bl.height),
-            ),
-            (point(left, top + tl.height), point(left, top), start),
-        ] {
+        for (from, corner, to) in corners {
             if elements.next() != Some(PathElement::Segment(Segment::Line([current, from]))) {
                 return false;
             }
@@ -715,6 +823,114 @@ mod tests {
                 assert_eq!(actual, expected);
             }
         }
+    }
+
+    #[test]
+    fn ellipse_quarters_have_axis_aligned_tangents() {
+        let ellipse = Path::ellipse(
+            point(2.0, 3.0),
+            FloatSize {
+                width: 5.0,
+                height: 7.0,
+            },
+        );
+        assert_eq!(
+            ellipse.points(),
+            &[
+                point(7.0, 3.0),
+                point(7.0, 10.0),
+                point(2.0, 10.0),
+                point(-3.0, 10.0),
+                point(-3.0, 3.0),
+                point(-3.0, -4.0),
+                point(2.0, -4.0),
+                point(7.0, -4.0),
+                point(7.0, 3.0),
+            ]
+        );
+        assert_eq!(ellipse.conic_weights(), &[std::f32::consts::FRAC_1_SQRT_2; 4]);
+        let flat = Path::ellipse(
+            point(2.0, 3.0),
+            FloatSize {
+                width: 0.0,
+                height: 7.0,
+            },
+        );
+        assert_eq!(
+            flat.points(),
+            &[
+                point(2.0, 3.0),
+                point(2.0, 10.0),
+                point(2.0, 3.0),
+                point(2.0, -4.0),
+                point(2.0, 3.0)
+            ]
+        );
+        assert!(flat.conic_weights().is_empty());
+    }
+
+    #[test]
+    fn rounded_rect_preserves_the_edges_and_corners_before_rounding_to_floats() {
+        let zero = FloatSize::default();
+        let radii = [
+            FloatSize {
+                width: 1.3,
+                height: 2.7,
+            },
+            zero,
+            FloatSize {
+                width: 2.3,
+                height: 4.5,
+            },
+            zero,
+        ];
+        let rect = Path::rounded_rect(1.0, 2.0, 65.0, 34.0, radii);
+        assert!(rect.matches_rounded_rect(FloatRect::new(1.0, 2.0, 64.0, 32.0), radii));
+        assert_eq!(rect.conic_weights(), &[std::f32::consts::FRAC_1_SQRT_2; 2]);
+
+        // Rounding the edge to a float before subtracting the radius would lose a unit.
+        let radii = [FloatSize {
+            width: 1.0,
+            height: 2.0,
+        }; 4];
+        let rect = Path::rounded_rect(0.0, 0.0, 16_777_217.0, 32.0, radii);
+        assert_eq!(rect.points()[1], point(16_777_216.0, 0.0));
+    }
+
+    #[test]
+    fn polygon_rounding_clamps_each_corner_and_keeps_the_start_of_the_outline() {
+        let mut square = [
+            point(0.0, 0.0),
+            point(100.0, 0.0),
+            point(100.0, 100.0),
+            point(0.0, 100.0),
+        ];
+        for (requested, radius) in [(20.0, 20.0), (500.0, 50.0)] {
+            let path = Path::polygon(&square, requested);
+            assert_eq!(
+                path.points()[..4],
+                [
+                    point(radius, 0.0),
+                    point(100.0 - radius, 0.0),
+                    square[1],
+                    point(100.0, radius)
+                ]
+            );
+            assert_eq!(path.last_point(), point(radius, 0.0));
+            assert_eq!(path.conic_weights(), &[std::f32::consts::FRAC_1_SQRT_2; 4]);
+        }
+        let straight = [point(50.0, 0.0), square[1], square[2], square[3], square[0]];
+        let path = Path::polygon(&straight, 10.0);
+        assert_eq!(path.points()[0], straight[0]);
+        assert_eq!(path.last_point(), straight[0]);
+        assert_eq!(path.conic_weights().len(), 4);
+
+        square.reverse();
+        assert_eq!(Path::polygon(&square, 10.0).points()[0], point(10.0, 100.0));
+        square[1] = square[0];
+        let repeated = Path::polygon(&square, 10.0);
+        assert_eq!(repeated.points()[0], square[0]);
+        assert!(repeated.geometry.has_geometry());
     }
 
     #[test]
