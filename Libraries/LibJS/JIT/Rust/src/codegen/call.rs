@@ -434,9 +434,7 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
             // NB: The runtime constructs the constructor that `Reflect.construct` forwards to directly, which the
             //     call stub would leave to the builtin.
             if intrinsic == Intrinsic::ReflectConstruct {
-                let program_counter = self.frame_field(self.runtime.offsets.execution_context_program_counter);
-                self.masm.store_imm32(&program_counter, pc);
-                self.emit_frame_runtime_call(self.runtime.jit_call, pc);
+                self.emit_frame_runtime_call_at(self.runtime.jit_call, pc);
                 self.emit_continuation_check(decoded.next_pc(), &[]);
                 return Ok(());
             }
@@ -1007,6 +1005,16 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         self.masm.move64(arguments[0], self.pinned.vm);
         self.masm.move64(arguments[1], self.pinned.frame);
         self.masm.move_imm32(arguments[2], value);
+        self.masm.call_absolute(function);
+    }
+
+    /// Like `emit_frame_runtime_call()` for a `function` that takes the pc of the instruction it runs, `pc`, which
+    /// becomes the frame's program counter.
+    pub(super) fn emit_frame_runtime_call_at(&mut self, function: u64, pc: u32) {
+        let arguments = M::ARGUMENT_GPRS;
+        self.masm.move64(arguments[0], self.pinned.vm);
+        self.masm.move64(arguments[1], self.pinned.frame);
+        self.emit_program_counter(pc, arguments[2]);
         self.masm.call_absolute(function);
     }
 
