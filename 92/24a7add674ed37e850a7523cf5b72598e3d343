@@ -1,0 +1,18 @@
+In a document with pending style sheet requests, Ladybird waits for all
+of them, then resolves document.fonts.ready, and then fires loadingdone.
+Firefox 151.0 does the same: Gecko’s FontFaceSetDocumentImpl checks for
+pending sheets, in MightHavePendingFontLoads(). Chrome 159.0.8154.113
+and WebKit 26.5 don’t wait for a sheet once a font has loaded or failed.
+
+A hidden document resolves the promise in Ladybird too, without being
+shown first. Firefox 162.0.2 also waits for the sheet in a hidden tab,
+and then resolves the promise there. And Chrome 159.0.8154.113 resolves
+it in a hidden tab without waiting. WebKit wasn’t tested that way.
+
+When a sheet goes away with the last font that was loading, Ladybird
+switches document.fonts to loaded from a font loading task, after the
+sheet is gone. The status stays at loading for a moment in Firefox and
+Chrome too. Blink posts a task for it, in its FontFaceSet’s
+HandlePendingEventsAndPromisesSoon(). WebKit’s FontFaceSet queues a font
+loading task, in completedLoading(). And in Gecko, FontFaceSetImpl’s
+CheckLoadingFinished() dispatches OnLoadingFinished().
