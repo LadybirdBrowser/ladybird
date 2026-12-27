@@ -4,9 +4,8 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-//! The JSON text parser of JSON.parse without a reviver. It reads the code units of the text once and makes the values
-//! of the parse nodes as it goes, since nothing but the result needs the parse nodes when there is no reviver to give
-//! their source text to.
+//! The JSON text parser of JSON.parse. It reads the code units of the text once and makes the values
+//! of the parse nodes as it goes. Only a reviver needs the source ranges and the original values.
 
 use core::cell::{Cell, RefCell};
 use core::hash::{Hash, Hasher};
@@ -28,6 +27,7 @@ use crate::runtime::array::Array;
 use crate::runtime::completion::{Must, ThrowCompletionOr};
 use crate::runtime::error::ErrorKind;
 use crate::runtime::error_types::ErrorType;
+use crate::runtime::json_object::JSONParseRecords;
 use crate::runtime::primitive_string::{InlineString, PrimitiveString};
 use crate::runtime::property_attributes::DEFAULT_ATTRIBUTES;
 use crate::runtime::property_key::{NonSymbolPropertyKey, PropertyKey, StringMayBeNumber};
@@ -305,16 +305,39 @@ struct JsonParseTables {
 
 /// Parses `text` as a JSON text, and returns the value of its parse node as ParseJSON does, or throws a SyntaxError
 /// if it is not a valid JSON text as specified in ECMA-404.
-pub fn parse_json_text(vm: &Vm, realm: Gc<Realm>, text: Utf16View<'_>) -> ThrowCompletionOr<Value> {
+pub(super) fn parse_json_text<'vm>(
+    vm: &'vm Vm,
+    realm: Gc<Realm>,
+    text: Utf16View<'_>,
+    records: Option<&mut JSONParseRecords<'vm>>,
+) -> ThrowCompletionOr<Value> {
+    // OPTIMIZATION: Specialize the recursive descent so ordinary parses pay nothing
+    //               for collecting the source ranges and original values.
+    match records {
+        Some(records) => parse_text::<true>(vm, realm, text, Some(records)),
+        None => parse_text::<false>(vm, realm, text, None),
+    }
+}
+
+fn parse_text<'vm, const CAPTURE: bool>(
+    vm: &'vm Vm,
+    realm: Gc<Realm>,
+    text: Utf16View<'_>,
+    records: Option<&mut JSONParseRecords<'vm>>,
+) -> ThrowCompletionOr<Value> {
     let cache = vm.json_parse_cache();
     let mut tables = cache.tables.take().unwrap_or_default();
     let first_value = cache.values.borrow().len();
     let first_key = tables.property_keys.len();
     let result = match text {
-        Utf16View::Ascii(bytes) => Parser::new(vm, realm, &mut tables, bytes, StringContents::Ascii).parse_text(),
-        Utf16View::Latin1(bytes) => Parser::new(vm, realm, &mut tables, bytes, StringContents::Unknown).parse_text(),
+        Utf16View::Ascii(bytes) => {
+            Parser::new(vm, realm, &mut tables, bytes, StringContents::Ascii, records).parse_text::<CAPTURE>()
+        }
+        Utf16View::Latin1(bytes) => {
+            Parser::new(vm, realm, &mut tables, bytes, StringContents::Unknown, records).parse_text::<CAPTURE>()
+        }
         Utf16View::Utf16(code_units) => {
-            Parser::new(vm, realm, &mut tables, code_units, StringContents::Unknown).parse_text()
+            Parser::new(vm, realm, &mut tables, code_units, StringContents::Unknown, records).parse_text::<CAPTURE>()
         }
     };
     // NB: A text that is not valid leaves the values and keys of what it did not finish.
@@ -695,6 +718,7 @@ struct Parser<'a, 'vm, C: CodeUnit> {
     vm: &'vm Vm,
     realm: Gc<Realm>,
     tables: &'a mut JsonParseTables,
+    records: Option<&'a mut JSONParseRecords<'vm>>,
     values: &'vm RefCell<Vec<Value>>,
     strings: &'vm StringValueCache,
     units: &'a [C],
@@ -720,11 +744,13 @@ impl<'a, 'vm, C: CodeUnit> Parser<'a, 'vm, C> {
         tables: &'a mut JsonParseTables,
         units: &'a [C],
         contents: StringContents,
+        records: Option<&'a mut JSONParseRecords<'vm>>,
     ) -> Self {
         Self {
             vm,
             realm,
             tables,
+            records,
             values: &vm.json_parse_cache().values,
             strings: &vm.json_parse_cache().strings,
             units,
@@ -761,8 +787,8 @@ impl<'a, 'vm, C: CodeUnit> Parser<'a, 'vm, C> {
         Ok(())
     }
 
-    fn parse_text(mut self) -> ThrowCompletionOr<Value> {
-        let value = self.parse_value(0)?;
+    fn parse_text<const CAPTURE: bool>(mut self) -> ThrowCompletionOr<Value> {
+        let value = self.parse_value::<CAPTURE>(0)?;
         if self.peek_after_whitespace().is_some() {
             return json_malformed(self.vm);
         }
@@ -772,10 +798,20 @@ impl<'a, 'vm, C: CodeUnit> Parser<'a, 'vm, C> {
     /// OPTIMIZATION: Most values are strings, numbers and literals. This is inlined where objects and arrays read their
     ///               values, so that only the objects and arrays in them need a call and a stack frame.
     #[inline(always)]
-    fn parse_value(&mut self, property_index: usize) -> ThrowCompletionOr<Value> {
-        match self.peek_after_whitespace() {
-            Some(0x7B) => self.parse_object(property_index),
-            Some(0x5B) => self.parse_array(),
+    fn parse_value<const CAPTURE: bool>(&mut self, property_index: usize) -> ThrowCompletionOr<Value> {
+        let first = self.peek_after_whitespace();
+        let start = self.position;
+        let record = if CAPTURE && matches!(first, Some(0x7B | 0x5B)) {
+            self.records
+                .as_deref_mut()
+                .expect("capture is enabled")
+                .start_container()
+        } else {
+            0
+        };
+        let value = match first {
+            Some(0x7B) => self.parse_object::<CAPTURE>(property_index, record),
+            Some(0x5B) => self.parse_array::<CAPTURE>(),
             Some(0x22) => {
                 let source = &self.units[self.position + 1..];
                 let string = match self.scan_string()? {
@@ -800,11 +836,18 @@ impl<'a, 'vm, C: CodeUnit> Parser<'a, 'vm, C> {
             }
             Some(first @ (0x2D | 0x30..=0x39)) => self.parse_number(first),
             _ => json_malformed(self.vm),
+        }?;
+        if CAPTURE {
+            self.records
+                .as_deref_mut()
+                .expect("capture is enabled")
+                .finish(record, value, start..self.position);
         }
+        Ok(value)
     }
 
     #[inline(never)]
-    fn parse_object(&mut self, property_index: usize) -> ThrowCompletionOr<Value> {
+    fn parse_object<const CAPTURE: bool>(&mut self, property_index: usize, record: usize) -> ThrowCompletionOr<Value> {
         // NB: Deeply nested texts would otherwise run out of stack.
         if self.vm.did_reach_stack_space_limit() {
             return self
@@ -843,14 +886,15 @@ impl<'a, 'vm, C: CodeUnit> Parser<'a, 'vm, C> {
         };
         self.active_predictions |= 1 << slot;
         self.depth += 1;
-        let result = self.parse_non_empty_object(slot, first_key, first_value, previous != u16::MAX);
+        let result = self.parse_non_empty_object::<CAPTURE>(record, slot, first_key, first_value, previous != u16::MAX);
         self.depth -= 1;
         self.active_predictions = previous;
         result
     }
 
-    fn parse_non_empty_object(
+    fn parse_non_empty_object<const CAPTURE: bool>(
         &mut self,
+        record: usize,
         slot: usize,
         first_key: usize,
         first_value: usize,
@@ -869,7 +913,7 @@ impl<'a, 'vm, C: CodeUnit> Parser<'a, 'vm, C> {
                     break;
                 }
                 self.position += prefix.len();
-                let value = self.parse_value(matched_count)?;
+                let value = self.parse_value::<CAPTURE>(matched_count)?;
                 self.values.borrow_mut().push(value);
                 matched_count += 1;
             }
@@ -880,6 +924,13 @@ impl<'a, 'vm, C: CodeUnit> Parser<'a, 'vm, C> {
                 && self.peek_after_whitespace() == Some(0x7D)
             {
                 self.position += 1;
+                if CAPTURE {
+                    let prediction = &self.tables.predictions[slot];
+                    self.records
+                        .as_deref_mut()
+                        .expect("capture is enabled")
+                        .set_keys(record, (0..matched_count).map(|index| prediction.key(shape, index)));
+                }
                 let object =
                     self.tables.predictions[slot].create_object(self.vm, shape, &self.values.borrow()[first_value..]);
                 self.values.borrow_mut().truncate(first_value);
@@ -946,12 +997,18 @@ impl<'a, 'vm, C: CodeUnit> Parser<'a, 'vm, C> {
                     .push(PropertyPrefix { start, end });
             }
 
-            let value = self.parse_value(self.tables.property_keys.len() - first_key)?;
+            let value = self.parse_value::<CAPTURE>(self.tables.property_keys.len() - first_key)?;
             self.tables.property_keys.push(key);
             self.values.borrow_mut().push(value);
         }
 
         let keys = &self.tables.property_keys[first_key..];
+        if CAPTURE {
+            self.records
+                .as_deref_mut()
+                .expect("capture is enabled")
+                .set_keys(record, keys.iter().cloned());
+        }
         let object = if keys.len() <= MAX_TRANSITIONS_BEFORE_CONVERTING_TO_DICTIONARY as usize {
             let mut temporary;
             let prediction = if learn {
@@ -1049,7 +1106,7 @@ impl<'a, 'vm, C: CodeUnit> Parser<'a, 'vm, C> {
     }
 
     #[inline(never)]
-    fn parse_array(&mut self) -> ThrowCompletionOr<Value> {
+    fn parse_array<const CAPTURE: bool>(&mut self) -> ThrowCompletionOr<Value> {
         // NB: Deeply nested texts would otherwise run out of stack.
         if self.vm.did_reach_stack_space_limit() {
             return self
@@ -1065,7 +1122,7 @@ impl<'a, 'vm, C: CodeUnit> Parser<'a, 'vm, C> {
         }
         self.depth += 1;
         let last = loop {
-            let value = self.parse_value(0)?;
+            let value = self.parse_value::<CAPTURE>(0)?;
             match self.peek_after_whitespace() {
                 Some(0x2C) => {
                     self.position += 1;

@@ -37,6 +37,54 @@ test("reviver context preserves source text around lone surrogates", () => {
     expect(sources).toEqual(['"é"', '"\uD800"', '"日\uDC00本"', "2"]);
 });
 
+test("reviver source ranges follow nested values and duplicate keys in repeated objects", () => {
+    for (const prefix of ["a", "é", "日", "😀", "\uD800"]) {
+        const row = '{"name":"' + prefix + '\\u0000","1":42,"x":[{"ok":1.00}],"\\u0031":-0E+01}';
+        const sources = [];
+        const result = JSON.parse("[" + Array(10).fill(row).join(",") + "]", (key, value, context) => {
+            if (Object.hasOwn(context, "source")) sources.push([key, context.source]);
+            return value;
+        });
+        expect(sources).toHaveLength(30);
+        for (let i = 0; i < result.length; ++i) {
+            expect(sources.slice(3 * i, 3 * i + 3)).toEqual([
+                ["1", "-0E+01"],
+                ["name", '"' + prefix + '\\u0000"'],
+                ["ok", "1.00"],
+            ]);
+            expect(Object.is(result[i][1], -0)).toBeTrue();
+        }
+    }
+});
+
+test("reviver source ranges skip removed subtrees and ignore new array elements", () => {
+    const visits = [];
+    JSON.parse('[0,[1.00,{"x":4}],[-0],2e+2]', function (key, value, context) {
+        if (typeof value !== "number") return value;
+        if (Object.is(value, 0)) {
+            this[1].length = 1;
+            this[2].push(4);
+        }
+        visits.push([key, context.source]);
+        return value;
+    });
+    expect(visits).toEqual([
+        ["0", "0"],
+        ["0", "1.00"],
+        ["0", "-0"],
+        ["1", undefined],
+        ["3", "2e+2"],
+    ]);
+});
+
+test("invalid text is rejected before the first reviver call", () => {
+    let calls = 0;
+    for (const text of ['{"a":1}x', '["é",1,]', '["\uD800","\\u20z0"]', '["😀",1e-]', '"a\u0000b"']) {
+        expect(() => JSON.parse(text, () => ++calls)).toThrow(SyntaxError);
+    }
+    expect(calls).toBe(0);
+});
+
 test("reviver context has no source for forward-modified values", () => {
     const result = JSON.parse("[1, 2]", function (key, value, { source }) {
         if (key === "0") this[1] = { injected: true };
