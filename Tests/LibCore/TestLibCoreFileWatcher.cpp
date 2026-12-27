@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+#include <AK/HashTable.h>
 #include <AK/LexicalPath.h>
 #include <LibCore/EventLoop.h>
 #include <LibCore/File.h>
@@ -163,4 +164,74 @@ TEST_CASE(symbolic_link)
     catchall_timer->start();
 
     event_loop.exec();
+}
+
+TEST_CASE(events_that_arrive_together)
+{
+    auto event_loop = Core::EventLoop();
+    auto file_watcher = MUST(Core::FileWatcher::create());
+
+    Test::TemporaryDirectory directory { "TestLibCoreFileWatcher"sv };
+    auto path_of = [&](StringView name) { return directory.path().append(name).string(); };
+    auto create_file = [&](StringView name) { (void)MUST(Core::File::open(path_of(name), Core::File::OpenMode::Write)); };
+    create_file("old-name"sv);
+    MUST(file_watcher->add_watch(directory.path().string(), Core::FileWatcherEvent::Type::ChildCreated | Core::FileWatcherEvent::Type::ChildDeleted));
+
+    Vector<ByteString> created;
+    Vector<ByteString> deleted;
+    file_watcher->on_change = [&](Core::FileWatcherEvent const& event) {
+        if (has_flag(event.type, Core::FileWatcherEvent::Type::ChildCreated))
+            created.append(event.event_path);
+        if (has_flag(event.type, Core::FileWatcherEvent::Type::ChildDeleted))
+            deleted.append(event.event_path);
+        if (created.size() == 3 && deleted.size() == 1)
+            event_loop.quit(0);
+    };
+
+    create_file("first"sv);
+    create_file("second"sv);
+    MUST(Core::System::rename(path_of("old-name"sv), path_of("new-name"sv)));
+
+    auto timeout = Core::Timer::create_single_shot(AK::Duration::from_seconds(10), [&] { event_loop.quit(1); });
+    timeout->start();
+    EXPECT_EQ(event_loop.exec(), 0);
+    EXPECT_EQ(created, (Vector { path_of("first"sv), path_of("second"sv), path_of("new-name"sv) }));
+    EXPECT_EQ(deleted, Vector { path_of("old-name"sv) });
+}
+
+TEST_CASE(removing_some_watches_keeps_the_others)
+{
+    auto event_loop = Core::EventLoop();
+    auto file_watcher = MUST(Core::FileWatcher::create());
+    Test::TemporaryDirectory directory { "TestLibCoreFileWatcher"sv };
+
+    Vector<ByteString> kept_paths;
+    Vector<ByteString> removed_paths;
+    for (size_t i = 0; i < 32; ++i) {
+        auto path = directory.path().append(ByteString::number(i)).string();
+        (void)MUST(Core::File::open(path, Core::File::OpenMode::Write));
+        MUST(file_watcher->add_watch(path, Core::FileWatcherEvent::Type::ContentModified));
+        (i % 2 == 0 ? kept_paths : removed_paths).append(path);
+    }
+    for (auto const& path : removed_paths)
+        EXPECT(MUST(file_watcher->remove_watch(path)));
+
+    HashTable<ByteString> modified_paths;
+    file_watcher->on_change = [&](Core::FileWatcherEvent const& event) {
+        modified_paths.set(event.event_path);
+        if (modified_paths.contains(kept_paths.last()))
+            event_loop.quit(0);
+    };
+
+    for (auto const& paths : { removed_paths, kept_paths }) {
+        for (auto const& path : paths)
+            MUST(MUST(Core::File::open(path, Core::File::OpenMode::Write))->write_until_depleted("changed"sv));
+    }
+
+    auto timeout = Core::Timer::create_single_shot(AK::Duration::from_seconds(10), [&] { event_loop.quit(1); });
+    timeout->start();
+    EXPECT_EQ(event_loop.exec(), 0);
+    EXPECT_EQ(modified_paths.size(), kept_paths.size());
+    for (auto const& path : kept_paths)
+        EXPECT(modified_paths.contains(path));
 }
