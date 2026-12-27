@@ -93,3 +93,11 @@ async function AsyncIteratorClose(iteratorRecord, completionValue, isThrowComple
     // NOTE: Because of step 5, this will not be a throw completion.
     return completionValue;
 }
+
+/**
+ * The loops of 23.2.2.1 %TypedArray%.from ( source [ , mapper [ , thisArg ] ] ) with a mapper,
+ * https://tc39.es/ecma262/#sec-%typedarray%.from
+ */
+function MapToTypedArray(target, source, length, mapper, thisArg) {
+    for (let k = 0; k < length; ++k) target[k] = Call(mapper, thisArg, source[k], k);
+}

@@ -12,6 +12,7 @@ use crate::layout::cell::Gc;
 use crate::layout::object::Object;
 use crate::layout::value::Value;
 use crate::runtime::abstract_operations::{SYMBOL_SPECIES_GETTER, call_function_object, length_of_array_like};
+use crate::runtime::array::Array;
 use crate::runtime::canonical_index::{CanonicalIndex, CanonicalIndexType};
 use crate::runtime::common_property_names::NAMES;
 use crate::runtime::completion::{Must, ThrowCompletionOr};
@@ -148,90 +149,70 @@ impl TypedArrayConstructor {
         // 5. Let usingIterator be ? GetMethod(source, @@iterator).
         let using_iterator = source.get_method(vm, &PropertyKey::from(vm.well_known_symbols().iterator))?;
 
-        // 6. If usingIterator is not undefined, then
-        if let Some(using_iterator) = using_iterator {
+        let (elements, length, target_object) = if let Some(using_iterator) = using_iterator {
+            // 6. If usingIterator is not undefined, then
             // a. Let values be ? IteratorToList(? GetIteratorFromMethod(source, usingIterator)).
             let values = iterable_to_list(vm, source, using_iterator)?;
 
-            // b. Let len be the number of elements in values.
-            let length = values.len();
+            // b. Let length be the number of elements in values.
+            let length = values.len() as u64;
 
-            // c. Let targetObj be ? TypedArrayCreate(C, « 𝔽(len) »).
+            // c. Let targetObj be ? TypedArrayCreateFromConstructor(ctor, « 𝔽(length) »).
             let target_object = typed_array_create(vm, constructor.as_function(), &[Value::from_f64(length as f64)])?;
 
             if map_fn.is_none() && set_elements_to_numbers_if_unobservable(&target_object, &values.values()) {
                 return Ok(Value::from_object(target_object));
             }
 
-            // d. Let k be 0.
-            // e. Repeat, while k < len,
-            for k in 0..length {
-                // i. Let Pk be ! ToString(𝔽(k)).
-                // NB: TypedArrayCreate made targetObj at least len elements long, which fits an index.
-                let index = CanonicalIndex::new(CanonicalIndexType::Index, k as u32);
+            // NB: An array of the values lets the same loop read them and the elements of an array-like object.
+            let realm = vm.current_realm().expect("a builtin runs in a realm");
+            let elements: Gc<Object> = Array::create_from(vm, realm, &values.values()).upcast();
+            (elements, length, target_object)
+        } else {
+            // 7. NOTE: source is not an iterable object, so assume it is already an array-like object.
+            // 8. Let arrayLike be ! ToObject(source).
+            let array_like = source.to_object(vm).must();
 
-                // ii. Let kValue be the first element of values.
-                // iii. Remove the first element from values.
-                let k_value = values.get(k).expect("the index is in bounds");
+            // 9. Let length be ? LengthOfArrayLike(arrayLike).
+            let length = length_of_array_like(vm, &array_like)?;
 
-                // iv. If mapping is true, then
-                let mapped_value = if let Some(map_fn) = map_fn {
-                    // 1. Let mappedValue be ? Call(mapfn, thisArg, « kValue, 𝔽(k) »).
-                    call_function_object(vm, map_fn, this_arg, &[k_value, Value::from_f64(k as f64)])?
-                }
-                // v. Else, let mappedValue be kValue.
-                else {
-                    k_value
-                };
+            // 10. Let targetObj be ? TypedArrayCreateFromConstructor(ctor, « 𝔽(length) »).
+            let target_object = typed_array_create(vm, constructor.as_function(), &[Value::from_f64(length as f64)])?;
+            (array_like, length, target_object)
+        };
 
-                // vi. Perform ? Set(targetObj, Pk, mappedValue, true).
-                // NB: [[Set]] of a typed array with an index key and the typed array as the receiver is
-                //     TypedArraySetElement.
-                typed_array_set_element(vm, &target_object, index, mapped_value)?;
-
-                // vii. Set k to k + 1.
-            }
-
-            // f. Assert: values is now an empty List.
-            // NOTE: We don't actually empty the list.
-
-            // g. Return targetObj.
+        // OPTIMIZATION: The loop that calls the mapper is written in JavaScript, where the calls need no native frames.
+        if let Some(map_fn) = map_fn {
+            let realm = vm.current_realm().expect("a builtin runs in a realm");
+            call_function_object(
+                vm,
+                realm
+                    .intrinsics()
+                    .map_to_typed_array_abstract_operation_function(vm)
+                    .upcast(),
+                Value::UNDEFINED,
+                &[
+                    Value::from_object(target_object),
+                    Value::from_object(elements),
+                    Value::from_f64(length as f64),
+                    Value::from_object(map_fn),
+                    this_arg,
+                ],
+            )?;
             return Ok(Value::from_object(target_object));
         }
 
-        // 7. NOTE: source is not an Iterable so assume it is already an array-like object.
-        // 8. Let arrayLike be ! ToObject(source).
-        let array_like = source.to_object(vm).must();
-
-        // 9. Let len be ? LengthOfArrayLike(arrayLike).
-        let length = length_of_array_like(vm, &array_like)?;
-
-        // 10. Let targetObj be ? TypedArrayCreate(C, « 𝔽(len) »).
-        let target_object = typed_array_create(vm, constructor.as_function(), &[Value::from_f64(length as f64)])?;
-
         // 11. Let k be 0.
-        // 12. Repeat, while k < len,
+        // 12. Repeat, while k < length,
         for k in 0..length {
-            // a. Let Pk be ! ToString(𝔽(k)).
-            let property_key = PropertyKey::from_number(k);
+            // a. Let propertyKey be ! ToString(𝔽(k)).
+            // b. Let kValue be ? Get(arrayLike, propertyKey).
+            let k_value = elements.get(vm, &PropertyKey::from_number(k))?;
 
-            // b. Let kValue be ? Get(arrayLike, Pk).
-            let k_value = array_like.get(vm, &property_key)?;
-
-            // c. If mapping is true, then
-            let mapped_value = if let Some(map_fn) = map_fn {
-                // i. Let mappedValue be ? Call(mapfn, thisArg, « kValue, 𝔽(k) »).
-                call_function_object(vm, map_fn, this_arg, &[k_value, Value::from_f64(k as f64)])?
-            }
-            // d. Else, let mappedValue be kValue.
-            else {
-                k_value
-            };
-
-            // e. Perform ? Set(targetObj, Pk, mappedValue, true).
-            // NB: See step 6.e.vi; len fits an index too.
+            // e. Perform ? TypedArraySetElement(targetObj, 𝔽(k), mappedValue).
+            // NB: TypedArrayCreateFromConstructor made targetObj at least length elements long, which fits an index.
             let index = CanonicalIndex::new(CanonicalIndexType::Index, k as u32);
-            typed_array_set_element(vm, &target_object, index, mapped_value)?;
+            typed_array_set_element(vm, &target_object, index, k_value)?;
 
             // f. Set k to k + 1.
         }

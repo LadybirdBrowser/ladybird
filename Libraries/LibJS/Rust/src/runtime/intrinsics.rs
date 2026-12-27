@@ -472,6 +472,7 @@ define_intrinsics! {
     get_iterator_direct_abstract_operation_function: NullableMember<NativeJavaScriptBackedFunction>,
     get_iterator_from_method_abstract_operation_function: NullableMember<NativeJavaScriptBackedFunction>,
     iterator_complete_abstract_operation_function: NullableMember<NativeJavaScriptBackedFunction>,
+    map_to_typed_array_abstract_operation_function: NullableMember<NativeJavaScriptBackedFunction>,
 
     // JS_ENUMERATE_NATIVE_JAVASCRIPT_BACKED_ARRAY_CONSTRUCTOR_FUNCTIONS
     from_async_array_constructor_function: NullableMember<NativeJavaScriptBackedFunction>,
@@ -952,6 +953,7 @@ native_javascript_backed_function_accessors!(abstract_operations_source, create_
     get_iterator_direct_abstract_operation_function: "GetIteratorDirect", 1;
     get_iterator_from_method_abstract_operation_function: "GetIteratorFromMethod", 2;
     iterator_complete_abstract_operation_function: "IteratorComplete", 1;
+    map_to_typed_array_abstract_operation_function: "MapToTypedArray", 5;
 });
 
 // JS_ENUMERATE_NATIVE_JAVASCRIPT_BACKED_ARRAY_CONSTRUCTOR_FUNCTIONS
