@@ -35,9 +35,15 @@ addEventListener("message", async ({ data: { url, ids } }) => {
         const opened = await run(second, "!!(window.popup = window.open('about:blank'))");
         await tabs.discard([first, second]);
         lines.push(`pinned: ${(await tabs.get(first)).pinned}, popup: ${opened}, discarded: ${await state()}`);
+        lines.push(`Chrome blocked: ${await chrome.tabs.discard(first)}, active: ${await chrome.tabs.discard(active)}`);
         await tabs.update(first, { pinned: false });
-        await run(second, "window.popup.close()");
-        while (!(await run(second, "window.popup.closed"))) await new Promise(resolve => setTimeout(resolve, 10));
+        // window.closed can already be true while the popup still belongs to the opener's
+        // browsing context group. Wait for the browser to remove this particular popup.
+        const popup = await run(
+            second,
+            'window.popup.internals.reportWindowForTesting(JSON.stringify({ tabs: ["this"], current: 0 }))'
+        );
+        await tabs.remove(JSON.parse(popup).tabs[0]);
 
         await run(second, "scrollTo(0, 250); sessionStorage.name = 'second'");
         await tabs.update(first, { muted: true, autoDiscardable: false });
@@ -59,7 +65,7 @@ addEventListener("message", async ({ data: { url, ids } }) => {
         `;
         await run(first, changeHistory);
         await tabs.discard([active, second, first, first]);
-        await tabs.discard(second);
+        lines.push(`Chrome already discarded: ${await chrome.tabs.discard(second)}`);
         lines.push(`discarded: ${await state()}, requests: ${requests.length}`);
         // Neither traversal has a target. Both tabs still need their documents
         // restored, the first on reload and the second on activation.
@@ -89,17 +95,23 @@ addEventListener("message", async ({ data: { url, ids } }) => {
             const events = changes.filter(([tabId]) => id === tabId).map(([, change, value]) => `${change}/${value}`);
             lines.push(`updates: ${events}`);
         }
-        await tabs.discard(first);
+        const discarded = await chrome.tabs.discard(first);
+        lines.push(`Chrome promise: ${discarded?.id === first}, ${discarded?.discarded}, ${discarded?.url === url}`);
         lines.push(`discard again: ${await state()}`);
         // Selection can arrive before the queued traversal discovers there is no forward entry.
         const restored = await load(first, () =>
             Promise.all([tabs.goForward(first), tabs.update(first, { active: true })])
         );
         lines.push(`activate during forward: ${restored.title}, discarded: ${await state()}`);
-        await tabs.discard(first);
+        // The child's history can still be changing after the top-level load. A discard
+        // during that change may legitimately keep the page loaded.
+        await run(first, "internals.flushSessionHistoryTraversalQueue()");
+        lines.push(`browser result: ${await tabs.discard(first)}, discarded: ${(await tabs.get(first)).discarded}`);
         const previous = await load(first, () => tabs.goBack(first));
         lines.push(`back: ${previous.title}, ${await run(first, "[sessionStorage.name, history.state?.number]")}`);
-        await tabs.discard(first);
+        await run(first, "internals.flushSessionHistoryTraversalQueue()");
+        const result = await new Promise(resolve => chrome.tabs.discard(first, resolve));
+        lines.push(`Chrome callback: ${result?.id === first}, ${result?.discarded}, ${result?.url === url}`);
     } catch (error) {
         lines.push(error.message);
     } finally {

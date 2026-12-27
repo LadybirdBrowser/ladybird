@@ -3735,7 +3735,12 @@
             update: tabsFunction("update", tabNavigationArguments("update", isChrome)),
             remove: byTabId("remove", tabIdsArgument),
             reload: tabsFunction("reload", atMostArguments("tabs.reload", 2, reloadArguments)),
-            discard: byTabId("discard", tabIdsArgument, nothing, isChrome),
+            // Chrome returns the discarded tab. Firefox also takes a list and always resolves without a value.
+            discard: promiseFunction(isChrome, args => {
+                const ids = atMostArguments("tabs.discard", 1, tabIdsArgument, isChrome)(args);
+                const promise = request("tabs", "discard", ids);
+                return isChrome && !ArrayIsArray(ids[0]) ? promise : call(PromisePrototypeThen, promise, nothing);
+            }),
             move: tabsFunction("move", atMostArguments("tabs.move", 2, moveTabArguments)),
             highlight: tabsFunction("highlight", atMostArguments("tabs.highlight", 1, highlightTabArguments)),
             duplicate: tabsFunction("duplicate", atMostArguments("tabs.duplicate", 2, duplicateTabArguments)),
