@@ -1567,14 +1567,6 @@ void WebContentPage::webdriver_bidi_navigation_event(Web::HTML::CrossProcessId n
         webdriver_bidi->did_receive_navigation_event(*this, navigable_id, name, move(navigation_id), move(url));
 }
 
-void WebContentPage::did_update_resource_count(i32 count_waiting)
-{
-    if (displays_tab()) {
-        if (view().on_resource_status_change)
-            view().on_resource_status_change(count_waiting);
-    }
-}
-
 // Only WebDriver's window commands and the internals object of a test ask for a change to the window.
 static bool may_change_window(WebContentPage& page, StringView message)
 {
