@@ -1218,6 +1218,14 @@ static Vector<PlacementWaiter>& placement_waiters()
     return *waiters;
 }
 
+// A close can take effect as soon as a page approves. Reserve its place before
+// asking, so that another call cannot fill the queue after some tabs have closed.
+static Vector<WebContentPage const*>& pending_removals()
+{
+    static NeverDestroyed<Vector<WebContentPage const*>> removals;
+    return *removals;
+}
+
 static void settle_awaited_tabs(Optional<u64> closing_view_id)
 {
     auto& tabs = awaited_tabs();
@@ -1259,11 +1267,15 @@ static void settle_awaited_tabs(Optional<u64> closing_view_id)
 static bool can_wait_for_placement(WebContentPage const& page)
 {
     auto& waiters = placement_waiters();
-    if (waiters.size() >= max_placement_waiters)
+    if (waiters.size() + pending_removals().size() >= max_placement_waiters)
         return false;
     size_t waiters_of_page = 0;
     for (auto const& waiter : waiters) {
         if (waiter.page == &page)
+            ++waiters_of_page;
+    }
+    for (auto* pending : pending_removals()) {
+        if (pending == &page)
             ++waiters_of_page;
     }
     return waiters_of_page < max_placement_waiters_per_page;
@@ -1669,18 +1681,31 @@ struct PendingCall : public RefCounted<PendingCall> {
     Web::HTML::CrossProcessId document_id;
     ExtensionAPIReply reply;
 
+    ~PendingCall()
+    {
+        release_removal_slot();
+    }
+
     void respond(Optional<String> error, Optional<String> json = {}) const
     {
         reply(error, json);
     }
 
-    // Check before starting a close, and again if other calls filled the queue during approval.
-    bool check_removal_limit() const
+    bool reserve_removal_slot()
     {
-        if (can_wait_for_placement(page))
-            return true;
-        respond("Too many calls waiting for tabs to close"_string);
-        return false;
+        if (!can_wait_for_placement(page)) {
+            respond("Too many calls waiting for tabs to close"_string);
+            return false;
+        }
+        pending_removals().append(page.ptr());
+        m_reserved_removal_slot = true;
+        return true;
+    }
+
+    void release_removal_slot()
+    {
+        if (exchange(m_reserved_removal_slot, false))
+            VERIFY(pending_removals().remove_first_matching([&](auto* pending) { return pending == page.ptr(); }));
     }
 
     // Answers with the tab, or, if it closed before extensions heard of it, with that.
@@ -1702,6 +1727,9 @@ struct PendingCall : public RefCounted<PendingCall> {
         else
             respond(move(action.string));
     }
+
+private:
+    bool m_reserved_removal_slot { false };
 };
 
 static ErrorOr<String> encode_tab_image(Gfx::Bitmap const& bitmap, Gfx::IntRect clip, Optional<u8> jpeg_quality, double scale)
@@ -1924,11 +1952,10 @@ public:
     {
         if (--m_unanswered != 0)
             return;
+        m_call->release_removal_slot();
         // A close check reports approval before closing the tab. Wait for the approved
         // tabs to leave the model and for their onRemoved events before replying.
         if (!m_closing_tabs.is_empty()) {
-            if (!m_call->check_removal_limit())
-                return;
             placement_waiters().append({
                 .views = move(m_closing_tabs),
                 .page = m_call->page,
@@ -2262,7 +2289,7 @@ static void handle_request(WebContentPage& page, Extension const& extension, Can
             else
                 tabs.append(view);
         }
-        if (!tabs.is_empty() && !call->check_removal_limit())
+        if (!tabs.is_empty() && !call->reserve_removal_slot())
             return;
         auto removal = adopt_ref(*new TabRemoval(call, move(sender_tab)));
         for (auto* view : tabs)
@@ -2323,7 +2350,7 @@ static void handle_request(WebContentPage& page, Extension const& extension, Can
             request.window_key = window_key;
             break;
         default:
-            if (!call->check_removal_limit())
+            if (!call->reserve_removal_slot())
                 return;
             request.kind = WindowRequest::Kind::RemoveWindow;
             request.window_key = window_key;
@@ -2352,11 +2379,10 @@ static void handle_request(WebContentPage& page, Extension const& extension, Can
                 call->answer_with_window(action.window_id, action.populate);
                 return;
             case ExtensionTabsAction::Kind::RemoveWindow:
+                call->release_removal_slot();
                 // The UI can have approved the close while the Hub still has tabs in this window.
                 // The model stops taking reports of a closing window until it drops the window.
                 if (!FFI::web_extensions_window_model_takes_reports_of(&window_model(), action.window_key)) {
-                    if (!call->check_removal_limit())
-                        return;
                     placement_waiters().append({ {}, call->page, [call] { call->respond({}); }, {}, action.window_key });
                     return;
                 }
