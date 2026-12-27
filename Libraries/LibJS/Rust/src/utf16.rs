@@ -545,12 +545,35 @@ macro_rules! json_special_bytes {
     }};
 }
 
+#[cfg(all(target_arch = "aarch64", target_feature = "neon", target_endian = "little"))]
+#[inline(always)]
+fn first_json_byte_lane(matches: wide::u8x16) -> Option<usize> {
+    // OPTIMIZATION: On NEON a single narrowing shift (SHRN) retains four bits
+    //               from each byte of the comparison. Keep the low byte of
+    //               each shifted pair, then look for the first nonzero nibble.
+    let pairs: wide::u16x8 = bytemuck::cast(matches);
+    let shifted: wide::u8x16 = bytemuck::cast(pairs >> 4u32);
+    let packed = shifted.shuffle(wide::u8x16::from_array([
+        0, 2, 4, 6, 8, 10, 12, 14, 0, 2, 4, 6, 8, 10, 12, 14,
+    ]));
+    let mask = bytemuck::cast::<_, [u64; 2]>(packed)[0];
+    (mask != 0).then(|| (mask.trailing_zeros() / 4) as usize)
+}
+
 /// OPTIMIZATION: The same comparisons find the end of a string in the parser and the next character
-///               to escape in the serializer. The lowest set bit is the first special byte.
+///               to escape in the serializer.
 #[inline(always)]
 fn first_json_special_byte(bytes: &[u8; JSON_BLOCK_SIZE]) -> Option<usize> {
-    let mask = json_special_bytes!(JsonBytes, *bytes).to_bitmask();
-    (mask != 0).then(|| mask.trailing_zeros() as usize)
+    let matches = json_special_bytes!(JsonBytes, *bytes);
+    #[cfg(all(target_arch = "aarch64", target_feature = "neon", target_endian = "little"))]
+    {
+        first_json_byte_lane(matches)
+    }
+    #[cfg(not(all(target_arch = "aarch64", target_feature = "neon", target_endian = "little")))]
+    {
+        let mask = matches.to_bitmask();
+        (mask != 0).then(|| mask.trailing_zeros() as usize)
+    }
 }
 
 /// The position of the first quote, backslash or control character, or the end of the text.
@@ -715,6 +738,18 @@ pub(crate) fn utf16_json_special_code_unit_position<const CHECK_SURROGATES: bool
         let words = Block::from_array(*chunk);
         let special =
             words.simd_lt(Block::splat(0x20)) | words.simd_eq(Block::splat(0x22)) | words.simd_eq(Block::splat(0x5c));
+        #[cfg(all(target_arch = "aarch64", target_feature = "neon", target_endian = "little"))]
+        if !CHECK_SURROGATES {
+            // OPTIMIZATION: Each comparison sets both bytes of its lane alike.
+            //               Take every other byte (UZP1) and use the same test as for Latin-1.
+            let bytes: [u8; 32] = bytemuck::cast(special);
+            let lanes = wide::u8x16::from_array(core::array::from_fn(|i| bytes[i * 2]));
+            if let Some(position) = first_json_byte_lane(lanes) {
+                return Some(units.len() - remaining.len() + position);
+            }
+            remaining = tail;
+            continue;
+        }
         let matches = if CHECK_SURROGATES {
             special | (words & Block::splat(0xf800)).simd_eq(Block::splat(0xd800))
         } else {
