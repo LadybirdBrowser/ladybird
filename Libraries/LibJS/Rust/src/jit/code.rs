@@ -11,9 +11,9 @@ use core::ops::ControlFlow;
 
 use ak::Zone;
 use libgc_api::Trace;
+pub use libjs_abi::INLINED_CALL_SITE_BIT;
 use libjs_jit::artifact::{Artifact, FrameView, Layout, Patch, SiteView};
 use libjs_jit::bytecode::{EnvironmentCoordinate, decode_instruction};
-pub use libjs_jit::code::INLINED_CALL_SITE_BIT;
 use libjs_jit::code::{EmbeddedCell, ExitKind};
 use libjs_jit::relocation::{self, CellEncoding};
 

@@ -11,6 +11,7 @@ use std::alloc::{Layout, alloc, dealloc, handle_alloc_error};
 use crate::bytecode::executable::Executable;
 use crate::gc::visitor::{Trace, Visitor};
 use crate::interpreter::vm::Vm;
+use crate::jit::code::INLINED_CALL_SITE_BIT;
 use crate::layout::cell::Gc;
 use crate::layout::environment::{Environment, PrivateEnvironment};
 use crate::layout::execution_context::{ExecutionContext, ScriptOrModule, ScriptOrModuleSlot};
@@ -24,6 +25,14 @@ use libjs_abi::SuspendKind;
 use libjs_abi::register::RESERVED_REGISTER_COUNT;
 
 impl ExecutionContext {
+    /// Whether the frame stays the running one when its code returns, with its value in its return value register: JIT
+    /// code waits for it in a call that runs without the frames of the inlined calls it is in, so there is no slot of a
+    /// caller to return the value to (see INLINED_CALL_SITE_BIT).
+    #[inline]
+    pub fn returns_in_place(&self) -> bool {
+        self.returns_to_native_caller.get() && self.caller_return_pc.get() & INLINED_CALL_SITE_BIT != 0
+    }
+
     /// The [[ScriptOrModule]] of the context. That of a frame with a function is the function's, which is null for a
     /// native function.
     #[inline]

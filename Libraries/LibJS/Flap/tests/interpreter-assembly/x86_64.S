@@ -2963,10 +2963,10 @@ asm_handler_Return:
     mov rax, QWORD PTR [rbp - 48]
     mov rbx, QWORD PTR [rax]
     add rbx, 136
-    jz .Lasm_Return.assert_predicate_failure_50
+    jz .Lasm_Return.assert_predicate_failure_39
     mov rax, QWORD PTR [rbx - 48]
     test rax, rax
-    jz .Lasm_Return.assert_predicate_failure_56
+    jz .Lasm_Return.assert_predicate_failure_45
     mov r14, QWORD PTR [rax + 40]
     test r14, r14
     jz .Lasm_Return.assert_failure_0
@@ -2989,22 +2989,35 @@ asm_handler_Return:
     mov rdx, QWORD PTR [rbx - 56]
 .Lasm_Return.ssa_block_7:
     mov ecx, DWORD PTR [rbx - 28]
-    mov edi, DWORD PTR [rbx - 24]
-    movzx esi, BYTE PTR [rbx - 12]
+    mov esi, DWORD PTR [rbx - 24]
+    cmp BYTE PTR [rbx - 12], 0
+    jz .Lasm_Return.ssa_block_18
+    mov edi, ecx
+    and edi, 2147483648
+    jz .Lasm_Return.ssa_block_20
+    mov QWORD PTR [rbx + 24], rdx
+    movabs r11, 9221964661971222528
+    mov QWORD PTR [rbx + 8], r11
+    jmp .Lexit
+.Lasm_Return.ssa_block_20:
     mov DWORD PTR [rax + 64], ecx
-    mov QWORD PTR [rax + rdi * 8 + 136], rdx
+    mov QWORD PTR [rax + rsi * 8 + 136], rdx
+    mov rcx, QWORD PTR [rbp - 48]
+    mov QWORD PTR [rcx], rax
+    lea r11, [rbx - 136]
+    mov QWORD PTR [rcx + 16], r11
+    jmp .Lexit
+.Lasm_Return.ssa_block_18:
+    mov DWORD PTR [rax + 64], ecx
+    mov QWORD PTR [rax + rsi * 8 + 136], rdx
     mov rdx, QWORD PTR [rbp - 48]
     mov QWORD PTR [rdx], rax
     lea r11, [rbx - 136]
     mov QWORD PTR [rdx + 16], r11
-    test rsi, rsi
-    jz .Lasm_Return.ssa_block_18
-    jmp .Lexit
-.Lasm_Return.ssa_block_18:
     lea rbx, [rax + 136]
     mov rax, QWORD PTR [rbx - 48]
     test rax, rax
-    jz .Lasm_Return.assert_predicate_failure_77
+    jz .Lasm_Return.assert_predicate_failure_78
     mov r14, QWORD PTR [rax + 40]
     test r14, r14
     jz .Lasm_Return.assert_failure_1
@@ -3041,10 +3054,10 @@ asm_handler_End:
     mov rax, QWORD PTR [rbp - 48]
     mov rbx, QWORD PTR [rax]
     add rbx, 136
-    jz .Lasm_End.assert_predicate_failure_45
+    jz .Lasm_End.assert_predicate_failure_34
     mov rax, QWORD PTR [rbx - 48]
     test rax, rax
-    jz .Lasm_End.assert_predicate_failure_51
+    jz .Lasm_End.assert_predicate_failure_40
     mov r14, QWORD PTR [rax + 40]
     test r14, r14
     jz .Lasm_End.assert_failure_0
@@ -3067,22 +3080,35 @@ asm_handler_End:
     mov rdx, QWORD PTR [rbx - 56]
 .Lasm_End.ssa_block_5:
     mov ecx, DWORD PTR [rbx - 28]
-    mov edi, DWORD PTR [rbx - 24]
-    movzx esi, BYTE PTR [rbx - 12]
+    mov esi, DWORD PTR [rbx - 24]
+    cmp BYTE PTR [rbx - 12], 0
+    jz .Lasm_End.ssa_block_16
+    mov edi, ecx
+    and edi, 2147483648
+    jz .Lasm_End.ssa_block_18
+    mov QWORD PTR [rbx + 24], rdx
+    movabs r11, 9221964661971222528
+    mov QWORD PTR [rbx + 8], r11
+    jmp .Lexit
+.Lasm_End.ssa_block_18:
     mov DWORD PTR [rax + 64], ecx
-    mov QWORD PTR [rax + rdi * 8 + 136], rdx
+    mov QWORD PTR [rax + rsi * 8 + 136], rdx
+    mov rcx, QWORD PTR [rbp - 48]
+    mov QWORD PTR [rcx], rax
+    lea r11, [rbx - 136]
+    mov QWORD PTR [rcx + 16], r11
+    jmp .Lexit
+.Lasm_End.ssa_block_16:
+    mov DWORD PTR [rax + 64], ecx
+    mov QWORD PTR [rax + rsi * 8 + 136], rdx
     mov rdx, QWORD PTR [rbp - 48]
     mov QWORD PTR [rdx], rax
     lea r11, [rbx - 136]
     mov QWORD PTR [rdx + 16], r11
-    test rsi, rsi
-    jz .Lasm_End.ssa_block_16
-    jmp .Lexit
-.Lasm_End.ssa_block_16:
     lea rbx, [rax + 136]
     mov rax, QWORD PTR [rbx - 48]
     test rax, rax
-    jz .Lasm_End.assert_predicate_failure_72
+    jz .Lasm_End.assert_predicate_failure_73
     mov r14, QWORD PTR [rax + 40]
     test r14, r14
     jz .Lasm_End.assert_failure_1
@@ -16971,25 +16997,25 @@ asm_assertion_failure_traps:
     ud2
 .Lasm_ToBoolean.assert_predicate_failure_3:
     ud2
-.Lasm_Return.assert_predicate_failure_50:
+.Lasm_Return.assert_predicate_failure_39:
     ud2
-.Lasm_Return.assert_predicate_failure_56:
+.Lasm_Return.assert_predicate_failure_45:
     ud2
 .Lasm_Return.assert_failure_0:
     ud2
-.Lasm_Return.assert_predicate_failure_77:
+.Lasm_Return.assert_predicate_failure_78:
     ud2
 .Lasm_Return.assert_failure_1:
     ud2
 .Lasm_End.assert_predicate_failure_3:
     ud2
-.Lasm_End.assert_predicate_failure_45:
+.Lasm_End.assert_predicate_failure_34:
     ud2
-.Lasm_End.assert_predicate_failure_51:
+.Lasm_End.assert_predicate_failure_40:
     ud2
 .Lasm_End.assert_failure_0:
     ud2
-.Lasm_End.assert_predicate_failure_72:
+.Lasm_End.assert_predicate_failure_73:
     ud2
 .Lasm_End.assert_failure_1:
     ud2

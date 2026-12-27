@@ -356,7 +356,7 @@ object or a virtual object to create), and the virtual objects.
 | `Exit(reason)` | exits | Writes the frames (Full mode), records the reason so recompiles do not repeat the speculation, and resumes in the interpreter. |
 | `Leave` | a slow path or call that did not continue in compiled code (a throw, a return through the interpreter) | Writes the frames that are still on the stack; nothing is counted. |
 | `Publish` | a slow path or call in an inlined callee that runs in the inlined frames, where compiled code cannot write a header value itself | Pushes the inlined frames with their headers only (Header mode: function, `this`, arguments, pc), uninitialized; the slow path runs in the innermost one, and compiled code pops them if it continues. Compiled code publishes the same headers inline everywhere else. |
-| `Call` | a call in an inlined callee, which runs without the inlined frames | Describes the inlined frames for stack walks (View mode); materializes them for the call's slow paths (Full mode). |
+| `Call` | a call in an inlined callee, which runs without the inlined frames | Describes the inlined frames for stack walks (View mode), also while the interpreter runs the callee; materializes them for the call's slow paths, and once the callee threw (Full mode). |
 
 The **translator** (`jit/translate.rs`) is the only code that turns compiled state into
 interpreter state. Full mode writes interpreter frames; Header mode pushes the frames of inlined

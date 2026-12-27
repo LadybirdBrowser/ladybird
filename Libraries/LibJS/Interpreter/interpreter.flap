@@ -483,16 +483,26 @@ inline fn return_to_caller(
     }
     let return_pc = exec_ctx.caller_return_pc;
     let destination_index = exec_ctx.caller_dst_raw;
-    let returns_to_native_caller = exec_ctx.returns_to_native_caller;
+    # A caller waiting in native code (JIT code) continues there.
+    if exec_ctx.returns_to_native_caller {
+        # NB: A frame that returns in place keeps its value, see ExecutionContext::returns_in_place().
+        if (return_pc & INLINED_CALL_SITE_BIT) != 0 {
+            values[3] = result;
+            values[1] = Value<Empty>;
+            exit;
+        }
+        caller_frame.program_counter = return_pc;
+        caller_frame.slots[destination_index] = result;
+        let vm = current_vm();
+        vm.running_execution_context = caller_frame;
+        vm.interpreter_stack_top = alias(exec_ctx);
+        exit;
+    }
     caller_frame.program_counter = return_pc;
     caller_frame.slots[destination_index] = result;
     let vm = current_vm();
     vm.running_execution_context = caller_frame;
     vm.interpreter_stack_top = alias(exec_ctx);
-    # A caller waiting in native code (JIT code) continues there.
-    if returns_to_native_caller {
-        exit;
-    }
     exec_ctx = caller_frame;
     let executable = exec_ctx.executable;
     assert(executable != 0);

@@ -212,11 +212,17 @@ impl Vm {
     }
 
     /// Leaves the running frame, an inline frame, for its caller, which continues at its return pc with
-    /// `return_value` as the value of the call.
+    /// `return_value` as the value of the call. A frame that returns in place stays the running one, with the value in
+    /// its return value register.
     fn return_to_caller_frame(&self, return_value: Value) {
         let frame_pointer = self.running_execution_context().expect("a frame is running");
         // SAFETY: The running context is live until it is deallocated below.
         let frame = unsafe { frame_pointer.as_ref() };
+        if frame.returns_in_place() {
+            frame.register(register::RETURN_VALUE).set(return_value);
+            frame.register(register::EXCEPTION).set(Value::EMPTY);
+            return;
+        }
         let caller_frame = frame.caller_frame.get();
         // SAFETY: A frame's caller outlives it.
         let caller = unsafe { &*caller_frame };
@@ -234,6 +240,9 @@ impl Vm {
         // SAFETY: The running context is live until return_to_caller_frame() deallocates it.
         let frame = unsafe { frame_pointer.as_ref() };
         debug_assert!(frame.returns_promise_to_caller.get());
+        // NB: JIT code calls async functions only with the frames of all inlined calls written. Returning in place would
+        //     leave the memory of frames that an exception unwound allocated.
+        assert!(!frame.returns_in_place());
         let realm = self.current_realm().expect("a function runs in a realm");
         if !frame.is_suspended() {
             let promise = AsyncFunctionDriverWrapper::start(self, realm, result);

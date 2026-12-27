@@ -2111,11 +2111,13 @@ pub struct RuntimeInfo {
     /// the code running `frame`, from the JIT frame at `frame_pointer`, and
     /// returns the innermost one, which runs.
     pub push_inlined_call_frames: u64,
-    /// `i64 libjs_jit_finish_inlined_direct_call(VM*, ExecutionContext*
-    /// frame, u32 site, u64 frame_pointer, u64 status)`: like
-    /// `finish_direct_call` for a direct call at an inlined call `site`,
-    /// once it materialized the frames of its inlined calls below the
-    /// callee's frame.
+    /// `JitResult libjs_jit_finish_inlined_direct_call(VM*,
+    /// ExecutionContext* frame, u32 site, u64 frame_pointer, u64 status)`:
+    /// runs the callee of a direct call at an inlined call `site` to
+    /// completion. Returns its value like the callee's code would, or with
+    /// another status a slow path control word like `finish_direct_call`,
+    /// once it materialized the frames of the inlined calls of `site` below
+    /// the callee's frame.
     pub finish_inlined_direct_call: u64,
     /// `i64 libjs_jit_inlined_raw_native_exception(VM*, ExecutionContext*
     /// frame, u32 site, u64 frame_pointer, u64 exception)`: like

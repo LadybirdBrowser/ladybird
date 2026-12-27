@@ -27,6 +27,7 @@
 
 use ak::Zone;
 use ak::ZoneVec;
+use libjs_abi::INLINED_CALL_SITE_BIT;
 
 use super::Codegen;
 use super::InputValue;
@@ -47,7 +48,6 @@ use crate::bytecode::Instruction;
 use crate::bytecode::Operand;
 use crate::bytecode::RESERVED_REGISTER_COUNT;
 use crate::bytecode::THIS_VALUE_REGISTER;
-use crate::code::INLINED_CALL_SITE_BIT;
 use crate::code::JitStatus;
 use crate::code::SiteKind;
 use crate::ir::AccessorPart;
@@ -148,6 +148,9 @@ struct JsCall<'a> {
 pub(super) struct DeferredDirectCall<'a> {
     node: NodeId,
     call: JsCall<'a>,
+    /// Where the code goes on with the value the callee returned, whose frame
+    /// is still there.
+    callee_returned: Label,
     not_returned: Label,
     returned: Label,
     /// For the `get` trap of a proxy: where its result needs the full check
@@ -893,7 +896,7 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         if is_accessor_call && (call.input_registers.is_none() || call.dynamic_call.is_some() || call.slow.is_some()) {
             return Err(invalid("accessor call with a slow path"));
         }
-        let not_returned = self.emit_direct_call_entry(&call, target, target_node)?;
+        let [callee_returned, not_returned] = self.emit_direct_call_entry(&call, target, target_node)?;
         let returned = self.masm.new_label();
         self.masm.bind(returned);
         let proxy_get = if is_proxy_get {
@@ -904,6 +907,7 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         self.deferred_direct_calls.push(DeferredDirectCall {
             node: target_node,
             call,
+            callee_returned,
             not_returned,
             returned,
             proxy_get,
@@ -982,7 +986,10 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
     pub(super) fn emit_deferred_direct_calls(&mut self) -> Result<(), CompileFailure> {
         for deferred in self.deferred_direct_calls.take() {
             self.annotate(super::CodeAnnotation::Deferred(deferred.node));
-            self.emit_js_call_fallbacks(&deferred.call, Some((deferred.node, deferred.not_returned)))?;
+            self.emit_js_call_fallbacks(
+                &deferred.call,
+                Some((deferred.node, [deferred.callee_returned, deferred.not_returned])),
+            )?;
             self.masm.jump(deferred.returned);
             if let Some(labels) = deferred.proxy_get {
                 self.emit_full_proxy_get_result_check(deferred.node, &deferred.call, labels)?;
@@ -1262,14 +1269,15 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
     }
 
     /// Enters the callee of a direct call through its executable's call
-    /// entry, and pops its frame where it returned. Returns the label for
-    /// the runtime to finish a call whose frame still runs.
+    /// entry, and pops its frame where it returned. Returns the label where
+    /// it returned, before its frame is popped, and the one for the runtime
+    /// to finish a call whose frame still runs.
     fn emit_direct_call_entry(
         &mut self,
         call: &JsCall,
         target: DirectCallTarget,
         target_node: NodeId,
-    ) -> Result<Label, CompileFailure> {
+    ) -> Result<[Label; 2], CompileFailure> {
         let invalid = |reason| CompileFailure::InvalidBytecode { pc: call.pc, reason };
         let runtime = self.runtime;
         let offsets = runtime.offsets;
@@ -1296,9 +1304,10 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
 
         // The callee returned: pop its frame like the interpreter's Return.
         let [value_register, status] = [M::RETURN_GPRS[0], M::RETURN_GPRS[1]];
-        let not_returned = self.masm.new_label();
+        let [callee_returned, not_returned] = [self.masm.new_label(), self.masm.new_label()];
         self.masm
             .branch64_imm(Condition::NotEqual, status, JitStatus::Returned as i64, not_returned);
+        self.masm.bind(callee_returned);
         // NB: JIT code never returns the empty value. Calls with an output
         //     have it there, in the return register, and calls without one
         //     leave it in their destination slot like the interpreter.
@@ -1317,12 +1326,16 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
             .add64_to_memory_imm(&vm_field(offsets.vm_interpreter_stack_top), -pushed_bytes);
         self.masm
             .store64(&vm_field(offsets.vm_running_execution_context), frame);
-        Ok(not_returned)
+        Ok([callee_returned, not_returned])
     }
 
     /// Emit only the generic paths the call can take. Direct calls also
     /// come here to finish a callee that left compiled code.
-    fn emit_js_call_fallbacks(&mut self, call: &JsCall, direct: Option<(NodeId, Label)>) -> Result<(), CompileFailure> {
+    fn emit_js_call_fallbacks(
+        &mut self,
+        call: &JsCall,
+        direct: Option<(NodeId, [Label; 2])>,
+    ) -> Result<(), CompileFailure> {
         let runtime = self.runtime;
         let call_stub = runtime.dynamic_calls.call_stub;
         let (site, pc, next_pc, dst) = (&call.site, call.pc, call.next_pc, call.dst);
@@ -1331,14 +1344,22 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         let argument_operands = &call.argument_operands;
         let input_registers = &call.input_registers;
         let check = self.masm.new_label();
-        if let Some((_, not_returned)) = direct {
+        if let Some((_, [callee_returned, not_returned])) = direct {
             self.masm.bind(not_returned);
             let registers = M::ARGUMENT_GPRS;
             self.masm.move64(registers[3], M::RETURN_GPRS[1]);
             if let Some(site) = site {
-                // The runtime materializes the inlined frames below the callee first.
+                // The runtime materializes the inlined frames below the callee
+                // only if it throws. Otherwise the code goes on as if the
+                // callee's code had returned.
                 self.masm.move64(registers[4], registers[3]);
                 self.emit_inlined_site_runtime_call(runtime.finish_inlined_direct_call, site.index);
+                self.masm.branch64_imm(
+                    Condition::Equal,
+                    M::RETURN_GPRS[1],
+                    JitStatus::Returned as i64,
+                    callee_returned,
+                );
             } else {
                 self.emit_frame_runtime_call(runtime.finish_direct_call, pc);
             }
