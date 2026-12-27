@@ -79,6 +79,12 @@ pub trait DemuxerTrackControl: Send + Sync {
 
     // Does nothing if the source can't send a keyframe on request.
     fn request_keyframe_for_track(&self) {}
+
+    // Whether the source is live and its reader has been given all that it has so far, so that nothing says when more
+    // follows.
+    fn reader_is_caught_up_with_live_source(&self) -> bool {
+        false
+    }
 }
 
 // The control of a track whose reader reads the stream through a separate cursor.

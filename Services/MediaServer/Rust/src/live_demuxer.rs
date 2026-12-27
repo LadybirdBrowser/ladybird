@@ -1117,6 +1117,11 @@ impl DemuxerTrackControl for LiveDemuxer {
         self.request_keyframe_while_locked(&mut state);
     }
 
+    fn reader_is_caught_up_with_live_source(&self) -> bool {
+        let state = self.lock();
+        self.track_type == TrackType::Video && !state.ended && state.video_frames.unread_count() == 0
+    }
+
     fn set_blocking_reads_aborted_for_track(&self) {
         let _state = self.lock();
         self.aborted.store(true, Ordering::SeqCst);
