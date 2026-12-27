@@ -1,0 +1,15 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script>
+    asyncTest(done => {
+        const size = 64 * 1024 * 1024;
+        const ws = new WebSocket(`ws://localhost:${internals.getEchoServerPort()}/?send-binary=${size}`);
+        ws.onopen = () => ws.close(1000);
+        ws.onmessage = event => println(event.type);
+        ws.onerror = event => println(event.type);
+        ws.onclose = event => {
+            println(`${event.type}, clean: ${event.wasClean}, code: ${event.code}`);
+            done();
+        };
+    });
+</script>

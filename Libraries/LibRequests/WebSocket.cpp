@@ -30,8 +30,10 @@ void WebSocket::set_ready_state(ReadyState ready_state)
     if (m_ready_state == ready_state)
         return;
     m_ready_state = ready_state;
-    if (ready_state == ReadyState::Closing || ready_state == ReadyState::Closed)
+    if (ready_state == ReadyState::Closing || ready_state == ReadyState::Closed) {
         discard_queue();
+        m_unfinished_message.clear();
+    }
     if (on_ready_state_change)
         on_ready_state_change();
 }
@@ -179,10 +181,33 @@ void WebSocket::did_open(Badge<RequestClient>)
         on_open();
 }
 
-void WebSocket::did_receive(Badge<RequestClient>, ByteBuffer data, bool is_text)
+void WebSocket::did_receive(Badge<RequestClient>, ByteBuffer part, bool is_text, bool is_final_part)
 {
+    if (!m_client || m_ready_state != ReadyState::Open)
+        return;
+
+    m_unreported_byte_count += part.size();
+    ++m_unreported_part_count;
+    if (m_unreported_byte_count >= REPORTED_SIZE || m_unreported_part_count >= REPORTED_PART_COUNT)
+        m_client->async_websocket_took_message_data(m_websocket_id, exchange(m_unreported_byte_count, 0), exchange(m_unreported_part_count, 0));
+
+    if (m_unfinished_message.is_empty()) {
+        m_unfinished_message = move(part);
+    } else if (auto result = m_unfinished_message.try_append(part); result.is_error()) {
+        // NB: A WebSocket can't skip a message — so, the connection closes with 1009 (message too big) instead. And the
+        // Closing state keeps the messages that are already on their way here from reaching the page.
+        dbgln("WebSocket: Failed to add {} bytes to a message of {} bytes: {}", part.size(), m_unfinished_message.size(), result.error());
+        set_ready_state(ReadyState::Closing);
+        if (on_error)
+            on_error(Error::ServerClosedSocket);
+        close(1009, "Message too big");
+        return;
+    }
+    if (!is_final_part)
+        return;
+    auto message = exchange(m_unfinished_message, {});
     if (on_message)
-        on_message(WebSocket::Message { move(data), is_text });
+        on_message(WebSocket::Message { move(message), is_text });
 }
 
 void WebSocket::did_transmit(Badge<RequestClient>, u64 message_byte_count, u64 fragment_count)
