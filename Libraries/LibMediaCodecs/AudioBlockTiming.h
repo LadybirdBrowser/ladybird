@@ -6,8 +6,6 @@
 
 #pragma once
 
-#include <AK/Math.h>
-#include <AK/SaturatingMath.h>
 #include <AK/SharedMemoryValue.h>
 #include <AK/Time.h>
 
@@ -19,32 +17,7 @@ public:
     AK::Duration media_time_duration() const { return m_media_time_duration; }
     AK::Duration media_time_end() const { return media_time_start() + media_time_duration(); }
 
-    i64 first_frame_index() const { return m_first_frame_index; }
     i64 frame_count() const { return m_frame_count; }
-    i64 end_frame_index() const { return saturating_add(m_first_frame_index, m_frame_count); }
-
-    bool contains_frame_index(i64 frame_index) const
-    {
-        return frame_index >= first_frame_index() && frame_index < end_frame_index();
-    }
-
-    AK::Duration media_time_at_frame_index(i64 frame_index) const
-    {
-        VERIFY(frame_count() > 0);
-        if (frame_index < first_frame_index()) {
-            auto frame_offset = AK::clamp_to<u32>(first_frame_index() - frame_index);
-            auto block_frame_count = AK::clamp_to<u32>(frame_count());
-            return media_time_start() - media_time_duration().scaled_by(frame_offset, block_frame_count);
-        }
-        if (frame_index == first_frame_index())
-            return media_time_start();
-        if (frame_index >= end_frame_index())
-            return media_time_end();
-
-        auto frame_offset = AK::clamp_to<u32>(frame_index - first_frame_index());
-        auto block_frame_count = AK::clamp_to<u32>(frame_count());
-        return media_time_start() + media_time_duration().scaled_by(frame_offset, block_frame_count);
-    }
 
     void clear()
     {
