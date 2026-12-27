@@ -78,6 +78,7 @@ pub enum Curve {
 }
 
 impl Curve {
+    #[inline(always)]
     pub fn from_segment(segment: &Segment) -> Self {
         let convert = Point::from_float;
         match segment {
@@ -104,6 +105,7 @@ impl Curve {
         *self.control_points().last().expect("a curve has points")
     }
 
+    #[inline(always)]
     pub fn point_at(&self, t: f64) -> Point {
         let u = 1.0 - t;
         match *self {
@@ -183,11 +185,12 @@ impl Curve {
         }
     }
 
-    /// The parameters strictly between 0 and 1 where the curve turns in the given coordinate, in increasing
-    /// order.
-    pub fn turning_parameters(&self, coordinate: impl Fn(Point) -> f64) -> Vec<f64> {
-        let mut roots = match *self {
-            Self::Line(_) => Vec::new(),
+    /// The two roots of the derivative in the given coordinate, in increasing order.
+    /// Missing roots are represented by zero, outside every open subinterval of (0, 1).
+    #[inline]
+    pub fn turning_parameters(&self, coordinate: impl Fn(Point) -> f64) -> [f64; 2] {
+        let [first, second] = match *self {
+            Self::Line(_) => [0.0; 2],
             Self::Quad([p0, p1, p2]) => {
                 let (v0, v1, v2) = (coordinate(p0), coordinate(p1), coordinate(p2));
                 // The derivative is linear: (v1 - v0) + t (v0 - 2 v1 + v2), up to a factor of 2.
@@ -209,32 +212,31 @@ impl Curve {
                 solve_quadratic(a, b, c)
             }
         };
-        roots.retain(|t| *t > 0.0 && *t < 1.0);
-        roots.sort_by(f64::total_cmp);
-        roots.dedup();
-        roots
+        if first > second {
+            [second, first]
+        } else {
+            [first, second]
+        }
     }
 }
 
-/// The real roots of a t^2 + b t + c.
-fn solve_quadratic(a: f64, b: f64, c: f64) -> Vec<f64> {
+/// The real roots of a t^2 + b t + c. Only roots in (0, 1) will be used.
+#[inline]
+fn solve_quadratic(a: f64, b: f64, c: f64) -> [f64; 2] {
     if a == 0.0 {
-        if b == 0.0 {
-            return Vec::new();
-        }
-        return vec![-c / b];
+        return if b == 0.0 { [0.0; 2] } else { [-c / b, 0.0] };
     }
     let discriminant = b * b - 4.0 * a * c;
     if discriminant < 0.0 {
-        return Vec::new();
+        return [0.0; 2];
     }
     // The form that avoids subtracting nearly equal values.
     let root = discriminant.sqrt();
     let q = -0.5 * (b + if b < 0.0 { -root } else { root });
     if q == 0.0 {
-        return vec![0.0];
+        return [0.0; 2];
     }
-    vec![q / a, c / q]
+    [q / a, c / q]
 }
 
 #[cfg(test)]
