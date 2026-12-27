@@ -1,0 +1,9 @@
+Ladybird converts the source pixels directly for WebGL uploads.
+Blink passes the ImageData pixmap on to TexImageSkImage() in its
+TexImageHelperImageData(). WebKit uses the bytes directly or calls
+extractPixelBuffer() in WebGLRenderingContextBase::texImageSource().
+Gecko checks the alpha formats in TexUnpackBlob::ConvertIfNeeded().
+
+Chrome 159, WebKit 26.5 and Firefox 162 keep the transparent colors
+and discard alpha without darkening RGB565. Ladybird does the same,
+with a rounding difference in the red channel of the RGB565 pixel.
