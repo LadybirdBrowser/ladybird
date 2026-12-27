@@ -267,16 +267,6 @@ impl MachPort {
         Ok(())
     }
 
-    pub fn extract_member(&self, member: &MachPort) -> Result<(), KernReturn> {
-        assert_eq!(self.right, PortRight::PortSet);
-        // NB: Both names are rights this task holds.
-        let result = unsafe { mach_port_extract_member(task_self(), member.name, self.name) };
-        if result != KERN_SUCCESS {
-            return Err(result);
-        }
-        Ok(())
-    }
-
     /// Takes a member out of this port set by its name, for an owner that no longer holds the member's right here.
     pub fn extract_member_named(&self, member: PortName) -> Result<(), KernReturn> {
         assert_eq!(self.right, PortRight::PortSet);
