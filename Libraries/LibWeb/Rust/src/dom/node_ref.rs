@@ -517,7 +517,7 @@ impl NodeRef {
     }
 
     /// Whether the style engine tracks the node, which it does for every connected node of a document whose tree it
-    /// tracks, as DOM::Node::is_tracked_by_style_engine() says.
+    /// tracks.
     #[inline(always)]
     pub(crate) fn is_tracked_by_style_engine(self) -> bool {
         self.is_connected() && self.document_core().style_engine_host().is_some()
