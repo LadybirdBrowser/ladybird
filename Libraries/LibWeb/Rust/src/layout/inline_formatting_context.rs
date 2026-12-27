@@ -1837,6 +1837,14 @@ impl FragmentainerLineLimit {
     }
 }
 
+enum PreparedLines {
+    KeepAtWidths(std::ops::Range<CssPixels>),
+    Reused(
+        std::sync::Arc<inline_content::InlineContent>,
+        formatting_context::DerivedBaselines,
+    ),
+}
+
 pub(crate) struct InlineFormattingContext<'context> {
     pub(crate) run: &'context FormattingContextRun<'context>,
     pub(crate) containing_block: Node,
@@ -1848,6 +1856,7 @@ pub(crate) struct InlineFormattingContext<'context> {
     pub(crate) parent: &'context block_formatting_context::BlockFormattingContext<'context>,
     /// The lines this context lays out, which it hands back once they are laid out.
     line_data: RefCell<used_values::LineData>,
+    prepared_lines: Option<PreparedLines>,
     pub(crate) fragmented_inlines_in_pre_order: Vec<Node>,
     pub(crate) current_line_start: Cell<fragmentation::LinePosition>,
     pub(crate) atomic_items_are_right_to_left: bool,
@@ -1981,6 +1990,7 @@ impl<'context> InlineFormattingContext<'context> {
             pass,
             parent,
             line_data: RefCell::new(used_values::LineData::default()),
+            prepared_lines: None,
             fragmented_inlines_in_pre_order: Vec::new(),
             current_line_start: Cell::new(fragmentation::LinePosition::default()),
             atomic_items_are_right_to_left: false,
@@ -2850,6 +2860,7 @@ impl<'context> InlineFormattingContext<'context> {
             }
             let fragment_end = fragment_start + retained_line.fragment_count as usize;
             let mut line = line_box::LineBoxData {
+                original_available_inline_size: self.input.available_space.inline_size,
                 start: fragmentation::LinePosition::default(),
                 record: *retained_line,
                 fragments: previous.fragments[fragment_start..fragment_end]
@@ -5498,7 +5509,7 @@ impl<'context> InlineFormattingContext<'context> {
         prepared: &prepared_inline_content::PreparedInlineContent,
         builder: &mut line_builder::LineBuilder<'_, '_>,
         mut available: CssPixels,
-    ) {
+    ) -> std::ops::Range<CssPixels> {
         use prepared_inline_content::PreparedItem;
 
         let mut start = 0;
@@ -5528,12 +5539,16 @@ impl<'context> InlineFormattingContext<'context> {
                 }
             }
         };
+        // At a uniform width a fitting item sets an inclusive lower bound,
+        // a wrap an exclusive upper bound. These bounds aren't used beside floats.
+        let mut widths = CssPixels::default()..CssPixels::from_raw(i32::MAX);
         let mut last_break = None;
         let mut remaining = available;
         let mut word = CssPixels::default();
         for (index, item) in prepared.items.iter().enumerate() {
             let width = CssPixels::nearest_value_for_f32(item.shape().width());
             if item.has(PreparedItem::COLLAPSIBLE_WHITESPACE) {
+                widths.start = widths.start.max(width);
                 last_break = Some(index);
                 word = CssPixels::default();
             } else {
@@ -5546,7 +5561,10 @@ impl<'context> InlineFormattingContext<'context> {
                     word = CssPixels::default();
                 }
                 word += width;
+                let end = available - remaining + width;
                 if width > remaining {
+                    widths.end = widths.end.min(end);
+                    widths.start = widths.start.max(word);
                     append_line(builder, last_break.take().expect("each word fits an empty line"));
                     let next = builder.available_inline_size_for_current_line().to_px_or_zero();
                     debug_assert!(next >= available);
@@ -5554,10 +5572,12 @@ impl<'context> InlineFormattingContext<'context> {
                     remaining = available - word;
                     continue;
                 }
+                widths.start = widths.start.max(end);
             }
             remaining -= width;
         }
         append_line(builder, prepared.items.len());
+        widths
     }
 
     /// Lay out text known to wrap between items, without resolving them individually.
@@ -5609,6 +5629,35 @@ impl<'context> InlineFormattingContext<'context> {
             return false;
         }
 
+        // OPTIMIZATION: The prepared items already exclude inline edges, relative
+        //               positioning and justification. With start alignment and
+        //               no elision the width then only decides where lines break.
+        let can_keep_lines = !beside_floats
+            && self.run.fragments.is_some()
+            && self.run.fragmentainer.is_none()
+            && self.run.box_ != self.containing_block
+            && self.pass.frame.writing_mode() == writing_mode::HORIZONTAL_TB
+            && self.parent.pending_margin_before_inline_content() == CssPixels::default()
+            && !self.text_overflow_applies()
+            && style.direction() == direction::LTR
+            && [false, true].into_iter().all(|last| {
+                matches!(
+                    line_builder::line_text_align(style, last),
+                    text_align::LEFT | text_align::START
+                )
+            });
+        if can_keep_lines
+            && let Some(layout) = &prepared.line_layout
+            && let Some((lines, baselines)) = layout.lines_at(available, self.parent.pending_outside_marker_line())
+        {
+            prepared.enter_plain_inline_boxes(self);
+            // The parent still needs the first float read to decide whether
+            // it can place this paragraph when it was laid out ahead.
+            self.intrusion_by_floats_into_containing_block(CssPixels::default(), CssPixels::default());
+            self.parent_commit_pending_margin_before_inline_content();
+            self.prepared_lines = Some(PreparedLines::Reused(lines, baselines));
+            return true;
+        }
         let boxes = prepared.enter_plain_inline_boxes(self);
         self.fragmented_inlines_in_pre_order = boxes
             .iter()
@@ -5620,7 +5669,7 @@ impl<'context> InlineFormattingContext<'context> {
             builder.available_inline_size_for_current_line(),
             AvailableSize::Definite(available)
         );
-        self.build_prepared_inline_lines(prepared, &mut builder, available);
+        let widths = self.build_prepared_inline_lines(prepared, &mut builder, available);
         self.apply_text_overflow(0);
         builder.update_last_line(false);
         if self.run.fragmentainer.is_some() {
@@ -5641,6 +5690,21 @@ impl<'context> InlineFormattingContext<'context> {
             self.compute_inline_box_pieces();
         }
         builder.remove_last_line_if_empty();
+        if can_keep_lines
+            && prepared
+                .box_events
+                .iter()
+                .filter_map(prepared_inline_content::InlineBoxEvent::entered_box)
+                .all(|node| {
+                    self.pass.node_data(node).kind.get() == NodeKind::InlineNode
+                        && !self.facts(node).is_anchor_candidate()
+                        // The layout of the mask goes with the lines, see finish_inline_boxes().
+                        && !self.has_svg_mask(node)
+                })
+        {
+            debug_assert!(widths.contains(&available));
+            self.prepared_lines = Some(PreparedLines::KeepAtWidths(widths));
+        }
         true
     }
 
@@ -5690,11 +5754,20 @@ impl<'context> InlineFormattingContext<'context> {
         assert!(self.facts(self.containing_block).children_are_inline());
         if self.position_children_on_empty_line() {
             return block_formatting_context::ChildrenSummary {
-                lines: Some(std::mem::take(self.line_data.get_mut())),
+                lines: used_values::LineDataState::Building(Box::new(std::mem::take(self.line_data.get_mut()))),
                 ..Default::default()
             };
         }
         self.lay_out_lines();
+        let prepared_lines = self.prepared_lines.take();
+        if let Some(PreparedLines::Reused(lines, baselines)) = prepared_lines {
+            return block_formatting_context::ChildrenSummary {
+                baselines,
+                lines: used_values::LineDataState::Finished(lines),
+                has_child_whose_margins_do_not_collapse_through: true,
+                ..Default::default()
+            };
+        }
         if self.text_box_trim_sides.end && self.fragmentainer_stop_token.borrow().is_none() {
             self.trim_block_end_of_last_formatted_line();
         }
@@ -5723,9 +5796,38 @@ impl<'context> InlineFormattingContext<'context> {
                     .iter()
                     .any(|fragment| fragment.box_cells.is_none() && fragment.text_length_in_code_units > 0)
         });
+        let lines = std::mem::take(self.line_data.get_mut());
+        let lines = if let Some(PreparedLines::KeepAtWidths(widths)) = prepared_lines
+            && let EnteredInlineBoxes::Plain { prepared, .. } = &self.entered_inline_boxes
+            && let Some(layout) = &prepared.line_layout
+            && has_line_with_text
+            // A line with no non-empty fragment takes its rect from the container width.
+            && lines.line_boxes.iter().all(|line| {
+                line.text_overflow_elision.is_none()
+                    && line.visible_fragments().any(|fragment| {
+                        let (width, height) = fragment.size();
+                        width > CssPixels::default() && height > CssPixels::default()
+                    })
+            }) {
+            let content = std::sync::Arc::new(inline_content::InlineContent::finish(
+                lines,
+                self.pass.arena(),
+                self.block_container.cells.content_inline_size,
+                self.pass.frame.writing_mode(),
+            ));
+            *layout.kept_lines() = Some(prepared_inline_content::KeptLines {
+                widths,
+                marker: self.parent.pending_outside_marker_line(),
+                baselines,
+                content: std::sync::Arc::downgrade(&content),
+            });
+            used_values::LineDataState::Finished(content)
+        } else {
+            used_values::LineDataState::Building(Box::new(lines))
+        };
         block_formatting_context::ChildrenSummary {
             baselines,
-            lines: Some(std::mem::take(self.line_data.get_mut())),
+            lines,
             fragmentainer_stop_token: self.fragmentainer_stop_token.take(),
             lines_are_unbreakable: self.lines_are_unbreakable.get(),
             has_child_whose_margins_do_not_collapse_through: has_line_with_text
@@ -5852,6 +5954,11 @@ impl<'context> InlineFormattingContext<'context> {
         }
     }
 
+    fn has_svg_mask(&self, node: Node) -> bool {
+        let last = self.pass.last_child(node);
+        !last.is_invalid() && self.facts(last).is_svg_mask_box()
+    }
+
     fn finish_inline_boxes(&self) {
         let Some(fragments) = self.run.fragments else {
             return;
@@ -5860,12 +5967,8 @@ impl<'context> InlineFormattingContext<'context> {
         // Keep discovery order so that repeated layout runs produce the same propagated candidates.
         let mut candidates = Vec::<(Node, CssPixelRect)>::new();
         let mut indices = HashMap::<Node, usize>::default();
-        let has_mask = |node| {
-            let last = self.pass.last_child(node);
-            !last.is_invalid() && self.facts(last).is_svg_mask_box()
-        };
         for piece in &self.line_data().inline_box_pieces {
-            if !self.facts(piece.node).is_anchor_candidate() && !has_mask(piece.node) {
+            if !self.facts(piece.node).is_anchor_candidate() && !self.has_svg_mask(piece.node) {
                 continue;
             }
             let rect = CssPixelRect::from(piece.border_box_rect).translated_by(piece.relpos_delta.into());
@@ -5880,7 +5983,7 @@ impl<'context> InlineFormattingContext<'context> {
             if self.facts(node).is_anchor_candidate() {
                 fragments.register_inline_anchor_candidate(node, rect, self.containing_block);
             }
-            if has_mask(node) {
+            if self.has_svg_mask(node) {
                 svg_formatting_context::lay_out_css_box_resources(
                     self.run,
                     node,

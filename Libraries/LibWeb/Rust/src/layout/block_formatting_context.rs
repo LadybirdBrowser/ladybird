@@ -372,7 +372,7 @@ impl<'sized> ChildSizedHere<'sized> {
 pub(crate) struct ChildrenSummary {
     pub(crate) baselines: DerivedBaselines,
     /// The lines laid out in the container, where an inline formatting context laid them out.
-    pub(crate) lines: Option<used_values::LineData>,
+    pub(crate) lines: used_values::LineDataState,
     /// The break token of the container, where the fragmentainer stopped while its children were laid out.
     pub(crate) fragmentainer_stop_token: Option<std::rc::Rc<fragmentation::BlockBreakToken>>,
     /// Whether the lines of the container are kept together in one fragmentainer.
@@ -405,22 +405,17 @@ pub(crate) struct LastInFlowChild {
 }
 
 impl ChildrenSummary {
-    // Sizing reads the last line before placement takes the lines from the summary.
-    fn last_line(&self) -> Option<&line_box::LineBoxData> {
-        self.lines.as_ref()?.line_boxes.last()
-    }
-
     fn has_in_flow_content_edge(&self) -> bool {
-        self.last_line().is_some() || self.last_in_flow_child.is_some()
+        self.lines.last_line().is_some() || self.last_in_flow_child.is_some()
     }
 
     fn has_unbreakable_lines(&self) -> bool {
-        self.lines_are_unbreakable && self.last_line().is_some()
+        self.lines_are_unbreakable && self.lines.last_line().is_some()
     }
 
     /// The block end of the content of the container: of its last line, or of the lowest child placed in it.
     fn block_end_of_content(&self) -> CssPixels {
-        match self.last_line() {
+        match self.lines.last_line() {
             Some(last_line) => last_line.physical_vertical_end(),
             None => self.block_end_of_placed_children.unwrap_or_default(),
         }
@@ -4100,6 +4095,10 @@ impl<'pass> BlockFormattingContext<'pass> {
         adjustment
     }
 
+    pub(super) fn pending_margin_before_inline_content(&self) -> CssPixels {
+        self.margin_state().pending_margin_for_next_box()
+    }
+
     pub(crate) fn commit_pending_margin_before_inline_content(&self) -> CssPixels {
         let mut margin_state = self.margin_state_mut();
         let has_open = margin_state.has_open_top_margin_group();
@@ -6137,7 +6136,8 @@ impl<'pass> BlockFormattingContext<'pass> {
 
         let lines_laid_out_in_this_flow = summary_of_children_laid_out_in_this_flow
             .as_mut()
-            .and_then(|summary| summary.lines.take());
+            .map(|summary| std::mem::take(&mut summary.lines))
+            .unwrap_or_default();
         let child_to_place = child_handed_back_by_its_run
             .unwrap_or_else(|| {
                 formatting_context::PlacedChild::laid_out_here(
@@ -9459,8 +9459,8 @@ impl<'pass> BlockFormattingContext<'pass> {
             )
         };
         self.last_in_flow_child_of_root.set(children_summary.last_in_flow_child);
-        if let Some(lines) = children_summary.lines.take() {
-            *self.root_lines.borrow_mut() = used_values::LineDataState::Building(Box::new(lines));
+        if !matches!(children_summary.lines, used_values::LineDataState::Empty) {
+            *self.root_lines.borrow_mut() = std::mem::take(&mut children_summary.lines);
         }
         if let Some(outside_marker) = &outside_marker_laid_out_before_contents {
             self.finish_contents_of_list_item(self.run.box_, outside_marker, &mut children_summary);
@@ -10286,7 +10286,7 @@ impl<'pass> BlockFormattingContext<'pass> {
         // The element's block size is the distance from its block-start content edge to the first applicable edge below.
         // 1. the bottom edge of the last line box, if the box establishes a inline formatting context with one or more lines
         if facts.children_are_inline()
-            && let Some(last_line) = children.and_then(ChildrenSummary::last_line)
+            && let Some(last_line) = children.and_then(|children| children.lines.last_line())
         {
             let mut block_size = last_line.physical_vertical_end();
             if last_line.has_block_level_box {

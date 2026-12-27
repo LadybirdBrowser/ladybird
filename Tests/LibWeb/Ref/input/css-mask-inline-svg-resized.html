@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<link rel="match" href="../expected/css-mask-inline-svg-resized-ref.html" />
+<style>
+    svg {
+        position: absolute;
+    }
+    span {
+        mask: url(#mask);
+        background-color: green;
+    }
+</style>
+<svg width="0" height="0">
+    <mask id="mask" maskContentUnits="objectBoundingBox">
+        <rect x="-1" y="-1" width="3" height="3" fill="white" />
+    </mask>
+</svg>
+<div id="container" style="width: 300px">
+    <p>aa <span>bb</span> cc</p>
+</div>
+<script>
+    // The words fit on one line at both widths.
+    container.getBoundingClientRect();
+    container.style.width = "310px";
+</script>

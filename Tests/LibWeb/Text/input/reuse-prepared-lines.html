@@ -1,0 +1,44 @@
+<!doctype html>
+<script src="include.js"></script>
+<style>
+    @font-face { font-family: Ahem; src: url(../../Ref/data/fonts/Ahem.ttf); }
+    #container { font: 10px/10px Ahem; }
+    #float { float: left; width: 30px; }
+    #paragraph { margin: 0; }
+</style>
+<div id="container">
+    <div id="float"></div>
+    <p id="paragraph"><span>aa bb c<span id="word">c</span> dd ee</span></p>
+</div>
+<script>
+    promiseTest(async () => {
+        await document.fonts.load("10px Ahem");
+        const container = document.getElementById("container");
+        const paragraph = document.getElementById("paragraph");
+        const word = document.getElementById("word");
+        function measure(width) {
+            container.style.width = width + "px";
+            const origin = paragraph.getBoundingClientRect();
+            const rect = word.getBoundingClientRect();
+            const lines = Array.from(paragraph.firstElementChild.getClientRects(), line => line.width);
+            println(`${width}: ${lines.join(" ")} at (${rect.x - origin.x},${rect.y - origin.y})`);
+        }
+
+        // The third word spans two text nodes and just fits at 80px.
+        for (const width of [70, 79.984375, 80, 85, 79, 50, 49.984375, 50])
+            measure(width);
+
+        word.textContent = "cc";
+        measure(51);
+        word.style.letterSpacing = "1px";
+        measure(52);
+        paragraph.style.textAlign = "right";
+        measure(53);
+        paragraph.style.textAlign = "left";
+        measure(99);
+        document.getElementById("float").style.height = "10px";
+        measure(100);
+        document.getElementById("float").style.height = "0px";
+        measure(98);
+    });
+</script>

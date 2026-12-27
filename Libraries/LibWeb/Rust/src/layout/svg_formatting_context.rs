@@ -3701,7 +3701,7 @@ impl<'pass> SvgFormattingContext<'pass> {
         };
         let geometry = self.geometry_of(node, object_bounding_box, stroke_bounding_box.to_float_rect());
         self.commit_svg_geometry(node, geometry);
-        let placed_child = formatting_context::PlacedChild::laid_out_here(cells.get(), None, &self.run);
+        let placed_child = formatting_context::PlacedChild::laid_out_here(cells.get(), Default::default(), &self.run);
         self.place_laid_out_child(node, placed_child, x, y, None);
         geometry
     }
