@@ -719,19 +719,6 @@ impl Console {
         arguments
     }
 
-    /// Writes what a host's debug output shows of a message to the standard error, as dbgln() does.
-    pub fn output_debug_message(&self, log_level: LogLevel, output: Utf16View<'_>) {
-        let prefix = match log_level {
-            LogLevel::Debug => "\x1b[32;1m(js debug)\x1b[0m",
-            LogLevel::Error => "\x1b[32;1m(js error)\x1b[0m",
-            LogLevel::Info => "\x1b[32;1m(js info)\x1b[0m",
-            LogLevel::Log => "\x1b[32;1m(js log)\x1b[0m",
-            LogLevel::Warn => "\x1b[32;1m(js warn)\x1b[0m",
-            _ => "\x1b[32;1m(js)\x1b[0m",
-        };
-        ak::warnln!("{prefix} {}", crate::terminal::escape_for_terminal(&output.to_utf8()));
-    }
-
     pub fn report_exception(
         &self,
         name: Utf16View<'_>,
