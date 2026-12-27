@@ -1,0 +1,17 @@
+Ladybird keeps Manifest V3 user scripts and their world settings
+until the extension updates. Chrome for Testing 154.0.8037.57 kept
+both across permission changes, and dropped both on update. It also
+rejected a duplicate ID or an unknown ID in unregister(), and left
+unknown IDs out of the result of getScripts().
+
+Persistence for installed extensions is from source inspection.
+In Chromium, UserScriptsRegisterFunction::OnUserScriptFilesValidated
+marks every ID persistent. DynamicScriptsStorageHelper writes the
+registrations, and UserScriptWorldConfigurationManager stores the
+configuration in ExtensionPrefs. In Gecko, UserScriptsManager
+keeps the scripts and their world configurations. WebKit has no
+userScripts entry in WebExtensionPermission.cpp.
+
+When configureWorld() leaves out a setting, Ladybird keeps its last
+value. Chrome for Testing 154.0.8037.57 did the same, also when the
+call passed no settings at all.
