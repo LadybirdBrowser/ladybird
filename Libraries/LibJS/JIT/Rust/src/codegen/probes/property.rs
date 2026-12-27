@@ -9,6 +9,7 @@
 //! the entries of polymorphic and megamorphic caches) inline, the other
 //! entries out of line by the runtime's cache probe.
 
+use super::super::CodeAnnotation;
 use super::super::Codegen;
 use super::super::RegisterList;
 use super::super::slow_path_calls::slow_path_saved_registers;
@@ -828,7 +829,7 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
     /// of line.
     pub(in crate::codegen) fn emit_deferred_vm_cache_probes(&mut self) -> Result<(), CompileFailure> {
         for deferred in self.deferred_vm_cache_probes.take() {
-            self.emitting = Some(deferred.node);
+            self.annotate(CodeAnnotation::Deferred(deferred.node));
             self.masm.bind(deferred.entry);
             let registers = self.cache_registers(deferred.node);
             match deferred.probe {
@@ -921,7 +922,7 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
     /// The runtime probes of the cache probe nodes, out of line.
     pub(in crate::codegen) fn emit_deferred_cache_probes(&mut self) -> Result<(), CompileFailure> {
         for deferred in self.deferred_cache_probes.take() {
-            self.emitting = Some(deferred.node);
+            self.annotate(CodeAnnotation::Deferred(deferred.node));
             self.masm.bind(deferred.entry);
             self.emit_cache_probe(
                 deferred.node,
