@@ -8,6 +8,7 @@
 #include <LibTest/TestCase.h>
 #include <LibURL/Parser.h>
 #include <UI/Qt/LocationEdit.h>
+#include <UI/Qt/StringUtils.h>
 
 #include <QAction>
 #include <QClipboard>
@@ -20,6 +21,7 @@
 #include <QToolButton>
 #include <QVBoxLayout>
 #include <QWidget>
+#include <QtCore/qtestsupport_core.h>
 
 namespace {
 
@@ -430,6 +432,244 @@ TEST_CASE(address_set_during_a_composition_is_highlighted)
     QCoreApplication::sendEvent(&field, &composition);
     field.set_url(url);
     EXPECT(field.grab().toImage() == highlighted_address);
+}
+
+TEST_CASE(typed_text_is_kept_when_the_url_changes_until_the_field_loses_focus)
+{
+    auto settings = WebView::Settings::create_from_json("{}"sv);
+    QWidget window;
+    Ladybird::LocationEdit field(&window, settings, make<TestSuggestionProvider>());
+    window.show();
+    window.activateWindow();
+    auto secure_url = URL::Parser::basic_parse("https://ladybird.org/"sv);
+    auto insecure_url = URL::Parser::basic_parse("http://example.com/"sv);
+    field.set_url(insecure_url);
+    auto displayed_insecure_url = field.text();
+    field.set_url(secure_url);
+    auto displayed_secure_url = field.text();
+    auto shows_not_secure = [&] { return field.site_settings_button().property("notSecure").toBool(); };
+    auto type = [&] {
+        field.setFocus();
+        QCoreApplication::processEvents();
+        field.selectAll();
+        commit_text(field, QStringLiteral("typed"));
+    };
+
+    type();
+    field.set_url(insecure_url);
+    EXPECT(field.text() == QStringLiteral("typed"));
+    EXPECT_EQ(field.cursorPosition(), 5);
+    field.clearFocus();
+    EXPECT(field.text() == displayed_insecure_url);
+    EXPECT(shows_not_secure());
+
+    type();
+    field.set_url(secure_url);
+    QKeyEvent escape(QEvent::KeyPress, Qt::Key_Escape, Qt::NoModifier);
+    QCoreApplication::sendEvent(&field, &escape);
+    EXPECT(!field.hasFocus());
+    EXPECT(field.text() == displayed_secure_url);
+    EXPECT(!shows_not_secure());
+
+    type();
+    field.park_editing_session();
+    field.clearFocus();
+    field.set_url(insecure_url);
+    field.setFocus();
+    QCoreApplication::processEvents();
+    EXPECT(field.text() == QStringLiteral("typed"));
+    field.clearFocus();
+    EXPECT(field.text() == displayed_insecure_url);
+
+    field.set_url(secure_url);
+    EXPECT(field.text() == displayed_secure_url);
+
+    type();
+    field.clearFocus();
+    EXPECT(field.text() == QStringLiteral("typed"));
+    field.setFocus();
+    QCoreApplication::processEvents();
+    field.set_url(insecure_url);
+    EXPECT(field.text() == QStringLiteral("typed"));
+    field.clearFocus();
+    EXPECT(field.text() == displayed_insecure_url);
+
+    type();
+    field.undo();
+    EXPECT(field.text() == QStringLiteral("http://example.com/"));
+    field.set_url(secure_url);
+    EXPECT(field.text() == QStringLiteral("https://ladybird.org/"));
+
+    field.selectAll();
+    commit_text(field, QStringLiteral("http://example.com/"));
+    field.set_url(insecure_url);
+    field.set_url(URL::Parser::basic_parse("https://example.org/"sv));
+    EXPECT(field.text() == QStringLiteral("http://example.com/"));
+    field.clearFocus();
+    EXPECT(field.text() == QStringLiteral("example.org"));
+}
+
+TEST_CASE(typed_text_is_kept_while_another_window_is_active)
+{
+    enum class URLChange {
+        BeforeTheSwitch,
+        WhileTheOtherWindowIsActive,
+        AfterTheSwitchBack,
+    };
+    auto settings = WebView::Settings::create_from_json("{}"sv);
+    auto old_url = URL::Parser::basic_parse("https://ladybird.org/"sv);
+    auto new_url = URL::Parser::basic_parse("https://example.com/"sv);
+
+    for (auto url_change : { URLChange::BeforeTheSwitch, URLChange::WhileTheOtherWindowIsActive, URLChange::AfterTheSwitchBack }) {
+        for (auto is_edited : { true, false }) {
+            for (auto user_returns_to_field : { true, false }) {
+                auto expect_text = [&](QString const& actual, char const* expected, char const* when) {
+                    if (actual == QLatin1StringView(expected))
+                        return;
+                    FAIL(ByteString::formatted("change {}, edited {}, returns {}, {}: shows {} rather than {}", to_underlying(url_change), is_edited,
+                        user_returns_to_field, when, ak_byte_string_from_qstring(actual), expected));
+                };
+
+                QWidget window;
+                Ladybird::LocationEdit field(&window, settings, make<TestSuggestionProvider>());
+                QWidget page(&window);
+                page.setFocusPolicy(Qt::StrongFocus);
+                QWidget other_window;
+                auto activate = [](QWidget& widget) {
+                    widget.activateWindow();
+                    VERIFY(QTest::qWaitFor([&] { return widget.isActiveWindow(); }));
+                    QCoreApplication::processEvents();
+                };
+                window.show();
+                other_window.show();
+                activate(window);
+                field.set_url(old_url);
+                field.setFocus();
+                QCoreApplication::processEvents();
+                if (is_edited) {
+                    field.selectAll();
+                    commit_text(field, QStringLiteral("typed"));
+                }
+
+                if (url_change == URLChange::BeforeTheSwitch)
+                    field.set_url(new_url);
+                activate(other_window);
+                EXPECT(!field.hasFocus());
+                if (url_change == URLChange::WhileTheOtherWindowIsActive)
+                    field.set_url(new_url);
+                auto const* url_at_switch = url_change == URLChange::AfterTheSwitchBack ? "ladybird.org" : "example.com";
+                expect_text(field.text(), is_edited ? "typed" : url_at_switch, "in the inactive window");
+
+                if (!user_returns_to_field)
+                    page.setFocus();
+                activate(window);
+                EXPECT_EQ(field.hasFocus(), user_returns_to_field);
+                if (url_change == URLChange::AfterTheSwitchBack)
+                    field.set_url(new_url);
+                if (user_returns_to_field) {
+                    expect_text(field.text(), is_edited ? "typed" : "https://example.com/", "back in the field");
+                    page.setFocus();
+                    QCoreApplication::processEvents();
+                }
+                expect_text(field.text(), "example.com", "with the focus on the page");
+            }
+        }
+    }
+}
+
+TEST_CASE(text_typed_before_the_field_has_a_url_is_kept)
+{
+    auto settings = WebView::Settings::create_from_json("{}"sv);
+    QWidget window;
+    Ladybird::LocationEdit field(&window, settings, make<TestSuggestionProvider>());
+    QWidget other_window;
+    window.show();
+    other_window.show();
+    window.activateWindow();
+    VERIFY(QTest::qWaitFor([&] { return window.isActiveWindow(); }));
+    field.setFocus();
+    QCoreApplication::processEvents();
+    commit_text(field, QStringLiteral("typed"));
+    field.clearFocus();
+    EXPECT(field.text() == QStringLiteral("typed"));
+
+    field.setFocus();
+    QCoreApplication::processEvents();
+    field.selectAll();
+    commit_text(field, QStringLiteral("typed again"));
+    other_window.activateWindow();
+    VERIFY(QTest::qWaitFor([&] { return other_window.isActiveWindow(); }));
+    EXPECT(field.text() == QStringLiteral("typed again"));
+    field.set_url(URL::Parser::basic_parse("https://ladybird.org/"sv));
+    EXPECT(field.text() == QStringLiteral("typed again"));
+
+    window.activateWindow();
+    VERIFY(QTest::qWaitFor([&] { return window.isActiveWindow(); }));
+    QCoreApplication::processEvents();
+    EXPECT(field.text() == QStringLiteral("typed again"));
+    field.clearFocus();
+    EXPECT(field.text() == QStringLiteral("ladybird.org"));
+}
+
+TEST_CASE(completed_text_is_kept_when_the_url_changes)
+{
+    auto settings = WebView::Settings::create_from_json("{}"sv);
+    QWidget window;
+    Ladybird::LocationEdit field(&window, settings, make<FixedSuggestionProvider>(Vector { suggestion(WebView::AutocompleteSuggestionSource::History, "https://example.com/"sv) }));
+    window.show();
+    window.activateWindow();
+    field.set_url(URL::Parser::basic_parse("https://example.com/"sv));
+    field.setFocus();
+    QCoreApplication::processEvents();
+    field.selectAll();
+    commit_text(field, QStringLiteral("ex"));
+    EXPECT(field.text() == QStringLiteral("example.com"));
+
+    field.set_url(URL::Parser::basic_parse("https://ladybird.org/"sv));
+    EXPECT(field.text() == QStringLiteral("example.com"));
+    EXPECT(field.selectedText() == QStringLiteral("ample.com"));
+}
+
+TEST_CASE(text_typed_into_a_new_tab_is_kept_when_its_first_page_loads)
+{
+    auto settings = WebView::Settings::create_from_json("{}"sv);
+    QWidget window;
+    Ladybird::LocationEdit field(&window, settings, make<TestSuggestionProvider>());
+    window.show();
+    window.activateWindow();
+    field.set_url_is_hidden(true);
+    field.setFocus();
+    QCoreApplication::processEvents();
+    commit_text(field, QStringLiteral("typed"));
+    field.set_url(URL::Parser::basic_parse("https://ladybird.org/"sv));
+    EXPECT(field.text() == QStringLiteral("typed"));
+    field.clearFocus();
+    EXPECT(field.text() == QStringLiteral("typed"));
+}
+
+TEST_CASE(selected_url_stays_selected_when_it_changes)
+{
+    auto settings = WebView::Settings::create_from_json("{}"sv);
+    QWidget window;
+    Ladybird::LocationEdit field(&window, settings, make<TestSuggestionProvider>());
+    window.show();
+    window.activateWindow();
+    field.set_url(URL::Parser::basic_parse("https://ladybird.org/"sv));
+    field.setFocus();
+    QCoreApplication::processEvents();
+    field.selectAll();
+
+    field.set_url(URL::Parser::basic_parse("https://example.com/"sv));
+    EXPECT(field.text() == QStringLiteral("https://example.com/"));
+    EXPECT(field.selectedText() == field.text());
+
+    field.park_editing_session();
+    field.clearFocus();
+    field.set_url(URL::Parser::basic_parse("https://ladybird.org/"sv));
+    field.setFocus();
+    QCoreApplication::processEvents();
+    EXPECT(field.text() == QStringLiteral("https://ladybird.org/"));
+    EXPECT(field.selectedText() == field.text());
 }
 
 TEST_CASE(previewed_suggestion_is_copied_as_its_serialized_url)
