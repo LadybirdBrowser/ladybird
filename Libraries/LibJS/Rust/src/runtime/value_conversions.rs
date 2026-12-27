@@ -556,7 +556,7 @@ pub fn exp_double(base: f64, exponent: f64) -> f64 {
         return f64::NAN;
     }
 
-    let is_odd_integral_number = is_integral_number(exponent) && exponent % 2.0 != 0.0;
+    let is_odd_integral_number = || is_integral_number(exponent) && exponent % 2.0 != 0.0;
 
     // 4. If base is +∞𝔽, then
     if base == f64::INFINITY {
@@ -569,7 +569,7 @@ pub fn exp_double(base: f64, exponent: f64) -> f64 {
         // a. If exponent > +0𝔽, then
         if exponent > 0.0 {
             // i. If exponent is an odd integral Number, return -∞𝔽. Otherwise, return +∞𝔽.
-            return if is_odd_integral_number {
+            return if is_odd_integral_number() {
                 f64::NEG_INFINITY
             } else {
                 f64::INFINITY
@@ -577,7 +577,7 @@ pub fn exp_double(base: f64, exponent: f64) -> f64 {
         }
         // b. Else,
         // i. If exponent is an odd integral Number, return -0𝔽. Otherwise, return +0𝔽.
-        return if is_odd_integral_number { -0.0 } else { 0.0 };
+        return if is_odd_integral_number() { -0.0 } else { 0.0 };
     }
 
     // 6. If base is +0𝔽, then
@@ -591,11 +591,11 @@ pub fn exp_double(base: f64, exponent: f64) -> f64 {
         // a. If exponent > +0𝔽, then
         if exponent > 0.0 {
             // i. If exponent is an odd integral Number, return -0𝔽. Otherwise, return +0𝔽.
-            return if is_odd_integral_number { -0.0 } else { 0.0 };
+            return if is_odd_integral_number() { -0.0 } else { 0.0 };
         }
         // b. Else,
         // i. If exponent is an odd integral Number, return -∞𝔽. Otherwise, return +∞𝔽.
-        return if is_odd_integral_number {
+        return if is_odd_integral_number() {
             f64::NEG_INFINITY
         } else {
             f64::INFINITY
