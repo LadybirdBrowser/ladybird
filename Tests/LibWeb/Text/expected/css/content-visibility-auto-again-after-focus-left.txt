@@ -1,0 +1,4 @@
+Far from the viewport, skips its contents: true
+With focus in it: false
+With content-visibility: auto again after focus left: true
+Height without its contents: 0

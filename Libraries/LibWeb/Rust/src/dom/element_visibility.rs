@@ -424,6 +424,7 @@ pub(crate) fn update_relevance_to_the_user_around(
     if host
         .known_arena_facts()
         .is_some_and(|facts| !facts.may_have_auto_content_visibility)
+        && host.elements_relevant_for_their_contents().borrow().is_empty()
     {
         return;
     }

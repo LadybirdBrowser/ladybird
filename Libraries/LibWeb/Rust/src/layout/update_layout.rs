@@ -317,22 +317,19 @@ impl FfiLayoutUpdateHostCallbacks {
         host.paint_preparation().visual_contexts_need_update.set(true);
         // The host knows without asking right after the round that committed it.
         let collects_boxes_with_auto_content_visibility = layout_tree_changed
-            && match host.known_arena_facts() {
-                Some(facts) => facts.may_have_auto_content_visibility,
-                None => read_arena(host, read, (), |arena, ()| arena.may_have_auto_content_visibility()),
-            };
+            && (!host
+                .host_tables()
+                .boxes_with_auto_content_visibility
+                .borrow()
+                .is_empty()
+                || match host.known_arena_facts() {
+                    Some(facts) => facts.may_have_auto_content_visibility,
+                    None => read_arena(host, read, (), |arena, ()| arena.may_have_auto_content_visibility()),
+                });
         super::layout_changes::queue(host, LayoutChange::InvalidateSearchableText);
         (self.after_layout_commit)(self.context, read, layout_tree_changed);
         if collects_boxes_with_auto_content_visibility {
-            let boxes = read_arena(host, read, (), |arena, ()| {
-                let mut boxes = Vec::new();
-                crate::painting::content_visibility::for_each_box_with_auto_content_visibility(
-                    &arena.paintable_rows(),
-                    arena.bound_viewport_row(),
-                    |slot| boxes.push(slot),
-                );
-                boxes
-            });
+            let boxes = read_arena(host, read, (), |arena, ()| arena.boxes_with_auto_content_visibility());
             *host.host_tables().boxes_with_auto_content_visibility.borrow_mut() = boxes;
         }
     }

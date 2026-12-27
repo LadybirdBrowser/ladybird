@@ -366,7 +366,7 @@ pub(crate) struct ArenaFacts {
     pub(crate) layout_is_up_to_date_unless_built: bool,
     /// Whether preparing the document for rendering has something to do.
     pub(crate) rendering_preparation_pending: bool,
-    /// Whether a row has ever been given a style with `content-visibility: auto`.
+    /// Whether a row has a style with `content-visibility: auto`.
     pub(crate) may_have_auto_content_visibility: bool,
     /// Whether a row has ever been given a style with a `content-visibility` other than `visible`.
     pub(crate) may_skip_contents: bool,

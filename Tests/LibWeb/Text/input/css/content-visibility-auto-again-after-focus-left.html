@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<style>
+    #spacer { height: 10000px; }
+    .auto { content-visibility: auto; }
+</style>
+<div id="spacer"></div>
+<div id="target" class="auto"><input id="input"><div style="height: 100px"></div></div>
+<script>
+    promiseTest(async () => {
+        const skipsContents = () => !input.checkVisibility({ contentVisibilityAuto: true });
+        await animationFrame();
+        await animationFrame();
+        println(`Far from the viewport, skips its contents: ${skipsContents()}`);
+
+        input.focus({ preventScroll: true });
+        println(`With focus in it: ${skipsContents()}`);
+
+        target.className = "";
+        target.offsetHeight;
+        input.blur();
+        target.className = "auto";
+        println(`With content-visibility: auto again after focus left: ${skipsContents()}`);
+        println(`Height without its contents: ${target.offsetHeight}`);
+    });
+</script>

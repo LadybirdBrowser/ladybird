@@ -173,7 +173,7 @@ pub(crate) fn planned_style_flags(style_facts: u32) -> u32 {
 /// notes once for all rows of a plan (see [`LayoutNodeArena::note_planned_style_may_have_facts`]).
 pub(crate) fn planned_style_may_have_facts(style_facts: u32) -> u32 {
     use planned_style_fact::*;
-    style_facts & (HAS_AUTO_CONTENT_VISIBILITY | HAS_SCROLL_SNAP_AREA | MAY_ISOLATE_ANCESTORS | MAY_SKIP_CONTENTS)
+    style_facts & (HAS_SCROLL_SNAP_AREA | MAY_ISOLATE_ANCESTORS | MAY_SKIP_CONTENTS)
 }
 
 /// Whether a row stamped completely by a plan, `row`, with a record whose facts are `style_facts` (see
@@ -205,8 +205,8 @@ fn planned_row_needs_containing_block_flags(row: &NodeData, style_facts: u32) ->
 /// [`LayoutNodeArena::note_planned_element_row_style`], or derive what attaching it derives with
 /// [`LayoutNodeArena::note_planned_child_attached_with_derived_facts`]: a row whose containing block flags depend
 /// on the attached box, is absolutely positioned, enrolls for a sync, holds SVG paint resources, trims lines,
-/// remembers its size, is a scroll container or is the document element's. Any other row of a planned parent takes
-/// nothing from either.
+/// remembers its size, has `content-visibility: auto`, is a scroll container or is the document element's. Any other
+/// row of a planned parent takes nothing from either.
 pub(crate) fn planned_element_row_notes_its_style(row: &NodeData, style_facts: u32) -> bool {
     use planned_style_fact::*;
     style_facts
@@ -214,6 +214,7 @@ pub(crate) fn planned_element_row_notes_its_style(row: &NodeData, style_facts: u
             | HAS_TEXT_BOX_TRIM
             | MAKES_SCROLL_CONTAINER
             | HAS_AUTO_CONTAIN_INTRINSIC_SIZE
+            | HAS_AUTO_CONTENT_VISIBILITY
             | (u32::from(u8::MAX) << SVG_PAINT_RESOURCE_KINDS_SHIFT))
         != 0
         || row.flags.get() & NodeFlag::IsDocumentElement as u32 != 0
@@ -259,6 +260,9 @@ impl LayoutNodeArena {
             self.rows_remembering_their_size.insert(slot);
             self.rows_enrolled_since_sizes_were_recorded.insert(slot);
         }
+        if style_facts & HAS_AUTO_CONTENT_VISIBILITY != 0 {
+            self.rows_with_auto_content_visibility.insert(slot);
+        }
         if self.data(slot).flags.get() & NodeFlag::IsDocumentElement as u32 != 0 {
             let viewport = self.bound_viewport_row();
             if !viewport.is_invalid() {
@@ -273,7 +277,6 @@ impl LayoutNodeArena {
     /// document may have some kind of box: `facts` are what [`planned_style_may_have_facts`] said of them.
     pub(crate) fn note_planned_style_may_have_facts(&mut self, facts: u32) {
         use planned_style_fact::*;
-        self.may_have_auto_content_visibility |= facts & HAS_AUTO_CONTENT_VISIBILITY != 0;
         self.may_skip_contents |= facts & MAY_SKIP_CONTENTS != 0;
         self.may_have_scroll_snap_areas |= facts & HAS_SCROLL_SNAP_AREA != 0;
         self.may_have_blending_or_backdrop_filters |= facts & MAY_ISOLATE_ANCESTORS != 0;

@@ -1449,6 +1449,8 @@ pub(crate) struct LayoutNodeArena {
     /// The rows a planned build stamps whole enroll as it notes their style, and every other row as its style is
     /// installed.
     rows_remembering_their_size: CowSet<NodeSlotId>,
+    /// The rows whose style has `content-visibility: auto`, which enroll like those of `rows_remembering_their_size`.
+    rows_with_auto_content_visibility: CowSet<NodeSlotId>,
     /// The rows of `rows_remembering_their_size` that enrolled since sizes were last recorded, or since a rendering
     /// update whose style update flew began.
     rows_enrolled_since_sizes_were_recorded: CowSet<NodeSlotId>,
@@ -1636,8 +1638,6 @@ pub(crate) struct LayoutNodeArena {
     text_wrappers: CowMap<NodeSlotId, (StyleNodeID, super::tree_plan::TextWrapperKind)>,
     /// Removing the last blend or backdrop filter can also change an ancestor's isolation.
     may_have_blending_or_backdrop_filters: bool,
-    /// Whether a row has ever been given a style with `content-visibility: auto`.
-    may_have_auto_content_visibility: bool,
     may_skip_contents: bool,
     /// Whether a row has ever been given a style with a scroll snap type.
     may_have_scroll_snap_areas: bool,
@@ -1751,6 +1751,7 @@ impl LayoutNodeArena {
             rows_with_changed_skipped_contents: Default::default(),
             pseudo_element_rows_with_anchor_names: Default::default(),
             rows_remembering_their_size: Default::default(),
+            rows_with_auto_content_visibility: Default::default(),
             rows_enrolled_since_sizes_were_recorded: Default::default(),
             image_resources_owed: ForkVec::default(),
             style_record_pins: ForkVec::default(),
@@ -1834,7 +1835,6 @@ impl LayoutNodeArena {
             owned_image_providers: Default::default(),
             text_wrappers: Default::default(),
             may_have_blending_or_backdrop_filters: false,
-            may_have_auto_content_visibility: false,
             may_skip_contents: false,
             may_have_scroll_snap_areas: false,
             may_have_svg_resource_boxes: false,
@@ -2329,6 +2329,9 @@ impl LayoutNodeArena {
         if !self.rows_remembering_their_size.is_empty() {
             self.rows_remembering_their_size.remove(&id);
             self.rows_enrolled_since_sizes_were_recorded.remove(&id);
+        }
+        if !self.rows_with_auto_content_visibility.is_empty() {
+            self.rows_with_auto_content_visibility.remove(&id);
         }
         self.pre_order_labels[index as usize] = 0;
         if !self.text_box_trim.is_empty() {
@@ -7027,7 +7030,13 @@ impl LayoutNodeArena {
             self.pending_text_box_trim.insert(slot);
         }
         self.may_have_blending_or_backdrop_filters |= may_isolate_ancestors;
-        self.may_have_auto_content_visibility |= has_auto_content_visibility;
+        if has_auto_content_visibility != self.rows_with_auto_content_visibility.contains(&slot) {
+            if has_auto_content_visibility {
+                self.rows_with_auto_content_visibility.insert(slot);
+            } else {
+                self.rows_with_auto_content_visibility.remove(&slot);
+            }
+        }
         self.may_skip_contents |= may_skip_contents;
         self.may_have_scroll_snap_areas |= has_scroll_snap_area;
         if remembers_its_size != self.rows_remembering_their_size.contains(&slot) {
@@ -7411,9 +7420,57 @@ impl LayoutNodeArena {
         self.may_have_blending_or_backdrop_filters
     }
 
-    /// Whether a row has ever been given a style with `content-visibility: auto`.
+    /// Whether a row has a style with `content-visibility: auto`.
     pub(crate) fn may_have_auto_content_visibility(&self) -> bool {
-        self.may_have_auto_content_visibility
+        !self.rows_with_auto_content_visibility.is_empty()
+    }
+
+    /// The boxes of elements with `content-visibility: auto` in the layout tree, in its order, but for those in SVG
+    /// resources.
+    pub(crate) fn boxes_with_auto_content_visibility(&self) -> Vec<NodeSlotId> {
+        // NB: This takes in boxes in the contents another box skips, which can be laid out later without another call.
+        let rows = self.paintable_rows();
+        let mut boxes: Vec<_> = self
+            .rows_with_auto_content_visibility
+            .iter()
+            .filter(|&&row| rows.node_is_element_backed(row))
+            .map(|&row| (self.node_pre_order_label(row), row))
+            .collect();
+        boxes.sort_unstable_by_key(|&(label, _)| label);
+        // OPTIMIZATION: The boxes come in tree order, so the way up from each ends where it meets the way up from the
+        //               last box found outside SVG resources. Boxes then do not each climb to the viewport.
+        let mut path_outside_svg_resources = vec![self.bound_viewport_row()];
+        boxes
+            .into_iter()
+            .map(|(_, row)| row)
+            .filter(|&row| self.extend_path_outside_svg_resources(&mut path_outside_svg_resources, row))
+            .collect()
+    }
+
+    /// Makes `path`, the way down from the viewport to a row before `row` in the layout tree, the way down to `row`.
+    /// Answers whether there is one that goes through no SVG resource; otherwise `path` ends above `row`.
+    fn extend_path_outside_svg_resources(&self, path: &mut Vec<NodeSlotId>, row: NodeSlotId) -> bool {
+        let mut way_up = smallvec::SmallVec::<[NodeSlotId; 16]>::new();
+        let mut current = row;
+        while !current.is_invalid() {
+            let label = self.node_pre_order_label(current);
+            while let [_, .., last] = path[..]
+                && self.node_pre_order_label(last) > label
+            {
+                path.pop();
+            }
+            if path.last() == Some(&current) {
+                path.extend(way_up.into_iter().rev());
+                return true;
+            }
+            let data = self.data(current);
+            if super::node_facts::kind_is_svg_resource_box(data.kind.get()) {
+                return false;
+            }
+            way_up.push(current);
+            current = data.parent.get();
+        }
+        false
     }
 
     pub(crate) fn may_skip_contents(&self) -> bool {
