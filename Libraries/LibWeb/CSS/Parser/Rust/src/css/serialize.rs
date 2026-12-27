@@ -24,6 +24,7 @@ pub use libweb_css_syntax::serialize::*;
 use std::fmt::Write;
 
 mod declarations;
+pub(crate) use declarations::required_webkit_box_alias;
 mod shorthand;
 
 use crate::css::css_enums::{keyword, keyword_from_ascii_case_insensitive};
@@ -2842,6 +2843,19 @@ fn gap_decoration_values_equal(first: &[&StyleValueData], second: &[&StyleValueD
             .all(|(first, second)| crate::css::style_value::optional_style_values_equal(Some(first), Some(second)))
 }
 
+pub(crate) fn shorthand_uses_prefixed_box(shorthand: &ShorthandPayload) -> bool {
+    use crate::css::property_metadata::property_id;
+    matches!(
+        shorthand.shorthand_property,
+        property_id::BACKGROUND | property_id::MASK
+    ) && shorthand
+        .sub_properties
+        .as_slice()
+        .iter()
+        .zip(shorthand.values.as_slice())
+        .any(|(&id, value)| required_webkit_box_alias(id, value.data()).is_some())
+}
+
 /// Serialize shorthand values directly from their native longhands.
 pub(crate) fn serialize_shorthand(
     sink: &mut TextSink,
@@ -2856,6 +2870,13 @@ pub(crate) fn serialize_shorthand(
     let shorthand_property = shorthand.shorthand_property;
     let sub_properties = shorthand.sub_properties.as_slice();
     let values = &shorthand.values;
+    // NB: A standard shorthand cannot preserve the specified spelling of a prefixed box keyword.
+    if !mode.is_resolved()
+        && shorthand_uses_prefixed_box(shorthand)
+        && !property_name.is_some_and(|name| name.as_units().eq_ignore_ascii_case("-webkit-mask"))
+    {
+        return;
+    }
     // If all the longhands are the same CSS-wide keyword, just return that once.
     let mut built_in_keyword: Option<u16> = None;
     let mut all_same_keyword = true;

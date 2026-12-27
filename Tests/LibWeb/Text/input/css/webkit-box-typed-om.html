@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        for (const [property, value] of [
+            ["background-origin", "border"],
+            ["mask-origin", "padding"],
+            ["mask-clip", "content"],
+            ["mask-clip", "border-box"],
+        ]) {
+            for (const name of ["-webkit-" + property, property]) {
+                function attempt(callback) {
+                    const element = document.createElement("div");
+                    try {
+                        callback(element.attributeStyleMap);
+                        return element.style.getPropertyValue(name);
+                    } catch (error) {
+                        return error.name;
+                    }
+                }
+                const keyword = new CSSKeywordValue(value);
+                println(`${name} ${value} parsed: ${attempt(map => map.set(name, CSSStyleValue.parse(name, value)))}`);
+                println(`${name} ${value} keyword: ${attempt(map => map.set(name, keyword))}`);
+                println(`${name} ${value} string: ${attempt(map => map.set(name, value))}`);
+                if (name.startsWith("-") && value !== "border-box") {
+                    println(`${name} ${value} multiple: ${attempt(map => map.set(name, "border-box", keyword))}`);
+                    println(`${name} ${value} append: ${attempt(map => map.append(name, value))}`);
+                }
+            }
+        }
+
+        const element = document.createElement("div");
+        element.style.setProperty("-webkit-mask", "content border");
+        const map = element.attributeStyleMap;
+        for (const name of ["-webkit-mask", "mask"]) {
+            println(`${name} shorthand: ${map.has(name)}, ${map.get(name)}, [${map.getAll(name)}]`);
+        }
+
+        // A declared box keyword must work when copied back through the name used to read it.
+        for (const [property, value] of [
+            ["background-origin", "border"],
+            ["mask-origin", "padding"],
+            ["mask-clip", "content"],
+        ]) {
+            const source = document.createElement("div");
+            source.style.setProperty("-webkit-" + property, value);
+            const map = source.attributeStyleMap;
+            const key = map.has(property) ? property : "-webkit-" + property;
+            const copy = document.createElement("div");
+            try {
+                copy.attributeStyleMap.set(key, map.get(key));
+                const copied = copy.style.getPropertyValue(key);
+                println(`${property} ${value} copy: ${copied !== "" && copied === source.style.getPropertyValue(key)}`);
+            } catch (error) {
+                println(`${property} ${value} copy: ${error.name}`);
+            }
+        }
+    });
+</script>

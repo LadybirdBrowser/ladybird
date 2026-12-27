@@ -240,8 +240,8 @@ impl DeclaredDeclarations {
     // https://drafts.csswg.org/cssom/#dom-cssstyledeclaration-getpropertyvalue
     fn property_value(&self, property_id: u16, name: &Utf16String) -> Utf16String {
         self.block
-            .cssom_declaration(property_id, name)
-            .map_or_else(Utf16String::default, |(value, _)| {
+            .cssom_value(property_id, name)
+            .map_or_else(Utf16String::default, |value| {
                 value.serialize_for_property(SERIALIZATION_MODE_NORMAL, name)
             })
     }

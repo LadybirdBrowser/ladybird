@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        for (const [prefix, property, value, priority] of [
+            ["", "background-origin", "border", "important"],
+            ["", "mask-origin", "padding", ""],
+            ["", "mask-clip", "content", "important"],
+            ["background: none", "background-origin", "content", ""],
+            ["mask: none", "mask-origin", "padding", ""],
+            ["mask: none", "mask-clip", "content", ""],
+            ["background-image: none, none", "background-origin", "border-box, content", ""],
+        ]) {
+            const alias = "-webkit-" + property;
+            const source = document.createElement("div");
+            source.style.cssText = prefix;
+            source.style.setProperty(alias, value, priority);
+            const copy = document.createElement("div");
+            copy.style.cssText = source.style.cssText;
+            document.body.appendChild(copy);
+            const computed = getComputedStyle(copy).getPropertyValue(property);
+            println(`${prefix || "standalone"} | ${alias} ${value}: ${computed} ${copy.style.getPropertyPriority(alias) || "normal"}`);
+            copy.remove();
+        }
+    });
+</script>

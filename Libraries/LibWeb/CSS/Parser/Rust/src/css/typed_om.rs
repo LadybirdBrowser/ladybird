@@ -383,6 +383,15 @@ impl RetainedStyleValue {
         ak::Utf16String::from_utf16(&sink.into_utf16())
     }
 
+    /// Only the prefixed mask shorthand can represent these specified box values.
+    pub fn shorthand_accepts_name(&self, name: &ak::Utf16String) -> bool {
+        let StyleValueData::Shorthand(shorthand) = self.data() else {
+            return true;
+        };
+        !crate::css::serialize::shorthand_uses_prefixed_box(shorthand)
+            || name.as_units().eq_ignore_ascii_case("-webkit-mask")
+    }
+
     pub fn is_transformation(&self) -> bool {
         matches!(self.data(), StyleValueData::Transformation(_))
     }
@@ -946,6 +955,7 @@ pub fn parse_declaration_value(
 // https://drafts.css-houdini.org/css-typed-om-1/#create-an-internal-representation
 pub fn keyword_style_value(
     property_id: u16,
+    property_name: &ak::Utf16String,
     value: &ak::Utf16String,
     perform_type_check: bool,
     property_is_list_valued: bool,
@@ -960,7 +970,7 @@ pub fn keyword_style_value(
     //     scroll-snap-type. So we check if the property accepts the value, as an identifier, when parsed.
     if perform_type_check
         && !is_css_wide
-        && parse_value_for_property(property_id, &serialize_an_identifier(value)).is_none()
+        && parse_declaration_value(property_id, property_name, &serialize_an_identifier(value), false).is_none()
     {
         return None;
     }
@@ -986,7 +996,7 @@ pub fn keyword_style_value(
     if !is_css_wide
         && property_id != property_id::CUSTOM
         && !property_is_list_valued
-        && let Some(parsed_value) = parse_value_for_property(property_id, value)
+        && let Some(parsed_value) = parse_declaration_value(property_id, property_name, value, false)
     {
         return Some(parsed_value);
     }
