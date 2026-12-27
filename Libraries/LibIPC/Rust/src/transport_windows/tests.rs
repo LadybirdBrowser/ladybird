@@ -324,6 +324,18 @@ fn flush_waits_for_the_backlog() {
 }
 
 #[test]
+fn a_flush_with_a_deadline_gives_up_on_a_peer_that_does_not_read() {
+    let (transport, _peer_that_never_reads) = with_raw_peer();
+    for _ in 0..4 {
+        transport.post_message(payload_of_size(900 * 1024), Vec::new()).unwrap();
+    }
+    transport.flush_until(Some(
+        ak::time::MonotonicTime::now() + ak::time::Duration::from_milliseconds(100),
+    ));
+    assert!(transport.pending_message_count() > 0);
+}
+
+#[test]
 fn malformed_frames_end_the_messages() {
     let (transport, peer) = with_raw_peer();
     peer.write(&frame_header(1, 0, 7));

@@ -1,0 +1,57 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script>
+    promiseTest(async () => {
+        const origin = `localhost:${internals.getEchoServerPort()}`;
+        const token = `workers-whose-process-ends-${Math.random()}`;
+        const closeCodes = {
+            aba6a1729aea932dfb085f66c3d1e9882e275f7e: 1000,
+            "400a362d6d60ce59b015f3b781aeff9f31a5e941": 1001,
+        };
+
+        function send(record, steps) {
+            return `
+                const ws = new WebSocket("ws://${origin}/?wait-for-unblock=${token}&record=${token}-${record}");
+                ws.onopen = () => {
+                    ws.send(new Uint8Array(3_000_000));
+                    ${steps}
+                };`;
+        }
+
+        async function received(record) {
+            const messages = await (await fetch(`http://${origin}/websocket-record/${token}-${record}`)).json();
+            return messages
+                .map(([opcode, size, hash]) => (opcode === 8 ? `close ${closeCodes[hash]}` : `${size} bytes`))
+                .join(", ");
+        }
+
+        println(`crossOriginIsolated: ${self.crossOriginIsolated}`);
+        const sharedWorkerScript = `
+            onconnect = ({ ports: [port] }) => {
+                ${send("shared", `ws.close(1000); port.postMessage("ending"); self.close();`)}
+            };`;
+        const sharedWorker = new SharedWorker(URL.createObjectURL(new Blob([sharedWorkerScript])), uniqueID());
+        await new Promise(resolve => (sharedWorker.port.onmessage = resolve));
+
+        const script = await httpTestServer().createEcho("GET", `/${token}/worker.js`, {
+            status: 200,
+            headers: { "Content-Type": "text/javascript" },
+            body: `onmessage = ({ source }) => { ${send("service", `source.postMessage("sent");`)} };`,
+        });
+        const registration = await navigator.serviceWorker.register(script);
+        const serviceWorker = registration.installing;
+        await waitForCondition(() => serviceWorker.state === "activated");
+        const sent = new Promise(resolve => (navigator.serviceWorker.onmessage = resolve));
+        navigator.serviceWorker.startMessages();
+        serviceWorker.postMessage("send");
+        await sent;
+        internals.terminateServiceWorker(serviceWorker);
+
+        // NB: The processes of both workers have exited by the time that the server reads.
+        await new Promise(resolve => setTimeout(resolve, 500));
+        await fetch(`http://${origin}/unblock/${token}`);
+        println(`shared worker, close() and self.close(): ${await received("shared")}`);
+        println(`service worker, terminated: ${await received("service")}`);
+        await registration.unregister();
+    });
+</script>
