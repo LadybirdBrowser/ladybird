@@ -305,7 +305,7 @@ impl<O: Observer> PaintRecorder<'_, O> {
     pub(crate) fn paint_vector_image(
         &mut self,
         source: vector_images::VectorImageSource,
-        content_identity: u64,
+        image: &Arc<crate::painting::vector_image_cache::VectorImage>,
         has_active_view_box: bool,
         dest_rect: libgfx_rust::FloatRect,
         object_size: Option<crate::css::css_pixels::CssPixelSize>,
@@ -337,7 +337,7 @@ impl<O: Observer> PaintRecorder<'_, O> {
             geometry.css_width,
             geometry.css_height,
             geometry.raster_scale,
-            content_identity,
+            Arc::clone(image),
             self.vector_image_color_scheme(source.owner()),
             self.vector_image_classifies_for_force_dark(),
         ));

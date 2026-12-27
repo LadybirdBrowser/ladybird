@@ -45,7 +45,7 @@ use crate::painting::presentation::Presentation;
 use crate::painting::published_frame::{HeldFrame, PublishedFrame};
 use crate::painting::record::change_ticks::RowPaintChange;
 use crate::painting::record::inputs::UnframedRecordingInputs;
-use crate::painting::record::publish::{published_vector_image_records, renders_vector_images, take_in_recording};
+use crate::painting::record::publish::{kept_vector_image_records, renders_vector_images, take_in_recording};
 use crate::painting::record::recorder_state::RecorderState;
 use crate::painting::record::{RecordingInputs, RecordingOutput};
 use crate::painting::recording_slot::{
@@ -1899,7 +1899,7 @@ impl ClockRecorder {
         }) = frame;
         let (pending, _) = record_frame(frozen.frame, &mut self.recorder, viewport, false, inputs);
         let rendered_vector_images = match renders_vector_images(&pending) {
-            true => match published_vector_image_records(&pending, &self.recorder) {
+            true => match kept_vector_image_records(&pending, &self.recorder) {
                 Some(vector_images) => Some(vector_images),
                 None => {
                     self.leave_frame_to_host();
@@ -1949,7 +1949,7 @@ impl ClockRecorder {
         let frame = held.frame_where_scrolled(&scrolled);
         let (pending, _) = record_frame(frame, &mut self.recorder, viewport, false, inputs);
         let output = if renders_vector_images(&pending) {
-            let Some(vector_images) = published_vector_image_records(&pending, &self.recorder) else {
+            let Some(vector_images) = kept_vector_image_records(&pending, &self.recorder) else {
                 return self;
             };
             present_with_vector_images(

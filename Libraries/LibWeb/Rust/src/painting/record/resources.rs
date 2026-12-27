@@ -33,10 +33,13 @@ impl RecordingResourceManifest {
 
     pub(crate) fn vector_image_placeholder(&mut self, request: VectorImageRenderRequest) -> DisplayListResourceId {
         let next_index = self.vector_image_render_requests.len() as u32;
-        let index = *self.vector_image_request_indices.entry(request).or_insert_with(|| {
-            self.vector_image_render_requests.push(request);
-            next_index
-        });
+        let index = *self
+            .vector_image_request_indices
+            .entry(request)
+            .or_insert_with_key(|request| {
+                self.vector_image_render_requests.push(request.clone());
+                next_index
+            });
         DisplayListResourceId(VECTOR_IMAGE_PLACEHOLDER_TAG | u64::from(index))
     }
 }

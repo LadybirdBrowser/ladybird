@@ -297,7 +297,7 @@ impl RecordingJob {
         // to present, which renders it.
         let rendered_vector_images = match crate::painting::record::publish::renders_vector_images(&pending) {
             false => Some(None),
-            true => crate::painting::record::publish::published_vector_image_records(&pending, &recorder).map(Some),
+            true => crate::painting::record::publish::kept_vector_image_records(&pending, &recorder).map(Some),
         };
         let recorded = match (presentation.as_mut(), presenting, rendered_vector_images) {
             (Some(presentation), Some(presenting), Some(rendered_vector_images)) => {

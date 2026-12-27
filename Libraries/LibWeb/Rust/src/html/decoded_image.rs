@@ -53,8 +53,6 @@ pub struct DecodedImageDataFacts {
     pub natural_height: i32,
     /// For a Bitmap, its BitmapImage; for an AnimatedBitmap, its AnimatedImage; for a Vector, the SVG::SVGSVGElement at the root of its document, which the cell keeps alive.
     pub content: *const c_void,
-    /// For a Vector, what tells its renderings apart: it changes whenever the image draws itself differently.
-    pub vector_content_identity: Cell<u64>,
 }
 
 /// The sizing of an SVG image, from the style of its root element, in raw CSS pixels.

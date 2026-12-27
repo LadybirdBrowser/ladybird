@@ -91,7 +91,7 @@ pub struct DocumentHost {
     /// The visual context trees the viewport mappings the host hands C++ map through.
     viewport_mapping_trees: RefCell<crate::painting::viewport_mapping::ViewportMappingTrees>,
     /// The display lists the document was rendered as where it is an SVG image's.
-    vector_images: RefCell<crate::painting::vector_image_cache::VectorImageCache>,
+    vector_image: RefCell<Option<Arc<crate::painting::vector_image_cache::VectorImage>>>,
     /// What the host's scopes of a read lend the entries they call.
     begun_read: BegunRead,
     /// The writes the host queued that the render state has not applied yet, in the order the host made them.
@@ -249,7 +249,7 @@ impl DocumentHost {
             scrolled_since_layout_update: Cell::new(false),
             scroll_state: RefCell::default(),
             viewport_mapping_trees: RefCell::default(),
-            vector_images: RefCell::default(),
+            vector_image: RefCell::default(),
             begun_read: BegunRead::of_host(),
             changes: ChangeQueue::default(),
             flown_style: RefCell::default(),
@@ -1849,9 +1849,15 @@ impl DocumentHost {
         self.viewport_mapping_trees.borrow_mut()
     }
 
-    /// The display lists the document was rendered as where it is an SVG image's.
-    pub(crate) fn vector_images(&self) -> RefMut<'_, crate::painting::vector_image_cache::VectorImageCache> {
-        self.vector_images.borrow_mut()
+    /// What the document shows as an SVG image, with the records it was rendered as.
+    pub(crate) fn shown_vector_image(&self) -> Arc<crate::painting::vector_image_cache::VectorImage> {
+        let mut vector_image = self.vector_image.borrow_mut();
+        Arc::clone(vector_image.get_or_insert_with(crate::painting::vector_image_cache::VectorImage::new))
+    }
+
+    /// Notes that the document shows something else as an SVG image from now on.
+    pub(crate) fn forget_shown_vector_image(&self) {
+        self.vector_image.take();
     }
 
     /// Takes `device_offsets`, the offsets the render state refreshed, as the document's scroll state.

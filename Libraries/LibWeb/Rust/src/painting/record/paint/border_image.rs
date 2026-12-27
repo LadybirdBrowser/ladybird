@@ -256,7 +256,7 @@ const MAXIMUM_BORDER_IMAGE_TILE_AREA: f32 = 2048.0 * 2048.0;
 /// A vector border image, and the size it's sliced at.
 struct VectorBorderImage {
     source: VectorImageSource,
-    content_identity: u64,
+    image: std::sync::Arc<crate::painting::vector_image_cache::VectorImage>,
     has_active_view_box: bool,
     width: f32,
     height: f32,
@@ -308,7 +308,7 @@ fn paint_vector_border_image_slice<O: Observer>(
         geometry.css_width,
         geometry.css_height,
         geometry.raster_scale,
-        image.content_identity,
+        std::sync::Arc::clone(&image.image),
         recorder.vector_image_color_scheme(image.source.owner()),
         recorder.vector_image_classifies_for_force_dark(),
     ));
@@ -817,7 +817,7 @@ pub(crate) fn paint_nine_piece_image<O: Observer>(
                 )
             }
             ImageContent::Vector {
-                content_identity,
+                image,
                 has_active_view_box,
             } => {
                 // https://drafts.csswg.org/css-backgrounds-3/#border-image-source
@@ -836,7 +836,7 @@ pub(crate) fn paint_nine_piece_image<O: Observer>(
                             list: values.image_list,
                             computed_index: 0,
                         },
-                        content_identity,
+                        image,
                         has_active_view_box,
                         width: size.width.to_float(),
                         height: size.height.to_float(),
