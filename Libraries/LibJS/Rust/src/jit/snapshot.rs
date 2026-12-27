@@ -269,18 +269,10 @@ fn property_holds_data(entry: &PropertyLookupCacheEntryData) -> bool {
     ) {
         return false;
     }
-    let Some(ShapeKey { shape, .. }) = entry.shape else {
-        return false;
-    };
-    let mut writable = false;
-    shape.for_each_property_in_insertion_order(|_, metadata| {
-        if metadata.offset != entry.property_offset {
-            return core::ops::ControlFlow::Continue(());
-        }
-        writable = metadata.attributes.is_writable();
-        core::ops::ControlFlow::Break(())
-    });
-    writable
+    entry
+        .shape
+        .and_then(|key| key.shape.attributes_at_offset(entry.property_offset))
+        .is_some_and(|attributes| attributes.is_writable())
 }
 
 /// The value the prototype of a GetPropertyInPrototypeChain or ChangePropertyInPrototypeChain entry holds in the

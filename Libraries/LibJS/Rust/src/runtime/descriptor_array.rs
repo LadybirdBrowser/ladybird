@@ -264,6 +264,12 @@ impl DescriptorArray {
         (entry.property_key.clone(), entry.metadata())
     }
 
+    /// The metadata of the property with the given enum index.
+    pub fn metadata_at_enum_index(&self, enum_index: u32) -> PropertyMetadata {
+        let entries = self.entries.borrow();
+        entries[self.entry_index(entries.len(), enum_index)].metadata()
+    }
+
     /// Whether the property with the given enum index has the key and the attributes.
     #[inline(always)]
     pub fn has_property_at_enum_index(
