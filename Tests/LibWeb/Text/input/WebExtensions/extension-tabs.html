@@ -7,14 +7,13 @@
         const server = httpTestServer();
         // NB: Other copies of this test may run at the same time, so each copy names its pages with an ID of its own.
         const id = crypto.randomUUID();
-        const page = async (name, hostname) => {
+        const page = async (name, hostname, language = "") => {
+            const text = name === "first" ? "<p>Esta es una página escrita en español.</p>" : "";
             const url = new URL(
                 await server.createEcho("GET", `/tab-${name}-${id}`, {
                     status: 200,
                     headers: { "Cache-Control": "no-store", "Content-Type": "text/html" },
-                    body: name === "first"
-                        ? `<html lang="es-MX"><title>${id} ${name}</title><p>Esta es una página escrita en español.</p>`
-                        : `<title>${id} ${name}</title>`,
+                    body: `<html lang="${language}"><title>${id} ${name}</title>${text}`,
                 })
             );
             url.hostname = hostname;
@@ -26,9 +25,9 @@
             id,
             width: innerWidth,
             height: innerHeight,
-            first: await page("first", "a.webrequest.localhost"),
+            first: await page("first", "a.webrequest.localhost", "es-MX"),
             second: await page("second", "a.webrequest.localhost"),
-            hidden: await page("hidden", "other.localhost"),
+            hidden: await page("hidden", "other.localhost", "PT-BR-x-example"),
         };
 
         const report = new Promise(resolve => addEventListener("message", event => resolve(event.data), { once: true }));

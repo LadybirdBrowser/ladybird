@@ -15,6 +15,7 @@ const calls = {
         const tab = await browser.tabs.get(tabId);
         return { incognito: tab.incognito, cookieStoreId: tab.cookieStoreId };
     },
+    language: tabId => browser.tabs.detectLanguage(tabId),
     queryStore: async ({ cookieStoreId, normalTab, privateTab }) => {
         const tabs = await browser.tabs.query({ cookieStoreId });
         return { normal: tabs.some(tab => tab.id === normalTab), private: tabs.some(tab => tab.id === privateTab) };

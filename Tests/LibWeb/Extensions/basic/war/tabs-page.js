@@ -271,6 +271,8 @@ addEventListener("message", async event => {
     report(`language of second page: ${await browser.tabs.detectLanguage(tab.id)}`);
     await browser.tabs.executeScript(tab.id, { code: 'document.documentElement.lang = "fr"' });
     report(`declared language without body text: ${await browser.tabs.detectLanguage(tab.id)}`);
+    await browser.tabs.executeScript(tab.id, { code: 'document.documentElement.lang = "extended"' });
+    report(`long language subtag: ${await browser.tabs.detectLanguage(tab.id)}`);
     report(`language after going back: ${await browser.tabs.detectLanguage(copy.id)}`);
 
     // Replacing the second entry should leave the first one reachable with a single Back.
@@ -308,6 +310,7 @@ addEventListener("message", async event => {
     );
     const hiddenDetails = await browser.tabs.get(hiddenTab.id);
     report(`hidden: url ${"url" in hiddenDetails}, title ${"title" in hiddenDetails}, status ${hiddenDetails.status}`);
+    report(`language without page access: ${await browser.tabs.detectLanguage(hiddenTab.id)}`);
     const hiddenUpdates = events.filter(each => each.name === "onUpdated" && each.tabId === hiddenTab.id);
     report(
         `hidden updates: ${hiddenUpdates.some(each => "url" in each.details.changeInfo || "title" in each.details.changeInfo)}`

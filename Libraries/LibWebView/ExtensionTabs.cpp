@@ -2429,6 +2429,8 @@ static void handle_request(WebContentPage& page, Extension const& extension, Can
         return;
     // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/detectLanguage
     case ExtensionTabsAction::Kind::DetectLanguage:
+        // Like Firefox, allow this for any tab the extension can see, even if it can't read the URL.
+        // The language may come from the page's lang attribute. Only return a short primary subtag.
         view_of_tab(action.tab_id)->page_translation().request_language([call](Optional<String> language) {
             auto subtag = language.has_value() ? primary_language_subtag(*language) : StringView {};
             if (subtag.length() > 3 || !Unicode::is_unicode_language_subtag(subtag))
