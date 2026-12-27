@@ -1,0 +1,48 @@
+Ladybird names a form control after the text alternatives of its labels,
+nested elements included. For a control inside a label, or one that
+aria-labelledby refers to, it uses the control’s value ahead of the
+control’s own aria-label or label. If the value is empty, then Ladybird
+goes on to those.
+
+Blink does the same: AXNodeObject::NativeTextAlternative() passes the
+labels to TextFromElements(), and AXNodeObject::TextAlternative() tries
+GetValueContributionToName() before AriaTextAlternative(). So does
+Gecko: LocalAccessible::NativeName() goes through HTMLLabelIterator and
+calls nsTextEquivUtils::AppendTextEquivFromContent() for each label, and
+nsTextEquivUtils::AppendFromAccessible() tries AppendFromValue() first.
+WebKit’s AccessibilityNodeObject::labelText() also builds the name from
+labelsForElement(), but that’s from reading its source only.
+
+Of the 77 cases in names-from-labels-and-embedded-controls.html, 63 give
+the same name in Ladybird, Chrome 159, and Firefox 162. In the other 14,
+Chrome and Firefox differ from each other:
+
+For a select element or a listbox, Ladybird uses the names of all the
+chosen options, as Chrome does, while Firefox uses only the first one.
+For an option inside a group in a listbox, Ladybird uses the option’s
+name, as Firefox does, while Chrome uses the name of the group.
+
+If aria-labelledby refers to a hidden element, then Ladybird uses its
+value, its aria-label, and those of its descendants, as Chrome does.
+Firefox uses only its text. But a visible element inside an invisible
+one is part of a name in Ladybird and Firefox, and not in Chrome. And
+Ladybird, like Firefox, uses the text in the shadow root of a hidden
+element, and the generated content of an aria-hidden one.
+
+Ladybird never puts the value of a password input into a name, only its
+mask. Chrome does that for a rendered input, but gives the value of one
+that isn’t rendered. Firefox uses neither, except for the mask of an
+input with a textbox or combobox role.
+
+If the first legend of a fieldset is hidden and the second isn’t, then
+Ladybird uses the second. Chrome gives no name, and Firefox uses the
+hidden one.
+
+Ladybird finds the cached names to update by what each of them noted as
+it was computed: the labels, the labeled controls, and the IDs that it
+depends on, and its own ancestors and descendants. Blink finds them in
+its AXRelationCache, whose UpdateRelatedText() goes from a changed node
+to the elements whose aria-labelledby or label refers to it. Gecko keeps
+the elements that refer to an ID in DocAccessible::mDependentIDsHashes,
+and WebKit updates its relations in AXObjectCache::updateRelations() and
+handleLabelChanged(). What the three do there is from reading only.
