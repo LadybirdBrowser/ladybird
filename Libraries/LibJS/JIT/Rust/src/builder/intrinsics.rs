@@ -832,7 +832,8 @@ impl<'a> GraphBuilder<'a, '_> {
         {
             return Ok(None);
         }
-        if self.constant_intrinsic(*callee) != Some(Intrinsic::ArrayPrototypePush) {
+        if !self.arrays_inherit_no_elements() || self.constant_intrinsic(*callee) != Some(Intrinsic::ArrayPrototypePush)
+        {
             return Ok(None);
         }
         let receiver = self.read(*this_value)?;
@@ -840,8 +841,7 @@ impl<'a> GraphBuilder<'a, '_> {
         for value in *arguments {
             values.push(self.read(*value)?);
         }
-        self.embed(self.runtime.array_prototype);
-        self.embed(self.runtime.object_prototype);
+        self.assume_arrays_inherit_no_elements();
         let address = self.cell_address(receiver);
         let receiver = self.emit_checked(Op::CheckAppendableArray, &[receiver, address], Some(Repr::Tagged));
         let array = self.cell_address(receiver);
@@ -910,14 +910,14 @@ impl<'a> GraphBuilder<'a, '_> {
         };
         if !self.may_speculate(ExitKind::SlowPath)
             || self.holds_virtual_arguments(this_value)
+            || !self.arrays_inherit_no_elements()
             || self.constant_intrinsic(callee) != Some(Intrinsic::ArrayPrototypePop)
         {
             return Ok(None);
         }
         let receiver = self.read(this_value)?;
         let mut slow_paths = self.start_slow_paths(Some(Repr::Tagged))?;
-        self.embed(self.runtime.array_prototype);
-        self.embed(self.runtime.object_prototype);
+        self.assume_arrays_inherit_no_elements();
         let address = self.cell_address(receiver);
         let receiver = self.emit_checked(Op::CheckAppendableArray, &[receiver, address], Some(Repr::Tagged));
         let array = self.cell_address(receiver);
@@ -2633,14 +2633,11 @@ impl<'a> GraphBuilder<'a, '_> {
     ) -> Result<Option<Flow>, CompileFailure> {
         let operands = [object, property, value];
         if !self.may_speculate(ExitKind::SlowPath)
+            || !self.arrays_inherit_no_elements()
             || operands.iter().any(|operand| self.holds_virtual_arguments(*operand))
         {
             return Ok(None);
         }
-        // NB: Appends check that the prototype chain is the realm's default
-        //     one, like pushes.
-        self.embed(self.runtime.array_prototype);
-        self.embed(self.runtime.object_prototype);
         let mut slow_paths = self.start_slow_paths(None)?;
         let object = self.read(object)?;
         let key = self.read_value(property)?;

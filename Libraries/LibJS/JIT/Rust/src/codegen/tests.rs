@@ -674,6 +674,10 @@ fn runtime() -> RuntimeInfo {
         },
         // NB: The functions of the tests run in the realm of the compiled code.
         realm: CellId::from_address(crate::builder::tests::inlining::REALM),
+        // NB: Nothing reads or fires the set, so any cell will do.
+        default_array_prototype_chain_watchpoint_set: Some(CellId::from_address(
+            crate::builder::tests::inlining::REALM,
+        )),
         ..RuntimeInfo::default()
     }
 }
@@ -3000,6 +3004,7 @@ mod property_access {
                     runtime.array_push = grow as *const () as u64;
                     runtime.array_prototype = CellId::from_address(self.array_prototype.address());
                     runtime.object_prototype = CellId::from_address(self.object_prototype.address());
+                    runtime.default_array_prototype_chain_watchpoint_set = Some(self.validity.id());
                     runtime.layout = RuntimeLayout {
                         object_indexed_elements: 24,
                         object_indexed_storage_kind: 32,
@@ -3079,12 +3084,6 @@ mod property_access {
             ] {
                 assert_eq!(exits(&world, change), [ExitKind::SlowPath]);
             }
-            // Indexed properties on the prototype chain.
-            world.array_prototype.0[4] = PACKED | 1 << 32;
-            assert_eq!(exits(&world, &|_| {}), [ExitKind::SlowPath]);
-            world.array_prototype.0[4] = PACKED;
-            world.object_prototype.0[1] |= u64::from(MAY_INTERFERE);
-            assert_eq!(exits(&world, &|_| {}), [ExitKind::SlowPath]);
         }
     }
 

@@ -161,6 +161,26 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
         }
     }
 
+    /// Whether arrays whose prototype is the realm's `%Array.prototype%`
+    /// inherited no indexed properties when the snapshot was taken, so that
+    /// code may depend on that.
+    pub(super) fn arrays_inherit_no_elements(&self) -> bool {
+        self.runtime.default_array_prototype_chain_watchpoint_set.is_some()
+    }
+
+    /// Makes the code depend on `arrays_inherit_no_elements()`, which must be
+    /// true, for `Op::CheckAppendableArray` and
+    /// `BranchCondition::HoleFillableArray`.
+    pub(super) fn assume_arrays_inherit_no_elements(&mut self) {
+        let watchpoint_set = self
+            .runtime
+            .default_array_prototype_chain_watchpoint_set
+            .expect("arrays inherited no elements when the snapshot was taken");
+        self.embed(self.runtime.array_prototype);
+        self.embed(watchpoint_set);
+        self.assume(Dependency::WatchpointSetValid(watchpoint_set));
+    }
+
     /// Makes the code depend on `dependency` (see `Op::AssumeValid`) from
     /// the current instruction on.
     pub(super) fn assume(&mut self, dependency: Dependency) {

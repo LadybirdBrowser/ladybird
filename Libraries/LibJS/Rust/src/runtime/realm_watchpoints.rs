@@ -53,16 +53,15 @@
 //!   an array iterator gets as they are.
 //! - `default_array_prototype_chain`: %Array.prototype% inherits from %Object.prototype%, which has no prototype, and
 //!   neither has indexed properties nor interferes with indexed property access, so that an array of the realm whose
-//!   prototype is its %Array.prototype% inherits no indexed property. It depends on the validity of the prototype chain
-//!   of %Array.prototype%, and on the count of prototypes that got their first indexed property (see
-//!   `note_first_indexed_property_of_prototype()`). The realm finds out anew without allocating anything.
+//!   prototype is its %Array.prototype% inherits no indexed property. It depends on the sets that fire when either
+//!   object changes, and fires when either gets its first indexed property (see
+//!   `note_first_indexed_property_of_prototype()`).
 //!
 //! A change of an intrinsic fires the sets that depend on it, also one that leaves what they stand for in place, such
 //! as a new property of %Object.prototype%. The next query of a fired set checks whether what it stands for still
 //! holds, and if so, watches the intrinsics anew with a new set. Once it does not hold, the realm has no set anymore.
 
 use core::cell::Cell;
-use core::sync::atomic::{AtomicU64, Ordering};
 
 use libgc_api::Trace;
 
@@ -107,6 +106,7 @@ pub fn arm(vm: &Vm, realm: Gc<Realm>) {
     realm
         .array_iterator_return_watchpoint_set
         .set(watch_array_iterator_return(vm, realm));
+    default_array_prototype_chain_watchpoint_set(vm, realm);
 }
 
 /// Whether array iterators of the realm have its builtin `next` method.
@@ -695,72 +695,57 @@ fn watch_builtin_iteration(
     )
 }
 
-/// A count that changes when an object with a prototype shape gets its first indexed property, at least when it is
-/// %Array.prototype% or %Object.prototype% of a realm. Realms compare it with the count they saw last to tell whether
-/// theirs may have got one since.
-// NB: The count is shared by all VMs, whose threads only find out anew more often for the changes of the others. A
-//     thread reads its own changes of the count in order.
-static PROTOTYPE_FIRST_INDEXED_PROPERTY_COUNT: AtomicU64 = AtomicU64::new(0);
-
-/// Notes that an object with a prototype shape got its first indexed property (see
-/// `Object::set_indexed_array_like_size_field()`).
+/// Notes that `object`, which has a prototype shape, got its first indexed property (see
+/// `Object::set_indexed_array_like_size_field()`). If it is %Array.prototype% or %Object.prototype% of a realm, the
+/// default array prototype chain of that realm has indexed properties from now on.
 #[cold]
 #[inline(never)]
-pub fn note_first_indexed_property_of_prototype() {
-    PROTOTYPE_FIRST_INDEXED_PROPERTY_COUNT.fetch_add(1, Ordering::Relaxed);
-}
-
-/// What a realm knows of whether its %Array.prototype% and %Object.prototype% have no indexed properties (see
-/// `default_array_prototype_chain_has_no_indexed_properties()`).
-#[derive(Default, Trace)]
-pub struct DefaultArrayPrototypeChain {
-    /// The validity of the prototype chain of %Array.prototype% when the realm last found that the condition holds.
-    validity: RecordedCell<Option<Gc<WatchpointSet>>>,
-    /// `PROTOTYPE_FIRST_INDEXED_PROPERTY_COUNT` when the realm last found that the condition holds.
-    first_indexed_property_count: Cell<u64>,
+pub fn note_first_indexed_property_of_prototype(vm: &Vm, object: &Object) {
+    let realm = object.shape().realm();
+    let Some(set) = realm.storage.default_array_prototype_chain.set.get() else {
+        return;
+    };
+    let object = Gc::from_ref(object);
+    if object == realm.array_prototype() || object == realm.object_prototype() {
+        set.fire(vm);
+    }
 }
 
 /// Whether %Array.prototype% of the realm inherits from its %Object.prototype%, which has no prototype, and neither has
 /// indexed properties nor interferes with indexed property access, so that an array of the realm whose prototype is its
 /// %Array.prototype% inherits no indexed property.
+// NB: This looks at the objects while the realm does not watch them, instead of watching them anew, which allocates.
 #[inline]
 pub fn default_array_prototype_chain_has_no_indexed_properties(realm: Gc<Realm>) -> bool {
-    let state = &realm.storage.default_array_prototype_chain;
-    // NB: The validity of the prototype chain of %Array.prototype% fires when it or %Object.prototype% changes its
-    //     prototype or gets another shape, and both objects keep prototype shapes, whose first indexed property
-    //     changes the count. Whether an object interferes with indexed property access is fixed when it is created.
-    if state.first_indexed_property_count.get() == PROTOTYPE_FIRST_INDEXED_PROPERTY_COUNT.load(Ordering::Relaxed)
-        && state.validity.get().is_some_and(|validity| validity.is_valid())
-    {
-        return true;
+    realm.storage.default_array_prototype_chain.is_known_to_hold()
+        || find_whether_default_array_prototype_chain_has_no_indexed_properties(realm)
+}
+
+/// The set that stays valid while default_array_prototype_chain_has_no_indexed_properties() is true, if it is.
+pub fn default_array_prototype_chain_watchpoint_set(vm: &Vm, realm: Gc<Realm>) -> Option<Gc<WatchpointSet>> {
+    realm
+        .storage
+        .default_array_prototype_chain
+        .valid_set(vm, realm, watch_default_array_prototype_chain)
+}
+
+fn watch_default_array_prototype_chain(vm: &Vm, realm: Gc<Realm>) -> Option<Gc<WatchpointSet>> {
+    if !find_whether_default_array_prototype_chain_has_no_indexed_properties(realm) {
+        return None;
     }
-    find_whether_default_array_prototype_chain_has_no_indexed_properties(realm)
+    // NB: Whether an object interferes with indexed property access is fixed when it is created, and
+    //     note_first_indexed_property_of_prototype() fires the set for first indexed properties.
+    watch_intrinsics(vm, &[realm.array_prototype(), realm.object_prototype()], &[])
 }
 
 #[cold]
 fn find_whether_default_array_prototype_chain_has_no_indexed_properties(realm: Gc<Realm>) -> bool {
-    // NB: The count is read before the objects, so that a first indexed property they get after this changes it.
-    let count = PROTOTYPE_FIRST_INDEXED_PROPERTY_COUNT.load(Ordering::Relaxed);
     let array_prototype = realm.array_prototype();
     let object_prototype = realm.object_prototype();
-    if array_prototype.shape().prototype() != Some(object_prototype)
-        || object_prototype.shape().prototype().is_some()
-        || array_prototype.indexed_array_like_size() != 0
-        || array_prototype.may_interfere_with_indexed_property_access()
-        || object_prototype.indexed_array_like_size() != 0
-        || object_prototype.may_interfere_with_indexed_property_access()
-    {
-        return false;
-    }
-    // NB: Only objects with prototype shapes change the count when they get their first indexed property, and only
-    //     prototype shapes have a validity. Until both objects have one, the realm finds out anew each time.
-    let state = &realm.storage.default_array_prototype_chain;
-    if object_prototype.shape().is_prototype_shape()
-        && let Some(validity) = array_prototype.shape().prototype_chain_validity()
-        && validity.is_valid()
-    {
-        state.validity.set(Some(validity));
-        state.first_indexed_property_count.set(count);
-    }
-    true
+    array_prototype.shape().prototype() == Some(object_prototype)
+        && object_prototype.shape().prototype().is_none()
+        && array_prototype.indexed_array_like_size() == 0
+        && !array_prototype.may_interfere_with_indexed_property_access()
+        && object_prototype.indexed_array_like_size() == 0
+        && !object_prototype.may_interfere_with_indexed_property_access()
 }

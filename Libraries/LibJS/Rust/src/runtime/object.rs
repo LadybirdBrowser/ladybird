@@ -4861,12 +4861,12 @@ impl Object {
     fn set_indexed_array_like_size_field(&self, size: u32) {
         let had_none = self.indexed_array_like_size.get() == 0;
         self.indexed_array_like_size.set(size);
-        // NB: Realms tell by this whether their %Array.prototype% and %Object.prototype%, which have prototype shapes
-        //     while the realms rely on it, may have got indexed properties (see `runtime::realm_watchpoints`). Code the
+        // NB: Realms rely on their %Array.prototype% and %Object.prototype%, which have prototype shapes while they do,
+        //     having no indexed properties until this tells them (see `runtime::realm_watchpoints`). Code the
         //     JIT compiles appends elements only to arrays that inherit from %Array.prototype%, which are neither, and
         //     its pops never make the number non-zero.
         if had_none && size != 0 && self.shape().is_prototype_shape() {
-            realm_watchpoints::note_first_indexed_property_of_prototype();
+            realm_watchpoints::note_first_indexed_property_of_prototype(self.vm(), self);
         }
     }
 
