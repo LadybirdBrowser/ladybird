@@ -432,6 +432,7 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
     /// frame state values and live registers that would be clobbered.
     fn emit_published_frames(&mut self, node: NodeId, saved: &[Gpr]) -> Result<(), CompileFailure> {
         let mut registers = slow_path_saved_registers::<M>().iter();
+        // NB: Pushing a frame clobbers the first three (see `inline_frame_temps()`).
         let temps: [Gpr; 5] = core::array::from_fn(|_| registers.next().unwrap());
         let scratch = self.pinned.scratch;
 
@@ -558,19 +559,18 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
                 Location::Constant(bits, _) => Some((slot, Some(value::boxed_constant(bits, repr)))),
                 _ => Some((slot, None)),
             }));
-            previous_frame_size = Some(self.emit_push_inline_frame(
-                callee.executable,
-                caller.pc,
-                call.next_pc(),
+            previous_frame_size = Some(self.emit_push_inline_frame(super::call::InlineFrame {
+                executable: callee.executable,
+                call_pc: caller.pc,
+                return_pc: call.next_pc(),
                 dst,
-                caller.passed_argument_count.unwrap_or(argument_count),
-                construct.then_some(new_target).flatten(),
+                passed_argument_count: caller.passed_argument_count.unwrap_or(argument_count),
+                construct_new_target: construct.then_some(new_target).flatten(),
                 this,
                 closure,
-                &initial_arguments,
+                initial_arguments: self.work.alloc_slice_copy(&initial_arguments),
                 previous_frame_size,
-                [temps[0], temps[1], temps[2]],
-            )?);
+            })?);
             for (slot, location, repr) in
                 arguments.filter(|(_, location, _)| !matches!(location, Location::Constant(..)))
             {
