@@ -1,0 +1,25 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script>
+    asyncTest(done => {
+        const count = 20_000;
+        const ws = new WebSocket(`ws://localhost:${internals.getEchoServerPort()}/`);
+        ws.onerror = event => println(event.type);
+        ws.onopen = () => {
+            for (let i = 0; i < count; ++i) ws.send(i % 2 ? String(i) : "");
+        };
+
+        let received = 0;
+        let areInOrder = true;
+        ws.onmessage = event => {
+            areInOrder &&= event.data === (received % 2 ? String(received) : "");
+            if (++received < count) return;
+            println(`messages: ${received}, in order: ${areInOrder}`);
+            ws.close();
+        };
+        ws.onclose = event => {
+            println(`${event.type}, clean: ${event.wasClean}`);
+            done();
+        };
+    });
+</script>

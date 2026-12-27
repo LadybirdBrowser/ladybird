@@ -7,7 +7,7 @@
 use libhttp_rust::header::Header;
 
 use crate::websocket::{FRAGMENT_OVERHEAD, MAXIMUM_UNWRITTEN_MESSAGE_SIZE, MAXIMUM_UNWRITTEN_PONGS};
-use crate::{CloseStatusCode, ConnectionInfo, Error, Event, Message, ReadyState, WebSocket};
+use crate::{CloseStatusCode, ConnectionInfo, Error, Event, ReadyState, WebSocket};
 
 /// A WebSocket whose random bytes are the ones given, over and over.
 fn websocket_with_random_bytes(connection: ConnectionInfo, random_bytes: &'static [u8]) -> WebSocket {
@@ -38,9 +38,16 @@ fn open_websocket() -> WebSocket {
     websocket
 }
 
+#[derive(Debug, Default, PartialEq, Eq)]
+struct Message {
+    is_text: bool,
+    data: Vec<u8>,
+}
+
 #[derive(Default)]
 struct ReceiveResult {
     messages: Vec<Message>,
+    unfinished_message: Vec<u8>,
     transmitted: u64,
     transmitted_fragments: u64,
     error: Option<Error>,
@@ -55,7 +62,17 @@ impl ReceiveResult {
     fn update(&mut self, websocket: &mut WebSocket) {
         while let Some(event) = websocket.poll_event() {
             match event {
-                Event::Message(message) => self.messages.push(message),
+                Event::MessagePart {
+                    is_text,
+                    data,
+                    is_final,
+                } => {
+                    self.unfinished_message.extend(data);
+                    if is_final {
+                        let data = std::mem::take(&mut self.unfinished_message);
+                        self.messages.push(Message { is_text, data });
+                    }
+                }
                 Event::MessageBytesTransmitted {
                     byte_count,
                     fragment_count,
@@ -200,7 +217,113 @@ fn frame_split_across_reads_is_delivered_intact() {
     let result = receive_chunks(&[&frame[..3], &frame[3..104], &frame[104..]], CloseConnection::No);
     assert_eq!(result.error, None);
     assert!(!result.closed);
-    assert_eq!(result.messages, [Message::binary(&frame[4..])]);
+    assert_eq!(
+        result.messages,
+        [Message {
+            is_text: false,
+            data: frame[4..].to_vec(),
+        }]
+    );
+}
+
+fn part(is_text: bool, data: &[u8]) -> Event {
+    Event::MessagePart {
+        is_text,
+        data: data.to_vec(),
+        is_final: false,
+    }
+}
+
+fn final_part(is_text: bool, data: &[u8]) -> Event {
+    Event::MessagePart {
+        is_text,
+        data: data.to_vec(),
+        is_final: true,
+    }
+}
+
+#[test]
+fn a_message_is_reported_in_parts_as_it_arrives() {
+    let mut websocket = open_websocket();
+    // The header of a 5-byte fragment, its data in two pieces, an empty fragment, a ping, and a last fragment.
+    websocket.transport_received(&[0x02, 5]);
+    assert_eq!(websocket.poll_event(), None);
+    websocket.transport_received(b"ab");
+    assert_eq!(websocket.poll_event(), Some(part(false, b"ab")));
+    websocket.transport_received(b"cde\x00\x00\x89\x00\x80");
+    assert_eq!(websocket.poll_event(), Some(part(false, b"cde")));
+    assert_eq!(websocket.poll_event(), None);
+    assert_eq!(websocket.take_outgoing_bytes()[0], 0x8a);
+    websocket.transport_received(b"\x02fg\x81\x00");
+    assert_eq!(websocket.poll_event(), Some(final_part(false, b"fg")));
+    assert_eq!(websocket.poll_event(), Some(final_part(true, b"")));
+
+    // The last fragment may be empty.
+    websocket.transport_received(b"\x01\x01h\x80\x00");
+    assert_eq!(websocket.poll_event(), Some(part(true, b"h")));
+    assert_eq!(websocket.poll_event(), Some(final_part(true, b"")));
+    assert_eq!(websocket.poll_event(), None);
+}
+
+#[test]
+fn the_rest_of_a_message_is_dropped_after_our_close_frame() {
+    let mut websocket = open_websocket();
+    websocket.transport_received(b"\x82\x04ab");
+    assert_eq!(websocket.poll_event(), Some(part(false, b"ab")));
+    websocket.close(1000, b"");
+    websocket.transport_received(b"cd\x81\x01A\x88\x02\x03\xe8");
+    websocket.transport_closed();
+    let mut result = ReceiveResult::default();
+    result.update(&mut websocket);
+    assert!(result.messages.is_empty());
+    assert!(result.unfinished_message.is_empty());
+    assert!(result.closed_cleanly);
+}
+
+#[test]
+fn text_is_checked_across_the_parts_of_a_message() {
+    let text = "a\u{e9}\u{20ac}\u{1f41e}".as_bytes();
+    for first_split in 0..=text.len() {
+        for second_split in first_split..=text.len() {
+            let parts = [
+                &text[..first_split],
+                &text[first_split..second_split],
+                &text[second_split..],
+            ];
+            let mut fragments = Vec::new();
+            for (first_byte, part) in [0x01, 0x00, 0x80].into_iter().zip(parts) {
+                fragments.extend_from_slice(&[first_byte, part.len() as u8]);
+                fragments.extend_from_slice(part);
+            }
+            let result = receive_frame(&fragments);
+            assert_eq!(result.error, None);
+            assert_eq!(result.messages[0].data, text);
+        }
+    }
+
+    // A message that ends within a character, and a character that the next fragment doesn't go on with.
+    for frames in [
+        &b"\x81\x02a\xc3"[..],
+        b"\x01\x02a\xc3\x80\x00",
+        b"\x01\x02a\xc3\x00\x01a",
+    ] {
+        let result = receive_frame(frames);
+        assert!(result.messages.is_empty());
+        assert_eq!(result.close_code, CloseStatusCode::InvalidPayload as u16);
+        assert!(result.closed);
+    }
+
+    // The two halves of a character may be in binary messages of their own.
+    let result = receive_frame(b"\x82\x01\xc3\x82\x01\xa9");
+    assert_eq!(result.messages.len(), 2);
+    assert_eq!(result.error, None);
+}
+
+#[test]
+fn unexpected_fragments_fail_connection() {
+    for frames in [&b"\x80\x01A"[..], b"\x01\x01A\x81\x01B"] {
+        assert_protocol_error(&receive_frame(frames));
+    }
 }
 
 #[test]
@@ -343,23 +466,6 @@ fn a_waiting_ping_is_not_answered_after_a_close_frame() {
     assert_eq!(unwritten[7 * MAXIMUM_UNWRITTEN_PONGS], 0x88);
     websocket.transport_wrote(unwritten.len());
     assert!(!websocket.has_outgoing_bytes());
-}
-
-#[test]
-fn discarded_messages_are_not_buffered() {
-    let mut websocket = open_websocket();
-    let mut result = ReceiveResult::default();
-
-    // Part of a message in two fragments, whose second one is 200 bytes long.
-    websocket.transport_received(&[0x01, 2, b'a', b'b', 0x80, 126, 0, 200, b'c']);
-    websocket.discard_incoming_messages();
-    websocket.transport_received(&[b'c'; 100]);
-    assert_eq!(websocket.buffered_size(), 0);
-    websocket.transport_received(&[b'c'; 99]);
-    websocket.transport_received(&[0x81, 1, b'd', 0x88, 2, 0x03, 0xe8]);
-    result.update(&mut websocket);
-    assert!(result.messages.is_empty());
-    assert_eq!(websocket.ready_state(), ReadyState::Closing);
 }
 
 #[test]
@@ -598,7 +704,7 @@ fn opening_handshake_upgrades_connection() {
     assert_eq!(websocket.poll_event(), Some(Event::Subprotocol(b"superchat".to_vec())));
     assert_eq!(websocket.poll_event(), Some(Event::ReadyStateChange(ReadyState::Open)));
     assert_eq!(websocket.poll_event(), Some(Event::Open));
-    assert_eq!(websocket.poll_event(), Some(Event::Message(Message::text("A"))));
+    assert_eq!(websocket.poll_event(), Some(final_part(true, b"A")));
     assert_eq!(websocket.poll_event(), None);
     assert_eq!(websocket.subprotocol_in_use(), b"superchat");
 }

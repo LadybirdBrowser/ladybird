@@ -661,8 +661,7 @@ pub fn websocket_accept_for_key(key: &str) -> String {
     String::from_utf16_lossy(&ak::encode_base64(&digest, Base64Alphabet::Base64, false).to_utf16())
 }
 
-/// Answers the opening handshake of a WebSocket, and greets the client with a text message.
-pub async fn accept_websocket(socket: &mut TcpStream, greeting: &str) -> std::io::Result<()> {
+pub async fn accept_websocket(socket: &mut TcpStream, frames: &[u8]) -> std::io::Result<()> {
     let mut request = Vec::new();
     let mut buffer = [0; 4096];
     while !request.windows(4).any(|window| window == b"\r\n\r\n") {
@@ -673,13 +672,10 @@ pub async fn accept_websocket(socket: &mut TcpStream, greeting: &str) -> std::io
     }
 
     let request = String::from_utf8_lossy(&request).into_owned();
-    socket
-        .write_all(&websocket_handshake_response(&request, greeting))
-        .await
+    socket.write_all(&websocket_handshake_response(&request, frames)).await
 }
 
-/// The answer to the opening handshake of a WebSocket, and a text message that greets the client.
-pub fn websocket_handshake_response(request: &str, greeting: &str) -> Vec<u8> {
+pub fn websocket_handshake_response(request: &str, frames: &[u8]) -> Vec<u8> {
     let key = request
         .lines()
         .find_map(|line| {
@@ -697,16 +693,18 @@ pub fn websocket_handshake_response(request: &str, greeting: &str) -> Vec<u8> {
          \r\n"
     )
     .into_bytes();
-    // An unmasked text frame that is the whole message.
-    response.extend_from_slice(&[0x81, greeting.len() as u8]);
-    response.extend_from_slice(greeting.as_bytes());
+    response.extend_from_slice(frames);
     response
 }
+
+pub const ANSWER_TO_FIRST_MESSAGE: [u8; 1] = [7];
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum ReadsMessages {
     No,
     Yes,
+    /// It sends `ANSWER_TO_FIRST_MESSAGE` once it has received something, and then closes the connection.
+    UntilTheFirst,
 }
 
 /// A local WebSocket server that greets every client with a text message. Returns the URL that it serves.
@@ -714,6 +712,17 @@ pub async fn start_websocket_server(
     greeting: &'static str,
     reads_messages: ReadsMessages,
 ) -> (String, tokio::task::JoinHandle<()>) {
+    // An unmasked text frame that is the whole message.
+    let frame = [&[0x81, greeting.len() as u8], greeting.as_bytes()].concat();
+    start_websocket_server_with_frames(frame, reads_messages).await
+}
+
+/// A local WebSocket server that sends these frames to every client. Returns the URL that it serves.
+pub async fn start_websocket_server_with_frames(
+    frames: Vec<u8>,
+    reads_messages: ReadsMessages,
+) -> (String, tokio::task::JoinHandle<()>) {
+    let frames: Rc<[u8]> = frames.into();
     let listener = TcpListener::bind(("127.0.0.1", 0))
         .await
         .expect("a local port to listen on");
@@ -721,16 +730,25 @@ pub async fn start_websocket_server(
 
     let accept_task = tokio::task::spawn_local(async move {
         while let Ok((mut socket, _)) = listener.accept().await {
+            let frames = frames.clone();
             tokio::task::spawn_local(async move {
-                if accept_websocket(&mut socket, greeting).await.is_err() {
+                if accept_websocket(&mut socket, &frames).await.is_err() {
                     return;
                 }
 
-                if reads_messages == ReadsMessages::No {
-                    return std::future::pending().await;
+                let mut buffer = [0; 4096];
+                match reads_messages {
+                    ReadsMessages::Yes => {}
+                    ReadsMessages::No => return std::future::pending().await,
+                    ReadsMessages::UntilTheFirst => {
+                        let _ = socket.read(&mut buffer).await;
+                        let _ = socket
+                            .write_all(&[&[0x82, 1], &ANSWER_TO_FIRST_MESSAGE[..]].concat())
+                            .await;
+                        return;
+                    }
                 }
                 // Hold the connection open until the client is done with it.
-                let mut buffer = [0; 4096];
                 while matches!(socket.read(&mut buffer).await, Ok(byte_count) if byte_count > 0) {}
             });
         }

@@ -1,4 +1,3 @@
-#include <LibCore/AnonymousBuffer.h>
 #include <LibHTTP/Cache/CacheMode.h>
 #include <LibHTTP/Cookie/Cookie.h>
 #include <LibHTTP/Cookie/IncludeCredentials.h>
@@ -59,6 +58,7 @@ endpoint RequestServer
     // Websocket Connection API
     websocket_connect(u64 websocket_id, URL::URL url, Optional<HTTP::NetworkIsolationKey> network_isolation_key, ByteString origin, Vector<ByteString> protocols, Vector<ByteString> extensions, Vector<HTTP::Header> additional_request_headers, u64 originating_page_id, HTTP::Cookie::SameSiteContext same_site_context, HTTP::Cookie::IncludeCredentials include_credentials, ByteString web_request_type, Optional<URL::URL> web_request_document_url, Optional<u64> web_request_document_namespace_id, Optional<u64> web_request_document_local_id) =|
     websocket_send(u64 websocket_id, bool is_text, ByteBuffer data, bool is_final_fragment) =|
+    websocket_took_message_data(u64 websocket_id, u64 byte_count, u64 part_count) =|
     websocket_close(u64 websocket_id, u16 code, ByteString reason) =|
     // The client is ending, and can't wait for what it already sent to be written before it sends the rest. So this
     // hands over all of that at once, along with the Close that follows it. If there's no room for it, it's dropped,

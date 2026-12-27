@@ -16,7 +16,6 @@ use ladybird_test_links as _;
 
 mod connection_info;
 mod handshake;
-mod message;
 mod websocket;
 
 #[cfg(test)]
@@ -24,7 +23,6 @@ mod tests;
 
 pub use connection_info::ConnectionInfo;
 pub use handshake::is_handshake_header;
-pub use message::Message;
 pub use websocket::{
     CLOSING_HANDSHAKE_TIMEOUT, CloseStatusCode, Error, Event, FRAGMENT_OVERHEAD, MAXIMUM_UNWRITTEN_MESSAGE_SIZE,
     RandomSource, ReadyState, WebSocket,
