@@ -317,11 +317,11 @@ pub(crate) type CompiledModule = Arc<CoreModule>;
 pub(crate) fn compile_a_webassembly_module(
     vm: &Vm,
     realm: Gc<Realm>,
-    bytes: &[u8],
+    bytes: Vec<u8>,
 ) -> ThrowCompletionOr<CompiledModule> {
     host_ensure_can_compile_wasm_bytes(vm, realm)?;
 
-    match libwasm_engine::compile(bytes) {
+    match libwasm_engine::compile_owned(bytes.into_boxed_slice()) {
         Ok(module) => Ok(Arc::new(module)),
         Err(error) => Err(throw_webassembly_error(
             vm,

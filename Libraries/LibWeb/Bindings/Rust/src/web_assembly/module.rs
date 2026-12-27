@@ -83,13 +83,11 @@ fn kind_of_import(description: &ImportDescription) -> ExternalKind {
     }
 }
 
-/// A compiled module and the bytes it was compiled from, which the Module objects of every agent of the process that
-/// receives it share. A serialized module names it by its id, so that an agent of this process that receives the module
-/// does not compile the bytes again.
+/// A compiled module, which also has the bytes it was compiled from. The Module objects of every agent of the process
+/// that receives it share it. A serialized module names it by its id, so that an agent of this process that receives the
+/// module does not compile the bytes again.
 struct SharedModule {
     module: CompiledModule,
-    // NB: The compiled module can't provide these, as the validator quickens the code in its own copy of the bytes.
-    bytes: Box<[u8]>,
     /// The id that serialized modules name the module by, which it gets when it is serialized for the first time.
     id: OnceLock<u64>,
 }
@@ -102,10 +100,9 @@ fn shared_modules_by_id() -> MutexGuard<'static, SharedModulesById> {
 }
 
 impl SharedModule {
-    fn new(module: CompiledModule, bytes: Vec<u8>) -> Arc<Self> {
+    fn new(module: CompiledModule) -> Arc<Self> {
         Arc::new(Self {
             module,
-            bytes: bytes.into_boxed_slice(),
             id: OnceLock::new(),
         })
     }
@@ -154,8 +151,8 @@ impl Wrappable for Module {
     const RECORDS_EXTERNAL_MEMORY_SIZE: bool = true;
 
     fn external_memory_size(&self) -> usize {
-        // NB: The compiled module has a copy of the bytes of its own.
-        2 * self.shared.bytes.len()
+        let module = &self.shared.module;
+        module.bytes.len() + module.undo_log.size()
     }
 
     fn external_memory_size_when_allocated(&self) -> usize {
@@ -172,18 +169,18 @@ impl Module {
     /// https://webassembly.github.io/spec/js-api/#construct-a-webassembly-module-object
     pub(crate) fn new(
         module: CompiledModule,
-        bytes: Vec<u8>,
         builtin_sets: Vec<UsvString>,
         imported_string_module: Option<UsvString>,
     ) -> Self {
         // 1. Let moduleObject be a new Module.
         // 2. Set moduleObject.[[Module]] to module.
         // 3. Set moduleObject.[[Bytes]] to bytes.
+        //    NB: The compiled module has them.
         // 4. Set moduleObject.[[BuiltinSets]] to builtinSetNames.
         // 5. Set moduleObject.[[ImportedStringModule]] to importedStringModule.
         // 6. Return moduleObject.
         Self {
-            shared: SharedModule::new(module, bytes),
+            shared: SharedModule::new(module),
             builtin_sets,
             imported_string_module,
         }
@@ -200,7 +197,7 @@ impl Module {
 
         // 2. Compile the WebAssembly module stableBytes and store the result as module.
         // 3. If module is error, throw a CompileError exception.
-        let module = compile_a_webassembly_module(cx.vm(), cx.realm(), &stable_bytes)?;
+        let module = compile_a_webassembly_module(cx.vm(), cx.realm(), stable_bytes)?;
 
         // 4. Let builtinSetNames be options["builtins"].
         let builtin_set_names = options.builtins;
@@ -229,12 +226,7 @@ impl Module {
         // 8. Set this.[[Bytes]] to stableBytes.
         // 9. Set this.[[BuiltinSets]] to builtinSetNames.
         // 10. Set this.[[ImportedStringModule]] to importedStringModule.
-        Ok(Self::new(
-            module,
-            stable_bytes,
-            builtin_set_names,
-            imported_string_module,
-        ))
+        Ok(Self::new(module, builtin_set_names, imported_string_module))
     }
 
     pub(crate) fn from_value(value: Value) -> Option<Ref<Self>> {
@@ -378,7 +370,7 @@ impl Serializable for Module {
         }
 
         // 2. Set serialized.[[Bytes]] to the sub-serialization of value.[[Bytes]].
-        serialized.write_bytes(&self.shared.bytes);
+        serialized.write_bytes(&self.shared.module.original_bytes());
 
         // 3. Set serialized.[[AgentCluster]] to the current Realm’s corresponding agent cluster.
         serialized.write_optional_u64(current_agent_cluster());
@@ -431,7 +423,8 @@ impl Serializable for Module {
 
         // AD-HOC: See the serialization steps. Compiling the bytes would give the module that was compiled from the
         //         same bytes. The realm may still not allow it.
-        let shared = SharedModule::with_id(serialized.read_u64()?).filter(|shared| *shared.bytes == *bytes);
+        let shared =
+            SharedModule::with_id(serialized.read_u64()?).filter(|shared| shared.module.was_compiled_from(bytes));
         if let Some(shared) = shared {
             host_ensure_can_compile_wasm_bytes(cx.vm(), cx.realm())?;
             return Ok(Self {
@@ -442,8 +435,8 @@ impl Serializable for Module {
         }
 
         // 4. Compile a WebAssembly module from bytes and set value.[[Module]] to the result.
-        let module = compile_a_webassembly_module(cx.vm(), cx.realm(), bytes)?;
         let bytes = serialized.copy_of_bytes(bytes)?;
-        Ok(Self::new(module, bytes, builtin_sets, imported_string_module))
+        let module = compile_a_webassembly_module(cx.vm(), cx.realm(), bytes)?;
+        Ok(Self::new(module, builtin_sets, imported_string_module))
     }
 }

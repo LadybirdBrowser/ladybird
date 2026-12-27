@@ -124,7 +124,7 @@ fn asynchronously_compile_a_webassembly_module(
         |vm, (promise, job, task_source)| {
             // 1. Compile the WebAssembly module bytes and store the result as module.
             let realm = vm.current_realm().expect("the steps run in the realm of the promise");
-            let result = compile_a_webassembly_module(vm, realm, &job.bytes.borrow())
+            let result = compile_a_webassembly_module(vm, realm, job.bytes.take())
                 .map_err(|throw| StoredValue::from(throw.value()));
             *job.result.borrow_mut() = Some(result);
 
@@ -169,10 +169,8 @@ fn asynchronously_compile_a_webassembly_module(
                     else {
                         // 1. Construct a WebAssembly module object from module, bytes, builtinSetNames, importedStringModule, and
                         //    let moduleObject be the result.
-                        let bytes = job.bytes.take();
-                        let module_object = allocate(vm, |_| {
-                            Module::new(module, bytes, builtin_set_names, imported_string_module)
-                        });
+                        let module_object =
+                            allocate(vm, |_| Module::new(module, builtin_set_names, imported_string_module));
 
                         // 2. Resolve promise with moduleObject.
                         promise.resolve(vm, module_object);
@@ -500,7 +498,7 @@ impl WebAssembly {
         let stable_bytes = stable_bytes_of(bytes);
 
         // 2. Compile stableBytes as a WebAssembly module and store the results as module.
-        let module = libwasm_engine::compile(&stable_bytes);
+        let module = libwasm_engine::compile_owned(stable_bytes.into_boxed_slice());
 
         // 3. If module is error, return false.
         let Ok(module) = module else {

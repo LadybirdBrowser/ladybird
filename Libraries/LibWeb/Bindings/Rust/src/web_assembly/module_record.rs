@@ -116,7 +116,7 @@ pub(crate) fn parse_a_webassembly_module(
     // 3. If module is error, throw a CompileError exception.
     // NOTE:  When integrating with the JS String Builtins proposal, builtinSetNames should be passed in the following
     //        step as « "js-string" » and importedStringModule as null.
-    let module = compile_a_webassembly_module(vm, realm, &stable_bytes)?;
+    let module = compile_a_webassembly_module(vm, realm, stable_bytes)?;
 
     // 5. Let requestedModules be a set.
     let mut requested_modules: Vec<ModuleRequest> = Vec::new();
@@ -171,7 +171,7 @@ pub(crate) fn parse_a_webassembly_module(
         .collect();
 
     // 4. Construct a WebAssembly module object from module and bytes, and let module be the result.
-    let module_source = allocate(vm, |_| Module::new(module, stable_bytes, Vec::new(), None));
+    let module_source = allocate(vm, |_| Module::new(module, Vec::new(), None));
 
     // 8. Let moduleRecord be { [[Instance]]: ~empty~, [[Realm]]: realm, [[Environment]]: ~empty~,
     //                          [[Namespace]]: ~empty~, [[ModuleSource]]: module, [[HostDefined]]: hostDefined,

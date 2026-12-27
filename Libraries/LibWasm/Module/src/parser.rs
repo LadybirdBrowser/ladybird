@@ -56,15 +56,12 @@ fn section_order(id: u8) -> Option<u8> {
     })
 }
 
-pub fn parse(bytes: &[u8]) -> Result<Module> {
+pub fn parse(bytes: Box<[u8]>) -> Result<Module> {
     if bytes.len() > limits::MAX_MODULE_SIZE {
         return Err(Error::invalid("module too large"));
     }
-    let mut module = Module {
-        bytes: bytes.into(),
-        ..Module::default()
-    };
-    let mut reader = Reader::new(bytes);
+    let mut module = Module::default();
+    let mut reader = Reader::new(&bytes);
     let magic = reader.read_bytes(4).map_err(|_| Error::malformed("unexpected end"))?;
     if magic != b"\0asm" {
         return Err(Error::malformed("magic header not detected"));
@@ -202,6 +199,7 @@ pub fn parse(bytes: &[u8]) -> Result<Module> {
             "data count and data section have inconsistent lengths",
         ));
     }
+    module.bytes = bytes;
     Ok(module)
 }
 
@@ -677,6 +675,9 @@ mod tests {
     #[test]
     fn rejects_a_module_over_the_size_limit_before_reading_it() {
         let bytes = vec![0; limits::MAX_MODULE_SIZE + 1];
-        assert_eq!(parse(&bytes).unwrap_err().message(), "module too large");
+        assert_eq!(
+            parse(bytes.into_boxed_slice()).unwrap_err().message(),
+            "module too large"
+        );
     }
 }

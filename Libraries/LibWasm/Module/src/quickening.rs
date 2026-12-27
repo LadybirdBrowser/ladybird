@@ -47,6 +47,9 @@
 //! memory32 with guard pages, their alignment takes one byte and no memory index follows it, and the plain forms of
 //! the instructions in rule 2 never see v128 values.
 
+#[cfg(test)]
+mod tests;
+
 pub const QUICK_PREFIX: u8 = 0xff;
 
 /// The sub-opcode bit that says a memory index follows.
@@ -62,10 +65,16 @@ pub const SIMD_ACCESSES: [u32; 22] = [
     0x5b, 0x5c, 0x5d,
 ];
 
+/// Those of them that have a lane index.
+const SIMD_LANE_ACCESSES: std::ops::RangeInclusive<u32> = 0x54..=0x5b;
+
+const SIMD_PREFIX: u8 = 0xfd;
+
 /// The fixed-width form of an `i32.const` with a 2-byte immediate; those for 3 to 5 bytes follow (rule 3).
 pub const I32_CONST_FIXED: u8 = 0xe0;
 /// The fixed-width form of an `i64.const` with a 2-byte immediate; those for 3 to 10 bytes follow (rule 3).
 pub const I64_CONST_FIXED: u8 = 0xe4;
+const LAST_I64_CONST_FIXED: u8 = 0xec;
 
 /// The rewrite of rule 3 for a constant at `position` whose immediate of `length` bytes has the value `value`, or
 /// None if the immediate takes one byte.
@@ -184,10 +193,156 @@ pub fn checked_simd_access(
     }
 }
 
-/// Apply rewrites to a module's code.
-pub fn apply(code: &mut [u8], rewrites: &[Rewrite]) {
+/// Apply rewrites, in the order of their positions, to a module's code. What undoes them is returned.
+pub fn apply(code: &mut [u8], rewrites: &[Rewrite]) -> UndoLog {
+    let mut log = Vec::new();
+    let mut previous_position = 0;
     for rewrite in rewrites {
         let start = rewrite.position as usize;
+        write_leb(&mut log, start - previous_position);
+        previous_position = start;
+        if rewrite.bytes[0] == QUICK_PREFIX {
+            log.extend_from_slice(&code[start..start + length_of_what_checked_access_drops(&code[start..])]);
+        }
         code[start..start + rewrite.bytes.len()].copy_from_slice(&rewrite.bytes);
     }
+    UndoLog(log.into_boxed_slice())
+}
+
+/// What it takes to tell the bytes a module was compiled from by its quickened code, which is far smaller than a copy
+/// of them: the position of each rewrite, as a LEB128 distance from the one before. The quickened form says what the
+/// plain form was, except for a checked access, whose dropped bytes follow the position.
+#[derive(Debug, Default)]
+pub struct UndoLog(Box<[u8]>);
+
+impl UndoLog {
+    pub fn size(&self) -> usize {
+        self.0.len()
+    }
+
+    /// Hands the original form of the quickened `code` to `take_piece`, piece by piece, until that returns false.
+    /// Answers whether it took all of them.
+    pub(crate) fn original_pieces(&self, code: &[u8], mut take_piece: impl FnMut(&[u8]) -> bool) -> bool {
+        let mut log = &self.0[..];
+        let mut position = 0;
+        let mut end_of_previous = 0;
+        while !log.is_empty() {
+            position += read_leb(&mut log);
+            if !take_piece(&code[end_of_previous..position]) {
+                return false;
+            }
+            let instruction = &code[position..];
+            let quickened = instruction[0];
+            let length = match quickened {
+                QUICK_PREFIX => {
+                    let (dropped, rest_of_log) = log.split_at(length_of_what_checked_access_drops(log));
+                    log = rest_of_log;
+                    let kept = &instruction[2..2 + length_of_what_checked_access_keeps(instruction)];
+                    if !take_piece(dropped) || !take_piece(kept) {
+                        return false;
+                    }
+                    dropped.len() + kept.len()
+                }
+                I32_CONST_FIXED..=LAST_I64_CONST_FIXED => {
+                    let (constant, length) = original_constant(instruction);
+                    if !take_piece(&constant[..length]) {
+                        return false;
+                    }
+                    length
+                }
+                _ => {
+                    let plain = V128_FORMS
+                        .iter()
+                        .find_map(|&(plain, v128_form)| (v128_form == quickened).then_some(plain))
+                        .expect("a rewrite makes a quickened form");
+                    if !take_piece(&[plain]) {
+                        return false;
+                    }
+                    1
+                }
+            };
+            end_of_previous = position + length;
+        }
+        take_piece(&code[end_of_previous..])
+    }
+}
+
+fn write_leb(bytes: &mut Vec<u8>, mut value: usize) {
+    while value >= 0x80 {
+        bytes.push(value as u8 | 0x80);
+        value >>= 7;
+    }
+    bytes.push(value as u8);
+}
+
+fn read_leb(bytes: &mut &[u8]) -> usize {
+    let (leb, rest) = bytes.split_at(length_of_leb(bytes));
+    *bytes = rest;
+    leb.iter()
+        .rev()
+        .fold(0, |value, byte| value << 7 | usize::from(byte & 0x7f))
+}
+
+fn length_of_leb(bytes: &[u8]) -> usize {
+    bytes
+        .iter()
+        .position(|byte| byte & 0x80 == 0)
+        .expect("the module is valid")
+        + 1
+}
+
+/// The length of what the rewrite of rule 1 drops of the access that `access` starts with: its opcode, or its prefix
+/// and sub-opcode, and its alignment.
+fn length_of_what_checked_access_drops(access: &[u8]) -> usize {
+    let mut length = 1;
+    if access[0] == SIMD_PREFIX {
+        length += length_of_leb(&access[length..]);
+    }
+    length + length_of_leb(&access[length..])
+}
+
+/// The length of what the rewrite of rule 1 keeps of an access, after the two bytes that `quickened` starts with: its
+/// memory index, offset and lane index.
+fn length_of_what_checked_access_keeps(quickened: &[u8]) -> usize {
+    let sub_opcode = quickened[1];
+    let immediates = &quickened[2..];
+    let is_simd = sub_opcode & CHECKED_SIMD_ACCESS != 0;
+    let has_memory_index = if is_simd {
+        sub_opcode & CHECKED_SIMD_ACCESS_HAS_MEMORY_INDEX != 0
+    } else {
+        sub_opcode & CHECKED_ACCESS_HAS_MEMORY_INDEX != 0
+    };
+    let mut length = 0;
+    if has_memory_index {
+        length += length_of_leb(immediates);
+    }
+    length += length_of_leb(&immediates[length..]);
+    if is_simd {
+        let index = sub_opcode & !(CHECKED_SIMD_ACCESS | CHECKED_SIMD_ACCESS_HAS_MEMORY_INDEX);
+        length += usize::from(SIMD_LANE_ACCESSES.contains(&SIMD_ACCESSES[usize::from(index)]));
+    }
+    length
+}
+
+/// The plain form of the constant that rule 3 made `quickened`, and its length. A signed LEB128 integer of a given
+/// length has one encoding, as the validator checks the bits its last byte has to spare.
+fn original_constant(quickened: &[u8]) -> ([u8; 11], usize) {
+    let (opcode, immediate_length, width) = if quickened[0] < I64_CONST_FIXED {
+        (crate::opcode::I32_CONST, quickened[0] - I32_CONST_FIXED + 2, 4)
+    } else {
+        (crate::opcode::I64_CONST, quickened[0] - I64_CONST_FIXED + 2, 8)
+    };
+    let immediate_length = usize::from(immediate_length);
+    let stored = &quickened[1..1 + immediate_length.min(width)];
+    let mut value = [if stored[stored.len() - 1] & 0x80 != 0 { 0xff } else { 0 }; 8];
+    value[..stored.len()].copy_from_slice(stored);
+    let mut value = i64::from_le_bytes(value);
+    let mut original = [0; 11];
+    original[0] = opcode;
+    for byte in &mut original[1..=immediate_length] {
+        *byte = value as u8 | 0x80;
+        value >>= 7;
+    }
+    original[immediate_length] &= 0x7f;
+    (original, 1 + immediate_length)
 }

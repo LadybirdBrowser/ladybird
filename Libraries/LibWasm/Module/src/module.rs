@@ -7,6 +7,7 @@
 //! A decoded module. Function bodies and constant expressions are not decoded into another form: they are byte
 //! ranges into the module's binary, which the validator checks and the interpreter executes in place.
 
+use crate::quickening::UndoLog;
 use crate::types::{FuncType, GlobalType, MemoryType, RefType, SubType, TableType, TagType, ValType};
 use crate::validator::FunctionInfo;
 use std::ops::Range;
@@ -135,6 +136,7 @@ pub struct CustomSection {
 
 #[derive(Debug, Default)]
 pub struct Module {
+    /// The bytes the module was compiled from, with the code that validation quickened.
     pub bytes: Box<[u8]>,
     pub types: Vec<SubType>,
     pub recursion_groups: Vec<RecursionGroup>,
@@ -168,9 +170,31 @@ pub struct Module {
     pub type_identities: Vec<u32>,
     /// Filled in by validation: what the interpreter needs to run each defined function.
     pub function_infos: Vec<FunctionInfo>,
+    /// Filled in by validation: what undoes the quickening of `bytes`.
+    pub undo_log: UndoLog,
 }
 
 impl Module {
+    /// The bytes the module was compiled from.
+    pub fn original_bytes(&self) -> Vec<u8> {
+        let mut bytes = Vec::with_capacity(self.bytes.len());
+        self.undo_log.original_pieces(&self.bytes, |piece| {
+            bytes.extend_from_slice(piece);
+            true
+        });
+        bytes
+    }
+
+    pub fn was_compiled_from(&self, mut bytes: &[u8]) -> bool {
+        self.undo_log.original_pieces(&self.bytes, |piece| {
+            let Some(rest) = bytes.strip_prefix(piece) else {
+                return false;
+            };
+            bytes = rest;
+            true
+        }) && bytes.is_empty()
+    }
+
     pub fn bytes_of(&self, range: &ByteRange) -> &[u8] {
         &self.bytes[range.start as usize..range.end as usize]
     }
