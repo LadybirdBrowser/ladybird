@@ -745,11 +745,12 @@ pub(crate) struct ClampedInlineBoxRect {
 
 impl InlineContent {
     pub(crate) fn finish(
+        node: NodeSlotId,
         data: used_values::LineData,
         arena: &LayoutNodeArena,
         content_inline_size: CssPixels,
         writing_mode: u8,
-    ) -> Self {
+    ) -> std::sync::Arc<Self> {
         let mut lines = Vec::with_capacity(data.line_boxes.len());
         let mut fragment_count = 0usize;
         let mut elided_content_rects = Vec::new();
@@ -838,13 +839,33 @@ impl InlineContent {
             writing_mode,
             glyph_ink_of_lines: GlyphInkOfLines::default(),
         };
-        content.glyph_ink_of_lines();
         // Plain text needs no interleaving and keeps its single foreground producer.
-        if content.inline_box_pieces.is_empty() && !content.fragments.iter().any(|fragment| fragment.is_atomic_inline) {
-            return content;
+        if !content.inline_box_pieces.is_empty() || content.fragments.iter().any(|fragment| fragment.is_atomic_inline) {
+            content.items = content.collect_items(arena);
         }
-        content.items = content.collect_items(arena);
-        content
+
+        // OPTIMIZATION: A change of width can leave every inline box in
+        //               place. Share those lines so commit can keep the
+        //               subtree if the child fragments are also unchanged.
+        //               Only do this when the box itself must get a new
+        //               fragment. Vertical lines need projecting again at
+        //               the size of the new fragment.
+        if writing_mode == crate::css::css_enums::writing_mode::HORIZONTAL_TB
+            && !content.inline_box_pieces.is_empty()
+            && let Some(previous) = arena
+                .with_current_committed_fragment(node, |fragment| {
+                    if fragment.sides.content_size.width == content_inline_size {
+                        return None;
+                    }
+                    let lines = fragment.line_data.as_ref()?;
+                    (lines.as_ref() == &content).then(|| lines.clone())
+                })
+                .flatten()
+        {
+            return previous;
+        }
+        content.glyph_ink_of_lines();
+        std::sync::Arc::new(content)
     }
 
     fn collect_items(&self, arena: &LayoutNodeArena) -> Box<[InlineItem]> {

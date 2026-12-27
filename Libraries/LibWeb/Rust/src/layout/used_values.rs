@@ -74,7 +74,7 @@ pub(crate) struct LineData {
 pub(crate) enum LineDataState {
     #[default]
     Empty,
-    Building(Box<LineData>),
+    Building(Node, Box<LineData>),
     Finished(std::sync::Arc<inline_content::InlineContent>),
 }
 
@@ -90,12 +90,13 @@ impl LineDataState {
         let content = match self {
             Self::Empty => return None,
             Self::Finished(content) => return Some(content.clone()),
-            Self::Building(data) => std::sync::Arc::new(inline_content::InlineContent::finish(
+            Self::Building(node, data) => inline_content::InlineContent::finish(
+                *node,
                 std::mem::take(data.as_mut()),
                 arena,
                 content_inline_size,
                 writing_mode,
-            )),
+            ),
         };
         *self = Self::Finished(content.clone());
         Some(content)
@@ -104,7 +105,7 @@ impl LineDataState {
     pub(crate) fn lines(&self) -> impl DoubleEndedIterator<Item = inline_content::LineRecord> + '_ {
         let (building, finished) = match self {
             Self::Empty => (&[][..], &[][..]),
-            Self::Building(data) => (data.line_boxes.as_slice(), &[][..]),
+            Self::Building(_, data) => (data.line_boxes.as_slice(), &[][..]),
             Self::Finished(data) => (&[][..], &data.lines[..]),
         };
         building
