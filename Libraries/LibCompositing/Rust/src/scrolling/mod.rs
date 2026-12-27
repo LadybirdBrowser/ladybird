@@ -54,9 +54,7 @@ pub use async_scrolling_state::*;
 pub use display_list::{AsyncScrollingMetadata, DisplayList};
 pub use libgfx_rust::Orientation;
 pub use scroll_state_snapshot::{ScrollStateSnapshot, WorldTransformsCache};
-pub use visual_context_tree::{
-    ClipBehavior, IncludeVisualViewportTransform, TransformWithOrigin, resolve_sticky_offsets,
-};
+pub use visual_context_tree::{ClipBehavior, IncludeVisualViewportTransform, TransformWithOrigin};
 
 use crate::animation_timing::time_value::{max, min};
 

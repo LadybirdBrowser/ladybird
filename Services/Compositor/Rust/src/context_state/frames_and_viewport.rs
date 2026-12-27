@@ -602,7 +602,7 @@ impl ContextState {
                 clamped_scroll_offsets.push((node.stable_node_id, kept_scroll_offset));
             }
         }
-        // Resolving sticky offsets walks the whole visual context tree, so it runs once, after every offset is kept.
+        // Resolve sticky offsets once, after every offset is kept.
         if kept_any_scroll_offset {
             self.sticky_offsets_are_stale = true;
             self.resolve_stale_sticky_offsets();
@@ -618,10 +618,7 @@ impl ContextState {
         if !self.sticky_offsets_are_stale {
             return;
         }
-        resolve_sticky_offsets(
-            self.scene.current_visual_context_tree(),
-            &mut self.scroll_state_snapshot,
-        );
+        self.scene.resolve_sticky_offsets(&mut self.scroll_state_snapshot);
         self.sticky_offsets_are_stale = false;
     }
 

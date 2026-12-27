@@ -54,11 +54,3 @@ impl ScrollStateSnapshot {
             .transform_rect_to_viewport(index, source_rect, include_visual_viewport_transform)
     }
 }
-
-// Fills the snapshot entries of the tree's sticky nodes from the scroll containers' entries.
-pub fn resolve_sticky_offsets(tree: &VisualContextTree, scroll_state: &mut ScrollStateSnapshot) {
-    let resolved_sticky_entries = tree.resolve_sticky_offsets(scroll_state.device_offsets());
-    for (node_index, offset) in resolved_sticky_entries {
-        scroll_state.set_device_offset_for_index(node_index, offset);
-    }
-}
