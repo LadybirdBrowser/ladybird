@@ -28,6 +28,9 @@ ErrorOr<void> Thread::try_start()
             if (auto description = to_wide_string(self->thread_name()); !description.is_error())
                 SetThreadDescription(GetCurrentThread(), description.value().data());
 
+            // NB: A thread that cannot have the class it asked for still works.
+            (void)Core::Platform::set_current_thread_qos(self->m_qos);
+
             self->m_exit_code = self->m_action();
             self->did_exit();
             return 0;

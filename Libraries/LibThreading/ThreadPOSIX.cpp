@@ -51,6 +51,11 @@ ErrorOr<void> Thread::try_start()
 #endif
             }
 
+#if !defined(AK_OS_MACOS)
+            // NB: A thread that cannot have the class it asked for still works.
+            (void)Core::Platform::set_current_thread_qos(self->m_qos);
+#endif
+
             auto exit_code = self->m_action();
             self->did_exit();
             return reinterpret_cast<void*>(exit_code);

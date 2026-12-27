@@ -19,6 +19,7 @@ set(SOURCES
     InheritedHandles.cpp
     MimeData.cpp
     Notifier.cpp
+    Platform/ThreadQoS.cpp
     Resource.cpp
     ResourceImplementation.cpp
     ResourceImplementationFile.cpp
@@ -113,7 +114,6 @@ endif()
 if (APPLE AND NOT IOS)
     list(APPEND SOURCES Platform/MainDispatchQueueMacOS.mm)
     list(APPEND SOURCES Platform/TaskRoleMacOS.cpp)
-    list(APPEND SOURCES Platform/ThreadQoSMacOS.cpp)
 endif()
 
 if (LINUX OR BSD)
@@ -135,8 +135,10 @@ if (APPLE)
     list(APPEND SOURCES Platform/ScopedAutoreleasePoolMacOS.mm)
 endif()
 
+import_rust_crate(MANIFEST_PATH Rust/Cargo.toml CRATE_NAME libcore_rust FEATURES ffi)
+
 ladybird_lib(LibCore core EXPLICIT_SYMBOL_EXPORT)
-target_link_libraries(LibCore PRIVATE Threads::Threads LibUnicode LibTextCodec)
+target_link_libraries(LibCore PRIVATE Threads::Threads LibUnicode LibTextCodec libcore_rust)
 
 # Development builds are in no stage of development, and leave it out of their product name.
 set(browser_is_release_build 0)
@@ -196,4 +198,4 @@ else()
     target_sources(LibCore PRIVATE CrashHandlerUnimplemented.cpp)
 endif()
 
-test_rust_crate(MANIFEST_PATH Rust/Cargo.toml CRATE_NAME libcore_rust IN libipc_rust)
+test_rust_crate(MANIFEST_PATH Rust/Cargo.toml CRATE_NAME libcore_rust)

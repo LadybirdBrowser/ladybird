@@ -34,6 +34,7 @@ mod slice;
 pub mod stack;
 mod string_conversions;
 pub mod tearable_atomic;
+pub mod thread_qos;
 pub mod time;
 pub mod unicode_utils;
 mod utf16_view;
