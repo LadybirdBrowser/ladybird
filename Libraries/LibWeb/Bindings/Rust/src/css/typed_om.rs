@@ -138,7 +138,9 @@ pub(crate) fn parse_values(
     // 5. For each value in values, replace it with the result of reifying value for property.
     let reified_values = MarkedVec::new(vm);
     for value in &values {
-        reified_values.push(reify(vm, value, &name));
+        // NB: The shorthand spelling can affect how its value parses when set again.
+        let name = if value.is_shorthand() { &property } else { &name };
+        reified_values.push(reify(vm, value, name));
     }
 
     // 6. If parseMultiple is false, return values[0]. Otherwise, return values.

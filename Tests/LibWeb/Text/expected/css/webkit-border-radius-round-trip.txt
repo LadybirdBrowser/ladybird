@@ -1,0 +1,28 @@
+border-radius: 1px 2px
+  specified: 1px 2px, round trip: 1px 2px, 1px 2px
+  computed: 1px 2px, round trip: 1px 2px, 1px 2px
+border-radius: 1px 2px 1px 2px
+  specified: 1px 2px, round trip: 1px 2px, 1px 2px
+  computed: 1px 2px, round trip: 1px 2px, 1px 2px
+border-radius: 2% 5px
+  specified: 2% 5px, round trip: 2% 5px, 2% 5px
+  computed: 2% 5px, round trip: 2% 5px, 2% 5px
+border-radius: calc(2% + 1px) 5px
+  specified: calc(2% + 1px) 5px, round trip: calc(2% + 1px) 5px, calc(2% + 1px) 5px
+  computed: calc(2% + 1px) 5px, round trip: calc(2% + 1px) 5px, calc(2% + 1px) 5px
+border-radius: 1px
+  specified: 1px, round trip: 1px, 1px
+  computed: 1px, round trip: 1px, 1px
+border-radius: 1px 2px 3px
+  specified: 1px 2px 3px, round trip: 1px 2px 3px, 1px 2px 3px
+  computed: 1px 2px 3px, round trip: 1px 2px 3px, 1px 2px 3px
+border-radius: 1px / 2px
+  specified: 1px / 2px, round trip: 1px / 2px, 1px / 2px
+  computed: 1px / 2px, round trip: 1px / 2px, 1px / 2px
+border-radius: 1px 2px / 3px 4px
+  specified: 1px 2px / 3px 4px, round trip: 1px 2px / 3px 4px, 1px 2px / 3px 4px
+  computed: 1px 2px / 3px 4px, round trip: 1px 2px / 3px 4px, 1px 2px / 3px 4px
+-webkit-border-radius: 1px 2px
+  specified: 1px / 2px, round trip: 1px / 2px, 1px / 2px
+  computed: 1px / 2px, round trip: 1px / 2px, 1px / 2px
+removed: true, remaining: 0, round trip: 1px 2px

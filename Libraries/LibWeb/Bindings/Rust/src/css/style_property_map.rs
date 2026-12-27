@@ -38,7 +38,13 @@ fn any_have_non_matching_associated_property(property: &Utf16String, values: &[C
         value
             .style_value()
             .associated_property()
-            .is_some_and(|associated_property| associated_property != property)
+            .is_some_and(|associated_property| {
+                // NB: A shorthand can retain the alias it was read through for serialization.
+                //     Check the canonical property when the spellings differ.
+                associated_property != property
+                    && libweb_rust::typed_om::property_from_name(associated_property)
+                        .is_none_or(|(name, _)| &name != property)
+            })
     })
 }
 
@@ -273,9 +279,8 @@ impl StylePropertyMap {
 
         // 1. If property is not a custom property name string, set property to property ASCII lowercased.
         // 2. If property is not a valid CSS property, throw a TypeError.
-        let property_name = property.into_utf16_string();
-        let property = Property::from_name(&property_name)?;
-        let name = to_rust_string(&property_name);
+        let property = Property::from_name(property.into_utf16_string())?;
+        let name = to_rust_string(&property.requested_name);
         let values = values.values();
 
         // 3. If property is a single-valued property and values has more than one item, throw a TypeError.
@@ -371,9 +376,8 @@ impl StylePropertyMap {
 
         // 1. If property is not a custom property name string, set property to property ASCII lowercased.
         // 2. If property is not a valid CSS property, throw a TypeError.
-        let property_name = property.into_utf16_string();
-        let property = Property::from_name(&property_name)?;
-        let name = to_rust_string(&property_name);
+        let property = Property::from_name(property.into_utf16_string())?;
+        let name = to_rust_string(&property.requested_name);
         let values = values.values();
 
         // 3. If property is not a list-valued property, throw a TypeError.
@@ -454,7 +458,7 @@ impl StylePropertyMap {
 
         // 1. If property is not a custom property name string, set property to property ASCII lowercased.
         // 2. If property is not a valid CSS property, throw a TypeError.
-        let property = Property::from_name(&property.into_utf16_string())?;
+        let property = Property::from_name(property.into_utf16_string())?;
 
         // 3. If this’s [[declarations]] internal slot contains property, remove it.
         self.read_only.declared().remove_property(property.id, &property.name);

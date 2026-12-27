@@ -38,20 +38,25 @@ pub(super) const SERIALIZATION_MODE_RESOLVED_VALUE: u8 = 1;
 pub(crate) struct Property {
     pub(crate) id: u16,
     pub(crate) name: Utf16String,
+    pub(crate) requested_name: Utf16String,
 }
 
 impl Property {
     /// The steps that every method of a style map starts with:
     /// 1. If property is not a custom property name string, set property to property ASCII lowercased.
     /// 2. If property is not a valid CSS property, throw a TypeError.
-    pub(crate) fn from_name(name: &Utf16String) -> WebIdlResult<Self> {
-        let (name, id) = property_from_name(name).ok_or_else(|| {
+    pub(crate) fn from_name(requested_name: Utf16String) -> WebIdlResult<Self> {
+        let (name, id) = property_from_name(&requested_name).ok_or_else(|| {
             Exception::TypeError(Utf16String::from_utf8(&format!(
                 "'{}' is not a valid CSS property",
-                to_rust_string(name)
+                to_rust_string(&requested_name)
             )))
         })?;
-        Ok(Self { id, name })
+        Ok(Self {
+            id,
+            name,
+            requested_name,
+        })
     }
 }
 
@@ -206,7 +211,12 @@ impl StylePropertyMapReadOnly {
                 .iter()
                 .take(limit)
             {
-                results.push(reify(vm, value, &property.name));
+                let name = if value.is_shorthand() {
+                    &property.requested_name
+                } else {
+                    &property.name
+                };
+                results.push(reify(vm, value, name));
             }
             return results;
         };
@@ -217,7 +227,7 @@ impl StylePropertyMapReadOnly {
             Some(ComputedStyleMapValue::Shorthand(value)) => {
                 results.push(AnyCSSStyleValue::CSSStyleValue(CSSStyleValue::create(
                     vm,
-                    property.name.clone(),
+                    property.requested_name.clone(),
                     value,
                     SERIALIZATION_MODE_RESOLVED_VALUE,
                 )));
@@ -241,7 +251,7 @@ impl StylePropertyMapReadOnly {
 
         // 1. If property is not a custom property name string, set property to property ASCII lowercased.
         // 2. If property is not a valid CSS property, throw a TypeError.
-        let property = Property::from_name(&property.into_utf16_string())?;
+        let property = Property::from_name(property.into_utf16_string())?;
 
         // 3. Let props be the value of this’s [[declarations]] internal slot.
         // 4. If props[property] exists, subdivide into iterations props[property], then reify the first item of the
@@ -260,7 +270,7 @@ impl StylePropertyMapReadOnly {
 
         // 1. If property is not a custom property name string, set property to property ASCII lowercased.
         // 2. If property is not a valid CSS property, throw a TypeError.
-        let property = Property::from_name(&property.into_utf16_string())?;
+        let property = Property::from_name(property.into_utf16_string())?;
 
         // 3. Let props be the value of this’s [[declarations]] internal slot.
         // 4. If props[property] exists, subdivide into iterations props[property], then reify each item of the result,
@@ -275,7 +285,7 @@ impl StylePropertyMapReadOnly {
 
         // 1. If property is not a custom property name string, set property to property ASCII lowercased.
         // 2. If property is not a valid CSS property, throw a TypeError.
-        let property = Property::from_name(&property.into_utf16_string())?;
+        let property = Property::from_name(property.into_utf16_string())?;
 
         // 3. Let props be the value of this’s [[declarations]] internal slot.
         // 4. If props[property] exists, return true. Otherwise, return false.
@@ -353,7 +363,7 @@ impl StylePropertyMapReadOnly {
 
             // 1. Let iterations be the result of dividing into iterations value.
             // 2. Reify each item of iterations, and let objects be the result.
-            let Ok(property) = Property::from_name(&name) else {
+            let Ok(property) = Property::from_name(name) else {
                 unreachable!("the name of a declaration is a valid CSS property");
             };
             let objects = self.reified_iterations(cx.vm(), &property, usize::MAX);

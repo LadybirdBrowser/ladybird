@@ -1,0 +1,24 @@
+-webkit-border-radius 1px 2px 1px parse: 1px 2px 1px -> 1px 2px
+-webkit-border-radius 1px 2px 1px parseAll: 1px 2px 1px -> 1px 2px
+-webkit-border-radius 1px 2px 1px get: 1px 2px 1px -> 1px 2px
+-webkit-border-radius 1px 2px 1px getAll: 1px 2px 1px -> 1px 2px
+direct: 1px 2px
+-WEBKIT-border-radius 1px 2px parse: 1px / 2px -> 1px / 2px
+-WEBKIT-border-radius 1px 2px parseAll: 1px / 2px -> 1px / 2px
+-WEBKIT-border-radius 1px 2px get: 1px / 2px -> 1px / 2px
+-WEBKIT-border-radius 1px 2px getAll: 1px / 2px -> 1px / 2px
+direct: 1px / 2px
+-webkit-border-radius 1px 2px / 3px 4px parse: 1px 2px / 3px 4px -> 1px 2px / 3px 4px
+-webkit-border-radius 1px 2px / 3px 4px parseAll: 1px 2px / 3px 4px -> 1px 2px / 3px 4px
+-webkit-border-radius 1px 2px / 3px 4px get: 1px 2px / 3px 4px -> 1px 2px / 3px 4px
+-webkit-border-radius 1px 2px / 3px 4px getAll: 1px 2px / 3px 4px -> 1px 2px / 3px 4px
+direct: 1px 2px / 3px 4px
+border-radius 1px 2px parse: 1px 2px -> 1px 2px
+border-radius 1px 2px parseAll: 1px 2px -> 1px 2px
+border-radius 1px 2px get: 1px 2px -> 1px 2px
+border-radius 1px 2px getAll: 1px 2px -> 1px 2px
+direct: 1px 2px
+standard: 1px 2px
+prefixed: 1px 2px 1px
+computed standard: 1px 2px
+computed prefixed: 1px 2px 1px
