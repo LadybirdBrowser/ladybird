@@ -44,9 +44,8 @@
     asyncTest(async done => {
         for (const [parentName, createParent] of Object.entries(parents)) {
             for (const [waitName, wait] of Object.entries(waits)) {
-                const isLaterTask = waitName === "in a later task";
-                if (isLaterTask && !createParent().isConnected) continue;
-                for (const preload of isLaterTask ? ["auto"] : ["auto", "none"]) {
+                if (waitName === "in a later task" && !createParent().isConnected) continue;
+                for (const preload of ["auto", "none"]) {
                     const video = createVideo(preload);
                     createParent().append(video);
                     video.remove();
