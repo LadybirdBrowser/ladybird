@@ -138,6 +138,35 @@ describe("correct behavior", () => {
         expect(JSON.stringify(value)).toBe('{"first":1,"second":3}');
     });
 
+    test("nested packed arrays with a callback after a run of primitives", () => {
+        function make() {
+            return [1, [1, 2, 3], [4, 5, 6], [7, 8, 9]];
+        }
+
+        expect(JSON.stringify(make())).toBe("[1,[1,2,3],[4,5,6],[7,8,9]]");
+        const array = make();
+        array[2][2] = {
+            toJSON(key) {
+                expect(key).toBe("2");
+                array[2].push(10);
+                array[3][0] = 77;
+                return 66;
+            },
+        };
+        expect(JSON.stringify(array)).toBe("[1,[1,2,3],[4,5,66],[77,8,9]]");
+    });
+
+    test("a callback can remove every element of an array that is already being serialized", () => {
+        const array = [[1, 2], [3, 4], null];
+        array[2] = {
+            toJSON() {
+                array.length = 0;
+                return [array];
+            },
+        };
+        expect(() => JSON.stringify(array)).toThrowWithMessage(TypeError, "Cannot stringify circular object");
+    });
+
     test("observes packed array mutations during serialization", () => {
         let array = [
             {
