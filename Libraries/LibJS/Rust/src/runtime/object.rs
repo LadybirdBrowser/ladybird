@@ -5753,9 +5753,16 @@ impl Object {
 
     /// Copies the first elements of packed storage into `destination`.
     pub fn copy_indexed_packed_elements(&self, destination: &mut [Value]) {
-        assert!(destination.len() <= self.indexed_packed_elements_span_size() as usize);
+        self.copy_indexed_packed_elements_from(0, destination);
+    }
+
+    /// Copies a range of packed elements without holding a borrow of the backing store.
+    #[inline]
+    pub(crate) fn copy_indexed_packed_elements_from(&self, start: u32, destination: &mut [Value]) {
+        let count = self.indexed_packed_elements_span_size();
+        assert!(start <= count && destination.len() <= (count - start) as usize);
         for (index, element) in destination.iter_mut().enumerate() {
-            *element = self.indexed_element(index as u32);
+            *element = self.indexed_element(start + index as u32);
         }
     }
 
