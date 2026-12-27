@@ -61,16 +61,6 @@ protected:
     HashMap<unsigned, ByteString> m_wd_to_path;
 };
 
-class BlockingFileWatcher final : public FileWatcherBase {
-    AK_MAKE_NONCOPYABLE(BlockingFileWatcher);
-
-public:
-    explicit BlockingFileWatcher(FileWatcherFlags = FileWatcherFlags::None);
-    ~BlockingFileWatcher();
-
-    Optional<FileWatcherEvent> wait_for_event();
-};
-
 class CORE_API FileWatcher : public FileWatcherBase
     , public RefCounted<FileWatcher> {
     AK_MAKE_NONCOPYABLE(FileWatcher);
