@@ -11,6 +11,7 @@
 #include <LibWeb/HTML/CheckUnloadingCanceledState.h>
 #include <LibWeb/HTML/DocumentState.h>
 #include <LibWeb/HTML/EventLoop/EventLoop.h>
+#include <LibWeb/HTML/History.h>
 #include <LibWeb/HTML/HistoryExecutor.h>
 #include <LibWeb/HTML/LocalNavigable.h>
 #include <LibWeb/HTML/LocalTraversableNavigable.h>
@@ -754,6 +755,17 @@ Optional<HistoryExecutor::DequeuedChangingNavigableContinuation> HistoryExecutor
                 continuation->target_document->take_unload_timing_of_replaced_document(*continuation->unload_of_replaced_document);
         }
 
+        // AD-HOC: targetEntry's document is null when population produced no document, and the spec then updates that null
+        //         document. displayedDocument isn't targetEntry's, so of that update, it only gets the length and index.
+        //         The same goes for a document that displayed targetEntry, but has added another entry since.
+        if (update_only && (!continuation->target_document || navigable->active_session_history_entry() != target_entry)) {
+            displayed_document->history()->set_index(script_history_index);
+            displayed_document->history()->set_length(script_history_length);
+            navigable->notify_navigation_observers_navigation_complete();
+            on_complete->function()({}, {}, false);
+            return;
+        }
+
         // 1. Let previousEntry be navigable's active session history entry.
         auto previous_entry = navigable->active_session_history_entry();
 
@@ -762,8 +774,6 @@ Optional<HistoryExecutor::DequeuedChangingNavigableContinuation> HistoryExecutor
         //     entry is its stand-in's, which, like an initial about:blank's, gives navigation.activation no old entry.
         auto previous_entry_document_is_initial_about_blank = displayed_document->is_initial_about_blank() || navigable->is_provisional();
 
-        // AD-HOC: targetEntry's document is null when population produced no document, which made the continuation
-        //         update-only. The spec then updates that null document. Update displayedDocument instead.
         GC::Ref<DOM::Document> resolved_document = continuation->target_document ? GC::Ref { *continuation->target_document } : displayed_document;
 
         // 2. If changingNavigableContinuation's update-only is false, then activate history entry targetEntry for navigable.

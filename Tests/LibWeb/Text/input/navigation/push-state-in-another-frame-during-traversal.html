@@ -9,6 +9,7 @@
         const headers = { "Cache-Control": "no-store", "Content-Type": "text/html" };
         const pageUrl = await createPage("page", { status: 200, headers, body: "<!DOCTYPE html>" });
         const slowUrl = await createPage("slow", { status: 200, headers, body: "<!DOCTYPE html>", delay_ms: 500 });
+        const noDocumentUrl = await createPage("204", { status: 204, headers: { "Cache-Control": "no-store" } });
 
         const settle = async () => {
             await internals.flushSessionHistoryTraversalQueue();
@@ -141,6 +142,31 @@
                 push(b, "pushed");
                 setTimeout(() => b.remove(), 100);
             });
+        });
+        await run("back in a to a response without a document, push in a", "ab", async (a, b) => {
+            a.contentWindow.history.replaceState(null, "", noDocumentUrl);
+            await settle();
+            await load(a, () => (a.contentWindow.location.href = `${pageUrl}?second`));
+            await settle();
+            history.back();
+            push(a, "pushed");
+        });
+        await run("back in both, but no document for a, push in a, and back()", "ab", async (a, b) => {
+            for (const [frame, url] of [
+                [a, noDocumentUrl],
+                [b, slowUrl],
+            ]) {
+                frame.contentWindow.history.replaceState(null, "", url);
+                await settle();
+                await load(frame, () => (frame.contentWindow.location.href = `${pageUrl}?second`));
+                await settle();
+            }
+            await load(b, () => {
+                history.go(-2);
+                push(a, "pushed");
+            });
+            await settle();
+            history.back();
         });
         const pushDuringSlowBack = async (a, b, next) => {
             b.contentWindow.history.replaceState(null, "", slowUrl);
