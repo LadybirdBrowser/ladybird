@@ -635,6 +635,80 @@ fn latin1_has_json_special_code_unit(bytes: &[u8]) -> bool {
     json_special_byte_lanes(word) != 0
 }
 
+/// https://tc39.es/ecma262/#sec-unicodeescape
+const fn json_unicode_escape(unit: u16) -> [u8; 6] {
+    const HEX_DIGITS: &[u8; 16] = b"0123456789abcdef";
+    [
+        b'\\',
+        b'u',
+        HEX_DIGITS[(unit >> 12) as usize],
+        HEX_DIGITS[((unit >> 8) & 0xf) as usize],
+        HEX_DIGITS[((unit >> 4) & 0xf) as usize],
+        HEX_DIGITS[(unit & 0xf) as usize],
+    ]
+}
+
+/// The JSON spelling of each Latin-1 character, with its length in the last byte.
+/// https://tc39.es/ecma262/#table-json-single-character-escapes
+const JSON_ESCAPES: [u64; 256] = {
+    let mut table = [0; 256];
+    let mut i = 0;
+    while i < 256 {
+        let byte = i as u8;
+        let escape = match byte {
+            0x08 => b'b',
+            0x09 => b't',
+            0x0a => b'n',
+            0x0c => b'f',
+            0x0d => b'r',
+            b'"' | b'\\' => byte,
+            _ => 0,
+        };
+        table[i] = u64::from_le_bytes(if escape != 0 {
+            [b'\\', escape, 0, 0, 0, 0, 0, 2]
+        } else if byte < 0x20 {
+            let [a, b, c, d, e, f] = json_unicode_escape(byte as u16);
+            [a, b, c, d, e, f, 0, 6]
+        } else {
+            [byte, 0, 0, 0, 0, 0, 0, 1]
+        });
+        i += 1;
+    }
+    table
+};
+
+/// OPTIMIZATION: In a block with escapes, store a whole word for each byte and advance only by
+///               the length of its spelling. The last store can extend two units past the longest
+///               spelling, and only the characters up to the final length go into the result.
+#[inline(never)]
+fn append_escaped_latin1<T: Element + Copy + From<u8>>(
+    output: &mut Vector<T>,
+    units: &[u8],
+    mut remaining: usize,
+) -> Option<()> {
+    let mut buffer = [T::from(0); JSON_BLOCK_SIZE * 6 + 2];
+    for chunk in units.chunks(JSON_BLOCK_SIZE) {
+        if let Some(block) = chunk.first_chunk()
+            && first_json_special_byte(block).is_none()
+        {
+            for (dest, &byte) in buffer.iter_mut().zip(block) {
+                *dest = T::from(byte);
+            }
+            output.extend_from_slice(&buffer[..JSON_BLOCK_SIZE]);
+            continue;
+        }
+        let mut length = 0;
+        for &byte in chunk {
+            let spelling = JSON_ESCAPES[usize::from(byte)];
+            buffer[length..length + 8].copy_from_slice(&spelling.to_le_bytes().map(T::from));
+            length += (spelling >> 56) as usize;
+        }
+        remaining = remaining.checked_sub(length - chunk.len())?;
+        output.extend_from_slice(&buffer[..length]);
+    }
+    Some(())
+}
+
 /// Packs lanes that are all ones or all zeros into one byte per lane, with the first lane in the lowest byte.
 ///
 /// OPTIMIZATION: Processors have an instruction for this, which compilers do not find: they widen the lanes to 64 bits
@@ -700,6 +774,24 @@ pub(crate) fn utf16_json_special_code_unit_position<const CHECK_SURROGATES: bool
                 || (CHECK_SURROGATES && is_unicode_surrogate(u32::from(unit)))
         })
         .map(|offset| units.len() - remaining.len() + offset)
+}
+
+/// Valid surrogate pairs are part of the ordinary run, so copy them together with the surrounding text.
+fn utf16_json_escape_position(units: &[u16]) -> Option<usize> {
+    let mut position = 0;
+    loop {
+        position += utf16_json_special_code_unit_position::<true>(&units[position..])?;
+        let start = position;
+        while let [high, low, ..] = &units[position..]
+            && is_utf16_high_surrogate(*high)
+            && is_utf16_low_surrogate(*low)
+        {
+            position += 2;
+        }
+        if position == start {
+            return Some(position);
+        }
+    }
 }
 
 /// Appends `source` to Latin-1 or UTF-16 storage, widening each byte if needed.
@@ -887,85 +979,60 @@ impl Utf16StringBuilder {
         // Account for the quotes and the unescaped content up front. Only escapes can need more room.
         let mut remaining = limit.checked_sub(self.len() + string.length_in_code_units() + 2)?;
         match string {
-            Utf16View::Ascii(mut units) | Utf16View::Latin1(mut units) => {
-                if !latin1_has_json_special_code_unit(units) {
-                    match &mut self.storage {
-                        BuilderStorage::Latin1(bytes) => {
-                            bytes.reserve(units.len() + 2);
-                            bytes.push(b'"');
+            Utf16View::Ascii(units) | Utf16View::Latin1(units) => {
+                let needs_escapes = latin1_has_json_special_code_unit(units);
+                match &mut self.storage {
+                    BuilderStorage::Latin1(bytes) => {
+                        bytes.reserve(units.len() + 2);
+                        bytes.push(b'"');
+                        if needs_escapes {
+                            append_escaped_latin1(bytes, units, remaining)?;
+                        } else if units.len() > 16 {
+                            bytes.extend_from_slice(units);
+                        } else {
                             extend_from_short_slice(bytes, units);
-                            bytes.push(b'"');
                         }
-                        BuilderStorage::Utf16(code_units) => {
-                            code_units.reserve(units.len() + 2);
-                            code_units.push(u16::from(b'"'));
+                        bytes.push(b'"');
+                    }
+                    BuilderStorage::Utf16(code_units) => {
+                        code_units.reserve(units.len() + 2);
+                        code_units.push(u16::from(b'"'));
+                        if needs_escapes {
+                            append_escaped_latin1(code_units, units, remaining)?;
+                        } else {
                             extend_from_short_slice(code_units, units);
-                            code_units.push(u16::from(b'"'));
                         }
+                        code_units.push(u16::from(b'"'));
                     }
-                    return Some(());
                 }
-
-                // OPTIMIZATION: Latin-1 text has no surrogates, so the runs between the code units that need escaping are
-                //               appended as they are.
-                self.append_code_unit(u16::from(b'"'));
-                loop {
-                    let position = if let Some(&first) = units.first()
-                        && is_json_special_code_unit(u32::from(first))
-                    {
-                        0
-                    } else {
-                        latin1_json_special_code_unit_position(units)
-                    };
-                    if position == units.len() {
-                        break;
-                    }
-                    if position > 0 {
-                        self.append(Utf16View::Latin1(&units[..position]));
-                    }
-                    self.append_json_escape(u16::from(units[position]), &mut remaining)?;
-                    units = &units[position + 1..];
-                }
-                self.append(Utf16View::Latin1(units));
-                self.append_code_unit(u16::from(b'"'));
             }
             Utf16View::Utf16(mut units) => {
-                let mut next = utf16_json_special_code_unit_position::<true>(units);
-                if next.is_none()
-                    && let BuilderStorage::Utf16(code_units) = &mut self.storage
-                {
-                    code_units.reserve(units.len() + 2);
-                    code_units.push(u16::from(b'"'));
-                    code_units.extend_from_slice(units);
-                    code_units.push(u16::from(b'"'));
-                    return Some(());
+                match &mut self.storage {
+                    BuilderStorage::Latin1(bytes) => bytes.push(b'"'),
+                    BuilderStorage::Utf16(code_units) => {
+                        code_units.reserve(units.len() + 2);
+                        code_units.push(u16::from(b'"'));
+                    }
                 }
-
-                self.append_code_unit(u16::from(b'"'));
-                while let Some(position) = next {
+                while let Some(position) = utf16_json_escape_position(units) {
                     if position > 0 {
-                        self.append(Utf16View::Utf16(&units[..position]));
+                        self.append_json_utf16_run(&units[..position]);
                     }
-                    let code_unit = units[position];
-                    if is_utf16_high_surrogate(code_unit)
-                        && let Some(&low_surrogate) = units.get(position + 1)
-                        && is_utf16_low_surrogate(low_surrogate)
+                    let unit = units[position];
+                    if let Ok(byte) = u8::try_from(unit)
+                        && JSON_ESCAPES[usize::from(byte)] >> 56 == 2
                     {
-                        let code_units = self.utf16_code_units(2);
-                        code_units.push(code_unit);
-                        code_units.push(low_surrogate);
-                        units = &units[position + 2..];
+                        remaining = remaining.checked_sub(1)?;
+                        let spelling = JSON_ESCAPES[usize::from(byte)].to_le_bytes();
+                        self.append_json_escape([spelling[0], spelling[1]]);
                     } else {
-                        self.append_json_escape(code_unit, &mut remaining)?;
-                        units = &units[position + 1..];
+                        remaining = remaining.checked_sub(5)?;
+                        self.append_json_escape(json_unicode_escape(unit));
                     }
-                    if units.is_empty() {
-                        break;
-                    }
-                    next = utf16_json_special_code_unit_position::<true>(units);
+                    units = &units[position + 1..];
                 }
                 if !units.is_empty() {
-                    self.append(Utf16View::Utf16(units));
+                    self.append_json_utf16_run(units);
                 }
                 self.append_code_unit(u16::from(b'"'));
             }
@@ -973,30 +1040,20 @@ impl Utf16StringBuilder {
         Some(())
     }
 
-    /// Appends the escape sequence of a code unit that a JSON string cannot hold as it is: a JSON special code unit or
-    /// a lone surrogate.
-    fn append_json_escape(&mut self, code_unit: u16, remaining: &mut usize) -> Option<()> {
-        const HEX_DIGITS: &[u8; 16] = b"0123456789abcdef";
-        let escape: &[u8] = match code_unit {
-            0x08 => b"\\b",
-            0x09 => b"\\t",
-            0x0A => b"\\n",
-            0x0C => b"\\f",
-            0x0D => b"\\r",
-            0x22 => b"\\\"",
-            0x5C => b"\\\\",
-            _ => &[
-                b'\\',
-                b'u',
-                HEX_DIGITS[usize::from(code_unit >> 12)],
-                HEX_DIGITS[usize::from((code_unit >> 8) & 0xf)],
-                HEX_DIGITS[usize::from((code_unit >> 4) & 0xf)],
-                HEX_DIGITS[usize::from(code_unit & 0xf)],
-            ],
-        };
-        *remaining = remaining.checked_sub(escape.len() - 1)?;
-        self.append_ascii_bytes(escape);
-        Some(())
+    #[inline]
+    fn append_json_utf16_run(&mut self, units: &[u16]) {
+        match &mut self.storage {
+            BuilderStorage::Latin1(_) => self.append_utf16(units),
+            BuilderStorage::Utf16(code_units) => code_units.extend_from_slice(units),
+        }
+    }
+
+    #[inline]
+    fn append_json_escape<const N: usize>(&mut self, escape: [u8; N]) {
+        match &mut self.storage {
+            BuilderStorage::Latin1(bytes) => bytes.extend_from_slice(&escape),
+            BuilderStorage::Utf16(code_units) => code_units.extend_from_slice(&escape.map(u16::from)),
+        }
     }
 
     pub fn append_utf8(&mut self, utf8: &str) {
