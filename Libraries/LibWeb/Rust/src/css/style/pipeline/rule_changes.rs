@@ -650,7 +650,11 @@ fn loses_every_longhand(
     {
         return false;
     }
-    let priority = cascade_key_of(placement, view, false);
+    // NB: Entries of one group, origin and layer cascade by these alone.
+    let order = |placement: &super::rules::EntryPlacement, view: super::rules::EntryView<'_>| {
+        (view.specificity(), placement.sheet_rank, view.rule_rank())
+    };
+    let own_order = order(placement, view);
     // OPTIMIZATION: Most entries that lose do so to one of the first above them, so stop as soon as each
     //               longhand is taken rather than find everything above `entry` first.
     // NB: Another entry of the same rule may stay. Above `entry`, it counts as those of other rules do. Below it,
@@ -667,7 +671,7 @@ fn loses_every_longhand(
             || other_placement.group != placement.group
             || other_placement.origin != placement.origin
             || other_placement.layer_rank != placement.layer_rank
-            || cascade_key_of(other_placement, other_view, false) <= priority
+            || order(other_placement, other_view) <= own_order
         {
             continue;
         }
@@ -708,27 +712,6 @@ fn takes_longhand(state: &RetainedState, rule: RuleID, declared: &[DeclarationEn
             .iter()
             .enumerate()
             .any(|(index, declaration)| may_decide(declaration.property()) && may_revert_rule(index, declaration))
-}
-
-fn cascade_key_of(
-    placement: &super::rules::EntryPlacement,
-    entry: super::rules::EntryView<'_>,
-    important: bool,
-) -> (ScopeGroupID, CascadePriority) {
-    (
-        placement.group,
-        CascadePriority::new(PriorityInputs {
-            origin: placement.origin,
-            important,
-            context_depth: 0,
-            element_attachment: ElementAttachment::Rule,
-            layer_rank: placement.layer_rank,
-            specificity: entry.specificity(),
-            scope_proximity: u32::MAX,
-            sheet_rank: placement.sheet_rank,
-            rule_rank: entry.rule_rank(),
-        }),
-    )
 }
 
 /// Where the declarations of `entry` of the given importance stand in the cascade order against
