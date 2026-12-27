@@ -1,0 +1,15 @@
+Ladybird uses one optional grant for the Manifest V3 userScripts
+API. The request must name it alone, as in the request function of
+the permissions API in the parent process in Gecko. Its extensions
+page and prompt change the same permission.
+
+Chrome for Testing 154.0.8037.57 had a separate switch. Turning it
+off hid the API and stopped injection even with the permission. In
+Chromium, UserScriptManager::AreUserScriptsAllowed checks the switch
+and IsUserScriptsAPIPermissionAvailable accepts a declaration in
+optional_permissions. Ladybird requires the grant itself, and drops
+grants for which the user never saw the warning.
+
+I inspected Gecko’s ext-permissions.js and WebKit’s list of names
+in WebExtensionPermission.cpp, which has no userScripts permission.
+Only Chrome ran in the comparison.
