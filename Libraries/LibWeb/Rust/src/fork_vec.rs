@@ -440,6 +440,19 @@ mod tests {
     }
 
     #[test]
+    fn a_fork_of_a_fork_shares_no_rows() {
+        let vector: ForkVec<u32> = [1, 2, 3].into_iter().collect();
+        let mut fork = vector.clone();
+        fork[1] = 20;
+        fork.push(4);
+        let detached = fork.clone();
+        assert!(detached.fork.is_none());
+        assert!(!Arc::ptr_eq(&detached.storage, &vector.storage));
+        assert_eq!(rows(&detached), [1, 20, 3, 4]);
+        assert_eq!(Arc::strong_count(&detached.storage), 1);
+    }
+
+    #[test]
     fn a_fork_sees_the_vector_as_it_was_when_forked() {
         let mut vector: ForkVec<u32> = [1, 2, 3].into_iter().collect();
         let fork = vector.clone();

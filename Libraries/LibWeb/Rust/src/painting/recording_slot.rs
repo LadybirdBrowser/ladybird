@@ -293,11 +293,15 @@ impl RecordingJob {
             held_frame,
         } = self;
         let (pending, trace) = record_frame(frame, &mut recorder, viewport, trace_recordings, inputs);
-        // A recording that renders an SVG image the recording published last did not draw leaves its frame for the host
-        // to present, which renders it.
+        // A recording that draws an SVG image only the host renders leaves its frame for the host to present.
         let rendered_vector_images = match crate::painting::record::publish::renders_vector_images(&pending) {
             false => Some(None),
-            true => crate::painting::record::publish::kept_vector_image_records(&pending, &recorder).map(Some),
+            true => crate::painting::record::publish::vector_image_records_beside_host(
+                &pending,
+                &recorder,
+                crate::painting::record::publish::VectorImagesAtNewSizes::Render,
+            )
+            .map(Some),
         };
         let recorded = match (presentation.as_mut(), presenting, rendered_vector_images) {
             (Some(presentation), Some(presenting), Some(rendered_vector_images)) => {
@@ -926,6 +930,14 @@ impl RecordingSlot {
             RecordingLanding::Landed(presentation)
         } else {
             RecordingLanding::LandedBehindRows(presentation)
+        }
+    }
+
+    /// The inputs of the last recording that published, where no recording in flight has them.
+    pub(crate) fn published_inputs(&self) -> Option<RecordingInputs> {
+        match &self.recorder {
+            Recorder::Here(recorder) => recorder.published_inputs.clone(),
+            Recorder::InFlight(_) => None,
         }
     }
 

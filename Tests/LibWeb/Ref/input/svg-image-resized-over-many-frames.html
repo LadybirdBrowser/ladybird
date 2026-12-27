@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html class="reftest-wait">
+<link rel="match" href="../expected/svg-image-resized-over-many-frames-ref.html">
+<style>
+body { margin: 0; }
+#column { width: 100px; }
+img { display: block; width: 100%; height: 60px; }
+#background { width: 100%; height: 60px; background: url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 50%22%3E%3Cdefs%3E%3ClinearGradient id=%22g%22%3E%3Cstop stop-color=%22red%22/%3E%3Cstop offset=%221%22 stop-color=%22blue%22/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width=%22100%22 height=%2250%22 rx=%228%22 fill=%22url%28%23g%29%22/%3E%3C/svg%3E") 0 0 / 100% 100%; }
+</style>
+<div id="column">
+<!-- An SVG image with a view box and a gradient. -->
+<img src="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 50%22%3E%3Cdefs%3E%3ClinearGradient id=%22g%22%3E%3Cstop stop-color=%22red%22/%3E%3Cstop offset=%221%22 stop-color=%22blue%22/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width=%22100%22 height=%2250%22 rx=%228%22 fill=%22url%28%23g%29%22/%3E%3C/svg%3E">
+<!-- An SVG image with lengths that are percentages of the viewport, and no view box. -->
+<img src="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 %3E%3Crect x=%2210%25%22 y=%2210%25%22 width=%2250%25%22 height=%2230%25%22 fill=%22green%22/%3E%3Cline x1=%220%22 y1=%22100%25%22 x2=%22100%25%22 y2=%220%22 stroke=%22black%22 stroke-width=%223%22/%3E%3C/svg%3E">
+<!-- An SVG image with a clip path, a mask and group opacity. -->
+<img src="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 50%22%3E%3Cdefs%3E%3CclipPath id=%22c%22%3E%3Ccircle cx=%2225%22 cy=%2225%22 r=%2220%22/%3E%3C/clipPath%3E%3Cmask id=%22m%22%3E%3Crect x=%2250%22 width=%2225%22 height=%2250%22 fill=%22white%22/%3E%3C/mask%3E%3C/defs%3E%3Crect width=%2250%22 height=%2250%22 fill=%22purple%22 clip-path=%22url%28%23c%29%22/%3E%3Cg mask=%22url%28%23m%29%22 opacity=%22.5%22%3E%3Crect x=%2250%22 width=%2250%22 height=%2250%22 fill=%22orange%22/%3E%3C/g%3E%3C/svg%3E">
+<!-- An SVG image with text and a filter. -->
+<img src="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 50%22%3E%3Cfilter id=%22f%22%3E%3CfeOffset dx=%225%22 dy=%225%22/%3E%3C/filter%3E%3Ctext x=%225%22 y=%2230%22 font-size=%2220%22%3EHello%3C/text%3E%3Crect x=%2270%22 y=%2210%22 width=%2220%22 height=%2220%22 fill=%22navy%22 filter=%22url%28%23f%29%22/%3E%3C/svg%3E">
+<!-- An SVG image with a pattern and a transform. -->
+<img src="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 50%22%3E%3Cpattern id=%22p%22 width=%2210%22 height=%2210%22 patternUnits=%22userSpaceOnUse%22%3E%3Crect width=%225%22 height=%225%22 fill=%22crimson%22/%3E%3C/pattern%3E%3Crect width=%2280%22 height=%2230%22 fill=%22url%28%23p%29%22 transform=%22rotate%2810%29 translate%2810 0%29%22/%3E%3C/svg%3E">
+<!-- An SVG image with an image inside the image. -->
+<img src="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 50%22%3E%3Cimage x=%2210%22 y=%225%22 width=%2240%22 height=%2240%22 href=%22data:image/svg%2Bxml%2C%253Csvg xmlns=%2522http://www.w3.org/2000/svg%2522 viewBox=%25220 0 10 10%2522%253E%253Ccircle cx=%25225%2522 cy=%25225%2522 r=%25225%2522 fill=%2522teal%2522/%253E%253C/svg%253E%22/%3E%3C/svg%3E">
+<!-- An SVG image with a viewport relative length and a media rule. -->
+<img src="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 %3E%3Cstyle%3Erect%7Bwidth:50vw%3Bheight:20px%3Bfill:red%7D%40media%28min-width:200px%29%7Brect%7Bfill:green%7D%7D%3C/style%3E%3Crect/%3E%3C/svg%3E">
+<div id="background"></div>
+</div>
+<script>
+// Each frame draws the images at a size they were not drawn at before, down to fractions of a pixel.
+onload = async () => {
+    const widths = [100, 137.5, 190.25, 215, 260, 199.75, 301];
+    for (const width of widths) {
+        column.style.width = `${width}px`;
+        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    }
+    document.documentElement.classList.remove("reftest-wait");
+};
+</script>

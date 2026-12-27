@@ -879,6 +879,12 @@ impl ClockRound {
 }
 
 impl ClockRound {
+    /// Has the round lay the document out in a viewport of another size.
+    pub(crate) fn set_viewport_size(&mut self, width: crate::layout::CssPixels, height: crate::layout::CssPixels) {
+        self.facts.viewport_inline_size_raw = width.raw_value();
+        self.facts.viewport_block_size_raw = height.raw_value();
+    }
+
     /// The build of what the clock frame marked, where it marked anything. A tree that needs the host's update declines.
     fn marked_build(arena: &LayoutNodeArena) -> Result<Option<TreeBuildJob>, ClockRoundDeclined> {
         if arena.layout_root().is_invalid() || arena.needs_full_layout_tree_update() {
@@ -953,7 +959,11 @@ pub(crate) struct ClockRoundDeclined(pub(crate) &'static str);
 
 /// Seals the round the ticks of a clock lane of `document_host`'s document run, where its layout is up to date in
 /// `read`.
-fn seal_clock_round(main_thread: &MainThread, document_host: &DocumentHost, read: &BegunRead) -> Option<ClockRound> {
+pub(crate) fn seal_clock_round(
+    main_thread: &MainThread,
+    document_host: &DocumentHost,
+    read: &BegunRead,
+) -> Option<ClockRound> {
     let host = document_host.host_tables().layout_update_host.get()?;
     let facts = host.document_facts(main_thread, read);
     if !facts.document_is_active || !host_layout_is_up_to_date(document_host, read, &facts) {

@@ -138,14 +138,14 @@ pub(crate) fn publish_to_host(
     })
 }
 
-/// Whether a recording renders an SVG image, which only the host renders, so that only the host publishes it.
+/// Whether a recording renders an SVG image.
 pub(crate) fn renders_vector_images(pending: &PendingRecording) -> bool {
     !pending.recording.resources.vector_image_render_requests.is_empty()
 }
 
 /// Makes the output of a recording that renders no SVG image, beside the event loop.
 pub(crate) fn publish_to_presenter(pending: PendingRecording, recorder: &RecorderState) -> RecordingOutput {
-    debug_assert!(!renders_vector_images(&pending), "only the host renders an SVG image");
+    debug_assert!(!renders_vector_images(&pending), "the recording renders no SVG image");
     publish_resources(pending, recorder, |_, _| Vec::new())
 }
 
@@ -162,11 +162,20 @@ pub(crate) fn publish_with_vector_images(
     })
 }
 
-/// The records of the SVG images of `pending`, those of each of the images, or none where one of the images has yet to be
-/// rendered for its request: those the recording published last with `recorder` drew, or those the image keeps.
-pub(crate) fn kept_vector_image_records(
+/// What a thread beside the host does for an SVG image that has no rendering at the size a recording draws it at.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum VectorImagesAtNewSizes {
+    Render,
+    LeaveToHost,
+}
+
+/// The records of the SVG images of `pending`, those of each of the images, or none where one of them is left to the
+/// host: those the recording published last with `recorder` drew, or those the image has or, where `at_new_sizes` says
+/// so, is rendered as now.
+pub(crate) fn vector_image_records_beside_host(
     pending: &PendingRecording,
     recorder: &RecorderState,
+    at_new_sizes: VectorImagesAtNewSizes,
 ) -> Option<Vec<Arc<VectorImageRecords>>> {
     let published = recorder.published_recording.as_ref();
     pending
@@ -183,7 +192,7 @@ pub(crate) fn kept_vector_image_records(
                         .find_map(|(published_request, id)| (published_request == request).then_some(*id))?;
                     published.resources.vector_images.get(&id).cloned()
                 })
-                .or_else(|| request.kept_rendering())
+                .or_else(|| request.rendering_beside_host(at_new_sizes))
         })
         .collect()
 }

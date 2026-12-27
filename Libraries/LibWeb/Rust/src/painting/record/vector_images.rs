@@ -8,7 +8,8 @@ use crate::css::css_pixels::{CssPixelSize, CssPixels};
 use crate::layout::node_data::NodeSlotId;
 use crate::painting::display_list::commands::DisplayListResourceId;
 use crate::painting::host::{FfiLayerImageList, FfiVectorImageRenderRequest};
-use crate::painting::vector_image_cache::{FfiVectorImageKey, VectorImage, VectorImageKey};
+use crate::painting::record::publish::VectorImagesAtNewSizes;
+use crate::painting::vector_image_cache::{FfiVectorImageKey, VectorImage};
 use crate::painting::vector_image_records::VectorImageRecords;
 use libgfx_rust::{AffineTransform, FloatRect, FloatSize, IntSize};
 use std::sync::Arc;
@@ -79,18 +80,22 @@ impl VectorImageRenderRequest {
         }
     }
 
-    /// The records the image keeps for the request, if it was rendered for it before. Only the host classifies an image
-    /// for force dark, each time a recording draws it.
-    pub(crate) fn kept_rendering(&self) -> Option<Arc<VectorImageRecords>> {
+    /// The records the image is rendered as for the request, if that takes no host. Only the host classifies an image for
+    /// force dark, each time a recording draws it.
+    pub(crate) fn rendering_beside_host(
+        &self,
+        at_new_sizes: VectorImagesAtNewSizes,
+    ) -> Option<Arc<VectorImageRecords>> {
         if self.classifies_for_force_dark {
             return None;
         }
-        self.image.renderings().get(&VectorImageKey::of(&FfiVectorImageKey {
+        let key = FfiVectorImageKey {
             css_width: CssPixels::from_raw(self.css_width_raw),
             css_height: CssPixels::from_raw(self.css_height_raw),
             raster_scale: self.raster_scale(),
             color_scheme: self.color_scheme,
-        }))
+        };
+        self.image.rendering_beside_host(&key, at_new_sizes)
     }
 
     pub(crate) fn raster_scale(&self) -> f32 {

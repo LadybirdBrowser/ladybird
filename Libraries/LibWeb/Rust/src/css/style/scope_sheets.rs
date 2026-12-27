@@ -1668,6 +1668,13 @@ pub unsafe extern "C" fn rust_style_scope_invalidate_counter_style_cache(scope: 
     invalidate_counter_style_cache(unsafe { node(scope) });
 }
 
+/// Whether a counter style of a scope of `document` reads the viewport.
+pub(crate) fn counter_styles_read_the_viewport(document: NodeRef) -> bool {
+    std::iter::once(document)
+        .chain(shadow_roots(document))
+        .any(|scope| has_flag(scope, STYLE_SCOPE_COUNTER_STYLES_READ_THE_VIEWPORT))
+}
+
 /// Has the scopes of `document` whose counter styles read the viewport, which moved, resolve them again.
 ///
 /// # Safety

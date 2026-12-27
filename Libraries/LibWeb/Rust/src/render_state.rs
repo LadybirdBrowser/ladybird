@@ -20,6 +20,7 @@ mod clock;
 pub(crate) mod devtools;
 mod document_host;
 mod owner;
+pub(crate) mod vector_image_fork;
 pub(crate) use owner::{process_style, release_unused_memory_of_style_layout_threads};
 mod wait;
 
@@ -144,6 +145,25 @@ impl RenderState {
             streamed_marks: None,
             sample_clock: self.sample_clock.clone(),
         }))
+    }
+
+    /// A fork of the state that shares no row with it, for a thread that does not hold the render owner's slot to lay out
+    /// and record: a [`RenderFork`] reads rows the host writes, which only holding the slot keeps apart. It copies every
+    /// row, so it costs more than a [`RenderFork`]. It is made on the owner, as any fork is.
+    pub(crate) fn detached_fork(&self) -> DetachedFork {
+        let fork = self.fork();
+        let mut engine = Box::new(fork.engine_ref().clone());
+        engine.detach_host_flags_for_fork();
+        engine.detach_tree_depth_for_fork();
+        let engine = StyleEngineHandle::create(engine);
+        let arena = Box::new(fork.arena.detached_fork(engine));
+        DetachedFork(RenderFork(std::mem::ManuallyDrop::new(Self {
+            arena,
+            engine,
+            owed: Vec::new(),
+            streamed_marks: None,
+            sample_clock: self.sample_clock.clone(),
+        })))
     }
 
     /// Drops the state, which must hold no layout node any more.
@@ -1523,6 +1543,23 @@ mod tests {
 /// A fork of a document's render state. See [`RenderState::fork`]. Nothing the host holds names it, so it drops whatever
 /// it holds.
 pub(crate) struct RenderFork(std::mem::ManuallyDrop<RenderState>);
+
+/// A fork that any one thread may use without holding the render owner's slot. See [`RenderState::detached_fork`].
+pub(crate) struct DetachedFork(RenderFork);
+
+impl std::ops::Deref for DetachedFork {
+    type Target = RenderState;
+
+    fn deref(&self) -> &RenderState {
+        &self.0
+    }
+}
+
+impl std::ops::DerefMut for DetachedFork {
+    fn deref_mut(&mut self) -> &mut RenderState {
+        &mut self.0
+    }
+}
 
 impl std::ops::Deref for RenderFork {
     type Target = RenderState;
