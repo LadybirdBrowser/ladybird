@@ -1,0 +1,20 @@
+<!DOCTYPE html>
+<style>
+    body { margin: 0; height: 2000px; }
+    #scroller { width: 200px; height: 100px; overflow: auto; scrollbar-width: none; background: lightgray; }
+    #sticky { position: sticky; top: 5px; height: 10px; background: green; }
+    .bar { height: 30px; background: blue; border-bottom: 30px solid orange; }
+    .transformed { width: 80px; height: 80px; margin: 20px; background: purple; transform: rotate(20deg); opacity: 0.5; }
+    iframe { border: 1px solid black; }
+</style>
+<p>Some text</p>
+<div id="scroller"><div id="sticky"></div><div class="bar"></div><div class="bar"></div><div class="bar"></div></div>
+<div class="transformed"></div>
+<iframe id="iframe" width="150" height="80" scrolling="no" srcdoc="<!DOCTYPE html><style>div { height: 50px; background: red; border-bottom: 50px solid yellow }</style><div></div><div></div>"></iframe>
+<script>
+    onload = () => {
+        document.getElementById("scroller").scrollTop = 45;
+        document.getElementById("iframe").contentWindow.scrollTo(0, 70);
+        scrollTo(0, 30);
+    };
+</script>

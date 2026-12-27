@@ -210,6 +210,7 @@ void ConnectionFromClient::release_memory()
     // NB: This is deferred so that garbage collection runs with as little on the stack as possible.
     Core::deferred_invoke([] {
         is_pending = false;
+        Web::HTML::main_thread_event_loop().release_rendering_of_hidden_documents();
         release_memory_of_this_thread();
     });
 }

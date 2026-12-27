@@ -2321,6 +2321,7 @@ void web_internals_gc_young()
 
 void web_internals_release_memory()
 {
+    HTML::main_thread_event_loop().release_rendering_of_hidden_documents();
     GC::Heap::the().collect_garbage_and_return_memory_to_system();
 }
 

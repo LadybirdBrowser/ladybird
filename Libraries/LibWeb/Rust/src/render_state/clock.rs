@@ -2025,10 +2025,10 @@ pub extern "C" fn document_host_take_in_what_clock_lanes_did(host: &DocumentHost
     host.take_in_what_clock_lanes_did(outer_input_event)
 }
 
-/// Lets go of the frames `host`'s document presented and published, as it is destroyed.
+/// Lets go of the frames `host`'s document presented and published, as it is destroyed or stays hidden.
 #[unsafe(no_mangle)]
-pub extern "C" fn document_host_release_frames_of_destroyed_document(host: &DocumentHost) {
-    host.release_frames_of_destroyed_document();
+pub extern "C" fn document_host_release_frames(host: &DocumentHost) {
+    host.release_frames();
 }
 
 /// Whether the lanes of `host`'s document may hover or run transitions beside the tasks: the last plan the host sealed for

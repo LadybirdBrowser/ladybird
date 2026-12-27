@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<style>
+    #scroller { width: 200px; height: 100px; overflow: auto; scroll-behavior: auto; }
+    #sticky { position: sticky; top: 5px; height: 10px; }
+    #tall { height: 900px; }
+    textarea { height: 40px; }
+    .animated { width: 100px; animation: grow 1000s linear paused -500s; }
+    @keyframes grow { to { width: 300px; } }
+</style>
+<div id="scroller"><div id="sticky"></div><div id="tall">tall</div></div>
+<textarea id="textarea">1
+2
+3
+4
+5
+6
+7
+8</textarea>
+<div class="animated" id="animated">animated</div>
+<p id="text">Some text that is selected</p>
+<iframe id="iframe" width="150" height="80" srcdoc="<!DOCTYPE html><div id=inner style='height: 500px'>inner</div>"></iframe>
+<div style="height: 3000px"></div>
+<script>
+    // A hidden page lets go of its layout as it releases memory, and lays out again just as before once something asks
+    // for its layout, or once it is shown.
+    promiseTest(async () => {
+        const byId = id => document.getElementById(id);
+        const inner = byId("iframe").contentWindow;
+        if (inner.document.readyState !== "complete" || !inner.document.getElementById("inner"))
+            await new Promise(resolve => (byId("iframe").onload = resolve));
+
+        const scrollEvents = [];
+        const ids = ["scroller", "sticky", "tall", "textarea", "animated", "text", "iframe"];
+        const snapshot = () =>
+            JSON.stringify([
+                ...ids.map(id => byId(id).getBoundingClientRect()),
+                inner.document.getElementById("inner").getBoundingClientRect(),
+                byId("scroller").scrollTop,
+                byId("textarea").scrollTop,
+                inner.scrollY,
+                scrollY,
+                getSelection().toString(),
+            ]);
+        const hasBoxes = () => [window, inner].map(view => view.internals.layoutMemoryReport().liveRows > 0);
+
+        byId("scroller").scrollTop = 120;
+        byId("textarea").scrollTop = 30;
+        inner.scrollTo(0, 60);
+        scrollTo(0, 70);
+        getSelection().selectAllChildren(byId("text"));
+        await animationFrame();
+        await animationFrame();
+        for (const target of [document, inner.document, byId("scroller"), byId("textarea")])
+            target.addEventListener("scroll", () => scrollEvents.push(target.nodeName));
+        let resizes = 0;
+        new ResizeObserver(() => ++resizes).observe(byId("scroller"));
+        await animationFrame();
+        await animationFrame();
+        const before = snapshot();
+        println(`scrolled: ${[byId("scroller").scrollTop, byId("textarea").scrollTop, inner.scrollY, scrollY]}`);
+
+        // A release does nothing while the page is being rendered, which is when animation frames run.
+        await timeout(1);
+        internals.releaseMemory();
+        println(`visible page has boxes after a release: ${hasBoxes()}`);
+
+        await setSystemVisibilityState("hidden");
+        while (!inner.document.hidden) await timeout(1);
+        internals.releaseMemory();
+        println(`hidden page has boxes after a release: ${hasBoxes()}`);
+        println(`same layout while hidden: ${snapshot() === before}`);
+        println(`has boxes again: ${hasBoxes()}`);
+
+        internals.releaseMemory();
+        byId("text").textContent = "Some other text";
+        byId("text").textContent = "Some text that is selected";
+        getSelection().selectAllChildren(byId("text"));
+        println(`hidden page has boxes after another release: ${hasBoxes()}`);
+
+        await setSystemVisibilityState("visible");
+        while (inner.document.hidden) await timeout(1);
+        await animationFrame();
+        await animationFrame();
+        println(`shown page has boxes: ${hasBoxes()}`);
+        println(`same layout once shown: ${snapshot() === before}`);
+        const textTop = byId("text").getBoundingClientRect().y;
+        println(`hit test finds the text: ${document.elementFromPoint(20, textTop + 5)?.id}`);
+        println(`scroll events: ${scrollEvents.length}, resize observations: ${resizes}`);
+    });
+</script>

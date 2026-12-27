@@ -112,6 +112,14 @@ impl RecorderState {
     pub(crate) fn forget_published_recording(&mut self) {
         self.published_recording = None;
     }
+
+    /// Forgets the published recording, and lets go of the memory that recordings reuse.
+    pub(crate) fn release_recordings(&mut self) {
+        self.forget_published_recording();
+        self.published_inputs = None;
+        self.scratch = Default::default();
+        self.page_rects = Default::default();
+    }
 }
 
 #[cfg(test)]

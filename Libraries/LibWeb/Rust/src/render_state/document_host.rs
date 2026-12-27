@@ -697,21 +697,19 @@ impl DocumentHost {
     }
 
     /// Lets go of what the document keeps to present and read its frames: the lanes of its last frame, with the fork of
-    /// the render state they tick on, the rows the host read, and the changes to its visual contexts that its next
-    /// frame would have shown. For a destroyed document, which presents no frame again: until its document is
-    /// collected, they would keep the whole layout and paint state its last frame had, and a note for every box its
-    /// tear-down removed.
-    pub(crate) fn release_frames_of_destroyed_document(&self) {
+    /// the render state they tick on, the rows the host read, its last recording, and the changes to its visual contexts
+    /// that its next frame would have shown. For a document whose layout tree was torn down as it was destroyed, or as
+    /// it stays hidden: until it is collected or shown again, they would keep the whole layout and paint state its last
+    /// frame had, and a note for every box its tear-down removed.
+    pub(crate) fn release_frames(&self) {
         super::clock::retire_lanes(self.document);
         self.let_go_of_rows();
+        self.recording().release_recordings();
         self.ask(ForcedRead::of_teardown(), |state| {
-            let dirty_boxes = &mut state
-                .arena_handle_mut()
-                .arena_mut()
-                .paint_state_mut()
-                .visual_context
-                .dirty_boxes;
-            *dirty_boxes = Default::default();
+            let paint_state = state.arena_handle_mut().arena_mut().paint_state_mut();
+            paint_state.last_recording = None;
+            paint_state.window_of_published_recording = None;
+            paint_state.visual_context.dirty_boxes = Default::default();
         });
     }
 
