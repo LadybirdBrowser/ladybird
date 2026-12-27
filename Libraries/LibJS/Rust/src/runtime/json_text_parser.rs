@@ -30,7 +30,7 @@ use crate::runtime::error::ErrorKind;
 use crate::runtime::error_types::ErrorType;
 use crate::runtime::primitive_string::{InlineString, PrimitiveString};
 use crate::runtime::property_attributes::DEFAULT_ATTRIBUTES;
-use crate::runtime::property_key::{NonSymbolPropertyKey, PropertyKey};
+use crate::runtime::property_key::{NonSymbolPropertyKey, PropertyKey, StringMayBeNumber};
 use crate::runtime::realm::Realm;
 use crate::runtime::shape::Shape;
 use crate::utf16::{Utf16View, latin1_json_special_code_unit_position, utf16_json_special_code_unit_position};
@@ -203,6 +203,18 @@ impl CodeUnit for u16 {
     }
 
     fn make_fly_string(units: &[u16]) -> Utf16FlyString {
+        // OPTIMIZATION: The UTF-8 fly string constructor packs short ASCII names into
+        //               the string itself without consulting the fly string table.
+        if units.len() < size_of::<usize>() {
+            let mut bytes = [0u8; size_of::<usize>() - 1];
+            for (byte, &unit) in bytes.iter_mut().zip(units) {
+                if unit > 0x7f {
+                    return Utf16FlyString::from_utf16(units);
+                }
+                *byte = unit as u8;
+            }
+            return Utf16View::Ascii(&bytes[..units.len()]).to_utf16_fly_string();
+        }
         Utf16FlyString::from_utf16(units)
     }
 
@@ -469,18 +481,29 @@ impl KeyCache {
         (hash ^ (hash >> 15)) as usize % Self::ENTRY_COUNT
     }
 
-    fn key<C: CodeUnit>(&mut self, units: &[C]) -> NonSymbolPropertyKey {
+    /// The caller has already checked whether the decoded key is an array index.
+    fn named_key<C: CodeUnit>(&mut self, units: &[C]) -> NonSymbolPropertyKey {
+        let make_key = || {
+            NonSymbolPropertyKey::new(PropertyKey::from_fly_string(
+                C::make_fly_string(units),
+                StringMayBeNumber::No,
+            ))
+            .expect("a string property key cannot be a symbol")
+        };
+
+        // OPTIMIZATION: Construct short names from UTF-16 directly when the whole spelling
+        //               can fit in the short ASCII representation.
+        if size_of::<C>() == size_of::<u16>() && units.len() < size_of::<usize>() {
+            return make_key();
+        }
         let entry = &mut self.entries[Self::slot(units)];
         if let Some(key) = entry
             && are_code_units_of(units, key)
         {
             return key.clone();
         }
-        let key = NonSymbolPropertyKey::from(C::make_fly_string(units));
-        // NB: Array indices are not kept, since they are numbers rather than strings.
-        if key.is_string() {
-            *entry = Some(key.clone());
-        }
+        let key = make_key();
+        *entry = Some(key.clone());
         key
     }
 }
@@ -900,8 +923,11 @@ impl<'a, 'vm, C: CodeUnit> Parser<'a, 'vm, C> {
                 key
             } else {
                 match self.scan_string()? {
-                    StringToken::Unescaped(units) => self.tables.keys.key(units),
-                    StringToken::Escaped => self.tables.keys.key(&self.decoded),
+                    StringToken::Unescaped(units) => self.tables.keys.named_key(units),
+                    StringToken::Escaped => match Utf16View::Utf16(&self.decoded).as_array_index() {
+                        Some(index) => NonSymbolPropertyKey::from(index),
+                        None => self.tables.keys.named_key(&self.decoded),
+                    },
                 }
             };
             if self.peek_after_whitespace() != Some(0x3A) {
