@@ -75,30 +75,6 @@ Function<void()> HubWindow::prepare_to_stop_downloads_on_close()
     };
 }
 
-bool HubWindow::close_after_preflight()
-{
-    if (m_is_confirming_close || !is_window_close_approved())
-        return false;
-
-    // Another window may have closed, or a download started, while the pages were deciding.
-    QPointer window { &m_widget };
-    m_is_confirming_close = true;
-    auto stop_downloads = prepare_to_stop_downloads_on_close();
-    if (!window)
-        return true;
-    m_is_confirming_close = false;
-
-    // The prompt runs an event loop in which a navigation can withdraw the approval.
-    if (!is_window_close_approved())
-        return false;
-    if (!stop_downloads) {
-        cancel_window_close_preflight();
-        return false;
-    }
-    stop_downloads();
-    return window->close();
-}
-
 WebView::WindowReport HubWindow::report_without_tabs() const
 {
     WebView::WindowReport report;

@@ -244,6 +244,7 @@ public:
     void reposition_page_cards();
 
     Tab* activate_tab_with_url(URL::URL const&, URL::ExcludeFragment);
+    virtual void request_window_close(Function<void(bool closed)> on_complete) override;
     virtual void request_close_preflight(Function<void(bool approved)> on_complete) override;
     // Brings the window forward for a page's beforeunload prompt during an application-wide close check.
     void raise_for_close_prompt();
@@ -375,6 +376,7 @@ private:
     // Sends the Hub a complete report of the window, as each change of its tabs, its state or its focus does, with the
     // view of the tab that the user moved, if a move made the report.
     void report_window_to_hub(Optional<u64> moved_view_id = {});
+    bool close_after_preflight();
     void begin_window_close_preflight(Function<void(bool approved)> on_complete = {});
 
     void set_current_tab(Tab* tab);
@@ -484,6 +486,7 @@ private:
     WindowCloseCoordinator m_window_close_coordinator;
     Function<void(bool approved)> m_window_close_preflight_on_complete;
     bool m_window_close_approved { false };
+    bool m_is_deciding_on_downloads { false };
     QPointer<TabCloseOperation> m_tab_close_operation;
 
     ExclusiveAccessToast* m_toast { nullptr };

@@ -45,6 +45,7 @@ public:
     bool close_for_extension();
 
     // ^HubWindow
+    virtual void request_window_close(Function<void(bool closed)> on_complete) override;
     virtual void request_close_preflight(Function<void(bool approved)> on_complete) override;
     virtual void cancel_window_close_preflight() override;
     virtual bool is_window_close_approved() const override { return m_close_approved && !m_is_deciding_on_downloads; }
@@ -62,7 +63,7 @@ private:
     void update_in_use_label();
     void report_to_hub();
     void update_pointer_lock_toast();
-    void close_once_page_agrees();
+    void close_once_page_agrees(Function<void(bool)> on_complete);
     void ask_page_to_close();
     void finish_close_preflight(bool approved);
 
