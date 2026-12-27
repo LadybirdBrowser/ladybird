@@ -1,0 +1,8 @@
+CR and LF before: "a\n"
+CR and LF after: "a\nb"
+CR and two LFs before: "a\n"
+CR and two LFs after: "a\n\nb"
+CR and no LF before: "a\n"
+CR and no LF after: "a\nb"
+CRLF and LF before: "a\n"
+CRLF and LF after: "a\n\nb"

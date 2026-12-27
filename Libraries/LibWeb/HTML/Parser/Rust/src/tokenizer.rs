@@ -680,8 +680,33 @@ impl HtmlTokenizer {
         true
     }
 
+    pub(crate) fn parser_will_run(&mut self, stop_at_insertion_point: bool) {
+        self.stop_at_insertion_point = stop_at_insertion_point;
+
+        // https://html.spec.whatwg.org/multipage/parsing.html#preprocessing-the-input-stream
+        // Before the tokenization stage, the input stream must be preprocessed by normalizing newlines.
+        // NB: A CR at the end of document.write() has already produced a line feed. If the next input
+        //     starts with LF, skip it before the tree builder can take a run of text.
+        if self.current_offset > 0
+            && self.current_offset < self.fast_scan_limit()
+            && self.input.code_unit_at(self.current_offset - 1) == 0x0D
+            && self.input.code_unit_at(self.current_offset) == 0x0A
+        {
+            self.current_offset += 1;
+        }
+    }
+
     pub fn parser_did_run(&mut self) {
         if !self.can_discard_consumed_input() {
+            return;
+        }
+
+        // NB: A trailing CR from document.write() has already produced a line feed. Keep just
+        //     that code unit behind the cursor so parser_will_run() can pair it with an LF at
+        //     the start of the next chunk.
+        let keep_carriage_return = !self.has_emitted_eof && self.input.code_unit_at(self.current_offset - 1) == 0x0D;
+        let consumed = self.current_offset - usize::from(keep_carriage_return);
+        if consumed == 0 {
             return;
         }
 
@@ -689,8 +714,8 @@ impl HtmlTokenizer {
         self.speculative_scan_end = self
             .speculative_scan_end
             .filter(|end| *end == self.input.len())
-            .map(|_| 0);
-        let end_position = self.position_at(SourceOffset::new(self.input.len()));
+            .map(|end| end - consumed);
+        let end_position = self.position_at(SourceOffset::new(consumed));
         self.source_positions = SourcePositions {
             start: end_position,
             known_offset: 0,
@@ -698,14 +723,16 @@ impl HtmlTokenizer {
         };
         // NB: Only the end of the file leaves insertion points past the start of the input that is discarded. They
         //     are at its end, as all of it is consumed.
-        let consumed = self.current_offset;
         self.insertion_point = self.insertion_point.map(|offset| offset.saturating_sub(consumed));
         for old_insertion_point in &mut self.old_insertion_points {
             *old_insertion_point = old_insertion_point.map(|offset| offset.saturating_sub(consumed));
         }
         self.input = CodeUnits::default();
+        if keep_carriage_return {
+            self.input.push_ascii(b'\r');
+        }
         self.inserted_input_end = 0;
-        self.current_offset = 0;
+        self.current_offset -= consumed;
         self.prev_offset = 0;
     }
 
@@ -1166,17 +1193,9 @@ impl HtmlTokenizer {
         if self.stop_at_insertion_point
             && let Some(ip) = self.insertion_point
         {
-            if self.current_offset >= ip {
-                return true;
-            }
-
-            if self.current_offset < self.input.len()
-                && (self.input.code_unit_at(self.current_offset) == 0x0D
-                    || is_utf16_high_surrogate(self.input.code_unit_at(self.current_offset)))
-                && self.current_offset + 1 == ip
-            {
-                return true;
-            }
+            // INTEROP: document.write() exposes all the inserted text immediately, including a final
+            //          carriage return or high surrogate. Network input can wait for the next chunk.
+            return self.current_offset >= ip;
         }
 
         if self.input_stream_closed {

@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<meta charset="UTF-8" />
+<script src="../include.js"></script>
+<script>
+    promiseTest(async () => {
+        const server = httpTestServer();
+        for (const [label, insert, suffix] of [
+            ["CR and LF", "a\r", "\nb"],
+            ["CR and two LFs", "a\r", "\n\nb"],
+            ["CR and no LF", "a\r", "b"],
+            ["CRLF and LF", "a\r\n", "\nb"],
+        ]) {
+            const write = JSON.stringify("<p>" + insert);
+            const prefix = "<!DOCTYPE html><body>" + " ".repeat(4096) +
+                `<script>document.write(${write}); parent.postMessage(document.querySelector("p").textContent, "*");<\/script>`;
+            const token = crypto.randomUUID();
+            const url = await server.createEcho("GET", "/parser-streams-write-cr-" + token, {
+                status: 200,
+                headers: { "Content-Type": "text/html;charset=UTF-8" },
+                body: prefix + suffix + "</p>",
+            });
+
+            // Deliver the next chunk only after the script has observed the inserted line end.
+            const frame = document.createElement("iframe");
+            const written = new Promise(resolve => {
+                window.addEventListener("message", function onMessage(event) {
+                    if (event.source !== frame.contentWindow)
+                        return;
+                    window.removeEventListener("message", onMessage);
+                    resolve(event.data);
+                });
+            });
+            const loaded = new Promise(resolve => (frame.onload = resolve));
+            frame.src = `${url}?chunks=${prefix.length}&chunk_unblock_tokens=${token}`;
+            document.body.appendChild(frame);
+            println(label + " before: " + JSON.stringify(await written));
+            await fetch(new URL("/unblock/" + token, url));
+            await loaded;
+            println(label + " after: " + JSON.stringify(frame.contentDocument.querySelector("p").textContent));
+            frame.remove();
+        }
+    });
+</script>
