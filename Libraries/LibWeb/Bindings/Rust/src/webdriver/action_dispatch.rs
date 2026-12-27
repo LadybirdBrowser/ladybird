@@ -119,7 +119,7 @@ impl PointerInput<'_> {
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub(crate) struct KeyInput<'a> {
-    /// The command that the platform's key bindings give the key, if they were asked for it.
+    /// The command that the platform's key bindings give the key, if any.
     pub(crate) editing_command: Option<&'a TextEditingCommand>,
     /// UIEvents::KeyModifier flags.
     pub(crate) modifiers: u32,
@@ -130,6 +130,8 @@ pub(crate) struct KeyInput<'a> {
     pub(crate) is_down: bool,
     pub(crate) repeat: bool,
     pub(crate) should_insert_text: bool,
+    /// Whether the platform's key bindings have the key, with or without a command.
+    pub(crate) has_editing_binding: bool,
 }
 
 impl KeyInput<'_> {
@@ -145,6 +147,7 @@ impl KeyInput<'_> {
             is_down: true,
             repeat: false,
             should_insert_text: false,
+            has_editing_binding: false,
         }
     }
 
@@ -155,6 +158,7 @@ impl KeyInput<'_> {
             is_down: false,
             repeat: false,
             should_insert_text: false,
+            has_editing_binding: false,
             ..self
         }
     }

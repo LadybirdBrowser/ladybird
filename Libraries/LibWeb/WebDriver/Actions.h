@@ -50,6 +50,7 @@ struct KeyInput {
     bool is_down;
     bool repeat;
     bool should_insert_text;
+    bool has_editing_binding;
 };
 
 MouseEvent mouse_event_from(DOM::Document&, PointerInput const&);

@@ -1,0 +1,60 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script src="message-queue.js"></script>
+<input id="input" value="one two" />
+<input id="checkbox" type="checkbox" />
+<div id="first" contenteditable>one two</div>
+<div contenteditable>
+    three <span id="focusable" tabindex="0">four</span> <span id="island" contenteditable="false">five</span>
+</div>
+<script>
+    promiseTest(async () => {
+        const { id, uuid } = JSON.parse(await internals.loadTestExtension("commands-text-editing"));
+        try {
+            const { nextMessage } = messageQueue();
+            const frame = document.createElement("iframe");
+            frame.src = `moz-extension://${uuid}/page.html`;
+            document.body.appendChild(frame);
+            const { key, assigned } = await nextMessage(() => true);
+            println(`shortcuts assigned: ${assigned}`);
+            const sendKey = command => internals.sendTextEditingKeyThroughUIProcess(key, command);
+            const sendOtherKey = () => internals.sendKeyThroughUIProcess(key, internals.MOD_CTRL | internals.MOD_SHIFT);
+            input.focus();
+            input.setSelectionRange(3, 3);
+            sendKey("DeleteToEndOfParagraph");
+            sendOtherKey();
+            println(`first command with the text field focused: ${await nextMessage(() => true)}`);
+            println(`text: "${input.value}"`);
+            sendKey(null);
+            println(`command on a key without an editing command: ${await nextMessage(() => true)}`);
+            internals.sendTextEditingKeyThroughUIProcess("Left", null);
+            sendOtherKey();
+            await nextMessage(() => true);
+            println(`caret after a key without a command: ${input.selectionStart}`);
+            checkbox.focus();
+            sendKey("DeleteToEndOfParagraph");
+            println(`command with a checkbox focused: ${await nextMessage(() => true)}`);
+            checkbox.blur();
+            sendKey("DeleteToEndOfParagraph");
+            println(`command without a focused text field: ${await nextMessage(() => true)}`);
+            for (const element of [first, island]) {
+                for (const command of ["DeleteToEndOfParagraph", "MoveBackward"]) {
+                    getSelection().collapse(element.firstChild, 3);
+                    focusable.focus();
+                    sendKey(command);
+                    const name = await nextMessage(() => true);
+                    println(`${command} with the caret in ${element.id} and the focus elsewhere: ${name}`);
+                }
+                println(`text: "${element.textContent}", caret: ${getSelection().focusOffset}`);
+            }
+            focusable.focus();
+            getSelection().collapse(focusable.firstChild, 2);
+            sendKey("DeleteToEndOfParagraph");
+            sendOtherKey();
+            println(`first command with the caret inside: ${await nextMessage(() => true)}`);
+            println(`text: "${focusable.textContent}"`);
+        } finally {
+            await internals.unloadExtension(id);
+        }
+    });
+</script>

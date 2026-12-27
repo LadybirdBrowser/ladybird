@@ -124,6 +124,14 @@ static NAMED_COMMANDS: &[(&str, TextEditingCommandType)] = named_commands! {
     DeleteBackward DeleteForward DeleteWordBackward DeleteWordForward DeleteToEndOfParagraph
 };
 
+fn command_type_of_name(name: &Utf16String) -> WebIdlResult<TextEditingCommandType> {
+    NAMED_COMMANDS
+        .iter()
+        .find(|(command, _)| *name == **command)
+        .map(|(_, command_type)| *command_type)
+        .ok_or_else(|| Exception::type_error("Unknown text editing command"))
+}
+
 /// The UIEvents::KeyModifier flag of the modifier that the key is, or none.
 fn modifier_of_key(key: KeyCode) -> u32 {
     match key {
@@ -290,16 +298,15 @@ impl Internals {
         command_name: Utf16String,
         extend_selection: bool,
     ) -> WebIdlResult<()> {
-        let Some((_, command_type)) = NAMED_COMMANDS.iter().find(|(name, _)| command_name == **name) else {
-            return Err(Exception::type_error("Unknown text editing command"));
-        };
+        let command_type = command_type_of_name(&command_name)?;
         focus(cx, node_of(&target), false, None);
         let command = TextEditingCommand {
-            command_type: *command_type,
+            command_type,
             extend_selection,
         };
         let input = KeyInput {
             editing_command: Some(&command),
+            has_editing_binding: true,
             ..KeyInput::press(KeyCode::Key_A, KEY_MODIFIER_CTRL, 'a'.into())
         };
         send_key_input(&document(cx), &input);
@@ -398,6 +405,30 @@ impl Internals {
         let key = key_code_of_name(&key_name)?;
         self.synchronize_compositor(cx)?;
         Self::send_key_through_the_ui_process(cx, KeyInput::press(key, modifiers.into(), 0));
+        Ok(())
+    }
+
+    pub(crate) fn send_text_editing_key_through_ui_process(
+        &self,
+        cx: &BrandedCallContext<'_>,
+        key_name: Utf16String,
+        command_name: Option<Utf16String>,
+    ) -> WebIdlResult<()> {
+        let key = key_code_of_name(&key_name)?;
+        let command = match command_name {
+            Some(name) => Some(TextEditingCommand {
+                command_type: command_type_of_name(&name)?,
+                extend_selection: false,
+            }),
+            None => None,
+        };
+        self.synchronize_compositor(cx)?;
+        let press = KeyInput {
+            editing_command: command.as_ref(),
+            has_editing_binding: true,
+            ..KeyInput::press(key, KEY_MODIFIER_CTRL, 0)
+        };
+        Self::send_key_through_the_ui_process(cx, press);
         Ok(())
     }
 
