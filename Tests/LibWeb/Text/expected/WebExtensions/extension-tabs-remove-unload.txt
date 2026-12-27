@@ -7,7 +7,7 @@ refused: error: A tab was not closed, closed false
 busy: error: A tab was not closed
 busy, prompts: 1
 fresh: removed
-dialog: error: A tab was not closed
+dialog: error: A tab was not closed, closed false
 framed: removed
 framed, prompts: 1
 changed: error: A tab was not closed, closed false

@@ -107,11 +107,11 @@
         remover.postMessage({ key: "fresh", fresh: freshURL.href }, "*");
         println(`fresh: ${await report("fresh")}`);
 
-        // A tab that shows a dialog stays open.
+        // The alert can open either before the close check or while the browser waits for the page to answer.
         const dialog = await openGuarded("dialog");
         dialog.tab.postMessage("alert", "*");
         await report("dialog alerting");
-        println(`dialog: ${await remove(dialog)}`);
+        println(`dialog: ${await remove(dialog)}, closed ${dialog.tab.closed}`);
 
         // The pages of a tab with a frame in another process ask once for all of them.
         const frameURL = await pageURL("frame", guard("frame"));
