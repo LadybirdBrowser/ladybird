@@ -155,3 +155,26 @@ test("Latin-1 strings and keys preserve each byte, including valid UTF-8 sequenc
         expect(() => JSON.parse(`"${prefix}\x1fç"`)).toThrow(SyntaxError);
     }
 });
+
+test("escaped property names and values keep their own decoded text", () => {
+    for (const prefix of ["a", "ÿ", "☃"]) {
+        const run = prefix.repeat(67);
+        const first = '"' + run + "\\n\\t" + run + '\\u00eA"';
+        const second = '"\\uD83D\\uDc26"';
+        const pair = "{" + first + ":" + second + "," + second + ":" + first + "}";
+        const text = "[" + pair + "," + pair + ',{"\\u0030":true,"0":null,"x":1,"\\u0078":2}]';
+        const [left, right, last] = JSON.parse(text);
+        const decoded = run + "\n\t" + run + "ê";
+        expect(left).toEqual({ [decoded]: "🐦", "🐦": decoded });
+        expect(right).toEqual(left);
+        expect(last).toEqual({ 0: null, x: 2 });
+    }
+});
+
+test("invalid code units after an escape are rejected", () => {
+    for (const suffix of ["\\", "\\u", "\\u00", "\\u00X0", "\\u000İ", "\\Ů", "\x1f", "\n"]) {
+        const text = '"\\t' + "a".repeat(32) + suffix;
+        expect(() => JSON.parse(text)).toThrow(SyntaxError);
+        expect(() => JSON.parse(text + '"')).toThrow(SyntaxError);
+    }
+});

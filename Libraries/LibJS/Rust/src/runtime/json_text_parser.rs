@@ -562,15 +562,15 @@ struct Parser<'a, 'vm, C: CodeUnit> {
     strings: &'vm StringValueCache,
     units: &'a [C],
     position: usize,
+    decoded: Vec<u16>,
     object_depth: usize,
     predicted_objects: [Option<PredictedObjectShape>; PREDICTED_OBJECT_SLOTS],
 }
 
-/// Where a string of the text is, with what tells how to make its value.
-struct StringToken {
-    start: usize,
-    end: usize,
-    has_escapes: bool,
+/// A JSON string is either a slice of the input or the decoded contents of the parser's scratch buffer.
+enum StringToken<'a, C> {
+    Unescaped(&'a [C]),
+    Escaped,
 }
 
 impl<'a, 'vm, C: CodeUnit> Parser<'a, 'vm, C> {
@@ -583,6 +583,7 @@ impl<'a, 'vm, C: CodeUnit> Parser<'a, 'vm, C> {
             strings: &vm.json_parse_cache().strings,
             units,
             position: 0,
+            decoded: Vec::new(),
             object_depth: 0,
             predicted_objects: [None; PREDICTED_OBJECT_SLOTS],
         }
@@ -635,14 +636,11 @@ impl<'a, 'vm, C: CodeUnit> Parser<'a, 'vm, C> {
             Some(0x7B) => self.parse_object(),
             Some(0x5B) => self.parse_array(),
             Some(0x22) => {
-                let token = self.scan_string()?;
-                if !token.has_escapes {
-                    return Ok(Value::from_string(
-                        self.strings.get_or_create(self.vm, &self.units[token.start..token.end]),
-                    ));
-                }
-                let decoded = self.decode_escapes(&token)?;
-                Ok(Value::from_string(self.strings.get_or_create(self.vm, &decoded)))
+                let string = match self.scan_string()? {
+                    StringToken::Unescaped(units) => self.strings.get_or_create(self.vm, units),
+                    StringToken::Escaped => self.strings.get_or_create(self.vm, &self.decoded),
+                };
+                Ok(Value::from_string(string))
             }
             Some(0x74) => {
                 self.consume_literal(b"true")?;
@@ -767,12 +765,9 @@ impl<'a, 'vm, C: CodeUnit> Parser<'a, 'vm, C> {
             if self.peek() != Some(0x22) {
                 return json_malformed(self.vm);
             }
-            let token = self.scan_string()?;
-            let key = if token.has_escapes {
-                can_predict = false;
-                NonSymbolPropertyKey::from(&Utf16String::from_utf16(&self.decode_escapes(&token)?))
-            } else {
-                self.tables.keys.key(&self.units[token.start..token.end])
+            let key = match self.scan_string()? {
+                StringToken::Unescaped(units) => self.tables.keys.key(units),
+                StringToken::Escaped => self.tables.keys.key(&self.decoded),
             };
             self.skip_whitespace();
             self.consume(b':')?;
@@ -868,77 +863,101 @@ impl<'a, 'vm, C: CodeUnit> Parser<'a, 'vm, C> {
         Ok(Value::from_object(array))
     }
 
-    /// Finds the end of the string whose opening quote is at the current position, and moves past its closing quote.
-    fn scan_string(&mut self) -> ThrowCompletionOr<StringToken> {
+    /// Scan once up to the closing quote or the first escape. Only the latter needs a buffer.
+    #[inline(always)]
+    fn scan_string(&mut self) -> ThrowCompletionOr<StringToken<'a, C>> {
         let start = self.position + 1;
-        let mut position = start;
-        let mut has_escapes = false;
-        loop {
-            let Some(unit) = self.units.get(position).map(|unit| (*unit).into()) else {
-                return json_malformed(self.vm);
-            };
-            match unit {
-                0x22 => break,
-                0x5C => {
-                    has_escapes = true;
-                    position += 2;
-                }
-                0x00..=0x1F => return json_malformed(self.vm),
-                _ => position = C::skip_ordinary_string_units(self.units, position + 1),
+        let end = C::skip_ordinary_string_units(self.units, start);
+        match self.units.get(end).map(|&unit| unit.into()) {
+            Some(0x22) => {
+                self.position = end + 1;
+                Ok(StringToken::Unescaped(&self.units[start..end]))
             }
+            Some(0x5C) => {
+                self.decode_escapes(start, end)?;
+                Ok(StringToken::Escaped)
+            }
+            _ => json_malformed(self.vm),
         }
-        self.position = position + 1;
-        Ok(StringToken {
-            start,
-            end: position,
-            has_escapes,
-        })
     }
 
-    fn decode_escapes(&self, token: &StringToken) -> ThrowCompletionOr<Vec<u16>> {
-        let units = &self.units[token.start..token.end];
-
-        let mut code_units: Vec<u16> = Vec::with_capacity(units.len());
-        let mut index = 0;
-        while index < units.len() {
-            let unit: u32 = units[index].into();
-            index += 1;
-            if unit != 0x5C {
-                code_units.push(unit as u16);
-                continue;
+    /// Keep ordinary runs together and reuse the same buffer for all escaped names and values in this text.
+    #[inline(never)]
+    fn decode_escapes(&mut self, start: usize, mut position: usize) -> ThrowCompletionOr<()> {
+        const SIMPLE_ESCAPES: [u8; 256] = {
+            let mut table = [0; 256];
+            table[b'"' as usize] = b'"';
+            table[b'\\' as usize] = b'\\';
+            table[b'/' as usize] = b'/';
+            table[b'b' as usize] = 0x08;
+            table[b'f' as usize] = 0x0C;
+            table[b'n' as usize] = b'\n';
+            table[b'r' as usize] = b'\r';
+            table[b't' as usize] = b'\t';
+            table
+        };
+        const HEX_DIGITS: [u8; 256] = {
+            let mut table = [0xff; 256];
+            let mut digit = 0;
+            while digit < 16 {
+                if digit < 10 {
+                    table[b'0' as usize + digit] = digit as u8;
+                } else {
+                    table[b'a' as usize + digit - 10] = digit as u8;
+                    table[b'A' as usize + digit - 10] = digit as u8;
+                }
+                digit += 1;
             }
-            let Some(escaped) = units.get(index).map(|unit| (*unit).into()) else {
+            table
+        };
+
+        // NB: Zero is neither a hex digit nor a single-character escape. Map out-of-range code
+        //     units there so that they fail the same check as any other invalid code unit.
+        let index = |unit: C| usize::from(u8::try_from(unit.into()).unwrap_or_default());
+
+        self.decoded.clear();
+        self.decoded
+            .extend(self.units[start..position].iter().map(|&unit| unit.into() as u16));
+        loop {
+            let Some(&escaped) = self.units.get(position + 1) else {
                 return json_malformed(self.vm);
             };
-            index += 1;
-            let code_unit = match escaped {
-                0x22 => 0x22,
-                0x5C => 0x5C,
-                0x2F => 0x2F,
-                0x62 => 0x08,
-                0x66 => 0x0C,
-                0x6E => 0x0A,
-                0x72 => 0x0D,
-                0x74 => 0x09,
-                0x75 => {
-                    let Some(hex_digits) = units.get(index..index + 4) else {
-                        return json_malformed(self.vm);
-                    };
-                    index += 4;
-                    let mut code_unit: u32 = 0;
-                    for digit in hex_digits {
-                        let Some(value) = char::from_u32((*digit).into()).and_then(|digit| digit.to_digit(16)) else {
-                            return json_malformed(self.vm);
-                        };
-                        code_unit = (code_unit << 4) | value;
-                    }
-                    code_unit
+            position += 2;
+            let unit = if escaped == C::from(b'u') {
+                let Some(digits) = self.units[position..].first_chunk::<4>() else {
+                    return json_malformed(self.vm);
+                };
+                position += 4;
+                let [a, b, c, d] = digits.map(|digit| HEX_DIGITS[index(digit)]);
+                if a | b | c | d >= 16 {
+                    return json_malformed(self.vm);
                 }
-                _ => return json_malformed(self.vm),
+                (u16::from(a) << 12) | (u16::from(b) << 8) | (u16::from(c) << 4) | u16::from(d)
+            } else {
+                let decoded = SIMPLE_ESCAPES[index(escaped)];
+                if decoded == 0 {
+                    return json_malformed(self.vm);
+                }
+                u16::from(decoded)
             };
-            code_units.push(code_unit as u16);
+            self.decoded.push(unit);
+            // No need to scan for the next escape when it immediately follows this one.
+            if self.units.get(position) == Some(&C::from(b'\\')) {
+                continue;
+            }
+            let start = position;
+            position = C::skip_ordinary_string_units(self.units, start);
+            self.decoded
+                .extend(self.units[start..position].iter().map(|&unit| unit.into() as u16));
+            match self.units.get(position).map(|&unit| unit.into()) {
+                Some(0x22) => {
+                    self.position = position + 1;
+                    return Ok(());
+                }
+                Some(0x5C) => {}
+                _ => return json_malformed(self.vm),
+            }
         }
-        Ok(code_units)
     }
 
     #[inline]
