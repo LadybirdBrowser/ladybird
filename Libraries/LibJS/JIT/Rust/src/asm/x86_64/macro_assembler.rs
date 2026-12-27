@@ -638,6 +638,10 @@ impl PortableMacroAssembler for MacroAssembler<'_> {
         Address::indexed(base, index, scale, displacement)
     }
 
+    fn address_for_displacements(&mut self, address: &Address, _temp: Gpr) -> Address {
+        *address
+    }
+
     fn load_effective_address(&mut self, dst: Gpr, address: &Address) {
         self.assembler.lea(W64, dst, address);
     }

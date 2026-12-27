@@ -818,6 +818,18 @@ impl PortableMacroAssembler for MacroAssembler<'_> {
         }
     }
 
+    fn address_for_displacements(&mut self, address: &Address, temp: Gpr) -> Address {
+        if address.index.is_none() {
+            return *address;
+        }
+        let without_displacement = Address {
+            displacement: 0,
+            ..*address
+        };
+        self.load_effective_address(temp, &without_displacement);
+        Address::new(temp, address.displacement)
+    }
+
     fn load_effective_address(&mut self, dst: Gpr, address: &Address) {
         let mut base = address.base;
         if let Some(index) = address.index {
