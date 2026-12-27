@@ -428,6 +428,11 @@ impl ElementDeclarationRow {
         self.count() == 0 && self.custom().is_none()
     }
 
+    /// Whether every declaration of the row is of `kind`, with no custom ones.
+    fn holds_only(&self, kind: ElementDeclarationKind) -> bool {
+        self.custom_count() == 0 && self.declarations(kind).declared.len() == self.count()
+    }
+
     /// The hash of what the row declares: its declarations of each kind, and its custom ones.
     fn content_hash(&self) -> u64 {
         use std::hash::{Hash, Hasher};
@@ -439,7 +444,7 @@ impl ElementDeclarationRow {
         custom.map(ElementCustomDeclarations::declared).hash(&mut hasher);
         let custom_written = custom.map_or(&[][..], ElementCustomDeclarations::written_values);
         for value in all.written.iter().chain(custom_written) {
-            crate::css::style_value::style_value_content_hash(value.optional_data()).hash(&mut hasher);
+            value.write_content_hash(&mut hasher);
         }
         hasher.finish()
     }
@@ -830,10 +835,21 @@ impl ElementDeclarationStore {
     ) {
         let index = node.element_index().expect("only elements carry element declarations") as usize;
         debug_assert!(kind != ElementDeclarationKind::InlineStyle);
-        let declarations = declarations.into_iter().map(|(declared, written)| {
-            let checks = Checks::prepare(declared.property(), &written);
-            (declared, written, checks)
-        });
+        // OPTIMIZATION: Setting one attribute leaves the values of the others, whose checks still hold.
+        let current = self.row(node).cloned();
+        let current = current.as_ref().map(|row| row.declarations(kind)).unwrap_or_default();
+        let declarations = declarations
+            .into_iter()
+            .enumerate()
+            .map(|(index, (declared, written))| {
+                let checks = match current.declared.get(index) {
+                    Some(&same) if same == declared && current.written[index].pointer() == written.pointer() => {
+                        current.checks[index]
+                    }
+                    _ => Checks::prepare(declared.property(), &written),
+                };
+                (declared, written, checks)
+            });
         self.replace_kind(index, kind, declarations);
     }
 
@@ -845,15 +861,13 @@ impl ElementDeclarationStore {
         declarations: impl ExactSizeIterator<Item = (DeclarationEntry, RetainedStyleValueData, Checks)>,
     ) {
         let (row, had_custom) = match self.rows.get_mut(index).and_then(Option::as_mut) {
-            Some(row) => {
+            Some(row) if !row.holds_only(kind) => {
                 let had_custom = row.custom().is_some();
                 let custom = row.copy_custom();
                 (row.with(kind, declarations, custom), had_custom)
             }
-            None => {
-                if declarations.len() == 0 {
-                    return;
-                }
+            None if declarations.len() == 0 => return,
+            _ => {
                 let mut ends = [0; ElementDeclarationKind::COUNT];
                 let count = u32::try_from(declarations.len()).expect("an element's declarations fit in u32");
                 for other in ElementDeclarationKind::ALL {
@@ -1021,6 +1035,41 @@ mod tests {
         assert!(!store.has_declarations(node));
         store.restore_inline_after_demand(node, hidden);
         assert!(store.has_declarations(node));
+    }
+
+    #[test]
+    fn a_replaced_value_is_checked_again() {
+        use crate::css::style_value::StyleValueData;
+        let mut store = ElementDeclarationStore::default();
+        let node = StyleNodeID::element(4);
+        let kind = ElementDeclarationKind::SvgPresentationAttribute;
+        let declared =
+            |property| DeclarationEntry::new(property, false, super::super::cascade::CascadeOperator::Declared);
+        let written = |value| RetainedStyleValueData::from_owned(StyleValueData::Number { value });
+        let (first, second) = (written(0.25), written(1.5));
+        let unset = RetainedStyleValueData::from_owned(StyleValueData::GuaranteedInvalid);
+        store.set(
+            node,
+            kind,
+            vec![(declared(3), first.clone()), (declared(4), unset.clone())],
+        );
+        // One value changes, then the values trade places, then only the property of one changes.
+        for declarations in [
+            vec![(declared(3), first.clone()), (declared(4), second.clone())],
+            vec![(declared(3), second.clone()), (declared(4), first.clone())],
+            vec![(declared(3), second.clone()), (declared(5), unset.clone())],
+            vec![(declared(3), unset), (declared(5), first)],
+        ] {
+            store.set(node, kind, declarations.clone());
+            let held = store.declarations(node, kind).unwrap();
+            for (index, (declared, written)) in declarations.iter().enumerate() {
+                assert_eq!(held.declared[index], *declared);
+                assert!(held.written[index] == *written);
+                assert!(held.checks[index] == Checks::prepare(declared.property(), written));
+            }
+        }
+        store.set(node, kind, Vec::new());
+        assert!(!store.has_declarations(node));
     }
 
     #[test]
