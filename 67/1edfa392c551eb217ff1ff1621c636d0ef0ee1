@@ -1,0 +1,6 @@
+Ladybird leaves out a cosmetic filter rule that sets a custom property
+and has a string in its style.
+
+There’s no counterpart in the other engines: None of them applies the
+style of a filter list’s cosmetic rules on its own. There, an extension
+does that, by inserting a style sheet into the page.
