@@ -5973,18 +5973,20 @@ fn recompose_matrix(values: DecomposedMatrix) -> Matrix4 {
 
     // apply skew
     // temp is a identity 4x4 matrix initially
+    // INTEROP: Like Blink, WebKit and Gecko, apply each skew independently. Clearing YZ only in the XZ
+    //          branch as in the spec would apply YZ again with XY when XZ is zero.
     let mut temp = identity_matrix();
     if values.skew[2] != 0.0 {
         temp[1][2] = values.skew[2];
         matrix = multiply_matrices(matrix, temp);
+        temp[1][2] = 0.0;
     }
     if values.skew[1] != 0.0 {
-        temp[1][2] = 0.0;
         temp[0][2] = values.skew[1];
         matrix = multiply_matrices(matrix, temp);
+        temp[0][2] = 0.0;
     }
     if values.skew[0] != 0.0 {
-        temp[0][2] = 0.0;
         temp[0][1] = values.skew[0];
         matrix = multiply_matrices(matrix, temp);
     }
@@ -10858,6 +10860,18 @@ mod tests {
                 assert_identity_transform(result.data());
             }
         }
+    }
+
+    #[test]
+    fn recompose_applies_each_skew_once_without_xz_skew() {
+        let matrix = [
+            [1.0, 2.0, 0.0, 0.0],
+            [0.0, 1.0, 3.0, 0.0],
+            [0.0, 0.0, 1.0, 0.0],
+            [0.0, 0.0, 0.0, 1.0],
+        ];
+        assert_eq!(recompose_matrix(decompose_matrix(matrix).unwrap()), matrix);
+        assert_eq!(interpolate_matrices(matrix, matrix, 0.5), Some(matrix));
     }
 
     #[test]
