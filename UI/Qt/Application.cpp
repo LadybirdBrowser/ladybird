@@ -2285,9 +2285,12 @@ static Tab* tab_with_view(u64 view_id, BrowserWindow*& window)
     return window ? window->tab_for_view(*view) : nullptr;
 }
 
-// NB: The Hub asks for no move between a private and a non-private window. This refuses one anyway, as a drag does.
-static Optional<String> private_move_error(BrowserWindow const& window, WebView::IsPrivate target_is_private)
+static Optional<String> move_between_windows_error(BrowserWindow const& window, WebView::IsPrivate target_is_private)
 {
+    // Moving the last tab would have to close the window whose prompt is still open.
+    if (window.is_deciding_on_downloads())
+        return "The window is closing"_string;
+    // NB: The Hub asks for no move between a private and a non-private window. Refuse one anyway, as a drag does.
     if (window.is_private() == target_is_private)
         return {};
     if (target_is_private == WebView::IsPrivate::Yes)
@@ -2306,8 +2309,10 @@ static Optional<String> move_tabs_for_extension(Vector<WebView::TabMove> const& 
         auto* target = as_if<BrowserWindow>(Application::window_with_hub_key(tab_move.window_key));
         if (!tab_with_view(tab_move.view_id, window) || !target)
             return "The tab or the window is gone"_string;
-        if (auto error = private_move_error(*window, target->is_private()); error.has_value())
-            return error;
+        if (target != window) {
+            if (auto error = move_between_windows_error(*window, target->is_private()); error.has_value())
+                return error;
+        }
     }
     for (auto const& tab_move : moves) {
         BrowserWindow* window = nullptr;
@@ -2452,7 +2457,7 @@ void Application::do_window_request(WebView::WindowRequest const& request, Funct
 
         auto is_private = request.is_private ? WebView::IsPrivate::Yes : WebView::IsPrivate::No;
         if (tab) {
-            if (auto error = private_move_error(*window, is_private); error.has_value()) {
+            if (auto error = move_between_windows_error(*window, is_private); error.has_value()) {
                 on_done(move(error), {});
                 return;
             }

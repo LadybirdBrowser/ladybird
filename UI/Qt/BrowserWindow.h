@@ -252,6 +252,7 @@ public:
     Tab* tab_for_view(RemoteView const&) const;
     Tab& create_new_tab(Web::HTML::ActivateTab, Optional<u64> hub_view_id);
     virtual bool is_window_close_approved() const override { return m_window_close_approved; }
+    bool is_deciding_on_downloads() const { return m_is_deciding_on_downloads; }
     void report_activation_to_session_store();
     virtual void cancel_window_close_preflight() override;
     void on_tab_load_start(Tab&);
@@ -377,6 +378,7 @@ private:
     // view of the tab that the user moved, if a move made the report.
     void report_window_to_hub(Optional<u64> moved_view_id = {});
     bool close_after_preflight();
+    Function<void()> confirm_stopping_downloads();
     void begin_window_close_preflight(Function<void(bool approved)> on_complete = {});
 
     void set_current_tab(Tab* tab);
