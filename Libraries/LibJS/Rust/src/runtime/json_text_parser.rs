@@ -318,28 +318,33 @@ unsafe impl SweptAfterCollection for StringValueEntry {}
 /// The short string values that JSON.parse made last, by their code units, in a table indexed by a hash of them, so
 /// that a value that repeats in a text or between texts, such as "active" or "en", is one string. The table does not
 /// keep the strings alive: each collection takes out the ones that died in it (see remove_dead_strings()).
+///
+/// OPTIMIZATION: Each hash has a set of two entries, the one that was made last first. With one entry, two values with
+///               the same hash that both repeat would replace each other every time.
 struct StringValueCache {
-    entries: Box<[Cell<StringValueEntry>; Self::ENTRY_COUNT]>,
+    sets: Box<[[Cell<StringValueEntry>; 2]; Self::SET_COUNT]>,
 }
 
 impl Default for StringValueCache {
     fn default() -> Self {
         Self {
-            entries: Box::new(
+            sets: Box::new(
                 [const {
-                    Cell::new(StringValueEntry {
-                        units: [0; 2],
-                        length: CachedStringLength::Empty,
-                        string: None,
-                    })
-                }; Self::ENTRY_COUNT],
+                    [const {
+                        Cell::new(StringValueEntry {
+                            units: [0; 2],
+                            length: CachedStringLength::Empty,
+                            string: None,
+                        })
+                    }; 2]
+                }; Self::SET_COUNT],
             ),
         }
     }
 }
 
 impl StringValueCache {
-    const ENTRY_COUNT: usize = 512;
+    const SET_COUNT: usize = 256;
 
     fn get_or_create<C: CodeUnit>(&self, vm: &Vm, units: &[C]) -> Gc<PrimitiveString> {
         if units.is_empty() {
@@ -367,19 +372,23 @@ impl StringValueCache {
         } else {
             CachedStringLength::Utf16(units.len() as u8)
         };
-        let entry = self.entry(packed, units.len());
-        let cached = entry.get();
-        if cached.units == packed
-            && cached.length == length
-            && let Some(string) = cached.string
-            // The fingerprint covers the whole value up to 16 bytes.
-            && (core::mem::size_of_val(units) <= 16 || C::equals_utf16_view(units, string.utf16_string_view()))
-        {
-            return string;
+        let set = self.set(packed, units.len());
+        for entry in set {
+            let cached = entry.get();
+            if cached.units == packed
+                && cached.length == length
+                && let Some(string) = cached.string
+                // The fingerprint covers the whole value up to 16 bytes.
+                && (core::mem::size_of_val(units) <= 16 || C::equals_utf16_view(units, string.utf16_string_view()))
+            {
+                return string;
+            }
         }
 
         let string = C::make_primitive_string(vm, units);
-        entry.set(StringValueEntry {
+        let [newest, older] = set;
+        older.set(newest.get());
+        newest.set(StringValueEntry {
             units: packed,
             length,
             string: Some(string),
@@ -387,13 +396,13 @@ impl StringValueCache {
         string
     }
 
-    fn entry(&self, packed: [u64; 2], length: usize) -> &Cell<StringValueEntry> {
+    fn set(&self, packed: [u64; 2], length: usize) -> &[Cell<StringValueEntry>; 2] {
         let hash = (packed[0] ^ packed[1].rotate_left(29) ^ length as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15);
-        &self.entries[(hash >> 55) as usize]
+        &self.sets[(hash >> 56) as usize]
     }
 
     fn remove_dead_strings(&self, sweep: &Sweep<'_>) {
-        for entry in self.entries.iter() {
+        for entry in self.sets.as_flattened() {
             // NB: The table forgets strings that move.
             if entry.get().string.is_some_and(|string| sweep.is_dead_or_moving(string)) {
                 entry.set(StringValueEntry::default());
