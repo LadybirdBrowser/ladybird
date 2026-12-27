@@ -1120,6 +1120,7 @@ protected:
     void update_capture(CaptureDevice);
 
     void load(Web::HTML::PreparedNavigationDescriptor, WebContentPage::NavigationInitiator, ShowPendingURL);
+    void clear_deferred_first_load();
     Optional<NavigationToRetry> navigation_to_retry_for(CanonicalNavigation const&) const;
     void retry_navigation(NavigationToRetry, Web::Bindings::NavigationHistoryBehavior);
 

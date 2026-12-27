@@ -1320,6 +1320,15 @@ void ViewImplementation::load(Web::HTML::PreparedNavigationDescriptor navigation
     load(move(navigation), move(initiator), show_pending_url);
 }
 
+// A navigation to another URL supersedes the deferred one without requesting it.
+void ViewImplementation::clear_deferred_first_load()
+{
+    if (!m_deferred_first_load.has_value())
+        return;
+    m_deferred_first_load.clear();
+    ExtensionTabs::view_did_change(*this);
+}
+
 void ViewImplementation::load(Web::HTML::PreparedNavigationDescriptor navigation, WebContentPage::NavigationInitiator initiator, ShowPendingURL show_pending_url)
 {
     // AD-HOC: See is_url_too_long_to_navigate_to(). The navigation only fails, and the view stays as it is.
@@ -1331,11 +1340,7 @@ void ViewImplementation::load(Web::HTML::PreparedNavigationDescriptor navigation
     if (on_before_browser_initiated_navigation)
         on_before_browser_initiated_navigation();
 
-    // A navigation to another URL supersedes the deferred one without requesting it.
-    if (m_deferred_first_load.has_value()) {
-        m_deferred_first_load.clear();
-        ExtensionTabs::view_did_change(*this);
-    }
+    clear_deferred_first_load();
     if (!ensure_page_for_discarded_tab())
         return;
     m_last_stopped_navigation.clear();
@@ -5663,6 +5668,7 @@ Optional<ViewImplementation&> ViewImplementation::find_view_by_handle(StringView
 void ViewImplementation::load_for_webdriver_navigation(URL::URL const& url)
 {
     auto navigation = traversable().prepare_navigation(url);
+    clear_deferred_first_load();
     if (!ensure_page_for_discarded_tab())
         return;
     prepare_for_navigation_after_crash(navigation, WebContentPage::UserAgent {}, ShowPendingURL::No);
