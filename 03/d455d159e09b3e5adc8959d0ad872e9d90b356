@@ -1,0 +1,12 @@
+When a script removes the muted content attribute of an autoplay element
+and then sets its muted IDL attribute to true, Ladybird plays the
+element muted. Chrome 159.0.8154.113, Firefox 151.0, and WebKit 26.5 do
+the same, if the element comes from the parser, innerHTML, cloneNode(),
+or a script. (Chrome doesn’t autoplay audio elements in these cases.)
+
+When a script only removes the attribute, Ladybird unmutes the element,
+as the spec says. So if the element isn’t allowed to play with sound, it
+doesn’t start, or it’s paused once the script is done. That differs from
+those three browsers, which don’t react to the removal: The element
+keeps playing muted there. https://github.com/whatwg/html/pull/12473
+would change the spec to match them.
