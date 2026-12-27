@@ -583,21 +583,43 @@ fn latin1_has_json_special_code_unit(bytes: &[u8]) -> bool {
     json_special_byte_lanes(word) != 0
 }
 
+/// Packs lanes that are all ones or all zeros into one byte per lane, with the first lane in the lowest byte.
+///
+/// OPTIMIZATION: Processors have an instruction for this, which compilers do not find: they widen the lanes to 64 bits
+///               and combine them one by one instead.
+#[inline(always)]
+fn pack_mask_lanes(lanes: [u16; 8]) -> u64 {
+    #[cfg(target_arch = "x86_64")]
+    // SAFETY: Every x86-64 processor has SSE2, and the load reads the 16 bytes of the array.
+    unsafe {
+        use core::arch::x86_64::{_mm_cvtsi128_si64, _mm_loadu_si128, _mm_packs_epi16};
+        let lanes = _mm_loadu_si128(lanes.as_ptr().cast());
+        _mm_cvtsi128_si64(_mm_packs_epi16(lanes, lanes)).cast_unsigned()
+    }
+    #[cfg(all(target_arch = "aarch64", target_endian = "little"))]
+    // SAFETY: Every AArch64 processor that we support has NEON, and the load reads the 16 bytes of the array.
+    unsafe {
+        use core::arch::aarch64::{vget_lane_u64, vld1q_u16, vmovn_u16, vreinterpret_u64_u8};
+        vget_lane_u64::<0>(vreinterpret_u64_u8(vmovn_u16(vld1q_u16(lanes.as_ptr()))))
+    }
+    #[cfg(not(any(target_arch = "x86_64", all(target_arch = "aarch64", target_endian = "little"))))]
+    u64::from_le_bytes(lanes.map(|lane| lane as u8))
+}
+
 /// UTF-16 strings need the same checks when parsing and quoting JSON, except that
 /// quoting also has to find surrogates to decide whether to escape them.
 #[inline]
 pub(crate) fn utf16_json_special_code_unit_position<const CHECK_SURROGATES: bool>(units: &[u16]) -> Option<usize> {
-    let special_byte = |unit: u16| {
+    let special_lane = |unit: u16| {
         let special =
             is_json_special_code_unit(u32::from(unit)) | (CHECK_SURROGATES && is_unicode_surrogate(u32::from(unit)));
-        if special { 0xff } else { 0 }
+        if special { 0xffff } else { 0 }
     };
     // This gives the compiler eight independent comparisons to vectorize.
-    // Pack the results into one byte per code unit. In little-endian order
-    // the lowest set bit identifies the first match, even on a big-endian host.
+    // Pack the results into one byte per code unit: the lowest set bit identifies the first match.
     let mut remaining = units;
     while let Some((chunk, tail)) = remaining.split_first_chunk::<8>() {
-        let mask = u64::from_le_bytes(chunk.map(special_byte));
+        let mask = pack_mask_lanes(chunk.map(special_lane));
         if mask != 0 {
             return Some(units.len() - remaining.len() + (mask.trailing_zeros() / 8) as usize);
         }
@@ -606,7 +628,7 @@ pub(crate) fn utf16_json_special_code_unit_position<const CHECK_SURROGATES: bool
     // Four to seven units fit in two overlapping loads. A hit in the overlap
     // always wins in the first half, so only adjust indices in the second.
     if let (Some(&[a, b, c, d]), Some(&[e, f, g, h])) = (remaining.first_chunk(), remaining.last_chunk()) {
-        let mask = u64::from_le_bytes([a, b, c, d, e, f, g, h].map(special_byte));
+        let mask = pack_mask_lanes([a, b, c, d, e, f, g, h].map(special_lane));
         if mask == 0 {
             return None;
         }
