@@ -128,17 +128,6 @@ Optional<ISODate> calendar_date_to_iso_date(StringView calendar, i32 year, u8 mo
     return ISODate { result.iso_date.year, result.iso_date.month, result.iso_date.day };
 }
 
-Optional<ISODate> iso_year_and_month_code_to_iso_date(StringView calendar, i32 year, Utf16View month_code, u8 day)
-{
-    u8 month_code_buffer[4];
-    auto month_code_bytes = month_code_as_ascii_bytes(month_code, month_code_buffer);
-    auto result = FFI::icu_iso_year_and_month_code_to_iso_date(calendar.bytes().data(), calendar.bytes().size(), year, month_code_bytes.data(), month_code_bytes.size(), day);
-    if (!result.has_value)
-        return {};
-
-    return ISODate { result.iso_date.year, result.iso_date.month, result.iso_date.day };
-}
-
 Optional<ISODate> calendar_year_and_month_code_to_iso_date(StringView calendar, i32 arithmetic_year, Utf16View month_code, u8 day)
 {
     u8 month_code_buffer[4];
@@ -148,20 +137,6 @@ Optional<ISODate> calendar_year_and_month_code_to_iso_date(StringView calendar, 
         return {};
 
     return ISODate { result.iso_date.year, result.iso_date.month, result.iso_date.day };
-}
-
-u8 calendar_max_days_in_month_code(StringView calendar, Utf16View month_code)
-{
-    u8 month_code_buffer[4];
-    auto month_code_bytes = month_code_as_ascii_bytes(month_code, month_code_buffer);
-    return FFI::icu_calendar_max_days_in_month_code(calendar.bytes().data(), calendar.bytes().size(), month_code_bytes.data(), month_code_bytes.size());
-}
-
-bool calendar_year_contains_month_code(StringView calendar, i32 arithmetic_year, Utf16View month_code)
-{
-    u8 month_code_buffer[4];
-    auto month_code_bytes = month_code_as_ascii_bytes(month_code, month_code_buffer);
-    return FFI::icu_year_contains_month_code(calendar.bytes().data(), calendar.bytes().size(), arithmetic_year, month_code_bytes.data(), month_code_bytes.size());
 }
 
 }
