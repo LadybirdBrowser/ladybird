@@ -289,8 +289,8 @@ pub fn generate(configuration: &LayoutConfiguration) -> LayoutWriter {
     field!(w, "PROPERTY_LOOKUP_CACHE_ENTRY_TYPE", "PropertyLookupCache.entry_type", "u32", PropertyLookupCacheEntry, entry_type, 4, "nullable", "scalar");
     w.constant("PROPERTY_LOOKUP_CACHE_ENTRY_TYPE_ADD_OWN_PROPERTY", PropertyLookupCacheEntryType::AddOwnProperty as u32);
     w.constant("PROPERTY_LOOKUP_CACHE_ENTRY_TYPE_GET_MISSING_PROPERTY", PropertyLookupCacheEntryType::GetMissingProperty as u32);
-    field!(w, "PROPERTY_LOOKUP_CACHE_ENTRY_PROPERTY_OFFSET", "PropertyLookupCache.property_offset", "u32", PropertyLookupCacheEntry, property_offset, 4, "nullable", "scalar", "cache_details");
     field!(w, "PROPERTY_LOOKUP_CACHE_ENTRY_DICTIONARY_GENERATION", "PropertyLookupCache.shape_dictionary_generation", "u32", PropertyLookupCacheEntry, shape_dictionary_generation, 4, "nullable", "scalar", "cache_details");
+    field!(w, "PROPERTY_LOOKUP_CACHE_ENTRY_PROPERTY_OFFSET", "PropertyLookupCache.property_offset", "u32", PropertyLookupCacheEntry, property_offset, 4, "nullable", "scalar", "cache_details");
     field!(w, "PROPERTY_LOOKUP_CACHE_ENTRY_WRITES_DATA_PROPERTY", "PropertyLookupCache.writes_data_property", "bool", PropertyLookupCacheEntry, writes_data_property, 1, "nullable", "scalar");
     field!(w, "PROPERTY_LOOKUP_CACHE_ENTRY_BASE_IS_OBJECT", "PropertyLookupCache.base_is_object", "bool", PropertyLookupCacheEntry, base_is_object, 1, "nullable", "scalar");
     offset!(w, "PROPERTY_LOOKUP_CACHE_ENTRY_NEW_SHAPE", PropertyLookupCacheEntry, new_shape);
@@ -556,8 +556,8 @@ pub fn generate(configuration: &LayoutConfiguration) -> LayoutWriter {
     offset!(w, "GLOBAL_VARIABLE_CACHE_ENTRY_DICTIONARY_GENERATION", GlobalVariableCache, entry.shape_dictionary_generation);
     offset!(w, "GLOBAL_VARIABLE_CACHE_ENTRY_SHAPE", GlobalVariableCache, entry.shape);
     offset!(w, "GLOBAL_VARIABLE_CACHE_ENTRY_WRITES_DATA_PROPERTY", GlobalVariableCache, entry.writes_data_property);
-    w.line("field GlobalVariableCache.property_offset u32 GLOBAL_VARIABLE_CACHE_ENTRY_PROPERTY_OFFSET nullable scalar global_cache_details stride GLOBAL_VARIABLE_CACHE_SIZE");
     w.line("field GlobalVariableCache.shape_dictionary_generation u32 GLOBAL_VARIABLE_CACHE_ENTRY_DICTIONARY_GENERATION nullable scalar global_cache_details");
+    w.line("field GlobalVariableCache.property_offset u32 GLOBAL_VARIABLE_CACHE_ENTRY_PROPERTY_OFFSET nullable scalar global_cache_details stride GLOBAL_VARIABLE_CACHE_SIZE");
     w.line("field GlobalVariableCache.shape Shape GLOBAL_VARIABLE_CACHE_ENTRY_SHAPE nullable cell");
     w.line("field GlobalVariableCache.writes_data_property bool GLOBAL_VARIABLE_CACHE_ENTRY_WRITES_DATA_PROPERTY nullable scalar");
     w.line("field GlobalVariableCache.environment_serial_number u64 GLOBAL_VARIABLE_CACHE_ENVIRONMENT_SERIAL nullable scalar");

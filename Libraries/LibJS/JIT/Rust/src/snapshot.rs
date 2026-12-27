@@ -3286,7 +3286,7 @@ pub struct RuntimeLayout {
     pub property_lookup_cache_entry_type: u32,
     /// `PropertyLookupCache::Entry::property_offset` (u32).
     pub property_lookup_cache_entry_property_offset: u32,
-    /// `PropertyLookupCache::Entry::shape_dictionary_generation` (u32).
+    /// `PropertyLookupCache::Entry::shape_dictionary_generation` (u32), in the four bytes after the type.
     pub property_lookup_cache_entry_dictionary_generation: u32,
     /// `PropertyLookupCache::Entry::writes_data_property` (bool).
     pub property_lookup_cache_entry_writes_data_property: u32,
