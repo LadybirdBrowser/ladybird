@@ -1422,6 +1422,22 @@ impl Shape {
             .property_at_enum_index(enum_index)
     }
 
+    /// The attributes of the property that objects of this shape keep at `offset` of their storage, if they have one.
+    pub fn attributes_at_offset(&self, offset: u32) -> Option<PropertyAttributes> {
+        if offset >= self.property_count() {
+            return None;
+        }
+        // NB: Objects keep their properties in the order in which they got them.
+        let metadata = if self.is_dictionary() {
+            let property_table = self.dictionary_property_table();
+            let table = property_table.table.borrow();
+            *table.get_index(offset as usize)?.1
+        } else {
+            self.descriptors()?.metadata_at_enum_index(offset)
+        };
+        (metadata.offset == offset).then_some(metadata.attributes)
+    }
+
     /// The shape that SetIntegrityLevel with `level` gave objects of this shape that have no accessor properties, if
     /// it was kept.
     pub fn cached_integrity_level_shape(&self, level: IntegrityLevel) -> Option<Gc<Shape>> {
