@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<html class="reftest-wait">
+<link rel="match" href="../expected/force-dark-filters-a-light-page-declaring-dark-ref.html">
+<style>
+    html { color-scheme: dark; background: black; }
+    input { opacity: 0; }
+    main { position: fixed; inset: 0; }
+    input:valid + main { background: white; }
+</style>
+<input required><main></main>
+<script>
+    internals.setForceDarkEnabled(true);
+    const input = document.querySelector("input");
+    input.focus();
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+        internals.sendText(input, "a");
+        requestAnimationFrame(() => document.documentElement.classList.remove("reftest-wait"));
+    }));
+</script>

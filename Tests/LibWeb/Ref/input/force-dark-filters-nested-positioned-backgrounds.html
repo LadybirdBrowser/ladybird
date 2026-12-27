@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<html class="reftest-wait">
+<link rel="match" href="../expected/force-dark-filters-a-light-page-declaring-dark-ref.html">
+<style>
+    html { color-scheme: dark; background: black; }
+    body { margin: 0; }
+    section { position: relative; height: 100vh; background: black; }
+    main { position: relative; height: 100vh; background: white; }
+    aside { position: absolute; inset: 0; z-index: -1; background: black; }
+</style>
+<body>
+<script>
+    internals.setForceDarkEnabled(true);
+    let parentBox = document.body;
+    for (let i = 0; i < 299; ++i)
+        parentBox = parentBox.appendChild(document.createElement("section"));
+    parentBox.innerHTML = "<main><aside></aside></main>";
+    requestAnimationFrame(() => requestAnimationFrame(() => document.documentElement.classList.remove("reftest-wait")));
+</script>

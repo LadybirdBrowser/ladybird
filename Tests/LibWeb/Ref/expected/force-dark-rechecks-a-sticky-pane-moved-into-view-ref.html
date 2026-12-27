@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<html class="reftest-wait">
+<style>
+    html { color-scheme: dark; background: black; }
+    body { margin: 0; }
+    section { height: 100vh; overflow: hidden; }
+    #spacer { width: 0; height: 0; }
+    main { width: 100vw; height: 100vh; background: white; }
+    main { position: sticky; top: 0; }
+</style>
+<body><section><div id="spacer"></div><main></main></section>
+<script>
+    internals.setForceDarkEnabled(true);
+    const painted = () => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    window.addEventListener("load", async () => {
+        await painted();
+        document.documentElement.classList.remove("reftest-wait");
+    });
+</script>
