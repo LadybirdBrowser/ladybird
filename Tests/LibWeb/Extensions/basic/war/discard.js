@@ -60,10 +60,15 @@ addEventListener("message", async ({ data: { url, ids } }) => {
         await tabs.discard([active, second, first, first]);
         await tabs.discard(second);
         lines.push(`discarded: ${await state()}, requests: ${requests.length}`);
+        // Neither traversal has a target. Both tabs still need their documents
+        // restored, the first on reload and the second on activation.
+        await tabs.goForward(first);
+        await tabs.goBack(second);
+        lines.push(`no history target: ${await state()}, requests: ${requests.length}`);
         const tab = await tabs.get(first);
         lines.push(`kept: ${tab.url === url}, ${tab.title}, muted: ${tab.mutedInfo.muted}, index: ${tab.index}`);
         lines.push(`removed: ${removed.filter(id => ids.includes(id)).length}`);
-        if (!tab.discarded) return;
+        if (!tab.discarded || !(await tabs.get(second)).discarded) return;
 
         const reloaded = await load(first, () => tabs.reload(first));
         lines.push(`reload: ${reloaded.title}, discarded: ${await state()}`);
@@ -83,6 +88,12 @@ addEventListener("message", async ({ data: { url, ids } }) => {
         }
         await tabs.discard(first);
         lines.push(`discard again: ${await state()}`);
+        // Selection can arrive before the queued traversal discovers there is no forward entry.
+        const restored = await load(first, () =>
+            Promise.all([tabs.goForward(first), tabs.update(first, { active: true })])
+        );
+        lines.push(`activate during forward: ${restored.title}, discarded: ${await state()}`);
+        await tabs.discard(first);
         const previous = await load(first, () => tabs.goBack(first));
         lines.push(`back: ${previous.title}, ${await run(first, "[sessionStorage.name, history.state?.number]")}`);
         await tabs.discard(first);

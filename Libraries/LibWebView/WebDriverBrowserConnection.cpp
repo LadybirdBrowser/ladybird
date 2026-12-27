@@ -55,7 +55,7 @@ static Optional<ViewImplementation&> view_for_navigation(u64 view_id, IPC::Reply
         reply(Web::WebDriver::Error::from_code(Web::WebDriver::ErrorCode::NoSuchWindow, "Window not found"sv));
         return {};
     }
-    if (!view->restore_discarded_page()) {
+    if (!view->ensure_page_for_discarded_tab()) {
         reply(Web::WebDriver::Error::from_code(Web::WebDriver::ErrorCode::UnknownError, "Could not restore the discarded tab"sv));
         return {};
     }

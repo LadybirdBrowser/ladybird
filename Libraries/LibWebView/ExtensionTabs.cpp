@@ -2099,7 +2099,7 @@ static void handle_request(WebContentPage& page, Extension const& extension, Can
         return &view.value();
     };
     auto prepare_for_navigation = [&](ViewImplementation& view) {
-        if (view.restore_discarded_page())
+        if (view.ensure_page_for_discarded_tab())
             return true;
         reject("Could not restore the discarded tab"_string);
         return false;

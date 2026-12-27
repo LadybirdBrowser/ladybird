@@ -604,6 +604,7 @@ void ViewImplementation::did_change_active_document(Badge<CanonicalTraversable>)
     m_permissions_requested_by_page.clear();
     // NB: Extensions hear of the new URL only together with the title and favicon that no longer are the old document's.
     ExtensionTabs::change_view(*this, [&] {
+        m_document_discarded = false;
         // The next document inherits its host's zoom, even when the previous one had a zoom of its own.
         set_zoom_is_per_tab(false);
         set_title(Utf16String::from_utf8(url().serialize()));
@@ -1265,13 +1266,34 @@ void ViewImplementation::defer_first_load(URL::URL const& url, String const& tit
 
 void ViewImplementation::load_if_deferred()
 {
-    if (m_deferred_first_load.has_value())
+    if (m_deferred_first_load.has_value()) {
         load_for_extension(*m_deferred_first_load);
-    else if (m_document_discarded && prepare_for_navigation()) {
-        m_history_visit_transition_for_next_load = HistoryVisitTransition::Restore;
-        set_loading_state(true);
-        traversable().reload(BypassCache::No);
+        return;
     }
+    if (!m_document_discarded || is_loading() || m_waiting_to_restore_discarded_document)
+        return;
+
+    // Let a queued Back or Forward load its target first. If it has no target,
+    // the selected tab still needs its discarded document restored. Repeated
+    // selection notifications must all wait for the same turn in the queue.
+    if (traversable().has_pending_history_steps()) {
+        m_waiting_to_restore_discarded_document = true;
+        traversable().append_history_queue_steps([weak_this = make_weak_ptr()](NonnullRefPtr<Core::Promise<Empty>> promise) {
+            promise->resolve({});
+            if (!weak_this)
+                return;
+            weak_this->m_waiting_to_restore_discarded_document = false;
+            if (weak_this->is_current_tab_of_window() || !Application::the().ui_places_tabs_in_windows())
+                weak_this->load_if_deferred();
+        });
+        return;
+    }
+
+    if (!prepare_for_navigation())
+        return;
+    m_history_visit_transition_for_next_load = HistoryVisitTransition::Restore;
+    set_loading_state(true);
+    traversable().reload(BypassCache::No);
 }
 
 void ViewImplementation::load_from_browser_ui(URL::URL const& url, Web::Bindings::NavigationHistoryBehavior history_handling)
@@ -1314,7 +1336,7 @@ void ViewImplementation::load(Web::HTML::PreparedNavigationDescriptor navigation
         m_deferred_first_load.clear();
         ExtensionTabs::view_did_change(*this);
     }
-    if (!restore_discarded_page())
+    if (!ensure_page_for_discarded_tab())
         return;
     m_last_stopped_navigation.clear();
     if (navigation.url.scheme() != "javascript"sv) {
@@ -5641,7 +5663,7 @@ Optional<ViewImplementation&> ViewImplementation::find_view_by_handle(StringView
 void ViewImplementation::load_for_webdriver_navigation(URL::URL const& url)
 {
     auto navigation = traversable().prepare_navigation(url);
-    if (!restore_discarded_page())
+    if (!ensure_page_for_discarded_tab())
         return;
     prepare_for_navigation_after_crash(navigation, WebContentPage::UserAgent {}, ShowPendingURL::No);
     traversable().begin_navigation(move(navigation), WebContentPage::UserAgent {});
@@ -6223,20 +6245,16 @@ void ViewImplementation::retry_navigation(NavigationToRetry retry, Web::Bindings
     load(move(retry.descriptor), move(retry.initiator), retry.show_pending_url);
 }
 
-bool ViewImplementation::restore_discarded_page()
+bool ViewImplementation::ensure_page_for_discarded_tab()
 {
-    if (!m_document_discarded)
-        return true;
-    if (!create_page_for_lost_document())
-        return false;
-    m_document_discarded = false;
-    ExtensionTabs::view_did_change(*this);
-    return true;
+    // A history traversal can have nowhere to go. Reuse the stand-in until a
+    // document actually becomes active, so selecting the tab can still load it.
+    return !m_document_discarded || page().is_open() || create_page_for_lost_document();
 }
 
 bool ViewImplementation::prepare_for_navigation()
 {
-    if (!restore_discarded_page())
+    if (!ensure_page_for_discarded_tab())
         return false;
     if (m_crash_state.has_value()) {
         m_crash_state->navigation_to_retry.clear();
