@@ -43,7 +43,7 @@ pub struct TransitionKey {
 }
 
 /// The bits of Shape::flags, the flags of a shape that are not its forward transition storage.
-mod shape_flag {
+pub(crate) mod shape_flag {
     pub const DICTIONARY: u8 = 1 << 0;
     pub const HAS_PARAMETER_MAP: u8 = 1 << 1;
     /// Something relies on the value in a slot of the object of this prototype shape (see
@@ -55,11 +55,18 @@ mod shape_flag {
     pub const HAS_NON_CONFIGURABLE_PROPERTIES: u8 = 1 << 4;
     /// The flags a shape gets from the shape it comes from.
     pub const INHERITED: u8 = HAS_PARAMETER_MAP | NON_EXTENSIBLE | HAS_NON_CONFIGURABLE_PROPERTIES;
+    /// An object of the shape got one more property than its storage had room for (see
+    /// `Shape::capacity_for_storage_growth()`).
+    pub const OBJECTS_OUTGROW_STORAGE: u8 = 1 << 5;
     /// An object may have left the shape (see `Shape::is_stable()`).
     pub const UNSTABLE: u8 = 1 << 6;
     /// JIT code depends on the shape staying stable.
     pub const HAS_DEPENDENT_CODE: u8 = 1 << 7;
 }
+
+/// How many more properties the storage of an object has room for where it grows to a shape whose objects are known to
+/// outgrow it.
+pub(crate) const ROOM_FOR_MORE_PROPERTIES: u32 = 3;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum PropertyCountChange {
@@ -1583,6 +1590,24 @@ impl Shape {
                 Dependency::StableShape(CellId::from_address(core::ptr::from_ref(self) as u64)),
             );
         }
+    }
+
+    /// Notes that an object of the shape got one more property than its storage had room for.
+    pub fn note_object_outgrew_storage(&self) {
+        self.flags.set(self.flags.get() | shape_flag::OBJECTS_OUTGROW_STORAGE);
+    }
+
+    /// The capacity that named property storage with room for `old_capacity` properties grows to for an object that
+    /// adds the last property of this shape. That is just enough, or half again the old capacity if that is more.
+    /// OPTIMIZATION: Where an object like this one got more properties, there is room for some more right away.
+    /// NB: JIT code does the same (see the JIT's named_storage.rs).
+    pub fn capacity_for_storage_growth(&self, old_capacity: u32) -> u32 {
+        let mut needed = self.property_count();
+        if self.flags.get() & shape_flag::OBJECTS_OUTGROW_STORAGE != 0 {
+            needed += ROOM_FOR_MORE_PROPERTIES;
+        }
+        // NB: Growing by 50% uses ValueStorage's 1.5x intermediate size classes (6, 12, 24, ...).
+        needed.max(old_capacity.saturating_add(old_capacity / 2))
     }
 
     /// Notes that JIT code depends on the shape staying stable.
