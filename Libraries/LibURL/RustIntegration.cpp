@@ -308,13 +308,10 @@ URLPattern::ErrorOr<URLPattern> URLPattern::create(Input const& input, Optional<
         return ErrorInfo { move(error) };
     }
 
-    bool has_regexp_groups = rust_url_pattern_has_regexp_groups(rust_url_pattern);
-
     auto impl = make<Impl>();
     impl->rust_url_pattern = rust_url_pattern;
     URLPattern pattern;
     pattern.m_impl = move(impl);
-    pattern.m_has_regexp_groups = has_regexp_groups;
     pattern.m_protocol_component.pattern_string = string_from_ffi(rust_url_pattern_component_pattern_string(rust_url_pattern, FFI::RustUrlPatternComponent::Protocol));
     pattern.m_username_component.pattern_string = string_from_ffi(rust_url_pattern_component_pattern_string(rust_url_pattern, FFI::RustUrlPatternComponent::Username));
     pattern.m_password_component.pattern_string = string_from_ffi(rust_url_pattern_component_pattern_string(rust_url_pattern, FFI::RustUrlPatternComponent::Password));
@@ -362,11 +359,6 @@ URLPattern::ErrorOr<Optional<URLPattern::Result>> URLPattern::match(Input const&
     }
 
     return result;
-}
-
-bool URLPattern::has_regexp_groups() const
-{
-    return m_has_regexp_groups;
 }
 
 struct HostParseCallbackCtx {

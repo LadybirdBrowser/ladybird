@@ -77,8 +77,6 @@ public:
 
     ErrorOr<Optional<Result>> match(Input const&, Optional<String> const& base_url_string) const;
 
-    bool has_regexp_groups() const;
-
     Component const& protocol_component() const { return m_protocol_component; }
     Component const& username_component() const { return m_username_component; }
     Component const& password_component() const { return m_password_component; }
@@ -104,7 +102,6 @@ private:
     Component m_pathname_component;
     Component m_search_component;
     Component m_hash_component;
-    bool m_has_regexp_groups { false };
 };
 
 }
