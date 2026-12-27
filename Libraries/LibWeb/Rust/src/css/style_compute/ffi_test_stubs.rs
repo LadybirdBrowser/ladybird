@@ -46,6 +46,11 @@ unsafe extern "C" fn ladybird_gfx_decoded_image_frame_retain(
 #[unsafe(no_mangle)]
 extern "C" fn ladybird_gfx_decoded_image_frame_release(_frame: *mut std::ffi::c_void) {}
 #[unsafe(no_mangle)]
+extern "C" fn ladybird_gfx_decoded_image_frame_allocate_id() -> u64 {
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+    NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+}
+#[unsafe(no_mangle)]
 extern "C" fn ladybird_gfx_process_next_structural_epoch() -> u64 {
     static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
     NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
