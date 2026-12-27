@@ -1,0 +1,9 @@
+Ladybird reports at most the first 4096 UTF-16 code units of a title
+from the renderer, and closes the connection of a renderer that reports
+more. Blink cuts titles at the same length (kMaxTitleChars, in
+Document::DispatchDidReceiveTitle()), and its browser process checks the
+length again, in RenderFrameHostImpl::UpdateTitle(). WebKit cuts them to
+1000 characters (maxTitleLength, in WebLocalFrameLoaderClient). Gecko
+passes the whole title to its parent process, and cuts it to 4096 code
+units only for its history database (TITLE_LENGTH_MAX). All of this
+comes from reading the engines' sources.
