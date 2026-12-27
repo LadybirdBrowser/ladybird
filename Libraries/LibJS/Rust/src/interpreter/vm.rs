@@ -583,8 +583,8 @@ pub struct StringToAtomCacheEntry {
     pub atom: Option<Utf16FlyString>,
 }
 
-/// Remembers the fly string of a short ASCII string that became a property key before it had storage, for the next
-/// string with the same characters (see PrimitiveString::property_key()).
+/// Remembers the fly string of an ASCII string that became a property key before it had storage, for the next
+/// string with the same characters (see PrimitiveString::fly_string()).
 #[derive(Default)]
 pub struct CharactersToAtomCacheEntry {
     /// The hash of the characters that were looked up here without being found, if no lookup since then found

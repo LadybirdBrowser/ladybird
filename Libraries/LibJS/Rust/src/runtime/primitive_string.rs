@@ -193,7 +193,7 @@ fn is_ascii(code_unit: u16) -> bool {
 
 /// The most ASCII characters of a string that the VM remembers the fly string of by its characters, see
 /// Vm::characters_to_atom_cache().
-pub const KEY_STRING_MAX_LENGTH: usize = INLINE_STRING_CAPACITY;
+pub const KEY_STRING_MAX_LENGTH: usize = 128;
 
 /// The least storage of a string that counts towards the next collection when it is made. Collections see the storage of
 /// every string they reach, so this only leaves out what is too short to matter, and keeps making short strings fast.
@@ -704,16 +704,21 @@ impl PrimitiveString {
     }
 
     pub fn property_key(&self, vm: &Vm) -> PropertyKey {
+        PropertyKey::from(self.fly_string(vm))
+    }
+
+    /// The fly string of the contents of this string.
+    pub fn fly_string(&self, vm: &Vm) -> Utf16FlyString {
         // OPTIMIZATION: A string that is not resolved yet resolves into the fly string of its key, so that every later
         //               key of it is its own storage. The keyed access caches of the JIT tell keys apart by that storage.
         if self.deferred_kind() != DeferredKind::None {
-            return PropertyKey::from(self.resolve_into_fly_string(vm));
+            return self.resolve_into_fly_string(vm);
         }
         let string = self
             .resolved_utf16_string()
             .expect("a resolved string has its UTF-16 string");
         if has_fly_string_storage(string) {
-            return PropertyKey::from(to_utf16_fly_string(string));
+            return to_utf16_fly_string(string);
         }
 
         let this = core::ptr::from_ref(self);
@@ -721,19 +726,19 @@ impl PrimitiveString {
         let index = (u64_hash(this.addr() as u64) as usize) & (string_to_atom_cache.len() - 1);
         let entry = &mut string_to_atom_cache[index];
         if entry.string.is_some_and(|cached| core::ptr::eq(cached.as_ptr(), this)) {
-            return PropertyKey::from(entry.atom.clone().expect("a cached string has its atom"));
+            return entry.atom.clone().expect("a cached string has its atom");
         }
 
         let fly_string = to_utf16_fly_string(string);
         // NB: A string whose own storage became the fly string is its own key from now on.
         if has_fly_string_storage(string) {
-            return PropertyKey::from(fly_string);
+            return fly_string;
         }
         *entry = StringToAtomCacheEntry {
             string: Some(Gc::from_ref(self)),
             atom: Some(fly_string.clone()),
         };
-        PropertyKey::from(fly_string)
+        fly_string
     }
 
     pub fn length_in_utf16_code_units(&self) -> usize {
@@ -920,7 +925,12 @@ impl PrimitiveString {
         let Utf16View::Ascii(own_characters) = self.utf16_string_view() else {
             return false;
         };
-        copy_few_bytes(&mut characters[*offset..], own_characters);
+        let destination = &mut characters[*offset..];
+        if own_characters.len() <= INLINE_STRING_CAPACITY {
+            copy_few_bytes(destination, own_characters);
+        } else {
+            destination[..own_characters.len()].copy_from_slice(own_characters);
+        }
         *offset += own_characters.len();
         true
     }

@@ -28,7 +28,6 @@ use crate::runtime::realm_watchpoints;
 use crate::runtime::shape::ShapeKey;
 use crate::runtime::string_object::StringObject;
 use crate::runtime::typed_array::{ContentType, TypedArrayBase};
-use crate::utf16::{has_fly_string_storage, to_utf16_fly_string};
 
 /// The key snapshot of a for-in loop, where the receiver's shape already has one.
 #[jit_abi]
@@ -149,13 +148,9 @@ fn prototype_chain_lookup_creates_nothing(object: Gc<Object>, key: &PropertyKey)
     true
 }
 
-/// The fly string of a string key, if the string is stored as one already.
-fn fly_string_key(key: Value) -> Option<Utf16FlyString> {
-    if !key.is_string() {
-        return None;
-    }
-    let string = key.as_string().utf16_string();
-    has_fly_string_storage(&string).then(|| to_utf16_fly_string(&string))
+/// The fly string of a string key.
+fn fly_string_key(vm: &Vm, key: Value) -> Option<Utf16FlyString> {
+    key.is_string().then(|| key.as_string().fly_string(vm))
 }
 
 /// Whether an object whose own string-keyed properties are those of its shape has the own property `name`, from the
@@ -217,7 +212,7 @@ pub extern "C" fn libjs_jit_has_own_property(vm: &Vm, object: u64, key: u64) -> 
     } else {
         // NB: Objects with other own string-keyed properties, like the length of arrays, need no fly string.
         if object.own_string_keyed_properties_are_in_shape()
-            && let Some(name) = fly_string_key(key)
+            && let Some(name) = fly_string_key(vm, key)
             && let Some(result) = has_own_string_property(vm, object, &name)
         {
             return Value::from_bool(result).0;
@@ -269,7 +264,7 @@ pub extern "C" fn libjs_jit_has_property(vm: &Vm, key: u64, object: u64) -> u64 
             .map_or(Value::EMPTY, Value::from_bool)
             .0;
     }
-    let name = fly_string_key(key_value);
+    let name = fly_string_key(vm, key_value);
     let mut holder = Some(object.as_object());
     while let Some(current) = holder {
         match name
