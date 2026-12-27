@@ -25,6 +25,11 @@ pub use module::Module;
 
 /// Decode and validate a binary module.
 pub fn compile(bytes: &[u8]) -> Result<Module> {
+    compile_owned(bytes.into())
+}
+
+/// As `compile`, for bytes the module can keep.
+pub fn compile_owned(bytes: Box<[u8]>) -> Result<Module> {
     let mut module = parser::parse(bytes)?;
     validator::validate(&mut module)?;
     Ok(module)

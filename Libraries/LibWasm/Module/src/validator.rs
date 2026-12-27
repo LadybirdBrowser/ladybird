@@ -2471,6 +2471,6 @@ pub fn validate(module: &mut Module) -> Result<()> {
         });
     }
     module.function_infos = infos;
-    crate::quickening::apply(&mut module.bytes, &rewrites);
+    module.undo_log = crate::quickening::apply(&mut module.bytes, &rewrites);
     Ok(())
 }
