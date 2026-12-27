@@ -1887,6 +1887,22 @@ mod tests {
     }
 
     #[test]
+    fn flips_all_bits_with_one_instruction() {
+        let output = generate(&coff_program(vec![SourceInstruction {
+            opcode: opcode(Operation::IntegerBinary {
+                operation: IntegerBinaryOperation::Binary(BinaryOperation::Xor),
+                width: IntegerWidth::U64,
+            }),
+            operands: vec![
+                SourceOperand::PhysicalRegister(crate::target::registers::aarch64::X0),
+                SourceOperand::Immediate(-1),
+            ],
+        }]));
+
+        assert!(output.contains("    mvn x0, x0"));
+    }
+
+    #[test]
     fn lowers_narrow_signed_branches_at_32_bit_width() {
         let output = generate(&coff_program(vec![
             SourceInstruction {
