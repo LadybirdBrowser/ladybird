@@ -232,7 +232,7 @@ static bool page_has_transient_activation(Web::PageId page_id)
     return page && page->is_open() && page->has_traversable() && page->has_transient_user_activation();
 }
 
-bool NavigationLoader::attempt_to_populate_the_history_entrys_document(CanonicalSessionHistoryEntry& entry, CanonicalNavigable& navigable, WebContentPage& population_page, Optional<WebContentPage::SourceOfNavigation> const& source, AllowPOST allow_POST, MayReadLocalFile may_read_local_file, StartedInBrowserUI started_in_browser_ui, PopulationCompletionSteps completion_steps)
+bool NavigationLoader::attempt_to_populate_the_history_entrys_document(CanonicalSessionHistoryEntry& entry, CanonicalNavigable& navigable, WebContentPage& population_page, WebContentPage::NavigationInitiator const& initiator, AllowPOST allow_POST, MayReadLocalFile may_read_local_file, PopulationCompletionSteps completion_steps)
 {
     m_entry = entry;
     m_navigable = navigable.make_weak_ptr();
@@ -243,12 +243,13 @@ bool NavigationLoader::attempt_to_populate_the_history_entrys_document(Canonical
     else if (m_request.navigation_id.has_value())
         m_expected_ongoing_navigation = *m_request.navigation_id;
     m_population_page = population_page;
-    if (source.has_value()) {
+    auto const* source = initiator.get_pointer<WebContentPage::SourceOfNavigation>();
+    if (source) {
         m_source_page_id = source->page_id;
         m_source_snapshot_has_transient_activation = m_request.source_snapshot_params.has_transient_activation && page_has_transient_activation(source->page_id);
     }
     // NB: The source document can be gone by now, which leaves the navigation's initiator origin.
-    if (source.has_value())
+    if (source)
         m_source_origin = source->client_context->origin;
     else if (m_request.source_snapshot_params.fetch_client.has_value())
         m_source_origin = m_request.history_entry.document_state.initiator_origin;
@@ -257,13 +258,13 @@ bool NavigationLoader::attempt_to_populate_the_history_entrys_document(Canonical
     m_creator_origin = m_request.history_entry.document_state.initiator_origin;
     if (m_creator_origin.has_value() && m_creator_origin->is_opaque()) {
         auto& precursor = entry.document_state->initiator_content_script_precursor;
-        if (source.has_value() && source->client_context->origin.is_same_origin(*m_creator_origin))
+        if (source && source->client_context->origin.is_same_origin(*m_creator_origin))
             precursor = CanonicalDocumentState::InitiatorContentScriptPrecursor { *m_creator_origin, source->content_script_precursor };
         if (precursor.has_value() && precursor->initiator_origin.is_same_origin(*m_creator_origin))
             m_creator_content_script_precursor = precursor->precursor;
     }
     m_population_completion_steps = move(completion_steps);
-    m_navigation_params_creation = population_page.start_creating_navigation_params(navigable, m_request, m_expected_ongoing_navigation, source, allow_POST, may_read_local_file, started_in_browser_ui, entry.document_state->held_extension_uuid, [weak_this = make_weak_ptr()](NavigationPopulationResult result) {
+    m_navigation_params_creation = population_page.start_creating_navigation_params(navigable, m_request, m_expected_ongoing_navigation, initiator, allow_POST, may_read_local_file, entry.document_state->held_extension_uuid, [weak_this = make_weak_ptr()](NavigationPopulationResult result) {
         if (weak_this)
             weak_this->did_create_navigation_params(move(result));
     });

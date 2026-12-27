@@ -44,8 +44,7 @@ enum class MayReadLocalFile : u8 {
     Yes,
 };
 
-// Whether the user started a navigation in the browser's UI: from the address bar, a bookmark or the command line, say.
-// Only the Hub knows, as a navigation without a source document can also be a traversal that a page asked for.
+// Whether the user started a download in the browser's UI, such as from a context menu.
 enum class StartedInBrowserUI : u8 {
     No,
     Yes,

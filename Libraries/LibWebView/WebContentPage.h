@@ -117,6 +117,12 @@ public:
         // Reports a violation of the source's policies to its page, if the page still hosts it.
         void report_violation(Web::ContentSecurityPolicy::RemoteViolationDirective, u64 policy_index, URL::URL const&) const;
     };
+    // Who started a navigation: the browser's UI, which may load all of an extension's files, the browser itself, or a
+    // source document, which a link opened from its context menu still has.
+    struct BrowserUI { };
+    struct UserAgent { };
+    using NavigationInitiator = Variant<BrowserUI, UserAgent, SourceOfNavigation>;
+
     // A navigation a page asked the browser's UI to start, with the source the UI process verified it against.
     struct NavigationFromPage {
         Web::HTML::PreparedNavigationDescriptor descriptor;
@@ -152,7 +158,7 @@ public:
     // fetch client names. Returns null if the request names one and the source is not given.
     // A traversal to an entry whose document state held a WebExtension's page names the extension, whose files it may
     // load all of again.
-    RefPtr<NavigationParamsCreation> start_creating_navigation_params(CanonicalNavigable&, Web::HTML::NavigationPopulationRequest const&, OngoingNavigation expected_ongoing_navigation, Optional<SourceOfNavigation> const& source, AllowPOST, MayReadLocalFile, StartedInBrowserUI, Optional<String> const& held_extension_uuid, Function<void(NavigationPopulationResult)> completion_steps);
+    RefPtr<NavigationParamsCreation> start_creating_navigation_params(CanonicalNavigable&, Web::HTML::NavigationPopulationRequest const&, OngoingNavigation expected_ongoing_navigation, NavigationInitiator const&, AllowPOST, MayReadLocalFile, Optional<String> const& held_extension_uuid, Function<void(NavigationPopulationResult)> completion_steps);
     Optional<CanonicalEnvironmentSettingsObject const&> hosted_environment(Web::HTML::EnvironmentId const& environment_id) const;
 
     Optional<bool> hosted_environment_is_cross_origin_isolated(Web::HTML::EnvironmentId const& environment_id) const;

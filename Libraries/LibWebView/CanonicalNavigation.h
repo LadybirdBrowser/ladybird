@@ -39,12 +39,10 @@ enum class ShowPendingURL : u8 {
     Yes,
 };
 
-// A navigation to make again on reload: one the user stopped before its document was activated, or one a crash cut short.
 struct NavigationToRetry {
     Web::HTML::PreparedNavigationDescriptor descriptor;
-    // The source it was first made from, whose document can be gone by the time it is made again.
-    Optional<WebContentPage::SourceOfNavigation> source {};
-    StartedInBrowserUI started_in_browser_ui { StartedInBrowserUI::No };
+    // The first attempt's, as the document of a source can be gone by the time of the retry.
+    WebContentPage::NavigationInitiator initiator;
     ShowPendingURL show_pending_url { ShowPendingURL::No };
 };
 
@@ -69,7 +67,6 @@ public:
     // Step 25, held while a navigation being finalized is to activate a document in another page.
     struct WaitingForWorker {
         Web::HTML::NavigationStartRequest start_request;
-        Optional<WebContentPage::SourceOfNavigation> source;
         // The page holding the navigation, which hosted navigable's active document when it was admitted.
         NonnullRefPtr<WebContentPage> holding_page;
     };
@@ -77,8 +74,6 @@ public:
     struct CheckingIfUnloadingIsCanceled {
         static constexpr auto runs_in = RunsIn::Worker;
         Web::HTML::NavigationStartRequest start_request;
-        // The source document that the start request's fetch client names, if it names one.
-        Optional<WebContentPage::SourceOfNavigation> source;
     };
     struct Populating {
         NonnullRefPtr<NavigationLoader> loader;
@@ -98,7 +93,6 @@ public:
         State state;
         RefPtr<WebContentPage> page {};
         RefPtr<CanonicalSessionHistoryEntry> history_entry {};
-        StartedInBrowserUI started_in_browser_ui { StartedInBrowserUI::No };
     };
     static NonnullRefPtr<CanonicalNavigation> create(Start start)
     {
@@ -107,7 +101,7 @@ public:
 
     URL::URL url;
     Utf16String navigation_id;
-    // Kept from the start request, which population uses up. A javascript: URL has none.
+    // Holds the navigation's initiator. The evaluation of a javascript: URL has none, and is not retried.
     Optional<NavigationToRetry> retry {};
     u64 sequence_number { 0 };
     State state;
@@ -124,9 +118,6 @@ public:
     Optional<HistoryChange> history_change {};
     // Held so that revoking the blob URL the navigation is to cannot take the entry away from it.
     BlobURLHandle blob_url;
-    // Whether the user started the navigation in the browser's UI. Only the Hub sets it, when it begins a navigation
-    // for the UI, never for one that a page's process asks for.
-    StartedInBrowserUI started_in_browser_ui { StartedInBrowserUI::No };
 
     RefPtr<WebContentPage> worker() const;
     RefPtr<WebContentPage> host() const;
@@ -146,7 +137,6 @@ private:
         , state(move(start.state))
         , page(move(start.page))
         , history_entry(move(start.history_entry))
-        , started_in_browser_ui(start.started_in_browser_ui)
     {
     }
 };

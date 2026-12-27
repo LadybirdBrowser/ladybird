@@ -157,9 +157,8 @@ public:
     Web::HTML::PreparedNavigationDescriptor prepare_navigation(URL::URL, Web::HTML::DocumentResource = {}, Web::Bindings::NavigationHistoryBehavior = Web::Bindings::NavigationHistoryBehavior::Auto);
     // The popup of a WebExtension shows pages of its extension only.
     bool is_navigation_refused_by_extension_popup(URL::URL const&) const;
-    // NB: A navigation with a source document that the UI process found no source for makes no request.
-    void begin_navigation(Web::HTML::PreparedNavigationDescriptor, Optional<WebContentPage::SourceOfNavigation> = {}, StartedInBrowserUI = StartedInBrowserUI::No);
-    void admit_navigation(URL::URL, Utf16String navigation_id, Web::HTML::NavigationStartRequest, Optional<WebContentPage::SourceOfNavigation>, WebContentPage& worker, StartedInBrowserUI);
+    void begin_navigation(Web::HTML::PreparedNavigationDescriptor, WebContentPage::NavigationInitiator);
+    void admit_navigation(URL::URL, Utf16String navigation_id, Web::HTML::NavigationStartRequest, WebContentPage::NavigationInitiator, WebContentPage& worker);
 
     CanonicalBrowsingContext::BrowsingContextAndDocument obtain_a_browsing_context_to_use_for_a_navigation_response(NavigationParams const&);
 
@@ -336,8 +335,7 @@ private:
 
     struct WaitingNavigation {
         Web::HTML::PreparedNavigationDescriptor navigation;
-        Optional<WebContentPage::SourceOfNavigation> source;
-        StartedInBrowserUI started_in_browser_ui { StartedInBrowserUI::No };
+        WebContentPage::NavigationInitiator initiator;
         BlobURLHandle blob_url;
     };
     struct Handoff {

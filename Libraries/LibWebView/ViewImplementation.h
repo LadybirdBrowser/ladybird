@@ -354,7 +354,7 @@ public:
     // Opens a blank tab that an extension asked for from this view: one of the application's, or a view of this view's
     // own if the application has none, as in a headless browser.
     Optional<ViewImplementation&> open_blank_new_tab_for_extension(Web::HTML::ActivateTab, IsPrivate);
-    void load(Web::HTML::PreparedNavigationDescriptor);
+    void load(Web::HTML::PreparedNavigationDescriptor, WebContentPage::NavigationInitiator);
     void load(WebContentPage::NavigationFromPage);
     void open_navigation_in_new_tab(WebContentPage::NavigationFromPage, Web::HTML::ActivateTab);
     void open_navigation_in_new_window(WebContentPage::NavigationFromPage, IsPrivate);
@@ -1095,7 +1095,7 @@ protected:
     void update_audibility();
     void update_capture(CaptureDevice);
 
-    void load(Web::HTML::PreparedNavigationDescriptor, Optional<WebContentPage::SourceOfNavigation>, StartedInBrowserUI, ShowPendingURL);
+    void load(Web::HTML::PreparedNavigationDescriptor, WebContentPage::NavigationInitiator, ShowPendingURL);
     Optional<NavigationToRetry> navigation_to_retry_for(CanonicalNavigation const&) const;
     void retry_navigation(NavigationToRetry, Web::Bindings::NavigationHistoryBehavior);
 
@@ -1105,7 +1105,8 @@ protected:
     void handle_web_content_process_crash(WebContentCrashReason, CrashState);
     void did_save_crash_report(ByteString report_name);
     [[nodiscard]] bool respawn_web_content_process_after_crash();
-    void prepare_for_navigation_after_crash(Optional<NavigationToRetry> navigation_to_retry = {});
+    void prepare_for_navigation_after_crash();
+    void prepare_for_navigation_after_crash(Web::HTML::PreparedNavigationDescriptor const&, WebContentPage::NavigationInitiator const&, ShowPendingURL);
     void set_crash_state(Optional<CrashState>);
 
     virtual void languages_changed() override;

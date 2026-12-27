@@ -871,7 +871,7 @@ void WebContentPage::did_request_navigation_of_navigable(Web::HTML::CrossProcess
     auto source_of_this_navigation = source_of_navigation(*source, *source_page, *fetch_client);
     if (!source_of_this_navigation.has_value() || !source_of_this_navigation->may_navigate_to(navigation.url))
         return;
-    target->begin_navigation(move(navigation), move(source_of_this_navigation));
+    target->begin_navigation(move(navigation), source_of_this_navigation.release_value());
 }
 
 void WebContentPage::did_post_message_to_navigable(Web::HTML::CrossProcessId navigable_id, Web::HTML::PostedMessageDescriptor posted_message)
@@ -3654,10 +3654,10 @@ void WebContentPage::did_request_navigation_start(Web::HTML::CrossProcessId navi
         return;
     }
 
-    Optional<SourceOfNavigation> source;
+    Optional<NavigationInitiator> initiator;
     if (start_request.has_value()) {
         if (auto const& fetch_client = start_request->source_snapshot_params.fetch_client; fetch_client.has_value()) {
-            source = find_source_of_navigation(client(), *fetch_client);
+            auto source = find_source_of_navigation(client(), *fetch_client);
             if (!source.has_value()) {
                 async_navigation_ended(navigable_id, navigation_id);
                 return;
@@ -3665,12 +3665,14 @@ void WebContentPage::did_request_navigation_start(Web::HTML::CrossProcessId navi
             start_request->initiator_origin = source->client_context->origin;
             // NB: The Hub's record of the source document says whether it allows downloading, which its process does not.
             start_request->source_snapshot_params.allows_downloading = source->allows_downloading();
+            initiator = source.release_value();
         }
         // NB: A page names the source document of a navigation it starts, but for one that internals.loadURL() starts
-        //     in test mode, which is a navigation from the browser's UI.
+        //     in test mode, which has none.
         else if (Application::web_content_options().is_test_mode == IsTestMode::Yes) {
             start_request->source_snapshot_params = Web::HTML::create_navigation_source_snapshot_without_a_source_document();
             start_request->initiator_origin = URL::Origin::create_opaque();
+            initiator = UserAgent {};
         } else {
             async_navigation_ended(navigable_id, navigation_id);
             return;
@@ -3683,8 +3685,9 @@ void WebContentPage::did_request_navigation_start(Web::HTML::CrossProcessId navi
         client().did_misbehave("did_request_navigation_start"sv, "navigation ID is taken"sv);
         return;
     }
+    auto const* source = initiator.has_value() ? initiator->get_pointer<SourceOfNavigation>() : nullptr;
     if ((start_request.has_value() && url.scheme() == "file"sv && !may_navigate_to_a_local_file(client()))
-        || (source.has_value() && !source->may_navigate_to(url))) {
+        || (source && !source->may_navigate_to(url))) {
         async_navigation_ended(navigable_id, navigation_id);
         return;
     }
@@ -3710,7 +3713,7 @@ void WebContentPage::did_request_navigation_start(Web::HTML::CrossProcessId navi
         return;
     }
 
-    target_navigable->admit_navigation(move(url), move(navigation_id), start_request.release_value(), move(source), *this, StartedInBrowserUI::No);
+    target_navigable->admit_navigation(move(url), move(navigation_id), start_request.release_value(), initiator.release_value(), *this);
 }
 
 // https://html.spec.whatwg.org/multipage/browsing-the-web.html#navigate
@@ -3812,32 +3815,32 @@ Optional<WebContentPage::NavigationFromPage> WebContentPage::take_held_navigatio
 // whose document was an extension's page every file of that extension, and a navigation that an extension's page starts
 // every file of that extension. The others may load only web-accessible files. The process that hosts the source
 // document hosts the pages of an extension only if site isolation put them there.
-static ExtensionNavigationAccess extension_navigation_access(WebContentClient const& requesting_client, StartedInBrowserUI started_in_browser_ui, Optional<WebContentPage::SourceOfNavigation> const& source, Optional<String> const& held_extension_uuid)
+static ExtensionNavigationAccess extension_navigation_access(WebContentClient const& requesting_client, WebContentPage::NavigationInitiator const& initiator, Optional<String> const& held_extension_uuid)
 {
     using Scope = ExtensionNavigationAccess::Scope;
     // NB: A navigation in a private session loads the files only of the extensions that run in private sessions.
     auto is_private = requesting_client.is_private();
-    if (started_in_browser_ui == StartedInBrowserUI::Yes)
+    if (initiator.has<WebContentPage::BrowserUI>())
         return { Scope::EveryExtension, {}, {}, {}, {}, is_private };
+    auto const* source = initiator.get_pointer<WebContentPage::SourceOfNavigation>();
     ExtensionResourceRequester requester;
-    if (source.has_value())
+    if (source)
         requester.origin = source->client_context->origin;
     if (held_extension_uuid.has_value())
         return { Scope::OneExtension, *held_extension_uuid, move(requester), {}, {}, is_private };
-    if (source.has_value() && source->hosted_extension && source->hosted_extension->is_loaded())
+    if (source && source->hosted_extension && source->hosted_extension->is_loaded())
         return { Scope::OneExtension, source->hosted_extension->uuid(), move(requester), {}, {}, is_private };
     return { Scope::WebAccessibleResources, {}, move(requester), {}, {}, is_private };
 }
 
-RefPtr<NavigationParamsCreation> WebContentPage::start_creating_navigation_params(CanonicalNavigable& navigable, Web::HTML::NavigationPopulationRequest const& request, OngoingNavigation expected_ongoing_navigation, Optional<SourceOfNavigation> const& given_source, AllowPOST allow_POST, MayReadLocalFile may_read_local_file, StartedInBrowserUI started_in_browser_ui, Optional<String> const& held_extension_uuid, NavigationParamsCreation::CompletionSteps completion_steps)
+RefPtr<NavigationParamsCreation> WebContentPage::start_creating_navigation_params(CanonicalNavigable& navigable, Web::HTML::NavigationPopulationRequest const& request, OngoingNavigation expected_ongoing_navigation, NavigationInitiator const& initiator, AllowPOST allow_POST, MayReadLocalFile may_read_local_file, Optional<String> const& held_extension_uuid, NavigationParamsCreation::CompletionSteps completion_steps)
 {
-    auto const& fetch_client = request.source_snapshot_params.fetch_client;
-    auto source = fetch_client.has_value() ? given_source : Optional<SourceOfNavigation> {};
+    auto const* source = initiator.get_pointer<SourceOfNavigation>();
 
     auto& session = client().session();
     // NB: The requests of the navigation are for the navigable, which the Hub names to extensions by its frame ID.
     auto frame = navigable.navigation_frame();
-    if (source.has_value()) {
+    if (source) {
         frame.document_origin = source->client_context->origin;
         frame.inherited_url = source->inherited_url;
     }
@@ -3846,12 +3849,12 @@ RefPtr<NavigationParamsCreation> WebContentPage::start_creating_navigation_param
     auto network_loader = NetworkLoader::create(session, view_if_exists(), may_read_local_file, frame, navigable.active_document().navigation_client());
     if (auto const& data = client().site_compatibility_data_for_testing())
         network_loader->set_site_compatibility_data_for_testing(*data);
-    auto extension_access = extension_navigation_access(client(), started_in_browser_ui, source, held_extension_uuid);
+    auto extension_access = extension_navigation_access(client(), initiator, held_extension_uuid);
     extension_access.tab_id = ExtensionTabs::tab_of_page(*this);
     extension_access.frame = move(frame);
     network_loader->set_extension_access(move(extension_access));
     NavigationParamsCreation::OtherProcessSteps other_process_steps;
-    if (source.has_value()) {
+    if (source) {
         other_process_steps.report_source_violation = [source = *source](auto directive, u64 policy_index, URL::URL const& url) {
             source.report_violation(directive, policy_index, url);
         };
@@ -3875,7 +3878,7 @@ RefPtr<NavigationParamsCreation> WebContentPage::start_creating_navigation_param
             host->take_text_directive_user_activation(navigable_id, move(steps));
         };
     }
-    RefPtr<Web::Fetch::Infrastructure::ClientContextSnapshot const> source_client_context = source.has_value() ? source->client_context.ptr() : nullptr;
+    RefPtr<Web::Fetch::Infrastructure::ClientContextSnapshot const> source_client_context = source ? source->client_context.ptr() : nullptr;
     return NavigationParamsCreation::start(session, navigable, request, move(expected_ongoing_navigation), move(source_client_context), allow_POST, move(other_process_steps), move(network_loader), move(completion_steps));
 }
 
@@ -3901,7 +3904,6 @@ void WebContentPage::did_complete_navigation_unload_check(Web::HTML::CrossProces
         return;
     }
 
-    auto source = move(checking->source);
     auto population_request = Web::HTML::create_navigation_population_request(
         navigable_id, ongoing_navigation->url, navigation_id, move(checking->start_request),
         Application::the().allocate_ui_process_cross_process_id(),
@@ -3914,9 +3916,8 @@ void WebContentPage::did_complete_navigation_unload_check(Web::HTML::CrossProces
     };
     NonnullRefPtr loader = NavigationLoader::create(move(population_request));
     ongoing_navigation->state = CanonicalNavigation::Populating { loader };
-    auto started_in_browser_ui = ongoing_navigation->started_in_browser_ui;
     // NB: Starting the navigation refused a file: URL to a process that may not navigate to local files.
-    auto started = loader->attempt_to_populate_the_history_entrys_document(*ongoing_navigation->history_entry, *navigable, *this, source, AllowPOST::Yes, MayReadLocalFile::Yes, started_in_browser_ui,
+    auto started = loader->attempt_to_populate_the_history_entrys_document(*ongoing_navigation->history_entry, *navigable, *this, ongoing_navigation->retry->initiator, AllowPOST::Yes, MayReadLocalFile::Yes,
         [weak_navigable = navigable->make_weak_ptr(), navigation_id, weak_loader = loader->make_weak_ptr()](RefPtr<WebContentPage> host) {
             if (!weak_navigable)
                 return;
