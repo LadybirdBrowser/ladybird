@@ -2143,12 +2143,6 @@ fn committed_box_of_element(
                 && let Some(host) = layout_node_arena_host(document, false)
                 && let Some(slot) = layout_node(main_thread, host, element)
                 && render_state_has_paintable_row(host, slot)
-                // NB: A layout round forgets the changes in skipped contents, which it does not lay out.
-                && !crate::layout::awaits_layout_in_skipped_contents(
-                    host,
-                    host.begun_read_of_script_call(forced_read()),
-                    slot,
-                )
             {
                 return Some((slot, elements));
             }
