@@ -89,7 +89,6 @@ use crate::runtime::symbol_constructor::SymbolConstructor;
 use crate::runtime::symbol_prototype::SymbolPrototype;
 use crate::runtime::temporal::duration::Duration;
 use crate::runtime::temporal::instant::{Instant, epoch_milliseconds};
-use crate::runtime::temporal::iso_records::Time;
 use crate::runtime::temporal::plain_date_time::PlainDateTime;
 use crate::runtime::temporal::plain_time::PlainTime;
 use crate::runtime::temporal::zoned_date_time::ZonedDateTime;
@@ -1650,278 +1649,60 @@ extern "C" fn regexp_string_iterator_next(vm: &Vm, iterator: u64) -> ValueResult
     ))
 }
 
-/// Whether the RegExp object a `this` value is has `flag`, as the getter of the flag returns it, or the empty value if
-/// it is no RegExp object.
-fn regexp_flag(regexp: u64, flag: RegExpFlags) -> u64 {
-    this_object::<RegExpObject>(regexp)
-        .map_or(Value::EMPTY, |regexp| Value::from_bool(regexp.flag_bits().has(flag)))
-        .0
+/// Defines the helpers of getters that only read their `this` value, which answer with the empty value if it is no
+/// object of the class they are for.
+macro_rules! define_getters {
+    ($($name:ident($object:ident: $class:ty) => $value:expr;)*) => {
+        $(
+            #[jit_abi]
+            extern "C" fn $name(_vm: &Vm, this_value: u64) -> LookupResult {
+                LookupResult(this_object::<$class>(this_value).map_or(Value::EMPTY, |$object| $value).0)
+            }
+        )*
+    };
 }
 
-/// `regexp.hasIndices`.
-#[jit_abi]
-extern "C" fn regexp_has_indices(_vm: &Vm, regexp: u64) -> LookupResult {
-    LookupResult(regexp_flag(regexp, RegExpFlags::HAS_INDICES))
-}
-
-/// `regexp.global`.
-#[jit_abi]
-extern "C" fn regexp_global(_vm: &Vm, regexp: u64) -> LookupResult {
-    LookupResult(regexp_flag(regexp, RegExpFlags::GLOBAL))
-}
-
-/// `regexp.ignoreCase`.
-#[jit_abi]
-extern "C" fn regexp_ignore_case(_vm: &Vm, regexp: u64) -> LookupResult {
-    LookupResult(regexp_flag(regexp, RegExpFlags::IGNORE_CASE))
-}
-
-/// `regexp.multiline`.
-#[jit_abi]
-extern "C" fn regexp_multiline(_vm: &Vm, regexp: u64) -> LookupResult {
-    LookupResult(regexp_flag(regexp, RegExpFlags::MULTILINE))
-}
-
-/// `regexp.dotAll`.
-#[jit_abi]
-extern "C" fn regexp_dot_all(_vm: &Vm, regexp: u64) -> LookupResult {
-    LookupResult(regexp_flag(regexp, RegExpFlags::DOT_ALL))
-}
-
-/// `regexp.unicode`.
-#[jit_abi]
-extern "C" fn regexp_unicode(_vm: &Vm, regexp: u64) -> LookupResult {
-    LookupResult(regexp_flag(regexp, RegExpFlags::UNICODE))
-}
-
-/// `regexp.unicodeSets`.
-#[jit_abi]
-extern "C" fn regexp_unicode_sets(_vm: &Vm, regexp: u64) -> LookupResult {
-    LookupResult(regexp_flag(regexp, RegExpFlags::UNICODE_SETS))
-}
-
-/// `regexp.sticky`.
-#[jit_abi]
-extern "C" fn regexp_sticky(_vm: &Vm, regexp: u64) -> LookupResult {
-    LookupResult(regexp_flag(regexp, RegExpFlags::STICKY))
-}
-
-/// A field of the time of a Temporal.PlainTime `this` value, or the empty value if it is no PlainTime.
-fn plain_time_field(plain_time: u64, field: impl FnOnce(&Time) -> i32) -> u64 {
-    this_object::<PlainTime>(plain_time)
-        .map_or(Value::EMPTY, |plain_time| Value::from_i32(field(&plain_time.time())))
-        .0
-}
-
-/// A field of the time of a Temporal.PlainDateTime `this` value, or the empty value if it is no PlainDateTime.
-fn plain_date_time_field(plain_date_time: u64, field: impl FnOnce(&Time) -> i32) -> u64 {
-    this_object::<PlainDateTime>(plain_date_time)
-        .map_or(Value::EMPTY, |plain_date_time| {
-            Value::from_i32(field(&plain_date_time.iso_date_time().time))
-        })
-        .0
-}
-
-/// `duration.years`, or the empty value if the `this` value is no Temporal object of its kind.
-#[jit_abi]
-extern "C" fn temporal_duration_years(_vm: &Vm, duration: u64) -> LookupResult {
-    LookupResult(
-        this_object::<Duration>(duration)
-            .map_or(Value::EMPTY, |duration| Value::from_f64(duration.years()))
-            .0,
-    )
-}
-
-/// `duration.months`, or the empty value if the `this` value is no Temporal object of its kind.
-#[jit_abi]
-extern "C" fn temporal_duration_months(_vm: &Vm, duration: u64) -> LookupResult {
-    LookupResult(
-        this_object::<Duration>(duration)
-            .map_or(Value::EMPTY, |duration| Value::from_f64(duration.months()))
-            .0,
-    )
-}
-
-/// `duration.weeks`, or the empty value if the `this` value is no Temporal object of its kind.
-#[jit_abi]
-extern "C" fn temporal_duration_weeks(_vm: &Vm, duration: u64) -> LookupResult {
-    LookupResult(
-        this_object::<Duration>(duration)
-            .map_or(Value::EMPTY, |duration| Value::from_f64(duration.weeks()))
-            .0,
-    )
-}
-
-/// `duration.days`, or the empty value if the `this` value is no Temporal object of its kind.
-#[jit_abi]
-extern "C" fn temporal_duration_days(_vm: &Vm, duration: u64) -> LookupResult {
-    LookupResult(
-        this_object::<Duration>(duration)
-            .map_or(Value::EMPTY, |duration| Value::from_f64(duration.days()))
-            .0,
-    )
-}
-
-/// `duration.hours`, or the empty value if the `this` value is no Temporal object of its kind.
-#[jit_abi]
-extern "C" fn temporal_duration_hours(_vm: &Vm, duration: u64) -> LookupResult {
-    LookupResult(
-        this_object::<Duration>(duration)
-            .map_or(Value::EMPTY, |duration| Value::from_f64(duration.hours()))
-            .0,
-    )
-}
-
-/// `duration.minutes`, or the empty value if the `this` value is no Temporal object of its kind.
-#[jit_abi]
-extern "C" fn temporal_duration_minutes(_vm: &Vm, duration: u64) -> LookupResult {
-    LookupResult(
-        this_object::<Duration>(duration)
-            .map_or(Value::EMPTY, |duration| Value::from_f64(duration.minutes()))
-            .0,
-    )
-}
-
-/// `duration.seconds`, or the empty value if the `this` value is no Temporal object of its kind.
-#[jit_abi]
-extern "C" fn temporal_duration_seconds(_vm: &Vm, duration: u64) -> LookupResult {
-    LookupResult(
-        this_object::<Duration>(duration)
-            .map_or(Value::EMPTY, |duration| Value::from_f64(duration.seconds()))
-            .0,
-    )
-}
-
-/// `duration.milliseconds`, or the empty value if the `this` value is no Temporal object of its kind.
-#[jit_abi]
-extern "C" fn temporal_duration_milliseconds(_vm: &Vm, duration: u64) -> LookupResult {
-    LookupResult(
-        this_object::<Duration>(duration)
-            .map_or(Value::EMPTY, |duration| Value::from_f64(duration.milliseconds()))
-            .0,
-    )
-}
-
-/// `duration.microseconds`, or the empty value if the `this` value is no Temporal object of its kind.
-#[jit_abi]
-extern "C" fn temporal_duration_microseconds(_vm: &Vm, duration: u64) -> LookupResult {
-    LookupResult(
-        this_object::<Duration>(duration)
-            .map_or(Value::EMPTY, |duration| Value::from_f64(duration.microseconds()))
-            .0,
-    )
-}
-
-/// `duration.nanoseconds`, or the empty value if the `this` value is no Temporal object of its kind.
-#[jit_abi]
-extern "C" fn temporal_duration_nanoseconds(_vm: &Vm, duration: u64) -> LookupResult {
-    LookupResult(
-        this_object::<Duration>(duration)
-            .map_or(Value::EMPTY, |duration| Value::from_f64(duration.nanoseconds()))
-            .0,
-    )
-}
-
-/// `instant.epochMilliseconds`, or the empty value if the `this` value is no Temporal object of its kind.
-#[jit_abi]
-extern "C" fn temporal_instant_epoch_milliseconds(_vm: &Vm, instant: u64) -> LookupResult {
-    LookupResult(
-        this_object::<Instant>(instant)
-            .map_or(Value::EMPTY, |instant| {
-                epoch_milliseconds(instant.epoch_nanoseconds().big_integer())
-            })
-            .0,
-    )
-}
-
-/// `zonedDateTime.epochMilliseconds`, or the empty value if the `this` value is no Temporal object of its kind.
-#[jit_abi]
-extern "C" fn temporal_zoned_date_time_epoch_milliseconds(_vm: &Vm, zoned_date_time: u64) -> LookupResult {
-    LookupResult(
-        this_object::<ZonedDateTime>(zoned_date_time)
-            .map_or(Value::EMPTY, |zoned_date_time| {
-                epoch_milliseconds(zoned_date_time.epoch_nanoseconds().big_integer())
-            })
-            .0,
-    )
-}
-
-/// `plainTime.hour`, or the empty value if the `this` value is no Temporal object of its kind.
-#[jit_abi]
-extern "C" fn temporal_plain_time_hour(_vm: &Vm, plain_time: u64) -> LookupResult {
-    LookupResult(plain_time_field(plain_time, |time| i32::from(time.hour)))
-}
-
-/// `plainTime.minute`, or the empty value if the `this` value is no Temporal object of its kind.
-#[jit_abi]
-extern "C" fn temporal_plain_time_minute(_vm: &Vm, plain_time: u64) -> LookupResult {
-    LookupResult(plain_time_field(plain_time, |time| i32::from(time.minute)))
-}
-
-/// `plainTime.second`, or the empty value if the `this` value is no Temporal object of its kind.
-#[jit_abi]
-extern "C" fn temporal_plain_time_second(_vm: &Vm, plain_time: u64) -> LookupResult {
-    LookupResult(plain_time_field(plain_time, |time| i32::from(time.second)))
-}
-
-/// `plainTime.millisecond`, or the empty value if the `this` value is no Temporal object of its kind.
-#[jit_abi]
-extern "C" fn temporal_plain_time_millisecond(_vm: &Vm, plain_time: u64) -> LookupResult {
-    LookupResult(plain_time_field(plain_time, |time| i32::from(time.millisecond)))
-}
-
-/// `plainTime.microsecond`, or the empty value if the `this` value is no Temporal object of its kind.
-#[jit_abi]
-extern "C" fn temporal_plain_time_microsecond(_vm: &Vm, plain_time: u64) -> LookupResult {
-    LookupResult(plain_time_field(plain_time, |time| i32::from(time.microsecond)))
-}
-
-/// `plainTime.nanosecond`, or the empty value if the `this` value is no Temporal object of its kind.
-#[jit_abi]
-extern "C" fn temporal_plain_time_nanosecond(_vm: &Vm, plain_time: u64) -> LookupResult {
-    LookupResult(plain_time_field(plain_time, |time| i32::from(time.nanosecond)))
-}
-
-/// `plainDateTime.hour`, or the empty value if the `this` value is no Temporal object of its kind.
-#[jit_abi]
-extern "C" fn temporal_plain_date_time_hour(_vm: &Vm, plain_date_time: u64) -> LookupResult {
-    LookupResult(plain_date_time_field(plain_date_time, |time| i32::from(time.hour)))
-}
-
-/// `plainDateTime.minute`, or the empty value if the `this` value is no Temporal object of its kind.
-#[jit_abi]
-extern "C" fn temporal_plain_date_time_minute(_vm: &Vm, plain_date_time: u64) -> LookupResult {
-    LookupResult(plain_date_time_field(plain_date_time, |time| i32::from(time.minute)))
-}
-
-/// `plainDateTime.second`, or the empty value if the `this` value is no Temporal object of its kind.
-#[jit_abi]
-extern "C" fn temporal_plain_date_time_second(_vm: &Vm, plain_date_time: u64) -> LookupResult {
-    LookupResult(plain_date_time_field(plain_date_time, |time| i32::from(time.second)))
-}
-
-/// `plainDateTime.millisecond`, or the empty value if the `this` value is no Temporal object of its kind.
-#[jit_abi]
-extern "C" fn temporal_plain_date_time_millisecond(_vm: &Vm, plain_date_time: u64) -> LookupResult {
-    LookupResult(plain_date_time_field(plain_date_time, |time| {
-        i32::from(time.millisecond)
-    }))
-}
-
-/// `plainDateTime.microsecond`, or the empty value if the `this` value is no Temporal object of its kind.
-#[jit_abi]
-extern "C" fn temporal_plain_date_time_microsecond(_vm: &Vm, plain_date_time: u64) -> LookupResult {
-    LookupResult(plain_date_time_field(plain_date_time, |time| {
-        i32::from(time.microsecond)
-    }))
-}
-
-/// `plainDateTime.nanosecond`, or the empty value if the `this` value is no Temporal object of its kind.
-#[jit_abi]
-extern "C" fn temporal_plain_date_time_nanosecond(_vm: &Vm, plain_date_time: u64) -> LookupResult {
-    LookupResult(plain_date_time_field(plain_date_time, |time| {
-        i32::from(time.nanosecond)
-    }))
+define_getters! {
+    regexp_has_indices(regexp: RegExpObject) => Value::from_bool(regexp.flag_bits().has(RegExpFlags::HAS_INDICES));
+    regexp_global(regexp: RegExpObject) => Value::from_bool(regexp.flag_bits().has(RegExpFlags::GLOBAL));
+    regexp_ignore_case(regexp: RegExpObject) => Value::from_bool(regexp.flag_bits().has(RegExpFlags::IGNORE_CASE));
+    regexp_multiline(regexp: RegExpObject) => Value::from_bool(regexp.flag_bits().has(RegExpFlags::MULTILINE));
+    regexp_dot_all(regexp: RegExpObject) => Value::from_bool(regexp.flag_bits().has(RegExpFlags::DOT_ALL));
+    regexp_unicode(regexp: RegExpObject) => Value::from_bool(regexp.flag_bits().has(RegExpFlags::UNICODE));
+    regexp_unicode_sets(regexp: RegExpObject) => Value::from_bool(regexp.flag_bits().has(RegExpFlags::UNICODE_SETS));
+    regexp_sticky(regexp: RegExpObject) => Value::from_bool(regexp.flag_bits().has(RegExpFlags::STICKY));
+    temporal_duration_years(duration: Duration) => Value::from_f64(duration.years());
+    temporal_duration_months(duration: Duration) => Value::from_f64(duration.months());
+    temporal_duration_weeks(duration: Duration) => Value::from_f64(duration.weeks());
+    temporal_duration_days(duration: Duration) => Value::from_f64(duration.days());
+    temporal_duration_hours(duration: Duration) => Value::from_f64(duration.hours());
+    temporal_duration_minutes(duration: Duration) => Value::from_f64(duration.minutes());
+    temporal_duration_seconds(duration: Duration) => Value::from_f64(duration.seconds());
+    temporal_duration_milliseconds(duration: Duration) => Value::from_f64(duration.milliseconds());
+    temporal_duration_microseconds(duration: Duration) => Value::from_f64(duration.microseconds());
+    temporal_duration_nanoseconds(duration: Duration) => Value::from_f64(duration.nanoseconds());
+    temporal_instant_epoch_milliseconds(instant: Instant) =>
+        epoch_milliseconds(instant.epoch_nanoseconds().big_integer());
+    temporal_zoned_date_time_epoch_milliseconds(zoned_date_time: ZonedDateTime) =>
+        epoch_milliseconds(zoned_date_time.epoch_nanoseconds().big_integer());
+    temporal_plain_time_hour(plain_time: PlainTime) => Value::from_i32(plain_time.time().hour.into());
+    temporal_plain_time_minute(plain_time: PlainTime) => Value::from_i32(plain_time.time().minute.into());
+    temporal_plain_time_second(plain_time: PlainTime) => Value::from_i32(plain_time.time().second.into());
+    temporal_plain_time_millisecond(plain_time: PlainTime) => Value::from_i32(plain_time.time().millisecond.into());
+    temporal_plain_time_microsecond(plain_time: PlainTime) => Value::from_i32(plain_time.time().microsecond.into());
+    temporal_plain_time_nanosecond(plain_time: PlainTime) => Value::from_i32(plain_time.time().nanosecond.into());
+    temporal_plain_date_time_hour(plain_date_time: PlainDateTime) =>
+        Value::from_i32(plain_date_time.iso_date_time().time.hour.into());
+    temporal_plain_date_time_minute(plain_date_time: PlainDateTime) =>
+        Value::from_i32(plain_date_time.iso_date_time().time.minute.into());
+    temporal_plain_date_time_second(plain_date_time: PlainDateTime) =>
+        Value::from_i32(plain_date_time.iso_date_time().time.second.into());
+    temporal_plain_date_time_millisecond(plain_date_time: PlainDateTime) =>
+        Value::from_i32(plain_date_time.iso_date_time().time.millisecond.into());
+    temporal_plain_date_time_microsecond(plain_date_time: PlainDateTime) =>
+        Value::from_i32(plain_date_time.iso_date_time().time.microsecond.into());
+    temporal_plain_date_time_nanosecond(plain_date_time: PlainDateTime) =>
+        Value::from_i32(plain_date_time.iso_date_time().time.nanosecond.into());
 }
 
 /// `array.concat(argument)`, or the empty value where the call needs the ordinary path.
