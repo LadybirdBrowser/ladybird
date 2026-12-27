@@ -118,91 +118,32 @@ pub enum CompilationType {
     Timer,
 }
 
-/// Backing memory for `Vm`'s native function table, mapped anonymously on Unix so unused entries do not fault in pages.
+/// Backing memory for `Vm`'s native function table, which comes straight from the system so unused entries take no memory.
 struct NativeFunctionTableMemory {
-    #[cfg(not(windows))]
-    entries: NonNull<NativeFunctionTableEntry>,
-    #[cfg(windows)]
-    entries: Box<[NativeFunctionTableEntry]>,
+    entries: ak::ZeroedMemory,
 }
 
 impl NativeFunctionTableMemory {
-    #[cfg(not(windows))]
-    const BYTE_SIZE: usize = NATIVE_FUNCTION_TABLE_CAPACITY * size_of::<NativeFunctionTableEntry>();
-
     fn allocate() -> Self {
-        #[cfg(not(windows))]
-        {
-            // SAFETY: An anonymous private mapping is zero-initialized by the OS, which is a valid
-            // NativeFunctionTableEntry (no function and the first function type).
-            let memory = unsafe {
-                libc::mmap(
-                    core::ptr::null_mut(),
-                    Self::BYTE_SIZE,
-                    libc::PROT_READ | libc::PROT_WRITE,
-                    libc::MAP_PRIVATE | libc::MAP_ANONYMOUS,
-                    -1,
-                    0,
-                )
-            };
-            assert!(memory != libc::MAP_FAILED, "mapping the native function table failed");
-            Self {
-                entries: NonNull::new(memory.cast()).expect("mapped native function table is non-null"),
-            }
-        }
-        #[cfg(windows)]
-        {
-            // SAFETY: An all-zero NativeFunctionTableEntry is valid: no function and the first function type.
-            let entries = unsafe {
-                Box::<[NativeFunctionTableEntry]>::new_zeroed_slice(NATIVE_FUNCTION_TABLE_CAPACITY).assume_init()
-            };
-            Self { entries }
+        let size = NATIVE_FUNCTION_TABLE_CAPACITY * size_of::<NativeFunctionTableEntry>();
+        Self {
+            entries: ak::ZeroedMemory::new(size, c"JS native function table"),
         }
     }
 
     fn as_ptr(&self) -> *const NativeFunctionTableEntry {
-        #[cfg(not(windows))]
-        {
-            self.entries.as_ptr()
-        }
-        #[cfg(windows)]
-        {
-            self.entries.as_ptr()
-        }
+        self.entries.base().as_ptr().cast()
     }
 
     fn as_slice(&self) -> &[NativeFunctionTableEntry] {
-        #[cfg(not(windows))]
-        // SAFETY: `entries` points to `NATIVE_FUNCTION_TABLE_CAPACITY` initialized entries for the life of `self`.
-        unsafe {
-            ak::slice_from_raw_parts(self.entries.as_ptr(), NATIVE_FUNCTION_TABLE_CAPACITY)
-        }
-        #[cfg(windows)]
-        {
-            &self.entries
-        }
+        // SAFETY: The memory has room for `NATIVE_FUNCTION_TABLE_CAPACITY` entries for the life of `self`, and zeros are
+        //         a valid entry: no function and the first function type.
+        unsafe { ak::slice_from_raw_parts(self.as_ptr(), NATIVE_FUNCTION_TABLE_CAPACITY) }
     }
 
     fn as_mut_slice(&mut self) -> &mut [NativeFunctionTableEntry] {
-        #[cfg(not(windows))]
-        // SAFETY: `entries` points to `NATIVE_FUNCTION_TABLE_CAPACITY` initialized entries and `&mut self` is exclusive.
-        unsafe {
-            ak::slice_from_raw_parts_mut(self.entries.as_ptr(), NATIVE_FUNCTION_TABLE_CAPACITY)
-        }
-        #[cfg(windows)]
-        {
-            &mut self.entries
-        }
-    }
-}
-
-#[cfg(not(windows))]
-impl Drop for NativeFunctionTableMemory {
-    fn drop(&mut self) {
-        // SAFETY: `entries` was mapped with `mmap` of `Self::BYTE_SIZE` bytes in `allocate()`.
-        unsafe {
-            libc::munmap(self.entries.as_ptr().cast(), Self::BYTE_SIZE);
-        }
+        // SAFETY: As in `as_slice()`, and `&mut self` is exclusive.
+        unsafe { ak::slice_from_raw_parts_mut(self.entries.base().as_ptr().cast(), NATIVE_FUNCTION_TABLE_CAPACITY) }
     }
 }
 

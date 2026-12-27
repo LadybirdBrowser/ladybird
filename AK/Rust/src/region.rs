@@ -451,6 +451,42 @@ impl Drop for Region {
 // SAFETY: A region owns its mapping, and no thread has a special tie to a mapping.
 unsafe impl Send for Region {}
 
+/// Memory of a fixed size that comes straight from the system. It holds zeros, and its pages take up no memory before
+/// something is written to them.
+pub struct ZeroedMemory {
+    base: NonNull<u8>,
+    size: usize,
+}
+
+impl ZeroedMemory {
+    /// At least `size` bytes, aligned to a page.
+    pub fn new(size: usize, name: &CStr) -> Self {
+        let size = size
+            .max(1)
+            .checked_next_multiple_of(system::page_size())
+            .expect("the memory fits in the address space");
+        let base = system::try_reserve(size, name).expect("the system has no address space left");
+        // SAFETY: The range is the whole reservation, which is not memory yet.
+        unsafe { system::commit(base, size) };
+        Self { base, size }
+    }
+
+    /// Where the memory starts. It is valid for reads and writes for as long as this lives.
+    pub fn base(&self) -> NonNull<u8> {
+        self.base
+    }
+}
+
+impl Drop for ZeroedMemory {
+    fn drop(&mut self) {
+        // SAFETY: The reservation is this memory's, which nothing can use once it is dropped.
+        unsafe { system::release(self.base, self.size) };
+    }
+}
+
+// SAFETY: The memory owns its mapping, and no thread has a special tie to a mapping.
+unsafe impl Send for ZeroedMemory {}
+
 /// The size of a page of memory.
 #[cfg(test)]
 pub(crate) fn page_size() -> usize {
@@ -474,6 +510,17 @@ mod tests {
         assert_eq!(first(Kind::Job, 256 * GIB), 8 * MIB);
         assert_eq!(first(Kind::Job, 1 << 47), 4 * GIB);
         assert_eq!(first(Kind::Job, GIB), MIB);
+    }
+
+    #[test]
+    fn zeroed_memory_can_be_read_and_written() {
+        let size = 3 * page_size() + 1;
+        let memory = ZeroedMemory::new(size, c"test");
+        // SAFETY: The memory has at least `size` bytes, and nothing else refers to it.
+        let bytes = unsafe { crate::slice_from_raw_parts_mut(memory.base().as_ptr(), size) };
+        assert!(bytes.iter().all(|&byte| byte == 0));
+        bytes[size - 1] = 1;
+        assert_eq!(bytes[size - 1], 1);
     }
 
     #[test]
