@@ -9,6 +9,8 @@ no such frame: error: Frame not found: 9007199254740992
 undefined: true
 cloned result: true
 uncloneable result: error: The script result could not be cloned
+uncloneable child: [42,null]
+uncloneable parent: [null,43]
 page globals: ["undefined"]
 enums: [["linux","undefined","undefined"]]
 cloned without toJSON: [{}], hash [""]

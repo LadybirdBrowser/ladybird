@@ -36,6 +36,8 @@ addEventListener("message", async event => {
     const [map] = await browser.tabs.executeScript(tab.id, { code: "new Map([[1, new Date(42)]])" });
     lines.push(`cloned result: ${map instanceof Map && map.get(1) instanceof Date && map.get(1).getTime() === 42}`);
     lines.push(`uncloneable result: ${await run({ code: "document.body" })}`);
+    lines.push(`uncloneable child: ${await run({ code: "window === top ? 42 : () => 1", allFrames: true })}`);
+    lines.push(`uncloneable parent: ${await run({ code: "window === top ? document.body : 43", allFrames: true })}`);
     lines.push(`page globals: ${await run({ code: "typeof pageGlobal" })}`);
     lines.push(
         `enums: ${await run({ code: "[browser.runtime.PlatformOs.LINUX, typeof browser.runtime.ContextType, typeof browser.extension.ViewType]" })}`
