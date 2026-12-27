@@ -1496,6 +1496,11 @@ void BrowserWindow::close_tab_without_keeping_it(int index)
 
 bool BrowserWindow::close_tab(int index, SessionStore::KeepForReopening keep_for_reopening, CloseForExtension for_extension)
 {
+    // The window's download prompt runs an event loop. Removing its last tab here
+    // would leave an empty window if the user cancels the close.
+    if (m_tabs_container->count() == 1 && is_confirming_close())
+        return false;
+
     cancel_window_close_preflight();
 
     Function<void()> stop_downloads;
