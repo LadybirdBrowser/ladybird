@@ -40,12 +40,18 @@
             await sample(89);
             await sample(90, 91, 1, 16);
 
-            println(`Shorter interval: ${await command(frame, 15)}`);
-            println(`Unchanged interval: ${(await command(frame, 15)).length}`);
+            println(`Shorter interval: ${await command(frame, 16)}`);
+            println(`Unchanged interval: ${(await command(frame, 16)).length}`);
             await command(frame, "stop");
             await sample(0, 60);
             println(`Listen again while idle: ${await command(frame, "listen")}`);
-            await sample(0, 14, 15, 16);
+            await sample(0, 15, 16, 17);
+            // Firefox starts a new observation when the interval changes. This can
+            // report idle again, but changing the interval does not count as input.
+            println(`Still idle at 15s: ${await command(frame, 15)}`);
+            println(`Raise interval to 60s: ${(await command(frame, 60)).length}`);
+            await sample(1);
+            await sample(60, 1);
         } finally {
             frame.remove();
             await internals.unloadExtension(id);
