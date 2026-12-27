@@ -94,6 +94,37 @@ describe("arguments objects in JIT code", () => {
         expect(target.forward(1, 2, 3)).toBe(7);
     });
 
+    test("forwarding the arguments object as the this value too", () => {
+        const makeForwarders = () => [
+            function (target) {
+                return target.apply(arguments, arguments);
+            },
+            function (target) {
+                "use strict";
+                return target.apply(arguments, arguments);
+            },
+        ];
+        for (const targetCount of [1, 4]) {
+            const targets = Array.from(
+                { length: targetCount },
+                (_, i) => new Function(`"use strict"; return [this, ${i}];`)
+            );
+            for (const forward of makeForwarders()) {
+                for (let i = 0; i < iterations; ++i) {
+                    const target = targets[i % targetCount];
+                    const [receiver, index] = forward(target, i);
+                    expect(index).toBe(i % targetCount);
+                    expect(Array.from(receiver)).toEqual([target, i]);
+                }
+                if (!jit.isCompiled(forward)) {
+                    const isCompiled = jit.compile(forward);
+                    if (!jit.forcesDiscards) expect(isCompiled).toBe(jit.enabled);
+                }
+                expect(Array.from(forward(targets[0], 1, 2)[0])).toEqual([targets[0], 1, 2]);
+            }
+        }
+    });
+
     test("forwarding with spread", () => {
         function sum(a, b, c) {
             return a + b + c;

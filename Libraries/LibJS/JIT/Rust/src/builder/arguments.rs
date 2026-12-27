@@ -411,9 +411,13 @@ impl<'a> GraphBuilder<'a, '_> {
         let Instruction::Call { callee, arguments, .. } = instruction else {
             return None;
         };
-        let [_, forwarded] = *arguments else {
+        let [this_argument, forwarded] = *arguments else {
             return None;
         };
+        // NB: `f.apply(arguments, arguments)` passes the object itself as the this value, so it has to exist.
+        if this_argument == forwarded {
+            return None;
+        }
         // NB: CallForwardingArguments reads the running frame, which is not an
         //     inlined callee's.
         if !self.holds_virtual_arguments(*forwarded) || self.function.is_virtual() {
