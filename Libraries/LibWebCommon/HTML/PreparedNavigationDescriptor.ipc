@@ -16,5 +16,4 @@ struct Web::HTML::PreparedNavigationDescriptor {
     Web::HTML::NavigationSourceSnapshot source_snapshot_params;
     URL::Origin initiator_origin_snapshot;
     URL::URL initiator_base_url_snapshot;
-    Optional<Web::PageId> source_page_id;
 }

@@ -1197,7 +1197,7 @@ void ViewImplementation::load(Web::HTML::PreparedNavigationDescriptor navigation
     if (on_before_browser_initiated_navigation)
         on_before_browser_initiated_navigation();
 
-    prepare_for_navigation_after_crash(NavigationToRetry { navigation.url, prepare_navigation_to_retry(navigation), started_in_browser_ui, show_pending_url });
+    prepare_for_navigation_after_crash(NavigationToRetry { prepare_navigation_to_retry(navigation), source, started_in_browser_ui, show_pending_url });
     m_last_stopped_navigation.clear();
     if (navigation.url.scheme() != "javascript"sv) {
         if (navigation.url.fragment().has_value() && navigation.url.fragment()->contains(":~:"sv))
@@ -1438,7 +1438,8 @@ void ViewImplementation::stop_loading()
     // Only a stopped navigation that never activated its document needs reissuing on reload; a stopped
     // active-document load reloads through the session history. A navigation a history operation is finalizing is
     // not stopped, and activates its document.
-    m_last_stopped_navigation = traversable().has_uncommitted_navigation() ? navigation_to_retry_for_ongoing_navigation() : Optional<NavigationToRetry> {};
+    auto navigation = traversable().uncommitted_navigation();
+    m_last_stopped_navigation = navigation ? navigation_to_retry_for(*navigation) : Optional<NavigationToRetry> {};
     traversable().stop_loading();
 }
 
@@ -5466,7 +5467,7 @@ Optional<ViewImplementation&> ViewImplementation::find_view_by_handle(StringView
 void ViewImplementation::load_for_webdriver_navigation(URL::URL const& url)
 {
     auto navigation = traversable().prepare_navigation(url);
-    prepare_for_navigation_after_crash(NavigationToRetry { url, prepare_navigation_to_retry(navigation) });
+    prepare_for_navigation_after_crash(NavigationToRetry { prepare_navigation_to_retry(navigation) });
     traversable().begin_navigation(move(navigation));
 }
 
@@ -5867,9 +5868,13 @@ ViewImplementation::CrashState ViewImplementation::crash_state_for_web_content_p
         failed_url = *browser_ui_load_url;
     Optional<NavigationToRetry> navigation_to_retry;
     if (traversable().session_history().current_entry().url != failed_url) {
-        navigation_to_retry = NavigationToRetry { failed_url, {} };
-        if (auto ongoing = navigation_to_retry_for_ongoing_navigation(); ongoing.has_value() && ongoing->url == failed_url)
-            navigation_to_retry = ongoing.release_value();
+        auto navigation = traversable().uncommitted_navigation();
+        if (!navigation)
+            navigation = traversable().navigation_being_finalized();
+        if (navigation && navigation->current_url() == failed_url)
+            navigation_to_retry = navigation_to_retry_for(*navigation);
+        if (!navigation_to_retry.has_value())
+            navigation_to_retry = NavigationToRetry { traversable().prepare_navigation(failed_url) };
     }
 
     return { .failed_url = move(failed_url), .navigation_to_retry = move(navigation_to_retry) };
@@ -5984,38 +5989,18 @@ bool ViewImplementation::respawn_web_content_process_after_crash()
     return true;
 }
 
-Optional<ViewImplementation::NavigationToRetry> ViewImplementation::navigation_to_retry_for_ongoing_navigation() const
+Optional<NavigationToRetry> ViewImplementation::navigation_to_retry_for(CanonicalNavigation const& navigation) const
 {
-    auto navigation = traversable().uncommitted_navigation();
-    if (!navigation)
-        navigation = traversable().navigation_being_finalized();
-    if (!navigation || !navigation->retry.has_value())
-        return {};
-    auto show_pending_url = m_browser_ui_load.has_value() && m_browser_ui_load->navigation_id == navigation->navigation_id ? m_browser_ui_load->show_pending_url : ShowPendingURL::No;
-    return NavigationToRetry { navigation->current_url(), navigation->retry, navigation->started_in_browser_ui, show_pending_url };
+    auto retry = navigation.retry;
+    if (retry.has_value() && m_browser_ui_load.has_value() && m_browser_ui_load->navigation_id == navigation.navigation_id)
+        retry->show_pending_url = m_browser_ui_load->show_pending_url;
+    return retry;
 }
 
 void ViewImplementation::retry_navigation(NavigationToRetry retry, Web::Bindings::NavigationHistoryBehavior history_handling)
 {
-    // NB: A retry is a navigation that the user started in the browser's UI only if the one it retries was.
-    if (!retry.navigation.has_value()) {
-        load(traversable().prepare_navigation(retry.url, {}, history_handling), {}, retry.started_in_browser_ui, retry.show_pending_url);
-        return;
-    }
-    auto navigation = retry.navigation.release_value();
-    // NB: Retrying is the user's own doing. A retried HTTP(S) navigation whose source document is gone, so that it
-    //     would make no request, goes to its URL as one from the browser's UI does.
-    Optional<WebContentPage::SourceOfNavigation> source;
-    if (auto const& fetch_client = navigation.source_snapshot_params.fetch_client; fetch_client.has_value()) {
-        if (auto source_page = navigation.source_page_id.has_value() ? WebContentPage::page_with_id(*navigation.source_page_id) : nullptr)
-            source = WebContentPage::find_source_of_navigation(source_page->client(), *fetch_client);
-        if (!source.has_value() && navigation.url.scheme().is_one_of("http"sv, "https"sv)) {
-            load(traversable().prepare_navigation(retry.url, {}, history_handling), {}, retry.started_in_browser_ui, retry.show_pending_url);
-            return;
-        }
-    }
-    navigation.history_handling = history_handling;
-    load(move(navigation), move(source), retry.started_in_browser_ui, retry.show_pending_url);
+    retry.descriptor.history_handling = history_handling;
+    load(move(retry.descriptor), move(retry.source), retry.started_in_browser_ui, retry.show_pending_url);
 }
 
 void ViewImplementation::prepare_for_navigation_after_crash(Optional<NavigationToRetry> navigation_to_retry)

@@ -109,6 +109,7 @@ struct BrowserOptions;
 struct NavigationFrame;
 struct NavigationParams;
 struct NavigationPopulationResult;
+struct NavigationToRetry;
 struct ChangingNavigable;
 struct CookieStorageKey;
 struct DisplayCaptureChoice;
@@ -123,6 +124,7 @@ enum class AllowPOST : u8;
 enum class IsPrivate : u8;
 enum class MayReadLocalFile : u8;
 enum class ProfileOwnership : u8;
+enum class ShowPendingURL : u8;
 enum class StartedInBrowserUI : u8;
 enum class UpdateCheckTrigger : u8;
 

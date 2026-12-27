@@ -867,7 +867,6 @@ void WebContentPage::did_request_navigation_of_navigable(Web::HTML::CrossProcess
     navigation.initiator_origin_snapshot = source_document.origin();
     // NB: The Hub's record of the source document says whether it allows downloading, which its process does not.
     navigation.source_snapshot_params.allows_downloading = source_document.allows_downloading();
-    navigation.source_page_id = source_page->id();
 
     auto source_of_this_navigation = source_of_navigation(*source, *source_page, *fetch_client);
     if (!source_of_this_navigation.has_value() || !source_of_this_navigation->may_navigate_to(navigation.url))
@@ -1178,7 +1177,6 @@ static Optional<WebContentPage::NavigationFromPage> navigation_from_page(WebCont
     navigation.initiator_origin_snapshot = source->client_context->origin;
     // NB: The Hub's record of the source document says whether it allows downloading, which its process does not.
     navigation.source_snapshot_params.allows_downloading = source->allows_downloading();
-    navigation.source_page_id = source->page_id;
     auto blob_url = BlobURLHandle::for_url(requesting_client.session().blob_url_store.ptr(), navigation.url);
     return WebContentPage::NavigationFromPage { move(navigation), source.release_value(), move(blob_url) };
 }
