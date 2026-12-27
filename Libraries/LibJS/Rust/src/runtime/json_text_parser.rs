@@ -60,6 +60,9 @@ trait CodeUnit: Copy + Eq + Hash + From<u8> + Into<u32> + 'static {
     }
 
     fn make_primitive_string(vm: &Vm, units: &[Self], contents: StringContents) -> Gc<PrimitiveString>;
+    /// Try packing the first length units of source directly into a fly string.
+    /// The caller can supply the rest of the text for a full-width load.
+    fn try_make_short_fly_string(source: &[Self], length: usize) -> Option<Utf16FlyString>;
     fn make_fly_string(units: &[Self]) -> Utf16FlyString;
     fn equals_utf16_view(units: &[Self], view: Utf16View<'_>) -> bool;
 
@@ -113,9 +116,9 @@ impl CodeUnit for u8 {
         //               from the input and mask out the bytes after the string.
         if (2..size_of::<usize>()).contains(&length)
             && let Some(word) = source.first_chunk::<{ size_of::<usize>() }>()
-            && word.is_ascii()
+            && let Some(string) = PrimitiveString::try_create_from_short_ascii(parser.vm, word, length)
         {
-            return PrimitiveString::create_from_short_ascii(parser.vm, word, length);
+            return string;
         }
         parser
             .strings
@@ -133,6 +136,11 @@ impl CodeUnit for u8 {
             return InlineString::create(vm, Utf16View::Latin1(units));
         }
         PrimitiveString::create(vm, Utf16String::from_latin1(units))
+    }
+
+    #[inline(always)]
+    fn try_make_short_fly_string(source: &[u8], length: usize) -> Option<Utf16FlyString> {
+        Utf16FlyString::try_from_short_ascii_prefix(source, length)
     }
 
     fn make_fly_string(units: &[u8]) -> Utf16FlyString {
@@ -202,19 +210,18 @@ impl CodeUnit for u16 {
         PrimitiveString::create(vm, Utf16String::from_utf16(units))
     }
 
+    #[inline(always)]
+    fn try_make_short_fly_string(source: &[u16], length: usize) -> Option<Utf16FlyString> {
+        // OPTIMIZATION: Saturate wide characters to a non-ASCII byte. The
+        //               prefix mask will discard any lanes past the name.
+        let &word = source.first_chunk::<8>()?;
+        let clamped = wide::u16x8::from_array(word).min(wide::u16x8::splat(255));
+        let lanes = bytemuck::cast(clamped);
+        let bytes: [u8; 16] = bytemuck::cast(wide::u8x16::narrow_i16x8(lanes, lanes));
+        Utf16FlyString::try_from_short_ascii_prefix(&bytes, length)
+    }
+
     fn make_fly_string(units: &[u16]) -> Utf16FlyString {
-        // OPTIMIZATION: The UTF-8 fly string constructor packs short ASCII names into
-        //               the string itself without consulting the fly string table.
-        if units.len() < size_of::<usize>() {
-            let mut bytes = [0u8; size_of::<usize>() - 1];
-            for (byte, &unit) in bytes.iter_mut().zip(units) {
-                if unit > 0x7f {
-                    return Utf16FlyString::from_utf16(units);
-                }
-                *byte = unit as u8;
-            }
-            return Utf16View::Ascii(&bytes[..units.len()]).to_utf16_fly_string();
-        }
         Utf16FlyString::from_utf16(units)
     }
 
@@ -514,28 +521,32 @@ impl KeyCache {
         (hash ^ (hash >> 15)) as usize % Self::ENTRY_COUNT
     }
 
+    /// The name starts at the beginning of source and spans length code units.
     /// The caller has already checked whether the decoded key is an array index.
-    fn named_key<C: CodeUnit>(&mut self, units: &[C]) -> NonSymbolPropertyKey {
-        let make_key = || {
-            NonSymbolPropertyKey::new(PropertyKey::from_fly_string(
-                C::make_fly_string(units),
-                StringMayBeNumber::No,
-            ))
-            .expect("a string property key cannot be a symbol")
-        };
-
-        // OPTIMIZATION: Construct short names from UTF-16 directly when the whole spelling
-        //               can fit in the short ASCII representation.
-        if size_of::<C>() == size_of::<u16>() && units.len() < size_of::<usize>() {
-            return make_key();
+    #[inline(always)]
+    fn named_key<C: CodeUnit>(&mut self, source: &[C], length: usize) -> NonSymbolPropertyKey {
+        // OPTIMIZATION: A short ASCII name is already its own interned key.
+        if length < size_of::<usize>()
+            && let Some(name) = C::try_make_short_fly_string(source, length)
+        {
+            return Self::make_named_key(name);
         }
+        self.cached_key(&source[..length])
+    }
+
+    fn make_named_key(name: Utf16FlyString) -> NonSymbolPropertyKey {
+        NonSymbolPropertyKey::new(PropertyKey::from_fly_string(name, StringMayBeNumber::No))
+            .expect("a string property key cannot be a symbol")
+    }
+
+    fn cached_key<C: CodeUnit>(&mut self, units: &[C]) -> NonSymbolPropertyKey {
         let entry = &mut self.entries[Self::slot(units)];
         if let Some(key) = entry
             && are_code_units_of(units, key)
         {
             return key.clone();
         }
-        let key = make_key();
+        let key = Self::make_named_key(C::make_fly_string(units));
         *entry = Some(key.clone());
         key
     }
@@ -982,11 +993,12 @@ impl<'a, 'vm, C: CodeUnit> Parser<'a, 'vm, C> {
             let key = if let Some(key) = self.try_parse_index_key() {
                 key
             } else {
+                let source = &self.units[self.position + 1..];
                 match self.scan_string()? {
-                    StringToken::Unescaped(units) => self.tables.keys.named_key(units),
+                    StringToken::Unescaped(units) => self.tables.keys.named_key(source, units.len()),
                     StringToken::Escaped => match Utf16View::Utf16(&self.decoded).as_array_index() {
                         Some(index) => NonSymbolPropertyKey::from(index),
-                        None => self.tables.keys.named_key(&self.decoded),
+                        None => self.tables.keys.named_key(&self.decoded, self.decoded.len()),
                     },
                 }
             };

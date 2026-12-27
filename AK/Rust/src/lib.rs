@@ -489,21 +489,6 @@ impl Utf16String {
         Self::try_from_ascii(string).expect("an ASCII string holds ASCII bytes")
     }
 
-    /// Creates a string from the first `length` bytes of `string`, which must be ASCII.
-    #[inline]
-    pub fn from_ascii_prefix(string: &[u8], length: usize) -> Self {
-        // OPTIMIZATION: If a whole word can be read, mask out the bytes after the prefix instead of
-        //               copying a variable number of bytes into a zero-filled word.
-        if length < size_of::<usize>()
-            && let Some(&word) = string.first_chunk()
-        {
-            let bytes = first_bytes_of_word(word, length);
-            assert!(bytes.is_ascii(), "an ASCII string holds ASCII bytes");
-            return Self::from_short_ascii(bytes, length);
-        }
-        Self::from_ascii(&string[..length])
-    }
-
     /// Creates a string in AK's native representation from bytes that are known to be ASCII, without looking at them.
     ///
     /// # Safety
@@ -1149,6 +1134,25 @@ impl Utf16FlyString {
         is_static_string(self.0.raw.get())
     }
 
+    /// Returns a fly string when the prefix is ASCII and fits in a word.
+    #[inline(always)]
+    pub fn try_from_short_ascii_prefix(string: &[u8], length: usize) -> Option<Self> {
+        if length >= size_of::<usize>() {
+            return None;
+        }
+        // OPTIMIZATION: If a whole word can be read, mask out the bytes after the prefix instead of
+        //               copying a variable number of bytes into a zero-filled word.
+        let bytes = if let Some(&word) = string.first_chunk() {
+            first_bytes_of_word(word, length)
+        } else {
+            Utf16String::short_string_bytes(string.get(..length)?)
+        };
+        // NB: Short strings already have the canonical representation of a fly string.
+        bytes
+            .is_ascii()
+            .then(|| Self(Utf16String::from_short_ascii(bytes, length).0))
+    }
+
     /// Creates a string through AK's authoritative UTF-8 fly-string table.
     pub fn from_utf8(string: &str) -> Self {
         if let Some(raw) = utf16_short_string_raw(string) {
@@ -1698,6 +1702,13 @@ mod tests {
         for length in 0..bytes.len() {
             let prefix = first_bytes_of_word(bytes, length);
             assert_eq!(prefix, Utf16String::short_string_bytes(&bytes[..length]));
+            let expected = Utf16String::from_short_ascii(prefix, length);
+            for input in [&bytes[..], &bytes[..length]] {
+                let key = Utf16FlyString::try_from_short_ascii_prefix(input, length).unwrap();
+                assert_eq!(key.raw_identity(), expected.raw_identity());
+            }
+            assert!(Utf16FlyString::try_from_short_ascii_prefix(&bytes, length + 1).is_none());
+            assert!(Utf16FlyString::try_from_short_ascii_prefix(&bytes[..length], length + 1).is_none());
             bytes[length] = length as u8;
         }
     }

@@ -316,10 +316,14 @@ impl PrimitiveString {
     }
 
     #[inline(always)]
-    pub(super) fn create_from_short_ascii(vm: &Vm, characters: &[u8], length: usize) -> Gc<PrimitiveString> {
+    pub(super) fn try_create_from_short_ascii(
+        vm: &Vm,
+        characters: &[u8],
+        length: usize,
+    ) -> Option<Gc<PrimitiveString>> {
         debug_assert!((2..size_of::<usize>()).contains(&length));
-        let string = Utf16String::from_ascii_prefix(characters, length);
-        Self::create_from_nontrivial_fly_string(vm, &to_utf16_fly_string(&string))
+        let string = Utf16FlyString::try_from_short_ascii_prefix(characters, length)?;
+        Some(Self::create_from_nontrivial_fly_string(vm, &string))
     }
 
     /// Creates a string of the first `length` of `characters`, which are ASCII.
@@ -331,7 +335,7 @@ impl PrimitiveString {
         // The callers already handled empty strings and single ASCII characters.
         debug_assert!((2..=INLINE_STRING_CAPACITY).contains(&length));
         if length < size_of::<usize>() {
-            return Self::create_from_short_ascii(vm, &characters, length);
+            return Self::try_create_from_short_ascii(vm, &characters, length).expect("a short ASCII string");
         }
         InlineString::create(vm, Utf16View::Ascii(&characters[..length]))
     }
@@ -608,7 +612,8 @@ impl PrimitiveString {
                 return vm.single_ascii_character_string(characters[0]);
             }
             if code_unit_length < size_of::<usize>() {
-                return Self::create_from_short_ascii(vm, characters, code_unit_length);
+                return Self::try_create_from_short_ascii(vm, characters, code_unit_length)
+                    .expect("a short ASCII string");
             }
             let mut copied_characters = [0; INLINE_STRING_CAPACITY];
             copy_few_bytes(&mut copied_characters, &characters[..code_unit_length]);
