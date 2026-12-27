@@ -10,6 +10,7 @@ bad format: true
 bad quality: true
 granted: true
 named tab: data:image/png, size: true, color: blue
+before first load: Cannot capture a discarded tab, still discarded: true
 document: data:image/png, size: true, color: red
 half-size crop: data:image/png, size: true, color: blue
 enlarged crop: data:image/png, size: true, color: red
