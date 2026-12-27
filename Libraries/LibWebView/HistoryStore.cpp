@@ -1552,19 +1552,20 @@ Vector<StoredOmniboxEngagement> HistoryStore::PersistedStorage::omnibox_engageme
 HistoryStore::Removal HistoryStore::PersistedStorage::remove_entry_for_url(String const& url, RemoveHistoryEntryEngagements remove_engagements)
 {
     auto removal = Removal::Missing;
-    auto result = m_database->try_execute_statement(
-        m_statements.delete_entry,
-        [&](auto) -> ErrorOr<void> {
-            removal = Removal::Removed;
-            return {};
-        },
-        url);
+    auto result = m_database->transaction([&]() -> ErrorOr<void> {
+        TRY(m_database->try_execute_statement(
+            m_statements.delete_entry,
+            [&](auto) -> ErrorOr<void> {
+                removal = Removal::Removed;
+                return {};
+            },
+            url));
+        if (remove_engagements == RemoveHistoryEntryEngagements::Yes)
+            TRY(m_database->try_execute_statement(m_statements.delete_omnibox_engagements_for_url, {}, url));
+        return {};
+    });
     warn_of_store_delete_failure("history"sv, result);
-    if (result.is_error())
-        return Removal::Failed;
-    if (remove_engagements == RemoveHistoryEntryEngagements::Yes)
-        warn_of_store_delete_failure("history"sv, m_database->try_execute_statement(m_statements.delete_omnibox_engagements_for_url, {}, url));
-    return removal;
+    return result.is_error() ? Removal::Failed : removal;
 }
 
 Vector<String> HistoryStore::PersistedStorage::remove_entries_for_same_site(StringView site_key)
