@@ -37,7 +37,7 @@ use smallvec::SmallVec;
 use std::sync::Arc;
 
 /// A fact of one element that selectors test.
-#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Trigger {
     Class(StyleAtomID),
     Id(StyleAtomID),
@@ -67,9 +67,40 @@ pub(super) enum Trigger {
     Relative(u32),
 }
 
+/// OPTIMIZATION: Every fact fits into one number of its own, which hashes in one step where the fields take one each.
+impl std::hash::Hash for Trigger {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        let (kind, value) = match *self {
+            Self::Class(name) => (0, name.0),
+            Self::Id(name) => (1, name.0),
+            Self::Attribute(name) => (2, name.0),
+            Self::State(fact) => (3, fact as u32),
+            Self::CustomState(name) => (4, name.0),
+            Self::Directionality => (5, 0),
+            Self::Language => (6, 0),
+            Self::Heading => (7, 0),
+            Self::Emptiness => (8, 0),
+            Self::Part(name) => (9, name.0),
+            Self::Tag(name) => (10, name.0),
+            Self::Any => (11, 0),
+            Self::Relative(query) => (12, query),
+            Self::Position { from_end, of_type, key } => {
+                let (key_kind, name) = match key {
+                    PositionKey::Any => (0, 0),
+                    PositionKey::Class(name) => (1, name.0),
+                    PositionKey::Id(name) => (2, name.0),
+                    PositionKey::Tag(name) => (3, name.0),
+                };
+                (16 | u64::from(from_end) | u64::from(of_type) << 1 | key_kind << 2, name)
+            }
+        };
+        state.write_u64(kind << 32 | u64::from(value));
+    }
+}
+
 /// What every element a compound reading its position matches carries: a class, an id, a tag
 /// name, or nothing in particular.
-#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum PositionKey {
     Any,
     Class(StyleAtomID),
