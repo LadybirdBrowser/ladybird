@@ -1,0 +1,10 @@
+Harness status: OK
+
+Found 5 tests
+
+5 Pass
+Pass	one.getBoundingClientRect(): 
+Pass	two.getBoundingClientRect(): 
+Pass	three.getBoundingClientRect(): 
+Pass	four.getBoundingClientRect(): 
+Pass	five.getBoundingClientRect(): 

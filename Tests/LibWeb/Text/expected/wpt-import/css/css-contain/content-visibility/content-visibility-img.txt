@@ -1,0 +1,6 @@
+Harness status: OK
+
+Found 1 tests
+
+1 Pass
+Pass	c-v:hidden <img> layout APIs shouldn't return zero when accessed from script.
