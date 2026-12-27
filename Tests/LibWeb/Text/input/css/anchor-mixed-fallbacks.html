@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<div style="position: relative; width: 300px; height: 200px">
+    <div style="position: absolute; anchor-name: --real; left: 25px; width: 40px; height: 30px"></div>
+    <div id="target" style="position: absolute; width: 30px; height: 20px"></div>
+</div>
+<script>
+    test(() => {
+        const target = document.getElementById("target");
+        for (const value of [
+            "anchor(--missing left, anchor-size(--real width, 10px))",
+            "anchor-size(--missing width, anchor(--real right, 10px))",
+            "anchor-size(anchor(--real right, 10px))",
+            "anchor(--real left, anchor-size(--missing height, 10px))",
+            "anchor-size(--real width, anchor(--missing right, 10px))",
+            "anchor(--a left, anchor-size(--b width, anchor(--c right, 10px)))",
+            "anchor(left, anchor-size(width) 10px)",
+            "anchor-size(width, anchor(left), 10px)",
+        ]) {
+            target.style.left = "";
+            target.style.left = value;
+            println(value + " => " + (target.style.left || "invalid") + " " + target.offsetLeft);
+        }
+        for (const property of ["left", "width", "margin-left"])
+            println(property + " => " + CSS.supports(property, "anchor-size(width, anchor(left))"));
+    });
+</script>

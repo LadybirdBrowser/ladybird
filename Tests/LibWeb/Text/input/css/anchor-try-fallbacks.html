@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<style>
+    #box {
+        position: relative;
+        width: 200px;
+        height: 200px;
+    }
+
+    #anchor {
+        anchor-name: --real;
+        position: absolute;
+        left: 140px;
+        top: 150px;
+        width: 50px;
+        height: 40px;
+    }
+
+    .target {
+        position: absolute;
+        width: 60px;
+        height: 60px;
+        position-anchor: --real;
+        position-try-fallbacks: flip-block;
+    }
+
+    #direct { top: anchor(--real 20%); }
+    #size { top: anchor-size(--missing width, anchor(--real 20%)); }
+    #implicit { top: anchor-size(--missing, anchor(--real 20%)); }
+    #center { top: anchor(--missing center, anchor(--real 20%)); }
+    #nested { top: anchor(--missing center, anchor-size(--missing width, anchor(--real 20%))); }
+    #calculated { top: anchor-size(--missing height, calc(anchor(--real 20%) + 2px)); }
+
+    #horizontal {
+        left: anchor-size(--missing width, anchor(--real 20%));
+        position-try-fallbacks: flip-inline;
+    }
+
+    @position-try --swap {
+        inset: auto;
+        top: anchor(--missing center, anchor-size(--real width));
+    }
+
+    #swapped {
+        left: 250px;
+        position-try-fallbacks: --swap flip-start;
+    }
+</style>
+<div id="box">
+    <div id="anchor"></div>
+    <div class="target" id="direct"></div>
+    <div class="target" id="size"></div>
+    <div class="target" id="implicit"></div>
+    <div class="target" id="center"></div>
+    <div class="target" id="nested"></div>
+    <div class="target" id="calculated"></div>
+    <div class="target" id="horizontal"></div>
+    <div class="target" id="swapped"></div>
+</div>
+<script>
+    test(() => {
+        for (const target of document.querySelectorAll(".target"))
+            println(target.id + ": " + target.offsetLeft + ", " + target.offsetTop);
+    });
+</script>
