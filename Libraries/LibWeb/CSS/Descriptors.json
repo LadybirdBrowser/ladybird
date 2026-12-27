@@ -120,6 +120,7 @@
         ]
       },
       "margin": {
+        "allow-arbitrary-substitution-functions": true,
         "allow-css-wide-keywords": true,
         "initial": "0",
         "syntax": [
@@ -127,6 +128,7 @@
         ]
       },
       "margin-bottom": {
+        "allow-arbitrary-substitution-functions": true,
         "allow-css-wide-keywords": true,
         "initial": "0",
         "syntax": [
@@ -134,6 +136,7 @@
         ]
       },
       "margin-left": {
+        "allow-arbitrary-substitution-functions": true,
         "allow-css-wide-keywords": true,
         "initial": "0",
         "syntax": [
@@ -141,6 +144,7 @@
         ]
       },
       "margin-right": {
+        "allow-arbitrary-substitution-functions": true,
         "allow-css-wide-keywords": true,
         "initial": "0",
         "syntax": [
@@ -148,6 +152,7 @@
         ]
       },
       "margin-top": {
+        "allow-arbitrary-substitution-functions": true,
         "allow-css-wide-keywords": true,
         "initial": "0",
         "syntax": [

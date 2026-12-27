@@ -668,6 +668,16 @@ pub fn may_substitute_an_attribute_value(values: &[ComponentValue]) -> bool {
     })
 }
 
+pub(super) fn descriptor_value_is_valid(name: &[u16], values: &[ComponentValue]) -> bool {
+    // https://drafts.csswg.org/css-syntax-3/#consume-a-declaration
+    // NB: Like a declaration parsed from a stylesheet, a non-custom descriptor can
+    //     have a top-level curly block only if it is the entire value.
+    let disallow_curly_blocks =
+        !crate::css::property_metadata::is_custom_property_name(name) && trim_whitespace(values).len() > 1;
+    let mut position = 0;
+    consume_declaration_value_as_span(values, &mut position, None, disallow_curly_blocks) && position == values.len()
+}
+
 pub fn declaration_value_is_valid(values: &[ComponentValue]) -> bool {
     let mut position = 0;
     consume_declaration_value_as_span(values, &mut position, None, false) && position == values.len()
