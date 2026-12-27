@@ -26,20 +26,24 @@ const MAXIMUM_LINE_COUNT_ALONG_CURVE: u32 = 4096;
 /// tolerance, by Wang's formula: the square root of the largest second difference of its control
 /// points, scaled by its degree, over the tolerance.
 pub(super) fn line_count_to_follow(curve: &Curve) -> u32 {
-    let second_difference = |points: &[Point], index: usize| {
+    let squared_second_difference = |points: &[Point], index: usize| {
         points[index]
             .minus(points[index + 1].scaled(2.0))
             .plus(points[index + 2])
-            .length()
+            .squared_length()
     };
-    let scaled_second_difference = match curve {
+    let (scale, squared_difference) = match curve {
         Curve::Line(_) => return 1,
-        Curve::Quad(points) => second_difference(points, 0) / 4.0,
+        Curve::Quad(points) => (1.0, squared_second_difference(points, 0)),
         // A conic with a weight of at most 1, like the arcs of SVG paths, bends no more than the quadratic curve
         // with the same control points.
-        Curve::Conic(points, weight) => weight.max(1.0) * second_difference(points, 0) / 4.0,
-        Curve::Cubic(points) => 3.0 * second_difference(points, 0).max(second_difference(points, 1)) / 4.0,
+        Curve::Conic(points, weight) => (weight.max(1.0), squared_second_difference(points, 0)),
+        Curve::Cubic(points) => (
+            3.0,
+            squared_second_difference(points, 0).max(squared_second_difference(points, 1)),
+        ),
     };
+    let scaled_second_difference = scale * squared_difference.sqrt() / 4.0;
     let line_count = (scaled_second_difference / MEASURE_TOLERANCE).sqrt().ceil();
     if line_count.is_nan() {
         return 1;
@@ -59,9 +63,11 @@ fn length_between(curve: &Curve, from: f64, to: f64) -> f64 {
     ];
     let half_width = (to - from) / 2.0;
     let middle = (from + to) / 2.0;
+    // Even the product of a float weight and a float coordinate difference can be squared in
+    // double precision. For positive weights the conic denominator is at least 1/2.
     let integral: f64 = NODES_AND_WEIGHTS
         .iter()
-        .map(|(node, weight)| weight * curve.derivative_at(middle + half_width * node).length())
+        .map(|(node, weight)| weight * curve.derivative_at(middle + half_width * node).squared_length().sqrt())
         .sum();
     integral * half_width
 }
@@ -102,17 +108,14 @@ impl ContourMeasure {
     fn add_curve(&mut self, curve: Curve, line_count: u32) {
         let segment_index = self.curves.len();
         let mut distance = self.distance();
-        let mut previous_point = curve.start();
         let mut previous_parameter = 0.0;
         for line in 1..=line_count {
             let parameter = f64::from(line) / f64::from(line_count);
-            let point = if line == line_count {
-                curve.end()
-            } else {
-                curve.point_at(parameter)
-            };
             let length = match curve {
-                Curve::Line(_) => previous_point.distance_to(point),
+                Curve::Line([start, end]) => {
+                    debug_assert_eq!(line_count, 1);
+                    start.distance_to(end)
+                }
                 _ => length_between(&curve, previous_parameter, parameter),
             };
             if length > 0.0 {
@@ -124,7 +127,6 @@ impl ContourMeasure {
                     distance_at_end: distance,
                 });
             }
-            previous_point = point;
             previous_parameter = parameter;
         }
         self.curves.push(curve);

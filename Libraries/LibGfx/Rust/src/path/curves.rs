@@ -44,8 +44,19 @@ impl Point {
         Self::new(self.x * factor, self.y * factor)
     }
 
+    pub fn squared_length(self) -> f64 {
+        self.x * self.x + self.y * self.y
+    }
+
     pub fn length(self) -> f64 {
-        math::hypot(self.x, self.y)
+        // Path coordinates are floats widened to double. Squaring them leaves plenty of exponent
+        // range. Keep hypot's scaling for exceptional results of intermediate computations.
+        let squared = self.squared_length();
+        if squared.is_normal() {
+            squared.sqrt()
+        } else {
+            math::hypot(self.x, self.y)
+        }
     }
 
     pub fn distance_to(self, other: Self) -> f64 {
@@ -120,30 +131,31 @@ impl Curve {
     }
 
     /// The derivative of the curve with respect to its parameter.
+    // Let quadrature hoist the control point differences and their factors out of the sampling loop.
+    #[inline(always)]
     pub fn derivative_at(&self, t: f64) -> Point {
         let u = 1.0 - t;
         match *self {
             Self::Line([p0, p1]) => p1.minus(p0),
             Self::Quad([p0, p1, p2]) => p1.minus(p0).scaled(2.0 * u).plus(p2.minus(p1).scaled(2.0 * t)),
             Self::Conic([p0, p1, p2], weight) => {
-                // The quotient rule on numerator / denominator.
-                let (a, b, c) = (u * u, 2.0 * weight * u * t, t * t);
-                let (da, db, dc) = (-2.0 * u, 2.0 * weight * (u - t), 2.0 * t);
-                let denominator = a + b + c;
-                let denominator_derivative = da + db + dc;
-                let numerator = Point::new(a * p0.x + b * p1.x + c * p2.x, a * p0.y + b * p1.y + c * p2.y);
-                let numerator_derivative =
-                    Point::new(da * p0.x + db * p1.x + dc * p2.x, da * p0.y + db * p1.y + dc * p2.y);
-                numerator_derivative
-                    .scaled(denominator)
-                    .minus(numerator.scaled(denominator_derivative))
-                    .scaled(1.0 / (denominator * denominator))
+                // Collecting terms in N'D - ND' leaves just a quadratic in the differences of
+                // control points. This also avoids cancellation for curves far from the origin.
+                let (a, b, c) = (u * u, u * t, t * t);
+                let denominator = 1.0 + 2.0 * (weight - 1.0) * b;
+                p1.minus(p0)
+                    .scaled(weight)
+                    .scaled(a)
+                    .plus(p2.minus(p0).scaled(b))
+                    .plus(p2.minus(p1).scaled(weight).scaled(c))
+                    .scaled(2.0 / (denominator * denominator))
             }
             Self::Cubic([p0, p1, p2, p3]) => p1
                 .minus(p0)
-                .scaled(3.0 * u * u)
-                .plus(p2.minus(p1).scaled(6.0 * u * t))
-                .plus(p3.minus(p2).scaled(3.0 * t * t)),
+                .scaled(3.0)
+                .scaled(u * u)
+                .plus(p2.minus(p1).scaled(6.0).scaled(u * t))
+                .plus(p3.minus(p2).scaled(3.0).scaled(t * t)),
         }
     }
 
@@ -151,7 +163,7 @@ impl Curve {
     /// an end whose control point coincides with it, the direction comes from the next points.
     pub fn direction_at(&self, t: f64) -> Option<Point> {
         let derivative = self.derivative_at(t);
-        if derivative.length() > 0.0 {
+        if derivative != Point::default() {
             return Some(derivative);
         }
         let points = self.control_points();
@@ -160,14 +172,14 @@ impl Curve {
             points[1..]
                 .iter()
                 .map(|point| point.minus(start))
-                .find(|vector| vector.length() > 0.0)
+                .find(|vector| *vector != Point::default())
         } else {
             let end = points[points.len() - 1];
             points[..points.len() - 1]
                 .iter()
                 .rev()
                 .map(|point| end.minus(*point))
-                .find(|vector| vector.length() > 0.0)
+                .find(|vector| *vector != Point::default())
         }
     }
 
@@ -223,4 +235,40 @@ fn solve_quadratic(a: f64, b: f64, c: f64) -> Vec<f64> {
         return vec![0.0];
     }
     vec![q / a, c / q]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn lengths_of_vectors_at_different_scales() {
+        for scale in [
+            0.0,
+            1e-200,
+            f64::from(f32::from_bits(1)),
+            1.0,
+            f64::from(f32::MAX),
+            1e200,
+        ] {
+            let vector = Point::new(3.0 * scale, -4.0 * scale);
+            let expected = 5.0 * scale;
+            assert!((vector.length() - expected).abs() <= expected * f64::EPSILON);
+        }
+    }
+
+    #[test]
+    fn conic_derivatives_do_not_depend_on_the_origin() {
+        let points = [Point::new(-8.0, 0.0), Point::new(0.0, 8.0), Point::new(8.0, 0.0)];
+        let translated = points.map(|point| point.plus(Point::new(8_000_000.0, -4_000_000.0)));
+        for weight in [f64::from(f32::MIN_POSITIVE), 0.5, 1.0, 10.0, f64::from(f32::MAX)] {
+            let curve = Curve::Conic(points, weight);
+            let shifted = Curve::Conic(translated, weight);
+            assert_eq!(curve.derivative_at(0.0), Point::new(16.0 * weight, 16.0 * weight));
+            assert_eq!(curve.derivative_at(1.0), Point::new(16.0 * weight, -16.0 * weight));
+            for t in [0.0, 0.125, 0.5, 0.7, 1.0] {
+                assert_eq!(shifted.derivative_at(t), curve.derivative_at(t));
+            }
+        }
+    }
 }
