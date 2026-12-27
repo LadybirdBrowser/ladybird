@@ -5362,7 +5362,7 @@ asm_handler_GetByValue:
     and rdx, r11
     add rdx, r15
     movzx ecx, BYTE PTR [rdx + 11]
-    and ecx, 3
+    and ecx, 7
     cmp ecx, 3
     jne .Lasm_GetByValue.ssa_block_45
     mov ecx, DWORD PTR [rdx + 12]
@@ -12651,7 +12651,7 @@ asm_handler_GetByValue_cold:
     and rax, r11
     add rax, r15
     movzx ecx, BYTE PTR [rax + 11]
-    and ecx, 3
+    and ecx, 7
     cmp ecx, 0
     jne .Lasm_GetByValue.ssa_block_2
     mov rsi, QWORD PTR [rax]

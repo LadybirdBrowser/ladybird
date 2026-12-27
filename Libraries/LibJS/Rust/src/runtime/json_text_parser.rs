@@ -28,12 +28,19 @@ use crate::runtime::array::Array;
 use crate::runtime::completion::{Must, ThrowCompletionOr};
 use crate::runtime::error::ErrorKind;
 use crate::runtime::error_types::ErrorType;
-use crate::runtime::primitive_string::{INLINE_STRING_CAPACITY, PrimitiveString};
+use crate::runtime::primitive_string::{InlineString, PrimitiveString};
 use crate::runtime::property_attributes::DEFAULT_ATTRIBUTES;
 use crate::runtime::property_key::{NonSymbolPropertyKey, PropertyKey};
 use crate::runtime::realm::Realm;
 use crate::runtime::shape::Shape;
 use crate::utf16::{Utf16View, latin1_json_special_code_unit_position, utf16_json_special_code_unit_position};
+
+/// An unescaped value in an ASCII text needs no second scan to decide how to store it.
+#[derive(Clone, Copy)]
+enum StringContents {
+    Ascii,
+    Unknown,
+}
 
 /// The code units of a JSON text: Latin-1 bytes or UTF-16 code units.
 trait CodeUnit: Copy + Eq + Hash + From<u8> + Into<u32> + 'static {
@@ -46,11 +53,13 @@ trait CodeUnit: Copy + Eq + Hash + From<u8> + Into<u32> + 'static {
     fn parse_float_literal(units: &[Self]) -> f64;
 
     /// The first `length` code units of `source` are the unescaped string.
-    fn unescaped_string(vm: &Vm, cache: &StringValueCache, source: &[Self], length: usize) -> Gc<PrimitiveString> {
-        cache.get_or_create(vm, &source[..length])
+    fn unescaped_string(parser: &Parser<'_, '_, Self>, source: &[Self], length: usize) -> Gc<PrimitiveString> {
+        parser
+            .strings
+            .get_or_create(parser.vm, &source[..length], parser.contents)
     }
 
-    fn make_primitive_string(vm: &Vm, units: &[Self]) -> Gc<PrimitiveString>;
+    fn make_primitive_string(vm: &Vm, units: &[Self], contents: StringContents) -> Gc<PrimitiveString>;
     fn make_fly_string(units: &[Self]) -> Utf16FlyString;
     fn equals_utf16_view(units: &[Self], view: Utf16View<'_>) -> bool;
 
@@ -62,56 +71,27 @@ trait CodeUnit: Copy + Eq + Hash + From<u8> + Into<u32> + 'static {
     fn skip_ordinary_string_units(units: &[Self], position: usize) -> usize;
 }
 
-/// Whether two runs of `len` bytes are equal.
-///
-/// OPTIMIZATION: Property keys and the text before a predicted value are short, so up to 32 bytes are compared as
-///               words that overlap, which costs less than a call that compares a length it does not know.
-///
-/// # Safety
-/// `lhs` and `rhs` must be valid for reads of `len` bytes.
-#[inline(always)]
-unsafe fn equal_bytes_inline(lhs: *const u8, rhs: *const u8, len: usize) -> bool {
-    // SAFETY: Caller guarantees `lhs` and `rhs` are valid for `len` bytes.
-    unsafe {
-        match len {
-            0 => true,
-            1 => *lhs == *rhs,
-            2..=3 => {
-                lhs.cast::<u16>().read_unaligned() == rhs.cast::<u16>().read_unaligned()
-                    && *lhs.add(len - 1) == *rhs.add(len - 1)
-            }
-            4..=7 => {
-                lhs.cast::<u32>().read_unaligned() == rhs.cast::<u32>().read_unaligned()
-                    && lhs.add(len - 4).cast::<u32>().read_unaligned()
-                        == rhs.add(len - 4).cast::<u32>().read_unaligned()
-            }
-            8..=16 => {
-                lhs.cast::<u64>().read_unaligned() == rhs.cast::<u64>().read_unaligned()
-                    && lhs.add(len - 8).cast::<u64>().read_unaligned()
-                        == rhs.add(len - 8).cast::<u64>().read_unaligned()
-            }
-            17..=32 => {
-                let first = (lhs.cast::<u64>().read_unaligned() ^ rhs.cast::<u64>().read_unaligned())
-                    | (lhs.add(8).cast::<u64>().read_unaligned() ^ rhs.add(8).cast::<u64>().read_unaligned());
-                let last = (lhs.add(len - 16).cast::<u64>().read_unaligned()
-                    ^ rhs.add(len - 16).cast::<u64>().read_unaligned())
-                    | (lhs.add(len - 8).cast::<u64>().read_unaligned()
-                        ^ rhs.add(len - 8).cast::<u64>().read_unaligned());
-                (first | last) == 0
-            }
-            _ => ak::slice_from_raw_parts(lhs, len) == ak::slice_from_raw_parts(rhs, len),
-        }
-    }
-}
-
+/// OPTIMIZATION: Property names and the text before a predicted value are short. Compare them
+///               with fixed-size loads from both ends, overlapping if necessary.
 #[inline(always)]
 fn slices_equal_fast<C: CodeUnit>(lhs: &[C], rhs: &[C]) -> bool {
+    #[inline(always)]
+    fn equal_ends<const N: usize, C: CodeUnit>(lhs: &[C], rhs: &[C]) -> bool {
+        (lhs.first_chunk::<N>() == rhs.first_chunk::<N>()) & (lhs.last_chunk::<N>() == rhs.last_chunk::<N>())
+    }
+
     if lhs.len() != rhs.len() {
         return false;
     }
-    let byte_len = core::mem::size_of_val(lhs);
-    // SAFETY: `CodeUnit` is only implemented for `u8` and `u16`, which have no padding bytes.
-    unsafe { equal_bytes_inline(lhs.as_ptr().cast::<u8>(), rhs.as_ptr().cast::<u8>(), byte_len) }
+    match lhs.len() {
+        0 => true,
+        1 => lhs[0] == rhs[0],
+        2..=3 => equal_ends::<2, _>(lhs, rhs),
+        4..=7 => equal_ends::<4, _>(lhs, rhs),
+        8..=16 => equal_ends::<8, _>(lhs, rhs),
+        17..=32 if size_of::<C>() == 1 => equal_ends::<16, _>(lhs, rhs),
+        _ => lhs == rhs,
+    }
 }
 
 impl CodeUnit for u8 {
@@ -128,21 +108,29 @@ impl CodeUnit for u8 {
     }
 
     #[inline(always)]
-    fn unescaped_string(vm: &Vm, cache: &StringValueCache, source: &[u8], length: usize) -> Gc<PrimitiveString> {
+    fn unescaped_string(parser: &Parser<'_, '_, Self>, source: &[u8], length: usize) -> Gc<PrimitiveString> {
         // OPTIMIZATION: The VM already caches strings that fit in a word. Read that word
         //               from the input and mask out the bytes after the string.
         if (2..size_of::<usize>()).contains(&length)
             && let Some(word) = source.first_chunk::<{ size_of::<usize>() }>()
             && word.is_ascii()
         {
-            return PrimitiveString::create_from_short_ascii(vm, word, length);
+            return PrimitiveString::create_from_short_ascii(parser.vm, word, length);
         }
-        cache.get_or_create(vm, &source[..length])
+        parser
+            .strings
+            .get_or_create(parser.vm, &source[..length], parser.contents)
     }
 
-    fn make_primitive_string(vm: &Vm, units: &[u8]) -> Gc<PrimitiveString> {
-        if units.len() <= INLINE_STRING_CAPACITY && units.is_ascii() {
-            return PrimitiveString::create_from_ascii(vm, units);
+    fn make_primitive_string(vm: &Vm, units: &[u8], contents: StringContents) -> Gc<PrimitiveString> {
+        if units.len() <= InlineString::MAX_BYTE_LENGTH {
+            if matches!(contents, StringContents::Ascii) || units.is_ascii() {
+                if units.len() < size_of::<usize>() {
+                    return PrimitiveString::create_from_ascii(vm, units);
+                }
+                return InlineString::create(vm, Utf16View::Ascii(units));
+            }
+            return InlineString::create(vm, Utf16View::Latin1(units));
         }
         PrimitiveString::create(vm, Utf16String::from_latin1(units))
     }
@@ -194,20 +182,22 @@ impl CodeUnit for u16 {
         u8::parse_float_literal(&bytes)
     }
 
-    fn make_primitive_string(vm: &Vm, units: &[u16]) -> Gc<PrimitiveString> {
-        if units.len() <= INLINE_STRING_CAPACITY {
-            let mut ascii = [0u8; INLINE_STRING_CAPACITY];
-            let mut all_ascii = true;
-            for (destination, &unit) in ascii.iter_mut().zip(units) {
-                if unit >= 0x80 {
-                    all_ascii = false;
-                    break;
-                }
-                *destination = unit as u8;
+    fn make_primitive_string(vm: &Vm, units: &[u16], _contents: StringContents) -> Gc<PrimitiveString> {
+        const CAPACITY: usize = InlineString::MAX_BYTE_LENGTH / size_of::<u16>();
+        if units.len() <= CAPACITY {
+            let largest = units.iter().copied().max().unwrap_or_default();
+            if largest > 0xff {
+                return InlineString::create(vm, Utf16View::Utf16(units));
             }
-            if all_ascii {
-                return PrimitiveString::create_from_ascii(vm, &ascii[..units.len()]);
+            let mut bytes = [0u8; CAPACITY];
+            let bytes = &mut bytes[..units.len()];
+            for (byte, &unit) in bytes.iter_mut().zip(units) {
+                *byte = unit as u8;
             }
+            if largest > 0x7f {
+                return InlineString::create(vm, Utf16View::Latin1(bytes));
+            }
+            return u8::make_primitive_string(vm, bytes, StringContents::Ascii);
         }
         PrimitiveString::create(vm, Utf16String::from_utf16(units))
     }
@@ -309,8 +299,11 @@ pub fn parse_json_text(vm: &Vm, realm: Gc<Realm>, text: Utf16View<'_>) -> ThrowC
     let first_value = cache.values.borrow().len();
     let first_key = tables.property_keys.len();
     let result = match text {
-        Utf16View::Ascii(bytes) | Utf16View::Latin1(bytes) => Parser::new(vm, realm, &mut tables, bytes).parse_text(),
-        Utf16View::Utf16(code_units) => Parser::new(vm, realm, &mut tables, code_units).parse_text(),
+        Utf16View::Ascii(bytes) => Parser::new(vm, realm, &mut tables, bytes, StringContents::Ascii).parse_text(),
+        Utf16View::Latin1(bytes) => Parser::new(vm, realm, &mut tables, bytes, StringContents::Unknown).parse_text(),
+        Utf16View::Utf16(code_units) => {
+            Parser::new(vm, realm, &mut tables, code_units, StringContents::Unknown).parse_text()
+        }
     };
     // NB: A text that is not valid leaves the values and keys of what it did not finish.
     cache.values.borrow_mut().truncate(first_value);
@@ -380,7 +373,7 @@ impl Default for StringValueCache {
 impl StringValueCache {
     const SET_COUNT: usize = 256;
 
-    fn get_or_create<C: CodeUnit>(&self, vm: &Vm, units: &[C]) -> Gc<PrimitiveString> {
+    fn get_or_create<C: CodeUnit>(&self, vm: &Vm, units: &[C], contents: StringContents) -> Gc<PrimitiveString> {
         if units.is_empty() {
             return vm.empty_string();
         }
@@ -392,7 +385,7 @@ impl StringValueCache {
         }
         // The cache stores the length in one byte. Compare the full value on a fingerprint hit.
         if units.len() > u8::MAX as usize {
-            return C::make_primitive_string(vm, units);
+            return C::make_primitive_string(vm, units, contents);
         }
 
         let mut packed = C::fingerprint(units);
@@ -419,7 +412,7 @@ impl StringValueCache {
             }
         }
 
-        let string = C::make_primitive_string(vm, units);
+        let string = C::make_primitive_string(vm, units, contents);
         let [newest, older] = set;
         older.set(newest.get());
         newest.set(StringValueEntry {
@@ -682,6 +675,7 @@ struct Parser<'a, 'vm, C: CodeUnit> {
     values: &'vm RefCell<Vec<Value>>,
     strings: &'vm StringValueCache,
     units: &'a [C],
+    contents: StringContents,
     position: usize,
     decoded: Vec<u16>,
     depth: usize,
@@ -697,7 +691,13 @@ enum StringToken<'a, C> {
 }
 
 impl<'a, 'vm, C: CodeUnit> Parser<'a, 'vm, C> {
-    fn new(vm: &'vm Vm, realm: Gc<Realm>, tables: &'a mut JsonParseTables, units: &'a [C]) -> Self {
+    fn new(
+        vm: &'vm Vm,
+        realm: Gc<Realm>,
+        tables: &'a mut JsonParseTables,
+        units: &'a [C],
+        contents: StringContents,
+    ) -> Self {
         Self {
             vm,
             realm,
@@ -705,6 +705,7 @@ impl<'a, 'vm, C: CodeUnit> Parser<'a, 'vm, C> {
             values: &vm.json_parse_cache().values,
             strings: &vm.json_parse_cache().strings,
             units,
+            contents,
             position: 0,
             decoded: Vec::new(),
             depth: 0,
@@ -755,8 +756,10 @@ impl<'a, 'vm, C: CodeUnit> Parser<'a, 'vm, C> {
             Some(0x22) => {
                 let source = &self.units[self.position + 1..];
                 let string = match self.scan_string()? {
-                    StringToken::Unescaped(units) => C::unescaped_string(self.vm, self.strings, source, units.len()),
-                    StringToken::Escaped => self.strings.get_or_create(self.vm, &self.decoded),
+                    StringToken::Unescaped(units) => C::unescaped_string(self, source, units.len()),
+                    StringToken::Escaped => self
+                        .strings
+                        .get_or_create(self.vm, &self.decoded, StringContents::Unknown),
                 };
                 Ok(Value::from_string(string))
             }

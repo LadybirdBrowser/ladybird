@@ -5109,7 +5109,7 @@ asm_handler_GetByValue:
     and x2, x2, #0x7ffffffff
     add x2, x2, x24
     ldrb w1, [x2, #11]
-    and w1, w1, #0x3
+    and w1, w1, #0x7
     cmp w1, #3
     b.ne .Lasm_GetByValue.ssa_block_45
     ldr w1, [x2, #12]
@@ -12084,7 +12084,7 @@ asm_handler_GetByValue_cold:
     and x0, x0, #0x7ffffffff
     add x0, x0, x24
     ldrb w1, [x0, #11]
-    and w1, w1, #0x3
+    and w1, w1, #0x7
     cmp w1, #0
     b.ne .Lasm_GetByValue.ssa_block_2
     ldr x3, [x0]
