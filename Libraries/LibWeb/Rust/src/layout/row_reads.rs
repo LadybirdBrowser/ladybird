@@ -124,6 +124,14 @@ impl RowSnapshot {
         }
     }
 
+    /// https://drafts.csswg.org/css-contain-2/#skips-its-contents
+    /// Whether the row in slot `id` is in the contents of a box that skips them.
+    pub(crate) fn is_in_skipped_contents(&self, id: NodeSlotId) -> bool {
+        let parent_of = |node: &PaintNode| self.node(node.parent);
+        std::iter::successors(self.node(id).and_then(parent_of), |&ancestor| parent_of(ancestor))
+            .any(|ancestor| ancestor.skips_contents)
+    }
+
     pub(crate) fn generated_for(&self, id: NodeSlotId) -> u8 {
         self.live_node(id).generated_for
     }

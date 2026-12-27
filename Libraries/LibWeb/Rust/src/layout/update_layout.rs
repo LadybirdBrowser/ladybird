@@ -78,6 +78,11 @@ pub(crate) fn is_in_skipped_contents(host: &DocumentHost, read: &BegunRead, node
 
 /// See [`LayoutNodeArena::awaits_layout_in_skipped_contents`].
 pub(crate) fn awaits_layout_in_skipped_contents(host: &DocumentHost, read: &BegunRead, node: NodeSlotId) -> bool {
+    // OPTIMIZATION: Geometry reads ask this of every box in a document that ever had one skip its contents, as a closed
+    //               details element does. The rows the host has tell that no box around this one does.
+    if host.read_known_rows(|rows, _| rows.is_in_skipped_contents(node)) == Some(false) {
+        return false;
+    }
     read_arena(host, read, node, |arena, node| {
         arena.awaits_layout_in_skipped_contents(node)
     })
