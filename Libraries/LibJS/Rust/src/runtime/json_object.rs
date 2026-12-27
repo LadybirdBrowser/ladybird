@@ -595,7 +595,7 @@ fn is_fast_plain_json_object(object: Gc<Object>) -> bool {
 }
 
 /// Whether `object` is an array whose JSON text is that of its elements, with no toJSON method to call first.
-#[inline]
+#[inline(always)]
 fn is_fast_json_array(object: Gc<Object>) -> bool {
     object
         .downcast::<Array>()
@@ -616,16 +616,16 @@ fn can_use_direct_property_access(object: &Object) -> bool {
 }
 
 #[inline(always)]
-fn append_json_integer<const WITH_COMMA: bool>(builder: &mut StringifyBuilder, number: i32) {
+fn append_json_integer<const PREFIX: u8>(builder: &mut StringifyBuilder, number: i32) {
     if builder.overflowed {
         return;
     }
-    if WITH_COMMA && (0..10).contains(&number) {
-        builder.text.append_ascii_bytes(&[b',', b'0' + number as u8]);
+    if PREFIX != 0 && (0..10).contains(&number) {
+        builder.text.append_ascii_bytes(&[PREFIX, b'0' + number as u8]);
     } else {
         let mut digits = DecimalDigits::new_signed(i64::from(number));
-        if WITH_COMMA {
-            digits.prepend(b',');
+        if PREFIX != 0 {
+            digits.prepend(PREFIX);
         }
         builder.text.append_ascii_bytes(digits.as_bytes());
     }
@@ -635,7 +635,7 @@ fn append_json_integer<const WITH_COMMA: bool>(builder: &mut StringifyBuilder, n
 #[inline(always)]
 fn append_json_number(builder: &mut StringifyBuilder, value: Value) {
     if value.is_int32() {
-        append_json_integer::<false>(builder, value.as_i32());
+        append_json_integer::<0>(builder, value.as_i32());
     } else if !builder.overflowed {
         // OPTIMIZATION: zmij writes a shortest decimal straight into a byte buffer. It uses fixed-point notation
         //               in [1e-5, 1e16) and appends ".0" to integers. ECMAScript uses [1e-6, 1e21). Fall back
@@ -705,40 +705,97 @@ fn append_json_property_prefix_with_gap(
     state.builder.append_ascii(" ");
 }
 
-/// Appends the JSON texts of the elements of an array up to the first one whose serialization may run code, with the
-/// separator before each of them, also before that one. Returns how many elements it appended and that element.
+/// Appends primitives that can be serialized without running code. For compact output, also try
+/// one level of nested arrays while the caller is still reading the outer packed elements.
 #[inline(always)]
-fn append_json_array_primitives(
+fn append_json_array_element(
+    builder: &mut StringifyBuilder,
+    value: Value,
+    stack: Option<&StringifyObjectStack<'_>>,
+) -> bool {
+    if !value.is_object() {
+        return append_json_primitive(builder, value);
+    }
+    let Some(stack) = stack else {
+        return false;
+    };
+    let object = value.as_object();
+    if !is_fast_json_array(object) {
+        return false;
+    }
+
+    // NB: An array of primitives cannot be its own ancestor unless a callback changed it.
+    if stack.code_may_have_run && stack.contains(object) {
+        return false;
+    }
+
+    // SAFETY: Only primitive elements are appended, which cannot run code or modify the array.
+    unsafe {
+        object.with_indexed_packed_elements_from(0, |elements| {
+            let mark = builder.len();
+            let (remaining, is_first) = match elements.split_first() {
+                Some((first, _)) if first.is_object() => return false,
+                Some((first, rest)) if first.is_int32() => {
+                    // OPTIMIZATION: Include the opening bracket in the first integer's digits.
+                    append_json_integer::<b'['>(builder, first.as_i32());
+                    (rest, false)
+                }
+                _ => {
+                    builder.append_ascii("[");
+                    (elements, true)
+                }
+            };
+            // NB: Passing no stack limits this attempt to primitives. On failure the caller
+            //     will serialize the array normally, after releasing its borrow of the outer elements.
+            let (_, next_value) = append_json_array_elements(builder, remaining, is_first, None, None);
+            if next_value.is_some() {
+                builder.truncate(mark);
+                return false;
+            }
+            builder.append_ascii("]");
+            true
+        })
+    }
+}
+
+/// Appends elements up to the first one that needs the full serializer, including the separator before
+/// that element. Returns the number of elements appended and the next element, if any.
+#[inline(always)]
+fn append_json_array_elements(
     builder: &mut StringifyBuilder,
     elements: &[Value],
-    mut is_first: bool,
+    is_first: bool,
     gap_and_indent_depth: Option<(&Utf16String, usize)>,
+    stack: Option<&StringifyObjectStack<'_>>,
 ) -> (usize, Option<Value>) {
-    for (offset, &value) in elements.iter().enumerate() {
-        if !is_first {
-            // OPTIMIZATION: In compact output, write the comma and a short literal in one go.
-            if gap_and_indent_depth.is_none() {
-                if value.is_int32() {
-                    append_json_integer::<true>(builder, value.as_i32());
-                    continue;
-                }
-                if value.is_boolean() {
-                    builder.append_ascii(if value.as_bool() { ",true" } else { ",false" });
-                    continue;
-                }
-                if value.is_nullish() {
-                    builder.append_ascii(",null");
-                    continue;
-                }
-            }
-            builder.append_ascii(",");
-        }
-        is_first = false;
+    let mut elements_with_indices = elements.iter().copied().enumerate();
+    if is_first && let Some((_, first)) = elements_with_indices.next() {
         if let Some((gap, indent_depth)) = gap_and_indent_depth {
             builder.append_ascii("\n");
             write_indent(builder, gap, indent_depth);
         }
-        if value.is_object() || !append_json_primitive(builder, value) {
+        if !append_json_array_element(builder, first, stack) {
+            return (0, Some(first));
+        }
+    }
+    // OPTIMIZATION: The remaining elements all have a comma, which we can write with the value.
+    for (offset, value) in elements_with_indices {
+        if let Some((gap, indent_depth)) = gap_and_indent_depth {
+            builder.append_ascii(",\n");
+            write_indent(builder, gap, indent_depth);
+        } else if value.is_int32() {
+            append_json_integer::<b','>(builder, value.as_i32());
+            continue;
+        } else if value.is_boolean() {
+            builder.append_ascii(if value.as_bool() { ",true" } else { ",false" });
+            continue;
+        } else if value.is_nullish() {
+            builder.append_ascii(",null");
+            continue;
+        } else {
+            builder.append_ascii(",");
+        }
+        if !append_json_array_element(builder, value, stack) {
             return (offset, Some(value));
         }
     }
@@ -2114,8 +2171,7 @@ impl JSONObject {
 
         state.builder.append_ascii("[");
 
-        // OPTIMIZATION: Serializing a string, a number, a boolean, null or undefined runs no code, so a run of them is
-        //               read from the elements of a packed array without looking the array up again for each one.
+        // OPTIMIZATION: Read a run of packed elements directly until serialization could run code.
         let mut first_generic_index = 0;
         if let Some(array) = simple_array
             && state.replacer_function.is_none()
@@ -2125,26 +2181,34 @@ impl JSONObject {
                 let builder = &mut state.builder;
                 let is_first = index == 0;
                 let indent_depth = state.indent_depth;
-                // SAFETY: Appending the JSON text of a primitive to the builder writes no array.
-                let (visited, value_that_is_not_primitive) = unsafe {
+                // SAFETY: Appending primitives and nested arrays of primitives writes no array.
+                let (visited, next_value) = unsafe {
                     array.with_indexed_packed_elements_from(index as u32, |elements| {
                         let elements = &elements[..elements.len().min((length - index) as usize)];
                         // OPTIMIZATION: Whether there is a gap is the same for all elements, so each case has its own
                         //               loop.
                         if state.has_gap {
-                            append_json_array_primitives(builder, elements, is_first, Some((&state.gap, indent_depth)))
+                            append_json_array_elements(
+                                builder,
+                                elements,
+                                is_first,
+                                Some((&state.gap, indent_depth)),
+                                None,
+                            )
                         } else {
-                            append_json_array_primitives(builder, elements, is_first, None)
+                            append_json_array_elements(builder, elements, is_first, None, Some(&state.object_stack))
                         }
                     })
                 };
                 index += visited as u64;
-                let Some(value) = value_that_is_not_primitive else {
+                let Some(value) = next_value else {
                     break;
                 };
                 Self::check_text_length(vm, state)?;
                 if value.is_object() && state.property_list.is_none() && is_fast_plain_json_object(value.as_object()) {
                     Self::serialize_fast_plain_object(vm, state, value.as_object())?;
+                } else if value.is_object() && is_fast_json_array(value.as_object()) {
+                    Self::serialize_json_array(vm, state, value.as_object())?;
                 } else {
                     let key = PropertyKey::from_number(index);
                     if !Self::serialize_json_value(vm, state, &key, Some(object), value)? {
