@@ -928,6 +928,12 @@ impl Utf16StringBuilder {
     }
 
     pub fn append(&mut self, view: Utf16View<'_>) {
+        self.append_short(view);
+    }
+
+    /// Like append(), but inline the copies when most inputs are short and the call overhead matters.
+    #[inline(always)]
+    pub(crate) fn append_short(&mut self, view: Utf16View<'_>) {
         match (&mut self.storage, view) {
             (BuilderStorage::Latin1(bytes), Utf16View::Ascii(units) | Utf16View::Latin1(units)) => {
                 extend_from_short_slice(bytes, units);

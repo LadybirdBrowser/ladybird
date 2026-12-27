@@ -459,6 +459,28 @@ describe("correct behavior", () => {
         );
     });
 
+    test("quoted keys across objects with omitted and wide properties", () => {
+        function make(a, b, c) {
+            return { 'a"': a, 雪: b, "\udfff": c, "": 4 };
+        }
+        const objects = [make(1, undefined, 3), make(undefined, 2, null), make(undefined, undefined, undefined)];
+        const expected = '[{"a\\"":1,"\\udfff":3,"":4},{"雪":2,"\\udfff":null,"":4},{"":4}]';
+        expect(JSON.stringify(objects)).toBe(expected);
+        expect(JSON.stringify(objects[1], null, 2)).toBe('{\n  "雪": 2,\n  "\\udfff": null,\n  "": 4\n}');
+        expect(JSON.stringify(objects)).toBe(expected);
+    });
+
+    test("very long keys and keys whose escapes expand past the cache limit", () => {
+        const first = "a".repeat(65531);
+        const second = "\n".repeat(32768);
+        const object = { [first]: 1, [second]: 2, x: 3 };
+        const text = '{"' + first + '":1,"' + "\\n".repeat(32768) + '":2,"x":3}';
+        expect(JSON.stringify([object, object])).toBe("[" + text + "," + text + "]");
+        object[first] = undefined;
+        object[second] = { toJSON: () => undefined };
+        expect(JSON.stringify(object)).toBe('{"x":3}');
+    });
+
     test("string escape sequences", () => {
         expect(JSON.stringify('"')).toBe('"\\""');
         expect(JSON.stringify("\\")).toBe('"\\\\"');

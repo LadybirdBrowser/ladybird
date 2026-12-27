@@ -382,25 +382,34 @@ impl StringifyBuilder {
 struct StringifyCachedProperty {
     property: NonSymbolPropertyKey,
     offset: u32,
-    /// A comma, the key as a JSON string, and a colon.
-    separator_and_serialized_key: Option<Utf16String>,
+    /// The range in StringifyShapeInfo::keys of a comma, the key as a JSON string, and a colon.
+    key_start: u16,
+    /// Zero if the key did not fit in the cache.
+    key_length: u16,
 }
 
 impl StringifyCachedProperty {
-    /// What comes before the value of the property in the JSON text of an object without a gap: the key as a JSON
-    /// string and a colon, after a comma unless the property is the first one.
-    #[inline]
-    fn append_serialized_key(&self, builder: &mut StringifyBuilder, first: bool) {
-        let Some(key) = &self.separator_and_serialized_key else {
-            builder.overflowed = true;
+    #[inline(always)]
+    fn append_serialized_key(&self, builder: &mut StringifyBuilder, keys: Utf16View<'_>, first: bool) {
+        if self.key_length == 0 {
+            self.append_uncached_key(builder, first);
             return;
-        };
-        let view = Utf16View::of_string(key);
-        builder.append(if first {
-            view.substring_view(1, view.length_in_code_units() - 1)
-        } else {
-            view
-        });
+        }
+        let skip = usize::from(first);
+        let start = usize::from(self.key_start) + skip;
+        let length = usize::from(self.key_length) - skip;
+        if builder.can_append(length) {
+            builder.text.append_short(keys.substring_view(start, length));
+        }
+    }
+
+    #[inline(never)]
+    fn append_uncached_key(&self, builder: &mut StringifyBuilder, first: bool) {
+        if !first {
+            builder.append_ascii(",");
+        }
+        builder.append_quoted_escaped_for_json(Utf16View::of_fly_string(self.property.as_string()));
+        builder.append_ascii(":");
     }
 }
 
@@ -408,11 +417,16 @@ impl StringifyCachedProperty {
 struct StringifyShapeInfo {
     /// The properties it serializes: their keys as JSON strings followed by a colon, and where their values are.
     properties: Vec<StringifyCachedProperty>,
+    /// All quoted keys share a single allocation.
+    keys: Utf16StringBuilder,
 }
 
 impl StringifyShapeInfo {
     fn new(shape: Gc<Shape>) -> Self {
         let mut properties = Vec::with_capacity(shape.property_count() as usize);
+        // OPTIMIZATION: Leave room for eight characters and the comma, quotes and colon per key.
+        let mut keys =
+            Utf16StringBuilder::with_capacity(properties.capacity().saturating_mul(12).min(u16::MAX as usize));
         shape.for_each_property_in_insertion_order(|property_key, metadata| {
             let Some(property) = NonSymbolPropertyKey::new(property_key.clone()) else {
                 return ControlFlow::Continue(());
@@ -422,19 +436,29 @@ impl StringifyShapeInfo {
             }
             assert!(property_key.is_string());
 
-            let mut key_builder = StringifyBuilder::default();
-            key_builder.append_ascii(",");
-            key_builder.append_quoted_escaped_for_json(Utf16View::of_fly_string(property_key.as_string()));
-            key_builder.append_ascii(":");
-
+            // OPTIMIZATION: Bound the space retained by the cache. Larger keys are quoted on demand.
+            let start = keys.len();
+            keys.append_ascii(",");
+            if keys
+                .try_append_quoted_escaped_for_json(
+                    Utf16View::of_fly_string(property_key.as_string()),
+                    u16::MAX as usize - 1,
+                )
+                .is_some()
+            {
+                keys.append_ascii(":");
+            } else {
+                keys.truncate(start);
+            }
             properties.push(StringifyCachedProperty {
                 property,
                 offset: metadata.offset,
-                separator_and_serialized_key: key_builder.finish(),
+                key_start: start as u16,
+                key_length: (keys.len() - start) as u16,
             });
             ControlFlow::Continue(())
         });
-        Self { properties }
+        Self { properties, keys }
     }
 }
 
@@ -443,11 +467,13 @@ struct StringifyShapeCacheEntry {
     info: Rc<StringifyShapeInfo>,
 }
 
+type StringifyShapeCacheSet = [Option<StringifyShapeCacheEntry>; JsonStringifyCache::WAYS];
+
 /// What JSON.stringify keeps between the values it serializes: the properties of the shapes of the objects it
 /// serialized last, in a small table indexed by a hash of the shape. The shapes are weak, so that the table never keeps
 /// a realm alive.
 pub struct JsonStringifyCache {
-    entries: RefCell<Box<[Option<StringifyShapeCacheEntry>; JsonStringifyCache::ENTRY_COUNT]>>,
+    entries: RefCell<Box<[StringifyShapeCacheSet; JsonStringifyCache::SET_COUNT]>>,
     /// The objects that are being serialized, which the VM keeps alive.
     objects: RefCell<Vec<Gc<Object>>>,
     /// The length of the last JSON text, which the next one likely has too.
@@ -463,7 +489,7 @@ impl JsonStringifyCache {
     )]
     pub(crate) fn new() -> Self {
         Self {
-            entries: RefCell::new(Box::new([const { None }; JsonStringifyCache::ENTRY_COUNT])),
+            entries: RefCell::new(Box::new([const { [const { None }; Self::WAYS] }; Self::SET_COUNT])),
             objects: RefCell::new(Vec::new()),
             last_text_length: Cell::new(0),
             last_was_utf16: Cell::new(false),
@@ -480,18 +506,19 @@ unsafe impl Trace for JsonStringifyCache {
 }
 
 impl JsonStringifyCache {
-    const ENTRY_COUNT: usize = 64;
+    const SET_COUNT: usize = 16;
+    const WAYS: usize = 4;
     /// The most that the builder of a JSON text starts out with room for.
     const MAXIMUM_INITIAL_TEXT_CAPACITY: usize = 64 * 1024;
 
     fn slot(shape: Gc<Shape>) -> usize {
         let address = address_of(shape) as u64;
-        (address ^ (address >> 6) ^ (address >> 12)) as usize % Self::ENTRY_COUNT
+        ((address >> 6) ^ (address >> 12)) as usize % Self::SET_COUNT
     }
 
     /// Once the shape dies, its cached keys and their quoted spellings can never be used again.
     pub(crate) fn remove_dead_entries(&self) {
-        for entry in self.entries.borrow_mut().iter_mut() {
+        for entry in self.entries.borrow_mut().iter_mut().flatten() {
             if entry.as_ref().is_some_and(|entry| entry.shape.get().is_none()) {
                 *entry = None;
             }
@@ -501,16 +528,28 @@ impl JsonStringifyCache {
     /// What JSON.stringify knows of the objects of `shape`.
     fn info(&self, vm: &Vm, shape: Gc<Shape>) -> Rc<StringifyShapeInfo> {
         let slot = Self::slot(shape);
-        if let Some(entry) = &self.entries.borrow()[slot]
-            && entry.shape.get() == Some(shape)
-        {
-            return entry.info.clone();
+        // OPTIMIZATION: Alternating between two common shapes that hash to the same slot must not
+        //               evict the other shape and re-quote all of its keys for each object.
+        for entry in &self.entries.borrow()[slot] {
+            if let Some(entry) = entry
+                && entry.shape.get() == Some(shape)
+            {
+                return entry.info.clone();
+            }
         }
+        self.make_info(vm, shape, slot)
+    }
+
+    #[inline(never)]
+    fn make_info(&self, vm: &Vm, shape: Gc<Shape>, slot: usize) -> Rc<StringifyShapeInfo> {
         let info = Rc::new(StringifyShapeInfo::new(shape));
-        self.entries.borrow_mut()[slot] = Some(StringifyShapeCacheEntry {
+        let entry = StringifyShapeCacheEntry {
             shape: GcWeak::new(vm.heap(), shape),
             info: info.clone(),
-        });
+        };
+        let set = &mut self.entries.borrow_mut()[slot];
+        set.rotate_right(1);
+        set[0] = Some(entry);
         info
     }
 }
@@ -528,7 +567,7 @@ struct StringifyState<'vm> {
 }
 
 impl StringifyState<'_> {
-    #[inline]
+    #[inline(always)]
     fn shape_info(&mut self, vm: &Vm, shape: Gc<Shape>) -> Rc<StringifyShapeInfo> {
         if let Some((last_shape, info)) = &self.last_shape_info
             && *last_shape == shape
@@ -640,19 +679,21 @@ fn append_json_primitive(builder: &mut StringifyBuilder, value: Value) -> bool {
 fn append_json_property_prefix<const HAS_GAP: bool>(
     state: &mut StringifyState<'_>,
     property: &StringifyCachedProperty,
+    keys: Utf16View<'_>,
     first: bool,
 ) {
     if !HAS_GAP {
-        property.append_serialized_key(&mut state.builder, first);
+        property.append_serialized_key(&mut state.builder, keys, first);
         return;
     }
-    append_json_property_prefix_with_gap(state, property, first);
+    append_json_property_prefix_with_gap(state, property, keys, first);
 }
 
 #[inline(never)]
 fn append_json_property_prefix_with_gap(
     state: &mut StringifyState<'_>,
     property: &StringifyCachedProperty,
+    keys: Utf16View<'_>,
     first: bool,
 ) {
     if !first {
@@ -660,7 +701,7 @@ fn append_json_property_prefix_with_gap(
     }
     state.builder.append_ascii("\n");
     write_indent(&mut state.builder, &state.gap, state.indent_depth);
-    property.append_serialized_key(&mut state.builder, true);
+    property.append_serialized_key(&mut state.builder, keys, true);
     state.builder.append_ascii(" ");
 }
 
@@ -1935,6 +1976,7 @@ impl JSONObject {
         let info = state.shape_info(vm, initial_shape);
         let mut first = true;
 
+        let keys = info.keys.as_view();
         for property in &info.properties {
             Self::check_text_length(vm, state)?;
             if object.shape() == initial_shape {
@@ -1944,7 +1986,7 @@ impl JSONObject {
                         continue;
                     }
                     let mark = state.builder.len();
-                    append_json_property_prefix::<HAS_GAP>(state, property, first);
+                    append_json_property_prefix::<HAS_GAP>(state, property, keys, first);
 
                     if append_json_primitive(&mut state.builder, value)
                         || Self::serialize_json_value(vm, state, &property.property, Some(object), value)?
@@ -2002,13 +2044,14 @@ impl JSONObject {
         } else if state.replacer_function.is_none() && !state.has_gap && can_use_direct_property_access(&object) {
             let initial_shape = object.shape();
             let info = shape_info.unwrap_or_else(|| state.shape_info(vm, initial_shape));
+            let keys = info.keys.as_view();
             for property in &info.properties {
                 Self::check_text_length(vm, state)?;
                 if object.shape() == initial_shape && !object.get_direct(property.offset).is_accessor() {
                     let value = object.get_direct(property.offset);
 
                     let mark = state.builder.len();
-                    property.append_serialized_key(&mut state.builder, first);
+                    property.append_serialized_key(&mut state.builder, keys, first);
 
                     let wrote_value = Self::serialize_json_value(vm, state, &property.property, Some(object), value)?;
                     if wrote_value {
