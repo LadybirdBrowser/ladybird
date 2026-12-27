@@ -1,0 +1,10 @@
+Ladybird refuses a web page’s navigation to one of the browser’s own
+about: pages, and the page stays where it is. That goes for a link, a
+form, a meta refresh, location.href, window.open(), and an iframe.
+
+Chrome 159 refuses all of them for chrome://settings and
+chrome://version, and logs “Not allowed to load local resource”; a tab
+that such a link or window.open() opens stays at about:blank. Firefox
+162 refuses them for about:preferences, about:support, and
+about:license, and throws from the location.href setter and from
+window.open(). Both were run, not just read.
