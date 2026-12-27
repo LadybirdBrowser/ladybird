@@ -1218,6 +1218,52 @@ enum ChildJobAhead {
 }
 
 impl ChildJobAhead {
+    /// An in-flow job does not start further in-flow jobs. If one large subtree
+    /// leaves too little other work for a fork, look for parallelism inside it.
+    fn should_fork_inside_child(pass: &LayoutPass<'_>, jobs: &[Self]) -> bool {
+        const MINIMUM_SIBLING_WORK: usize = parallel_layout::MINIMUM_BOXES_FORKED_ONTO_STYLE_LAYOUT_THREADS;
+        const LARGE_SUBTREE: usize = 8 * MINIMUM_SIBLING_WORK;
+
+        if jobs.len() < 2 || jobs.len() > MINIMUM_SIBLING_WORK || parallel_layout::forces_forks(pass) {
+            return false;
+        }
+        let mut found_large_child = false;
+        let mut sibling_work = 0;
+        for job in jobs {
+            let could_be_large_child = !found_large_child && matches!(job, Self::InFlow(_));
+            let limit = if could_be_large_child {
+                LARGE_SUBTREE
+            } else {
+                MINIMUM_SIBLING_WORK
+            };
+            let work = parallel_layout::work_in_subtree_up_to(pass.arena(), job.child(), limit);
+            if work == LARGE_SUBTREE {
+                found_large_child = true;
+            } else {
+                sibling_work += work;
+                if sibling_work >= MINIMUM_SIBLING_WORK {
+                    return false;
+                }
+            }
+        }
+        found_large_child
+    }
+
+    /// Only overlap placement with a run large enough to keep a worker busy
+    /// after the other jobs finish, with enough earlier siblings to place.
+    fn sibling_to_overlap_with_placement(pass: &LayoutPass<'_>, jobs: &[Self]) -> Option<usize> {
+        const MINIMUM_EARLIER_JOBS: usize = 16;
+        const MINIMUM_WORK: usize = 2048;
+
+        let forced = parallel_layout::forces_forks(pass);
+        let earlier = if forced { 1 } else { MINIMUM_EARLIER_JOBS };
+        jobs.iter().enumerate().skip(earlier).find_map(|(index, job)| {
+            let Self::Run(shape) = job else { return None };
+            (forced || parallel_layout::work_in_subtree_up_to(pass.arena(), shape.node, MINIMUM_WORK) == MINIMUM_WORK)
+                .then_some(index)
+        })
+    }
+
     fn child(&self) -> Node {
         match self {
             Self::Run(shape) => shape.node,
@@ -7765,6 +7811,7 @@ impl<'pass> BlockFormattingContext<'pass> {
         block_container: BlockContainer,
         child_space: ChildSpace,
         containing_block_position_in_root: FfiCssPixelPoint,
+        place_before: impl FnOnce(&mut ChildrenLaidOutAhead, Node),
     ) -> ChildrenLaidOutAhead {
         let pass = self.run.pass;
         // Avoid probing clean children and collecting the siblings when we cannot fork them.
@@ -7777,7 +7824,7 @@ impl<'pass> BlockFormattingContext<'pass> {
         // NB: Sizing a child ahead reads floats only to be repeated when the child is laid out in this flow.
         let float_reads = self.float_reads.get();
         // The container's constraints and the position in the flow are the same for every
-        // sibling we plan here. Placement in the parent starts only after the jobs finish.
+        // sibling we plan here. A sibling takes its place only after its own job finishes.
         let table_cell_basis = self.table_cell_basis_of_children_of(&block_container);
         // Each in-flow job starts at the top of the run's root. The root can ignore
         // quirky margins that the placement walk here keeps.
@@ -7835,7 +7882,7 @@ impl<'pass> BlockFormattingContext<'pass> {
             *kept = Some(reuses);
             !reuses
         });
-        let jobs: Vec<_> = parallel_layout::fork_candidates(&pass, siblings, |child| child)
+        let mut jobs: Vec<_> = parallel_layout::fork_candidates(&pass, siblings, |child| child)
             .into_iter()
             .filter_map(|child| match plan(child) {
                 ChildAheadPlan::Job(job) => Some(job),
@@ -7843,6 +7890,9 @@ impl<'pass> BlockFormattingContext<'pass> {
             })
             .collect();
         self.float_reads.set(float_reads);
+        if ChildJobAhead::should_fork_inside_child(&pass, &jobs) {
+            return ChildrenLaidOutAhead::default();
+        }
         let has_in_flow_jobs = jobs.iter().any(|job| matches!(job, ChildJobAhead::InFlow(_)));
         let siblings = InFlowSiblings {
             run_root: self.run.box_,
@@ -7853,25 +7903,48 @@ impl<'pass> BlockFormattingContext<'pass> {
                 .run
                 .treat_block_axis_percentage_insets_as_auto_beyond_root,
         };
-        let Ok(mut tasks) =
-            parallel_layout::lay_out_speculatively_in_parallel(&pass, jobs, ChildJobAhead::child, |pass, job| {
-                job.lay_out(pass, &siblings)
-            })
-        else {
-            return ChildrenLaidOutAhead::default();
+        let lay_out = |jobs: Vec<ChildJobAhead>| {
+            let Ok(mut tasks) =
+                parallel_layout::lay_out_speculatively_in_parallel(&pass, jobs, ChildJobAhead::child, |pass, job| {
+                    job.lay_out(pass, &siblings)
+                })
+            else {
+                return ChildrenLaidOutAhead::default();
+            };
+            // The walk will retry any child it cannot place. Keep those retries in order too.
+            // Children with independent formatting contexts can still run in parallel.
+            if !has_in_flow_jobs {
+                return ChildrenLaidOutAhead::default();
+            }
+            if !measuring_column {
+                self.can_start_in_flow_jobs.set(false);
+            }
+            tasks.retain(Option::is_some);
+            ChildrenLaidOutAhead {
+                tasks: tasks.into_iter(),
+            }
         };
-        // The walk will retry any child it cannot place. Keep those retries in order too.
-        // Children with independent formatting contexts can still run in parallel.
-        if !has_in_flow_jobs {
-            return ChildrenLaidOutAhead::default();
+        // OPTIMIZATION: Leave a large independent formatting context on the pool
+        //               while we place earlier siblings, including any that have
+        //               to wrap around floats. An independent run only supplies a
+        //               cache entry, so the in-flow results stay in sibling order.
+        if has_in_flow_jobs
+            && self.run.fragmentainer.is_none()
+            && jobs.len() > 1
+            && let Some(pool) = parallel_layout::pool_for_sibling_during_placement(&pass)
+            && let Some(index) = ChildJobAhead::sibling_to_overlap_with_placement(&pass, &jobs)
+        {
+            let ChildJobAhead::Run(shape) = jobs.remove(index) else {
+                unreachable!()
+            };
+            let stop = shape.node;
+            return parallel_layout::while_laying_out_sibling(&pool, pass, first_child, shape, || {
+                let mut ahead = lay_out(jobs);
+                place_before(&mut ahead, stop);
+                ahead
+            });
         }
-        if !measuring_column {
-            self.can_start_in_flow_jobs.set(false);
-        }
-        tasks.retain(Option::is_some);
-        ChildrenLaidOutAhead {
-            tasks: tasks.into_iter(),
-        }
+        lay_out(jobs)
     }
 
     /// Where the border box of `child` starts in the root, placed with its kept layout `clean` at the next position in
@@ -7932,7 +8005,6 @@ impl<'pass> BlockFormattingContext<'pass> {
             || (self.keeps_column_box_layouts()
                 && self.allows_unforced_breaks()
                 && fragmentainer.is_some_and(|column| column.incoming.is_none()));
-        let mut ahead = ChildrenLaidOutAhead::default();
         let mut summary = ChildrenSummary::default();
         let mut deferred_floats = Vec::new();
         if let Some(state) = fragmentation_state.as_mut() {
@@ -7967,117 +8039,140 @@ impl<'pass> BlockFormattingContext<'pass> {
             )
             .place_leading_static_position_markers(first_child);
         }
-        for child in self
-            .run
-            .pass
-            .siblings_from(first_child, Node::INVALID)
-            .filter(|&child| self.facts(child).is_box())
-        {
-            if let (Some(fragmentainer), Some(state)) = (fragmentainer.as_ref(), fragmentation_state.as_mut()) {
-                match self.fragmentation_step_before_child(fragmentainer, state, &block_container, child) {
-                    FragmentationStep::Stop => break,
-                    FragmentationStep::LayOut => {}
+        // Pause where we can first start jobs. On resuming there, skip the
+        // fragmentation and clean-child checks we already made for that child.
+        let mut already_probed = Node::INVALID;
+        let mut walk = |from: Node, stop: Node, ahead: &mut ChildrenLaidOutAhead| {
+            for child in self
+                .run
+                .pass
+                .siblings_from(from, Node::INVALID)
+                .take_while(|&child| child != stop)
+                .filter(|&child| self.facts(child).is_box())
+            {
+                if child != already_probed {
+                    if let (Some(fragmentainer), Some(state)) = (fragmentainer.as_ref(), fragmentation_state.as_mut()) {
+                        match self.fragmentation_step_before_child(fragmentainer, state, &block_container, child) {
+                            FragmentationStep::Stop => break,
+                            FragmentationStep::LayOut => {}
+                        }
+                    }
+                    let mut checks_clean_child = false;
+                    if !ahead.has_layout_for(child)
+                        && let Some(fold) = self.place_clean_child_of_walk(
+                            child,
+                            block_container.node,
+                            containing_block_position_in_root,
+                        )
+                    {
+                        if !self.verifies_reused_layouts {
+                            self.fold_in(&mut summary, block_container.node, child, Some(fold));
+                            continue;
+                        }
+                        // NB: The placement was taken back. Lay the child out and check what that leaves against it.
+                        checks_clean_child = true;
+                    }
+                    // NB: Children reached while a float hangs below the flow or a marker waits for its line would be
+                    //     laid out again, so they go one by one until neither holds. A clean child laid out to check
+                    //     its placement does not start them, as the walk places it without.
+                    if lays_out_children_ahead
+                        && !checks_clean_child
+                        && self.outside_marker_line.get().is_none()
+                        && !self.float_reaches_below(
+                            block_container.node,
+                            self.flow_position(),
+                            containing_block_position_in_root,
+                        )
+                    {
+                        lays_out_children_ahead = false;
+                        already_probed = child;
+                        return Some(child);
+                    }
+                }
+                let measured = if let Some(column) = fragmentainer.as_ref() {
+                    self.place_column_child_laid_out_ahead(
+                        column,
+                        ahead,
+                        child,
+                        block_container,
+                        containing_block_position_in_root,
+                    )
+                } else {
+                    if let Some(fold) = self.place_child_laid_out_ahead(
+                        ahead,
+                        child,
+                        block_container,
+                        containing_block_position_in_root,
+                    ) {
+                        self.fold_in(&mut summary, block_container.node, child, Some(fold));
+                        continue;
+                    }
+                    None
+                };
+                let invisible = self.line_clamp_reached() && !self.facts(child).is_absolutely_positioned();
+                if invisible {
+                    self.laying_out_invisible_line_clamp_content.set(true);
+                }
+                let outcome = measured.or_else(|| {
+                    self.layout_block_level_box(
+                        run,
+                        child,
+                        block_container,
+                        child_space.layout_input(),
+                        containing_block_position_in_root,
+                        None,
+                    )
+                });
+                if invisible {
+                    self.laying_out_invisible_line_clamp_content.set(false);
+                }
+                let fold = outcome
+                    .as_ref()
+                    .map(|outcome| self.fold_of_laid_out_child(block_container.node, child, outcome));
+                if let Some(check) = self.clean_child_to_check(child) {
+                    self.check_clean_child(
+                        child,
+                        block_container.node,
+                        check,
+                        fold,
+                        outcome.as_ref().map(|outcome| outcome.content_offset),
+                    );
+                }
+                self.fold_in(&mut summary, block_container.node, child, fold);
+                if fragmentainer.is_some()
+                    && self.facts(child).is_floating()
+                    && outcome.as_ref().is_some_and(|outcome| !outcome.is_placed)
+                {
+                    deferred_floats.push(child);
+                }
+                if let (Some(fragmentainer), Some(state)) = (fragmentainer.as_ref(), fragmentation_state.as_mut())
+                    && self.fragmentation_step_after_child(
+                        fragmentainer,
+                        state,
+                        block_container.node,
+                        child,
+                        outcome.as_ref(),
+                    ) == FragmentationStep::Stop
+                {
+                    break;
                 }
             }
-            let mut checks_clean_child = false;
-            if !ahead.has_layout_for(child)
-                && let Some(fold) =
-                    self.place_clean_child_of_walk(child, block_container.node, containing_block_position_in_root)
-            {
-                if !self.verifies_reused_layouts {
-                    self.fold_in(&mut summary, block_container.node, child, Some(fold));
-                    continue;
-                }
-                // NB: The placement was taken back. Lay the child out and check what that leaves against it.
-                checks_clean_child = true;
-            }
-            // NB: Children reached while a float hangs below the flow or a marker waits for its line would be laid out
-            //     again, so they go one by one until neither holds. A clean child laid out to check its placement does
-            //     not start them, as the walk places it without.
-            if lays_out_children_ahead
-                && !checks_clean_child
-                && self.outside_marker_line.get().is_none()
-                && !self.float_reaches_below(
-                    block_container.node,
-                    self.flow_position(),
-                    containing_block_position_in_root,
-                )
-            {
-                lays_out_children_ahead = false;
-                ahead = self.lay_out_children_ahead_from(
-                    child,
-                    block_container,
-                    child_space,
-                    containing_block_position_in_root,
-                );
-            }
-            let measured = if let Some(column) = fragmentainer.as_ref() {
-                self.place_column_child_laid_out_ahead(
-                    column,
-                    &mut ahead,
-                    child,
-                    block_container,
-                    containing_block_position_in_root,
-                )
-            } else {
-                if let Some(fold) = self.place_child_laid_out_ahead(
-                    &mut ahead,
-                    child,
-                    block_container,
-                    containing_block_position_in_root,
-                ) {
-                    self.fold_in(&mut summary, block_container.node, child, Some(fold));
-                    continue;
-                }
-                None
-            };
-            let invisible = self.line_clamp_reached() && !self.facts(child).is_absolutely_positioned();
-            if invisible {
-                self.laying_out_invisible_line_clamp_content.set(true);
-            }
-            let outcome = measured.or_else(|| {
-                self.layout_block_level_box(
-                    run,
-                    child,
-                    block_container,
-                    child_space.layout_input(),
-                    containing_block_position_in_root,
-                    None,
-                )
-            });
-            if invisible {
-                self.laying_out_invisible_line_clamp_content.set(false);
-            }
-            let fold = outcome
-                .as_ref()
-                .map(|outcome| self.fold_of_laid_out_child(block_container.node, child, outcome));
-            if let Some(check) = self.clean_child_to_check(child) {
-                self.check_clean_child(
-                    child,
-                    block_container.node,
-                    check,
-                    fold,
-                    outcome.as_ref().map(|outcome| outcome.content_offset),
-                );
-            }
-            self.fold_in(&mut summary, block_container.node, child, fold);
-            if fragmentainer.is_some()
-                && self.facts(child).is_floating()
-                && outcome.as_ref().is_some_and(|outcome| !outcome.is_placed)
-            {
-                deferred_floats.push(child);
-            }
-            if let (Some(fragmentainer), Some(state)) = (fragmentainer.as_ref(), fragmentation_state.as_mut())
-                && self.fragmentation_step_after_child(
-                    fragmentainer,
-                    state,
-                    block_container.node,
-                    child,
-                    outcome.as_ref(),
-                ) == FragmentationStep::Stop
-            {
-                break;
-            }
+            None
+        };
+        // If a later run can overlap placement, stop the walk just before it.
+        // Otherwise the second walk reaches the end of the siblings.
+        if let Some(mut first) = walk(first_child, Node::INVALID, &mut ChildrenLaidOutAhead::default()) {
+            let mut ahead = self.lay_out_children_ahead_from(
+                first,
+                block_container,
+                child_space,
+                containing_block_position_in_root,
+                |ahead, stop| {
+                    walk(first, stop, ahead);
+                    first = stop;
+                },
+            );
+            walk(first, Node::INVALID, &mut ahead);
         }
         if let (Some(fragmentainer), Some(state)) = (fragmentainer.as_ref(), fragmentation_state.as_mut())
             && !deferred_floats.is_empty()

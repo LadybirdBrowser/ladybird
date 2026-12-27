@@ -1,0 +1,33 @@
+<!doctype html>
+<script src="include.js"></script>
+<style>
+    @font-face { font-family: Ahem; src: url(../../Ref/data/fonts/Ahem.ttf); }
+    main { font: 10px/10px Ahem; }
+    aside { float: left; width: 40px; height: 40px; }
+    section { display: flow-root; }
+</style>
+<main>
+    <aside><div>x</div></aside>
+    <div>aa bb cc</div>
+    <div>aaa bbb ccc ddd</div>
+    <section><div>aaa bbb ccc ddd</div></section>
+    <div>aa bb cc</div>
+</main>
+<script>
+    promiseTest(async () => {
+        internals.forceParallelLayout();
+        await document.fonts.load("10px Ahem");
+        const main = document.querySelector("main");
+        // The independent section sometimes has to fit beside the float and
+        // sometimes starts below it, depending on the preceding lines.
+        for (const width of [120, 90, 150, 120]) {
+            main.style.width = width + "px";
+            const origin = main.getBoundingClientRect();
+            const boxes = Array.from(main.children, child => {
+                const rect = child.getBoundingClientRect();
+                return `(${rect.left - origin.left},${rect.top - origin.top}) ${rect.width}x${rect.height}`;
+            });
+            println(`${width}x${origin.height}: ${boxes.join(", ")}`);
+        }
+    });
+</script>
