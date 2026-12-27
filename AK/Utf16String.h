@@ -112,13 +112,6 @@ public:
     requires(IsOneOf<RemoveCVReference<T>, Utf16String, Utf16FlyString>)
     static Utf16String from_utf16(T&&) = delete;
 
-    ALWAYS_INLINE static constexpr Utf16String from_ascii_character(u8 character)
-    {
-        auto short_string = Detail::ShortString::create_with_byte_count(1);
-        short_string.storage[0] = character;
-        return Utf16String { short_string };
-    }
-
     [[nodiscard]] static constexpr Utf16String from_ascii_short_string_without_validation(char const* data, size_t length)
     {
         VERIFY(length <= Detail::MAX_SHORT_STRING_BYTE_COUNT);

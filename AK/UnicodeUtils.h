@@ -136,29 +136,6 @@ template<typename Callback>
     VERIFY_NOT_REACHED();
 }
 
-template<FallibleFunction<char16_t> Callback>
-ALWAYS_INLINE ErrorOr<size_t> try_code_point_to_utf16(u32 code_point, Callback callback)
-{
-    if (code_point < FIRST_SUPPLEMENTARY_PLANE_CODE_POINT) {
-        TRY(callback(static_cast<char16_t>(code_point)));
-        return 1uz;
-    }
-
-    if (code_point <= 0x10ffff) {
-        code_point -= FIRST_SUPPLEMENTARY_PLANE_CODE_POINT;
-
-        auto code_unit = static_cast<u16>(HIGH_SURROGATE_MIN | (code_point >> 10));
-        TRY(callback(static_cast<char16_t>(code_unit)));
-
-        code_unit = static_cast<u16>(LOW_SURROGATE_MIN | (code_point & 0x3ff));
-        TRY(callback(static_cast<char16_t>(code_unit)));
-
-        return 2uz;
-    }
-
-    VERIFY_NOT_REACHED();
-}
-
 /**
  * Compute the maximum number of UTF-8 bytes needed to store a given UTF-16 string, accounting for unmatched UTF-16 surrogates.
  * This function will overcount by at most 33%; 2 bytes for every valid UTF-16 codepoint between U+100000 and U+10FFFF.
