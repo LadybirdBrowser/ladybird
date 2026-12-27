@@ -1,0 +1,10 @@
+set: EASE, fade
+computed: EASE, fade
+effects: 0.25, 3px
+animations: EASE, fade
+append: fade, EASE
+computed: fade, EASE
+effects: 0.25, 3px
+animations: fade, EASE
+keywords: LINEAR, none
+strings: "none", "inherit"

@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        function check(property, initial, method, ...values) {
+            const element = document.createElement("div");
+            if (initial !== "")
+                element.style.setProperty(property, initial);
+            let result = "accepted";
+            try {
+                element.attributeStyleMap[method](property, ...values);
+            } catch (e) {
+                result = e.name;
+            }
+            const value = element.style.getPropertyValue(property) || "(empty)";
+            println(`${property} ${method}(${values.join(", ")}): ${result}, value = ${value}`);
+        }
+
+        const inherit = new CSSKeywordValue("inherit");
+        check("animation-name", "slide", "set", inherit, "fade");
+        check("animation-name", "slide", "set", "fade", "initial");
+        check("animation-name", "slide", "append", inherit);
+        check("animation-name", "unset", "append", "fade");
+        check("animation-name", "", "append", "inherit");
+        check("animation-name", "", "append", "fade", "revert");
+        check("animation-name", "revert-layer", "append", "fade");
+        check("animation-name", "inherit", "append");
+        check("animation-name", "slide", "set", inherit);
+        check("animation-name", "slide", "set", '"inherit"', "fade");
+
+        check("animation-duration", "1s", "set", "initial", "2s");
+        check("background-image", "none", "append", inherit);
+    });
+</script>

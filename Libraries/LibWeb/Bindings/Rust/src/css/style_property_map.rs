@@ -354,7 +354,7 @@ impl StylePropertyMap {
         {
             return self.set_property_style_value(&property, value.clone());
         }
-        self.set_property_style_value(&property, comma_separated_style_value_list(values_to_set))
+        self.set_property_style_value(&property, comma_separated_style_value_list(values_to_set)?)
     }
 
     // https://drafts.css-houdini.org/css-typed-om-1/#dom-stylepropertymap-append
@@ -443,7 +443,7 @@ impl StylePropertyMap {
 
         // 11. Append the entries of temp values to props[property].
         // NB: StyleValues are immutable, so we create a new one instead.
-        self.set_property_style_value(&property, comma_separated_style_value_list(value_list))
+        self.set_property_style_value(&property, comma_separated_style_value_list(value_list)?)
     }
 
     // https://drafts.css-houdini.org/css-typed-om-1/#dom-stylepropertymap-delete

@@ -1,0 +1,12 @@
+animation-name set(inherit, fade): TypeError, value = slide
+animation-name set(fade, initial): TypeError, value = slide
+animation-name append(inherit): TypeError, value = slide
+animation-name append(fade): TypeError, value = unset
+animation-name append(inherit): TypeError, value = (empty)
+animation-name append(fade, revert): TypeError, value = (empty)
+animation-name append(fade): TypeError, value = revert-layer
+animation-name append(): accepted, value = inherit
+animation-name set(inherit): accepted, value = inherit
+animation-name set("inherit", fade): accepted, value = "inherit", fade
+animation-duration set(initial, 2s): TypeError, value = 1s
+background-image append(inherit): TypeError, value = none

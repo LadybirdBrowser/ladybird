@@ -2,8 +2,8 @@ Harness status: OK
 
 Found 14 tests
 
-12 Pass
-2 Fail
+13 Pass
+1 Fail
 Pass	Calling StylePropertyMap.append with an unsupported property name throws TypeError
 Pass	Calling StylePropertyMap.append with an null property name throws TypeError
 Pass	Calling StylePropertyMap.append with a property that is not list valued throws TypeError
@@ -17,4 +17,4 @@ Pass	Calling StylePropertyMap.append with a CSSVariableReferenceValue property t
 Pass	Appending a list-valued property with CSSStyleValue or String updates its values
 Fail	Appending a list-valued property with list-valued string updates its values
 Pass	StylePropertyMap.append is case-insensitive
-Fail	StylePropertyMap.append rejects appending to CSS-wide keywords
+Pass	StylePropertyMap.append rejects appending to CSS-wide keywords

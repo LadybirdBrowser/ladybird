@@ -1126,7 +1126,6 @@ pub fn property_has_dedicated_compute_rule(property_id: u16) -> bool {
     matches!(
         property_id,
         prop::_WEBKIT_TEXT_STROKE_WIDTH
-            | prop::ANIMATION_NAME
             | prop::BACKGROUND_ATTACHMENT
             | prop::BACKGROUND_CLIP
             | prop::BACKGROUND_ORIGIN

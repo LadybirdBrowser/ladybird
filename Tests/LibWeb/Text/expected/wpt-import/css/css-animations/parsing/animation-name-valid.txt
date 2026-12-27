@@ -2,8 +2,7 @@ Harness status: OK
 
 Found 27 tests
 
-24 Pass
-3 Fail
+27 Pass
 Pass	e.style['animation-name'] = "none" should set the property value
 Pass	e.style['animation-name'] = "NONE" should set the property value
 Pass	e.style['animation-name'] = "foo" should set the property value
@@ -12,9 +11,9 @@ Pass	e.style['animation-name'] = "ease-in" should set the property value
 Pass	e.style['animation-name'] = "infinite" should set the property value
 Pass	e.style['animation-name'] = "paused" should set the property value
 Pass	e.style['animation-name'] = "first, second, third" should set the property value
-Fail	e.style['animation-name'] = "\"something\"" should set the property value
-Fail	e.style['animation-name'] = "\"---\\22---\"" should set the property value
-Fail	e.style['animation-name'] = "\"multi word string\"" should set the property value
+Pass	e.style['animation-name'] = "\"something\"" should set the property value
+Pass	e.style['animation-name'] = "\"---\\22---\"" should set the property value
+Pass	e.style['animation-name'] = "\"multi word string\"" should set the property value
 Pass	e.style['animation-name'] = "\"none\"" should set the property value
 Pass	e.style['animation-name'] = "\"none\", \"INITIAL\", \"inherit\"" should set the property value
 Pass	e.style['animation-name'] = "\"none\", both, ease-in" should set the property value
