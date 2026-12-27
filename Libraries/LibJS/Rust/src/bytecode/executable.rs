@@ -935,8 +935,8 @@ pub const KEYED_PROPERTY_LOOKUP_CACHE_INDEX_BITS: u32 = 11;
 #[repr(C)]
 pub struct KeyedPropertyLookup {
     pub entry_type: PropertyLookupCacheEntryType,
-    pub property_offset: u32,
     pub shape_dictionary_generation: u32,
+    pub property_offset: u32,
     /// Whether this is a `ChangeOwnProperty` entry of the keyed property store cache, which are all for data
     /// properties (see PropertyLookupCacheEntry::writes_data_property).
     pub writes_data_property: bool,

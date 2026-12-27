@@ -41,8 +41,10 @@ pub enum PropertyLookupCacheEntryType {
 #[repr(C)]
 pub struct PropertyLookupCacheEntry {
     pub entry_type: Cell<PropertyLookupCacheEntryType>,
-    pub property_offset: Cell<u32>,
+    /// Right after the type, so that JIT code tells with one comparison of the two that an entry has some type and is
+    /// for a shape that is no dictionary, whose generation is 0 and never changes.
     pub shape_dictionary_generation: Cell<u32>,
+    pub property_offset: Cell<u32>,
     pub writes_data_property: Cell<bool>,
     /// For an own data property found by GetById, whether the base was only ever the object itself. The entries for
     /// primitives look the same otherwise, as they are for own properties of the prototypes of these. Never set for
@@ -64,6 +66,11 @@ pub struct PropertyLookupCacheEntry {
 }
 
 const _: () = assert!(size_of::<PropertyLookupCacheEntry>() == 64);
+const _: () = {
+    use core::mem::offset_of;
+    type Entry = PropertyLookupCacheEntry;
+    assert!(offset_of!(Entry, shape_dictionary_generation) == offset_of!(Entry, entry_type) + size_of::<u32>());
+};
 
 /// The layout of an entry of the VM's keyed property lookup cache (KeyedPropertyLookupCacheEntry of the bytecode
 /// executable, which asserts that it matches), for the interpreter, which looks up own data properties in it. Its parts
@@ -71,8 +78,8 @@ const _: () = assert!(size_of::<PropertyLookupCacheEntry>() == 64);
 #[repr(C, align(64))]
 pub struct KeyedPropertyLookupCacheEntryLayout {
     pub entry_type: PropertyLookupCacheEntryType,
-    pub property_offset: u32,
     pub shape_dictionary_generation: u32,
+    pub property_offset: u32,
     pub writes_data_property: bool,
     pub new_shape: Option<Gc<Shape>>,
     pub shape: Option<Gc<Shape>>,

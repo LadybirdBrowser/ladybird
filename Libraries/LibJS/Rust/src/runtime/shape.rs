@@ -271,8 +271,8 @@ enum WatchedSlot {
     WrittenByCaches,
 }
 
-/// A shape and its dictionary generation, which changes when a dictionary shape changes its properties in place. Shapes
-/// that are not dictionaries keep generation 0.
+/// A shape and its dictionary generation, which changes when a dictionary shape changes its properties in place. It is
+/// 0 for all shapes that are not dictionaries, and only for these.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ShapeKey {
     pub shape: Gc<Shape>,
@@ -747,6 +747,7 @@ impl Shape {
         self.property_storage
             .set(Some(unsafe { Gc::from_non_null(property_table.as_non_null().cast()) }));
         self.flags.set(self.flags.get() | shape_flag::DICTIONARY);
+        self.increment_dictionary_generation();
     }
 
     fn extra(&self) -> Option<&ShapeExtra> {

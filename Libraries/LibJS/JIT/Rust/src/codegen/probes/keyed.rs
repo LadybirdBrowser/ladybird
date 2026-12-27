@@ -277,43 +277,23 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
             MegamorphicKey::Keyed { key },
             lookup_cache,
         )?;
-        // NB: An entry of the VM's keyed lookup cache continues here too.
-        let matched = self.masm.new_label();
-        self.masm.bind(matched);
-        let (own, missing) = (self.masm.new_label(), self.masm.new_label());
-        let entry_type = Address::new(entry, layout.property_lookup_cache_entry_type as i32);
-        let scratch = self.pinned.scratch;
-        self.masm.load32(scratch, &entry_type);
-        self.masm.branch32_imm(
-            Condition::Equal,
-            scratch,
-            layout.property_lookup_cache_entry_type_get_own_property as i32,
-            own,
-        );
-        self.masm.branch32_imm(
-            Condition::Equal,
-            scratch,
-            layout.property_lookup_cache_entry_type_get_missing_property as i32,
-            missing,
-        );
-        self.masm.branch32_imm(
-            Condition::NotEqual,
-            scratch,
-            layout.property_lookup_cache_entry_type_get_property_in_prototype_chain as i32,
-            fail,
-        );
+        let labels = self.new_get_entry_labels();
+        self.dispatch_get_entry(&registers, &labels, lookup_cache);
+        self.masm.jump(fail);
+
         let validity = Address::new(
             entry,
             layout.property_lookup_cache_entry_prototype_chain_validity as i32,
         );
+        self.masm.bind(labels.inherited);
         self.load_inherited_property_holder(&registers, fail);
-        self.masm.bind(own);
+        self.masm.bind(labels.own);
         let property = self.cached_property_address(&registers, object);
         self.masm.load64(output, &property);
         self.emit_native_getter_dispatch(base, &registers, output, native_getters, done, fail);
         self.masm.jump(done);
 
-        self.masm.bind(missing);
+        self.masm.bind(labels.missing);
         self.branch_unless_property_absence_applies(object, shape, &validity, fail);
         self.masm.move_imm64(output, value::UNDEFINED);
         self.masm.jump(done);
@@ -325,7 +305,8 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
             layout.keyed_lookup_cache_entries,
             fail,
         ) {
-            self.masm.jump(matched);
+            self.dispatch_get_entry_of_current_generation(entry, &labels);
+            self.masm.jump(fail);
         }
 
         // Numbers and booleans have no own properties, so the caches have
@@ -375,6 +356,7 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
             MegamorphicKey::Keyed { key },
             store_cache,
         )?;
+        self.branch_unless_dictionary_generation_matches(shape, entry, store_cache);
         // NB: An entry of the VM's keyed store cache continues here too.
         let matched = self.masm.new_label();
         self.masm.bind(matched);
@@ -445,6 +427,7 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
             .branch_test32(Condition::NonZero, registers.shape, platform_object, fail);
         let key = MegamorphicKey::Keyed { key };
         self.probe_cache_entry(&registers, executable, cache, key, fail)?;
+        self.branch_unless_dictionary_generation_matches(registers.shape, registers.entry, fail);
         self.branch_if_inherited_entry(registers.entry, fail);
         self.branch_unless_entry_adds_property(registers.entry, fail);
         self.emit_add_own_property(node, &registers, source, storage, fail);

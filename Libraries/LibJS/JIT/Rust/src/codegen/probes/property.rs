@@ -98,7 +98,25 @@ pub(in crate::codegen) struct CacheRegisters {
     pub(in crate::codegen) entry: Gpr,
 }
 
+/// Where a get goes on with a cache entry, by what the entry is for.
+pub(in crate::codegen) struct GetEntryLabels {
+    /// `GetOwnProperty`
+    pub(in crate::codegen) own: Label,
+    /// `GetPropertyInPrototypeChain`
+    pub(in crate::codegen) inherited: Label,
+    /// `GetMissingProperty`
+    pub(in crate::codegen) missing: Label,
+}
+
 impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
+    pub(super) fn new_get_entry_labels(&mut self) -> GetEntryLabels {
+        GetEntryLabels {
+            own: self.masm.new_label(),
+            inherited: self.masm.new_label(),
+            missing: self.masm.new_label(),
+        }
+    }
+
     fn cache_registers(&self, node: NodeId) -> CacheRegisters {
         CacheRegisters {
             object: self.temp(node, 0),
@@ -123,8 +141,9 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
 
     /// Finds the cache entry for the object's shape and, for keyed accesses,
     /// the key. The object and its shape are in their registers in any case,
-    /// for probes of the VM's caches to start from at `miss`. Clobbers the
-    /// scratch register.
+    /// for probes of the VM's caches to start from at `miss`. The entry may be
+    /// for another dictionary generation of the shape, which is left to the
+    /// caller. Clobbers the scratch register.
     pub(super) fn probe_cache_entry(
         &mut self,
         registers: &CacheRegisters,
@@ -158,8 +177,49 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
             self.branch_if_entry_matches(entry, shape, key, found);
             self.probe_entries_after_first(registers, false, key, found, miss);
         }
-        self.branch_unless_dictionary_generation_matches(shape, entry, miss);
         Ok(())
+    }
+
+    /// Continues at the label for the type of the entry that
+    /// `probe_cache_entry()` found for a get, or branches to `miss` if it is
+    /// for another dictionary generation of the shape. Falls through for
+    /// entries of other types. Clobbers the scratch register.
+    pub(super) fn dispatch_get_entry(&mut self, registers: &CacheRegisters, labels: &GetEntryLabels, miss: Label) {
+        let &CacheRegisters { shape, entry, .. } = registers;
+        // OPTIMIZATION: Only dictionary shapes, which few objects have, have another generation than 0. The generation
+        //               is right after the type, so entries for the other shapes are told by comparing both at once.
+        let entry_type = Address::new(entry, self.runtime.layout.property_lookup_cache_entry_type as i32);
+        for (type_, label) in self.get_entry_types(labels) {
+            self.masm
+                .branch64_memory_imm(Condition::Equal, &entry_type, i64::from(type_), label);
+        }
+        self.branch_unless_dictionary_generation_matches(shape, entry, miss);
+        self.dispatch_get_entry_of_current_generation(entry, labels);
+    }
+
+    /// Like `dispatch_get_entry()`, for an entry whose dictionary generation
+    /// is known to be the shape's.
+    pub(super) fn dispatch_get_entry_of_current_generation(&mut self, entry: Gpr, labels: &GetEntryLabels) {
+        let entry_type = Address::new(entry, self.runtime.layout.property_lookup_cache_entry_type as i32);
+        for (type_, label) in self.get_entry_types(labels) {
+            self.masm
+                .branch32_memory_imm(Condition::Equal, &entry_type, type_ as i32, label);
+        }
+    }
+
+    fn get_entry_types(&self, labels: &GetEntryLabels) -> [(u32, Label); 3] {
+        let layout = self.runtime.layout;
+        [
+            (layout.property_lookup_cache_entry_type_get_own_property, labels.own),
+            (
+                layout.property_lookup_cache_entry_type_get_property_in_prototype_chain,
+                labels.inherited,
+            ),
+            (
+                layout.property_lookup_cache_entry_type_get_missing_property,
+                labels.missing,
+            ),
+        ]
     }
 
     fn cache_was_megamorphic(&self, executable: u32, cache_index: u32) -> bool {
@@ -256,7 +316,7 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
 
     /// Branches to `miss` unless the dictionary generation of the shape in
     /// `shape` is the cache entry's. Clobbers the scratch register.
-    fn branch_unless_dictionary_generation_matches(&mut self, shape: Gpr, entry: Gpr, miss: Label) {
+    pub(super) fn branch_unless_dictionary_generation_matches(&mut self, shape: Gpr, entry: Gpr, miss: Label) {
         let expected = Address::new(
             entry,
             self.runtime.layout.property_lookup_cache_entry_dictionary_generation as i32,
@@ -424,27 +484,13 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         //     `get_with_property_lookup_cache()`).
         let vm_cache_name = self.megamorphic_cache_name(executable, cache_index, property);
         let vm_cache = vm_cache_name.map(|_| self.masm.new_label());
-        self.probe_cache_entry(
-            &registers,
-            executable,
-            cache_index,
-            MegamorphicKey::Named,
-            vm_cache.unwrap_or(probe),
-        )?;
-        let (own, inherited) = (self.masm.new_label(), self.masm.new_label());
-        let entry_type = Address::new(entry, layout.property_lookup_cache_entry_type as i32);
-        self.masm.branch32_memory_imm(
-            Condition::Equal,
-            &entry_type,
-            layout.property_lookup_cache_entry_type_get_own_property as i32,
-            own,
-        );
-        self.masm.branch32_memory_imm(
-            Condition::NotEqual,
-            &entry_type,
-            layout.property_lookup_cache_entry_type_get_missing_property as i32,
-            inherited,
-        );
+        let miss = vm_cache.unwrap_or(probe);
+        self.probe_cache_entry(&registers, executable, cache_index, MegamorphicKey::Named, miss)?;
+        let labels = self.new_get_entry_labels();
+        self.dispatch_get_entry(&registers, &labels, miss);
+        self.masm.jump(probe);
+
+        self.masm.bind(labels.missing);
         let validity = Address::new(
             entry,
             layout.property_lookup_cache_entry_prototype_chain_validity as i32,
@@ -454,9 +500,9 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         self.masm.jump(done);
 
         // Properties found in a prototype need its chain to be unchanged.
-        self.masm.bind(inherited);
+        self.masm.bind(labels.inherited);
         self.load_inherited_property_holder(&registers, probe);
-        self.masm.bind(own);
+        self.masm.bind(labels.own);
 
         let property = self.cached_property_address(&registers, object);
         self.masm.load64(output, &property);
@@ -545,36 +591,17 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         miss: Label,
     ) {
         let &CacheRegisters { object, shape, entry } = registers;
-        let scratch = self.pinned.scratch;
         let layout = self.runtime.layout;
         let entries = layout.keyed_lookup_cache_entries;
         if !self.emit_vm_keyed_cache_entry(KeyName::Identity(name), registers, entries, miss) {
             return;
         }
 
-        let (own, inherited) = (self.masm.new_label(), self.masm.new_label());
-        self.masm.load32(
-            scratch,
-            &Address::new(entry, layout.property_lookup_cache_entry_type as i32),
-        );
-        self.masm.branch32_imm(
-            Condition::Equal,
-            scratch,
-            layout.property_lookup_cache_entry_type_get_own_property as i32,
-            own,
-        );
-        self.masm.branch32_imm(
-            Condition::Equal,
-            scratch,
-            layout.property_lookup_cache_entry_type_get_property_in_prototype_chain as i32,
-            inherited,
-        );
-        self.masm.branch32_imm(
-            Condition::NotEqual,
-            scratch,
-            layout.property_lookup_cache_entry_type_get_missing_property as i32,
-            miss,
-        );
+        let labels = self.new_get_entry_labels();
+        self.dispatch_get_entry_of_current_generation(entry, &labels);
+        self.masm.jump(miss);
+
+        self.masm.bind(labels.missing);
         let validity = Address::new(
             entry,
             layout.property_lookup_cache_entry_prototype_chain_validity as i32,
@@ -584,10 +611,10 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         self.masm.jump(done);
 
         // Properties found in a prototype need its chain to be unchanged.
-        self.masm.bind(inherited);
+        self.masm.bind(labels.inherited);
         self.load_inherited_property_holder(registers, miss);
 
-        self.masm.bind(own);
+        self.masm.bind(labels.own);
         let property = self.cached_property_address(registers, object);
         self.masm.load64(output, &property);
         self.masm.jump(done);

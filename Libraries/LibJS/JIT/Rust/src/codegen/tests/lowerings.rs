@@ -1434,8 +1434,8 @@ fn fake_object_layout() -> RuntimeLayout {
         property_iterator_fast_path_packed_indexed: 2,
         property_lookup_cache_data_pointer_mask: !3,
         property_lookup_cache_entry_type: 0,
-        property_lookup_cache_entry_property_offset: 4,
-        property_lookup_cache_entry_dictionary_generation: 8,
+        property_lookup_cache_entry_property_offset: 8,
+        property_lookup_cache_entry_dictionary_generation: 4,
         property_lookup_cache_entry_writes_data_property: 13,
         property_lookup_cache_entry_shape: 24,
         property_lookup_cache_entry_prototype: 32,
@@ -2947,11 +2947,13 @@ impl FakeCachedObject {
         fake
     }
 
-    /// Makes the entry one of `entry_type` for property `offset`.
+    /// Makes the entry one of `entry_type` for property `offset`, and for
+    /// the current dictionary generation of the shape.
     fn set_entry(&mut self, entry_type: u32, offset: u32, writes_data_property: bool) {
         self.entry.fill(0);
-        self.entry[0] = u64::from(entry_type) | u64::from(offset) << 32;
-        self.entry[1] = 5 | u64::from(writes_data_property) << 40;
+        let generation = self.shape[10] >> 32;
+        self.entry[0] = u64::from(entry_type) | generation << 32;
+        self.entry[1] = u64::from(offset) | u64::from(writes_data_property) << 40;
         self.entry[3] = self.shape.as_ptr() as u64;
     }
 
@@ -3082,9 +3084,34 @@ fn compiled_get_by_id_follows_changes_to_the_cache_word() {
     fake.caches[1] = 0;
     assert_eq!(get(&fake), MARKER);
     let mut replacement = fake.entry.clone();
-    replacement[0] = 3; // Own property at offset 0.
+    replacement[1] = 0; // Own property at offset 0.
     fake.caches[1] = replacement.as_ptr() as u64;
     assert_eq!(get(&fake), value::int32(10));
+}
+
+#[test]
+fn gets_of_shapes_that_are_no_dictionaries_through_property_caches() {
+    let mut fake = FakeCachedObject::new(&[value::int32(10), value::int32(11)]);
+    fake.shape[10] = 0;
+    let get_all = |fake: &FakeCachedObject| {
+        let result = fake.get(fake.value());
+        assert_eq!(fake.get_length(), result);
+        result
+    };
+    fake.set_entry(3, 1, false);
+    assert_eq!(get_all(&fake), value::int32(11));
+    fake.set_entry(6, 0, false);
+    assert_eq!(get_all(&fake), value::UNDEFINED);
+    let prototype = FakeCachedObject::new(&[value::TRUE]);
+    let validity = [1u64];
+    fake.set_entry(5, 0, false);
+    fake.entry[4] = prototype.object.as_ptr() as u64;
+    fake.entry[5] = validity.as_ptr() as u64;
+    assert_eq!(get_all(&fake), value::TRUE);
+    // Gets have no use for the entries of puts.
+    fake.set_entry(2, 1, true);
+    assert_eq!(get_all(&fake), MARKER);
+    std::hint::black_box(&validity);
 }
 
 #[test]
@@ -3316,8 +3343,9 @@ fn direct_getters_check_the_receiver_even_when_the_lookup_is_megamorphic() {
     let entries = &mut storage[alignment..];
     let start = keyed_cache_index(shape, NAME) * 8;
     entries[start..start + 7].copy_from_slice(&[
-        u64::from(layout.property_lookup_cache_entry_type_get_property_in_prototype_chain),
-        5, // The receiver's dictionary generation.
+        // With the receiver's dictionary generation.
+        u64::from(layout.property_lookup_cache_entry_type_get_property_in_prototype_chain) | 5 << 32,
+        0,
         0,
         shape,
         prototype.object.as_ptr() as u64,
@@ -3893,7 +3921,7 @@ fn put_by_id_adds_properties_through_property_caches() {
     fake.entry[3] = 8;
     assert_eq!(add(&mut fake, FLAG_IS_EXTENSIBLE), 1);
     fake.set_add_entry(&new_shape, 2);
-    fake.entry[1] = 6;
+    fake.entry[0] = 1 | 6 << 32;
     assert_eq!(add(&mut fake, FLAG_IS_EXTENSIBLE), 1);
     fake.set_add_entry(&new_shape, 2);
     let mut validity = vec![0u64];
@@ -3945,8 +3973,8 @@ fn get_by_id_through_megamorphic_property_caches() {
         let mut data = vec![0u64; ENTRY_WORDS * (1 + 2 * 16)];
         let entry_at = |data: &mut Vec<u64>, index: usize, offset: u32| {
             let entry = &mut data[index * ENTRY_WORDS..(index + 1) * ENTRY_WORDS];
-            entry[0] = 3 | u64::from(offset) << 32;
-            entry[1] = 5;
+            entry[0] = 3 | 5 << 32;
+            entry[1] = u64::from(offset);
             entry[3] = shape;
         };
         let primary = 1 + primary_index;
@@ -3961,8 +3989,8 @@ fn get_by_id_through_megamorphic_property_caches() {
         entry_at(&mut data, primary, 1);
         assert_eq!(fake.get(fake.value()), value::int32(11));
         // Other dictionary generations miss.
-        data[primary * ENTRY_WORDS + 1] = 6;
-        data[secondary * ENTRY_WORDS + 1] = 6;
+        data[primary * ENTRY_WORDS] = 3 | 6 << 32;
+        data[secondary * ENTRY_WORDS] = 3 | 6 << 32;
         assert_eq!(fake.get(fake.value()), MARKER);
         std::hint::black_box(&data);
     }
@@ -5265,8 +5293,8 @@ fn named_and_keyed_loads_through_the_vm_keyed_lookup_cache() {
     assert_eq!(get(&fake, key.value()), MARKER);
     // An own property of the shape, with the shape's dictionary generation.
     let entry = &mut cache[index * ENTRY_WORDS..(index + 1) * ENTRY_WORDS];
-    entry[0] = 3 | 1 << 32;
-    entry[1] = 5;
+    entry[0] = 3 | 5 << 32;
+    entry[1] = 1;
     entry[3] = shape;
     entry[6] = NAME;
     assert_eq!(get(&fake, key.value()), value::int32(11));
@@ -5292,10 +5320,9 @@ fn named_and_keyed_loads_through_the_vm_keyed_lookup_cache() {
     // kinds of entries miss.
     assert_eq!(get(&fake, other_key.value()), MARKER);
     assert_eq!(get(&fake, value::TRUE), MARKER);
-    cache[index * ENTRY_WORDS + 1] = 6;
+    cache[index * ENTRY_WORDS] = 3 | 6 << 32;
     assert_eq!(get(&fake, key.value()), MARKER);
-    cache[index * ENTRY_WORDS + 1] = 5;
-    cache[index * ENTRY_WORDS] = 5 | 1 << 32;
+    cache[index * ENTRY_WORDS] = 5 | 5 << 32;
     assert_eq!(get(&fake, key.value()), MARKER);
     std::hint::black_box(&cache);
 }
@@ -5339,8 +5366,8 @@ fn put_by_value_through_the_vm_keyed_store_cache() {
     cache[index * ENTRY_WORDS + 6] = NAME;
     let index = index ^ 1;
     let entry = &mut cache[index * ENTRY_WORDS..(index + 1) * ENTRY_WORDS];
-    entry[0] = 2 | 1 << 32;
-    entry[1] = 5 | WRITES_DATA_PROPERTY;
+    entry[0] = 2 | 5 << 32;
+    entry[1] = 1 | WRITES_DATA_PROPERTY;
     entry[3] = shape;
     entry[6] = NAME;
     assert_eq!(put(&fake, key.value(), value::int32(21)), 0);
@@ -5350,11 +5377,12 @@ fn put_by_value_through_the_vm_keyed_store_cache() {
     // kinds of entries and accessors miss.
     assert_eq!(put(&fake, other_key.value(), value::int32(22)), 1);
     assert_eq!(put(&fake, value::TRUE, value::int32(22)), 1);
-    cache[index * ENTRY_WORDS + 1] = 6 | WRITES_DATA_PROPERTY;
+    cache[index * ENTRY_WORDS] = 2 | 6 << 32;
     assert_eq!(put(&fake, key.value(), value::int32(22)), 1);
-    cache[index * ENTRY_WORDS + 1] = 5;
+    cache[index * ENTRY_WORDS] = 2 | 5 << 32;
+    cache[index * ENTRY_WORDS + 1] = 1;
     assert_eq!(put(&fake, key.value(), value::int32(22)), 1);
-    cache[index * ENTRY_WORDS + 1] = 5 | WRITES_DATA_PROPERTY;
+    cache[index * ENTRY_WORDS + 1] = 1 | WRITES_DATA_PROPERTY;
     let accessor = u64::from(0xFFFC_u16) << 48 | 0x1000;
     fake.properties[2] = accessor;
     assert_eq!(put(&fake, key.value(), value::int32(22)), 1);
@@ -5377,8 +5405,8 @@ fn get_by_value_through_megamorphic_property_caches() {
         let primary = 1 + primary_index;
         let secondary = 1 + 16 + secondary_index;
         let entry = &mut data[secondary * ENTRY_WORDS..(secondary + 1) * ENTRY_WORDS];
-        entry[0] = 3 | 1 << 32;
-        entry[1] = 5;
+        entry[0] = 3 | 5 << 32;
+        entry[1] = 1;
         entry[3] = shape;
         entry[6] = key;
         data[3] = 8;
@@ -5549,8 +5577,8 @@ fn get_by_id_of_strings_through_megamorphic_property_caches() {
     let mut data = vec![0u64; ENTRY_WORDS * (1 + 2 * 16)];
     let primary = 1 + megamorphic_indices(shape, 0).0;
     data[3] = 8;
-    data[primary * ENTRY_WORDS] = 3 | 1 << 32;
-    data[primary * ENTRY_WORDS + 1] = 5;
+    data[primary * ENTRY_WORDS] = 3 | 5 << 32;
+    data[primary * ENTRY_WORDS + 1] = 1;
     data[primary * ENTRY_WORDS + 3] = shape;
     string_prototype.caches[1] = data.as_ptr() as u64 | 2;
     let (result, _) = string_prototype.run_with_prototypes(
@@ -5585,8 +5613,8 @@ fn keyed_accesses_of_missing_and_added_properties_through_property_caches() {
     fake.caches[1] = data.as_ptr() as u64 | 2;
     let set_entry = |data: &mut Vec<u64>, entry_type: u64, offset: u64, new_shape: u64, shape: u64| {
         data[..ENTRY_WORDS].fill(0);
-        data[0] = entry_type | offset << 32;
-        data[1] = 5 | 1 << 40;
+        data[0] = entry_type | 5 << 32;
+        data[1] = offset | 1 << 40;
         data[2] = new_shape;
         data[3] = shape;
         data[6] = key;
