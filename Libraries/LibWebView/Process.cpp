@@ -275,6 +275,12 @@ Vector<ByteString> Process::helper_process_environment(ProcessType type)
         for (auto setting : driver_shader_cache_settings)
             environment.append(setting);
     }
+#if defined(AK_OS_MACOS)
+    // The system's malloc otherwise never returns the pages that the glyphs, pipelines and driver objects of closed
+    // pages were in. It reads this only when a process starts.
+    if (type == ProcessType::Compositor)
+        environment.append("MallocSpaceEfficient=1"sv);
+#endif
     return environment;
 }
 
