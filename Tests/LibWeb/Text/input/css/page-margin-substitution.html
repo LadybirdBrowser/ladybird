@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const sheet = new CSSStyleSheet();
+        for (const value of ["var(--gutter)", "env(safe-area-inset-left)", "attr(data-width px)"]) {
+            sheet.replaceSync(`@page { margin: 20px; margin: ${value} !important; }`);
+            const { style } = sheet.cssRules[0];
+            const report = () => println(JSON.stringify([
+                style.getPropertyValue("margin"),
+                style.getPropertyPriority("margin"),
+                style.getPropertyValue("margin-top"),
+                style.getPropertyValue("margin-left"),
+            ]));
+
+            report();
+            println(style.cssText);
+            style.setProperty("margin-left", "2px");
+            report();
+            style.setProperty("margin", value);
+            report();
+            println(style.cssText);
+            style.cssText = `margin: 10px; margin-left: ${value}`;
+            report();
+            println(style.removeProperty("margin-left"));
+        }
+
+        // Once one side wins, the remaining pending longhands serialize individually.
+        for (const declarations of [
+            "margin: var(--m); margin-top: 1px",
+            "margin: var(--m) !important; margin-top: 1px",
+            "margin: var(--m) !important; margin-top: 1px !important",
+        ]) {
+            sheet.replaceSync("@page { " + declarations + " }");
+            const rule = sheet.cssRules[0];
+            const saved = rule.cssText;
+            println(rule.style.cssText);
+            rule.style.cssText = rule.style.cssText;
+            println(rule.style.cssText);
+            sheet.replaceSync(saved);
+            println(sheet.cssRules[0].style.cssText);
+        }
+
+        for (const name of ["margin", "margin-left"]) {
+            for (const value of [
+                "var(--gap); margin: 0",
+                "var(--gap) !",
+                "var(--gap) ]",
+                "var(--gap) url(a b)",
+                "var(--gap) {x}",
+                "var(--gap, f(;))",
+            ]) {
+                sheet.replaceSync("@page { margin: 5px !important; }");
+                const { style } = sheet.cssRules[0];
+                style.setProperty(name, value);
+                println(JSON.stringify([name, value, style.getPropertyValue(name), style.getPropertyPriority(name)]));
+            }
+        }
+
+        sheet.replaceSync("@page { margin: var(--m) !important; }");
+        const { style } = sheet.cssRules[0];
+        const removed = style.removeProperty("margin");
+        println(JSON.stringify([removed, style.length]));
+        style.setProperty("margin", removed);
+        println(style.getPropertyValue("margin"));
+    });
+</script>

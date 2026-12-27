@@ -14,6 +14,7 @@ use crate::css::descriptor_metadata::{DescriptorMetadata, DescriptorSyntax, Desc
 use crate::css::ffi_support::FfiUtf16View;
 use crate::css::parser::arbitrary_substitution::{
     SubstitutionFunctionsPresence, collect_arbitrary_substitution_function_presence, declaration_value_is_valid,
+    descriptor_value_is_valid,
 };
 use crate::css::parser::color_parser::parse_color_value;
 use crate::css::parser::component_value::{ComponentValue, consume_a_list_of_component_values};
@@ -597,7 +598,7 @@ pub(crate) fn parse_descriptor(
     let mut presence = SubstitutionFunctionsPresence::default();
     collect_arbitrary_substitution_function_presence(values, &mut presence).ok()?;
     let value = if presence.has_any() {
-        if !metadata.allow_arbitrary_substitution_functions {
+        if !metadata.allow_arbitrary_substitution_functions || !descriptor_value_is_valid(name, values) {
             return None;
         }
         unresolved_value(source, values, presence)
