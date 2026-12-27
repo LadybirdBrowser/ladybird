@@ -48,6 +48,20 @@ impl NodeProperties {
         allocates: false,
     };
 
+    /// Whether the node does nothing but compute its value, from its inputs and what it reads.
+    pub fn has_no_effects(self) -> bool {
+        // NB: This names every field, so that a new kind of effect does not build before it is decided here.
+        let Self {
+            can_lazy_exit,
+            is_call: _,
+            reads: _,
+            writes,
+            runs_code,
+            allocates,
+        } = self;
+        !can_lazy_exit && writes.is_empty() && !runs_code && !allocates
+    }
+
     /// Effects of a call to a runtime helper.
     fn for_helper(intrinsic: Intrinsic) -> Self {
         let call = intrinsic
@@ -215,6 +229,8 @@ pub struct OpInfo {
     /// Whether its value is never the empty value (see `Graph::is_known_non_empty()`, which decides constants, slots
     /// and phis itself). False is always safe.
     pub never_empty: bool,
+    /// Whether loads after it may rely on it without having it as an input, so that they stay after it.
+    pub guards_later_loads: bool,
     pub inputs: Inputs,
 }
 
@@ -235,6 +251,7 @@ impl OpInfo {
             refined_input: None,
             is_control: false,
             never_empty: false,
+            guards_later_loads: false,
             inputs,
         }
     }
@@ -253,6 +270,16 @@ impl OpInfo {
             exit_kind: Some(kind),
             refined_input: Some(0),
             ..Self::pure(inputs)
+        }
+    }
+
+    /// A check of memory in `reads` that exits with `kind` where it fails, for the nodes after it.
+    const fn guard(kind: ExitKind, reads: Locations) -> Self {
+        Self {
+            fixed_properties: NodeProperties::reading(reads),
+            exit_kind: Some(kind),
+            guards_later_loads: true,
+            ..Self::pure(Inputs::NONE)
         }
     }
 
@@ -516,17 +543,13 @@ impl Op<'_> {
             Op::CheckShape { .. } => {
                 OpInfo::check(ExitKind::BadShape, I::OBJECT).with_properties(P::reading(Locations::SHAPES))
             }
-            Op::CheckPrototypeChainValid { .. } => OpInfo::pure(I::NONE)
-                .with_properties(P::reading(Locations::SHAPES))
-                .exiting(ExitKind::BadShape),
+            Op::CheckPrototypeChainValid { .. } => OpInfo::guard(ExitKind::BadShape, Locations::SHAPES),
             Op::HasInPrototypeChain => OpInfo::pure(I::TAGGED_2)
                 .with_properties(P::reading(Locations::SHAPES))
                 .exiting(ExitKind::BadType),
             // NB: Reading everything keeps loops whose code may invalidate
             //     the code from hoisting it.
-            Op::AssumeValid | Op::AssumeLegacyArgumentsUnread => OpInfo::pure(I::NONE)
-                .with_properties(P::reading(Locations::ALL))
-                .exiting(ExitKind::Invalidated),
+            Op::AssumeValid | Op::AssumeLegacyArgumentsUnread => OpInfo::guard(ExitKind::Invalidated, Locations::ALL),
             Op::CheckInterrupt => OpInfo::pure(I::NONE)
                 .with_properties(P::writing(Locations::INTERRUPT))
                 .exiting(ExitKind::Interrupted),
