@@ -168,6 +168,7 @@ struct Statements {
     insert_entry: Rc<Statement>,
     remove_entry: Rc<Statement>,
     remove_entries_exceeding_cache_limit: Rc<Statement>,
+    entries_accessed_since: Rc<Statement>,
     remove_entries_accessed_since: Rc<Statement>,
     remove_entries_accessed_before: Rc<Statement>,
     remove_all_entries: Rc<Statement>,
@@ -258,6 +259,9 @@ impl CacheIndex {
                 RETURNING MAX(data_size, 0) + OCTET_LENGTH(request_headers) + OCTET_LENGTH(response_headers);
                 ",
             )?,
+            entries_accessed_since: prepare_statement(
+                "SELECT cache_key, vary_key FROM CacheIndex WHERE ?1 OR last_access_time >= ?2;",
+            )?,
             remove_entries_accessed_since: prepare_statement(
                 r"
                 DELETE FROM CacheIndex
@@ -272,12 +276,7 @@ impl CacheIndex {
                 RETURNING cache_key, vary_key, MAX(data_size, 0) + OCTET_LENGTH(request_headers) + OCTET_LENGTH(response_headers);
                 ",
             )?,
-            remove_all_entries: prepare_statement(
-                r"
-                DELETE FROM CacheIndex
-                RETURNING cache_key, vary_key;
-                ",
-            )?,
+            remove_all_entries: prepare_statement("DELETE FROM CacheIndex;")?,
             select_entries: prepare_statement(
                 "SELECT vary_key, url, request_headers, response_headers, data_size, request_time, response_time, last_access_time, sent_authorization FROM CacheIndex WHERE cache_key = ?;",
             )?,
@@ -515,7 +514,7 @@ impl CacheIndex {
 
         let statement = Rc::clone(&self.statements.remove_entries_exceeding_cache_limit);
         let maximum_disk_cache_size = self.limits.maximum_disk_cache_size;
-        self.remove_entries_with_statement(&statement, maximum_disk_cache_size, on_entry_removed);
+        let _ = self.remove_entries_with_statement(&statement, maximum_disk_cache_size, on_entry_removed);
     }
 
     pub fn remove_variants_exceeding_limit(
@@ -545,37 +544,51 @@ impl CacheIndex {
         }
     }
 
-    pub fn remove_entries_accessed_since(&mut self, since: UnixDateTime, on_entry_removed: OnEntryRemoved<'_>) {
+    pub fn remove_entries_accessed_since(
+        &mut self,
+        since: UnixDateTime,
+        mut remove_file: impl FnMut(&CacheDigest, &CacheDigest) -> Result<(), Error>,
+    ) -> Result<(), Error> {
+        // Keep the index rows until the files have been removed. Otherwise a file we couldn't
+        // delete would be invisible to the next attempt to clear the cache.
+        let all = since == UnixDateTime::earliest();
+        let cutoff = if all {
+            i64::MIN
+        } else {
+            since.milliseconds_since_epoch()
+        };
+        let mut result = Ok(());
+        self.statements.entries_accessed_since.execute(
+            &[Value::Integer(i64::from(all)), Value::Integer(cutoff)],
+            |row| {
+                if let (Some(cache_key), Some(vary_key)) = removed_keys(row)
+                    && let Err(error) = remove_file(&cache_key, &vary_key)
+                {
+                    result = Err(error);
+                }
+            },
+        )?;
+        result?;
+
         // Removing every entry must not depend on what their rows contain.
-        if since == UnixDateTime::earliest() {
-            let result = self.statements.remove_all_entries.execute(&[], |row| {
-                let (Some(cache_key), Some(vary_key)) = removed_keys(row) else {
-                    return;
-                };
-
-                on_entry_removed(&cache_key, &vary_key);
-            });
-            // The entries stay, as their rows do.
-            if result.is_err() {
-                return;
-            }
-
+        if all {
+            self.statements.remove_all_entries.execute(&[], |_| {})?;
             self.loaded_entries.clear();
             self.unloaded_entries_with_credentials_of_this_session.clear();
             self.total_estimated_size = 0;
             if let Some(on_total_estimated_size_change) = &mut self.on_total_estimated_size_change {
                 on_total_estimated_size_change();
             }
-            return;
+            return Ok(());
         }
 
         let statement = Rc::clone(&self.statements.remove_entries_accessed_since);
-        self.remove_entries_with_statement(&statement, since.milliseconds_since_epoch(), on_entry_removed);
+        self.remove_entries_with_statement(&statement, cutoff, &mut |_, _| {})
     }
 
     pub fn remove_entries_accessed_before(&mut self, before: UnixDateTime, on_entry_removed: OnEntryRemoved<'_>) {
         let statement = Rc::clone(&self.statements.remove_entries_accessed_before);
-        self.remove_entries_with_statement(&statement, before.milliseconds_since_epoch(), on_entry_removed);
+        let _ = self.remove_entries_with_statement(&statement, before.milliseconds_since_epoch(), on_entry_removed);
     }
 
     /// Runs a statement that removes entries and gives the keys and the size of each, with the value of its one
@@ -585,8 +598,8 @@ impl CacheIndex {
         statement: &Statement,
         placeholder_value: i64,
         on_entry_removed: OnEntryRemoved<'_>,
-    ) {
-        let _ = statement.execute(&[Value::Integer(placeholder_value)], |row| {
+    ) -> Result<(), Error> {
+        statement.execute(&[Value::Integer(placeholder_value)], |row| {
             let removed_size = row.integer(2);
             self.adjust_total_estimated_size(removed_size.saturating_neg());
             let (Some(cache_key), Some(vary_key)) = removed_keys(row) else {
@@ -595,7 +608,7 @@ impl CacheIndex {
             self.delete_entry(&cache_key, &vary_key);
 
             on_entry_removed(&cache_key, &vary_key);
-        });
+        })
     }
 
     pub fn remove_entries_for_cache_key(&mut self, cache_key: &CacheDigest, on_entry_removed: OnEntryRemoved<'_>) {

@@ -780,13 +780,15 @@ impl request_server_control::Handler for Rc<Server> {
         message: control::RemoveCacheEntriesAccessedSince,
         reply: Reply<control::RemoveCacheEntriesAccessedSinceResponse>,
     ) -> Result<(), Misbehavior> {
-        if let Some(disk_cache) = &self.options.disk_cache {
-            disk_cache.remove_entries_accessed_since(message.since);
-        }
+        let success = self
+            .options
+            .disk_cache
+            .as_ref()
+            .is_none_or(|cache| cache.remove_entries_accessed_since(message.since).is_ok());
         self.alternative_services
             .borrow_mut()
             .remove_entries_received_since(message.since);
-        reply.send(control::RemoveCacheEntriesAccessedSinceResponse);
+        reply.send(control::RemoveCacheEntriesAccessedSinceResponse { success });
         Ok(())
     }
 

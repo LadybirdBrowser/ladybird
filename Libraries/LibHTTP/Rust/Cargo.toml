@@ -28,7 +28,8 @@ disk-cache = ["disk-cache-keys", "dep:libc"]
 link-header = ["dep:liburl_rust"]
 
 [dev-dependencies]
-# The tests of the disk cache keys, which the library has only with the feature that asks for it.
+# Test the disk cache even when the library is built without it.
+libc = "0.2"
 libcrypto_rust = { path = "../../LibCrypto/Rust" }
 ladybird_test_links = { path = "../../../Meta/RustTestLinks", features = ["openssl", "sqlite"] }
 

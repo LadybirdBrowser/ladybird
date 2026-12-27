@@ -61,7 +61,7 @@ endpoint RequestServerControl
     set_performance_monitor_enabled(bool enabled) =|
 
     estimate_cache_size_accessed_since(UnixDateTime since) => async (Requests::CacheSizes sizes)
-    remove_cache_entries_accessed_since(UnixDateTime since) => async ()
+    remove_cache_entries_accessed_since(UnixDateTime since) => async (bool success)
 
     // Supports the UI process's least-recently-used eviction across all RequestServer disk caches.
     retrieve_cache_access_profile(AK::Duration granularity) => async (Vector<Requests::CacheAccessBucket> buckets)

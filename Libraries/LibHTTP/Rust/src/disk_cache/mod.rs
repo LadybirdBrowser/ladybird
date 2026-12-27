@@ -686,7 +686,7 @@ impl DiskCache {
         self.with_state(|state| state.index.estimate_cache_size_accessed_since(since))
     }
 
-    pub fn remove_entries_accessed_since(&self, since: UnixDateTime) {
+    pub fn remove_entries_accessed_since(&self, since: UnixDateTime) -> Result<(), Error> {
         self.with_state(|state| {
             let State {
                 index,
@@ -701,10 +701,15 @@ impl DiskCache {
                 }
             }
 
-            index.remove_entries_accessed_since(since, &mut |cache_key, vary_key| {
-                delete_entry(open_cache_entries, &self.shared.cache_directory, cache_key, vary_key);
-            });
-        });
+            index.remove_entries_accessed_since(since, |cache_key, vary_key| {
+                mark_open_entries_for_deletion(open_cache_entries, cache_key);
+                let path = path_for_cache_entry(&self.shared.cache_directory, cache_key, vary_key);
+                match std::fs::remove_file(path) {
+                    Err(error) if error.kind() != std::io::ErrorKind::NotFound => Err(error.into()),
+                    _ => Ok(()),
+                }
+            })
+        })
     }
 
     /// Supports least-recently-used eviction across disk caches sharing one size limit.
