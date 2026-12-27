@@ -42,6 +42,7 @@ enum InputValue {
 pub use call_stub::generate_call_stub;
 pub use call_stub::generate_construct_stub;
 pub use entry::generate_entry_trampoline;
+pub use named_storage::generate_storage_growth_stub;
 mod array_iterators;
 mod arrays;
 mod atomics;
@@ -184,6 +185,18 @@ pub fn target_registers<M: PortableMacroAssembler>() -> (RegisterSet, PinnedRegi
         scratch_gpr: pinned.scratch.0,
     };
     (registers, pinned)
+}
+
+/// Generates the stub that stores every register but the pinned scratch register into the `RegisterDump` whose address
+/// that one holds, for the exits of all code. It preserves the registers that values can be in.
+pub fn generate_register_dump_stub<M: PortableMacroAssembler>(
+    runtime: &RuntimeInfo,
+) -> Result<Column<u8>, CompileFailure> {
+    call_stub::generate_stub::<M>(runtime, &Snapshot::new(), 0, |codegen| {
+        codegen.emit_store_registers_in_dump();
+        codegen.masm.ret();
+        Ok(())
+    })
 }
 
 /// The registers an exit stub saves in its `RegisterDump`: every GPR and
@@ -1606,6 +1619,15 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
         self.masm.store64(&base_slot, base);
         let dump = self.local_address(self.locals.dump);
         self.masm.load_effective_address(base, &dump);
+        match self.runtime.register_dump_stub {
+            0 => self.emit_store_registers_in_dump(),
+            stub => self.masm.call_absolute(stub),
+        }
+    }
+
+    /// Stores every register but the pinned scratch register into the register dump whose address that one holds.
+    fn emit_store_registers_in_dump(&mut self) {
+        let base = self.pinned.scratch;
         for encoding in 0..self.gpr_dump_count {
             let register = Gpr(encoding as u8);
             if register == M::STACK_POINTER || register == base || M::SCRATCH_GPRS.contains(register) {

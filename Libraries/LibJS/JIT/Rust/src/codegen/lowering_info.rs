@@ -647,8 +647,8 @@ pub fn lowering_info(node: &Node) -> LoweringInfo {
         // The object, its shape and the cache entry.
         Op::ProbeKeyedCache { .. } => plain.with_temps(3),
         // The object, its shape, the cache entry and the named property storage of property additions.
-        // NB: It calls no runtime function: the subroutine that grows named property storage keeps every register
-        //     but the scratch register, saving the ones it uses in the saves area.
+        // NB: It calls no runtime function: the stub that grows named property storage keeps every register
+        //     but the scratch register, and takes its inputs in the saves area.
         Op::ProbeKeyedStore { .. } | Op::ProbeFieldDefinition { .. } => LoweringInfo {
             uses_saves_area: true,
             ..plain.with_temps(4)

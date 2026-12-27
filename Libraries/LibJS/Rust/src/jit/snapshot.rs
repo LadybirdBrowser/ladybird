@@ -2015,6 +2015,7 @@ pub(super) fn capture_snapshot<'d>(
         samples = core::mem::take(&mut builder.closure_samples);
     }
     let mut runtime = super::runtime_info::runtime_info(vm, realm, allocation, defer_gc);
+    runtime.storage_growth_stub = vm.jit.storage_growth_stub(&runtime, &builder.snapshot);
     // NB: Code that embeds the prototypes of the runtime info lists them as embedded cells.
     builder.cell(realm.array_prototype());
     builder.cell(realm.object_prototype());

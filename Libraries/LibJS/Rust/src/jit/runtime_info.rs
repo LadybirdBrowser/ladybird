@@ -465,6 +465,9 @@ pub fn runtime_info(
         check_proxy_get_result: jit_function_address!(super::calls::libjs_jit_check_proxy_get_result),
         finish_direct_construct: jit_function_address!(super::calls::libjs_jit_finish_direct_construct),
         construct_stub: 0,
+        register_dump_stub: 0,
+        // NB: Filled in with the snapshot, whose lists it needs.
+        storage_growth_stub: 0,
         construct_this: jit_function_address!(super::calls::libjs_jit_construct_this),
         throw_call_stack_size_exceeded: jit_function_address!(super::calls::libjs_jit_throw_call_stack_size_exceeded),
         raw_native_exception: addresses.raw_native_exception,
@@ -528,6 +531,7 @@ pub fn runtime_info(
     };
     info.dynamic_calls.call_stub = vm.jit.call_stub(&info);
     info.construct_stub = vm.jit.construct_stub(&info);
+    info.register_dump_stub = vm.jit.register_dump_stub(&info);
     info
 }
 
