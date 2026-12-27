@@ -112,6 +112,18 @@ addEventListener("message", async ({ data: { width, height, otherURL } }) => {
             scale: 0.5,
         });
         lines.push(`other tab: ${await describe(otherImage, Math.floor(otherWidth / 2), Math.floor(otherHeight / 2))}`);
+        // The sample 12px into this crop is the last red row of the 40px strip.
+        await tabs.executeScript(other.id, { code: "scrollTo(0, 0.75)" });
+        const fractional = await named(other.id, { rect: { ...rect, y: 27 }, scale: 1 });
+        lines.push(`fractional scroll: ${await describe(fractional, 93, 89)}`);
+        // Zooming around (100, 100) moves the 40px red strip above the visual viewport.
+        // A document crop should still include it, and shouldn't change the viewport.
+        await tabs.executeScript(other.id, { code: "scrollTo(0, 0); internals.pinch(100, 100, 1)" });
+        const pinched = await named(other.id, { rect: { ...rect, y: 0 }, scale: 1 });
+        lines.push(`pinched document: ${await describe(pinched, 93, 89)}`);
+        const below = await named(other.id, { rect: { ...rect, y: 40 }, scale: 1 });
+        lines.push(`below red strip: ${await describe(below, 93, 89)}`);
+        lines.push(`pinched viewport: ${await describe(await named(other.id), otherWidth, otherHeight)}`);
         lines.push(`removed: ${await browser.permissions.remove(permissions)}`);
         lines.push(`after removal: ${await rejected(() => named(other.id))}`);
     } catch (error) {

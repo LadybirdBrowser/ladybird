@@ -551,6 +551,15 @@ impl ContextScene {
         }
     }
 
+    /// Document crops use layout viewport device pixels, regardless of how the user has pinched or panned.
+    pub fn raster_of_document(&mut self, translation: AffineTransform) -> RasterOfFrame {
+        RasterOfFrame {
+            visual_context_tree: self.sampled_tree_at_raster_scale(1),
+            raster_to_frame: (!translation.is_identity()).then_some(translation),
+            raster_scale: 1,
+        }
+    }
+
     /// The raster scale of frames: the one they hold while the compositor zooms the page, and the one for the zoom at
     /// rest.
     pub fn raster_scale_of_frames(&self) -> i32 {

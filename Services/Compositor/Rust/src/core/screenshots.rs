@@ -22,6 +22,7 @@ use libcompositing_rust::ipc_types::{
     Web_Bindings_PredefinedColorSpace,
 };
 use libcompositing_rust::scrolling::CompositorContextId;
+use libcompositing_rust::visual_context::world_transforms::translation_on_whole_device_pixels;
 use libcore_rust::anonymous_buffer::AnonymousBuffer;
 use libgfx_rust::{IntPoint, IntSize};
 use libimagedecoderclient_rust::image::BitmapFormat;
@@ -279,10 +280,11 @@ impl CompositorCore {
                 .context_if_present(frame.context_id)?
                 .borrow()
                 .presented_viewport_scroll_offset();
-            origin.x = origin.x.saturating_sub(offset.x.floor() as i32);
-            origin.y = origin.y.saturating_sub(offset.y.floor() as i32);
+            let snapped = translation_on_whole_device_pixels(offset, None);
+            origin.x = origin.x.saturating_sub(snapped.x as i32);
+            origin.y = origin.y.saturating_sub(snapped.y as i32);
         }
-        if !self.paint_screenshot(frame.context_id, &surface, origin, now) {
+        if !self.paint_screenshot(frame.context_id, &surface, origin, frame.relative_to_document, now) {
             return None;
         }
         bitmap_of_pixels(pixels, frame.size)
