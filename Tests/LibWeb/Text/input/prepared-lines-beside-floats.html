@@ -14,6 +14,7 @@
 </div>
 <script>
     promiseTest(async () => {
+        internals.forceParallelLayout();
         await document.fonts.load("10px Ahem");
         const container = document.getElementById("container");
         const text = document.getElementById("text");
@@ -38,6 +39,28 @@
         measure();
         // A word wider than the first line can push content below the floats.
         text.innerHTML = "aaaa<span>bbbb</span> cc dd ee ff gg hh";
+        measure();
+
+        // Lay out a paragraph beside one float on a worker. Its previous
+        // exclusion sometimes predicts the next one and sometimes changes.
+        left.remove();
+        right.style.width = "40px";
+        text.textContent = "aa bb cc dd ee ff gg hh ii jj kk ll mm nn";
+        container.appendChild(document.createElement("p")).textContent = "aa bb cc";
+        measure();
+        container.style.width = "150px";
+        measure();
+        right.style.width = "50px";
+        container.style.width = "149px";
+        measure();
+        right.style.cssFloat = "left";
+        right.style.height = "10px";
+        container.style.width = "148px";
+        measure();
+        container.style.width = "160px";
+        measure();
+        right.remove();
+        container.style.width = "159px";
         measure();
     });
 </script>

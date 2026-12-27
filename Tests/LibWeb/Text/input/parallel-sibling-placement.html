@@ -29,5 +29,24 @@
             });
             println(`${width}x${origin.height}: ${boxes.join(", ")}`);
         }
+
+        // The second article reads floats while its first child's margin
+        // is still collapsing. Change the preceding margin between layouts.
+        main.style.display = "flow-root";
+        main.innerHTML = `
+            <aside><div>x</div></aside>
+            <article><div>aa bb cc dd</div></article>
+            <article><div style="margin-top: 5px"><span>aa bb cc dd</span></div></article>
+        `;
+        const first = main.querySelector("article");
+        const text = main.querySelector("span");
+        for (const [width, margin] of [[120, 25], [130, 25], [120, -5], [110, 30], [120, 25]]) {
+            main.style.width = width + "px";
+            first.style.marginBottom = margin + "px";
+            const origin = main.getBoundingClientRect();
+            const lines = Array.from(text.getClientRects(), line =>
+                `(${line.x - origin.x},${line.y - origin.y})+${line.width}`);
+            println(`${width} margin ${margin}: ${lines.join(" ")}`);
+        }
     });
 </script>
