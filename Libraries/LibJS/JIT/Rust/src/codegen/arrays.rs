@@ -30,10 +30,14 @@ pub const MAX_INPUT_VALUES: usize = 32;
 impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
     /// Calls the splice helper with the inserted values on the native
     /// stack. The receiver, start and delete count are in argument registers.
-    pub(in crate::codegen) fn emit_call_array_splice(&mut self, node: NodeId) {
+    pub(in crate::codegen) fn emit_call_array_splice(&mut self, node: NodeId, returns_removed: bool) {
         let bytes = self.push_input_values(node, 3, 4);
         self.masm.move64(M::ARGUMENT_GPRS[0], self.pinned.vm);
-        self.masm.call_absolute(self.runtime.array_splice);
+        self.masm.call_absolute(if returns_removed {
+            self.runtime.array_splice
+        } else {
+            self.runtime.array_splice_without_result
+        });
         if bytes != 0 {
             self.masm.add64_imm(M::STACK_POINTER, M::STACK_POINTER, bytes);
         }

@@ -178,3 +178,38 @@ test("changes to the default species are observed by compiled calls", () => {
         Object.defineProperty(Array, Symbol.species, descriptor);
     }
 });
+
+test("splices whose result is unused", () => {
+    function remove(array, start, count) {
+        array.splice(start, count);
+        return array;
+    }
+    function replace(array, start, count, value) {
+        array.splice(start, count, value, value);
+        return array.length;
+    }
+    function removedAfterwards(array, use) {
+        const removed = array.splice(1, 2);
+        if (use) return removed;
+        return array;
+    }
+    for (let i = 0; i < 2000; ++i) {
+        expect(remove([1, 2, 3, 4], 1, 2)).toEqual([1, 4]);
+        const objects = [{ i }, { i: 1 }, { i: 2 }];
+        expect(replace(objects, 0, 2, objects[0])).toBe(3);
+        expect(objects[0]).toBe(objects[1]);
+        expect(objects[0].i).toBe(i);
+        expect(removedAfterwards([1, 2, 3, 4], i % 2 === 0)).toEqual(i % 2 === 0 ? [2, 3] : [1, 4]);
+    }
+
+    let created = 0;
+    class Species extends Array {
+        static get [Symbol.species]() {
+            ++created;
+            return Array;
+        }
+    }
+    expect(remove(Species.from([1, 2, 3, 4]), 1, 2).length).toBe(2);
+    expect(created).toBe(1);
+    expect(() => remove(Object.freeze([1, 2, 3, 4]), 1, 2)).toThrow(TypeError);
+});

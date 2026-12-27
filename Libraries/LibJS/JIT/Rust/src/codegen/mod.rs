@@ -2514,7 +2514,7 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
             Op::AppendElement => self.emit_append_element_node(node_id),
             Op::PopElement => self.emit_pop_element_node(node_id),
             Op::CallArrayPush => self.emit_call_array_push(node_id),
-            Op::CallArraySplice => self.emit_call_array_splice(node_id),
+            Op::CallArraySplice { returns_removed } => self.emit_call_array_splice(node_id, *returns_removed),
             Op::CallStoreHoleyElement => self.emit_call_store_holey_element(node_id),
             Op::OpenArrayIteration => self.emit_open_iteration(node_id, self.runtime.open_array_iteration),
             Op::OpenPropertyIteration => self.emit_open_property_iteration(node_id),

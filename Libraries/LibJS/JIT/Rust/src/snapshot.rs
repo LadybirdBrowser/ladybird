@@ -2072,6 +2072,9 @@ pub struct RuntimeInfo {
     /// u32 item_count)`: splices a plain packed array without running code,
     /// or returns the empty value without observable effects.
     pub array_splice: u64,
+    /// Like `array_splice`, but returns undefined instead of an array of the
+    /// removed elements.
+    pub array_splice_without_result: u64,
     /// `void libjs_jit_store_holey_element(Object*, u32 index, u64 value)`:
     /// stores `value` at `index`, below the length of the holey elements of
     /// an array whose prototype chain has no indexed properties, growing the

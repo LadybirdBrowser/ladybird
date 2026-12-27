@@ -350,7 +350,7 @@ pub fn lowering_info(node: &Node) -> LoweringInfo {
         Op::PrimitiveToString | Op::ToObject | Op::ArrayCreate => LoweringInfo::runtime_call(node),
         // NB: The inserted values go on the native stack from wherever they
         //     are.
-        Op::CallArraySplice => {
+        Op::CallArraySplice { .. } => {
             let mut info = LoweringInfo::runtime_call(node);
             info.inputs.set_from(3, InputConstraint::Anywhere);
             info
