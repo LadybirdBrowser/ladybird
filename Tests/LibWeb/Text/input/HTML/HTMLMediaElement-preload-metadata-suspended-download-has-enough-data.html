@@ -46,7 +46,9 @@
 
             const audio = document.createElement("audio");
             audio.preload = preload;
-            for (const type of ["loadedmetadata", "loadeddata", "canplay", "canplaythrough", "suspend"]) {
+            // Whether more than the first data is decoded at loadeddata is up to timing, so its state is left out.
+            audio.addEventListener("loadeddata", () => println(`${name}: loadeddata`));
+            for (const type of ["loadedmetadata", "canplay", "canplaythrough", "suspend"]) {
                 audio.addEventListener(type, () => {
                     println(`${name}: ${type}, readyState ${readyStateNames[audio.readyState]}, networkState ${networkStateNames[audio.networkState]}`);
                 });
