@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const sheet = new CSSStyleSheet();
+        for (const selector of [
+            "::view-transition-group(.card)",
+            "::view-transition-image-pair(.photo.active)",
+            "::view-transition-old(.title):only-child",
+            "::view-transition-new(.title)",
+            "::view-transition-new(*.title)",
+            "::view-transition-new(\\*.title)",
+            "::view-transition-new(item.title)",
+            "::view-transition-new()",
+            "::view-transition-new(.)",
+        ]) {
+            sheet.replaceSync(`${selector} {}`);
+            const parsed = sheet.cssRules[0]?.selectorText;
+            if (parsed) {
+                sheet.replaceSync(`${parsed} {}`);
+                println(`${selector} -> ${sheet.cssRules[0].selectorText}`);
+            } else {
+                println(`${selector} -> invalid`);
+            }
+        }
+    });
+</script>

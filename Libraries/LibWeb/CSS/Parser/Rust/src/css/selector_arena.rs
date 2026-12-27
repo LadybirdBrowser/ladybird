@@ -379,8 +379,8 @@ pub enum PseudoElementRareValue {
     /// Ranges into the arena's text ranges.
     Identifiers(PoolRange),
     TransitionName {
-        /// None for no name, `Some(None)` for `*`.
-        name: Option<Option<PoolRange>>,
+        /// None for the universal name `*`.
+        name: Option<PoolRange>,
         /// Ranges into the arena's text ranges.
         classes: PoolRange,
     },
@@ -879,10 +879,10 @@ impl SelectorArena {
                 PseudoElementRareValue::Identifiers(range) => PseudoElementValue::Identifiers(texts(range)),
                 PseudoElementRareValue::TransitionName { name, classes } => {
                     PseudoElementValue::TransitionName(TransitionNameAndClassSelector {
-                        name: name.map(|name| match name {
+                        name: match name {
                             None => TransitionNameSelector::Universal,
                             Some(range) => TransitionNameSelector::Name(self.text(range)),
-                        }),
+                        },
                         classes: texts(classes),
                     })
                 }
@@ -1493,7 +1493,7 @@ impl<'a> Selector<'a> {
                 _ => None,
             };
         }
-        match self.target_view_transition_argument()?.0.name? {
+        match self.target_view_transition_argument()?.0.name {
             TransitionNameSelector::Name(name) => Some(name),
             TransitionNameSelector::Universal => None,
         }
@@ -1521,11 +1521,11 @@ impl<'a> Selector<'a> {
         };
         // https://drafts.csswg.org/css-view-transitions-1/#typedef-pt-name-selector
         let (name_matches, selector_classes) = match argument.name {
-            Some(TransitionNameSelector::Name(_)) => match identities.split_first() {
+            TransitionNameSelector::Name(_) => match identities.split_first() {
                 Some((&identity, selector_classes)) => (identity == name, selector_classes),
                 None => (false, identities),
             },
-            Some(TransitionNameSelector::Universal) | None => (true, identities),
+            TransitionNameSelector::Universal => (true, identities),
         };
         // https://drafts.csswg.org/css-view-transitions-2/#pseudo-element-class-additions
         // A named view transition pseudo-element selector which has one or more <custom-ident> values in its
@@ -1589,7 +1589,7 @@ impl<'a> Selector<'a> {
                         // The specificity of a named view transition pseudo-element selector with a * argument and with
                         // an empty <pt-class-selector> is zero.
                         if let PseudoElementValue::TransitionName(argument) = &pseudo_element.value
-                            && argument.name == Some(TransitionNameSelector::Universal)
+                            && argument.name == TransitionNameSelector::Universal
                             && argument.classes.is_empty()
                         {
                             Specificity::default()
@@ -1805,7 +1805,7 @@ pub enum TransitionNameSelector<'a> {
 // https://drafts.csswg.org/css-view-transitions-2/#typedef-pt-name-and-class-selector
 #[derive(Clone, Copy, Debug)]
 pub struct TransitionNameAndClassSelector<'a> {
-    pub name: Option<TransitionNameSelector<'a>>,
+    pub name: TransitionNameSelector<'a>,
     pub classes: TextList<'a>,
 }
 
@@ -2454,10 +2454,10 @@ impl Builder {
                 self.push_text_list(identifiers.iter().map(|identifier| (identifier.units(), false))),
             ),
             tree::PseudoElementValue::TransitionName(argument) => {
-                let name = argument.name.as_ref().map(|name| match name {
+                let name = match &argument.name {
                     tree::TransitionNameSelector::Universal => None,
                     tree::TransitionNameSelector::Name(name) => Some(self.push_text(name)),
-                });
+                };
                 let classes = self.push_text_list(argument.classes.iter().map(|class| (class.units(), false)));
                 PseudoElementRareValue::TransitionName { name, classes }
             }
@@ -3000,10 +3000,10 @@ fn simple_to_tree(simple: &SimpleSelector<'_>) -> tree::SimpleSelector {
                     }
                     PseudoElementValue::TransitionName(argument) => {
                         tree::PseudoElementValue::TransitionName(Box::new(tree::TransitionNameAndClassSelector {
-                            name: argument.name.map(|name| match name {
+                            name: match argument.name {
                                 TransitionNameSelector::Universal => tree::TransitionNameSelector::Universal,
                                 TransitionNameSelector::Name(name) => tree::TransitionNameSelector::Name(name.into()),
-                            }),
+                            },
                             classes: argument.classes.iter().map(SelectorString::from).collect(),
                         }))
                     }

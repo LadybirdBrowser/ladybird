@@ -1,0 +1,16 @@
+::view-transition-group(*.card.active)
+::view-transition-group(*.card.other)
+::view-transition-image-pair(*.card.active)
+::view-transition-image-pair(*.card.other)
+::view-transition-old(*.card.active)
+::view-transition-old(*.card.other)
+::view-transition-new(*.card.active)
+::view-transition-new(*.card.other)
+::view-transition-group(item): 13px 0px
+::view-transition-group(root): 0px 0px
+::view-transition-image-pair(item): 13px 0px
+::view-transition-image-pair(root): 0px 0px
+::view-transition-old(item): 13px 0px
+::view-transition-old(root): 0px 0px
+::view-transition-new(item): 13px 0px
+::view-transition-new(root): 0px 0px

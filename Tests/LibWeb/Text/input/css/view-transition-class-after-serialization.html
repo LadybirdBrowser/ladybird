@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<style>
+    #card { view-transition-name: item; view-transition-class: card active; }
+    ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation-play-state: paused; }
+</style>
+<div id="card">Item</div>
+<script src="../include.js"></script>
+<script>
+    promiseTest(async () => {
+        const kinds = ["group", "image-pair", "old", "new"];
+        const sheet = new CSSStyleSheet();
+        for (const kind of kinds) {
+            sheet.insertRule(`::view-transition-${kind}(.card.active) { margin-left: 13px; }`, sheet.cssRules.length);
+            sheet.insertRule(`::view-transition-${kind}(.card.other) { margin-right: 17px; }`, sheet.cssRules.length);
+        }
+
+        // Match the selectors after serializing and parsing them again.
+        const copy = new CSSStyleSheet();
+        copy.replaceSync(Array.from(sheet.cssRules, rule => rule.cssText).join("\n"));
+        document.adoptedStyleSheets = [copy];
+
+        const transition = document.startViewTransition(() => {});
+        try {
+            await transition.ready;
+            for (const rule of sheet.cssRules)
+                println(rule.selectorText);
+            for (const kind of kinds) {
+                for (const name of ["item", "root"]) {
+                    const selector = `::view-transition-${kind}(${name})`;
+                    const style = getComputedStyle(document.documentElement, selector);
+                    println(`${selector}: ${style.marginLeft} ${style.marginRight}`);
+                }
+            }
+        } finally {
+            transition.skipTransition();
+        }
+    });
+</script>
