@@ -421,7 +421,7 @@ impl Handler for Rc<Service> {
         let discarded_tab_state_id = self
             .browser
             .with_traversable(message.view_id)
-            .and_then(|view| view.keep_state_for_discarding());
+            .and_then(|view| view.keep_state_for_discarding(message.generation));
         Ok(messages::ViewKeepStateForDiscardingResponse { discarded_tab_state_id })
     }
 

@@ -69,7 +69,7 @@ private:
     virtual void did_change_state() override { push_state_to_ui(); }
     virtual void did_unregister_view_id() override;
     virtual bool supports_discarding() const override { return m_is_tab; }
-    virtual void did_request_discard() override;
+    virtual void did_request_discard(u64 generation) override;
     virtual Web::DevicePixelSize viewport_size() const override { return m_viewport_size; }
     virtual Gfx::IntPoint to_content_position(Gfx::IntPoint widget_position) const override { return widget_position; }
     virtual Gfx::IntPoint to_widget_position(Gfx::IntPoint content_position) const override { return content_position; }

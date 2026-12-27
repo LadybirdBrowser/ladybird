@@ -3206,7 +3206,7 @@ TEST_CASE(hub_answers_history_queries_relative_to_the_current_step)
     EXPECT(!hub.view_history_step_at_delta(id, 1).has_value());
     EXPECT(!hub.view_history_step_at_delta(id, NumericLimits<i32>::min()).has_value());
     EXPECT(!hub.view_history_step_at_delta(id, NumericLimits<i32>::max()).has_value());
-    EXPECT(!hub.view_keep_state_for_discarding(id).has_value());
+    EXPECT(!hub.view_keep_state_for_discarding(id, 0).has_value());
 
     hub.async_view_traverse_the_history_by_delta(id, -1);
     EXPECT(QTest::qWaitFor([&] { return window.view().can_navigate_forward(); }));
@@ -3299,7 +3299,7 @@ TEST_CASE(hub_ignores_late_commands_and_answers_queries_for_a_closed_view)
     EXPECT(!hub.view_session_history_snapshot(id).has_value());
     EXPECT(!hub.view_needs_beforeunload_check(id));
     EXPECT(!hub.view_history_step_at_delta(id, 0).has_value());
-    EXPECT(!hub.view_keep_state_for_discarding(id).has_value());
+    EXPECT(!hub.view_keep_state_for_discarding(id, 0).has_value());
 }
 
 TEST_CASE(hub_rejects_unknown_suggestion_engines_and_unrelated_report_destinations)

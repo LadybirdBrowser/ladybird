@@ -412,18 +412,18 @@ bool hub_view_restore_session_history_from_snapshot(View* view, Arguments::ViewR
     return view && !view->restore_session_history_from_snapshot(move(snapshot)).is_error();
 }
 
-bool hub_view_keep_state_for_discarding(View* view, u64* id)
+bool hub_view_keep_state_for_discarding(View* view, u64 generation, u64* id)
 {
-    auto state = view->keep_state_for_discarding();
+    auto state = view->keep_state_for_discarding(generation);
     if (!state.has_value())
         return false;
     *id = *state;
     return true;
 }
 
-void hub_view_decline_discard(View* view)
+void hub_view_decline_discard(View* view, u64 generation)
 {
-    view->did_decline_discard();
+    view->did_decline_discard(generation);
 }
 
 void hub_view_unload_by_user_check(View* view, void* reply)

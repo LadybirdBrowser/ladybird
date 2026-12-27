@@ -188,10 +188,10 @@ void View::did_unregister_view_id()
 }
 
 // NB: The UI may keep the tab, such as when the user sees it after all. It then stays as it is.
-void View::did_request_discard()
+void View::did_request_discard(u64 generation)
 {
     if (auto* ui = ConnectionFromUI::the())
-        ui->send<Messages::HubClient::ViewDiscard>(view_id());
+        ui->send<Messages::HubClient::ViewDiscard>(view_id(), generation);
 }
 
 // A newer dialog or picker of the view took the place of the one that this is the reply for.

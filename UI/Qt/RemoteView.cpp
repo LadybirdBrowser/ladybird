@@ -559,9 +559,9 @@ ErrorOr<void> RemoteView::restore_session_history_from_snapshot(WebView::Session
     return {};
 }
 
-Optional<u64> RemoteView::keep_state_for_discarding()
+Optional<u64> RemoteView::keep_state_for_discarding(u64 generation)
 {
-    return HubConnection::the().view_keep_state_for_discarding(view_id());
+    return HubConnection::the().view_keep_state_for_discarding(view_id(), generation);
 }
 
 Optional<Vector<u64>> RemoteView::other_tabs_to_unload_with()

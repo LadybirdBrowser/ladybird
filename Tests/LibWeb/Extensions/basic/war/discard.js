@@ -39,7 +39,7 @@ addEventListener("message", async ({ data: { url, ids } }) => {
         await run(second, "window.popup.close()");
         while (!(await run(second, "window.popup.closed"))) await new Promise(resolve => setTimeout(resolve, 10));
 
-        await run(second, "sessionStorage.name = 'second'");
+        await run(second, "scrollTo(0, 250); sessionStorage.name = 'second'");
         await tabs.update(first, { muted: true, autoDiscardable: false });
         // Let the setup entries finish before the bounded wait for discard starts.
         const prepareHistory = `
@@ -53,6 +53,7 @@ addEventListener("message", async ({ data: { url, ids } }) => {
         // arrive while the browser is saving the page for discard.
         const changeHistory = `
             history.pushState({ number: 8 }, '', location.href);
+            scrollTo(0, 350);
             history.replaceState({ number: 42 }, '', location.href);
             setTimeout(() => history.replaceState({ number: 42 }, '', location.href), 0);
         `;
@@ -74,11 +75,13 @@ addEventListener("message", async ({ data: { url, ids } }) => {
         lines.push(`reload: ${reloaded.title}, discarded: ${await state()}`);
         const details = await run(first, "[sessionStorage.name, history.length, history.state?.number]");
         lines.push(`state after reload: ${details}`);
+        lines.push(`scroll after reload: ${await run(first, "scrollY")}`);
         // Changing the site's zoom notifies both tabs, even though only one has a renderer.
         await tabs.setZoom(first, 1.25);
         lines.push(`site zoom: ${await tabs.getZoom(first)}, discarded: ${await state()}`);
         const selected = await load(second, () => parent.postMessage({ current: 2 }, "*"));
         lines.push(`selected: ${selected.title}, discarded: ${await state()}`);
+        lines.push(`scroll after activation: ${await run(second, "scrollY")}`);
         lines.push(`zoom after activation: ${await tabs.getZoom(second)}`);
         await tabs.setZoom(first, 0);
         lines.push(`other storage: ${await run(second, "sessionStorage.name")}, requests: ${requests.length}`);
