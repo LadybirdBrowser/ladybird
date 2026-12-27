@@ -423,7 +423,7 @@ NonnullRefPtr<SessionHistoryEntry> HistoryExecutor::claim_ui_target_entry(LocalN
     NonnullRefPtr claimed_target_entry = local_target_entry.release_nonnull();
 
     // 8.2. Set navigable's current session history entry to targetEntry.
-    navigable.set_current_session_history_entry(claimed_target_entry);
+    // NB: The UI process did, and it alone keeps the current session history entry.
 
     // NB: The UI process ran step 8.4 of apply the history step, "Set navigable's ongoing navigation to 'traversal'".
     //     Mirror its result here.

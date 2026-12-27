@@ -464,9 +464,6 @@ pub struct LocalNavigableCore {
     /// https://html.spec.whatwg.org/multipage/document-sequences.html#nav-document
     // AD-HOC: Held here rather than by the active session history entry.
     active_document: DocumentMember,
-    /// https://html.spec.whatwg.org/multipage/document-sequences.html#nav-current-history-entry
-    #[gc(untraced)]
-    current_session_history_entry: SessionHistoryEntryField,
     /// https://html.spec.whatwg.org/multipage/document-sequences.html#nav-active-history-entry
     #[gc(untraced)]
     active_session_history_entry: SessionHistoryEntryField,

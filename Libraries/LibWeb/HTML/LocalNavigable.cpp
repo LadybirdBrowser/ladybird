@@ -395,16 +395,6 @@ void LocalNavigable::set_active_session_history_entry(RefPtr<SessionHistoryEntry
     m_local_core.active_session_history_entry = move(entry);
 }
 
-RefPtr<SessionHistoryEntry> LocalNavigable::current_session_history_entry() const
-{
-    return m_local_core.current_session_history_entry;
-}
-
-void LocalNavigable::set_current_session_history_entry(RefPtr<SessionHistoryEntry> entry)
-{
-    m_local_core.current_session_history_entry = move(entry);
-}
-
 // The page the Hub selected to host the navigation's document continues it here.
 void LocalNavigable::continue_navigation_at_population(NavigationPopulation population)
 {
@@ -465,7 +455,6 @@ static Vector<NonnullRefPtr<SessionHistoryEntry>> retained_session_history_entri
         entries.append(entry.release_nonnull());
     };
 
-    append(navigable.current_session_history_entry());
     append(navigable.active_session_history_entry());
 
     if (auto window = navigable.active_window()) {
@@ -503,9 +492,7 @@ Vector<NonnullRefPtr<SessionHistoryEntry>> LocalNavigable::session_history_entri
 {
     auto retained_entries = retained_session_history_entries(*this);
 
-    // The list is for a continuation that's about to activate target_entry, so that entry is retained as well. It's the
-    // navigable's current entry when its job claims the navigable. But a sync navigation that jumped the queue when the
-    // job was paused takes the current entry over (e.g. a replaceState call from the doc that a navigation is leaving).
+    // The list is for a continuation that's about to activate target_entry, so that entry is retained as well.
     if (retained_entries.find_if([&](auto const& entry) { return entry.ptr() == target_entry.ptr(); }) == retained_entries.end())
         retained_entries.append(move(target_entry));
 
@@ -562,7 +549,7 @@ void LocalNavigable::initialize_navigable(NonnullRefPtr<DocumentState> document_
     document_state->set_document_id(document->unique_id());
 
     // 3. Set navigable's current session history entry to entry.
-    m_local_core.current_session_history_entry = entry;
+    // NB: The UI process alone keeps the current session history entry.
 
     // 4. Set navigable's active session history entry to entry.
     m_local_core.active_session_history_entry = entry;

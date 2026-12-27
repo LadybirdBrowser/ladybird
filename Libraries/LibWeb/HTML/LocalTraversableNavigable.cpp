@@ -200,7 +200,6 @@ void LocalTraversableNavigable::reset_session_history_for_testing()
 
     active_entry->set_step(0);
     set_active_session_history_entry(active_entry);
-    set_current_session_history_entry(active_entry);
     m_session_history_entry_count = 1;
 
     auto document = active_document();
