@@ -14,8 +14,7 @@
 //!
 //! The generated code expects the including module to provide the operand types
 //! named by `field_type_info()` (`Operand`, `Label`, `IdentifierTableIndex`,
-//! `PropertyKeyTableIndex`, `StringTableIndex`,
-//! `EnvironmentCoordinate`) with `from_raw` / `optional_from_raw` constructors,
+//! `PropertyKeyTableIndex`, `StringTableIndex`, `EnvironmentCoordinate`), `Operand::from_raw`,
 //! plus `read_u16(bytes, at)`, `read_name_index(bytes, at)`, `read_optional_name_index(bytes, at)`, `read_u32(bytes, at)`
 //! and `read_u64(bytes, at)` helpers reachable through the `reader` path prefix passed to the field reading functions,
 //! and the `is_wide_name_index(index)` and `name_index_field(index, distance)` helpers of the encoder.

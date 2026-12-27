@@ -206,10 +206,6 @@ impl Operand {
     pub fn from_raw(raw: u32) -> Self {
         Self(raw)
     }
-
-    pub fn optional_from_raw(raw: u32) -> Option<Self> {
-        if raw == Self::INVALID { None } else { Some(Self(raw)) }
-    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -228,25 +224,9 @@ pub struct Label(pub u32);
 #[derive(Debug, Clone, Copy)]
 pub struct StringTableIndex(pub u32);
 
-impl StringTableIndex {
-    pub const INVALID: u32 = 0xFFFF_FFFF;
-
-    pub fn optional_from_raw(raw: u32) -> Option<Self> {
-        if raw == Self::INVALID { None } else { Some(Self(raw)) }
-    }
-}
-
 /// Index into the identifier table.
 #[derive(Debug, Clone, Copy)]
 pub struct IdentifierTableIndex(pub u32);
-
-impl IdentifierTableIndex {
-    pub const INVALID: u32 = 0xFFFF_FFFF;
-
-    pub fn optional_from_raw(raw: u32) -> Option<Self> {
-        if raw == Self::INVALID { None } else { Some(Self(raw)) }
-    }
-}
 
 /// Index into the property key table.
 #[derive(Debug, Clone, Copy)]
