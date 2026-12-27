@@ -286,18 +286,28 @@ void ExtensionWindow::close_once_page_agrees()
             // Another caller has taken over the close since.
             if (!weak_this->m_is_deciding_on_downloads)
                 return;
-            auto may_stop_downloads = !weak_this->m_close_approved || weak_this->may_stop_active_downloads_on_close();
+            if (!weak_this->m_close_approved) {
+                weak_this->close_once_page_agrees();
+                return;
+            }
+
+            auto stop_downloads = weak_this->prepare_to_stop_downloads_on_close();
             // The question about the downloads runs an event loop of its own, in which the window can go away.
-            if (!weak_this)
+            if (!weak_this || !weak_this->m_is_deciding_on_downloads)
                 return;
             weak_this->m_is_deciding_on_downloads = false;
-            // Without an approval, another page has taken the place of the one that agreed, so that page is asked too.
-            if (!may_stop_downloads)
+            if (!stop_downloads) {
                 weak_this->cancel_window_close_preflight();
-            else if (weak_this->m_close_approved)
-                weak_this->close();
-            else if (!weak_this->m_close_preflight_on_complete)
+                return;
+            }
+            // While a replacement page decides whether to leave, another window can close or a new download can
+            // start. Check the windows and ask about the downloads afresh once the new page agrees.
+            if (!weak_this->m_close_approved) {
                 weak_this->close_once_page_agrees();
+                return;
+            }
+            stop_downloads();
+            weak_this->close();
         });
     });
 }
@@ -420,17 +430,18 @@ void ExtensionWindow::closeEvent(QCloseEvent* event)
     } else if (m_page_is_closed || m_closing_for_extension || page_is_unresponsive) {
         QPointer weak_this { this };
         m_is_deciding_on_downloads = true;
-        auto may_stop_downloads = may_stop_active_downloads_on_close();
+        auto stop_downloads = prepare_to_stop_downloads_on_close();
         // The question about the downloads runs an event loop of its own, in which the window can go away.
         if (!weak_this)
             return;
         m_is_deciding_on_downloads = false;
-        if (!may_stop_downloads || (m_closing_for_extension && !m_view->confirm_extension_close())) {
+        if (!stop_downloads || (m_closing_for_extension && !m_view->confirm_extension_close())) {
             // The page may still answer, which must not close the window or ask about the downloads again.
             cancel_window_close_preflight();
             event->ignore();
             return;
         }
+        stop_downloads();
     } else {
         event->ignore();
         if (!is_asking_page)

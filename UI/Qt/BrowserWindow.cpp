@@ -1498,10 +1498,12 @@ bool BrowserWindow::close_tab(int index, SessionStore::KeepForReopening keep_for
 {
     cancel_window_close_preflight();
 
+    Function<void()> stop_downloads;
     if (m_tabs_container->count() == 1) {
         QPointer weak_this { this };
         QPointer<Tab> tab_to_close = m_tabs_container->tab(index);
-        if (!may_stop_active_downloads_on_close() || !weak_this || !tab_to_close)
+        stop_downloads = prepare_to_stop_downloads_on_close();
+        if (!stop_downloads || !weak_this || !tab_to_close)
             return false;
 
         index = tab_index(tab_to_close);
@@ -1512,6 +1514,8 @@ bool BrowserWindow::close_tab(int index, SessionStore::KeepForReopening keep_for
     auto* tab = m_tabs_container->tab(index);
     if (for_extension == CloseForExtension::Yes && (!tab->is_loaded() || tab->has_pending_close_request() || !tab->view().confirm_extension_close()))
         return false;
+    if (stop_downloads && m_tabs_container->count() == 1)
+        stop_downloads();
     {
         auto batch = batch_reports_to_hub();
         // An extension can name the tab to select on close. It may have moved or closed since
