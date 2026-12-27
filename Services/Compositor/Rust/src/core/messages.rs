@@ -1707,7 +1707,8 @@ impl compositor_control_server::Handler for MessagesFromControl<'_> {
         reply: libipc_rust::Reply<TakeScreenshotResponse>,
     ) -> Result<(), Misbehavior> {
         let client = client_of_connection(message.web_content_connection_id);
-        self.core.request_screenshot(client, message.request_id, reply);
+        self.core
+            .request_screenshot(client, message.request_id, message.required_context_id, reply);
         Ok(())
     }
 
