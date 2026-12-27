@@ -1,14 +1,14 @@
 PRESERVED: content-visibility visible -> auto on contents in block table | fixture ancestor
 PRESERVED: content-visibility visible -> auto on contents in block table | distant sibling
 PRESERVED: content-visibility visible -> auto on contents in block table | distant sibling descendant
-RECREATED: content-visibility visible -> auto on contents in block table | DOM parent
-RECREATED: content-visibility visible -> auto on contents in block table | preceding sibling
-RECREATED: content-visibility visible -> auto on contents in block table | preceding sibling descendant
+PRESERVED: content-visibility visible -> auto on contents in block table | DOM parent
+PRESERVED: content-visibility visible -> auto on contents in block table | preceding sibling
+PRESERVED: content-visibility visible -> auto on contents in block table | preceding sibling descendant
 ABSENT: content-visibility visible -> auto on contents in block table | target
-RECREATED: content-visibility visible -> auto on contents in block table | target descendant
-RECREATED: content-visibility visible -> auto on contents in block table | following sibling
-RECREATED: content-visibility visible -> auto on contents in block table | following sibling descendant
-STATS: content-visibility visible -> auto on contents in block table | rebuilt [BlockContainer<DIV>#fixture]
+PRESERVED: content-visibility visible -> auto on contents in block table | target descendant
+PRESERVED: content-visibility visible -> auto on contents in block table | following sibling
+PRESERVED: content-visibility visible -> auto on contents in block table | following sibling descendant
+STATS: content-visibility visible -> auto on contents in block table | no layout tree build
 PASS: content-visibility visible -> auto on contents in block table | incremental tree matches full rebuild
 PRESERVED: content-visibility auto -> visible on grid in inline grid | fixture ancestor
 PRESERVED: content-visibility auto -> visible on grid in inline grid | distant sibling
