@@ -81,6 +81,7 @@ pub(crate) fn create_context(
         })),
     };
     context.state().set_context_ref(context);
+    context.state().count_drawing_buffer(canvas.bitmap_size());
     register_context(vm, context);
     Some(context)
 }

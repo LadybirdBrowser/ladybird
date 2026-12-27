@@ -38,7 +38,7 @@ use crate::html::image_bitmap_rendering_context::ImageBitmapRenderingContext;
 use crate::html::offscreen_canvas_base::OffscreenRenderingContext;
 use crate::html::offscreen_canvas_rendering_context2d::OffscreenCanvasRenderingContext2D;
 use crate::web_gl::exports::create_context;
-use crate::web_gl::state::{ContextRef, WebGLVersion, drawing_buffer_dimension};
+use crate::web_gl::state::{ContextRef, WebGLVersion};
 
 unsafe extern "C" {
     /// Has the page of the settings object commit the frame of the OffscreenCanvas to its placeholder canvas element
@@ -332,10 +332,7 @@ impl OffscreenCanvas {
                 context.set_size(size);
                 context.reset_to_default_state();
             }
-            Some(Context::WebGL(context)) => context.state().proxy.set_drawing_buffer_size(
-                drawing_buffer_dimension(size.width),
-                drawing_buffer_dimension(size.height),
-            ),
+            Some(Context::WebGL(context)) => context.state().resize_drawing_buffer(size),
             // NB: A blank output bitmap has the dimensions that the OffscreenCanvas has when something reads it, and a valid
             //     one keeps its bitmap data.
             Some(Context::BitmapRenderer(_)) => {}
