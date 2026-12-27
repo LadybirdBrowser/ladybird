@@ -1,11 +1,9 @@
-#include <AK/NonnullRefPtr.h>
 #include <AK/Optional.h>
 #include <AK/Time.h>
 #include <LibCompositing/DisplayList/Canvas2DCommandStreamSegment.h>
 #include <LibCompositing/DisplayList/DisplayListResources.h>
 #include <LibCompositing/Forward.h>
 #include <LibCompositing/Types.h>
-#include <LibCompositing/Video/VideoFramePresentationPage.h>
 #include <LibCore/AnonymousBuffer.h>
 #include <LibGfx/ColorSpace.h>
 #include <LibGfx/DecodedImageFrame.h>
@@ -19,7 +17,7 @@
 
 endpoint CompositorWebContentServer
 {
-    add_video_sink(Media::VideoSinkHandle video_sink_handle, NonnullRefPtr<Compositing::VideoFramePresentationPage> presentation_page) =|
+    add_video_sink(Media::VideoSinkHandle video_sink_handle, Compositing::VideoFramePresentationPage presentation_page) =|
     remove_video_sink(Media::VideoSinkHandle video_sink_handle) =|
     release_video_frame_hold(Media::VideoSinkHandle video_sink_handle, u64 generation) =|
     // Answer once the sink's frame follows its clock, which waits for it to tick.

@@ -40,7 +40,7 @@ fn parse_repetition(repetition: &Utf16String) -> Option<Canvas2DPatternRepetitio
 /// A copy of the frame of the video at its current playback position, in the color space, which it keeps. A pattern or
 /// an ImageBitmap outlives any one video frame, so it reads the frame back instead of holding it.
 pub(crate) fn read_back_current_video_frame(video: CppInterface, color_space: ColorSpace) -> Option<ImageFrameHandle> {
-    let captured_frame = capture_video_frame(video)?;
+    let hold = capture_video_frame(video)?;
     let transport = video_transport(video)?;
     let mut recorder = Recorder::new(transport);
 
@@ -67,9 +67,9 @@ pub(crate) fn read_back_current_video_frame(video: CppInterface, color_space: Co
     )]
     let destination = FloatRect::new(0.0, 0.0, width as f32, height as f32);
     recorder.draw_video_frame(
-        &captured_frame.hold,
-        captured_frame.sink_handle,
-        captured_frame.generation,
+        &hold,
+        hold.sink_handle().0,
+        hold.generation(),
         destination,
         destination,
         ScalingMode::NearestNeighbor,

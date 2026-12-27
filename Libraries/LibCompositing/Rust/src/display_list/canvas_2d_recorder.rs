@@ -76,7 +76,7 @@ pub trait Transport {
     type Font: ?Sized;
     /// A Gfx::DecodedImageFrame.
     type ImageFrame;
-    /// A Compositing::VideoFrameHold.
+    /// A `VideoFrameHold`.
     type VideoFrameHold: ?Sized;
 
     fn create_context(&self, size: IntSize, alpha: bool, will_read_frequently: bool, color_space: ColorSpace) -> bool;

@@ -206,6 +206,10 @@ extern "C" WEB_API Core::Handle::NativeType web_compositor_shared_buffer_clone_d
     return descriptor.value().release();
 }
 
+// NB: `AlphaType` of canvas_2d_recorder.rs is a u8 with these values.
+static_assert(to_underlying(Gfx::AlphaType::Premultiplied) == 0);
+static_assert(to_underlying(Gfx::AlphaType::Unpremultiplied) == 1);
+
 // NB: A color space is the underlying value of a Bindings::PredefinedColorSpace.
 extern "C" WEB_API Gfx::DecodedImageFrame* web_compositor_shared_buffer_image_frame(void* owner, i32 width, i32 height, u8 alpha_type, u8 color_space)
 {

@@ -20,6 +20,7 @@ use libcompositing_rust::display_list::commands::{CanvasId, FontResourceId, Imag
 use libcompositing_rust::ipc_types::compositor_web_content_server::messages::{
     CreateCanvas2dContext, DestroyCanvas2dContext, ReadBackCanvas2dPixels, ReserveCanvasIds,
 };
+use libcompositing_rust::video_frame_hold::VideoFrameHold;
 use libgfx_rust::font::FontHandle;
 use libgfx_rust::image_frame::ImageFrameHandle;
 use libgfx_rust::{IntRect, IntSize};
@@ -28,12 +29,6 @@ use libweb_rust::compositor::connection::CompositorConnection;
 use crate::compositor_connection::SharedBuffer;
 
 use super::stream::{Canvas2DStream, flush, shared_stream};
-
-unsafe extern "C" {
-    fn web_canvas_2d_video_frame_hold_ref(hold: *mut c_void);
-    fn web_canvas_2d_video_frame_hold_unref(hold: *mut c_void);
-    fn web_canvas_2d_video_frame_hold_note_sent_to_compositor(hold: *mut c_void);
-}
 
 struct ReservedCanvasIds {
     connection_serial: u64,
@@ -95,39 +90,6 @@ fn read_back_pixels(
     pixels.into_image_frame(width, height, alpha_type, color_space)
 }
 
-pub(crate) struct VideoFrameHold(NonNull<c_void>);
-
-// SAFETY (of every call below): The value owns a reference to the hold.
-impl VideoFrameHold {
-    /// # Safety
-    ///
-    /// `hold` must be a VideoFrameHold, one reference to which the value takes over.
-    pub(crate) unsafe fn adopt(hold: NonNull<c_void>) -> Self {
-        Self(hold)
-    }
-
-    pub(crate) fn is_same_hold_as(&self, other: &Self) -> bool {
-        self.0 == other.0
-    }
-
-    pub(crate) fn note_sent_to_compositor(&self) {
-        unsafe { web_canvas_2d_video_frame_hold_note_sent_to_compositor(self.0.as_ptr()) };
-    }
-}
-
-impl Clone for VideoFrameHold {
-    fn clone(&self) -> Self {
-        unsafe { web_canvas_2d_video_frame_hold_ref(self.0.as_ptr()) };
-        Self(self.0)
-    }
-}
-
-impl Drop for VideoFrameHold {
-    fn drop(&mut self) {
-        unsafe { web_canvas_2d_video_frame_hold_unref(self.0.as_ptr()) };
-    }
-}
-
 #[repr(C)]
 pub(crate) struct TransportAbi {
     pub(crate) stream: *mut c_void,
@@ -176,7 +138,7 @@ impl CompositorTransport {
 impl Transport for CompositorTransport {
     type Font = FontHandle;
     type ImageFrame = ImageFrameHandle;
-    type VideoFrameHold = VideoFrameHold;
+    type VideoFrameHold = Rc<VideoFrameHold>;
 
     fn create_context(&self, size: IntSize, alpha: bool, will_read_frequently: bool, color_space: ColorSpace) -> bool {
         assert!(self.canvas_id.get().is_none(), "a transport creates one context");
@@ -223,7 +185,7 @@ impl Transport for CompositorTransport {
         self.stream.borrow_mut().add_image_frame(frame)
     }
 
-    fn retain_video_frame_hold(&self, hold: &VideoFrameHold) {
+    fn retain_video_frame_hold(&self, hold: &Rc<VideoFrameHold>) {
         self.stream.borrow_mut().retain_video_frame_hold(hold);
     }
 

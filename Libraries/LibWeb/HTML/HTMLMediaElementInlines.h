@@ -14,7 +14,6 @@
 #include <AK/Optional.h>
 #include <AK/Time.h>
 #include <AK/Utf16String.h>
-#include <LibCompositing/Video/VideoFrameHold.h>
 #include <LibCompositing/Video/VideoSinkHandle.h>
 #include <LibGC/Function.h>
 #include <LibGC/Ptr.h>
@@ -23,6 +22,13 @@
 #include <LibWeb/Forward.h>
 #include <LibWeb/HTML/EventLoop/Task.h>
 #include <LibWebCommon/HTML/CORSSettingAttribute.h>
+
+namespace Web::Compositor::RustFFI {
+
+struct ActiveVideoSink;
+struct FfiPresentedVideoFrame;
+
+}
 
 namespace Web::HTML {
 
@@ -119,7 +125,7 @@ void remove_playback_debug_info_listener(HTMLMediaElement&, MediaControls&);
 void clear_playback_debug_info(HTMLMediaElement&);
 
 Optional<Compositing::VideoSinkHandle> video_sink_handle(HTMLMediaElement const&);
-Optional<Compositing::CapturedVideoFrame> capture_current_video_frame(HTMLMediaElement const&);
+Compositor::RustFFI::ActiveVideoSink const* video_sink_to_capture(HTMLMediaElement const&);
 CORSSettingAttribute media_cors_setting(HTMLMediaElement const&);
 bool media_data_is_cors_cross_origin(HTMLMediaElement const&);
 
@@ -134,14 +140,7 @@ struct VideoFrameCounts {
 VideoFrameCounts video_frame_counts(HTMLMediaElement const&);
 VideoFrameCounts video_frame_counts_since_last_load(HTMLMediaElement const&);
 
-struct PresentedVideoFrame {
-    u64 presented_frames { 0 };
-    AK::Duration media_time;
-    MonotonicTime presentation_time;
-    u32 width { 0 };
-    u32 height { 0 };
-};
-Optional<PresentedVideoFrame> hold_presented_video_frame_for_callbacks(HTMLMediaElement&);
+Optional<Compositor::RustFFI::FfiPresentedVideoFrame> hold_presented_video_frame_for_callbacks(HTMLMediaElement&);
 void release_presented_video_frame_held_for_callbacks(HTMLMediaElement&);
 
 // NB: libweb_rust calls these, see Rust/src/dom/hooks.rs.

@@ -334,16 +334,16 @@ impl ContextState {
         }
 
         if let CanvasImageSource::HTMLVideoElement(video) = image {
-            let Some(captured_frame) = capture_video_frame(video) else {
+            let Some(hold) = capture_video_frame(video) else {
                 return Ok(());
             };
             if self.recorder_is_ready() {
                 let state = self.drawing_state();
                 self.record_draw(&state, |recorder, compositing| {
                     recorder.draw_video_frame(
-                        &captured_frame.hold,
-                        captured_frame.sink_handle,
-                        captured_frame.generation,
+                        &hold,
+                        hold.sink_handle().0,
+                        hold.generation(),
                         destination_rect,
                         source_rect,
                         scaling_mode,

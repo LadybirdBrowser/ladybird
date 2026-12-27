@@ -12,7 +12,6 @@ use ak::tearable_atomic::Tearable;
 use ak::time::{Duration, MonotonicTime};
 use libcore_rust::anonymous_buffer::{AnonymousBuffer, WritableSharedMemoryMapping};
 use libipc_rust::wire::{Decode, DecodeError, Decoder, Encode, EncodeError, Encoder};
-use std::mem::offset_of;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 const HOLD_COUNT_BITS: u32 = 16;
@@ -83,6 +82,7 @@ struct PresentedFrameRecord {
 
 // SAFETY: The fields leave no padding, and every bit pattern is valid for each.
 unsafe impl Tearable for PresentedFrameRecord {}
+const _: () = assert!(size_of::<PresentedFrameRecord>() == 72);
 
 // The generation and its hold count share one word, so a hold is either counted before the Compositor replaces the
 // generation, or fails and is retried on the new one.
@@ -91,18 +91,6 @@ struct SharedState {
     generation_and_holds: AtomicU64,
     presented_frame: SeqLock<PresentedFrameRecord>,
 }
-
-// VideoFramePresentationPage.cpp asserts the same layout.
-const _: () = assert!(size_of::<TimeRecord>() == size_of::<DurationRepresentation>());
-const _: () = assert!(offset_of!(TimeRecord, nanoseconds) == offset_of!(DurationRepresentation, nanoseconds));
-const _: () = assert!(offset_of!(PresentedFrameRecord, media_time) == 24);
-const _: () = assert!(offset_of!(PresentedFrameRecord, presentation_time) == 40);
-const _: () = assert!(offset_of!(PresentedFrameRecord, width) == 56);
-const _: () = assert!(offset_of!(PresentedFrameRecord, height) == 60);
-const _: () = assert!(offset_of!(PresentedFrameRecord, frame_is_up_to_date) == 64);
-const _: () = assert!(size_of::<PresentedFrameRecord>() == 72);
-const _: () = assert!(offset_of!(SharedState, presented_frame) == 8);
-const _: () = assert!(size_of::<SharedState>() == 88);
 
 impl From<DurationRepresentation> for TimeRecord {
     fn from(representation: DurationRepresentation) -> Self {

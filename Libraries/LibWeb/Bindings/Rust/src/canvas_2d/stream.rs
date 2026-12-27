@@ -15,13 +15,13 @@ use libcompositing_rust::display_list::commands::{CanvasId, FontResourceId, Imag
 use libcompositing_rust::font_description::FontDescription;
 use libcompositing_rust::ipc_types::Compositing_Canvas2DCommandStreamSegment;
 use libcompositing_rust::ipc_types::compositor_web_content_server::messages::UpdateCanvas2dStream;
+use libcompositing_rust::video_frame_hold::VideoFrameHold;
 use libgfx_rust::font::FontHandle;
 use libgfx_rust::image_frame::ImageFrameHandle;
 use libipc_rust::wire::{Decode, EndpointMessage, MessageHeader};
 use libweb_rust::compositor::connection::CompositorConnection;
 use libweb_rust::compositor::registered_resources::register_fonts_and_image_frames;
 
-use super::host::VideoFrameHold;
 use super::pending_segments::PendingSegments;
 
 #[derive(Default)]
@@ -38,7 +38,7 @@ struct Batch {
     tape_size: usize,
     fonts: HashMap<u64, FontHandle>,
     image_frames: HashMap<u64, ImageFrameHandle>,
-    video_frame_holds: Vec<VideoFrameHold>,
+    video_frame_holds: Vec<Rc<VideoFrameHold>>,
 }
 
 impl Batch {
@@ -89,9 +89,9 @@ impl Canvas2DStream {
         ImageFrameResourceId(id)
     }
 
-    pub(crate) fn retain_video_frame_hold(&mut self, hold: &VideoFrameHold) {
+    pub(crate) fn retain_video_frame_hold(&mut self, hold: &Rc<VideoFrameHold>) {
         let holds = &mut self.pending.video_frame_holds;
-        if holds.last().is_some_and(|last| last.is_same_hold_as(hold)) {
+        if holds.last().is_some_and(|last| Rc::ptr_eq(last, hold)) {
             return;
         }
         holds.push(hold.clone());

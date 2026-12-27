@@ -3,8 +3,6 @@ set(SOURCES
     DisplayList/RustFFIAssertions.cpp
     Scrolling/SmoothScrollAnimation.cpp
     UIOverlays.cpp
-    Video/VideoFrameHold.cpp
-    Video/VideoFramePresentationPage.cpp
 )
 
 file(MAKE_DIRECTORY ${CMAKE_BINARY_DIR}/Services/Compositor)
@@ -37,8 +35,6 @@ target_link_libraries(libcompositing_rust INTERFACE $<LINK_ONLY:harfbuzz>)
 test_rust_crate(MANIFEST_PATH Rust/Cargo.toml CRATE_NAME libcompositing_rust)
 
 ladybird_lib(LibCompositing compositing EXPLICIT_SYMBOL_EXPORT)
-# The video presentation reads the limits of video frames from LibMediaCodecs/VocabularyRustFFI.h.
-add_dependencies(LibCompositing libmedia_vocabulary_headers-ffi-headers)
 target_link_libraries(LibCompositing PUBLIC LibWebCommon)
 target_link_libraries(LibCompositing PRIVATE LibCore LibGfx LibIPC libcompositing_rust)
 

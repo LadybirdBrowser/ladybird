@@ -9,6 +9,7 @@
 #include <LibFetch/Fetch/Infrastructure/HTTP/Requests.h>
 #include <LibGC/Heap.h>
 #include <LibGfx/DecodedImageFrame.h>
+#include <LibWeb/Compositor/CompositorRustFFI.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/Fetch/Fetching/Fetching.h>
 #include <LibWeb/Fetch/Infrastructure/FetchAlgorithms.h>
@@ -217,13 +218,13 @@ bool web_html_video_element_hold_latest_presented_frame(Node* node, double now, 
     if (!presented_frame.has_value())
         return false;
 
-    auto presentation_time = HighResolutionTime::relative_high_resolution_time(presented_frame->presentation_time.to_seconds_f64() * 1000.0, HTML::relevant_settings_object(video));
+    auto presentation_time = HighResolutionTime::relative_high_resolution_time(presented_frame->presentation_time_in_seconds * 1000.0, HTML::relevant_settings_object(video));
     *metadata = {
         .presentation_time = max(0.0, presentation_time),
         .expected_display_time = now + video.document().page().client().rendering_frame_interval_in_milliseconds(),
         .width = presented_frame->width,
         .height = presented_frame->height,
-        .media_time = presented_frame->media_time.to_seconds_f64(),
+        .media_time = presented_frame->media_time_in_seconds,
         .presented_frames = presented_frame->presented_frames,
     };
     return true;

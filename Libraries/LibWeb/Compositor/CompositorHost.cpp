@@ -293,37 +293,4 @@ Optional<Snapshot> CompositorHost::snapshot_element(DOM::Document const& documen
     return Snapshot { *connection, token };
 }
 
-bool CompositorHost::add_video_sink(Compositing::VideoSinkHandle video_sink_handle, NonnullRefPtr<Compositing::VideoFramePresentationPage> presentation_page)
-{
-    auto* connection = compositor_connection();
-    if (!connection)
-        return false;
-    auto const& page = presentation_page->buffer();
-    RustFFI::compositor_connection_add_video_sink(connection, video_sink_handle.value(), page.handle().native(), page.size());
-    return true;
-}
-
-void CompositorHost::remove_video_sink(Compositing::VideoSinkHandle video_sink_handle)
-{
-    if (auto* connection = compositor_connection())
-        RustFFI::compositor_connection_remove_video_sink(connection, video_sink_handle.value());
-}
-
-void CompositorHost::bring_video_sink_up_to_date(Compositing::VideoSinkHandle video_sink_handle, Optional<MonotonicTime> deadline)
-{
-    auto deadline_in_nanoseconds = deadline.has_value() ? deadline->nanoseconds() : 0;
-    if (auto* connection = compositor_connection())
-        RustFFI::compositor_connection_bring_video_sink_up_to_date(connection, video_sink_handle.value(), deadline.has_value() ? &deadline_in_nanoseconds : nullptr);
-}
-
-Compositing::VideoFrameHold::ReleaseThroughCompositor CompositorHost::video_frame_hold_releaser_for_current_connection() const
-{
-    auto* connection = compositor_connection();
-    if (!connection)
-        return {};
-    return [connection = NonnullRefPtr { *connection }](Compositing::VideoSinkHandle video_sink_handle, u64 generation) {
-        RustFFI::compositor_connection_release_video_frame_hold(connection, video_sink_handle.value(), generation);
-    };
-}
-
 }
