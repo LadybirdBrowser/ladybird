@@ -1004,6 +1004,10 @@ impl PortableMacroAssembler for MacroAssembler<'_> {
         self.shift_imm(Shift::Asr, W32, dst, src, amount);
     }
 
+    fn sar64_imm(&mut self, dst: Gpr, src: Gpr, amount: u8) {
+        self.shift_imm(Shift::Asr, W64, dst, src, amount);
+    }
+
     fn branch_add32_overflow(&mut self, dst: Gpr, lhs: Gpr, rhs: Gpr, overflow: Label) {
         self.assembler.adds(W32, dst, lhs, rhs, Shift::Lsl, 0);
         self.assembler.b_cond(Cond::Vs, overflow);

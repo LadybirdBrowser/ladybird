@@ -511,7 +511,7 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
                 (value::INT32_TAG, snapshot.number_prototype),
                 (value::BOOLEAN_TAG, snapshot.boolean_prototype),
             ];
-            self.masm.shr64_imm(self.pinned.scratch, base, value::TAG_SHIFT);
+            self.extract_tag(self.pinned.scratch, base);
             self.emit_primitive_prototype(object, prototypes, have_object, fail);
         }
         self.bind_probe_failure(output, value::EMPTY, failure, done);
