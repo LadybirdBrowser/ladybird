@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        for (const [min, max, step, value, base] of [
+            ["9007199254740993", "", "2", "9007199254740994"],
+            ["9007199254740993", "9007199254740994", "2", "9007199254740994"],
+            ["-9007199254740995", "", "2", "-9007199254740994"],
+            ["-1", "1e16", "2", "9007199254740992"],
+            ["0", "", "2", "9007199254740993"],
+            ["0", "9007199254740993", "2", "9007199254740993"],
+            ["", "", "2", "9007199254740994", "9.007199254740993e15"],
+            ["", "", "3", "9007199254740995"],
+            ["9007199254740993", "", "2", "9.007199254740994e15"],
+            ["10", "50", "2", "17"],
+            ["0", "", "0.1", "0.21"],
+        ]) {
+            const input = document.createElement("input");
+            input.type = "number";
+            input.min = min;
+            input.max = max;
+            input.step = step;
+            if (base !== undefined)
+                input.defaultValue = base;
+            input.value = value;
+            const suggestions = input.validationMessage.match(/-?\d+(?:\.\d+)?/g) ?? [];
+            const valid = suggestions.every(suggestion => {
+                input.value = suggestion;
+                return input.validity.valid;
+            });
+            println(value + " -> " + suggestions.join(", ") + ", all valid: " + valid);
+        }
+    });
+</script>

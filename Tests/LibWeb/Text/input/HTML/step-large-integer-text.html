@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        for (const [type, min, max, step, value] of [
+            ["range", "-1", "1e16", "2", "9007199254740992"],
+            ["range", "-1", "1e16", "2", "9007199254740991"],
+            ["range", "-1", "1e16", "2", "9007199254740993"],
+            ["range", "-1", "1e16", "2", "9.007199254740993e15"],
+            ["range", "-1", "9007199254740992", "2", "9007199254740992"],
+            ["range", "-1", "9007199254740993", "2", "9007199254740992"],
+            ["range", "-1", "1e16", "3", "9007199254740994"],
+            ["range", "-9007199254740993", "1", "2", "-9007199254740992"],
+            ["range", "9007199254740993", "1e16", "1", "9007199254740991"],
+            ["range", "-1", "9007199254740993", "1", "9007199254740994"],
+            ["range", "9007199254740993", "1e16", "2", "9007199254740992"],
+            ["number", "-1", "1e16", "2", "9007199254740992"],
+            ["number", "-1", "1e16", "2", "9007199254740993"],
+            ["number", "-1", "1e16", "2", "9007199254740994"],
+            ["number", "-1", "1e16", "2", "9.007199254740993e15"],
+            ["number", "-1", "1e16", "3", "9007199254740994"],
+            ["number", "-9007199254740993", "1", "2", "-9007199254740992"],
+            ["number", "-1e16", "1e16", "2", "9007199254740995"],
+            ["number", "-10000000000000000", "1e16", "2", "9007199254740991"],
+            ["number", "-1", "1e17", "3", "27021597764222983"],
+            ["number", "9007199254740969", "9007199254740997", "3", "9007199254740997"],
+            ["number", "-1", "1e16", "2", "90071992547409930000e-4"],
+            ["number", "-1e16", "-9007199254740993", "1", "-9007199254740992"],
+            ["number", "9007199254740993", "1e16", "1", "9007199254740992"],
+        ]) {
+            const input = Object.assign(document.createElement("input"), { type, min, max, step, value });
+            const before = input.value;
+            const mismatch = input.validity.stepMismatch;
+            input.stepUp();
+            const up = input.value;
+            input.value = value;
+            input.stepDown();
+            println(`${type} ${min} ${max} ${step} ${value}: ${before}, mismatch: ${mismatch}, up: ${up}, down: ${input.value}`);
+        }
+
+        // An invalid minimum leaves the value attribute as the step base.
+        const input = document.createElement("input");
+        input.type = "number";
+        input.min = "+9007199254740993";
+        input.defaultValue = "9007199254740992";
+        input.step = "2";
+        const mismatch = input.validity.stepMismatch;
+        input.stepUp();
+        println(`Invalid min: mismatch: ${mismatch}, up: ${input.value}`);
+    });
+</script>

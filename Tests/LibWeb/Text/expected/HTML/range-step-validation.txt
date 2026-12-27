@@ -1,0 +1,17 @@
+min=0 step=0.1 value=0.2: 0.2 (valid), up: 0.3 (valid), down: 0.2 (valid)
+min=0 step=0.1 value=0.300000001: 0.3 (valid), up: 0.4 (valid), down: 0.3 (valid)
+min=0 step=0.1 value=100000000.06: 100000000.1 (valid), up: 100000000.2 (valid), down: 100000000.1 (valid)
+min=0 step=0.1 value=100000000.1: 100000000.1 (valid), up: 100000000.2 (valid), down: 100000000.1 (valid)
+min=0 step=0.1 value=100000000.10000001: 100000000.1 (valid), up: 100000000.2 (valid), down: 100000000.1 (valid)
+min=0 step=0.1 value=100000000.15: 100000000.2 (valid), up: 100000000.3 (valid), down: 100000000.2 (valid)
+min=0.01 step=0.1 value=100000000.09: 100000000.11 (valid), up: 100000000.21 (valid), down: 100000000.11 (valid)
+min=-1000000000 step=0.1 value=-100000000.06: -100000000.1 (valid), up: -100000000 (valid), down: -100000000.1 (valid)
+min=-1000000000 step=0.1 value=0.15: 0.2 (valid), up: 0.3 (valid), down: 0.2 (valid)
+min=0 step=0.001 value=100000000.1234: 100000000.123 (valid), up: 100000000.124 (valid), down: 100000000.123 (valid)
+number 100000000.1 mismatch: false, up: 100000000.2, down: 100000000.1, valid: true
+number 100000000.10000001 mismatch: true, up: 100000000.2, down: 100000000.1, valid: true
+number 100000000.11 mismatch: true, up: 100000000.2, down: 100000000.1, valid: true
+number 17 with step 3e-15 mismatch: true
+number 18 with step 3e-15 mismatch: false
+number at max: 0.3, up again: 0.3
+range at max: 0.3, up again: 0.3

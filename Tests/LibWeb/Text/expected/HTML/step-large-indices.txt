@@ -1,0 +1,69 @@
+range -4503599627370495 1 1.1: 1, mismatch: false, up: 2, down: 0
+range -4503599627370495 1 1.5: 2, mismatch: false, up: 3, down: 1
+range -4503599627370495 1 2.5: 3, mismatch: false, up: 4, down: 2
+range -4503599627370495 1 2.9: 3, mismatch: false, up: 4, down: 2
+number -4503599627370495 1 1.1: 1.1, mismatch: true, up: 2, down: 1
+number -4503599627370495 1 1.5: 1.5, mismatch: true, up: 2, down: 1
+number -4503599627370495 1 2.5: 2.5, mismatch: true, up: 3, down: 2
+number -4503599627370495 1 2.9: 2.9, mismatch: true, up: 3, down: 2
+range -9007199254740992 1 1: 1, mismatch: false, up: 2, down: 0
+range -9007199254740992 1 1.1: 1, mismatch: false, up: 2, down: 0
+range -9007199254740992 1 1.5: 2, mismatch: false, up: 3, down: 1
+number -9007199254740992 1 1: 1, mismatch: false, up: 2, down: 0
+number -9007199254740992 1 1.1: 1.1, mismatch: true, up: 2, down: 1
+number -9007199254740992 1 1.5: 1.5, mismatch: true, up: 2, down: 1
+range -9007199254740991 2 0.9: 1, mismatch: false, up: 3, down: -1
+range -9007199254740991 2 2: 3, mismatch: false, up: 5, down: 1
+range -9007199254740991 2 2.1: 3, mismatch: false, up: 5, down: 1
+number -9007199254740991 2 0.9: 0.9, mismatch: true, up: 1, down: -1
+number -9007199254740991 2 2: 2, mismatch: true, up: 3, down: 1
+number -9007199254740991 2 2.1: 2.1, mismatch: true, up: 3, down: 1
+range -13510798882111484 3 1: 1, mismatch: false, up: 4, down: -2
+range -13510798882111484 3 2.1: 1, mismatch: false, up: 4, down: -2
+range -13510798882111484 3 2.5: 4, mismatch: false, up: 7, down: 1
+number -13510798882111484 3 1: 1, mismatch: false, up: 4, down: -2
+number -13510798882111484 3 2.1: 2.1, mismatch: true, up: 4, down: 1
+number -13510798882111484 3 2.5: 2.5, mismatch: true, up: 4, down: 1
+range -4503599627370495 3 4503599627370495: 4503599627370495, mismatch: false, up: 4503599627370498, down: 4503599627370492
+range -4503599627370495 3 4503599627370497: 4503599627370498, mismatch: false, up: 4503599627370501, down: 4503599627370495
+range -4503599627370495 3 4503599627370498: 4503599627370498, mismatch: false, up: 4503599627370501, down: 4503599627370495
+number -4503599627370495 3 4503599627370495: 4503599627370495, mismatch: false, up: 4503599627370498, down: 4503599627370492
+number -4503599627370495 3 4503599627370497: 4503599627370497, mismatch: true, up: 4503599627370498, down: 4503599627370495
+number -4503599627370495 3 4503599627370498: 4503599627370498, mismatch: false, up: 4503599627370501, down: 4503599627370495
+range -4503599627370491 5 4503599627370496: 4503599627370494, mismatch: false, up: 4503599627370499, down: 4503599627370489
+number -4503599627370491 5 4503599627370496: 4503599627370496, mismatch: true, up: 4503599627370499, down: 4503599627370494
+range -1 3 9007199254740989: 9007199254740989, mismatch: false, up: 9007199254740992, down: 9007199254740986
+number -1 3 9007199254740989: 9007199254740989, mismatch: false, up: 9007199254740992, down: 9007199254740986
+range -450359962737049.5 0.1 1.05: 1.1, mismatch: false, up: 1.2, down: 1
+range -450359962737049.5 0.1 1.06: 1.1, mismatch: false, up: 1.2, down: 1
+number -450359962737049.5 0.1 1.05: 1.05, mismatch: true, up: 1.1, down: 1
+number -450359962737049.5 0.1 1.06: 1.06, mismatch: true, up: 1.1, down: 1
+range -900719925474099.1 0.2 1.1: 1.1, mismatch: false, up: 1.3, down: 0.9
+range -900719925474099.1 0.2 1.2: 1.3, mismatch: false, up: 1.5, down: 1.1
+number -900719925474099.1 0.2 1.1: 1.1, mismatch: false, up: 1.3, down: 0.9
+number -900719925474099.1 0.2 1.2: 1.2, mismatch: true, up: 1.3, down: 1.1
+number base -1 step 3 value 9007199254740989 count 1: up: 9007199254740992, down: 9007199254740986
+number base 1 step 3 value -9007199254740989 count 1: up: -9007199254740986, down: -9007199254740992
+number base -1 step 3 value 9007199254740986 count 2: up: 9007199254740992, down: 9007199254740980
+number base 1 step 3 value -9007199254740986 count 2: up: -9007199254740980, down: -9007199254740992
+number base -1 step 5 value 9007199254740989 count 1: up: 9007199254740994, down: 9007199254740984
+number base 0 step 0.1 value 0.2 count 1: up: 0.3, down: 0.1
+number base -1 value 9007199254740992: mismatch: true, 1 toward zero: 9007199254740991
+number base -1 value 9007199254740992: mismatch: true, 2 toward zero: 9007199254740989
+number base 1 value -9007199254740992: mismatch: true, 1 toward zero: -9007199254740991
+number base 1 value -9007199254740992: mismatch: true, 2 toward zero: -9007199254740989
+stepping past an unrepresentable neighbor: 9007199254740991
+number min -20 step 2 value 5 count 2: up: 8, down: 2
+number min -20 step 2 value 5 count 0: up: 5, down: 5
+number min -20 step 2 value 5 count -2: up: 2, down: 8
+number min -2 step 0.1 value 0.15 count 2: up: 0.3, down: 0
+number min -2 step 0.1 value 0.15 count 0: up: 0.15, down: 0.15
+number min -2 step 0.1 value 0.15 count -2: up: 0, down: 0.3
+number min -1.2 step 2 value 10 count 2: up: 12.8, down: 6.8
+number min -1.2 step 2 value 10 count 0: up: 10, down: 10
+number min -1.2 step 2 value 10 count -2: up: 6.8, down: 12.8
+zero steps below min: 1, 1
+indistinguishable adjacent values: 9007199254741000, 9007199254741000
+number -1e18 2 1.1: mismatch: false
+number -1e18 2 2: mismatch: false
+number -1e18 2 2.5: mismatch: false
