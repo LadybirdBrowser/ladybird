@@ -130,3 +130,51 @@ test("plain objects among other elements", () => {
     }
     expect(join([{}, 1, {}])).toBe("[object Object]-1-[object Object]");
 });
+
+describe("objects with the default conversion", () => {
+    test("among strings, numbers and nullish values", () => {
+        const array = [{ a: 1 }, "s", { a: 2 }, 3, null, { b: 1 }, new Map(), () => 1];
+        for (let i = 0; i < 3; ++i) {
+            expect(array.join("-")).toBe("[object Object]-s-[object Object]-3--[object Object]-[object Map]-() => 1");
+        }
+    });
+
+    test("conversions that change between joins", () => {
+        class Item {}
+        const array = [new Item(), new Item(), new Item()];
+        const joined = () => array.join("|");
+        for (let i = 0; i < 3; ++i) {
+            expect(joined()).toBe("[object Object]|[object Object]|[object Object]");
+        }
+        array[1].toString = () => "own";
+        expect(joined()).toBe("[object Object]|own|[object Object]");
+        Item.prototype[Symbol.toStringTag] = "Item";
+        expect(joined()).toBe("[object Item]|own|[object Item]");
+        Item.prototype.toString = () => "item";
+        expect(joined()).toBe("item|own|item");
+        Item.prototype[Symbol.toPrimitive] = () => "primitive";
+        expect(joined()).toBe("primitive|primitive|primitive");
+    });
+
+    test("a conversion that changes the ones after it", () => {
+        class Item {}
+        const array = [new Item(), new Item(), new Item()];
+        expect(array.join()).toBe("[object Object],[object Object],[object Object]");
+        array[1] = {
+            toString() {
+                Item.prototype.toString = () => "late";
+                return "changer";
+            },
+        };
+        expect(array.join()).toBe("[object Object],changer,late");
+    });
+
+    test("objects of different classes without a prototype of their own", () => {
+        const array = [{}, [], new Date(NaN), new Error("e"), {}].map(object =>
+            Object.setPrototypeOf(object, Object.prototype)
+        );
+        for (let i = 0; i < 3; ++i) {
+            expect(array.join()).toBe("[object Object],[object Array],[object Date],[object Error],[object Object]");
+        }
+    });
+});
