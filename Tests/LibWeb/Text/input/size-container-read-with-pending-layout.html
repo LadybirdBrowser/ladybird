@@ -1,0 +1,133 @@
+<!doctype html>
+<style>
+    body {
+        margin: 0;
+    }
+    .inline {
+        container-type: inline-size;
+    }
+    .size {
+        container-type: size;
+    }
+    .flex {
+        display: flex;
+        width: 300px;
+    }
+    .grid {
+        display: grid;
+        grid-template-columns: 100px 100px;
+        width: 200px;
+    }
+    .grow {
+        flex: 1;
+    }
+    .vertical {
+        writing-mode: vertical-rl;
+    }
+    .target {
+        width: 10px;
+        height: 10px;
+    }
+    .units {
+        width: 50cqw;
+        height: 10px;
+    }
+    .nested {
+        width: 30px;
+    }
+    @container (inline-size > 200px) {
+        .target {
+            width: 40px;
+        }
+        .nested {
+            width: 60px;
+        }
+    }
+    @container (height > 40px) {
+        .tall {
+            width: 70px;
+        }
+    }
+    @container (inline-size > 50px) {
+        .inner {
+            height: 25px;
+        }
+    }
+    @container (inline-size > 30px) {
+        .vertical .target {
+            width: 55px;
+        }
+    }
+</style>
+<div id="area"></div>
+<script src="include.js"></script>
+<script>
+    // Changes the text, reads the size of the target, and tells whether the read laid the document out.
+    function runCase(name, html, text) {
+        const area = document.getElementById("area");
+        area.innerHTML = html;
+        const target = document.getElementById("target");
+        internals.updateLayoutForTesting();
+        const before = `${target.offsetWidth}x${target.offsetHeight}`;
+        document.getElementById("change").firstChild.data = text;
+        internals.beginLayoutTrace();
+        const read = `${target.offsetWidth}x${target.offsetHeight}`;
+        const laidOut = internals.takeLayoutTrace() !== "";
+        internals.updateLayoutForTesting();
+        const fresh = `${target.offsetWidth}x${target.offsetHeight}`;
+        println(
+            `${name}: before=${before} read=${read} fresh=${fresh} laid out=${laidOut} ${read === fresh ? "PASS" : "FAIL"}`
+        );
+    }
+
+    const wide = "wide text ".repeat(6);
+    const change = '<div id="change">x</div>';
+
+    test(() => {
+        runCase(
+            "text after a container",
+            `<div class="inline"><div id="target" class="target"></div></div>${change}`,
+            "y"
+        );
+        runCase(
+            "text before a container",
+            `${change}<div class="inline"><div id="target" class="target"></div></div>`,
+            "y"
+        );
+        runCase(
+            "text in a container",
+            `<div class="inline"><div id="target" class="target"></div>${change}</div>`,
+            "y"
+        );
+        runCase(
+            "text far from a target outside every container",
+            `<div class="inline"><div class="target"></div></div><div id="target" class="target"></div>${change}`,
+            "y"
+        );
+        runCase(
+            "text that narrows a flex item",
+            `<div class="flex"><div class="inline grow"><div id="target" class="target"></div></div>${change}</div>`,
+            wide
+        );
+        runCase(
+            "text that narrows what container units resolve against",
+            `<div class="flex"><div class="inline grow"><div id="target" class="units"></div></div>${change}</div>`,
+            wide
+        );
+        runCase(
+            "text that narrows the container of a container",
+            `<div class="flex"><div class="inline grow"><div class="inline nested"><div id="target" class="target inner"></div></div></div>${change}</div>`,
+            wide
+        );
+        runCase(
+            "text that makes a grid row taller",
+            `<div class="grid"><div class="size"><div id="target" class="target tall"></div></div>${change}</div>`,
+            wide
+        );
+        runCase(
+            "text that makes a grid row taller around a vertical container",
+            `<div class="grid"><div class="inline vertical"><div id="target" class="target"></div></div>${change}</div>`,
+            wide
+        );
+    });
+</script>
