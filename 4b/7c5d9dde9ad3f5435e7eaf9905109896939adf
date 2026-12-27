@@ -1,0 +1,8 @@
+Ladybird limits the fragment of a URL separately from the rest, so what
+a redirect inherits from another URL doesn’t decide if it’s too long.
+WebKit 26.5 also follows a redirect from a URL of 2 MiB, nearly all of
+it fragment, to a URL with a query of 1,024 characters, and the new
+document has both. Chrome 159 follows that redirect with a fragment of
+1 MiB, but not once the resulting URL is longer than 2 MiB: Its
+RedirectInfo::ComputeRedirectInfo() copies the fragment before anything
+checks the length.
