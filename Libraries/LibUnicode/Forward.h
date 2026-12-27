@@ -21,7 +21,6 @@ struct Emoji;
 struct ISODate;
 struct Keyword;
 struct LanguageID;
-struct ListFormatPart;
 struct LocaleExtension;
 struct LocaleID;
 struct OtherExtension;
