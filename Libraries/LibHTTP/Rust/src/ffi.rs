@@ -24,8 +24,8 @@ use crate::cookie::{
 };
 use crate::header::Header;
 use crate::header::{
-    convert_header_names_to_a_sorted_lowercase_set, extract_header_values, get_decode_and_split_header_value,
-    is_forbidden_request_header, is_forbidden_response_header_name, parse_single_range_header_value,
+    extract_header_values, get_decode_and_split_header_value, is_forbidden_response_header_name,
+    parse_single_range_header_value,
 };
 use crate::header_list::{ExtractedHeaderListValues, ExtractedLength, HeaderList, HeaderListView};
 use crate::http::{is_header_name, is_header_value, normalize_header_value};
@@ -143,11 +143,6 @@ pub unsafe extern "C" fn http_extract_header_values(
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn http_is_forbidden_request_header(name: Span<'_, u8>, value: Span<'_, u8>) -> bool {
-    abort_on_panic(|| is_forbidden_request_header(name.as_slice(), value.as_slice()))
-}
-
-#[unsafe(no_mangle)]
 pub extern "C" fn http_is_forbidden_response_header_name(name: Span<'_, u8>) -> bool {
     abort_on_panic(|| is_forbidden_response_header_name(name.as_slice()))
 }
@@ -197,27 +192,6 @@ pub unsafe extern "C" fn http_parse_authentication_challenges(
                     Span::new(realm.unwrap_or_default()),
                 );
             }
-        }
-    });
-}
-
-/// Calls `on_name` with each name of the sorted-lowercase set of the header names.
-///
-/// # Safety
-///
-/// `on_name` must be safe to call with `ctx`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn http_convert_header_names_to_a_sorted_lowercase_set(
-    header_names: Span<'_, Span<'_, u8>>,
-    ctx: *mut c_void,
-    on_name: OnBytes,
-) {
-    abort_on_panic(|| {
-        let names =
-            convert_header_names_to_a_sorted_lowercase_set(header_names.as_slice().iter().map(|name| name.as_slice()));
-        for name in &names {
-            // SAFETY: The caller passes a callback for `ctx`.
-            unsafe { on_name(ctx, Span::new(name)) };
         }
     });
 }

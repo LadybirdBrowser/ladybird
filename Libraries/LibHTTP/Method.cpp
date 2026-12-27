@@ -32,19 +32,4 @@ bool is_forbidden_method(StringView method)
     return method.is_one_of_ignoring_ascii_case("CONNECT"sv, "TRACE"sv, "TRACK"sv);
 }
 
-// https://fetch.spec.whatwg.org/#concept-method-normalize
-ByteString normalize_method(StringView method)
-{
-    // To normalize a method, if it is a byte-case-insensitive match for `DELETE`, `GET`, `HEAD`, `OPTIONS`, `POST`,
-    // or `PUT`, byte-uppercase it.
-    static constexpr auto normalized_methods = to_array<StringView>({ "DELETE"sv, "GET"sv, "HEAD"sv, "OPTIONS"sv, "POST"sv, "PUT"sv });
-
-    for (auto const& normalized_method : normalized_methods) {
-        if (normalized_method.equals_ignoring_ascii_case(method))
-            return normalized_method;
-    }
-
-    return method;
-}
-
 }
