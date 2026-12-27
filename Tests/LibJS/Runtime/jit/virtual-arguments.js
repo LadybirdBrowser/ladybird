@@ -165,6 +165,127 @@ describe("arguments objects in JIT code", () => {
         for (let i = 0; i < iterations; ++i) expect(() => spreadIntoUndefined(i)).toThrow(TypeError);
     });
 
+    test("forwarding to many functions", () => {
+        const strict = function () {
+            "use strict";
+            return [this, ...Array.from(arguments)];
+        };
+        const sloppy = function (first) {
+            return [this === globalThis ? "global" : this, first, arguments.length];
+        };
+        const withEnvironment = function (first) {
+            const read = () => first;
+            return read();
+        };
+        const bound = strict.bind("bound");
+        const boundWithArgument = strict.bind("bound", 0);
+        const proxy = new Proxy(strict, {});
+        const catching = function (value) {
+            try {
+                return value();
+            } catch (error) {
+                return error.message;
+            }
+        };
+        const throwing = function (value) {
+            throw new Error(`threw ${value}`);
+        };
+        class Class {}
+
+        const makeForwarders = makeForwarder =>
+            [strict, sloppy, withEnvironment, bound, boundWithArgument, proxy, Math.max, throwing, Class, {}].map(
+                makeForwarder
+            );
+        const appliers = makeForwarders(
+            target =>
+                function () {
+                    return target.apply("receiver", arguments);
+                }
+        );
+        const spreaders = makeForwarders(
+            target =>
+                function () {
+                    return target(...arguments);
+                }
+        );
+        const numbers = length => Array.from({ length }, (_, i) => i);
+
+        for (const [forwarders, receiver] of [
+            [appliers, "receiver"],
+            [spreaders, undefined],
+        ]) {
+            const [
+                toStrict,
+                toSloppy,
+                toEnvironment,
+                toBound,
+                toBoundWithArgument,
+                toProxy,
+                toMax,
+                toThrowing,
+                toClass,
+                toObject,
+            ] = forwarders;
+            for (let i = 0; i < iterations; ++i) {
+                expect(toStrict(i, 2)).toEqual([receiver, i, 2]);
+                expect(toSloppy(i)[1]).toBe(i);
+                expect(toSloppy()[2]).toBe(0);
+                expect(toEnvironment(i, 1)).toBe(i);
+                expect(toBound(i)).toEqual(["bound", i]);
+                expect(toBoundWithArgument(i)).toEqual(["bound", 0, i]);
+                expect(toProxy(i)).toEqual([receiver, i]);
+                expect(toMax(i, 50)).toBe(Math.max(i, 50));
+                expect(catching(() => toThrowing(i))).toBe(`threw ${i}`);
+                expect(() => toClass(i)).toThrow(TypeError);
+                expect(() => toObject(i)).toThrow(TypeError);
+            }
+            for (const length of [0, 1, 15, 16, 17, 40]) {
+                expect(toStrict(...numbers(length))).toEqual([receiver, ...numbers(length)]);
+            }
+        }
+    });
+
+    test("forwarding from compiled code to functions without compiled code", () => {
+        const makeTargets = () =>
+            Array.from({ length: 4 }, (_, i) => new Function("a", "b", `return [a, b, arguments.length, ${i}];`));
+        for (const call of ["target.apply(this, arguments)", "target(...arguments)"]) {
+            const forward = new Function("target", `const result = ${call}; return result;`);
+            jit.prepare(forward);
+            for (let round = 0; round < 5; ++round) {
+                makeTargets().forEach((target, i) => {
+                    expect(forward(target, 1)).toEqual([target, 1, 2, i]);
+                });
+            }
+            if (!jit.isCompiled(forward)) {
+                const isCompiled = jit.compile(forward);
+                if (!jit.forcesDiscards) expect(isCompiled).toBe(jit.enabled);
+            }
+            makeTargets().forEach((target, i) => {
+                expect(forward(target, 1)).toEqual([target, 1, 2, i]);
+                expect(forward(target, 1, 2)).toEqual([target, 1, 3, i]);
+            });
+        }
+    });
+
+    test("forwarding before the arguments object escapes", () => {
+        const targets = [a => a, (a, b) => b, (a, b) => a + b];
+        const forwarders = targets.map(
+            target =>
+                function (flag) {
+                    const result = target.apply(this, arguments);
+                    // Never runs while the function warms up.
+                    if (flag === "escape") return [result, arguments];
+                    return result;
+                }
+        );
+        for (let i = 0; i < iterations; ++i) {
+            expect(forwarders.map(forward => forward(i, 1))).toEqual([i, 1, i + 1]);
+        }
+        const [result, escaped] = forwarders[1]("escape", 2, 3);
+        expect(result).toBe(2);
+        expect(Array.from(escaped)).toEqual(["escape", 2, 3]);
+    });
+
     test("arguments that escape", () => {
         function escapes() {
             return arguments;

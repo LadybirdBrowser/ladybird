@@ -1903,6 +1903,9 @@ pub struct RuntimeInfo {
     /// `i64 libjs_jit_call(VM*, ExecutionContext*, u32 pc)`: runs the call
     /// instruction at `pc` to completion, writes its result into its
     /// destination slot, and returns a slow path control word.
+    /// The empty value as the list of a `CallWithArgumentArray` or of a `Call`
+    /// of `Function.prototype.apply` stands for the arguments object of the
+    /// frame, which the compiled code never created.
     pub jit_call: u64,
     /// `void libjs_jit_exit(VM*, ExecutionContext*, u32 exit_index, RegisterDump const*)`: the runtime finds the
     /// code through the frame's executable.
@@ -1963,13 +1966,6 @@ pub struct RuntimeInfo {
     /// creates the arguments object of `frame` from its arguments like
     /// `CreateArguments` of the given kind does, and returns it as a value.
     pub create_arguments: u64,
-    /// `i64 libjs_jit_call_forwarding_arguments(VM*, ExecutionContext* frame, u32 pc)`:
-    /// runs the `Call` instruction at `pc` of `frame`, `f.apply(this_arg, arguments)`
-    /// whose callee is `Function.prototype.apply` and whose last argument is
-    /// the frame's arguments object, which the compiled code never created:
-    /// calls `f` with `this_arg` and the frame's passed arguments, and
-    /// returns a slow path control word like `jit_call`.
-    pub call_forwarding_arguments: u64,
     /// `i64 libjs_jit_finish_direct_call(VM*, ExecutionContext* frame, u32 pc,
     /// u64 status)`: finishes a direct call (see
     /// `DirectCallTarget`) made for the `Call` instruction at `pc` of `frame`

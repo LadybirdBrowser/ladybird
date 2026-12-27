@@ -457,7 +457,6 @@ pub fn runtime_info(
         slow_paths: addresses.slow_paths,
         direct_indexed_getter: vm.host_classes().borrow().direct_indexed_getter(),
         jit_call: jit_function_address!(super::calls::libjs_jit_call),
-        call_forwarding_arguments: jit_function_address!(super::calls::libjs_jit_call_forwarding_arguments),
         finish_direct_call: jit_function_address!(super::calls::libjs_jit_finish_direct_call),
         finish_async_call: jit_function_address!(super::calls::libjs_jit_finish_async_call),
         prepare_construct: jit_function_address!(super::calls::libjs_jit_prepare_construct),

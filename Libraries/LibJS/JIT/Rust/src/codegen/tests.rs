@@ -405,27 +405,6 @@ extern "C" fn create_arguments(vm: *mut u64, _frame: *mut u64, mapped: u32) -> u
     fake_arguments_object(mapped != 0)
 }
 
-/// A fake `libjs_jit_call_forwarding_arguments` that "calls" its function, an
-/// int32, by adding the frame's passed arguments to it.
-#[jit_abi]
-extern "C" fn call_forwarding_arguments(vm: *mut u64, frame: *mut u64, pc: u32) -> i64 {
-    let Instruction::Call { dst, this_value, .. } = decoded(vm, pc) else {
-        panic!("not a Call");
-    };
-    let layout = test_state(vm).borrow().layouts[0];
-    let slot = |index: u32| FRAME_HEADER_WORDS + index as usize;
-    // SAFETY: The frame is the fake frame of the running test.
-    unsafe {
-        let passed = *frame.cast::<u8>().add(136).cast::<u32>();
-        let mut result = int(*frame.add(slot(this_value.raw())));
-        for index in 0..passed {
-            result = result.wrapping_add(int(*frame.add(slot(layout.arguments_base() + index))));
-        }
-        *frame.add(slot(dst.raw())) = value::int32(result);
-    }
-    continuation_after(vm, pc)
-}
-
 /// A fake `asm_helper_to_boolean`, for values that are no strings, symbols
 /// or bigints: doubles by their value, and other values truthy unless they
 /// are undefined, null or empty.
@@ -660,7 +639,6 @@ fn runtime() -> RuntimeInfo {
         to_boolean: to_boolean as *const () as u64,
         strictly_equals: strictly_equals as *const () as u64,
         create_arguments: create_arguments as *const () as u64,
-        call_forwarding_arguments: call_forwarding_arguments as *const () as u64,
         finish_direct_call: direct_calls::finish_direct_call as *const () as u64,
         heap_region_offset_mask: (1 << 48) - 1,
         primitive_storage_cage_base: PRIMITIVE_STORAGE_CAGE_BASE,

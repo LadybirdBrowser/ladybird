@@ -2197,9 +2197,7 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
                 self.emit_pop_published_frames(published);
             }
             Op::CallForwardingArguments { executable, pc } => {
-                self.emit_frame_runtime_call_at(self.runtime.call_forwarding_arguments, *pc);
-                let next_pc = self.decoded(*executable, *pc)?.next_pc();
-                self.emit_continuation_check(next_pc, &[]);
+                self.emit_forwarded_arguments_call(*executable, *pc)?;
             }
             Op::AllocateObject { shape, reserve, .. } => {
                 self.emit_allocate_object(node_id, *shape, *reserve)?;

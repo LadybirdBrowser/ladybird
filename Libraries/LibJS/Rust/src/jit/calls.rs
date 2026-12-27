@@ -723,6 +723,12 @@ pub unsafe extern "C" fn libjs_jit_call(vm: *const Vm, frame: *mut ExecutionCont
             let call = instruction!(Call);
             let site = site(call.dst, call.length());
             let operands = call.arguments();
+            if let [this_argument, list] = operands
+                && load(*list).is_empty()
+            {
+                let (apply, function) = (load(call.callee), load(call.this_value));
+                return apply_forwarding_arguments_from_jit(vm, &site, apply, function, load(*this_argument)).to_bits();
+            }
             let mut storage = ArgumentStorage::empty();
             storage.fill_from(vm, operands.iter().map(|operand| load(*operand)));
             let arguments = storage.values();
@@ -792,6 +798,10 @@ pub unsafe extern "C" fn libjs_jit_call(vm: *const Vm, frame: *mut ExecutionCont
         _ if opcode == OpCode::CallWithArgumentArray as u8 => {
             let call = instruction!(CallWithArgumentArray);
             let site = site(call.dst, op::CallWithArgumentArray::LENGTH);
+            if load(call.arguments).is_empty() {
+                return call_spreading_arguments_from_jit(vm, &site, load(call.callee), load(call.this_value))
+                    .to_bits();
+            }
             let mut values = op::CallWithArgumentArrayValues {
                 dst: Value::EMPTY,
                 callee: load(call.callee),
@@ -919,24 +929,12 @@ fn super_call_from_jit(
 }
 
 /// `g(...arguments)`, built as NewArray, ArrayAppend of the arguments object the code never created and
-/// CallWithArgumentArray at pc.
-fn call_spreading_arguments_from_jit(
-    vm: &Vm,
-    frame: NonNull<ExecutionContext>,
-    pc: u32,
-    call: &op::CallWithArgumentArray,
-) -> SlowPathControl {
-    let frame_ref = frame_of(frame);
-    let slots = frame_ref.slots();
-    let site = JitCallSite {
-        frame,
-        pc,
-        return_pc: pc + op::CallWithArgumentArray::LENGTH,
-        dst: call.dst.0.into(),
-    };
+/// CallWithArgumentArray at the pc of `site`.
+fn call_spreading_arguments_from_jit(vm: &Vm, site: &JitCallSite, callee: Value, this_value: Value) -> SlowPathControl {
+    let frame = frame_of(site.frame);
     // NB: Iterate an arguments object (whose iterator is the original one, since nothing saw it) like the spread does,
     //     which is observable if %ArrayIteratorPrototype%.next is not the original.
-    let passed_arguments = &frame_ref.arguments()[..frame_ref.passed_argument_count.get() as usize];
+    let passed_arguments = &frame.arguments()[..frame.passed_argument_count.get() as usize];
     let arguments_object = create_unmapped_arguments_object(vm, passed_arguments);
     let spread_arguments = MarkedVec::with_capacity(vm, passed_arguments.len());
     let completion = get_iterator_values(vm, Value::from_object(arguments_object), |value| {
@@ -944,84 +942,43 @@ fn call_spreading_arguments_from_jit(
         None
     });
     if completion.is_error() {
-        return handle_asm_exception(vm, pc, completion.value());
+        return handle_asm_exception(vm, site.pc, completion.value());
     }
-    let callee = slots[call.callee.0 as usize].get();
     if let Err(throw) = throw_if_needed_for_call(vm, callee, CallType::Call) {
-        return handle_asm_exception(vm, pc, throw.value());
+        return handle_asm_exception(vm, site.pc, throw.value());
     }
-    let this_value = slots[call.this_value.0 as usize].get();
-    call_from_jit_or_generic(vm, &site, callee, this_value, &spread_arguments.values(), 0)
+    call_from_jit_or_generic(vm, site, callee, this_value, &spread_arguments.values(), 0)
 }
 
-/// `i64 libjs_jit_call_forwarding_arguments(VM*, ExecutionContext* frame, u32 pc)`: runs the Call instruction at `pc`
-/// of the frame, `f.apply(this_arg, arguments)` whose callee is Function.prototype.apply and whose last argument is the
-/// frame's arguments object, which the compiled code never created: calls `f` with `this_arg` and the frame's passed
-/// arguments. Or runs `g(...arguments)` (see call_spreading_arguments_from_jit()). Returns a slow path control word
-/// like libjs_jit_call().
-///
-/// # Safety
-///
-/// JIT code calls this with its VM, its frame and the pc of such an instruction.
-#[jit_abi]
-pub unsafe extern "C" fn libjs_jit_call_forwarding_arguments(
-    vm: *const Vm,
-    frame: *mut ExecutionContext,
-    pc: u32,
-) -> i64 {
-    // SAFETY: JIT code passes live pointers.
-    let vm = unsafe { &*vm };
-    let frame = NonNull::new(frame).expect("JIT code passes its frame");
-    assert_eq!(vm.running_execution_context(), Some(frame));
-    let frame_ref = frame_of(frame);
-    frame_ref.program_counter.set(pc);
-    let executable = Executable::from_head(frame_ref.executable.get().expect("the frame runs an executable"));
-    if executable.bytecode()[pc as usize] == OpCode::CallWithArgumentArray as u8 {
-        let call = instruction_at::<op::CallWithArgumentArray>(&executable, pc);
-        return call_spreading_arguments_from_jit(vm, frame, pc, call).to_bits();
-    }
-    let call = instruction_at::<op::Call>(&executable, pc);
-    let argument_count = call.argument_count;
-    assert_eq!(argument_count, 2);
-    let slots = frame_ref.slots();
-    let site = JitCallSite {
-        frame,
-        pc,
-        return_pc: pc + call.length(),
-        dst: call.dst.0.into(),
-    };
-
+/// `f.apply(this_arg, arguments)` with the arguments object of the frame of `site`, which the compiled code never
+/// created: calls `f` with `this_arg` and the passed arguments of the frame.
+fn apply_forwarding_arguments_from_jit(
+    vm: &Vm,
+    site: &JitCallSite,
+    apply: Value,
+    function: Value,
+    this_argument: Value,
+) -> SlowPathControl {
     // 20.2.3.1 Function.prototype.apply ( thisArg, argArray ), https://tc39.es/ecma262/#sec-function.prototype.apply
     // 1. Let func be the this value.
-    let function = slots[call.this_value.0 as usize].get();
     // 2. If IsCallable(func) is false, throw a TypeError exception.
     if !function.is_function() {
-        return throw_error(vm, pc, ErrorKind::TypeError, ErrorType::NotAFunction, &[&function]).to_bits();
+        return throw_error(vm, site.pc, ErrorKind::TypeError, ErrorType::NotAFunction, &[&function]);
     }
     // NB: The argument list of the arguments object is the frame's passed arguments, which nothing changed.
-    let operands = call.arguments();
-    let this_argument = slots[operands[0].0 as usize].get();
-    let passed_argument_count = frame_ref.passed_argument_count.get() as usize;
-    let callee = slots[call.callee.0 as usize].get();
-    if callee.is_cell() {
-        record_forwarded_call(
-            vm,
-            frame_ref,
-            pc,
-            callee.as_cell(),
-            function.as_cell(),
-            CallFeedbackForwarding::Apply,
-            passed_argument_count,
-        );
-    }
-    let mut arguments = ArgumentStorage::empty();
-    arguments.fill_from(
+    let frame = frame_of(site.frame);
+    record_forwarded_call(
         vm,
-        frame_ref.arguments()[..passed_argument_count]
-            .iter()
-            .map(core::cell::Cell::get),
+        frame,
+        site.pc,
+        apply.as_cell(),
+        function.as_cell(),
+        CallFeedbackForwarding::Apply,
+        frame.passed_argument_count.get() as usize,
     );
-    call_from_jit_or_generic(vm, &site, function, this_argument, &arguments.values(), 1).to_bits()
+    let mut arguments = ArgumentStorage::empty();
+    arguments.fill_from_passed_arguments(vm, frame);
+    call_from_jit_or_generic(vm, site, function, this_argument, &arguments.values(), 1)
 }
 
 /// `i64 libjs_jit_finish_direct_call(VM*, ExecutionContext* frame, u32 pc, u64 status)`: finishes a direct call made
@@ -1046,11 +1003,14 @@ pub unsafe extern "C" fn libjs_jit_finish_direct_call(
     let frame = NonNull::new(frame).expect("JIT code passes its frame");
     let frame_ref = frame_of(frame);
     let executable = Executable::from_head(frame_ref.executable.get().expect("the frame runs an executable"));
-    // NB: The call stub makes the calls of CallWithRestArguments instructions too.
+    // NB: The call stub makes the calls of CallWithRestArguments and CallWithArgumentArray instructions too.
     let opcode = executable.bytecode()[pc as usize];
     let (length, dst) = if opcode == OpCode::CallWithRestArguments as u8 {
         let call = instruction_at::<op::CallWithRestArguments>(&executable, pc);
         (op::CallWithRestArguments::LENGTH, call.dst.0.into())
+    } else if opcode == OpCode::CallWithArgumentArray as u8 {
+        let call = instruction_at::<op::CallWithArgumentArray>(&executable, pc);
+        (op::CallWithArgumentArray::LENGTH, call.dst.0.into())
     } else if opcode == OpCode::GetById as u8 {
         let get = instruction_at::<op::GetById>(&executable, pc);
         (op::GetById::LENGTH, get.dst.0.into())
