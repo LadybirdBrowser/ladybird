@@ -188,6 +188,8 @@ void RemoteView::reload(WebView::BypassCache bypass_cache)
 RemoteView::~RemoteView()
 {
     release_navigation_once_opened();
+    if (m_discarded_tab_state_id_once_opened.has_value())
+        forget_state_of_discarded_tab(*m_discarded_tab_state_id_once_opened);
     if (m_view_id != 0) {
         s_views.remove(m_view_id);
         if (auto* hub = HubConnection::the_if_connected())
