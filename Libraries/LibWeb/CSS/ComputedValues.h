@@ -51,14 +51,6 @@ class ComputedStyleRecordView;
 class StyleComputer;
 class StyleScope;
 
-struct ContainerType {
-    bool is_size_container : 1 { false };
-    bool is_inline_size_container : 1 { false };
-    bool is_scroll_state_container : 1 { false };
-
-    bool operator==(ContainerType const&) const = default;
-};
-
 class InitialValues {
 public:
     static CSSPixels font_size() { return 16; }
@@ -217,7 +209,6 @@ inline u8 reset_bits_field(ComputedValuesFFI::ResetBits bits, u32 shift, u32 wid
     return static_cast<u8>((bits >> shift) & ((1u << width) - 1));
 }
 
-inline Float float_from_reset_bits(ComputedValuesFFI::ResetBits bits) { return static_cast<Float>(reset_bits_field(bits, ComputedValuesFFI::RESET_BITS_FLOAT_SHIFT, ComputedValuesFFI::RESET_BITS_FLOAT_WIDTH)); }
 inline Positioning position_from_reset_bits(ComputedValuesFFI::ResetBits bits) { return static_cast<Positioning>(reset_bits_field(bits, ComputedValuesFFI::RESET_BITS_POSITION_SHIFT, ComputedValuesFFI::RESET_BITS_POSITION_WIDTH)); }
 inline Overflow overflow_x_from_reset_bits(ComputedValuesFFI::ResetBits bits) { return static_cast<Overflow>(reset_bits_field(bits, ComputedValuesFFI::RESET_BITS_OVERFLOW_X_SHIFT, ComputedValuesFFI::RESET_BITS_OVERFLOW_X_WIDTH)); }
 inline Overflow overflow_y_from_reset_bits(ComputedValuesFFI::ResetBits bits) { return static_cast<Overflow>(reset_bits_field(bits, ComputedValuesFFI::RESET_BITS_OVERFLOW_Y_SHIFT, ComputedValuesFFI::RESET_BITS_OVERFLOW_Y_WIDTH)); }
@@ -303,7 +294,6 @@ public:
 
     // The animation-name entries other than none.
 
-    Float float_() const { return float_from_reset_bits(m_noninherited.reset_bits); }
     ContentVisibility content_visibility() const { return static_cast<ContentVisibility>(m_noninherited.misc_layout->content_visibility); }
     ReadonlySpan<ComputedValuesFFI::ComputedCursor> cursor() const { return m_inherited.ui->cursor_span(); }
     bool content_is_normal() const { return m_noninherited.content_data->content_is_normal(); }
@@ -318,16 +308,6 @@ public:
     // https://drafts.csswg.org/css-viewport/#effective-zoom
     double effective_zoom() const { return effective_zoom_of(m_inherited.values); }
     ComputedValuesFFI::InheritedSetValues const& inherited_set_values() const { return m_inherited.values; }
-
-    ContainerType container_type() const
-    {
-        auto const& box = *m_noninherited.box;
-        return ContainerType {
-            .is_size_container = box.is_size_container,
-            .is_inline_size_container = box.is_inline_size_container,
-            .is_scroll_state_container = box.is_scroll_state_container,
-        };
-    }
 
     RefPtr<StyleValue const> anchor_inset(PropertyID property_id) const
     {
@@ -422,7 +402,6 @@ public:
     struct InheritedTextValues : ComputedValuesFFI::InheritedTextValues {
         static constexpr size_t style_group_index = to_underlying(StyleGroupIndex::InheritedTextValues);
 
-        CSSPixels letter_spacing_value() const { return letter_spacing; }
         Color color_value() const { return Color::from_bgra(color); }
     };
 
@@ -482,12 +461,6 @@ public:
 
     struct TextResetValues : ComputedValuesFFI::TextResetValues {
         static constexpr size_t style_group_index = to_underlying(StyleGroupIndex::TextResetValues);
-
-        ReadonlySpan<TextDecorationLine> decoration_lines() const
-        {
-            static_assert(sizeof(TextDecorationLine) == sizeof(u8));
-            return { reinterpret_cast<TextDecorationLine const*>(text_decoration_lines.pointer), text_decoration_lines.length };
-        }
     };
 
     struct ContentValues : ComputedValuesFFI::ContentValues {

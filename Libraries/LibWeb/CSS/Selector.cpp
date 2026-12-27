@@ -9,16 +9,6 @@
 
 namespace Web::CSS {
 
-Optional<PseudoElement> pseudo_element_from_ffi(u8 pseudo_element)
-{
-    if (pseudo_element == NumericLimits<u8>::max())
-        return {};
-    if (pseudo_element == to_underlying(PseudoElement::KnownPseudoElementCount))
-        return PseudoElement::UnknownWebKit;
-    VERIFY(pseudo_element < to_underlying(PseudoElement::KnownPseudoElementCount));
-    return static_cast<PseudoElement>(pseudo_element);
-}
-
 Utf16String serialize_pseudo_element(PseudoElement pseudo_element)
 {
     if (pseudo_element == PseudoElement::UnknownWebKit)
