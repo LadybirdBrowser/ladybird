@@ -204,8 +204,6 @@ public:
     bool is_svg_geometry_element() const { return fast_is<SVG::SVGGeometryElement>(); }
     bool is_mathml_anchor_element() const { return fast_is<MathML::MathMLAnchorElement>(); }
 
-    bool in_a_document_tree() const;
-
     // NOTE: This is intended for the JS bindings.
     u16 node_type() const { return (u16)m_core.node_type; }
 
@@ -257,7 +255,6 @@ public:
     u16 compare_document_position(GC::Ptr<Node> other);
 
     bool is_before(Node const&) const;
-    bool is_following(Node const&) const;
 
     WebIDL::ExceptionOr<GC::Ref<Node>> replace_child(GC::Ref<Node> node, GC::Ref<Node> child);
 
@@ -406,9 +403,7 @@ public:
     void serialize_tree_as_json(JsonObjectSerializer<Utf16StringBuilder>&) const;
     IterationDecision serialize_child_as_json(JsonArraySerializer<Utf16StringBuilder>& children_array, Node const& child) const;
 
-    bool is_shadow_including_descendant_of(Node const&) const;
     bool is_shadow_including_inclusive_descendant_of(Node const&) const;
-    bool is_shadow_including_ancestor_of(Node const&) const;
     bool is_shadow_including_inclusive_ancestor_of(Node const&) const;
 
     [[nodiscard]] UniqueNodeID unique_id() const;
@@ -432,17 +427,6 @@ public:
     // https://dom.spec.whatwg.org/#concept-shadow-including-descendant
     template<typename Callback>
     TraversalDecision for_each_shadow_including_descendant(Callback);
-
-    template<typename Predicate>
-    requires requires(Predicate& predicate, Node const& node) { { predicate(node) } -> ConvertibleTo<bool>; }
-    Node const* find_in_shadow_including_ancestry(Predicate&& predicate) const
-    {
-        for (Node const* it = this; it; it = it->parent_or_shadow_host_node()) {
-            if (predicate(*it))
-                return it;
-        }
-        return nullptr;
-    }
 
     // https://www.w3.org/TR/accname-1.2/#mapping_additional_nd_name
 

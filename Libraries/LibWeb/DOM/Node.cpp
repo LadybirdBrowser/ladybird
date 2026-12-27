@@ -892,32 +892,11 @@ bool Node::is_before(Node const& other) const
     return RustFFI::rust_dom_is_before(this, &other);
 }
 
-// https://dom.spec.whatwg.org/#concept-tree-following
-bool Node::is_following(Node const& other) const
-{
-    // An object A is following an object B if A and B are in the same tree and A comes after B in tree order.
-    return other.is_before(*this);
-}
-
-// https://dom.spec.whatwg.org/#concept-shadow-including-descendant
-bool Node::is_shadow_including_descendant_of(Node const& other) const
-{
-    // NB: libweb_rust runs the algorithm, see Rust/src/dom/queries.rs.
-    return RustFFI::rust_dom_is_shadow_including_descendant_of(this, &other, false);
-}
-
 // https://dom.spec.whatwg.org/#concept-shadow-including-inclusive-descendant
 bool Node::is_shadow_including_inclusive_descendant_of(Node const& other) const
 {
     // A shadow-including inclusive descendant is an object or one of its shadow-including descendants.
     return RustFFI::rust_dom_is_shadow_including_descendant_of(this, &other, true);
-}
-
-// https://dom.spec.whatwg.org/#concept-shadow-including-ancestor
-bool Node::is_shadow_including_ancestor_of(Node const& other) const
-{
-    // An object A is a shadow-including ancestor of an object B, if and only if B is a shadow-including descendant of A.
-    return other.is_shadow_including_descendant_of(*this);
 }
 
 // https://dom.spec.whatwg.org/#concept-shadow-including-inclusive-ancestor
@@ -993,13 +972,6 @@ bool Node::is_default_namespace(Optional<Utf16View> namespace_) const
 bool Node::is_inert() const
 {
     return RustFFI::rust_html_is_inert(this);
-}
-
-// https://dom.spec.whatwg.org/#in-a-document-tree
-bool Node::in_a_document_tree() const
-{
-    // An element is in a document tree if its root is a document.
-    return root().is_document();
 }
 
 Utf16String Node::debug_description() const

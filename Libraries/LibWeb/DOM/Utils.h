@@ -18,6 +18,5 @@ inline EventTarget* retarget(EventTarget* a, EventTarget* b)
 {
     return const_cast<EventTarget*>(RustFFI::rust_dom_retarget(a, b));
 }
-Element* retarget_from_ua_internal_shadow_root(Element&);
 
 }
