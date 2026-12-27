@@ -95,7 +95,7 @@ WEBVIEW_API void closed_sessions_changed();
 
 // The UI holds only the former view ID or window key. Keep the values with each extension
 // so unloading it or revoking its sessions permission also releases the saved values.
-WEBVIEW_API void keep_session_values(u64 source, bool is_window);
+WEBVIEW_API void keep_session_values(u64 source, bool is_window, ViewImplementation const* tab);
 WEBVIEW_API void release_session_values(u64 source, bool is_window, Optional<u64> destination);
 
 // Make one checked edit to the current tree. Return the item or an error as JSON.
