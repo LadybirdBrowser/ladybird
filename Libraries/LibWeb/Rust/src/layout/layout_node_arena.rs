@@ -1647,8 +1647,8 @@ pub(crate) struct LayoutNodeArena {
     pending_text_box_trim: CowSet<NodeSlotId>,
     /// Only the boxes reached by text-box-trim have an entry.
     text_box_trim: CowMap<NodeSlotId, text_box_trim::TrimmedBox>,
-    /// The rows whose replaced content facts each layout derives again, each once, which a row leaves as it dies: see
-    /// [`Self::enroll_node_for_replaced_content_facts_sync`].
+    /// The rows whose replaced content facts the next layout derives, each once, since what the facts are derived from
+    /// changed: see [`Self::enroll_node_for_replaced_content_facts_sync`].
     nodes_enrolled_for_replaced_content_facts_sync: Vec<NodeSlotId>,
     /// The natural size of the image each image box that owns its image's provider shows
     /// (`content: url(...)`), as the provider publishes it: zero while the image is not available.
@@ -1978,53 +1978,103 @@ impl LayoutNodeArena {
         self.set_node_style_node(slot, style_node);
     }
 
-    /// Derives the replaced content facts of every enrolled node from what its element, or the
-    /// image provider the node owns, published, and lets go of the nodes that died.
+    /// Derives the replaced content facts of every row whose element, style or own image changed what they are derived
+    /// from.
     fn sync_enrolled_replaced_content_facts(&mut self) {
-        let mut enrolled_nodes = std::mem::take(&mut self.nodes_enrolled_for_replaced_content_facts_sync);
-        enrolled_nodes.retain(|&node| self.slot_is_live(node));
-        for &node in &enrolled_nodes {
-            // A box waiting for the provider it owns shows no image yet, as the provider says while
-            // its image is not available.
-            let input = if self.owned_image_providers.get(&node) == Some(&OwnedImageProvider::Awaited) {
-                crate::css::style::ReplacedContentInput::NaturalSize(crate::css::style::NaturalSize {
-                    width: Some(0),
-                    height: Some(0),
-                    aspect_ratio: None,
-                })
-            } else if let Some(&natural_size) = self.owned_image_natural_sizes.get(&node) {
-                crate::css::style::ReplacedContentInput::NaturalSize(natural_size)
-            } else if let Some(input) = self.replaced_content_input(node) {
-                input
-            } else {
-                // A row outlives the element it was built for until the host frees it: the rows of a removed
-                // subtree, and those of the tree a build replaced, which the layout that follows the build still
-                // syncs. Such a row keeps the facts it has.
+        let changed_elements = if self.has_style_engine() {
+            self.with_style_engine(|engine| engine.take_changed_replaced_content_inputs())
+        } else {
+            Vec::new()
+        };
+        for element in changed_elements {
+            let mut row = self.first_rows_by_style_node.head(element);
+            while !row.is_invalid() {
+                self.enroll_node_for_replaced_content_facts_sync_if_eligible(row);
+                row = self.next_rows_with_same_style_node[row.slot_index() as usize];
+            }
+        }
+        for node in std::mem::take(&mut self.nodes_enrolled_for_replaced_content_facts_sync) {
+            if !self.slot_is_live(node) {
+                continue;
+            }
+            self.metadata_mut(node.slot_index()).state &= !slot_state::ENROLLED_FOR_REPLACED_CONTENT_FACTS_SYNC;
+            let Some(facts) = self.derived_replaced_content_facts(node) else {
                 continue;
             };
-            let facts = super::node_facts::derived_replaced_content_facts(self.data(node), input);
             // Changed facts invalidate cached formatting-context runs and intrinsic sizes regardless of
             // which channel produced the change, including sources with no invalidation of their own.
             if self.set_replaced_content_facts(node, facts) {
                 self.invalidate_fragments_and_intrinsic_sizes_of_self_and_ancestors(node);
             }
         }
-        self.nodes_enrolled_for_replaced_content_facts_sync = enrolled_nodes;
+        #[cfg(debug_assertions)]
+        self.assert_replaced_content_facts_are_up_to_date();
     }
 
+    /// The replaced content facts of `node`, from what its element, or the image provider the node owns, published.
+    fn derived_replaced_content_facts(&self, node: NodeSlotId) -> Option<ReplacedContentFacts> {
+        // A box waiting for the provider it owns shows no image yet, as the provider says while
+        // its image is not available.
+        let input = if self.owned_image_providers.get(&node) == Some(&OwnedImageProvider::Awaited) {
+            crate::css::style::ReplacedContentInput::NaturalSize(crate::css::style::NaturalSize {
+                width: Some(0),
+                height: Some(0),
+                aspect_ratio: None,
+            })
+        } else if let Some(&natural_size) = self.owned_image_natural_sizes.get(&node) {
+            crate::css::style::ReplacedContentInput::NaturalSize(natural_size)
+        } else {
+            // A row outlives the element it was built for until the host frees it: the rows of a removed
+            // subtree, and those of the tree a build replaced, which the layout that follows the build still
+            // syncs. Such a row keeps the facts it has.
+            self.replaced_content_input(node)?
+        };
+        Some(super::node_facts::derived_replaced_content_facts(
+            self.data(node),
+            input,
+        ))
+    }
+
+    /// Whatever changes what replaced content facts are derived from has to enroll the row for the sync.
+    #[cfg(debug_assertions)]
+    fn assert_replaced_content_facts_are_up_to_date(&self) {
+        for index in 0..self.replaced_content_facts.len() {
+            let Some(facts) = self.replaced_content_facts[index].facts else {
+                continue;
+            };
+            let node = self
+                .live_slot_at(index as u32)
+                .expect("a freed row has no replaced content facts");
+            if self.data(node).kind.get() != NodeKind::SVGSVGBox
+                && let Some(derived) = self.derived_replaced_content_facts(node)
+            {
+                assert_eq!(
+                    facts,
+                    derived,
+                    "stale replaced content facts of a {:?}",
+                    self.data(node).kind.get()
+                );
+            }
+        }
+    }
+
+    /// Enrolls `node`, a live row, if it has replaced content facts or is to get some.
     pub(crate) fn enroll_node_for_replaced_content_facts_sync_if_eligible(&mut self, node: NodeSlotId) {
         let data = self.data(node);
         // The pass negotiates an <svg> root's natural size itself.
-        if !super::node_facts::node_may_have_replaced_content_facts_including_size_containment(data)
-            || data.kind.get() == NodeKind::SVGSVGBox
-        {
+        if data.kind.get() == NodeKind::SVGSVGBox {
             return;
         }
-        self.enroll_node_for_replaced_content_facts_sync(node);
+        // NB: A box that lost its size containment still has the facts it had with it.
+        if super::node_facts::node_may_have_replaced_content_facts_including_size_containment(data)
+            || self.has_replaced_content_facts(node)
+        {
+            self.enroll_node_for_replaced_content_facts_sync(node);
+        }
     }
 
-    /// Enrolls `node`, a live row, once: the enrolled bit of its slot stands for its entry in the list, which the row
-    /// keeps while it lives.
+    /// Enrolls `node`, a live row, once: the enrolled bit of its slot stands for its entry in the list, until the next
+    /// layout takes it.
     pub(super) fn enroll_node_for_replaced_content_facts_sync(&mut self, node: NodeSlotId) {
         let metadata = self.metadata_mut(node.slot_index());
         if metadata.state & slot_state::ENROLLED_FOR_REPLACED_CONTENT_FACTS_SYNC != 0 {
@@ -3679,6 +3729,7 @@ impl LayoutNodeArena {
         self.refresh_style_flags(row);
         self.invalidate_overflow_after_style_change(row, previous_payloads);
         self.enroll_text_children_for_content_sync(row);
+        self.enroll_node_for_replaced_content_facts_sync_if_eligible(row);
         self.enroll_node_for_svg_paint_resources_sync(row);
         if self.style_move_keeps_layout_inputs(row, previous_payloads, Some(style.payloads)) {
             return;
@@ -4070,6 +4121,7 @@ impl LayoutNodeArena {
     ) {
         assert_eq!(self.data(id).kind.get(), NodeKind::ImageBox);
         self.owned_image_natural_sizes.insert(id, natural_size);
+        self.enroll_node_for_replaced_content_facts_sync(id);
     }
 
     /// Whether the tree the arena holds already reflects every pending update. A document without
@@ -7257,6 +7309,7 @@ impl LayoutNodeArena {
         let skips_contents = self.box_skips_contents(row);
         if skips_contents != self.data(row).skips_contents() {
             self.write_shape(row).set_skips_contents(skips_contents);
+            self.enroll_node_for_replaced_content_facts_sync_if_eligible(row);
             self.invalidate_fragments_and_intrinsic_sizes_of_self_and_ancestors(row);
             self.set_needs_layout_update(row, true);
         }
@@ -7918,6 +7971,7 @@ impl LayoutNodeArena {
     /// provider it is owed.
     pub(crate) fn await_owned_image_provider(&mut self, id: NodeSlotId) {
         self.owned_image_providers.insert(id, OwnedImageProvider::Awaited);
+        self.enroll_node_for_replaced_content_facts_sync(id);
     }
 
     /// The image resources the finished builds owe the host, in the order they came to owe them.
@@ -7935,6 +7989,7 @@ impl LayoutNodeArena {
     pub(crate) fn note_owned_provider_handed_over(&mut self, id: NodeSlotId) {
         if let Some(provider) = self.owned_image_providers.get_mut(&id) {
             *provider = OwnedImageProvider::HandedOver;
+            self.enroll_node_for_replaced_content_facts_sync(id);
         }
     }
 

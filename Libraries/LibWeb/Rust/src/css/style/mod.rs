@@ -343,6 +343,8 @@ pub struct RetainedState {
     /// What each element that has replaced content gives its natural size, which layout resolves
     /// against the style of the element's box.
     replaced_content_inputs: crate::cow_map::CowMap<StyleNodeID, inputs::ReplacedContentInput>,
+    /// The elements whose entry in `replaced_content_inputs` changed since layout last took them.
+    changed_replaced_content_inputs: crate::cow_map::CowSet<StyleNodeID>,
     /// The before-change style each transition target's transitions are decided against for the
     /// rest of the style stabilization epoch, pinned until the epoch commits.
     transition_baselines: transition_baselines::TransitionBaselines,
