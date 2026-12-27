@@ -1,5 +1,7 @@
 joined, prompts: 1,1
+joined, at limit: error: Too many calls waiting for tabs to close
 joined, first: removed, second: removed
+joined, also removed: 62
 joined, prompts after: 1
 refused: error: A tab was not closed, closed false
 busy: error: A tab was not closed

@@ -245,16 +245,17 @@ const answer = answer => {
     // No removal can succeed until we report that the tab has actually closed.
     const last = await openWindow(["new"]);
     const lastId = (await browser.tabs.get(last.tabs[0])).windowId;
-    const calls = Array.from({ length: 65 }, () => describe(browser.windows.remove(lastId)));
+    const calls = Array.from({ length: 64 }, () => describe(browser.windows.remove(lastId)));
     const requests = [];
     for (const _ of calls) {
         parent.postMessage({ request: true }, "*");
         requests.push(await next("request"));
     }
+    // The requests already count towards the limit while the UI is deciding.
+    report(`window at limit: ${await describe(browser.windows.remove(lastId))}`);
+    report(`tab at limit: ${await describe(browser.tabs.remove(last.tabs[0]))}`);
     await reportWindow(last.window, { closing: true });
     for (const { id } of requests) await answer({ id });
-    report(`window at limit: ${await Promise.race(calls)}`);
-    report(`tab at limit: ${await describe(browser.tabs.remove(last.tabs[0]))}`);
     await reportWindow(first.window, { close: last.tabs });
     report(`settled after removal: ${(await Promise.all(calls)).filter(result => result === undefined).length}`);
     windows.delete(last.window);

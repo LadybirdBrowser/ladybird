@@ -78,8 +78,12 @@
             internals.waitForBeforeUnloadPrompt(joined.url.origin),
         ]);
         println(`joined, prompts: ${prompts}`);
+        // Fill the page's remaining slots while the close decision is still pending.
+        const more = Array.from({ length: 62 }, () => remove(joined));
+        println(`joined, at limit: ${await remove(joined)}`);
         await internals.answerBeforeUnloadPrompt(joined.url.origin, true);
         println(`joined, first: ${await first}, second: ${await second}`);
+        println(`joined, also removed: ${(await Promise.all(more)).filter(result => result === "removed").length}`);
         println(`joined, prompts after: ${await internals.holdBeforeUnloadPrompts(joined.url.origin)}`);
 
         // A tab whose page says no stays open.
