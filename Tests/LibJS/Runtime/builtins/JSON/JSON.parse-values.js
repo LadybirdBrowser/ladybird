@@ -378,6 +378,18 @@ test("many occurrences of a few property names", () => {
     expect(Object.keys(object)).toEqual(["name", "x"]);
 });
 
+test("short names and escaped indices in UTF-16 JSON text", () => {
+    const row = '{"a":1,"abcdefg":2,"1":3,"\\u0031":4,"02":5,"é":6,"a\\u2603":7,"a☃":8}';
+    const rows = JSON.parse("[" + (row + ",").repeat(10) + '{"0":"☃","\\u0030":9,"\\u0000":10}]');
+    for (const object of rows.slice(0, -1)) {
+        expect(Object.keys(object)).toEqual(["1", "a", "abcdefg", "02", "é", "a☃"]);
+        expect(object[1]).toBe(4);
+        expect(object["a☃"]).toBe(8);
+        expect(object["02"]).toBe(5);
+    }
+    expect(rows.at(-1)).toEqual({ 0: 9, "\0": 10 });
+});
+
 test("long significands and decimal exponents are rounded once", () => {
     const literals = [
         "-0.0e+15",
