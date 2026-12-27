@@ -12,7 +12,6 @@ use core::marker::PhantomData;
 use core::ops::Deref;
 
 use ak::Utf16String;
-use ak::math;
 use libcompositing_rust::display_list::canvas_2d::{Compositing, Paint, Stroke};
 use libcompositing_rust::display_list::canvas_2d_recorder::{AlphaType, ColorSpace, Recorder};
 use libcompositing_rust::display_list::commands::{Canvas2DShadow, CanvasId};
@@ -989,8 +988,14 @@ pub(crate) fn multiply_transforms(transform: AffineTransform, other: AffineTrans
     )
 }
 
-/// The transform rotated by the angle in radians.
-pub(crate) fn rotated(transform: AffineTransform, radians: f32) -> AffineTransform {
-    let (sin, cos) = math::sincos(radians);
-    multiply_transforms(transform, AffineTransform::new(cos, sin, -sin, cos, 0.0, 0.0))
+/// The rotation of the coordinate system and the opposite rotation that keeps the path in place.
+pub(crate) fn rotation_and_inverse(radians: f32) -> (AffineTransform, AffineTransform) {
+    if radians == 0.0 {
+        return (AffineTransform::identity(), AffineTransform::identity());
+    }
+    let (sin, cos) = libgfx_rust::trigonometry::sincos(radians);
+    (
+        AffineTransform::new(cos, sin, -sin, cos, 0.0, 0.0),
+        AffineTransform::new(cos, -sin, sin, cos, 0.0, 0.0),
+    )
 }

@@ -15,7 +15,9 @@ use libjs_rust::api::Vm;
 use crate::bindings::WebIdlResult;
 use crate::bindings::interface::{Ref, allocate};
 use crate::bindings::world::BrandedCallContext;
-use crate::canvas_2d::context::{CanvasKind, RenderingContext2D, multiply_transforms, rotated, scaled, translated};
+use crate::canvas_2d::context::{
+    CanvasKind, RenderingContext2D, multiply_transforms, rotation_and_inverse, scaled, translated,
+};
 use crate::canvas_2d::float;
 use crate::geometry::dictionaries::{DOMMatrix2DInit, validate_and_fixup_2d};
 use crate::geometry::dom_matrix::DOMMatrix;
@@ -69,12 +71,13 @@ impl<K: CanvasKind> RenderingContext2D<K> {
         if !radians.is_finite() {
             return Ok(());
         }
+        let (rotation, inverse) = rotation_and_inverse(radians);
         {
             let mut state = self.drawing_state_mut(cx.vm());
-            state.transform = rotated(state.transform, radians);
+            state.transform = multiply_transforms(state.transform, rotation);
         }
         self.flush_transform();
-        self.keep_path_in_place_after_multiplication(|| Some(rotated(AffineTransform::identity(), -radians)));
+        self.keep_path_in_place_after_multiplication(|| Some(inverse));
         Ok(())
     }
 
