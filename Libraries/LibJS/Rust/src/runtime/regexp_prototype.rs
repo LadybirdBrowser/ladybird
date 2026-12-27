@@ -2099,12 +2099,7 @@ impl RegExpPrototype {
         // NB: A global search ends with a RegExpBuiltinExec that finds nothing, which sets lastIndex to 0, and one that
         //     is not global leaves it alone.
         if global {
-            regexp_object.set_with_cache(
-                vm,
-                &NAMES.lastIndex,
-                Value::from_i32(0),
-                cache(vm, CacheSite::RegExpPrototypeSymbolReplaceLastIndex),
-            )?;
+            regexp_object.replace_direct(vm, NEW_REGEXP_OBJECT_LAST_INDEX_OFFSET, Value::from_i32(0));
         }
 
         if let Some(legacy_match) =
