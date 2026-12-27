@@ -941,17 +941,19 @@ impl PortableMacroAssembler for MacroAssembler<'_> {
 
     fn branch_high16(&mut self, condition: Condition, value: Gpr, imm: u16, temp: Gpr, target: Label) {
         assert!(matches!(condition, Condition::Equal | Condition::NotEqual));
-        // The tags of all cells are immediates of a byte, so it is enough to move the tag to the low word to compare it.
-        if let Ok(imm) = i8::try_from(imm.cast_signed()) {
-            self.assembler.rorx(W64, temp, value, 48);
-            self.branch_group(|m| {
-                m.assembler.cmp16_ri8(temp, imm);
-                m.assembler.jcc(condition_code(condition), target);
-            });
-        } else {
-            self.shr64_imm(temp, value, 48);
-            self.branch32_imm(condition, temp, i32::from(imm), target);
-        }
+        // NB: Comparing the low word takes no care of what is above it. An immediate of a word would be slow to decode.
+        let imm = i8::try_from(imm.cast_signed()).expect("the immediate fits in a byte");
+        self.assembler.rorx(W64, temp, value, 48);
+        self.branch_group(|m| {
+            m.assembler.cmp16_ri8(temp, imm);
+            m.assembler.jcc(condition_code(condition), target);
+        });
+    }
+
+    fn branch_high32(&mut self, condition: Condition, value: Gpr, imm: u32, temp: Gpr, target: Label) {
+        assert!(matches!(condition, Condition::Equal | Condition::NotEqual));
+        self.assembler.rorx(W64, temp, value, 32);
+        self.branch32_imm(condition, temp, imm.cast_signed(), target);
     }
 
     fn branch64_cell(&mut self, condition: Condition, lhs: Gpr, cell: CellConstant, target: Label) {
