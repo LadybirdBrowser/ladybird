@@ -3013,19 +3013,14 @@ void BrowserWindow::wheelEvent(QWheelEvent* event)
 
 void BrowserWindow::closeEvent(QCloseEvent* event)
 {
-    if (!m_window_close_approved) {
-        if (m_window_close_coordinator.is_running()) {
-            event->ignore();
-            return;
-        }
-
-        if (!may_stop_active_downloads_on_close()) {
-            event->ignore();
-            return;
-        }
-
-        begin_window_close_preflight();
+    if (is_confirming_close()) {
         event->ignore();
+        return;
+    }
+    if (!m_window_close_approved) {
+        event->ignore();
+        if (!m_window_close_coordinator.is_running())
+            begin_window_close_preflight();
         return;
     }
 
@@ -3211,8 +3206,7 @@ void BrowserWindow::begin_window_close_preflight(Function<void(bool approved)> o
                 return;
             }
             QTimer::singleShot(0, weak_this, [weak_this] {
-                if (weak_this && weak_this->m_window_close_approved)
-                    weak_this->close();
+                weak_this->close_after_preflight();
             });
         },
         [weak_this] {

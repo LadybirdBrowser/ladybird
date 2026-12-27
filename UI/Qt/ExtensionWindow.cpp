@@ -414,7 +414,7 @@ bool ExtensionWindow::close_for_extension()
 void ExtensionWindow::closeEvent(QCloseEvent* event)
 {
     // The close that is under way goes on once it is known whether the downloads may stop.
-    if (m_is_deciding_on_downloads) {
+    if (m_is_deciding_on_downloads || is_confirming_close()) {
         event->ignore();
         return;
     }
