@@ -764,7 +764,7 @@ const fn scalar_ordered_branch() -> InstructionDescription {
 
 use OperandKind::*;
 use aarch64::{D16, X0, X1, X9, X10};
-use x86_64::{R11, RAX, RCX, RDX, XMM3};
+use x86_64::{R11, RAX, RCX, RDI, RDX, RSI, XMM3};
 
 const X86_64_LARGE_IMMEDIATE_STORE_DESCRIPTION: InstructionDescription =
     plain(&[Memory, GprInOrImm]).scratches(&[R11], &[]);
@@ -862,7 +862,7 @@ fn lookup_operation(operation: Operation) -> &'static InstructionDescription {
             &const {
                 plain(&[FuncSymbol, GprIn, GprOut])
                     .call()
-                    .x86_64(spec().inputs(&[RCX]).outputs(&[RAX]).fixed(&[(1, RCX), (2, RAX)]))
+                    .x86_64(spec().inputs(&[RDI]).outputs(&[RAX]).fixed(&[(1, RDI), (2, RAX)]))
                     .aarch64(spec().inputs(&[X0]).outputs(&[X0]).fixed(&[(1, X0), (2, X0)]))
             }
         }
@@ -880,9 +880,9 @@ fn lookup_operation(operation: Operation) -> &'static InstructionDescription {
                     .call()
                     .x86_64(
                         spec()
-                            .inputs(&[RCX, RDX])
+                            .inputs(&[RDI, RSI])
                             .outputs(&[RAX])
-                            .fixed(&[(1, RCX), (2, RDX), (3, RAX)]),
+                            .fixed(&[(1, RDI), (2, RSI), (3, RAX)]),
                     )
                     .aarch64(
                         spec()
@@ -898,8 +898,8 @@ fn lookup_operation(operation: Operation) -> &'static InstructionDescription {
                     .call()
                     .x86_64(
                         spec()
-                            .outputs(&[RAX, RCX])
-                            .fixed(&[(1, RAX), (2, RCX)])
+                            .outputs(&[RAX, RDX])
+                            .fixed(&[(1, RAX), (2, RDX)])
                             .scratches(&[R11]),
                     )
                     .aarch64(spec().outputs(&[X0, X1]).fixed(&[(1, X0), (2, X1)]).scratches(&[X9]))

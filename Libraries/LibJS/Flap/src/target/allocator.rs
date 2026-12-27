@@ -2348,13 +2348,13 @@ mod tests {
     }
 
     #[test]
-    fn call_helper_pins_virtual_input_and_output_to_rcx_and_rax() {
-        // The input is pinned to rcx and the output to rax.
+    fn call_helper_pins_virtual_input_and_output_to_rdi_and_rax() {
+        // The input is pinned to rdi and the output to rax.
         // The input dies at the call (so being in the killed set is OK),
         // and the output is born there (so it survives).
         let instructions = allocated_helper_call(Architecture::X86_64);
         let call = find_operation(&instructions, Operation::Call(CallKind::Helper));
-        assert_eq!(call.operands[1].register_name(), Some("rcx"));
+        assert_eq!(call.operands[1].register_name(), Some("rdi"));
         assert_eq!(call.operands[2].register_name(), Some("rax"));
     }
 

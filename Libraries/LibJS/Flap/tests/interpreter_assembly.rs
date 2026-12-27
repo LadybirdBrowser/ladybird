@@ -162,6 +162,24 @@ fn keeps_helper_setup_out_of_the_hot_handler_region() {
 }
 
 #[test]
+fn copies_helper_arguments_only_on_windows() {
+    const CALL: &str = "    call CSYM(asm_try_get_by_id_cache)";
+    const COPIES: &str = "    mov rcx, rdi\n    mov rdx, rsi\n";
+    for (object_format, copies) in [
+        (ObjectFormat::Elf, false),
+        (ObjectFormat::MachO, false),
+        (ObjectFormat::Coff, true),
+    ] {
+        let assembly = compile_interpreter_for(Target {
+            architecture: Architecture::X86_64,
+            object_format,
+        });
+        assert!(assembly.contains(CALL));
+        assert_eq!(assembly.contains(&format!("{COPIES}{CALL}")), copies);
+    }
+}
+
+#[test]
 fn keeps_assertion_traps_after_all_hot_and_cold_handlers() {
     for (architecture, trap) in [(Architecture::X86_64, "    ud2"), (Architecture::Aarch64, "    brk")] {
         let assembly = compile_interpreter(architecture);
