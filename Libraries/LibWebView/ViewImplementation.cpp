@@ -940,8 +940,9 @@ DiscardBlockers ViewImplementation::discard_blockers(DiscardReason reason, Monot
         blockers |= DiscardBlockers::NotRestorable;
     if (reason == DiscardReason::Extension) {
         // Other tabs in the group can still address this document through their WindowProxies.
+        // A dialog can keep waiting for the user's answer even after the page has saved its state.
         auto group = traversable().active_browsing_context().group();
-        if (!page().is_open() || (group && group->browsing_context_set().size() > 1))
+        if (!page().is_open() || traversable().has_open_dialog() || (group && group->browsing_context_set().size() > 1))
             blockers |= DiscardBlockers::NotRestorable;
     }
     if (traversable().system_visibility_state() != Web::HTML::VisibilityState::Hidden)
@@ -1000,7 +1001,8 @@ DiscardBlockers ViewImplementation::discard_blockers(DiscardReason reason, Monot
 }
 
 // The user should find the tab as they left it, so the processes hosting it first save where the user was in each of
-// its documents to its session history. A process that doesn't answer in time leaves its documents as they were saved.
+// its documents to its session history. A user or memory pressure can still unload an unresponsive tab. An extension
+// must leave it loaded if any of the saves fail or time out.
 static constexpr auto time_to_save_session_history_entry_states = AK::Duration::from_seconds(1);
 
 // NB: A process may host pages of several tabs, such as tabs of one origin, or the cross-site frames of one site in
@@ -1124,15 +1126,21 @@ void ViewImplementation::request_discard(DiscardReason reason)
     m_discard_reason = reason;
 
     ++m_discard_generation;
+    m_history_save_deadline = MonotonicTime::now() + time_to_save_session_history_entry_states;
     // Keep one outstanding until all the saves have been started, even if a page answers synchronously.
     m_pending_history_saves = 1;
-    auto saved = [weak_this = make_weak_ptr(), generation = m_discard_generation] {
-        if (weak_this && generation == weak_this->m_discard_generation && !--weak_this->m_pending_history_saves)
+    m_history_save_failed = false;
+    auto saved = [weak_this = make_weak_ptr(), generation = m_discard_generation](bool success) {
+        if (!weak_this || generation != weak_this->m_discard_generation)
+            return;
+        if (!success)
+            weak_this->m_history_save_failed = true;
+        if (!--weak_this->m_pending_history_saves)
             weak_this->did_save_history_for_discard();
     };
     traversable().for_each_hosting_page([&](WebContentPage& page) {
         ++m_pending_history_saves;
-        page.async_save_session_history_entry_states([saved](IPC::ReplyOr<void>) { saved(); });
+        page.async_save_session_history_entry_states([saved](IPC::ReplyOr<void> reply) { saved(!reply.is_error()); });
     });
 
     if (!m_save_session_history_entry_states_timer) {
@@ -1141,7 +1149,7 @@ void ViewImplementation::request_discard(DiscardReason reason)
         });
     }
     m_save_session_history_entry_states_timer->restart();
-    saved();
+    saved(true);
 }
 
 void ViewImplementation::did_save_history_for_discard()
@@ -1183,6 +1191,12 @@ void ViewImplementation::finish_discard_request()
     // NB: The user may have come back to the tab in the meantime.
     if (!m_discard_requested || traversable().system_visibility_state() != Web::HTML::VisibilityState::Hidden)
         return;
+
+    // The last reply can arrive after the deadline but before the timer callback runs.
+    if (m_discard_reason == DiscardReason::Extension && (m_pending_history_saves || m_history_save_failed || MonotonicTime::now() >= m_history_save_deadline)) {
+        did_decline_discard();
+        return;
+    }
 
     // A headless window has no UI that could veto the discard.
     if (m_discard_reason == DiscardReason::Extension && !supports_discarding())

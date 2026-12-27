@@ -1680,7 +1680,9 @@ protected:
     bool m_waiting_to_restore_discarded_document { false };
     DiscardReason m_discard_reason { DiscardReason::Inactivity };
     u64 m_discard_generation { 0 };
+    MonotonicTime m_history_save_deadline;
     size_t m_pending_history_saves { 0 };
+    bool m_history_save_failed { false };
     RefPtr<Core::Timer> m_save_session_history_entry_states_timer;
 };
 
