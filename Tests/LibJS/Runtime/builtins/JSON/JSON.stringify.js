@@ -138,6 +138,77 @@ describe("correct behavior", () => {
         expect(JSON.stringify(value)).toBe('{"first":1,"second":3}');
     });
 
+    test("indexed and named properties share one key snapshot", () => {
+        for (const gap of ["", "  "]) {
+            for (const end of [2, 10, 123456, 4294967294]) {
+                const proto = { 1: "inherited", name: "original" };
+                const input = {
+                    __proto__: proto,
+                    0: {
+                        toJSON(key) {
+                            expect(key).toBe("0");
+                            delete input[1];
+                            delete input.name;
+                            Object.defineProperty(input, end, { get: () => false, enumerable: false });
+                            input[3] = 4;
+                            input.newName = true;
+                            return "first";
+                        },
+                    },
+                    1: null,
+                    [end]: true,
+                    name: "new",
+                };
+                expect(JSON.stringify(input, null, gap)).toBe(
+                    JSON.stringify({ 0: "first", 1: "inherited", [end]: false, name: "original" }, null, gap)
+                );
+            }
+        }
+    });
+
+    test("only indices enumerable at the start are visited", () => {
+        const input = {
+            get 0() {
+                Object.defineProperty(input, "1", { enumerable: true });
+                return undefined;
+            },
+            2: Symbol(),
+            9: function () {},
+            10: -0,
+            11: Infinity,
+            100: "last",
+            4294967295: "name",
+        };
+        Object.defineProperty(input, "1", { value: "hidden", enumerable: false, configurable: true });
+        expect(JSON.stringify(input)).toBe('{"10":0,"11":null,"100":"last","4294967295":"name"}');
+        expect(JSON.stringify(input)).toBe('{"1":"hidden","10":0,"11":null,"100":"last","4294967295":"name"}');
+    });
+
+    test("consecutive index keys with skipped values and a change of storage", () => {
+        for (const hole of [false, true]) {
+            const input = {};
+            const properties = [];
+            for (let i = 0; i < 1100; ++i) {
+                input[i] = i % 13 === 0 ? undefined : i;
+                if (i % 13 !== 0 && (!hole || i !== 99)) {
+                    properties.push('"' + i + '":' + i);
+                }
+            }
+            if (hole) delete input[99];
+            const expected = "{" + properties.join(",") + "}";
+            expect(JSON.stringify(input)).toBe(expected);
+            input[1000] = {
+                toJSON(key) {
+                    expect(key).toBe("1000");
+                    Object.defineProperty(input, 1002, { value: 1002, enumerable: false });
+                    input[1100] = true;
+                    return 1000;
+                },
+            };
+            expect(JSON.stringify(input)).toBe(expected);
+        }
+    });
+
     test("nested packed arrays with a callback after a run of primitives", () => {
         function make() {
             return [1, [1, 2, 3], [4, 5, 6], [7, 8, 9]];
