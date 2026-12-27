@@ -1,0 +1,10 @@
+On Windows, Ladybird gives the section behind its immutable memory an
+access list that allows only reading, and hands out read-only handles.
+
+From reading their source, Chromium and Gecko both combine an access
+list with a read-only handle as well: Chromium in
+PlatformSharedMemoryRegion::Create() and ConvertToReadOnly(), and Gecko
+in the CreateImpl() and Platform::Freeze() of
+SharedMemoryPlatform_windows.cpp. Their access lists are empty, while
+ours allows reading. WebKit’s SharedMemory::createHandle() makes a
+read-only handle, but its section has no access list of its own.
