@@ -1681,8 +1681,8 @@ fn offers_items_on(extension: &FfiExtension, page_url: &str) -> bool {
 /// with host access to it, and what the documents of the menu hold, its link, media and selected text, with host access
 /// to each document that it may come from. The Hub found those from the processes that sent what the menu is for, so
 /// that a document of another site in a frame of the page tells nothing to an extension that may see only the page.
-/// As in other browsers, activeTab for the tab, which the click itself grants first, lets the click tell all of it, and
-/// the items are on every page, but without host access a click tells only which item.
+/// A click on an extension's item can grant activeTab for the top-level origin. Opening another menu
+/// with that grant does not give the extension access to the contents of other origins in the tab.
 // NB: A click on an item with URL patterns still tells that the page matched them, which is less than the URL that other
 //     browsers tell.
 fn access_to_menu(extension: &FfiExtension, json: &Value, context: &MenuContext) -> PageAccess {
@@ -1690,20 +1690,15 @@ fn access_to_menu(extension: &FfiExtension, json: &Value, context: &MenuContext)
         return PageAccess::default();
     }
     let tab_id = json.get("tabId").and_then(Value::as_u64);
-    if tab_id.is_some_and(|tab_id| extension.tabs.has_active_tab(tab_id, context.page_url)) {
-        return PageAccess {
-            page: true,
-            documents: true,
-        };
-    }
     let document_urls = json.get("documentUrls").and_then(Value::as_array);
     PageAccess {
         page: extension.tabs.sees_page(context.page_url, tab_id),
+        active_tab: tab_id.is_some_and(|tab_id| extension.tabs.has_active_tab(tab_id, context.page_url)),
         documents: document_urls.is_some_and(|urls| {
             !urls.is_empty()
                 && urls
                     .iter()
-                    .all(|url| url.as_str().is_some_and(|url| extension.tabs.sees_page(url, None)))
+                    .all(|url| url.as_str().is_some_and(|url| extension.tabs.sees_page(url, tab_id)))
         }),
     }
 }

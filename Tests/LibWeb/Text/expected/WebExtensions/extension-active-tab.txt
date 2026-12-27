@@ -6,4 +6,7 @@ after that click: error: Missing host permission for the tab
 click: ""
 pageUrl is this page: true, tab url: true
 linkUrl of the frame of another site: https://a.example/framed
+linkText of the frame of another site: undefined
 after the click: ["Active tab"]
+frame with activeTab: true, undefined, undefined
+page with activeTab: top link

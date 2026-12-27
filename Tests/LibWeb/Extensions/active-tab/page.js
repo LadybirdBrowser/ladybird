@@ -17,6 +17,10 @@ addEventListener("message", async event => {
         parent.postMessage({ enabled: event.data.enabled }, "*");
     }
 });
-browser.contextMenus.create({ id: "act", title: "Act", contexts: ["all"] }, () =>
-    parent.postMessage({ ready: true }, "*")
-);
+browser.contextMenus.create({ id: "act", title: "Act", contexts: ["all"] }, async () => {
+    const { id } = await browser.tabs.getCurrent();
+    browser.contextMenus.onShown.addListener((info, tab) => {
+        if (tab?.id === id) parent.postMessage({ shown: info }, "*");
+    });
+    parent.postMessage({ ready: true }, "*");
+});
