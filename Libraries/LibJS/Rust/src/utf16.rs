@@ -1081,31 +1081,9 @@ impl Eq for Utf16View<'_> {}
 
 impl Hash for Utf16View<'_> {
     fn hash<H: Hasher>(&self, state: &mut H) {
-        // Equal strings can have different storage. Feed the hasher the same UTF-16
-        // code units in the same groups regardless of the width of the storage.
-        fn hash_units<T: Copy + Into<u16>, H: Hasher>(units: &[T], state: &mut H) {
-            let (chunks, rest) = units.as_chunks::<8>();
-            // Up to seven code units fit in a word with their length. Send that
-            // word first, so that a short string needs only a single write.
-            let mut last = rest.len() as u128;
-            for &unit in rest {
-                last = (last << 16) | u128::from(unit.into());
-            }
-            if chunks.is_empty() {
-                state.write_u128(last);
-                return;
-            }
-            // The top bit is free. Set it to say that full chunks follow, with
-            // their count, keeping the input to the hasher prefix-free.
-            state.write_u128(last | (1 << 127));
-            state.write_usize(chunks.len());
-            for chunk in chunks {
-                u16::hash_slice(&chunk.map(Into::into), state);
-            }
-        }
         match self {
-            Self::Ascii(bytes) | Self::Latin1(bytes) => hash_units(bytes, state),
-            Self::Utf16(units) => hash_units(units, state),
+            Self::Ascii(bytes) | Self::Latin1(bytes) => ak::hash_code_units(bytes, state),
+            Self::Utf16(units) => ak::hash_code_units(units, state),
         }
     }
 }

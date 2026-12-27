@@ -53,7 +53,7 @@ pub use row_block::{RowBlock, RowBlockFull, RowList};
 pub use scope_guard::ScopeGuard;
 pub use slice::{Span, SpanMut, slice_from_raw_parts, slice_from_raw_parts_mut};
 pub use string_conversions::{UnsignedInteger, parse_ascii_digits};
-pub use utf16_view::Utf16View;
+pub use utf16_view::{Utf16View, hash_code_units};
 pub use word_chunk::WordChunk;
 pub use zone::{Zone, ZoneVec, ZoneVecIntoIter};
 pub use zone_bit_set::ZoneBitSet;
@@ -1350,20 +1350,9 @@ impl std::fmt::Debug for Utf16String {
 
 impl std::hash::Hash for Utf16String {
     fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
-        // Equal strings can be kept in different storage, so the code units are hashed as UTF-16 whichever it is.
         match self.as_units() {
-            Utf16StringUnits::Ascii(units) | Utf16StringUnits::Latin1(units) => {
-                state.write_usize(units.len());
-                for &unit in units {
-                    state.write_u16(u16::from(unit));
-                }
-            }
-            Utf16StringUnits::Utf16(units) => {
-                state.write_usize(units.len());
-                for &unit in units {
-                    state.write_u16(unit);
-                }
-            }
+            Utf16StringUnits::Ascii(units) | Utf16StringUnits::Latin1(units) => hash_code_units(units, state),
+            Utf16StringUnits::Utf16(units) => hash_code_units(units, state),
         }
     }
 }
