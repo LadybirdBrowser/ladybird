@@ -1038,6 +1038,10 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
             match lowering_info::lowering_info(node).record {
                 lowering_info::Record::None => {}
                 lowering_info::Record::Bytes(bytes) => record_bytes = record_bytes.max(bytes),
+                // NB: The inputs before the arguments are the callee and the `this` value.
+                lowering_info::Record::CallArguments => {
+                    outgoing_bytes = outgoing_bytes.max(8 * (node.inputs.len() as u32).saturating_sub(2));
+                }
                 lowering_info::Record::SlowPathOperands => {
                     let (Op::Generic {
                         opcode, executable, pc, ..
@@ -3452,8 +3456,7 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
         // NB: The runtime's call helper and the call stub read the operands
         //     of calls from the frame, and calls leave their result there.
         if is_js_call {
-            self.emit_store_operand_inputs(node, &operands, &registers)?;
-            self.emit_generic(opcode, executable, pc, self.generic_call_of(node))?;
+            self.emit_js_call_on_values(node, opcode, executable, pc, &operands, &registers)?;
             if let (Some(destination), Some(Location::Register(output))) =
                 (ssa_outputs.first(), self.allocation.output(node))
             {
@@ -3544,8 +3547,7 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
             //     operands of calls from the frame, and calls leave their
             //     result there.
             if slow_path_call(opcode) == Some(SlowPathCall::JitCall) {
-                self.emit_store_operand_inputs(node, &operands, registers)?;
-                self.emit_generic(opcode, executable, pc, self.generic_call_of(node))?;
+                self.emit_js_call_on_values(node, opcode, executable, pc, &operands, registers)?;
                 let destination = ssa_outputs.first().copied();
                 (self.spare_operands, self.slow_path_ssa_outputs) = (operands, ssa_outputs);
                 let Some(destination) = destination else {
@@ -3582,7 +3584,7 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
 
     /// Loads the boxed value of input `index` of `node` into `dst`, with its
     /// inputs in registers where `registers` says.
-    fn load_input(&mut self, dst: Gpr, node: NodeId, index: usize, registers: &InputRegisters) {
+    pub(super) fn load_input(&mut self, dst: Gpr, node: NodeId, index: usize, registers: &InputRegisters) {
         let input = self.graph.node(node).inputs[index];
         let repr = self.graph.node(input).repr.unwrap_or(crate::code::Repr::Tagged);
         match self.allocation.inputs(node)[index] {

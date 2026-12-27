@@ -45,6 +45,7 @@ use crate::asm::StoreAddress;
 use crate::bytecode::ACCUMULATOR_REGISTER;
 use crate::bytecode::DecodedInstruction;
 use crate::bytecode::Instruction;
+use crate::bytecode::OpCode;
 use crate::bytecode::Operand;
 use crate::bytecode::RESERVED_REGISTER_COUNT;
 use crate::bytecode::THIS_VALUE_REGISTER;
@@ -1682,6 +1683,74 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         if argument_bytes != 0 {
             self.masm.add64_imm(M::STACK_POINTER, M::STACK_POINTER, argument_bytes);
         }
+        Ok(())
+    }
+
+    /// The call that a `CallSlowPath` node makes, with the values of its inputs, which are the callee, the `this` value
+    /// and the arguments for a `Call`. Its inputs in registers are where `registers` says.
+    ///
+    /// The generic path reads the operands of the call from the frame, and the call stub takes them in registers and at
+    /// the bottom of the machine frame (see `lowering_info::Record::CallArguments`), so a call through the stub puts
+    /// each value in both places.
+    pub(super) fn emit_js_call_on_values(
+        &mut self,
+        node: NodeId,
+        opcode: OpCode,
+        executable: u32,
+        pc: u32,
+        operands: &[u32],
+        registers: &super::InputRegisters,
+    ) -> Result<(), CompileFailure> {
+        let call = self.generic_call_of(node);
+        let calls_stub = opcode == OpCode::Call
+            && self.makes_dynamic_calls()
+            && call.is_none_or(|call| {
+                let GenericCall { native, intrinsic } = self.graph.generic_calls[call as usize];
+                native.is_none() && intrinsic.is_none()
+            });
+        if !calls_stub {
+            self.emit_store_operand_inputs(node, operands, registers)?;
+            self.emit_generic(opcode, executable, pc, call)?;
+            return Ok(());
+        }
+        let decoded = self.decoded(executable, pc)?;
+        let Instruction::Call { dst, .. } = decoded.instruction else {
+            unreachable!("the instruction of a `Call` node is a `Call`");
+        };
+        let next_pc = decoded.next_pc();
+        let [
+            callee_register,
+            this_register,
+            count_register,
+            pcs_register,
+            dst_register,
+            ..,
+        ] = *M::ARGUMENT_GPRS
+        else {
+            unreachable!("the call stub takes five arguments in registers");
+        };
+        let scratch = self.pinned.scratch;
+        let argument_count = operands.len() as u32 - 2;
+        for (index, operand) in operands.iter().enumerate() {
+            let register = match index {
+                0 => callee_register,
+                1 => this_register,
+                _ => scratch,
+            };
+            self.load_input(register, node, index, registers);
+            let slot = self.slot_address(*operand)?;
+            self.masm.store64(&slot, register);
+            if index >= 2 {
+                let argument = self.local_address(8 * (index as u32 - 2));
+                self.masm.store64(&argument, register);
+            }
+        }
+        self.masm.move_imm32(count_register, argument_count);
+        self.masm
+            .move_imm64(pcs_register, u64::from(pc) | (u64::from(next_pc) << 32));
+        self.masm.move_imm32(dst_register, dst.raw());
+        self.masm.call_absolute(self.runtime.dynamic_calls.call_stub);
+        self.emit_continuation_check(next_pc, &[]);
         Ok(())
     }
 
