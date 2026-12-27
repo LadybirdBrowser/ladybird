@@ -173,7 +173,7 @@ names every op.
 | StringAddress | The cell pointer of a string. |
 | **Arithmetic and tests** | |
 | Int32Binary | Int32 arithmetic; exits where the result is no int32 (overflow, -0, a zero divisor). |
-| Uint32ShiftRight, Uint32ToFloat64 | `>>>` of int32 values as the bits of the unsigned result, and the float64 of such bits. |
+| Uint32ToFloat64 | The float64 of the bits of an int32 as an unsigned integer, like those of `>>>`. |
 | Int32Compare | Int32 comparison as a bool. |
 | Int32WrappingBinary | The low 32 bits of int32 `+`, `-`, `*` (`Math.imul`) and `>>>`; never exits. The truncation pass makes the int32 operations whose users only read the low 32 bits of their results these. |
 | BoolToInt32 | The int32 0 or 1 of a bool, like ToInt32 of a boolean. |

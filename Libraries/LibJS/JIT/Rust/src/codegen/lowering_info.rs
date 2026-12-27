@@ -619,7 +619,6 @@ pub fn lowering_info(node: &Node) -> LoweringInfo {
         },
         Op::Float64Min | Op::Float64Max | Op::CallFloat64Function { .. } | Op::Float64Compare { .. } => plain,
         Op::Float64ToInt32 | Op::Float64ToUint8Clamped | Op::CheckFloat64Int32 => plain,
-        Op::Uint32ShiftRight => plain.with_shift_amount(1),
         Op::Uint32ToFloat64 | Op::StringAddress | Op::StringLength | Op::LoadStringCodeUnit => plain,
         Op::SingleCharacterString => plain,
         Op::SameValue | Op::StrictlyEquals { .. } => plain.saving_registers(),
@@ -694,7 +693,6 @@ pub(super) fn zero_extends_int32_output(op: &Op) -> bool {
             | Op::LoadTypedArrayLength
             | Op::StringLength
             | Op::Uint32Min
-            | Op::Uint32ShiftRight
             | Op::UnboxInt32
     )
 }

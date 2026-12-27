@@ -39,8 +39,8 @@ jit.compile(numberBits);
 // CHECK: Float64ToInt32 ([[A]])
 // CHECK: Int32BitwiseOr
 // CHECK: Int32BitwiseXor ({{v[0-9]+}}, #i32:-1)
-// CHECK: [[BITS:v[0-9]+]]:int32 = Uint32ShiftRight ({{v[0-9]+}}, #i32:0)
-// CHECK-NEXT: [[UNSIGNED:v[0-9]+]]:float64 = Uint32ToFloat64 ([[BITS]])
+// CHECK-NOT: RightShift
+// CHECK: [[UNSIGNED:v[0-9]+]]:float64 = Uint32ToFloat64
 // CHECK-NEXT: BoxFloat64 ([[UNSIGNED]])
 // CHECK-NOT: Branch
 
@@ -100,8 +100,8 @@ recompileAfterExit(bits, notANumber, 3);
 // CHECK-NEXT: Float64ToInt32 ([[DOUBLE]])
 // CHECK: Int32BitwiseOr
 // CHECK: Int32BitwiseXor ({{v[0-9]+}}, #i32:-1)
-// CHECK: [[BITS:v[0-9]+]]:int32 = Uint32ShiftRight ({{v[0-9]+}}, #i32:0)
-// CHECK-NEXT: [[UNSIGNED:v[0-9]+]]:float64 = Uint32ToFloat64 ([[BITS]])
+// CHECK-NOT: RightShift
+// CHECK: [[UNSIGNED:v[0-9]+]]:float64 = Uint32ToFloat64
 // CHECK-NEXT: BoxFloat64 ([[UNSIGNED]])
 
 // Remainders of int32 values exit for -0; negating a -0 result negates a double.

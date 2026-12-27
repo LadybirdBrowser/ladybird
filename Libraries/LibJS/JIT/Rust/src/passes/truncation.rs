@@ -136,9 +136,13 @@ fn uint32_operand(graph: &Graph, value: NodeId, float64: bool) -> Option<Uint32O
         (Op::Int32ToFloat64, true) => uint32_operand(graph, node.inputs[0], false),
         (Op::Uint32ToFloat64, true) => {
             let bits = graph.node(node.inputs[0]);
-            let shifted = (bits.op == Op::Uint32ShiftRight)
-                .then(|| shifted_by_zero(bits))
-                .flatten();
+            let is_shift = matches!(
+                bits.op,
+                Op::Int32WrappingBinary {
+                    op: BinaryOp::UnsignedRightShift
+                }
+            );
+            let shifted = is_shift.then(|| shifted_by_zero(bits)).flatten();
             shifted.or(Some(Uint32Operand::Bits(node.inputs[0])))
         }
         (_, false) if graph.is_non_negative_int32(value) => Some(Uint32Operand::NonNegative(value)),
