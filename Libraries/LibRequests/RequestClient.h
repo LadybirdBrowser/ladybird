@@ -8,7 +8,6 @@
 
 #include <AK/HashMap.h>
 #include <AK/Time.h>
-#include <LibCore/AnonymousBuffer.h>
 #include <LibHTTP/Cache/CacheMode.h>
 #include <LibHTTP/Cache/Utilities.h>
 #include <LibHTTP/Cookie/IncludeCredentials.h>
@@ -126,8 +125,7 @@ private:
     virtual void prompted_for_credentials(u64 prompt_id, Optional<u64> entry_id) override;
 
     virtual void websocket_connected(u64 websocket_id) override;
-    virtual void websocket_received(u64 websocket_id, bool, ByteBuffer) override;
-    virtual void websocket_received_shared(u64 websocket_id, bool, Core::AnonymousBuffer) override;
+    virtual void websocket_received(u64 websocket_id, bool is_text, ByteBuffer, bool is_final_part) override;
     virtual void websocket_transmitted(u64 websocket_id, u64 message_byte_count, u64 fragment_count) override;
     virtual void websocket_errored(u64 websocket_id, i32) override;
     virtual void websocket_closed(u64 websocket_id, u16, ByteString, bool) override;

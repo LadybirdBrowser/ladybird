@@ -16,7 +16,6 @@ use libipc_rust::wire::{
     ByteString, Decode, DecodeError, Decoder, Encode, EncodeError, Encoder, File, Utf8String, Utf16String,
 };
 
-pub use libcore_rust::anonymous_buffer::AnonymousBuffer as Core_AnonymousBuffer;
 pub use libipc_rust::TransportHandle as IPC_TransportHandle;
 
 include!(concat!(env!("OUT_DIR"), "/RequestClientEndpoint.rs"));

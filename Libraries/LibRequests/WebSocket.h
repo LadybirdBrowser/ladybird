@@ -67,7 +67,7 @@ public:
     Function<void()> on_ready_state_change;
 
     void did_open(Badge<RequestClient>);
-    void did_receive(Badge<RequestClient>, ByteBuffer, bool);
+    void did_receive(Badge<RequestClient>, ByteBuffer, bool is_text, bool is_final_part);
     void did_transmit(Badge<RequestClient>, u64 message_byte_count, u64 fragment_count);
     void did_error(Badge<RequestClient>, i32);
     void did_close(Badge<RequestClient>, u16, ByteString, bool);
@@ -91,6 +91,12 @@ private:
     static constexpr u64 FRAGMENT_OVERHEAD = 64;
     static constexpr size_t MAXIMUM_FRAGMENT_SIZE = 256 * KiB;
     static constexpr AK::Duration QUEUED_CLOSE_TIMEOUT = AK::Duration::from_seconds(30);
+
+    // RequestServer stops reading while this process has too much of the messages left to take, so it hears of what was
+    // taken each time it adds up to this much, or to this many parts.
+    // NB: Both must stay well below MAXIMUM_UNTAKEN_SIZE in RequestServer, where each part has an overhead of 64 bytes.
+    static constexpr u64 REPORTED_SIZE = 256 * KiB;
+    static constexpr u64 REPORTED_PART_COUNT = 4096;
 
     struct QueuedMessage {
         ByteBuffer data;
@@ -128,6 +134,10 @@ private:
     bool m_has_discarded_messages { false };
     Optional<CloseRequest> m_queued_close_request;
     RefPtr<Core::Timer> m_queued_close_timer;
+
+    ByteBuffer m_unfinished_message;
+    u64 m_unreported_byte_count { 0 };
+    u64 m_unreported_part_count { 0 };
 };
 
 }

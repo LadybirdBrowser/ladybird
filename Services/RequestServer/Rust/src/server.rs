@@ -1420,6 +1420,15 @@ impl Server {
                     websocket.send(&send.data, send.is_text, send.is_final_fragment);
                 }
             }
+            Message::WebsocketTookMessageData(took) => {
+                let websocket = client.websockets.borrow().get(&took.websocket_id).cloned();
+                // NB: The connection may have ended in the meantime.
+                if let Some(websocket) = websocket
+                    && let Err(what) = websocket.client_took_message_data(took.byte_count, took.part_count)
+                {
+                    client.did_misbehave(what);
+                }
+            }
             Message::WebsocketClose(close) => {
                 if close.reason.0.len() > MAXIMUM_CLOSE_REASON_SIZE {
                     client.did_misbehave("the reason for closing the WebSocket is too long");
