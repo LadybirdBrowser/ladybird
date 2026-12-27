@@ -594,6 +594,8 @@ endpoint HubClient
     // A navigation that asks the user to sign in covers the page that the view shows until its document is there.
     view_page_cover_change(u64 view_id, bool is_covered) =|
     view_before_browser_initiated_navigation(u64 view_id) =|
+    // The user pressed a key or mouse button that goes back or forward, and the page let it.
+    view_history_traversal_from_input(u64 view_id, u64 input_id) =|
     view_request_accept_dialog(u64 view_id) =|
     view_request_dismiss_dialog(u64 view_id) =|
     view_request_website_issue_report(u64 view_id) =|

@@ -759,7 +759,7 @@ void Tab::navigate(URL::URL const& url)
 
 void Tab::did_start_user_navigation()
 {
-    ++m_user_navigation_id;
+    view().cancel_external_url_from_address_bar();
     dismiss_location_bar_notification();
     m_single_word_search.clear();
     m_window->on_tab_navigated_by_user(*this);
@@ -818,8 +818,8 @@ void Tab::location_edit_return_pressed(String input, WebView::OmniboxDestination
         },
         [&](WebView::OmniboxExternalURL const& external) {
             m_location_edit->set_url(view().displayed_url());
-            view().open_external_url_from_user_input(external.url, [tab = QPointer { this }, navigation_id = m_user_navigation_id, load, input, fallback_search_url = external.fallback_search_url] {
-                if (!tab || tab->m_user_navigation_id != navigation_id)
+            view().open_external_url_from_address_bar(external.url, [tab = QPointer { this }, load, input, fallback_search_url = external.fallback_search_url] {
+                if (!tab)
                     return;
                 if (fallback_search_url.has_value())
                     load(*fallback_search_url);

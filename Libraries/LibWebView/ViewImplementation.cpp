@@ -2241,8 +2241,11 @@ void ViewImplementation::finish_input_event(PendingInputEvent const& pending, We
         auto lost_answer = !pending.endpoint->is_open() && pending.endpoint != pending.tab_page;
         if (!lost_answer && page().is_open() && m_history_input_document_id == traversable().active_document().id()
             && Web::input_event_id(pending.event) >= m_first_history_input_id
-            && m_history_input_step_index == traversable().effective_current_session_history_step_index())
+            && m_history_input_step_index == traversable().effective_current_session_history_step_index()) {
+            if (on_history_traversal_from_input)
+                on_history_traversal_from_input(pending.event);
             traverse_the_history_by_delta_impl(pending.history_delta, nullptr);
+        }
     };
 
     auto const& event = pending.event;

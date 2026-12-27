@@ -2047,8 +2047,11 @@ TEST_CASE(page_does_not_get_the_rest_of_a_key_press_that_closed_a_dialog)
 
 TEST_CASE(unhandled_external_address_without_search_keeps_the_current_page)
 {
+    auto& application = Application::the();
+    application.external_url_handler_resolver_for_testing = [](URL::URL const&, auto callback) { callback(nullptr); };
+    ScopeGuard restore_resolver = [&] { application.external_url_handler_resolver_for_testing = nullptr; };
     auto url = URL::Parser::basic_parse("data:text/html,<title>Ready</title>"sv).release_value();
-    auto& window = Application::the().new_window({ url });
+    auto& window = application.new_window({ url });
     VERIFY(QTest::qWaitFor([&] { return window.view().title() == "Ready"_utf16 && !window.view().is_loading(); }));
     auto& tab = *window.current_tab();
     auto input = "ladybird-test-unhandled:<b>value</b>"_string;
@@ -2071,9 +2074,13 @@ TEST_CASE(unhandled_external_address_without_search_keeps_the_current_page)
 
 TEST_CASE(going_back_within_a_document_dismisses_the_address_bar_error)
 {
+    auto& application = Application::the();
+    application.external_url_handler_resolver_for_testing = [](URL::URL const&, auto callback) { callback(nullptr); };
+    ScopeGuard restore_resolver = [&] { application.external_url_handler_resolver_for_testing = nullptr; };
+
     Test::PageServer server { [](StringView) { return Test::PageResponse { .body = "<title>Ready</title>"sv }; } };
     auto url = server.url("127.0.0.1"sv, "/"sv);
-    auto& window = Application::the().new_window({ url });
+    auto& window = application.new_window({ url });
     auto& view = window.view();
     auto& tab = *window.current_tab();
     VERIFY(QTest::qWaitFor([&] { return view.title() == "Ready"_utf16 && !view.is_loading(); }));
@@ -2094,6 +2101,79 @@ TEST_CASE(going_back_within_a_document_dismisses_the_address_bar_error)
     view.navigate_back_action().trigger();
     VERIFY(QTest::qWaitFor([&] { return view.url() == url; }));
     EXPECT(QTest::qWaitFor([&] { return !shows_error(); }));
+    window.close();
+}
+
+TEST_CASE(navigating_cancels_an_external_address_whose_application_is_looked_up)
+{
+    auto& application = Application::the();
+    Vector<WebView::ExternalURLHandlerCallback> lookups;
+    application.external_url_handler_resolver_for_testing = [&](URL::URL const&, auto callback) { lookups.append(move(callback)); };
+    ScopeGuard restore_resolver = [&] { application.external_url_handler_resolver_for_testing = nullptr; };
+
+    ByteString page;
+    Test::PageServer server { [&](StringView path) {
+        page = ByteString::formatted("<title>{}</title><script>onclick = () => location.href = '/second'</script>", path);
+        return Test::PageResponse { .body = page };
+    } };
+    auto& window = application.new_window({ server.url("127.0.0.1"sv, "/first"sv) });
+    auto& view = window.view();
+    auto& tab = *window.current_tab();
+    auto wait_for = [&](StringView path) {
+        VERIFY(QTest::qWaitFor([&] { return view.url().serialize_path() == path && view.title() == Utf16String::from_utf8(path) && !view.is_loading(); }));
+    };
+    wait_for("/first"sv);
+    auto go_to_second = [&] {
+        tab.navigate(server.url("127.0.0.1"sv, "/second"sv));
+        wait_for("/second"sv);
+    };
+
+    auto submit_address = [&] {
+        tab.location_edit().on_navigation("example:address"_string, WebView::OmniboxExternalURL { *URL::Parser::basic_parse("example:address"sv), {} });
+        VERIFY(lookups.size() == 1);
+    };
+    // Without an application or a search to fall back to, a request that is still wanted shows an error.
+    auto shows_error_after_lookup = [&] {
+        lookups.take_first()(nullptr);
+        auto* notification = tab.findChild<QWidget*>("LadybirdNotificationBar");
+        return notification && notification->isVisible();
+    };
+
+    go_to_second();
+    submit_address();
+    view.navigate_back_action().trigger();
+    EXPECT(!shows_error_after_lookup());
+    wait_for("/first"sv);
+
+    submit_address();
+    view.navigate_forward_action().trigger();
+    EXPECT(!shows_error_after_lookup());
+    wait_for("/second"sv);
+
+    submit_address();
+    application.reload_action()->trigger();
+    EXPECT(!shows_error_after_lookup());
+    wait_for("/second"sv);
+
+    auto click = [&](Web::UIEvents::MouseButton button) {
+        for (auto type : { Web::MouseEvent::Type::MouseDown, Web::MouseEvent::Type::MouseUp })
+            view.enqueue_input_event(Web::MouseEvent { .type = type, .position = { 10, 10 }, .screen_position = {}, .button = button, .buttons = type == Web::MouseEvent::Type::MouseDown ? button : Web::UIEvents::MouseButton::None, .click_count = 1 });
+    };
+    submit_address();
+    click(Web::UIEvents::MouseButton::Backward);
+    wait_for("/first"sv);
+    EXPECT(!shows_error_after_lookup());
+
+    submit_address();
+    click(Web::UIEvents::MouseButton::Primary);
+    wait_for("/second"sv);
+    EXPECT(shows_error_after_lookup());
+
+    // The address is newer than the button press that the page has yet to answer.
+    click(Web::UIEvents::MouseButton::Backward);
+    submit_address();
+    wait_for("/first"sv);
+    EXPECT(shows_error_after_lookup());
     window.close();
 }
 

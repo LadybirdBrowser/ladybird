@@ -1216,6 +1216,12 @@ void HubConnection::view_before_browser_initiated_navigation(u64 view_id)
         view->on_before_browser_initiated_navigation();
 }
 
+void HubConnection::view_history_traversal_from_input(u64 view_id, u64 input_id)
+{
+    if (auto* view = RemoteView::find(view_id))
+        view->did_traverse_history_from_input(input_id);
+}
+
 void HubConnection::view_request_accept_dialog(u64 view_id)
 {
     if (auto* view = RemoteView::find(view_id); view && view->on_request_accept_dialog)
