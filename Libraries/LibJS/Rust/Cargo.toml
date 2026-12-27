@@ -42,6 +42,7 @@ num-integer = "0.1"
 num-traits = "0.2"
 rustc-demangle = "0.1"
 smallvec = { version = "1", features = ["union"] }
+wide = "1.8"
 zmij = "1"
 
 [target.'cfg(target_arch = "x86_64")'.dependencies]

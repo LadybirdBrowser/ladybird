@@ -2619,6 +2619,13 @@
     {
         "type": "archive",
         "archive-type": "tar-gzip",
+        "url": "https://static.crates.io/crates/wide/wide-1.8.0.crate",
+        "sha256": "bbd369bff78f02972ae98b7c4f78e737b626266f55d779fb1e40e91babb72a09",
+        "dest": "cargo/vendor/wide-1.8.0"
+    },
+    {
+        "type": "archive",
+        "archive-type": "tar-gzip",
         "url": "https://static.crates.io/crates/winapi/winapi-0.3.9.crate",
         "sha256": "5c839a674fcd7a98952e593242ea400abe93992746761e38641405d28b00f419",
         "dest": "cargo/vendor/winapi-0.3.9"
@@ -3454,6 +3461,7 @@
             "echo '{\"files\": {}, \"package\": \"dbcfb35b62573fc866eb3f2dbbca60837c2441bf4e4724b9fb724a0e1ecb9a1e\"}' > cargo/vendor/webrtc-sctp-0.17.5/.cargo-checksum.json",
             "echo '{\"files\": {}, \"package\": \"bfd8d5cbdf4a13910e48b60bab86a56a36741703a01aeb4aa5ff051fb012b2cb\"}' > cargo/vendor/webrtc-srtp-0.17.5/.cargo-checksum.json",
             "echo '{\"files\": {}, \"package\": \"5b7549fa14037be02004c8f7b3e3e0a318450d7360e0f2ab02ead8ec9ed41a5b\"}' > cargo/vendor/webrtc-util-0.17.5/.cargo-checksum.json",
+            "echo '{\"files\": {}, \"package\": \"bbd369bff78f02972ae98b7c4f78e737b626266f55d779fb1e40e91babb72a09\"}' > cargo/vendor/wide-1.8.0/.cargo-checksum.json",
             "echo '{\"files\": {}, \"package\": \"5c839a674fcd7a98952e593242ea400abe93992746761e38641405d28b00f419\"}' > cargo/vendor/winapi-0.3.9/.cargo-checksum.json",
             "echo '{\"files\": {}, \"package\": \"ac3b87c63620426dd9b991e5ce0329eff545bccbbb34f3be09ff6fb6ab51b7b6\"}' > cargo/vendor/winapi-i686-pc-windows-gnu-0.4.0/.cargo-checksum.json",
             "echo '{\"files\": {}, \"package\": \"c2a7b1c03c876122aa43f3020e6c3c3ee5c05081c9a00739faf7503aeba10d22\"}' > cargo/vendor/winapi-util-0.1.11/.cargo-checksum.json",
