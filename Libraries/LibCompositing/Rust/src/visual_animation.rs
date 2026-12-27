@@ -17,8 +17,8 @@ use crate::easing::Easing;
 use crate::filter_bytes::filter_functions_graph;
 use crate::filter_bytes::{FfiFilterFunction, FfiFilterFunctionKind};
 use crate::host::{FfiVisualAnimationTargetKind, FfiVisualAnimationTransformOperationKind};
-use ak::math;
 use libgfx_rust::filter::Filter;
+use libgfx_rust::trigonometry;
 use libgfx_rust::{Color, ColorFilterType, FloatMatrix4x4, rotation_matrix, scale_matrix, translation_matrix};
 use libipc_rust::wire::{Decode, Encode};
 
@@ -77,8 +77,8 @@ impl VisualAnimationTransformOperation {
         let first = self.value(0).unwrap_or(0.0);
         let skew = |x: f32, y: f32| FloatMatrix4x4 {
             elements: [
-                [1.0, math::tan(x), 0.0, 0.0],
-                [math::tan(y), 1.0, 0.0, 0.0],
+                [1.0, trigonometry::tan(x), 0.0, 0.0],
+                [trigonometry::tan(y), 1.0, 0.0, 0.0],
                 [0.0, 0.0, 1.0, 0.0],
                 [0.0, 0.0, 0.0, 1.0],
             ],

@@ -9,6 +9,8 @@
 use core::cell::Cell;
 
 use ak::Utf16String;
+use ak::math;
+use libgfx_rust::trigonometry;
 use libjs_rust::api::{GcRefCell, Trace, Vm};
 use libweb_rust::{
     TRANSFORM_MATRIX, TRANSFORM_ROTATE, TRANSFORM_SCALE, TRANSFORM_SKEW_X, TRANSFORM_SKEW_Y, TRANSFORM_TRANSLATE,
@@ -73,8 +75,7 @@ impl TransformValue {
             TRANSFORM_ROTATE => {
                 // NB: This is translate(cx, cy) rotate(angle) translate(-cx, -cy).
                 let radians = to_radians(v0);
-                let cosine = ak::math::cos(radians);
-                let sine = ak::math::sin(radians);
+                let (sine, cosine) = trigonometry::sincos_f64(radians);
                 let (cx, cy) = (v1, v2);
                 Self::from_2d_matrix(
                     SVG_TRANSFORM_ROTATE,
@@ -92,7 +93,7 @@ impl TransformValue {
                 values[0],
                 1.0,
                 0.0,
-                ak::math::tan(to_radians(v0)),
+                math::tan(to_radians(v0)),
                 1.0,
                 0.0,
                 0.0,
@@ -101,7 +102,7 @@ impl TransformValue {
                 SVG_TRANSFORM_SKEWY,
                 values[0],
                 1.0,
-                ak::math::tan(to_radians(v0)),
+                math::tan(to_radians(v0)),
                 0.0,
                 1.0,
                 0.0,

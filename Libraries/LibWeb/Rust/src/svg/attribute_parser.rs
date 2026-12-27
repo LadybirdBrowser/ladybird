@@ -7,7 +7,7 @@
 use super::parser::{Input, Parser};
 use crate::css::calc::ANGLE_UNIT_NAMES;
 use crate::dom::strings::{equals_ignoring_ascii_case, units_equal_ascii};
-use libgfx_rust::{AffineTransform, multiply_affine};
+use libgfx_rust::{AffineTransform, multiply_affine, trigonometry};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct NumberPercentage {
@@ -408,13 +408,13 @@ pub(super) fn transform_matrix(transforms: impl IntoIterator<Item = Transform>) 
                 TRANSFORM_TRANSLATE => AffineTransform::new(1.0, 0.0, 0.0, 1.0, a, b),
                 TRANSFORM_SCALE => AffineTransform::new(a, 0.0, 0.0, b, 0.0, 0.0),
                 TRANSFORM_ROTATE => {
-                    let (sin, cos) = ak::math::sincos(to_radians(a));
+                    let (sin, cos) = trigonometry::sincos(to_radians(a));
                     let rotation = AffineTransform::new(cos, sin, -sin, cos, 0.0, 0.0);
                     let around_center = multiply_affine(AffineTransform::new(1.0, 0.0, 0.0, 1.0, b, c), rotation);
                     multiply_affine(around_center, AffineTransform::new(1.0, 0.0, 0.0, 1.0, -b, -c))
                 }
-                TRANSFORM_SKEW_X => AffineTransform::new(1.0, 0.0, ak::math::tan(to_radians(a)), 1.0, 0.0, 0.0),
-                TRANSFORM_SKEW_Y => AffineTransform::new(1.0, ak::math::tan(to_radians(a)), 0.0, 1.0, 0.0, 0.0),
+                TRANSFORM_SKEW_X => AffineTransform::new(1.0, 0.0, trigonometry::tan(to_radians(a)), 1.0, 0.0, 0.0),
+                TRANSFORM_SKEW_Y => AffineTransform::new(1.0, trigonometry::tan(to_radians(a)), 0.0, 1.0, 0.0, 0.0),
                 TRANSFORM_MATRIX => AffineTransform { values },
                 _ => unreachable!("the parser makes transforms of the known kinds"),
             };
