@@ -162,12 +162,12 @@ fn is_utf16(encoding: &'static Encoding) -> bool {
 }
 
 fn encoding_independent_prefix_length(bytes: &[u8]) -> usize {
-    // Non-ASCII bytes may have different Unicode interpretations in different encodings. ESC is also
-    // encoding-sensitive because it can change the state of an ISO-2022-JP decoder, affecting how
-    // subsequent ASCII-range bytes are interpreted.
+    // https://encoding.spec.whatwg.org/#iso-2022-jp-decoder
+    // NB: In the ASCII state, ISO-2022-JP treats SO and SI as errors. ESC can also change the
+    //     interpretation of subsequent bytes. Keep all three with the undecoded non-ASCII input.
     bytes
         .iter()
-        .position(|&byte| !byte.is_ascii() || byte == 0x1B)
+        .position(|&byte| !byte.is_ascii() || matches!(byte, 0x0E | 0x0F | 0x1B))
         .unwrap_or(bytes.len())
 }
 

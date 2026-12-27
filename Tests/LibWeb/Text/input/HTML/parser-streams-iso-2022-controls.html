@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<meta charset="UTF-8">
+<script src="../include.js"></script>
+<script>
+    promiseTest(async () => {
+        const server = httpTestServer();
+        const text = "a".repeat(2048);
+        for (const control of ["\x0e", "\x0f"]) {
+            const prefix = text + control;
+            const url = await server.createEcho("GET", "/parser-streams-iso-2022-" + control.charCodeAt(0), {
+                status: 200,
+                headers: { "Content-Type": "text/html" },
+                body: prefix + '<meta charset="iso-2022-jp">' + control,
+            });
+            const frame = document.createElement("iframe");
+            const loaded = new Promise(resolve => (frame.onload = resolve));
+            const token = crypto.randomUUID();
+            frame.src = `${url}?chunks=${prefix.length}&chunk_unblock_tokens=${token}`;
+            document.body.appendChild(frame);
+
+            // Send the declaration only after the parser delivers the ASCII text.
+            const visible = await waitForCondition(() => frame.contentDocument?.body?.textContent.startsWith(text));
+            println("Prefix decoded: " + visible);
+            await fetch(new URL("/unblock/" + token, url));
+            await loaded;
+            const doc = frame.contentDocument;
+            const suffix = doc.body.textContent.slice(text.length);
+            println(doc.characterSet + ": " + Array.from(suffix, c => c.codePointAt(0).toString(16)).join(", "));
+            frame.remove();
+        }
+    });
+</script>
