@@ -142,6 +142,8 @@ pub static PROXY_OBJECT_METHODS: ObjectMethods = ObjectMethods {
     name_for_call_stack: |_| ProxyObject::name_for_call_stack(),
     eligible_for_own_property_enumeration_fast_path: Some(|_| false),
     get_stack_frame_info: ProxyObject::get_stack_frame_info,
+    // NB: What a proxy answers never depends on its shape, so the caches of the VM have nothing to remember about it.
+    is_cacheable_across_realms: false,
     ..FUNCTION_OBJECT_METHODS
 };
 
