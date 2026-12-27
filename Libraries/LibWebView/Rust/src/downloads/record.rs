@@ -15,8 +15,8 @@ use serde_json::{Value, json};
 
 use super::ranges::RangeValidator;
 use super::{
-    Action, Download, DownloadCredentials, DownloadId, DownloadResponsePolicy, DownloadSameSiteContext, DownloadStatus,
-    Downloads, Entry, Retry, SAVE_INTERVAL, SaveUrgency, Segment, Transfer, UNBOUNDED, files, last_offset,
+    Action, Download, DownloadCredentials, DownloadId, DownloadResponsePolicy, DownloadStatus, Downloads, Entry, Retry,
+    SAVE_INTERVAL, SaveUrgency, Segment, Transfer, UNBOUNDED, files, last_offset,
 };
 
 #[derive(Clone, Debug)]
@@ -34,7 +34,9 @@ pub struct Record {
     pub created_time: UnixDateTime,
     pub can_restart_from_zero: bool,
     pub may_replace_destination: bool,
-    pub same_site_context: DownloadSameSiteContext,
+    pub credentials: DownloadCredentials,
+    /// A redirect can change those of the download, but not these.
+    pub retry_credentials: Option<DownloadCredentials>,
 }
 
 /// The first, last and next offset of a segment.
@@ -49,9 +51,19 @@ pub(super) enum Format {
 impl Entry {
     // Older versions must not resume a download that needs a particular response policy
     // or a final move into subdirectories relative to the open downloads directory.
+    // Nor may they resume one that leaves out credentials, as their requests always include them.
     pub(super) fn record_format(&self) -> Format {
         let policy = self.download.response_policy;
+        let credentials = [
+            self.transfer.as_ref().map(|transfer| transfer.credentials),
+            self.retry.as_ref().map(|retry| retry.credentials),
+        ];
+        let includes_credentials = credentials
+            .iter()
+            .flatten()
+            .all(|&credentials| credentials == DownloadCredentials::Include);
         if policy == DownloadResponsePolicy::Default
+            && includes_credentials
             && self.temporary_directory == files::directory_of(&self.download.destination)
         {
             Format::Original
@@ -164,7 +176,7 @@ impl Downloads {
             can_issue_own_requests: true,
             can_restart_from_zero: record.can_restart_from_zero,
             may_replace_destination: record.may_replace_destination,
-            same_site_context: record.same_site_context,
+            credentials: record.credentials,
             is_restored: true,
             range_validator: Some(RangeValidator {
                 etag: some(record.etag),
@@ -199,10 +211,8 @@ impl Downloads {
             temporary_directory: files::directory_of(&transfer.temporary_path).to_owned(),
             download,
             transfer: Some(transfer),
-            // NB: Only downloads whose requests include credentials are recorded.
-            retry: record.same_site_context.is_safe_method.then_some(Retry {
-                same_site_context: record.same_site_context,
-                credentials: DownloadCredentials::Include,
+            retry: record.retry_credentials.map(|credentials| Retry {
+                credentials,
                 may_replace_destination: record.may_replace_destination,
             }),
         });
@@ -217,6 +227,7 @@ impl Downloads {
         let Entry {
             download,
             transfer: Some(transfer),
+            retry,
             ..
         } = &mut self.entries[index]
         else {
@@ -262,7 +273,8 @@ impl Downloads {
             created_time: download.created_time,
             can_restart_from_zero: transfer.can_restart_from_zero,
             may_replace_destination: transfer.may_replace_destination,
-            same_site_context: transfer.same_site_context,
+            credentials: transfer.credentials,
+            retry_credentials: retry.map(|retry| retry.credentials),
         }));
     }
 

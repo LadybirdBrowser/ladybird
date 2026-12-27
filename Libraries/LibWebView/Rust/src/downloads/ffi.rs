@@ -19,8 +19,8 @@ use liburl_rust::RustUrl;
 
 use super::record::Record;
 use super::{
-    Action, Download, DownloadCredentials, DownloadId, DownloadOptions, DownloadResponsePolicy,
-    DownloadSameSiteContext, DownloadStatus, Downloads, Host, NewDownload, RequestId, Session, WakeId,
+    Action, Download, DownloadCredentials, DownloadId, DownloadOptions, DownloadResponsePolicy, DownloadStatus,
+    Downloads, Host, NewDownload, RequestId, Session, WakeId,
 };
 use crate::ffi_bytes::{FfiBytes, OnBytes};
 use crate::rust_panic::abort_on_panic;
@@ -162,7 +162,9 @@ pub struct DownloadRecord {
     pub created_time: i64,
     pub can_restart_from_zero: bool,
     pub may_replace_destination: bool,
-    pub same_site_context: DownloadSameSiteContext,
+    pub credentials: DownloadCredentials,
+    pub retry_credentials: DownloadCredentials,
+    pub can_retry: bool,
 }
 
 impl From<&Record> for DownloadRecord {
@@ -181,7 +183,9 @@ impl From<&Record> for DownloadRecord {
             created_time: record.created_time.milliseconds_since_epoch(),
             can_restart_from_zero: record.can_restart_from_zero,
             may_replace_destination: record.may_replace_destination,
-            same_site_context: record.same_site_context,
+            credentials: record.credentials,
+            retry_credentials: record.retry_credentials.unwrap_or(record.credentials),
+            can_retry: record.retry_credentials.is_some(),
         }
     }
 }
@@ -194,7 +198,6 @@ pub enum DownloadAction<'a> {
         request: u64,
         segment_index: u32,
         url: RustUrl,
-        same_site_context: DownloadSameSiteContext,
         includes_credentials: bool,
         /// Null for a request for the whole file.
         range: FfiBytes,
@@ -234,7 +237,6 @@ impl<'a> From<&'a Action> for DownloadAction<'a> {
                 request: request.request.0,
                 segment_index: request.segment_index,
                 url: RustUrl::from_url(&request.url),
-                same_site_context: request.same_site_context,
                 includes_credentials: request.includes_credentials,
                 range: optional_text(request.range.as_deref()),
                 if_range: optional_text(request.if_range.as_deref()),
@@ -335,7 +337,6 @@ pub struct FfiNewDownload<'a> {
     pub can_issue_own_requests: bool,
     pub response_policy: DownloadResponsePolicy,
     pub can_restart_from_zero: bool,
-    pub same_site_context: DownloadSameSiteContext,
     pub retry_credentials: Option<&'a DownloadCredentials>,
     /// Null if the download has not failed.
     pub failure: FfiBytes,
@@ -364,7 +365,6 @@ pub unsafe extern "C" fn webview_downloads_add(downloads: &FfiDownloads, downloa
             can_issue_own_requests: download.can_issue_own_requests,
             response_policy: download.response_policy,
             can_restart_from_zero: download.can_restart_from_zero,
-            same_site_context: download.same_site_context,
             retry_credentials: download.retry_credentials.copied(),
             failure: read_optional_text(download.failure),
         }
@@ -618,7 +618,8 @@ pub unsafe extern "C" fn webview_downloads_read_record(downloads: &FfiDownloads,
             created_time: UnixDateTime::from_milliseconds_since_epoch(record.created_time),
             can_restart_from_zero: record.can_restart_from_zero,
             may_replace_destination: record.may_replace_destination,
-            same_site_context: record.same_site_context,
+            credentials: record.credentials,
+            retry_credentials: record.can_retry.then_some(record.retry_credentials),
         });
     });
 }

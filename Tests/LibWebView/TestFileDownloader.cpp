@@ -143,6 +143,12 @@ public:
         return m_request_cookies;
     }
 
+    Vector<ByteString> request_authorizations()
+    {
+        MutexLocker locker { m_mutex };
+        return m_request_authorizations;
+    }
+
     size_t refused_count()
     {
         MutexLocker locker { m_mutex };
@@ -190,11 +196,14 @@ private:
 
         Optional<ByteString> range_header;
         ByteString cookie_header;
+        ByteString authorization_header;
         for (auto line : request.string_view().split_view("\r\n"sv)) {
             if (line.starts_with("Range:"sv, CaseSensitivity::CaseInsensitive))
                 range_header = line.substring_view(6).trim_whitespace();
             else if (line.starts_with("Cookie:"sv, CaseSensitivity::CaseInsensitive))
                 cookie_header = line.substring_view(7).trim_whitespace();
+            else if (line.starts_with("Authorization:"sv, CaseSensitivity::CaseInsensitive))
+                authorization_header = line.substring_view(14).trim_whitespace();
         }
 
         {
@@ -203,6 +212,7 @@ private:
             if (range_header.has_value())
                 m_range_requests.append(*range_header);
             m_request_cookies.append(move(cookie_header));
+            m_request_authorizations.append(move(authorization_header));
 
             if (auto response = exchange(m_next_response, {}); response.has_value()) {
                 (void)write_all(client, response->bytes());
@@ -338,6 +348,7 @@ private:
     Mutex m_mutex;
     Vector<ByteString> m_range_requests;
     Vector<ByteString> m_request_cookies;
+    Vector<ByteString> m_request_authorizations;
     Optional<ByteString> m_next_response;
     size_t m_request_count { 0 };
     size_t m_refused_count { 0 };
@@ -615,8 +626,7 @@ URL::URL file_url(TestHttpServer const& server)
 }
 
 struct AdoptedDownloadOptions {
-    HTTP::Cookie::SameSiteContext same_site_context;
-    Optional<HTTP::NetworkIsolationKey> network_isolation_key {};
+    WebView::DownloadRequestContext::Saved request_context;
     WebView::FileDownloader::MayIssueOwnRequests may_issue_own_requests { WebView::FileDownloader::MayIssueOwnRequests::Yes };
     Optional<WebView::FileDownloader::RequestCredentials> retry_credentials {};
 };
@@ -626,7 +636,10 @@ u64 adopt_download(TestHttpServer& server, LexicalPath const& destination, size_
 {
     auto& request_client = *MUST(WebView::Application::request_server_client(session));
     auto url = file_url(server);
-    auto request = request_client.start_request("GET"sv, url, options.same_site_context, {}, {}, HTTP::CacheMode::Default, HTTP::Cookie::IncludeCredentials::Yes, Requests::RequestClient::TransferLease::Yes, {}, Requests::RequestClient::CacheMissNotification::No, 0, options.network_isolation_key);
+    auto saved = options.request_context;
+    saved.original_same_site_status = saved.same_site_context.status;
+    WebView::DownloadRequestContext request_context { saved, url, url };
+    auto request = request_client.start_request("GET"sv, url, request_context.same_site_context(), {}, {}, HTTP::CacheMode::Default, HTTP::Cookie::IncludeCredentials::Yes, Requests::RequestClient::TransferLease::Yes, {}, Requests::RequestClient::CacheMissNotification::No, 0, request_context.network_isolation_key());
     VERIFY(request);
 
     bool received_headers = false;
@@ -643,7 +656,7 @@ u64 adopt_download(TestHttpServer& server, LexicalPath const& destination, size_
         });
     Core::EventLoop::current().spin_until([&] { return received_headers; });
 
-    return WebView::Application::the().file_downloader().adopt_download(session, url, destination, body_size, options.same_site_context, options.network_isolation_key, request_client.request_server_client_id(), request->id(), request_client.request_server_client_id(), options.may_issue_own_requests, options.retry_credentials);
+    return WebView::Application::the().file_downloader().adopt_download(session, url, destination, body_size, move(request_context), request_client.request_server_client_id(), request->id(), request_client.request_server_client_id(), options.may_issue_own_requests, options.retry_credentials);
 }
 
 void set_cookie(WebView::BrowsingSession& session, URL::URL const& url, StringView cookie_string, Optional<HTTP::Cookie::PartitionContext> const& partition_context = {})
@@ -653,6 +666,7 @@ void set_cookie(WebView::BrowsingSession& session, URL::URL const& url, StringVi
     session.cookie_jar->set_cookie(url, *cookie, HTTP::Cookie::Source::Http, partition_context, HTTP::Cookie::SameSiteContext::same_site());
 }
 
+constexpr HTTP::Cookie::SameSiteContext same_site_navigation { .status = HTTP::Cookie::SameSiteStatus::SameSite, .is_top_level_navigation = true, .is_safe_method = true };
 constexpr HTTP::Cookie::SameSiteContext cross_site_navigation { .status = HTTP::Cookie::SameSiteStatus::CrossSite, .is_top_level_navigation = true, .is_safe_method = true };
 
 ByteString run_adopted_cross_site_download(TestHttpServer& server, StringView destination_directory, StringView destination_name, ByteBuffer const& body, WebView::FileDownloader::MayIssueOwnRequests may_issue_own_requests, Optional<WebView::FileDownloader::RequestCredentials> retry_credentials = {}, Function<void(u64)> during_download = {}, WebView::BrowsingSession& session = WebView::Application::default_session())
@@ -662,7 +676,7 @@ ByteString run_adopted_cross_site_download(TestHttpServer& server, StringView de
 
     DownloadWatcher watcher;
     auto destination = LexicalPath::join(destination_directory, destination_name);
-    auto download_id = adopt_download(server, destination, body.size(), { cross_site_navigation, {}, may_issue_own_requests, retry_credentials }, session);
+    auto download_id = adopt_download(server, destination, body.size(), { { .same_site_context = cross_site_navigation }, may_issue_own_requests, retry_credentials }, session);
     watcher.watch(download_id);
 
     if (during_download)
@@ -694,20 +708,24 @@ struct DownloadContext {
     StringView name;
     AdoptedDownloadOptions options;
     StringView cookies;
-    StringView cookies_after_restart;
 };
 
-Array<DownloadContext, 4> download_contexts()
+Array<DownloadContext, 8> download_contexts()
 {
     auto site = "http://127.0.0.1"_utf16;
     auto embedder = "http://embedder.example"_utf16;
     HTTP::Cookie::SameSiteContext cross_site { .status = HTTP::Cookie::SameSiteStatus::CrossSite, .is_safe_method = true };
     HTTP::Cookie::SameSiteContext same_site { .status = HTTP::Cookie::SameSiteStatus::SameSite, .is_safe_method = true };
+    auto all = "strict=1; lax=1; none=1"sv;
     return {
-        DownloadContext { "cross-site-frame"sv, { cross_site, HTTP::NetworkIsolationKey { .top_level_site = embedder, .frame_site = site, .is_subframe_document = true, .has_cross_site_ancestor = true } }, "framed=1"sv, ""sv },
-        DownloadContext { "frame-in-opaque-page"sv, { cross_site }, ""sv, ""sv },
-        DownloadContext { "same-site-frame"sv, { same_site, HTTP::NetworkIsolationKey { .top_level_site = site, .frame_site = site, .is_subframe_document = true } }, "strict=1; lax=1; none=1"sv, "strict=1; lax=1; none=1"sv },
-        DownloadContext { "cross-site-link"sv, { cross_site_navigation, HTTP::NetworkIsolationKey { .top_level_site = site, .frame_site = site, .is_cross_site_main_frame_navigation = true } }, "lax=1; none=1"sv, "lax=1; none=1"sv },
+        DownloadContext { "cross-site-frame"sv, { { .same_site_context = cross_site, .top_level_site = embedder, .frame_site = site, .is_subframe_document = true, .parent_site = embedder } }, "framed=1"sv },
+        DownloadContext { "frame-in-opaque-page"sv, { { .same_site_context = cross_site, .is_subframe_document = true } }, ""sv },
+        DownloadContext { "same-site-frame-in-opaque-page"sv, { { .same_site_context = same_site, .is_subframe_document = true } }, ""sv },
+        DownloadContext { "same-site-frame"sv, { { .same_site_context = same_site, .top_level_site = site, .frame_site = site, .is_subframe_document = true, .parent_site = site } }, all },
+        DownloadContext { "same-site-link"sv, { { .same_site_context = same_site_navigation } }, all },
+        DownloadContext { "same-site-link-without-credentials"sv, { .request_context = { .same_site_context = same_site_navigation }, .retry_credentials = WebView::FileDownloader::RequestCredentials::Omit }, ""sv },
+        DownloadContext { "cross-site-link"sv, { { .same_site_context = cross_site_navigation } }, "lax=1; none=1"sv },
+        DownloadContext { "browser"sv, { { .is_started_by_page = false, .same_site_context = {} } }, all },
     };
 }
 
@@ -770,8 +788,13 @@ TEST_CASE(own_requests_of_a_download_use_partitioned_cookies_once_redirected_to_
     set_cookie(session, parsed_other_url, "partitioned=1; SameSite=None; Secure"sv, HTTP::Cookie::PartitionContext { .top_level_site = site });
 
     AdoptedDownloadOptions options {
-        .same_site_context = { .status = HTTP::Cookie::SameSiteStatus::SameSite, .is_safe_method = true },
-        .network_isolation_key = HTTP::NetworkIsolationKey { .top_level_site = site, .frame_site = site, .is_subframe_document = true },
+        .request_context = {
+            .same_site_context = { .status = HTTP::Cookie::SameSiteStatus::SameSite, .is_safe_method = true },
+            .top_level_site = site,
+            .frame_site = site,
+            .is_subframe_document = true,
+            .parent_site = site,
+        },
         .retry_credentials = WebView::FileDownloader::RequestCredentials::Include,
     };
     DownloadWatcher watcher;
@@ -787,7 +810,51 @@ TEST_CASE(own_requests_of_a_download_use_partitioned_cookies_once_redirected_to_
     EXPECT_EQ(other_server.request_cookies(), Vector<ByteString> { "partitioned=1" });
 }
 
-TEST_CASE(restored_downloads_send_no_cookies_of_an_unknown_partition)
+TEST_CASE(redirected_retry_of_a_top_level_download_is_cross_site)
+{
+    Test::HeadlessTestEnvironment environment { "TestRedirectedTopLevelDownloadCookies"sv };
+    signal(SIGPIPE, SIG_IGN);
+    auto app = TRY_OR_FAIL(environment.create_application());
+    auto body = make_body(64 * KiB);
+    TestHttpServer server { body, RangeSupport::No };
+    TestHttpServer other_server { body, RangeSupport::No };
+
+    auto other_url = ByteString::formatted("http://localhost:{}/file", other_server.port());
+    set_cookies_for_download_contexts(URL::Parser::basic_parse(other_url).release_value());
+
+    DownloadWatcher watcher;
+    auto destination = LexicalPath::join(environment.directory(), "redirected"sv);
+    server.answer_next_request_with("HTTP/1.1 503 Service Unavailable\r\nRetry-After: 0\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"sv);
+    watcher.watch(adopt_download(server, destination, body.size(), { { .same_site_context = same_site_navigation } }));
+    server.answer_next_request_with(ByteString::formatted("HTTP/1.1 302 Found\r\nLocation: {}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n", other_url));
+    Core::EventLoop::current().spin_until([&] { return watcher.is_finished(); });
+
+    expect_file_matches(destination.string(), body.bytes());
+    EXPECT_EQ(other_server.request_cookies(), Vector<ByteString> { "lax=1; none=1" });
+}
+
+TEST_CASE(own_requests_of_a_top_level_download_are_authenticated)
+{
+    Test::HeadlessTestEnvironment environment { "TestDownloadAuthentication"sv };
+    signal(SIGPIPE, SIG_IGN);
+    auto app = TRY_OR_FAIL(environment.create_application());
+    auto body = make_body(12 * MiB);
+    TestHttpServer server { body, RangeSupport::Yes };
+
+    auto site = "http://127.0.0.1"_utf16;
+    WebView::Application::default_session().authentication_store.set_credentials(site, file_url(server), "realm", { "user", "password" });
+
+    DownloadWatcher watcher;
+    auto destination = LexicalPath::join(environment.directory(), "authenticated"sv);
+    watcher.watch(adopt_download(server, destination, body.size(), { { .same_site_context = same_site_navigation } }));
+    Core::EventLoop::current().spin_until([&] { return watcher.is_finished(); });
+
+    EXPECT(!server.range_requests().is_empty());
+    for (auto const& authorization : server.request_authorizations())
+        EXPECT_EQ(authorization, "Basic dXNlcjpwYXNzd29yZA=="sv);
+}
+
+TEST_CASE(own_requests_of_a_restored_download_use_the_cookies_of_its_context)
 {
     auto directory = ByteString::formatted("{}/Ladybird-TestRestoredDownloadCookies-{}", Core::StandardPaths::tempfile_directory(), generate_random_uuid());
     TRY_OR_FAIL(Core::Directory::create(directory, Core::Directory::CreateDirectories::Yes));
@@ -827,7 +894,7 @@ TEST_CASE(restored_downloads_send_no_cookies_of_an_unknown_partition)
         Core::EventLoop::current().spin_until([&] { return watcher.is_finished(); });
 
         expect_file_matches(destination.string(), body.bytes());
-        expect_cookies_of_own_requests(server, first, context.cookies_after_restart);
+        expect_cookies_of_own_requests(server, first, context.cookies);
     }
 }
 

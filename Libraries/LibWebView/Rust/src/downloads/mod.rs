@@ -100,15 +100,6 @@ pub enum DownloadCredentials {
     Include,
 }
 
-/// What decides which cookies a request may carry.
-#[repr(C)]
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct DownloadSameSiteContext {
-    pub is_same_site: bool,
-    pub is_top_level_navigation: bool,
-    pub is_safe_method: bool,
-}
-
 /// What the user can set.
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -150,8 +141,7 @@ pub struct NewDownload {
     pub can_issue_own_requests: bool,
     pub response_policy: DownloadResponsePolicy,
     pub can_restart_from_zero: bool,
-    pub same_site_context: DownloadSameSiteContext,
-    /// Those of the request that a retry makes. Without it, the user cannot try again.
+    /// Those of the requests that the download makes of its own. Without it, the user cannot try again.
     pub retry_credentials: Option<DownloadCredentials>,
     /// Why the download failed before any of it was received.
     pub failure: Option<String>,
@@ -197,7 +187,6 @@ pub struct NewRequest {
     pub request: RequestId,
     pub segment_index: u32,
     pub url: Url,
-    pub same_site_context: DownloadSameSiteContext,
     pub includes_credentials: bool,
     /// The values of the `Range` and `If-Range` headers.
     pub range: Option<String>,
@@ -322,8 +311,6 @@ struct Transfer {
     can_issue_own_requests: bool,
     can_restart_from_zero: bool,
     restart_count: u8,
-    /// The context of the request that started the download, so later requests send the same cookies.
-    same_site_context: DownloadSameSiteContext,
     credentials: DownloadCredentials,
     may_replace_destination: bool,
 
@@ -351,11 +338,6 @@ impl Transfer {
             can_issue_own_requests: false,
             can_restart_from_zero: false,
             restart_count: 0,
-            same_site_context: DownloadSameSiteContext {
-                is_same_site: true,
-                is_top_level_navigation: false,
-                is_safe_method: false,
-            },
             credentials: DownloadCredentials::Include,
             may_replace_destination: false,
             range_validator: None,
@@ -395,7 +377,6 @@ impl Transfer {
 /// How to download the file again.
 #[derive(Clone, Copy)]
 struct Retry {
-    same_site_context: DownloadSameSiteContext,
     credentials: DownloadCredentials,
     may_replace_destination: bool,
 }
@@ -499,7 +480,6 @@ impl Downloads {
             .retry_credentials
             .filter(|_| !is_detached && has_http_scheme(&new.url))
             .map(|credentials| Retry {
-                same_site_context: new.same_site_context,
                 credentials,
                 may_replace_destination: new.may_replace_destination,
             });
@@ -542,8 +522,10 @@ impl Downloads {
         } else if let Some(transfer) = self.open_transfer(id) {
             transfer.can_issue_own_requests = new.can_issue_own_requests;
             transfer.can_restart_from_zero = new.can_restart_from_zero;
-            transfer.same_site_context = new.same_site_context;
             transfer.may_replace_destination = new.may_replace_destination;
+            if let Some(credentials) = new.retry_credentials {
+                transfer.credentials = credentials;
+            }
             if is_detached {
                 self.actions.push_back(Action::DetachedDownloadsChanged);
             }
@@ -617,7 +599,6 @@ impl Downloads {
             request,
             segment_index: 0,
             url: download.effective_url().clone(),
-            same_site_context: transfer.same_site_context,
             includes_credentials: transfer.credentials != DownloadCredentials::Omit,
             range: None,
             if_range: None,
@@ -646,8 +627,7 @@ impl Downloads {
             request,
             segment_index: segment_index as u32,
             url: download.effective_url().clone(),
-            same_site_context: transfer.same_site_context,
-            includes_credentials: true,
+            includes_credentials: transfer.credentials != DownloadCredentials::Omit,
             range: Some(range),
             if_range: validator.and_then(|validator| validator.strongest().map(str::to_owned)),
         };
@@ -784,9 +764,7 @@ impl Downloads {
             download.total_size = Some(size);
         }
 
-        // The requests that follow the first one, such as those of a later session, always include credentials.
         if transfer.can_issue_own_requests
-            && transfer.credentials == DownloadCredentials::Include
             && status == Some(200)
             && comes_from_network
             && ranges::supports_ranges(headers)
@@ -1273,7 +1251,6 @@ impl Downloads {
         } else if let Some(transfer) = self.open_transfer(id) {
             transfer.can_issue_own_requests = true;
             transfer.can_restart_from_zero = true;
-            transfer.same_site_context = retry.same_site_context;
             transfer.credentials = retry.credentials;
             transfer.may_replace_destination = retry.may_replace_destination;
             self.request_whole_file(id);

@@ -31,6 +31,7 @@ set(SOURCES
     CrashReportStore.cpp
     CrashReportSubmission.cpp
     DisplayCaptureManager.cpp
+    DownloadRequestContext.cpp
     DownloadStore.cpp
     Extension.cpp
     ExtensionActions.cpp

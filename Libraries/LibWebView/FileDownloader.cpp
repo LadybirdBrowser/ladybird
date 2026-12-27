@@ -12,6 +12,7 @@
 #include <LibHTTP/HeaderList.h>
 #include <LibRequests/Request.h>
 #include <LibRequests/RequestClient.h>
+#include <LibURL/Parser.h>
 #include <LibWebCommon/Loader/UserAgent.h>
 #include <LibWebView/Application.h>
 #include <LibWebView/DownloadStore.h>
@@ -156,15 +157,6 @@ static FileDownloader::Download to_download(FFI::FfiDownload const& download)
     };
 }
 
-static FFI::DownloadSameSiteContext to_rust(HTTP::Cookie::SameSiteContext const& context)
-{
-    return {
-        .is_same_site = context.status == HTTP::Cookie::SameSiteStatus::SameSite,
-        .is_top_level_navigation = context.is_top_level_navigation,
-        .is_safe_method = context.is_safe_method,
-    };
-}
-
 FileDownloader::DownloadSource::DownloadSource(BrowsingSession& session)
     : is_private(session.is_private())
     , private_session(is_private == IsPrivate::Yes ? &session : nullptr)
@@ -177,7 +169,7 @@ FileDownloader::DownloadSource::DownloadSource(IsPrivate privacy)
 {
 }
 
-u64 FileDownloader::add_download(DownloadSource const& source, FFI::FfiNewDownload& download, URL::URL const& url, LexicalPath const& destination)
+u64 FileDownloader::add_download(DownloadSource const& source, FFI::FfiNewDownload& download, URL::URL const& url, LexicalPath const& destination, Optional<DownloadRequestContext> request_context)
 {
     auto const& session = source.private_session;
     auto session_id = session ? Optional<u64> { session->id() } : OptionalNone {};
@@ -193,7 +185,7 @@ u64 FileDownloader::add_download(DownloadSource const& source, FFI::FfiNewDownlo
                             .private_session = session ? Optional<WeakPtr<BrowsingSession>> { session->make_weak_ptr() } : OptionalNone {},
                             .detached_session = download.session_has_ended ? session : nullptr,
                             .request_session = make<UIRequestSession>(source.is_private, session.ptr()),
-                            .network_isolation_key = {},
+                            .request_context = move(request_context),
                             .on_response_finished = {},
                             .response_timing = {},
                         });
@@ -225,26 +217,21 @@ u64 FileDownloader::download_file(DownloadSource const& source, URL::URL const& 
     download.can_issue_own_requests = true;
     download.response_policy = static_cast<FFI::DownloadResponsePolicy>(response_policy);
     download.can_restart_from_zero = true;
-    download.same_site_context = { .is_same_site = true, .is_top_level_navigation = false, .is_safe_method = true };
     download.retry_credentials = &credentials;
-    auto id = add_download(source, download, url, destination);
+    auto id = add_download(source, download, url, destination, DownloadRequestContext { url });
     FFI::webview_downloads_command(m_rust, FFI::DownloadCommand::Request, id);
     return id;
 }
 
-u64 FileDownloader::adopt_download(BrowsingSession& session, URL::URL const& url, LexicalPath destination, Optional<u64> total_size, HTTP::Cookie::SameSiteContext same_site_context, Optional<HTTP::NetworkIsolationKey> network_isolation_key, int request_server_client_id, u64 request_server_request_id, int owner_client_id, MayIssueOwnRequests may_issue_own_requests, Optional<RequestCredentials> retry_credentials, ResponseFinished on_response_finished, MayReplaceDestination may_replace_destination)
+u64 FileDownloader::adopt_download(BrowsingSession& session, URL::URL const& url, LexicalPath destination, Optional<u64> total_size, DownloadRequestContext request_context, int request_server_client_id, u64 request_server_request_id, int owner_client_id, MayIssueOwnRequests may_issue_own_requests, Optional<RequestCredentials> retry_credentials, ResponseFinished on_response_finished, MayReplaceDestination may_replace_destination)
 {
     auto credentials = retry_credentials.map([](auto credentials) { return static_cast<FFI::DownloadCredentials>(credentials); });
     FFI::FfiNewDownload new_download {};
     new_download.total_size = to_nullable(total_size);
     new_download.may_replace_destination = may_replace_destination == MayReplaceDestination::Yes;
     new_download.can_issue_own_requests = may_issue_own_requests == MayIssueOwnRequests::Yes;
-    new_download.same_site_context = to_rust(same_site_context);
     new_download.retry_credentials = to_nullable(credentials);
-    auto id = add_download(session, new_download, url, destination);
-    // NB: A top-level navigation is under the site of its own URL, which a redirect can change.
-    if (!same_site_context.is_top_level_navigation)
-        m_transfers.get(id)->network_isolation_key = move(network_isolation_key);
+    auto id = add_download(session, new_download, url, destination, move(request_context));
 
     if (auto download = this->download(id); download.has_value() && download->status == DownloadStatus::InProgress) {
         // The response lives in the RequestServer of its owner.
@@ -328,9 +315,12 @@ void FileDownloader::perform(FFI::DownloadAction const& action)
     case Tag::DetachedDownloadsChanged:
         notify_detached_downloads_changed();
         break;
-    case Tag::SaveRecord:
-        m_download_store->save_download(action.save_record._0);
+    case Tag::SaveRecord: {
+        // NB: Only a download that can make requests of its own is recorded.
+        auto const& record = action.save_record._0;
+        m_download_store->save_download(record, m_transfers.get(record.id)->request_context->save());
         break;
+    }
     case Tag::RemoveRecord:
         m_download_store->remove_download(action.remove_record._0);
         break;
@@ -355,24 +345,20 @@ void FileDownloader::start_request(FFI::DownloadAction const& action)
     auto& transfer = m_transfers.ensure(id);
     if (!transfer.request_session)
         transfer.request_session = make<UIRequestSession>(transfer.is_private, nullptr);
-    auto client = transfer.request_session->client(transfer.network_isolation_key);
+    URL::URL url;
+    url.set_from_rust(new_request.url);
+    auto& request_context = *transfer.request_context;
+    request_context.set_current_url(url);
+    auto network_isolation_key = request_context.network_isolation_key();
+    auto client = transfer.request_session->client(network_isolation_key);
     if (client.is_error()) {
         fail_download(id, MUST(String::formatted("Unable to launch RequestServer: {}", client.error())));
         return;
     }
 
-    URL::URL url;
-    url.set_from_rust(new_request.url);
-    HTTP::Cookie::SameSiteContext same_site_context {
-        .status = new_request.same_site_context.is_same_site ? HTTP::Cookie::SameSiteStatus::SameSite : HTTP::Cookie::SameSiteStatus::CrossSite,
-        .is_top_level_navigation = new_request.same_site_context.is_top_level_navigation,
-        .is_safe_method = new_request.same_site_context.is_safe_method,
-    };
     auto cache_mode = new_request.range.data ? HTTP::CacheMode::NoStore : HTTP::CacheMode::Default;
-    // NB: A restored download has no key, so which cookies a third-party context had is unknown.
-    auto has_unknown_partition = !transfer.network_isolation_key.has_value() && same_site_context.status == HTTP::Cookie::SameSiteStatus::CrossSite && !same_site_context.is_top_level_navigation;
-    auto include_credentials = new_request.includes_credentials && !has_unknown_partition ? HTTP::Cookie::IncludeCredentials::Yes : HTTP::Cookie::IncludeCredentials::No;
-    auto request = client.value()->start_request("GET"sv, url, same_site_context, *headers, {}, cache_mode, include_credentials, Requests::RequestClient::TransferLease::No, new_request.segment_index, Requests::RequestClient::CacheMissNotification::No, 0, transfer.network_isolation_key);
+    auto include_credentials = new_request.includes_credentials && request_context.may_include_credentials() ? HTTP::Cookie::IncludeCredentials::Yes : HTTP::Cookie::IncludeCredentials::No;
+    auto request = client.value()->start_request("GET"sv, url, request_context.same_site_context(), *headers, {}, cache_mode, include_credentials, Requests::RequestClient::TransferLease::No, new_request.segment_index, Requests::RequestClient::CacheMissNotification::No, 0, move(network_isolation_key));
     if (!request) {
         fail_download(id, "Unable to start request to download file"_string);
         return;
@@ -488,11 +474,15 @@ void FileDownloader::fail_download(u64 id, String error)
 
 void FileDownloader::retry_download(u64 id)
 {
+    if (auto download = this->download(id); !download.has_value() || !download->can_retry)
+        return;
+
     auto& transfer = m_transfers.ensure(id);
     auto session = transfer.private_session.has_value() ? transfer.private_session->strong_ref() : nullptr;
     auto session_has_ended = transfer.private_session.has_value() && !session;
     if (!transfer.request_session && !session_has_ended)
         transfer.request_session = make<UIRequestSession>(transfer.is_private, session.ptr());
+    transfer.request_context->start_over();
     FFI::webview_downloads_retry(m_rust, id, session_has_ended);
 }
 
@@ -538,8 +528,19 @@ void FileDownloader::remove_inactive_downloads_created_since(UnixDateTime since,
 void FileDownloader::adopt_download_store(Badge<Application>, DownloadStore& download_store)
 {
     m_download_store = &download_store;
-    download_store.for_each_resumable_download([&](auto const& record) { FFI::webview_downloads_read_record(m_rust, &record); });
+    HashMap<u64, DownloadRequestContext> request_contexts;
+    download_store.for_each_resumable_download([&](auto const& record, auto const& request_context) {
+        auto original_url = URL::Parser::basic_parse(string_view(record.display_url));
+        auto current_url = URL::Parser::basic_parse(string_view(record.url));
+        if (original_url.has_value() && current_url.has_value())
+            request_contexts.set(record.id, DownloadRequestContext { request_context, original_url.release_value(), current_url.release_value() });
+        FFI::webview_downloads_read_record(m_rust, &record);
+    });
     FFI::webview_downloads_restore(m_rust, static_cast<u64>(download_store.maximum_download_id()));
+    for (auto& [id, request_context] : request_contexts) {
+        if (download(id).has_value())
+            m_transfers.ensure(id).request_context = move(request_context);
+    }
 }
 
 static void append_download(void* context, FFI::FfiDownload const* download)

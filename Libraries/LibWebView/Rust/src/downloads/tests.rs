@@ -100,11 +100,6 @@ impl Browser {
             can_issue_own_requests: true,
             can_restart_from_zero: true,
             response_policy: DownloadResponsePolicy::Default,
-            same_site_context: DownloadSameSiteContext {
-                is_same_site: true,
-                is_top_level_navigation: true,
-                is_safe_method: true,
-            },
             retry_credentials: Some(DownloadCredentials::Include),
             failure: None,
         }
@@ -807,6 +802,76 @@ fn restored_extension_downloads_keep_their_response_policy() {
         let name = record.temporary_path.file_name().unwrap().to_str().unwrap();
         assert_eq!(name.rsplit('.').nth(1).unwrap().len(), 32);
     }
+}
+
+#[test]
+fn every_request_has_the_credentials_of_the_download() {
+    for (credentials, includes_credentials) in [
+        (DownloadCredentials::Omit, false),
+        (DownloadCredentials::SameOrigin, true),
+        (DownloadCredentials::Include, true),
+    ] {
+        let mut browser = Browser::new();
+        browser.downloads.restore(Vec::new(), 0);
+        let mut new = browser.new_download();
+        new.retry_credentials = Some(credentials);
+        let (id, first) = browser.start(new);
+        assert_eq!(first.includes_credentials, includes_credentials);
+        browser.respond_splittable(&first);
+        let actions = browser.actions();
+        let mut requests = actions.iter().filter_map(|action| match action {
+            Action::StartRequest(request) => Some(request),
+            _ => None,
+        });
+        assert_eq!(requests.next().unwrap().includes_credentials, includes_credentials);
+        let record = last_record(actions).unwrap();
+        // Older versions always include credentials, so they must not find a download that leaves some out.
+        let is_for_older_versions = credentials == DownloadCredentials::Include;
+        let segments = serde_json::from_str::<Vec<serde_json::Value>>(&record.segments);
+        assert_eq!(segments.is_ok(), is_for_older_versions);
+        let name = record.temporary_path.file_name().unwrap().to_str().unwrap();
+        assert_eq!(name.rsplit('.').nth(1).unwrap().len() == 36, is_for_older_versions);
+
+        let mut downloads = Downloads::new(Box::new(browser.host.clone()));
+        downloads.restore(vec![record], 0);
+        downloads.resume(id);
+        let requests = std::iter::from_fn(|| downloads.next_action()).filter_map(|action| match action {
+            Action::StartRequest(request) => Some(request.includes_credentials),
+            _ => None,
+        });
+        let requests: Vec<_> = requests.collect();
+        assert!(!requests.is_empty() && requests.iter().all(|&includes| includes == includes_credentials));
+    }
+}
+
+#[test]
+fn restored_download_is_retried_with_the_credentials_of_the_first_request() {
+    let mut browser = Browser::new();
+    browser.downloads.restore(Vec::new(), 0);
+    let mut new = browser.new_download();
+    new.retry_credentials = Some(DownloadCredentials::SameOrigin);
+    let id = browser.downloads.add(new);
+
+    let cancel_and_retry = |browser: &mut Browser| {
+        browser.downloads.cancel(id);
+        let actions = browser.actions();
+        browser.wake(&actions);
+        browser.downloads.retry(id, false);
+        browser.request()
+    };
+    let request = cancel_and_retry(&mut browser);
+    assert!(request.includes_credentials);
+    browser.respond(&request, 302, &[("Location", "https://b.test/")]);
+    let request = browser.request();
+    assert!(!request.includes_credentials);
+    browser.respond_splittable(&request);
+    let record = last_record(browser.actions()).unwrap();
+
+    browser.downloads = Downloads::new(Box::new(browser.host.clone()));
+    browser.downloads.restore(vec![record], 0);
+    let request = cancel_and_retry(&mut browser);
+    assert_eq!(request.url.as_str(), "http://a.test/file");
+    assert!(request.includes_credentials);
 }
 
 #[test]
