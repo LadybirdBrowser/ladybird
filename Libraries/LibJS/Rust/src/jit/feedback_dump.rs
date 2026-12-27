@@ -8,12 +8,12 @@
 //! what they recorded, for LIBJS_JIT=dump-feedback and the `jit` testing object.
 
 use core::fmt::Write;
+use libjs_abi::feedback::arith_feedback;
 use libjs_jit::bytecode::{FeedbackSlots, feedback_slots_and_length_at};
 
 use crate::bytecode::executable::Executable;
 use crate::bytecode::feedback::{
-    CallFeedbackForwarding, CallSite, KeyedSite, arith_feedback, call_feedback_flags, keyed_feedback_bits,
-    value_feedback,
+    CallFeedbackForwarding, CallSite, KeyedSite, call_feedback_flags, keyed_feedback_bits, value_feedback,
 };
 use crate::bytecode::instruction::instruction_name_from_opcode;
 use crate::gc::class::class_of;

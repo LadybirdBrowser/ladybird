@@ -303,7 +303,7 @@ impl ExecutableFeedback {
         feedback.storage = allocate_feedback_storage(
             feedback.cache_value_offset() + size_of::<Cell<u16>>() * property_lookup_cache_count as usize,
         );
-        const _: () = assert!(arith_feedback::NONE == 0 && value_feedback::NONE == 0);
+        const _: () = assert!(libjs_abi::feedback::arith_feedback::NONE == 0 && value_feedback::NONE == 0);
         for call in feedback.call() {
             call.value_bucket.set(value_feedback::EMPTY_VALUE_BUCKET_TAG);
         }

@@ -29,6 +29,7 @@ use crate::layout::value::*;
 use crate::layout::vm::*;
 use crate::layout_forward::{OwnedSlot, Utf16StringDataHeader};
 use libjs_abi::direct_getter::{DirectGetter, FieldKind};
+use libjs_abi::feedback::arith_feedback;
 use libjs_abi::{INLINED_CALL_SITE_BIT, PutKind, register, value as nan_box};
 
 /// The imports the static assertions need to name the same types as the table.

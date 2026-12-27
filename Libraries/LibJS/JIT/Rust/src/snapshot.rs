@@ -38,6 +38,7 @@ use crate::code::ExitKind;
 pub struct SampleSlot(pub u64);
 
 pub use crate::asm::relocation::{COMPRESSED_POINTER_SHIFT, CellId, CompressedCell};
+pub use libjs_abi::feedback::{arith_feedback, call_feedback_flags, keyed_feedback_bits, value_feedback};
 pub use libjs_abi::helper_call::{HelperCall, HelperOperand, HelperResult};
 
 /// What a slot of a cell image holds, as tracing the cell found it. Bytes of the image outside its slots are plain
@@ -385,80 +386,6 @@ pub struct SuperBaseSnapshot {
     pub home_shape: CellId,
     /// The prototype, or None for null.
     pub prototype: Option<CellId>,
-}
-
-// NB: The bits of the interpreter's feedback below are those of
-//     `Libraries/LibJS/Rust/src/layout/feedback.rs`, which
-//     `jit/runtime_info.rs` checks.
-
-/// `arith_feedback` bits: the kinds of operands an instruction saw.
-pub mod arith_feedback {
-    pub const INT32: u8 = 1 << 0;
-    pub const DOUBLE: u8 = 1 << 1;
-    /// A result that is not an int32 on the path int32 operands take.
-    pub const INT32_OVERFLOW: u8 = 1 << 2;
-    /// Int32 operands, which `INT32_OVERFLOW` implies.
-    pub const SAW_INT32: u8 = INT32 | INT32_OVERFLOW;
-    pub const STRING: u8 = 1 << 3;
-    pub const BIG_INT: u8 = 1 << 4;
-    /// Operands that are no numbers, strings or bigints.
-    pub const OTHER: u8 = 1 << 5;
-    /// Equality comparisons where both operands are objects.
-    pub const OBJECT_PAIR: u8 = 1 << 6;
-    /// Boolean operands of arithmetic and bitwise operations, which `OTHER`
-    /// does not include there.
-    pub const BOOLEAN: u8 = 1 << 7;
-    pub const NON_NUMERIC: u8 = STRING | BIG_INT | OTHER | OBJECT_PAIR | BOOLEAN;
-    /// Operands that strict equality compares by their bits.
-    pub const IDENTITY_COMPARABLE: u8 = OTHER | OBJECT_PAIR | BOOLEAN;
-}
-
-/// `value_feedback` bits: the types of the values an instruction produced.
-pub mod value_feedback {
-    pub const INT32: u16 = 1 << 2;
-}
-
-/// `call_feedback_flags` bits.
-pub mod call_feedback_flags {
-    pub const POLYMORPHIC: u8 = 1 << 0;
-    /// The calls the callee forwarded went to closures of one function, the
-    /// forwarded target being the first.
-    pub const FORWARDED_CLOSURES: u8 = 1 << 4;
-}
-
-/// `keyed_feedback_bits` bits: the keys and elements a keyed access saw.
-pub mod keyed_feedback_bits {
-    pub const INT32_INDEX: u32 = 1 << 0;
-    pub const STRING_KEY: u32 = 1 << 1;
-    pub const SYMBOL_KEY: u32 = 1 << 2;
-    pub const OTHER_KEY: u32 = 1 << 3;
-    pub const KEY_KINDS_MASK: u32 = 0x1f;
-    pub const PACKED: u32 = 1 << 5;
-    pub const HOLEY: u32 = 1 << 6;
-    pub const OTHER_ELEMENTS: u32 = 1 << 7;
-    pub const OUT_OF_BOUNDS: u32 = 1 << 8;
-    pub const TYPED_ARRAY_SHIFT: u32 = 9;
-    /// Runtime kind IDs can have gaps between the kinds supported by the JIT.
-    pub const TYPED_ARRAY_MASK: u32 = MAGICAL_LENGTH - (1 << TYPED_ARRAY_SHIFT);
-    /// GetLength receivers with the array's magical length property.
-    pub const MAGICAL_LENGTH: u32 = 1 << 24;
-    pub const DIRECT_INDEXED_GETTER: u32 = 1 << 25;
-    /// The kinds of iterators that `GetIterator` got, in the keyed
-    /// feedback slot it shares with the `IteratorStep` and
-    /// `IteratorNextUnpack` instructions that step them, and arrays it
-    /// iterates in fast array mode without an iterator.
-    pub const ARRAY_ITERATOR: u32 = 1 << 26;
-    pub const MAP_ITERATOR: u32 = 1 << 27;
-    pub const SET_ITERATOR: u32 = 1 << 28;
-    pub const STRING_ITERATOR: u32 = 1 << 29;
-    pub const OTHER_ITERATOR: u32 = 1 << 30;
-    pub const FAST_ARRAY_MODE: u32 = 1 << 31;
-    pub const ITERATOR_KINDS_MASK: u32 =
-        ARRAY_ITERATOR | MAP_ITERATOR | SET_ITERATOR | STRING_ITERATOR | OTHER_ITERATOR | FAST_ARRAY_MODE;
-    /// `GetIterator` got an iterator that was the iterable itself, like an
-    /// array iterator that a for-of loop iterates. `GetIterator` records no
-    /// keys, so this shares its bit with `INT32_INDEX`.
-    pub const ITERATED_ITERATOR: u32 = 1 << 0;
 }
 
 impl CallFeedbackSnapshot {
