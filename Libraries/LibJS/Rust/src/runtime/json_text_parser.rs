@@ -279,8 +279,8 @@ struct JsonParseTables {
     shapes: ShapeCache,
     /// The keys of the properties of the objects that are being parsed.
     property_keys: Vec<NonSymbolPropertyKey>,
-    /// Reuse only the storage between parses. The prefixes describe the current text.
-    property_prefixes: [Vec<PropertyPrefix>; PREDICTED_OBJECT_SLOTS],
+    /// Reuse only the storage between parses. Predictions describe the current text.
+    predictions: [ObjectPrediction; PREDICTED_OBJECT_SLOTS],
 }
 
 /// Parses `text` as a JSON text, and returns the value of its parse node as ParseJSON does, or throws a SyntaxError
@@ -474,11 +474,12 @@ impl KeyCache {
     }
 }
 
-/// A JSON object with distinct named keys can copy its values straight into the object's slots.
-/// For other objects remember where each value goes, including repeated writes to the same property.
-struct ObjectShape {
-    shape: Gc<Shape>,
-    destinations: Option<Box<[PropertyDestination]>>,
+/// The spelling of the keys and where each value goes if they match. Distinct named keys
+/// allow copying values straight into the object's slots, leaving the destinations empty.
+#[derive(Default)]
+struct ObjectPrediction {
+    prefixes: Vec<PropertyPrefix>,
+    destinations: Vec<PropertyDestination>,
 }
 
 #[derive(Clone, Copy)]
@@ -487,44 +488,39 @@ enum PropertyDestination {
     Indexed(u32),
 }
 
-impl ObjectShape {
-    fn key(&self, index: usize) -> NonSymbolPropertyKey {
-        let offset = match &self.destinations {
+impl ObjectPrediction {
+    fn key(&self, shape: Gc<Shape>, index: usize) -> NonSymbolPropertyKey {
+        let offset = match self.destinations.get(index) {
             None => index as u32,
-            Some(destinations) => match destinations[index] {
+            Some(&destination) => match destination {
                 PropertyDestination::Named(offset) => offset,
                 PropertyDestination::Indexed(index) => return NonSymbolPropertyKey::from(index),
             },
         };
-        let (key, _) = self.shape.property_at_enum_index(offset);
+        let (key, _) = shape.property_at_enum_index(offset);
         NonSymbolPropertyKey::new(key).expect("a JSON key is never a symbol")
     }
 
     #[inline(always)]
-    fn create_object(&self, vm: &Vm, values: &[Value]) -> Gc<Object> {
-        let Some(destinations) = &self.destinations else {
-            let object = Object::create_with_premade_shape(vm, self.shape);
+    fn create_object(&self, vm: &Vm, shape: Gc<Shape>, values: &[Value]) -> Gc<Object> {
+        if self.destinations.is_empty() {
+            let object = Object::create_with_premade_shape(vm, shape);
             object.initialize_direct_values(values);
             return object;
-        };
-
-        self.create_object_with_destinations(vm, values, destinations)
+        }
+        self.create_object_with_destinations(vm, shape, values)
     }
 
     #[inline(never)]
-    fn create_object_with_destinations(
-        &self,
-        vm: &Vm,
-        values: &[Value],
-        destinations: &[PropertyDestination],
-    ) -> Gc<Object> {
+    fn create_object_with_destinations(&self, vm: &Vm, shape: Gc<Shape>, values: &[Value]) -> Gc<Object> {
+        let destinations = &self.destinations;
         let object = if destinations
             .iter()
             .any(|destination| matches!(destination, PropertyDestination::Indexed(_)))
         {
-            Object::create_with_premade_shape_for_indexed_elements(vm, self.shape)
+            Object::create_with_premade_shape_for_indexed_elements(vm, shape)
         } else {
-            Object::create_with_premade_shape(vm, self.shape)
+            Object::create_with_premade_shape(vm, shape)
         };
         // OPTIMIZATION: JSON.stringify emits array indices in ascending order, before named keys.
         //               Initialize a consecutive run starting at zero in one copy.
@@ -576,7 +572,14 @@ impl ShapeCache {
     }
 
     /// The shape and value destinations for the keys of a JSON object in source order.
-    fn shape_for_keys(&mut self, vm: &Vm, realm: Gc<Realm>, keys: &[NonSymbolPropertyKey]) -> ObjectShape {
+    fn shape_for_keys(
+        &mut self,
+        vm: &Vm,
+        realm: Gc<Realm>,
+        keys: &[NonSymbolPropertyKey],
+        destinations: &mut Vec<PropertyDestination>,
+    ) -> Gc<Shape> {
+        destinations.clear();
         debug_assert!(keys.len() <= MAX_TRANSITIONS_BEFORE_CONVERTING_TO_DICTIONARY as usize);
         let slot = Self::slot(keys);
         if let Some(entry) = &self.entries[slot]
@@ -584,14 +587,10 @@ impl ShapeCache {
             && shape.realm() == realm
             && *entry.keys == *keys
         {
-            return ObjectShape {
-                shape,
-                destinations: None,
-            };
+            return shape;
         }
 
         let mut shape = realm.new_object_shape();
-        let mut destinations = Vec::new();
         for (index, key) in keys.iter().enumerate() {
             let destination = if key.is_number() {
                 PropertyDestination::Indexed(key.as_number())
@@ -615,19 +614,13 @@ impl ShapeCache {
             destinations.push(destination);
         }
         if !destinations.is_empty() {
-            return ObjectShape {
-                shape,
-                destinations: Some(destinations.into_boxed_slice()),
-            };
+            return shape;
         }
         self.entries[slot] = Some(ShapeCacheEntry {
             keys: keys.into(),
             shape: GcWeak::new(vm.heap(), shape),
         });
-        ObjectShape {
-            shape,
-            destinations: None,
-        }
+        shape
     }
 }
 
@@ -662,7 +655,7 @@ struct PropertyPrefix {
 }
 
 /// Keep several predictions at a nesting depth so that different kinds of records can alternate.
-const PREDICTED_OBJECT_SLOTS: usize = 16;
+const PREDICTED_OBJECT_SLOTS: usize = u16::BITS as usize;
 
 struct Parser<'a, 'vm, C: CodeUnit> {
     vm: &'vm Vm,
@@ -674,8 +667,9 @@ struct Parser<'a, 'vm, C: CodeUnit> {
     position: usize,
     decoded: Vec<u16>,
     depth: usize,
+    active_predictions: u16,
     // NB: The shapes stay on the stack where the collector can see them.
-    predicted_shapes: [Option<ObjectShape>; PREDICTED_OBJECT_SLOTS],
+    predicted_shapes: [Option<Gc<Shape>>; PREDICTED_OBJECT_SLOTS],
 }
 
 /// A JSON string is either a slice of the input or the decoded contents of the parser's scratch buffer.
@@ -696,7 +690,8 @@ impl<'a, 'vm, C: CodeUnit> Parser<'a, 'vm, C> {
             position: 0,
             decoded: Vec::new(),
             depth: 0,
-            predicted_shapes: [const { None }; PREDICTED_OBJECT_SLOTS],
+            active_predictions: 0,
+            predicted_shapes: [None; PREDICTED_OBJECT_SLOTS],
         }
     }
 
@@ -792,9 +787,20 @@ impl<'a, 'vm, C: CodeUnit> Parser<'a, 'vm, C> {
             .map_or(0, |&[_, a, b, c]| a.into() ^ (b.into() << 8) ^ (c.into() << 16));
         let hash = prefix.wrapping_mul(0x9E37_79B9) >> (u32::BITS - (PREDICTED_OBJECT_SLOTS / 2).ilog2());
         let slot = ((hash as usize ^ property_index) * 2 + self.depth) % PREDICTED_OBJECT_SLOTS;
+        // OPTIMIZATION: Leave an outer object's prediction in place during nested parses. On a
+        //               collision, use a free slot if there is one. When all slots are in use, a
+        //               nested object can still match a prediction but must not overwrite it.
+        let previous = self.active_predictions;
+        let slot = if previous & (1 << slot) != 0 && previous != u16::MAX {
+            (!previous).ilog2() as usize
+        } else {
+            slot
+        };
+        self.active_predictions |= 1 << slot;
         self.depth += 1;
-        let result = self.parse_non_empty_object(slot, first_key, first_value);
+        let result = self.parse_non_empty_object(slot, first_key, first_value, previous != u16::MAX);
         self.depth -= 1;
+        self.active_predictions = previous;
         result
     }
 
@@ -803,14 +809,13 @@ impl<'a, 'vm, C: CodeUnit> Parser<'a, 'vm, C> {
         slot: usize,
         first_key: usize,
         first_value: usize,
+        learn: bool,
     ) -> ThrowCompletionOr<Value> {
         // OPTIMIZATION: As long as each property prefix matches the previous object's text,
         //               only the values need parsing.
-        // NB: Take the prediction out while parsing its values. A nested object can use the same slot.
-        let mut prefixes = core::mem::take(&mut self.tables.property_prefixes[slot]);
         let mut matched_count = 0;
-        if let Some(shape) = self.predicted_shapes[slot].take() {
-            for property in &prefixes {
+        if let Some(shape) = self.predicted_shapes[slot] {
+            while let Some(property) = self.tables.predictions[slot].prefixes.get(matched_count) {
                 let prefix = &self.units[property.start as usize..property.end as usize];
                 let Some(candidate) = self.units[self.position..].get(..prefix.len()) else {
                     break;
@@ -826,23 +831,29 @@ impl<'a, 'vm, C: CodeUnit> Parser<'a, 'vm, C> {
 
             // The prefix of each property after the first includes its comma. Only the closing
             // brace needs a separate check when the whole prediction matched.
-            if matched_count == prefixes.len() && self.peek_after_whitespace() == Some(0x7D) {
+            if matched_count == self.tables.predictions[slot].prefixes.len()
+                && self.peek_after_whitespace() == Some(0x7D)
+            {
                 self.position += 1;
-                let object = shape.create_object(self.vm, &self.values.borrow()[first_value..]);
+                let object =
+                    self.tables.predictions[slot].create_object(self.vm, shape, &self.values.borrow()[first_value..]);
                 self.values.borrow_mut().truncate(first_value);
-                self.tables.property_prefixes[slot] = prefixes;
-                self.predicted_shapes[slot] = Some(shape);
                 return Ok(Value::from_object(object));
             }
 
             // Recover only the keys whose prefixes matched, in source order.
             for index in 0..matched_count {
-                self.tables.property_keys.push(shape.key(index));
+                self.tables
+                    .property_keys
+                    .push(self.tables.predictions[slot].key(shape, index));
             }
         }
 
         // Keep the matched prefixes and learn the remaining ones as we parse the keys.
-        prefixes.truncate(matched_count);
+        if learn {
+            self.predicted_shapes[slot] = None;
+            self.tables.predictions[slot].prefixes.truncate(matched_count);
+        }
         loop {
             let prefix_start = self.position;
             let next = if self.tables.property_keys.len() != first_key {
@@ -872,11 +883,15 @@ impl<'a, 'vm, C: CodeUnit> Parser<'a, 'vm, C> {
             }
             self.position += 1;
 
-            if prefixes.len() < MAX_TRANSITIONS_BEFORE_CONVERTING_TO_DICTIONARY as usize
+            if learn
+                && self.tables.predictions[slot].prefixes.len()
+                    < MAX_TRANSITIONS_BEFORE_CONVERTING_TO_DICTIONARY as usize
                 && let Ok(start) = u32::try_from(prefix_start)
                 && let Ok(end) = u32::try_from(self.position)
             {
-                prefixes.push(PropertyPrefix { start, end });
+                self.tables.predictions[slot]
+                    .prefixes
+                    .push(PropertyPrefix { start, end });
             }
 
             let value = self.parse_value(self.tables.property_keys.len() - first_key)?;
@@ -885,11 +900,22 @@ impl<'a, 'vm, C: CodeUnit> Parser<'a, 'vm, C> {
         }
 
         let keys = &self.tables.property_keys[first_key..];
-        let object = if keys.len() == prefixes.len() {
-            let shape = self.tables.shapes.shape_for_keys(self.vm, self.realm, keys);
-            let object = shape.create_object(self.vm, &self.values.borrow()[first_value..]);
-            self.predicted_shapes[slot] = Some(shape);
-            object
+        let object = if keys.len() <= MAX_TRANSITIONS_BEFORE_CONVERTING_TO_DICTIONARY as usize {
+            let mut temporary;
+            let prediction = if learn {
+                &mut self.tables.predictions[slot]
+            } else {
+                temporary = ObjectPrediction::default();
+                &mut temporary
+            };
+            let shape = self
+                .tables
+                .shapes
+                .shape_for_keys(self.vm, self.realm, keys, &mut prediction.destinations);
+            if learn && prediction.prefixes.len() == keys.len() {
+                self.predicted_shapes[slot] = Some(shape);
+            }
+            prediction.create_object(self.vm, shape, &self.values.borrow()[first_value..])
         } else {
             // Very large objects take the generic path and are never predicted.
             let object = Object::create(self.vm, self.realm, Some(self.realm.object_prototype()));
@@ -897,10 +923,8 @@ impl<'a, 'vm, C: CodeUnit> Parser<'a, 'vm, C> {
                 let value = self.values.borrow()[first_value + index];
                 object.define_direct_property(self.vm, key, value, DEFAULT_ATTRIBUTES);
             }
-            self.predicted_shapes[slot] = None;
             object
         };
-        self.tables.property_prefixes[slot] = prefixes;
         self.tables.property_keys.truncate(first_key);
         self.values.borrow_mut().truncate(first_value);
         Ok(Value::from_object(object))
@@ -922,26 +946,31 @@ impl<'a, 'vm, C: CodeUnit> Parser<'a, 'vm, C> {
             return Ok(Value::from_object(Array::create(self.vm, self.realm, 0, None).must()));
         }
         self.depth += 1;
-        loop {
+        let last = loop {
             let value = self.parse_value(0)?;
-            self.values.borrow_mut().push(value);
             match self.peek_after_whitespace() {
                 Some(0x2C) => {
                     self.position += 1;
+                    self.values.borrow_mut().push(value);
                 }
                 Some(0x5D) => {
                     self.position += 1;
-                    break;
+                    break value;
                 }
                 _ => return json_malformed(self.vm),
             }
-        }
-
+        };
         self.depth -= 1;
-        // NB: The elements become the packed indexed storage of the array in one step.
+
+        // OPTIMIZATION: A single element can go straight from the stack into the array.
         let array = Array::create(self.vm, self.realm, 0, None).must();
-        array.set_packed_indexed_property_elements(&self.values.borrow()[first_value..]);
-        self.values.borrow_mut().truncate(first_value);
+        if self.values.borrow().len() == first_value {
+            array.set_packed_indexed_property_elements(&[last]);
+        } else {
+            self.values.borrow_mut().push(last);
+            array.set_packed_indexed_property_elements(&self.values.borrow()[first_value..]);
+            self.values.borrow_mut().truncate(first_value);
+        }
         Ok(Value::from_object(array))
     }
 

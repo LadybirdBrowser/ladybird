@@ -240,6 +240,29 @@ test("predictions preserve indexed properties, duplicates and insertion order", 
     expect(records[2]).toEqual({ 2: null, b: 1, a: true, c: 3 });
 });
 
+test("nested records can share predicted keys without changing an outer record", () => {
+    function record(depth, different) {
+        let text = '"leaf"';
+        let expected = "leaf";
+        for (let i = 0; i < depth; ++i) {
+            if (different && i % 3 === 1) {
+                text = '{"value":' + text + ',"0":2,"flag":false}';
+                expected = { value: expected, 0: 2, flag: false };
+            } else {
+                text = '{"value":' + text + ',"1":0,"1":' + i + ',"end":true}';
+                expected = { value: expected, 1: i, end: true };
+            }
+        }
+        return { text, expected };
+    }
+
+    const a = record(36, false);
+    const b = record(35, true);
+    const input = "[" + [a.text, a.text, b.text, a.text].join(",") + "]";
+    expect(() => JSON.parse(input.slice(0, -10))).toThrow(SyntaxError);
+    expect(JSON.parse(input)).toEqual([a.expected, a.expected, b.expected, a.expected]);
+});
+
 test("long significands and decimal exponents are rounded once", () => {
     const literals = [
         "-0.0e+15",
