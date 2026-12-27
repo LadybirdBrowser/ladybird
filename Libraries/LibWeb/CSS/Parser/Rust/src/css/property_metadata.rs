@@ -379,7 +379,7 @@ pub fn property_is_in_logical_group(property_id: u16) -> bool {
     property_logical_group(property_id).is_some()
 }
 
-pub(crate) fn property_logical_group(property_id: u16) -> Option<u8> {
+pub fn property_logical_group(property_id: u16) -> Option<u8> {
     match PROPERTY_LOGICAL_GROUPS[property_index(property_id)] {
         0 => None,
         group => Some(group),

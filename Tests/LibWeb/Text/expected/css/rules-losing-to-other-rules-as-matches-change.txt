@@ -1,0 +1,17 @@
+loses to one rule: 2px 2px, 2px 2px, 2px 2px
+loses to several rules: 2px 3px, 2px 3px, 2px 3px
+loses one longhand only: 2px 0px, 2px 1px, 2px 0px
+loses to a rule that beats another: 2px 3px, 2px 3px, 2px 3px
+a lower selector of the rule stays, others win: 2px 0px, 2px 0px, 2px 0px
+a lower selector of the rule stays, the rule wins: 2px 1px, 2px 4px, 2px 1px
+a lower selector of the rule stays, the rule starts to win: 2px 0px, 1px 0px, 2px 0px
+a higher selector of the rule stays: 1px 0px, 1px 0px, 1px 0px
+a higher selector of the rule stays below another rule: 2px 0px, 2px 0px, 2px 0px
+the rule above is of a lower layer: 2px 0px, 1px 0px, 2px 0px
+the rule above reverts its layer: 5px 0px, 5px 0px, 5px 0px
+the rule above reverts to the next one: 9px 0px, 1px 0px, 9px 0px
+the rule above reverts to the next one once substituted: 9px 0px, 1px 0px, 9px 0px
+the rule above reverts to the next one by a logical property: 9px 0px, 1px 0px, 9px 0px
+a higher selector of the rule stays, the rule reverts to the next one: 2px 0px, 2px 0px, 2px 0px
+the declaration above is important: 2px 0px, 2px 0px, 2px 0px
+the declaration is important: 2px 0px, 1px 0px, 2px 0px
