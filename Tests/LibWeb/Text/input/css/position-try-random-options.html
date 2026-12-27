@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<style>
+    #box {
+        position: relative;
+        width: 200px;
+        height: 200px;
+    }
+    #anchor {
+        position: absolute;
+        anchor-name: --a;
+        top: 10px;
+        width: 50px;
+        height: 100px;
+    }
+    .target {
+        position: absolute;
+        top: 250px;
+        width: 5px;
+        height: 5px;
+        position-try-fallbacks: --choice;
+    }
+
+    @position-try --choice {
+        top: anchor(--a random-item(element-scoped --side, 30%,
+            random-item(element-scoped --inner, 30%, random(--offset, 30%, 30%))), 0px);
+        width: random-item(element-scoped --choose, 10px, random(--second, 20px, 20px));
+    }
+</style>
+<div id="box"><div id="anchor"></div></div>
+<script>
+    test(() => {
+        const box = document.getElementById("box");
+        const targets = Array.from({ length: 32 }, () => {
+            const target = document.createElement("div");
+            target.className = "target";
+            box.appendChild(target);
+            return target;
+        });
+
+        // Each element chooses independently. Every path sets the same top and one of two widths.
+        const widths = targets.map(target => target.offsetWidth);
+        println(`valid widths: ${widths.every(width => width === 10 || width === 20)}`);
+        println(`first positions: ${targets.every(target => target.offsetTop === 40)}`);
+
+        document.getElementById("anchor").style.top = "20px";
+        println(`updated positions: ${targets.every(target => target.offsetTop === 50)}`);
+        println(`stable widths: ${targets.every((target, i) => target.offsetWidth === widths[i])}`);
+    });
+</script>

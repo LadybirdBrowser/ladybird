@@ -534,6 +534,7 @@ impl RetainedState {
                         Some((_, pseudo_record)) => {
                             // A pseudo-element's containers are its originating element's.
                             self.note_container_unit_reads(node, pseudo_record, true);
+                            self.prepare_position_try_random_bases(node, pseudo_record);
                             let pseudo_environment = self.pseudo_element_environment(
                                 node,
                                 pseudo_record,
@@ -683,6 +684,7 @@ impl RetainedState {
                     let new_pseudo_record = match pseudo_element_records.iter().find(|(held, _)| *held == target) {
                         Some((_, pseudo_record)) => {
                             self.note_container_unit_reads(node, pseudo_record, true);
+                            self.prepare_position_try_random_bases(node, pseudo_record);
                             let pseudo_environment = self.pseudo_element_environment(
                                 node,
                                 pseudo_record,
@@ -913,6 +915,7 @@ impl RetainedState {
         // What its container-relative lengths read of the containers above it is the host's to
         // record, which restyles it when they resize.
         self.note_container_unit_reads(node, record, false);
+        self.prepare_position_try_random_bases(node, record);
         if adjustment_facts & bridge::element_adjustment_fact::IS_DOCUMENT_ELEMENT != 0 {
             self.prepare_root_font_metrics_from_record(new_record);
         }

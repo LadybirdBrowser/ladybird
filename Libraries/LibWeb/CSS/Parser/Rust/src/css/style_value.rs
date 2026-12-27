@@ -3129,7 +3129,8 @@ impl StyleValueData {
         match self {
             Self::Ratio(ratio) => values(&[&ratio.numerator, &ratio.denominator]),
             Self::Edge { offset, .. } | Self::OverflowClipMargin { offset, .. } => values(&[offset]),
-            Self::Anchor(_) | Self::AnchorSize(_) => values(&[self.anchor_name_and_fallback().unwrap().2]),
+            Self::Anchor(anchor) => values(&[&anchor.anchor_side, &anchor.fallback_value]),
+            Self::AnchorSize(anchor_size) => values(&[&anchor_size.fallback_value]),
             Self::RandomValueSharing(sharing) => values(&[&sharing.fixed_value]),
             Self::Ray(ray) => values(&[&ray.angle, &ray.position]),
             Self::Function(function) => values(&[&function.value]),

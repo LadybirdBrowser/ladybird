@@ -303,7 +303,7 @@ impl EngineWrite {
                 );
             }
             Self::AnimationKeyframes { tree_scope, row } => engine.animation_keyframes.set(tree_scope, row),
-            Self::PositionTryRules { tree_scope, row } => engine.position_try_rules.set(tree_scope, row),
+            Self::PositionTryRules { tree_scope, row } => engine.set_position_try_rules(tree_scope, row),
             Self::AnimationEffectDescriptions { node, slot, effects } => {
                 engine.animation_effect_descriptions.set(node, slot, effects);
             }

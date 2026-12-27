@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<div style="position: relative; width: 300px; height: 200px">
+    <div style="position: absolute; anchor-name: --real; left: 25px; width: 40px; height: 30px"></div>
+    <div id="target" style="position: absolute; width: 30px; height: 20px"></div>
+</div>
+<script>
+    test(() => {
+        const target = document.getElementById("target");
+        // Equal bounds exercise random() without changing the expected positions.
+        for (const value of [
+            "anchor(--missing calc(25% * 1em / 1em), 2em)",
+            "calc(anchor(--missing calc(10% * sibling-index()), 2em) + 3px)",
+            "calc(anchor(--real calc(10% * sibling-index()), 2em) + 3px)",
+            "calc(anchor(--missing random(25%, 25%), 2em) + 3px)",
+            "calc(anchor(--real random(25%, 25%), 2em) + 3px)",
+            "calc(anchor(--missing left, random(2em, 2em)) + 3px)",
+            "calc(anchor-size(--missing width, random(2em, 2em)) + 3px)",
+        ]) {
+            target.style.left = "";
+            target.style.left = value;
+            target.style.fontSize = "10px";
+            const before = target.offsetLeft;
+            target.style.fontSize = "20px";
+            println(value + " => " + (target.style.left ? before + " " + target.offsetLeft : "invalid"));
+        }
+    });
+</script>

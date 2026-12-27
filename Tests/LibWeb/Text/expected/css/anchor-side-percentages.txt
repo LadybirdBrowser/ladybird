@@ -1,0 +1,12 @@
+anchor(--real 25%, 5px) => true 35
+anchor(--real -25%, 5px) => true 15
+anchor(--real calc(25%), 5px) => true 35
+anchor(--real calc(40% + 10%), 5px) => true 45
+anchor(--real min(30%, 40%), 5px) => true 37
+anchor(--real calc(sibling-index() * 10%), 5px) => true 33
+anchor(--real calc(25% * 1em / 1em), 5px) => true 35
+anchor(--real 10px, 5px) => false 0
+anchor(--real calc(10px), 5px) => false 0
+anchor(--real calc(0px), 5px) => false 0
+anchor(--real calc(50% + 0px), 5px) => false 0
+anchor(--real min(0px, 5%), 5px) => false 0

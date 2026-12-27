@@ -1,0 +1,12 @@
+anchor(--missing calc(10% * sign(anchor-size(--real width, 15px))), 2em) => false false
+anchor(--real calc(10% * sign(anchor(--other right, 2em))), 2em) => false false
+anchor(--missing calc(anchor-size(--real width, 15px) / 1px * 1%), 2em) => false false
+anchor(--real calc(anchor(--real right, 2em) / 1px * 1%), 2em) => false false
+calc(anchor(--missing min(10%, calc(25% * sign(AnChOr(--other right)))), 2em) + 1px) => false false
+anchor(--missing random(fixed calc(sign(anchor-size(width))), 25%, 25%), 2em) => false false
+anchor(--missing calc(10% * sign(2em)), 2em) => true true
+anchor(--real calc(10% * (1em / 10px)), 2em) => true true
+anchor(--real calc(10% * (10cqw / 30px)), 2em) => true true
+anchor(--missing calc(25% + 10%), calc(anchor(--real right, 2em) + 1em)) => true true
+anchor(--missing 25%, calc(anchor-size(--real width, 15px) + 2em)) => true true
+calc(anchor(--missing 25%, 2em) + anchor-size(--real width, 15px)) => true true

@@ -33,6 +33,7 @@ pub(crate) type PositionTryRow = HashMap<Box<[u16]>, Vec<PositionTryRule>>;
 #[derive(Clone)]
 pub(crate) struct PositionTryRule {
     declarations: SharedDeclarationBlock,
+    may_use_random: bool,
     /// The precedence of the rule's cascade origin: user agent, user, then author.
     origin: u8,
     layer: CascadeLayerID,
@@ -44,8 +45,16 @@ const AUTHOR_ORIGIN: u8 = 2;
 
 impl PositionTryRule {
     pub(crate) fn new(declarations: SharedDeclarationBlock, origin: u8, layer: CascadeLayerID) -> Self {
+        let may_use_random = declarations.properties().iter().any(|declaration| {
+            let value = &**declaration.value;
+            matches!(
+                value,
+                StyleValueData::Unresolved { .. } | StyleValueData::PendingSubstitution { .. }
+            ) || crate::css::style_compute::collect_external_value_dependencies(value).has_unfixed_random_sharing
+        });
         Self {
             declarations,
+            may_use_random,
             origin,
             layer,
             id: PositionTryRuleID::NONE,
@@ -75,11 +84,10 @@ pub(crate) struct PositionTryRules {
 }
 
 impl PositionTryRules {
-    /// Replaces one scope's row. An empty row gives the scope's row up.
-    pub(crate) fn set(&mut self, tree_scope: TreeScopeID, mut row: PositionTryRow) {
+    /// Replaces one scope's row and returns the previous row. An empty row gives the scope's row up.
+    pub(crate) fn set(&mut self, tree_scope: TreeScopeID, mut row: PositionTryRow) -> Option<PositionTryRow> {
         if row.is_empty() {
-            self.scopes.remove(&tree_scope);
-            return;
+            return self.scopes.remove(&tree_scope);
         }
         let previous = self.scopes.get(&tree_scope);
         for (name, rules) in &mut row {
@@ -100,7 +108,7 @@ impl PositionTryRules {
                 };
             }
         }
-        self.scopes.insert(tree_scope, row);
+        self.scopes.insert(tree_scope, row)
     }
 
     /// The `@position-try` rule of this name that the tree scope `scope` defines, where `layer_index` ranks the scope's
@@ -347,10 +355,7 @@ impl TacticContext {
                     .then(|| StyleValueData::Percentage { value: 100.0 - value });
             }
             StyleValueData::Calculated { .. } => {
-                // NB: An <anchor-side> calculation holds percentages alone, which resolve against a basis of 100 to
-                //     the percentage they add up to.
-                let value = crate::css::calc::resolve_calculated_percentage_without_context(side)
-                    .or_else(|| crate::css::calc::resolve_calculated_length_without_context(side, 100.0))?;
+                let value = crate::css::calc::resolve_calculated_percentage_without_context(side)?;
                 return Some(StyleValueData::Percentage {
                     value: if self.reverses_axis_of(inset_side) {
                         100.0 - value
@@ -851,11 +856,15 @@ impl RetainedState {
         declaration_scope: Option<TreeScopeID>,
         name: &[u16],
     ) -> Option<PositionTryRule> {
-        let mut scope = declaration_scope.unwrap_or_else(|| self.projection.tree_scope(node));
+        let scope = declaration_scope.unwrap_or_else(|| self.projection.tree_scope(node));
+        self.position_try_rule_in_scope_chain(scope, name).cloned()
+    }
+
+    fn position_try_rule_in_scope_chain(&self, mut scope: TreeScopeID, name: &[u16]) -> Option<&PositionTryRule> {
         loop {
             let layer_index = |layer| self.rules.layer_index(scope, layer);
             if let Some(rule) = self.position_try_rules.in_scope(scope, name, layer_index) {
-                return Some(rule.clone());
+                return Some(rule);
             }
             if scope == TreeScopeID::DOCUMENT {
                 return None;
@@ -864,6 +873,132 @@ impl RetainedState {
                 .scope_root(scope)
                 .and_then(|root| self.projection.host_of(root))
                 .map_or(TreeScopeID::DOCUMENT, |host| self.projection.tree_scope(host));
+        }
+    }
+
+    fn position_try_value(
+        &self,
+        node: StyleNodeID,
+        declaration: crate::css::declaration_block::DeclarationRef<'_>,
+        random_requests: Option<&std::cell::RefCell<Vec<super::random_bases::RandomBaseRequest>>>,
+    ) -> (u16, RetainedStyleValueData) {
+        let mut property = declaration.property_id;
+        let mut value = RetainedStyleValueData::from_arc(declaration.value.clone());
+        while let Some(StyleValueData::PendingSubstitution {
+            original_shorthand,
+            original_shorthand_value,
+        }) = value.optional_data()
+        {
+            property = *original_shorthand;
+            value = original_shorthand_value.clone_retained();
+        }
+        if matches!(value.optional_data(), Some(StyleValueData::Unresolved { .. })) {
+            // NB: Arbitrary substitution functions substitute against the custom properties of the element.
+            let custom_property_store = |node: Option<StyleNodeID>| {
+                node.and_then(|node| self.computed_group_sets.custom_property_environment_identity(node))
+                    .and_then(|identity| self.custom_property_environments.store(identity))
+                    .map_or(std::ptr::null(), |store| Arc::as_ptr(store).cast::<std::ffi::c_void>())
+            };
+            value = self.substitute_keyframe_value(
+                node,
+                None,
+                custom_property_store(Some(node)),
+                custom_property_store(self.projection.inheritance_parent(node)),
+                property,
+                &[],
+                &value,
+                &std::cell::RefCell::new(None),
+                random_requests,
+            );
+        }
+        (property, value)
+    }
+
+    pub(super) fn set_position_try_rules(&mut self, tree_scope: TreeScopeID, row: PositionTryRow) {
+        let may_use_random = row.values().flatten().any(|rule| rule.may_use_random);
+        let previous = self.position_try_rules.set(tree_scope, row);
+        if !may_use_random {
+            // NB: Removing a shadow tree's rule can reveal a rule of the same name in an outer
+            //     scope. Look up the old names after replacement, even if the new row is empty.
+            let Some(previous) = previous else {
+                return;
+            };
+            let exposed_random_rule = tree_scope != TreeScopeID::DOCUMENT
+                && previous.keys().any(|name| {
+                    self.position_try_rule_in_scope_chain(tree_scope, name)
+                        .is_some_and(|rule| rule.may_use_random)
+                });
+            if !exposed_random_rule {
+                return;
+            }
+        }
+
+        // NB: Editing an @position-try descriptor can introduce a new random key without
+        //     changing the style record of the element or pseudo-element that uses it.
+        let pseudos = self
+            .computed_group_sets
+            .pseudo_style_records()
+            .filter_map(|(node, id)| {
+                self.computed_group_sets
+                    .host_record(id.raw())
+                    .map(|record| (node, record))
+            });
+        let targets = self
+            .held_style_records
+            .iter()
+            .chain(pseudos)
+            .filter_map(|(node, record)| {
+                let values = crate::css::computed_value_views::ComputedValuesView::of(&record.payloads);
+                (values.anchor().position_try_fallbacks.length != 0).then(|| (node, record.clone()))
+            })
+            .collect::<Vec<_>>();
+        for (node, record) in targets {
+            self.prepare_position_try_random_bases(node, &record);
+        }
+    }
+
+    // https://drafts.csswg.org/css-values-5/#random-caching
+    // NB: Layout only reads the style engine. Draw keys used exclusively by a named
+    //     @position-try rule when installing its element's style, before trying the rule.
+    pub(super) fn prepare_position_try_random_bases(&mut self, node: StyleNodeID, record: &super::pipeline::Record) {
+        if self.position_try_rules.scopes.is_empty() {
+            return;
+        }
+        let values = crate::css::computed_value_views::ComputedValuesView::of(&record.payloads);
+        let mut requests = std::cell::RefCell::new(Vec::new());
+        for fallback in values.anchor().position_try_fallbacks.as_slice() {
+            let name = fallback.name.to_utf16();
+            if name.is_empty() {
+                continue;
+            }
+            let scope = record.rare().declaration_scopes.position_try_fallbacks();
+            let Some(rule) = self.resolve_position_try_rule(node, scope, &name) else {
+                continue;
+            };
+            if !rule.may_use_random {
+                continue;
+            }
+            for declaration in rule.declarations.properties() {
+                // NB: random-item() can select another random-item() or a value containing random().
+                //     Each retry caches at least one new key. Only collect the random() keys of the
+                //     chosen value once substitution no longer uses a placeholder.
+                let value = loop {
+                    let (_, value) = self.position_try_value(node, declaration, Some(&requests));
+                    if requests.get_mut().is_empty() {
+                        break value;
+                    }
+                    for request in requests.get_mut().drain(..) {
+                        self.draw_random_base_value(request);
+                    }
+                };
+                let mut sharings = Vec::new();
+                crate::css::style_compute::collect_unfixed_random_sharings_in_value(value.data(), &mut sharings);
+                for sharing in sharings {
+                    // SAFETY: The resolved value retains each sharing through this loop.
+                    let (name, element_shared) = crate::css::style_compute::random_caching_key(unsafe { &*sharing });
+                    self.ensure_random_base_value(Some(node), name, element_shared);
+                }
+            }
         }
     }
 
@@ -889,46 +1024,14 @@ impl RetainedState {
         };
 
         let mut declared: Vec<(u16, RetainedStyleValueData)> = Vec::new();
-        // NB: Arbitrary substitution functions substitute against the custom properties of the element.
-        let custom_property_store = |node: Option<StyleNodeID>| {
-            node.and_then(|node| self.computed_group_sets.custom_property_environment_identity(node))
-                .and_then(|identity| self.custom_property_environments.store(identity))
-                .map_or(std::ptr::null(), |store| Arc::as_ptr(store).cast::<std::ffi::c_void>())
-        };
-        let store = custom_property_store(Some(node));
-        let inheritance_store = custom_property_store(self.projection.inheritance_parent(node));
         for declaration in declarations.properties() {
-            let mut property = declaration.property_id;
-            let mut value = RetainedStyleValueData::from_arc(declaration.value.clone());
             // https://drafts.csswg.org/css-values-5/#pending-substitution-value
             // NB: The longhand of a shorthand written with an arbitrary substitution function takes its part of the
             //     written shorthand's value once that substitutes. A nested shorthand's longhands pend the nested
             //     shorthand's pending value in turn.
-            let pending_longhand = matches!(value.optional_data(), Some(StyleValueData::PendingSubstitution { .. }))
+            let pending_longhand = matches!(&**declaration.value, StyleValueData::PendingSubstitution { .. })
                 .then_some(declaration.property_id);
-            while let Some(StyleValueData::PendingSubstitution {
-                original_shorthand,
-                original_shorthand_value,
-            }) = value.optional_data()
-            {
-                property = *original_shorthand;
-                value = original_shorthand_value.clone_retained();
-            }
-            if matches!(value.optional_data(), Some(StyleValueData::Unresolved { .. })) {
-                // FIXME: A random caching key that only a @position-try rule names has no base value drawn yet, and
-                //        takes 0 here: layout only reads the engine, and nothing draws such keys before it runs.
-                value = self.substitute_keyframe_value(
-                    node,
-                    None,
-                    store,
-                    inheritance_store,
-                    property,
-                    &[],
-                    &value,
-                    &std::cell::RefCell::new(None),
-                    None,
-                );
-            }
+            let (property, value) = self.position_try_value(node, declaration, None);
             expand_shorthands_with(property, &value, false, &mut |longhand, data, _| {
                 if pending_longhand.is_some_and(|pending_longhand| pending_longhand != longhand) {
                     return;
@@ -1003,6 +1106,20 @@ impl RetainedState {
             )
         };
         self.container_unit_bases(node, false).apply_to(&mut length);
+        let mut sharings = Vec::new();
+        for (_, value) in &declared {
+            crate::css::style_compute::collect_unfixed_random_sharings_in_value(value.data(), &mut sharings);
+        }
+        let mut random_base_values = Vec::with_capacity(sharings.len());
+        for sharing in sharings {
+            // SAFETY: The declarations retain every value a sharing is part of.
+            let (name, element_shared) = crate::css::style_compute::random_caching_key(unsafe { &*sharing });
+            random_base_values.push(crate::css::style_compute::FfiRandomBaseValue {
+                source: sharing.cast(),
+                value: self.drawn_random_base_value(node, name, element_shared)?,
+            });
+        }
+        let sibling_position = self.sibling_position(node);
         let environment = FfiStyleComputationEnvironment {
             box_type_input: self.box_type_transformation_input(
                 self.projection.adjustment_facts(node),
@@ -1018,11 +1135,11 @@ impl RetainedState {
             is_th_element: false,
             has_new_font_size: false,
             new_font_size_includes_cascaded_value: false,
-            has_tree_counting_context: false,
-            sibling_count: 0,
-            sibling_index: 0,
-            random_base_values: std::ptr::null(),
-            random_base_value_count: 0,
+            has_tree_counting_context: sibling_position.is_some(),
+            sibling_count: sibling_position.map_or(0, |position| u64::from(position.count)),
+            sibling_index: sibling_position.map_or(0, |position| u64::from(position.index)),
+            random_base_values: random_base_values.as_ptr(),
+            random_base_value_count: random_base_values.len(),
             document_base_url: self.document_resource_contexts.document_base_url.as_ptr(),
             document_base_url_length: self.document_resource_contexts.document_base_url.len(),
             style_sheet_resource_contexts: std::ptr::null(),

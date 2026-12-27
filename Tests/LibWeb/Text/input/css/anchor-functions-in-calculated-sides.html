@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const style = document.createElement("div").style;
+        for (const value of [
+            "anchor(--missing calc(10% * sign(anchor-size(--real width, 15px))), 2em)",
+            "anchor(--real calc(10% * sign(anchor(--other right, 2em))), 2em)",
+            "anchor(--missing calc(anchor-size(--real width, 15px) / 1px * 1%), 2em)",
+            "anchor(--real calc(anchor(--real right, 2em) / 1px * 1%), 2em)",
+            "calc(anchor(--missing min(10%, calc(25% * sign(AnChOr(--other right)))), 2em) + 1px)",
+            "anchor(--missing random(fixed calc(sign(anchor-size(width))), 25%, 25%), 2em)",
+            "anchor(--missing calc(10% * sign(2em)), 2em)",
+            "anchor(--real calc(10% * (1em / 10px)), 2em)",
+            "anchor(--real calc(10% * (10cqw / 30px)), 2em)",
+            "anchor(--missing calc(25% + 10%), calc(anchor(--real right, 2em) + 1em))",
+            "anchor(--missing 25%, calc(anchor-size(--real width, 15px) + 2em))",
+            "calc(anchor(--missing 25%, 2em) + anchor-size(--real width, 15px))",
+        ]) {
+            style.left = "";
+            style.left = value;
+            println(value + " => " + CSS.supports("left", value) + " " + (style.left !== ""));
+        }
+    });
+</script>
