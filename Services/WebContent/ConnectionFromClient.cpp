@@ -4039,10 +4039,11 @@ void ConnectionFromClient::toggle_media_controls_state(Web::PageId page_id)
         page->page().toggle_media_controls_state();
 }
 
-void ConnectionFromClient::system_time_zone_changed()
+void ConnectionFromClient::set_system_time_zone(Utf16String time_zone)
 {
+    if (auto result = Unicode::set_current_time_zone(time_zone); result.is_error())
+        dbgln("Failed to set the system time zone to {}: {}", time_zone, result.error());
     Web::Bindings::clear_javascript_system_time_zone_cache();
-    Unicode::clear_system_time_zone_cache();
 }
 
 void ConnectionFromClient::set_system_font_family(String family)
