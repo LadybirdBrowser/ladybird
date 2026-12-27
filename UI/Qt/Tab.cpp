@@ -181,6 +181,10 @@ void Tab::initialize(Optional<u64> hub_view_id)
     };
 
     m_view = new WebContentView(this, hub_view_id, AK::move(view_initial_state));
+    if (m_view->view_id() == 0) {
+        // Restore the values before the window reports the replacement view to the Hub.
+        QObject::connect(m_view, &WebContentView::view_opened_on_retry, this, [this] { restore_extension_values(AK::move(m_extension_values_for_retry)); }, Qt::SingleShotConnection);
+    }
     // The window reports its geometry to its tabs as it is moved and resized, so a tab opened later has to be told
     // where the window stands now.
     m_view->set_window_position({ m_window->x(), m_window->y() });
@@ -647,6 +651,17 @@ void Tab::park_location_editing()
     m_location_edit->park_editing_session();
 }
 
+void Tab::restore_extension_values(RefPtr<SavedSessionValues> values)
+{
+    if (!values)
+        return;
+    if (view().view_id() == 0) {
+        m_extension_values_for_retry = AK::move(values);
+        return;
+    }
+    values->restore(view().view_id());
+}
+
 void Tab::ensure_loaded()
 {
     if (is_loaded())
@@ -660,8 +675,7 @@ void Tab::ensure_loaded()
     initialize({});
     if (m_deferred_tab->allow_scripts_to_close)
         view().allow_scripts_to_close();
-    if (m_deferred_tab->extension_values)
-        m_deferred_tab->extension_values->restore(view().view_id());
+    restore_extension_values(AK::move(m_deferred_tab->extension_values));
     m_deferred_tab.clear();
     m_favicon_shrunk_until_loaded = true;
     // NB: The view tells that its load started only later. Should no load start by then, the favicon grows back.

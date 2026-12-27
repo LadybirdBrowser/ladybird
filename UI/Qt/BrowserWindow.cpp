@@ -1554,8 +1554,8 @@ static RefPtr<SavedSessionValues> keep_session_values(u64 source, bool is_window
 
 static RefPtr<SavedSessionValues> keep_tab_values(Tab& tab)
 {
-    // Closing a discarded tab transfers the saved values to its recently closed entry.
-    if (!tab.is_loaded())
+    // A discarded tab or a tab waiting for a retry still has its saved values.
+    if (!tab.is_loaded() || tab.view().view_id() == 0)
         return tab.deferred_extension_values();
     return keep_session_values(tab.view().view_id(), false);
 }

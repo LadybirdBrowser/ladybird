@@ -1972,8 +1972,7 @@ Tab* Application::reopen_recently_closed_tab(BrowserWindow* target_window, Optio
         // An extension may read its saved values from tabs.onCreated.
         auto batch = window->batch_reports_to_hub();
         auto& tab = window->create_new_tab(Web::HTML::ActivateTab::No, location, move(reopened));
-        if (closed_tab.extension_values)
-            closed_tab.extension_values->restore(tab.view().view_id());
+        tab.restore_extension_values(move(closed_tab.extension_values));
         if (next_insertion_index.has_value())
             ++*next_insertion_index;
 

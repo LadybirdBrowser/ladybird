@@ -106,7 +106,8 @@ public:
     }
 
     bool is_loaded() const { return m_view != nullptr; }
-    RefPtr<SavedSessionValues> deferred_extension_values() const { return m_deferred_tab.has_value() ? m_deferred_tab->extension_values : nullptr; }
+    RefPtr<SavedSessionValues> deferred_extension_values() const { return m_deferred_tab.has_value() ? m_deferred_tab->extension_values : m_extension_values_for_retry; }
+    void restore_extension_values(RefPtr<SavedSessionValues>);
     bool is_pointer_over_link() const { return !m_hover_text.isEmpty(); }
     // Builds the tab's view and toolbar, and restores its history, if it hasn't loaded yet.
     void ensure_loaded();
@@ -330,6 +331,7 @@ private:
 
     Optional<SessionTabId> m_session_tab_id;
     Optional<DeferredTab> m_deferred_tab;
+    RefPtr<SavedSessionValues> m_extension_values_for_retry;
 };
 
 }
