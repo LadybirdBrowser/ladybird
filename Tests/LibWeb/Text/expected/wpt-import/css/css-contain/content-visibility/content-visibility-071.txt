@@ -1,0 +1,11 @@
+Harness status: OK
+
+Found 6 tests
+
+6 Pass
+Pass	One elements selected: 
+Pass	Range extended to cover more elements: 
+Pass	Range shrunk to cover fewer elements: 
+Pass	Range flipped from back to front: 
+Pass	Range flipped from front to back: 
+Pass	Range goes back and forth: 
