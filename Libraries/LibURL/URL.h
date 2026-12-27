@@ -131,8 +131,6 @@ public:
     // A URL has an opaque path if its path is a URL path segment.
     bool has_an_opaque_path() const { return m_components.has_opaque_path; }
 
-    bool cannot_have_a_username_or_password_or_port() const;
-
     bool includes_credentials() const;
     bool is_special() const { return m_components.scheme_type != FFI::SchemeType::NotSpecial; }
 
