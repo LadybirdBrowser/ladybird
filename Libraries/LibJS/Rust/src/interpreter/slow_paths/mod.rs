@@ -163,6 +163,7 @@ pub(crate) fn helper_coerce_this(vm: u64) -> u64 {
     0
 }
 
+#[inline]
 pub(crate) fn helper_enter_jit_code(vm: u64) -> u64 {
     crate::jit::entry_exit::helper_enter_jit_code(vm_from_helper_argument(vm)) as u64
 }
