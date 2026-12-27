@@ -12,7 +12,6 @@ namespace HTTP {
 
 class HeaderList;
 class HttpRequest;
-class HttpResponse;
 class ProxyConfiguration;
 
 struct Header;
