@@ -1115,17 +1115,35 @@ void ViewImplementation::discard_for_extension(Function<void()> on_complete)
 
 void ViewImplementation::end_discard_request()
 {
+    if (m_save_session_history_entry_states_timer)
+        m_save_session_history_entry_states_timer->stop();
     m_discard_requested = false;
+    m_documents_to_discard.clear();
     if (auto on_complete = move(m_on_extension_discard_complete))
         on_complete();
 }
 
 void ViewImplementation::request_discard(DiscardReason reason)
 {
+    // A user request can supersede an extension's request while its pages are saving or the UI is deciding.
+    if (m_discard_requested)
+        end_discard_request();
     m_discard_requested = true;
     m_discard_reason = reason;
 
     ++m_discard_generation;
+    if (reason == DiscardReason::Extension) {
+        m_documents_to_discard = traversable().active_document_ids();
+        // The extension keeps the view, so the UI can give its answer before we take
+        // the snapshot. A hidden page can still scroll itself while the UI decides.
+        if (supports_discarding())
+            return did_request_discard(m_discard_generation);
+    }
+    save_history_for_discard();
+}
+
+void ViewImplementation::save_history_for_discard()
+{
     m_history_save_deadline = MonotonicTime::now() + time_to_save_session_history_entry_states;
     // Keep one outstanding until all the saves have been started, even if a page answers synchronously.
     m_pending_history_saves = 1;
@@ -1139,6 +1157,8 @@ void ViewImplementation::request_discard(DiscardReason reason)
             weak_this->did_save_history_for_discard();
     };
     traversable().for_each_hosting_page([&](WebContentPage& page) {
+        if (m_discard_reason == DiscardReason::Extension && &page == &this->page())
+            return;
         ++m_pending_history_saves;
         page.async_save_session_history_entry_states([saved](IPC::ReplyOr<void> reply) { saved(!reply.is_error()); });
     });
@@ -1154,10 +1174,15 @@ void ViewImplementation::request_discard(DiscardReason reason)
 
 void ViewImplementation::did_save_history_for_discard()
 {
+    if (!m_discard_requested)
+        return;
+    if (m_discard_reason != DiscardReason::Extension || m_history_save_failed)
+        return finish_discard_request();
+
     // An extension discard keeps the traversable. A page may enqueue more history changes while
     // saving its state or waiting for a child frame to catch up. Let those finish too, within
     // the original timeout, so a reload never waits for a reply from a discarded page.
-    if (m_discard_requested && m_discard_reason == DiscardReason::Extension && traversable().has_pending_history_steps()) {
+    if (traversable().has_pending_history_steps()) {
         traversable().append_history_queue_steps([weak_this = make_weak_ptr(), generation = m_discard_generation](NonnullRefPtr<Core::Promise<Empty>> promise) {
             promise->resolve({});
             if (weak_this && generation == weak_this->m_discard_generation)
@@ -1165,14 +1190,24 @@ void ViewImplementation::did_save_history_for_discard()
         });
         return;
     }
-    finish_discard_request();
+
+    // Take the top-level viewport snapshot last. Commit as soon as it arrives, after
+    // rechecking the documents and the tab's eligibility. All saves share one deadline.
+    m_pending_history_saves = 1;
+    page().async_save_session_history_entry_states([weak_this = make_weak_ptr(), generation = m_discard_generation](IPC::ReplyOr<void> reply) {
+        if (!weak_this || generation != weak_this->m_discard_generation)
+            return;
+        weak_this->m_pending_history_saves = 0;
+        weak_this->m_history_save_failed = reply.is_error();
+        weak_this->finish_discard_request();
+    });
 }
 
 // NB: The UI keeps the tab for something that only it knows of, which may take a while to end. The tab is asked about
 //     again once it was hidden as long again, so that the UI isn't asked about it at each check meanwhile.
-void ViewImplementation::did_decline_discard()
+void ViewImplementation::did_decline_discard(u64 generation)
 {
-    if (!m_discard_requested)
+    if (!m_discard_requested || generation != m_discard_generation)
         return;
     end_discard_request();
     // NB: A tab the user asked to unload was not asked about by the TabDiscarder, which may still ask about it as usual.
@@ -1186,23 +1221,20 @@ void ViewImplementation::finish_discard_request()
 {
     if (m_save_session_history_entry_states_timer)
         m_save_session_history_entry_states_timer->stop();
+    // Invalidate outstanding save replies and any pending history queue step.
     ++m_discard_generation;
 
     // NB: The user may have come back to the tab in the meantime.
     if (!m_discard_requested || traversable().system_visibility_state() != Web::HTML::VisibilityState::Hidden)
         return;
 
-    // The last reply can arrive after the deadline but before the timer callback runs.
-    if (m_discard_reason == DiscardReason::Extension && (m_pending_history_saves || m_history_save_failed || MonotonicTime::now() >= m_history_save_deadline)) {
-        did_decline_discard();
-        return;
-    }
+    if (m_discard_reason != DiscardReason::Extension)
+        return did_request_discard(m_discard_generation);
 
-    // A headless window has no UI that could veto the discard.
-    if (m_discard_reason == DiscardReason::Extension && !supports_discarding())
-        (void)keep_state_for_discarding();
-    else
-        did_request_discard();
+    // The last reply can arrive after the deadline but before the timer callback runs.
+    if (m_pending_history_saves || m_history_save_failed || MonotonicTime::now() >= m_history_save_deadline)
+        return did_decline_discard(m_discard_generation);
+    (void)commit_discard();
 }
 
 // One-time grants last only while some view shows their site, so each view tells the permission manager what it shows.
@@ -5901,16 +5933,27 @@ void ViewImplementation::discard_document()
     did_change_state();
 }
 
-// NB: The UI asks for this once it discards the tab, right before it closes the view.
-Optional<u64> ViewImplementation::keep_state_for_discarding()
+// The UI agrees to discard this tab. An extension discard leaves the view in place.
+Optional<u64> ViewImplementation::keep_state_for_discarding(u64 generation)
 {
-    // NB: The tab may have started to do something the user would miss, such as playing audio, while its pages saved
-    //     its history. It then stays loaded, and may be discarded later.
-    if (!m_discard_requested)
+    if (!m_discard_requested || generation != m_discard_generation)
         return {};
-    // The save may have timed out, or the page may have changed its history while the UI was deciding.
-    auto waiting_for_history = m_discard_reason == DiscardReason::Extension && traversable().has_pending_history_steps();
-    if (waiting_for_history || discard_blockers(m_discard_reason, MonotonicTime::now()) != DiscardBlockers::None) {
+    if (m_discard_reason == DiscardReason::Extension) {
+        // Ignore repeated UI answers, including a refusal while the pages are saving.
+        ++m_discard_generation;
+        save_history_for_discard();
+        return {};
+    }
+    return commit_discard();
+}
+
+Optional<u64> ViewImplementation::commit_discard()
+{
+    // A child frame can finish navigating while the UI decides or the pages save
+    // their history, even if the history queue is already empty again.
+    auto history_changed = m_discard_reason == DiscardReason::Extension
+        && (traversable().has_pending_history_steps() || traversable().active_document_ids() != m_documents_to_discard);
+    if (history_changed || discard_blockers(m_discard_reason, MonotonicTime::now()) != DiscardBlockers::None) {
         end_discard_request();
         TabDiscarder::did_hide_a_tab();
         return {};

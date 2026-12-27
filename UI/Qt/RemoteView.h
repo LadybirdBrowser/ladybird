@@ -235,9 +235,9 @@ public:
     // None if the history is too big to send.
     Optional<WebView::SessionHistorySnapshot> session_history_snapshot() const;
     ErrorOr<void> restore_session_history_from_snapshot(WebView::SessionHistorySnapshot);
-    Optional<u64> keep_state_for_discarding();
+    Optional<u64> keep_state_for_discarding(u64 generation);
     void restore_state_of_discarded_tab(u64 discarded_tab_state_id);
-    void decline_discard() { HubConnection::the().async_view_decline_discard(view_id()); }
+    void decline_discard(u64 generation) { HubConnection::the().async_view_decline_discard(view_id(), generation); }
     // If the user may unload the tab, the views of the other tabs they unload along with it, so that its process can
     // exit.
     Optional<Vector<u64>> other_tabs_to_unload_with();
@@ -405,7 +405,7 @@ public:
     decltype(Hub::View::on_activate_tab_and_window) on_activate_tab_and_window;
     decltype(Hub::View::on_close) on_close;
     // The Hub asks to discard the tab of the view, which the tab may decline.
-    Function<void()> on_discard;
+    Function<void(u64)> on_discard;
     decltype(Hub::View::on_link_hover) on_link_hover;
     decltype(Hub::View::on_link_unhover) on_link_unhover;
     decltype(Hub::View::on_title_change) on_title_change;

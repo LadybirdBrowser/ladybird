@@ -213,7 +213,7 @@ public:
         Following,
     };
     void request_to_close_tabs(Tab& reference_tab, TabsToClose);
-    void discard_tab(Tab&);
+    void discard_tab(Tab&, u64 generation);
     // If the user may unload the tab, the views of the other tabs unloaded along with it.
     Optional<Vector<u64>> other_tabs_to_unload_with(Tab&);
     void unload_tab(Tab&);

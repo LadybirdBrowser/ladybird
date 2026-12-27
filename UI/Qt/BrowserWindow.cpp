@@ -1564,7 +1564,7 @@ bool BrowserWindow::close_tab(int index, SessionStore::KeepForReopening keep_for
 
 // A discarded tab stands in the tab strip as one that a restored session hasn't loaded yet, which it is replaced with.
 // Closing the tab's view closes its pages, and so lets the processes that hosted them exit if they host nothing else.
-void BrowserWindow::discard_tab(Tab& tab)
+void BrowserWindow::discard_tab(Tab& tab, u64 generation)
 {
     // NB: The Hub decides which tabs to discard. The user may have selected or pinned the tab while the request was on
     //     its way, or its window may have stopped keeping its history, which the Hub learns of soon after. A tab that
@@ -1572,19 +1572,19 @@ void BrowserWindow::discard_tab(Tab& tab)
     //     address would lose the edit.
     auto index = tab_index(&tab);
     if (index < 0 || &tab == m_current_tab || !tab.may_be_discarded()) {
-        tab.view().decline_discard();
+        tab.view().decline_discard(generation);
         return;
     }
 
     // NB: The Hub has the final say, as the tab may have started to do something the user would miss since it asked.
-    auto discarded_tab_state_id = tab.view().keep_state_for_discarding();
+    auto discarded_tab_state_id = tab.view().keep_state_for_discarding(generation);
     if (!discarded_tab_state_id.has_value())
         return;
 
     auto history = tab.view().session_history_snapshot();
     if (!history.has_value()) {
         WebContentView::forget_state_of_discarded_tab(*discarded_tab_state_id);
-        tab.view().decline_discard();
+        tab.view().decline_discard(generation);
         return;
     }
 

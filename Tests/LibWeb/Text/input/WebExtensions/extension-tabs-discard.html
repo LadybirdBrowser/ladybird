@@ -7,7 +7,7 @@
         const url = new URL(await server.createEcho("GET", `/${uniqueID()}`, {
             status: 200,
             headers: { "Cache-Control": "no-store", "Content-Type": "text/html" },
-            body: `<!doctype html><title>Test</title><iframe></iframe>
+            body: `<!doctype html><title>Test</title><style>body { height: 4000px }</style><iframe></iframe>
                 <script>
                     sessionStorage.loads = Number(sessionStorage.loads || 0) + 1;
                     document.title = "Load " + sessionStorage.loads;

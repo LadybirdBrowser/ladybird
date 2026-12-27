@@ -31,7 +31,7 @@ unsafe extern "C" {
     pub fn hub_view_accepts_input(view: *const CppView) -> bool;
     pub fn hub_view_has_traversable(view: *const CppView) -> bool;
     pub fn hub_view_needs_beforeunload_check(view: *const CppView) -> bool;
-    pub fn hub_view_keep_state_for_discarding(view: *mut CppView, id: *mut u64) -> bool;
+    pub fn hub_view_keep_state_for_discarding(view: *mut CppView, generation: u64, id: *mut u64) -> bool;
     pub fn hub_current_history_step_index(view: *const CppView) -> usize;
     pub fn hub_history_step(view: *const CppView, index: usize, step: *mut i32) -> bool;
     pub fn hub_push_view_state(view: *mut CppView);
@@ -121,10 +121,10 @@ impl View {
         unsafe { hub_view_needs_beforeunload_check(self.as_ptr()) }
     }
 
-    pub(crate) fn keep_state_for_discarding(&self) -> Option<u64> {
+    pub(crate) fn keep_state_for_discarding(&self, generation: u64) -> Option<u64> {
         let mut id = 0;
         // SAFETY: The view is live and writes an ID on success.
-        unsafe { hub_view_keep_state_for_discarding(self.as_ptr(), &raw mut id) }.then_some(id)
+        unsafe { hub_view_keep_state_for_discarding(self.as_ptr(), generation, &raw mut id) }.then_some(id)
     }
 
     pub(crate) fn history_step_at_delta(&self, delta: i32) -> Option<i32> {

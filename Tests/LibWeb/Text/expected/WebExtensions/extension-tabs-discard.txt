@@ -6,8 +6,10 @@ kept: true, Load 1, muted: true, index: 1
 removed: 0
 reload: Load 2, discarded: false,false,true
 state after reload: first,9,42
+scroll after reload: 350
 site zoom: 1.25, discarded: false,false,true
 selected: Load 2, discarded: false,false,false
+scroll after activation: 250
 zoom after activation: 1.25
 other storage: second, requests: 4
 updates: true/true,false/false

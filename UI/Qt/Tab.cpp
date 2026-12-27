@@ -283,8 +283,8 @@ void Tab::initialize(Optional<u64> hub_view_id)
         m_window->bring_to_front();
     };
 
-    view().on_discard = [this] {
-        m_window->discard_tab(*this);
+    view().on_discard = [this](u64 generation) {
+        m_window->discard_tab(*this, generation);
     };
     view().set_pinned(m_is_pinned);
     view().set_current_tab_of_window(m_window->current_tab() == this);

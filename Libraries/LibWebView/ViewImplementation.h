@@ -308,7 +308,7 @@ public:
     bool is_discarded() const { return m_deferred_first_load.has_value() || has_discarded_document(); }
     [[nodiscard]] bool ensure_page_for_discarded_tab();
     // The UI may keep a tab that the Hub asked it to discard, such as one with an unfinished edit of its address.
-    void did_decline_discard();
+    void did_decline_discard(u64 generation);
 
     // Whether the view shows its frames from CPU memory for now, so that the Compositor shares them there rather than
     // in GPU memory that the view would have to read back for every frame.
@@ -400,7 +400,7 @@ public:
 
     // The UI keeps the session history of a discarded tab. The Hub keeps what else the tab should have once it is
     // loaded again, until the UI restores or forgets it. The UI asks the Hub to keep it as it discards the tab.
-    Optional<u64> keep_state_for_discarding();
+    Optional<u64> keep_state_for_discarding(u64 generation);
     void restore_state_of_discarded_tab(u64 discarded_tab_state_id);
     static void forget_state_of_discarded_tab(u64 discarded_tab_state_id);
     void update_state_of_discarded_tab();
@@ -959,7 +959,7 @@ public:
 
     // Whether the UI can discard the view, and how it is asked to.
     virtual bool supports_discarding() const { return false; }
-    virtual void did_request_discard() { }
+    virtual void did_request_discard(u64) { }
 
     virtual void did_change_session_history(SessionHistorySnapshot const&, URL::URL const&) { }
 
@@ -1035,9 +1035,11 @@ protected:
     void set_title(Utf16String);
     void set_favicon(Optional<Gfx::Bitmap const&>, Optional<URL::URL const&> icon_url = {}, Web::HTML::FaviconChangeCause = Web::HTML::FaviconChangeCause::Page);
     bool shows_background_activity() const;
+    void save_history_for_discard();
     void did_save_history_for_discard();
     void finish_discard_request();
     void end_discard_request();
+    Optional<u64> commit_discard();
     void discard_document();
     void stop_counting_as_owned_view();
     void start_being_hidden();
@@ -1680,6 +1682,7 @@ protected:
     bool m_waiting_to_restore_discarded_document { false };
     DiscardReason m_discard_reason { DiscardReason::Inactivity };
     u64 m_discard_generation { 0 };
+    Vector<Web::HTML::CrossProcessId> m_documents_to_discard;
     MonotonicTime m_history_save_deadline;
     size_t m_pending_history_saves { 0 };
     bool m_history_save_failed { false };
