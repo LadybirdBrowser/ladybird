@@ -60,6 +60,7 @@ fn is_list_valued(property: &Property) -> bool {
 fn create_an_internal_representation(
     vm: &Vm,
     property: &Property,
+    destination_name: &Utf16String,
     value: &CSSStyleValueOrUSVString,
 ) -> WebIdlResult<RetainedStyleValue> {
     let property_name = to_rust_string(&property.name);
@@ -70,9 +71,15 @@ fn create_an_internal_representation(
             let internal_representation = css_style_value.create_an_internal_representation(
                 vm,
                 property.id,
-                &property.name,
+                destination_name,
                 PerformTypeCheck::Yes,
             )?;
+            // NB: The associated property is canonical, but an alias may accept a wider grammar.
+            if !internal_representation.shorthand_accepts_name(destination_name) {
+                return Err(Exception::type_error(
+                    "Shorthand value does not match the property's grammar",
+                ));
+            }
             // INTEROP: Custom properties, including registered ones, only accept CSSUnparsedValue objects and
             //          CSS-wide keywords.
             if is_custom_property(property)
@@ -89,10 +96,10 @@ fn create_an_internal_representation(
             // If value is a USVString,
             //     Parse a CSSStyleValue with property property, cssText value, and parseMultiple set to false, and
             //     return the result.
-            let values = parse_values(vm, property.name.clone(), css_text.clone().into_utf16_string())?;
+            let values = parse_values(vm, destination_name.clone(), css_text.clone().into_utf16_string())?;
             let result = values.get(0).expect("a parsed value has an iteration");
             // AD-HOC: Result is a CSSStyleValue but we want an internal representation, so... convert it again I guess?
-            result.create_an_internal_representation(vm, property.id, &property.name, PerformTypeCheck::Yes)?
+            result.create_an_internal_representation(vm, property.id, destination_name, PerformTypeCheck::Yes)?
         }
     };
 
@@ -203,6 +210,7 @@ fn should_wrap_value_in_list(property: &Property, value: &RetainedStyleValue) ->
 fn parsed_identifier_value(
     declaration: &DeclaredDeclarations,
     property: &Property,
+    destination_name: &Utf16String,
     value: &RetainedStyleValue,
 ) -> Option<RetainedStyleValue> {
     if is_custom_property(property) {
@@ -211,7 +219,11 @@ fn parsed_identifier_value(
     if !value.is_custom_ident() && !(value.is_keyword() && !value.is_css_wide_keyword()) {
         return None;
     }
-    declaration.parse_value(property.id, &property.name, &value.serialize(SERIALIZATION_MODE_NORMAL))
+    declaration.parse_value(
+        property.id,
+        destination_name,
+        &value.serialize(SERIALIZATION_MODE_NORMAL),
+    )
 }
 
 /// AD-HOC: Our parser represents the track sizes of grid-auto-columns and grid-auto-rows as a single track size list,
@@ -321,6 +333,14 @@ impl StylePropertyMap {
         // 6. Let props be the value of this’s [[declarations]] internal slot.
         let props = self.read_only.declared();
 
+        // INTEROP: Only single-value assignments accept the prefixed box keywords.
+        //          All three engines reject them in multi-value assignments and append().
+        let destination_name = if values.len() == 1 {
+            &property.requested_name
+        } else {
+            &property.name
+        };
+
         // 8. Let values to set be an empty list.
         let mut values_to_set = Vec::with_capacity(values.len());
 
@@ -328,7 +348,8 @@ impl StylePropertyMap {
         //    to values to set.
         for value in values.iter() {
             // AD-HOC: Step 5 is done here, see above.
-            let internal_representation = create_an_internal_representation(cx.vm(), &property, value)?;
+            let internal_representation =
+                create_an_internal_representation(cx.vm(), &property, destination_name, value)?;
             let internal_representation =
                 normalize_overflow_clip_margin_internal_representation(props, &property, internal_representation)?;
 
@@ -349,7 +370,7 @@ impl StylePropertyMap {
         // NOTE: The property is deleted then added back so that it gets put at the end of the ordered map, which gives
         //       the expected behavior in the face of shorthand properties.
         if let [value] = values_to_set.as_slice()
-            && let Some(parsed_value) = parsed_identifier_value(props, &property, value)
+            && let Some(parsed_value) = parsed_identifier_value(props, &property, destination_name, value)
         {
             return self.set_property_style_value(&property, parsed_value);
         }
@@ -407,7 +428,13 @@ impl StylePropertyMap {
         // 6. Let props be the value of this’s [[declarations]] internal slot.
 
         // 7. If props[property] does not exist, set props[property] to an empty list.
-        let existing_value = self.read_only.declared_value(&property);
+        // NB: Append to the stored list, even if a layer needs a prefix when read back.
+        let existing_value = self
+            .read_only
+            .declared()
+            .block()
+            .cssom_declaration(property.id, &property.name)
+            .map(|(value, _)| value);
 
         // 8. If props[property] contains a var() reference, throw a TypeError.
         if existing_value.as_ref().is_some_and(RetainedStyleValue::is_unresolved) {
@@ -436,7 +463,7 @@ impl StylePropertyMap {
         //     returned value to temp values.
         for value in values.iter() {
             // AD-HOC: Step 5 is done here, see above.
-            let internal_representation = create_an_internal_representation(cx.vm(), &property, value)?;
+            let internal_representation = create_an_internal_representation(cx.vm(), &property, &property.name, value)?;
 
             if internal_representation.is_unresolved() {
                 return Err(Exception::type_error(

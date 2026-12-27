@@ -1,0 +1,7 @@
+standalone | -webkit-background-origin border: border-box important
+standalone | -webkit-mask-origin padding: padding-box normal
+standalone | -webkit-mask-clip content: content-box important
+background: none | -webkit-background-origin content: content-box normal
+mask: none | -webkit-mask-origin padding: padding-box normal
+mask: none | -webkit-mask-clip content: content-box normal
+background-image: none, none | -webkit-background-origin border-box, content: border-box, content-box normal

@@ -12,7 +12,7 @@ use crate::css::property_metadata::property_is_shorthand;
 use crate::css::style_value::{
     CalculatedPayload, ImagePayload, RandomValueSharingPayload, ShorthandPayload, UrlPayload,
 };
-use crate::css::style_value::{RetainedStyleValueData, StyleValueData};
+use crate::css::style_value::{RetainedStyleValueData, RetainedStyleValueDataList, StyleValueData};
 use crate::css::style_value_arc::StyleValueArc;
 use std::ffi::c_void;
 use std::sync::OnceLock;
@@ -1318,6 +1318,50 @@ pub fn is_line_width(property_id: u16) -> bool {
             | prop::COLUMN_RULE_WIDTH
             | prop::ROW_RULE_WIDTH
     )
+}
+
+pub fn compute_legacy_box_names(data: &StyleValueData) -> Option<StyleValueArc> {
+    let computed_box = |value: &StyleValueData| {
+        let StyleValueData::Keyword { keyword: name } = value else {
+            return None;
+        };
+        let computed = match *name {
+            keyword::BORDER => keyword::BORDER_BOX,
+            keyword::PADDING => keyword::PADDING_BOX,
+            keyword::CONTENT => keyword::CONTENT_BOX,
+            _ => return None,
+        };
+        Some(RetainedStyleValueData::shared_keyword(computed).clone_retained())
+    };
+    let StyleValueData::ValueList {
+        values,
+        separator,
+        collapsible,
+    } = data
+    else {
+        return computed_box(data).map(RetainedStyleValueData::into_arc);
+    };
+    let values = values.as_slice();
+    let mut changed = None;
+    for (index, item) in values.iter().enumerate() {
+        let Some(computed) = computed_box(item.data()) else {
+            continue;
+        };
+        let items = changed.get_or_insert_with(|| {
+            values
+                .iter()
+                .map(RetainedStyleValueData::clone_retained)
+                .collect::<Vec<_>>()
+        });
+        items[index] = computed;
+    }
+    changed.map(|items| {
+        StyleValueArc::new(StyleValueData::ValueList {
+            values: RetainedStyleValueDataList::from_retained_values(items),
+            separator: *separator,
+            collapsible: *collapsible,
+        })
+    })
 }
 
 pub fn value_is_css_wide_keyword(value: &StyleValueData) -> bool {

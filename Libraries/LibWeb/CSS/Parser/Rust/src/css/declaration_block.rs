@@ -12,7 +12,9 @@ use crate::css::property_metadata::{
     longhands_for_shorthand, property_id, property_is_logical_alias_including_shorthands, property_is_shorthand,
     property_logical_group, property_name, shorthand_has_leaf_longhand,
 };
-use crate::css::serialize::{serialize_a_css_declaration_block, shorthand_value_of_longhands};
+use crate::css::serialize::{
+    required_webkit_box_alias, serialize_a_css_declaration_block, shorthand_value_of_longhands,
+};
 use crate::css::style::cascade::CascadeOperator;
 use crate::css::style::pipeline::rule_store::{BlockCascadeData, StaticBlockCascadeData};
 use crate::css::style_compute::expand_shorthands_with;
@@ -175,7 +177,6 @@ impl<'a> DeclaredProperties<'a> {
         self.values.is_empty()
     }
 
-    #[cfg(test)]
     pub fn get(self, index: usize) -> Option<DeclarationRef<'a>> {
         Some(self.entries.get(index)?.declaration(&self.values[index]))
     }
@@ -1525,10 +1526,11 @@ impl DeclarationBlock {
             return Utf16String::from_utf16(property.name.units());
         }
         data.properties()
-            .entries()
             .get(index - custom_properties.len())
-            .map_or_else(Utf16String::default, |entry| {
-                Utf16String::from_utf8(property_name(entry.property()))
+            .map_or_else(Utf16String::default, |declaration| {
+                let name = required_webkit_box_alias(declaration.property_id, declaration.value)
+                    .unwrap_or_else(|| property_name(declaration.property_id));
+                Utf16String::from_utf8(name)
             })
     }
 
@@ -1541,6 +1543,19 @@ impl DeclarationBlock {
     pub fn cssom_declaration(&self, property_id: u16, name: &Utf16String) -> Option<(RetainedStyleValueData, bool)> {
         let (value, important) = self.declaration(property_id, &name.to_utf16())?;
         Some((RetainedStyleValueData::from_arc(value), important))
+    }
+
+    /// The specified value as read through the requested name in CSSOM and Typed OM.
+    pub fn cssom_value(&self, property_id: u16, name: &Utf16String) -> Option<RetainedStyleValueData> {
+        let (value, _) = self.cssom_declaration(property_id, name)?;
+        // NB: The standard longhand only accepts the corresponding -box keywords.
+        if let Some(alias) = required_webkit_box_alias(property_id, value.data())
+            && !name.as_units().eq_ignore_ascii_case(alias)
+        {
+            let standard = crate::css::style_compute::compute_legacy_box_names(value.data())?;
+            return Some(RetainedStyleValueData::from_arc(standard));
+        }
+        Some(value)
     }
 
     /// https://drafts.csswg.org/cssom/#dom-cssstyledeclaration-setproperty

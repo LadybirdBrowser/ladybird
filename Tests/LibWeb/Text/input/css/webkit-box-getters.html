@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        for (const [property, shorthand, value] of [
+            ["background-origin", "background", "border"],
+            ["mask-origin", "mask", "padding"],
+            ["mask-clip", "mask", "content, border-box"],
+            ["mask-clip", "mask", "content-box"],
+        ]) {
+            const source = document.createElement("div").style;
+            const copy = document.createElement("div").style;
+            const alias = "-webkit-" + property;
+            source.setProperty(shorthand, value.includes(",") ? "none, none" : "none");
+            source.setProperty(alias, value);
+            const saved = source.getPropertyValue(property);
+            copy.setProperty(property, saved);
+            println(`${alias} ${value}: ${source.getPropertyValue(alias)}`);
+            println(`copied ${property}: ${!!saved && copy.getPropertyValue(property) === saved}`);
+            const combined = source[shorthand];
+            println(`valid ${shorthand}: ${!combined || CSS.supports(shorthand, combined)}`);
+        }
+    });
+</script>

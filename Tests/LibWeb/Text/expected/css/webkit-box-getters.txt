@@ -1,0 +1,12 @@
+-webkit-background-origin border: border
+copied background-origin: true
+valid background: true
+-webkit-mask-origin padding: padding
+copied mask-origin: true
+valid mask: true
+-webkit-mask-clip content, border-box: content, border-box
+copied mask-clip: true
+valid mask: true
+-webkit-mask-clip content-box: content-box
+copied mask-clip: true
+valid mask: true

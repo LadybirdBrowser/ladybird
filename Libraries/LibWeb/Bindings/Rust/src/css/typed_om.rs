@@ -81,11 +81,13 @@ pub(crate) fn calculated_style_value(
 /// The value of the property for a CSSKeywordValue, if the keyword matches the grammar of the property.
 pub(crate) fn keyword_style_value_for_property(
     property_id: u16,
+    property_name: &Utf16String,
     value: &Utf16String,
     perform_type_check: PerformTypeCheck,
 ) -> Option<RetainedStyleValue> {
     typed_om::keyword_style_value(
         property_id,
+        property_name,
         value,
         perform_type_check == PerformTypeCheck::Yes,
         typed_om::property_is_list_valued(property_id),

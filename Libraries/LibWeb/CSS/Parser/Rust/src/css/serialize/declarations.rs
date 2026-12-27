@@ -9,7 +9,7 @@
 use super::*;
 use crate::css::declaration_block::{DeclarationBlockHeader, DeclarationRef};
 use crate::css::property_metadata::{
-    expanded_longhands_for_shorthand, longhands_for_shorthand, property_is_legacy_shorthand,
+    expanded_longhands_for_shorthand, longhands_for_shorthand, property_id, property_is_legacy_shorthand,
     property_is_logical_alias_including_shorthands, property_is_shorthand, property_logical_group, property_name,
     shorthands_for_longhand,
 };
@@ -204,6 +204,28 @@ fn serialize_a_css_value_of_list(list: &[DeclarationRef]) -> TextSink {
     value
 }
 
+// NB: The unprefixed grammar rejects short box names. Keep the alias when a layer
+//     uses one so copying the declaration block preserves the specified value.
+pub(crate) fn required_webkit_box_alias(property: u16, value: &StyleValueData) -> Option<&'static str> {
+    let alias = match property {
+        property_id::BACKGROUND_ORIGIN => "-webkit-background-origin",
+        property_id::MASK_ORIGIN => "-webkit-mask-origin",
+        property_id::MASK_CLIP => "-webkit-mask-clip",
+        _ => return None,
+    };
+    let requires_alias = |value: &StyleValueData| {
+        let StyleValueData::Keyword { keyword: name } = value else {
+            return false;
+        };
+        matches!(*name, keyword::BORDER | keyword::PADDING | keyword::CONTENT)
+    };
+    let required = match value {
+        StyleValueData::ValueList { values, .. } => values.as_slice().iter().any(|entry| requires_alias(entry.data())),
+        _ => requires_alias(value),
+    };
+    required.then_some(alias)
+}
+
 // https://drafts.csswg.org/cssom/#serialize-a-css-declaration-block
 pub fn serialize_a_css_declaration_block(block: &DeclarationBlockHeader) -> TextSink {
     // 1. Let list be an empty array.
@@ -377,9 +399,11 @@ pub fn serialize_a_css_declaration_block(block: &DeclarationBlockHeader) -> Text
             } else {
                 property
             };
+            let name = required_webkit_box_alias(property, declaration.value)
+                .unwrap_or_else(|| property_name(serialized_property_name));
             serialize_a_css_declaration(
                 &mut list,
-                &StringUnits::Ascii(property_name(serialized_property_name).as_bytes()),
+                &StringUnits::Ascii(name.as_bytes()),
                 value,
                 declaration.important,
             );

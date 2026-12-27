@@ -159,13 +159,12 @@ impl StylePropertyMapReadOnly {
     }
 
     /// The value of the property in the declarations of a map that reflects a CSSStyleProperties.
-    pub(crate) fn declared_value(&self, property: &Property) -> Option<RetainedStyleValue> {
-        Some(
-            self.declared()
-                .block()
-                .cssom_declaration(property.id, &property.name)?
-                .0,
-        )
+    fn declared_value(&self, property: &Property) -> Option<RetainedStyleValue> {
+        let value = self
+            .declared()
+            .block()
+            .cssom_value(property.id, &property.requested_name)?;
+        value.shorthand_accepts_name(&property.requested_name).then_some(value)
     }
 
     /// The element of a map that reflects its computed style.
