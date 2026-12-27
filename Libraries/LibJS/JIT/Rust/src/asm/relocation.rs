@@ -246,27 +246,16 @@ impl CellEncoding {
 /// relocations and tables: the tables of the code hold the index of a cell, never its address, so that only the code
 /// needs patching when a collection moves the cell.
 pub struct EmbeddedCells<'w> {
+    /// In the order of their addresses.
     cells: &'w [CellId],
     encoding: CellEncoding,
-    /// The addresses of the cells, sorted, with their indices.
-    by_address: ZoneVec<'w, (u64, u32)>,
 }
 
 impl<'w> EmbeddedCells<'w> {
-    pub fn new_in(cells: &'w [CellId], encoding: CellEncoding, work: &'w Zone) -> Self {
-        // SAFETY: The addresses stay in this list, which finds the cells of the places the macro assembler recorded.
-        let mut by_address = ZoneVec::from_iter_in(
-            (0u32..)
-                .zip(cells)
-                .map(|(index, cell)| (unsafe { cell.address() }, index)),
-            work,
-        );
-        by_address.sort_unstable();
-        Self {
-            cells,
-            encoding,
-            by_address,
-        }
+    /// `cells` are in the order of their addresses, each once.
+    pub fn new(cells: &'w [CellId], encoding: CellEncoding) -> Self {
+        assert!(cells.is_sorted_by(|a, b| a < b), "embedded cells are sorted");
+        Self { cells, encoding }
     }
 
     pub fn encoding(&self) -> CellEncoding {
@@ -279,12 +268,10 @@ impl<'w> EmbeddedCells<'w> {
 
     /// The index of `cell`, if the code embeds it.
     pub fn index_of(&self, cell: CellId) -> Option<EmbeddedCell> {
-        // SAFETY: The address is only looked up.
-        let address = unsafe { cell.address() };
-        self.by_address
-            .binary_search_by_key(&address, |(address, _)| *address)
+        self.cells
+            .binary_search(&cell)
             .ok()
-            .map(|index| EmbeddedCell(self.by_address[index].1))
+            .map(|index| EmbeddedCell(index as u32))
     }
 
     pub fn cell(&self, index: EmbeddedCell) -> CellId {
@@ -293,7 +280,8 @@ impl<'w> EmbeddedCells<'w> {
 
     /// The sorted addresses of the cells, which the macro assemblers check plain bits against.
     pub(in crate::asm) fn addresses(&self) -> impl Iterator<Item = u64> + '_ {
-        self.by_address.iter().map(|(address, _)| *address)
+        // SAFETY: The addresses are only compared.
+        self.cells.iter().map(|cell| unsafe { cell.address() })
     }
 
     /// The relocations of `code` at `places`, the places of cells the macro assembler recorded as it emitted them.
@@ -304,12 +292,7 @@ impl<'w> EmbeddedCells<'w> {
         places: &[(u32, RelocationKind)],
         work: &'z Zone,
     ) -> Result<ZoneVec<'z, Relocation>, AsmError> {
-        let mut by_compressed = ZoneVec::from_iter_in(
-            self.by_address
-                .iter()
-                .map(|(address, index)| (CellEncoding::compressed(*address), *index)),
-            work,
-        );
+        let mut by_compressed = ZoneVec::from_iter_in(self.addresses().map(CellEncoding::compressed).zip(0u32..), work);
         by_compressed.sort_unstable();
         let mut relocations = ZoneVec::new_in(work);
         for (offset, kind) in places {
@@ -324,9 +307,9 @@ impl<'w> EmbeddedCells<'w> {
                 RelocationKind::PoolAddress | RelocationKind::PoolValue => {
                     let word = u64::from_le_bytes(bytes[..8].try_into().expect("8 bytes"));
                     let address = self.encoding.address_in_pool(*kind, word);
-                    self.by_address
-                        .binary_search_by_key(&address, |(address, _)| *address)
-                        .map(|index| self.by_address[index].1)
+                    self.cells
+                        .binary_search(&CellId::from_address(address))
+                        .map(|index| index as u32)
                 }
             };
             relocations.push(Relocation {

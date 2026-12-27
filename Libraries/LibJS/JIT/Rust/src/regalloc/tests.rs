@@ -822,10 +822,9 @@ fn exit_artifact(graph: &Graph, allocation: &Allocation, exit: NodeId) -> crate:
         saves: &[],
         float_saves: &[],
         work,
-        embedded: &crate::relocation::EmbeddedCells::new_in(
+        embedded: &crate::relocation::EmbeddedCells::new(
             &[],
             crate::codegen::cell_encoding(&crate::snapshot::RuntimeInfo::default()),
-            work,
         ),
     }
     .write(&mut sites, &mut artifact)

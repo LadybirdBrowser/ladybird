@@ -850,8 +850,9 @@ impl<'a, W: Word> Artifact<'a, W> {
             })
     }
 
-    /// Cells the code depends on (compares against or uses). The runtime keeps them alive for as long as the code
-    /// may run. Only tables that have every section have them.
+    /// Cells the code depends on (compares against or uses), in the order of the addresses they had as the code was
+    /// compiled, each once. The runtime keeps them alive for as long as the code may run. Only tables that have every
+    /// section have them.
     pub fn embedded_cells(self) -> impl ExactSizeIterator<Item = CellId> {
         self.records(Section::EmbeddedCells, CELL_WORDS)
             .map(|record| CellId::from_address(from_halves(record)))
