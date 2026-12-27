@@ -78,6 +78,12 @@ pub const PART_OVERHEAD: u64 = 64;
 //     leaves room for the rest of the message.
 const READ_SIZE: usize = 60 * 1024;
 
+enum ReadProgress {
+    GotData,
+    HasToWait,
+    ConnectionIsOver,
+}
+
 /// What the cookies set by the answer to an opening handshake are stored with.
 pub struct CookieContext {
     pub url: URL_URL,
@@ -641,8 +647,15 @@ impl WebSocket {
             let Some(websocket) = this.upgrade() else {
                 return;
             };
-            if !websocket.read_from_connection() {
-                return;
+            match websocket.read_from_connection() {
+                ReadProgress::GotData => {
+                    drop(websocket);
+                    // NB: A server that keeps sending must not keep all other connections waiting.
+                    tokio::task::yield_now().await;
+                    continue;
+                }
+                ReadProgress::HasToWait => {}
+                ReadProgress::ConnectionIsOver => return,
             }
             if websocket.write_has_failed.get() && websocket.may_read() {
                 return websocket.transport_failed();
@@ -694,41 +707,43 @@ impl WebSocket {
         Ok(())
     }
 
-    /// Passes what libcurl has received to the protocol, as long as the client has room for it. Returns false once the
-    /// connection is over.
-    fn read_from_connection(&self) -> bool {
+    /// Passes what libcurl has received to the protocol, as long as the client has room for it.
+    fn read_from_connection(&self) -> ReadProgress {
+        if !self.may_read() {
+            return ReadProgress::HasToWait;
+        }
+
         // "Wait on the socket only if curl_easy_recv returns CURLE_AGAIN. The reason for this is libcurl or the SSL
         // library may internally cache some data, therefore you should call curl_easy_recv until all data is read
         // which would include any cached data."
         let mut buffer = vec![0u8; READ_SIZE];
-        while self.may_read() {
-            let Some(easy) = self.easy() else {
-                return false;
-            };
-            let (result, byte_count) = easy.receive(&mut buffer);
-            drop(easy);
-            if result == CURLE_AGAIN {
-                return true;
-            }
-            if result != CURLE_OK {
-                ak::warnln!("Failed to read from WebSocket: {}", curl::error_string(result));
-                // NB: Everything that arrived before the error has been handled already, including a Close frame
-                //     that the server may have sent right before dropping the connection.
-                self.transport_failed();
-                return false;
-            }
-            // "Reading exactly 0 bytes indicates a closed connection." which may be part of the closing handshake.
-            if byte_count == 0 {
-                self.protocol.borrow_mut().transport_closed();
-                self.pump();
-                return false;
-            }
-
-            self.add_network_usage(byte_count, 0);
-            self.protocol.borrow_mut().transport_received(&buffer[..byte_count]);
-            self.pump();
+        let Some(easy) = self.easy() else {
+            return ReadProgress::ConnectionIsOver;
+        };
+        let (result, byte_count) = easy.receive(&mut buffer);
+        drop(easy);
+        if result == CURLE_AGAIN {
+            return ReadProgress::HasToWait;
         }
-        true
+        if result != CURLE_OK {
+            ak::warnln!("Failed to read from WebSocket: {}", curl::error_string(result));
+            // NB: Everything that arrived before the error has been handled already, including a Close frame
+            //     that the server may have sent right before dropping the connection.
+            self.transport_failed();
+            return ReadProgress::ConnectionIsOver;
+        }
+        // "Reading exactly 0 bytes indicates a closed connection." which may be part of the closing handshake.
+        if byte_count == 0 {
+            self.protocol.borrow_mut().transport_closed();
+            self.pump();
+            return ReadProgress::ConnectionIsOver;
+        }
+
+        self.add_network_usage(byte_count, 0);
+        self.protocol.borrow_mut().transport_received(&buffer[..byte_count]);
+        self.flush_pending_write();
+        self.pump();
+        ReadProgress::GotData
     }
 
     /// Leaves it to the I/O task to end the connection, once the client has all that arrived on it.
