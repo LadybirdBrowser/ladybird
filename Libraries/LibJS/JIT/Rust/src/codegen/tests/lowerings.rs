@@ -1453,15 +1453,7 @@ fn fake_object_layout() -> RuntimeLayout {
         keyed_lookup_cache_entries: 0,
         keyed_store_cache_entries: 0,
         keyed_lookup_cache_index_bits: 11,
-        keyed_lookup_cache_entry_size: 64,
-        keyed_lookup_cache_entry_type: 0,
-        keyed_lookup_cache_property_offset: 4,
-        keyed_lookup_cache_dictionary_generation: 8,
-        keyed_lookup_cache_shape: 16,
-        keyed_lookup_cache_name: 40,
-        keyed_lookup_cache_prototype: 24,
-        keyed_lookup_cache_prototype_chain_validity: 32,
-        keyed_lookup_cache_new_shape: 0,
+        keyed_lookup_cache_name: 48,
         property_lookup_cache_polymorphic_tag: 1,
         property_lookup_cache_polymorphic_entry_count: 4,
         property_lookup_cache_entry_size: 64,
@@ -3317,9 +3309,10 @@ fn direct_getters_check_the_receiver_even_when_the_lookup_is_megamorphic() {
     let alignment = storage.as_ptr().align_offset(128);
     let entries = &mut storage[alignment..];
     let start = keyed_cache_index(shape, NAME) * 8;
-    entries[start..start + 6].copy_from_slice(&[
+    entries[start..start + 7].copy_from_slice(&[
         u64::from(layout.property_lookup_cache_entry_type_get_property_in_prototype_chain),
         5, // The receiver's dictionary generation.
+        0,
         shape,
         prototype.object.as_ptr() as u64,
         validity.as_ptr() as u64,
@@ -5268,8 +5261,8 @@ fn named_and_keyed_loads_through_the_vm_keyed_lookup_cache() {
     let entry = &mut cache[index * ENTRY_WORDS..(index + 1) * ENTRY_WORDS];
     entry[0] = 3 | 1 << 32;
     entry[1] = 5;
-    entry[2] = shape;
-    entry[5] = NAME;
+    entry[3] = shape;
+    entry[6] = NAME;
     assert_eq!(get(&fake, key.value()), value::int32(11));
     assert_eq!(get(&fake, fake_string_with_storage(NAME, true)), MARKER);
     // A named load that misses both megamorphic tables must find the same VM entry.
@@ -5305,6 +5298,7 @@ fn named_and_keyed_loads_through_the_vm_keyed_lookup_cache() {
 fn put_by_value_through_the_vm_keyed_store_cache() {
     const ENTRY_WORDS: usize = 8;
     const NAME: u64 = 0x1234_5678_0000_5001;
+    const WRITES_DATA_PROPERTY: u64 = 1 << 40;
     let mut fake = FakeCachedObject::new(&[value::int32(10), value::int32(11)]);
     // The access's own cache has nothing.
     fake.caches[1] = 0;
@@ -5336,13 +5330,13 @@ fn put_by_value_through_the_vm_keyed_store_cache() {
     // A writable own data property of the shape, with the shape's
     // dictionary generation.
     // Put the matching entry in the second slot with the same name on a different shape in the first.
-    cache[index * ENTRY_WORDS + 5] = NAME;
+    cache[index * ENTRY_WORDS + 6] = NAME;
     let index = index ^ 1;
     let entry = &mut cache[index * ENTRY_WORDS..(index + 1) * ENTRY_WORDS];
     entry[0] = 2 | 1 << 32;
-    entry[1] = 5;
-    entry[2] = shape;
-    entry[5] = NAME;
+    entry[1] = 5 | WRITES_DATA_PROPERTY;
+    entry[3] = shape;
+    entry[6] = NAME;
     assert_eq!(put(&fake, key.value(), value::int32(21)), 0);
     assert_eq!(put(&fake, fake_string_with_storage(NAME, true), value::int32(22)), 1);
     assert_eq!(fake.properties[2], value::int32(21));
@@ -5350,12 +5344,11 @@ fn put_by_value_through_the_vm_keyed_store_cache() {
     // kinds of entries and accessors miss.
     assert_eq!(put(&fake, other_key.value(), value::int32(22)), 1);
     assert_eq!(put(&fake, value::TRUE, value::int32(22)), 1);
-    cache[index * ENTRY_WORDS + 1] = 6;
+    cache[index * ENTRY_WORDS + 1] = 6 | WRITES_DATA_PROPERTY;
     assert_eq!(put(&fake, key.value(), value::int32(22)), 1);
     cache[index * ENTRY_WORDS + 1] = 5;
-    cache[index * ENTRY_WORDS] = 3 | 1 << 32;
     assert_eq!(put(&fake, key.value(), value::int32(22)), 1);
-    cache[index * ENTRY_WORDS] = 2 | 1 << 32;
+    cache[index * ENTRY_WORDS + 1] = 5 | WRITES_DATA_PROPERTY;
     let accessor = u64::from(0xFFFC_u16) << 48 | 0x1000;
     fake.properties[2] = accessor;
     assert_eq!(put(&fake, key.value(), value::int32(22)), 1);

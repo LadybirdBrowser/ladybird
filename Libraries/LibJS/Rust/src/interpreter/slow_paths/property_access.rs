@@ -747,7 +747,7 @@ fn put_by_value_with_keyed_store_cache(
                 site_entry.key = site_cache_key;
                 site_entry.shape = Some(shape_key);
                 site_entry.property_offset = entry.property_offset;
-                site_entry.writes_data_property = entry.entry_type == PropertyLookupCacheEntryType::ChangeOwnProperty;
+                site_entry.writes_data_property = entry.writes_data_property;
                 site_entry.new_shape = entry.new_shape;
                 site_entry.prototype_chain_validity = entry.prototype_chain_validity;
             });
@@ -796,6 +796,7 @@ fn put_by_value_with_keyed_store_cache(
             PropertyLookupCacheEntryType::ChangeOwnProperty if entry.writes_data_property => {
                 lookup.entry_type = entry.entry_type;
                 lookup.property_offset = entry.property_offset;
+                lookup.writes_data_property = true;
             }
             PropertyLookupCacheEntryType::AddOwnProperty => {
                 lookup.entry_type = entry.entry_type;

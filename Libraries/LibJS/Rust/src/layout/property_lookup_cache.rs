@@ -66,16 +66,18 @@ pub struct PropertyLookupCacheEntry {
 const _: () = assert!(size_of::<PropertyLookupCacheEntry>() == 64);
 
 /// The layout of an entry of the VM's keyed property lookup cache (KeyedPropertyLookupCacheEntry of the bytecode
-/// executable, which asserts that it matches), for the interpreter, which looks up own data properties in it.
+/// executable, which asserts that it matches), for the interpreter, which looks up own data properties in it. Its parts
+/// are where a PropertyLookupCacheEntry has them, so that JIT code reads the entries of both with the same code.
 #[repr(C, align(64))]
 pub struct KeyedPropertyLookupCacheEntryLayout {
     pub entry_type: PropertyLookupCacheEntryType,
     pub property_offset: u32,
     pub shape_dictionary_generation: u32,
+    pub writes_data_property: bool,
+    pub new_shape: Option<Gc<Shape>>,
     pub shape: Option<Gc<Shape>>,
     pub prototype: Option<Gc<Object>>,
     pub prototype_chain_validity: Option<Gc<WatchpointSet>>,
-    pub new_shape: Option<Gc<Shape>>,
     /// The identity of the name of the property, the word of a fly string, or 0.
     pub property_name: u64,
 }
