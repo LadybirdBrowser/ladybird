@@ -188,7 +188,7 @@ public:
     void restart();
     Optional<RestartCommand> take_restart_command();
     bool is_finishing_quit() const { return m_quit_is_finishing; }
-    bool confirm_stop_active_downloads(QWidget* parent = nullptr);
+    Function<void()> prepare_to_stop_active_downloads(QWidget* parent);
 
     void update_feedback_buttons();
     void report_active_view() const;

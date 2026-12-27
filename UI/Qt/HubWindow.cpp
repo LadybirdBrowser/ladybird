@@ -51,15 +51,24 @@ void HubWindow::bring_to_front()
     m_widget.activateWindow();
 }
 
-bool HubWindow::may_stop_active_downloads_on_close()
+Function<void()> HubWindow::prepare_to_stop_downloads_on_close()
 {
     if (!RemoteDownloads::the().has_active_downloads())
-        return true;
+        return [] { };
     for (auto* widget : QApplication::topLevelWidgets()) {
         if (widget != &m_widget && widget->isVisible() && is<HubWindow>(*widget))
-            return true;
+            return [] { };
     }
-    return Application::the().confirm_stop_active_downloads(&m_widget);
+    return Application::the().prepare_to_stop_active_downloads(&m_widget);
+}
+
+bool HubWindow::may_stop_active_downloads_on_close()
+{
+    auto stop_downloads = prepare_to_stop_downloads_on_close();
+    if (!stop_downloads)
+        return false;
+    stop_downloads();
+    return true;
 }
 
 WebView::WindowReport HubWindow::report_without_tabs() const

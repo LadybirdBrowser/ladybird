@@ -31,7 +31,9 @@ public:
     // Unminimizes, raises and activates the window, so the user sees it in front.
     void bring_to_front();
 
-    // Whether the user lets the active downloads stop, if closing this window ends them.
+    // Ask about downloads now and stop them only once the close is certain.
+    // An empty function means the user declined.
+    Function<void()> prepare_to_stop_downloads_on_close();
     bool may_stop_active_downloads_on_close();
     // Asks every page of the window if the window may close, without closing it, and reports the answer. Once the pages
     // agree, a close() goes straight through.

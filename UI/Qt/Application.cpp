@@ -2133,7 +2133,8 @@ void Application::finish_quit()
         return;
 
     // Downloads are stopped only once every page has agreed, so a page that keeps the windows open leaves them running.
-    if (!confirm_stop_active_downloads(active_window_if_any())) {
+    auto stop_downloads = prepare_to_stop_active_downloads(active_window_if_any());
+    if (!stop_downloads) {
         cancel_quit();
         return;
     }
@@ -2141,6 +2142,7 @@ void Application::finish_quit()
     // The downloads prompt runs an event loop of its own, in which windows can open or lose their approval too.
     if (ask_windows_yet_to_agree_to_quit())
         return;
+    stop_downloads();
 
     // The session store hears of the quit only once every window has agreed, so a canceled quit never reaches it. In
     // quitting mode, it keeps each window that closes as an open one, for the next launch to recover.
@@ -2176,11 +2178,10 @@ void Application::cancel_quit()
         m_active_window->report_activation_to_session_store();
 }
 
-bool Application::confirm_stop_active_downloads(QWidget* parent)
+Function<void()> Application::prepare_to_stop_active_downloads(QWidget* parent)
 {
-    auto& downloader = RemoteDownloads::the();
-
-    if (downloader.has_unresumable_downloads()) {
+    auto cancel_unresumable = RemoteDownloads::the().has_unresumable_downloads();
+    if (cancel_unresumable) {
         QPointer<QMessageBox> dialog = new QMessageBox(parent ? parent : active_window_if_any());
         dialog->setWindowTitle(BROWSER_NAME);
         dialog->setIcon(QMessageBox::Warning);
@@ -2191,18 +2192,20 @@ bool Application::confirm_stop_active_downloads(QWidget* parent)
         dialog->setDefaultButton(QMessageBox::Cancel);
         dialog->exec();
         if (!dialog)
-            return false;
+            return {};
 
         auto wants_to_quit = dialog->clickedButton() == quit_button;
         delete dialog;
         if (!wants_to_quit)
-            return false;
-
-        downloader.cancel_unresumable_downloads();
+            return {};
     }
 
-    downloader.pause_active_downloads();
-    return true;
+    return [cancel_unresumable] {
+        auto& downloader = RemoteDownloads::the();
+        if (cancel_unresumable)
+            downloader.cancel_unresumable_downloads();
+        downloader.pause_active_downloads();
+    };
 }
 
 void Application::open_picture_in_picture_window(u64 view_id, u64 owner_view_id, Gfx::IntSize video_size)
@@ -2491,13 +2494,17 @@ void Application::do_window_request(WebView::WindowRequest const& request, Funct
         return;
     }
     // NB: The window closes as when the user closes it, once its pages may close.
-    if (!target->may_stop_active_downloads_on_close()) {
+    QPointer weak_widget { &widget };
+    auto stop_downloads = target->prepare_to_stop_downloads_on_close();
+    if (!weak_widget || !stop_downloads) {
         on_done("The window was not closed"_string, {});
         return;
     }
-    target->request_close_preflight([widget = QPointer { &widget }, on_done = move(on_done)](bool approved) mutable {
-        if (approved && widget)
-            widget->close();
+    target->request_close_preflight([weak_widget, stop_downloads = move(stop_downloads), on_done = move(on_done)](bool approved) mutable {
+        if (approved && weak_widget) {
+            stop_downloads();
+            weak_widget->close();
+        }
         on_done(approved ? Optional<String> {} : "The window was not closed"_string, {});
     });
 }
