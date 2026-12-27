@@ -10,6 +10,7 @@
 #include <AK/Mutex.h>
 #include <AK/NeverDestroyed.h>
 #include <AK/Types.h>
+#include <LibGfx/Font/Font.h>
 #include <LibGfx/Font/Typeface.h>
 
 // The process-wide state the Rust graphics crate needs exactly one copy of.
@@ -66,6 +67,12 @@ struct RecentFonts {
     Mutex mutex;
     Array<void const*, capacity> fonts {};
     size_t next_index { 0 };
+
+    static RecentFonts& the()
+    {
+        static NeverDestroyed<RecentFonts> recent_fonts;
+        return *recent_fonts;
+    }
 };
 
 // The marker of every copy of the crate that has reported itself. There are three at most:
@@ -117,11 +124,26 @@ extern "C" void ladybird_gfx_process_typeface_destroyed(u64 typeface_id)
 // font without the lock, because releasing it can destroy the font and its typeface.
 extern "C" void const* ladybird_gfx_process_keep_recent_font(void const* font)
 {
-    static NeverDestroyed<RecentFonts> recent_fonts;
-    MutexLocker locker { recent_fonts->mutex };
-    auto const* oldest_font = exchange(recent_fonts->fonts[recent_fonts->next_index], font);
-    recent_fonts->next_index = (recent_fonts->next_index + 1) % RecentFonts::capacity;
+    auto& recent_fonts = RecentFonts::the();
+    MutexLocker locker { recent_fonts.mutex };
+    auto const* oldest_font = exchange(recent_fonts.fonts[recent_fonts.next_index], font);
+    recent_fonts.next_index = (recent_fonts.next_index + 1) % RecentFonts::capacity;
     return oldest_font;
+}
+
+void Font::release_recent_fonts()
+{
+    Array<void const*, RecentFonts::capacity> fonts {};
+    {
+        auto& recent_fonts = RecentFonts::the();
+        MutexLocker locker { recent_fonts.mutex };
+        swap(fonts, recent_fonts.fonts);
+    }
+    // NB: Without the lock, as releasing a font can destroy it and its typeface.
+    for (auto const* font : fonts) {
+        if (font)
+            static_cast<Font const*>(font)->unref();
+    }
 }
 
 extern "C" void ladybird_gfx_process_note_crate_copy(void const* marker)
