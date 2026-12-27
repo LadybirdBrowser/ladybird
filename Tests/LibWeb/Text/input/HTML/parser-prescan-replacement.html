@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<meta charset="UTF-8">
+<script src="../include.js"></script>
+<script>
+    promiseTest(async () => {
+        const server = httpTestServer();
+        for (const [label, prefix, encoding, split] of [
+            ["head", " ".repeat(2048), "replacement", false],
+            ["inside", "a".repeat(1023), "replacement", false],
+            ["outside", "a".repeat(1024), "replacement", false],
+            ["whole", "a".repeat(2048), "iso-2022-kr", false],
+            ["streamed", "a".repeat(2048), "iso-2022-kr", true],
+        ]) {
+            const url = await server.createEcho("GET", "/parser-prescan-replacement-" + label, {
+                status: 200,
+                headers: { "Content-Type": "text/html" },
+                body: prefix + `<meta charset="${encoding}">tail`,
+            });
+            const token = crypto.randomUUID();
+            const frame = document.createElement("iframe");
+            const loaded = new Promise(resolve => (frame.onload = resolve));
+            frame.src = split ? `${url}?chunks=${prefix.length}&chunk_unblock_tokens=${token}` : url;
+            document.body.appendChild(frame);
+            if (split) {
+                // Hold the declaration until the preceding text is in the DOM.
+                const visible = await waitForCondition(() => frame.contentDocument?.body?.textContent === prefix);
+                println(`Text visible before the declaration: ${visible}`);
+                await fetch(new URL(`/unblock/${token}`, url));
+            }
+            await loaded;
+            const doc = frame.contentDocument;
+            const text = doc.body.textContent;
+            println(`${label}: ${doc.characterSet}, ${text === prefix + "tail" ? "intact" : text.slice(-4)}`);
+            frame.remove();
+        }
+    });
+</script>

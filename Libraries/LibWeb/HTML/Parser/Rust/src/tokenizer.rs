@@ -747,6 +747,12 @@ impl HtmlTokenizer {
         self.input_stream_closed = true;
     }
 
+    // NB: An unrecognized named character reference can emit text before
+    //     the tokenizer returns to the data or RCDATA state.
+    pub(crate) fn emitted_character_in_data_state(&self) -> bool {
+        self.state == State::Data || (self.state == State::AmbiguousAmpersand && self.return_state == State::Data)
+    }
+
     pub(crate) fn may_be_in_start_tag(&self) -> bool {
         self.state == State::TagOpen || self.current_token.token_type == TokenType::StartTag
     }
