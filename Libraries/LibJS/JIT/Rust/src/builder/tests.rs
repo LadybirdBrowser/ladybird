@@ -1617,7 +1617,7 @@ pub(crate) mod property_access {
             assert!(
                 !text.contains("CheckBounds")
                     && text.contains("BranchElementsKind Packed")
-                    && text.contains("BranchIndexInBounds")
+                    && text.contains("BranchIndexInBothBounds")
                     && text.contains("= LoadElementAt Packed")
                     && text.contains("CallSlowPath GetByValue"),
                 "{text}"

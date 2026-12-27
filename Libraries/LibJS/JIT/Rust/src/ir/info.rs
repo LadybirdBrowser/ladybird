@@ -130,6 +130,7 @@ impl Inputs {
     const TAGGED_3: Self = Self::Exactly(&[Repr::Tagged, Repr::Tagged, Repr::Tagged]);
     const INT32: Self = Self::Exactly(&[Repr::Int32]);
     const INT32_2: Self = Self::Exactly(&[Repr::Int32, Repr::Int32]);
+    const INT32_3: Self = Self::Exactly(&[Repr::Int32, Repr::Int32, Repr::Int32]);
     const FLOAT64: Self = Self::Exactly(&[Repr::Float64]);
     const FLOAT64_2: Self = Self::Exactly(&[Repr::Float64, Repr::Float64]);
     const BOOL: Self = Self::Exactly(&[Repr::Bool]);
@@ -410,6 +411,7 @@ impl Op<'_> {
             Op::TypedArrayDataAddress => OpInfo::pure(I::POINTER),
             Op::CheckTypedArrayStorage => OpInfo::check(ExitKind::OutOfBounds, I::POINTER),
             Op::CheckBounds => OpInfo::check(ExitKind::OutOfBounds, I::INT32_2),
+            Op::CheckBothBounds => OpInfo::check(ExitKind::OutOfBounds, I::INT32_3),
             // NB: Typed array accesses take the address of the typed array last, which keeps it alive.
             Op::LoadElementAt { kind } => {
                 let inputs = match kind {
@@ -838,6 +840,7 @@ impl BranchCondition {
             | BranchCondition::Builtin(_)
             | BranchCondition::Accessor { .. } => &[Repr::Tagged],
             BranchCondition::IndexInBounds | BranchCondition::Int32(_) => &[Repr::Int32, Repr::Int32],
+            BranchCondition::IndexInBothBounds => &[Repr::Int32, Repr::Int32, Repr::Int32],
             BranchCondition::MagicalLength
             | BranchCondition::Extensible
             | BranchCondition::OrdinaryIsExtensible

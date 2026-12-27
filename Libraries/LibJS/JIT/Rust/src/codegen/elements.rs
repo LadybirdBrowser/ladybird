@@ -235,6 +235,21 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         }
     }
 
+    /// A `CheckBothBounds` node.
+    pub(super) fn emit_check_both_bounds(&mut self, node: NodeId) {
+        let exit = self.exit_site(node);
+        let (first, second) = (self.input(node, 1), self.input(node, 2));
+        match self.input_value(node, 0) {
+            InputValue::Register(index) => self.masm.branch32_unless_below_both(index, first, second, exit),
+            InputValue::Constant(index) => {
+                for count in [first, second] {
+                    self.masm
+                        .branch32_imm(Condition::BelowOrEqual, count, index as i32, exit);
+                }
+            }
+        }
+    }
+
     /// A `CheckNotHole` node.
     pub(super) fn emit_check_not_hole(&mut self, node: NodeId) {
         let exit = self.exit_site(node);

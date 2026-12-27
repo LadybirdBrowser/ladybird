@@ -116,6 +116,7 @@ impl fmt::Display for ConditionText {
             BranchCondition::Object => "Object",
             BranchCondition::ElementsKind(kind) => return write!(f, "ElementsKind {kind:?}"),
             BranchCondition::IndexInBounds => "IndexInBounds",
+            BranchCondition::IndexInBothBounds => "IndexInBothBounds",
             BranchCondition::MagicalLength => "MagicalLength",
             BranchCondition::Extensible => "Extensible",
             BranchCondition::OrdinaryIsExtensible => "OrdinaryIsExtensible",

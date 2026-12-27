@@ -870,6 +870,33 @@ fn bit_tests_and_select() {
 }
 
 #[test]
+fn branch_unless_below_both() {
+    let code = assemble(|masm| {
+        let outside = masm.new_label();
+        masm.branch32_unless_below_both(RDI, RSI, RDX, outside);
+        masm.move_imm32(RAX, 1);
+        masm.ret();
+        masm.bind(outside);
+        masm.move_imm32(RAX, 0);
+        masm.ret();
+    });
+    // SAFETY: The code takes three arguments and returns an integer.
+    let function: extern "sysv64" fn(u64, u64, u64) -> u64 = unsafe { code.function() };
+    for value in VALUES {
+        for first in VALUES {
+            for second in VALUES {
+                let below = |count| evaluate_comparison(Condition::Below, Width::W32, value, count);
+                assert_eq!(
+                    function(value, first, second),
+                    u64::from(below(first) && below(second)),
+                    "{value:#x} {first:#x} {second:#x}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
 fn loads_and_stores() {
     type Access = extern "sysv64" fn(*mut u8, u64) -> u64;
     let mut memory = [0u8; 64];
