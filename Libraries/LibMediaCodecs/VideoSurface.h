@@ -45,9 +45,6 @@ public:
     Subsampling subsampling() const;
     bool has_alpha() const;
 
-    // Names the kind of surface and how its pixels lay out, for people diagnosing playback.
-    String describe_format() const;
-
 #ifdef AK_OS_MACOS
     static ErrorOr<NonnullRefPtr<VideoSurface>> create(Core::IOSurfaceHandle);
     static ErrorOr<NonnullRefPtr<VideoSurface>> create_from_mach_port(Core::MachPort const&);
