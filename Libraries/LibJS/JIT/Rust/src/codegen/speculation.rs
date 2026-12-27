@@ -61,20 +61,13 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
 
     /// Branches to `target` if either input of `node` is strictly equal to a value exactly when their bits are.
     pub(super) fn branch_if_identity_comparable(&mut self, node: NodeId, target: Label) {
-        let (scratch, temp) = (self.pinned.scratch, self.temp(node, 0));
+        let scratch = self.pinned.scratch;
         for input in 0..2 {
             let value = self.input(node, input);
-            self.masm.shr64_imm(scratch, value, 48);
-            // Objects and symbols only differ in the second lowest tag bit,
-            // undefined and null in the lowest.
-            self.masm.or32_imm(temp, scratch, 2);
-            self.masm
-                .branch32_imm(Condition::Equal, temp, i32::from(value::OBJECT_TAG | 2), target);
-            self.masm
-                .branch32_imm(Condition::Equal, scratch, i32::from(value::BOOLEAN_TAG), target);
-            self.masm.or32_imm(temp, scratch, 1);
-            self.masm
-                .branch32_imm(Condition::Equal, temp, i32::from(value::NULL_TAG), target);
+            self.branch_on_tag(Condition::Equal, value, value::OBJECT_TAG, scratch, target);
+            self.branch_on_nullish(Condition::Equal, value, target);
+            self.branch_on_tag(Condition::Equal, value, value::SYMBOL_TAG, scratch, target);
+            self.branch_on_tag(Condition::Equal, value, value::BOOLEAN_TAG, scratch, target);
         }
     }
 

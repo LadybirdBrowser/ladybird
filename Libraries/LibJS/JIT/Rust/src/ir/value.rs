@@ -12,7 +12,8 @@
 pub const TAG_SHIFT: u8 = 48;
 /// The top 16 bits of values that are no doubles have these bits set.
 pub const BASE_TAG: u16 = 0x7FF8;
-const IS_CELL_BIT: u16 = 0x8000 | BASE_TAG;
+/// The top 16 bits of cells have these bits set.
+pub const CELL_TAG_BITS: u16 = 0x8000 | BASE_TAG;
 
 /// The top 16 bits of each kind of value.
 pub const BOOLEAN_TAG: u16 = 0b001 | BASE_TAG;
@@ -20,11 +21,11 @@ pub const INT32_TAG: u16 = 0b010 | BASE_TAG;
 pub const EMPTY_TAG: u16 = 0b011 | BASE_TAG;
 pub const UNDEFINED_TAG: u16 = 0b110 | BASE_TAG;
 pub const NULL_TAG: u16 = 0b111 | BASE_TAG;
-pub const OBJECT_TAG: u16 = 0b001 | IS_CELL_BIT;
-pub const ACCESSOR_TAG: u16 = 0b100 | IS_CELL_BIT;
-pub const STRING_TAG: u16 = 0b010 | IS_CELL_BIT;
-pub const SYMBOL_TAG: u16 = 0b011 | IS_CELL_BIT;
-pub const BIGINT_TAG: u16 = 0b101 | IS_CELL_BIT;
+pub const OBJECT_TAG: u16 = 0b001 | CELL_TAG_BITS;
+pub const ACCESSOR_TAG: u16 = 0b100 | CELL_TAG_BITS;
+pub const STRING_TAG: u16 = 0b010 | CELL_TAG_BITS;
+pub const SYMBOL_TAG: u16 = 0b011 | CELL_TAG_BITS;
+pub const BIGINT_TAG: u16 = 0b101 | CELL_TAG_BITS;
 
 /// The one NaN that is a value; other NaNs are canonicalized to it.
 pub const CANONICAL_NAN: u64 = tagged(BASE_TAG);

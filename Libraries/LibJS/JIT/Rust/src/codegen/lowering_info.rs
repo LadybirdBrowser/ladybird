@@ -527,9 +527,8 @@ pub fn lowering_info(node: &Node) -> LoweringInfo {
             output: OutputConstraint::Return,
             ..plain
         },
-        // The tag of an operand, with a bit that tells two of the tags apart set.
         Op::CheckNoAlias => plain,
-        Op::CheckIdentityComparable => plain.with_temps(1),
+        Op::CheckIdentityComparable => plain,
         Op::CheckObject | Op::CheckObjectOrNull => plain,
         // The function object.
         Op::CheckClosure { .. } => plain.with_temps(1),
@@ -702,6 +701,7 @@ pub(super) fn zero_extends_int32_output(op: &Op) -> bool {
 fn branch_lowering_info(condition: BranchCondition, plain: LoweringInfo) -> LoweringInfo {
     match condition {
         BranchCondition::Bool
+        | BranchCondition::IdentityComparable
         | BranchCondition::Nullish
         | BranchCondition::Undefined
         | BranchCondition::Object
@@ -731,8 +731,6 @@ fn branch_lowering_info(condition: BranchCondition, plain: LoweringInfo) -> Lowe
         BranchCondition::Date => plain.with_temps(1),
         // The array's prototypes.
         BranchCondition::HoleFillableArray => plain.with_temps(1),
-        // The tag of an operand, with a bit set.
-        BranchCondition::IdentityComparable => plain.with_temps(1),
         // The object's prototypes.
         BranchCondition::PlainArrayPrototypeChain => plain.with_temps(1),
         // The object's shape.
