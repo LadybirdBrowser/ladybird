@@ -612,7 +612,6 @@ pub(super) fn parse_document_id(id: &str) -> Option<[u64; 2]> {
 fn optional_document_id(object: Option<&Map<String, Value>>) -> Result<Option<[u64; 2]>, String> {
     match object.and_then(|object| object.get("documentId")) {
         None | Some(Value::Null) => Ok(None),
-        Some(Value::String(id)) if id.is_empty() => Ok(None),
         Some(Value::String(id)) => parse_document_id(id)
             .map(Some)
             .ok_or_else(|| api::NO_RECEIVER_ERROR.to_owned()),
