@@ -40,6 +40,11 @@ addEventListener("message", async ({ data: ids }) => {
         lines.push(`${label} rejected: ${rejected}`);
     }
     lines.push(`unchanged: ${await links()}`);
+    // Like Firefox, appending replaces the reference's successor even if every
+    // member was ignored. Inserting keeps the old end of the chain.
+    await move("insert missing tab", [999999999], b, { append: true, insert: true });
+    await move("append missing tab", [999999999], b, { append: true });
+    await move("append tab in another window", [other], c, { append: true });
     await browser.tabs.remove(ids);
     parent.postMessage(lines, "*");
 });

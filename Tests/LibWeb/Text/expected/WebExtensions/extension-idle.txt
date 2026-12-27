@@ -12,4 +12,8 @@ Shorter interval: idle
 Unchanged interval: 0
 0 -> 60s: none
 Listen again while idle: idle
-0 -> 14 -> 15 -> 16s: active, idle
+0 -> 15 -> 16 -> 17s: active, idle
+Still idle at 15s: idle
+Raise interval to 60s: 0
+1s: none
+60 -> 1s: idle, active

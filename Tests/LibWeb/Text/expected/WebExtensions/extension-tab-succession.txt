@@ -12,3 +12,6 @@ reference in list rejected: true
 no tabs rejected: true
 invalid option rejected: true
 unchanged: B->C, C->D, D->B
+insert missing tab: B->C, C->D, D->B
+append missing tab: C->D, D->B
+append tab in another window: D->B
