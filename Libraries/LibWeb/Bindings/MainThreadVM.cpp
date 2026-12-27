@@ -49,7 +49,6 @@
 #include <LibWeb/Platform/ThreadPoolWork.h>
 #include <LibWeb/ServiceWorker/CacheStorage.h>
 #include <LibWeb/ServiceWorker/HandleFetch.h>
-#include <LibWeb/WebIDL/AbstractOperations.h>
 #include <LibWebCommon/ContentSecurityPolicy/Directives/Names.h>
 #include <LibWebCommon/Page/QueuedInputEvent.h>
 
