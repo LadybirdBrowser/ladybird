@@ -40,12 +40,6 @@ public:
 
     void set_in_passive_listener(bool in_passive_listener) { core().in_passive_listener = in_passive_listener; }
 
-    void set_bubbles(bool bubbles) { core().bubbles = bubbles; }
-
-    void set_cancelable(bool cancelable) { core().cancelable = cancelable; }
-
-    void set_composed(bool composed) { core().composed = composed; }
-
     bool is_trusted() const { return core().is_trusted; }
     void set_is_trusted(bool is_trusted) { core().is_trusted = is_trusted; }
 

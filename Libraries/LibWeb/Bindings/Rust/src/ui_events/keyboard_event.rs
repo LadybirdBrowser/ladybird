@@ -892,8 +892,12 @@ pub(crate) fn create_keyboard_event(target: &NodeCell, platform_event: &Platform
     };
 
     let vm = Vm::of_this_thread();
-    let (ui_event, _) =
-        UIEvent::new_for_user_input::<KeyboardEvent>(target, platform_event.event_type, InputType::InsertText);
+    let (ui_event, _) = UIEvent::new_for_user_input_at::<KeyboardEvent>(
+        target,
+        platform_event.event_type,
+        InputType::InsertText,
+        platform_event.unsafe_creation_time,
+    );
     let object = create_keyboard_event_from_platform_event(
         vm,
         ui_event,

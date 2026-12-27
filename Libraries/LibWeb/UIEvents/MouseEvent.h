@@ -82,10 +82,8 @@ struct MouseEventData {
     }
 };
 
-// A MouseEvent whose attributes but the type have their default values.
-
-// A MouseEvent with the type, view, detail, related target and state of the event, which is a mouse event.
-GC::Ref<DOM::Event> create_mouse_event_from_mouse_event(DOM::Event const&);
+// A PointerEvent for the labeled control, from the click on its label.
+GC::Ref<DOM::Event> create_click_for_labeled_control(DOM::Node& control, DOM::Event const& original);
 
 // The state of the event with the values of the attributes, if it is a mouse event.
 Optional<MouseEventData> mouse_event_attributes(DOM::Event const&);
@@ -103,7 +101,7 @@ extern "C" {
 // Defined in Bindings/Rust/src/ui_events/platform_event.rs. Each makes an event with the raw identity of its
 // type. All of them bubble, are cancelable unless said otherwise, and are composed.
 // https://html.spec.whatwg.org/multipage/webappapis.html#fire-a-synthetic-pointer-event
-bool web_ui_events_fire_a_synthetic_pointer_event(DOM::Node* target, size_t type, bool not_trusted, u32 modifiers);
+bool web_ui_events_fire_a_synthetic_pointer_event(DOM::Node* target, size_t type, bool not_trusted, u32 modifiers, double unsafe_creation_time);
 }
 
 }

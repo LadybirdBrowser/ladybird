@@ -1,4 +1,7 @@
 target: input
+trusted PointerEvent: true
+pointer preserved from label event: true
+timeStamp preserved from label event: true
 clientX preserved from label event: true
 clientY preserved from label event: true
 offsetX relative to input: true

@@ -21,6 +21,7 @@ use core::ptr::NonNull;
 use ak::character_types::is_ascii_space;
 
 use libcompositing_rust::ipc_types::Web_UIEvents_KeyCode as KeyCode;
+use libwebcommon_rust::high_resolution_time::clocks::unsafe_shared_current_time;
 
 use crate::css::css_enums::keyword;
 use crate::css::property_metadata::property_id;
@@ -302,6 +303,8 @@ impl KeyInputState {
 #[derive(Clone, Copy)]
 struct KeyEventDescription {
     name: KeyEventName,
+    // INTEROP: As in Blink and WebKit, a keypress and an activation click carry the time of the triggering input.
+    unsafe_creation_time: f64,
     repeat: bool,
     /// Whether a keypress event follows a keydown event that is not canceled, without anything else in between: where
     /// the focused navigable stays the same, and the keypress goes to a focused area of the active document that is
@@ -315,6 +318,21 @@ struct KeyEventDescription {
     key_code: u32,
     physical_key: u32,
     unmodified_key: u32,
+}
+
+impl KeyEventDescription {
+    /// https://html.spec.whatwg.org/multipage/webappapis.html#fire-a-click-event
+    fn fire_a_click_event(&self, main_thread: &mut MainThread<'_>, target: NodeRef) {
+        // Firing a click event at target means firing a synthetic pointer event named click at target.
+        hooks::fire_a_synthetic_pointer_event_at(
+            main_thread,
+            target,
+            ak::fly_string_raw!("click"),
+            false,
+            self.modifiers,
+            self.unsafe_creation_time,
+        );
+    }
 }
 
 /// What firing a key event answers.
@@ -1486,13 +1504,7 @@ impl<'a, 'b> KeyInput<'a, 'b> {
                 && let Some(activation_target) = activation_target
                 && Some(activation_target) == keyboard_activation_target(self.main_thread, target, true)
             {
-                hooks::fire_a_synthetic_pointer_event(
-                    self.main_thread,
-                    activation_target,
-                    ak::fly_string_raw!("click"),
-                    false,
-                    event.modifiers,
-                );
+                event.fire_a_click_event(self.main_thread, activation_target);
                 self.refresh_state();
                 return EventResult::Handled;
             }
@@ -1541,13 +1553,7 @@ impl<'a, 'b> KeyInput<'a, 'b> {
             if name != activation_event_name {
                 return EventResult::Accepted;
             }
-            hooks::fire_a_synthetic_pointer_event(
-                main_thread,
-                activation_target,
-                ak::fly_string_raw!("click"),
-                false,
-                event.modifiers,
-            );
+            event.fire_a_click_event(main_thread, activation_target);
             self.refresh_state();
             return EventResult::Handled;
         }
@@ -1872,6 +1878,7 @@ impl<'a, 'b> KeyInput<'a, 'b> {
     fn fire_key_event_named(&mut self, target: NodeRef, event: &KeyEventDescription, name: KeyEventName) -> bool {
         let platform_event = PlatformKeyboardEvent {
             event_type: name.event_type(),
+            unsafe_creation_time: event.unsafe_creation_time,
             key: event.key,
             modifiers: event.modifiers,
             code_point: event.code_point,
@@ -2099,6 +2106,7 @@ impl<'a, 'b> KeyInput<'a, 'b> {
     fn key_event(&self, name: KeyEventName, input: &KeyStroke, key_code: Option<u32>) -> KeyEventDescription {
         KeyEventDescription {
             name,
+            unsafe_creation_time: unsafe_shared_current_time(),
             repeat: input.repeat,
             then_keypress: false,
             has_key_code: key_code.is_some(),
@@ -2486,7 +2494,11 @@ impl<'a, 'b> KeyInput<'a, 'b> {
         {
             return result;
         } else if fires_keypress {
-            let event = self.key_event(KeyEventName::Keypress, input, None);
+            let event = KeyEventDescription {
+                name: KeyEventName::Keypress,
+                then_keypress: false,
+                ..event
+            };
             dispatch_result = self.fire_keyboard_event(self.handler, &event);
             if dispatch_result != EventResult::Accepted {
                 return dispatch_result;
@@ -2652,7 +2664,7 @@ impl<'a, 'b> KeyInput<'a, 'b> {
         //         move the focus within the group, and check the radio button they move it to.
         if let Some(input_element) = is_input(focused_area)
             && Some(input_element) == focused_area_before_keydown
-            && self.handle_radio_button_key(input_element, key, modifiers & !MOD_KEYPAD)
+            && self.handle_radio_button_key(input_element, &event)
         {
             return EventResult::Handled;
         }
@@ -3069,14 +3081,15 @@ impl<'a, 'b> KeyInput<'a, 'b> {
         step_for_range_key(self.main_thread, input, is_down, n)
     }
 
-    fn handle_radio_button_key(&mut self, input: NodeRef, key: u32, modifiers: u32) -> bool {
+    fn handle_radio_button_key(&mut self, input: NodeRef, event: &KeyEventDescription) -> bool {
         if input_state::type_state(input) != INPUT_TYPE_STATE_RADIO_BUTTON {
             return false;
         }
-        if modifiers & (MOD_ALT | MOD_CTRL | MOD_SUPER) != 0 {
+        if event.modifiers & (MOD_ALT | MOD_CTRL | MOD_SUPER) != 0 {
             return false;
         }
 
+        let key = event.key;
         let forward = match key {
             _ if is_key(key, KeyCode::Key_Down) => true,
             _ if is_key(key, KeyCode::Key_Up) => false,
@@ -3103,13 +3116,7 @@ impl<'a, 'b> KeyInput<'a, 'b> {
         );
         // NB: A focus event listener can have changed the input's type, and then the click mustn't activate it.
         if input_state::type_state(neighbor) == INPUT_TYPE_STATE_RADIO_BUTTON {
-            hooks::fire_a_synthetic_pointer_event(
-                self.main_thread,
-                neighbor,
-                ak::fly_string_raw!("click"),
-                false,
-                modifiers,
-            );
+            event.fire_a_click_event(self.main_thread, neighbor);
         }
         true
     }

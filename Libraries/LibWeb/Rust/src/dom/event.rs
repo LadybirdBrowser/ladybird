@@ -147,6 +147,8 @@ pub struct EventPath {
     /// The kind of the event whose core holds the path, which is here and not in EventCore because it fits in the
     /// padding after the touch target count, which keeps every event 8 bytes smaller.
     event_kind: EventKind,
+    /// Also in the padding. A synthetic click may carry an input time from before its own document existed.
+    use_current_document_timing: Cell<bool>,
 }
 
 // SAFETY: Visits the targets of every item of the path, and every touch target of it, in place.
@@ -435,6 +437,7 @@ impl EventCore {
                 touch_targets: Cell::new(core::ptr::null_mut()),
                 touch_target_count: Cell::new(0),
                 event_kind: kind,
+                use_current_document_timing: Cell::new(false),
             },
             r#type: FlyStringField::from_owned(r#type),
             touch_target_list: TouchTargetList(RawBuffer::new()),
@@ -464,6 +467,14 @@ impl EventCore {
     #[inline(always)]
     pub fn kind(&self) -> EventKind {
         self.path.event_kind
+    }
+
+    pub fn use_current_document_timing(&self) {
+        self.path.use_current_document_timing.set(true);
+    }
+
+    pub fn uses_current_document_timing(&self) -> bool {
+        self.path.use_current_document_timing.get()
     }
 
     #[inline(always)]
@@ -752,6 +763,7 @@ const _: () = assert!(offset_of!(EventPath, capacity) == 12);
 const _: () = assert!(offset_of!(EventPath, touch_targets) == 16);
 const _: () = assert!(offset_of!(EventPath, touch_target_count) == 24);
 const _: () = assert!(offset_of!(EventPath, event_kind) == 28);
+const _: () = assert!(offset_of!(EventPath, use_current_document_timing) == 29);
 const _: () = assert!(size_of::<EventCore>() == 80 && align_of::<EventCore>() == 8);
 const _: () = assert!(offset_of!(EventCore, target) == 0);
 const _: () = assert!(offset_of!(EventCore, related_target) == 4);

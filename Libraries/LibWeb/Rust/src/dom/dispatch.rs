@@ -250,6 +250,7 @@ pub enum UserInputEventType {
 pub struct PlatformKeyboardEvent {
     /// Keydown, Keypress or Keyup.
     pub event_type: UserInputEventType,
+    pub unsafe_creation_time: f64,
     pub key: u32,
     pub modifiers: u32,
     pub code_point: u32,

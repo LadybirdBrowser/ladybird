@@ -150,23 +150,26 @@ impl UIEvent {
         r#type: UserInputEventType,
         input_type: InputType,
     ) -> (Self, UserInputEventData) {
+        Self::new_for_user_input_at::<T>(target, r#type, input_type, unsafe_shared_current_time())
+    }
+
+    pub(super) fn new_for_user_input_at<T: EventInterface>(
+        target: &NodeCell,
+        r#type: UserInputEventType,
+        input_type: InputType,
+        unsafe_creation_time: f64,
+    ) -> (Self, UserInputEventData) {
         let mut data = core::mem::MaybeUninit::uninit();
         // SAFETY: The target is live, and C++ writes the data, whose type is an interned string that lives as long as
         //         the process and whose view is null or live.
         unsafe {
             web_ui_events_prepare_user_input_event(target, r#type, input_type, data.as_mut_ptr());
             let data = data.assume_init();
-            (Self::from_data::<T>(EventKind::Other, &data.ui_event), data)
+            (
+                Self::from_data_at::<T>(EventKind::Other, &data.ui_event, unsafe_creation_time),
+                data,
+            )
         }
-    }
-
-    pub(crate) fn clone_as<T: EventInterface>(&self, kind: EventKind) -> Self {
-        let r#type = self.event.core().r#type();
-        let event = Event::new_of_kind::<T>(kind, r#type, &EventInit::default());
-        let clone = Self::from_event(event, self.detail.get());
-        // SAFETY: This keeps its view alive.
-        unsafe { clone.view.set(self.view.get()) };
-        clone
     }
 
     fn from_event(event: Event, detail: i32) -> Self {
