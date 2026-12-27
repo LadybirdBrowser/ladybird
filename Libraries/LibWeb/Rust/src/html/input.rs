@@ -586,19 +586,19 @@ fn is_step_aligned(value: f64, base: f64, step: f64) -> bool {
     if distance > step * (1_u64 << f64::MANTISSA_DIGITS) as f64 || !step.is_finite() {
         return true;
     }
-    if step.fract() == 0.0 && base.fract() == 0.0 && value.fract() == 0.0 {
-        return distance % step == 0.0;
+    if step.fract() == 0.0 {
+        if base.fract() == 0.0 {
+            return value.fract() == 0.0 && distance % step == 0.0;
+        }
+        // NB: Adding a whole step can round away a digit of a fractional base. Accept the same
+        //     representable value that stepping and range sanitization produce.
+        return step_candidates(value, base, step)[0] == value;
     }
 
     // INTEROP: Chromium allows a small error for fractional steps. Use decimal units when possible
     //          so that an exact multiple like 100000000.1 with a step of 0.1 passes this check.
-    let fractional_step = step.fract() != 0.0;
     let (remainder, step) = decimal_step_remainder(value, base, step).unwrap_or_else(|| (distance % step, step));
-    let tolerance = if fractional_step {
-        fractional_step_tolerance(step)
-    } else {
-        0.0
-    };
+    let tolerance = fractional_step_tolerance(step);
     remainder.min(step - remainder) <= tolerance
 }
 

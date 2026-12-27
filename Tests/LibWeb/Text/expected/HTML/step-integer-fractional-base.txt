@@ -1,0 +1,20 @@
+number from 0.1234567890123456 first step valid: true
+Advanced again: true, valid: true
+Back to first step: true, valid: true
+number from 0.09999999999999999 first step valid: true
+Advanced again: true, valid: true
+Back to first step: true, valid: true
+number from 0.3 first step valid: true
+Advanced again: true, valid: true
+Back to first step: true, valid: true
+range from 0.1234567890123456 first step valid: true
+Advanced again: true, valid: true
+Back to first step: true, valid: true
+range from 0.09999999999999999 first step valid: true
+Advanced again: true, valid: true
+Back to first step: true, valid: true
+range from 0.3 first step valid: true
+Advanced again: true, valid: true
+Back to first step: true, valid: true
+1.1235 mismatch: true
+1.25 mismatch: true
