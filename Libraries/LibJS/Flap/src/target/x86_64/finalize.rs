@@ -1302,11 +1302,12 @@ impl Backend for X86_64Backend {
     fn helper_call(&self, emit: &mut Emit<'_>, function: crate::low_ir::Relocation, argument_count: usize) {
         use crate::target::registers::x86_64::{RCX, RDI, RDX, RSI};
 
-        // The WebAssembly runtime's functions use the System V calling convention on Windows too.
-        if emit.object_format != ObjectFormat::Coff || emit.profile == crate::Profile::WebAssembly {
-            emit!(emit.output, X86_64; Opcode::Move64Register => [register RDI, register RCX];);
+        // The arguments are where the System V calling convention passes them, which the WebAssembly runtime's functions
+        // use on Windows too.
+        if emit.object_format == ObjectFormat::Coff && emit.profile != crate::Profile::WebAssembly {
+            emit!(emit.output, X86_64; Opcode::Move64Register => [register RCX, register RDI];);
             if argument_count == 2 {
-                emit!(emit.output, X86_64; Opcode::Move64Register => [register RSI, register RDX];);
+                emit!(emit.output, X86_64; Opcode::Move64Register => [register RDX, register RSI];);
             }
         }
         direct_call(emit, function);
@@ -1356,7 +1357,6 @@ impl Backend for X86_64Backend {
                 indirect_call(emit, scratch);
             }
         }
-        push_register_move(emit, RCX, RDX);
     }
 
     fn slow_path_call(&self, emit: &mut Emit<'_>, operands: &[AllocatedOperand]) -> Result<(), CompileError> {

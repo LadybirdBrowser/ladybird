@@ -666,7 +666,7 @@ handler Fallback() @fallback {
     .unwrap();
     let grow = handler(&assembly, "Grow");
     assert!(
-        grow.contains("mov rdi, rcx\n    call CSYM(wasm_runtime_memory_grow)"),
+        grow.contains("mov rdi, QWORD PTR [rbx]\n    call CSYM(wasm_runtime_memory_grow)"),
         "{grow}"
     );
     let entry = assembly.split("CSYM(wasm_interpreter):\n").nth(1).unwrap();
