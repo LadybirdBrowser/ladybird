@@ -28,7 +28,6 @@ enum class HashKind {
 };
 
 ErrorOr<char const*> openssl_digest_name(HashKind);
-size_t digest_size(HashKind);
 
 struct Digest {
     ReadonlyBytes bytes() const LIFETIME_BOUND { return data.span().trim(size); }
