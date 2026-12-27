@@ -236,7 +236,31 @@ fn expand_dirty_entries(
         && state.positioned_descendants.is_empty()
         && !layout_arena.may_have_default_scroll_shift_anchor()
     {
-        work.retain(|&slot, bits| !can_skip_geometry_change(layout_arena, slot, *bits));
+        let arena: &crate::layout::LayoutNodeArena = layout_arena;
+        if work.len() >= 1024
+            && arena.has_style_engine()
+            && let Some(pool) = arena.with_style_store(crate::css::style::RetainedState::started_style_layout_pool)
+            && pool.current_num_threads() > 1
+        {
+            use rayon::prelude::*;
+
+            // Each box checks the contexts from the previous update. A large relayout
+            // typically leaves just a handful of boxes for the walk to visit.
+            let entries: Vec<_> = work.into_iter().collect();
+            work = pool.install(|| {
+                entries
+                    .into_par_iter()
+                    .with_min_len(128)
+                    .map_init(
+                        || arena.paintable_rows(),
+                        |rows, (slot, bits)| (!can_skip_geometry_change(rows, slot, bits)).then_some((slot, bits)),
+                    )
+                    .flatten()
+                    .collect()
+            });
+        } else {
+            work.retain(|&slot, bits| !can_skip_geometry_change(layout_arena, slot, *bits));
+        }
     }
     let mut plan = WorkPlan {
         work,
