@@ -20,6 +20,5 @@ enum class AutoplayPolicy : u8 {
 };
 
 WEBCOMMON_API Optional<AutoplayPolicy> autoplay_policy_from_string(Utf16View);
-WEBCOMMON_API Utf16View autoplay_policy_to_string(AutoplayPolicy);
 
 }
