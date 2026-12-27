@@ -51,8 +51,20 @@ addEventListener("message", async ({ data: url }) => {
             `content script: ${injection.result[0] === frameId && injection.result[1] === documentId && injection.result[2] === ownFrame}`
         );
 
+        const remoteWindow = frame.contentWindow;
         frame.remove();
         lines.push(`removed: ${getFrameId(frame)}, ${fails(() => getDocumentId(frame))}`);
+        lines.push(`removed remote window: ${getFrameId(remoteWindow)}, ${fails(() => getDocumentId(remoteWindow))}`);
+
+        const local = document.createElement("iframe");
+        document.body.appendChild(local);
+        const localWindow = local.contentWindow;
+        const localId = getFrameId(localWindow);
+        local.remove();
+        lines.push(
+            `removed local window: ${localId > 0}, ${getFrameId(localWindow)}, ${fails(() => getDocumentId(localWindow))}`
+        );
+
         const invalid = [document, document.body, { contentWindow: window }, 0, null, undefined];
         for (const name of ["getFrameId", "getDocumentId"]) {
             const fn = browser.runtime[name];

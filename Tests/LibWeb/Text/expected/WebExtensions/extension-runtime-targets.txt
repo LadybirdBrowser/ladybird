@@ -9,5 +9,7 @@ navigation: true
 injection: true
 content script: true
 removed: -1, true
+removed remote window: -1, true
+removed local window: true, -1, true
 getFrameId rejects invalid targets: true
 getDocumentId rejects invalid targets: true

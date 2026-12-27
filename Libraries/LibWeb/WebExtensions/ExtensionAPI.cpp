@@ -96,7 +96,7 @@ public:
         if (m_is_torn_down)
             return -1;
         auto navigable = target.navigable();
-        if (!navigable)
+        if (!navigable || navigable->is_in_a_destroyed_subtree())
             return -1;
         if (navigable->is_top_level_traversable())
             return 0;
