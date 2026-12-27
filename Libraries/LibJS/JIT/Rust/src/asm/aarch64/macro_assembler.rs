@@ -1306,6 +1306,11 @@ impl PortableMacroAssembler for MacroAssembler<'_> {
         self.assembler.blr(ADDRESS_SCRATCH);
     }
 
+    fn jump_absolute(&mut self, address: u64) {
+        self.mov_imm(W64, ADDRESS_SCRATCH, address);
+        self.assembler.br(ADDRESS_SCRATCH);
+    }
+
     fn ret(&mut self) {
         self.assembler.ret();
     }

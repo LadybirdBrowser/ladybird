@@ -176,6 +176,7 @@ pub(super) fn generate_stub<M: PortableMacroAssembler>(
             leave_stubs: ZoneVec::new_in(&zone),
             leave_frame: None,
             leave_tail: exit_stub,
+            slow_path_thunks: ZoneVec::new_in(&zone),
             frame_initialization_stub: None,
             slow_path_values: None,
             input_of_operand: ZoneMap::new_in(&zone),

@@ -4949,9 +4949,10 @@ fn aarch64_inlined_calls_disassemble() {
         compile_for::<crate::asm::aarch64::MacroAssembler>(&snapshot, &|_| true, &mut crate::scratch::Scratch::new())
             .unwrap();
     let text = crate::asm::disassembler::aarch64(&compiled.code[..compiled.data_offset as usize]).join("\n");
-    // The slow path, the exit stub and the leave stub are the only calls:
-    // the callee's frame is published and popped inline.
-    assert_eq!(text.matches("blr").count(), 3, "{text}");
+    // The exit stub and the leave stub have the only calls, and the slow path thunk jumps to the slow path: the callee's
+    // frame is published and popped inline.
+    assert_eq!(text.matches("blr").count(), 2, "{text}");
+    assert_eq!(text.matches("br x16").count(), 1, "{text}");
 }
 
 #[cfg(target_arch = "x86_64")]

@@ -1071,6 +1071,13 @@ impl<'a> Assembler<'a> {
         });
     }
 
+    /// `jmp qword [rip + label]`.
+    pub fn jmp_label_indirect(&mut self, label: Label) {
+        self.branch_group(|a| {
+            a.emit_instruction(Prefix::None, false, &[0xff], 4, Rm::Rip(label), ByteRegisters::No, 0);
+        });
+    }
+
     /// `jmp qword [address]`.
     pub fn jmp_m(&mut self, address: &Address) {
         self.branch_group(|a| {

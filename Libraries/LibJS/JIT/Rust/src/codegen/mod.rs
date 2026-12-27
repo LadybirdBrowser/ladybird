@@ -421,6 +421,8 @@ struct Codegen<'a, 'c, M: PortableMacroAssembler> {
     leave_frame: Option<NodeId>,
     /// The shared code that writes the frame state of a leave.
     leave_tail: Label,
+    /// The shared parts of slow path calls (see `SlowPathThunk`).
+    slow_path_thunks: ZoneVec<'a, SlowPathThunk>,
     /// Shared frame initialization for slow paths, after saving their registers.
     frame_initialization_stub: Option<Label>,
     /// While a `CallSlowPath` node that is a call is emitted: where the
@@ -481,6 +483,17 @@ pub(super) enum InputRegisters {
     /// wrote (see `emit_publish_frames()`), since that clobbered every
     /// register a call clobbers.
     Dumped,
+}
+
+/// What the calls of the slow path at `address` have in common, for instructions of one executable: makes the pc in the
+/// second argument register the frame's program counter, passes the VM and, if the slow path takes it, the address of the
+/// instruction, and goes on to the slow path, which returns to the call.
+#[derive(Clone, Copy)]
+struct SlowPathThunk {
+    label: Label,
+    address: u64,
+    /// The address of the executable's bytecode, for slow paths that take the address of the instruction.
+    bytecode_address: Option<u64>,
 }
 
 /// The out of line part of a slow path call: what runs when the slow path
@@ -572,6 +585,7 @@ pub fn generate<'a, M: PortableMacroAssembler>(
         leave_stubs: ZoneVec::new_in(work),
         leave_frame: None,
         leave_tail,
+        slow_path_thunks: ZoneVec::new_in(work),
         frame_initialization_stub: None,
         slow_path_values: None,
         input_of_operand: ZoneMap::new_in(work),
@@ -596,6 +610,7 @@ pub fn generate<'a, M: PortableMacroAssembler>(
         codegen.emit_block(*block)?;
     }
     codegen.emit_deferred_code()?;
+    codegen.emit_slow_path_thunks();
     codegen.emit_tails();
     codegen.emit_frame_initialization_stub()?;
     let osr_entries = codegen.emit_osr_entries();
@@ -3398,9 +3413,7 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
                 self.load_value(arguments[3], lhs)?;
                 self.load_value(arguments[4], rhs)?;
                 self.masm.move_imm32(arguments[5], next_pc - pc);
-                self.masm.move64(arguments[0], self.pinned.vm);
-                self.emit_program_counter(pc, arguments[1]);
-                self.masm.call_absolute(address);
+                self.emit_slow_path_thunk_call(address, None, pc);
                 self.emit_continuation_check(next_pc, &[]);
             }
             SlowPathCall::JumpValues => {
@@ -3410,9 +3423,7 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
                 self.load_value(arguments[3], rhs)?;
                 self.masm.move_imm32(arguments[4], true_target);
                 self.masm.move_imm32(arguments[5], false_target);
-                self.masm.move64(arguments[0], self.pinned.vm);
-                self.emit_program_counter(pc, arguments[1]);
-                self.masm.call_absolute(address);
+                self.emit_slow_path_thunk_call(address, None, pc);
                 self.emit_jump_target_check(pc, true_target, false_target);
             }
             SlowPathCall::Record => {
@@ -3583,6 +3594,47 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
         let program_counter = self.frame_field(self.runtime.offsets.execution_context_program_counter);
         self.masm.move_imm32(register, pc);
         self.masm.store32(&program_counter, register);
+    }
+
+    /// Calls the slow path at `address`, whose arguments after the first three are in their registers, for the
+    /// instruction at `pc` (see `SlowPathThunk`).
+    fn emit_slow_path_thunk_call(&mut self, address: u64, bytecode_address: Option<u64>, pc: u32) {
+        let known = self
+            .slow_path_thunks
+            .iter()
+            .find(|thunk| thunk.address == address && thunk.bytecode_address == bytecode_address)
+            .map(|thunk| thunk.label);
+        let label = known.unwrap_or_else(|| {
+            let label = self.masm.new_label();
+            self.slow_path_thunks.push(SlowPathThunk {
+                label,
+                address,
+                bytecode_address,
+            });
+            label
+        });
+        self.masm.move_imm32(M::ARGUMENT_GPRS[1], pc);
+        self.masm.call(label);
+    }
+
+    /// The thunks of the slow path calls that were emitted.
+    fn emit_slow_path_thunks(&mut self) {
+        let thunks = self.slow_path_thunks.take();
+        if !thunks.is_empty() {
+            self.annotate(CodeAnnotation::Tail("slow path thunks"));
+        }
+        let arguments = M::ARGUMENT_GPRS;
+        for thunk in thunks {
+            self.masm.bind(thunk.label);
+            let program_counter = self.frame_field(self.runtime.offsets.execution_context_program_counter);
+            self.masm.store32(&program_counter, arguments[1]);
+            if let Some(bytecode_address) = thunk.bytecode_address {
+                self.masm.move_imm64(arguments[2], bytecode_address);
+                self.masm.add64(arguments[2], arguments[2], arguments[1]);
+            }
+            self.masm.move64(arguments[0], self.pinned.vm);
+            self.masm.jump_absolute(thunk.address);
+        }
     }
 
     /// Calls the slow path of a `CallSlowPath` node with the values of the
@@ -3774,17 +3826,14 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
             let record = self.local_address(self.locals.record);
             self.masm.load_effective_address(arguments[3], &record);
         }
-        let instruction = self.snapshot.executables[executable as usize]
-            .bytecode_address
-            .checked_add(u64::from(pc))
-            .ok_or(CompileFailure::InvalidBytecode {
+        let bytecode_address = self.snapshot.executables[executable as usize].bytecode_address;
+        if bytecode_address.checked_add(u64::from(pc)).is_none() {
+            return Err(CompileFailure::InvalidBytecode {
                 pc,
                 reason: "instruction address overflows",
-            })?;
-        self.masm.move_imm64(arguments[2], instruction);
-        self.emit_program_counter(pc, arguments[1]);
-        self.masm.move64(arguments[0], self.pinned.vm);
-        self.masm.call_absolute(address);
+            });
+        }
+        self.emit_slow_path_thunk_call(address, Some(bytecode_address), pc);
 
         // Outputs come back in the second return register (scalar) or in the record.
         let source_of = |codegen: &Self, index: usize| match layout.abi {

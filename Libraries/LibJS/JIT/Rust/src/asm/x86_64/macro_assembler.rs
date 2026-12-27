@@ -1181,6 +1181,11 @@ impl PortableMacroAssembler for MacroAssembler<'_> {
         self.assembler.call_label_indirect(label);
     }
 
+    fn jump_absolute(&mut self, address: u64) {
+        let label = self.constant(address);
+        self.assembler.jmp_label_indirect(label);
+    }
+
     fn call_with_result_pointer(&mut self, target: Gpr, argument: Gpr) {
         self.pool.note_call();
         // NB: The Windows calling convention has its own argument registers, and has the caller leave 32 bytes of
