@@ -36,27 +36,6 @@ ErrorOr<char const*> openssl_digest_name(HashKind kind)
     return Error::from_string_literal("Unsupported hash kind");
 }
 
-size_t digest_size(HashKind kind)
-{
-    switch (kind) {
-    case HashKind::SHA1:
-        return 20;
-    case HashKind::SHA256:
-    case HashKind::SHA3_256:
-        return 32;
-    case HashKind::SHA384:
-    case HashKind::SHA3_384:
-        return 48;
-    case HashKind::SHA512:
-    case HashKind::SHA3_512:
-        return 64;
-    case HashKind::Unknown:
-    case HashKind::None:
-        break;
-    }
-    VERIFY_NOT_REACHED();
-}
-
 Digest digest(HashKind kind, ReadonlyBytes data)
 {
     Digest result;
