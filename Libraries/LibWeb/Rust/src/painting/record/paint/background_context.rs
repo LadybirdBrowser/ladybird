@@ -201,7 +201,7 @@ pub(crate) fn build_background_contexts<Arena: crate::painting::paintable_rows::
     };
     let origin_of_box_space_in_fixed_space = origin_of_box_space_in(fixed_space);
     let origin_of_box_space_in_canvas_space = origin_of_box_space_in(canvas_space.unwrap_or(own.spatial));
-    let insets = opaque_border_insets(arena, slot, converter);
+    let insets = opaque_border_insets(arena.node_style_if_live(slot), converter);
     for_each_background_box(
         arena,
         slot,

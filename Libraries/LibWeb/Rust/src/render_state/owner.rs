@@ -44,8 +44,8 @@ pub(crate) struct SharedWithHost {
     /// The flag the state's arena raises while any row has enrolled an SVG paint resource.
     pub(super) svg_paint_resources_enrolled: Arc<AtomicBool>,
     /// The flag the state's arena raises once any `::first-letter` box takes a style derived from the element
-    /// containing its letter, and never lowers.
-    pub(super) first_letter_styles_derived: Arc<AtomicBool>,
+    /// containing its letter, or any element matches rules for `::first-line`, and never lowers.
+    pub(super) line_and_letter_styles_derived: Arc<AtomicBool>,
     /// The flag the state's arena raises while any text row waits for paint timing to look at it.
     pub(super) text_rows_noted_for_first_paint: Arc<AtomicBool>,
     /// The flag the state's style engine raises while it keeps any row's container effects for the host.

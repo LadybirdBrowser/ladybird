@@ -72,6 +72,44 @@ impl DerivedStyleRecord {
     }
 }
 
+/// A style record that a layout row pins, whose values stay alive for whoever reads the row as it was published, after
+/// the row let go of the record too.
+pub(crate) struct HeldLayoutStyle {
+    derived: DerivedStyleRecord,
+    held: std::sync::Arc<super::pipeline::Record>,
+}
+
+impl HeldLayoutStyle {
+    /// Pins `record`, which stays pinned until the row unpins it.
+    pub(crate) fn pin(engine: &mut StyleEngine, record: u64) -> Self {
+        let derived = DerivedStyleRecord::pin(engine, record);
+        Self::adopt(engine, derived)
+    }
+
+    /// Holds `derived`, taking over its pin.
+    pub(crate) fn adopt(engine: &StyleEngine, derived: DerivedStyleRecord) -> Self {
+        let held = engine
+            .host_record(derived.record)
+            .expect("a layout style record is live")
+            .clone();
+        Self { derived, held }
+    }
+
+    pub(crate) fn record(&self) -> u64 {
+        self.derived.record
+    }
+
+    pub(crate) fn style(&self) -> crate::layout::node_data::LayoutStyleRef {
+        self.derived.payloads
+    }
+
+    pub(crate) fn view(&self) -> crate::css::computed_value_views::ComputedValuesView<'_> {
+        crate::css::computed_value_views::ComputedValuesView::of_record_groups(
+            crate::css::computed_value_views::StyleRecordGroups::of(&self.held.payloads),
+        )
+    }
+}
+
 /// The inner display type of the anonymous fieldset content box of a fieldset whose display is `fieldset_display`.
 // https://html.spec.whatwg.org/multipage/rendering.html#anonymous-fieldset-content-box
 // If the computed value of 'display' on the fieldset element is 'grid' or 'inline-grid', then set the used value to

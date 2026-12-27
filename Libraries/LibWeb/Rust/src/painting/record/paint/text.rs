@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+use crate::painting::first_line::LineStyles;
 use crate::painting::paint_read::{GeometryRead, PaintRead};
 use crate::painting::record::paint::text_decoration::TextDecorationSet;
 use crate::painting::record::paint::text_emphasis::EmphasisMarkRun;
@@ -353,13 +354,17 @@ fn compute_render_spans<O: Observer>(
         if fragment.glyph_run.is_none() {
             continue;
         }
-        let Some(parent_style) = arena.node_style_if_live(fragment.style_source) else {
+        let line_styles = LineStyles::of_fragment(arena, block, fragment);
+        let Some(parent_style) = line_styles.style(fragment.style_source) else {
             continue;
         };
+        let first_line_opacity = line_styles.first_line_opacity();
         let parent_retains_animated_content =
             arena.node_flags_if_live(fragment.style_source) & NodeFlag::HasAnimatedOpacityOrTransform as u32 != 0;
         if parent_style.visibility() != crate::css::css_enums::visibility::VISIBLE
-            || (paints_under_own_effects && parent_style.effects().opacity == 0.0 && !parent_retains_animated_content)
+            || (paints_under_own_effects
+                && (first_line_opacity == 0.0
+                    || (parent_style.effects().opacity == 0.0 && !parent_retains_animated_content)))
         {
             continue;
         }
@@ -658,7 +663,9 @@ pub(crate) fn paint_fragments<O: Observer>(recorder: &mut PaintRecorder<'_, O>, 
         };
         let side = recorder.source.committed_side_data(block);
         let fragment = &side.fragments()[span.fragment_index as usize];
-        let style = recorder.source.node_style_if_live(fragment.style_source).unwrap();
+        let style = LineStyles::of_fragment(recorder.source, block, fragment)
+            .style(fragment.style_source)
+            .unwrap();
         let text = style.inherited_text();
         if text.webkit_text_stroke_width <= 0.0 {
             continue;
@@ -1173,9 +1180,8 @@ fn paint_text_shadow<O: Observer>(
     // shadow filter that TextShadowPainter puts on the text's layer.
     // Shadow layers are ordered front-to-back, so we paint them in reverse.
     let (layers, shadows_bounding_rect) = text_shadow_layers_and_bounds(shadow_layers, fragment_device_rect, scale);
-    let font_smoothing = recorder
-        .source
-        .node_style_if_live(fragment.style_source)
+    let font_smoothing = LineStyles::of_fragment(recorder.source, block, fragment)
+        .style(fragment.style_source)
         .unwrap()
         .inherited_text()
         .font_smoothing;
@@ -1433,7 +1439,9 @@ fn paint_text_fragment<O: Observer>(
         orientation,
         glyph_bounding_rect,
     } = glyph_run_emission(fragment, run, fragment_absolute_rect, fragment_device_rect, scale);
-    let style = recorder.source.node_style_if_live(fragment.style_source).unwrap();
+    let style = LineStyles::of_fragment(recorder.source, block, fragment)
+        .style(fragment.style_source)
+        .unwrap();
     let text = style.inherited_text();
     let font_smoothing = text.font_smoothing;
     let stroke_width = if span.highlights.is_empty() {

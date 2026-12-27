@@ -1,0 +1,10 @@
+<!DOCTYPE html>
+<link rel="match" href="../expected/first-line-inline-containing-block-borders-ref.html">
+<style>
+body { margin: 8px; font: 20px/1.5 SerenitySans; }
+p { margin: 0; }
+p::first-line { font-size: 40px; }
+span { position: relative; border: 0.5em solid transparent; }
+i { position: absolute; top: 0; left: 0; right: 0; bottom: 0; background: green; }
+</style>
+<p><span>one<i></i></span></p>

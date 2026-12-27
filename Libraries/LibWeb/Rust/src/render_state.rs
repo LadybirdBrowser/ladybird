@@ -85,7 +85,7 @@ impl RenderState {
             .share_svg_paint_resources_enrolled(shared.svg_paint_resources_enrolled);
         arena
             .arena_mut()
-            .share_first_letter_styles_derived(shared.first_letter_styles_derived);
+            .share_line_and_letter_styles_derived(shared.line_and_letter_styles_derived);
         arena
             .arena_mut()
             .share_text_rows_noted_for_first_paint(shared.text_rows_noted_for_first_paint);
@@ -419,8 +419,9 @@ pub(crate) enum ArenaChange {
     ReinheritAnonymousDescendants(crate::layout::node_data::NodeSlotId),
     /// The anonymous boxes that give the text of a `display: contents` element its style take it again.
     ReinheritDisplayContentsText(crate::css::style::tree::StyleNodeID),
-    /// The `::first-letter` boxes whose element containing the letter took another style take their style again.
-    RefreshFirstLetterStyles,
+    /// The `::first-letter` boxes whose element containing the letter took another style, and the content of the lines
+    /// that rules for `::first-line` apply to, take their style again.
+    RefreshLineAndLetterStyles,
     /// A write to the document's style sheets, with whether the engine's selectors may ask more of the host once the
     /// engine has applied it than the host knew them to ask as it queued the write.
     Rule {
@@ -479,8 +480,8 @@ impl ArenaChange {
                     .apply(arena)
                     .host_work,
             ),
-            Self::RefreshFirstLetterStyles => owed.push(
-                crate::layout::layout_changes::LayoutWrite::RefreshFirstLetterStyles
+            Self::RefreshLineAndLetterStyles => owed.push(
+                crate::layout::layout_changes::LayoutWrite::RefreshLineAndLetterStyles
                     .apply(arena)
                     .host_work,
             ),
@@ -521,7 +522,7 @@ impl ArenaChange {
             | Self::DetachForRemoval(_)
             | Self::ReinheritAnonymousDescendants(_)
             | Self::ReinheritDisplayContentsText(_)
-            | Self::RefreshFirstLetterStyles => false,
+            | Self::RefreshLineAndLetterStyles => false,
         }
     }
 
@@ -538,7 +539,7 @@ impl ArenaChange {
             Self::DetachForRemoval(_) => (false, true),
             Self::ReinheritAnonymousDescendants(_)
             | Self::ReinheritDisplayContentsText(_)
-            | Self::RefreshFirstLetterStyles
+            | Self::RefreshLineAndLetterStyles
             | Self::Rule { .. } => (true, true),
         };
         Moves {
@@ -575,7 +576,7 @@ impl ArenaChange {
             Self::DetachForRemoval(_) => RowWrite::Identities,
             Self::ReinheritAnonymousDescendants(_)
             | Self::ReinheritDisplayContentsText(_)
-            | Self::RefreshFirstLetterStyles => RowWrite::NamedStyles,
+            | Self::RefreshLineAndLetterStyles => RowWrite::NamedStyles,
             Self::Style(_) | Self::Engine(_) | Self::Rule { .. } => RowWrite::None,
         }
     }
@@ -704,7 +705,7 @@ impl ChangeQueue {
             }
             ArenaChange::ReinheritAnonymousDescendants(_)
             | ArenaChange::ReinheritDisplayContentsText(_)
-            | ArenaChange::RefreshFirstLetterStyles => {
+            | ArenaChange::RefreshLineAndLetterStyles => {
                 self.restyles_anonymous_rows.set(true);
             }
             _ => {}

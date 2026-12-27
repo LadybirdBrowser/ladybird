@@ -149,12 +149,13 @@ pub(crate) fn render_state_reinherit_display_contents_text(host: &DocumentHost, 
     host.queue_change(crate::render_state::ArenaChange::ReinheritDisplayContentsText(element));
 }
 
-/// Each `::first-letter` box whose element containing the letter took another style takes its style again, which its
-/// layout node hears of once the host has its next job back.
+/// Each `::first-letter` box whose element containing the letter took another style, and the content of each line that
+/// rules for `::first-line` apply to, takes its style again, which the layout nodes hear of once the host has its next
+/// job back.
 #[unsafe(no_mangle)]
-pub extern "C" fn render_state_refresh_first_letter_styles(host: &DocumentHost) {
-    if host.first_letter_styles_may_be_derived() {
-        host.queue_change(crate::render_state::ArenaChange::RefreshFirstLetterStyles);
+pub extern "C" fn render_state_refresh_line_and_letter_styles(host: &DocumentHost) {
+    if host.line_and_letter_styles_may_be_derived() {
+        host.queue_change(crate::render_state::ArenaChange::RefreshLineAndLetterStyles);
     }
 }
 

@@ -1,0 +1,11 @@
+<!DOCTYPE html>
+<html class="reftest-wait">
+<link rel="match" href="../expected/first-line-rule-change-ref.html">
+<style>
+body{margin:8px;font:20px/1.2 sans-serif}
+p::first-line{color:red}
+</style>
+<p>One<br>three</p>
+<script>
+document.body.offsetTop;requestAnimationFrame(()=>requestAnimationFrame(()=>{const s=document.styleSheets[0];s.deleteRule(s.cssRules.length-1);s.insertRule("p::first-line{color:green;font-size:30px}",s.cssRules.length);document.documentElement.className=""}))
+</script>

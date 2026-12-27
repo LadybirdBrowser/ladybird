@@ -1,0 +1,9 @@
+<!DOCTYPE html>
+<link rel="match" href="../expected/first-line-of-empty-inline-box-ref.html">
+<style>
+body { margin: 8px; font: 20px/1.5 SerenitySans; }
+.padded { padding-left: 20px; }
+div::first-line { color: red; }
+p { margin: 0; }
+</style>
+<div><span class="padded"></span><p>text</p></div>

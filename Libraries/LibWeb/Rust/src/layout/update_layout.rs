@@ -1129,6 +1129,11 @@ impl LayoutRoundJob {
                 fresh_dom_roots
             };
         }
+        if !built.outcome.needs_another_build_pass {
+            state
+                .arena_mut()
+                .refresh_first_line_styles(super::tree_mutation::HostCalls(work));
+        }
         let end = if built.outcome.needs_another_build_pass {
             BuildEnd::AnotherPass
         } else if has_stale_list_item_counters && !built.rebuilt_whole_tree && built.shows_list_item_counter_value() {

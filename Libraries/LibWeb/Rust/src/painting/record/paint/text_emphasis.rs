@@ -53,7 +53,8 @@ impl EmphasisMarkRun {
         let side = source.committed_side_data(block);
         let fragment = &side.fragments()[fragment_index as usize];
         let run = fragment.glyph_run.as_ref()?;
-        let style = source.node_style_if_live(fragment.style_source)?;
+        let style = crate::painting::first_line::LineStyles::of_fragment(source, block, fragment)
+            .style(fragment.style_source)?;
         // OPTIMIZATION: Hardly any text is marked, and the rest needs no lookups to tell.
         if !text_is_marked(style) {
             return None;

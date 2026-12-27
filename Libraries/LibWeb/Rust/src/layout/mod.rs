@@ -20,6 +20,7 @@ mod committed_layout_reads;
 mod content_inline_size;
 pub(crate) mod counters;
 pub(crate) mod fc_run_cache;
+pub(crate) mod first_line;
 pub(crate) mod first_paint_text;
 pub(crate) mod flex_formatting_context;
 pub(crate) mod float_shapes;

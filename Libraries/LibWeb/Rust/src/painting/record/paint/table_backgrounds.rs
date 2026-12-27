@@ -64,6 +64,7 @@ pub(crate) fn paint_table_part_background<O: Observer>(recorder: &mut PaintRecor
         image_rendering: style.image_rendering(),
         is_root_element: false,
         visible_device_rect: None,
+        style_on_line: None,
     };
     let space = recorder.space_inside(paintable);
     for cell in originating_cells(layout_arena, paintable) {

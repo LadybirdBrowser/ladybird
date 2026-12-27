@@ -10,6 +10,7 @@ use crate::css::css_pixels::{CssPixelRect, CssPixels};
 use crate::layout::node_data::{NodeFlag, NodeKind, NodeSlotId};
 use crate::painting::border_radii::BorderRadii;
 use crate::painting::corner_shape::CornerShapes;
+use crate::painting::first_line::{LineStyles, first_line_background_box};
 use crate::painting::fragment_ownership;
 use crate::painting::paint_order;
 use crate::painting::paint_order_plan::{PaintScope, PaintScopeKind};
@@ -217,6 +218,11 @@ pub(crate) fn own_ink_overflow(
     if let Some(root) = root {
         let side = source.committed_side_data(root);
         let positions = paintable_geometry::LineRootPagePositions::new(source, root);
+        if owner == root
+            && let Some((rect, _)) = first_line_background_box(source, root, space)
+        {
+            ink.rect.unite(rect);
+        }
         let mut include_piece = |piece: &crate::painting::paintable_data::InlineBoxPieceRecord| {
             // NB: A box leaving the line root resets its row before the root lays out its lines again, and resetting
             //     the row asks for the root's ink overflow, so the pieces can name a box that paints nothing now.
@@ -238,7 +244,7 @@ pub(crate) fn own_ink_overflow(
                 .of_line(side.lines(), piece.line_index as usize)
                 .place(piece.border_box_rect.into())
                 .in_space(space);
-            let piece_ink = inline_decoration_ink(source, piece.node, space, border_box);
+            let piece_ink = inline_decoration_ink(source, root, piece, space, border_box);
             ink.rect.unite(piece_ink.rect);
             ink.unbounded |= piece_ink.unbounded;
         };
@@ -280,7 +286,7 @@ pub(crate) fn own_ink_overflow(
                     continue;
                 }
                 if no_highlight_effects
-                    && let Some(style) = source.node_style_if_live(fragment.style_source)
+                    && let Some(style) = LineStyles::of_fragment(source, root, fragment).style(fragment.style_source)
                     && style.inherited_text().webkit_text_stroke_width == 0.0
                     && style.inherited_text().text_shadow.as_slice().is_empty()
                     && !crate::layout::text_emphasis::text_is_marked(style)
@@ -399,17 +405,26 @@ pub(crate) fn inline_piece_ink(
         .of_line(side.lines(), piece.line_index as usize)
         .place(piece.border_box_rect.into())
         .in_space(space);
-    inline_decoration_ink(source, piece.node, space, border_box)
+    inline_decoration_ink(source, root, piece, space, border_box)
 }
 
 fn inline_decoration_ink(
     source: &impl PaintRead,
-    node: NodeSlotId,
+    root: NodeSlotId,
+    piece: &crate::painting::paintable_data::InlineBoxPieceRecord,
     space: Space,
     border_box: CssPixelRect,
 ) -> InkOverflow {
+    let node = piece.node;
     let style = source.node_style_if_live(node);
     let mut ink = box_decoration_ink(style, border_box);
+    // NB: A first line paints the shadows of its own style, and the outline of the normal one.
+    let line_styles = LineStyles::of_line(source, root, piece.line_index);
+    if line_styles.first_line_pseudo_element().is_some() {
+        let ink_on_line = box_decoration_ink(line_styles.style(node), border_box);
+        ink.rect.unite(ink_on_line.rect);
+        ink.unbounded |= ink_on_line.unbounded;
+    }
     // Each piece records a backdrop filter region covering the whole inline.
     if style.is_some_and(|style| style.effects().backdrop_filter.operations.length != 0) {
         ink.rect
@@ -467,7 +482,7 @@ fn include_text_paint_effects(
     let Some(run) = &fragment.glyph_run else {
         return;
     };
-    let Some(style) = source.node_style_if_live(fragment.style_source) else {
+    let Some(style) = LineStyles::of_fragment(source, root, fragment).style(fragment.style_source) else {
         return;
     };
     let stroke_reach = text_stroke_reach(style);

@@ -192,6 +192,7 @@ pub(crate) fn producer_name(kind: ProducerKind) -> &'static str {
         ProducerKind::ScrollMetadata => "scroll-metadata",
         ProducerKind::ScopePreamble => "preamble",
         ProducerKind::Svg => "svg",
+        ProducerKind::FirstLineBackground => "first-line-background",
         ProducerKind::InlinePiece(_) => "inline-piece",
         ProducerKind::TextFragment(_) => "text-fragment",
     }

@@ -50,6 +50,7 @@ pub(crate) fn producer_kinds(producer: PaintProducer) -> SmallVec<[ProducerKind;
         PaintProducer::SvgBoxForeground => smallvec::smallvec![Svg],
         PaintProducer::ScopePreamble => smallvec::smallvec![ScopePreamble],
         PaintProducer::ForegroundHitTest => SmallVec::new(),
+        PaintProducer::FirstLineBackground => smallvec::smallvec![FirstLineBackground],
         PaintProducer::ForegroundCommands => smallvec::smallvec![DrawForeground],
         PaintProducer::InlinePiece(index) => smallvec::smallvec![InlinePiece(index)],
         PaintProducer::TextFragment(index) => smallvec::smallvec![TextFragment(index)],

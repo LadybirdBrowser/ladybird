@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<html class="reftest-wait">
+<link rel="match" href="../expected/first-line-hover-ref.html">
+<style>
+body, p { margin: 0; font: 20px/1.5 SerenitySans; }
+p::first-line { font-weight: bold; }
+a { color: red; }
+a:hover { color: green; }
+</style>
+<!-- Nothing else on the page changes with the hover. -->
+<p><a>one<br>two</a></p>
+<script>
+const nextFrame = () => new Promise(resolve => requestAnimationFrame(resolve));
+(async () => {
+    await nextFrame();
+    await nextFrame();
+    internals.mouseMove(10, 15);
+    await nextFrame();
+    await nextFrame();
+    document.documentElement.classList.remove("reftest-wait");
+})();
+</script>
+</html>

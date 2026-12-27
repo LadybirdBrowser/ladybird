@@ -154,6 +154,8 @@ pub(crate) struct PublishedLayoutRecord<'a> {
     /// The record's identity.
     pub(crate) raw: u64,
     pub(crate) payloads: &'a crate::css::computed_values::StyleGroups,
+    /// Whether the element matches rules for `::first-line`.
+    pub(crate) matches_first_line_rules: bool,
 }
 
 impl PublishedLayoutRecord<'_> {
@@ -161,6 +163,7 @@ impl PublishedLayoutRecord<'_> {
     pub(crate) fn summary(&self) -> crate::layout::tree_plan::style_summary::StyleBoxSummary {
         crate::layout::tree_plan::style_summary::StyleBoxSummary::of(
             crate::css::computed_value_views::ComputedValuesView::of(self.payloads),
+            self.matches_first_line_rules,
         )
     }
 }
@@ -690,6 +693,7 @@ impl RetainedState {
             PublishedLayoutRecord {
                 raw,
                 payloads: &record.payloads,
+                matches_first_line_rules: record.matches_first_line_rules(),
             }
         }
         if !self.tick_shown.is_empty()
@@ -864,6 +868,13 @@ impl RetainedState {
             parent_combines_text_upright: view.combines_text_upright(),
             style_record: style_record.map_or(0, computed::FinalStyleRecordID::raw),
         }
+    }
+
+    /// Whether `element` publishes a style with `display: contents`.
+    #[must_use]
+    pub(crate) fn displays_contents(&self, element: StyleNodeID) -> bool {
+        self.published_style_record_view(self.published_element_record(element))
+            .is_some_and(|view| view.display().is_contents())
     }
 
     /// Whether the text node collapses its white space, as the element it inherits from publishes: its slot, its

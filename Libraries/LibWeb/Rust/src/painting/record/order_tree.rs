@@ -33,6 +33,7 @@ pub(crate) enum ProducerKind {
     ScrollMetadata,
     ScopePreamble,
     Svg,
+    FirstLineBackground,
     InlinePiece(u32),
     TextFragment(u32),
 }

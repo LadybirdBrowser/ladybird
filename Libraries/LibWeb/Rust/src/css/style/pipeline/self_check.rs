@@ -112,12 +112,14 @@ pub(super) fn describe(state: &RetainedState, node: StyleNodeID, name_of: &dyn F
 
 pub(super) fn pseudo_element_name(kind: u8) -> String {
     use super::super::publication::pseudo_kind::{
-        AFTER, BACKDROP, BEFORE, FIRST_LETTER, MARKER, SEARCH_TEXT, SEARCH_TEXT_CURRENT, SELECTION, SPELLING_ERROR,
+        AFTER, BACKDROP, BEFORE, FIRST_LETTER, FIRST_LINE, MARKER, SEARCH_TEXT, SEARCH_TEXT_CURRENT, SELECTION,
+        SPELLING_ERROR,
     };
     match kind {
         BEFORE => "::before".to_owned(),
         AFTER => "::after".to_owned(),
         FIRST_LETTER => "::first-letter".to_owned(),
+        FIRST_LINE => "::first-line".to_owned(),
         SELECTION => "::selection".to_owned(),
         SEARCH_TEXT => "::search-text".to_owned(),
         SEARCH_TEXT_CURRENT => "::search-text:current".to_owned(),

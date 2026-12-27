@@ -1,0 +1,16 @@
+<!DOCTYPE html>
+<html class="reftest-wait">
+<link rel="match" href="../expected/first-line-container-units-resize-ref.html">
+<style>
+body { margin: 8px; font: 20px/1.5 SerenitySans; }
+#c { container-type: inline-size; width: 400px; }
+p::first-line { font-size: 32px; }
+span { font-size: clamp(1em, 10cqw, 2em); }
+</style>
+<div id="c"><p><span>one</span></p></div>
+<script>
+requestAnimationFrame(() => requestAnimationFrame(() => {
+    c.style.width = "500px";
+    document.documentElement.className = "";
+}));
+</script>

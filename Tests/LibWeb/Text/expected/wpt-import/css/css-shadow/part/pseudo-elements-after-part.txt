@@ -2,8 +2,8 @@ Harness status: OK
 
 Found 44 tests
 
-38 Pass
-6 Fail
+39 Pass
+5 Fail
 Pass	"::part(mypart)::part(anotherpart)" should be an invalid selector
 Pass	"::part(mypart)::notarealpseudoelement" should be an invalid selector
 Pass	"::part(mypart)::after" should be a valid selector
@@ -67,7 +67,7 @@ Pass	::part styles with ::part(mypart) {
                 ::part(mypart)::first-letter {
                   font-size: 86px;
                 } and <div part=mypart>X<br>X</div>
-Fail	::part styles with ::part(mypart) {
+Pass	::part styles with ::part(mypart) {
                   font: 20px/1 Ahem;
                 }
                 ::part(mypart)::first-line {

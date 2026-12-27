@@ -280,6 +280,12 @@ impl<O: Observer> AssemblyHost for PaintRecorder<'_, O> {
             ProducerKind::ScopePreamble => self.record_scope_preamble(owner),
             ProducerKind::ScrollMetadata => self.record_scroll_metadata(owner),
             ProducerKind::Svg => self.record_svg_box_foreground(owner),
+            ProducerKind::FirstLineBackground => {
+                let context = self.context_for_phase(owner, PaintPhase::Foreground);
+                self.recorder.set_accumulated_visual_context(context);
+                super::paint::background::paint_first_line_background(self, owner);
+                self.recorder.set_accumulated_visual_context(ContextRef::default());
+            }
             ProducerKind::InlinePiece(index) | ProducerKind::TextFragment(index) => {
                 let root = if crate::painting::node_painting::has_lines(self.source, owner) {
                     owner
@@ -547,7 +553,7 @@ impl<O: Observer> AssemblyHost for PaintRecorder<'_, O> {
         match kind {
             ProducerKind::Svg => true,
             ProducerKind::ScopePreamble => self.paints_svg_mask_or_clip_resource_subtree(owner),
-            ProducerKind::InlinePiece(_) | ProducerKind::TextFragment(_) => true,
+            ProducerKind::FirstLineBackground | ProducerKind::InlinePiece(_) | ProducerKind::TextFragment(_) => true,
             _ => false,
         }
     }

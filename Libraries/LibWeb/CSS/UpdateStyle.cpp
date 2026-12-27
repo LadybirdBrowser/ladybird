@@ -437,6 +437,9 @@ static void update_style(Layout::BegunRead const& read, DOM::Document& document,
     constexpr auto assigned_slot_changes = drains_flown_transaction ? DOM::Document::AssignedSlotChanges::FlewPast : DOM::Document::AssignedSlotChanges::Recorded;
     document.settle_elements_whose_assigned_slot_changed(assigned_slot_changes, read);
     if (!applied.had_reactions) {
+        // NB: No element holds the style of its ::first-line, so a change to just the rules for it has no reactions.
+        if (auto* arena = document.layout_node_arena_if_created())
+            Layout::RustFFI::render_state_refresh_line_and_letter_styles(arena->host());
         self_check_a_flown_update();
         return;
     }
@@ -445,7 +448,7 @@ static void update_style(Layout::BegunRead const& read, DOM::Document& document,
     apply_document_style_invalidation_after_style_change(document, decode_style_invalidation(applied.invalidation));
     document.sample_animation_effects_needing_style_update();
     if (auto* arena = document.layout_node_arena_if_created())
-        Layout::RustFFI::render_state_refresh_first_letter_styles(arena->host());
+        Layout::RustFFI::render_state_refresh_line_and_letter_styles(arena->host());
 
     // NB: Where LIBWEB_STYLE_SELFCHECK is set, what the style engine installed is checked against a cold pass once the
     //     update has settled. What was written beside a transaction that flew, such as the fonts that resolve

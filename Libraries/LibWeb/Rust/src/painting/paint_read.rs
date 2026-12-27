@@ -261,6 +261,9 @@ pub(crate) trait PaintRead: GeometryRead {
         self.node(id)?.style()
     }
 
+    /// The styles that rows have on first formatted lines.
+    fn first_line_styles(&self) -> &crate::layout::first_line::FirstLineStyleTable;
+
     /// The rendered text of a text row.
     fn rendered_text(&self, id: NodeSlotId) -> Option<&RenderedText>;
     /// Reads a text row's grapheme boundaries, for a text row with rendered text.
@@ -527,6 +530,10 @@ impl<Live: AsRef<LayoutNodeArena> + LivePageRects> PaintRead for Live {
         self.as_ref().may_have_blending_or_backdrop_filters()
     }
 
+    fn first_line_styles(&self) -> &crate::layout::first_line::FirstLineStyleTable {
+        self.as_ref().first_line_styles()
+    }
+
     fn node_style_node(&self, id: NodeSlotId) -> Option<StyleNodeID> {
         self.as_ref().node_style_node(id)
     }
@@ -702,6 +709,10 @@ impl GeometryRead for PaintSource<'_> {
 }
 
 impl PaintRead for PaintSource<'_> {
+    fn first_line_styles(&self) -> &crate::layout::first_line::FirstLineStyleTable {
+        &self.rows().paint_facts.first_line_styles
+    }
+
     fn node_style_node(&self, id: NodeSlotId) -> Option<StyleNodeID> {
         self.rows().node(id)?.style_node
     }

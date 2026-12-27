@@ -1,0 +1,13 @@
+<!DOCTYPE html>
+<link rel="match" href="../expected/first-line-inline-decorations-ref.html">
+<style>
+body { margin: 8px; font: 20px/1.5 SerenitySans; }
+p { color: transparent; }
+.shown::first-line { color: green; }
+.hidden::first-line { opacity: 0; }
+span { padding: 0 8px; border: 1px solid blue; background: currentColor; }
+.hidden span { background: red; }
+.hidden span { outline: 3px solid lime; }
+</style>
+<p class="shown"><span>one<br>two</span></p>
+<p class="hidden"><span>one<br>two</span></p>

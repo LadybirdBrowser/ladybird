@@ -569,6 +569,19 @@ impl InlineDeclarations {
     }
 }
 
+/// What an element declares itself, held to tell whether that was replaced since.
+pub(in crate::css::style) struct HeldElementDeclarations {
+    inline: InlineDeclarations,
+    row: Option<ElementDeclarationRow>,
+}
+
+impl PartialEq for HeldElementDeclarations {
+    fn eq(&self, other: &Self) -> bool {
+        self.inline == other.inline
+            && self.row.as_ref().map(|row| row.0.as_ptr()) == other.row.as_ref().map(|row| row.0.as_ptr())
+    }
+}
+
 /// How many elements a chunk of the column of inline declarations holds.
 const INLINE_DECLARATIONS_PER_CHUNK: usize = 64;
 
@@ -697,6 +710,13 @@ impl ElementDeclarationStore {
         //     an element nothing styles costs nothing here.
         block.make_cascade_data();
         Some(ElementDeclarations::of_block(block))
+    }
+
+    pub(super) fn hold(&self, node: StyleNodeID) -> HeldElementDeclarations {
+        HeldElementDeclarations {
+            inline: InlineDeclarations(self.inline_block(node).cloned()),
+            row: self.row(node).cloned(),
+        }
     }
 
     fn row(&self, node: StyleNodeID) -> Option<&ElementDeclarationRow> {

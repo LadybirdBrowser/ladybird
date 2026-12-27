@@ -39,6 +39,8 @@ pub(crate) struct LayoutPass<'arena> {
     memos: MemoScope<'arena>,
     /// The innermost of the position options the boxes this pass view lays out are laid out with.
     position_option_styles: Option<&'arena PositionOptionStyle<'arena>>,
+    /// Whether the style reads of the rows on first formatted lines see the styles they have there.
+    reads_first_line_styles: bool,
     records_trace: bool,
     forks_runs: bool,
     worker_scratch: WorkerScratchOfThisThread,
@@ -138,6 +140,7 @@ impl<'arena> LayoutPass<'arena> {
             host_findings: host_findings_outside_runs,
             memos: MemoScope::Kept,
             position_option_styles: None,
+            reads_first_line_styles: false,
             records_trace: scratch.layout_trace.is_recording(),
             forks_runs: false,
             worker_scratch: WorkerScratchOfThisThread::get(),
@@ -240,6 +243,19 @@ impl<'arena> LayoutPass<'arena> {
             memos: MemoScope::Discarded(&intrinsic_size_caches),
             ..pass
         })
+    }
+
+    /// This pass, as the first formatted line of a block that has first line styles sees it.
+    #[inline]
+    pub(crate) fn reading_first_line_styles(self) -> Self {
+        Self {
+            reads_first_line_styles: true,
+            ..self
+        }
+    }
+
+    pub(crate) fn reads_first_line_styles(&self) -> bool {
+        self.reads_first_line_styles
     }
 
     pub(crate) fn lays_out_with_position_option(&self) -> bool {
@@ -441,6 +457,13 @@ impl<'arena> LayoutPass<'arena> {
         self.row_and_style(node).1
     }
 
+    // OPTIMIZATION: Out of line, for the style reads of all other lines to stay small enough to inline.
+    #[cold]
+    #[inline(never)]
+    fn first_line_style(&self, node: Node) -> Option<ComputedValuesView<'arena>> {
+        Some(self.arena().first_line_styles().get(&node)?.style())
+    }
+
     /// The row of `node` together with its style as [`Self::computed_values_view_if_styled`] answers it, from one
     /// lookup of the row.
     #[inline]
@@ -449,6 +472,11 @@ impl<'arena> LayoutPass<'arena> {
         if let Some(style) = self.position_option_style(node) {
             // SAFETY: A position option's style stays alive while a box is laid out with it.
             return (data, Some(unsafe { style.view() }));
+        }
+        if self.reads_first_line_styles
+            && let Some(style) = self.first_line_style(node)
+        {
+            return (data, Some(style));
         }
         (data, node_facts::node_style_view(data))
     }
