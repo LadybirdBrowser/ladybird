@@ -2807,18 +2807,10 @@ pub fn collect_external_resolutions(node: &CalcNode, resolutions: &mut Vec<CalcE
 }
 
 pub(crate) fn collect_unfixed_random_sharings(node: &CalcNode, sharings: &mut Vec<*const StyleValueData>) {
-    if let CalcNode::Random { sharing, .. } = node
-        && let StyleValueData::RandomValueSharing(random_value_sharing_payload) = sharing.data()
-    {
-        let RandomValueSharingPayload { fixed_value, .. } = &**random_value_sharing_payload;
-        if let Some(fixed_value) = fixed_value.optional_data() {
-            crate::css::style_compute::collect_unfixed_random_sharings_in_value(fixed_value, sharings);
-        } else {
-            let pointer = sharing.pointer();
-            if !sharings.contains(&pointer) {
-                sharings.push(pointer);
-            }
-        }
+    // NB: Non-math functions are leaves of the calculation tree, but their style values
+    //     can contain calculations of their own, such as an anchor side or fallback.
+    if let CalcNode::Random { sharing: value, .. } | CalcNode::NonMathFunction { value, .. } = node {
+        crate::css::style_compute::collect_unfixed_random_sharings_in_value(value.data(), sharings);
     }
     node.for_each_child(&mut |child| collect_unfixed_random_sharings(child, sharings));
 }
@@ -4192,9 +4184,9 @@ pub enum AbsolutizedCalculation {
     Value(crate::css::style_value::StyleValueData),
 }
 
-/// Absolutizes the fallback value of an anchor() or anchor-size() function, which keeps its
-/// anchor query until style and layout interleaving resolves it. Returns the rebuilt function,
-/// none when nothing changed, or None when the fallback value cannot absolutize.
+/// Absolutizes the side and fallback of an anchor function, keeping its anchor query until style
+/// and layout interleaving resolves it. Returns the rebuilt function, Some(None) when nothing
+/// changed, or None when an argument cannot be absolutized.
 pub fn absolutize_anchor_function(
     value: &crate::css::style_value::StyleValueData,
     length_context: &crate::css::style_compute::FfiLengthResolutionContext,
@@ -4203,37 +4195,49 @@ pub fn absolutize_anchor_function(
 ) -> Option<Option<crate::css::style_value::StyleValueData>> {
     use crate::css::style_value::StyleValueData;
     let (_, _, fallback_value) = value.anchor_name_and_fallback()?;
+    let absolutize_calculation = |calculation: &StyleValueData| {
+        Some(
+            match absolutize_calculation_value(calculation, length_context, tree_counting, random_base_values)? {
+                AbsolutizedCalculation::Unchanged => None,
+                AbsolutizedCalculation::Percentage(value) => Some(StyleValueData::Percentage { value }),
+                AbsolutizedCalculation::Value(value) => Some(value),
+            },
+        )
+    };
+    let absolutized_side = if let StyleValueData::Anchor(anchor) = value
+        && let side @ StyleValueData::Calculated(..) = anchor.anchor_side.data()
+    {
+        let absolute = absolutize_calculation(side)?;
+        let value = match absolute.as_ref().unwrap_or(side) {
+            StyleValueData::Percentage { value } => *value,
+            calculation => resolve_calculated_percentage_without_context(calculation)?,
+        };
+        Some(StyleValueData::Percentage { value })
+    } else {
+        None
+    };
     let absolutized_fallback = match fallback_value.optional_data() {
-        None => return Some(None),
         Some(StyleValueData::Length { value, unit }) => {
             let result = crate::css::style_compute::absolutize_length_for_calc(*value, *unit as usize, length_context);
             if !result.handled {
                 return None;
             }
-            if !result.changed {
-                return Some(None);
-            }
-            StyleValueData::Length {
+            result.changed.then(|| StyleValueData::Length {
                 value: result.px,
                 unit: crate::css::style_compute::px_length_unit(),
-            }
+            })
         }
-        Some(fallback @ StyleValueData::Calculated { .. }) => {
-            match absolutize_calculation_value(fallback, length_context, tree_counting, random_base_values)? {
-                AbsolutizedCalculation::Unchanged => return Some(None),
-                AbsolutizedCalculation::Percentage(value) => StyleValueData::Percentage { value },
-                AbsolutizedCalculation::Value(value) => value,
-            }
+        Some(fallback @ StyleValueData::Calculated(..)) => absolutize_calculation(fallback)?,
+        Some(fallback @ (StyleValueData::Anchor(..) | StyleValueData::AnchorSize(..))) => {
+            absolutize_anchor_function(fallback, length_context, tree_counting, random_base_values)?
         }
-        Some(fallback @ (StyleValueData::Anchor { .. } | StyleValueData::AnchorSize { .. })) => {
-            match absolutize_anchor_function(fallback, length_context, tree_counting, random_base_values)? {
-                Some(value) => value,
-                None => return Some(None),
-            }
-        }
-        Some(_) => return Some(None),
+        _ => None,
     };
-    let fallback_value = RetainedStyleValueData::from_arc(StyleValueArc::new(absolutized_fallback));
+    if absolutized_side.is_none() && absolutized_fallback.is_none() {
+        return Some(None);
+    }
+    let retain = |value| RetainedStyleValueData::from_arc(StyleValueArc::new(value));
+    let fallback_value = absolutized_fallback.map_or_else(|| fallback_value.clone_retained(), retain);
     Some(Some(match value {
         StyleValueData::Anchor(anchor_payload) => {
             let AnchorPayload {
@@ -4245,7 +4249,7 @@ pub fn absolutize_anchor_function(
             StyleValueData::Anchor(StyleValueBox::new(AnchorPayload {
                 has_anchor_name: *has_anchor_name,
                 anchor_name: anchor_name.clone(),
-                anchor_side: anchor_side.clone_retained(),
+                anchor_side: absolutized_side.map_or_else(|| anchor_side.clone_retained(), retain),
                 fallback_value,
             }))
         }

@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<style>
+    @position-try --option {
+        top: anchor(random(--key, 60%, 60%), 15px);
+    }
+    #host {
+        position: relative;
+        display: block;
+        width: 200px;
+        height: 200px;
+    }
+</style>
+<div id="host"></div>
+<script>
+    test(() => {
+        const host = document.getElementById("host");
+        const shadow = host.attachShadow({ mode: "open" });
+        shadow.innerHTML = `
+            <style>
+                #anchor {
+                    anchor-name: --real;
+                    position: absolute;
+                    top: 10px;
+                    width: 100px;
+                    height: 100px;
+                }
+                #target {
+                    position: absolute;
+                    position-anchor: --real;
+                    position-try-fallbacks: --option;
+                    top: 250px;
+                    width: 10px;
+                    height: 10px;
+                }
+            </style>
+            <style id="local">
+                @position-try --option { top: 20px; }
+            </style>
+            <div id="anchor"></div>
+            <div id="target"></div>
+        `;
+        const target = shadow.getElementById("target");
+        println(target.offsetTop);
+        shadow.getElementById("local").sheet.deleteRule(0);
+        host.style.width = "210px";
+        println(target.offsetTop);
+    });
+</script>

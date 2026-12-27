@@ -1,0 +1,7 @@
+anchor(--missing calc(25% * 1em / 1em), 2em) => 20 40
+calc(anchor(--missing calc(10% * sibling-index()), 2em) + 3px) => 23 43
+calc(anchor(--real calc(10% * sibling-index()), 2em) + 3px) => 36 36
+calc(anchor(--missing random(25%, 25%), 2em) + 3px) => 23 43
+calc(anchor(--real random(25%, 25%), 2em) + 3px) => 38 38
+calc(anchor(--missing left, random(2em, 2em)) + 3px) => 23 43
+calc(anchor-size(--missing width, random(2em, 2em)) + 3px) => 23 43

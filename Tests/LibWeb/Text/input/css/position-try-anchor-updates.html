@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<style>
+    #box {
+        position: relative;
+        width: 200px;
+        height: 200px;
+    }
+    #anchor {
+        position: absolute;
+        anchor-name: --real;
+        top: 10px;
+        width: 100px;
+        height: 100px;
+    }
+    #target {
+        position: absolute;
+        top: 250px;
+        position-try-fallbacks: --position;
+        width: 20px;
+        height: 20px;
+    }
+</style>
+<style id="options">
+    @position-try --position {
+        top: anchor(--real 20%, 15px);
+    }
+</style>
+<div id="box">
+    <div id="anchor"></div>
+    <div id="target"></div>
+</div>
+<script>
+    test(() => {
+        const target = document.getElementById("target");
+        const style = document.getElementById("options").sheet.cssRules[0].style;
+        println(target.offsetTop);
+        for (const side of [
+            "random(--first, 30%, 30%)",
+            "random(--second, 60%, 60%)",
+            "70%",
+            "calc(10% * sibling-index())",
+            "random(--first, 40%, 40%)",
+        ]) {
+            style.top = `anchor(--real ${side}, 15px)`;
+            println(target.offsetTop);
+        }
+    });
+</script>

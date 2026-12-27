@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<style>
+    #box {
+        position: relative;
+        height: 200px;
+        width: 200px;
+        font-size: 10px;
+    }
+    #anchor {
+        anchor-name: --real;
+        position: absolute;
+        top: 10px;
+        width: 50px;
+        height: 100px;
+    }
+    .target {
+        position: absolute;
+        position-anchor: --real;
+        top: 250px;
+        width: 20px;
+        height: 20px;
+    }
+
+    @position-try --missing-anchor {
+        top: anchor(--missing calc(10% * sibling-index()), 2em);
+    }
+    @position-try --index {
+        top: anchor(--real calc(10% * sibling-index()), 2em);
+    }
+    @position-try --count {
+        top: anchor(--real calc(10% * sibling-count()), 2em);
+    }
+
+    #missing { position-try-fallbacks: --missing-anchor; }
+    #indexed { position-try-fallbacks: --index; }
+    #counted { position-try-fallbacks: --count; }
+</style>
+<div id="box">
+    <div id="anchor"></div>
+    <div id="missing" class="target"></div>
+    <div id="indexed" class="target"></div>
+    <div id="counted" class="target"></div>
+</div>
+<script>
+    test(() => {
+        const box = document.getElementById("box");
+        function check() {
+            for (const element of box.querySelectorAll(".target")) {
+                println(`${element.id}: ${element.offsetTop}`);
+            }
+        }
+        check();
+        box.prepend(document.createElement("span"));
+        box.style.fontSize = "15px";
+        check();
+    });
+</script>

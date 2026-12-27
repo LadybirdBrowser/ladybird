@@ -1,0 +1,6 @@
+missing: 20
+indexed: 40
+counted: 50
+missing: 30
+indexed: 50
+counted: 60

@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<style>
+    #box {
+        position: relative;
+        height: 200px;
+        width: 200px;
+        font-size: 10px;
+    }
+    #anchor {
+        anchor-name: --real;
+        position: absolute;
+        top: 10px;
+        width: 50px;
+        height: 100px;
+    }
+    .target {
+        position: absolute;
+        position-anchor: --real;
+        top: 250px;
+        width: 20px;
+        height: 20px;
+    }
+
+    @position-try --missing-anchor {
+        top: anchor(--missing random(25%, 25%), 2em);
+    }
+    @position-try --constant {
+        top: anchor(--real random(30%, 30%), 2em);
+    }
+    @position-try --cached {
+        top: anchor(--real random(--side, 35%, 75%), 2em);
+    }
+    @position-try --custom {
+        top: anchor(--real var(--side), 2em);
+    }
+
+    #missing { position-try-fallbacks: --missing-anchor; }
+    #constant { position-try-fallbacks: --constant; }
+    #cached {
+        position-try-fallbacks: --cached;
+        left: random(--side, 35px, 75px);
+    }
+    #custom {
+        position-try-fallbacks: --custom;
+        --side: random(40%, 40%);
+    }
+</style>
+<div id="box">
+    <div id="anchor"></div>
+    <div id="missing" class="target"></div>
+    <div id="constant" class="target"></div>
+    <div id="cached" class="target"></div>
+    <div id="custom" class="target"></div>
+</div>
+<script>
+    test(() => {
+        const box = document.getElementById("box");
+        const cached = document.getElementById("cached");
+        function check() {
+            for (const id of ["missing", "constant", "custom"]) {
+                println(`${id}: ${document.getElementById(id).offsetTop}`);
+            }
+            // The anchor is 100px high, so both axes use the same distance in pixels.
+            const distance = cached.offsetTop - document.getElementById("anchor").offsetTop;
+            println(`shared: ${distance >= 35 && distance <= 75 && Math.abs(distance - cached.offsetLeft) <= 1}`);
+        }
+        check();
+        const top = cached.offsetTop;
+        box.style.fontSize = "15px";
+        check();
+        println(`stable: ${top === cached.offsetTop}`);
+    });
+</script>

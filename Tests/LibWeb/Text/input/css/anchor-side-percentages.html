@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<div style="position: relative; width: 300px; height: 200px">
+    <div style="position: absolute; anchor-name: --real; left: 25px; width: 40px; height: 30px"></div>
+    <div id="target" style="position: absolute; width: 30px; height: 20px"></div>
+</div>
+<script>
+    test(() => {
+        const target = document.getElementById("target");
+        for (const side of [
+            "25%",
+            "-25%",
+            "calc(25%)",
+            "calc(40% + 10%)",
+            "min(30%, 40%)",
+            "calc(sibling-index() * 10%)",
+            "calc(25% * 1em / 1em)",
+            "10px",
+            "calc(10px)",
+            "calc(0px)",
+            "calc(50% + 0px)",
+            "min(0px, 5%)",
+        ]) {
+            const value = "anchor(--real " + side + ", 5px)";
+            target.style.left = "";
+            target.style.left = value;
+            println(value + " => " + CSS.supports("left", value) + " " + target.offsetLeft);
+        }
+    });
+</script>
