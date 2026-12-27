@@ -281,6 +281,7 @@ public:
     [[nodiscard]] HTTP::Cookie::SameSiteStatus same_site_status() const;
     [[nodiscard]] HTTP::Cookie::SameSiteContext same_site_context() const;
     [[nodiscard]] URL::Origin const* initiator_origin_other_than_client() const;
+    [[nodiscard]] Optional<HTTP::Cookie::SameSiteStatus> reloaded_document_same_site_status() const { return m_reloaded_document_same_site_status; }
     void set_reloaded_document_same_site_status(HTTP::Cookie::SameSiteStatus status) { m_reloaded_document_same_site_status = status; }
 
     [[nodiscard]] Optional<URL::Origin> const& top_level_navigation_initiator_origin() const { return m_top_level_navigation_initiator_origin; }

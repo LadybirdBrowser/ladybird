@@ -271,7 +271,7 @@ void NavigationLoader::did_create_navigation_params(NavigationPopulationResult r
     m_page_cover_hold = creation->take_page_cover_hold();
     did_finish_navigation_params_creation(move(result), WebDriverBiDi::navigable_id(navigable));
 
-    if (!acquire_response_body_fetched_through(creation->response_body_client(), creation->response_body_request(), creation->same_site_context(), creation->network_isolation_key())) {
+    if (!acquire_response_body_fetched_through(creation->response_body_client(), creation->response_body_request(), creation->request())) {
         complete_population(nullptr);
         return;
     }
@@ -753,7 +753,7 @@ Optional<Web::HTML::NavigationErrorPage> NavigationLoader::check_whether_the_res
     return Web::HTML::NavigationErrorPage { .failed_url = response_url, .message = blocked_with.release_value() };
 }
 
-bool NavigationLoader::acquire_response_body_fetched_through(RefPtr<PartitionedRequestServerClient> client, RefPtr<Requests::Request> request, HTTP::Cookie::SameSiteContext same_site_context, Optional<HTTP::NetworkIsolationKey> network_isolation_key)
+bool NavigationLoader::acquire_response_body_fetched_through(RefPtr<PartitionedRequestServerClient> client, RefPtr<Requests::Request> request, RefPtr<Web::Fetch::Infrastructure::Request const> navigation_request)
 {
     VERIFY(m_result.has_value());
     VERIFY(!m_response_body_request);
@@ -763,7 +763,7 @@ bool NavigationLoader::acquire_response_body_fetched_through(RefPtr<PartitionedR
     if (!body_handle)
         return true;
     Requests::RequestTransferLeaseKey transfer_lease { body_handle->request_server_client_id, body_handle->request_server_request_id };
-    if (!client || !request || body_handle->request_server_client_id != client->client_id() || request->transfer_lease() != transfer_lease)
+    if (!client || !request || !navigation_request || body_handle->request_server_client_id != client->client_id() || request->transfer_lease() != transfer_lease)
         return false;
 
     // The response lives in the RequestServer of the client that fetched it, which holds it until a host adopts it.
@@ -774,8 +774,7 @@ bool NavigationLoader::acquire_response_body_fetched_through(RefPtr<PartitionedR
     m_response_body_request = move(request);
     m_response_body_request_server = request_server;
     m_response_body_transfer_lease = transfer_lease;
-    m_same_site_context = same_site_context;
-    m_network_isolation_key = move(network_isolation_key);
+    m_navigation_request = move(navigation_request);
     return true;
 }
 
@@ -786,8 +785,7 @@ Optional<NavigationLoader::ResponseBodyForDownload> NavigationLoader::response_b
     return ResponseBodyForDownload {
         .transfer_lease = *m_response_body_transfer_lease,
         .owner_client_id = m_response_body_request->request_server_client_id(),
-        .same_site_context = m_same_site_context,
-        .network_isolation_key = m_network_isolation_key,
+        .request_context = DownloadRequestContext { *m_navigation_request },
     };
 }
 
