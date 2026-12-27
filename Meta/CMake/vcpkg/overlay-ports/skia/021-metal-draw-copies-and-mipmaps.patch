@@ -1,0 +1,234 @@
+diff --git a/src/gpu/ganesh/mtl/GrMtlAttachment.mm b/src/gpu/ganesh/mtl/GrMtlAttachment.mm
+index 5974e8e..597edd5 100644
+--- a/src/gpu/ganesh/mtl/GrMtlAttachment.mm
++++ b/src/gpu/ganesh/mtl/GrMtlAttachment.mm
+@@ -103,7 +103,7 @@
+             textureUsage |= MTLTextureUsageRenderTarget;
+         }
+     }
+-    if (mipLevels == 1 && gpu->drawsUploadsToFormat(format)) {
++    if (gpu->drawsUploadsToFormat(format)) {
+         textureUsage |= MTLTextureUsageRenderTarget;
+     }
+ 
+diff --git a/src/gpu/ganesh/mtl/GrMtlCommandBuffer.h b/src/gpu/ganesh/mtl/GrMtlCommandBuffer.h
+index 67fa4a0..3b587dc 100644
+--- a/src/gpu/ganesh/mtl/GrMtlCommandBuffer.h
++++ b/src/gpu/ganesh/mtl/GrMtlCommandBuffer.h
+@@ -44,7 +44,8 @@ public:
+     id<MTLBlitCommandEncoder> getBlitCommandEncoder();
+     // Ladybird: GrMtlOpsRenderPass never draws with this encoder, as it relies on state that is not
+     // set here.
+-    id<MTLRenderCommandEncoder> getUploadCommandEncoder(id<MTLTexture>, bool overwritesTexture);
++    id<MTLRenderCommandEncoder> getUploadCommandEncoder(id<MTLTexture>, bool overwritesTexture,
++                                                        int level = 0);
+     // Tries to reuse current renderCommandEncoder if possible
+     GrMtlRenderCommandEncoder* getRenderCommandEncoder(MTLRenderPassDescriptor*,
+                                                        const GrMtlPipelineState*,
+@@ -118,6 +119,7 @@ private:
+     id<MTLBlitCommandEncoder>   fActiveBlitCommandEncoder;
+     id<MTLRenderCommandEncoder> fActiveUploadCommandEncoder;
+     id<MTLTexture>              fActiveUploadTexture;
++    int                         fActiveUploadLevel = 0;
+     std::unique_ptr<GrMtlRenderCommandEncoder> fActiveRenderCommandEncoder;
+     MTLRenderPassDescriptor*    fPreviousRenderPassDescriptor;
+     bool                        fHasWork;
+diff --git a/src/gpu/ganesh/mtl/GrMtlCommandBuffer.mm b/src/gpu/ganesh/mtl/GrMtlCommandBuffer.mm
+index fefee4c..9ba7eea 100644
+--- a/src/gpu/ganesh/mtl/GrMtlCommandBuffer.mm
++++ b/src/gpu/ganesh/mtl/GrMtlCommandBuffer.mm
+@@ -78,8 +78,10 @@
+ }
+ 
+ id<MTLRenderCommandEncoder> GrMtlCommandBuffer::getUploadCommandEncoder(id<MTLTexture> texture,
+-                                                                        bool overwritesTexture) {
+-    if (fActiveUploadCommandEncoder && fActiveUploadTexture == texture) {
++                                                                        bool overwritesTexture,
++                                                                        int level) {
++    if (fActiveUploadCommandEncoder && fActiveUploadTexture == texture &&
++        fActiveUploadLevel == level) {
+         return fActiveUploadCommandEncoder;
+     }
+ 
+@@ -90,11 +92,13 @@
+     }
+     MTLRenderPassDescriptor* descriptor = [MTLRenderPassDescriptor renderPassDescriptor];
+     descriptor.colorAttachments[0].texture = texture;
++    descriptor.colorAttachments[0].level = level;
+     descriptor.colorAttachments[0].loadAction =
+             overwritesTexture ? MTLLoadActionDontCare : MTLLoadActionLoad;
+     descriptor.colorAttachments[0].storeAction = MTLStoreActionStore;
+     fActiveUploadCommandEncoder = [fCmdBuffer renderCommandEncoderWithDescriptor:descriptor];
+     fActiveUploadTexture = texture;
++    fActiveUploadLevel = level;
+     fHasWork = true;
+ 
+     return fActiveUploadCommandEncoder;
+diff --git a/src/gpu/ganesh/mtl/GrMtlGpu.h b/src/gpu/ganesh/mtl/GrMtlGpu.h
+index b2a4cd2..2155807 100644
+--- a/src/gpu/ganesh/mtl/GrMtlGpu.h
++++ b/src/gpu/ganesh/mtl/GrMtlGpu.h
+@@ -55,6 +55,12 @@ public:
+     // Ladybird: On Apple GPUs, the driver holds well over 100 MB for seconds after any blit command,
+     // so textures of the common formats are uploaded by drawing into them.
+     bool drawsUploadsToFormat(MTLPixelFormat) const;
++    // Ladybird: Copies between textures and mipmaps are drawn too, for the same reason.
++    bool canDrawInto(id<MTLTexture>, id<MTLTexture> from) const;
++    // Draws a copy of the texels at srcOrigin, or the average of each four texels of the level above.
++    bool drawTexels(id<MTLTexture> dst, int level, const SkIRect& dstRect, id<MTLTexture> src,
++                    SkIPoint srcOrigin, bool halves);
++    id<MTLRenderPipelineState> texelsPipelineState(MTLPixelFormat, bool halves);
+ 
+     GrMtlCommandBuffer* commandBuffer();
+ 
+@@ -320,6 +326,7 @@ private:
+     GrStagingBufferManager fStagingBufferManager;
+     GrRingBuffer fUniformsRingBuffer;
+     NSMutableDictionary<NSNumber*, id<MTLRenderPipelineState>>* fUploadPipelineStates;
++    NSMutableDictionary<NSNumber*, id<MTLRenderPipelineState>>* fTexelsPipelineStates;
+ 
+     bool fDisconnected;
+ 
+diff --git a/src/gpu/ganesh/mtl/GrMtlGpu.mm b/src/gpu/ganesh/mtl/GrMtlGpu.mm
+index 70eafd6..b308d42 100644
+--- a/src/gpu/ganesh/mtl/GrMtlGpu.mm
++++ b/src/gpu/ganesh/mtl/GrMtlGpu.mm
+@@ -96,6 +96,7 @@
+         , fStagingBufferManager(this)
+         , fUniformsRingBuffer(this, 128 * 1024, 256, GrGpuBufferType::kUniform)
+         , fUploadPipelineStates([[NSMutableDictionary alloc] init])
++        , fTexelsPipelineStates([[NSMutableDictionary alloc] init])
+         , fDisconnected(false) {
+     fMtlCaps.reset(new GrMtlCaps(options, fDevice));
+     this->initCaps(fMtlCaps);
+@@ -147,6 +148,7 @@
+ 
+     fResourceProvider.destroyResources();
+     fUploadPipelineStates = nil;
++    fTexelsPipelineStates = nil;
+ 
+     fQueue = nil;
+     fDevice = nil;
+@@ -381,6 +383,82 @@ fragment float4 uploadBGRA8(float4 position [[position]],
+     return pipelineState;
+ }
+ 
++bool GrMtlGpu::canDrawInto(id<MTLTexture> dst, id<MTLTexture> src) const {
++    return this->drawsUploadsToFormat(dst.pixelFormat) && dst.pixelFormat == src.pixelFormat &&
++           dst.sampleCount == 1 && src.sampleCount == 1 &&
++           (dst.usage & MTLTextureUsageRenderTarget) && (src.usage & MTLTextureUsageShaderRead);
++}
++
++id<MTLRenderPipelineState> GrMtlGpu::texelsPipelineState(MTLPixelFormat format, bool halves) {
++    NSNumber* key = @(format * 2 + (halves ? 1 : 0));
++    if (id<MTLRenderPipelineState> pipelineState = fTexelsPipelineStates[key]) {
++        return pipelineState;
++    }
++    static const char* const kShaders = R"(
++#include <metal_stdlib>
++using namespace metal;
++
++vertex float4 coverEverything(uint vertexID [[vertex_id]]) {
++    return float4(vertexID == 1 ? 3.0 : -1.0, vertexID == 2 ? 3.0 : -1.0, 0.0, 1.0);
++}
++
++fragment float4 copyTexels(float4 position [[position]], constant packed_int2& offset [[buffer(0)]],
++                           texture2d<float> source [[texture(0)]]) {
++    return source.read(uint2(int2(position.xy) + int2(offset)));
++}
++
++fragment float4 halveTexels(float4 position [[position]], constant packed_int2& size [[buffer(0)]],
++                            texture2d<float> source [[texture(0)]]) {
++    constexpr sampler bilinear(filter::linear, address::clamp_to_edge);
++    return source.sample(bilinear, position.xy / float2(int2(size)));
++}
++)";
++    auto errorHandler = this->getContext()->priv().getShaderErrorHandler();
++    id<MTLLibrary> library = GrCompileMtlShaderLibrary(this, {kShaders}, errorHandler);
++    if (!library) {
++        return nil;
++    }
++    auto descriptor = [[MTLRenderPipelineDescriptor alloc] init];
++    descriptor.vertexFunction = [library newFunctionWithName:@"coverEverything"];
++    descriptor.fragmentFunction =
++            [library newFunctionWithName:halves ? @"halveTexels" : @"copyTexels"];
++    descriptor.colorAttachments[0].pixelFormat = format;
++    NSError* error = nil;
++    id<MTLRenderPipelineState> pipelineState =
++            [fDevice newRenderPipelineStateWithDescriptor:descriptor error:&error];
++    if (!pipelineState) {
++        NSLog(@"Unable to create the pipeline that copies textures: %@", error);
++        return nil;
++    }
++    fTexelsPipelineStates[key] = pipelineState;
++    return pipelineState;
++}
++
++bool GrMtlGpu::drawTexels(id<MTLTexture> dst, int level, const SkIRect& dstRect,
++                          id<MTLTexture> src, SkIPoint srcOrigin, bool halves) {
++    id<MTLRenderPipelineState> pipelineState = this->texelsPipelineState(dst.pixelFormat, halves);
++    if (!pipelineState) {
++        return false;
++    }
++    const SkISize levelSize = {std::max(1, (int)dst.width >> level),
++                               std::max(1, (int)dst.height >> level)};
++    id<MTLRenderCommandEncoder> encoder = this->commandBuffer()->getUploadCommandEncoder(
++            dst, dstRect == SkIRect::MakeSize(levelSize), level);
++    if (!encoder) {
++        return false;
++    }
++    const int32_t halfSize[2] = {levelSize.width(), levelSize.height()};
++    const int32_t offset[2] = {srcOrigin.x() - dstRect.left(), srcOrigin.y() - dstRect.top()};
++    [encoder setRenderPipelineState:pipelineState];
++    [encoder setScissorRect:MTLScissorRect{(NSUInteger)dstRect.left(), (NSUInteger)dstRect.top(),
++                                           (NSUInteger)dstRect.width(),
++                                           (NSUInteger)dstRect.height()}];
++    [encoder setFragmentBytes:halves ? halfSize : offset length:sizeof(offset) atIndex:0];
++    [encoder setFragmentTexture:src atIndex:0];
++    [encoder drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:3];
++    return true;
++}
++
+ bool GrMtlGpu::uploadToTexture(GrMtlTexture* tex,
+                                SkIRect rect,
+                                GrColorType dataColorType,
+@@ -916,6 +994,24 @@ fragment float4 uploadBGRA8(float4 position [[position]],
+         return false;
+     }
+ 
++    if (this->canDrawInto(mtlTexture, mtlTexture)) {
++        bool drawn = true;
++        for (int level = 1; drawn && level < (int)mtlTexture.mipmapLevelCount; ++level) {
++            id<MTLTexture> above = [mtlTexture newTextureViewWithPixelFormat:mtlTexture.pixelFormat
++                                                                 textureType:mtlTexture.textureType
++                                                                      levels:NSMakeRange(level - 1, 1)
++                                                                      slices:NSMakeRange(0, 1)];
++            const SkIRect whole = SkIRect::MakeWH(std::max(1, (int)mtlTexture.width >> level),
++                                                  std::max(1, (int)mtlTexture.height >> level));
++            drawn = above && this->drawTexels(mtlTexture, level, whole, above, {0, 0}, true);
++        }
++        if (drawn) {
++            this->commandBuffer()->addGrSurface(
++                    sk_ref_sp<const GrSurface>(grMtlTexture->attachment()));
++            return true;
++        }
++    }
++
+     auto cmdBuffer = this->commandBuffer();
+     id<MTLBlitCommandEncoder> GR_NORETAIN blitCmdEncoder = cmdBuffer->getBlitCommandEncoder();
+     if (!blitCmdEncoder) {
+@@ -1337,6 +1433,14 @@ void copy_src_data(char* dst,
+     id<MTLTexture> GR_NORETAIN dstTex = dstAttachment->mtlTexture();
+     id<MTLTexture> GR_NORETAIN srcTex = srcAttachment->mtlTexture();
+ 
++    if (dstTex != srcTex && this->canDrawInto(dstTex, srcTex) &&
++        this->drawTexels(dstTex, 0, SkIRect::MakePtSize(dstPoint, srcRect.size()), srcTex,
++                         srcRect.topLeft(), false)) {
++        this->commandBuffer()->addGrSurface(sk_ref_sp<const GrSurface>(dst));
++        this->commandBuffer()->addGrSurface(sk_ref_sp<const GrSurface>(src));
++        return;
++    }
++
+     auto cmdBuffer = this->commandBuffer();
+     id<MTLBlitCommandEncoder> GR_NORETAIN blitCmdEncoder = cmdBuffer->getBlitCommandEncoder();
+     if (!blitCmdEncoder) {
