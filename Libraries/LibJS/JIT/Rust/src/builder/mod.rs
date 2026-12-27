@@ -1839,22 +1839,7 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
                 if let Some(flow) = self.try_build_array_construct(instruction)? {
                     return Ok(Some(flow));
                 }
-                if let Some(flow) = self.try_build_string_construct(instruction)? {
-                    return Ok(Some(flow));
-                }
-                if let Some(flow) = self.try_build_collection_construct(instruction)? {
-                    return Ok(Some(flow));
-                }
-                if let Some(flow) = self.try_build_length_construct(instruction)? {
-                    return Ok(Some(flow));
-                }
-                if let Some(flow) = self.try_build_proxy_construct(instruction)? {
-                    return Ok(Some(flow));
-                }
-                if let Some(flow) = self.try_build_date_construct(instruction)? {
-                    return Ok(Some(flow));
-                }
-                if let Some(flow) = self.try_build_regexp_construct(instruction)? {
+                if let Some(flow) = self.try_build_helper_construct(instruction)? {
                     return Ok(Some(flow));
                 }
                 if let Some(flow) = self.try_native_construct(instruction)? {

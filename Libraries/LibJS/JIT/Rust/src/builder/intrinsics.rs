@@ -1975,102 +1975,12 @@ impl<'a> GraphBuilder<'a, '_> {
         Ok(Some(Flow::Continue))
     }
 
-    /// Builds `new String(string)` of the `String` constructor, if the site
-    /// saw only it, through the runtime helper that makes the String object
-    /// (`Intrinsic::NewStringObject`). The constructor is its own NewTarget,
-    /// so the object gets the `%String.prototype%` of its realm. Other
-    /// arguments take the cold slow path of the construct. Returns `None`,
-    /// having built nothing, if the construct is no such construct.
-    pub(super) fn try_build_string_construct(
-        &mut self,
-        instruction: &Instruction,
-    ) -> Result<Option<Flow>, CompileFailure> {
-        let Instruction::CallConstruct {
-            call_feedback,
-            dst,
-            callee,
-            arguments: &[argument],
-            ..
-        } = *instruction
-        else {
-            return Ok(None);
-        };
-        if self.peek_intrinsic_callee(call_feedback) != Some(Intrinsic::StringConstructor)
-            || self.holds_virtual_arguments(argument)
-            || self.checked_intrinsic_callee(call_feedback, callee)?.is_none()
-        {
-            return Ok(None);
-        }
-        let mut slow_paths = self.start_slow_paths(Some(Repr::Tagged))?;
-        let constructor = self.read(callee)?;
-        let value = self.read(argument)?;
-        let string = self.branch_to_slow_path(&mut slow_paths, BranchCondition::String, &[value], true);
-        let object = self.emit(
-            Op::CallIntrinsic {
-                intrinsic: Intrinsic::NewStringObject,
-            },
-            &[constructor, string],
-            Some(Repr::Tagged),
-        );
-        let object = self.branch_if_empty(&mut slow_paths, object);
-        self.finish(slow_paths, object, dst).map(Some)
-    }
-
-    /// Builds `new Map()`, `new Set()`, `new WeakMap()` and `new WeakSet()`
-    /// of the constructor the site saw only, through the runtime helper
-    /// that makes the empty collection (like `Intrinsic::NewMap`). The
-    /// constructor is its own NewTarget, so the collection gets the
-    /// prototype of its realm. A first argument that is not undefined or
-    /// null (the iterable) takes the cold slow path of the construct, which
-    /// runs the constructor. Returns `None`, having built nothing, if the
-    /// construct is no such construct.
-    pub(super) fn try_build_collection_construct(
-        &mut self,
-        instruction: &Instruction,
-    ) -> Result<Option<Flow>, CompileFailure> {
-        let Instruction::CallConstruct {
-            call_feedback,
-            dst,
-            callee,
-            arguments,
-            ..
-        } = *instruction
-        else {
-            return Ok(None);
-        };
-        let intrinsic = match self.peek_intrinsic_callee(call_feedback) {
-            Some(Intrinsic::MapConstructor) => Intrinsic::NewMap,
-            Some(Intrinsic::SetConstructor) => Intrinsic::NewSet,
-            Some(Intrinsic::WeakMapConstructor) => Intrinsic::NewWeakMap,
-            Some(Intrinsic::WeakSetConstructor) => Intrinsic::NewWeakSet,
-            _ => return Ok(None),
-        };
-        if arguments.iter().any(|operand| self.holds_virtual_arguments(*operand))
-            || self.checked_intrinsic_callee(call_feedback, callee)?.is_none()
-        {
-            return Ok(None);
-        }
-        let mut slow_paths = self.start_slow_paths(Some(Repr::Tagged))?;
-        let constructor = self.read(callee)?;
-        if let Some(&iterable) = arguments.first() {
-            let iterable = self.read(iterable)?;
-            self.branch_to_slow_path(&mut slow_paths, BranchCondition::Nullish, &[iterable], true);
-        }
-        let collection = self.emit(Op::CallIntrinsic { intrinsic }, &[constructor], Some(Repr::Tagged));
-        self.finish(slow_paths, collection, dst).map(Some)
-    }
-
-    /// Builds `new T(length)` and `new T()` of a typed array constructor
-    /// `T`, or of `ArrayBuffer` or `SharedArrayBuffer`, if the site saw only
-    /// it, through the runtime helper that constructs (like
-    /// `Intrinsic::NewTypedArray`). The constructor is its own NewTarget, so
-    /// the helper makes what its construct makes, for an int32 length,
-    /// without a native frame. Other arguments, and lengths the helper
-    /// declines, take the cold slow path of the construct. Constructs with
-    /// more arguments, like the options of buffers, are no such constructs.
-    /// Returns `None`, having built nothing, if the construct is no such
+    /// Builds the constructs of builtin constructors that a runtime helper does without a native frame, if the site saw
+    /// only that constructor. The constructor is its own NewTarget, so the object gets the prototype of its realm.
+    /// Arguments that are not of the types below, and those the helper declines, take the cold slow path of the
+    /// construct, which runs the constructor. Returns `None`, having built nothing, if the construct is no such
     /// construct.
-    pub(super) fn try_build_length_construct(
+    pub(super) fn try_build_helper_construct(
         &mut self,
         instruction: &Instruction,
     ) -> Result<Option<Flow>, CompileFailure> {
@@ -2084,193 +1994,103 @@ impl<'a> GraphBuilder<'a, '_> {
         else {
             return Ok(None);
         };
-        let intrinsic = match self.peek_intrinsic_callee(call_feedback) {
-            Some(Intrinsic::TypedArrayConstructor) => Intrinsic::NewTypedArray,
-            Some(Intrinsic::ArrayBufferConstructor) => Intrinsic::NewArrayBuffer,
-            Some(Intrinsic::SharedArrayBufferConstructor) => Intrinsic::NewSharedArrayBuffer,
+        const ANY: usize = usize::MAX;
+        // The helper, the numbers of arguments it is for, and whether it can decline.
+        let (helper, argument_counts, can_decline) = match self.peek_intrinsic_callee(call_feedback) {
+            Some(Intrinsic::StringConstructor) => (Intrinsic::NewStringObject, 1..=1, true),
+            Some(Intrinsic::MapConstructor) => (Intrinsic::NewMap, 0..=ANY, false),
+            Some(Intrinsic::SetConstructor) => (Intrinsic::NewSet, 0..=ANY, false),
+            Some(Intrinsic::WeakMapConstructor) => (Intrinsic::NewWeakMap, 0..=ANY, false),
+            Some(Intrinsic::WeakSetConstructor) => (Intrinsic::NewWeakSet, 0..=ANY, false),
+            Some(Intrinsic::TypedArrayConstructor) => (Intrinsic::NewTypedArray, 0..=1, true),
+            Some(Intrinsic::ArrayBufferConstructor) => (Intrinsic::NewArrayBuffer, 0..=1, true),
+            Some(Intrinsic::SharedArrayBufferConstructor) => (Intrinsic::NewSharedArrayBuffer, 0..=1, true),
+            Some(Intrinsic::ProxyConstructor) => (Intrinsic::NewProxy, 2..=ANY, true),
+            Some(Intrinsic::DateConstructor) => (Intrinsic::NewDateObject, 0..=1, true),
+            Some(Intrinsic::RegExpConstructor) => (Intrinsic::NewRegExpObject, 1..=2, true),
             _ => return Ok(None),
         };
-        if arguments.len() > 1
+        if !argument_counts.contains(&arguments.len())
             || arguments.iter().any(|operand| self.holds_virtual_arguments(*operand))
+            // NB: Helpers run in the realm of the calling code, which makes the proxy.
+            || (helper == Intrinsic::NewProxy && !self.calls_native_of_own_realm(call_feedback))
             || self.checked_intrinsic_callee(call_feedback, callee)?.is_none()
         {
             return Ok(None);
         }
         let mut slow_paths = self.start_slow_paths(Some(Repr::Tagged))?;
         let constructor = self.read(callee)?;
-        let length = match arguments.first() {
-            Some(argument) => {
-                let length = self.read(*argument)?;
-                self.int32_or_slow_path(&mut slow_paths, length)
+        let mut values = [None; 2];
+        for (value, argument) in values.iter_mut().zip(arguments) {
+            *value = Some(self.read(*argument)?);
+        }
+        let [first, second] = values;
+        let inputs = match helper {
+            Intrinsic::NewStringObject => {
+                let string = first.expect("the construct has an argument");
+                [
+                    Some(self.branch_to_slow_path(&mut slow_paths, BranchCondition::String, &[string], true)),
+                    None,
+                ]
             }
-            None => self.int32_constant(0),
+            // NB: The construct adds what the iterable gives, if there is one.
+            Intrinsic::NewMap | Intrinsic::NewSet | Intrinsic::NewWeakMap | Intrinsic::NewWeakSet => {
+                if let Some(iterable) = first {
+                    self.branch_to_slow_path(&mut slow_paths, BranchCondition::Nullish, &[iterable], true);
+                }
+                [None, None]
+            }
+            Intrinsic::NewTypedArray | Intrinsic::NewArrayBuffer | Intrinsic::NewSharedArrayBuffer => {
+                let length = match first {
+                    Some(length) => self.int32_or_slow_path(&mut slow_paths, length),
+                    None => self.int32_constant(0),
+                };
+                [Some(length), None]
+            }
+            // NB: The helper declines for a target or handler that is no object, for which the constructor throws.
+            Intrinsic::NewProxy => [first, second],
+            Intrinsic::NewDateObject => {
+                let time = match first {
+                    None => {
+                        let function = Float64Function::DateNow;
+                        self.emit(Op::CallFloat64Function { function }, &[], Some(Repr::Float64))
+                    }
+                    Some(value) => {
+                        let number = self.float64_of_number(&mut slow_paths, value);
+                        let function = Float64Function::TimeClip;
+                        self.emit(Op::CallFloat64Function { function }, &[number], Some(Repr::Float64))
+                    }
+                };
+                [Some(self.emit(Op::BoxFloat64, &[time], Some(Repr::Tagged))), None]
+            }
+            // NB: A string is no RegExp object, so the construct makes a RegExp object of the pattern and the flags,
+            //     which runs no code for flags that are a string or undefined. The helper declines for others.
+            Intrinsic::NewRegExpObject => {
+                let pattern = first.expect("the construct has a pattern");
+                let pattern = self.branch_to_slow_path(&mut slow_paths, BranchCondition::String, &[pattern], true);
+                let flags = second.unwrap_or_else(|| self.constant(value::EMPTY));
+                [Some(pattern), Some(flags)]
+            }
+            _ => unreachable!("no construct has the helper {helper:?}"),
         };
-        let object = self.emit(
-            Op::CallIntrinsic { intrinsic },
-            &[constructor, length],
-            Some(Repr::Tagged),
-        );
-        let object = self.branch_if_empty(&mut slow_paths, object);
+        let inputs = ZoneVec::from_iter_in([Some(constructor)].into_iter().chain(inputs).flatten(), self.work);
+        let mut object = self.emit(Op::CallIntrinsic { intrinsic: helper }, &inputs, Some(Repr::Tagged));
+        if can_decline {
+            object = self.branch_if_empty(&mut slow_paths, object);
+        }
         self.finish(slow_paths, object, dst).map(Some)
     }
 
-    /// Builds `new Proxy(target, handler)` of the `Proxy` constructor, if the
-    /// site saw only it, through the runtime helper that makes the proxy
-    /// (`Intrinsic::NewProxy`): ProxyCreate runs no code. A target or handler
-    /// that is no object takes the cold slow path of the construct, where
-    /// the constructor throws. Returns `None`, having built nothing, if the
-    /// construct is no such construct.
-    pub(super) fn try_build_proxy_construct(
-        &mut self,
-        instruction: &Instruction,
-    ) -> Result<Option<Flow>, CompileFailure> {
-        let Instruction::CallConstruct {
-            call_feedback,
-            dst,
-            callee,
-            arguments: &[target, handler, ..],
-            ..
-        } = *instruction
-        else {
-            return Ok(None);
-        };
-        // NB: Helpers run in the realm of the calling code, which makes the proxy.
+    /// Whether the single native callee that a call site saw is of the realm of the calling code.
+    fn calls_native_of_own_realm(&self, call_feedback: u16) -> bool {
         let realm = self
             .function
             .executable
             .function
             .map_or(self.runtime.realm, |function| function.realm);
-        if self.peek_intrinsic_callee(call_feedback) != Some(Intrinsic::ProxyConstructor)
-            || self
-                .call_feedback(call_feedback)
-                .and_then(|feedback| feedback.native_call)
-                .map(|native| native.realm)
-                != Some(realm)
-            || self.holds_virtual_arguments(target)
-            || self.holds_virtual_arguments(handler)
-            || self.checked_intrinsic_callee(call_feedback, callee)?.is_none()
-        {
-            return Ok(None);
-        }
-        let mut slow_paths = self.start_slow_paths(Some(Repr::Tagged))?;
-        let inputs = [self.read(callee)?, self.read(target)?, self.read(handler)?];
-        let proxy = self.emit(
-            Op::CallIntrinsic {
-                intrinsic: Intrinsic::NewProxy,
-            },
-            &inputs,
-            Some(Repr::Tagged),
-        );
-        let proxy = self.branch_if_empty(&mut slow_paths, proxy);
-        self.finish(slow_paths, proxy, dst).map(Some)
-    }
-
-    /// Builds `new Date()` and `new Date(number)` of the `Date`
-    /// constructor, if the site saw only it: the code computes the time
-    /// value, the time `Date.now()` reads or TimeClip of the number, and the
-    /// runtime helper makes the Date object of it (`Intrinsic::NewDateObject`).
-    /// The constructor is its own NewTarget, so the object gets the
-    /// `%Date.prototype%` of its realm. Other arguments take the cold slow
-    /// path of the construct. Returns `None`, having built nothing, if the
-    /// construct is no such construct.
-    pub(super) fn try_build_date_construct(
-        &mut self,
-        instruction: &Instruction,
-    ) -> Result<Option<Flow>, CompileFailure> {
-        let Instruction::CallConstruct {
-            call_feedback,
-            dst,
-            callee,
-            arguments,
-            ..
-        } = *instruction
-        else {
-            return Ok(None);
-        };
-        if arguments.len() > 1
-            || self.peek_intrinsic_callee(call_feedback) != Some(Intrinsic::DateConstructor)
-            || arguments.iter().any(|argument| self.holds_virtual_arguments(*argument))
-            || self.checked_intrinsic_callee(call_feedback, callee)?.is_none()
-        {
-            return Ok(None);
-        }
-        let mut slow_paths = self.start_slow_paths(Some(Repr::Tagged))?;
-        let constructor = self.read(callee)?;
-        let time = match arguments.first() {
-            None => {
-                let function = Float64Function::DateNow;
-                self.emit(Op::CallFloat64Function { function }, &[], Some(Repr::Float64))
-            }
-            Some(argument) => {
-                let value = self.read(*argument)?;
-                let number = self.float64_of_number(&mut slow_paths, value);
-                let function = Float64Function::TimeClip;
-                self.emit(Op::CallFloat64Function { function }, &[number], Some(Repr::Float64))
-            }
-        };
-        let time = self.emit(Op::BoxFloat64, &[time], Some(Repr::Tagged));
-        let object = self.emit(
-            Op::CallIntrinsic {
-                intrinsic: Intrinsic::NewDateObject,
-            },
-            &[constructor, time],
-            Some(Repr::Tagged),
-        );
-        let object = self.branch_if_empty(&mut slow_paths, object);
-        self.finish(slow_paths, object, dst).map(Some)
-    }
-
-    /// Builds `new RegExp(pattern, flags)` of the `RegExp` constructor, if
-    /// the site saw only it, through the runtime helper that makes the
-    /// RegExp object (`Intrinsic::NewRegExpObject`). The constructor is its
-    /// own NewTarget, and a string pattern is no RegExp object, so the
-    /// construct makes a RegExp object of the pattern and the flags, which
-    /// runs no code for flags that are a string or undefined. Other patterns
-    /// take the cold slow path of the construct, and so do the flags and
-    /// patterns the helper declines for. Returns `None`, having built
-    /// nothing, if the construct is no such construct.
-    pub(super) fn try_build_regexp_construct(
-        &mut self,
-        instruction: &Instruction,
-    ) -> Result<Option<Flow>, CompileFailure> {
-        let Instruction::CallConstruct {
-            call_feedback,
-            dst,
-            callee,
-            arguments,
-            ..
-        } = *instruction
-        else {
-            return Ok(None);
-        };
-        let (pattern, flags) = match *arguments {
-            [pattern] => (pattern, None),
-            [pattern, flags] => (pattern, Some(flags)),
-            _ => return Ok(None),
-        };
-        if self.peek_intrinsic_callee(call_feedback) != Some(Intrinsic::RegExpConstructor)
-            || arguments.iter().any(|operand| self.holds_virtual_arguments(*operand))
-            || self.checked_intrinsic_callee(call_feedback, callee)?.is_none()
-        {
-            return Ok(None);
-        }
-        let mut slow_paths = self.start_slow_paths(Some(Repr::Tagged))?;
-        let constructor = self.read(callee)?;
-        let pattern = self.read(pattern)?;
-        let pattern = self.branch_to_slow_path(&mut slow_paths, BranchCondition::String, &[pattern], true);
-        let flags = match flags {
-            Some(flags) => self.read(flags)?,
-            None => self.constant(value::EMPTY),
-        };
-        let object = self.emit(
-            Op::CallIntrinsic {
-                intrinsic: Intrinsic::NewRegExpObject,
-            },
-            &[constructor, pattern, flags],
-            Some(Repr::Tagged),
-        );
-        let object = self.branch_if_empty(&mut slow_paths, object);
-        self.finish(slow_paths, object, dst).map(Some)
+        self.call_feedback(call_feedback)
+            .and_then(|feedback| feedback.native_call)
+            .is_some_and(|native| native.realm == realm)
     }
 
     /// Builds calls of the `String`, `Array`, `Object` and `Boolean`
