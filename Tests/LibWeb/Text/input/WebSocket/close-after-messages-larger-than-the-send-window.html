@@ -1,0 +1,24 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script>
+    asyncTest(async done => {
+        const port = internals.getEchoServerPort();
+        const record = `close-after-messages-${Math.random()}`;
+        const ws = new WebSocket(`ws://localhost:${port}/?wait-before-reading=0.5&record=${record}`);
+        ws.onerror = event => println(event.type);
+        await new Promise(resolve => (ws.onopen = resolve));
+
+        for (let i = 1; i <= 8; ++i) ws.send(new Uint8Array(i * 500_000));
+        ws.close(1000, "finished");
+        const bufferedAmount = ws.bufferedAmount;
+        println(`readyState: ${ws.readyState}`);
+        ws.send("ignored");
+        println(`a message sent while closing is only counted: ${ws.bufferedAmount - bufferedAmount}`);
+
+        const event = await new Promise(resolve => (ws.onclose = resolve));
+        println(`${event.type}, clean: ${event.wasClean}`);
+        for (const [opcode, size] of await (await fetch(`http://localhost:${port}/websocket-record/${record}`)).json())
+            println(`opcode ${opcode}, ${size} bytes`);
+        done();
+    });
+</script>

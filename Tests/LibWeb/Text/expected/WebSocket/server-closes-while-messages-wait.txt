@@ -1,0 +1,3 @@
+no messages lost: code 1005, clean: true
+messages lost: code 1005, clean: false
+messages lost, and closed by the page too: code 1005, clean: false

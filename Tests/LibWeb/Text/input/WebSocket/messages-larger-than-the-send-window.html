@@ -1,0 +1,42 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script>
+    asyncTest(async done => {
+        const text = "Ladybird \u{1F41E} ".repeat(200_000);
+        const textSize = new TextEncoder().encode(text).length;
+        const binary = new Uint8Array(3_000_000).map((_, index) => (index * 7) % 251);
+        const sent = [text, new Blob(["blob"]), "after the blob", "", binary, "last"];
+
+        const ws = new WebSocket(`ws://localhost:${internals.getEchoServerPort()}/?wait-before-reading=0.5`);
+        ws.binaryType = "arraybuffer";
+        ws.onerror = event => println(event.type);
+        await new Promise(resolve => (ws.onopen = resolve));
+
+        const received = [];
+        const everythingArrived = new Promise(resolve => {
+            ws.onmessage = event => {
+                received.push(event.data);
+                if (received.length === sent.length) resolve();
+            };
+        });
+
+        for (const message of sent) ws.send(message);
+        println(`everything is buffered: ${ws.bufferedAmount === textSize + 4 + 14 + 0 + binary.length + 4}`);
+        await everythingArrived;
+
+        println(`text: ${received[0] === text}`);
+        println(`blob: ${new TextDecoder().decode(received[1])}`);
+        println(`text after the blob: ${received[2]}`);
+        println(`empty text: ${received[3] === ""}`);
+        const bytes = new Uint8Array(received[4]);
+        println(`binary: ${bytes.length === binary.length && bytes.every((byte, index) => byte === binary[index])}`);
+        println(`last text: ${received[5]}`);
+        println(`bufferedAmount: ${ws.bufferedAmount}`);
+
+        ws.onclose = event => {
+            println(`${event.type}, clean: ${event.wasClean}`);
+            done();
+        };
+        ws.close();
+    });
+</script>

@@ -242,6 +242,9 @@ void ConnectionFromClient::set_up_agent_services()
 
 void ConnectionFromClient::shut_down_agent()
 {
+    // NB: The browser may end the process as soon as it hears that the worker closed.
+    if (Web::ResourceLoader::is_initialized())
+        Web::ResourceLoader::the().finish_websockets();
     release_agent_state();
     MediaClient::Client::set_transport_factory(nullptr);
     Web::Bindings::shut_down_agent();

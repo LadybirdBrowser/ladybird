@@ -1,0 +1,4 @@
+close() and self.close(): 1 x 3000000 bytes, close 1000; next worker: started
+self.close(): 1 x 3000000 bytes, close 1001; next worker: started
+close() and terminate(): 1 x 3000000 bytes, close 1000; next worker: started
+many workers: 70 x 300000 bytes, close 1001; next worker: started

@@ -1,0 +1,23 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script>
+    promiseTest(async () => {
+        const origin = `localhost:${internals.getEchoServerPort()}`;
+        const record = `removed-iframe-${Math.random()}`;
+        const iframe = document.createElement("iframe");
+        document.body.append(iframe);
+        const ws = new iframe.contentWindow.WebSocket(`ws://${origin}/?wait-for-unblock=${record}&record=${record}`);
+        await new Promise(resolve => (ws.onopen = resolve));
+        ws.send(new Uint8Array(40_000_000));
+        iframe.remove();
+        await fetch(`http://${origin}/unblock/${record}`);
+
+        const messages = await (await fetch(`http://${origin}/websocket-record/${record}`)).json();
+        const goingAway = "400a362d6d60ce59b015f3b781aeff9f31a5e941";
+        println(
+            messages
+                .map(([opcode, size, hash]) => (opcode === 8 ? `close: ${hash === goingAway}` : `${size} bytes`))
+                .join()
+        );
+    });
+</script>
