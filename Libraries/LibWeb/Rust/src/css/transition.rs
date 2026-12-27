@@ -798,7 +798,7 @@ pub(crate) struct CustomPropertyDecisions {
 }
 
 /// What the transition step a style update's row owes decides, where nothing but the engine's records decides it
-/// (see [`DecidedTransitionStep::of_row`]).
+/// (see [`DecidedTransitionStep::of_rows`]).
 pub(crate) struct RowTransitions {
     pub(crate) node: crate::css::style::tree::StyleNodeID,
     /// The records the step decided over: the before-change style, and the record the row moves the element to.
@@ -979,6 +979,23 @@ impl RowTransitions {
                 & crate::css::computed_longhand_table::IN_DISPLAY_NONE_SUBTREE
                 != 0
         })
+    }
+
+    /// The element of `row` where the step it owes reads nothing of the element but the records it moves between: it
+    /// runs no animation, and no earlier sample of one left anything a sample reads.
+    fn node_deciding_over_records_alone(
+        engine: &crate::css::style::StyleEngine,
+        row: &crate::css::style::bridge::FfiStyleDelta,
+    ) -> Option<crate::css::style::tree::StyleNodeID> {
+        use crate::css::style::bridge::element_adjustment_fact::HAS_ANIMATIONS;
+        if !row.owes_a_transition_step || row.owes_an_animation_plan || row.pseudo_kind != u8::MAX {
+            return None;
+        }
+        let node = crate::css::style::tree::StyleNodeID::from_raw(row.style_node)?;
+        (engine.element_adjustment_facts(node) & HAS_ANIMATIONS == 0
+            && !engine.keyframes_read_parent_reset_values(node)
+            && engine.sampled_custom_property_store(node).is_none())
+        .then_some(node)
     }
 
     /// The before-change style of the step `row` owes its element `node`: the record the epoch keeps for it, none where
@@ -1176,42 +1193,54 @@ pub(crate) struct LaneTransitions<'a> {
 /// reads rather than asking where it decides over the same inputs.
 pub(crate) struct DecidedTransitionStep {
     node: u32,
+    decided: std::sync::Arc<DecidedMove>,
+}
+
+/// What a transition step decides for each element a style update moves from the record `before` to the record `after`.
+pub(crate) struct DecidedMove {
     before: std::sync::Arc<crate::css::style::pipeline::Record>,
     after: std::sync::Arc<crate::css::style::pipeline::Record>,
     actions: Box<[FfiTransitionAction]>,
-    /// The first sample of the transitions the step starts, until a host step that reads the decision takes it.
-    fresh_sample: std::cell::Cell<Option<FreshTransitionSample>>,
+    /// The first sample of the transitions the step starts.
+    fresh_sample: Option<FreshTransitionSample>,
 }
 
-// SAFETY: The values a decision points at live in the records it decided over, which it holds.
-unsafe impl Send for DecidedTransitionStep {}
+// SAFETY: The values a decision points at live in the records it decided over, which it holds, and nothing writes them.
+unsafe impl Send for DecidedMove {}
+// SAFETY: As above.
+unsafe impl Sync for DecidedMove {}
 
 impl DecidedTransitionStep {
-    /// Decides the step `row` owes where the host's step decides over nothing but what the engine holds: the element
+    /// Decides the steps `rows` owe where the host's step decides over nothing but what the engine holds: the element
     /// runs no animation and owes no animation plan, so the record the row moves it to is its after-change style; its
     /// before-change style is the one the epoch keeps for it, or else the record it held; and no property its
     /// transitions name reads a value it inherits, which an ancestor's animation can move before the host decides, or
     /// its box, which a frame can lay out first. Each transition is decided as one the element has none of yet, which
     /// the host checks.
-    pub(crate) fn of_row(
+    // OPTIMIZATION: Such a step reads nothing of its element but the two records, and the elements of a list often make
+    //               the same move, so each move is decided once.
+    pub(crate) fn of_rows(
         engine: &mut crate::css::style::StyleEngine,
-        row: &crate::css::style::bridge::FfiStyleDelta,
-    ) -> Option<Self> {
-        let RowTransitions {
-            node,
-            before,
-            after,
-            actions,
-            ..
-        } = RowTransitions::decide(engine, row, None, None, None).ok()?;
-        let fresh_sample = FreshTransitionSample::of_step(engine, node, &after, &actions);
-        Some(Self {
-            node: row.style_node,
-            before,
-            after,
-            actions: actions.into_boxed_slice(),
-            fresh_sample: std::cell::Cell::new(fresh_sample),
-        })
+        rows: &[crate::css::style::bridge::FfiStyleDelta],
+    ) -> Vec<Self> {
+        // NB: A move keeps its records alive, so that no other record takes the address one is found by.
+        let mut moves = crate::css::style::fast_hash::FastMap::default();
+        rows.iter()
+            .filter_map(|row| {
+                let node = RowTransitions::node_deciding_over_records_alone(engine, row)?;
+                let records = [
+                    RowTransitions::before_change_record(engine, node, row)?.clone(),
+                    engine.host_record(row.new_style_record)?.clone(),
+                ];
+                let (_, decided) = moves
+                    .entry(records.each_ref().map(std::sync::Arc::as_ptr))
+                    .or_insert_with(|| (records, DecidedMove::of_row(engine, row)));
+                Some(Self {
+                    node: row.style_node,
+                    decided: decided.clone()?,
+                })
+            })
+            .collect()
     }
 
     pub(crate) fn node(&self) -> u32 {
@@ -1224,16 +1253,41 @@ impl DecidedTransitionStep {
         &self,
         decision: &TransitionDecision,
         existing: &[FfiExistingTransition],
-    ) -> Option<&[FfiTransitionAction]> {
-        (std::sync::Arc::ptr_eq(&decision.before, &self.before)
-            && std::sync::Arc::ptr_eq(&decision.after, &self.after)
+    ) -> Option<&std::sync::Arc<DecidedMove>> {
+        (std::sync::Arc::ptr_eq(&decision.before, &self.decided.before)
+            && std::sync::Arc::ptr_eq(&decision.after, &self.decided.after)
             && existing.is_empty())
-        .then_some(&self.actions)
+        .then_some(&self.decided)
+    }
+}
+
+impl DecidedMove {
+    fn of_row(
+        engine: &mut crate::css::style::StyleEngine,
+        row: &crate::css::style::bridge::FfiStyleDelta,
+    ) -> Option<std::sync::Arc<Self>> {
+        let RowTransitions {
+            node,
+            before,
+            after,
+            actions,
+            ..
+        } = RowTransitions::decide(engine, row, None, None, None).ok()?;
+        let fresh_sample = FreshTransitionSample::of_step(engine, node, &after, &actions);
+        Some(std::sync::Arc::new(Self {
+            before,
+            after,
+            actions: actions.into_boxed_slice(),
+            fresh_sample,
+        }))
     }
 
-    /// The first sample of the transitions the step starts, which only the host step that read its decision samples.
-    pub(crate) fn take_fresh_sample(&self) -> Option<FreshTransitionSample> {
-        self.fresh_sample.take()
+    pub(crate) fn actions(&self) -> &[FfiTransitionAction] {
+        &self.actions
+    }
+
+    pub(crate) fn fresh_sample(&self) -> Option<&FreshTransitionSample> {
+        self.fresh_sample.as_ref()
     }
 }
 
@@ -1296,7 +1350,7 @@ impl FreshTransitionSample {
     /// the record it moved its element to, each at the key this one sampled it at. Writes the overlay into the working
     /// set and answers what the sample found, with the timing each effect was sampled with, which the engine keeps.
     pub(crate) fn answer(
-        self,
+        &self,
         input: &crate::css::style_compute::AnimationSampleInput,
         host: &mut dyn crate::css::style_compute::AnimationSampleHost,
     ) -> Option<(
@@ -1329,9 +1383,9 @@ impl FreshTransitionSample {
             .map(|effect| (effect.description.identity, effect.timing))
             .collect();
         if self.result.outcome == crate::css::style_compute::HostAnimationSampleOutcome::Evaluated {
-            *host.overlay_for_mutation() = self.overlay;
+            *host.overlay_for_mutation() = self.overlay.clone();
         }
-        Some((self.result, timings))
+        Some((self.result.clone(), timings))
     }
 }
 

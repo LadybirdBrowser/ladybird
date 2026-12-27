@@ -5433,6 +5433,7 @@ pub enum HostAnimationSampleOutcome {
 }
 
 /// What sampling found out that the host records on the element and its working set.
+#[derive(Clone)]
 pub struct HostAnimationSampleResult {
     pub outcome: HostAnimationSampleOutcome,
     pub custom_properties_trigger_restyle: bool,

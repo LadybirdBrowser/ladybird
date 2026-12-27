@@ -241,11 +241,7 @@ impl StyleJob {
         } = unsafe { run_style_update(engine, self.root, self.computation_inputs.inputs) };
         engine.defer_atom_sweep(false);
         // Decide transitions here when the old and new records provide all the inputs.
-        let mut decided_transition_steps: Vec<_> = rows
-            .iter()
-            .filter(|row| row.owes_a_transition_step)
-            .filter_map(|row| crate::css::transition::DecidedTransitionStep::of_row(&mut *engine, row))
-            .collect();
+        let mut decided_transition_steps = crate::css::transition::DecidedTransitionStep::of_rows(engine, &rows);
         let mut installation_for_host = engine.take_installation();
         // Before sorting the decisions for lookup, both lists are in the order of the style rows.
         // Mark the corresponding effects so the host can collect independent samples in one pass.
