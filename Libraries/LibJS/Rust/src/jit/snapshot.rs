@@ -431,6 +431,9 @@ fn function_frame_fields(function: Gc<EcmascriptFunctionObject>) -> FunctionFram
     }
 }
 
+/// How many cells the list of the cells a snapshot refers to has room for from the start, which is enough for most.
+const TYPICAL_CELL_COUNT: usize = 128;
+
 /// Adds `cell` to `cells`, the cells a snapshot refers to, and returns what the snapshot knows it as.
 fn note_cell<T: Extends<CellHeader>>(cells: &mut Vec<Gc<CellHeader>>, cell: Gc<T>) -> CellId {
     cells.push(cell.upcast::<CellHeader>());
@@ -1914,11 +1917,13 @@ pub(super) fn capture_snapshot<'d>(
         .iter()
         .map(|template| template.as_ref().map(|(sample, _)| *sample))
         .collect::<Vec<_>>();
+    let mut cells = Vec::with_capacity(TYPICAL_CELL_COUNT);
+    cells.extend_from_slice(&allocation.cells);
     let mut builder = SnapshotBuilder {
         vm,
         defer_gc,
         snapshot,
-        cells: (*allocation.cells).clone(),
+        cells,
         entries: vec![Entry {
             executable,
             function: None,
