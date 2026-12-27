@@ -1231,6 +1231,60 @@ impl PortableMacroAssembler for MacroAssembler<'_> {
         self.jump(target);
     }
 
+    fn jumps_passing_indices(
+        &mut self,
+        labels: &[Label],
+        first_index: u32,
+        target: Label,
+        bound: &mut dyn FnMut(&mut Self, usize),
+    ) {
+        /// The longest table, so that the branches before it reach their veneers.
+        const MAX_TABLE_LENGTH: usize = 256;
+        /// The code after a table takes more instructions than shorter tables save.
+        const MIN_TABLE_LENGTH: usize = 6;
+
+        let mut position = 0;
+        for table in labels.chunks(MAX_TABLE_LENGTH) {
+            let first = first_index + position as u32;
+            if table.len() < MIN_TABLE_LENGTH {
+                for (index, label) in (first..).zip(table) {
+                    self.bind(*label);
+                    bound(self, position);
+                    self.jump_passing_index(index, target);
+                    position += 1;
+                }
+                continue;
+            }
+            // OPTIMIZATION: Each label gets one BL, whose return address tells which one it was. The frame has the link
+            //               register of the caller.
+            let (start, find_index) = (self.new_label(), self.new_label());
+            self.assembler.reserve(4 * table.len());
+            self.bind(start);
+            let start_offset = self.assembler.offset();
+            for label in table {
+                self.bind(*label);
+                bound(self, position);
+                self.assembler.bl(find_index);
+                position += 1;
+            }
+            assert_eq!(
+                self.assembler.offset() - start_offset,
+                4 * table.len(),
+                "something is between the jumps"
+            );
+            self.bind(find_index);
+            self.assembler.adr(ADDRESS_SCRATCH, start);
+            self.assembler
+                .sub(W64, VALUE_SCRATCH, LR, ADDRESS_SCRATCH, Shift::Lsl, 0);
+            // NB: The return address is after the BL.
+            self.assembler.sub_imm(W64, VALUE_SCRATCH, VALUE_SCRATCH, 4, false);
+            self.move_imm32(ADDRESS_SCRATCH, first);
+            self.assembler
+                .add(W32, VALUE_SCRATCH, ADDRESS_SCRATCH, VALUE_SCRATCH, Shift::Lsr, 2);
+            self.jump(target);
+        }
+    }
+
     fn store_passed_index(&mut self, address: &StoreAddress) {
         // NB: Addressing only uses ADDRESS_SCRATCH.
         self.store32(address, VALUE_SCRATCH);

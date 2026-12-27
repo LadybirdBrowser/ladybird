@@ -370,6 +370,16 @@ pub trait PortableMacroAssembler: Sized {
     /// Jumps to `target`, whose code starts with `store_passed_index()` and gets `index` there, in a reserved scratch
     /// register.
     fn jump_passing_index(&mut self, index: u32, target: Label);
+    /// Binds each of `labels` to code that does what `jump_passing_index()` does, with `first_index` for the first label
+    /// and the indices after it for the others. Calls `bound` with the position of each label once it is bound. Takes
+    /// less code than a `jump_passing_index()` for each. Only for code that has a frame.
+    fn jumps_passing_indices(
+        &mut self,
+        labels: &[Label],
+        first_index: u32,
+        target: Label,
+        bound: &mut dyn FnMut(&mut Self, usize),
+    );
     /// Stores the 32-bit index of the `jump_passing_index()` that came here.
     fn store_passed_index(&mut self, address: &StoreAddress);
     fn call(&mut self, target: Label);

@@ -589,6 +589,15 @@ impl<'a> Assembler<'a> {
         self.buffer.emit_u16(imm);
     }
 
+    /// `mov r8, imm8`. Leaves the other bits of the register alone.
+    pub fn mov8_ri(&mut self, dst: Gpr, imm: u8) {
+        // NB: Without a REX prefix, 4 to 7 are the second bytes of the first four registers.
+        if dst.0 >= 4 {
+            self.buffer.emit_u8(0x40 | (dst.0 >> 3));
+        }
+        self.buffer.emit_bytes(&[0xb0 | (dst.0 & 7), imm]);
+    }
+
     /// `movzx r32, r8` (zero-extends into all 64 bits).
     pub fn movzx8_rr(&mut self, dst: Gpr, src: Gpr) {
         self.emit_instruction(
