@@ -706,6 +706,8 @@ public:
     // What the tab does that the user would notice stopping, which keeps it from being discarded unless the user unloads
     // it.
     DiscardBlockers discard_blockers_of_activity(MonotonicTime now) const;
+    // Whether the tab was asked to close since it was last shown.
+    bool was_asked_to_close() const { return m_was_asked_to_close; }
 
     bool tab_indicator_visible(TabIndicator indicator) const { return m_tab_indicators.is_visible(indicator); }
     Vector<TabIndicator> visible_tab_indicators() const { return m_tab_indicators.visible_indicators(); }
@@ -1340,6 +1342,10 @@ protected:
 
     bool m_can_undo { false };
     bool m_can_redo { false };
+    // Tells the processes that host pages of the tab.
+    void did_change_activity();
+    bool m_was_asked_to_close { false };
+
     bool m_is_loading { false };
     // WebDriver's observation of the top-level navigation completion state. The navigation itself is the
     // canonical traversable's ongoing navigation record.

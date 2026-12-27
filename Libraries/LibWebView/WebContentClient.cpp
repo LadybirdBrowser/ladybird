@@ -11,6 +11,7 @@
 #include <AK/WeakPtr.h>
 #include <LibCore/ElapsedTimer.h>
 #include <LibCore/EventLoop.h>
+#include <LibCore/Platform/ProcessPriority.h>
 #include <LibCore/Process.h>
 #include <LibCore/Timer.h>
 #include <LibDevTools/StorageHelpers.h>
@@ -55,6 +56,7 @@
 #include <LibWebView/Passkeys.h>
 #include <LibWebView/PermissionManager.h>
 #include <LibWebView/PictureInPictureManager.h>
+#include <LibWebView/ProcessResponsiveness.h>
 #include <LibWebView/RecordingNotificationBackend.h>
 #include <LibWebView/RequestServerManager.h>
 #include <LibWebView/ScreenCaptureServerControlClient.h>
@@ -413,6 +415,7 @@ bool WebContentClient::all_tabs_are_hidden() const
 
 void WebContentClient::did_change_visibility_of_a_tab()
 {
+    did_change_activity();
     if (!all_tabs_are_hidden()) {
         if (m_release_memory_of_hidden_tabs_timer)
             m_release_memory_of_hidden_tabs_timer->stop();
@@ -454,6 +457,105 @@ void WebContentClient::release_memory_of_hidden_tabs()
         }
     }
     async_release_memory();
+}
+
+// A hidden tab can be as busy as the one the user looks at, and would take cores from it. Once every tab of a process
+// was hidden for this long, with nothing going on in them that the user would notice, the process runs in the
+// background. The wait lets a tab that was just left finish what it was doing, and is short as the new tab needs the
+// cores most while it is being shown. A process that has to stay out of the background is looked at again less often.
+static constexpr auto time_hidden_before_running_in_background = AK::Duration::from_seconds(1);
+static constexpr auto time_before_trying_to_run_in_background_again = AK::Duration::from_seconds(10);
+
+bool WebContentClient::may_run_in_background() const
+{
+    if (!all_tabs_are_hidden())
+        return false;
+
+    // NB: The browser waits for what the process answers, such as when a tab closes. Pages that are shown wait for those
+    //     of extensions, which answer their messages and rule on their requests.
+    if (ResponsivenessWatch::is_watching(*this) || hosted_extension())
+        return false;
+
+    // NB: A call can be silent for long, and has to be heard from its first sound on.
+    bool has_webrtc_client = false;
+    Application::process_manager().for_each_process([&](Process& process) {
+        has_webrtc_client |= process.type() == ProcessType::WebRTCClient && process.owner_child_id() == child_id();
+    });
+    if (has_webrtc_client)
+        return false;
+
+    // NB: Tabs that are shown can use these workers too.
+    auto const& worker_agent_manager = WorkerAgentManager::the();
+    if (worker_agent_manager.hosts_shared_worker(*this) || worker_agent_manager.hosts_service_worker(*this))
+        return false;
+
+    auto now = MonotonicTime::now();
+    auto is_busy_for_the_user = [&](ViewImplementation const& view) {
+        return view.is_loading() || view.has_devtools_client() || view.was_asked_to_close()
+            || view.discard_blockers_of_activity(now) != DiscardBlockers::None;
+    };
+    for (auto const& [page_id, page] : m_pages) {
+        // NB: The process still runs what the page does as it closes, after the browser closed it on its side.
+        if (page->detached_close_pending())
+            return false;
+        if (!page->is_open() || !page->has_traversable())
+            continue;
+        auto view = page->traversable().view();
+        if (!view.has_value())
+            continue;
+        if (is_busy_for_the_user(*view))
+            return false;
+        // NB: A view that another view owns has no tab of its own, and what it does shows on its owner.
+        if (auto owner_view_id = view->owner_view_id(); owner_view_id.has_value()) {
+            if (auto owner = ViewImplementation::find_view_by_id(*owner_view_id); owner.has_value() && is_busy_for_the_user(*owner))
+                return false;
+        }
+    }
+    return true;
+}
+
+void WebContentClient::did_change_activity()
+{
+    // NB: This process raises the other one, as one in the background may not get to run for long enough to raise itself.
+    if (m_runs_in_background && is_open()) {
+        // NB: If this fails, the next change tries again.
+        if (auto result = Core::Platform::set_process_in_background(pid(), Core::Platform::RunInBackground::No); result.is_error())
+            warnln("Could not take WebContent process {} out of the background: {}", pid(), result.error());
+        else
+            m_runs_in_background = false;
+    }
+
+    if (!all_tabs_are_hidden()) {
+        if (m_run_in_background_timer)
+            m_run_in_background_timer->stop();
+        return;
+    }
+    if (!m_run_in_background_timer) {
+        m_run_in_background_timer = Core::Timer::create_single_shot(time_hidden_before_running_in_background, [this] {
+            run_in_background_if_possible();
+        });
+    }
+    m_run_in_background_timer->restart(time_hidden_before_running_in_background);
+}
+
+void WebContentClient::run_in_background_if_possible()
+{
+    if (!is_open() || !all_tabs_are_hidden())
+        return;
+    // NB: Tests would wait for hidden pages longer than they allow for. This is not asked before the timer fires, as
+    //     pages also close after the application is gone.
+    auto const& browser_options = Application::browser_options();
+    if (browser_options.headless_mode.has_value() || browser_options.webdriver_browser_endpoint.has_value())
+        return;
+    // NB: Not everything that keeps the process out of the background tells when it is over.
+    if (!may_run_in_background()) {
+        m_run_in_background_timer->restart(time_before_trying_to_run_in_background_again);
+        return;
+    }
+    // NB: Where this fails, it may still have done a part of its work, which has to be undone later.
+    m_runs_in_background = true;
+    if (auto result = Core::Platform::set_process_in_background(pid(), Core::Platform::RunInBackground::Yes); result.is_error())
+        warnln("Could not put WebContent process {} in the background: {}", pid(), result.error());
 }
 
 void WebContentClient::did_misbehave(StringView message_name, StringView reason)
@@ -2284,6 +2386,7 @@ void WebContentClient::request_webrtc_client_connection(IPC::ChannelEnd<WebRTCCl
 
     if (auto result = launch_webrtc_client_process(*this, client); result.is_error())
         warnln("Unable to launch a WebRTCClient: {}", result.error());
+    did_change_activity();
 }
 
 void WebContentClient::did_host_document_of_site(Utf16String site)

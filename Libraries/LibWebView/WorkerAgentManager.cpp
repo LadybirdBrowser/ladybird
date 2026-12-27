@@ -316,6 +316,7 @@ ErrorOr<NonnullRefPtr<WebWorkerClient>> WorkerAgentManager::create_worker_client
     client->async_set_preferred_languages(Application::settings().languages());
 
     m_clients.append(client);
+    host.did_change_activity();
     return client;
 }
 

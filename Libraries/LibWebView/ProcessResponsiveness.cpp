@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+#include <AK/AnyOf.h>
 #include <AK/NeverDestroyed.h>
 #include <AK/Vector.h>
 #include <LibCore/EventLoop.h>
@@ -26,6 +27,22 @@ bool ResponsivenessWatch::is_unresponsive(WebContentClient const& process)
 {
     auto const& check = process.m_responsiveness_check;
     return check.has_value() && check->interval < s_check_interval && process.page(check->page_id);
+}
+
+bool ResponsivenessWatch::is_watching(WebContentClient const& process)
+{
+    return any_of(watches(), [&](auto const* watch) {
+        return any_of(watch->m_pages, [&](auto const& page) { return page->is_open() && &page->client() == &process; });
+    });
+}
+
+// The Hub waits for these processes, so they must not go on running in the background.
+void ResponsivenessWatch::did_change_pages()
+{
+    for (auto const& page : m_pages) {
+        if (page->is_open())
+            page->client().did_change_activity();
+    }
 }
 
 static RefPtr<Core::Timer>& timer()
@@ -51,6 +68,7 @@ ResponsivenessWatch::ResponsivenessWatch(Vector<NonnullRefPtr<WebContentPage>> p
     , m_on_unresponsive(move(on_unresponsive))
 {
     watches().append(this);
+    did_change_pages();
     if (!timer())
         timer() = Core::Timer::create_repeating(check_interval, check);
     if (!timer()->is_active())
@@ -76,8 +94,10 @@ void ResponsivenessWatch::check()
 
     ++s_check_interval;
     for (auto* watch : watches()) {
-        if (watch->m_pages_to_watch)
+        if (watch->m_pages_to_watch) {
             watch->m_pages = watch->m_pages_to_watch();
+            watch->did_change_pages();
+        }
         if (!watch->m_on_unresponsive)
             continue;
 

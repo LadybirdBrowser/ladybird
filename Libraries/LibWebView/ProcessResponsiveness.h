@@ -35,9 +35,12 @@ public:
     ~ResponsivenessWatch();
 
     static bool is_unresponsive(WebContentClient const&);
+    static bool is_watching(WebContentClient const&);
     static WEBVIEW_API void check();
 
 private:
+    void did_change_pages();
+
     ResponsivenessWatch(Vector<NonnullRefPtr<WebContentPage>>, Function<Vector<NonnullRefPtr<WebContentPage>>()> pages_to_watch, Function<void()> on_unresponsive);
 
     Vector<NonnullRefPtr<WebContentPage>> m_pages;
