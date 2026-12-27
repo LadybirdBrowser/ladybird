@@ -87,20 +87,15 @@ impl<'a> Parser<'a> {
         }
     }
 
-    pub fn parse_optional_comma_whitespace(&mut self) {
-        if !self.matches_comma_whitespace() {
-            return;
+    /// Consumes optional comma-wsp and returns whether it included a comma.
+    pub fn parse_optional_comma_whitespace(&mut self) -> bool {
+        self.parse_whitespace();
+        if self.current_ascii() != Some(b',') {
+            return false;
         }
-        if self.current_ascii() == Some(b',') {
-            self.consume();
-            self.parse_whitespace();
-        } else {
-            self.parse_whitespace();
-            if self.current_ascii() == Some(b',') {
-                self.consume();
-            }
-            self.parse_whitespace();
-        }
+        self.consume();
+        self.parse_whitespace();
+        true
     }
 
     // https://svgwg.org/svg2-draft/types.html#syntax
