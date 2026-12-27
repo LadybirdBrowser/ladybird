@@ -153,12 +153,11 @@ pub trait MatrixElement:
     const EPSILON: Self;
 
     fn abs(self) -> Self;
-    fn sin(self) -> Self;
-    fn cos(self) -> Self;
+    fn sincos(self) -> (Self, Self);
 }
 
 macro_rules! matrix_element {
-    ($type:ty) => {
+    ($type:ty, $sincos:path) => {
         impl MatrixElement for $type {
             const ZERO: Self = 0.0;
             const ONE: Self = 1.0;
@@ -168,19 +167,15 @@ macro_rules! matrix_element {
                 <$type>::abs(self)
             }
 
-            fn sin(self) -> Self {
-                math::sin(self)
-            }
-
-            fn cos(self) -> Self {
-                math::cos(self)
+            fn sincos(self) -> (Self, Self) {
+                $sincos(self)
             }
         }
     };
 }
 
-matrix_element!(f32);
-matrix_element!(f64);
+matrix_element!(f32, crate::trigonometry::sincos);
+matrix_element!(f64, crate::trigonometry::sincos_f64);
 
 /// A 4x4 matrix stored in row-major order.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -300,8 +295,7 @@ impl<T: MatrixElement> Matrix4x4<T> {
     /// The rotation of `angle` radians about `axis`, with a sine or cosine below the epsilon of the type snapped to
     /// zero so right angles produce exact zeros.
     pub fn rotation(axis: [T; 3], angle: T) -> Self {
-        let mut s = angle.sin();
-        let mut c = angle.cos();
+        let (mut s, mut c) = angle.sincos();
         if c.abs() < T::EPSILON {
             c = T::ZERO;
         }
