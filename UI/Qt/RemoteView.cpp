@@ -10,7 +10,6 @@
 #include <LibGfx/ImageFormats/PNGWriter.h>
 #include <LibURL/InternalURLs.h>
 #include <LibUnicode/DisplayNames.h>
-#include <LibWebView/ErrorHTML.h>
 #include <LibWebView/ExternalURLHandler.h>
 #include <LibWebView/FaviconStore.h>
 #include <LibWebView/HistoryStore.h>
@@ -849,45 +848,6 @@ void RemoteView::load_from_user_input(URL::URL const& url)
     load(url);
 }
 
-void RemoteView::load_from_user_input(StringView input)
-{
-    load_from_user_input(input, WebView::sanitize_url(input, Application::settings().search_engine_settings().engine));
-}
-
-void RemoteView::load_from_user_input(StringView input, Optional<URL::URL> fallback_url)
-{
-    if (on_load_from_user_input)
-        on_load_from_user_input();
-
-    auto classified_input = WebView::classify_user_input(input);
-
-    if (classified_input.classification != WebView::UserInputClassification::ExternalURL) {
-        if (fallback_url.has_value())
-            load(*fallback_url);
-        else
-            load_navigation_error_page(input);
-        return;
-    }
-
-    VERIFY(classified_input.url.has_value());
-    auto external_url = classified_input.url.release_value();
-
-    if (fallback_url.has_value() && *fallback_url == external_url) {
-        open_external_url_from_user_input(external_url);
-        return;
-    }
-
-    open_external_url_from_user_input(external_url, [weak_this = make_weak_ptr<RemoteView>(), input = MUST(String::from_utf8(input)), fallback_url = move(fallback_url)] {
-        auto* view = weak_this.ptr();
-        if (!view)
-            return;
-        if (fallback_url.has_value())
-            view->load(*fallback_url);
-        else
-            view->load_navigation_error_page(input);
-    });
-}
-
 void RemoteView::open_url_in_new_tab(URL::URL const& url, Web::HTML::ActivateTab activate_tab)
 {
     if (!WebView::is_url_handled_internally(url)) {
@@ -904,17 +864,6 @@ void RemoteView::open_url_in_new_window(URL::URL const& url, WebView::IsPrivate 
         return;
     }
     HubConnection::the().async_view_open_url_in_new_window(view_id(), url, is_private);
-}
-
-void RemoteView::load_navigation_error_page(StringView input)
-{
-    auto message = MUST(String::formatted("Failed to load \"{}\"", escape_html_entities(input)));
-
-    StringBuilder builder;
-    builder.appendff(WebView::ERROR_HTML_HEADER, ""sv, WebView::ERROR_SVG, message);
-    builder.append("<p>If you were trying to enter a search query, please enable search in <a href=\"about:settings#search\">settings</a>.</p>"sv);
-    builder.append(WebView::ERROR_HTML_FOOTER);
-    load_html(builder.string_view());
 }
 
 void RemoteView::open_external_url_from_user_input(URL::URL const& url, Function<void()> on_handler_unavailable)
