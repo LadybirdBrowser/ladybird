@@ -614,6 +614,14 @@ impl CollapsedMargins {
         self.largest_positive.max(self.largest_quirky) + self.most_negative
     }
 
+    /// How much further up from its box, at most, a read of floats after these margins starts after the margins `now`
+    /// instead. The margins of the box itself, which join them below that read, can only make it less.
+    pub(super) fn rise_of_reads_above_box(self, now: Self) -> CssPixels {
+        let positive = |margins: Self| margins.largest_positive.max(margins.largest_quirky);
+        (positive(self) - positive(now)).max(CssPixels::default())
+            + (self.most_negative - now.most_negative).max(CssPixels::default())
+    }
+
     /// The collapsed margin of these margins, leaving out the quirky ones.
     fn collapsed_margin_without_quirky_margins(self) -> CssPixels {
         self.largest_positive + self.most_negative
@@ -1373,6 +1381,15 @@ impl FloatReads {
             },
             before_top_margins_settled: self.before_top_margins_settled || other.before_top_margins_settled,
         }
+    }
+
+    /// Whether these reads notice every float that `other` does. They may start further up.
+    fn covers(self, other: Self) -> bool {
+        self.before_top_margins_settled == other.before_top_margins_settled
+            && match (self.block_start_in_root, other.block_start_in_root) {
+                (Some(own), Some(other)) => own <= other,
+                (own, other) => own == other,
+            }
     }
 }
 
@@ -6619,6 +6636,8 @@ impl<'pass> BlockFormattingContext<'pass> {
         let block_container = margin_state.block_container;
         let previous_top_margin_group = margin_state.top_margin_group;
         let was_in_open_top_margin_group = margin_state.has_open_top_margin_group();
+        let float_read_start_from_border_box =
+            memo.float_read_start_after_margins(margin_state.margins_since_reset, was_in_open_top_margin_group);
         let (margins_left_by_contents, block_start_margin) =
             Self::block_start_of_clean_child(margin_state, child, &clean);
         let collapses_through = memo.holds(FlowMemoFlags::COLLAPSES_THROUGH_WITHOUT_CLEARANCE);
@@ -6742,6 +6761,7 @@ impl<'pass> BlockFormattingContext<'pass> {
         self.note_floats_read_by_reused_contents(
             block_container,
             &clean,
+            float_read_start_from_border_box,
             content_offset,
             containing_block_position_in_root,
             was_in_open_top_margin_group,
@@ -6916,10 +6936,11 @@ impl<'pass> BlockFormattingContext<'pass> {
             floats_placed[..],
             "placing {child:?} again brings back other floats than laying it out places"
         );
-        assert_eq!(
-            self.float_reads.get(),
-            after.float_reads,
-            "placing {child:?} again notes other reads of floats than laying it out does"
+        let float_reads = self.float_reads.get();
+        assert!(
+            after.float_reads.covers(float_reads),
+            "placing {child:?} again notes {:?}, which misses reads of floats that laying it out does: {float_reads:?}",
+            after.float_reads
         );
         // NB: A child placed from a layout made elsewhere is placed while its own dependency is tracked.
         let of_boxes_around = |dependencies: &run_state::PercentageBlockSizeDependenciesSoFar| {
@@ -7212,11 +7233,12 @@ impl<'pass> BlockFormattingContext<'pass> {
         &self,
         block_container: Node,
         clean: &CleanFlowChild<'_>,
+        read_start_from_border_box: Option<CssPixels>,
         content_offset: FfiCssPixelPoint,
         containing_block_position_in_root: FfiCssPixelPoint,
         was_in_open_top_margin_group: bool,
     ) {
-        let Some(read_start_from_border_box) = clean.memo.float_read_start_from_border_box() else {
+        let Some(read_start_from_border_box) = read_start_from_border_box else {
             return;
         };
         self.note_float_read_from(
@@ -10702,6 +10724,10 @@ mod tests {
         let restored = moved.clone().placed_again(3, CollapsedMargins::default(), true);
         assert!(restored.holds(FlowMemoFlags::STORED_IN_OPEN_TOP_MARGIN_GROUP));
         assert_eq!(restored.margins_before_box(), CollapsedMargins::default());
+        assert_eq!(
+            restored.float_read_start_from_border_box(),
+            Some(start - CssPixels::from_raw(300))
+        );
         assert_eq!(moved.margins_before_box(), margin);
     }
 
