@@ -32,14 +32,15 @@ pub enum MetaCharsetScanResult {
 }
 
 /// Look for declarations in every tag starting in these bytes, even after the head has ended.
-const UNCONDITIONAL_SCAN_LENGTH: usize = 1024;
+pub const UNCONDITIONAL_SCAN_LENGTH: usize = 1024;
 
 /// Finds the first meta charset or http-equiv encoding declaration by tokenizing the document's bytes as they
-/// arrive. Scan beyond the first kilobyte until a tag ends the search.
+/// arrive. Scan beyond the first kilobyte until a tag or, for XMLHttpRequest, body text ends the search.
 pub struct MetaCharsetScanner {
     tokenizer: HtmlTokenizer,
     scripting_enabled: bool,
     limited_to_first_kilobyte: bool,
+    limit_after_body_text: bool,
     saw_body_text: bool,
     // The document offset of the tokenizer's input, which the scanner drops once the tokenizer has consumed it.
     input_offset: usize,
@@ -55,9 +56,21 @@ impl MetaCharsetScanner {
             tokenizer,
             scripting_enabled,
             limited_to_first_kilobyte: false,
+            limit_after_body_text: false,
             saw_body_text: false,
             input_offset: 0,
             finished: false,
+        }
+    }
+
+    // https://xhr.spec.whatwg.org/#document-response
+    // INTEROP: All three engines scan past the first kilobyte while still in the head.
+    //          Like Firefox, apply the limit once text implies a body, even without a body tag.
+    pub fn for_xml_http_request() -> Self {
+        Self {
+            limit_after_body_text: true,
+            // NB: XMLHttpRequest parses the response document with scripting disabled.
+            ..Self::new(false)
         }
     }
 
@@ -144,14 +157,15 @@ impl MetaCharsetScanner {
     }
 
     fn past_the_scan(&self) -> bool {
-        self.limited_to_first_kilobyte && self.scanned_first_kilobyte()
+        (self.limited_to_first_kilobyte || (self.limit_after_body_text && self.saw_body_text))
+            && self.scanned_first_kilobyte()
     }
 
     // INTEROP: A meta tag that starts in the first 1024 bytes counts even if it ends beyond them.
     //          Finish such a tag even when it arrives in more than one chunk.
     fn scanned_first_kilobyte(&self) -> bool {
         self.input_offset + self.tokenizer.current_offset >= UNCONDITIONAL_SCAN_LENGTH
-            && !self.tokenizer.may_be_in_start_tag()
+            && !self.tokenizer.may_still_emit_start_tag()
     }
 }
 
