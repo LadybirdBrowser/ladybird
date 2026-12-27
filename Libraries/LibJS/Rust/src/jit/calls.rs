@@ -1105,6 +1105,13 @@ fn finish_direct_call_frames(
     site: &JitCallSite,
     status: u64,
 ) -> SlowPathControl {
+    run_direct_call_frames(vm, frame, status);
+    finish_call_from_jit(vm, frame, site.pc, site.return_pc)
+}
+
+/// Runs the callee frame of a direct call or construct from JIT code running `frame` that did not return to it to
+/// completion, as needed (see `libjs_jit_finish_direct_call()`).
+pub(super) fn run_direct_call_frames(vm: &Vm, frame: NonNull<ExecutionContext>, status: u64) {
     // NB: The callee's frame, and the frames of the calls it inlined that its exit materialized, run in the
     //     interpreter from now on.
     visit_frames_above(vm, frame, |callee_frame| {
@@ -1118,7 +1125,6 @@ fn finish_direct_call_frames(
         }
         vm.run_running_frame_in_interpreter();
     }
-    finish_call_from_jit(vm, frame, site.pc, site.return_pc)
 }
 
 /// The call site of the CallConstruct, SuperCall or SuperCallWithForwardedArguments instruction at `pc` of `frame`.

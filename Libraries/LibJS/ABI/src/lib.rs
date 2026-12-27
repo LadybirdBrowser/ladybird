@@ -53,6 +53,13 @@ pub mod value {
     pub const TRUE_VALUE: u64 = SHIFTED_BOOLEAN_TAG | 1;
 }
 
+/// Set in the return pc (`ExecutionContext::caller_return_pc`) of the frame of a callee that a call in an inlined
+/// callee made without the frames of the inlined calls it is in (see `libjs_jit::code::SiteKind::Call`): the other bits
+/// are the index of the call's site in the code of the caller frame, which runs the compiled function. The frame's
+/// destination (`ExecutionContext::caller_dst_raw`) is then the low half of the JIT frame's frame pointer, from which
+/// the site's stack slots are, while the call runs.
+pub const INLINED_CALL_SITE_BIT: u32 = 1 << 31;
+
 /// Number values whose meaning the runtime's builtins and the JIT's inline versions of them share.
 pub mod number {
     /// 2^53 - 1, `Number.MAX_SAFE_INTEGER`: the largest magnitude that `Number.isSafeInteger` accepts.
