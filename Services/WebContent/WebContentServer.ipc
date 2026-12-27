@@ -352,7 +352,7 @@ endpoint WebContentServer routed by Web::PageId page_id
     toggle_media_picture_in_picture_state(Web::PageId page_id) =|
     toggle_media_controls_state(Web::PageId page_id) =|
 
-    system_time_zone_changed() =|
+    set_system_time_zone(Utf16String time_zone) =|
     set_system_font_family(String family) =|
 
     set_document_cookie_version_buffer(Web::PageId page_id, Core::AnonymousBuffer document_cookie_version_buffer) =|
