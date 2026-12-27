@@ -650,6 +650,9 @@ public:
     // Used by platform input methods to drive marked/preedit-text composition, and to query the on-screen caret
     // position for placing IME overlays.
     struct InputMethodState {
+        // The most code units that a renderer reports on each side of the cursor.
+        static constexpr size_t MAX_SURROUNDING_TEXT_LENGTH = 1024;
+
         bool is_enabled { false };
         // The focused field holds sensitive data, such as a password.
         bool is_sensitive { false };
