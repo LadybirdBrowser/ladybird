@@ -3210,6 +3210,16 @@ void CanonicalTraversable::definitely_close_top_level_traversable(bool prompt_to
         after_check(Web::HTML::CheckIfUnloadingIsCanceledResult::Continue);
 }
 
+Vector<Web::HTML::CrossProcessId> CanonicalTraversable::active_document_ids() const
+{
+    Vector<Web::HTML::CrossProcessId> ids;
+    for_each_in_inclusive_subtree([&](CanonicalNavigable const& navigable) {
+        ids.append(navigable.active_document().id());
+        return IterationDecision::Continue;
+    });
+    return ids;
+}
+
 // https://html.spec.whatwg.org/multipage/document-sequences.html#definitely-close-a-top-level-traversable
 void CanonicalTraversable::request_close_preflight(Function<void(bool)> on_complete)
 {

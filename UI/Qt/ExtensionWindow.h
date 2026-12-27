@@ -48,7 +48,7 @@ public:
     virtual void request_window_close(Function<void(bool closed)> on_complete) override;
     virtual void request_close_preflight(Function<void(bool approved)> on_complete) override;
     virtual void cancel_window_close_preflight() override;
-    virtual bool is_window_close_approved() const override { return m_close_approved && !m_is_deciding_on_downloads; }
+    virtual bool is_window_close_approved() const override;
 
 private:
     virtual bool event(QEvent*) override;

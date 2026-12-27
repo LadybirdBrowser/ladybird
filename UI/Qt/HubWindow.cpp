@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+#include <AK/TemporaryChange.h>
 #include <AK/TypeCasts.h>
 #include <UI/Qt/Application.h>
 #include <UI/Qt/HubWindow.h>
@@ -73,6 +74,12 @@ Function<void()> HubWindow::prepare_to_stop_downloads_on_close()
         if (is_last_window())
             stop_downloads();
     };
+}
+
+bool HubWindow::close_after_checks()
+{
+    TemporaryChange closing { m_is_closing_after_checks, true };
+    return m_widget.close();
 }
 
 WebView::WindowReport HubWindow::report_without_tabs() const

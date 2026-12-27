@@ -1894,7 +1894,7 @@ void Application::finish_private_session_restart()
 
     for (auto const& window : windows) {
         if (window)
-            window->close();
+            window->close_after_checks();
     }
 
     m_private_session_restart_in_progress = false;
@@ -2152,7 +2152,7 @@ void Application::finish_quit()
     // Each window's pages agreed, so it closes at once; the active window goes last, so no close activates another.
     auto windows = windows_to_quit(m_active_window);
     for (auto* window : windows.in_reverse())
-        window->widget().close();
+        window->close_after_checks();
 
     QApplication::quit();
 }

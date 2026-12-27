@@ -2888,12 +2888,8 @@ TEST_CASE(extension_window_that_stays_open_for_a_download_keeps_its_page)
     EXPECT(QTest::qWaitFor([&] { return !window; }));
 }
 
-TEST_CASE(extension_window_that_is_closed_twice_still_asks_about_a_download)
+static void check_closing_twice_with_download(QPointer<QWidget> window)
 {
-    auto window = open_extension_window();
-    VERIFY(window);
-    load_html(window->view(), "<title>Ready</title>"sv);
-    VERIFY(QTest::qWaitFor([&] { return window->windowTitle() == "Ready - Extension" && !window->view().needs_beforeunload_check(); }));
     {
         DownloadInLastWindow download { *window };
         // The page agrees at once, so the second close comes before the user was asked about the download.
@@ -2909,6 +2905,20 @@ TEST_CASE(extension_window_that_is_closed_twice_still_asks_about_a_download)
 
     window->close();
     EXPECT(QTest::qWaitFor([&] { return !window; }));
+}
+
+TEST_CASE(window_that_is_closed_twice_still_asks_about_a_download)
+{
+    auto& browser = new_window_with_blank_tabs(1);
+    load_html(browser.view(), "<title>Ready</title>"sv);
+    VERIFY(QTest::qWaitFor([&] { return browser.current_tab()->title() == "Ready" && !browser.view().needs_beforeunload_check(); }));
+    check_closing_twice_with_download(&browser);
+
+    auto extension = open_extension_window();
+    VERIFY(extension);
+    load_html(extension->view(), "<title>Ready</title>"sv);
+    VERIFY(QTest::qWaitFor([&] { return extension->windowTitle() == "Ready - Extension" && !extension->view().needs_beforeunload_check(); }));
+    check_closing_twice_with_download(extension);
 }
 
 TEST_CASE(extension_window_asks_about_a_download_once_if_its_page_does_not_respond)
