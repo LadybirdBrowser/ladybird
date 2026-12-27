@@ -123,11 +123,31 @@ impl FloatPoint {
         }
     }
 
+    #[inline]
     pub fn distance_from(self, other: Self) -> f32 {
         if self == other {
             return 0.0;
         }
-        ak::math::hypot(self.x - other.x, self.y - other.y)
+        vector_length(self.x - other.x, self.y - other.y)
+    }
+}
+
+#[inline]
+pub(crate) fn vector_length(x: f32, y: f32) -> f32 {
+    // Both squares are exact in double precision. Only their sum and the
+    // square root round. Near a float midpoint this can change the last bit.
+    let a = f64::from(x);
+    let b = f64::from(y);
+    let length = (a * a + b * b).sqrt();
+
+    // Conversion to a normal float discards 29 bits. The midpoint is 1 << 28
+    // in those bits. Add one and ignore the lowest two bits to include the
+    // adjacent doubles in the fallback as well.
+    let near_midpoint = length.to_bits().wrapping_add(1) & 0x1fff_fffc == 1 << 28;
+    if length >= f64::from(f32::MIN_POSITIVE) && !near_midpoint {
+        length as f32
+    } else {
+        ak::math::hypot(x, y)
     }
 }
 

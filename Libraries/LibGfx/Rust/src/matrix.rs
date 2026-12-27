@@ -4,8 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-use crate::geometry::{FloatPoint, FloatRect};
-use ak::math;
+use crate::geometry::{FloatPoint, FloatRect, vector_length};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 #[repr(C)]
@@ -82,12 +81,20 @@ impl AffineTransform {
         ))
     }
 
+    #[inline]
     pub fn x_scale(self) -> f32 {
-        math::hypot(self.a(), self.b())
+        if self.b() == 0.0 && !self.a().is_nan() {
+            return self.a().abs();
+        }
+        vector_length(self.a(), self.b())
     }
 
+    #[inline]
     pub fn y_scale(self) -> f32 {
-        math::hypot(self.c(), self.d())
+        if self.c() == 0.0 && !self.d().is_nan() {
+            return self.d().abs();
+        }
+        vector_length(self.c(), self.d())
     }
 
     pub fn translated(mut self, x: f32, y: f32) -> Self {
@@ -116,11 +123,12 @@ impl AffineTransform {
         }
     }
 
+    #[inline]
     pub fn map_rect(self, rect: FloatRect) -> FloatRect {
-        if self.is_identity() {
-            return rect;
-        }
         if self.is_identity_or_translation() {
+            if self.e() == 0.0 && self.f() == 0.0 {
+                return rect;
+            }
             return rect.translated(self.e(), self.f());
         }
         let p1 = self.map_point(rect.top_left());
@@ -737,6 +745,27 @@ mod tests {
         let skewed = AffineTransform::new(3.0, 4.0, 0.0, 5.0, 0.0, 0.0);
         assert_eq!(skewed.x_scale(), 5.0);
         assert_eq!(skewed.y_scale(), 5.0);
+    }
+
+    #[test]
+    fn column_lengths_round_once_at_float_midpoints() {
+        // Rounding sqrt(x*x + y*y) to double and then to float rounds the
+        // first column down and the second one up, both in the wrong direction.
+        let transform = AffineTransform::new(
+            f32::from_bits(0x3f80_0072),
+            f32::from_bits(0x39b5_0544),
+            f32::from_bits(0x3f80_0083),
+            f32::from_bits(0x39b5_0550),
+            0.0,
+            0.0,
+        );
+        assert_eq!(transform.x_scale().to_bits(), 0x3f80_0073);
+        assert_eq!(transform.y_scale().to_bits(), 0x3f80_0083);
+
+        let tiny = f32::from_bits(1);
+        let transform = AffineTransform::new(tiny, tiny, f32::MAX, f32::MAX, 0.0, 0.0);
+        assert_eq!(transform.x_scale(), tiny);
+        assert_eq!(transform.y_scale(), f32::INFINITY);
     }
 
     #[test]
