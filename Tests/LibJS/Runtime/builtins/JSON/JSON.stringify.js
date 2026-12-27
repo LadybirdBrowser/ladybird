@@ -209,6 +209,76 @@ describe("correct behavior", () => {
         }
     });
 
+    test("large dictionaries re-read properties after callbacks", () => {
+        for (const leadingIndex of [false, true]) {
+            const trigger = leadingIndex ? 0 : "first";
+            const input = {
+                [trigger]: {
+                    toJSON(key) {
+                        expect(key).toBe(String(trigger));
+                        delete input.key2;
+                        Object.setPrototypeOf(input, { key2: "inherited" });
+                        delete input.key3;
+                        input.key3 = 300;
+                        Object.defineProperty(input, "key4", { get: () => 400, enumerable: false });
+                        input.key5 = undefined;
+                        input.added = true;
+                        return "first";
+                    },
+                },
+            };
+            const expected = ['"' + trigger + '":"first"'];
+            for (let i = 0; i < 300; ++i) {
+                input["key" + i] = i;
+                if (i !== 5) {
+                    const value = i === 2 ? '"inherited"' : i === 3 || i === 4 ? i * 100 : i;
+                    expected.push('"key' + i + '":' + value);
+                }
+            }
+            input[Symbol()] = 123;
+            Object.defineProperty(input, "hidden", { value: 42 });
+            expect(JSON.stringify(input)).toBe("{" + expected.join(",") + "}");
+        }
+    });
+
+    test("a getter can reorder keys in a dictionary without changing its prototype", () => {
+        const input = {
+            0: undefined,
+            get 1000000() {
+                delete this.key10;
+                delete this.key11;
+                this.key10 = "moved";
+                this.extra = true;
+                return 1;
+            },
+        };
+        const expected = ['"1000000":1'];
+        for (let i = 0; i < 300; ++i) {
+            input["key" + i] = i;
+            if (i !== 11) expected.push('"key' + i + '":' + (i === 10 ? '"moved"' : i));
+        }
+        expect(JSON.stringify(input)).toBe("{" + expected.join(",") + "}");
+    });
+
+    test("large dictionary with escaped keys and skipped values", () => {
+        const input = { skip: undefined, alsoSkip: Symbol() };
+        const expected = [];
+        for (let i = 0; i < 1000; ++i) {
+            const key = ["a", "ñ", '"\\', "雪", "\ud800", "\0", "🌠\n", "a".repeat(75)][i % 8] + i;
+            input[key] = i;
+            expected.push(JSON.stringify(key) + ":" + i);
+        }
+        expect(JSON.stringify(input)).toBe("{" + expected.join(",") + "}");
+        input.last = {
+            toJSON() {
+                delete input.a0;
+                input.next = true;
+                return 1000;
+            },
+        };
+        expect(JSON.stringify(input)).toBe("{" + expected.join(",") + ',"last":1000}');
+    });
+
     test("nested packed arrays with a callback after a run of primitives", () => {
         function make() {
             return [1, [1, 2, 3], [4, 5, 6], [7, 8, 9]];
