@@ -510,6 +510,27 @@ mod macro_assembler {
     }
 
     #[test]
+    fn high_bits_are_replaced_without_a_copy_on_cpus_with_bmi1() {
+        for (cpu_features, expected) in [
+            (
+                CpuFeatures::X86_64_V3,
+                "andn rax, rbx, qword ptr [0x10]; xor rax, qword ptr [0x18]",
+            ),
+            (
+                CpuFeatures::X86_64_V2,
+                "mov rax, rbx; and rax, qword ptr [0x18]; or rax, qword ptr [0x20]",
+            ),
+        ] {
+            let (mut code, work) = (crate::asm::test_code(), crate::asm::test_work());
+            let mut masm = MacroAssembler::new(&mut code, &work);
+            masm.assembler.cpu_features = Some(cpu_features);
+            masm.replace_high_bits64(RAX, RBX, 0x7_ffff_ffff, 0x7f00_0000_0000);
+            let end = masm.finish().unwrap();
+            assert_eq!(disassembler::x86_64(&code[..end]).join("; "), expected);
+        }
+    }
+
+    #[test]
     fn operations_are_legalized() {
         assert_encodings!(MacroAssembler, disassembler::x86_64, {
             "add rax, rbx" => |m| m.add64(RAX, RBX, RAX);

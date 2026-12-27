@@ -862,6 +862,7 @@ mod macro_assembler {
             "mov x17, #0x3456; movk x17, #0x12, lsl #0x10; sub sp, sp, x17" => |m| m.sub64_imm(SP, SP, 0x12_3456);
             "and x0, x1, #0xff" => |m| m.and64_imm(X0, X1, 0xff);
             "mov x17, #0x1234; and x0, x1, x17" => |m| m.and64_imm(X0, X1, 0x1234);
+            "and x0, x1, #0x7ffffffff; orr x0, x0, #0x7f0000000000" => |m| m.replace_high_bits64(X0, X1, 0x7_ffff_ffff, 0x7f00_0000_0000);
             "mov x0, x1" => |m| m.or64_imm(X0, X1, 0);
             "mov w0, w0" => |m| m.and32_imm(X0, X0, 0xffff_ffff);
             "mvn x0, x1" => |m| m.xor64_imm(X0, X1, u64::MAX);
