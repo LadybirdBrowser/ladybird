@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<style>
+    ul {
+        list-style: none inside;
+    }
+    li {
+        width: max-content;
+    }
+    @keyframes show-marker {
+        from,
+        to {
+            list-style-type: "marker";
+        }
+    }
+    .animated {
+        animation: show-marker 1000s;
+    }
+    .content::marker {
+        content: "marker";
+    }
+</style>
+<ul>
+    <li id="item">x</li>
+</ul>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const hiddenWidth = item.offsetWidth;
+        const check = when => println(`${when}: ${item.offsetWidth > hiddenWidth ? "marker" : "no marker"}`);
+
+        check("Initially");
+        item.style.listStyleType = "decimal";
+        check("With a list style type");
+        item.style.listStyleType = "";
+        check("Without it");
+        item.className = "animated";
+        check("With a CSS animation of the list style type");
+        item.className = "";
+        check("Without it");
+        const animation = item.animate({ listStyleType: ['"marker"', '"marker"'] }, 1000000);
+        check("With a script animation of the list style type");
+        animation.cancel();
+        check("Without it");
+        const content = { content: ['"marker"', '"marker"'] };
+        const markerAnimation = item.animate(content, { duration: 1000000, pseudoElement: "::marker" });
+        check("With a script animation of the ::marker");
+        markerAnimation.cancel();
+        check("Without it");
+        const colorAnimation = item.animate({ color: ["red", "red"] }, 1000000);
+        check("With a script animation of the color");
+        const secondAnimation = item.animate(content, { duration: 1000000, pseudoElement: "::marker" });
+        check("With another one of the ::marker");
+        secondAnimation.cancel();
+        check("Without it");
+        colorAnimation.cancel();
+        const retargetedAnimation = item.animate(content, 1000000);
+        check("With a script animation of the content");
+        retargetedAnimation.effect.pseudoElement = "::marker";
+        check("With the ::marker as its target");
+        retargetedAnimation.cancel();
+        check("Without it");
+        item.className = "content";
+        check("With a ::marker rule");
+        item.className = "";
+        check("Without it");
+    });
+</script>

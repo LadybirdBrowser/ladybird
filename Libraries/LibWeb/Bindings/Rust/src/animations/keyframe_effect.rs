@@ -1034,7 +1034,9 @@ impl KeyframeEffect {
 
     fn set_target_pseudo_element(&self, pseudo_element: Option<&ParsedPseudoElement>) {
         self.effect.record().set_pseudo_element(pseudo_element);
-        self.invalidate();
+        // NB: The target is styled for the pseudo-elements its animations target, so it hears of the animation again.
+        let element = self.effect.record().target_element();
+        self.set_target_element(element.map_or(null_mut(), NonNull::as_ptr), true);
         // FIXME: We don't remove the animated style from the old target element as part of normal animated style update
         //        and it will remain "stuck" until its style is fully invalidated for some other reason.
     }

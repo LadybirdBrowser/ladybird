@@ -839,8 +839,15 @@ impl Live {
             ChildImpact::ResetReaders => BoxlessPseudoReads::PARENT_RESET_VALUES,
             _ => BoxlessPseudoReads::PARENT_RESET_VALUES | BoxlessPseudoReads::CUSTOM_PROPERTIES,
         };
+        // NB: A list item whose marker shows nothing holds no record for it, and the composition may show one.
+        let may_show_marker = impact == ChildImpact::All
+            && self
+                .records
+                .get(node)
+                .is_some_and(|record| record.facts().display().is_list_item());
         if !self.records.pseudo_element_records(node).is_empty()
             || self.records.boxless_pseudo_reads(node, boxless_reads)
+            || may_show_marker
         {
             self.hints.mark(node, RESTYLE_PSEUDO_ELEMENTS);
         }

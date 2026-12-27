@@ -1,0 +1,17 @@
+Initially: no marker
+With a list style type: marker
+Without it: no marker
+With a CSS animation of the list style type: marker
+Without it: no marker
+With a script animation of the list style type: marker
+Without it: no marker
+With a script animation of the ::marker: marker
+Without it: no marker
+With a script animation of the color: no marker
+With another one of the ::marker: marker
+Without it: no marker
+With a script animation of the content: no marker
+With the ::marker as its target: marker
+Without it: no marker
+With a ::marker rule: marker
+Without it: no marker
