@@ -107,10 +107,12 @@ static void have_window_display_with_its_next_commit(QWidget& covered_widget)
 // that, when the window server shows the two together.
 //
 // The commit waits no longer than a frame of the display, as the window could not resize any faster than the page lays
-// out otherwise. A page that misses that frame is not waited for again until the resizing pauses, and lags behind it
-// until then, as without the wait.
+// out otherwise. A page that misses several of those frames in a row is not waited for again until the resizing pauses,
+// and lags behind it until then, as without the wait. A single miss says little about the page: the first frame of a
+// resize is often late, as nothing was rendering before it.
 static constexpr auto HELD_FRAME_RELEASE_WAIT_LIMIT = AK::Duration::from_milliseconds(50);
 static constexpr int FRAMES_WITHOUT_RESIZE_THAT_END_A_RESIZE = 4;
+static constexpr u32 MISSED_FRAMES_IN_A_ROW_THAT_END_THE_WAITING = 3;
 
 static AK::Duration display_frame_interval(QWidget const& widget)
 {
@@ -130,8 +132,8 @@ void PageHost::synchronize_resize_with_remote_layer()
     auto resizing_paused = now - m_last_resize_time >= AK::Duration::from_nanoseconds(frame_interval.to_nanoseconds() * FRAMES_WITHOUT_RESIZE_THAT_END_A_RESIZE);
     m_last_resize_time = now;
     if (resizing_paused)
-        m_page_lags_behind_resize = false;
-    if (m_page_lags_behind_resize)
+        m_resized_frames_missed_in_a_row = 0;
+    if (m_resized_frames_missed_in_a_row >= MISSED_FRAMES_IN_A_ROW_THAT_END_THE_WAITING)
         return;
 
     if (![CATransaction respondsToSelector:@selector(addCommitHandler:forPhase:)])
@@ -167,7 +169,9 @@ void PageHost::await_resized_frame_before_commit(u64 token)
     }
     auto deadline = MonotonicTime::now() + display_frame_interval(*m_covered_widget);
     if (!HubConnection::the().send_sync_until<Messages::HubServer::PageHostAwaitSynchronizedResizeFrame>(deadline, m_id, token, m_shown_view->m_viewport_size))
-        m_page_lags_behind_resize = true;
+        ++m_resized_frames_missed_in_a_row;
+    else
+        m_resized_frames_missed_in_a_row = 0;
 }
 
 void PageHost::release_resized_frame_with_commit(u64 token)
@@ -175,6 +179,8 @@ void PageHost::release_resized_frame_with_commit(u64 token)
     m_synchronizing_resize = false;
     auto deadline = MonotonicTime::now() + HELD_FRAME_RELEASE_WAIT_LIMIT;
     (void)HubConnection::the().send_sync_until<Messages::HubServer::PageHostCommitSynchronizedResize>(deadline, m_id, token);
+    // NB: The waits can take longer than the pause that ends a resize, and must not count as one.
+    m_last_resize_time = MonotonicTime::now();
 }
 
 void PageHost::remote_layer_changed(Compositing::RemoteLayerHostHandle host_handle)
