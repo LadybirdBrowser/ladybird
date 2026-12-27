@@ -627,7 +627,8 @@ bool window_did_report(WindowReport const& report)
 void close_tab(ViewImplementation& view)
 {
     auto weak_view = view.make_weak_ptr();
-    view.prepare_for_close_without_prompting()();
+    if (view.page().is_open())
+        view.prepare_for_close_without_prompting()();
     if (weak_view && weak_view->on_close)
         weak_view->on_close();
 }
@@ -1533,8 +1534,8 @@ static ErrorOr<void, String> listen(Web::HTML::CrossProcessId document_id, Strin
 }
 
 // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/remove
-// The check of tabs.remove() whether a tab may close, over each document of the tab in whichever process hosts it, with
-// one prompt for all of them. The tab closes once the calls that wait for the check heard its answer.
+// Check whether a tab may close, over each document of the tab in whichever process hosts it, with one prompt
+// for all of them. The tab closes once the calls that wait for the check heard its answer.
 class TabCloseCheck : public RefCounted<TabCloseCheck> {
 public:
     using OnAnswer = Function<void(bool closes)>;
@@ -1565,7 +1566,8 @@ public:
         // before another navigation can replace the documents that agreed to close.
         auto self = NonnullRefPtr { **check };
         self->notify_waiters(true);
-        view.prepare_for_close_without_prompting()();
+        if (view.page().is_open())
+            view.prepare_for_close_without_prompting()();
         return true;
     }
 
@@ -1676,6 +1678,11 @@ private:
     Vector<OnAnswer> m_waiters;
     Vector<Web::HTML::CrossProcessId> m_approved_documents;
 };
+
+void request_tab_close(ViewImplementation& view, Function<void(bool closed)> on_complete)
+{
+    TabCloseCheck::run(view, move(on_complete));
+}
 
 bool confirm_tab_close(ViewImplementation& view)
 {
@@ -1942,7 +1949,7 @@ public:
     void check(ViewImplementation& view)
     {
         ++m_unanswered;
-        TabCloseCheck::run(view, [self = NonnullRefPtr { *this }, tab = view.make_weak_ptr()](bool closes) {
+        request_tab_close(view, [self = NonnullRefPtr { *this }, tab = view.make_weak_ptr()](bool closes) {
             if (closes)
                 self->m_closing_tabs.append(tab);
             else
@@ -1979,7 +1986,7 @@ private:
             return;
         }
         auto sender_tab = move(m_sender_tab);
-        TabCloseCheck::run(*sender_tab, [self = NonnullRefPtr { *this }](bool closes) {
+        request_tab_close(*sender_tab, [self = NonnullRefPtr { *this }](bool closes) {
             self->respond(closes);
         });
     }

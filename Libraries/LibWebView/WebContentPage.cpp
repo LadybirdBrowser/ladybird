@@ -4535,10 +4535,7 @@ void WebContentPage::did_change_title(Utf16String title)
             view().did_change_visited_page_title(view().url(), title_utf8);
         }
 
-        if (title.is_empty())
-            title = Utf16String::from_utf8(view().url().serialize());
-
-        view().set_title({}, title);
+        view().set_document_title({}, move(title));
     }
 }
 

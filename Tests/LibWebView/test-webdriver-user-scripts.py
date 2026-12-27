@@ -24,7 +24,8 @@ helpers = runpy.run_path(str(Path(__file__).with_name("test-webdriver-delete-ses
 extension_id = "optional@extensions.tests.ladybird.org"
 
 
-def install(profile, *, startup=False):
+@contextlib.contextmanager
+def install_extension(profile, manifest, *, granted_permissions=()):
     config = profile / "config"
     config.mkdir()
     settings = {"configVariables": {"extensions.allow_unsigned": True}}
@@ -34,6 +35,21 @@ def install(profile, *, startup=False):
     packages.mkdir(parents=True)
     identifier = str(uuid.uuid4())
     package = packages / f"{identifier}.xpi"
+    with zipfile.ZipFile(package, "w") as archive:
+        archive.writestr("manifest.json", json.dumps(manifest))
+        yield archive
+    entry = {
+        "name": manifest["name"],
+        "version": manifest["version"],
+        "id": manifest["browser_specific_settings"]["gecko"]["id"],
+        "uuid": identifier,
+        "packageDigest": base64.b64encode(hashlib.sha256(package.read_bytes()).digest()).decode(),
+        "grantedPermissions": {"permissions": granted_permissions, "origins": []},
+    }
+    (directory / "InstalledExtensions.json").write_text(json.dumps({"extensionsV2": [entry]}))
+
+
+def install(profile, *, startup=False):
     manifest = {
         "manifest_version": 3,
         "name": "Optional",
@@ -50,22 +66,12 @@ def install(profile, *, startup=False):
             options_ui={"page": "options.html", "open_in_tab": True},
             web_accessible_resources=[{"resources": ["status.html"], "matches": ["http://127.0.0.1/*"]}],
         )
-    with zipfile.ZipFile(package, "w") as archive:
-        archive.writestr("manifest.json", json.dumps(manifest))
+    with install_extension(profile, manifest, granted_permissions=manifest["optional_permissions"]) as archive:
         if startup:
             archive.writestr("status.html", '<!doctype html><script src="status.js"></script>')
             archive.writestr("options.html", "<!doctype html><title>Options</title>")
             for name in ("background.js", "status.js", "first.js", "second.js", "content.js"):
                 archive.write(Path(__file__).with_name("user-scripts") / name, name)
-    entry = {
-        "name": manifest["name"],
-        "version": manifest["version"],
-        "id": extension_id,
-        "uuid": identifier,
-        "packageDigest": base64.b64encode(hashlib.sha256(package.read_bytes()).digest()).decode(),
-        "grantedPermissions": {"permissions": ["storage", "userScripts"], "origins": []},
-    }
-    (directory / "InstalledExtensions.json").write_text(json.dumps({"extensionsV2": [entry]}))
 
 
 @contextlib.contextmanager

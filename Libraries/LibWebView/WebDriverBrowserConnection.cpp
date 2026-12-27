@@ -95,7 +95,9 @@ void WebDriverBrowserConnection::navigate_to(String window_handle, URL::URL url,
         // NB: "Navigate to a javascript: URL" can evaluate without producing a new Document,
         //     in which case "we will not perform a navigation".
         // https://html.spec.whatwg.org/multipage/browsing-the-web.html#navigate-to-a-javascript:-url
-        auto is_same_document_fragment_navigation = url.fragment().has_value()
+        // A discarded document has no host. CanonicalNavigable loads it again even for a fragment.
+        auto is_same_document_fragment_navigation = !view->has_discarded_document()
+            && url.fragment().has_value()
             && url.equals(current_url, URL::ExcludeFragment::Yes);
         if (url.scheme() != "javascript"sv && !is_same_document_fragment_navigation)
             view->did_start_webdriver_navigation();
