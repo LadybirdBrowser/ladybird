@@ -102,18 +102,10 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         let exit = self.exit_site(node);
         let scratch = self.pinned.scratch;
         let layout = self.runtime.layout;
-        let (array, prototype) = (self.input(node, 1), self.temp(node, 0));
+        let array = self.input(node, 1);
 
         self.branch_unless_input_has_tag(node, 0, value::OBJECT_TAG, exit);
-        self.branch_unless_plain_array(array, prototype, exit);
-        self.masm
-            .load8(scratch, &Address::new(array, layout.array_flags as i32));
-        self.masm.branch_test32(
-            Condition::NonZero,
-            scratch,
-            u32::from(layout.array_flag_length_not_writable),
-            exit,
-        );
+        self.branch_unless_plain_array(array, layout.array_flag_length_not_writable, exit);
         // Packed indexed storage, or none yet.
         let known_kind = self.masm.new_label();
         self.masm
@@ -136,9 +128,10 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
     /// Branches to `fail` unless the object at `array` is an array that
     /// can get a new element without any observable step: an extensible
     /// array that does not interfere with indexed access, no proxy target,
-    /// whose prototype chain is the realm's default one without indexed
-    /// properties. Keeps `array`, and clobbers `prototype`.
-    pub(super) fn branch_unless_plain_array(&mut self, array: Gpr, prototype: Gpr, fail: Label) {
+    /// with none of the array flags `other_flags`, whose prototype is the
+    /// realm's `%Array.prototype%`. The code depends on arrays inheriting no
+    /// elements from there (see `assume_arrays_inherit_no_elements()`).
+    pub(super) fn branch_unless_plain_array(&mut self, array: Gpr, other_flags: u8, fail: Label) {
         let scratch = self.pinned.scratch;
         let offsets = self.runtime.offsets;
         let layout = self.runtime.layout;
@@ -154,14 +147,10 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         self.masm.branch_test32(
             Condition::NonZero,
             scratch,
-            u32::from(layout.array_flag_is_proxy_target),
+            u32::from(layout.array_flag_is_proxy_target | other_flags),
             fail,
         );
-
-        // NB: %Object.prototype% is an immutable prototype exotic object,
-        //     so the chain ends there.
-        self.branch_unless_plain_prototype(array, self.runtime.array_prototype, prototype, fail);
-        self.branch_unless_plain_prototype(prototype, self.runtime.object_prototype, prototype, fail);
+        self.branch_unless_prototype(array, self.runtime.array_prototype, fail);
     }
 
     /// A branch on `BranchCondition::PlainArrayPrototypeChain`: to `target`
@@ -305,18 +294,21 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
     /// unless it is `expected` and has no indexed properties. `dst` may be
     /// `object`.
     pub(super) fn branch_unless_plain_prototype(&mut self, object: Gpr, expected: CellId, dst: Gpr, fail: Label) {
+        self.branch_unless_prototype(object, expected, fail);
+        self.move_cell(dst, expected);
+        self.branch_unless_plain_indexed_object(dst, fail);
+    }
+
+    /// Branches to `fail` unless the prototype of `object` is `expected`.
+    fn branch_unless_prototype(&mut self, object: Gpr, expected: CellId, fail: Label) {
         let scratch = self.pinned.scratch;
-        let offsets = self.runtime.offsets;
-        let layout = self.runtime.layout;
-        self.emit_load_compressed_cell(scratch, &Address::new(object, offsets.object_shape as i32));
+        self.emit_load_compressed_cell(scratch, &Address::new(object, self.runtime.offsets.object_shape as i32));
         self.masm.branch32_memory_cell(
             Condition::NotEqual,
-            &Address::new(scratch, layout.shape_prototype as i32),
+            &Address::new(scratch, self.runtime.layout.shape_prototype as i32),
             expected.compressed(),
             fail,
         );
-        self.move_cell(dst, expected);
-        self.branch_unless_plain_indexed_object(dst, fail);
     }
 
     /// Branches to `fail` unless the object at `object` has a prototype

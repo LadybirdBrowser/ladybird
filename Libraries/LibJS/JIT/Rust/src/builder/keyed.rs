@@ -167,6 +167,7 @@ impl<'a> GraphBuilder<'a, '_> {
         self.block = outside;
         let next = BranchCondition::Int32(Comparison::StrictlyEquals);
         let next_index = self.branch_to_slow_path(slow_paths, next, &[index, length], true);
+        self.assume_arrays_inherit_no_elements();
         let array = self.emit_checked(Op::CheckAppendableArray, &[object, address], None);
         let array_address = self.cell_address(array);
         let capacity = self.emit(Op::LoadElementsCapacity, &[array_address], Some(Repr::Int32));
@@ -388,7 +389,12 @@ impl<'a> GraphBuilder<'a, '_> {
             return self.build_generic(instruction, info);
         };
         let bits = self.keyed_access_bits(instruction);
-        let kinds = self.elements_kinds_seen(bits);
+        let mut kinds = self.elements_kinds_seen(bits);
+        // NB: A new element may run a setter where arrays inherit elements.
+        let may_add_elements = self.arrays_inherit_no_elements();
+        if !may_add_elements {
+            kinds.retain(|kind| *kind != ElementsKind::Holey);
+        }
         let named = bits & (STRING_KEY | SYMBOL_KEY) != 0;
         let mut slow_paths = self.start_slow_paths(None)?;
         // NB: Stores of int32 indices into packed or holey elements fill holes and append inline, so their slow path
@@ -397,7 +403,7 @@ impl<'a> GraphBuilder<'a, '_> {
         //     may change what they read. The exits are out of bounds ones, so that taking one keeps inline appends,
         //     which go once their check of the array exits with `ExitKind::SlowPath`. Where that happened, appends
         //     take the slow path, which they would otherwise exit at too.
-        let appends = self.may_speculate(ExitKind::SlowPath);
+        let appends = may_add_elements && self.may_speculate(ExitKind::SlowPath);
         let out_of_bounds_typed_arrays =
             self.typed_array_elements_seen(bits).next().is_some() && bits & OUT_OF_BOUNDS != 0;
         if appends
@@ -415,13 +421,6 @@ impl<'a> GraphBuilder<'a, '_> {
             return self.build_generic(instruction, info);
         };
 
-        // NB: Appends and hole fills check that the prototype chain is the
-        //     realm's default one. Appends exit for arrays that push could
-        //     not append to, and hole fills take the slow path.
-        if appends || kinds.contains(&ElementsKind::Holey) {
-            self.embed(self.runtime.array_prototype);
-            self.embed(self.runtime.object_prototype);
-        }
         if let Some((block, index)) = paths.indexed {
             self.block = block;
             let conditions = ZoneVec::from_iter_in(kinds.iter().copied().map(BranchCondition::ElementsKind), self.work);
@@ -485,6 +484,7 @@ impl<'a> GraphBuilder<'a, '_> {
         let nonnegative = BranchCondition::Int32(Comparison::GreaterThanEquals);
         let element_index = self.branch_to_slow_path(slow_paths, nonnegative, &[index, zero], true);
         self.graph.blocks[self.block.index()].is_cold = true;
+        self.assume_arrays_inherit_no_elements();
         let array = self.branch_to_slow_path(slow_paths, BranchCondition::HoleFillableArray, &[address], true);
         self.graph.blocks[self.block.index()].is_cold = true;
         self.emit(Op::CallStoreHoleyElement, &[array, element_index, value], None);
@@ -497,6 +497,7 @@ impl<'a> GraphBuilder<'a, '_> {
         let (hole, element) = self.branch_both_ways(BranchCondition::TaggedEquals { equal: true }, &[old, empty]);
 
         self.block = hole;
+        self.assume_arrays_inherit_no_elements();
         let array = self.branch_to_slow_path(slow_paths, BranchCondition::HoleFillableArray, &[address], true);
         // NB: A store to the last index may make the elements packed, which
         //     the runtime does. The index is below the length, so the length

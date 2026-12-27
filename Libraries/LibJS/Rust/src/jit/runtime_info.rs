@@ -488,6 +488,7 @@ pub fn runtime_info(
         map_iteration_watchpoint_set: None,
         set_iteration_watchpoint_set: None,
         array_iterator_iteration_watchpoint_set: None,
+        default_array_prototype_chain_watchpoint_set: None,
         array_iterator_next_watchpoint_set_address: None,
         array_iterator_method_watchpoint_set_address: None,
         jit_exit: jit_function_address!(super::entry_exit::libjs_jit_exit),

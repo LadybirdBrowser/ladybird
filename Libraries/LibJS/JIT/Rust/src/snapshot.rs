@@ -2115,6 +2115,11 @@ pub struct RuntimeInfo {
     pub map_iteration_watchpoint_set: Option<CellId>,
     pub set_iteration_watchpoint_set: Option<CellId>,
     pub array_iterator_iteration_watchpoint_set: Option<CellId>,
+    /// The watchpoint set of the realm of the compiled code that stays valid
+    /// while its `%Array.prototype%` inherits from its `%Object.prototype%`
+    /// and neither has indexed properties, if they had none. Code that
+    /// depends on it must list it in `CompiledCode::embedded_cells`.
+    pub default_array_prototype_chain_watchpoint_set: Option<CellId>,
     /// The address of the cell of the realm of the compiled code that holds
     /// the watchpoint set that stays valid while `%ArrayIteratorPrototype%`
     /// has its builtin `next` method, if it held a valid one. Once the set

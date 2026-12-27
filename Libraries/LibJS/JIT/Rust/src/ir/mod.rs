@@ -170,8 +170,9 @@ pub enum BranchCondition {
     /// `[[Set]]` of an element it does not have defines that element on
     /// without running any code, because it is extensible, does not
     /// interfere with indexed access, is no proxy target, and its prototype
-    /// chain is the realm's default one without indexed properties (like
-    /// `Op::CheckAppendableArray` checks, whatever its length and storage)?
+    /// is the realm's `%Array.prototype%` (like `Op::CheckAppendableArray`
+    /// checks, whatever its length and storage)? The code depends on arrays
+    /// inheriting no elements from there.
     HoleFillableArray,
     /// The input is the `Repr::Pointer` of an object: is it an array
     /// iterator over values, like `%Array.prototype.values%` makes?
@@ -1429,9 +1430,9 @@ define_ops! {
         /// Exits with `ExitKind::SlowPath` unless input 0 is an array that
         /// `Array.prototype.push` appends to without any observable step: an
         /// extensible array with a writable length, no proxy target, with packed
-        /// indexed storage or none yet, whose prototype chain is the realm's
-        /// default one (`%Array.prototype%` and `%Object.prototype%`, without
-        /// indexed properties). Input 1 is the `CellAddress` of input 0. The
+        /// indexed storage or none yet, whose prototype is the realm's
+        /// `%Array.prototype%`. The code depends on arrays inheriting no
+        /// elements from there. Input 1 is the `CellAddress` of input 0. The
         /// node's value is input 0, refined.
         CheckAppendableArray,
         /// The number of indexed elements of the object at the `Repr::Pointer`

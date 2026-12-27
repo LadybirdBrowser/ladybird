@@ -2067,6 +2067,9 @@ pub(super) fn capture_snapshot<'d>(
             .get()
             .filter(|set| set.is_valid()),
     );
+    runtime.default_array_prototype_chain_watchpoint_set = builder.optional_cell(
+        realm_watchpoints::default_array_prototype_chain_watchpoint_set(vm, realm),
+    );
     // NB: Code that reads the cells of the realm embeds the realm.
     builder.cell(realm);
     runtime.array_iterator_next_watchpoint_set_address =

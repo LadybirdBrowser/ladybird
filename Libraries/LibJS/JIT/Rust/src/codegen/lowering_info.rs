@@ -626,8 +626,7 @@ pub fn lowering_info(node: &Node) -> LoweringInfo {
         // The new rope string, its length and a temp.
         Op::ConcatenateStrings { .. } => plain.with_temps(3).saving_registers(),
         Op::IntegerToString => plain,
-        // The array, then its prototypes.
-        Op::CheckAppendableArray => plain.with_temps(1),
+        Op::CheckAppendableArray => plain,
         Op::LoadElementsLength => plain,
         // The object's elements.
         Op::LoadElementsCapacity | Op::PopElement => plain.with_temps(1),
@@ -729,8 +728,7 @@ fn branch_lowering_info(condition: BranchCondition, plain: LoweringInfo) -> Lowe
         BranchCondition::Int32(_) | BranchCondition::TaggedEquals { .. } => plain.with_immediate(1),
         // The address of the object.
         BranchCondition::Date => plain.with_temps(1),
-        // The array's prototypes.
-        BranchCondition::HoleFillableArray => plain.with_temps(1),
+        BranchCondition::HoleFillableArray => plain,
         // The object's prototypes.
         BranchCondition::PlainArrayPrototypeChain => plain.with_temps(1),
         // The object's shape.

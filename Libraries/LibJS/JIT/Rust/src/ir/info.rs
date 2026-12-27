@@ -697,8 +697,7 @@ impl Op<'_> {
                 ..P::PURE
             }),
             Op::IntegerToString => OpInfo::pure(I::INT32),
-            // NB: It reads the shapes and the indexed properties of the
-            //     prototypes too.
+            // NB: It reads the shape of the array too.
             Op::CheckAppendableArray => {
                 OpInfo::check(ExitKind::SlowPath, I::OBJECT).with_properties(P::reading(Locations::ALL))
             }
