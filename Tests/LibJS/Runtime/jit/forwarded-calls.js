@@ -318,3 +318,38 @@ test("stack overflow unwinds bound calls", () => {
     expect(() => bounce(bound)).toThrowWithMessage(InternalError, "Call stack size limit exceeded");
     expect(bounce(() => 42)).toBe(42);
 });
+
+test("dynamic calls of bound native and bound bound functions", () => {
+    const invoke = new Function("f", "a", "b", "const result = f(a, b); return result;");
+    const strict = new Function("a", "b", '"use strict"; return [this, a, b];');
+    const receiver = { x: 1 };
+    const cases = [
+        [strict.bind(receiver).bind({}), [2, 3], [receiver, 2, 3]],
+        [strict.bind(5).bind(6).bind(7), [2, 3], [5, 2, 3]],
+        [strict.bind(receiver).bind({}, 1), [2, 3], [receiver, 1, 2]],
+        [strict.bind(receiver, 1).bind({}), [2, 3], [receiver, 1, 2]],
+        [Object.prototype.hasOwnProperty.bind(receiver), ["x"], true],
+        [Object.prototype.hasOwnProperty.bind(receiver).bind({}), ["x"], true],
+        [RegExp.prototype.test.bind(/^b+$/), ["bbb"], true],
+        [RegExp.prototype.test.bind(/^b+$/), ["abc"], false],
+        [String.prototype.concat.bind("a"), ["b", "c"], "abc"],
+        [Function.prototype.call.bind(strict), [receiver, 3], [receiver, 3, undefined]],
+        [Function.prototype.apply.bind(strict), [receiver, [3, 4]], [receiver, 3, 4]],
+        [Function.prototype.call.bind(Object.prototype.hasOwnProperty), [receiver, "x"], true],
+    ];
+    const check = () => {
+        for (const [f, args, expected] of cases) expect(invoke(f, ...args)).toEqual(expected);
+    };
+    jit.prepare(invoke);
+    for (let i = 0; i < 5; ++i) check();
+    if (!jit.isCompiled(invoke)) {
+        const isCompiled = jit.compile(invoke);
+        if (!jit.forcesDiscards) expect(isCompiled).toBe(jit.enabled);
+    }
+    check();
+
+    expect(() => invoke(RegExp.prototype.test.bind({}), "a")).toThrow(TypeError);
+    expect(() => invoke(Symbol.prototype.toString.bind(receiver).bind(Symbol()))).toThrow(TypeError);
+    // The realm is the one of the caller again after a native function threw.
+    expect(Object.getPrototypeOf(invoke(Array.prototype.slice.bind([1, 2]), 1))).toBe(Array.prototype);
+});
