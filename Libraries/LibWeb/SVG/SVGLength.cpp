@@ -18,6 +18,7 @@
 #include <LibWeb/Painting/BoxViews.h>
 #include <LibWeb/SVG/SVGElement.h>
 #include <LibWeb/SVG/SVGLength.h>
+#include <LibWeb/SVG/SVGUseElement.h>
 
 namespace Web::SVG {
 
@@ -39,10 +40,14 @@ size_t web_svg_animated_length(SVGElement& element, size_t name)
         return 0;
     element.document().update_style();
     auto style = element.computed_style();
-    if (!style || !style->animated_properties())
+    if (!style)
         return 0;
     auto id = *property;
-    if (!CSS::ComputedValuesFFI::rust_animated_overlay_effective_value(style->animated_properties()->overlay(), to_underlying(id), style->is_property_important(id)))
+    // NB: The size attributes on use are independent of CSS. Their animation can be active even if an
+    //     important declaration wins the cascade or the sampled length is identical to the CSS value.
+    bool is_use_size = (id == CSS::PropertyID::Width || id == CSS::PropertyID::Height) && is<SVGUseElement>(element);
+    bool has_animated_value = style->animated_properties() && CSS::ComputedValuesFFI::rust_animated_overlay_effective_value(style->animated_properties()->overlay(), to_underlying(id), false);
+    if (!is_use_size && (!has_animated_value || style->is_property_important(id)))
         return 0;
     auto animations = element.associated_animations_in_composite_order();
     Vector<Animations::EffectRef, 2> smil_effects;
@@ -54,7 +59,7 @@ size_t web_svg_animated_length(SVGElement& element, size_t name)
     }
     if (smil_effects.is_empty())
         return 0;
-    if (smil_effects.size() == animations.size())
+    if (has_animated_value && smil_effects.size() == animations.size())
         return style->animated_properties()->property(id).to_utf16_string(CSS::SerializationMode::Normal).into_raw();
 
     Layout::ForcedReadScope read { element.document() };

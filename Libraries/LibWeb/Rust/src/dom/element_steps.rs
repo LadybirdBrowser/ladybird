@@ -1350,7 +1350,7 @@ pub(super) fn run_attribute_change_steps(
         attribute_change_steps(main_thread, element, name, old_value, value_changed);
     }
     if value_changed && name.namespace().is_none() && element.class_id().is_a(NodeClassId::SVGElement) {
-        svg::animation::transform_attribute_changed(main_thread, element, name.local_name().units());
+        svg::animation::animation_base_value_changed(main_thread, element, name.local_name().units());
         if element.class_id().is_a(NodeClassId::SVGGraphicsElement) {
             svg::conditional_processing::graphics_element_attribute_changed(main_thread, element, name);
         }

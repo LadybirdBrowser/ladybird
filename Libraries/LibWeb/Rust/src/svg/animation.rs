@@ -804,6 +804,14 @@ fn has_motion_path(main_thread: &MainThread<'_>, element: NodeRef) -> bool {
             || element_state(element).is_some_and(|state| state.referenced_motion_path_vertices.borrow().is_some()))
 }
 
+fn use_size_attribute(target: NodeRef, property_id: u16) -> Option<usize> {
+    match (target.class_id(), property_id) {
+        (NodeClassId::SVGUseElement, property_id::WIDTH) => Some(ak::fly_string_raw!("width")),
+        (NodeClassId::SVGUseElement, property_id::HEIGHT) => Some(ak::fly_string_raw!("height")),
+        _ => None,
+    }
+}
+
 // https://www.w3.org/TR/smil-animation/#FromToByAndAdditive
 fn is_additive(main_thread: &MainThread<'_>, element: NodeRef) -> bool {
     if element.class_id() == NodeClassId::SVGSetElement {
@@ -946,7 +954,23 @@ fn update_animation(main_thread: &mut MainThread<'_>, element: NodeRef) {
                 || attribute_value(main_thread, element, ak::fly_string_raw!("values")).is_some()
                 || attribute_value(main_thread, element, ak::fly_string_raw!("from")).is_some()
                 || attribute_value(main_thread, element, ak::fly_string_raw!("to")).is_none());
-        set.set_smil_source(accumulate, additive, transform);
+        // NB: On use, width and height are SVG lengths independent of CSS. A to animation starts
+        //     at the value below it in the effect stack, and a by animation adds to that value.
+        let base_value = use_size_attribute(target, property_id)
+            .filter(|_| set.has_additive_keyframe() || set.has_implicit_keyframe())
+            .map(|name| {
+                attribute_value(main_thread, target, name)
+                    .and_then(|value| parse_for_target(main_thread, target, property_id, &code_units(value)))
+                    .filter(|value| !matches!(**value, StyleValueData::Keyword { .. }))
+                    .map(RetainedStyleValueData::from_arc)
+                    .unwrap_or_else(|| {
+                        RetainedStyleValueData::from_owned(StyleValueData::Length {
+                            value: 0.0,
+                            unit: px_length_unit(),
+                        })
+                    })
+            });
+        set.set_smil_source(accumulate, additive, transform, base_value);
         record.set_keyframes(Some(Arc::new(set)));
     }
     set_effect_target_element(&effect, Some(NonNull::from(target.cell()).cast()), true);
@@ -1366,7 +1390,7 @@ fn transform_attribute_name(target: NodeRef) -> (&'static str, usize) {
     }
 }
 
-pub(crate) fn transform_attribute_changed(
+pub(crate) fn animation_base_value_changed(
     main_thread: &mut MainThread<'_>,
     target: NodeRef,
     name: Utf16StringUnits<'_>,
@@ -1374,18 +1398,32 @@ pub(crate) fn transform_attribute_changed(
     let Some(animations) = target.element_animations() else {
         return;
     };
-    if !units_equal_ascii(name, transform_attribute_name(target).0) {
+    let use_size = target.class_id() == NodeClassId::SVGUseElement
+        && (units_equal_ascii(name, "width") || units_equal_ascii(name, "height"));
+    if !use_size && !units_equal_ascii(name, transform_attribute_name(target).0) {
         return;
     }
     with_rooted_nodes(main_thread, |main_thread, elements| {
         for animation in animations.associated() {
             let record = animation.borrow();
-            if let AnimationKind::Smil { animation_element, .. } = record.kind()
-                && let Some(effect) = record.effect()
-                && let Some(transform) = effect.borrow().keyframes().and_then(|set| set.smil_transform())
-                && transform.to_only
-            {
-                elements.push(unsafe { NodeRef::from_cell_unchecked(animation_element.cast()) });
+            let AnimationKind::Smil { animation_element, .. } = record.kind() else {
+                continue;
+            };
+            // SAFETY: The SMIL animation keeps its animation element alive on the main thread.
+            let element = unsafe { NodeRef::from_cell_unchecked(animation_element.cast()) };
+            let uses_base_value = record.effect().is_some_and(|effect| {
+                let effect = effect.borrow();
+                let Some(set) = effect.keyframes() else { return false };
+                if use_size {
+                    set.smil_base_value().is_some()
+                        && attribute_value(main_thread, element, ak::fly_string_raw!("attributeName"))
+                            .is_some_and(|attribute| crate::dom::strings::units_equal(attribute, name))
+                } else {
+                    set.smil_transform().is_some_and(|transform| transform.to_only)
+                }
+            });
+            if uses_base_value {
+                elements.push(element);
             }
         }
         for index in 0..elements.len() {
