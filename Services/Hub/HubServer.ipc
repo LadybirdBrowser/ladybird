@@ -261,7 +261,6 @@ endpoint HubServer
     view_enqueue_pinch_event(u64 view_id, Web::PinchEvent event) =|
     view_load(u64 view_id, Optional<URL::URL> url, Web::Bindings::NavigationHistoryBehavior history_behavior) =|
     view_check_single_word_search(u64 view_id, String input) => async (URL::URL url)
-    view_load_html(u64 view_id, ByteString html) =|
     view_find_in_page(u64 view_id, Utf16String query, AK::CaseSensitivity case_sensitivity) =|
     view_set_window_position(u64 view_id, Gfx::IntPoint position) =|
     view_set_window_size(u64 view_id, Gfx::IntSize size) =|

@@ -574,7 +574,6 @@ impl Handler for Rc<Service> {
         view_set_site_permission => ViewSetSitePermission,
         view_set_page_background_color_to_system_canvas => ViewSetPageBackgroundColorToSystemCanvas,
         view_load => ViewLoad,
-        view_load_html => ViewLoadHtml,
         view_find_in_page => ViewFindInPage,
         view_set_window_position => ViewSetWindowPosition,
         view_set_window_size => ViewSetWindowSize,

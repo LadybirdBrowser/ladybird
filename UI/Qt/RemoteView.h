@@ -108,7 +108,6 @@ public:
     void open_url_in_new_window(URL::URL const&, WebView::IsPrivate);
     void load(Web::HTML::PreparedNavigationDescriptor navigation);
     void set_next_history_visit_transition(WebView::HistoryVisitTransition transition) { HubConnection::the().async_view_set_next_history_visit_transition(view_id(), move(transition)); }
-    void load_html(StringView html) { HubConnection::the().async_view_load_html(view_id(), html); }
     void reload(WebView::BypassCache bypass_cache = WebView::BypassCache::No);
     void stop_loading() { HubConnection::the().async_view_stop_loading(view_id()); }
     bool is_loading() const { return m_state.is_loading; }
