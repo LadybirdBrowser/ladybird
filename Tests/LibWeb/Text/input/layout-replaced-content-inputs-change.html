@@ -1,0 +1,120 @@
+<!doctype html>
+<script src="include.js"></script>
+<style>
+    @font-face {
+        font-family: LoadsLater;
+        src: url("../../Ref/data/fonts/Ahem.ttf");
+    }
+    input,
+    textarea {
+        font: 16px/20px SerenitySans;
+        border: 0;
+        padding: 0;
+    }
+    #font {
+        font-family: LoadsLater, SerenitySans;
+    }
+    #contained {
+        width: max-content;
+    }
+</style>
+<div id="other">x</div>
+<input id="field" size="2" />
+<input id="font" size="2" />
+<textarea id="area" cols="3" rows="2"></textarea>
+<canvas id="canvas" width="10" height="20"></canvas>
+<img id="image" />
+<div id="contained">contents</div>
+<script>
+    // What gives a box its natural size changes on its own, after layouts for a change elsewhere.
+    asyncTest(async done => {
+        const element = id => document.getElementById(id);
+        const width = id => element(id).getBoundingClientRect().width;
+        const height = id => element(id).getBoundingClientRect().height;
+        const layOutForSomethingElse = () => {
+            for (const text of ["y", "zz"]) {
+                element("other").textContent = text;
+                element("other").getBoundingClientRect();
+            }
+        };
+        const compare = (name, measure, change) => {
+            layOutForSomethingElse();
+            const before = measure();
+            change();
+            layOutForSomethingElse();
+            const after = measure();
+            println(`${name}: ${after > before ? "larger" : after < before ? "smaller" : "same"}`);
+        };
+
+        // NB: The font of this field starts to load now, and cannot finish before this script is done.
+        const beforeFont = width("font");
+
+        compare(
+            "input size",
+            () => width("field"),
+            () => (element("field").size = 30)
+        );
+        compare(
+            "input type",
+            () => width("field"),
+            () => (element("field").type = "checkbox")
+        );
+        compare(
+            "input type back",
+            () => width("field"),
+            () => (element("field").type = "text")
+        );
+        compare(
+            "textarea cols",
+            () => width("area"),
+            () => (element("area").cols = 1)
+        );
+        compare(
+            "textarea rows",
+            () => height("area"),
+            () => (element("area").rows = 9)
+        );
+        compare(
+            "textarea line height",
+            () => height("area"),
+            () => (element("area").style.lineHeight = "10px")
+        );
+        compare(
+            "canvas width",
+            () => width("canvas"),
+            () => (element("canvas").width = 50)
+        );
+        compare(
+            "size containment",
+            () => width("contained"),
+            () => (element("contained").style.contain = "size")
+        );
+        compare(
+            "intrinsic size",
+            () => width("contained"),
+            () => {
+                element("contained").style.containIntrinsicWidth = "70px";
+            }
+        );
+        compare(
+            "no size containment",
+            () => width("contained"),
+            () => {
+                element("contained").style = "contain-intrinsic-width: 1000px";
+            }
+        );
+        println(`contents: ${width("contained") > 0 && width("contained") < 1000}`);
+
+        layOutForSomethingElse();
+        const beforeImage = width("image");
+        element("image").src = "../../Assets/120.png";
+        await element("image").decode();
+        layOutForSomethingElse();
+        println(`image: ${beforeImage} to ${width("image")}`);
+
+        await document.fonts.load("16px LoadsLater");
+        layOutForSomethingElse();
+        println(`font: ${beforeFont < width("font")}, ${width("font")}`);
+        done();
+    });
+</script>

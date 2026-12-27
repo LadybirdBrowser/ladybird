@@ -1,0 +1,13 @@
+input size: larger
+input type: smaller
+input type back: larger
+textarea cols: smaller
+textarea rows: larger
+textarea line height: smaller
+canvas width: larger
+size containment: smaller
+intrinsic size: larger
+no size containment: larger
+contents: true
+image: 0 to 120
+font: true, 32

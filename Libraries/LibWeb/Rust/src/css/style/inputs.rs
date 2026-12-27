@@ -526,6 +526,7 @@ impl RetainedState {
         if self.element_replaced_content_input(node) == input {
             return;
         }
+        self.changed_replaced_content_inputs.insert(node);
         if input == ReplacedContentInput::None {
             self.replaced_content_inputs.remove(&node);
         } else {
@@ -537,6 +538,16 @@ impl RetainedState {
     #[must_use]
     pub fn element_replaced_content_input(&self, node: StyleNodeID) -> ReplacedContentInput {
         self.replaced_content_inputs.get(&node).copied().unwrap_or_default()
+    }
+
+    /// The elements that give the natural size of their replaced content something else than when this was last called.
+    pub(crate) fn take_changed_replaced_content_inputs(&mut self) -> Vec<StyleNodeID> {
+        if self.changed_replaced_content_inputs.is_empty() {
+            return Vec::new();
+        }
+        let changed = self.changed_replaced_content_inputs.iter().copied().collect();
+        self.changed_replaced_content_inputs.clear();
+        changed
     }
 
     /// The identity of the record the host holds for the element `node`.
@@ -1745,6 +1756,7 @@ impl StyleEngine {
                 held_root_font: None,
                 random_base_values: Default::default(),
                 replaced_content_inputs: Default::default(),
+                changed_replaced_content_inputs: Default::default(),
                 transition_baselines: Default::default(),
                 custom_property_registrations_changed: false,
                 demand_records: Default::default(),
@@ -2610,6 +2622,7 @@ impl RetainedState {
             held_root_font,
             random_base_values,
             replaced_content_inputs,
+            changed_replaced_content_inputs,
             transition_baselines,
             custom_property_registrations_changed: _,
             // Settled or reverted when the transaction's outputs are discarded, before identities are
@@ -2691,6 +2704,7 @@ impl RetainedState {
         if replaced_content_inputs.contains_key(&node) {
             replaced_content_inputs.remove(&node);
         }
+        changed_replaced_content_inputs.remove(&node);
         if let Some((_, root_font)) = held_root_font.take_if(|(document_element, _)| *document_element == node) {
             document_fonts.root = root_font;
         }

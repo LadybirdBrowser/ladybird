@@ -195,6 +195,7 @@ impl super::StyleEngine {
                 + state.counter_style_environment_identities.heap_size()
                 + state.backing_elements.heap_size()
                 + state.replaced_content_inputs.heap_size()
+                + state.changed_replaced_content_inputs.heap_size()
                 + state.demand_records.heap_size()
                 + state.transition_baselines.heap_size()
                 + state.scope_roots.heap_size()

@@ -926,6 +926,7 @@ impl LayoutNodeArena {
             }
         }
         for user in users {
+            self.enroll_node_for_replaced_content_facts_sync_if_eligible(user);
             self.set_needs_layout_update(user, true);
         }
     }
