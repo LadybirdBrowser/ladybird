@@ -390,6 +390,22 @@ test("short names and escaped indices in UTF-16 JSON text", () => {
     expect(rows.at(-1)).toEqual({ 0: 9, "\0": 10 });
 });
 
+test("short ASCII keys and values ignore the bytes after their closing quote", () => {
+    for (let length = 1; length <= 8; ++length) {
+        const name = "k".repeat(length);
+        const value = "v".repeat(length);
+        for (const suffix of ["é", "Ā", "😀"]) {
+            const text = '{"' + name + '":"' + value + '","' + suffix + '":"' + name + '"}';
+            const object = JSON.parse(text);
+            expect(Object.keys(object)).toEqual([name, suffix]);
+            expect(object[name]).toBe(value);
+            expect(object[suffix]).toBe(name);
+            expect(JSON.stringify(object)).toBe(text);
+            expect(JSON.parse('["' + value + '","' + suffix + '"]')).toEqual([value, suffix]);
+        }
+    }
+});
+
 test("long significands and decimal exponents are rounded once", () => {
     const literals = [
         "-0.0e+15",
