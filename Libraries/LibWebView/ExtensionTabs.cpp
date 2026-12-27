@@ -2059,6 +2059,12 @@ static void handle_request(WebContentPage& page, Extension const& extension, Can
         VERIFY(view.has_value());
         return &view.value();
     };
+    auto prepare_for_navigation = [&](ViewImplementation& view) {
+        if (view.restore_discarded_page())
+            return true;
+        reject("Could not restore the discarded tab"_string);
+        return false;
+    };
     switch (action.kind) {
     case ExtensionTabsAction::Kind::Result:
         resolve(move(action.string));
@@ -2177,10 +2183,13 @@ static void handle_request(WebContentPage& page, Extension const& extension, Can
     // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/update
     case ExtensionTabsAction::Kind::Update: {
         auto* view = view_of_tab(action.tab_id);
-        if (action.url.has_value())
+        if (action.url.has_value()) {
+            if (!prepare_for_navigation(*view))
+                return;
             view->load_for_extension(*action.url, action.load_replace ? Web::Bindings::NavigationHistoryBehavior::Replace : Web::Bindings::NavigationHistoryBehavior::Auto);
-        else if (action.active == true && !has_ui())
+        } else if (action.active == true && !has_ui()) {
             view->load_if_deferred();
+        }
         if (action.opener_tab_id.has_value() && FFI::web_extensions_window_model_set_opener(&window_model(), view->view_id(), *action.opener_tab_id))
             fire_tab_updated(*view, { .opener = true });
         if (action.auto_discardable.has_value())
@@ -2382,17 +2391,18 @@ static void handle_request(WebContentPage& page, Extension const& extension, Can
         });
         return;
     // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/reload
-    case ExtensionTabsAction::Kind::Reload:
-        view_of_tab(action.tab_id)->reload(action.bypass_cache ? BypassCache::Yes : BypassCache::No);
-        resolve({});
-        return;
     // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/goBack
     // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/goForward
     // NB: A tab with nowhere to go stays where it is.
+    case ExtensionTabsAction::Kind::Reload:
     case ExtensionTabsAction::Kind::GoBack:
     case ExtensionTabsAction::Kind::GoForward: {
         auto* view = view_of_tab(action.tab_id);
-        if (view->deferred_first_load().has_value())
+        if (!prepare_for_navigation(*view))
+            return;
+        if (action.kind == ExtensionTabsAction::Kind::Reload)
+            view->reload(action.bypass_cache ? BypassCache::Yes : BypassCache::No);
+        else if (view->deferred_first_load().has_value())
             view->load_if_deferred();
         else
             view->traverse_the_history_by_delta(action.kind == ExtensionTabsAction::Kind::GoBack ? -1 : 1);
