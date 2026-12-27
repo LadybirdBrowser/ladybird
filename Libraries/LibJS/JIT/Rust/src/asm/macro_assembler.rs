@@ -229,6 +229,10 @@ pub trait PortableMacroAssembler: Sized {
     /// `[base + index * scale + displacement]` for `index`, whose high 32 bits are zero (like those of every value of
     /// `Repr::Int32`). Targets whose machines can ignore these bits do.
     fn address_with_extended_index32(base: Gpr, index: Gpr, scale: Scale, displacement: i32) -> Address;
+    /// The address `address`, for several accesses at displacements around it. Without its index, which the code adds to
+    /// the base in `temp` (which may be either of them), if the machine has no operands with an index and a
+    /// displacement. The address is good until `temp` or a register of `address` changes.
+    fn address_for_displacements(&mut self, address: &Address, temp: Gpr) -> Address;
     fn load_effective_address(&mut self, dst: Gpr, address: &Address);
     fn load_double(&mut self, dst: Fpr, address: &Address);
     fn store_double(&mut self, address: &StoreAddress, src: Fpr);

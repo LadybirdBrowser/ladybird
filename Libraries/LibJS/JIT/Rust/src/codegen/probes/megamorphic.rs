@@ -89,22 +89,21 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
             self.masm.shr32_imm(scratch, scratch, shift as u8);
             self.masm
                 .and32_imm(scratch, scratch, ((1u32 << bits) - 1) << entry_size_log2);
-            let candidate = Address::indexed(entry, scratch, Scale::One, table as i32);
+            let table = Address::indexed(entry, scratch, Scale::One, table as i32);
+            let table = self.masm.address_for_displacements(&table, scratch);
+            let candidate = |field: u32| Address {
+                displacement: table.displacement + field as i32,
+                ..table
+            };
             if let MegamorphicKey::Keyed { key } = key {
-                let candidate_key = Address {
-                    displacement: candidate.displacement + layout.property_lookup_cache_entry_key as i32,
-                    ..candidate
-                };
+                let candidate_key = candidate(layout.property_lookup_cache_entry_key);
                 self.masm
                     .branch64_memory(Condition::NotEqual, &candidate_key, key, next);
             }
-            let candidate_shape = Address {
-                displacement: candidate.displacement + layout.property_lookup_cache_entry_shape as i32,
-                ..candidate
-            };
+            let candidate_shape = candidate(layout.property_lookup_cache_entry_shape);
             self.masm
                 .branch64_memory(Condition::NotEqual, &candidate_shape, shape, next);
-            self.masm.load_effective_address(entry, &candidate);
+            self.masm.load_effective_address(entry, &candidate(0));
             if level == 1 {
                 self.masm.jump(found);
                 self.masm.bind(not_in_primary);
