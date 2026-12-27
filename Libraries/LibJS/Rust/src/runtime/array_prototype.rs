@@ -2207,21 +2207,24 @@ fn join_elements_without_running_code(
                     let string =
                         special_property_cache::to_primitive_without_running_code(vm, &object, PreferredType::String)?;
                     let string = string.utf16_string_view();
-                    loop {
-                        longest_result += string.length_in_code_units() as u64;
-                        if longest_result > max_js_string_length() as u64 {
-                            return None;
-                        }
-                        builder.append(string);
-                        // OPTIMIZATION: The objects of an array are mostly alike, and then convert to the same string.
-                        let [next, following @ ..] = rest else {
-                            break;
-                        };
-                        if !next.is_object() || !special_property_cache::knows_the_same_of(&object, &next.as_object()) {
-                            break;
-                        }
+                    // OPTIMIZATION: The objects of an array are mostly alike, and then convert to the same string.
+                    let alike = rest
+                        .iter()
+                        .take_while(|next| {
+                            next.is_object() && special_property_cache::knows_the_same_of(&object, &next.as_object())
+                        })
+                        .count();
+                    rest = &rest[alike..];
+                    longest_result += string.length_in_code_units() as u64 * (alike as u64 + 1);
+                    if longest_result > max_js_string_length() as u64 {
+                        return None;
+                    }
+                    builder.append(string);
+                    if alike > 0 {
                         builder.append(separator);
-                        rest = following;
+                        builder.append(string);
+                        let length = separator.length_in_code_units() + string.length_in_code_units();
+                        builder.append_copies_of_end(length, alike - 1);
                     }
                 }
                 if !rest.is_empty() {

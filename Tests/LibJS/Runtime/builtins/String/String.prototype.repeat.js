@@ -49,3 +49,13 @@ test("UTF-16", () => {
     expect("😀".repeat(1)).toBe("😀");
     expect("😀".repeat(10)).toBe("😀😀😀😀😀😀😀😀😀😀");
 });
+
+test("many counts", () => {
+    for (const string of ["", "a", "abc", "é!", "Ω and more", "a string that is longer than most"]) {
+        let expected = "";
+        for (let count = 0; count < 40; ++count) {
+            expect(string.repeat(count)).toBe(expected);
+            expected += string;
+        }
+    }
+});
