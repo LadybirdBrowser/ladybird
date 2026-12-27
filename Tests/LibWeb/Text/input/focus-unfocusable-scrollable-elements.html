@@ -1,0 +1,54 @@
+<!doctype html>
+<script src="include.js"></script>
+<style>
+    .scroller {
+        display: block;
+        width: 50px;
+        height: 50px;
+        overflow: scroll;
+    }
+    .scroller > div {
+        height: 500px;
+    }
+</style>
+<div id="cases">
+    <div data-case="scroller" class="scroller"><div></div></div>
+    <div data-case="scroller with tabindex" class="scroller" tabindex="0"><div></div></div>
+    <div data-case="inert scroller" class="scroller" inert><div></div></div>
+    <div data-case="inert scroller with tabindex" class="scroller" tabindex="0" inert><div></div></div>
+    <div data-case="invisible scroller with tabindex" class="scroller" tabindex="0" style="visibility: hidden">
+        <div></div>
+    </div>
+    <div data-case="hidden scroller with tabindex" class="scroller" tabindex="0" style="display: none"><div></div></div>
+    <div style="display: none">
+        <div data-case="scroller with tabindex in a hidden element" class="scroller" tabindex="0"><div></div></div>
+    </div>
+    <div
+        data-case="scroller with tabindex and display: contents"
+        class="scroller"
+        tabindex="0"
+        style="display: contents"
+    >
+        <div></div>
+    </div>
+    <button data-case="disabled button" class="scroller" disabled><div></div></button>
+    <textarea data-case="disabled textarea" class="scroller" disabled></textarea>
+    <input data-case="hidden input" class="scroller" style="display: none" />
+    <input data-case="input of type hidden" class="scroller" type="hidden" />
+</div>
+<script>
+    test(() => {
+        for (const element of document.querySelectorAll("[data-case]")) {
+            element.focus();
+            println(`${element.dataset.case}: ${document.activeElement === element}`);
+            document.activeElement.blur();
+        }
+
+        // The hidden input once nothing keeps it from being focusable.
+        const input = document.querySelector("[data-case='hidden input']");
+        input.style.display = "";
+        input.focus();
+        println(`input that is shown: ${document.activeElement === input}`);
+        document.getElementById("cases").remove();
+    });
+</script>
