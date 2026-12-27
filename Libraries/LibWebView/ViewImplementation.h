@@ -251,7 +251,7 @@ public:
     URL::URL url() const;
     URL::URL const& displayed_url() const { return m_displayed_url; }
 
-    void set_title(Badge<WebContentPage>, Utf16String title) { set_title(move(title)); }
+    void set_document_title(Badge<WebContentPage>, Utf16String title) { set_document_title(move(title)); }
     Utf16String const& title() const { return m_title; }
 
     void set_favicon(Badge<WebContentPage>, Optional<Gfx::Bitmap const&> favicon, Optional<URL::URL const&> icon_url, Web::HTML::FaviconChangeCause cause) { set_favicon(favicon, icon_url, cause); }
@@ -757,6 +757,7 @@ public:
     Optional<Web::HTML::CrossProcessId> const& webdriver_current_navigable_id() const { return m_webdriver_current_navigable_id; }
     void switch_webdriver_to_parent_frame(Function<void(Web::WebDriver::Response)> on_complete);
     void did_close_browsing_context(Badge<WebContentPage>);
+    void close_discarded_tab_for_webdriver(Function<void(Web::WebDriver::Response)>);
     void run_webdriver_user_prompt_handling(Function<void(Web::WebDriver::Response)> on_complete);
     void did_open_user_prompt(Badge<WebContentPage>);
 
@@ -1032,6 +1033,7 @@ protected:
     void settle_paste_confirmation(u64 id, bool accepted);
     void cancel_paste_confirmation();
     void answer_paste_confirmation_if_ready_for_testing();
+    void set_document_title(Utf16String);
     void set_title(Utf16String);
     void set_favicon(Optional<Gfx::Bitmap const&>, Optional<URL::URL const&> icon_url = {}, Web::HTML::FaviconChangeCause = Web::HTML::FaviconChangeCause::Page);
     bool shows_background_activity() const;
@@ -1192,6 +1194,7 @@ protected:
     static constexpr u64 s_first_ui_process_network_request_id = Web::HTML::first_ui_process_network_request_id;
     u64 m_next_ui_process_network_request_id { s_first_ui_process_network_request_id };
     Utf16String m_title;
+    bool m_has_document_title { false };
 
     struct CrashState {
         URL::URL failed_url;

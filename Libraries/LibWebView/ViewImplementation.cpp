@@ -607,7 +607,7 @@ void ViewImplementation::did_change_active_document(Badge<CanonicalTraversable>)
         m_document_discarded = false;
         // The next document inherits its host's zoom, even when the previous one had a zoom of its own.
         set_zoom_is_per_tab(false);
-        set_title(Utf16String::from_utf8(url().serialize()));
+        set_document_title({});
         set_favicon({});
         did_update_url();
     });
@@ -669,6 +669,13 @@ void ViewImplementation::set_text_fragment_indication_visibility(Badge<WebConten
         return;
     m_text_fragment_indication_is_visible = visible;
     update_displayed_url();
+}
+
+void ViewImplementation::set_document_title(Utf16String title)
+{
+    // WebDriver distinguishes an empty title from one set to the URL, even if the tab label stays the same.
+    m_has_document_title = !title.is_empty();
+    set_title(m_has_document_title ? move(title) : Utf16String::from_utf8(url().serialize()));
 }
 
 void ViewImplementation::set_title(Utf16String title)
@@ -1387,8 +1394,11 @@ void ViewImplementation::load(Web::HTML::PreparedNavigationDescriptor navigation
         on_before_browser_initiated_navigation();
 
     clear_deferred_first_load();
-    if (!ensure_page_for_discarded_tab())
+    if (!ensure_page_for_discarded_tab()) {
+        if (auto* webdriver_bidi = WebDriverBiDi::the())
+            webdriver_bidi->navigation_failed(traversable(), { .id = navigation.navigation_id, .status = WebDriverBiDi::NavigationStatusType::Canceled, .url = navigation.url });
         return;
+    }
     m_last_stopped_navigation.clear();
     if (navigation.url.scheme() != "javascript"sv) {
         prepare_for_navigation_after_crash(navigation, initiator, show_pending_url);
@@ -5081,11 +5091,20 @@ void ViewImplementation::set_loading_state(bool is_loading)
 
 void ViewImplementation::run_webdriver_content_command(u64 command_id, Web::WebDriver::SessionBrowsingContext browsing_context, String const& name, JsonValue payload, Vector<String> arguments)
 {
-    // Discarding the document leaves the top-level traversable open. Get Window Handle
-    // can answer without waking the tab or consulting its closed page.
-    if (m_document_discarded && name == "ensure_top_level_browsing_context_is_open"sv) {
-        Application::the().complete_webdriver_content_command(command_id, JsonValue {});
-        return;
+    // Discarding the document leaves the top-level traversable open. The browser can answer
+    // these commands without waking the tab or consulting its closed page.
+    if (m_document_discarded) {
+        if (name == "ensure_top_level_browsing_context_is_open"sv)
+            return Application::the().complete_webdriver_content_command(command_id, JsonValue {});
+        if (name == "get_current_url"sv)
+            return Application::the().complete_webdriver_content_command(command_id, JsonValue { url().serialize() });
+        if (name == "get_title"sv)
+            return Application::the().complete_webdriver_content_command(command_id, JsonValue { m_has_document_title ? m_title.to_utf8() : String {} });
+        if (name == "close_window"sv && !page().is_open()) {
+            return close_discarded_tab_for_webdriver([command_id](auto response) {
+                Application::the().complete_webdriver_content_command(command_id, move(response));
+            });
+        }
     }
 
     Optional<Web::HTML::CrossProcessId> navigable_id;
@@ -5635,6 +5654,34 @@ void ViewImplementation::switch_webdriver_to_parent_frame(Function<void(Web::Web
 void ViewImplementation::did_close_browsing_context(Badge<WebContentPage>)
 {
     finish_closing_browsing_context();
+}
+
+void ViewImplementation::close_discarded_tab_for_webdriver(Function<void(Web::WebDriver::Response)> on_complete)
+{
+    // The page is gone, but closing the last tab can still require a decision about downloads.
+    // Keep the handle until the UI commits to removing the tab, just as for tabs.remove().
+    ExtensionTabs::request_tab_close(*this, [weak_this = make_weak_ptr(), on_complete = move(on_complete)](bool closed) {
+        if (!closed)
+            return on_complete(Web::WebDriver::Error::from_code(Web::WebDriver::ErrorCode::UnknownError, "The tab was not closed"sv));
+
+        // Concurrent close requests share the same decision. Only the first has to report the close.
+        if (!weak_this || weak_this->m_window_handle.is_empty())
+            return on_complete(JsonValue {});
+
+        // Retire the handle before replying so Get Window Handles immediately after a BiDi close
+        // no longer lists this tab. The last window is special since retiring it ends the session
+        // and cancels outstanding commands.
+        bool is_last_window = !any_of(all_views(), [&](auto const& entry) {
+            auto* view = entry.value;
+            return view != weak_this.ptr() && view->is_exposed_to_webdriver() && !view->handle().is_empty();
+        });
+        if (is_last_window)
+            on_complete(JsonValue {});
+        if (weak_this)
+            weak_this->finish_closing_browsing_context();
+        if (!is_last_window)
+            on_complete(JsonValue {});
+    });
 }
 
 void ViewImplementation::finish_closing_browsing_context()
