@@ -318,7 +318,8 @@ QMenu& Bookmarks::create_context_menu(QWidget& parent, ContextMenuType type, Str
     if (type != ContextMenuType::Bar) {
         if (auto* tab = Application::the().active_tab(); tab && tab->is_loaded()) {
             auto& view = tab->view();
-            add_extension_menus(*menu, view, ExtensionMenuLocation::Bookmark, HubConnection::the().view_bookmark_menu_items(view.view_id(), id));
+            auto response = HubConnection::the().send_sync_but_allow_failure<Messages::HubServer::ViewBookmarkMenuItems>(view.view_id(), id);
+            add_extension_menus(*menu, view, ExtensionMenuLocation::Bookmark, response ? response->take_menus() : Vector<WebView::ExtensionMenu> {});
         }
     }
     return *menu;

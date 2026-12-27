@@ -618,8 +618,10 @@ void Tab::create_tab_context_menu()
         else
             unload_tab_action->setText(QString("&Unload This and %1 Other Tabs from the Same Site").arg(other_tab_count));
 
-        if (is_loaded())
-            add_extension_menus(*m_context_menu, view(), ExtensionMenuLocation::Tab, HubConnection::the().view_tab_menu_items(view().view_id()));
+        if (is_loaded()) {
+            auto response = HubConnection::the().send_sync_but_allow_failure<Messages::HubServer::ViewTabMenuItems>(view().view_id());
+            add_extension_menus(*m_context_menu, view(), ExtensionMenuLocation::Tab, response ? response->take_menus() : Vector<WebView::ExtensionMenu> {});
+        }
     });
 }
 
