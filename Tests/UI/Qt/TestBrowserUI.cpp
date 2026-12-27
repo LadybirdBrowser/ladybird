@@ -82,6 +82,11 @@
 
 using namespace Ladybird;
 
+static void load_html(WebContentView& view, StringView html)
+{
+    view.load(URL::create_with_data("text/html;charset=utf-8"sv, html));
+}
+
 #if defined(AK_OS_MACOS)
 void qt_set_sequence_auto_mnemonic(bool);
 #endif
@@ -548,7 +553,7 @@ TEST_CASE(escape_dismisses_javascript_dialogs_and_returns_to_the_page)
 {
     auto& window = Application::the().new_window({ URL::about_blank() });
     auto& view = window.view();
-    view.load_html(R"~~~(
+    load_html(view, R"~~~(
         <script>
             const confirmed = confirm("Continue?");
             const answer = prompt("Name?", "default");
@@ -1338,7 +1343,7 @@ TEST_CASE(extension_popup_scrolls_to_the_end_at_default_and_per_site_zoom)
 TEST_CASE(link_menu_shows_copy_for_selected_link_text)
 {
     auto& view = Application::the().new_window({ URL::about_blank() }).view();
-    view.load_html("<title>Selected link</title><a href=\"https://example.com/\" style=\"font-size: 64px\">link</a><script>getSelection().selectAllChildren(document.querySelector(\"a\"))</script>"sv);
+    load_html(view, "<title>Selected link</title><a href=\"https://example.com/\" style=\"font-size: 64px\">link</a><script>getSelection().selectAllChildren(document.querySelector(\"a\"))</script>"sv);
     VERIFY(QTest::qWaitFor([&] { return view.title() == "Selected link"_utf16 && !view.is_loading(); }));
 
     // The menu runs a nested event loop, which the timer runs in.
@@ -1383,7 +1388,7 @@ TEST_CASE(vertical_text_cursor)
 #endif
 
     auto& view = Application::the().new_window({ URL::about_blank() }).view();
-    view.load_html("<title>Vertical cursor</title><style>html { cursor: vertical-text }</style>"sv);
+    load_html(view, "<title>Vertical cursor</title><style>html { cursor: vertical-text }</style>"sv);
     VERIFY(QTest::qWaitFor([&] { return view.title() == "Vertical cursor"_utf16 && !view.is_loading(); }));
 
     auto position = view.rect().center();
@@ -1898,7 +1903,7 @@ TEST_CASE(escape_does_not_close_a_find_bar_opened_after_keydown)
 {
     auto& window = Application::the().new_window({ URL::about_blank() });
     auto& view = window.view();
-    view.load_html(R"~~~(
+    load_html(view, R"~~~(
         <title>Ready</title>
         <script>
             let escapes = 0;
@@ -1951,7 +1956,7 @@ TEST_CASE(page_does_not_get_the_rest_of_a_key_press_that_closed_a_dialog)
     auto folder = store.add_folder("Folder"_string);
     auto& window = Application::the().new_window({ URL::about_blank() });
     auto& view = window.view();
-    view.load_html(R"~~~(
+    load_html(view, R"~~~(
         <title>Ready</title>
         <script>
             let events = [];
@@ -2100,7 +2105,7 @@ TEST_CASE(alt_mnemonics_in_open_menus)
     auto const previous_style = QApplication::style()->name();
     ChromeStyle::install_application_style();
     QPointer window = &Application::the().new_window({ URL::about_blank() });
-    window->view().load_html("<title>Ready</title>"sv);
+    load_html(window->view(), "<title>Ready</title>"sv);
     VERIFY(QTest::qWaitFor([&] { return window->view().title() == "Ready"_utf16 && !window->view().is_loading(); }));
     auto* menu = window->ladybird_button().menu();
     VERIFY(menu);
@@ -2586,7 +2591,7 @@ TEST_CASE(close_check_of_an_extension_window_approves_only_the_page_that_it_aske
     auto window = open_extension_window();
     VERIFY(window);
     // A page counts as one that needs the check until it has told, so this waits for the script to have run.
-    window->view().load_html("<script>addEventListener('beforeunload', () => {}); document.title = 'Ready';</script>"sv);
+    load_html(window->view(), "<script>addEventListener('beforeunload', () => {}); document.title = 'Ready';</script>"sv);
     EXPECT(QTest::qWaitFor([&] { return window->windowTitle() == "Ready - Extension"; }));
     EXPECT(QTest::qWaitFor([&] { return window->view().needs_beforeunload_check(); }));
 
@@ -2606,7 +2611,7 @@ TEST_CASE(close_check_of_an_extension_window_approves_only_the_page_that_it_aske
     window->request_close_preflight([&](bool is_approved) { approved = is_approved; });
     VERIFY(QTest::qWaitFor([&] { return approved == true; }));
     EXPECT(window->is_window_close_approved());
-    window->view().load_html("Next page"sv);
+    load_html(window->view(), "Next page"sv);
     EXPECT(QTest::qWaitFor([&] { return !window->is_window_close_approved(); }));
 
     window->close();
@@ -2629,7 +2634,7 @@ TEST_CASE(extension_window_shows_the_dialogs_of_its_page)
     auto& dialog = dialog_of_page(*window);
 
     // The title changes only once the page goes on, after the user closed its dialog.
-    window->view().load_html("<script>alert('Hello'); document.title = 'Done';</script>"sv);
+    load_html(window->view(), "<script>alert('Hello'); document.title = 'Done';</script>"sv);
     EXPECT(QTest::qWaitFor([&] { return dialog.type() == JavaScriptDialog::Type::Alert; }));
     press_key_in_focused_widget(Qt::Key_Escape);
     EXPECT(QTest::qWaitFor([&] { return window->windowTitle() == "Done - Extension"; }));
@@ -2657,7 +2662,7 @@ static QPointer<ExtensionWindow> open_extension_window_that_asks_to_stay()
 {
     auto window = open_extension_window();
     VERIFY(window);
-    window->view().load_html(page_that_asks_to_stay);
+    load_html(window->view(), page_that_asks_to_stay);
     VERIFY(QTest::qWaitFor([&] { return window->windowTitle() == "Draft - Extension"; }));
 
     // A page can only ask a user who has interacted with it.
@@ -2693,7 +2698,7 @@ static QPointer<ExtensionWindow> open_extension_window_that_answers_late()
 {
     auto window = open_extension_window();
     VERIFY(window);
-    window->view().load_html(R"~~~(
+    load_html(window->view(), R"~~~(
         <script>
             addEventListener('beforeunload', () => {
                 const end = performance.now() + 2000;
@@ -2791,7 +2796,7 @@ TEST_CASE(extension_window_that_is_closed_twice_still_asks_about_a_download)
 {
     auto window = open_extension_window();
     VERIFY(window);
-    window->view().load_html("<title>Ready</title>"sv);
+    load_html(window->view(), "<title>Ready</title>"sv);
     VERIFY(QTest::qWaitFor([&] { return window->windowTitle() == "Ready - Extension" && !window->view().needs_beforeunload_check(); }));
     {
         DownloadInLastWindow download { *window };
@@ -2911,7 +2916,7 @@ TEST_CASE(extension_side_panels_follow_the_window_geometry_even_when_hidden)
     QCoreApplication::processEvents();
     auto& panel = window.open_extension_side_panel({}, "example"_string);
     auto check_geometry = [&](WebContentView& view) {
-        view.load_html("<script>document.title = [outerWidth, outerHeight, screenX, screenY].join(',')</script>"sv);
+        load_html(view, "<script>document.title = [outerWidth, outerHeight, screenX, screenY].join(',')</script>"sv);
         EXPECT(QTest::qWaitFor([&] {
             return view.title().to_utf8() == MUST(String::formatted("{},{},{},{}", window.width(), window.height(), window.x(), window.y()));
         }));
@@ -3253,7 +3258,7 @@ static QPointer<JavaScriptDialog> load_page_that_asks_to_stay(BrowserWindow& win
 {
     window.activate_tab(index);
     auto* tab = window.current_tab();
-    tab->view().load_html(page_that_asks_to_stay);
+    load_html(tab->view(), page_that_asks_to_stay);
     VERIFY(QTest::qWaitFor([&] { return tab->title() == "Draft"; }));
     press_key_in_page(window);
     VERIFY(QTest::qWaitFor([&] { return tab->title() == "Drafta"; }));
