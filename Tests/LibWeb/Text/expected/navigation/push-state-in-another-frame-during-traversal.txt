@@ -8,6 +8,8 @@ forward in both, b first, push in b on a's popstate: #a #pushed, #later #pushed,
 forward in three, push in b on a's popstate: #a #pushed #c, #later #pushed #c, #a #pushed #c
 reload of a, push in both: #a #pushed-b, #later #pushed-b, #a #pushed-b
 reload of a, push in b, which is then removed: #a #c, #later #c, #a #c
+back in a to a response without a document, push in a: #pushed #b, #later #b, #pushed #b
+back in both, but no document for a, push in a, and back(): # #, #later #, # #
 back in b to a slow page, push in a while it loads: #pushed #, #later #, #pushed #
 back in b to a slow page, push in a and back() while it loads: #a #, #later #, #a #
 back in b to a slow page, push in a, back(), and forward() while it loads: #pushed #, #later #, #pushed #

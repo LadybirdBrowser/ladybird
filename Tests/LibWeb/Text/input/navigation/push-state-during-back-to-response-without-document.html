@@ -1,0 +1,101 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script>
+    // A page goes back to an entry whose response has no document, so it stays on display. If it adds an entry while a
+    // traversal is under way, it still displays its current entry afterwards, and can request the response again.
+    promiseTest(async () => {
+        const server = httpTestServer();
+        const createNoDocument = (name, delay_ms) =>
+            server.createEcho("GET", `/push-during-back-${name}`, {
+                status: 204,
+                headers: { "Cache-Control": "no-store" },
+                delay_ms,
+            });
+        const noDocument = await createNoDocument("204", 0);
+        const slowNoDocument = await createNoDocument("slow-204", 500);
+        const page = await server.createEcho("GET", "/push-during-back-page", {
+            status: 200,
+            headers: { "Cache-Control": "no-store", "Content-Type": "text/html" },
+            body: "<!DOCTYPE html>",
+        });
+        const requests = async url => Number(await (await fetch(server.recordedRequestCountURL(url))).text());
+        const waitForRequests = async (url, count) => {
+            for (let i = 0; i < 100 && (await requests(url)) < count; ++i) await timeout(20);
+        };
+        const settle = async () => {
+            await internals.flushSessionHistoryTraversalQueue();
+            await timeout(0);
+        };
+        const busyTask = () =>
+            new Promise(resolve =>
+                setTimeout(() => {
+                    const end = performance.now() + 20;
+                    while (performance.now() < end);
+                    resolve();
+                }, 0)
+            );
+
+        // Returns a frame that displays the page, after an entry whose response has no document.
+        const createFrame = async noDocumentURL => {
+            const frame = document.createElement("iframe");
+            const load = start =>
+                new Promise(resolve => {
+                    frame.addEventListener("load", resolve, { once: true });
+                    start();
+                });
+            frame.src = page;
+            await load(() => document.body.append(frame));
+            await settle();
+            frame.contentWindow.history.replaceState(null, "", noDocumentURL);
+            await settle();
+            await load(() => (frame.contentWindow.location.href = page));
+            await settle();
+            return frame;
+        };
+        const state = ({ contentWindow: { location, navigation } }) => {
+            const isCurrent = navigation.currentEntry.url === location.href;
+            return location.href.replace(page, "page") + (isCurrent ? "" : " (not the current entry)");
+        };
+
+        let frame = await createFrame(slowNoDocument);
+        frame.contentWindow.history.back();
+        await waitForRequests(slowNoDocument, 1);
+        frame.contentWindow.history.pushState(null, "", "#pushed");
+        await settle();
+        println(`back() and a push: ${state(frame)}, requests: ${await requests(slowNoDocument)}`);
+        frame.contentWindow.history.go(-2);
+        await waitForRequests(slowNoDocument, 2);
+        await settle();
+        println(`go(-2): ${state(frame)}, requests: ${await requests(slowNoDocument)}`);
+        frame.remove();
+        await settle();
+
+        // The page keeps its process busy in tasks that are longer than the UI process takes to answer. So from one
+        // case to the next, its push comes at a later point of the traversal's way through both processes.
+        for (let busyTasks = 0; busyTasks < 6; ++busyTasks) {
+            frame = await createFrame(noDocument);
+            frame.contentWindow.history.back();
+            await settle();
+            frame.contentWindow.history.forward();
+            for (let i = 0; i < busyTasks; ++i) await busyTask();
+            frame.contentWindow.history.pushState(null, "", "#pushed");
+            await settle();
+            const { history, location, navigation } = frame.contentWindow;
+            const previousURL = location.href;
+            if (navigation.currentEntry.url !== previousURL) println(`FAIL: ${busyTasks} tasks: ${state(frame)}`);
+
+            history.pushState(null, "", "#later");
+            const { length } = history;
+            await settle();
+            if (history.length !== length)
+                println(`FAIL: ${busyTasks} tasks: the length went from ${length} to ${history.length}`);
+            history.back();
+            await settle();
+            if (location.href !== previousURL || navigation.currentEntry.url !== previousURL)
+                println(`FAIL: ${busyTasks} tasks: went back to ${state(frame)}, not to ${previousURL}`);
+            frame.remove();
+            await settle();
+        }
+        println("back(), forward(), and a push: done");
+    });
+</script>

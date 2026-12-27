@@ -1,2 +1,12 @@
-204: popstate at the entry's URL: true
-attachment: popstate at the entry's URL: true
+204, after back(): second
+204, after a replacement: second#replaced
+204, after a push in its frame: second#replaced
+204, after a push: second#pushed
+cross-origin 204, after back(): second
+cross-origin 204, after a replacement: second#replaced
+cross-origin 204, after a push in its frame: second#replaced
+cross-origin 204, after a push: second#pushed
+attachment, after back(): second
+attachment, after a replacement: second#replaced
+attachment, after a push in its frame: second#replaced
+attachment, after a push: second#pushed

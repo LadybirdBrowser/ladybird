@@ -1,61 +1,99 @@
-<!DOCTYPE html>
+<!doctype html>
 <script src="../include.js"></script>
 <script>
-    // Traverses a frame back to an entry whose response creates no document, which the document the frame still
-    // displays then takes as its own.
-    async function traverseBackTo(server, what, response) {
+    // Traverses a frame back to an entry whose response creates no document. The frame stays at the entry of the document
+    // that it still displays, so what the document and its own frame do next builds on that entry.
+    async function traverseBackTo(server, what, response, crossOrigin = false) {
         const id = uniqueID();
         const target = await server.createEcho("GET", `/traversal-without-document-target-${id}`, response);
+        const inner = await server.createEcho("GET", `/traversal-without-document-inner-${id}`, {
+            status: 200,
+            headers: { "Content-Type": "text/html" },
+            body: "<!DOCTYPE html>",
+        });
         const second = await server.createEcho("GET", `/traversal-without-document-second-${id}`, {
             status: 200,
             headers: { "Cache-Control": "no-store", "Content-Type": "text/html" },
-            body: `<!DOCTYPE html><script>
-                addEventListener("message", event => history.back());
-                addEventListener("popstate", () => parent.postMessage({ popstate: location.href }, "*"));
-                parent.postMessage("second", "*");
+            body: `<!DOCTYPE html><iframe src="${inner}"></iframe><script>
+                let popstates = 0;
+                addEventListener("popstate", () => ++popstates);
+                addEventListener("message", ({ data }) => {
+                    if (data === "back")
+                        history.back();
+                    else if (data === "replace")
+                        history.replaceState(null, "", "#replaced");
+                    else if (data === "push in its frame")
+                        frames[0].history.pushState(null, "", "#frame");
+                    else if (data === "push")
+                        history.pushState(null, "", "#pushed");
+                    if (data !== "back")
+                        parent.postMessage({ url: location.href, current: navigation.currentEntry.url, popstates }, "*");
+                });
+                addEventListener("load", () => parent.postMessage("loaded", "*"));
             <\/script>`,
         });
         const first = await server.createEcho("GET", `/traversal-without-document-first-${id}`, {
             status: 200,
             headers: { "Cache-Control": "no-store", "Content-Type": "text/html" },
             body: `<!DOCTYPE html><script>
-                history.replaceState(null, "", ${JSON.stringify(target)});
+                history.replaceState(null, "", new URL(${JSON.stringify(target)}).pathname);
                 addEventListener("load", () => setTimeout(() => location.href = ${JSON.stringify(second)}));
             <\/script>`,
         });
 
         const frame = document.createElement("iframe");
-        const nextMessage = () => new Promise(resolve => {
-            addEventListener("message", function receive(event) {
-                if (event.source !== frame.contentWindow)
-                    return;
-                removeEventListener("message", receive);
-                resolve(event.data);
+        const nextMessage = () =>
+            new Promise(resolve => {
+                addEventListener("message", function receive(event) {
+                    if (event.source !== frame.contentWindow) return;
+                    removeEventListener("message", receive);
+                    resolve(event.data);
+                });
             });
-        });
 
         const secondLoaded = nextMessage();
-        frame.src = first;
+        const firstURL = new URL(first);
+        if (crossOrigin) firstURL.hostname = "127.0.0.1";
+        frame.src = firstURL;
         document.body.append(frame);
         await secondLoaded;
 
-        const popstate = nextMessage();
+        const ask = question => {
+            const answer = nextMessage();
+            frame.contentWindow.postMessage(question, "*");
+            return answer;
+        };
+        const show = ({ url, current, popstates }) => {
+            const isCurrent = url === current ? "" : " (not the current entry)";
+            return `${url.replace(second, "second")}${isCurrent}${popstates ? " (popstate)" : ""}`;
+        };
+
         frame.contentWindow.postMessage("back", "*");
-        const timeout = new Promise(resolve => setTimeout(() => resolve(null), 10000));
-        const data = await Promise.race([popstate, timeout]);
-        if (!data)
-            println(`${what}: no popstate`);
-        else
-            println(`${what}: popstate at the entry's URL: ${data.popstate === target}`);
+        await server.waitForRequest(target);
+        await internals.flushSessionHistoryTraversalQueue();
+        println(`${what}, after back(): ${show(await ask("where"))}`);
+        println(`${what}, after a replacement: ${show(await ask("replace"))}`);
+        println(`${what}, after a push in its frame: ${show(await ask("push in its frame"))}`);
+        println(`${what}, after a push: ${show(await ask("push"))}`);
         frame.remove();
     }
 
     promiseTest(async () => {
         const server = httpTestServer();
         await traverseBackTo(server, "204", { status: 204, headers: { "Cache-Control": "no-store" } });
+        await traverseBackTo(
+            server,
+            "cross-origin 204",
+            { status: 204, headers: { "Cache-Control": "no-store" } },
+            true
+        );
         await traverseBackTo(server, "attachment", {
             status: 200,
-            headers: { "Cache-Control": "no-store", "Content-Type": "application/octet-stream", "Content-Disposition": "attachment" },
+            headers: {
+                "Cache-Control": "no-store",
+                "Content-Type": "application/octet-stream",
+                "Content-Disposition": "attachment",
+            },
             body: "attachment",
         });
     });

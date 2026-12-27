@@ -1,0 +1,3 @@
+back() and a push: page#pushed, requests: 1
+go(-2): page#pushed, requests: 2
+back(), forward(), and a push: done
