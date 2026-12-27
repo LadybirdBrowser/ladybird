@@ -16,7 +16,9 @@ addEventListener("message", async event => {
 
     lines.push(`register: ${await describe(browser.scripting.registerContentScripts([script]))}`);
     lines.push(`get before register: ${await describe(before)}`);
-    lines.push(`get by ID: ${await describe(browser.scripting.getRegisteredContentScripts({ ids: [scriptId] }))}`);
+    const registrations = browser.scripting.getRegisteredContentScripts({ ids: [scriptId] });
+    lines.push(`get by ID: ${await describe(registrations)}`);
+    lines.push(`update from get: ${await describe(browser.scripting.updateContentScripts(await registrations))}`);
     lines.push(`register again: ${await describe(browser.scripting.registerContentScripts([script]))}`);
     lines.push(
         `register twice: ${await describe(
