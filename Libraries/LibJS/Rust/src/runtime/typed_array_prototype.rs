@@ -21,10 +21,9 @@ use crate::layout_forward::RawNativeFunctionPointer;
 #[cfg(feature = "jit")]
 use crate::runtime::abstract_operations::cached_species_getter_is_builtin;
 use crate::runtime::abstract_operations::{checked_js_string_length_sum, species_constructor};
-use crate::runtime::array::Array;
+use crate::runtime::array::{Array, sort_items_with_comparator};
 use crate::runtime::array_buffer::{ArrayBuffer, ElementType, Order, clone_array_buffer, numeric_to_raw_bytes};
 use crate::runtime::array_iterator::ArrayIterator;
-use crate::runtime::array_prototype::array_merge_sort;
 use crate::runtime::canonical_index::{CanonicalIndex, CanonicalIndexType};
 use crate::runtime::common_property_names::NAMES;
 use crate::runtime::completion::{Must, ThrowCompletionOr};
@@ -45,11 +44,10 @@ use crate::runtime::realm::Realm;
 #[cfg(feature = "jit")]
 use crate::runtime::typed_array::typed_array_constructor_kind;
 use crate::runtime::typed_array::{
-    ContentType, Kind, TypedArrayBase, canonical_index_from_double, compare_typed_array_elements,
-    initialize_typed_array_from_array_buffer, is_typed_array_out_of_bounds, is_valid_integer_index,
-    make_typed_array_with_buffer_witness_record, typed_array_byte_length, typed_array_create,
-    typed_array_create_same_type, typed_array_from, typed_array_length, typed_array_of_object, typed_array_set_element,
-    validate_typed_array,
+    ContentType, Kind, TypedArrayBase, canonical_index_from_double, initialize_typed_array_from_array_buffer,
+    is_typed_array_out_of_bounds, is_valid_integer_index, make_typed_array_with_buffer_witness_record,
+    typed_array_byte_length, typed_array_create, typed_array_create_same_type, typed_array_from, typed_array_length,
+    typed_array_of_object, typed_array_set_element, validate_typed_array,
 };
 use crate::runtime::value::{is_strictly_equal, same_value, same_value_zero};
 use crate::runtime::value_conversions::MAX_ARRAY_LIKE_INDEX;
@@ -89,21 +87,24 @@ fn sort_typed_array(
     for index in 0..length {
         items.push(source.get_value_from_buffer(vm, offset + index * stride, Order::Unordered));
     }
-    if comparefn.is_none() && source.content_type() == ContentType::Number {
+    // NB: This is the order of CompareTypedArrayElements ( x, y, comparefn ),
+    //     https://tc39.es/ecma262/#sec-comparetypedarrayelements
+    let items = if let Some(comparefn) = comparefn {
+        sort_items_with_comparator(vm, items, comparefn)?
+    } else if source.content_type() == ContentType::Number {
         // OPTIMIZATION: Without comparefn, CompareTypedArrayElements orders numbers like total_cmp() does: -0 comes
         //               before +0, and NaN, which only ever is the positive one here, comes last. Numbers that compare
         //               equal are the same, so the sort need not be stable.
         items
             .values_mut()
             .sort_unstable_by(|x, y| x.as_f64().total_cmp(&y.as_f64()));
+        items
     } else {
-        // NB: This is the SortCompare that sort and toSorted make.
-        let sort_compare = |x: Value, y: Value| -> ThrowCompletionOr<f64> {
-            // a. Return ? CompareTypedArrayElements(x, y, comparefn).
-            compare_typed_array_elements(vm, x, y, comparefn)
-        };
-        array_merge_sort(vm, &sort_compare, &items)?;
-    }
+        items
+            .values_mut()
+            .sort_by(|x, y| x.as_bigint().big_integer().cmp(y.as_bigint().big_integer()));
+        items
+    };
 
     // The comparator may have detached or resized the buffer. Stores outside the new view
     // have no effect. All the values came from this kind of typed array, so conversion cannot

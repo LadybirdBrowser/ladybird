@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+use core::cmp::Ordering;
 use libgc_api::Trace;
 
 use crate::gc::class::{Class, GcCell, cast_ref, define_cell};
@@ -13,7 +14,6 @@ use crate::layout::cell::Gc;
 use crate::layout::object::array_flags;
 use crate::layout::value::Value;
 use crate::runtime::abstract_operations::call_function_object;
-use crate::runtime::array_prototype::array_merge_sort;
 use crate::runtime::common_property_names::NAMES;
 use crate::runtime::completion::{Must, ThrowCompletionOr};
 use crate::runtime::error::ErrorKind;
@@ -30,8 +30,6 @@ use crate::runtime::property_key::PropertyKey;
 use crate::runtime::realm::Realm;
 use crate::runtime::realm_watchpoints;
 use crate::runtime::shape::Shape;
-use crate::runtime::value::{TriState, is_less_than};
-use crate::utf16::Utf16View;
 
 /// The Array exotic object. Its "length" is not a stored property: it is the size of the indexed storage, which the
 /// interpreter reads through the object's magical length flag.
@@ -557,11 +555,12 @@ pub enum Holes {
 }
 
 // 23.1.3.30.1 SortIndexedProperties ( obj, len, SortCompare, holes ), https://tc39.es/ecma262/#sec-sortindexedproperties
+// NB: SortCompare is CompareArrayElements with `comparator`.
 pub fn sort_indexed_properties<'vm>(
     vm: &'vm Vm,
     object: &Object,
     length: u64,
-    sort_compare: &dyn Fn(Value, Value) -> ThrowCompletionOr<f64>,
+    comparator: Option<Gc<FunctionObject>>,
     holes: Holes,
 ) -> ThrowCompletionOr<MarkedVec<'vm, Value>> {
     // 1. Let items be a new empty List.
@@ -572,8 +571,7 @@ pub fn sort_indexed_properties<'vm>(
         && u64::from(object.indexed_packed_elements_span_size()) == length
     {
         let items = object.indexed_packed_elements(vm);
-        array_merge_sort(vm, sort_compare, &items)?;
-        return Ok(items);
+        return sort_array_elements(vm, items, comparator);
     }
 
     let items = MarkedVec::new(vm);
@@ -611,108 +609,119 @@ pub fn sort_indexed_properties<'vm>(
     }
 
     // 4. Sort items using an implementation-defined sequence of calls to SortCompare. If any such call returns an abrupt completion, stop before performing any further calls to SortCompare or steps in this algorithm and return that Completion Record.
-
-    // Perform sorting by merge sort. This isn't as efficient compared to quick sort, but
-    // quicksort can't be used in all cases because the spec requires Array.prototype.sort()
-    // to be stable. FIXME: when initially scanning through the array, maintain a flag
-    // for if an unstable sort would be indistinguishable from a stable sort (such as just
-    // just strings or numbers), and in that case use quick sort instead for better performance.
-    array_merge_sort(vm, sort_compare, &items)?;
-
     // 5. Return items.
+    sort_array_elements(vm, items, comparator)
+}
+
+/// Sorts `items`, stable, in the order of CompareArrayElements ( x, y, comparator ),
+/// https://tc39.es/ecma262/#sec-comparearrayelements
+fn sort_array_elements<'vm>(
+    vm: &'vm Vm,
+    items: MarkedVec<'vm, Value>,
+    comparator: Option<Gc<FunctionObject>>,
+) -> ThrowCompletionOr<MarkedVec<'vm, Value>> {
+    // 1. If x and y are both undefined, return +0𝔽.
+    // 2. If x is undefined, return 1𝔽.
+    // 3. If y is undefined, return -1𝔽.
+    // NB: So undefined goes last, and the comparator never sees it.
+    let length = items.len();
+    let defined_count = {
+        let mut values = items.values_mut();
+        let mut defined_count = 0;
+        for index in 0..length {
+            if !values[index].is_undefined() {
+                values[defined_count] = values[index];
+                defined_count += 1;
+            }
+        }
+        defined_count
+    };
+    items.resize(defined_count, Value::UNDEFINED);
+
+    // 4. If comparator is not undefined, then
+    //    a. Let v be ? ToNumber(? Call(comparator, undefined, « x, y »)).
+    //    b. If v is NaN, return +0𝔽.
+    //    c. Return v.
+    // 5-11. Compare the strings of x and y.
+    let items = match comparator {
+        Some(comparator) => sort_items_with_comparator(vm, items, comparator)?,
+        None => {
+            sort_items_by_string(vm, &items)?;
+            items
+        }
+    };
+
+    items.resize(length, Value::UNDEFINED);
     Ok(items)
 }
 
-/// AK::Utf16View::operator<=>: the code units in order, then the lengths.
-fn compare_code_units(lhs: Utf16View<'_>, rhs: Utf16View<'_>) -> f64 {
-    let common_length = lhs.length_in_code_units().min(rhs.length_in_code_units());
-    for index in 0..common_length {
-        let lhs_code_unit = lhs.code_unit_at(index);
-        let rhs_code_unit = rhs.code_unit_at(index);
-        if lhs_code_unit != rhs_code_unit {
-            return if lhs_code_unit < rhs_code_unit { -1.0 } else { 1.0 };
-        }
+/// Sorts `items`, stable, with a comparator, whose results below zero put x before y.
+// NB: The sort is written in JavaScript, so that the comparator is an ordinary call from bytecode.
+pub(crate) fn sort_items_with_comparator<'vm>(
+    vm: &'vm Vm,
+    items: MarkedVec<'vm, Value>,
+    comparator: Gc<FunctionObject>,
+) -> ThrowCompletionOr<MarkedVec<'vm, Value>> {
+    if items.len() < 2 {
+        return Ok(items);
     }
-    match lhs.length_in_code_units().cmp(&rhs.length_in_code_units()) {
-        core::cmp::Ordering::Less => -1.0,
-        core::cmp::Ordering::Equal => 0.0,
-        core::cmp::Ordering::Greater => 1.0,
-    }
+    let realm = vm.current_realm().expect("a builtin runs in a realm");
+    let array = Array::create_from_list(vm, realm, &items);
+    // NB: The array takes the place of the list while the comparator runs.
+    drop(items);
+    let sorted = call_function_object(
+        vm,
+        realm.intrinsics().sort_items_abstract_operation_function(vm).upcast(),
+        Value::UNDEFINED,
+        &[Value::from_object(array), Value::from_object(comparator)],
+    )?;
+    Ok(sorted.as_object().indexed_packed_elements(vm))
 }
 
-// 23.1.3.30.2 CompareArrayElements ( x, y, comparefn ), https://tc39.es/ecma262/#sec-comparearrayelements
-pub fn compare_array_elements(
-    vm: &Vm,
-    x: Value,
-    y: Value,
-    comparefn: Option<Gc<FunctionObject>>,
-) -> ThrowCompletionOr<f64> {
-    // 1. If x and y are both undefined, return +0𝔽.
-    if x.is_undefined() && y.is_undefined() {
-        return Ok(0.0);
+/// CopyPackedArray ( array ), for builtin files.
+#[allow(clippy::unnecessary_wraps, reason = "native functions return a completion")]
+pub(crate) fn copy_packed_array_abstract_operation(vm: &Vm) -> ThrowCompletionOr<Value> {
+    let realm = vm.current_realm().expect("a builtin runs in a realm");
+    let array = vm.argument(0).as_object();
+    let copy = Array::create(vm, realm, 0, None).must();
+    // SAFETY: Only the elements of the copy are written.
+    unsafe { array.with_indexed_packed_elements_from(0, |elements| copy.set_indexed_property_elements(elements)) };
+    Ok(Value::from_object(copy))
+}
+
+/// Sorts `items` in place, stable, by the code units of their strings.
+fn sort_items_by_string(vm: &Vm, items: &MarkedVec<'_, Value>) -> ThrowCompletionOr<()> {
+    if items.len() < 2 {
+        return Ok(());
     }
-
-    // 2. If x is undefined, return 1𝔽.
-    if x.is_undefined() {
-        return Ok(1.0);
+    // OPTIMIZATION: Each comparison would convert both of its elements. The sequence of comparisons is up to the
+    //               implementation, so convert each element once.
+    let strings = MarkedVec::with_capacity(vm, items.len());
+    for index in 0..items.len() {
+        let item = items.get(index).expect("the index is in bounds");
+        strings.push(Value::from_string(item.to_primitive_string(vm)?));
     }
-
-    // 3. If y is undefined, return -1𝔽.
-    if y.is_undefined() {
-        return Ok(-1.0);
+    let strings = strings.values();
+    let mut order: Vec<usize> = (0..strings.len()).collect();
+    order.sort_by(|&x, &y| compare_strings(strings[x], strings[y]));
+    let unsorted = MarkedVec::new(vm);
+    unsorted.extend_from_slice(&items.values());
+    let unsorted = unsorted.values();
+    for (item, index) in items.values_mut().iter_mut().zip(order) {
+        *item = unsorted[index];
     }
+    Ok(())
+}
 
-    // 4. If comparefn is not undefined, then
-    if let Some(comparefn) = comparefn {
-        // a. Let v be ? ToNumber(? Call(comparefn, undefined, « x, y »)).
-        let value = call_function_object(vm, comparefn, Value::UNDEFINED, &[x, y])?;
-        let value_number = value.to_number(vm)?;
-
-        // b. If v is NaN, return +0𝔽.
-        if value_number.is_nan() {
-            return Ok(0.0);
-        }
-
-        // c. Return v.
-        return Ok(value_number.as_f64());
-    }
-
-    // OPTIMIZATION: When both operands are already Strings, ToString is the identity, so we can compare their
-    //               UTF-16 views directly. This preserves any cached UTF-16 on the original PrimitiveStrings
-    //               across sort comparisons and skips the ToPrimitive + IsLessThan detour.
-    if x.is_string() && y.is_string() {
-        let x_primitive_string = x.as_string();
-        let y_primitive_string = y.as_string();
-        return Ok(compare_code_units(
-            x_primitive_string.utf16_string_view(),
-            y_primitive_string.utf16_string_view(),
-        ));
-    }
-
-    // 5. Let xString be ? ToString(x).
-    let x_string = PrimitiveString::create(vm, x.to_utf16_string(vm)?);
-
-    // 6. Let yString be ? ToString(y).
-    let y_string = PrimitiveString::create(vm, y.to_utf16_string(vm)?);
-
-    // 7. Let xSmaller be ! IsLessThan(xString, yString, true).
-    let x_smaller = is_less_than(vm, Value::from_string(x_string), Value::from_string(y_string), true).must();
-
-    // 8. If xSmaller is true, return -1𝔽.
-    if x_smaller == TriState::True {
-        return Ok(-1.0);
-    }
-
-    // 9. Let ySmaller be ! IsLessThan(yString, xString, true).
-    let y_smaller = is_less_than(vm, Value::from_string(y_string), Value::from_string(x_string), true).must();
-
-    // 10. If ySmaller is true, return 1𝔽.
-    if y_smaller == TriState::True {
-        return Ok(1.0);
-    }
-
-    // 11. Return +0𝔽.
-    Ok(0.0)
+/// The order of two strings by their code units, as IsLessThan has it.
+pub(crate) fn compare_strings(x: Value, y: Value) -> Ordering {
+    let (x, y) = (x.as_string(), y.as_string());
+    let (x, y) = (x.utf16_string_view(), y.utf16_string_view());
+    let common_length = x.length_in_code_units().min(y.length_in_code_units());
+    (0..common_length)
+        .map(|index| x.code_unit_at(index).cmp(&y.code_unit_at(index)))
+        .find(|order| order.is_ne())
+        .unwrap_or_else(|| x.length_in_code_units().cmp(&y.length_in_code_units()))
 }
 
 // The class tables point at code that uses the heap, so this links only against LibGC.

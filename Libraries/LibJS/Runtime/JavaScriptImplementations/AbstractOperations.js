@@ -101,3 +101,87 @@ async function AsyncIteratorClose(iteratorRecord, completionValue, isThrowComple
 function MapToTypedArray(target, source, length, mapper, thisArg) {
     for (let k = 0; k < length; ++k) target[k] = Call(mapper, thisArg, source[k], k);
 }
+
+/**
+ * Sorts for step 4 of SortIndexedProperties ( obj, length, sortCompare, holes ) with a comparator,
+ * https://tc39.es/ecma262/#sec-sortindexedproperties
+ *
+ * NB: This is a stable sort, which sorts short parts by insertion and merges them. `items` has at least two elements,
+ *     and no other code can reach it or `scratch`, so each access is one of an own data property. Returns the one of
+ *     the two that ends up sorted.
+ */
+function SortItems(items, comparator) {
+    const length = items.length;
+
+    // OPTIMIZATION: A sorted collection often gets sorted again after an insertion, so find the first run. Only a
+    //               strictly descending one is reversed, so elements that compare equal stay in their original order.
+    const descending = +Call(comparator, undefined, items[1], items[0]) < 0;
+    let run = 2;
+    while (run < length && +Call(comparator, undefined, items[run], items[run - 1]) < 0 === descending) ++run;
+    if (descending) {
+        for (let left = 0, right = run - 1; left < right; ++left, --right) {
+            const item = items[left];
+            items[left] = items[right];
+            items[right] = item;
+        }
+    }
+    if (run === length) return items;
+
+    // Split the items into a power of two of parts, whose lengths differ by one at most, and sort each by insertion.
+    // The first run is sorted already.
+    let parts = 1;
+    while (length > parts * 8) parts *= 2;
+    for (let part = 1, start = 0; part <= parts; ++part) {
+        const end = ((part * length) / parts) >>> 0;
+        for (let i = start < run ? run : start + 1; i < end; ++i) {
+            // INTEROP: Pass the later element first and keep the earlier one first unless it compares below it.
+            //          Server-rendered pages depend on comparators such as () => 1 preserving the original order.
+            const item = items[i];
+            let low = start;
+            let high = i;
+            while (low < high) {
+                const middle = (low + high) >>> 1;
+                if (+Call(comparator, undefined, item, items[middle]) < 0) high = middle;
+                else low = middle + 1;
+            }
+            for (let j = i; j > low; --j) items[j] = items[j - 1];
+            items[low] = item;
+        }
+        start = end;
+    }
+    if (parts === 1) return items;
+
+    // Merge pairs of parts until one is left.
+    // NB: The buffers swap at each level, so nothing is copied back. Both start with the first run in place.
+    let scratch = CopyPackedArray(items);
+    for (; parts > 1; parts /= 2) {
+        let end = 0;
+        for (let part = 2; part <= parts; part += 2) {
+            const start = end;
+            const middle = (((part - 1) * length) / parts) >>> 0;
+            end = ((part * length) / parts) >>> 0;
+            if (end <= run) continue;
+
+            let left = start;
+            let right = middle;
+            let out = start;
+            for (; left < middle && right < end; ++out) {
+                const earlier = items[left];
+                const later = items[right];
+                if (+Call(comparator, undefined, later, earlier) < 0) {
+                    scratch[out] = later;
+                    ++right;
+                } else {
+                    scratch[out] = earlier;
+                    ++left;
+                }
+            }
+            for (; left < middle; ++left, ++out) scratch[out] = items[left];
+            for (; right < end; ++right, ++out) scratch[out] = items[right];
+        }
+        const sorted = scratch;
+        scratch = items;
+        items = sorted;
+    }
+    return items;
+}

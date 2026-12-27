@@ -60,6 +60,7 @@ impl BuiltinOperation {
             (utf16!("Call"), Call),
             (utf16!("ArraySpeciesCreate"), Intrinsic(ArraySpeciesCreate)),
             (utf16!("AsyncIteratorClose"), Intrinsic(AsyncIteratorClose)),
+            (utf16!("CopyPackedArray"), Intrinsic(CopyPackedArray)),
             (utf16!("GetMethod"), Intrinsic(GetMethod)),
             (utf16!("GetIteratorDirect"), Intrinsic(GetIteratorDirect)),
             (utf16!("GetIteratorFromMethod"), Intrinsic(GetIteratorFromMethod)),

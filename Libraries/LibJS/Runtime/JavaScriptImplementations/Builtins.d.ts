@@ -64,6 +64,11 @@ declare function NewTypeError(message: string): TypeError;
 declare function NewArrayWithLength(length: number): Array<any>;
 
 /**
+ * Creates a new array with the elements of the given array, which only builtins can reach and which has no holes.
+ */
+declare function CopyPackedArray(array: Array<any>): Array<any>;
+
+/**
  * Creates an AsyncFromSyncIterator object.
  */
 declare function CreateAsyncFromSyncIterator(iterator: object, nextMethod: any, done: boolean): object;

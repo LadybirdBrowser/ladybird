@@ -24,6 +24,7 @@ use crate::runtime::abstract_operations::construct;
 use crate::runtime::accessor::Accessor;
 use crate::runtime::aggregate_error_constructor::AggregateErrorConstructor;
 use crate::runtime::aggregate_error_prototype::AggregateErrorPrototype;
+use crate::runtime::array::copy_packed_array_abstract_operation;
 use crate::runtime::array_buffer_constructor::ArrayBufferConstructor;
 use crate::runtime::array_buffer_prototype::ArrayBufferPrototype;
 use crate::runtime::array_constructor::ArrayConstructor;
@@ -473,6 +474,7 @@ define_intrinsics! {
     get_iterator_from_method_abstract_operation_function: NullableMember<NativeJavaScriptBackedFunction>,
     iterator_complete_abstract_operation_function: NullableMember<NativeJavaScriptBackedFunction>,
     map_to_typed_array_abstract_operation_function: NullableMember<NativeJavaScriptBackedFunction>,
+    sort_items_abstract_operation_function: NullableMember<NativeJavaScriptBackedFunction>,
 
     // JS_ENUMERATE_NATIVE_JAVASCRIPT_BACKED_ARRAY_CONSTRUCTOR_FUNCTIONS
     from_async_array_constructor_function: NullableMember<NativeJavaScriptBackedFunction>,
@@ -491,6 +493,7 @@ define_intrinsics! {
     some_array_prototype_function: NullableMember<NativeJavaScriptBackedFunction>,
 
     array_species_create_abstract_operation_function: NullableMember<FunctionObject>,
+    copy_packed_array_abstract_operation_function: NullableMember<FunctionObject>,
     typed_array_species_create_abstract_operation_function: NullableMember<FunctionObject>,
     validate_typed_array_abstract_operation_function: NullableMember<FunctionObject>,
 
@@ -954,6 +957,7 @@ native_javascript_backed_function_accessors!(abstract_operations_source, create_
     get_iterator_from_method_abstract_operation_function: "GetIteratorFromMethod", 2;
     iterator_complete_abstract_operation_function: "IteratorComplete", 1;
     map_to_typed_array_abstract_operation_function: "MapToTypedArray", 5;
+    sort_items_abstract_operation_function: "SortItems", 2;
 });
 
 // JS_ENUMERATE_NATIVE_JAVASCRIPT_BACKED_ARRAY_CONSTRUCTOR_FUNCTIONS
@@ -998,6 +1002,8 @@ macro_rules! native_abstract_operation_accessors {
 
 native_abstract_operation_accessors! {
     array_species_create_abstract_operation_function: "ArraySpeciesCreate", ARRAY_SPECIES_CREATE_FUNCTION, 2;
+    copy_packed_array_abstract_operation_function:
+        "CopyPackedArray", raw_native!(copy_packed_array_abstract_operation), 1;
     typed_array_species_create_abstract_operation_function:
         "TypedArraySpeciesCreate", raw_native!(typed_array_species_create_abstract_operation), 2;
     validate_typed_array_abstract_operation_function:
