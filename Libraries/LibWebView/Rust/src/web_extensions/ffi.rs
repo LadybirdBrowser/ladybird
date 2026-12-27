@@ -3829,6 +3829,22 @@ pub extern "C" fn web_extensions_window_model_release_tab_links(model: &mut Wind
     abort_on_panic(|| model.release_tab_links(old, (replacement != 0).then_some(replacement)));
 }
 
+/// # Safety
+/// `on_change` must be safe to call with `ctx` without reentering the window model.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_extensions_window_model_take_opener_changes(
+    model: &mut WindowModel,
+    ctx: *mut c_void,
+    on_change: unsafe extern "C" fn(ctx: *mut c_void, tab_id: u64),
+) {
+    abort_on_panic(|| {
+        for tab_id in model.take_opener_changes() {
+            // SAFETY: The caller supplies the callback and its context.
+            unsafe { on_change(ctx, tab_id) };
+        }
+    });
+}
+
 /// Gives the UI the changes to the successor of each tab. A successor ID of zero clears it.
 ///
 /// # Safety

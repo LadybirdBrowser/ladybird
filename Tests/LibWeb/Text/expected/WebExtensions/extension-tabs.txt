@@ -67,6 +67,7 @@ opener in get: true
 query by opener: true
 query by TAB_ID_NONE: 0
 opener after close: undefined
+child opener updates: -1
 query after close: 0
 duplicate kept mute: true
 remove none: undefined

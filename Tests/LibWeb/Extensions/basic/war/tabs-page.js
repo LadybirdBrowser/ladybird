@@ -339,6 +339,13 @@ addEventListener("message", async event => {
     report(`query by TAB_ID_NONE: ${(await queryByOpener(browser.tabs.TAB_ID_NONE)).length}`);
     await browser.tabs.remove(opener.id);
     report(`opener after close: ${(await browser.tabs.get(child.id)).openerTabId}`);
+    const clearedOpeners = events
+        .filter(
+            ({ name, tabId, details }) =>
+                name === "onUpdated" && tabId === child.id && "openerTabId" in details.changeInfo
+        )
+        .map(({ details }) => details.changeInfo.openerTabId);
+    report(`child opener updates: ${clearedOpeners.join(", ")}`);
     report(`query after close: ${(await queryByOpener(opener.id)).length}`);
     const duplicate = await browser.tabs.duplicate(child.id, { active: false });
     report(`duplicate kept mute: ${duplicate.mutedInfo.muted && mutedByUs(duplicate.mutedInfo)}`);
