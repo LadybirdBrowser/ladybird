@@ -669,7 +669,6 @@ private:
 };
 
 FETCH_API StringView request_destination_to_string(Request::Destination);
-FETCH_API Optional<Request::Destination> translate_potential_destination(Utf16View potential_destination);
 FETCH_API bool destination_is_script_like(Request::Destination);
 
 FETCH_API StringView request_mode_to_string(Request::Mode);
