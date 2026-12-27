@@ -510,15 +510,19 @@ fn first_injected_author_sheet(data: &StyleScopeData) -> Option<Rc<NativeStyleSh
         .map(|injected| injected.sheet.0.clone())
 }
 
+/// Whether `scope` can have a cascade layer order to publish or to clear once `sheet` is in it. The scope may not own
+/// the sheet yet.
+pub(super) fn may_have_layer_order_with(scope: NodeRef, sheet: &NativeStyleSheet) -> bool {
+    has_flag(
+        scope,
+        STYLE_SCOPE_SHEETS_MAY_NAME_LAYERS | STYLE_SCOPE_HAS_PUBLISHED_NAMED_LAYER_ORDER,
+    ) || sheet.rule_sheet().may_name_layers()
+}
+
 /// Publishes the cascade layer order of `scope`, counting `pending_attachment` as attached: an adopted sheet is
 /// announced before the array stores it, and its layer order crosses the same transaction boundary as its rules.
 pub(super) fn publish_cascade_layer_order(scope: NodeRef, mut pending_attachment: Option<&NativeStyleSheet>) {
-    // Check an adopted sheet separately since the scope may not own it yet.
-    if !has_flag(
-        scope,
-        STYLE_SCOPE_SHEETS_MAY_NAME_LAYERS | STYLE_SCOPE_HAS_PUBLISHED_NAMED_LAYER_ORDER,
-    ) && pending_attachment.is_some_and(|sheet| !sheet.rule_sheet().may_name_layers())
-    {
+    if pending_attachment.is_some_and(|sheet| !may_have_layer_order_with(scope, sheet)) {
         return;
     }
     let mut sheets = Vec::new();

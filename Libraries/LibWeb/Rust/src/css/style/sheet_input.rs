@@ -364,7 +364,7 @@ fn publish_layer_order_for_sheet(sheet: &NativeStyleSheet, document: NodeRef) {
     let mut index = 0;
     while index < sheet.engine.owners.len() {
         let owner = sheet.engine.owners.get(index);
-        if owner.document() == document {
+        if owner.document() == document && super::scope_sheets::may_have_layer_order_with(owner, sheet) {
             super::scope_sheets::publish_cascade_layer_order(owner, None);
         }
         index += 1;
