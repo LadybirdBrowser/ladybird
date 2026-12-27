@@ -755,11 +755,7 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
         let Some(intrinsic) = entries[0].accessor_function.and_then(|accessor| accessor.intrinsic) else {
             return Ok(false);
         };
-        let realm = self
-            .function
-            .executable
-            .function
-            .map_or(self.runtime.realm, |function| function.realm);
+        let realm = self.calling_realm();
         // NB: The getter takes the receiver as its `this` value, whatever it
         //     is, and nothing else.
         let Some(call) = intrinsic.helper_call() else {
