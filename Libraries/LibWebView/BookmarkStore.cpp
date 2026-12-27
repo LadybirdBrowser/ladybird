@@ -752,10 +752,27 @@ bool BookmarkStore::persist_bookmarks()
     return true;
 }
 
+static size_t bookmark_depth(ReadonlySpan<BookmarkItem> items)
+{
+    size_t depth = 0;
+    for (auto const& item : items) {
+        auto children_depth = item.is_folder() ? bookmark_depth(item.folder().children) : 0;
+        depth = max(depth, children_depth + 1);
+    }
+    return depth;
+}
+
 // Write the new tree before publishing the edit to observers. If the atomic replacement
 // fails, keep the old tree, including the dates and positions of every affected folder.
 bool BookmarkStore::commit_items(Vector<BookmarkItem> items)
 {
+    // The Hub reads one array plus an object and a children array per folder. serde_json
+    // rejects the 128th nested container. Allow users to shorten an existing deeper tree.
+    constexpr size_t maximum_depth = 63;
+    auto depth = bookmark_depth(items);
+    if (depth > maximum_depth && depth > bookmark_depth(m_items))
+        return false;
+
     swap(m_items, items);
     if (persist_bookmarks())
         return true;

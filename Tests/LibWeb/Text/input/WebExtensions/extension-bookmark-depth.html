@@ -1,0 +1,44 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script src="message-queue.js"></script>
+<script src="bookmarks-helpers.js"></script>
+<script>
+    promiseTest(async () => {
+        const { id, call, event, messages, setBookmarks } = await loadBookmarksExtension();
+        const folder = (id, children = []) => ({ id, title: id, type: "folder", children });
+        let nested = folder("62");
+        for (let depth = 61; depth > 0; --depth) nested = folder(String(depth), [nested]);
+        const reject = async (label, method, ...args) => {
+            try {
+                await call(method, ...args);
+                println(`${label}: unexpected success`);
+            } catch {
+                println(`${label}: rejected`);
+            }
+        };
+        try {
+            await setBookmarks([nested, folder("other")]);
+            const last = await call("create", { parentId: "62", title: "Last" });
+            await event("onCreated", last.id);
+            println(`last folder: ${(await call("get", last.id))[0].title}`);
+            await reject("too deep", "create", { parentId: last.id, title: "Extra" });
+            await reject("too deep for a bookmark", "create", { parentId: last.id, url: "https://example.test/" });
+            println(`unrelated folder: ${(await call("get", "other"))[0].title}`);
+            println(`last folder children: ${(await call("getChildren", last.id)).length}`);
+            println(`created in last folder: ${messages.some(message => message.event === "onCreated" && message.info.parentId === last.id)}`);
+
+            // Bookmark events also include moves from other tests running at the same time.
+            const subtree = crypto.randomUUID();
+            await setBookmarks([nested, folder(subtree, [folder("child")])]);
+            await reject("subtree too deep", "move", subtree, { parentId: "62" });
+            println(`parent after rejection: ${(await call("get", subtree))[0].parentId}`);
+            println(`moved after rejection: ${messages.some(message => message.event === "onMoved" && message.id === subtree)}`);
+            await call("move", subtree, { parentId: "61" });
+            await event("onMoved", subtree);
+            println(`parent after move: ${(await call("get", subtree))[0].parentId}`);
+            println(`child followed folder: ${(await call("get", "child"))[0].parentId === subtree}`);
+        } finally {
+            await internals.unloadExtension(id);
+        }
+    });
+</script>

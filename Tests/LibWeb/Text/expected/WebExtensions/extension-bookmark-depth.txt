@@ -1,0 +1,11 @@
+last folder: Last
+too deep: rejected
+too deep for a bookmark: rejected
+unrelated folder: other
+last folder children: 0
+created in last folder: false
+subtree too deep: rejected
+parent after rejection: toolbar_____
+moved after rejection: false
+parent after move: 61
+child followed folder: true
