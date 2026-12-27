@@ -296,8 +296,7 @@ impl Memory {
         // 5. Set the surrounding agent's associated store to store.
         let previous_size = Agent::the(vm)
             .store()
-            .memory_mut(this.address())
-            .grow(delta)
+            .grow_memory(this.address(), delta)
             .ok_or_else(|| {
                 Exception::range_error("Memory.grow() grows past the stated limit of the memory instance")
             })?;

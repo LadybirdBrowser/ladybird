@@ -190,6 +190,26 @@ pub unsafe extern "C" fn entity_visit_edges(cell: *mut c_void, visitor: *mut GCV
     }
 }
 
+/// The bytes that a memory or a table has outside the heap. Those of a shared memory are not counted: agents on other
+/// threads have it as well, and may grow it at any time.
+///
+/// # Safety
+///
+/// Only LibGC calls this, with a live entity's cell.
+#[cfg(feature = "libgc")]
+pub unsafe extern "C" fn entity_external_memory_size(cell: *const c_void) -> usize {
+    let cell = cell.cast_mut();
+    unsafe {
+        if let Some(table) = Handle::<TableInstance>::from_cell(cell) {
+            return table.get().external_memory_size();
+        }
+        match Handle::<MemoryInstance>::from_cell(cell) {
+            Some(memory) if memory.get().shared().is_none() => memory.get().size(),
+            _ => 0,
+        }
+    }
+}
+
 /// Drop the entity of a cell, which is going away.
 ///
 /// # Safety

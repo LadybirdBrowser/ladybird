@@ -148,7 +148,25 @@ pub(crate) struct Module {
     imported_string_module: Option<UsvString>,
 }
 
-impl Wrappable for Module {}
+impl Wrappable for Module {
+    const OWNS_EXTERNAL_MEMORY: bool = true;
+    // NB: The shared module never changes.
+    const RECORDS_EXTERNAL_MEMORY_SIZE: bool = true;
+
+    fn external_memory_size(&self) -> usize {
+        // NB: The compiled module has a copy of the bytes of its own.
+        2 * self.shared.bytes.len()
+    }
+
+    fn external_memory_size_when_allocated(&self) -> usize {
+        // NB: A clone of a module adds nothing to what the modules it shares with have.
+        if Arc::strong_count(&self.shared) == 1 {
+            self.external_memory_size()
+        } else {
+            0
+        }
+    }
+}
 
 impl Module {
     /// https://webassembly.github.io/spec/js-api/#construct-a-webassembly-module-object
