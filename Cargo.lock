@@ -2271,6 +2271,7 @@ dependencies = [
  "num-traits",
  "rustc-demangle",
  "smallvec",
+ "zmij",
 ]
 
 [[package]]
