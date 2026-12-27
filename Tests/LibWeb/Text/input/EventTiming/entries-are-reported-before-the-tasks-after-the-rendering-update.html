@@ -27,7 +27,11 @@
         second.id = "second";
         second.style = "width: 100px; height: 50px";
         document.body.append(first, second);
-        second.addEventListener("mouseover", () => busyWait(30));
+        let mouseover;
+        second.addEventListener("mouseover", event => {
+            mouseover = event;
+            busyWait(30);
+        });
 
         // Moving the pointer onto the first box dispatches events that Event Timing times. The rendering update after
         // them reports their entries, and drops those that took less than 16ms, before the tasks that follow it run.
@@ -41,8 +45,10 @@
         await afterNextFrame();
         await afterNextFrame();
 
-        for (const entry of entries)
+        for (const entry of entries) {
             println(`mouseover on #${entry.target.id}`);
+            println(`startTime matches event.timeStamp: ${entry.startTime === mouseover.timeStamp}`);
+        }
         done();
     });
 </script>

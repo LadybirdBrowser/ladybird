@@ -1,1 +1,2 @@
 mouseover on #second
+startTime matches event.timeStamp: true
