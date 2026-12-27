@@ -160,13 +160,17 @@ const is = (name, tabId) => (eventName, details) => eventName === name && detail
 
     report(`opener after reordering: ${(await browser.tabs.get(foreground)).openerTabId === tab.id}`);
     report(`successor after reordering: ${(await browser.tabs.get(foreground)).successorTabId === tab.id}`);
-    const openerChanges = events
-        .filter(
-            ({ name, details }) =>
-                is("tabs.onUpdated", foreground)(name, details) && "openerTabId" in details.changeInfo
-        )
-        .map(({ details }) => (details.changeInfo.openerTabId === tab.id ? "this" : details.changeInfo.openerTabId));
-    report(`opener updates: ${openerChanges.join(", ")}`);
+    const openerChanges = (start = 0) =>
+        events
+            .slice(start)
+            .filter(
+                ({ name, details }) =>
+                    is("tabs.onUpdated", foreground)(name, details) && "openerTabId" in details.changeInfo
+            )
+            .map(({ details }) =>
+                details.changeInfo.openerTabId === tab.id ? "this" : details.changeInfo.openerTabId
+            );
+    report(`opener updates: ${openerChanges().join(", ")}`);
 
     // A tab that moves into another window, where it is current, is detached, attached, and then activated there.
     const second = await sendReport({ window: null, tabs: ["new"], current: 0 });
@@ -202,6 +206,7 @@ const is = (name, tabId) => (eventName, details) => eventName === name && detail
     );
     const movedTab = await browser.tabs.get(foreground);
     report(`opener after detaching: ${movedTab.openerTabId}`);
+    report(`opener updates on detach: ${openerChanges(beforeMove).join(", ")}`);
     report(`opener in another window: ${await describe(setOpener(tab.id))}`);
     report(`successor after detaching: ${movedTab.successorTabId}`);
     report(`successor in another window: ${await describe(setSuccessor(tab.id))}`);

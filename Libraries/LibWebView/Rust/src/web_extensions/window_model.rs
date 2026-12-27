@@ -174,6 +174,14 @@ impl Derived {
     }
 }
 
+/// A tab can be announced in its own window before the UI tells us which tab it replaces.
+#[derive(Debug, Default)]
+struct PendingTabLinks {
+    replaces: Option<u64>,
+    opener_updated: bool,
+    successor_updated: bool,
+}
+
 #[derive(Debug, Default)]
 pub struct WindowModel {
     /// The windows of the UI, in the order of their first reports.
@@ -195,6 +203,8 @@ pub struct WindowModel {
     inactive_since: HashMap<u64, UnixDateTime>,
     /// The openers that extensions named for tabs, independent of the opener of a browsing context.
     openers: HashMap<u64, u64>,
+    /// Opener changes caused by tab placement or lifetime, rather than an explicit tabs.update().
+    changed_openers: HashSet<u64>,
     /// Which tab to select when the active tab closes. A successor can have several predecessors, and
     /// cycles are allowed. The UI gets the changed links so closing a tab never waits for the Hub.
     successors: HashMap<u64, u64>,
@@ -202,8 +212,8 @@ pub struct WindowModel {
     /// An unloaded tab has no view. Keep its links under the old view ID and remember its window
     /// so that moving it to another window still breaks the links.
     unloaded: HashMap<u64, u64>,
-    /// Replacement views awaiting their first window report, mapped to the views they replace.
-    reloading: HashMap<u64, u64>,
+    /// Links to reconcile when the UI first reports the replacement's window.
+    pending_tab_links: HashMap<u64, PendingTabLinks>,
     /// The tab of each window that extensions last heard became active.
     announced_active: HashMap<u64, u64>,
     derived: Derived,
@@ -312,7 +322,7 @@ impl WindowModel {
     /// The view of a tab closed.
     pub fn tab_closed(&mut self, tab_id: u64, has_ui: bool, now: u64) -> Vec<Event> {
         // A tab may close before the UI ever reports it.
-        if let Some(old) = self.reloading.remove(&tab_id) {
+        if let Some(old) = self.take_replaced_tab(tab_id) {
             self.release_tab_links(old, None);
         }
         if !self.unloaded.contains_key(&tab_id) {
@@ -328,16 +338,55 @@ impl WindowModel {
     }
 
     fn remove_tab_links(&mut self, tab_id: u64) {
-        self.openers
-            .retain(|&child, opener| child != tab_id && *opener != tab_id);
+        self.remove_openers_involving(|id| id == tab_id);
+        self.changed_openers.remove(&tab_id);
         self.remove_from_succession(tab_id);
         self.changed_successors.remove(&tab_id);
+    }
+
+    fn remove_openers_involving(&mut self, removed: impl Fn(u64) -> bool) {
+        self.openers.retain(|&child, opener| {
+            if !removed(child) && !removed(*opener) {
+                return true;
+            }
+            if !self.unloaded.contains_key(opener) {
+                self.changed_openers.insert(child);
+            }
+            false
+        });
     }
 
     pub fn keep_tab_links(&mut self, tab_id: u64) {
         if let Some(placement) = self.placement_of(tab_id) {
             self.unloaded.insert(tab_id, placement.window_id);
+            // The opener is hidden until its replacement has a new ID.
+            for (&child, &opener) in &self.openers {
+                if opener == tab_id {
+                    self.changed_openers.insert(child);
+                }
+            }
         }
+    }
+
+    fn pending_links_for_update(&mut self, tab_id: u64) -> Option<&mut PendingTabLinks> {
+        if !self.unloaded.is_empty() && self.own_windows.contains_key(&tab_id) {
+            return Some(self.pending_tab_links.entry(tab_id).or_default());
+        }
+        self.pending_tab_links.get_mut(&tab_id)
+    }
+
+    fn take_replaced_tab(&mut self, tab_id: u64) -> Option<u64> {
+        let links = self.pending_tab_links.remove(&tab_id)?;
+        let old = links.replaces?;
+        // An explicit clear is effective even when the retained link wasn't visible yet.
+        // Leave the other link and links to this tab alone.
+        if links.opener_updated {
+            self.openers.remove(&old);
+        }
+        if links.successor_updated {
+            self.successors.remove(&old);
+        }
+        Some(old)
     }
 
     /// The UI has either loaded the tab again or closed it while it was unloaded. Keep links in
@@ -355,13 +404,13 @@ impl WindowModel {
         };
         let new = match replacement.map(|id| (id, reported_placement(id))) {
             Some((id, None)) => {
-                self.reloading.insert(id, old);
+                self.pending_tab_links.entry(id).or_default().replaces = Some(old);
                 return;
             }
             Some((id, Some(placement))) if placement.window_id == window_id => id,
             _ => {
-                self.unloaded.remove(&old);
                 self.remove_tab_links(old);
+                self.unloaded.remove(&old);
                 return;
             }
         };
@@ -369,10 +418,14 @@ impl WindowModel {
         self.changed_successors.remove(&old);
         if let Some(opener) = self.openers.remove(&old) {
             self.openers.insert(new, opener);
+            if !self.unloaded.contains_key(&opener) {
+                self.changed_openers.insert(new);
+            }
         }
-        for opener in self.openers.values_mut() {
+        for (&child, opener) in &mut self.openers {
             if *opener == old {
                 *opener = new;
+                self.changed_openers.insert(child);
             }
         }
         if let Some(successor) = self.successors.remove(&old) {
@@ -404,10 +457,22 @@ impl WindowModel {
 
     /// Sets or clears the opener, returning whether it changed.
     pub fn set_opener(&mut self, tab_id: u64, opener: Option<u64>) -> bool {
-        match opener {
-            Some(id) => self.openers.insert(tab_id, id) != Some(id),
-            None => self.openers.remove(&tab_id).is_some(),
+        if let Some(links) = self.pending_links_for_update(tab_id) {
+            links.opener_updated = true;
         }
+        let previous = self.opener_of(tab_id);
+        if let Some(id) = opener {
+            self.openers.insert(tab_id, id);
+        } else {
+            self.openers.remove(&tab_id);
+        }
+        previous != self.opener_of(tab_id)
+    }
+
+    pub fn take_opener_changes(&mut self) -> impl Iterator<Item = u64> {
+        self.changed_openers
+            .drain()
+            .filter(|id| self.announced.contains_key(id) && !self.unloaded.contains_key(id))
     }
 
     pub fn opener_of(&self, tab_id: u64) -> Option<u64> {
@@ -425,6 +490,9 @@ impl WindowModel {
     }
 
     pub fn set_successor(&mut self, tab_id: u64, successor: Option<u64>) {
+        if let Some(links) = self.pending_links_for_update(tab_id) {
+            links.successor_updated = true;
+        }
         let successor = successor.filter(|&id| id != tab_id);
         let previous = match successor {
             Some(id) => self.successors.insert(tab_id, id),
@@ -476,8 +544,10 @@ impl WindowModel {
 
     // Closing a tab or moving it to another window leaves its predecessors pointing to its successor.
     fn remove_from_succession(&mut self, tab_id: u64) {
-        let successor = self.successors.get(&tab_id).copied();
-        self.set_successor(tab_id, None);
+        let successor = self.successors.remove(&tab_id);
+        if successor.is_some() {
+            self.changed_successors.insert(tab_id);
+        }
         self.redirect_predecessors(tab_id, successor);
     }
 
@@ -697,8 +767,7 @@ impl WindowModel {
                 })
                 .collect();
             if !detached.is_empty() {
-                self.openers
-                    .retain(|child, opener| !detached.contains(child) && !detached.contains(opener));
+                self.remove_openers_involving(|id| detached.contains(&id));
                 for tab_id in detached {
                     self.remove_from_succession(tab_id);
                 }
@@ -736,9 +805,13 @@ impl WindowModel {
         for event in &events {
             if let Event::TabCreated(tab_id) | Event::TabAttached { tab_id, .. } = event
                 && holders.contains_key(tab_id)
-                && let Some(old) = self.reloading.remove(tab_id)
+                && let Some(old) = self.take_replaced_tab(*tab_id)
             {
                 self.release_tab_links(old, Some(*tab_id));
+                // A new tab already includes its own opener in tabs.onCreated.
+                if matches!(event, Event::TabCreated(_)) {
+                    self.changed_openers.remove(tab_id);
+                }
             }
         }
         events
@@ -1083,6 +1156,7 @@ mod tests {
         model.release_tab_links(3, Some(4));
         model.report(report(10, &[1, 4], Some(1), true), true, 0).unwrap();
         assert_eq!(model.opener_of(4), None);
+        assert_eq!(model.take_opener_changes().count(), 0);
         assert_eq!(model.successor_of(4), Some(1));
         assert_eq!(model.take_successor_changes().collect::<Vec<_>>(), [(4, Some(1))]);
 
@@ -1091,6 +1165,7 @@ mod tests {
         model.report(report(10, &[1, 5, 4], Some(1), true), true, 0).unwrap();
         assert_eq!(model.opener_of(5), Some(1));
         assert_eq!(model.opener_of(4), Some(5));
+        assert_eq!(model.take_opener_changes().collect::<Vec<_>>(), [4]);
         let changes: HashMap<_, _> = model.take_successor_changes().collect();
         assert_eq!(changes, HashMap::from([(1, Some(5)), (5, Some(4))]));
     }
@@ -1136,7 +1211,49 @@ mod tests {
 
             model.report(report(10, &[1, 3], Some(1), true), true, 2000).unwrap();
             assert_eq!(model.opener_of(3), Some(1));
+            assert_eq!(model.take_opener_changes().collect::<Vec<_>>(), [3]);
             assert_eq!(model.successor_of(1), Some(3));
+        }
+    }
+
+    #[test]
+    fn a_late_window_report_keeps_explicit_updates_to_the_replacement_tab() {
+        for release_first in [true, false] {
+            for (clear_opener, clear_successor) in [(true, false), (false, true), (true, true), (false, false)] {
+                let mut model = model_with_window();
+                model.set_opener(2, Some(1));
+                model.set_successor(1, Some(2));
+                model.set_successor(2, Some(1));
+                model.take_successor_changes().for_each(drop);
+                model.keep_tab_links(2);
+                model.tab_closed(2, true, 0);
+                model.tab_opened(3, false, true, 0);
+                if release_first {
+                    model.release_tab_links(2, Some(3));
+                }
+                model.tick(true, UNREPORTED_TAB_GRACE_PERIOD_MS);
+
+                // tabs.onCreated announced the replacement in a window of its own.
+                if clear_opener {
+                    assert!(!model.set_opener(3, None));
+                }
+                if clear_successor {
+                    model.set_successor(3, None);
+                }
+                assert_eq!(model.take_successor_changes().count(), 0);
+
+                if !release_first {
+                    model.release_tab_links(2, Some(3));
+                }
+                model.report(report(10, &[1, 3], Some(1), true), true, 2000).unwrap();
+                assert_eq!(model.opener_of(3), (!clear_opener).then_some(1));
+                assert!(model.take_opener_changes().eq((!clear_opener).then_some(3)));
+                assert_eq!(model.successor_of(3), (!clear_successor).then_some(1));
+                assert_eq!(model.successor_of(1), Some(3));
+                let changes = model.take_successor_changes().collect::<HashMap<_, _>>();
+                assert_eq!(changes.get(&1), Some(&Some(3)));
+                assert_eq!(changes.get(&3), (!clear_successor).then_some(&Some(1)));
+            }
         }
     }
 
@@ -1163,6 +1280,7 @@ mod tests {
             model.move_in_succession(&[1, 2, 3], None, false, false);
             model.keep_tab_links(2);
             model.tab_closed(2, true, 0);
+            assert_eq!(model.take_opener_changes().collect::<Vec<_>>(), [1]);
             if let Some(id) = replacement {
                 model.tab_opened(id, false, true, 0);
             }
@@ -1172,6 +1290,7 @@ mod tests {
                 assert_eq!(model.successor_of(id), None);
             }
             assert_eq!(model.opener_of(1), None);
+            assert_eq!(model.take_opener_changes().count(), 0);
             assert_eq!(model.successor_of(1), Some(3));
         }
     }

@@ -28,6 +28,7 @@ activated in the second window true, previous tab true, after onAttached true
 this tab activated in the first window true, previous tab true
 active tab accessed now: true
 opener after detaching: undefined
+opener updates on detach: -1
 opener in another window: error: Opener tab must be in the same window as the tab being updated
 successor after detaching: -1
 successor in another window: error: Successor tab must be in the same window as the tab being updated

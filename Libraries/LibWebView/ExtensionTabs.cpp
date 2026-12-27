@@ -439,11 +439,15 @@ static Vector<Vector<FFI::FfiPlacementEvent>>& undelivered_events()
     return *events;
 }
 
+static void send_changed_openers();
+
 static void deliver_undelivered_events()
 {
     auto batches = move(undelivered_events());
     for (auto const& events : batches)
         deliver(events);
+    // Tell extensions of a replacement opener only after they have seen its new tab ID.
+    send_changed_openers();
 }
 
 // Whether the extension of the background page runs in private windows. The view knows its extension before it commits
@@ -506,6 +510,7 @@ void release_tab_links(u64 tab_id, Optional<u64> replacement)
 {
     FFI::web_extensions_window_model_release_tab_links(&window_model(), tab_id, replacement.value_or(0));
     send_changed_successors();
+    send_changed_openers();
 }
 
 // What the Hub does as the placement of tabs changes, with the events of the change.
@@ -1130,6 +1135,19 @@ static void fire_tab_updated(ViewImplementation const& view, ExtensionTabChanges
         fire(Event::Updated, view.is_private(), "tabs.onUpdated"_string, [&](Extension const& extension) {
             return extension.tab_updated_event_arguments(*tab, changes);
         });
+    }
+}
+
+static void send_changed_openers()
+{
+    // Looking up the updated tab needs the window model again.
+    Vector<u64> changed;
+    FFI::web_extensions_window_model_take_opener_changes(&window_model(), &changed, [](void* context, u64 tab_id) {
+        static_cast<Vector<u64>*>(context)->append(tab_id);
+    });
+    for (auto tab_id : changed) {
+        if (auto view = ViewImplementation::find_view_by_id(tab_id); view.has_value())
+            fire_tab_updated(*view, { .opener = true });
     }
 }
 
