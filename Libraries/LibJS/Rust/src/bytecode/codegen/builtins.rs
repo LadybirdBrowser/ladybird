@@ -64,6 +64,8 @@ impl BuiltinOperation {
             (utf16!("GetIteratorDirect"), Intrinsic(GetIteratorDirect)),
             (utf16!("GetIteratorFromMethod"), Intrinsic(GetIteratorFromMethod)),
             (utf16!("IteratorComplete"), Intrinsic(IteratorComplete)),
+            (utf16!("TypedArraySpeciesCreate"), Intrinsic(TypedArraySpeciesCreate)),
+            (utf16!("ValidateTypedArray"), Intrinsic(ValidateTypedArray)),
         ];
         OPERATIONS
             .iter()
