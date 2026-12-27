@@ -10,6 +10,8 @@
 #include <Hub/LaunchArguments.h>
 #include <Hub/Proxies.h>
 #include <LibCore/GeolocationProvider.h>
+#include <LibCore/Platform/TaskRole.h>
+#include <LibCore/Platform/ThreadQoS.h>
 #include <LibCore/System.h>
 #include <LibMain/Main.h>
 #include <LibWebView/BrowserProcess.h>
@@ -104,6 +106,12 @@ int hub_execute_application(Process* process, Service const* service)
 
 ErrorOr<int> ladybird_main(Main::Arguments arguments)
 {
+    // The UI process waits for the Hub while a window resizes, so the Hub's main thread runs at the UI's own QoS.
+    if (auto result = Core::Platform::adopt_foreground_application_task_role(); result.is_error())
+        warnln("Could not adopt the foreground application task role: {}", result.error());
+    if (auto result = Core::Platform::set_current_thread_qos(Core::Platform::ThreadQoS::UserInteractive); result.is_error())
+        warnln("Could not set main thread QoS: {}", result.error());
+
 #if !defined(AK_OS_WINDOWS)
     MUST(Core::System::signal(SIGPIPE, SIG_IGN));
 #else
