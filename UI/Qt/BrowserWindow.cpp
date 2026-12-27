@@ -1507,7 +1507,7 @@ bool BrowserWindow::close_tab(int index, SessionStore::KeepForReopening keep_for
     if (m_tabs_container->count() == 1) {
         QPointer weak_this { this };
         QPointer<Tab> tab_to_close = m_tabs_container->tab(index);
-        stop_downloads = prepare_to_stop_downloads_on_close();
+        stop_downloads = confirm_stopping_downloads();
         if (!stop_downloads || !weak_this || !tab_to_close)
             return false;
 
@@ -3092,6 +3092,16 @@ void BrowserWindow::request_window_close(Function<void(bool)> on_complete)
     });
 }
 
+Function<void()> BrowserWindow::confirm_stopping_downloads()
+{
+    QPointer weak_this { this };
+    m_is_deciding_on_downloads = true;
+    auto stop_downloads = prepare_to_stop_downloads_on_close();
+    if (weak_this)
+        m_is_deciding_on_downloads = false;
+    return stop_downloads;
+}
+
 bool BrowserWindow::close_after_preflight()
 {
     if (m_is_deciding_on_downloads || !m_window_close_approved)
@@ -3099,11 +3109,9 @@ bool BrowserWindow::close_after_preflight()
 
     // Another window may have closed, or a download started, while the pages were deciding.
     QPointer weak_this { this };
-    m_is_deciding_on_downloads = true;
-    auto stop_downloads = prepare_to_stop_downloads_on_close();
+    auto stop_downloads = confirm_stopping_downloads();
     if (!weak_this)
         return true;
-    m_is_deciding_on_downloads = false;
 
     // The prompt runs an event loop in which a navigation can withdraw the approval.
     if (!m_window_close_approved)
