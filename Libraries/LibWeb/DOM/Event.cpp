@@ -28,6 +28,7 @@ static_assert(offsetof(RustFFI::EventPath, capacity) == 12);
 static_assert(offsetof(RustFFI::EventPath, touch_targets) == 16);
 static_assert(offsetof(RustFFI::EventPath, touch_target_count) == 24);
 static_assert(offsetof(RustFFI::EventPath, event_kind) == 28);
+static_assert(offsetof(RustFFI::EventPath, use_current_document_timing) == 29);
 static_assert(sizeof(RustFFI::EventCore) == 80 && alignof(RustFFI::EventCore) == 8);
 static_assert(offsetof(RustFFI::EventCore, target) == 0);
 static_assert(offsetof(RustFFI::EventCore, related_target) == 4);

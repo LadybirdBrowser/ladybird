@@ -23,7 +23,9 @@
             press(menu, `canceled ${type}`);
         }
         press(menu, "ordinary press");
+        menu.blur();
         press(document.querySelector("label"), "label");
+        println(`select focused by label: ${document.activeElement === menu}`);
         menu.blur();
         menu.addEventListener("focus", () => { menu.hidden = true; }, { once: true });
         press(menu, "hidden during focus");

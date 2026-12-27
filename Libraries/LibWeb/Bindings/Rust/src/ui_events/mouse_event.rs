@@ -22,6 +22,8 @@ use libweb_rust::dom::event::EventKind;
 use libweb_rust::dom::node::NodeCell;
 
 use super::event_modifier::EventModifierInit;
+use super::platform_event::create_synthetic_pointer_event;
+use super::pointer_event::PointerEvent;
 use super::ui_event::UIEvent;
 use crate::bindings::WebIdlResult;
 use crate::bindings::conversions::CppInterface;
@@ -510,18 +512,31 @@ pub(crate) extern "C" fn web_ui_events_mouse_event_attributes(event: &EventCell,
 }
 
 #[unsafe(no_mangle)]
-pub(crate) extern "C" fn web_ui_events_create_mouse_event_from_mouse_event(original: &EventCell) -> *mut c_void {
+pub(crate) extern "C" fn web_ui_events_create_click_for_labeled_control(
+    target: &NodeCell,
+    original: &EventCell,
+) -> *mut c_void {
     let original = AnyEvent::of_cell(original);
     let mouse_event = MouseEvent::of_event(original).expect("the event is a mouse event");
-    let ui_event = mouse_event.ui_event.clone_as::<MouseEvent>(EventKind::MouseEvent);
-    let object = allocate(Vm::of_this_thread(), |_| {
-        MouseEvent::new(ui_event, mouse_event.data.get())
-    });
-    // SAFETY: The original keeps its related target alive.
-    object
-        .event()
-        .set_related_target(original.related_target().map(|target| unsafe { target.as_ref() }));
-    cell_into_abi(object)
+    let pointer = original.downcast::<PointerEvent>();
+    let detail = if pointer.is_some() {
+        mouse_event.ui_event.detail_value()
+    } else {
+        0
+    };
+    // SAFETY: The type is a constant.
+    let click = unsafe {
+        create_synthetic_pointer_event(
+            target,
+            ak::fly_string_raw!("click"),
+            original.unsafe_creation_time(),
+            mouse_event.data.get(),
+            detail,
+            pointer,
+        )
+    };
+    click.event().core().set_is_trusted(original.core().is_trusted());
+    cell_into_abi(click)
 }
 
 #[unsafe(no_mangle)]

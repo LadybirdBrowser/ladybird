@@ -391,21 +391,23 @@ impl Event {
         Ok(self.time_stamp_for(&settings_object_of_realm(cx.vm(), cx.realm())))
     }
 
+    /// The original moment for another event signaling the same occurrence.
+    pub(crate) fn unsafe_creation_time(&self) -> f64 {
+        self.unsafe_creation_time
+    }
+
     pub(crate) fn time_stamp_for(&self, settings: &CppEnvironmentSettingsObject) -> f64 {
-        if let Some(initial) = settings.initial_document_timing()
-            && self.unsafe_creation_time < initial.unsafe_replacement_time
-        {
-            return relative_high_resolution_time(
-                self.unsafe_creation_time,
-                initial.time_origin,
-                initial.cross_origin_isolated_capability,
-            );
-        }
-        relative_high_resolution_time(
-            self.unsafe_creation_time,
-            settings.time_origin(),
-            settings.cross_origin_isolated_capability(),
-        )
+        let (time_origin, cross_origin_isolated_capability) = match settings.initial_document_timing() {
+            Some(initial)
+                if self.unsafe_creation_time < initial.unsafe_replacement_time
+                    && !self.core.uses_current_document_timing() =>
+            {
+                (initial.time_origin, initial.cross_origin_isolated_capability)
+            }
+            _ => (settings.time_origin(), settings.cross_origin_isolated_capability()),
+        };
+        // INTEROP: Like Blink and WebKit, clamp events that predate their global's time origin to zero.
+        relative_high_resolution_time(self.unsafe_creation_time, time_origin, cross_origin_isolated_capability).max(0.0)
     }
 
     /// https://dom.spec.whatwg.org/#concept-event-initialize

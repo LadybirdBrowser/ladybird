@@ -1996,12 +1996,7 @@ public:
         }
 
         auto& control_element = as<HTML::HTMLElement>(*control);
-        auto click_event = UIEvents::create_mouse_event_from_mouse_event(*event);
-
-        click_event->set_bubbles(true);
-        click_event->set_cancelable(true);
-        click_event->set_composed(true);
-        click_event->set_is_trusted(event->is_trusted());
+        auto click_event = UIEvents::create_click_for_labeled_control(control_element, *event);
 
         // NB: The original values are relative to the label.
         document.update_layout(UpdateLayoutReason::HTMLLabelElementActivationBehavior);

@@ -19,6 +19,7 @@ use core::ffi::c_void;
 use core::ptr::NonNull;
 
 use liburl_rust::{RustUrl, Url};
+use libwebcommon_rust::high_resolution_time::clocks::unsafe_shared_current_time;
 
 use super::collection::CollectionCell;
 use super::collection::CollectionFilter;
@@ -477,8 +478,13 @@ pub struct ElementStepHooks {
     pub window_step: unsafe extern "C" fn(window: RawEventTargetRef, step: WindowStep) -> bool,
     /// See [`fire_a_synthetic_pointer_event`]. C++ registers the function of the bindings itself, so that the call goes from
     /// Rust to Rust.
-    pub fire_a_synthetic_pointer_event:
-        unsafe extern "C" fn(element: RawNodeRef, event_type: usize, not_trusted: bool, modifiers: u32) -> bool,
+    pub fire_a_synthetic_pointer_event: unsafe extern "C" fn(
+        element: RawNodeRef,
+        event_type: usize,
+        not_trusted: bool,
+        modifiers: u32,
+        unsafe_creation_time: f64,
+    ) -> bool,
     /// See [`focus_step`].
     pub focus_step: unsafe extern "C" fn(node: RawNodeRef, step: FocusStep, result: &mut RawNullableNodeRef) -> bool,
     /// See [`focus_action`].
@@ -1423,9 +1429,34 @@ pub(crate) fn fire_a_synthetic_pointer_event(
     not_trusted: bool,
     modifiers: u32,
 ) -> bool {
+    fire_a_synthetic_pointer_event_at(
+        main_thread,
+        element,
+        event_type,
+        not_trusted,
+        modifiers,
+        unsafe_shared_current_time(),
+    )
+}
+
+/// Like [`fire_a_synthetic_pointer_event`], with the creation time of the triggering input.
+pub(crate) fn fire_a_synthetic_pointer_event_at(
+    main_thread: &mut MainThread<'_>,
+    element: NodeRef,
+    event_type: usize,
+    not_trusted: bool,
+    modifiers: u32,
+    unsafe_creation_time: f64,
+) -> bool {
     // SAFETY: The callback is called on the main thread with a live element and the raw word of a static string.
     unsafe {
-        (hooks(main_thread).element_steps.fire_a_synthetic_pointer_event)(element, event_type, not_trusted, modifiers)
+        (hooks(main_thread).element_steps.fire_a_synthetic_pointer_event)(
+            element,
+            event_type,
+            not_trusted,
+            modifiers,
+            unsafe_creation_time,
+        )
     }
 }
 

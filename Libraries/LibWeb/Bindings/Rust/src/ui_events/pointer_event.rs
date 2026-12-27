@@ -376,8 +376,12 @@ impl PointerEvent {
         Ok(self.data.azimuth_angle)
     }
 
+    pub(super) fn pointer_type_value(&self) -> Utf16FlyString {
+        self.pointer_type.clone()
+    }
+
     pub(crate) fn pointer_type(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Utf16FlyString> {
-        Ok(self.pointer_type.clone())
+        Ok(self.pointer_type_value())
     }
 
     pub(crate) fn is_primary(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<bool> {

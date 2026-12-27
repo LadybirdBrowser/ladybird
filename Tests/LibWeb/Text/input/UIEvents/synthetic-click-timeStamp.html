@@ -1,0 +1,85 @@
+<!doctype html>
+<script src="../include.js"></script>
+<label for="button">Label</label>
+<button id="button">Button</button>
+<input type="radio" name="group" checked>
+<input type="radio" name="group">
+<script>
+    promiseTest(async () => {
+        const button = document.querySelector("button");
+        const label = document.querySelector("label");
+        const [first, second] = document.querySelectorAll("input");
+
+        let events = {};
+        for (const type of ["keydown", "keypress", "keyup", "click"]) {
+            document.addEventListener(type, event => {
+                if (event.target !== label)
+                    events[type] = event;
+            });
+        }
+
+        // Dispatch a previously created event so the forwarded click can be compared with its source.
+        const makeClick = () => new MouseEvent("click", { bubbles: true, cancelable: true });
+        const original = makeClick();
+        const beforeFrame = makeClick();
+        await animationFrame();
+        label.dispatchEvent(original);
+        println(`label forwards the click time: ${events.click.timeStamp === original.timeStamp}`);
+        println(`label forwards a PointerEvent with the control's view: ${events.click instanceof PointerEvent && events.click.view === window}`);
+
+        events = {};
+        label.click();
+        println(`label.click() forwards an untrusted click: ${!events.click.isTrusted}`);
+        println(`label.click() uses non-pointer defaults: ${events.click.pointerId === -1 && events.click.pointerType === ""}`);
+
+        events = {};
+        label.dispatchEvent(new PointerEvent("click", {
+            bubbles: true,
+            cancelable: true,
+            pointerId: 42,
+            pointerType: "pen",
+            pressure: 0.5,
+            width: 12,
+        }));
+        println(`label forwards the pen identity: ${events.click.pointerId === 42 && events.click.pointerType === "pen"}`);
+        println(`label uses click defaults for pressure and width: ${events.click.pressure === 0 && events.click.width === 1}`);
+
+        // A forwarded click can predate the control's document, even when a navigation reuses its Window.
+        const frame = document.createElement("iframe");
+        document.body.append(frame);
+        function forwardInFrame(source) {
+            const doc = frame.contentDocument;
+            doc.body.innerHTML = '<label for="control">Label</label><button id="control">Button</button>';
+            let click;
+            doc.querySelector("button").onclick = event => { click = event; };
+            doc.querySelector("label").dispatchEvent(source);
+            return click;
+        }
+        println(`click predating the iframe: ${forwardInFrame(beforeFrame).timeStamp}`);
+
+        const before = frame.contentWindow.performance.now();
+        const firstClick = forwardInFrame(makeClick());
+        const after = frame.contentWindow.performance.now();
+        const beforeNavigation = makeClick();
+        const loaded = new Promise(resolve => { frame.onload = resolve; });
+        frame.srcdoc = "<body>second document";
+        await loaded;
+        println(`initial click keeps its own time origin: ${before <= firstClick.timeStamp && firstClick.timeStamp <= after}`);
+        println(`click predating the new document: ${forwardInFrame(beforeNavigation).timeStamp}`);
+        frame.remove();
+
+        events = {};
+        internals.sendText(button, "\uE006");
+        println(`Enter keypress uses keydown time: ${events.keypress.timeStamp === events.keydown.timeStamp}`);
+        println(`Enter click uses keypress time: ${events.click.timeStamp === events.keypress.timeStamp}`);
+
+        events = {};
+        internals.sendText(button, " ");
+        println(`Space click uses keyup time: ${events.click.timeStamp === events.keyup.timeStamp}`);
+
+        events = {};
+        internals.sendKey(first, "Right");
+        const clickedSecond = events.click.target === second;
+        println(`radio click uses arrow key time: ${clickedSecond && events.click.timeStamp === events.keydown.timeStamp}`);
+    });
+</script>

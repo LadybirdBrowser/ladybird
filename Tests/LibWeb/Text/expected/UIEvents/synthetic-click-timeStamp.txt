@@ -1,0 +1,13 @@
+label forwards the click time: true
+label forwards a PointerEvent with the control's view: true
+label.click() forwards an untrusted click: true
+label.click() uses non-pointer defaults: true
+label forwards the pen identity: true
+label uses click defaults for pressure and width: true
+click predating the iframe: 0
+initial click keeps its own time origin: true
+click predating the new document: 0
+Enter keypress uses keydown time: true
+Enter click uses keypress time: true
+Space click uses keyup time: true
+radio click uses arrow key time: true
