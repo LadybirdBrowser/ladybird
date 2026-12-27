@@ -5,6 +5,7 @@
  */
 
 #include "HeadlessTest.h"
+#include "PageServer.h"
 #include <AK/Array.h>
 #include <AK/Atomic.h>
 #include <AK/Base64.h>
@@ -16,6 +17,7 @@
 #include <LibCore/System.h>
 #include <LibCore/Timer.h>
 #include <LibGfx/SystemTheme.h>
+#include <LibHTTP/Cookie/ParsedCookie.h>
 #include <LibTest/TestCase.h>
 #include <LibThreading/Thread.h>
 #include <LibURL/Parser.h>
@@ -24,6 +26,7 @@
 #include <LibWebView/CanonicalEnvironmentSettingsObject.h>
 #include <LibWebView/CanonicalTraversable.h>
 #include <LibWebView/CanonicalWindow.h>
+#include <LibWebView/CookieJar.h>
 #include <LibWebView/FileDownloader.h>
 #include <LibWebView/HeadlessWebView.h>
 #include <LibWebView/Utilities.h>
@@ -1396,6 +1399,72 @@ TEST_CASE(old_private_views_cannot_start_downloads_after_reset)
     click_download_link(*view, server.url().serialize(), "late.bin"sv);
     expect_nothing_downloads("an old private view after a reset"sv, recorder);
     EXPECT_EQ(server.request_count(), 1uz);
+}
+
+TEST_CASE(own_requests_of_a_navigation_download_use_the_cookies_of_a_navigation)
+{
+    Test::HeadlessTestEnvironment environment { "TestNavigationDownloadCookies"sv };
+    VERIFY(setenv("XDG_DOWNLOAD_DIR", environment.directory().characters(), 1) == 0);
+    auto app = TRY_OR_FAIL(environment.create_application());
+    auto theme = TRY_OR_FAIL(Gfx::load_system_theme(LexicalPath::join(WebView::s_ladybird_resource_root, "themes"sv, "Default.ini"sv).string()));
+
+    struct Case {
+        StringView name;
+        StringView page_headers;
+        StringView page;
+        bool redirects_to_another_site;
+        StringView expected_cookies;
+        bool saves_link { false };
+    };
+    for (auto const& test : {
+             Case { "top-level"sv, {}, "<!DOCTYPE html><script>location.href = '/file'</script>"sv, false, "strict=1; lax=1; none=1"sv },
+             Case { "redirected top-level"sv, {}, "<!DOCTYPE html><script>location.href = '/file'</script>"sv, true, "lax=1; none=1"sv },
+             Case { "redirected frame"sv, {}, "<!DOCTYPE html><iframe src='/file'></iframe>"sv, true, ""sv },
+             Case { "frame in a sandboxed page"sv, "Content-Security-Policy: sandbox allow-scripts allow-downloads\r\n"sv, "<!DOCTYPE html><iframe src='/file'></iframe>"sv, false, ""sv },
+             Case { "saved link"sv, {}, "<!DOCTYPE html><a style='position: fixed; inset: 0'>link</a><script>document.querySelector('a').href = `http://localhost:${location.port}/file`</script>"sv, false, "lax=1; none=1"sv, true },
+             Case { "saved link of a credentialless page"sv, "Cross-Origin-Embedder-Policy: credentialless\r\n"sv, "<!DOCTYPE html><a style='position: fixed; inset: 0'>link</a><script>document.querySelector('a').href = `http://localhost:${location.port}/file`</script>"sv, false, ""sv, true },
+         }) {
+        ByteString redirect;
+        size_t request_count = 0;
+        Optional<ByteString> cookies;
+        Test::PageServer server { [&](StringView path, StringView request_head) -> Test::PageResponse {
+            if (path == "/page"sv)
+                return { .headers = test.page_headers, .body = test.page };
+            if (path != "/file"sv && path != "/other"sv)
+                return { .status = "404 Not Found"sv };
+            if (++request_count == 1)
+                return { .status = "503 Service Unavailable"sv, .headers = "Content-Disposition: attachment\r\nRetry-After: 0\r\n"sv };
+            if (test.redirects_to_another_site && path == "/file"sv)
+                return { .status = "302 Found"sv, .headers = redirect };
+            cookies = ByteString {};
+            for (auto line : request_head.split_view("\r\n"sv)) {
+                if (line.starts_with("Cookie:"sv, CaseSensitivity::CaseInsensitive))
+                    cookies = ByteString { line.substring_view(7).trim_whitespace() };
+            }
+            return { .content_type = "application/octet-stream"sv, .body = "contents"sv };
+        } };
+        redirect = ByteString::formatted("Location: {}\r\n", server.url("localhost"sv, "/other"sv));
+
+        auto view = WebView::HeadlessWebView::create(theme, { 800, 600 });
+        for (auto host : { "127.0.0.1"sv, "localhost"sv }) {
+            auto url = server.url(host, "/"sv);
+            for (auto cookie : { "strict=1; SameSite=Strict"sv, "lax=1; SameSite=Lax"sv, "none=1; SameSite=None; Secure"sv })
+                view->session().cookie_jar->set_cookie(url, *HTTP::Cookie::parse_cookie(url, cookie), HTTP::Cookie::Source::Http, {}, HTTP::Cookie::SameSiteContext::same_site());
+        }
+
+        FinishedDownloadRecorder recorder;
+        if (test.saves_link) {
+            load_page(*view, server.url("127.0.0.1"sv, "/page"sv));
+            auto menu = open_context_menu(*view, { 50, 50 });
+            view->do_context_menu_navigation_action(menu.id, WebView::ContextMenuNavigationTarget::Link, WebView::ContextMenuNavigationAction::Download);
+        } else {
+            view->load_from_browser_ui(server.url("127.0.0.1"sv, "/page"sv));
+        }
+        EXPECT(Test::spin_until([&] { return recorder.finished().has_value(); }));
+        auto sent_cookies = cookies.value_or("no request");
+        if (sent_cookies != test.expected_cookies)
+            FAIL(ByteString::formatted("{}: \"{}\" instead of \"{}\"", test.name, sent_cookies, test.expected_cookies));
+    }
 }
 
 TEST_CASE(navigation_downloads)

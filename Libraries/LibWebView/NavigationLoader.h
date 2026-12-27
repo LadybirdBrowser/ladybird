@@ -19,9 +19,8 @@
 #include <AK/Utf16String.h>
 #include <AK/WeakPtr.h>
 #include <AK/Weakable.h>
-#include <LibHTTP/Cookie/Cookie.h>
+#include <LibFetch/Fetch/Infrastructure/HTTP/Requests.h>
 #include <LibHTTP/Forward.h>
-#include <LibHTTP/NetworkIsolationKey.h>
 #include <LibRequests/Forward.h>
 #include <LibRequests/Request.h>
 #include <LibRequests/RequestTransferLease.h>
@@ -29,6 +28,7 @@
 #include <LibWebCommon/ContentSecurityPolicy/Policy.h>
 #include <LibWebCommon/HTML/NavigationPopulationRequest.h>
 #include <LibWebCommon/HTML/Scripting/EnvironmentId.h>
+#include <LibWebView/DownloadRequestContext.h>
 #include <LibWebView/Export.h>
 #include <LibWebView/Forward.h>
 #include <LibWebView/NavigationParams.h>
@@ -98,13 +98,12 @@ public:
     void did_finish_navigation_params_creation(NavigationPopulationResult, Optional<String> webdriver_bidi_context);
     // Takes the response body of a navigation the UI process fetched through the client's request, which hold the body
     // until a host adopts it. The client stays connected while the loader holds the body.
-    [[nodiscard]] bool acquire_response_body_fetched_through(RefPtr<PartitionedRequestServerClient>, RefPtr<Requests::Request>, HTTP::Cookie::SameSiteContext, Optional<HTTP::NetworkIsolationKey>);
+    [[nodiscard]] bool acquire_response_body_fetched_through(RefPtr<PartitionedRequestServerClient>, RefPtr<Requests::Request>, RefPtr<Web::Fetch::Infrastructure::Request const> navigation_request);
     // The lease of the response body that RequestServer holds, which a download takes over, and the client holding it.
     struct ResponseBodyForDownload {
         Requests::RequestTransferLeaseKey transfer_lease;
         int owner_client_id { -1 };
-        HTTP::Cookie::SameSiteContext same_site_context;
-        Optional<HTTP::NetworkIsolationKey> network_isolation_key;
+        DownloadRequestContext request_context;
     };
     Optional<ResponseBodyForDownload> response_body_for_a_download() const;
     WeakPtr<Requests::Request> response_body_request() const { return m_response_body_request; }
@@ -177,8 +176,7 @@ private:
     RefPtr<PartitionedRequestServerClient> m_response_body_client;
     RefPtr<RequestServerInstance> m_response_body_request_server;
     Optional<Requests::RequestTransferLeaseKey> m_response_body_transfer_lease;
-    HTTP::Cookie::SameSiteContext m_same_site_context;
-    Optional<HTTP::NetworkIsolationKey> m_network_isolation_key;
+    RefPtr<Web::Fetch::Infrastructure::Request const> m_navigation_request;
     // The top-level site of the document the response creates.
     Optional<Utf16String> m_top_level_site;
     bool m_response_body_was_handed_off { false };

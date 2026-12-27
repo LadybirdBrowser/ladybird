@@ -239,7 +239,7 @@ static bool handle_as_a_download(BrowsingSession& session, URL::URL const& respo
         return false;
     }
     auto const& lease = body.get<NavigationLoader::ResponseBodyForDownload>();
-    auto download_id = file_downloader.adopt_download(session, response_url, destination.release_value(), Web::response_content_length(header_list), lease.same_site_context, lease.network_isolation_key, lease.transfer_lease.source_client_id, lease.transfer_lease.source_request_id, lease.owner_client_id, may_issue_own_requests, retry_credentials, move(report_download_finished), may_replace_destination);
+    auto download_id = file_downloader.adopt_download(session, response_url, destination.release_value(), Web::response_content_length(header_list), lease.request_context, lease.transfer_lease.source_client_id, lease.transfer_lease.source_request_id, lease.owner_client_id, may_issue_own_requests, retry_credentials, move(report_download_finished), may_replace_destination);
     return is_download_in_progress(file_downloader, download_id);
 }
 
@@ -4184,11 +4184,16 @@ void WebContentPage::fetch_hyperlink_download(SourceOfNavigation source, Web::HT
     fetch_download(move(source), fetch_client, move(request), move(proposed_filename), started_in_browser_ui, move(chosen_destination));
 }
 
-static FileDownloader::RequestCredentials retry_credentials_for(Web::Fetch::Infrastructure::Request const& request)
+static FileDownloader::RequestCredentials credentials_of_later_requests(Web::Fetch::Infrastructure::Request const& request)
 {
-    if (request.credentials_mode() == Web::Fetch::Infrastructure::Request::CredentialsMode::Include)
+    // https://fetch.spec.whatwg.org/#cross-origin-embedder-policy-allows-credentials
+    auto const* policy_container = request.policy_container().get_pointer<NonnullRefPtr<Web::HTML::PolicyContainer const>>();
+    auto embedder_policy_is_credentialless = request.mode() == Web::Fetch::Infrastructure::Request::Mode::NoCORS
+        && policy_container && (*policy_container)->embedder_policy.value == Web::HTML::EmbedderPolicyValue::Credentialless;
+    if (request.credentials_mode() == Web::Fetch::Infrastructure::Request::CredentialsMode::Include && !embedder_policy_is_credentialless)
         return FileDownloader::RequestCredentials::Include;
-    // NB: With the credentials mode "same-origin", an opaque response came without credentials.
+    // NB: With the credentials mode "same-origin", or a credentialless embedder policy, an opaque response came without
+    //     credentials.
     if (request.response_tainting() == Web::Fetch::Infrastructure::Request::ResponseTainting::Basic)
         return FileDownloader::RequestCredentials::SameOrigin;
     return FileDownloader::RequestCredentials::Omit;
@@ -4278,8 +4283,7 @@ void WebContentPage::fetch_download(SourceOfNavigation source, Web::HTML::Serial
                         NavigationLoader::ResponseBodyForDownload lease_body {
                             .transfer_lease = *lease,
                             .owner_client_id = handle->request()->request_server_client_id(),
-                            .same_site_context = request->same_site_context(),
-                            .network_isolation_key = Web::Fetch::Infrastructure::determine_the_network_partition_key(*request),
+                            .request_context = DownloadRequestContext { *request },
                         };
                         // RequestServer ignores the stop of a request it moved, and ends one whose adoption it rejected.
                         FileDownloader::ResponseFinished stop_source_and_report = [weak_handle = handle->make_weak_ptr<Web::Fetch::Engine::NetworkTransportHandle>(), report = move(report_download_finished)](u64 decoded_size, Requests::RequestTimingInfo const* timing, Optional<StringView> error) {
@@ -4289,11 +4293,10 @@ void WebContentPage::fetch_download(SourceOfNavigation source, Web::HTML::Serial
                             }
                             report(decoded_size, timing, error);
                         };
-                        // NB: The requests a download makes of its own include credentials.
                         auto may_issue_own_requests = request->credentials_mode() == Web::Fetch::Infrastructure::Request::CredentialsMode::Include
                             ? FileDownloader::MayIssueOwnRequests::Yes
                             : FileDownloader::MayIssueOwnRequests::No;
-                        if (!handle_as_a_download(*session, response_url, *header_list, lease_body, proposed_filename, chosen_destination, interface_origin, may_issue_own_requests, retry_credentials_for(*request), move(stop_source_and_report))) {
+                        if (!handle_as_a_download(*session, response_url, *header_list, lease_body, proposed_filename, chosen_destination, interface_origin, may_issue_own_requests, credentials_of_later_requests(*request), move(stop_source_and_report))) {
                             handle->release_transfer_lease();
                             handle->stop();
                         }
@@ -4403,7 +4406,7 @@ void WebContentPage::handle_navigation_response_as_a_download(NavigationLoader& 
     };
     // NB: A retry sends a GET request, which would not repeat a form submission.
     Optional<FileDownloader::RequestCredentials> retry_credentials;
-    if (body->same_site_context.is_safe_method)
+    if (body->request_context.same_site_context().is_safe_method)
         retry_credentials = FileDownloader::RequestCredentials::Include;
 
     // NB: A download that failed before adopting the response body leaves the loader to stop it.

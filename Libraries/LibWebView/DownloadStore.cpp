@@ -7,7 +7,10 @@
 #include <AK/Array.h>
 #include <AK/ByteString.h>
 #include <AK/String.h>
+#include <AK/Utf8View.h>
 #include <LibDatabase/Database.h>
+#include <LibURL/Parser.h>
+#include <LibURL/Site.h>
 #include <LibWebView/DownloadStore.h>
 #include <LibWebView/StringFFI.h>
 #include <LibWebView/Utilities.h>
@@ -18,6 +21,8 @@ static constexpr u32 DOWNLOAD_SCHEMA_BASELINE_VERSION = 1u;
 static constexpr u32 DOWNLOAD_SCHEMA_RESTARTABILITY_VERSION = 2u;
 static constexpr u32 DOWNLOAD_SCHEMA_REPLACEMENT_VERSION = 3u;
 static constexpr u32 DOWNLOAD_SCHEMA_SAME_SITE_CONTEXT_VERSION = 4u;
+
+static constexpr u32 REQUEST_CONTEXT_SCHEMA_BASELINE_VERSION = 1u;
 
 ErrorOr<Database::MigrationOutcome> DownloadStore::migrate_schema(Database::Database& database, Database::MigrationMode mode)
 {
@@ -62,11 +67,44 @@ ErrorOr<Database::MigrationOutcome> DownloadStore::migrate_schema(Database::Data
         },
     });
 
-    return database.migrate("Downloads"sv, migrations, mode);
+    if (auto outcome = TRY(database.migrate("Downloads"sv, migrations, mode)); outcome != Database::MigrationOutcome::Success)
+        return outcome;
+
+    // NB: A version that finds a store newer than it knows gives up the whole database, cookies included. So these are
+    //     no columns of the Downloads table, but a store of their own, which such a version ignores. A context only
+    //     counts for the attempt it was saved with: An older version that retries the download, or follows it to
+    //     another URL, changes the temporary destination or the URL in the Downloads table, but not here.
+    auto request_context_migrations = to_array<Database::Migration>({
+        {
+            .version = REQUEST_CONTEXT_SCHEMA_BASELINE_VERSION,
+            .sql = R"#(
+                CREATE TABLE IF NOT EXISTS DownloadRequestContexts (
+                    id INTEGER PRIMARY KEY,
+                    url TEXT NOT NULL,
+                    temporary_destination TEXT NOT NULL,
+                    started_by_page INTEGER NOT NULL,
+                    same_site INTEGER NOT NULL,
+                    original_same_site INTEGER NOT NULL,
+                    fixed_same_site INTEGER NOT NULL,
+                    top_level_site TEXT NOT NULL,
+                    frame_site TEXT NOT NULL,
+                    subframe_document INTEGER NOT NULL,
+                    parent_site TEXT NOT NULL,
+                    cross_site_ancestor INTEGER NOT NULL,
+                    credentials INTEGER NOT NULL,
+                    retry_credentials INTEGER NOT NULL
+                );
+            )#"sv,
+        },
+    });
+    return database.migrate("DownloadRequestContexts"sv, request_context_migrations, mode);
 }
 
 ErrorOr<NonnullOwnPtr<DownloadStore>> DownloadStore::create(Database::Database& database)
 {
+    if (auto result = database.execute_raw("DELETE FROM DownloadRequestContexts WHERE id NOT IN (SELECT id FROM Downloads);"); result.is_error())
+        dbgln("Unable to remove the request contexts of removed downloads: {}", result.error());
+
     Statements statements {};
 
     statements.upsert_download = TRY(database.prepare_statement(R"#(
@@ -106,15 +144,55 @@ ErrorOr<NonnullOwnPtr<DownloadStore>> DownloadStore::create(Database::Database& 
             updated_time = excluded.updated_time;
     )#"sv));
 
+    statements.upsert_request_context = TRY(database.prepare_statement(R"#(
+        INSERT INTO DownloadRequestContexts (
+            id,
+            url,
+            temporary_destination,
+            started_by_page,
+            same_site,
+            original_same_site,
+            fixed_same_site,
+            top_level_site,
+            frame_site,
+            subframe_document,
+            parent_site,
+            cross_site_ancestor,
+            credentials,
+            retry_credentials
+        )
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(id) DO UPDATE SET
+            url = excluded.url,
+            temporary_destination = excluded.temporary_destination,
+            started_by_page = excluded.started_by_page,
+            same_site = excluded.same_site,
+            original_same_site = excluded.original_same_site,
+            fixed_same_site = excluded.fixed_same_site,
+            top_level_site = excluded.top_level_site,
+            frame_site = excluded.frame_site,
+            subframe_document = excluded.subframe_document,
+            parent_site = excluded.parent_site,
+            cross_site_ancestor = excluded.cross_site_ancestor,
+            credentials = excluded.credentials,
+            retry_credentials = excluded.retry_credentials;
+    )#"sv));
+
     statements.delete_download = TRY(database.prepare_statement(R"#(
         DELETE FROM Downloads
         WHERE id = ?;
     )#"sv));
 
+    statements.delete_request_context = TRY(database.prepare_statement(R"#(
+        DELETE FROM DownloadRequestContexts
+        WHERE id = ?;
+    )#"sv));
+
     statements.list_downloads = TRY(database.prepare_statement(R"#(
-        SELECT id, url, display_url, destination, temporary_destination, total_size, etag, last_modified, segments, can_restart_from_zero, created_time, may_replace_destination, same_site, top_level_navigation, safe_method
+        SELECT Downloads.id, Downloads.url, display_url, destination, Downloads.temporary_destination, total_size, etag, last_modified, segments, can_restart_from_zero, created_time, may_replace_destination, Downloads.same_site, top_level_navigation, safe_method, Contexts.id IS NOT NULL, started_by_page, Contexts.same_site, original_same_site, fixed_same_site, top_level_site, frame_site, subframe_document, parent_site, cross_site_ancestor, credentials, retry_credentials
         FROM Downloads
-        ORDER BY id ASC;
+        LEFT JOIN DownloadRequestContexts AS Contexts ON Contexts.id = Downloads.id AND Contexts.url = Downloads.url AND Contexts.temporary_destination = Downloads.temporary_destination
+        ORDER BY Downloads.id ASC;
     )#"sv));
 
     statements.maximum_download_id = TRY(database.prepare_statement(R"#(
@@ -140,7 +218,7 @@ DownloadStore::DownloadStore(Database::Database& database, Statements&& statemen
 
 DownloadStore::~DownloadStore() = default;
 
-void DownloadStore::save_download(FFI::DownloadRecord const& download, UnixDateTime updated_at)
+void DownloadStore::save_download(FFI::DownloadRecord const& download, DownloadRequestContext::Saved const& request_context, UnixDateTime updated_at)
 {
     if (!m_database)
         return;
@@ -148,25 +226,47 @@ void DownloadStore::save_download(FFI::DownloadRecord const& download, UnixDateT
         return;
 
     auto text = [](FFI::FfiBytes bytes) { return MUST(String::from_utf8(string_view(bytes))); };
-    auto result = m_database->try_execute_statement(
-        m_statements.upsert_download,
-        {},
-        download.id,
-        text(download.url),
-        text(download.display_url),
-        ByteString { string_view(download.destination) },
-        ByteString { string_view(download.temporary_destination) },
-        download.total_size,
-        text(download.etag),
-        text(download.last_modified),
-        text(download.segments),
-        download.can_restart_from_zero,
-        download.may_replace_destination,
-        download.same_site_context.is_same_site,
-        download.same_site_context.is_top_level_navigation,
-        download.same_site_context.is_safe_method,
-        download.created_time,
-        updated_at);
+    auto site = [](Optional<Utf16String> const& site) { return site.has_value() ? site->to_utf8() : String {}; };
+    auto is_same_site = request_context.same_site_context.status == HTTP::Cookie::SameSiteStatus::SameSite;
+
+    auto result = m_database->transaction([&]() -> ErrorOr<void> {
+        TRY(m_database->try_execute_statement(
+            m_statements.upsert_download,
+            {},
+            download.id,
+            text(download.url),
+            text(download.display_url),
+            ByteString { string_view(download.destination) },
+            ByteString { string_view(download.temporary_destination) },
+            download.total_size,
+            text(download.etag),
+            text(download.last_modified),
+            text(download.segments),
+            download.can_restart_from_zero,
+            download.may_replace_destination,
+            is_same_site,
+            request_context.same_site_context.is_top_level_navigation,
+            request_context.same_site_context.is_safe_method,
+            download.created_time,
+            updated_at));
+        return m_database->try_execute_statement(
+            m_statements.upsert_request_context,
+            {},
+            download.id,
+            text(download.url),
+            ByteString { string_view(download.temporary_destination) },
+            request_context.is_started_by_page,
+            is_same_site,
+            request_context.original_same_site_status == HTTP::Cookie::SameSiteStatus::SameSite,
+            request_context.has_fixed_same_site_status,
+            site(request_context.top_level_site),
+            site(request_context.frame_site),
+            request_context.is_subframe_document,
+            site(request_context.parent_site),
+            request_context.has_cross_site_ancestor,
+            static_cast<i64>(to_underlying(download.credentials)),
+            static_cast<i64>(to_underlying(download.retry_credentials)));
+    });
     warn_of_store_write_failure("download"sv, s_has_warned_of_write_failure, result);
 }
 
@@ -175,10 +275,50 @@ void DownloadStore::remove_download(i64 id)
     if (!m_database)
         return;
 
-    warn_of_store_delete_failure("download"sv, m_database->try_execute_statement(m_statements.delete_download, {}, id));
+    auto result = m_database->transaction([&]() -> ErrorOr<void> {
+        TRY(m_database->try_execute_statement(m_statements.delete_download, {}, id));
+        return m_database->try_execute_statement(m_statements.delete_request_context, {}, id);
+    });
+    warn_of_store_delete_failure("download"sv, result);
 }
 
-void DownloadStore::for_each_resumable_download(Function<void(FFI::DownloadRecord const&)> const& callback)
+// NB: An older version's record doesn't have the page that the download is of. But a same-site download is of a page of
+//     its own site, so the site of its URL stands for it as long as no redirect has led to another site. A record from
+//     before schema version 4 calls every download same-site, though, so one with neither flag set may be of any page.
+//     If the page isn't known, the download goes on without cookies and only from where it is, as a request without
+//     them could save another file.
+static void complete_request_context_of_older_version(DownloadRequestContext::Saved& request_context, bool& can_restart_from_zero, StringView url, StringView display_url)
+{
+    using HTTP::Cookie::SameSiteStatus;
+
+    auto& context = request_context.same_site_context;
+    auto original_url = URL::Parser::basic_parse(display_url);
+    auto current_url = URL::Parser::basic_parse(url);
+    auto is_same_site = context.status == SameSiteStatus::SameSite;
+    auto is_at_another_site = !original_url.has_value() || !current_url.has_value() || !original_url->origin().is_same_site(current_url->origin());
+
+    if (context.is_top_level_navigation) {
+        request_context.original_same_site_status = context.status;
+        if (is_same_site && is_at_another_site) {
+            context.status = SameSiteStatus::CrossSite;
+            can_restart_from_zero = false;
+        }
+        return;
+    }
+
+    if (is_same_site && !is_at_another_site && (context.is_safe_method || can_restart_from_zero)) {
+        request_context.original_same_site_status = SameSiteStatus::SameSite;
+        request_context.top_level_site = URL::Site::serialize_for_partitioning(original_url->origin());
+        request_context.frame_site = request_context.top_level_site;
+        context.is_safe_method = true;
+        return;
+    }
+
+    context = {};
+    can_restart_from_zero = false;
+}
+
+void DownloadStore::for_each_resumable_download(Function<void(FFI::DownloadRecord const&, DownloadRequestContext::Saved const&)> const& callback)
 {
     if (!m_database)
         return;
@@ -193,6 +333,12 @@ void DownloadStore::for_each_resumable_download(Function<void(FFI::DownloadRecor
 
             auto text = [&](int column) { return m_database->result_column<ByteString>(statement_id, column); };
             auto flag = [&](int column) { return m_database->result_column<bool>(statement_id, column); };
+            auto site = [&](int column) -> Optional<Utf16String> {
+                auto site = text(column);
+                if (site.is_empty() || !Utf8View { site }.validate())
+                    return {};
+                return Utf16String::from_utf8(site);
+            };
             auto url = text(1);
             auto display_url = text(2);
             auto destination = text(3);
@@ -201,7 +347,47 @@ void DownloadStore::for_each_resumable_download(Function<void(FFI::DownloadRecor
             auto last_modified = text(7);
             auto segments = text(8);
 
-            callback({
+            auto credentials = [&](int column) {
+                switch (m_database->result_column<i64>(statement_id, column)) {
+                case to_underlying(FFI::DownloadCredentials::SameOrigin):
+                    return FFI::DownloadCredentials::SameOrigin;
+                case to_underlying(FFI::DownloadCredentials::Include):
+                    return FFI::DownloadCredentials::Include;
+                default:
+                    return FFI::DownloadCredentials::Omit;
+                }
+            };
+            auto same_site_status = [&](int column) {
+                return flag(column) ? HTTP::Cookie::SameSiteStatus::SameSite : HTTP::Cookie::SameSiteStatus::CrossSite;
+            };
+
+            auto can_restart_from_zero = flag(9);
+            DownloadRequestContext::Saved request_context {
+                .same_site_context = {
+                    .status = same_site_status(12),
+                    .is_top_level_navigation = flag(13),
+                    .is_safe_method = flag(14),
+                },
+            };
+            auto download_credentials = FFI::DownloadCredentials::Include;
+            auto retry_credentials = FFI::DownloadCredentials::Include;
+            if (auto has_context = flag(15); has_context) {
+                request_context.is_started_by_page = flag(16);
+                request_context.same_site_context.status = same_site_status(17);
+                request_context.original_same_site_status = same_site_status(18);
+                request_context.has_fixed_same_site_status = flag(19);
+                request_context.top_level_site = site(20);
+                request_context.frame_site = site(21);
+                request_context.is_subframe_document = flag(22);
+                request_context.parent_site = site(23);
+                request_context.has_cross_site_ancestor = flag(24);
+                download_credentials = credentials(25);
+                retry_credentials = credentials(26);
+            } else {
+                complete_request_context_of_older_version(request_context, can_restart_from_zero, url, display_url);
+            }
+
+            FFI::DownloadRecord record {
                 .id = id.value(),
                 .url = ffi_bytes(url),
                 .display_url = ffi_bytes(display_url),
@@ -212,14 +398,13 @@ void DownloadStore::for_each_resumable_download(Function<void(FFI::DownloadRecor
                 .last_modified = ffi_bytes(last_modified),
                 .segments = ffi_bytes(segments),
                 .created_time = m_database->result_column<i64>(statement_id, 10),
-                .can_restart_from_zero = flag(9),
+                .can_restart_from_zero = can_restart_from_zero,
                 .may_replace_destination = flag(11),
-                .same_site_context = {
-                    .is_same_site = flag(12),
-                    .is_top_level_navigation = flag(13),
-                    .is_safe_method = flag(14),
-                },
-            });
+                .credentials = download_credentials,
+                .retry_credentials = retry_credentials,
+                .can_retry = request_context.same_site_context.is_safe_method,
+            };
+            callback(record, request_context);
             return {};
         });
 }

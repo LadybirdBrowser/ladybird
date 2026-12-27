@@ -14,6 +14,7 @@
 #include <LibCore/System.h>
 #include <LibCore/TCPServer.h>
 #include <LibCore/Timer.h>
+#include <LibFetch/Fetch/Infrastructure/HTTP/Requests.h>
 #include <LibGfx/SystemTheme.h>
 #include <LibHTTP/HeaderList.h>
 #include <LibRequests/Request.h>
@@ -266,7 +267,9 @@ public:
         report(result);
         m_loader->did_finish_navigation_params_creation(move(result), {});
 
-        if (!m_loader->acquire_response_body_fetched_through(client, m_fetch, HTTP::Cookie::SameSiteContext::same_site(), {}))
+        auto navigation_request = Web::Fetch::Infrastructure::Request::create();
+        navigation_request->set_url(m_url);
+        if (!m_loader->acquire_response_body_fetched_through(client, m_fetch, navigation_request))
             return false;
 
         m_view.traversable().navigation_with_id(m_navigation_id)->state = WebView::CanonicalNavigation::Populating { *m_loader };
