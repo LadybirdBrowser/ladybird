@@ -31,7 +31,8 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 /// Once the pixels of the images of a process add up to more than this, those that no display list has drawn for a while
-/// are let go of, the ones drawn longest ago first.
+/// are let go of, the ones drawn longest ago first. A process whose pages are all hidden keeps none, as it may stay hidden
+/// for hours, and decodes the images it draws again once a page is shown.
 const BUDGET_FOR_PIXELS: usize = 16 * 1024 * 1024;
 const IDLE_TIME_BEFORE_DISCARD: Duration = Duration::from_seconds(5);
 /// A decode that failed is tried again after this, with the delay doubling after each failure, until it has failed this
@@ -178,6 +179,8 @@ impl StillImage {
 /// The images a context draws.
 #[derive(Default)]
 struct ImagesDrawnByContext {
+    /// See `context_needs_pixels_of_images`.
+    needs_pixels: bool,
     display_list_id: Option<u64>,
     visual_context_tree: Option<Arc<VisualContextTree>>,
     /// By image id, how large the display list of the context draws it, see `largest_draw_scales_of_images`.
@@ -220,7 +223,7 @@ struct StillImagesOfClient {
 }
 
 impl StillImagesOfClient {
-    /// Answers whether that changes how any image is drawn.
+    /// Answers whether that changes how any image is drawn, or how many pixels the client may keep.
     fn set_images_drawn_by_context(
         &mut self,
         context_id: CompositorContextId,
@@ -231,6 +234,7 @@ impl StillImagesOfClient {
             Some(before) => drawn.ids_drawn_unlike(before),
             None => drawn.ids().collect(),
         };
+        let budget_before = self.budget_for_pixels();
         self.drawn_by_contexts.insert(context_id, drawn);
 
         let delay = self
@@ -247,7 +251,7 @@ impl StillImagesOfClient {
                 image.is_no_longer_drawn(now);
             }
         }
-        !changed_ids.is_empty()
+        !changed_ids.is_empty() || self.budget_for_pixels() != budget_before
     }
 
     /// The decodes that the host was asked for end without an answer, as their decoder is gone. Unless it answered any,
@@ -286,6 +290,14 @@ impl StillImagesOfClient {
             image.decoding_at = Some(reduction_denominator);
             decodes_in_flight += 1;
         }
+    }
+
+    /// How many bytes of pixels that no display list draws the client may keep.
+    fn budget_for_pixels(&self) -> usize {
+        // Images can have pixels before the first display list of their page is here.
+        let is_hidden =
+            !self.drawn_by_contexts.is_empty() && self.drawn_by_contexts.values().all(|drawn| !drawn.needs_pixels);
+        if is_hidden { 0 } else { BUDGET_FOR_PIXELS }
     }
 
     fn size_of_pixels(&self) -> usize {
@@ -335,7 +347,7 @@ impl StillImagesOfClient {
             .values()
             .filter(|image| image.is_needed() && !image.has_failed_for_good())
             .filter_map(|image| image.hold.map(|(_, until)| until));
-        let discard = (self.size_of_pixels() > BUDGET_FOR_PIXELS)
+        let discard = (self.size_of_pixels() > self.budget_for_pixels())
             .then(|| {
                 self.images
                     .values()
@@ -412,7 +424,8 @@ impl CompositorCore {
                     image.hold = None;
                 }
             }
-            images.discard_idle_pixels(client, &self.raster, BUDGET_FOR_PIXELS, IDLE_TIME_BEFORE_DISCARD, now);
+            let budget = images.budget_for_pixels();
+            images.discard_idle_pixels(client, &self.raster, budget, IDLE_TIME_BEFORE_DISCARD, now);
             images.start_decodes(client, &self.host, &self.image_decoders);
         }
         self.schedule_update_of_still_images();
@@ -468,9 +481,8 @@ impl CompositorCore {
             return;
         };
 
-        let list = context
-            .display_list()
-            .filter(|_| self.context_needs_pixels_of_images(context_id));
+        let needs_pixels = self.context_needs_pixels_of_images(context_id);
+        let list = context.display_list().filter(|_| needs_pixels);
         let display_list_id = list.as_ref().map(|list| list.id());
         let previous_list = list.as_ref().and_then(|list| presenting.previous_display_list(list));
         let previous_display_list_id = previous_list.map(|list| list.id());
@@ -486,7 +498,8 @@ impl CompositorCore {
         });
         let holds_same_previous_list =
             drawn_before.filter(|before| before.previous_display_list_id == previous_display_list_id);
-        if holds_same_previous_list.is_some()
+        if drawn_before.is_some_and(|before| before.needs_pixels == needs_pixels)
+            && holds_same_previous_list.is_some()
             && draws_same_list.is_some_and(|before| before.raster_scale == raster_scale)
         {
             return;
@@ -511,6 +524,7 @@ impl CompositorCore {
             (None, None) => Rc::default(),
         };
         let drawn = ImagesDrawnByContext {
+            needs_pixels,
             display_list_id,
             visual_context_tree,
             scales,
@@ -800,6 +814,27 @@ impl CompositorCore {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use libcompositing_rust::display_list::commands::CompositorContextId;
+
+    #[test]
+    fn a_client_keeps_no_idle_pixels_once_all_its_contexts_are_hidden() {
+        let mut images = StillImagesOfClient::default();
+        assert_eq!(images.budget_for_pixels(), BUDGET_FOR_PIXELS);
+
+        let mut draw = |id, needs_pixels| {
+            let drawn = ImagesDrawnByContext {
+                needs_pixels,
+                ..Default::default()
+            };
+            let has_changed = images.set_images_drawn_by_context(CompositorContextId(id), drawn, MonotonicTime::now());
+            (has_changed, images.budget_for_pixels())
+        };
+        assert_eq!(draw(1, true), (false, BUDGET_FOR_PIXELS));
+        assert_eq!(draw(2, true), (false, BUDGET_FOR_PIXELS));
+        assert_eq!(draw(1, false), (false, BUDGET_FOR_PIXELS));
+        assert_eq!(draw(2, false), (true, 0));
+        assert_eq!(draw(2, true), (true, BUDGET_FOR_PIXELS));
+    }
 
     #[test]
     fn reductions_for_draws() {
