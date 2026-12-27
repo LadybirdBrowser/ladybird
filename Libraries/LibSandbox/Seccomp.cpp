@@ -2934,51 +2934,6 @@ void SeccompPolicy::allow_gpu_device_operations()
     append(BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, __NR_kcmp, 0, 1));
     append(SECCOMP_ERRNO(ENOSYS));
 #endif
-
-    // VA-API drivers for Intel GPUs ask for System V semaphores as they decode. System V IPC objects live in a namespace
-    // the whole system shares, so refuse all of System V IPC, with an ordinary error rather than killing the process.
-    static constexpr Array system_v_ipc_syscalls {
-#ifdef __NR_semget
-        __NR_semget,
-#endif
-#ifdef __NR_semop
-        __NR_semop,
-#endif
-#ifdef __NR_semtimedop
-        __NR_semtimedop,
-#endif
-#ifdef __NR_semctl
-        __NR_semctl,
-#endif
-#ifdef __NR_shmget
-        __NR_shmget,
-#endif
-#ifdef __NR_shmat
-        __NR_shmat,
-#endif
-#ifdef __NR_shmdt
-        __NR_shmdt,
-#endif
-#ifdef __NR_shmctl
-        __NR_shmctl,
-#endif
-#ifdef __NR_msgget
-        __NR_msgget,
-#endif
-#ifdef __NR_msgsnd
-        __NR_msgsnd,
-#endif
-#ifdef __NR_msgrcv
-        __NR_msgrcv,
-#endif
-#ifdef __NR_msgctl
-        __NR_msgctl,
-#endif
-    };
-    for (auto syscall : system_v_ipc_syscalls) {
-        append(BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, static_cast<u32>(syscall), 0, 1));
-        append(SECCOMP_ERRNO(EPERM));
-    }
 }
 
 void SeccompPolicy::allow_process_metadata()
@@ -3061,6 +3016,56 @@ void SeccompPolicy::allow_common_runtime()
     allow_prctl();
     allow_exit();
     deny_current_directory_queries();
+    refuse_system_v_ipc();
+}
+
+void SeccompPolicy::refuse_system_v_ipc()
+{
+    // System V IPC objects live in a namespace the whole system shares, so refuse all of System V IPC. But refuse it with an
+    // ordinary error rather than killing the process: VA-API drivers for Intel GPUs ask for semaphores as they decode, and
+    // a library that the system loads into every program can detach shared memory as the process exits.
+    static constexpr Array system_v_ipc_syscalls {
+#ifdef __NR_semget
+        __NR_semget,
+#endif
+#ifdef __NR_semop
+        __NR_semop,
+#endif
+#ifdef __NR_semtimedop
+        __NR_semtimedop,
+#endif
+#ifdef __NR_semctl
+        __NR_semctl,
+#endif
+#ifdef __NR_shmget
+        __NR_shmget,
+#endif
+#ifdef __NR_shmat
+        __NR_shmat,
+#endif
+#ifdef __NR_shmdt
+        __NR_shmdt,
+#endif
+#ifdef __NR_shmctl
+        __NR_shmctl,
+#endif
+#ifdef __NR_msgget
+        __NR_msgget,
+#endif
+#ifdef __NR_msgsnd
+        __NR_msgsnd,
+#endif
+#ifdef __NR_msgrcv
+        __NR_msgrcv,
+#endif
+#ifdef __NR_msgctl
+        __NR_msgctl,
+#endif
+    };
+    for (auto syscall : system_v_ipc_syscalls) {
+        append(BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, static_cast<u32>(syscall), 0, 1));
+        append(SECCOMP_ERRNO(EPERM));
+    }
 }
 
 void SeccompPolicy::deny_current_directory_queries()
