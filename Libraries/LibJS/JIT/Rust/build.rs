@@ -421,6 +421,47 @@ fn generate_value_operand_methods(mut w: impl Write, ops: &[InstructionDefinitio
     Ok(())
 }
 
+/// The field types that name a property lookup cache.
+const PROPERTY_LOOKUP_CACHE_TYPES: [&str; 2] = ["PropertyLookupCacheIndex", "ProfiledPropertyLookupCacheIndex"];
+
+fn generate_property_lookup_cache_method(mut w: impl Write, ops: &[InstructionDefinition]) -> GeneratorResult {
+    writeln!(
+        w,
+        "    /// The property lookup cache this instruction looks its property up in, whose entries compiled code may"
+    )?;
+    writeln!(
+        w,
+        "    /// speculate on as shape checks that exit with `ExitKind::BadShape`."
+    )?;
+    writeln!(w, "    pub fn property_lookup_cache(&self) -> Option<u32> {{")?;
+    writeln!(w, "        match self {{")?;
+    let mut arms = 0;
+    for op in ops {
+        let caches = op
+            .fields
+            .iter()
+            .filter(|field| PROPERTY_LOOKUP_CACHE_TYPES.contains(&field.ty.as_str()))
+            .map(|field| rust_field_name(&field.name))
+            .collect::<Vec<_>>();
+        match caches.as_slice() {
+            [] => continue,
+            [cache] => writeln!(
+                w,
+                "            Instruction::{} {{ {cache}, .. }} => Some(*{cache}),",
+                op.name
+            )?,
+            _ => panic!("{} has more than one property lookup cache", op.name),
+        }
+        arms += 1;
+    }
+    assert!(arms > 0, "no instruction has a property lookup cache");
+    writeln!(w, "            _ => None,")?;
+    writeln!(w, "        }}")?;
+    writeln!(w, "    }}")?;
+    writeln!(w)?;
+    Ok(())
+}
+
 /// The field types that name a feedback slot, with the field of `FeedbackSlots` for each.
 const FEEDBACK_KINDS: [(&str, &str); 5] = [
     ("ArithFeedbackIndex", "arith"),
@@ -546,6 +587,7 @@ fn generate_rust_code(mut w: impl Write, ops: &[InstructionDefinition], record_f
     generate_for_each_operand_method(&mut w, ops)?;
     generate_for_each_jump_target_method(&mut w, ops)?;
     generate_feedback_slots_method(&mut w, ops)?;
+    generate_property_lookup_cache_method(&mut w, ops)?;
     generate_value_operand_methods(&mut w, ops)?;
     writeln!(w, "}}")?;
     writeln!(w)?;
