@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<style>
+    body {
+        margin: 0;
+    }
+
+    iframe {
+        display: block;
+        width: 200px;
+        height: 200px;
+        border: 0;
+    }
+</style>
+<script>
+    const scrollerMarkup = `
+        <style>
+            body { margin: 0; }
+            #scroller { width: 200px; height: 200px; overflow: scroll; scroll-snap-type: y mandatory; }
+            .item { height: 200px; scroll-snap-align: start; }
+        </style>
+        <div id="scroller">${'<div class="item"></div>'.repeat(8)}</div>`;
+
+    async function flick(scroller, momentumDeltas) {
+        await waitForCondition(() => internals.compositorWheelTargetAt(50, 50, 0, 50).decision === "latched");
+        const scrollend = scrollendEvent(scroller);
+        for (const delta of [60, 90])
+            await internals.wheelThroughUIProcess(50, 50, 0, delta, true, "ongoing");
+        for (const delta of momentumDeltas)
+            await internals.wheelThroughUIProcess(50, 50, 0, delta, true, "momentum");
+        await internals.wheelThroughUIProcess(50, 50, 0, 0, true, "ended");
+        await scrollend;
+        await animationFrame();
+        await animationFrame();
+        return scroller.scrollTop;
+    }
+
+    async function flickInPage(momentumDeltas) {
+        const container = document.createElement("div");
+        container.innerHTML = scrollerMarkup;
+        document.body.prepend(container);
+        const offset = await flick(container.querySelector("#scroller"), momentumDeltas);
+        container.remove();
+        return offset;
+    }
+
+    async function flickInFrame(momentumDeltas) {
+        const frame = document.createElement("iframe");
+        const loaded = new Promise(resolve => frame.addEventListener("load", resolve, { once: true }));
+        frame.srcdoc = scrollerMarkup;
+        document.body.prepend(frame);
+        await loaded;
+        const offset = await flick(frame.contentDocument.getElementById("scroller"), momentumDeltas);
+        frame.remove();
+        return offset;
+    }
+
+    promiseTest(async () => {
+        const rest = [105, 90, 78, 66, 56, 46, 37, 28, 20, 12, 6];
+        println(`page: ${await flickInPage([186, ...rest])}`);
+        println(`page, with a step without movement: ${await flickInPage([186, 0, ...rest])}`);
+        println(`page, with a step of almost no movement: ${await flickInPage([186, 0.000001, ...rest])}`);
+        println(`frame: ${await flickInFrame([186, ...rest])}`);
+        println(`frame, with a step without movement: ${await flickInFrame([186, 0, ...rest])}`);
+        println(`frame, with a step of almost no movement: ${await flickInFrame([186, 0.000001, ...rest])}`);
+    });
+</script>

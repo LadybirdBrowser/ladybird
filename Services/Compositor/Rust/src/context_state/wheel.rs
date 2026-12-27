@@ -913,6 +913,14 @@ impl ContextState {
         let delta = step
             .delta_in_css_pixels
             .scaled(self.async_scroll_tree.device_pixels_per_css_pixel() as f32);
+        if delta.is_zero() {
+            return ContextUpdateResult {
+                accepted: true,
+                routing_decision: Some(InputRoutingDecision::StepWithoutDelta),
+                routed_scroller: self.wheel_gesture_routing.latched_scroller(),
+                ..Default::default()
+            };
+        }
         let outcome = self.perform_wheel_scroll_of_node(
             scroll_node_index,
             delta,
