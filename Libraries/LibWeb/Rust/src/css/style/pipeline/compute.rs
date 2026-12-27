@@ -2788,8 +2788,8 @@ fn reads_font_metrics(
 
 /// What of the document's environment `value` resolves against, by its `dependencies` where they
 /// are known: the used color scheme, through `light-dark()` or a system color, the device pixel
-/// ratio, through `image-set()`, and the axes of the viewport its viewport-relative lengths
-/// resolve against.
+/// ratio, through `image-set()`, the axes of the viewport its viewport-relative lengths resolve
+/// against, and the base URLs, through a `url()`.
 fn environment_reads(
     value: Option<&StyleValueData>,
     dependencies: Option<crate::css::style_compute::ExternalValueDependencies>,
@@ -2818,6 +2818,9 @@ fn dependency_environment_reads(
     }
     if dependencies.viewport_axes & crate::css::style_compute::VIEWPORT_HEIGHT_AXIS != 0 {
         reads |= StyleEnvironment::VIEWPORT_HEIGHT;
+    }
+    if dependencies.needs_document_base_url || dependencies.may_need_style_sheet_resource_context {
+        reads |= StyleEnvironment::BASE_URLS;
     }
     reads
 }

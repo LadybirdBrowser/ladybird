@@ -146,7 +146,10 @@ impl StyleEnvironment {
     pub const VIEWPORT_HEIGHT: Self = Self(1 << 4);
     /// Both axes of the viewport.
     pub const VIEWPORT: Self = Self(Self::VIEWPORT_WIDTH.0 | Self::VIEWPORT_HEIGHT.0);
-    /// Every part.
+    /// The base URLs of the document and its style sheets, which a relative `url()` resolves against. Moving them
+    /// restyles nothing, so no transaction names them.
+    pub const BASE_URLS: Self = Self(1 << 5);
+    /// Every part a transaction may name.
     pub const ALL: Self =
         Self(Self::COLOR_SCHEME.0 | Self::DEVICE_PIXEL_RATIO.0 | Self::MEDIA_FEATURES.0 | Self::VIEWPORT.0);
 

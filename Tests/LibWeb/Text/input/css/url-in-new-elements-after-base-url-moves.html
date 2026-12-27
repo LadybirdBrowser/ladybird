@@ -1,0 +1,31 @@
+<!doctype html>
+<script src="../include.js"></script>
+<body>
+<script>
+    test(() => {
+        const base = document.createElement("base");
+        base.href = "https://example.com/first/";
+        document.head.append(base);
+        const container = document.createElement("div");
+        document.body.append(container);
+
+        // Each element declares the same as the one before it, which it replaces.
+        const show = name => {
+            const element = document.createElement("div");
+            element.style = "width: 10px; fill: url(paint.svg#paint)";
+            container.replaceChildren(element);
+            const { width, fill } = getComputedStyle(element);
+            println(`${name}: ${width}, ${fill}`);
+        };
+        show("first base URL");
+        show("first base URL again");
+        base.href = "https://example.com/second/";
+        show("second base URL");
+        base.href = "https://example.com/first/";
+        show("back to the first");
+
+        base.remove();
+        container.remove();
+    });
+</script>
+</body>
