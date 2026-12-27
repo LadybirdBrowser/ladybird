@@ -1,0 +1,16 @@
+auto, down: inner frame at 0,100, page at 0,0
+auto, right: inner frame at 100,0, page at 0,0
+contain, down: inner frame at 0,100, page at 0,0
+contain, right: inner frame at 100,0, page at 0,0
+none, down: inner frame at 0,100, page at 0,0
+none, right: inner frame at 100,0, page at 0,0
+auto none, down: inner frame at 0,100, page at 0,0
+auto none, right: inner frame at 100,0, page at 0,0
+none auto, down: inner frame at 0,100, page at 0,0
+none auto, right: inner frame at 100,0, page at 0,0
+none, still twice, then down: inner frame at 0,100, page at 0,0
+none, almost still, then down: inner frame at 0,100, page at 0,0
+none, still in between: inner frame at 0,100, page at 0,0
+none, still only: inner frame at 0,0, page at 0,0
+none, down from the end: inner frame at 0,850, page at 0,0
+wheel events for a step, almost still: 0, down: 1

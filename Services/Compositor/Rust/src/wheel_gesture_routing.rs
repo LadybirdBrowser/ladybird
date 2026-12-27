@@ -115,6 +115,13 @@ struct GestureThePageLetThrough {
     wheel_event_listener_state_generation: u64,
 }
 
+pub fn wheel_delta_in_css_pixels(event: &MouseEvent) -> FloatPoint {
+    FloatPoint {
+        x: event.wheel_delta_x as f32,
+        y: event.wheel_delta_y as f32,
+    }
+}
+
 fn position_slop_in_device_pixels(async_scroll_tree: &AsyncScrollTree) -> f32 {
     WHEEL_GESTURE_POSITION_SLOP_IN_CSS_PIXELS * async_scroll_tree.device_pixels_per_css_pixel() as f32
 }
@@ -199,7 +206,7 @@ impl WheelGestureRouting {
             gesture.identity.advance_to(phase, now);
         }
         let is_first_wheel_event_with_delta =
-            !self.gesture_had_wheel_event_with_delta && (event.wheel_delta_x != 0.0 || event.wheel_delta_y != 0.0);
+            !self.gesture_had_wheel_event_with_delta && !wheel_delta_in_css_pixels(event).is_zero();
         if is_first_wheel_event_with_delta {
             self.gesture_had_wheel_event_with_delta = true;
         }

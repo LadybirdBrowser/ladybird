@@ -7,13 +7,7 @@
 //! Wheel event routing for a compositor context.
 
 use super::*;
-
-fn wheel_delta_in_css_pixels(event: &MouseEvent) -> FloatPoint {
-    FloatPoint {
-        x: event.wheel_delta_x as f32,
-        y: event.wheel_delta_y as f32,
-    }
-}
+use crate::wheel_gesture_routing::wheel_delta_in_css_pixels;
 
 fn result_of_step_that_finds_nothing_to_scroll(
     admission: WheelStepAdmission,

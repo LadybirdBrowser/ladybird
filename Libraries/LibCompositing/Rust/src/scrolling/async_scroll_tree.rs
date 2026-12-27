@@ -201,7 +201,10 @@ fn delta_is_mainly_vertical(delta: FloatPoint) -> bool {
 // A step is taken by one scroller, and a touchpad rarely moves along one axis exactly, so the main axis of the step
 // decides whether a scroller that cannot take it passes it on.
 fn node_chains_scroll_to_ancestors(node: &AsyncScrollNode, delta: FloatPoint) -> bool {
-    if delta_is_mainly_vertical(delta) {
+    // A step without movement has no main axis, so no scroller keeps it.
+    if delta.is_zero() {
+        true
+    } else if delta_is_mainly_vertical(delta) {
         node.chains_scroll_to_ancestors_vertically
     } else {
         node.chains_scroll_to_ancestors_horizontally
@@ -1062,7 +1065,9 @@ impl AsyncScrollTree {
     // Whether the viewport keeps a scroll by the delta from the document it is nested in, whether or not it has a
     // scroll node.
     pub fn viewport_keeps_scrolls_along_main_axis_of(&self, delta: FloatPoint) -> bool {
-        if delta_is_mainly_vertical(delta) {
+        if delta.is_zero() {
+            false
+        } else if delta_is_mainly_vertical(delta) {
             self.state.viewport_keeps_vertical_scrolls
         } else {
             self.state.viewport_keeps_horizontal_scrolls
