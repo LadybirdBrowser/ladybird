@@ -45,11 +45,8 @@ static void sample(Function<void(u64)> done)
 
 static void update(Extension const& extension, Monitor& monitor, u64 seconds)
 {
-    if (!extension.has_api_permission("idle"sv)) {
-        monitor.listeners.clear();
-        monitor.idle = false;
+    if (!extension.has_api_permission("idle"sv))
         return;
-    }
     bool idle = seconds >= monitor.interval;
     HashTable<Web::HTML::CrossProcessId> live;
     WebContentPage::for_each_extension_document(extension, [&](WebContentPage& page, Web::HTML::CrossProcessId id) {
@@ -107,6 +104,16 @@ static void stop_if_unused()
             return;
     }
     (*s_timer)->stop();
+}
+
+void permission_revoked(Extension const& extension)
+{
+    // Keep the extension's interval. Its documents will subscribe again if permission returns.
+    auto monitor = s_monitors->get(extension.load_serial());
+    if (!monitor.has_value() || monitor->listeners.is_empty())
+        return;
+    monitor->listeners.clear();
+    stop_if_unused();
 }
 
 void extension_did_unload(Extension const& extension)

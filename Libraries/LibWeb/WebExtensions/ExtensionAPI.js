@@ -181,6 +181,9 @@
     function makeEvent(tellHub = null, wrapListener = null) {
         const listeners = new MapConstructor();
         return {
+            restoreSubscription() {
+                if (tellHub !== null && call(MapPrototypeGetSize, listeners) > 0) tellHub("addListener");
+            },
             // The listeners as they are now, in their order, which listeners that are added or removed later keep.
             snapshot() {
                 const snapshot = new MapConstructor();
@@ -354,10 +357,13 @@
     for (let i = 0; i < hubEventNames.length; ++i) {
         const namespace = hubEventNames[i][0];
         const eventName = hubEventNames[i][1];
-        const tellHub = functionName =>
+        const tellHub = functionName => {
+            // A page can still hold the event object after the Hub stopped monitoring.
+            if (namespace === "idle" && !hasPermission("idle")) return;
             call(PromisePrototypeThen, request(namespace, functionName, [eventName]), undefined, error =>
                 call(consoleError, console, `${namespace}.${eventName}.${functionName}(): ${errorMessage(error)}`)
             );
+        };
         const hubEvent = makeEvent(tellHub, eventName === "onUpdated" ? wrapTabUpdateListener : null);
         call(MapPrototypeSet, hubEvents, `${namespace}.${eventName}`, hubEvent);
     }
@@ -4557,8 +4563,12 @@
     // members of a namespace that stays, and a function that throws that a permission is missing is replaced as the
     // permission comes or goes. Other members that stay, events with their listeners among them, are kept.
     function permissionsDidChange(newBootstrap) {
+        const hadIdlePermission = hasPermission("idle");
         const keys = ObjectKeys(newBootstrap);
         for (let i = 0; i < keys.length; ++i) bootstrap[keys[i]] = newBootstrap[keys[i]];
+        // The Hub stops monitoring while the permission is absent, but the page keeps its listeners.
+        if (!hadIdlePermission && hasPermission("idle"))
+            call(MapPrototypeGet, hubEvents, "idle.onStateChanged").restoreSubscription();
         for (let i = 0; i < builtAPIs.length; ++i) {
             const built = builtAPIs[i];
             const fresh = buildAPI(built.isChrome, built.names);
