@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const container = document.createElement("div");
+        for (const [min, step, value] of [
+            ["0", "0.1", "0.15"],
+            ["0", "1e-1", "0.35"],
+            ["0", ".1", "0.95"],
+            ["0", "0.1", "0.14999"],
+            ["0", "0.1", "0.15001"],
+            ["0", ".3", "1"],
+            ["0", ".3", "100"],
+            ["0.125", "0.01", "19.04"],
+            ["0.1234", "0.1", "0.45"],
+            ["-1.1", "0.1", "-0.85"],
+            ["-1", "0.1", "-0.15"],
+            ["0.01", "0.015", "0.0325"],
+        ]) {
+            container.innerHTML = `<input type="range" min="${min}" step="${step}" value="${value}">`;
+            const input = container.firstChild;
+            println(`min=${min} step=${step} value=${value} => ${input.valueAsNumber}, mismatch: ${input.validity.stepMismatch}`);
+        }
+    });
+</script>

@@ -58,8 +58,9 @@ use crate::html::key_input::TargetRange;
 use crate::html::microsyntaxes::CodeUnits;
 use crate::html::microsyntaxes::code_units;
 use crate::html::microsyntaxes::is_valid_floating_point_number;
-use crate::html::microsyntaxes::parse_floating_point_number;
 use crate::html::microsyntaxes::parse_non_negative_integer;
+use crate::html::microsyntaxes::parse_numeric_input_attribute;
+use crate::html::microsyntaxes::parse_valid_floating_point_number;
 use crate::html::presentational_hints::attribute;
 use crate::html::presentational_hints::has_attribute;
 use crate::html::text_control;
@@ -139,7 +140,9 @@ pub(crate) fn convert_string_to_number(type_state: u8, input: &[u16]) -> Option<
     match type_state {
         // https://html.spec.whatwg.org/multipage/input.html#number-state-(type=number):concept-input-value-string-number
         // https://html.spec.whatwg.org/multipage/input.html#range-state-(type=range):concept-input-value-string-number
-        INPUT_TYPE_STATE_NUMBER | INPUT_TYPE_STATE_RANGE => parse_floating_point_number(input),
+        // INTEROP: Require a complete number, but allow a decimal point immediately before an
+        //          exponent as the HTML number parser, Chromium and WebKit do.
+        INPUT_TYPE_STATE_NUMBER | INPUT_TYPE_STATE_RANGE => parse_numeric_input_attribute(input),
         // https://html.spec.whatwg.org/multipage/input.html#month-state-(type=month):concept-input-value-string-number
         INPUT_TYPE_STATE_MONTH => {
             // The algorithm to convert a string to a number, given a string input, is as follows: If parsing a month
@@ -410,38 +413,37 @@ fn convert_date_to_string(type_state: u8, input: f64) -> String {
     }
 }
 
+fn numeric_attribute(main_thread: &MainThread<'_>, input: NodeRef, name: usize) -> Option<f64> {
+    let value = attribute_units(main_thread, input, name)?;
+    convert_string_to_number(type_state(input), &value)
+}
+
 /// https://html.spec.whatwg.org/multipage/input.html#attr-input-min
 pub(crate) fn minimum(main_thread: &MainThread<'_>, input: NodeRef) -> Option<f64> {
-    let type_state = type_state(input);
     // If the element has a min attribute, and the result of applying the algorithm to convert a string to a number to
     // the value of the min attribute is a number, then that number is the element's minimum; otherwise, if the type
     // attribute's current state defines a default minimum, then that is the minimum; otherwise, the element has no
     // minimum.
-    if let Some(min) = attribute_units(main_thread, input, ak::fly_string_raw!("min"))
-        .and_then(|min_string| convert_string_to_number(type_state, &min_string))
-    {
+    if let Some(min) = numeric_attribute(main_thread, input, ak::fly_string_raw!("min")) {
         return Some(min);
     }
 
     // https://html.spec.whatwg.org/multipage/input.html#range-state-(type=range):concept-input-min-default
-    (type_state == INPUT_TYPE_STATE_RANGE).then_some(0.0)
+    (type_state(input) == INPUT_TYPE_STATE_RANGE).then_some(0.0)
 }
 
 /// https://html.spec.whatwg.org/multipage/input.html#attr-input-max
 pub(crate) fn maximum(main_thread: &MainThread<'_>, input: NodeRef) -> Option<f64> {
-    let type_state = type_state(input);
     // If the element has a max attribute, and the result of applying the algorithm to convert a string to a number to
     // the value of the max attribute is a number, then that number is the element's maximum; otherwise, if the type
     // attribute's current state defines a default maximum, then that is the maximum; otherwise, the element has no
     // maximum.
-    if let Some(max) = attribute_units(main_thread, input, ak::fly_string_raw!("max"))
-        .and_then(|max_string| convert_string_to_number(type_state, &max_string))
-    {
+    if let Some(max) = numeric_attribute(main_thread, input, ak::fly_string_raw!("max")) {
         return Some(max);
     }
 
     // https://html.spec.whatwg.org/multipage/input.html#range-state-(type=range):concept-input-max-default
-    (type_state == INPUT_TYPE_STATE_RANGE).then_some(100.0)
+    (type_state(input) == INPUT_TYPE_STATE_RANGE).then_some(100.0)
 }
 
 /// https://html.spec.whatwg.org/multipage/input.html#concept-input-step-default
@@ -511,7 +513,8 @@ pub(crate) fn allowed_value_step(main_thread: &MainThread<'_>, input: NodeRef) -
     // 4. Otherwise, if the rules for parsing floating-point number values, when they are applied to the attribute's
     //    value, return an error, zero, or a number less than zero, then the allowed value step is the default step
     //    multiplied by the step scale factor.
-    let step = parse_floating_point_number(&step_string);
+    // INTEROP: As with min and max, Chromium and WebKit require a complete number for step.
+    let step = parse_numeric_input_attribute(&step_string);
     let Some(step) = step.filter(|&step| step > 0.0) else {
         return Some(default_step(type_state) * step_scale_factor(type_state));
     };
@@ -529,24 +532,20 @@ pub(crate) fn allowed_value_step(main_thread: &MainThread<'_>, input: NodeRef) -
 
 /// https://html.spec.whatwg.org/multipage/input.html#concept-input-min-zero
 fn step_base(main_thread: &MainThread<'_>, input: NodeRef) -> f64 {
-    let type_state = type_state(input);
-
     // 1. If the element has a min content attribute, and the result of applying the algorithm to convert a string to
     //    a number to the value of the min content attribute is not an error, then return that result.
-    if let Some(min) = minimum(main_thread, input) {
+    if let Some(min) = numeric_attribute(main_thread, input, ak::fly_string_raw!("min")) {
         return min;
     }
 
     // 2. If the element has a value content attribute, and the result of applying the algorithm to convert a string
     //    to a number to the value of the value content attribute is not an error, then return that result.
-    if let Some(value) = attribute_units(main_thread, input, ak::fly_string_raw!("value"))
-        .and_then(|value| convert_string_to_number(type_state, &value))
-    {
+    if let Some(value) = numeric_attribute(main_thread, input, ak::fly_string_raw!("value")) {
         return value;
     }
 
     // 3. If a default step base is defined for this element given its type attribute's state, then return it.
-    if type_state == INPUT_TYPE_STATE_WEEK {
+    if type_state(input) == INPUT_TYPE_STATE_WEEK {
         // The default step base is −259,200,000 (the start of week 1970-W01).
         return -259_200_000.0;
     }
@@ -555,37 +554,52 @@ fn step_base(main_thread: &MainThread<'_>, input: NodeRef) -> f64 {
     0.0
 }
 
-fn step_tolerance(step: f64) -> f64 {
-    if step.round() == step {
-        0.0
-    } else {
-        step / f64::from(1_u32 << f32::MANTISSA_DIGITS)
-    }
+fn fractional_step_tolerance(step: f64) -> f64 {
+    step / f64::from(1_u32 << f32::MANTISSA_DIGITS)
 }
 
-/// Whether `value` is an integral multiple of `step`, which is positive.
-fn is_integral_multiple(value: f64, step: f64) -> bool {
-    debug_assert!(step > 0.0);
+// NB: Check alignment before converting the nearest step back to a double. For example, 17
+//     and the closest multiple of 3e-15 are distinct in decimal but round to the same double.
+fn decimal_step_remainder(value: f64, base: f64, step: f64) -> Option<(f64, f64)> {
+    let [value, base, step] =
+        [value, base, step].map(|n| ak::convert_to_decimal_exponential_form(n, ak::RemoveTrailingZeroes::Yes));
+    let exponent = value.exponent.min(base.exponent).min(step.exponent);
+    let scaled = |n: ak::DecimalExponentialForm| {
+        if n.fraction == 0 {
+            return Some(0);
+        }
+        let fraction = i128::from(n.fraction);
+        let scale = 10_i128.checked_pow((n.exponent - exponent) as u32)?;
+        scale.checked_mul(if n.sign { -fraction } else { fraction })
+    };
+    let distance = scaled(value)?.abs_diff(scaled(base)?);
+    let step = scaled(step)? as u128;
+    Some(((distance % step) as f64, step as f64))
+}
 
-    // NB: The step is so small that the integral multiple closest to the value cannot be accurately expressed as a
-    //     double.
-    if value.abs() / 2.0_f64.powi(f64::MANTISSA_DIGITS as i32) > step {
+/// Whether `value` is an integral number of steps from `base`.
+fn is_step_aligned(value: f64, base: f64, step: f64) -> bool {
+    debug_assert!(step > 0.0);
+    let distance = (value - base).abs();
+    // NB: Beyond 2^53 steps a double cannot distinguish consecutive indices. In that case
+    //     step_candidates() leaves the value alone, and validation accepts it as aligned.
+    if distance > step * (1_u64 << f64::MANTISSA_DIGITS) as f64 || !step.is_finite() {
         return true;
     }
+    if step.fract() == 0.0 {
+        if base.fract() == 0.0 {
+            return value.fract() == 0.0 && distance % step == 0.0;
+        }
+        // NB: Adding a whole step can round away a digit of a fractional base. Accept the same
+        //     representable value that stepping and range sanitization produce.
+        return step_candidates(value, base, step)[0] == value;
+    }
 
-    // NB: This is the magnitude of the IEEE remainder of the value and the step, which subtracting the remainder of
-    //     the truncating division from the step gives exactly where it is more than half the step.
-    let truncated_remainder = (value % step).abs();
-    let division_remainder = if truncated_remainder > step / 2.0 {
-        step - truncated_remainder
-    } else {
-        truncated_remainder
-    };
-
-    // NB: There is no spec for the integral multiple. However, chromium uses tolerance so we comply here.
-    //     https://github.com/chromium/chromium/blob/18aeefb6d0fe94e267c08e1aaeaf2632937f4ce2/third_party/blink/renderer/core/html/forms/step_range.cc#L67
-    let acceptable_error = step_tolerance(step);
-    division_remainder <= acceptable_error || division_remainder >= (step - acceptable_error)
+    // INTEROP: Chromium allows a small error for fractional steps. Use decimal units when possible
+    //          so that an exact multiple like 100000000.1 with a step of 0.1 passes this check.
+    let (remainder, step) = decimal_step_remainder(value, base, step).unwrap_or_else(|| (distance % step, step));
+    let tolerance = fractional_step_tolerance(step);
+    remainder.min(step - remainder) <= tolerance
 }
 
 /// https://html.spec.whatwg.org/multipage/input.html#has-a-periodic-domain
@@ -652,7 +666,55 @@ fn is_number_mismatching_step(main_thread: &MainThread<'_>, input: NodeRef, numb
     };
     // and that number subtracted from the step base is not an integral multiple of the allowed value step, the element
     // is suffering from a step mismatch.
-    !is_integral_multiple(step_base(main_thread, input) - number, allowed_value_step)
+    !is_step_aligned(number, step_base(main_thread, input), allowed_value_step)
+}
+
+/// The two steps surrounding a value, nearer one first and preferring the higher one for ties.
+fn step_candidates(value: f64, base: f64, step: f64) -> [f64; 2] {
+    debug_assert!(step > 0.0);
+    let position = (value - base) / step;
+    // NB: At this distance from the base, consecutive step indices no longer fit in a double.
+    if !step.is_finite() || position.abs() > (1_u64 << f64::MANTISSA_DIGITS) as f64 {
+        return [value; 2];
+    }
+
+    // INTEROP: Browsers align values in decimal. Work in integer multiples of the smallest
+    //          decimal place in the base and step, so 0.15 is halfway between 0.1 and 0.2.
+    let decimal_places = |n: f64| {
+        if n.fract() == 0.0 {
+            return 0;
+        }
+        -ak::convert_to_decimal_exponential_form(n, ak::RemoveTrailingZeroes::Yes).exponent
+    };
+    let precision = decimal_places(base).max(decimal_places(step));
+    let scale = 10.0_f64.powi(precision);
+    let (base, step, scale) =
+        if precision > 0 && base.abs().max(step).max(value.abs()) * scale < (1_u64 << f64::MANTISSA_DIGITS) as f64 {
+            ((base * scale).round(), (step * scale).round(), scale)
+        } else {
+            (base, step, 1.0)
+        };
+    let at = |index: f64| (base + index * step) / scale;
+
+    // NB: Dividing by the step can round the position to an integer even if value is just above or
+    //     below that step. Compare the value with the decimal step before choosing its neighbors.
+    let index = position.round();
+    let candidate = at(index);
+    if value == candidate {
+        return [value; 2];
+    }
+    let lower = if value < candidate { index - 1.0 } else { index };
+    let upper = lower + 1.0;
+    if value >= at(lower + 0.5) {
+        [at(upper), at(lower)]
+    } else {
+        [at(lower), at(upper)]
+    }
+}
+
+fn step_bounds(value: f64, base: f64, step: f64) -> [f64; 2] {
+    let [first, second] = step_candidates(value, base, step);
+    [first.min(second), first.max(second)]
 }
 
 fn representable_step(type_state: u8, step: f64) -> f64 {
@@ -672,7 +734,7 @@ fn representable_step(type_state: u8, step: f64) -> f64 {
     while denominator != 0 {
         let quotient = numerator / denominator;
         (previous, spacing) = (spacing, previous + quotient * spacing);
-        if spacing != 0 && is_integral_multiple(spacing as f64, step) {
+        if spacing != 0 && is_step_aligned(spacing as f64, 0.0, step) {
             break;
         }
         (numerator, denominator) = (denominator, numerator % denominator);
@@ -686,35 +748,38 @@ pub(crate) fn nearest_step_values(main_thread: &MainThread<'_>, input: NodeRef) 
     };
     let base = step_base(main_thread, input);
     let type_state = type_state(input);
+    let value = value_as_number(input);
     let spacing = representable_step(type_state, step);
-    let position = (value_as_number(input) - base) / spacing;
-    let decimal_places = |n: f64| n.to_string().split_once('.').map_or(0, |(_, fraction)| fraction.len());
-    let precision = decimal_places(step).max(decimal_places(base));
-
-    [(position.floor(), -1.0), (position.ceil(), 1.0)].map(|(mut index, direction)| {
-        if spacing != step && !is_integral_multiple(index * spacing, step) {
-            let remainder = spacing % step;
-            let drift = remainder.min(step - remainder);
-            let tolerance = step_tolerance(step);
-            if drift > 0.0 && drift <= tolerance {
-                let distance_to_alignment = (-direction * index * drift).rem_euclid(step);
-                index += direction * ((distance_to_alignment - tolerance) / drift).ceil();
+    let candidates = if spacing == step {
+        step_bounds(value, base, step)
+    } else {
+        // NB: Time strings can only express whole milliseconds. Find multiples of the
+        //     fractional step that are also representable as a time.
+        let position = (value - base) / spacing;
+        [(position.floor(), -1.0), (position.ceil(), 1.0)].map(|(mut index, direction)| {
+            if !is_step_aligned(index * spacing, 0.0, step) {
+                let remainder = spacing % step;
+                let drift = remainder.min(step - remainder);
+                let tolerance = fractional_step_tolerance(step);
+                if drift > 0.0 && drift <= tolerance {
+                    let distance_to_alignment = (-direction * index * drift).rem_euclid(step);
+                    index += direction * ((distance_to_alignment - tolerance) / drift).ceil();
+                }
             }
-        }
 
-        let mut value = base + index * spacing;
+            base + index * spacing
+        })
+    };
+    candidates.map(|value| {
         if !value.is_finite() {
             return None;
-        }
-        if precision != 0 {
-            value = format!("{value:.precision$}").parse().ok()?;
         }
         if is_number_underflowing(main_thread, input, value) || is_number_overflowing(main_thread, input, value) {
             return None;
         }
         let serialized = convert_number_to_string(type_state, value);
         let reparsed = convert_string_to_number(type_state, &serialized.encode_utf16().collect::<Vec<_>>())?;
-        (reparsed == value && is_integral_multiple(base - value, step)).then_some(value)
+        (reparsed == value && is_step_aligned(value, base, step)).then_some(value)
     })
 }
 
@@ -831,12 +896,15 @@ pub(crate) fn suffering_from_a_type_mismatch(main_thread: &mut MainThread<'_>, i
         // https://html.spec.whatwg.org/multipage/input.html#email-state-(type%3Demail)%3Asuffering-from-a-type-mismatch
         INPUT_TYPE_STATE_EMAIL => {
             let value = value(input);
+            if value.is_empty() {
+                return false;
+            }
             let value = value.to_utf16();
 
             // When the multiple attribute is not specified on the element: While the value of the element is neither
             // the empty string nor a single valid email address, the element is suffering from a type mismatch.
             if !input_has_attribute(main_thread, input, ak::fly_string_raw!("multiple")) {
-                return !value.is_empty() && !is_valid_email_address(&value);
+                return !is_valid_email_address(&value);
             }
 
             // When the multiple attribute is specified on the element: While the value of the element is not a valid
@@ -845,10 +913,8 @@ pub(crate) fn suffering_from_a_type_mismatch(main_thread: &mut MainThread<'_>, i
             // A valid email address list is a set of comma-separated tokens, where each token is itself a valid email
             // address. To obtain the list of tokens from a valid email address list, an implementation must split the
             // string on commas.
-            // NB: Empty tokens are skipped, as AK's splitting has it.
             !value
                 .split(|&code_unit| code_unit == u16::from(b','))
-                .filter(|address| !address.is_empty())
                 .all(is_valid_email_address)
         }
 
@@ -991,12 +1057,16 @@ pub(crate) fn suffering_from_bad_input(main_thread: &mut MainThread<'_>, input: 
 }
 
 /// https://infra.spec.whatwg.org/#strip-newlines
-fn strip_newlines(value: &[u16]) -> Vec<u16> {
+fn strip_newlines(value: &[u16]) -> impl Iterator<Item = u16> {
     value
         .iter()
         .copied()
         .filter(|&unit| unit != u16::from(b'\r') && unit != u16::from(b'\n'))
-        .collect()
+}
+
+fn strip_newlines_and_trim(value: &[u16]) -> impl Iterator<Item = u16> {
+    // OPTIMIZATION: CR and LF are ASCII whitespace, so we can trim first without allocating an intermediate string.
+    strip_newlines(strip_leading_and_trailing_ascii_whitespace(value))
 }
 
 /// Whether `units` hold a newline, a U+000A LF or U+000D CR.
@@ -1028,19 +1098,19 @@ pub(crate) fn value_sanitization_algorithm(
         // https://html.spec.whatwg.org/multipage/input.html#password-state-(type=password):value-sanitization-algorithm
         INPUT_TYPE_STATE_TEXT | INPUT_TYPE_STATE_SEARCH | INPUT_TYPE_STATE_TELEPHONE | INPUT_TYPE_STATE_PASSWORD => {
             // Strip newlines from the value.
-            strip_newlines(value)
+            strip_newlines(value).collect()
         }
         // https://html.spec.whatwg.org/multipage/input.html#url-state-(type=url):value-sanitization-algorithm
         INPUT_TYPE_STATE_URL => {
             // Strip newlines from the value, then strip leading and trailing ASCII whitespace from the value.
-            strip_leading_and_trailing_ascii_whitespace(&strip_newlines(value)).to_vec()
+            strip_newlines_and_trim(value).collect()
         }
         // https://html.spec.whatwg.org/multipage/input.html#email-state-(type=email):value-sanitization-algorithm
         // https://html.spec.whatwg.org/multipage/input.html#email-state-(type=email):value-sanitization-algorithm-2
         INPUT_TYPE_STATE_EMAIL => {
             if !input_has_attribute(main_thread, input, ak::fly_string_raw!("multiple")) {
                 // Strip newlines from the value, then strip leading and trailing ASCII whitespace from the value.
-                return strip_leading_and_trailing_ascii_whitespace(&strip_newlines(value)).to_vec();
+                return strip_newlines_and_trim(value).collect();
             }
 
             // 1. Split on commas the element's value, strip leading and trailing ASCII whitespace from each resulting
@@ -1053,7 +1123,8 @@ pub(crate) fn value_sanitization_algorithm(
                 if index > 0 {
                     result.push(u16::from(b','));
                 }
-                result.extend_from_slice(strip_leading_and_trailing_ascii_whitespace(token));
+                // INTEROP: Browsers also strip newlines within each address, as for a single address.
+                result.extend(strip_newlines_and_trim(token));
             }
             result
         }
@@ -1061,13 +1132,13 @@ pub(crate) fn value_sanitization_algorithm(
         INPUT_TYPE_STATE_NUMBER => {
             // If the value of the element is not a valid floating-point number, then set it to the empty string
             // instead.
-            if !is_valid_floating_point_number(value) {
-                return Vec::new();
-            }
-
-            // AD-HOC: The spec doesn't require these checks - but other engines do them, and there's a WPT case which
-            //         tests that the value is less than Number.MAX_VALUE.
-            if !parse_floating_point_number(value).is_some_and(f64::is_finite) {
+            if parse_valid_floating_point_number(value).is_none() {
+                // INTEROP: Chromium, Firefox and WebKit read a value attribute like "1.e2" as 100.
+                //          Like Firefox, normalize it to a valid number and keep the stricter grammar
+                //          for assignments to the value IDL attribute.
+                if !dirty_value && let Some(number) = parse_numeric_input_attribute(value) {
+                    return utf16_units(&format_f64(number));
+                }
                 return Vec::new();
             }
             value.to_vec()
@@ -1104,14 +1175,10 @@ pub(crate) fn value_sanitization_algorithm(
 
             // If the value of the element is not a valid floating-point number, then set it to the best
             // representation, as a floating-point number, of the default value.
-            let parsed_value = parse_floating_point_number(value);
-            let mut number_value = match parsed_value {
+            let mut number_value = match parse_valid_floating_point_number(value) {
+                // AD-HOC: Use the default value if the value has not been set.
                 Some(number)
-                    if is_valid_floating_point_number(value)
-                        // AD-HOC: Use the default value if the value has not been set.
-                        && (dirty_value || input_has_attribute(main_thread, input, ak::fly_string_raw!("value")))
-                        // AD-HOC: The spec doesn't require these checks - but other engines do them.
-                        && number.is_finite() =>
+                    if dirty_value || input_has_attribute(main_thread, input, ak::fly_string_raw!("value")) =>
                 {
                     number
                 }
@@ -1138,21 +1205,11 @@ pub(crate) fn value_sanitization_algorithm(
             // than or equal to the minimum, and, if the maximum is not less than the minimum, which is less than or
             // equal to the maximum, if there is a number that matches these constraints. If two numbers match these
             // constraints, then user agents must use the one nearest to positive infinity.
-            if is_number_mismatching_step(main_thread, input, number_value) {
-                let allowed_step = allowed_value_step(main_thread, input).expect("a step mismatch has an allowed step");
+            // INTEROP: Range inputs snap to the step even when the value is within the tolerance for validation.
+            if let Some(allowed_step) = allowed_value_step(main_thread, input) {
                 let step_base = step_base(main_thread, input);
-                let steps = (number_value - step_base) / allowed_step;
-                let step_mismatch = steps - steps.floor();
-                let is_within_range = |number: f64| number >= minimum && (maximum <= minimum || number <= maximum);
-                if step_mismatch >= 0.5 {
-                    let nearest_number = step_base + (allowed_step * steps.ceil());
-                    if is_within_range(nearest_number) {
-                        return utf16_units(&format_f64(nearest_number));
-                    }
-                }
-                if step_mismatch <= 0.5 {
-                    let nearest_number = step_base + (allowed_step * steps.floor());
-                    if is_within_range(nearest_number) {
+                for nearest_number in step_candidates(number_value, step_base, allowed_step) {
+                    if nearest_number >= minimum && (maximum < minimum || nearest_number <= maximum) {
                         return utf16_units(&format_f64(nearest_number));
                     }
                 }
@@ -1362,9 +1419,9 @@ pub(crate) fn step_up_or_down(
     //    to the nearest value that, when subtracted from the step base, is an integral multiple of the allowed value
     //    step, and that is less than value if the method invoked was the stepDown() method, and more than value
     //    otherwise.
-    if !is_integral_multiple(step_base - value, allowed_value_step) {
-        let steps = (value - step_base) / allowed_value_step;
-        value = step_base + if is_down { steps.floor() } else { steps.ceil() } * allowed_value_step;
+    if !is_step_aligned(value, step_base, allowed_value_step) {
+        let [lower, upper] = step_bounds(value, step_base, allowed_value_step);
+        value = if is_down { lower } else { upper };
     }
     // Otherwise (value subtracted from the step base is an integral multiple of the allowed value step):
     else {
@@ -1379,6 +1436,11 @@ pub(crate) fn step_up_or_down(
 
         // 4. Let value be the result of adding delta to value.
         value += delta;
+        // NB: An addition like 0.2 + 0.1 can land just past the intended step. Range inputs already
+        //     snap to that step when setting the value, but number inputs keep the supplied digits.
+        if type_state == INPUT_TYPE_STATE_NUMBER {
+            value = step_candidates(value, step_base, allowed_value_step)[0];
+        }
     }
 
     // 8. If the element has a minimum, and value is less than that minimum, then set value to the smallest value that,
@@ -1387,7 +1449,7 @@ pub(crate) fn step_up_or_down(
     if let Some(minimum) = maybe_minimum
         && value < minimum
     {
-        value = step_base + ((minimum - step_base) / allowed_value_step).ceil() * allowed_value_step;
+        value = step_bounds(minimum, step_base, allowed_value_step)[1];
     }
 
     // 9. If the element has a maximum, and value is greater than that maximum, then set value to the largest value
@@ -1396,7 +1458,7 @@ pub(crate) fn step_up_or_down(
     if let Some(maximum) = maybe_maximum
         && value > maximum
     {
-        value = step_base + ((maximum - step_base) / allowed_value_step).floor() * allowed_value_step;
+        value = step_bounds(maximum, step_base, allowed_value_step)[0];
     }
 
     // 10. If either the method invoked was the stepDown() method and value is greater than valueBeforeStepping, or the
@@ -1474,10 +1536,7 @@ fn number_input_size_in_characters(main_thread: &MainThread<'_>, input: NodeRef)
     let mut integer_columns: u32 = 1;
     let mut fractional_columns: u32 = 0;
     let mut include_number = |mut text: &[u16]| {
-        if !is_valid_floating_point_number(text) {
-            return false;
-        }
-        let Some(value) = parse_floating_point_number(text).filter(|value| value.is_finite()) else {
+        let Some(value) = parse_valid_floating_point_number(text) else {
             return false;
         };
         // Zero takes one column, however it's written, e.g. -0 or 0.000.

@@ -1,0 +1,16 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<img srcset="../../../Assets/120.png 1e40x">
+<img srcset="../../../Assets/120.png 1e308x">
+<img srcset="../../../Assets/120.png 1e309x">
+<img srcset="../../../Assets/120.png -1e-50x">
+<img srcset="../../../Assets/120.png -0x">
+<img srcset="../../../Assets/120.png 1e309x, ../../../Assets/120.png 1x">
+<script>
+    test(() => {
+        for (const image of document.images) {
+            const descriptors = image.srcset.split(", ").map(candidate => candidate.split(" ")[1]);
+            println(descriptors.join(", ") + " -> " + (image.currentSrc ? "selected" : "no candidate"));
+        }
+    });
+</script>

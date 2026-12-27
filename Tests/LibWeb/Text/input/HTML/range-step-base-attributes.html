@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const container = document.createElement("div");
+        for (const attributes of [
+            'value="20"',
+            'value="20.25"',
+            'min="" value="20"',
+            'min="bad" value="20"',
+            'min="1px" value="20"',
+            'min="0" value="20"',
+            'min="4" value="20"',
+            'value="20px"',
+        ]) {
+            container.innerHTML = `<input type="range" step="3" ${attributes}>`;
+            const input = container.firstChild;
+            const initial = input.valueAsNumber;
+            input.value = 23;
+            const updated = input.valueAsNumber;
+            input.value = 0;
+            const low = input.valueAsNumber;
+            input.value = 100;
+            println(`${attributes} => ${initial}, ${updated}, ${low}, ${input.valueAsNumber}`);
+        }
+    });
+</script>

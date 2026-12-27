@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<div id="container"></div>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const container = document.getElementById("container");
+        for (const attributes of ["", "noshade", 'color="green"']) {
+            container.innerHTML = `<hr ${attributes}>`;
+            const rule = container.firstElementChild;
+            const style = getComputedStyle(rule);
+            println(attributes || "plain");
+            const report = () => println(JSON.stringify([
+                rule.getAttribute("size"), rule.offsetHeight, style.height, style.borderTopWidth, style.borderBottomWidth,
+            ]));
+            for (const size of ["", "0", "-1", "1", "2", "3", "7", " +5px", "4.5", "invalid"]) {
+                rule.setAttribute("size", size);
+                report();
+            }
+            rule.removeAttribute("size");
+            report();
+        }
+    });
+</script>

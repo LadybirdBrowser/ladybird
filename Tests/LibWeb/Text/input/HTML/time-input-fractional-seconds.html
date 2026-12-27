@@ -1,0 +1,16 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        for (const type of ["time", "datetime-local"]) {
+            const input = document.createElement("input");
+            input.type = type;
+            const prefix = type === "time" ? "" : "2025-03-04T";
+            for (const seconds of ["0.12", "00.12", "000.1", "001.02", "123.12", "599.99", "59.999"]) {
+                const value = prefix + "12:34:" + seconds;
+                input.value = value;
+                println(`${value} -> ${input.value || "empty"}`);
+            }
+        }
+    });
+</script>

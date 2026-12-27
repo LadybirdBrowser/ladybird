@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<hr id="rule">
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const rule = document.getElementById("rule");
+        const style = getComputedStyle(rule);
+        const report = () => println(JSON.stringify([
+            rule.getAttribute("color"), rule.hasAttribute("noshade"), style.color, style.backgroundColor,
+            style.borderTopStyle, style.borderTopColor, style.borderRightColor, style.borderBottomColor, style.borderLeftColor,
+        ]));
+
+        report();
+        rule.setAttribute("color", "red");
+        report();
+        rule.style.color = "green";
+        report();
+        rule.setAttribute("noshade", "");
+        report();
+        for (const value of [" #f0c ", "abc", "", "transparent"]) {
+            rule.setAttribute("color", value);
+            report();
+        }
+        rule.removeAttribute("color");
+        report();
+        rule.removeAttribute("noshade");
+        report();
+    });
+</script>

@@ -1,0 +1,17 @@
+Initial number: 10
+Attribute -1.e+2: -100
+Attribute 5.E-1: 0.5
+Attribute 1.: NaN
+Attribute 1.e: NaN
+Attribute 1.e1x: NaN
+Attribute 1.e400: NaN
+1.e1 -> number: NaN, range: 0
+-1.e+2 -> number: NaN, range: 0
+5.E-1 -> number: NaN, range: 0
+.5e1 -> number: 5, range: 5
+1. -> number: NaN, range: 0
+.e1 -> number: NaN, range: 0
+1.e -> number: NaN, range: 0
+1.e+ -> number: NaN, range: 0
+1.e1x -> number: NaN, range: 0
+Selected srcset candidate: false

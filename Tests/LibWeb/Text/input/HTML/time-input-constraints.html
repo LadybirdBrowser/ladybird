@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        for (const type of ["time", "datetime-local"]) {
+            const input = document.createElement("input");
+            input.type = type;
+            const prefix = type === "time" ? "" : "2025-03-04T";
+            input.value = prefix + "08:00";
+            for (const [attribute, time] of [
+                ["min", "10:59"], ["min", "10:60"], ["max", "01:99"],
+                ["min", "10:00:.5"], ["max", "07:00:5."], ["min", "10:00:01.0000"],
+                ["min", "10:00:00.001"], ["max", "07:59:59.999"],
+                ["value", "10:61:05"], ["value", "07:00:5."], ["value", "07:00:02.5000"],
+            ]) {
+                input.setAttribute(attribute, prefix + time);
+                const { rangeUnderflow, rangeOverflow, stepMismatch } = input.validity;
+                println(`${type} ${attribute}=${time} underflow=${rangeUnderflow} overflow=${rangeOverflow} stepMismatch=${stepMismatch}`);
+                input.removeAttribute(attribute);
+            }
+        }
+    });
+</script>

@@ -1,0 +1,20 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const container = document.createElement("div");
+        for (const [min, max, step, value] of [
+            [0, 9, 10, 7],
+            [0, 9, 10, 10],
+            [1, 8, 4, 8],
+            [1, 8, 4, 7],
+            [1, 8, 4, 3],
+            [1, 9, 4, 7],
+            [0, 100, 110, 99],
+        ]) {
+            container.innerHTML = `<input type="range" min="${min}" max="${max}" step="${step}" value="${value}">`;
+            const input = container.firstChild;
+            println(`${min}..${max} step ${step} value ${value} => ${input.value}, mismatch: ${input.validity.stepMismatch}`);
+        }
+    });
+</script>

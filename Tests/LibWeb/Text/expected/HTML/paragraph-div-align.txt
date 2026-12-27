@@ -1,0 +1,20 @@
+p "center": -webkit-center, offset 40
+p "MIDDLE": -webkit-center, offset 40
+p "left": -webkit-left, offset 0
+p "Right": -webkit-right, offset 80
+p "justify": justify, offset 0
+p " center ": center, offset 0
+p "end": end, offset 0
+p "ri\\67 ht": right, offset 0
+p "absmiddle": right, offset 0
+p "var(--missing, center)": right, offset 0
+div "center": -webkit-center, offset 40
+div "MIDDLE": -webkit-center, offset 40
+div "left": -webkit-left, offset 0
+div "Right": -webkit-right, offset 80
+div "justify": justify, offset 0
+div " center ": center, offset 0
+div "end": end, offset 0
+div "ri\\67 ht": right, offset 0
+div "absmiddle": right, offset 0
+div "var(--missing, center)": right, offset 0

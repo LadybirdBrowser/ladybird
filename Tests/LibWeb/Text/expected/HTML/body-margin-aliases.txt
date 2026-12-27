@@ -1,0 +1,9 @@
+{"leftmargin":"11","topmargin":"12"} -> 12px 11px
+{"leftmargin":" 3px","topmargin":" +4"} -> 4px 3px
+{"rightmargin":"13","bottommargin":"14"} -> 8px
+{"leftmargin":"5","rightmargin":"13","topmargin":"7","bottommargin":"14"} -> 7px 5px
+{"leftmargin":"11","marginwidth":"23","topmargin":"12","marginheight":"17"} -> 17px 23px
+{"marginwidth":"26","leftmargin":"14","marginheight":"18","topmargin":"13"} -> 13px 14px
+{"leftmargin":"11","marginwidth":"bad","topmargin":"12","marginheight":"-2"} -> 12px 11px
+{"marginwidth":"23","leftmargin":"-1","marginheight":"17","topmargin":""} -> 17px 23px
+cleared -> 8px

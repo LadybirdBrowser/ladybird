@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    promiseTest(async () => {
+        let caseNumber = 0;
+        async function check(sizes, descriptor) {
+            const image = new Image();
+            const loaded = new Promise((resolve, reject) => {
+                image.onload = resolve;
+                image.onerror = reject;
+            });
+            image.sizes = sizes;
+            image.srcset = `../../../Assets/120.png?case=${caseNumber++} ${descriptor}`;
+            document.body.appendChild(image);
+            await loaded;
+            println(`${descriptor} at ${sizes}: ${image.naturalWidth} x ${image.naturalHeight}`);
+            image.remove();
+        }
+        for (const sizes of [
+            "0",
+            "-0",
+            "0px",
+            "0em",
+            "-0px",
+            "calc(10px - 10px)",
+            "calc(-1px)",
+            "0px, 60px",
+            "(min-width: 0px) 0px, 60px",
+            "-1px, 60px",
+            "60px",
+        ])
+            await check(sizes, "120w");
+        await check("0px", "2x");
+    });
+</script>

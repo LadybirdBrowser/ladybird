@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        for (const type of ["number", "range"]) {
+            for (const [min, step] of [["0.1234567890123456", 1], ["0.09999999999999999", 2], ["0.3", 2]]) {
+                const input = Object.assign(document.createElement("input"), { type, min, step, value: min });
+                input.stepUp();
+                const first = input.valueAsNumber;
+                println(type + " from " + min + " first step valid: " + !input.validity.stepMismatch);
+                input.stepUp();
+                println("Advanced again: " + (input.valueAsNumber > first) + ", valid: " + !input.validity.stepMismatch);
+                input.stepDown();
+                println("Back to first step: " + (input.valueAsNumber === first) + ", valid: " + !input.validity.stepMismatch);
+            }
+        }
+
+        const number = Object.assign(document.createElement("input"), { type: "number", min: "0.1234567890123456", step: 1 });
+        for (const value of ["1.1235", "1.25"]) {
+            number.value = value;
+            println(value + " mismatch: " + number.validity.stepMismatch);
+        }
+    });
+</script>

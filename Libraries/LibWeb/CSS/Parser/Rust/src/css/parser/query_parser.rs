@@ -3085,6 +3085,17 @@ fn parse_sizes_attribute_source_size_value(context: &ParseContext, value: &Compo
         return Some(SourceSizeValue::Auto);
     }
 
+    // INTEROP: Chromium and WebKit treat unitless -0 as 0px, but preserve the sign of -0px.
+    if matches!(
+        value.kind,
+        ComponentKind::Token(ParserTokenKind::Number { value: 0.0, .. })
+    ) {
+        return Some(SourceSizeValue::Length(StyleValueData::Length {
+            value: 0.0,
+            unit: px_length_unit(),
+        }));
+    }
+
     let mut stream = TokenStream::new(std::slice::from_ref(value));
     let value = parse_length_from_stream(
         context,
@@ -3226,6 +3237,8 @@ pub unsafe extern "C" fn rust_source_size_in_pixels(
         .map_or_else(Default::default, |features| features.viewport);
     let length = FfiLengthResolutionContext::outside_an_element(viewport);
     let pixels = match &source_size {
+        // NB: Converting to fixed-point CSS pixels would lose the sign of a zero dimension.
+        StyleValueData::Length { value, .. } if *value == 0.0 => return *value,
         StyleValueData::Length { value, unit } => absolutize_length(*value, usize::from(*unit), &length).px,
         calculated => crate::css::calc::resolve_calculated_length_with_context(calculated, &length)
             .expect("a source size resolves without an element"),

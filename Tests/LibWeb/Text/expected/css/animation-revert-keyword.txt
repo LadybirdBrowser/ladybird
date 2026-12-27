@@ -12,7 +12,7 @@ shorthand: margin-top: 10px, margin-left: 0px, font-weight: 300
 substituted: margin-top: 10px, margin-left: 3px, font-weight: 400
 halfway: margin-top: 20px, margin-left: 3px, font-weight: 300
 logical: margin-top: 10px, margin-bottom: 3px
-presentational hint: text-align: right
+presentational hint: text-align: -webkit-right
 without the presentational hint: text-align: start
 pseudo-element: background-color: rgb(1, 2, 3), position: absolute
 reverted pseudo-element: background-color: rgba(0, 0, 0, 0.1), position: fixed

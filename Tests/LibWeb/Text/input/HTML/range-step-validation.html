@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const container = document.createElement("div");
+        for (const [min, step, value] of [
+            ["0", "0.1", "0.2"],
+            ["0", "0.1", "0.300000001"],
+            ["0", "0.1", "100000000.06"],
+            ["0", "0.1", "100000000.1"],
+            ["0", "0.1", "100000000.10000001"],
+            ["0", "0.1", "100000000.15"],
+            ["0.01", "0.1", "100000000.09"],
+            ["-1000000000", "0.1", "-100000000.06"],
+            ["-1000000000", "0.1", "0.15"],
+            ["0", "0.001", "100000000.1234"],
+        ]) {
+            container.innerHTML = `<input type="range" min="${min}" max="1000000000" step="${step}" value="${value}">`;
+            const input = container.firstChild;
+            const result = () => `${input.valueAsNumber} (${input.validity.stepMismatch ? "mismatch" : "valid"})`;
+            const initial = result();
+            input.stepUp();
+            const next = result();
+            input.stepDown();
+            println(`min=${min} step=${step} value=${value}: ${initial}, up: ${next}, down: ${result()}`);
+        }
+
+        const number = document.createElement("input");
+        number.type = "number";
+        number.step = "0.1";
+        for (const value of ["100000000.1", "100000000.10000001", "100000000.11"]) {
+            number.value = value;
+            const mismatch = number.validity.stepMismatch;
+            number.stepUp();
+            const next = number.valueAsNumber;
+            number.stepDown();
+            println(`number ${value} mismatch: ${mismatch}, up: ${next}, down: ${number.valueAsNumber}, valid: ${number.validity.valid}`);
+        }
+
+        number.step = "3e-15";
+        for (const value of ["17", "18"]) {
+            number.value = value;
+            println(`number ${value} with step 3e-15 mismatch: ${number.validity.stepMismatch}`);
+        }
+
+        for (const type of ["number", "range"]) {
+            const input = Object.assign(document.createElement("input"), { type, min: 0, max: 0.3, step: 0.1, value: 0.2 });
+            input.stepUp();
+            const first = input.valueAsNumber;
+            input.stepUp();
+            println(`${type} at max: ${first}, up again: ${input.valueAsNumber}`);
+        }
+    });
+</script>

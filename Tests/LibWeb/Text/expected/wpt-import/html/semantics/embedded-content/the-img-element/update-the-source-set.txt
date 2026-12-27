@@ -2,8 +2,7 @@ Harness status: OK
 
 Found 89 tests
 
-88 Pass
-1 Fail
+89 Pass
 Pass	<img data-expect="">
 Pass	<img src="" data-expect="">
 Pass	<img src="data:,a" data-expect="data:,a">
@@ -18,7 +17,7 @@ Pass	<img src="data:,a" srcset="data:,b 10000w, data:,c 10000x" sizes="1px" data
 Pass	<img src="data:,a" srcset="data:,b 10000x, data:,c 10000w" sizes="1px" data-expect="data:,b">
 Pass	<img src="data:,a" srcset="data:,b 1w" sizes="10000px" data-expect="data:,b">
 Pass	<img src="data:,a" srcset="data:,b 1w, data:,c 0.0001x" sizes="10000px" data-expect="data:,b">
-Fail	<img src="data:,a" srcset="data:,b 0.0001x, data:,c 1w" sizes="10000px" data-expect="data:,b">
+Pass	<img src="data:,a" srcset="data:,b 0.0001x, data:,c 1w" sizes="10000px" data-expect="data:,b">
 Pass	<img srcset="data:,a" data-expect="data:,a">
 Pass	<picture>foo<img src="data:,a" data-expect="data:,a"></picture>
 Pass	<picture><!--foo--><img src="data:,a" data-expect="data:,a"></picture>

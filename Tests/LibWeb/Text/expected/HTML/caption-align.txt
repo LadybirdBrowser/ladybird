@@ -1,0 +1,8 @@
+"BOTTOM": bottom, below row: true
+"top": top, below row: false
+"BoTtOm": bottom, below row: true
+" bottom ": bottom, below row: true
+"bott\\6Fm": bottom, below row: true
+"right": top, below row: false
+"var(--missing, bottom)": top, below row: false
+null: top, below row: false

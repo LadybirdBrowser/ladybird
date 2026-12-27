@@ -1,0 +1,10 @@
+initial: left
+"right": right
+"ALL": both
+"all ": none
+" both": both
+"inline-start": inline-start
+"inline-end": inline-end
+"le\\66 t": left
+"var(--missing, both)": none
+"invalid": none

@@ -1,0 +1,7 @@
+0..9 step 10 value 7 => 0, mismatch: false
+0..9 step 10 value 10 => 0, mismatch: false
+1..8 step 4 value 8 => 5, mismatch: false
+1..8 step 4 value 7 => 5, mismatch: false
+1..8 step 4 value 3 => 5, mismatch: false
+1..9 step 4 value 7 => 9, mismatch: false
+0..100 step 110 value 99 => 0, mismatch: false

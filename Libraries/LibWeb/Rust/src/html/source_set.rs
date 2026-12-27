@@ -242,7 +242,7 @@ fn parse_a_srcset_attribute(input: Utf16StringUnits<'_>) -> ImageSources {
         let mut width: Option<i32> = None;
 
         // 11. Let density be absent.
-        let mut density: Option<f32> = None;
+        let mut density: Option<f64> = None;
 
         // 12. Let future-compat-h be absent.
         let mut future_compat_h: Option<i32> = None;
@@ -265,7 +265,6 @@ fn parse_a_srcset_attribute(input: Utf16StringUnits<'_>) -> ImageSources {
             let as_int = is_valid_non_negative_integer
                 .then(|| text.parse::<i32>().ok())
                 .flatten();
-            let as_float = is_valid_float.then(|| text.parse::<f32>().ok()).flatten();
 
             // If the descriptor consists of a valid non-negative integer followed by a U+0077 LATIN SMALL LETTER W
             // character
@@ -288,7 +287,8 @@ fn parse_a_srcset_attribute(input: Utf16StringUnits<'_>) -> ImageSources {
             // If the descriptor consists of a valid floating-point number followed by a U+0078 LATIN SMALL LETTER X
             // character
             else if last_character == u16::from(b'x')
-                && let Some(value) = as_float
+                && is_valid_float
+                && let Ok(value) = text.parse::<f64>()
             {
                 // 1. If width, density and future-compat-h are not all absent, then let error be yes.
                 if width.is_some() || density.is_some() || future_compat_h.is_some() {
@@ -297,7 +297,7 @@ fn parse_a_srcset_attribute(input: Utf16StringUnits<'_>) -> ImageSources {
 
                 // 2. Apply the rules for parsing floating-point number values to the descriptor. If the result is less
                 //    than zero, let error be yes. Otherwise, let density be the result.
-                if value < 0.0 {
+                if !value.is_finite() || value < 0.0 {
                     error = true;
                 } else {
                     density = Some(value);
@@ -336,7 +336,7 @@ fn parse_a_srcset_attribute(input: Utf16StringUnits<'_>) -> ImageSources {
         if !error {
             let descriptor = match (width, density) {
                 (Some(width), _) => Descriptor::Width(width),
-                (None, Some(density)) => Descriptor::PixelDensity(f64::from(density)),
+                (None, Some(density)) => Descriptor::PixelDensity(density),
                 (None, None) => Descriptor::None,
             };
             candidates.push(ImageSource {
@@ -410,8 +410,8 @@ fn width_in_css_pixels(width: i32) -> f64 {
 /// https://html.spec.whatwg.org/multipage/images.html#normalise-the-source-densities
 fn normalize_the_source_densities(sources: &mut ImageSources, source_size: Option<f64>) {
     // 1. Let source size be source set's source size.
-    // NB: A source size of zero gives no density.
-    let source_size = source_size.filter(|&source_size| source_size != 0.0);
+    // INTEROP: Chromium and WebKit use the default density for a negative zero dimension.
+    let source_size = source_size.filter(|source_size| !source_size.is_sign_negative());
 
     // 2. For each image source in source set:
     for image_source in sources.iter_mut() {
@@ -421,6 +421,8 @@ fn normalize_the_source_densities(sources: &mut ImageSources, source_size: Optio
             // 2. Otherwise, if the image source has a width descriptor, replace the width descriptor with a pixel
             //    density descriptor with a value of the width descriptor value divided by source size and a unit of x.
             (Descriptor::Width(width), Some(source_size)) => {
+                // NOTE: If the source size is 0, then the density would be infinity, which results in the
+                //       natural dimensions being 0 by 0.
                 Descriptor::PixelDensity(width_in_css_pixels(width) / source_size)
             }
             // 3. Otherwise, give the image source a pixel density descriptor of 1x.
