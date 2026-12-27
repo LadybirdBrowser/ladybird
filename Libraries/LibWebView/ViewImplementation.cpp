@@ -1190,9 +1190,9 @@ void ViewImplementation::load(Web::HTML::PreparedNavigationDescriptor navigation
     if (on_before_browser_initiated_navigation)
         on_before_browser_initiated_navigation();
 
-    prepare_for_navigation_after_crash(navigation, initiator, show_pending_url);
     m_last_stopped_navigation.clear();
     if (navigation.url.scheme() != "javascript"sv) {
+        prepare_for_navigation_after_crash(navigation, initiator, show_pending_url);
         if (navigation.url.fragment().has_value() && navigation.url.fragment()->contains(":~:"sv))
             m_text_fragment_indication_is_visible = true;
         auto replaces_shown_url = show_pending_url == ShowPendingURL::No && m_browser_ui_load.has_value()

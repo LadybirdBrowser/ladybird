@@ -164,6 +164,14 @@ static void test_crash_overlay(bool bidi_reload_only)
     VERIFY(session_history.used_step_count() == 5);
     VERIFY(evaluate("document.body.textContent === 'loaded-html'"sv).as_bool());
 
+    // A javascript: URL has no document to run in, and leaves what a reload recovers as it was.
+    crash_and_load([&] {
+        view->load_from_browser_ui(URL::Parser::basic_parse("javascript:void 0"sv).release_value());
+        view->reload();
+    });
+    VERIFY(evaluate("document.body.textContent === 'loaded-html'"sv).as_bool());
+    VERIFY(session_history.used_step_count() == 5);
+
     check_bidi_reload();
     VERIFY(evaluate("document.body.textContent === 'loaded-html'"sv).as_bool());
     VERIFY(session_history.used_step_count() == 5);
