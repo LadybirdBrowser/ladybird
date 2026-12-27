@@ -1217,7 +1217,8 @@ intrinsics! {
     /// `new String(string)` of a string: the String object of the string,
     /// as the String constructor (the `this` value) makes it in its realm,
     /// being its own NewTarget. No call site names it.
-    // NB: The helper never declines.
+    // NB: The helper never declines. The shape of %String.prototype% is a
+    //     prototype shape from the start (see `realm_watchpoints::arm()`).
     NewStringObject: helper(Value; [String] => Value);
     /// `Map`, the constructor, which JIT code only constructs.
     MapConstructor;
@@ -1667,8 +1668,9 @@ intrinsics! {
     /// the runtime makes without calling any method. No call site names it.
     // NB: The helper declines where %String.prototype%[@@iterator]
     //     or the next method of String iterators is another
-    //     function, which the runtime watches.
-    GetStringIterator: helper(String; [] => Value, reads(NAMED));
+    //     function, which the runtime watches. The first iterator makes the
+    //     shape of its prototype a prototype shape.
+    GetStringIterator: helper(String; [] => Value, reads(NAMED), writes(SHAPES));
     /// `GetIterator` of a value (the `this` value) whose iterator is a Map
     /// iterator of the realm with the builtin next method of the realm, which
     /// the runtime gets without calling any method: a new one of a Map, or a
@@ -1756,8 +1758,9 @@ intrinsics! {
     /// constructor (the `this` value) makes in its realm, being its own
     /// NewTarget: the last steps of `new Date()` and `new Date(number)`.
     /// No call site names it.
-    // NB: The helper never declines.
-    NewDateObject: helper(Value; [Value] => Value);
+    // NB: The helper never declines. The first Date object makes the shape of
+    //     its prototype a prototype shape.
+    NewDateObject: helper(Value; [Value] => Value, writes(SHAPES));
 }
 
 /// The flags of RegExp objects that `RegExp.prototype` has a getter for.
