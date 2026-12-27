@@ -9,7 +9,7 @@ use core::cell::{Cell, OnceCell, RefCell};
 use core::ptr::NonNull;
 use std::collections::HashMap;
 use std::io::Write;
-use std::rc::Rc;
+use std::rc::{Rc, Weak};
 use std::sync::Arc;
 
 use ak::Utf16FlyString;
@@ -56,6 +56,7 @@ use crate::layout::value::Value;
 use crate::layout_forward::FlyStringSlot;
 use crate::runtime::array::Array;
 use crate::runtime::big_int::{BigInt, SignedBigInteger};
+use crate::runtime::ecmascript_regex::EcmaScriptRegex;
 use crate::runtime::environment_shape::EnvironmentShape;
 use crate::runtime::primitive_string::PrimitiveString;
 use crate::runtime::property_key::PropertyKey;
@@ -1402,6 +1403,10 @@ struct ExecutableRareData {
     /// The breakpoints of the debugger at the offsets of the instructions it pauses before.
     #[gc(untraced)]
     debugger_breakpoint_sites: RefCell<HashMap<u32, DebuggerBreakpointSite, foldhash::fast::RandomState>>,
+    /// The compiled regexes of the regular expression literals evaluated more than once, at the offsets of their
+    /// instructions. Only the RegExp objects and the VM's cache of regexes keep them.
+    #[gc(untraced)]
+    regexes_of_literals: RefCell<HashMap<u32, Weak<EcmaScriptRegex>, foldhash::fast::RandomState>>,
     template_object_caches: ThinSlice<Gc<TemplateObjectCache>>,
     object_property_iterator_caches: ThinSlice<ObjectPropertyIteratorCache>,
     class_blueprints: ThinSlice<ClassBlueprint>,
@@ -2065,6 +2070,25 @@ impl Executable {
 
     fn rare_data(&self) -> &ExecutableRareData {
         self.rare_data.get_or_init(ExecutableRareData::default)
+    }
+
+    /// The compiled regex of the regular expression literal at `bytecode_offset`: the one it had the last time, as long
+    /// as something keeps it, or else what `find` returns.
+    pub(crate) fn regex_of_literal(
+        &self,
+        bytecode_offset: u32,
+        find: impl FnOnce() -> Option<Rc<EcmaScriptRegex>>,
+    ) -> Option<Rc<EcmaScriptRegex>> {
+        let known = self.rare_data.get().and_then(|rare_data| {
+            let regexes = rare_data.regexes_of_literals.borrow();
+            regexes.get(&bytecode_offset).and_then(Weak::upgrade)
+        });
+        known.or_else(|| {
+            let regex = find()?;
+            let mut regexes = self.rare_data().regexes_of_literals.borrow_mut();
+            regexes.insert(bytecode_offset, Rc::downgrade(&regex));
+            Some(regex)
+        })
     }
 
     pub fn add_debugger_breakpoint(&self, bytecode_offset: u32, breakpoint_id: BreakpointID) {

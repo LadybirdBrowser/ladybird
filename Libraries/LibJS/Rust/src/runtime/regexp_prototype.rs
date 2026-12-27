@@ -287,11 +287,7 @@ fn get_or_compile_regex(vm: &Vm, regexp_object: &RegExpObject) -> Option<Rc<Ecma
     }
 
     let flag_bits = regexp_object.flag_bits();
-    let key = RegexCacheKey {
-        pattern: regexp_object.pattern(),
-        flags: flag_bits,
-    };
-
+    let key = regexp_object.regex_cache_key();
     if let Some(cached) = vm.regex_cache().get(&key) {
         regexp_object.set_cached_regex(Some(Rc::clone(&cached)));
         return Some(cached);

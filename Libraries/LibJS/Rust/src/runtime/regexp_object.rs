@@ -301,6 +301,14 @@ impl RegExpObject {
         clone_cell(&self.cached_regex)
     }
 
+    /// What the VM's cache of regexes has the compiled pattern under.
+    pub(crate) fn regex_cache_key(&self) -> RegexCacheKey {
+        RegexCacheKey {
+            pattern: self.pattern(),
+            flags: self.flag_bits(),
+        }
+    }
+
     pub fn set_cached_regex(&self, regex: Option<Rc<EcmaScriptRegex>>) {
         drop(self.cached_regex.replace(regex));
     }
