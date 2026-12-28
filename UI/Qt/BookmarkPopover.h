@@ -6,6 +6,7 @@
 
 #pragma once
 
+#include <AK/Optional.h>
 #include <AK/String.h>
 #include <UI/Qt/Popover.h>
 
@@ -40,6 +41,7 @@ private:
     void save();
 
     String m_bookmark_id;
+    Optional<String> m_original_folder_id;
     QLabel* m_title_label { nullptr };
     QLineEdit* m_name_field { nullptr };
     QComboBox* m_folder_picker { nullptr };

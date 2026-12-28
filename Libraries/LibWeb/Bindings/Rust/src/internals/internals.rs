@@ -2109,6 +2109,7 @@ impl Internals {
             "history-title",
             "history-remove",
             "bookmarks-set",
+            "bookmarks-edit-folder",
             "sessions-close",
             "sessions-keep-values",
             "sessions-release-values",

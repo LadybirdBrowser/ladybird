@@ -8,6 +8,7 @@
 #include <AK/Base64.h>
 #include <AK/JsonArray.h>
 #include <AK/JsonObject.h>
+#include <AK/NumericLimits.h>
 #include <AK/Random.h>
 #include <LibCore/File.h>
 #include <LibFileSystem/FileSystem.h>
@@ -405,7 +406,7 @@ void BookmarkStore::import_items(JsonArray const& items_array)
     notify_observers();
 }
 
-bool BookmarkStore::edit_bookmark(StringView id, URL::URL url, Optional<String> title, Optional<String> favicon_hash, bool favicon_is_site_fallback)
+bool BookmarkStore::edit_bookmark(StringView id, URL::URL url, Optional<String> title, Optional<String> favicon_hash, bool favicon_is_site_fallback, FolderChange folder_change)
 {
     auto items = m_items;
     auto item = find_item_by_id_impl(items, id);
@@ -426,32 +427,42 @@ bool BookmarkStore::edit_bookmark(StringView id, URL::URL url, Optional<String> 
     bookmark.title = move(title);
     item->last_modified = UnixDateTime::now();
 
-    if (!commit_items(move(items)))
-        return false;
-    if (title_changed || url_changed)
-        notify_change({ .kind = BookmarkChange::Kind::Changed, .item = *item, .title_changed = title_changed, .url_changed = url_changed });
-    notify_observers();
-    return true;
+    return commit_edit(move(items), *item, { title_changed, url_changed }, folder_change);
 }
 
-bool BookmarkStore::edit_folder(StringView id, Optional<String> title)
+bool BookmarkStore::edit_folder(StringView id, Optional<String> title, FolderChange folder_change)
 {
     auto items = m_items;
     auto item = find_item_by_id_impl(items, id);
     if (!item.has_value() || !item->is_folder())
         return false;
 
-    if (item->folder().title == title)
+    bool title_changed = item->folder().title != title;
+    if (!title_changed && folder_change.from == folder_change.to)
         return true;
 
     item->folder().title = move(title);
     item->last_modified = UnixDateTime::now();
 
+    return commit_edit(move(items), *item, { .title = title_changed }, folder_change);
+}
+
+bool BookmarkStore::commit_edit(Vector<BookmarkItem> items, BookmarkItem const& item, EditedFields fields, FolderChange const& folder_change)
+{
+    if (folder_change.from != folder_change.to)
+        return commit_move(move(items), { &item.id, 1 }, folder_change.to, NumericLimits<size_t>::max(), fields);
+
     if (!commit_items(move(items)))
         return false;
-    notify_change({ .kind = BookmarkChange::Kind::Changed, .item = *item, .title_changed = true });
+    notify_edit(item, fields);
     notify_observers();
     return true;
+}
+
+void BookmarkStore::notify_edit(BookmarkItem const& item, EditedFields fields)
+{
+    if (fields.title || fields.url)
+        notify_change({ .kind = BookmarkChange::Kind::Changed, .item = item, .title_changed = fields.title, .url_changed = fields.url });
 }
 
 struct TakenBookmark {
@@ -546,6 +557,11 @@ bool BookmarkStore::move_item(String const& id, Optional<String const&> target_f
 
 bool BookmarkStore::move_items(ReadonlySpan<String> ids, Optional<String const&> target_folder_id, size_t index)
 {
+    return commit_move(m_items, ids, target_folder_id, index, {});
+}
+
+bool BookmarkStore::commit_move(Vector<BookmarkItem> items, ReadonlySpan<String> ids, Optional<String const&> target_folder_id, size_t index, EditedFields fields)
+{
     if (target_folder_id.has_value()) {
         // The folder may have been deleted since the user chose it.
         if (auto target = find_item_by_id(*target_folder_id); !target.has_value() || !target->is_folder())
@@ -573,7 +589,6 @@ bool BookmarkStore::move_items(ReadonlySpan<String> ids, Optional<String const&>
             --index;
     }
 
-    auto items = m_items;
     auto moved_items = take_items(items, id_set);
     if (moved_items.is_empty())
         return false;
@@ -611,6 +626,7 @@ bool BookmarkStore::move_items(ReadonlySpan<String> ids, Optional<String const&>
         auto const& item = committed_list[i];
         auto const& previous = moved_items.get(item.id)->position;
         BookmarkPosition position { target_id, i };
+        notify_edit(item, fields);
         if (position != previous)
             notify_change({ BookmarkChange::Kind::Moved, item, move(position), previous });
     }

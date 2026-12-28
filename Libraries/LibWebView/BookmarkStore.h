@@ -106,8 +106,13 @@ public:
     Optional<String> add_bookmark(URL::URL url, Optional<String> title, Optional<String> favicon_hash, Optional<String const&> target_folder_id = {}, bool favicon_is_site_fallback = false, Optional<size_t> index = {});
     Optional<String> add_folder(Optional<String> title, Optional<String const&> target_folder_id = {}, Optional<size_t> index = {});
 
-    bool edit_bookmark(StringView id, URL::URL url, Optional<String> title, Optional<String> favicon_hash, bool favicon_is_site_fallback = false);
-    bool edit_folder(StringView id, Optional<String> title);
+    // An edit that changes the folder moves the item to the end of the new folder in the same write.
+    struct FolderChange {
+        Optional<String> from;
+        Optional<String> to;
+    };
+    bool edit_bookmark(StringView id, URL::URL url, Optional<String> title, Optional<String> favicon_hash, bool favicon_is_site_fallback = false, FolderChange = {});
+    bool edit_folder(StringView id, Optional<String> title, FolderChange = {});
 
     // Moved items stay in the order they are given in. The index is one into the target folder as it was before the move.
     bool move_item(String const& id, Optional<String const&> target_folder_id, size_t index);
@@ -135,6 +140,13 @@ private:
     JsonValue serialize_store() const;
     bool persist_bookmarks();
     bool commit_items(Vector<BookmarkItem>);
+    struct EditedFields {
+        bool title { false };
+        bool url { false };
+    };
+    bool commit_edit(Vector<BookmarkItem>, BookmarkItem const&, EditedFields, FolderChange const&);
+    bool commit_move(Vector<BookmarkItem>, ReadonlySpan<String> ids, Optional<String const&> target_folder_id, size_t index, EditedFields);
+    void notify_edit(BookmarkItem const&, EditedFields);
     Optional<String> insert_item(BookmarkItem, Optional<String const&> target_folder_id, Optional<size_t> index);
     void notify_change(BookmarkChange const&);
     void notify_observers();

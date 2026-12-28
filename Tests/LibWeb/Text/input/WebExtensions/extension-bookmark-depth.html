@@ -37,6 +37,24 @@
             await event("onMoved", subtree);
             println(`parent after move: ${(await call("get", subtree))[0].parentId}`);
             println(`child followed folder: ${(await call("get", "child"))[0].parentId === subtree}`);
+
+            // The folder dialog can rename and move a folder in one edit.
+            const editFolder = parentId => internals.changeHistoryForTesting(
+                "bookmarks-edit-folder",
+                JSON.stringify({ extension: id, id: subtree, title: "Renamed", parentId })
+            );
+            println(`edit failed: ${!!(await editFolder("62"))}`);
+            const [unchanged] = await call("get", subtree);
+            println(`unchanged after failure: ${unchanged.title === subtree && unchanged.parentId === "61"}`);
+            println(`events after failure: ${messages.some(message => message.id === subtree)}`);
+
+            const error = await editFolder("60");
+            if (error) throw new Error(error);
+            const [saved] = await call("get", subtree);
+            const changed = await event("onChanged", subtree);
+            const moved = await event("onMoved", subtree);
+            println(`saved folder: ${saved.title} in ${saved.parentId}`);
+            println(`edit events: ${changed.title}, ${moved.oldParentId} to ${moved.parentId}`);
         } finally {
             await internals.unloadExtension(id);
         }
