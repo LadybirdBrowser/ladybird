@@ -10,16 +10,14 @@ use crate::layout::object::Object;
 use crate::layout::value::Value;
 use crate::layout_forward::RawNativeFunctionPointer;
 use crate::runtime::abstract_operations::{call, can_be_held_weakly, preserve_identity_of_value_held_weakly};
-use crate::runtime::common_property_names::NAMES;
 use crate::runtime::completion::ThrowCompletionOr;
 use crate::runtime::error::ErrorKind;
 use crate::runtime::error_types::ErrorType;
 use crate::runtime::native_function::raw_native;
 use crate::runtime::object::define_prototype;
-use crate::runtime::property_attributes::{Attribute, PropertyAttributes};
-use crate::runtime::property_key::PropertyKey;
 use crate::runtime::prototype_object::typed_this_object;
 use crate::runtime::realm::Realm;
+use crate::runtime::static_properties::{intrinsic, method, static_property_table, string};
 use crate::runtime::weak_map::WeakMap;
 
 /// %WeakMap.prototype.get%, which JIT code calls through a runtime helper.
@@ -36,26 +34,27 @@ fn typed_this_weak_map(vm: &Vm) -> ThrowCompletionOr<Gc<WeakMap>> {
 }
 
 impl WeakMapPrototype {
-    fn initialize(object: &Object, vm: &Vm, realm: Gc<Realm>) {
-        let names = &NAMES;
-        let attr = PropertyAttributes::new(Attribute::WRITABLE | Attribute::CONFIGURABLE);
-        let define_native_function = |name: &PropertyKey, function, length| {
-            object.define_native_function(vm, realm, name, function, length, attr, None);
-        };
-
-        define_native_function(&names.delete_, raw_native!(WeakMapPrototype::delete_), 1);
-        define_native_function(&names.get, GET_FUNCTION, 1);
-        define_native_function(&names.getOrInsert, raw_native!(WeakMapPrototype::get_or_insert), 2);
-        define_native_function(
-            &names.getOrInsertComputed,
-            raw_native!(WeakMapPrototype::get_or_insert_computed),
-            2,
+    fn initialize(object: &Object, vm: &Vm, _realm: Gc<Realm>) {
+        object.define_static_properties(
+            vm,
+            static_property_table!([
+                method("delete", raw_native!(WeakMapPrototype::delete_), 1),
+                method("get", GET_FUNCTION, 1),
+                method("getOrInsert", raw_native!(WeakMapPrototype::get_or_insert), 2),
+                method(
+                    "getOrInsertComputed",
+                    raw_native!(WeakMapPrototype::get_or_insert_computed),
+                    2
+                ),
+                method("has", HAS_FUNCTION, 1),
+                method("set", SET_FUNCTION, 2),
+                intrinsic("constructor", |vm, realm| {
+                    Value::from_object(realm.intrinsics().weak_map_constructor(vm))
+                }),
+                // 24.3.3.6 WeakMap.prototype [ @@toStringTag ], https://tc39.es/ecma262/#sec-weakmap.prototype-@@tostringtag
+                string("@@toStringTag", "WeakMap"),
+            ]),
         );
-        define_native_function(&names.has, HAS_FUNCTION, 1);
-        define_native_function(&names.set, SET_FUNCTION, 2);
-
-        // 24.3.3.6 WeakMap.prototype [ @@toStringTag ], https://tc39.es/ecma262/#sec-weakmap.prototype-@@tostringtag
-        object.define_to_string_tag(vm, "WeakMap");
     }
 
     // 24.3.3.2 WeakMap.prototype.delete ( key ), https://tc39.es/ecma262/#sec-weakmap.prototype.delete

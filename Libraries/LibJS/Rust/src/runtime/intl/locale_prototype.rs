@@ -18,12 +18,11 @@ use crate::runtime::intl::locale::{
     Locale, calendars_of_locale, collations_of_locale, get_locale_variants, hour_cycles_of_locale,
     numbering_systems_of_locale, text_direction_of_locale, time_zones_of_locale, week_info_of_locale,
 };
-use crate::runtime::native_function::{RawNativeFunctionPointer, raw_native};
+use crate::runtime::native_function::raw_native;
 use crate::runtime::object::define_prototype;
-use crate::runtime::property_attributes::{Attribute, PropertyAttributes};
-use crate::runtime::property_key::PropertyKey;
 use crate::runtime::prototype_object::typed_this_object;
 use crate::runtime::realm::Realm;
+use crate::runtime::static_properties::{getter, intrinsic, method, static_property_table, string};
 use crate::unicode::intl as unicode;
 use crate::utf16::Utf16View;
 
@@ -39,52 +38,43 @@ fn optional_string_value(vm: &Vm, string: Option<Utf16String>) -> Value {
 }
 
 impl LocalePrototype {
-    fn initialize(object: &Object, vm: &Vm, realm: Gc<Realm>) {
-        let names = &NAMES;
-
-        let attr = PropertyAttributes::new(Attribute::WRITABLE | Attribute::CONFIGURABLE);
-        let define_native_function = |name: &PropertyKey, function: RawNativeFunctionPointer| {
-            object.define_native_function(vm, realm, name, function, 0, attr, None);
-        };
-        define_native_function(&names.maximize, raw_native!(LocalePrototype::maximize));
-        define_native_function(&names.minimize, raw_native!(LocalePrototype::minimize));
-        define_native_function(&names.toString, raw_native!(LocalePrototype::to_string));
-        define_native_function(&names.getCalendars, raw_native!(LocalePrototype::get_calendars));
-        define_native_function(&names.getCollations, raw_native!(LocalePrototype::get_collations));
-        define_native_function(&names.getHourCycles, raw_native!(LocalePrototype::get_hour_cycles));
-        define_native_function(
-            &names.getNumberingSystems,
-            raw_native!(LocalePrototype::get_numbering_systems),
+    fn initialize(object: &Object, vm: &Vm, _realm: Gc<Realm>) {
+        object.define_static_properties(
+            vm,
+            static_property_table!([
+                method("maximize", raw_native!(LocalePrototype::maximize), 0),
+                method("minimize", raw_native!(LocalePrototype::minimize), 0),
+                method("toString", raw_native!(LocalePrototype::to_string), 0),
+                method("getCalendars", raw_native!(LocalePrototype::get_calendars), 0),
+                method("getCollations", raw_native!(LocalePrototype::get_collations), 0),
+                method("getHourCycles", raw_native!(LocalePrototype::get_hour_cycles), 0),
+                method(
+                    "getNumberingSystems",
+                    raw_native!(LocalePrototype::get_numbering_systems),
+                    0
+                ),
+                method("getTimeZones", raw_native!(LocalePrototype::get_time_zones), 0),
+                method("getTextInfo", raw_native!(LocalePrototype::get_text_info), 0),
+                method("getWeekInfo", raw_native!(LocalePrototype::get_week_info), 0),
+                // 15.3.16 Intl.Locale.prototype [ %Symbol.toStringTag% ], https://tc39.es/ecma402/#sec-intl.locale.prototype-%symbol.tostringtag%
+                string("@@toStringTag", "Intl.Locale"),
+                getter("baseName", raw_native!(LocalePrototype::base_name)),
+                getter("calendar", raw_native!(LocalePrototype::calendar)),
+                getter("caseFirst", raw_native!(LocalePrototype::case_first)),
+                getter("collation", raw_native!(LocalePrototype::collation)),
+                getter("firstDayOfWeek", raw_native!(LocalePrototype::first_day_of_week)),
+                getter("hourCycle", raw_native!(LocalePrototype::hour_cycle)),
+                getter("language", raw_native!(LocalePrototype::language)),
+                getter("numberingSystem", raw_native!(LocalePrototype::numbering_system)),
+                getter("numeric", raw_native!(LocalePrototype::numeric)),
+                getter("region", raw_native!(LocalePrototype::region)),
+                getter("script", raw_native!(LocalePrototype::script)),
+                getter("variants", raw_native!(LocalePrototype::variants)),
+                intrinsic("constructor", |vm, realm| {
+                    Value::from_object(realm.intrinsics().intl_locale_constructor(vm))
+                }),
+            ]),
         );
-        define_native_function(&names.getTimeZones, raw_native!(LocalePrototype::get_time_zones));
-        define_native_function(&names.getTextInfo, raw_native!(LocalePrototype::get_text_info));
-        define_native_function(&names.getWeekInfo, raw_native!(LocalePrototype::get_week_info));
-
-        // 15.3.16 Intl.Locale.prototype [ %Symbol.toStringTag% ], https://tc39.es/ecma402/#sec-intl.locale.prototype-%symbol.tostringtag%
-        object.define_to_string_tag(vm, "Intl.Locale");
-
-        let define_native_accessor = |name: &PropertyKey, getter: RawNativeFunctionPointer| {
-            object.define_native_accessor(
-                vm,
-                realm,
-                name,
-                getter,
-                None,
-                PropertyAttributes::new(Attribute::CONFIGURABLE),
-            );
-        };
-        define_native_accessor(&names.baseName, raw_native!(LocalePrototype::base_name));
-        define_native_accessor(&names.calendar, raw_native!(LocalePrototype::calendar));
-        define_native_accessor(&names.caseFirst, raw_native!(LocalePrototype::case_first));
-        define_native_accessor(&names.collation, raw_native!(LocalePrototype::collation));
-        define_native_accessor(&names.firstDayOfWeek, raw_native!(LocalePrototype::first_day_of_week));
-        define_native_accessor(&names.hourCycle, raw_native!(LocalePrototype::hour_cycle));
-        define_native_accessor(&names.language, raw_native!(LocalePrototype::language));
-        define_native_accessor(&names.numberingSystem, raw_native!(LocalePrototype::numbering_system));
-        define_native_accessor(&names.numeric, raw_native!(LocalePrototype::numeric));
-        define_native_accessor(&names.region, raw_native!(LocalePrototype::region));
-        define_native_accessor(&names.script, raw_native!(LocalePrototype::script));
-        define_native_accessor(&names.variants, raw_native!(LocalePrototype::variants));
     }
 
     // 15.3.2 get Intl.Locale.prototype.baseName, https://tc39.es/ecma402/#sec-Intl.Locale.prototype.baseName

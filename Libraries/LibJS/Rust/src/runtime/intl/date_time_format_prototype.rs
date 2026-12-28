@@ -23,6 +23,7 @@ use crate::runtime::object::define_prototype;
 use crate::runtime::property_key::PropertyKey;
 use crate::runtime::prototype_object::typed_this_object;
 use crate::runtime::realm::Realm;
+use crate::runtime::static_properties::{getter, intrinsic, method, static_property_table, string};
 use crate::runtime::temporal::now::system_utc_epoch_milliseconds;
 use crate::runtime::value::ordinary_has_instance;
 use crate::unicode::date_time_format::{self as unicode, CalendarPatternFieldValue, HourCycle};
@@ -71,43 +72,33 @@ fn unwrapped_this_date_time_format(vm: &Vm) -> ThrowCompletionOr<Gc<DateTimeForm
 }
 
 impl DateTimeFormatPrototype {
-    fn initialize(object: &Object, vm: &Vm, realm: Gc<Realm>) {
-        let names = &NAMES;
-
-        // 11.3.7 Intl.DateTimeFormat.prototype [ %Symbol.toStringTag% ], https://tc39.es/ecma402/#sec-intl.datetimeformat.prototype-%symbol.tostringtag%
-        object.define_to_string_tag(vm, "Intl.DateTimeFormat");
-
-        object.define_native_getters(
+    fn initialize(object: &Object, vm: &Vm, _realm: Gc<Realm>) {
+        object.define_static_properties(
             vm,
-            realm,
-            &[(&names.format, raw_native!(DateTimeFormatPrototype::format))],
-        );
-
-        object.define_native_functions(
-            vm,
-            realm,
-            &[
-                (
-                    &names.resolvedOptions,
+            static_property_table!([
+                // 11.3.7 Intl.DateTimeFormat.prototype [ %Symbol.toStringTag% ], https://tc39.es/ecma402/#sec-intl.datetimeformat.prototype-%symbol.tostringtag%
+                string("@@toStringTag", "Intl.DateTimeFormat"),
+                getter("format", raw_native!(DateTimeFormatPrototype::format)),
+                method(
+                    "resolvedOptions",
                     raw_native!(DateTimeFormatPrototype::resolved_options),
-                    0,
+                    0
                 ),
-                (
-                    &names.formatRange,
-                    raw_native!(DateTimeFormatPrototype::format_range),
-                    2,
-                ),
-                (
-                    &names.formatRangeToParts,
+                method("formatRange", raw_native!(DateTimeFormatPrototype::format_range), 2),
+                method(
+                    "formatRangeToParts",
                     raw_native!(DateTimeFormatPrototype::format_range_to_parts),
-                    2,
+                    2
                 ),
-                (
-                    &names.formatToParts,
+                method(
+                    "formatToParts",
                     raw_native!(DateTimeFormatPrototype::format_to_parts),
-                    1,
+                    1
                 ),
-            ],
+                intrinsic("constructor", |vm, realm| {
+                    Value::from_object(realm.intrinsics().intl_date_time_format_constructor(vm))
+                }),
+            ]),
         );
     }
 

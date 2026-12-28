@@ -117,6 +117,7 @@ pub use crate::runtime::function_constructor::compile_dynamic_function;
 pub use crate::runtime::function_environment::FunctionEnvironment;
 pub use crate::runtime::function_prototype::NativeFunctionSourceSyntax;
 pub use crate::runtime::generator_object::GeneratorObject;
+pub use crate::runtime::global_object::global_property_table;
 pub use crate::runtime::intrinsics::Intrinsics;
 pub use crate::runtime::iterator::{
     IteratorHint, IteratorRecord, create_iterator_result_object, get_iterator, get_iterator_from_method_impl,

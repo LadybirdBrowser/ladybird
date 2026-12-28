@@ -16,6 +16,7 @@ use crate::runtime::object::define_prototype;
 use crate::runtime::property_key::PropertyKey;
 use crate::runtime::prototype_object::typed_this_object;
 use crate::runtime::realm::Realm;
+use crate::runtime::static_properties::{intrinsic, method, static_property_table, string};
 use crate::unicode::intl as unicode;
 use crate::utf16::Utf16View;
 
@@ -27,23 +28,22 @@ fn typed_this_display_names(vm: &Vm) -> ThrowCompletionOr<Gc<DisplayNames>> {
 }
 
 impl DisplayNamesPrototype {
-    fn initialize(object: &Object, vm: &Vm, realm: Gc<Realm>) {
-        let names = &NAMES;
-
-        // 12.3.4 Intl.DisplayNames.prototype [ %Symbol.toStringTag% ], https://tc39.es/ecma402/#sec-intl.displaynames.prototype-%symbol.tostringtag%
-        object.define_to_string_tag(vm, "Intl.DisplayNames");
-
-        object.define_native_functions(
+    fn initialize(object: &Object, vm: &Vm, _realm: Gc<Realm>) {
+        object.define_static_properties(
             vm,
-            realm,
-            &[
-                (
-                    &names.resolvedOptions,
+            static_property_table!([
+                // 12.3.4 Intl.DisplayNames.prototype [ %Symbol.toStringTag% ], https://tc39.es/ecma402/#sec-intl.displaynames.prototype-%symbol.tostringtag%
+                string("@@toStringTag", "Intl.DisplayNames"),
+                method(
+                    "resolvedOptions",
                     raw_native!(DisplayNamesPrototype::resolved_options),
-                    0,
+                    0
                 ),
-                (&names.of, raw_native!(DisplayNamesPrototype::of), 1),
-            ],
+                method("of", raw_native!(DisplayNamesPrototype::of), 1),
+                intrinsic("constructor", |vm, realm| {
+                    Value::from_object(realm.intrinsics().intl_display_names_constructor(vm))
+                }),
+            ]),
         );
     }
 

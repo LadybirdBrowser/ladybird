@@ -22,10 +22,9 @@ use crate::runtime::intl::date_time_format::{FormattableDateTime, format_date_ti
 use crate::runtime::intl::date_time_format_constructor::{OptionDefaults, OptionRequired, create_date_time_format};
 use crate::runtime::native_function::raw_native;
 use crate::runtime::object::define_prototype;
-use crate::runtime::property_attributes::{Attribute, PropertyAttributes};
-use crate::runtime::property_key::PropertyKey;
 use crate::runtime::prototype_object::typed_this_object;
 use crate::runtime::realm::Realm;
+use crate::runtime::static_properties::{getter, intrinsic, method, static_property_table, string};
 use crate::runtime::temporal::abstract_operations::{
     ArithmeticOperation, DurationOperation, SecondsPrecision, Unit, UnitDefault, UnitGroup, UnitValue,
     get_options_or_string_option, get_temporal_fractional_second_digits_option, get_temporal_overflow_option,
@@ -54,48 +53,34 @@ fn typed_this_plain_time(vm: &Vm) -> ThrowCompletionOr<Gc<PlainTime>> {
 }
 
 impl PlainTimePrototype {
-    fn initialize(object: &Object, vm: &Vm, realm: Gc<Realm>) {
-        let names = &NAMES;
-
-        // 4.3.2 Temporal.PlainTime.prototype[ %Symbol.toStringTag% ], https://tc39.es/proposal-temporal/#sec-temporal.plaintime.prototype-%symbol.tostringtag%
-        object.define_to_string_tag(vm, "Temporal.PlainTime");
-
-        let define_getter = |name: &PropertyKey, getter| {
-            object.define_native_accessor(
-                vm,
-                realm,
-                name,
-                getter,
-                None,
-                PropertyAttributes::new(Attribute::CONFIGURABLE),
-            );
-        };
-        define_getter(&names.hour, HOUR_GETTER);
-        define_getter(&names.minute, MINUTE_GETTER);
-        define_getter(&names.second, SECOND_GETTER);
-        define_getter(&names.millisecond, MILLISECOND_GETTER);
-        define_getter(&names.microsecond, MICROSECOND_GETTER);
-        define_getter(&names.nanosecond, NANOSECOND_GETTER);
-
-        let attr = PropertyAttributes::new(Attribute::WRITABLE | Attribute::CONFIGURABLE);
-        let define_native_function = |name: &PropertyKey, function, length| {
-            object.define_native_function(vm, realm, name, function, length, attr, None);
-        };
-        define_native_function(&names.add, raw_native!(PlainTimePrototype::add), 1);
-        define_native_function(&names.subtract, raw_native!(PlainTimePrototype::subtract), 1);
-        define_native_function(&names.with, raw_native!(PlainTimePrototype::with), 1);
-        define_native_function(&names.until, raw_native!(PlainTimePrototype::until), 1);
-        define_native_function(&names.since, raw_native!(PlainTimePrototype::since), 1);
-        define_native_function(&names.round, raw_native!(PlainTimePrototype::round), 1);
-        define_native_function(&names.equals, raw_native!(PlainTimePrototype::equals), 1);
-        define_native_function(&names.toString, raw_native!(PlainTimePrototype::to_string), 0);
-        define_native_function(
-            &names.toLocaleString,
-            raw_native!(PlainTimePrototype::to_locale_string),
-            0,
+    fn initialize(object: &Object, vm: &Vm, _realm: Gc<Realm>) {
+        object.define_static_properties(
+            vm,
+            static_property_table!([
+                // 4.3.2 Temporal.PlainTime.prototype[ %Symbol.toStringTag% ], https://tc39.es/proposal-temporal/#sec-temporal.plaintime.prototype-%symbol.tostringtag%
+                string("@@toStringTag", "Temporal.PlainTime"),
+                getter("hour", HOUR_GETTER),
+                getter("minute", MINUTE_GETTER),
+                getter("second", SECOND_GETTER),
+                getter("millisecond", MILLISECOND_GETTER),
+                getter("microsecond", MICROSECOND_GETTER),
+                getter("nanosecond", NANOSECOND_GETTER),
+                method("add", raw_native!(PlainTimePrototype::add), 1),
+                method("subtract", raw_native!(PlainTimePrototype::subtract), 1),
+                method("with", raw_native!(PlainTimePrototype::with), 1),
+                method("until", raw_native!(PlainTimePrototype::until), 1),
+                method("since", raw_native!(PlainTimePrototype::since), 1),
+                method("round", raw_native!(PlainTimePrototype::round), 1),
+                method("equals", raw_native!(PlainTimePrototype::equals), 1),
+                method("toString", raw_native!(PlainTimePrototype::to_string), 0),
+                method("toLocaleString", raw_native!(PlainTimePrototype::to_locale_string), 0),
+                method("toJSON", raw_native!(PlainTimePrototype::to_json), 0),
+                method("valueOf", raw_native!(PlainTimePrototype::value_of), 0),
+                intrinsic("constructor", |vm, realm| {
+                    Value::from_object(realm.intrinsics().temporal_plain_time_constructor(vm))
+                }),
+            ]),
         );
-        define_native_function(&names.toJSON, raw_native!(PlainTimePrototype::to_json), 0);
-        define_native_function(&names.valueOf, raw_native!(PlainTimePrototype::value_of), 0);
     }
 
     // 4.3.3 get Temporal.PlainTime.prototype.hour, https://tc39.es/proposal-temporal/#sec-get-temporal.plaintime.prototype.hour

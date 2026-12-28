@@ -23,10 +23,9 @@ use crate::runtime::intl::duration_format::{DurationFormat, partition_duration_f
 use crate::runtime::native_function::raw_native;
 use crate::runtime::object::define_prototype;
 use crate::runtime::primitive_string::PrimitiveString;
-use crate::runtime::property_attributes::{Attribute, PropertyAttributes};
-use crate::runtime::property_key::PropertyKey;
 use crate::runtime::prototype_object::typed_this_object;
 use crate::runtime::realm::Realm;
+use crate::runtime::static_properties::{getter, intrinsic, method, static_property_table, string};
 use crate::runtime::temporal::abstract_operations::{
     ArithmeticOperation, Overflow, Precision, Unit, UnitCategory, UnitDefault, UnitGroup, UnitValue,
     get_options_or_string_option, get_temporal_fractional_second_digits_option, get_temporal_relative_to_option,
@@ -72,54 +71,40 @@ fn typed_this_duration(vm: &Vm) -> ThrowCompletionOr<Gc<Duration>> {
 }
 
 impl DurationPrototype {
-    fn initialize(object: &Object, vm: &Vm, realm: Gc<Realm>) {
-        let names = &NAMES;
-
-        // 7.3.2 Temporal.Duration.prototype[ %Symbol.toStringTag% ], https://tc39.es/proposal-temporal/#sec-temporal.duration.prototype-%symbol.tostringtag%
-        object.define_to_string_tag(vm, "Temporal.Duration");
-
-        let define_getter = |name: &PropertyKey, getter| {
-            object.define_native_accessor(
-                vm,
-                realm,
-                name,
-                getter,
-                None,
-                PropertyAttributes::new(Attribute::CONFIGURABLE),
-            );
-        };
-        define_getter(&names.years, YEARS_GETTER);
-        define_getter(&names.months, MONTHS_GETTER);
-        define_getter(&names.weeks, WEEKS_GETTER);
-        define_getter(&names.days, DAYS_GETTER);
-        define_getter(&names.hours, HOURS_GETTER);
-        define_getter(&names.minutes, MINUTES_GETTER);
-        define_getter(&names.seconds, SECONDS_GETTER);
-        define_getter(&names.milliseconds, MILLISECONDS_GETTER);
-        define_getter(&names.microseconds, MICROSECONDS_GETTER);
-        define_getter(&names.nanoseconds, NANOSECONDS_GETTER);
-        define_getter(&names.sign, raw_native!(DurationPrototype::sign_getter));
-        define_getter(&names.blank, raw_native!(DurationPrototype::blank_getter));
-
-        let attr = PropertyAttributes::new(Attribute::WRITABLE | Attribute::CONFIGURABLE);
-        let define_native_function = |name: &PropertyKey, function, length| {
-            object.define_native_function(vm, realm, name, function, length, attr, None);
-        };
-        define_native_function(&names.with, raw_native!(DurationPrototype::with), 1);
-        define_native_function(&names.negated, raw_native!(DurationPrototype::negated), 0);
-        define_native_function(&names.abs, raw_native!(DurationPrototype::abs), 0);
-        define_native_function(&names.add, raw_native!(DurationPrototype::add), 1);
-        define_native_function(&names.subtract, raw_native!(DurationPrototype::subtract), 1);
-        define_native_function(&names.round, raw_native!(DurationPrototype::round), 1);
-        define_native_function(&names.total, raw_native!(DurationPrototype::total), 1);
-        define_native_function(&names.toString, raw_native!(DurationPrototype::to_string), 0);
-        define_native_function(&names.toJSON, raw_native!(DurationPrototype::to_json), 0);
-        define_native_function(
-            &names.toLocaleString,
-            raw_native!(DurationPrototype::to_locale_string),
-            0,
+    fn initialize(object: &Object, vm: &Vm, _realm: Gc<Realm>) {
+        object.define_static_properties(
+            vm,
+            static_property_table!([
+                // 7.3.2 Temporal.Duration.prototype[ %Symbol.toStringTag% ], https://tc39.es/proposal-temporal/#sec-temporal.duration.prototype-%symbol.tostringtag%
+                string("@@toStringTag", "Temporal.Duration"),
+                getter("years", YEARS_GETTER),
+                getter("months", MONTHS_GETTER),
+                getter("weeks", WEEKS_GETTER),
+                getter("days", DAYS_GETTER),
+                getter("hours", HOURS_GETTER),
+                getter("minutes", MINUTES_GETTER),
+                getter("seconds", SECONDS_GETTER),
+                getter("milliseconds", MILLISECONDS_GETTER),
+                getter("microseconds", MICROSECONDS_GETTER),
+                getter("nanoseconds", NANOSECONDS_GETTER),
+                getter("sign", raw_native!(DurationPrototype::sign_getter)),
+                getter("blank", raw_native!(DurationPrototype::blank_getter)),
+                method("with", raw_native!(DurationPrototype::with), 1),
+                method("negated", raw_native!(DurationPrototype::negated), 0),
+                method("abs", raw_native!(DurationPrototype::abs), 0),
+                method("add", raw_native!(DurationPrototype::add), 1),
+                method("subtract", raw_native!(DurationPrototype::subtract), 1),
+                method("round", raw_native!(DurationPrototype::round), 1),
+                method("total", raw_native!(DurationPrototype::total), 1),
+                method("toString", raw_native!(DurationPrototype::to_string), 0),
+                method("toJSON", raw_native!(DurationPrototype::to_json), 0),
+                method("toLocaleString", raw_native!(DurationPrototype::to_locale_string), 0),
+                method("valueOf", raw_native!(DurationPrototype::value_of), 0),
+                intrinsic("constructor", |vm, realm| {
+                    Value::from_object(realm.intrinsics().temporal_duration_constructor(vm))
+                }),
+            ]),
         );
-        define_native_function(&names.valueOf, raw_native!(DurationPrototype::value_of), 0);
     }
 
     // 7.3.3 get Temporal.Duration.prototype.years, https://tc39.es/proposal-temporal/#sec-get-temporal.duration.prototype.years

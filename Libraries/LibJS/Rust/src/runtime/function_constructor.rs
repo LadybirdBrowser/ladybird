@@ -23,17 +23,23 @@ use crate::runtime::intrinsics::Intrinsics;
 use crate::runtime::native_function::{NativeFunction, define_constructor};
 use crate::runtime::realm::Realm;
 use crate::runtime::shared_function_instance_data::{FunctionKind, SharedFunctionInstanceData};
+use crate::runtime::static_properties::{length, prototype, static_property_table, string};
 use crate::source_code::SourceCode;
 use crate::utf16::Utf16View;
 
 define_constructor!(FunctionConstructor, Function);
 
 impl FunctionConstructor {
-    fn initialize(object: &Object, vm: &Vm, realm: Gc<Realm>) {
-        // 20.2.2.2 Function.prototype, https://tc39.es/ecma262/#sec-function.prototype
-        object.define_constructor_prototype(vm, realm.function_prototype());
-
-        object.define_function_length(vm, 1);
+    fn initialize(object: &Object, vm: &Vm, _realm: Gc<Realm>) {
+        object.define_static_properties(
+            vm,
+            static_property_table!([
+                // 20.2.2.2 Function.prototype, https://tc39.es/ecma262/#sec-function.prototype
+                prototype(|_vm, realm| { Value::from_object(realm.function_prototype()) }),
+                length(1),
+                string("name", "Function"),
+            ]),
+        );
     }
 
     // 20.2.1.1.1 CreateDynamicFunction ( ctor, newTarget, kind, paramArgs, bodyArg ), https://tc39.es/ecma262/#sec-createdynamicfunction

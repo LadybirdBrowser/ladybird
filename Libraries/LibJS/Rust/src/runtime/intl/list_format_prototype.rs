@@ -18,6 +18,7 @@ use crate::runtime::object::define_prototype;
 use crate::runtime::property_key::PropertyKey;
 use crate::runtime::prototype_object::typed_this_object;
 use crate::runtime::realm::Realm;
+use crate::runtime::static_properties::{intrinsic, method, static_property_table, string};
 use crate::utf16::Utf16View;
 
 // 14.3 Properties of the Intl.ListFormat Prototype Object, https://tc39.es/ecma402/#sec-properties-of-intl-listformat-prototype-object
@@ -28,28 +29,19 @@ fn typed_this_list_format(vm: &Vm) -> ThrowCompletionOr<Gc<ListFormat>> {
 }
 
 impl ListFormatPrototype {
-    fn initialize(object: &Object, vm: &Vm, realm: Gc<Realm>) {
-        let names = &NAMES;
-
-        // 14.3.5 Intl.ListFormat.prototype [ %Symbol.toStringTag% ], https://tc39.es/ecma402/#sec-Intl.ListFormat.prototype-toStringTag
-        object.define_to_string_tag(vm, "Intl.ListFormat");
-
-        object.define_native_functions(
+    fn initialize(object: &Object, vm: &Vm, _realm: Gc<Realm>) {
+        object.define_static_properties(
             vm,
-            realm,
-            &[
-                (
-                    &names.resolvedOptions,
-                    raw_native!(ListFormatPrototype::resolved_options),
-                    0,
-                ),
-                (&names.format, raw_native!(ListFormatPrototype::format), 1),
-                (
-                    &names.formatToParts,
-                    raw_native!(ListFormatPrototype::format_to_parts),
-                    1,
-                ),
-            ],
+            static_property_table!([
+                // 14.3.5 Intl.ListFormat.prototype [ %Symbol.toStringTag% ], https://tc39.es/ecma402/#sec-Intl.ListFormat.prototype-toStringTag
+                string("@@toStringTag", "Intl.ListFormat"),
+                method("resolvedOptions", raw_native!(ListFormatPrototype::resolved_options), 0),
+                method("format", raw_native!(ListFormatPrototype::format), 1),
+                method("formatToParts", raw_native!(ListFormatPrototype::format_to_parts), 1),
+                intrinsic("constructor", |vm, realm| {
+                    Value::from_object(realm.intrinsics().intl_list_format_constructor(vm))
+                }),
+            ]),
         );
     }
 

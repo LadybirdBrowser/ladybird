@@ -16,6 +16,7 @@ use crate::runtime::native_function::raw_native;
 use crate::runtime::object::define_prototype;
 use crate::runtime::prototype_object::typed_this_object;
 use crate::runtime::realm::Realm;
+use crate::runtime::static_properties::{method, static_property_table};
 
 define_prototype!(WrapForValidIteratorPrototype, prototype: |vm, realm| realm.intrinsics().iterator_prototype(vm));
 
@@ -23,14 +24,13 @@ const DISPLAY_NAME: &str = "Iterator";
 
 impl WrapForValidIteratorPrototype {
     // 27.1.3.2.1.1 The %WrapForValidIteratorPrototype% Object, https://tc39.es/ecma262/#sec-%wrapforvaliditeratorprototype%-object
-    fn initialize(object: &Object, vm: &Vm, realm: Gc<Realm>) {
-        object.define_native_functions(
+    fn initialize(object: &Object, vm: &Vm, _realm: Gc<Realm>) {
+        object.define_static_properties(
             vm,
-            realm,
-            &[
-                (&NAMES.next, raw_native!(WrapForValidIteratorPrototype::next), 0),
-                (&NAMES.return_, raw_native!(WrapForValidIteratorPrototype::return_), 0),
-            ],
+            static_property_table!([
+                method("next", raw_native!(WrapForValidIteratorPrototype::next), 0),
+                method("return", raw_native!(WrapForValidIteratorPrototype::return_), 0),
+            ]),
         );
     }
 

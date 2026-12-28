@@ -27,10 +27,10 @@ use crate::runtime::native_function::{NativeFunction, define_constructor, raw_na
 use crate::runtime::object::{
     CopyPropertiesWith, IndexedStorageKind, IntegrityLevel, NewElements, PropertyKind, ShouldThrowExceptions,
 };
-use crate::runtime::property_attributes::{Attribute, PropertyAttributes};
 use crate::runtime::property_descriptor::{from_property_descriptor, to_property_descriptor};
 use crate::runtime::property_key::PropertyKey;
 use crate::runtime::realm::Realm;
+use crate::runtime::static_properties::{length, method, prototype, static_property_table, string};
 use crate::runtime::value::same_value;
 
 define_constructor!(ObjectConstructor, Object);
@@ -56,57 +56,47 @@ pub(crate) static GET_OWN_PROPERTY_DESCRIPTOR_FUNCTION: RawNativeFunctionPointer
     raw_native!(ObjectConstructor::get_own_property_descriptor);
 
 impl ObjectConstructor {
-    fn initialize(object: &Object, vm: &Vm, realm: Gc<Realm>) {
-        let names = &NAMES;
-
-        // 20.1.2.21 Object.prototype, https://tc39.es/ecma262/#sec-object.prototype
-        object.define_constructor_prototype(vm, realm.object_prototype());
-
-        let attr = PropertyAttributes::new(Attribute::WRITABLE | Attribute::CONFIGURABLE);
-        let define_native_function = |property_key: &PropertyKey, function, length| {
-            object.define_native_function(vm, realm, property_key, function, length, attr, None);
-        };
-        define_native_function(&names.defineProperty, DEFINE_PROPERTY_FUNCTION, 3);
-        define_native_function(
-            &names.defineProperties,
-            raw_native!(ObjectConstructor::define_properties),
-            2,
+    fn initialize(object: &Object, vm: &Vm, _realm: Gc<Realm>) {
+        object.define_static_properties(
+            vm,
+            static_property_table!([
+                // 20.1.2.21 Object.prototype, https://tc39.es/ecma262/#sec-object.prototype
+                prototype(|_vm, realm| { Value::from_object(realm.object_prototype()) }),
+                method("defineProperty", DEFINE_PROPERTY_FUNCTION, 3),
+                method("defineProperties", raw_native!(ObjectConstructor::define_properties), 2),
+                method("is", IS_FUNCTION, 2),
+                method("getOwnPropertyDescriptor", GET_OWN_PROPERTY_DESCRIPTOR_FUNCTION, 2),
+                method(
+                    "getOwnPropertyDescriptors",
+                    raw_native!(ObjectConstructor::get_own_property_descriptors),
+                    1
+                ),
+                method("getOwnPropertyNames", GET_OWN_PROPERTY_NAMES_FUNCTION, 1),
+                method("getOwnPropertySymbols", GET_OWN_PROPERTY_SYMBOLS_FUNCTION, 1),
+                method("getPrototypeOf", GET_PROTOTYPE_OF_FUNCTION, 1),
+                method("groupBy", raw_native!(ObjectConstructor::group_by), 2),
+                method("setPrototypeOf", raw_native!(ObjectConstructor::set_prototype_of), 2),
+                method("isExtensible", IS_EXTENSIBLE_FUNCTION, 1),
+                method("isFrozen", IS_FROZEN_FUNCTION, 1),
+                method("isSealed", IS_SEALED_FUNCTION, 1),
+                method(
+                    "preventExtensions",
+                    raw_native!(ObjectConstructor::prevent_extensions),
+                    1
+                ),
+                method("freeze", raw_native!(ObjectConstructor::freeze), 1),
+                method("fromEntries", raw_native!(ObjectConstructor::from_entries), 1),
+                method("seal", raw_native!(ObjectConstructor::seal), 1),
+                method("keys", KEYS_FUNCTION, 1),
+                method("values", VALUES_FUNCTION, 1),
+                method("entries", ENTRIES_FUNCTION, 1),
+                method("create", CREATE_FUNCTION, 2),
+                method("hasOwn", HAS_OWN_FUNCTION, 2),
+                method("assign", ASSIGN_FUNCTION, 2),
+                length(1),
+                string("name", "Object"),
+            ]),
         );
-        define_native_function(&names.is, IS_FUNCTION, 2);
-        define_native_function(&names.getOwnPropertyDescriptor, GET_OWN_PROPERTY_DESCRIPTOR_FUNCTION, 2);
-        define_native_function(
-            &names.getOwnPropertyDescriptors,
-            raw_native!(ObjectConstructor::get_own_property_descriptors),
-            1,
-        );
-        define_native_function(&names.getOwnPropertyNames, GET_OWN_PROPERTY_NAMES_FUNCTION, 1);
-        define_native_function(&names.getOwnPropertySymbols, GET_OWN_PROPERTY_SYMBOLS_FUNCTION, 1);
-        define_native_function(&names.getPrototypeOf, GET_PROTOTYPE_OF_FUNCTION, 1);
-        define_native_function(&names.groupBy, raw_native!(ObjectConstructor::group_by), 2);
-        define_native_function(
-            &names.setPrototypeOf,
-            raw_native!(ObjectConstructor::set_prototype_of),
-            2,
-        );
-        define_native_function(&names.isExtensible, IS_EXTENSIBLE_FUNCTION, 1);
-        define_native_function(&names.isFrozen, IS_FROZEN_FUNCTION, 1);
-        define_native_function(&names.isSealed, IS_SEALED_FUNCTION, 1);
-        define_native_function(
-            &names.preventExtensions,
-            raw_native!(ObjectConstructor::prevent_extensions),
-            1,
-        );
-        define_native_function(&names.freeze, raw_native!(ObjectConstructor::freeze), 1);
-        define_native_function(&names.fromEntries, raw_native!(ObjectConstructor::from_entries), 1);
-        define_native_function(&names.seal, raw_native!(ObjectConstructor::seal), 1);
-        define_native_function(&names.keys, KEYS_FUNCTION, 1);
-        define_native_function(&names.values, VALUES_FUNCTION, 1);
-        define_native_function(&names.entries, ENTRIES_FUNCTION, 1);
-        define_native_function(&names.create, CREATE_FUNCTION, 2);
-        define_native_function(&names.hasOwn, HAS_OWN_FUNCTION, 2);
-        define_native_function(&names.assign, ASSIGN_FUNCTION, 2);
-
-        object.define_function_length(vm, 1);
     }
 
     // 20.1.1.1 Object ( [ value ] ), https://tc39.es/ecma262/#sec-object-value

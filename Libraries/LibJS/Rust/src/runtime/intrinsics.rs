@@ -112,7 +112,6 @@ use crate::runtime::number_prototype::NumberPrototype;
 use crate::runtime::object::{Object, allocate_object};
 use crate::runtime::object_constructor::ObjectConstructor;
 use crate::runtime::object_prototype::ObjectPrototype;
-use crate::runtime::primitive_string::PrimitiveString;
 use crate::runtime::promise_constructor::PromiseConstructor;
 use crate::runtime::promise_prototype::PromisePrototype;
 use crate::runtime::property_attributes::{Attribute, DEFAULT_ATTRIBUTES, PropertyAttributes};
@@ -303,12 +302,13 @@ define_intrinsics! {
     unescape_function: NullableMember<FunctionObject>,
 
     // Namespace/constructor object functions
-    array_prototype_values_function: NullableMember<FunctionObject>,
-    date_constructor_now_function: NullableMember<FunctionObject>,
     generator_prototype_next_function: NullableMember<FunctionObject>,
-    json_parse_function: NullableMember<FunctionObject>,
     json_stringify_function: NullableMember<FunctionObject>,
     object_prototype_to_string_function: NullableMember<FunctionObject>,
+    array_prototype_entries_function: NullableMember<FunctionObject>,
+    array_prototype_keys_function: NullableMember<FunctionObject>,
+    array_prototype_to_string_function: NullableMember<FunctionObject>,
+    array_prototype_values_function: NullableMember<FunctionObject>,
 
     // JS_ENUMERATE_BUILTIN_TYPES
     aggregate_error_constructor: NullableMember<AggregateErrorConstructor>,
@@ -555,23 +555,7 @@ created_intrinsics! {
         generator_prototype: Object => "%GeneratorPrototype%",
         wrap_for_valid_iterator_prototype: Object => "%WrapForValidIteratorPrototype%",
         intl_segments_prototype: Object => "%IntlSegmentsPrototype%",
-        eval_function: FunctionObject => "%eval%",
-        is_finite_function: FunctionObject => "%isFinite%",
-        is_nan_function: FunctionObject => "%isNaN%",
-        parse_float_function: FunctionObject => "%parseFloat%",
-        parse_int_function: FunctionObject => "%parseInt%",
-        decode_uri_function: FunctionObject => "%decodeURI%",
-        decode_uri_component_function: FunctionObject => "%decodeURIComponent%",
-        encode_uri_function: FunctionObject => "%encodeURI%",
-        encode_uri_component_function: FunctionObject => "%encodeURIComponent%",
-        escape_function: FunctionObject => "%escape%",
-        unescape_function: FunctionObject => "%unescape%",
-        array_prototype_values_function: FunctionObject => "%Array.prototype.values%",
-        date_constructor_now_function: FunctionObject => "%Date.now%",
         generator_prototype_next_function: FunctionObject => "%GeneratorFunction.prototype.prototype.next%",
-        json_parse_function: FunctionObject => "%JSON.parse%",
-        json_stringify_function: FunctionObject => "%JSON.stringify%",
-        object_prototype_to_string_function: FunctionObject => "%Object.prototype.toString%",
         array_iterator_prototype: Object => "%ArrayIteratorPrototype%",
         async_iterator_prototype: Object => "%AsyncIteratorPrototype%",
         intl_segment_iterator_prototype: Object => "%IntlSegmentIteratorPrototype%",
@@ -599,6 +583,60 @@ created_intrinsics! {
         regexp_builtin_exec_array_index_offset,
         regexp_builtin_exec_array_input_offset,
         regexp_builtin_exec_array_groups_offset,
+    }
+}
+
+/// Accessors for the functions that more than one property holds or that the runtime calls itself, which are created the first time something asks for them.
+macro_rules! shared_function_accessors {
+    ($($slot:ident: $function:expr, $length:literal, $name:ident;)*) => {
+        impl Intrinsics {
+            $(
+                pub fn $slot(&self, vm: &Vm) -> Gc<FunctionObject> {
+                    if let Some(function) = self.$slot.get() {
+                        return function;
+                    }
+                    let function = RawNativeFunction::create(
+                        vm,
+                        $function,
+                        $length,
+                        &NAMES.$name,
+                        Some(self.realm),
+                        None,
+                        None,
+                    );
+                    self.$slot.set(Some(function.upcast()));
+                    function.upcast()
+                }
+            )*
+        }
+    };
+}
+
+shared_function_accessors! {
+    eval_function: raw_native!(GlobalObject::eval), 1, eval;
+    is_finite_function: IS_FINITE_FUNCTION, 1, isFinite;
+    is_nan_function: IS_NAN_FUNCTION, 1, isNaN;
+    parse_float_function: raw_native!(GlobalObject::parse_float), 1, parseFloat;
+    parse_int_function: PARSE_INT_FUNCTION, 2, parseInt;
+    decode_uri_function: raw_native!(GlobalObject::decode_uri), 1, decodeURI;
+    decode_uri_component_function: raw_native!(GlobalObject::decode_uri_component), 1, decodeURIComponent;
+    encode_uri_function: raw_native!(GlobalObject::encode_uri), 1, encodeURI;
+    encode_uri_component_function: raw_native!(GlobalObject::encode_uri_component), 1, encodeURIComponent;
+    escape_function: raw_native!(GlobalObject::escape), 1, escape;
+    unescape_function: raw_native!(GlobalObject::unescape), 1, unescape;
+    array_prototype_entries_function: crate::runtime::array_prototype::ENTRIES_FUNCTION, 0, entries;
+    array_prototype_keys_function: crate::runtime::array_prototype::KEYS_FUNCTION, 0, keys;
+    array_prototype_to_string_function: raw_native!(ArrayPrototype::to_string), 0, toString;
+    array_prototype_values_function: crate::runtime::array_prototype::VALUES_FUNCTION, 0, values;
+    object_prototype_to_string_function: crate::runtime::object_prototype::TO_STRING_FUNCTION, 0, toString;
+    json_stringify_function: raw_native!(JSONObject::stringify), 3, stringify;
+}
+
+impl Intrinsics {
+    /// %eval%, if anything has asked for it. Nothing can have called it otherwise.
+    #[inline]
+    pub fn eval_function_if_made(&self) -> Option<Gc<FunctionObject>> {
+        self.eval_function.get()
     }
 }
 
@@ -696,9 +734,9 @@ builtin_type_accessors! {
 }
 
 /// Intrinsics::initialize_snake_name() for the builtin types whose constructor and prototype create no other
-/// intrinsics: creates the prototype and the constructor, and links them with initialize_constructor().
+/// intrinsics: creates the prototype and the constructor, whose static properties lead to each other.
 macro_rules! initialize_builtin_types {
-    ($($initialize:ident: $prototype:ident: $prototype_type:ty, $constructor:ident: $constructor_type:ty, $name:ident;)*) => {
+    ($($initialize:ident: $prototype:ident: $prototype_type:ty, $constructor:ident: $constructor_type:ty;)*) => {
         impl Intrinsics {
             $(
                 fn $initialize(&self, vm: &Vm) {
@@ -708,14 +746,6 @@ macro_rules! initialize_builtin_types {
                     self.$prototype.set(Some(prototype.upcast()));
                     let constructor = <$constructor_type>::create(vm, self.realm);
                     self.$constructor.set(Some(constructor));
-
-                    initialize_constructor(
-                        vm,
-                        &NAMES.$name,
-                        &constructor,
-                        Some(prototype.upcast()),
-                        PropertyAttributes::new(Attribute::WRITABLE | Attribute::CONFIGURABLE),
-                    );
                 }
             )*
         }
@@ -723,42 +753,42 @@ macro_rules! initialize_builtin_types {
 }
 
 initialize_builtin_types! {
-    initialize_aggregate_error: aggregate_error_prototype: AggregateErrorPrototype, aggregate_error_constructor: AggregateErrorConstructor, AggregateError;
-    initialize_array: array_prototype: ArrayPrototype, array_constructor: ArrayConstructor, Array;
-    initialize_async_disposable_stack: async_disposable_stack_prototype: AsyncDisposableStackPrototype, async_disposable_stack_constructor: AsyncDisposableStackConstructor, AsyncDisposableStack;
-    initialize_async_function: async_function_prototype: AsyncFunctionPrototype, async_function_constructor: AsyncFunctionConstructor, AsyncFunction;
-    initialize_async_generator_function: async_generator_function_prototype: AsyncGeneratorFunctionPrototype, async_generator_function_constructor: AsyncGeneratorFunctionConstructor, AsyncGeneratorFunction;
-    initialize_bigint: bigint_prototype: BigIntPrototype, bigint_constructor: BigIntConstructor, BigInt;
-    initialize_boolean: boolean_prototype: BooleanPrototype, boolean_constructor: BooleanConstructor, Boolean;
-    initialize_disposable_stack: disposable_stack_prototype: DisposableStackPrototype, disposable_stack_constructor: DisposableStackConstructor, DisposableStack;
-    initialize_error: error_prototype: ErrorPrototype, error_constructor: ErrorConstructor, Error;
-    initialize_finalization_registry: finalization_registry_prototype: FinalizationRegistryPrototype, finalization_registry_constructor: FinalizationRegistryConstructor, FinalizationRegistry;
-    initialize_function: function_prototype: FunctionPrototype, function_constructor: FunctionConstructor, Function;
-    initialize_generator_function: generator_function_prototype: GeneratorFunctionPrototype, generator_function_constructor: GeneratorFunctionConstructor, GeneratorFunction;
-    initialize_map: map_prototype: MapPrototype, map_constructor: MapConstructor, Map;
-    initialize_number: number_prototype: NumberPrototype, number_constructor: NumberConstructor, Number;
-    initialize_object: object_prototype: ObjectPrototype, object_constructor: ObjectConstructor, Object;
-    initialize_promise: promise_prototype: PromisePrototype, promise_constructor: PromiseConstructor, Promise;
-    initialize_regexp: regexp_prototype: RegExpPrototype, regexp_constructor: RegExpConstructor, RegExp;
-    initialize_set: set_prototype: SetPrototype, set_constructor: SetConstructor, Set;
-    initialize_string: string_prototype: StringPrototype, string_constructor: StringConstructor, String;
-    initialize_suppressed_error: suppressed_error_prototype: SuppressedErrorPrototype, suppressed_error_constructor: SuppressedErrorConstructor, SuppressedError;
-    initialize_symbol: symbol_prototype: SymbolPrototype, symbol_constructor: SymbolConstructor, Symbol;
-    initialize_weak_map: weak_map_prototype: WeakMapPrototype, weak_map_constructor: WeakMapConstructor, WeakMap;
-    initialize_weak_ref: weak_ref_prototype: WeakRefPrototype, weak_ref_constructor: WeakRefConstructor, WeakRef;
-    initialize_weak_set: weak_set_prototype: WeakSetPrototype, weak_set_constructor: WeakSetConstructor, WeakSet;
-    initialize_eval_error: eval_error_prototype: EvalErrorPrototype, eval_error_constructor: EvalErrorConstructor, EvalError;
-    initialize_internal_error: internal_error_prototype: InternalErrorPrototype, internal_error_constructor: InternalErrorConstructor, InternalError;
-    initialize_range_error: range_error_prototype: RangeErrorPrototype, range_error_constructor: RangeErrorConstructor, RangeError;
-    initialize_reference_error: reference_error_prototype: ReferenceErrorPrototype, reference_error_constructor: ReferenceErrorConstructor, ReferenceError;
-    initialize_syntax_error: syntax_error_prototype: SyntaxErrorPrototype, syntax_error_constructor: SyntaxErrorConstructor, SyntaxError;
-    initialize_type_error: type_error_prototype: TypeErrorPrototype, type_error_constructor: TypeErrorConstructor, TypeError;
-    initialize_uri_error: uri_error_prototype: URIErrorPrototype, uri_error_constructor: URIErrorConstructor, URIError;
+    initialize_aggregate_error: aggregate_error_prototype: AggregateErrorPrototype, aggregate_error_constructor: AggregateErrorConstructor;
+    initialize_array: array_prototype: ArrayPrototype, array_constructor: ArrayConstructor;
+    initialize_async_disposable_stack: async_disposable_stack_prototype: AsyncDisposableStackPrototype, async_disposable_stack_constructor: AsyncDisposableStackConstructor;
+    initialize_async_function: async_function_prototype: AsyncFunctionPrototype, async_function_constructor: AsyncFunctionConstructor;
+    initialize_async_generator_function: async_generator_function_prototype: AsyncGeneratorFunctionPrototype, async_generator_function_constructor: AsyncGeneratorFunctionConstructor;
+    initialize_bigint: bigint_prototype: BigIntPrototype, bigint_constructor: BigIntConstructor;
+    initialize_boolean: boolean_prototype: BooleanPrototype, boolean_constructor: BooleanConstructor;
+    initialize_disposable_stack: disposable_stack_prototype: DisposableStackPrototype, disposable_stack_constructor: DisposableStackConstructor;
+    initialize_error: error_prototype: ErrorPrototype, error_constructor: ErrorConstructor;
+    initialize_finalization_registry: finalization_registry_prototype: FinalizationRegistryPrototype, finalization_registry_constructor: FinalizationRegistryConstructor;
+    initialize_function: function_prototype: FunctionPrototype, function_constructor: FunctionConstructor;
+    initialize_generator_function: generator_function_prototype: GeneratorFunctionPrototype, generator_function_constructor: GeneratorFunctionConstructor;
+    initialize_map: map_prototype: MapPrototype, map_constructor: MapConstructor;
+    initialize_number: number_prototype: NumberPrototype, number_constructor: NumberConstructor;
+    initialize_object: object_prototype: ObjectPrototype, object_constructor: ObjectConstructor;
+    initialize_promise: promise_prototype: PromisePrototype, promise_constructor: PromiseConstructor;
+    initialize_regexp: regexp_prototype: RegExpPrototype, regexp_constructor: RegExpConstructor;
+    initialize_set: set_prototype: SetPrototype, set_constructor: SetConstructor;
+    initialize_string: string_prototype: StringPrototype, string_constructor: StringConstructor;
+    initialize_suppressed_error: suppressed_error_prototype: SuppressedErrorPrototype, suppressed_error_constructor: SuppressedErrorConstructor;
+    initialize_symbol: symbol_prototype: SymbolPrototype, symbol_constructor: SymbolConstructor;
+    initialize_weak_map: weak_map_prototype: WeakMapPrototype, weak_map_constructor: WeakMapConstructor;
+    initialize_weak_ref: weak_ref_prototype: WeakRefPrototype, weak_ref_constructor: WeakRefConstructor;
+    initialize_weak_set: weak_set_prototype: WeakSetPrototype, weak_set_constructor: WeakSetConstructor;
+    initialize_eval_error: eval_error_prototype: EvalErrorPrototype, eval_error_constructor: EvalErrorConstructor;
+    initialize_internal_error: internal_error_prototype: InternalErrorPrototype, internal_error_constructor: InternalErrorConstructor;
+    initialize_range_error: range_error_prototype: RangeErrorPrototype, range_error_constructor: RangeErrorConstructor;
+    initialize_reference_error: reference_error_prototype: ReferenceErrorPrototype, reference_error_constructor: ReferenceErrorConstructor;
+    initialize_syntax_error: syntax_error_prototype: SyntaxErrorPrototype, syntax_error_constructor: SyntaxErrorConstructor;
+    initialize_type_error: type_error_prototype: TypeErrorPrototype, type_error_constructor: TypeErrorConstructor;
+    initialize_uri_error: uri_error_prototype: URIErrorPrototype, uri_error_constructor: URIErrorConstructor;
 }
 
 /// Intrinsics::initialize_snake_name() for the builtin types whose constructor slot holds a FunctionObject.
 macro_rules! initialize_builtin_function_types {
-    ($($initialize:ident: $prototype:ident: $prototype_type:ty, $constructor:ident: $constructor_type:ty, $name:ident;)*) => {
+    ($($initialize:ident: $prototype:ident: $prototype_type:ty, $constructor:ident: $constructor_type:ty;)*) => {
         impl Intrinsics {
             $(
                 fn $initialize(&self, vm: &Vm) {
@@ -768,14 +798,6 @@ macro_rules! initialize_builtin_function_types {
                     self.$prototype.set(Some(prototype.upcast()));
                     let constructor = <$constructor_type>::create(vm, self.realm);
                     self.$constructor.set(Some(constructor.upcast()));
-
-                    initialize_constructor(
-                        vm,
-                        &NAMES.$name,
-                        &constructor,
-                        Some(prototype.upcast()),
-                        PropertyAttributes::new(Attribute::WRITABLE | Attribute::CONFIGURABLE),
-                    );
                 }
             )*
         }
@@ -783,34 +805,34 @@ macro_rules! initialize_builtin_function_types {
 }
 
 initialize_builtin_function_types! {
-    initialize_array_buffer: array_buffer_prototype: ArrayBufferPrototype, array_buffer_constructor: ArrayBufferConstructor, ArrayBuffer;
-    initialize_data_view: data_view_prototype: DataViewPrototype, data_view_constructor: DataViewConstructor, DataView;
-    initialize_date: date_prototype: DatePrototype, date_constructor: DateConstructor, Date;
-    initialize_shared_array_buffer: shared_array_buffer_prototype: SharedArrayBufferPrototype, shared_array_buffer_constructor: SharedArrayBufferConstructor, SharedArrayBuffer;
-    initialize_typed_array: typed_array_prototype: TypedArrayPrototype, typed_array_constructor: TypedArrayConstructor, TypedArray;
-    initialize_intl_collator: intl_collator_prototype: CollatorPrototype, intl_collator_constructor: CollatorConstructor, Collator;
-    initialize_intl_date_time_format: intl_date_time_format_prototype: DateTimeFormatPrototype, intl_date_time_format_constructor: DateTimeFormatConstructor, DateTimeFormat;
-    initialize_intl_display_names: intl_display_names_prototype: DisplayNamesPrototype, intl_display_names_constructor: DisplayNamesConstructor, DisplayNames;
-    initialize_intl_duration_format: intl_duration_format_prototype: DurationFormatPrototype, intl_duration_format_constructor: DurationFormatConstructor, DurationFormat;
-    initialize_intl_list_format: intl_list_format_prototype: ListFormatPrototype, intl_list_format_constructor: ListFormatConstructor, ListFormat;
-    initialize_intl_locale: intl_locale_prototype: LocalePrototype, intl_locale_constructor: LocaleConstructor, Locale;
-    initialize_intl_number_format: intl_number_format_prototype: NumberFormatPrototype, intl_number_format_constructor: NumberFormatConstructor, NumberFormat;
-    initialize_intl_plural_rules: intl_plural_rules_prototype: PluralRulesPrototype, intl_plural_rules_constructor: PluralRulesConstructor, PluralRules;
-    initialize_intl_relative_time_format: intl_relative_time_format_prototype: RelativeTimeFormatPrototype, intl_relative_time_format_constructor: RelativeTimeFormatConstructor, RelativeTimeFormat;
-    initialize_intl_segmenter: intl_segmenter_prototype: SegmenterPrototype, intl_segmenter_constructor: SegmenterConstructor, Segmenter;
-    initialize_temporal_duration: temporal_duration_prototype: DurationPrototype, temporal_duration_constructor: DurationConstructor, Duration;
-    initialize_temporal_instant: temporal_instant_prototype: InstantPrototype, temporal_instant_constructor: InstantConstructor, Instant;
-    initialize_temporal_plain_date: temporal_plain_date_prototype: PlainDatePrototype, temporal_plain_date_constructor: PlainDateConstructor, PlainDate;
-    initialize_temporal_plain_date_time: temporal_plain_date_time_prototype: PlainDateTimePrototype, temporal_plain_date_time_constructor: PlainDateTimeConstructor, PlainDateTime;
-    initialize_temporal_plain_month_day: temporal_plain_month_day_prototype: PlainMonthDayPrototype, temporal_plain_month_day_constructor: PlainMonthDayConstructor, PlainMonthDay;
-    initialize_temporal_plain_time: temporal_plain_time_prototype: PlainTimePrototype, temporal_plain_time_constructor: PlainTimeConstructor, PlainTime;
-    initialize_temporal_plain_year_month: temporal_plain_year_month_prototype: PlainYearMonthPrototype, temporal_plain_year_month_constructor: PlainYearMonthConstructor, PlainYearMonth;
-    initialize_temporal_zoned_date_time: temporal_zoned_date_time_prototype: ZonedDateTimePrototype, temporal_zoned_date_time_constructor: ZonedDateTimeConstructor, ZonedDateTime;
+    initialize_array_buffer: array_buffer_prototype: ArrayBufferPrototype, array_buffer_constructor: ArrayBufferConstructor;
+    initialize_data_view: data_view_prototype: DataViewPrototype, data_view_constructor: DataViewConstructor;
+    initialize_date: date_prototype: DatePrototype, date_constructor: DateConstructor;
+    initialize_shared_array_buffer: shared_array_buffer_prototype: SharedArrayBufferPrototype, shared_array_buffer_constructor: SharedArrayBufferConstructor;
+    initialize_typed_array: typed_array_prototype: TypedArrayPrototype, typed_array_constructor: TypedArrayConstructor;
+    initialize_intl_collator: intl_collator_prototype: CollatorPrototype, intl_collator_constructor: CollatorConstructor;
+    initialize_intl_date_time_format: intl_date_time_format_prototype: DateTimeFormatPrototype, intl_date_time_format_constructor: DateTimeFormatConstructor;
+    initialize_intl_display_names: intl_display_names_prototype: DisplayNamesPrototype, intl_display_names_constructor: DisplayNamesConstructor;
+    initialize_intl_duration_format: intl_duration_format_prototype: DurationFormatPrototype, intl_duration_format_constructor: DurationFormatConstructor;
+    initialize_intl_list_format: intl_list_format_prototype: ListFormatPrototype, intl_list_format_constructor: ListFormatConstructor;
+    initialize_intl_locale: intl_locale_prototype: LocalePrototype, intl_locale_constructor: LocaleConstructor;
+    initialize_intl_number_format: intl_number_format_prototype: NumberFormatPrototype, intl_number_format_constructor: NumberFormatConstructor;
+    initialize_intl_plural_rules: intl_plural_rules_prototype: PluralRulesPrototype, intl_plural_rules_constructor: PluralRulesConstructor;
+    initialize_intl_relative_time_format: intl_relative_time_format_prototype: RelativeTimeFormatPrototype, intl_relative_time_format_constructor: RelativeTimeFormatConstructor;
+    initialize_intl_segmenter: intl_segmenter_prototype: SegmenterPrototype, intl_segmenter_constructor: SegmenterConstructor;
+    initialize_temporal_duration: temporal_duration_prototype: DurationPrototype, temporal_duration_constructor: DurationConstructor;
+    initialize_temporal_instant: temporal_instant_prototype: InstantPrototype, temporal_instant_constructor: InstantConstructor;
+    initialize_temporal_plain_date: temporal_plain_date_prototype: PlainDatePrototype, temporal_plain_date_constructor: PlainDateConstructor;
+    initialize_temporal_plain_date_time: temporal_plain_date_time_prototype: PlainDateTimePrototype, temporal_plain_date_time_constructor: PlainDateTimeConstructor;
+    initialize_temporal_plain_month_day: temporal_plain_month_day_prototype: PlainMonthDayPrototype, temporal_plain_month_day_constructor: PlainMonthDayConstructor;
+    initialize_temporal_plain_time: temporal_plain_time_prototype: PlainTimePrototype, temporal_plain_time_constructor: PlainTimeConstructor;
+    initialize_temporal_plain_year_month: temporal_plain_year_month_prototype: PlainYearMonthPrototype, temporal_plain_year_month_constructor: PlainYearMonthConstructor;
+    initialize_temporal_zoned_date_time: temporal_zoned_date_time_prototype: ZonedDateTimePrototype, temporal_zoned_date_time_constructor: ZonedDateTimeConstructor;
 }
 
 /// Intrinsics::initialize_snake_name() for the typed arrays, whose prototypes and constructors extend %TypedArray%'s.
 macro_rules! initialize_typed_array_types {
-    ($($initialize:ident: $prototype:ident: $prototype_type:ty, $constructor:ident: $constructor_type:ty, $name:ident;)*) => {
+    ($($initialize:ident: $prototype:ident: $prototype_type:ty, $constructor:ident: $constructor_type:ty;)*) => {
         impl Intrinsics {
             $(
                 fn $initialize(&self, vm: &Vm) {
@@ -821,14 +843,6 @@ macro_rules! initialize_typed_array_types {
                     let constructor =
                         <$constructor_type>::create(vm, self.realm, self.typed_array_constructor(vm).upcast());
                     self.$constructor.set(Some(constructor.upcast()));
-
-                    initialize_constructor(
-                        vm,
-                        &NAMES.$name,
-                        &constructor,
-                        Some(prototype.upcast()),
-                        PropertyAttributes::new(Attribute::WRITABLE | Attribute::CONFIGURABLE),
-                    );
                 }
             )*
         }
@@ -836,18 +850,18 @@ macro_rules! initialize_typed_array_types {
 }
 
 initialize_typed_array_types! {
-    initialize_uint8_array: uint8_array_prototype: Uint8ArrayPrototype, uint8_array_constructor: Uint8ArrayConstructor, Uint8Array;
-    initialize_uint8_clamped_array: uint8_clamped_array_prototype: Uint8ClampedArrayPrototype, uint8_clamped_array_constructor: Uint8ClampedArrayConstructor, Uint8ClampedArray;
-    initialize_uint16_array: uint16_array_prototype: Uint16ArrayPrototype, uint16_array_constructor: Uint16ArrayConstructor, Uint16Array;
-    initialize_uint32_array: uint32_array_prototype: Uint32ArrayPrototype, uint32_array_constructor: Uint32ArrayConstructor, Uint32Array;
-    initialize_big_uint64_array: big_uint64_array_prototype: BigUint64ArrayPrototype, big_uint64_array_constructor: BigUint64ArrayConstructor, BigUint64Array;
-    initialize_int8_array: int8_array_prototype: Int8ArrayPrototype, int8_array_constructor: Int8ArrayConstructor, Int8Array;
-    initialize_int16_array: int16_array_prototype: Int16ArrayPrototype, int16_array_constructor: Int16ArrayConstructor, Int16Array;
-    initialize_int32_array: int32_array_prototype: Int32ArrayPrototype, int32_array_constructor: Int32ArrayConstructor, Int32Array;
-    initialize_big_int64_array: big_int64_array_prototype: BigInt64ArrayPrototype, big_int64_array_constructor: BigInt64ArrayConstructor, BigInt64Array;
-    initialize_float16_array: float16_array_prototype: Float16ArrayPrototype, float16_array_constructor: Float16ArrayConstructor, Float16Array;
-    initialize_float32_array: float32_array_prototype: Float32ArrayPrototype, float32_array_constructor: Float32ArrayConstructor, Float32Array;
-    initialize_float64_array: float64_array_prototype: Float64ArrayPrototype, float64_array_constructor: Float64ArrayConstructor, Float64Array;
+    initialize_uint8_array: uint8_array_prototype: Uint8ArrayPrototype, uint8_array_constructor: Uint8ArrayConstructor;
+    initialize_uint8_clamped_array: uint8_clamped_array_prototype: Uint8ClampedArrayPrototype, uint8_clamped_array_constructor: Uint8ClampedArrayConstructor;
+    initialize_uint16_array: uint16_array_prototype: Uint16ArrayPrototype, uint16_array_constructor: Uint16ArrayConstructor;
+    initialize_uint32_array: uint32_array_prototype: Uint32ArrayPrototype, uint32_array_constructor: Uint32ArrayConstructor;
+    initialize_big_uint64_array: big_uint64_array_prototype: BigUint64ArrayPrototype, big_uint64_array_constructor: BigUint64ArrayConstructor;
+    initialize_int8_array: int8_array_prototype: Int8ArrayPrototype, int8_array_constructor: Int8ArrayConstructor;
+    initialize_int16_array: int16_array_prototype: Int16ArrayPrototype, int16_array_constructor: Int16ArrayConstructor;
+    initialize_int32_array: int32_array_prototype: Int32ArrayPrototype, int32_array_constructor: Int32ArrayConstructor;
+    initialize_big_int64_array: big_int64_array_prototype: BigInt64ArrayPrototype, big_int64_array_constructor: BigInt64ArrayConstructor;
+    initialize_float16_array: float16_array_prototype: Float16ArrayPrototype, float16_array_constructor: Float16ArrayConstructor;
+    initialize_float32_array: float32_array_prototype: Float32ArrayPrototype, float32_array_constructor: Float32ArrayConstructor;
+    initialize_float64_array: float64_array_prototype: Float64ArrayPrototype, float64_array_constructor: Float64ArrayConstructor;
 }
 
 /// The lazy accessors of the namespace objects, which create the object the first time it is asked for.
@@ -886,18 +900,16 @@ fn array_prototype_source() -> &'static str {
     include_str!("../../../Runtime/JavaScriptImplementations/ArrayPrototype.js")
 }
 
-/// The shared data of each named function a builtin file declares at its top level, in source order.
-pub(crate) fn parse_builtin_file<'vm>(
-    vm: &'vm Vm,
-    script_text: &'static str,
-) -> MarkedVec<'vm, Gc<SharedFunctionInstanceData>> {
+/// The source of a builtin file and the named functions that it declares at its top level, in source order.
+type BuiltinFile = (Rc<SourceCode>, Vec<crate::compile::SharedFunctionDescription>);
+
+fn parse_builtin_file(script_text: &'static str) -> Rc<BuiltinFile> {
     // Every realm on this thread declares the same builtin files, so each is parsed once and its parse shared.
-    type BuiltinFile = (Rc<SourceCode>, Vec<crate::compile::SharedFunctionDescription>);
     thread_local! {
         static PARSED_BUILTIN_FILES: RefCell<HashMap<(usize, usize), Rc<BuiltinFile>>> =
             RefCell::new(HashMap::new());
     }
-    let parsed_file = PARSED_BUILTIN_FILES.with(|files| {
+    PARSED_BUILTIN_FILES.with(|files| {
         files
             .borrow_mut()
             .entry((script_text.as_ptr() as usize, script_text.len()))
@@ -910,14 +922,34 @@ pub(crate) fn parse_builtin_file<'vm>(
                 Rc::new((code, parsed))
             })
             .clone()
-    });
-    let (code, descriptions) = &*parsed_file;
+    })
+}
 
+/// The shared data of each function of a builtin file, in source order.
+fn functions_of_builtin_file<'vm>(
+    vm: &'vm Vm,
+    script_text: &'static str,
+) -> MarkedVec<'vm, Gc<SharedFunctionInstanceData>> {
+    let (code, descriptions) = &*parse_builtin_file(script_text);
     let shared_data_list = MarkedVec::new(vm);
     for description in descriptions {
         shared_data_list.push(SharedFunctionInstanceData::create(vm, description, true, Some(code)));
     }
     shared_data_list
+}
+
+/// New shared data of the function that a builtin file declares as `name`.
+pub(crate) fn function_of_builtin_file(
+    vm: &Vm,
+    script_text: &'static str,
+    name: &Utf16FlyString,
+) -> Gc<SharedFunctionInstanceData> {
+    let (code, descriptions) = &*parse_builtin_file(script_text);
+    let description = descriptions
+        .iter()
+        .find(|description| description.name == *name)
+        .expect("the builtin file declares the function");
+    SharedFunctionInstanceData::create(vm, description, true, Some(code))
 }
 
 /// The accessors of the functions a builtin file written in JavaScript declares. The first time one of them is asked
@@ -926,7 +958,7 @@ macro_rules! native_javascript_backed_function_accessors {
     ($source:ident, $create:ident { $($name:ident: $function_name:literal, $length:literal;)* }) => {
         impl Intrinsics {
             fn $create(&self, vm: &Vm) {
-                let shared_data_list = parse_builtin_file(vm, $source());
+                let shared_data_list = functions_of_builtin_file(vm, $source());
                 for &shared_data in shared_data_list.values().iter() {
                     let function_name = shared_data.name();
                     $(
@@ -1099,14 +1131,6 @@ impl Intrinsics {
         self.iterator_prototype.set(Some(prototype.upcast()));
         let constructor = IteratorConstructor::create(vm, self.realm);
         self.iterator_constructor.set(Some(constructor));
-
-        initialize_constructor(
-            vm,
-            &NAMES.Iterator,
-            &constructor,
-            None,
-            PropertyAttributes::new(Attribute::WRITABLE | Attribute::CONFIGURABLE),
-        );
     }
 }
 
@@ -1133,29 +1157,6 @@ created_prototypes_of_realm! {
     // Aliases for the Generator and AsyncGenerator Prototype Objects used by the spec.
     generator_function_prototype_prototype => generator_prototype: "%GeneratorFunction.prototype.prototype%",
     async_generator_function_prototype_prototype => async_generator_prototype: "%AsyncGeneratorFunction.prototype.prototype%",
-}
-
-fn initialize_constructor(
-    vm: &Vm,
-    property_key: &PropertyKey,
-    constructor: &Object,
-    prototype: Option<Gc<Object>>,
-    constructor_property_attributes: PropertyAttributes,
-) {
-    constructor.define_direct_property(
-        vm,
-        &NAMES.name,
-        Value::from_string(PrimitiveString::create_from_fly_string(vm, property_key.as_string())),
-        PropertyAttributes::new(Attribute::CONFIGURABLE),
-    );
-    if let Some(prototype) = prototype {
-        prototype.define_direct_property(
-            vm,
-            &NAMES.constructor,
-            Value::from_object(constructor.as_gc()),
-            constructor_property_attributes,
-        );
-    }
 }
 
 impl Intrinsics {
@@ -1352,72 +1353,6 @@ impl Intrinsics {
         // Not included in JS_ENUMERATE_NATIVE_OBJECTS due to missing distinct prototype
         self.proxy_constructor.set(Some(ProxyConstructor::create(vm, realm)));
 
-        // Global object functions
-        self.eval_function.set(Some(
-            RawNativeFunction::create(
-                vm,
-                raw_native!(GlobalObject::eval),
-                1,
-                &names.eval,
-                Some(realm),
-                None,
-                None,
-            )
-            .upcast(),
-        ));
-        let global_object_functions = [
-            (&self.is_finite_function, IS_FINITE_FUNCTION, 1, &names.isFinite),
-            (&self.is_nan_function, IS_NAN_FUNCTION, 1, &names.isNaN),
-            (
-                &self.parse_float_function,
-                raw_native!(GlobalObject::parse_float),
-                1,
-                &names.parseFloat,
-            ),
-            (&self.parse_int_function, PARSE_INT_FUNCTION, 2, &names.parseInt),
-            (
-                &self.decode_uri_function,
-                raw_native!(GlobalObject::decode_uri),
-                1,
-                &names.decodeURI,
-            ),
-            (
-                &self.decode_uri_component_function,
-                raw_native!(GlobalObject::decode_uri_component),
-                1,
-                &names.decodeURIComponent,
-            ),
-            (
-                &self.encode_uri_function,
-                raw_native!(GlobalObject::encode_uri),
-                1,
-                &names.encodeURI,
-            ),
-            (
-                &self.encode_uri_component_function,
-                raw_native!(GlobalObject::encode_uri_component),
-                1,
-                &names.encodeURIComponent,
-            ),
-            (
-                &self.escape_function,
-                raw_native!(GlobalObject::escape),
-                1,
-                &names.escape,
-            ),
-            (
-                &self.unescape_function,
-                raw_native!(GlobalObject::unescape),
-                1,
-                &names.unescape,
-            ),
-        ];
-        for (slot, function, length, name) in global_object_functions {
-            slot.set(Some(
-                RawNativeFunction::create(vm, function, length, name, Some(realm), None, None).upcast(),
-            ));
-        }
-
         self.object_constructor.set(Some(ObjectConstructor::create(vm, realm)));
 
         // 10.2.4.1 %ThrowTypeError% ( ), https://tc39.es/ecma262/#sec-%throwtypeerror%
@@ -1446,67 +1381,6 @@ impl Intrinsics {
             Some(throw_type_error_function.upcast()),
             None,
         )));
-
-        initialize_constructor(
-            vm,
-            &names.Error,
-            &self.error_constructor(vm),
-            Some(self.error_prototype(vm)),
-            writable_configurable,
-        );
-        initialize_constructor(
-            vm,
-            &names.Function,
-            &self.function_constructor(vm),
-            Some(function_prototype),
-            writable_configurable,
-        );
-        initialize_constructor(
-            vm,
-            &names.Object,
-            &self.object_constructor(vm),
-            Some(object_prototype),
-            writable_configurable,
-        );
-        initialize_constructor(vm, &names.Proxy, &self.proxy_constructor(), None, writable_configurable);
-
-        initialize_constructor(
-            vm,
-            &names.GeneratorFunction,
-            &self.generator_function_constructor(vm),
-            Some(self.generator_function_prototype(vm)),
-            configurable,
-        );
-        initialize_constructor(
-            vm,
-            &names.AsyncGeneratorFunction,
-            &self.async_generator_function_constructor(vm),
-            Some(self.async_generator_function_prototype(vm)),
-            configurable,
-        );
-        initialize_constructor(
-            vm,
-            &names.AsyncFunction,
-            &self.async_function_constructor(vm),
-            Some(self.async_function_prototype(vm)),
-            configurable,
-        );
-
-        // 27.5.1.1 Generator.prototype.constructor, https://tc39.es/ecma262/#sec-generator.prototype.constructor
-        self.generator_prototype().define_direct_property(
-            vm,
-            &names.constructor,
-            Value::from_object(self.generator_function_prototype(vm)),
-            configurable,
-        );
-
-        // 27.6.1.1 AsyncGenerator.prototype.constructor, https://tc39.es/ecma262/#sec-asyncgenerator-prototype-constructor
-        self.async_generator_prototype().define_direct_property(
-            vm,
-            &names.constructor,
-            Value::from_object(self.async_generator_function_prototype(vm)),
-            configurable,
-        );
 
         // NB: Like normal functions, async functions make their properties lazily.
         let async_function_shape = Shape::create(vm, realm);
@@ -1538,31 +1412,6 @@ impl Intrinsics {
                 == self.generator_function_prototype_property_offset.get()
         );
 
-        self.array_prototype_values_function.set(Some(
-            self.array_prototype(vm)
-                .get_without_side_effects(vm, &names.values)
-                .as_function(),
-        ));
-        self.object_prototype_to_string_function.set(Some(
-            self.object_prototype(vm)
-                .get_without_side_effects(vm, &names.toString)
-                .as_function(),
-        ));
-        self.json_parse_function.set(Some(
-            self.json_object(vm)
-                .get_without_side_effects(vm, &names.parse)
-                .as_function(),
-        ));
-        self.json_stringify_function.set(Some(
-            self.json_object(vm)
-                .get_without_side_effects(vm, &names.stringify)
-                .as_function(),
-        ));
-        self.date_constructor_now_function.set(Some(
-            self.date_constructor(vm)
-                .get_without_side_effects(vm, &names.now)
-                .as_function(),
-        ));
         self.generator_prototype_next_function.set(Some(
             self.generator_prototype()
                 .get_without_side_effects(vm, &names.next)

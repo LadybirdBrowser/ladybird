@@ -12,7 +12,6 @@ use crate::runtime::abstract_operations::construct;
 use crate::runtime::big_int::BigInt;
 use crate::runtime::big_int_algorithms;
 use crate::runtime::big_int_object::BigIntObject;
-use crate::runtime::common_property_names::NAMES;
 use crate::runtime::completion::ThrowCompletionOr;
 use crate::runtime::error::ErrorKind;
 use crate::runtime::error_types::ErrorType;
@@ -21,6 +20,7 @@ use crate::runtime::intl::number_format::{NumberFormat, format_numeric};
 use crate::runtime::native_function::raw_native;
 use crate::runtime::object::define_prototype;
 use crate::runtime::realm::Realm;
+use crate::runtime::static_properties::{intrinsic, method, static_property_table, string};
 
 define_prototype!(BigIntPrototype);
 
@@ -45,20 +45,20 @@ fn this_bigint_value(vm: &Vm, value: Value) -> ThrowCompletionOr<Gc<BigInt>> {
 }
 
 impl BigIntPrototype {
-    fn initialize(object: &Object, vm: &Vm, realm: Gc<Realm>) {
-        let names = &NAMES;
-        object.define_native_functions(
+    fn initialize(object: &Object, vm: &Vm, _realm: Gc<Realm>) {
+        object.define_static_properties(
             vm,
-            realm,
-            &[
-                (&names.toString, raw_native!(BigIntPrototype::to_string), 0),
-                (&names.toLocaleString, raw_native!(BigIntPrototype::to_locale_string), 0),
-                (&names.valueOf, raw_native!(BigIntPrototype::value_of), 0),
-            ],
+            static_property_table!([
+                method("toString", raw_native!(BigIntPrototype::to_string), 0),
+                method("toLocaleString", raw_native!(BigIntPrototype::to_locale_string), 0),
+                method("valueOf", raw_native!(BigIntPrototype::value_of), 0),
+                intrinsic("constructor", |vm, realm| {
+                    Value::from_object(realm.intrinsics().bigint_constructor(vm))
+                }),
+                // 21.2.3.5 BigInt.prototype [ @@toStringTag ], https://tc39.es/ecma262/#sec-bigint.prototype-@@tostringtag
+                string("@@toStringTag", "BigInt"),
+            ]),
         );
-
-        // 21.2.3.5 BigInt.prototype [ @@toStringTag ], https://tc39.es/ecma262/#sec-bigint.prototype-@@tostringtag
-        object.define_to_string_tag(vm, "BigInt");
     }
 
     // 21.2.3.3 BigInt.prototype.toString ( [ radix ] ), https://tc39.es/ecma262/#sec-bigint.prototype.tostring

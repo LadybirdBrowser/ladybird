@@ -16,15 +16,21 @@ use crate::runtime::function_object::FunctionObject;
 use crate::runtime::intrinsics::Intrinsics;
 use crate::runtime::native_function::{NativeFunction, define_constructor};
 use crate::runtime::realm::Realm;
+use crate::runtime::static_properties::{length, prototype, static_property_table, string};
 
 define_constructor!(BooleanConstructor, Boolean);
 
 impl BooleanConstructor {
-    fn initialize(object: &Object, vm: &Vm, realm: Gc<Realm>) {
-        // 20.3.2.1 Boolean.prototype, https://tc39.es/ecma262/#sec-boolean.prototype
-        object.define_constructor_prototype(vm, realm.intrinsics().boolean_prototype(vm));
-
-        object.define_function_length(vm, 1);
+    fn initialize(object: &Object, vm: &Vm, _realm: Gc<Realm>) {
+        object.define_static_properties(
+            vm,
+            static_property_table!([
+                // 20.3.2.1 Boolean.prototype, https://tc39.es/ecma262/#sec-boolean.prototype
+                prototype(|vm, realm| { Value::from_object(realm.intrinsics().boolean_prototype(vm)) }),
+                length(1),
+                string("name", "Boolean"),
+            ]),
+        );
     }
 
     // 20.3.1.1 Boolean ( value ), https://tc39.es/ecma262/#sec-boolean-constructor-boolean-value

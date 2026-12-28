@@ -155,9 +155,7 @@ realm_intrinsic_accessors! {
         mapped_arguments_object_shape: Shape,
         regexp_builtin_exec_array_shape: Shape,
         throw_type_error_accessor: Accessor,
-        array_prototype_values_function: FunctionObject,
         generator_prototype_next_function: FunctionObject,
-        eval_function: FunctionObject,
         array_iterator_prototype: Object,
     }
     offsets {
@@ -310,10 +308,6 @@ impl Realm {
         // 16. Set realm.[[GlobalObject]] to global.
         realm.global_object.set(Some(global));
 
-        // OPTIMIZATION: No other object has the properties of the global object, so it gets a shape of its own. The JIT
-        //               only treats global variables that are never assigned as constants in an object with such a shape.
-        global.start_with_dictionary_shape(vm);
-
         // 17. Set realm.[[GlobalEnv]] to NewGlobalEnvironment(global, thisValue).
         realm.set_global_environment(GlobalEnvironment::create(vm, global, this_value));
 
@@ -332,25 +326,6 @@ impl Realm {
     pub fn create_object<T: GcCell + Extends<Object>>(&self, vm: &Vm, build: impl FnOnce(&DeferGc<'_>) -> T) -> Gc<T> {
         let object = allocate_object(vm, build);
         object.upcast::<Object>().initialize(vm, self.as_gc());
-        object
-    }
-
-    /// create_object() for a prototype object of the builtins.
-    ///
-    /// OPTIMIZATION: The object gets its properties in a dictionary shape and then the shape of a prototype, which
-    ///               are two shapes where a transition for each property makes one for each. No other object has
-    ///               either, so the functions of its methods are made when first used (see
-    ///               Object::define_native_function()).
-    pub fn create_prototype_object<T: GcCell + Extends<Object>>(
-        &self,
-        vm: &Vm,
-        build: impl FnOnce(&DeferGc<'_>) -> T,
-    ) -> Gc<T> {
-        let object = allocate_object(vm, build);
-        let base = object.upcast::<Object>();
-        base.start_with_dictionary_shape(vm);
-        base.initialize(vm, self.as_gc());
-        base.convert_to_prototype_if_needed(vm);
         object
     }
 

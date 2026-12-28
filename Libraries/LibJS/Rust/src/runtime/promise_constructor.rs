@@ -14,7 +14,7 @@ use crate::layout::object::Object;
 use crate::layout::value::Value;
 use crate::layout_forward::RawNativeFunctionPointer;
 use crate::runtime::abstract_operations::{
-    call, call_function_object, ordinary_create_from_constructor_of, species_constructor,
+    SYMBOL_SPECIES_GETTER, call, call_function_object, ordinary_create_from_constructor_of, species_constructor,
 };
 use crate::runtime::aggregate_error::AggregateError;
 use crate::runtime::common_property_names::NAMES;
@@ -37,6 +37,7 @@ use crate::runtime::property_descriptor::PropertyDescriptor;
 use crate::runtime::realm::Realm;
 use crate::runtime::regexp_constructor::is_raw_native_function_running;
 use crate::runtime::special_property_cache::{self, SpecialPropertyKey};
+use crate::runtime::static_properties::{getter, length, method, prototype, static_property_table, string};
 
 /// Promise.resolve, which JIT code calls through a runtime helper.
 pub(crate) static RESOLVE_FUNCTION: RawNativeFunctionPointer = raw_native!(PromiseConstructor::resolve);
@@ -609,30 +610,25 @@ fn promise_combinator(vm: &Vm, perform: PerformPromiseCombinator) -> ThrowComple
 define_constructor!(PromiseConstructor, Promise, requires_new: "Promise");
 
 impl PromiseConstructor {
-    fn initialize(object: &Object, vm: &Vm, realm: Gc<Realm>) {
-        let names = &NAMES;
-
-        // 27.2.4.4 Promise.prototype, https://tc39.es/ecma262/#sec-promise.prototype
-        object.define_constructor_prototype(vm, realm.intrinsics().promise_prototype(vm));
-
-        object.define_native_functions(
+    fn initialize(object: &Object, vm: &Vm, _realm: Gc<Realm>) {
+        object.define_static_properties(
             vm,
-            realm,
-            &[
-                (&names.all, raw_native!(PromiseConstructor::all), 1),
-                (&names.allSettled, raw_native!(PromiseConstructor::all_settled), 1),
-                (&names.any, raw_native!(PromiseConstructor::any), 1),
-                (&names.race, raw_native!(PromiseConstructor::race), 1),
-                (&names.reject, raw_native!(PromiseConstructor::reject), 1),
-                (&names.resolve, RESOLVE_FUNCTION, 1),
-                (&names.try_, raw_native!(PromiseConstructor::try_), 1),
-                (&names.withResolvers, raw_native!(PromiseConstructor::with_resolvers), 0),
-            ],
+            static_property_table!([
+                // 27.2.4.4 Promise.prototype, https://tc39.es/ecma262/#sec-promise.prototype
+                prototype(|vm, realm| { Value::from_object(realm.intrinsics().promise_prototype(vm)) }),
+                method("all", raw_native!(PromiseConstructor::all), 1),
+                method("allSettled", raw_native!(PromiseConstructor::all_settled), 1),
+                method("any", raw_native!(PromiseConstructor::any), 1),
+                method("race", raw_native!(PromiseConstructor::race), 1),
+                method("reject", raw_native!(PromiseConstructor::reject), 1),
+                method("resolve", RESOLVE_FUNCTION, 1),
+                method("try", raw_native!(PromiseConstructor::try_), 1),
+                method("withResolvers", raw_native!(PromiseConstructor::with_resolvers), 0),
+                getter("@@species", SYMBOL_SPECIES_GETTER),
+                length(1),
+                string("name", "Promise"),
+            ]),
         );
-
-        object.define_species_getter(vm, realm);
-
-        object.define_function_length(vm, 1);
     }
 
     // 27.2.3.1 Promise ( executor ), https://tc39.es/ecma262/#sec-promise-executor

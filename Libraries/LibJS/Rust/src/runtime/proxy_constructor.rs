@@ -19,6 +19,7 @@ use crate::runtime::native_function::{NativeFunction, define_constructor, raw_na
 use crate::runtime::property_key::PropertyKey;
 use crate::runtime::proxy_object::ProxyObject;
 use crate::runtime::realm::Realm;
+use crate::runtime::static_properties::{length, method, static_property_table, string};
 
 // 10.5.14 ProxyCreate ( target, handler ), https://tc39.es/ecma262/#sec-proxycreate
 pub(crate) fn proxy_create(vm: &Vm, target: Value, handler: Value) -> ThrowCompletionOr<Gc<ProxyObject>> {
@@ -57,14 +58,15 @@ pub(crate) fn proxy_create(vm: &Vm, target: Value, handler: Value) -> ThrowCompl
 define_constructor!(ProxyConstructor, Proxy, requires_new: "Proxy");
 
 impl ProxyConstructor {
-    fn initialize(object: &Object, vm: &Vm, realm: Gc<Realm>) {
-        object.define_native_functions(
+    fn initialize(object: &Object, vm: &Vm, _realm: Gc<Realm>) {
+        object.define_static_properties(
             vm,
-            realm,
-            &[(&NAMES.revocable, raw_native!(ProxyConstructor::revocable), 2)],
+            static_property_table!([
+                method("revocable", raw_native!(ProxyConstructor::revocable), 2),
+                length(2),
+                string("name", "Proxy"),
+            ]),
         );
-
-        object.define_function_length(vm, 2);
     }
 
     // 28.2.1.1 Proxy ( target, handler ), https://tc39.es/ecma262/#sec-proxy-target-handler

@@ -12,7 +12,7 @@ use crate::layout::cell::Gc;
 use crate::layout::object::Object;
 use crate::layout::value::Value;
 use crate::runtime::abstract_operations::{
-    KeyedGroups, call_function_object, group_by, ordinary_create_from_constructor_of,
+    KeyedGroups, SYMBOL_SPECIES_GETTER, call_function_object, group_by, ordinary_create_from_constructor_of,
 };
 use crate::runtime::array::Array;
 use crate::runtime::common_property_names::NAMES;
@@ -28,6 +28,7 @@ use crate::runtime::map_prototype;
 use crate::runtime::native_function::{NativeFunction, define_constructor, raw_native};
 use crate::runtime::realm::Realm;
 use crate::runtime::regexp_constructor::is_raw_native_function_running;
+use crate::runtime::static_properties::{getter, length, method, prototype, static_property_table, string};
 use crate::runtime::value::same_value;
 use crate::runtime::value_traits::value_traits_hash;
 
@@ -105,17 +106,18 @@ impl<'vm> KeyedGroups<'vm> for ValueKeyedGroups<'vm> {
 }
 
 impl MapConstructor {
-    fn initialize(object: &Object, vm: &Vm, realm: Gc<Realm>) {
-        let names = &NAMES;
-
-        // 24.1.2.2 Map.prototype, https://tc39.es/ecma262/#sec-map.prototype
-        object.define_constructor_prototype(vm, realm.intrinsics().map_prototype(vm));
-
-        object.define_native_functions(vm, realm, &[(&names.groupBy, raw_native!(MapConstructor::group_by), 2)]);
-
-        object.define_species_getter(vm, realm);
-
-        object.define_function_length(vm, 0);
+    fn initialize(object: &Object, vm: &Vm, _realm: Gc<Realm>) {
+        object.define_static_properties(
+            vm,
+            static_property_table!([
+                // 24.1.2.2 Map.prototype, https://tc39.es/ecma262/#sec-map.prototype
+                prototype(|vm, realm| { Value::from_object(realm.intrinsics().map_prototype(vm)) }),
+                method("groupBy", raw_native!(MapConstructor::group_by), 2),
+                getter("@@species", SYMBOL_SPECIES_GETTER),
+                length(0),
+                string("name", "Map"),
+            ]),
+        );
     }
 
     // 24.1.1.1 Map ( [ iterable ] ), https://tc39.es/ecma262/#sec-map-iterable

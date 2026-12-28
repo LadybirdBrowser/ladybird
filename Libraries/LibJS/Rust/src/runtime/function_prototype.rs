@@ -13,7 +13,32 @@ use crate::gc::root::MarkedVec;
 use crate::interpreter::slow_paths::calls::ArgumentStorage;
 use crate::interpreter::slow_paths::feedback::record_forwarded_call_from_native;
 use crate::interpreter::vm::Vm;
+use crate::layout::cell::Gc;
+use crate::layout::execution_context::ExecutionContext;
+use crate::layout::feedback::CallFeedbackForwarding;
+use crate::layout::function_object::RawNativeFunction;
+use crate::layout::object::Object;
+use crate::layout::value::Value;
+use crate::layout_forward::RawNativeFunctionPointer;
+use crate::runtime::abstract_operations::{call_function_object, length_of_array_like, throw_if_too_many_arguments};
+use crate::runtime::bound_function::BoundFunction;
+use crate::runtime::class_field_definition::ClassElementName;
 use crate::runtime::common_property_names::NAMES;
+use crate::runtime::completion::{Must, ThrowCompletionOr};
+use crate::runtime::ecmascript_function_object::{
+    EcmascriptFunctionObject, as_ecmascript_function_object, value_as_ecmascript_function_object,
+};
+use crate::runtime::error::ErrorKind;
+use crate::runtime::error_types::ErrorType;
+use crate::runtime::function_object::{FUNCTION_OBJECT_METHODS, FunctionObject};
+use crate::runtime::native_function::raw_native;
+use crate::runtime::object::{IndexedStorageKind, MayInterfereWithIndexedPropertyAccess, define_object_class};
+use crate::runtime::primitive_string::PrimitiveString;
+use crate::runtime::property_key::PropertyKey;
+use crate::runtime::realm::Realm;
+use crate::runtime::static_properties::{accessor, intrinsic, length, method, static_property_table, string};
+use crate::runtime::value::ordinary_has_instance;
+use crate::utf16::{Utf16View, concatenate};
 
 /// How Function.prototype.toString writes a built-in function's body: on one line, as "() { [native code] }", or on
 /// three, as "() {\n    [native code]\n}". The embedder picks the syntax, since scripts read it to tell engines apart.
@@ -40,31 +65,6 @@ impl NativeFunctionSourceSyntax {
         }
     }
 }
-use crate::layout::cell::Gc;
-use crate::layout::execution_context::ExecutionContext;
-use crate::layout::feedback::CallFeedbackForwarding;
-use crate::layout::function_object::RawNativeFunction;
-use crate::layout::object::Object;
-use crate::layout::value::Value;
-use crate::layout_forward::RawNativeFunctionPointer;
-use crate::runtime::abstract_operations::{call_function_object, length_of_array_like, throw_if_too_many_arguments};
-use crate::runtime::bound_function::BoundFunction;
-use crate::runtime::class_field_definition::ClassElementName;
-use crate::runtime::completion::{Must, ThrowCompletionOr};
-use crate::runtime::ecmascript_function_object::{
-    EcmascriptFunctionObject, as_ecmascript_function_object, value_as_ecmascript_function_object,
-};
-use crate::runtime::error::ErrorKind;
-use crate::runtime::error_types::ErrorType;
-use crate::runtime::function_object::{FUNCTION_OBJECT_METHODS, FunctionObject};
-use crate::runtime::native_function::raw_native;
-use crate::runtime::object::{IndexedStorageKind, MayInterfereWithIndexedPropertyAccess, define_object_class};
-use crate::runtime::primitive_string::PrimitiveString;
-use crate::runtime::property_attributes::{Attribute, PropertyAttributes};
-use crate::runtime::property_key::PropertyKey;
-use crate::runtime::realm::Realm;
-use crate::runtime::value::ordinary_has_instance;
-use crate::utf16::{Utf16View, concatenate};
 
 fn this_function_with_legacy_caller_and_arguments(vm: &Vm) -> ThrowCompletionOr<Gc<EcmascriptFunctionObject>> {
     match value_as_ecmascript_function_object(vm.this_value()) {
@@ -200,48 +200,36 @@ impl FunctionPrototype {
         realm.create_object(vm, |_| Self::new(vm, realm))
     }
 
-    fn initialize(object: &Object, vm: &Vm, realm: Gc<Realm>) {
-        let names = &NAMES;
-        let attr = PropertyAttributes::new(Attribute::WRITABLE | Attribute::CONFIGURABLE);
-        object.define_native_function(vm, realm, &names.apply, APPLY_FUNCTION, 2, attr, None);
-        object.define_native_function(vm, realm, &names.bind, BIND_FUNCTION, 1, attr, None);
-        object.define_native_function(vm, realm, &names.call, CALL_FUNCTION, 1, attr, None);
-        object.define_native_function(vm, realm, &names.toString, TO_STRING_FUNCTION, 0, attr, None);
-        object.define_native_function(
+    fn initialize(object: &Object, vm: &Vm, _realm: Gc<Realm>) {
+        object.define_static_properties(
             vm,
-            realm,
-            &PropertyKey::from(vm.well_known_symbols().has_instance),
-            raw_native!(FunctionPrototype::symbol_has_instance),
-            1,
-            PropertyAttributes::new(0),
-            Some(Builtin::OrdinaryHasInstance),
-        );
-        object.define_function_length(vm, 0);
-        object.define_direct_property(
-            vm,
-            &names.name,
-            Value::from_utf16_string(vm, Utf16String::default()),
-            PropertyAttributes::new(Attribute::CONFIGURABLE),
-        );
-
-        // INTEROP: The specification makes these accessors %ThrowTypeError%, and all major engines have them work for
-        //          sloppy functions. Being accessors here keeps them out of what functions report as their own
-        //          properties, which scripts that walk object graphs would otherwise follow out of the function.
-        object.define_native_accessor(
-            vm,
-            realm,
-            &names.caller,
-            raw_native!(FunctionPrototype::legacy_caller_getter),
-            raw_native!(FunctionPrototype::legacy_caller_or_arguments_setter),
-            PropertyAttributes::new(Attribute::CONFIGURABLE),
-        );
-        object.define_native_accessor(
-            vm,
-            realm,
-            &names.arguments,
-            raw_native!(FunctionPrototype::legacy_arguments_getter),
-            raw_native!(FunctionPrototype::legacy_caller_or_arguments_setter),
-            PropertyAttributes::new(Attribute::CONFIGURABLE),
+            static_property_table!([
+                method("apply", APPLY_FUNCTION, 2),
+                method("bind", BIND_FUNCTION, 1),
+                method("call", CALL_FUNCTION, 1),
+                method("toString", TO_STRING_FUNCTION, 0),
+                method("@@hasInstance", raw_native!(FunctionPrototype::symbol_has_instance), 1)
+                    .with_attributes(0)
+                    .with_builtin(Builtin::OrdinaryHasInstance),
+                length(0),
+                string("name", ""),
+                // INTEROP: The specification makes these accessors %ThrowTypeError%, and all major engines have them work for
+                //          sloppy functions. Being accessors here keeps them out of what functions report as their own
+                //          properties, which scripts that walk object graphs would otherwise follow out of the function.
+                accessor(
+                    "caller",
+                    raw_native!(FunctionPrototype::legacy_caller_getter),
+                    raw_native!(FunctionPrototype::legacy_caller_or_arguments_setter)
+                ),
+                accessor(
+                    "arguments",
+                    raw_native!(FunctionPrototype::legacy_arguments_getter),
+                    raw_native!(FunctionPrototype::legacy_caller_or_arguments_setter)
+                ),
+                intrinsic("constructor", |vm, realm| {
+                    Value::from_object(realm.intrinsics().function_constructor(vm))
+                }),
+            ]),
         );
     }
 

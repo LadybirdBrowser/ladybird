@@ -10,7 +10,6 @@ use crate::layout::object::Object;
 use crate::layout::value::Value;
 use crate::runtime::abstract_operations::{clamp_relative_index, construct, species_constructor};
 use crate::runtime::array_buffer::{ArrayBuffer, ZeroFillNewBytes};
-use crate::runtime::common_property_names::NAMES;
 use crate::runtime::completion::ThrowCompletionOr;
 use crate::runtime::error::ErrorKind;
 use crate::runtime::error_types::ErrorType;
@@ -18,6 +17,7 @@ use crate::runtime::native_function::{RawNativeFunctionPointer, raw_native};
 use crate::runtime::object::define_prototype;
 use crate::runtime::prototype_object::typed_this_value;
 use crate::runtime::realm::Realm;
+use crate::runtime::static_properties::{getter, intrinsic, method, static_property_table, string};
 
 /// The native getter of SharedArrayBuffer.prototype.byteLength, which JIT code calls through a runtime helper.
 pub(crate) static BYTE_LENGTH_GETTER: RawNativeFunctionPointer =
@@ -45,36 +45,25 @@ fn this_shared_array_buffer(vm: &Vm) -> ThrowCompletionOr<Gc<ArrayBuffer>> {
 }
 
 impl SharedArrayBufferPrototype {
-    fn initialize(object: &Object, vm: &Vm, realm: Gc<Realm>) {
-        let names = &NAMES;
-        object.define_native_getters(vm, realm, &[(&names.byteLength, BYTE_LENGTH_GETTER)]);
-        object.define_native_functions(
+    fn initialize(object: &Object, vm: &Vm, _realm: Gc<Realm>) {
+        object.define_static_properties(
             vm,
-            realm,
-            &[(&names.grow, raw_native!(SharedArrayBufferPrototype::grow), 1)],
-        );
-        object.define_native_getters(
-            vm,
-            realm,
-            &[
-                (
-                    &names.growable,
-                    raw_native!(SharedArrayBufferPrototype::growable_getter),
+            static_property_table!([
+                getter("byteLength", BYTE_LENGTH_GETTER),
+                method("grow", raw_native!(SharedArrayBufferPrototype::grow), 1),
+                getter("growable", raw_native!(SharedArrayBufferPrototype::growable_getter)),
+                getter(
+                    "maxByteLength",
+                    raw_native!(SharedArrayBufferPrototype::max_byte_length)
                 ),
-                (
-                    &names.maxByteLength,
-                    raw_native!(SharedArrayBufferPrototype::max_byte_length),
-                ),
-            ],
+                method("slice", raw_native!(SharedArrayBufferPrototype::slice), 2),
+                intrinsic("constructor", |vm, realm| {
+                    Value::from_object(realm.intrinsics().shared_array_buffer_constructor(vm))
+                }),
+                // 25.2.5.7 SharedArrayBuffer.prototype [ @@toStringTag ], https://tc39.es/ecma262/#sec-sharedarraybuffer.prototype.toString
+                string("@@toStringTag", "SharedArrayBuffer"),
+            ]),
         );
-        object.define_native_functions(
-            vm,
-            realm,
-            &[(&names.slice, raw_native!(SharedArrayBufferPrototype::slice), 2)],
-        );
-
-        // 25.2.5.7 SharedArrayBuffer.prototype [ @@toStringTag ], https://tc39.es/ecma262/#sec-sharedarraybuffer.prototype.toString
-        object.define_to_string_tag(vm, "SharedArrayBuffer");
     }
 
     // 25.2.5.1 get SharedArrayBuffer.prototype.byteLength, https://tc39.es/ecma262/#sec-get-sharedarraybuffer.prototype.bytelength

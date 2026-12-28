@@ -19,6 +19,7 @@ use crate::runtime::prototype_object::typed_this_value;
 use crate::runtime::realm::Realm;
 use crate::runtime::regexp_prototype::{RegExpPrototype, advance_string_index, regexp_exec};
 use crate::runtime::regexp_string_iterator::RegExpStringIterator;
+use crate::runtime::static_properties::{method, static_property_table, string};
 use crate::utf16::Utf16View;
 
 /// %RegExpStringIteratorPrototype%.next, which the JIT knows.
@@ -27,11 +28,15 @@ pub(crate) static NEXT_FUNCTION: RawNativeFunctionPointer = raw_native!(RegExpSt
 define_prototype!(RegExpStringIteratorPrototype, prototype: |vm, realm| realm.intrinsics().iterator_prototype(vm));
 
 impl RegExpStringIteratorPrototype {
-    fn initialize(object: &Object, vm: &Vm, realm: Gc<Realm>) {
-        object.define_native_functions(vm, realm, &[(&NAMES.next, NEXT_FUNCTION, 0)]);
-
-        // 22.2.9.2.2 %RegExpStringIteratorPrototype% [ @@toStringTag ], https://tc39.es/ecma262/#sec-%regexpstringiteratorprototype%-@@tostringtag
-        object.define_to_string_tag(vm, "RegExp String Iterator");
+    fn initialize(object: &Object, vm: &Vm, _realm: Gc<Realm>) {
+        object.define_static_properties(
+            vm,
+            static_property_table!([
+                method("next", NEXT_FUNCTION, 0),
+                // 22.2.9.2.2 %RegExpStringIteratorPrototype% [ @@toStringTag ], https://tc39.es/ecma262/#sec-%regexpstringiteratorprototype%-@@tostringtag
+                string("@@toStringTag", "RegExp String Iterator"),
+            ]),
+        );
     }
 
     // 22.2.9.2.1 %RegExpStringIteratorPrototype%.next ( ), https://tc39.es/ecma262/#sec-%regexpstringiteratorprototype%.next

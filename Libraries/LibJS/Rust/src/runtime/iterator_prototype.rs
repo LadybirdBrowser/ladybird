@@ -34,11 +34,11 @@ use crate::runtime::iterator_helper::{IteratorHelper, IteratorHelperClosure};
 use crate::runtime::native_function::raw_native;
 use crate::runtime::object::define_prototype;
 use crate::runtime::primitive_string::PrimitiveString;
-use crate::runtime::property_attributes::{Attribute, PropertyAttributes};
 use crate::runtime::property_key::PropertyKey;
 use crate::runtime::prototype_object::this_object;
 use crate::runtime::realm::Realm;
 use crate::runtime::regexp_constructor::is_raw_native_function_running;
+use crate::runtime::static_properties::{accessor, method, static_property_table};
 use crate::runtime::value::same_value_zero;
 use crate::runtime::value_conversions::MAX_ARRAY_LIKE_INDEX;
 use crate::utf16::{Utf16StringBuilder, Utf16View};
@@ -118,56 +118,40 @@ impl IteratorPrototype {
     }
 
     // 27.1.3.3 Properties of the Iterator Prototype Object, https://tc39.es/ecma262/#sec-%iteratorprototype%-object
-    fn initialize(object: &Object, vm: &Vm, realm: Gc<Realm>) {
-        let names = &NAMES;
-        let attr = PropertyAttributes::new(Attribute::WRITABLE | Attribute::CONFIGURABLE);
-        let define = |property_key: &PropertyKey, function, length| {
-            object.define_native_function(vm, realm, property_key, function, length, attr, None);
-        };
-        define(
-            &PropertyKey::from(vm.well_known_symbols().iterator),
-            SYMBOL_ITERATOR_FUNCTION,
-            0,
-        );
-        define(&names.chunks, raw_native!(IteratorPrototype::chunks), 1);
-        define(&names.drop, raw_native!(IteratorPrototype::drop), 1);
-        define(&names.every, raw_native!(IteratorPrototype::every), 1);
-        define(&names.filter, raw_native!(IteratorPrototype::filter), 1);
-        define(&names.find, raw_native!(IteratorPrototype::find), 1);
-        define(&names.flatMap, raw_native!(IteratorPrototype::flat_map), 1);
-        define(&names.forEach, raw_native!(IteratorPrototype::for_each), 1);
-        define(&names.includes, raw_native!(IteratorPrototype::includes), 1);
-        define(&names.join, raw_native!(IteratorPrototype::join), 1);
-        define(&names.map, raw_native!(IteratorPrototype::map), 1);
-        define(&names.reduce, raw_native!(IteratorPrototype::reduce), 1);
-        define(&names.some, raw_native!(IteratorPrototype::some), 1);
-        define(&names.take, raw_native!(IteratorPrototype::take), 1);
-        define(&names.toArray, raw_native!(IteratorPrototype::to_array), 0);
-        define(&names.windows, raw_native!(IteratorPrototype::windows), 1);
-        define(
-            &PropertyKey::from(vm.well_known_symbols().dispose),
-            raw_native!(IteratorPrototype::symbol_dispose),
-            0,
-        );
-
-        // 27.1.3.3.2 Iterator.prototype.constructor, https://tc39.es/ecma262/#sec-iterator.prototype.constructor
-        object.define_native_accessor(
+    fn initialize(object: &Object, vm: &Vm, _realm: Gc<Realm>) {
+        object.define_static_properties(
             vm,
-            realm,
-            &names.constructor,
-            raw_native!(IteratorPrototype::constructor_getter),
-            raw_native!(IteratorPrototype::constructor_setter),
-            PropertyAttributes::new(Attribute::CONFIGURABLE),
-        );
-
-        // 27.1.3.3.19 Iterator.prototype [ %Symbol.toStringTag% ], https://tc39.es/ecma262/#sec-iterator.prototype-%symbol.tostringtag%
-        object.define_native_accessor(
-            vm,
-            realm,
-            &PropertyKey::from(vm.well_known_symbols().to_string_tag),
-            raw_native!(IteratorPrototype::to_string_tag_getter),
-            raw_native!(IteratorPrototype::to_string_tag_setter),
-            PropertyAttributes::new(Attribute::CONFIGURABLE),
+            static_property_table!([
+                method("@@iterator", SYMBOL_ITERATOR_FUNCTION, 0),
+                method("chunks", raw_native!(IteratorPrototype::chunks), 1),
+                method("drop", raw_native!(IteratorPrototype::drop), 1),
+                method("every", raw_native!(IteratorPrototype::every), 1),
+                method("filter", raw_native!(IteratorPrototype::filter), 1),
+                method("find", raw_native!(IteratorPrototype::find), 1),
+                method("flatMap", raw_native!(IteratorPrototype::flat_map), 1),
+                method("forEach", raw_native!(IteratorPrototype::for_each), 1),
+                method("includes", raw_native!(IteratorPrototype::includes), 1),
+                method("join", raw_native!(IteratorPrototype::join), 1),
+                method("map", raw_native!(IteratorPrototype::map), 1),
+                method("reduce", raw_native!(IteratorPrototype::reduce), 1),
+                method("some", raw_native!(IteratorPrototype::some), 1),
+                method("take", raw_native!(IteratorPrototype::take), 1),
+                method("toArray", raw_native!(IteratorPrototype::to_array), 0),
+                method("windows", raw_native!(IteratorPrototype::windows), 1),
+                method("@@dispose", raw_native!(IteratorPrototype::symbol_dispose), 0),
+                // 27.1.3.3.2 Iterator.prototype.constructor, https://tc39.es/ecma262/#sec-iterator.prototype.constructor
+                accessor(
+                    "constructor",
+                    raw_native!(IteratorPrototype::constructor_getter),
+                    raw_native!(IteratorPrototype::constructor_setter)
+                ),
+                // 27.1.3.3.19 Iterator.prototype [ %Symbol.toStringTag% ], https://tc39.es/ecma262/#sec-iterator.prototype-%symbol.tostringtag%
+                accessor(
+                    "@@toStringTag",
+                    raw_native!(IteratorPrototype::to_string_tag_getter),
+                    raw_native!(IteratorPrototype::to_string_tag_setter)
+                ),
+            ]),
         );
     }
 

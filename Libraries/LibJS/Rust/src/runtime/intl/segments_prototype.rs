@@ -8,16 +8,15 @@ use crate::interpreter::vm::Vm;
 use crate::layout::cell::Gc;
 use crate::layout::object::Object;
 use crate::layout::value::Value;
-use crate::runtime::common_property_names::NAMES;
 use crate::runtime::completion::ThrowCompletionOr;
 use crate::runtime::intl::segment_iterator::SegmentIterator;
 use crate::runtime::intl::segmenter::{Direction, create_segment_data_object, find_boundary};
 use crate::runtime::intl::segments::Segments;
 use crate::runtime::native_function::raw_native;
 use crate::runtime::object::define_prototype;
-use crate::runtime::property_key::PropertyKey;
 use crate::runtime::prototype_object::typed_this_object;
 use crate::runtime::realm::Realm;
+use crate::runtime::static_properties::{method, static_property_table};
 use crate::utf16::Utf16View;
 
 // 19.5.2 The %IntlSegmentsPrototype% Object, https://tc39.es/ecma402/#sec-%intlsegmentsprototype%-object
@@ -28,18 +27,13 @@ fn typed_this_segments(vm: &Vm) -> ThrowCompletionOr<Gc<Segments>> {
 }
 
 impl SegmentsPrototype {
-    fn initialize(object: &Object, vm: &Vm, realm: Gc<Realm>) {
-        object.define_native_functions(
+    fn initialize(object: &Object, vm: &Vm, _realm: Gc<Realm>) {
+        object.define_static_properties(
             vm,
-            realm,
-            &[
-                (
-                    &PropertyKey::from(vm.well_known_symbols().iterator),
-                    raw_native!(SegmentsPrototype::symbol_iterator),
-                    0,
-                ),
-                (&NAMES.containing, raw_native!(SegmentsPrototype::containing), 1),
-            ],
+            static_property_table!([
+                method("@@iterator", raw_native!(SegmentsPrototype::symbol_iterator), 0),
+                method("containing", raw_native!(SegmentsPrototype::containing), 1),
+            ]),
         );
     }
 

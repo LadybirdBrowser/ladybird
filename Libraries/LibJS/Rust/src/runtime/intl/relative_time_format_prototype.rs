@@ -18,6 +18,7 @@ use crate::runtime::object::define_prototype;
 use crate::runtime::property_key::PropertyKey;
 use crate::runtime::prototype_object::typed_this_object;
 use crate::runtime::realm::Realm;
+use crate::runtime::static_properties::{intrinsic, method, static_property_table, string};
 use crate::utf16::Utf16View;
 
 // 18.3 Properties of the Intl.RelativeTimeFormat Prototype Object, https://tc39.es/ecma402/#sec-properties-of-intl-relativetimeformat-prototype-object
@@ -28,28 +29,27 @@ fn typed_this_relative_time_format(vm: &Vm) -> ThrowCompletionOr<Gc<RelativeTime
 }
 
 impl RelativeTimeFormatPrototype {
-    fn initialize(object: &Object, vm: &Vm, realm: Gc<Realm>) {
-        let names = &NAMES;
-
-        // 18.3.5 Intl.RelativeTimeFormat.prototype [ %Symbol.toStringTag% ], https://tc39.es/ecma402/#sec-Intl.RelativeTimeFormat.prototype-toStringTag
-        object.define_to_string_tag(vm, "Intl.RelativeTimeFormat");
-
-        object.define_native_functions(
+    fn initialize(object: &Object, vm: &Vm, _realm: Gc<Realm>) {
+        object.define_static_properties(
             vm,
-            realm,
-            &[
-                (
-                    &names.resolvedOptions,
+            static_property_table!([
+                // 18.3.5 Intl.RelativeTimeFormat.prototype [ %Symbol.toStringTag% ], https://tc39.es/ecma402/#sec-Intl.RelativeTimeFormat.prototype-toStringTag
+                string("@@toStringTag", "Intl.RelativeTimeFormat"),
+                method(
+                    "resolvedOptions",
                     raw_native!(RelativeTimeFormatPrototype::resolved_options),
-                    0,
+                    0
                 ),
-                (&names.format, raw_native!(RelativeTimeFormatPrototype::format), 2),
-                (
-                    &names.formatToParts,
+                method("format", raw_native!(RelativeTimeFormatPrototype::format), 2),
+                method(
+                    "formatToParts",
                     raw_native!(RelativeTimeFormatPrototype::format_to_parts),
-                    2,
+                    2
                 ),
-            ],
+                intrinsic("constructor", |vm, realm| {
+                    Value::from_object(realm.intrinsics().intl_relative_time_format_constructor(vm))
+                }),
+            ]),
         );
     }
 

@@ -9,7 +9,6 @@ use crate::layout::cell::Gc;
 use crate::layout::object::Object;
 use crate::layout::value::Value;
 use crate::runtime::abstract_operations::ordinary_create_from_constructor_of;
-use crate::runtime::common_property_names::NAMES;
 use crate::runtime::completion::{Must, ThrowCompletionOr};
 use crate::runtime::date::{Date, make_date, make_day, make_time, time_clip, utc_time};
 use crate::runtime::date_parser::DateParser;
@@ -17,9 +16,8 @@ use crate::runtime::date_prototype::{this_time_value, to_date_string};
 use crate::runtime::function_object::FunctionObject;
 use crate::runtime::intrinsics::Intrinsics;
 use crate::runtime::native_function::{NativeFunction, RawNativeFunctionPointer, define_constructor, raw_native};
-use crate::runtime::property_attributes::{Attribute, PropertyAttributes};
-use crate::runtime::property_key::PropertyKey;
 use crate::runtime::realm::Realm;
+use crate::runtime::static_properties::{length, method, prototype, static_property_table, string};
 use crate::runtime::temporal::now::system_utc_epoch_milliseconds;
 use crate::runtime::value::PreferredType;
 use crate::runtime::value_conversions::to_integer_or_infinity;
@@ -60,21 +58,19 @@ fn argument_or(vm: &Vm, index: usize, fallback: f64) -> ThrowCompletionOr<f64> {
 }
 
 impl DateConstructor {
-    fn initialize(object: &Object, vm: &Vm, realm: Gc<Realm>) {
-        let names = &NAMES;
-
-        // 21.4.3.3 Date.prototype, https://tc39.es/ecma262/#sec-date.prototype
-        object.define_constructor_prototype(vm, realm.intrinsics().date_prototype(vm));
-
-        let attr = PropertyAttributes::new(Attribute::WRITABLE | Attribute::CONFIGURABLE);
-        let define_native_function = |name: &PropertyKey, function, length| {
-            object.define_native_function(vm, realm, name, function, length, attr, None);
-        };
-        define_native_function(&names.now, NOW_FUNCTION, 0);
-        define_native_function(&names.parse, PARSE_FUNCTION, 1);
-        define_native_function(&names.UTC, raw_native!(DateConstructor::utc), 7);
-
-        object.define_function_length(vm, 7);
+    fn initialize(object: &Object, vm: &Vm, _realm: Gc<Realm>) {
+        object.define_static_properties(
+            vm,
+            static_property_table!([
+                // 21.4.3.3 Date.prototype, https://tc39.es/ecma262/#sec-date.prototype
+                prototype(|vm, realm| { Value::from_object(realm.intrinsics().date_prototype(vm)) }),
+                method("now", NOW_FUNCTION, 0),
+                method("parse", PARSE_FUNCTION, 1),
+                method("UTC", raw_native!(DateConstructor::utc), 7),
+                length(7),
+                string("name", "Date"),
+            ]),
+        );
     }
 
     // 21.4.2.1 Date ( ...values ), https://tc39.es/ecma262/#sec-date

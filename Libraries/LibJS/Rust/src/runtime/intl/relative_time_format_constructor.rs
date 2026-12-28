@@ -19,6 +19,7 @@ use crate::runtime::intl::relative_time_format::RelativeTimeFormat;
 use crate::runtime::intrinsics::Intrinsics;
 use crate::runtime::native_function::{NativeFunction, define_constructor, raw_native};
 use crate::runtime::realm::Realm;
+use crate::runtime::static_properties::{length, method, prototype, static_property_table, string};
 use crate::unicode::relative_time_format as unicode_relative_time_format;
 use crate::utf16::Utf16View;
 
@@ -26,19 +27,22 @@ define_constructor!(RelativeTimeFormatConstructor, RelativeTimeFormat, requires_
 
 impl RelativeTimeFormatConstructor {
     // 18.1 The Intl.RelativeTimeFormat Constructor, https://tc39.es/ecma402/#sec-intl-relativetimeformat-constructor
-    fn initialize(object: &Object, vm: &Vm, realm: Gc<Realm>) {
-        // 18.2.1 Intl.RelativeTimeFormat.prototype, https://tc39.es/ecma402/#sec-Intl.RelativeTimeFormat.prototype
-        object.define_constructor_prototype(vm, realm.intrinsics().intl_relative_time_format_prototype(vm));
-        object.define_function_length(vm, 0);
-
-        object.define_native_functions(
+    fn initialize(object: &Object, vm: &Vm, _realm: Gc<Realm>) {
+        object.define_static_properties(
             vm,
-            realm,
-            &[(
-                &NAMES.supportedLocalesOf,
-                raw_native!(RelativeTimeFormatConstructor::supported_locales_of),
-                1,
-            )],
+            static_property_table!([
+                // 18.2.1 Intl.RelativeTimeFormat.prototype, https://tc39.es/ecma402/#sec-Intl.RelativeTimeFormat.prototype
+                prototype(|vm, realm| {
+                    Value::from_object(realm.intrinsics().intl_relative_time_format_prototype(vm))
+                }),
+                length(0),
+                method(
+                    "supportedLocalesOf",
+                    raw_native!(RelativeTimeFormatConstructor::supported_locales_of),
+                    1
+                ),
+                string("name", "RelativeTimeFormat"),
+            ]),
         );
     }
 

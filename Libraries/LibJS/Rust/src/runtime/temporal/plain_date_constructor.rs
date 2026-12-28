@@ -11,12 +11,12 @@ use crate::layout::cell::Gc;
 use crate::layout::function_object::FunctionObject;
 use crate::layout::object::Object;
 use crate::layout::value::Value;
-use crate::runtime::common_property_names::NAMES;
 use crate::runtime::completion::ThrowCompletionOr;
 use crate::runtime::error::ErrorKind;
 use crate::runtime::error_types::ErrorType;
 use crate::runtime::native_function::{NativeFunction, define_constructor, raw_native};
 use crate::runtime::realm::Realm;
+use crate::runtime::static_properties::{length, method, prototype, static_property_table, string};
 use crate::runtime::temporal::abstract_operations::{ascii_view, to_integer_with_truncation};
 use crate::runtime::temporal::calendar::{ISO8601_CALENDAR, canonicalize_calendar};
 use crate::runtime::temporal::plain_date::{
@@ -28,22 +28,18 @@ use crate::utf16::Utf16View;
 define_constructor!(PlainDateConstructor, PlainDate, requires_new: "Temporal.PlainDate");
 
 impl PlainDateConstructor {
-    fn initialize(object: &Object, vm: &Vm, realm: Gc<Realm>) {
-        let names = &NAMES;
-
-        // 3.2.1 Temporal.PlainDate.prototype, https://tc39.es/proposal-temporal/#sec-temporal.plaindate.prototype
-        object.define_constructor_prototype(vm, realm.intrinsics().temporal_plain_date_prototype(vm));
-
-        object.define_native_functions(
+    fn initialize(object: &Object, vm: &Vm, _realm: Gc<Realm>) {
+        object.define_static_properties(
             vm,
-            realm,
-            &[
-                (&names.from, raw_native!(PlainDateConstructor::from), 1),
-                (&names.compare, raw_native!(PlainDateConstructor::compare), 2),
-            ],
+            static_property_table!([
+                // 3.2.1 Temporal.PlainDate.prototype, https://tc39.es/proposal-temporal/#sec-temporal.plaindate.prototype
+                prototype(|vm, realm| { Value::from_object(realm.intrinsics().temporal_plain_date_prototype(vm)) }),
+                method("from", raw_native!(PlainDateConstructor::from), 1),
+                method("compare", raw_native!(PlainDateConstructor::compare), 2),
+                length(3),
+                string("name", "PlainDate"),
+            ]),
         );
-
-        object.define_function_length(vm, 3);
     }
 
     // 3.1.1 Temporal.PlainDate ( isoYear, isoMonth, isoDay [ , calendar ] ), https://tc39.es/proposal-temporal/#sec-temporal.plaindate

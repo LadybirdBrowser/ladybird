@@ -9,6 +9,7 @@ use ak::Utf16String;
 use crate::interpreter::vm::Vm;
 use crate::layout::cell::Gc;
 use crate::layout::object::Object;
+use crate::layout::value::Value;
 use crate::runtime::abstract_operations::{OptionDefault, OptionType, get_option, ordinary_create_from_constructor_of};
 use crate::runtime::common_property_names::NAMES;
 use crate::runtime::completion::ThrowCompletionOr;
@@ -24,6 +25,7 @@ use crate::runtime::intrinsics::Intrinsics;
 use crate::runtime::native_function::{NativeFunction, define_constructor};
 use crate::runtime::property_key::PropertyKey;
 use crate::runtime::realm::Realm;
+use crate::runtime::static_properties::{length, prototype, static_property_table, string};
 use crate::unicode::intl::{self as unicode, Keyword, LocaleID};
 use crate::utf16::Utf16View;
 
@@ -343,10 +345,16 @@ define_constructor!(LocaleConstructor, Locale, requires_new: "Intl.Locale");
 
 impl LocaleConstructor {
     // 15.1 The Intl.Locale Constructor, https://tc39.es/ecma402/#sec-intl-locale-constructor
-    fn initialize(object: &Object, vm: &Vm, realm: Gc<Realm>) {
-        // 14.2.1 Intl.Locale.prototype, https://tc39.es/ecma402/#sec-Intl.Locale.prototype
-        object.define_constructor_prototype(vm, realm.intrinsics().intl_locale_prototype(vm));
-        object.define_function_length(vm, 1);
+    fn initialize(object: &Object, vm: &Vm, _realm: Gc<Realm>) {
+        object.define_static_properties(
+            vm,
+            static_property_table!([
+                // 14.2.1 Intl.Locale.prototype, https://tc39.es/ecma402/#sec-Intl.Locale.prototype
+                prototype(|vm, realm| { Value::from_object(realm.intrinsics().intl_locale_prototype(vm)) }),
+                length(1),
+                string("name", "Locale"),
+            ]),
+        );
     }
 
     // 15.1.1 Intl.Locale ( tag [ , options ] ), https://tc39.es/ecma402/#sec-Intl.Locale

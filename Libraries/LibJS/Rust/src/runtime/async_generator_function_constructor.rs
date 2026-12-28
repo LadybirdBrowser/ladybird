@@ -18,6 +18,7 @@ use crate::runtime::function_object::FunctionObject;
 use crate::runtime::native_function::{NativeFunction, define_native_function_class};
 use crate::runtime::realm::Realm;
 use crate::runtime::shared_function_instance_data::FunctionKind;
+use crate::runtime::static_properties::{length, prototype, static_property_table, string};
 
 #[repr(C)]
 #[derive(Trace)]
@@ -47,12 +48,19 @@ impl AsyncGeneratorFunctionConstructor {
         })
     }
 
-    fn initialize(object: &Object, vm: &Vm, realm: Gc<Realm>) {
-        // 27.4.2.1 AsyncGeneratorFunction.length, https://tc39.es/ecma262/#sec-asyncgeneratorfunction-length
-        object.define_function_length(vm, 1);
-
-        // 27.4.2.2 AsyncGeneratorFunction.prototype, https://tc39.es/ecma262/#sec-asyncgeneratorfunction-prototype
-        object.define_constructor_prototype(vm, realm.intrinsics().async_generator_function_prototype(vm));
+    fn initialize(object: &Object, vm: &Vm, _realm: Gc<Realm>) {
+        object.define_static_properties(
+            vm,
+            static_property_table!([
+                // 27.4.2.1 AsyncGeneratorFunction.length, https://tc39.es/ecma262/#sec-asyncgeneratorfunction-length
+                length(1),
+                // 27.4.2.2 AsyncGeneratorFunction.prototype, https://tc39.es/ecma262/#sec-asyncgeneratorfunction-prototype
+                prototype(|vm, realm| {
+                    Value::from_object(realm.intrinsics().async_generator_function_prototype(vm))
+                }),
+                string("name", "AsyncGeneratorFunction"),
+            ]),
+        );
     }
 
     // 27.4.1.1 AsyncGeneratorFunction ( p1, p2, … , pn, body ), https://tc39.es/ecma262/#sec-asyncgeneratorfunction

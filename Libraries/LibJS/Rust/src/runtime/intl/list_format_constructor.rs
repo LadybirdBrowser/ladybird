@@ -19,6 +19,7 @@ use crate::runtime::intl::list_format::ListFormat;
 use crate::runtime::intrinsics::Intrinsics;
 use crate::runtime::native_function::{NativeFunction, define_constructor, raw_native};
 use crate::runtime::realm::Realm;
+use crate::runtime::static_properties::{length, method, prototype, static_property_table, string};
 use crate::unicode::intl as unicode;
 use crate::utf16::Utf16View;
 
@@ -26,21 +27,21 @@ define_constructor!(ListFormatConstructor, ListFormat, requires_new: "Intl.ListF
 
 impl ListFormatConstructor {
     // 14.1 The Intl.ListFormat Constructor, https://tc39.es/ecma402/#sec-intl-listformat-constructor
-    fn initialize(object: &Object, vm: &Vm, realm: Gc<Realm>) {
-        // 14.2.1 Intl.ListFormat.prototype, https://tc39.es/ecma402/#sec-Intl.ListFormat.prototype
-        object.define_constructor_prototype(vm, realm.intrinsics().intl_list_format_prototype(vm));
-
-        object.define_native_functions(
+    fn initialize(object: &Object, vm: &Vm, _realm: Gc<Realm>) {
+        object.define_static_properties(
             vm,
-            realm,
-            &[(
-                &NAMES.supportedLocalesOf,
-                raw_native!(ListFormatConstructor::supported_locales_of),
-                1,
-            )],
+            static_property_table!([
+                // 14.2.1 Intl.ListFormat.prototype, https://tc39.es/ecma402/#sec-Intl.ListFormat.prototype
+                prototype(|vm, realm| { Value::from_object(realm.intrinsics().intl_list_format_prototype(vm)) }),
+                method(
+                    "supportedLocalesOf",
+                    raw_native!(ListFormatConstructor::supported_locales_of),
+                    1
+                ),
+                length(0),
+                string("name", "ListFormat"),
+            ]),
         );
-
-        object.define_function_length(vm, 0);
     }
 
     // 14.1.1 Intl.ListFormat ( [ locales [ , options ] ] ), https://tc39.es/ecma402/#sec-Intl.ListFormat

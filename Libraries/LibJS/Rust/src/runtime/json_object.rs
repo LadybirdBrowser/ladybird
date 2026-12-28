@@ -44,6 +44,7 @@ use crate::runtime::raw_json_object::RawJSONObject;
 use crate::runtime::realm::Realm;
 use crate::runtime::shape::Shape;
 use crate::runtime::special_property_cache::{self, SpecialPropertyKey};
+use crate::runtime::static_properties::{intrinsic, method, static_property_table, string};
 use crate::runtime::string_object::StringObject;
 use crate::runtime::value::{DecimalDigits, append_number_to_string, same_value};
 use crate::utf16::{
@@ -1018,21 +1019,20 @@ impl JSONObject {
         })
     }
 
-    fn initialize(object: &Object, vm: &Vm, realm: Gc<Realm>) {
-        let names = &NAMES;
-        object.define_native_functions(
+    fn initialize(object: &Object, vm: &Vm, _realm: Gc<Realm>) {
+        object.define_static_properties(
             vm,
-            realm,
-            &[
-                (&names.stringify, raw_native!(JSONObject::stringify), 3),
-                (&names.parse, raw_native!(JSONObject::parse), 2),
-                (&names.rawJSON, raw_native!(JSONObject::raw_json), 1),
-                (&names.isRawJSON, raw_native!(JSONObject::is_raw_json), 1),
-            ],
+            static_property_table!([
+                intrinsic("stringify", |vm, realm| Value::from_object(
+                    realm.intrinsics().json_stringify_function(vm)
+                )),
+                method("parse", raw_native!(JSONObject::parse), 2),
+                method("rawJSON", raw_native!(JSONObject::raw_json), 1),
+                method("isRawJSON", raw_native!(JSONObject::is_raw_json), 1),
+                // 25.5.3 JSON [ @@toStringTag ], https://tc39.es/ecma262/#sec-json-@@tostringtag
+                string("@@toStringTag", "JSON"),
+            ]),
         );
-
-        // 25.5.3 JSON [ @@toStringTag ], https://tc39.es/ecma262/#sec-json-@@tostringtag
-        object.define_to_string_tag(vm, "JSON");
     }
 
     // 25.5.2 JSON.stringify ( value [ , replacer [ , space ] ] ), https://tc39.es/ecma262/#sec-json.stringify
@@ -1172,7 +1172,7 @@ impl JSONObject {
     }
 
     // 25.5.2 JSON.stringify ( value [ , replacer [ , space ] ] ), https://tc39.es/ecma262/#sec-json.stringify
-    fn stringify(vm: &Vm) -> ThrowCompletionOr<Value> {
+    pub(crate) fn stringify(vm: &Vm) -> ThrowCompletionOr<Value> {
         if vm.argument_count() == 0 {
             return Ok(Value::UNDEFINED);
         }

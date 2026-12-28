@@ -33,7 +33,7 @@ use crate::layout::shape::MAX_TRANSITIONS_BEFORE_CONVERTING_TO_DICTIONARY;
 use crate::layout::value::Value;
 use crate::layout_forward::RawNativeFunctionPointer;
 use crate::runtime::abstract_operations::{
-    SYMBOL_SPECIES_GETTER, call, call_function_object, function_object_as_object, get_prototype_from_constructor,
+    call, call_function_object, function_object_as_object, get_prototype_from_constructor,
     validate_and_apply_property_descriptor,
 };
 use crate::runtime::accessor::{Accessor, AccessorPart, NativeAccessor, NativeAccessorFunctions};
@@ -48,7 +48,6 @@ use crate::runtime::error_types::ErrorType;
 use crate::runtime::indexed_properties::{IndexedDictionary, ValueAndAttributes};
 use crate::runtime::iterator::BuiltinIteratorNext;
 use crate::runtime::native_function::{NativeFunction, NativeFunctionMethods, RawNativeFunction};
-use crate::runtime::native_javascript_backed_function::NativeJavaScriptBackedFunction;
 use crate::runtime::object_prototype::ObjectPrototype;
 use crate::runtime::primitive_string::PrimitiveString;
 use crate::runtime::private_environment::PrivateName;
@@ -529,7 +528,7 @@ macro_rules! define_prototype {
             impl $type {
                 pub fn create(vm: &Vm, realm: Gc<Realm>) -> Gc<$type> {
                     let prototype: fn(&Vm, Gc<Realm>) -> Gc<Object> = $prototype;
-                    realm.create_prototype_object(vm, |_| $type {
+                    realm.create_object(vm, |_| $type {
                         base: Object::new_with_prototype(
                             vm,
                             Self::CLASS,
@@ -1029,14 +1028,6 @@ impl Object {
     pub fn unsafe_set_shape(&self, shape: Gc<Shape>) {
         self.shape.set(shape);
         self.ensure_named_storage_capacity(shape.property_count());
-    }
-
-    /// Gives an object that is about to get its properties a dictionary shape, which no other object has and which
-    /// adding a property makes no new shape for.
-    pub fn start_with_dictionary_shape(&self, vm: &Vm) {
-        if !self.shape().is_dictionary() && !self.shape().is_prototype_shape() {
-            self.shape.set(self.shape().create_dictionary_transition(vm));
-        }
     }
 
     pub fn invalidate_property_lookup_caches(&self, vm: &Vm) {
@@ -4254,17 +4245,6 @@ impl Object {
         self.define_direct_property(vm, property_key, Value::from_object(function), attribute);
     }
 
-    pub fn define_native_javascript_backed_function(
-        &self,
-        vm: &Vm,
-        property_key: &PropertyKey,
-        function: Gc<NativeJavaScriptBackedFunction>,
-        _length: i32,
-        attributes: PropertyAttributes,
-    ) {
-        self.define_direct_property(vm, property_key, Value::from_object(function), attributes);
-    }
-
     /// define_native_function() with a native function whose behaviour captures state, see NativeFunction::create().
     #[allow(clippy::too_many_arguments)]
     pub fn define_capturing_native_function<C, F>(
@@ -4396,44 +4376,6 @@ impl Object {
             )),
             PropertyAttributes::new(Attribute::CONFIGURABLE),
         );
-    }
-
-    /// Defines functions with these names and lengths, with the attributes that the functions of builtin objects have.
-    pub fn define_native_functions(
-        &self,
-        vm: &Vm,
-        realm: Gc<Realm>,
-        functions: &[(&PropertyKey, RawNativeFunctionPointer, i32)],
-    ) {
-        let attributes = PropertyAttributes::new(Attribute::WRITABLE | Attribute::CONFIGURABLE);
-        for &(name, function, length) in functions {
-            self.define_native_function(vm, realm, name, function, length, attributes, None);
-        }
-    }
-
-    /// Defines the @@species accessor, whose getter returns the this value.
-    pub fn define_species_getter(&self, vm: &Vm, realm: Gc<Realm>) {
-        let name = PropertyKey::from(vm.well_known_symbols().species);
-        self.define_native_getters(vm, realm, &[(&name, SYMBOL_SPECIES_GETTER)]);
-    }
-
-    /// Defines accessors with these names and getters, with the attributes that the accessors of builtin objects have.
-    pub fn define_native_getters(
-        &self,
-        vm: &Vm,
-        realm: Gc<Realm>,
-        getters: &[(&PropertyKey, RawNativeFunctionPointer)],
-    ) {
-        for &(name, getter) in getters {
-            self.define_native_accessor(
-                vm,
-                realm,
-                name,
-                getter,
-                None,
-                PropertyAttributes::new(Attribute::CONFIGURABLE),
-            );
-        }
     }
 
     /// The accessor in the named property at `offset`, which holds one. A shared accessor there (see NativeAccessor)

@@ -1203,7 +1203,7 @@ impl ConsoleClient {
             else {
                 converted = Some(call(
                     vm,
-                    Value::from_object(realm.intrinsics().parse_int_function()),
+                    Value::from_object(realm.intrinsics().parse_int_function(vm)),
                     Value::UNDEFINED,
                     &[current, Value::from_i32(10)],
                 )?);
@@ -1219,7 +1219,7 @@ impl ConsoleClient {
             else {
                 converted = Some(call(
                     vm,
-                    Value::from_object(realm.intrinsics().parse_float_function()),
+                    Value::from_object(realm.intrinsics().parse_float_function(vm)),
                     Value::UNDEFINED,
                     &[current],
                 )?);

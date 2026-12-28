@@ -19,6 +19,7 @@ use crate::runtime::intl::segmenter::Segmenter;
 use crate::runtime::intrinsics::Intrinsics;
 use crate::runtime::native_function::{NativeFunction, define_constructor, raw_native};
 use crate::runtime::realm::Realm;
+use crate::runtime::static_properties::{length, method, prototype, static_property_table, string};
 use crate::unicode::intl as unicode;
 use crate::utf16::Utf16View;
 
@@ -26,19 +27,20 @@ define_constructor!(SegmenterConstructor, Segmenter, requires_new: "Intl.Segment
 
 impl SegmenterConstructor {
     // 19.1 The Intl.Segmenter Constructor, https://tc39.es/ecma402/#sec-intl-segmenter-constructor
-    fn initialize(object: &Object, vm: &Vm, realm: Gc<Realm>) {
-        // 19.2.1 Intl.Segmenter.prototype, https://tc39.es/ecma402/#sec-intl.segmenter.prototype
-        object.define_constructor_prototype(vm, realm.intrinsics().intl_segmenter_prototype(vm));
-        object.define_function_length(vm, 0);
-
-        object.define_native_functions(
+    fn initialize(object: &Object, vm: &Vm, _realm: Gc<Realm>) {
+        object.define_static_properties(
             vm,
-            realm,
-            &[(
-                &NAMES.supportedLocalesOf,
-                raw_native!(SegmenterConstructor::supported_locales_of),
-                1,
-            )],
+            static_property_table!([
+                // 19.2.1 Intl.Segmenter.prototype, https://tc39.es/ecma402/#sec-intl.segmenter.prototype
+                prototype(|vm, realm| { Value::from_object(realm.intrinsics().intl_segmenter_prototype(vm)) }),
+                length(0),
+                method(
+                    "supportedLocalesOf",
+                    raw_native!(SegmenterConstructor::supported_locales_of),
+                    1
+                ),
+                string("name", "Segmenter"),
+            ]),
         );
     }
 

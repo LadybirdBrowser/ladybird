@@ -21,9 +21,9 @@ use crate::runtime::function_object::FunctionObject;
 use crate::runtime::intrinsics::Intrinsics;
 use crate::runtime::native_function::{NativeFunction, define_constructor, raw_native};
 use crate::runtime::primitive_string::PrimitiveString;
-use crate::runtime::property_attributes::{Attribute, PropertyAttributes};
 use crate::runtime::property_key::PropertyKey;
 use crate::runtime::realm::Realm;
+use crate::runtime::static_properties::{length, method, prototype, static_property_table, string};
 use crate::runtime::string_object::StringObject;
 use crate::runtime::symbol_prototype::SymbolPrototype;
 use crate::runtime::value::PreferredType;
@@ -32,34 +32,21 @@ use crate::utf16::{Utf16StringBuilder, Utf16View};
 define_constructor!(StringConstructor, String);
 
 impl StringConstructor {
-    fn initialize(object: &Object, vm: &Vm, realm: Gc<Realm>) {
-        let names = &NAMES;
-
-        // 22.1.2.3 String.prototype, https://tc39.es/ecma262/#sec-string.prototype
-        object.define_constructor_prototype(vm, realm.intrinsics().string_prototype(vm));
-
-        let attributes = PropertyAttributes::new(Attribute::WRITABLE | Attribute::CONFIGURABLE);
-        object.define_native_functions(vm, realm, &[(&names.raw, raw_native!(StringConstructor::raw), 1)]);
-        object.define_native_function(
+    fn initialize(object: &Object, vm: &Vm, _realm: Gc<Realm>) {
+        object.define_static_properties(
             vm,
-            realm,
-            &names.fromCharCode,
-            raw_native!(StringConstructor::from_char_code),
-            1,
-            attributes,
-            Some(Builtin::StringFromCharCode),
+            static_property_table!([
+                // 22.1.2.3 String.prototype, https://tc39.es/ecma262/#sec-string.prototype
+                prototype(|vm, realm| { Value::from_object(realm.intrinsics().string_prototype(vm)) }),
+                method("raw", raw_native!(StringConstructor::raw), 1),
+                method("fromCharCode", raw_native!(StringConstructor::from_char_code), 1)
+                    .with_builtin(Builtin::StringFromCharCode),
+                method("fromCodePoint", raw_native!(StringConstructor::from_code_point), 1)
+                    .with_builtin(Builtin::StringFromCodePoint),
+                length(1),
+                string("name", "String"),
+            ]),
         );
-        object.define_native_function(
-            vm,
-            realm,
-            &names.fromCodePoint,
-            raw_native!(StringConstructor::from_code_point),
-            1,
-            attributes,
-            Some(Builtin::StringFromCodePoint),
-        );
-
-        object.define_function_length(vm, 1);
     }
 
     // 22.1.1.1 String ( value ), https://tc39.es/ecma262/#sec-string-constructor-string-value

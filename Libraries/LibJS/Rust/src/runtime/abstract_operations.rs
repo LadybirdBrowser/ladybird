@@ -1834,7 +1834,7 @@ pub fn create_unmapped_arguments_object(vm: &Vm, arguments: &[Cell<Value>]) -> G
     set_arguments_as_indexed_elements(&object, arguments);
 
     // 7. Perform ! DefinePropertyOrThrow(obj, @@iterator, PropertyDescriptor { [[Value]]: %Array.prototype.values%, [[Writable]]: true, [[Enumerable]]: false, [[Configurable]]: true }).
-    let array_prototype_values = realm.array_prototype_values_function();
+    let array_prototype_values = realm.intrinsics().array_prototype_values_function(vm);
     object.initialize_direct(
         realm.unmapped_arguments_object_well_known_symbol_iterator_offset(),
         Value::from_object(array_prototype_values),
@@ -1928,7 +1928,7 @@ pub fn create_mapped_arguments_object(
     object.set_parameter_map(shared_data, mapped_count);
 
     // 20. Perform ! DefinePropertyOrThrow(obj, %Symbol.iterator%, PropertyDescriptor { [[Value]]: %Array.prototype.values%, [[Writable]]: true, [[Enumerable]]: false, [[Configurable]]: true }).
-    let array_prototype_values = realm.array_prototype_values_function();
+    let array_prototype_values = realm.intrinsics().array_prototype_values_function(vm);
     object.initialize_direct(
         realm.mapped_arguments_object_well_known_symbol_iterator_offset(),
         Value::from_object(array_prototype_values),

@@ -23,6 +23,7 @@ use crate::runtime::object::define_prototype;
 use crate::runtime::property_key::PropertyKey;
 use crate::runtime::prototype_object::typed_this_object;
 use crate::runtime::realm::Realm;
+use crate::runtime::static_properties::{getter, intrinsic, method, static_property_table, string};
 use crate::runtime::value::ordinary_has_instance;
 
 // 16.3 Properties of the Intl.NumberFormat Prototype Object, https://tc39.es/ecma402/#sec-properties-of-intl-numberformat-prototype-object
@@ -69,39 +70,29 @@ fn unwrapped_this_number_format(vm: &Vm) -> ThrowCompletionOr<Gc<NumberFormat>> 
 }
 
 impl NumberFormatPrototype {
-    fn initialize(object: &Object, vm: &Vm, realm: Gc<Realm>) {
-        let names = &NAMES;
-
-        // 16.3.7 Intl.NumberFormat.prototype [ %Symbol.toStringTag% ], https://tc39.es/ecma402/#sec-intl.numberformat.prototype-%symbol.tostringtag%
-        object.define_to_string_tag(vm, "Intl.NumberFormat");
-
-        object.define_native_getters(
+    fn initialize(object: &Object, vm: &Vm, _realm: Gc<Realm>) {
+        object.define_static_properties(
             vm,
-            realm,
-            &[(&names.format, raw_native!(NumberFormatPrototype::format))],
-        );
-
-        object.define_native_functions(
-            vm,
-            realm,
-            &[
-                (
-                    &names.resolvedOptions,
+            static_property_table!([
+                // 16.3.7 Intl.NumberFormat.prototype [ %Symbol.toStringTag% ], https://tc39.es/ecma402/#sec-intl.numberformat.prototype-%symbol.tostringtag%
+                string("@@toStringTag", "Intl.NumberFormat"),
+                getter("format", raw_native!(NumberFormatPrototype::format)),
+                method(
+                    "resolvedOptions",
                     raw_native!(NumberFormatPrototype::resolved_options),
-                    0,
+                    0
                 ),
-                (&names.formatRange, raw_native!(NumberFormatPrototype::format_range), 2),
-                (
-                    &names.formatRangeToParts,
+                method("formatRange", raw_native!(NumberFormatPrototype::format_range), 2),
+                method(
+                    "formatRangeToParts",
                     raw_native!(NumberFormatPrototype::format_range_to_parts),
-                    2,
+                    2
                 ),
-                (
-                    &names.formatToParts,
-                    raw_native!(NumberFormatPrototype::format_to_parts),
-                    1,
-                ),
-            ],
+                method("formatToParts", raw_native!(NumberFormatPrototype::format_to_parts), 1),
+                intrinsic("constructor", |vm, realm| {
+                    Value::from_object(realm.intrinsics().intl_number_format_constructor(vm))
+                }),
+            ]),
         );
     }
 

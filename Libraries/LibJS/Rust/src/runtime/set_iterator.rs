@@ -37,7 +37,7 @@ pub fn set_iteration_is_unobservable(vm: &Vm, realm: Gc<Realm>, iterator_method:
         .set_prototype(vm)
         .downcast::<SetPrototype>()
         .expect("%Set.prototype% is a SetPrototype");
-    if iterator_method != set_prototype.values_function() {
+    if iterator_method != set_prototype.values_function(vm) {
         return false;
     }
 

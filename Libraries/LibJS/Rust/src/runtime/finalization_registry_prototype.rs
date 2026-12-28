@@ -9,7 +9,6 @@ use crate::layout::cell::Gc;
 use crate::layout::object::Object;
 use crate::layout::value::Value;
 use crate::runtime::abstract_operations::{can_be_held_weakly, preserve_identity_of_value_held_weakly};
-use crate::runtime::common_property_names::NAMES;
 use crate::runtime::completion::ThrowCompletionOr;
 use crate::runtime::error::ErrorKind;
 use crate::runtime::error_types::ErrorType;
@@ -18,6 +17,7 @@ use crate::runtime::native_function::raw_native;
 use crate::runtime::object::define_prototype;
 use crate::runtime::prototype_object::typed_this_object;
 use crate::runtime::realm::Realm;
+use crate::runtime::static_properties::{intrinsic, method, static_property_table, string};
 use crate::runtime::value::same_value;
 
 define_prototype!(FinalizationRegistryPrototype);
@@ -27,28 +27,19 @@ fn typed_this_finalization_registry(vm: &Vm) -> ThrowCompletionOr<Gc<Finalizatio
 }
 
 impl FinalizationRegistryPrototype {
-    fn initialize(object: &Object, vm: &Vm, realm: Gc<Realm>) {
-        let names = &NAMES;
-
-        object.define_native_functions(
+    fn initialize(object: &Object, vm: &Vm, _realm: Gc<Realm>) {
+        object.define_static_properties(
             vm,
-            realm,
-            &[
-                (
-                    &names.register_,
-                    raw_native!(FinalizationRegistryPrototype::register_),
-                    2,
-                ),
-                (
-                    &names.unregister,
-                    raw_native!(FinalizationRegistryPrototype::unregister),
-                    1,
-                ),
-            ],
+            static_property_table!([
+                method("register", raw_native!(FinalizationRegistryPrototype::register_), 2),
+                method("unregister", raw_native!(FinalizationRegistryPrototype::unregister), 1),
+                intrinsic("constructor", |vm, realm| {
+                    Value::from_object(realm.intrinsics().finalization_registry_constructor(vm))
+                }),
+                // 26.2.3.4 FinalizationRegistry.prototype [ @@toStringTag ], https://tc39.es/ecma262/#sec-finalization-registry.prototype-@@tostringtag
+                string("@@toStringTag", "FinalizationRegistry"),
+            ]),
         );
-
-        // 26.2.3.4 FinalizationRegistry.prototype [ @@toStringTag ], https://tc39.es/ecma262/#sec-finalization-registry.prototype-@@tostringtag
-        object.define_to_string_tag(vm, "FinalizationRegistry");
     }
 
     // 26.2.3.2 FinalizationRegistry.prototype.register ( target, heldValue [ , unregisterToken ] ), https://tc39.es/ecma262/#sec-finalization-registry.prototype.register

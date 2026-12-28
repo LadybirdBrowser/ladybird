@@ -15,14 +15,12 @@ use crate::layout::cell::Gc;
 use crate::layout::object::Object;
 use crate::layout::value::Value;
 use crate::runtime::big_int::{BigInt, SignedBigInteger};
-use crate::runtime::common_property_names::NAMES;
 use crate::runtime::completion::{Must, ThrowCompletionOr};
 use crate::runtime::date::system_time_zone_identifier;
 use crate::runtime::native_function::raw_native;
 use crate::runtime::object::{MayInterfereWithIndexedPropertyAccess, ORDINARY_OBJECT_METHODS, define_object_class};
-use crate::runtime::property_attributes::{Attribute, PropertyAttributes};
-use crate::runtime::property_key::PropertyKey;
 use crate::runtime::realm::Realm;
+use crate::runtime::static_properties::{method, static_property_table, string};
 use crate::runtime::temporal::calendar::ISO8601_CALENDAR;
 use crate::runtime::temporal::instant::create_temporal_instant;
 use crate::runtime::temporal::iso_records::ISODateTime;
@@ -58,22 +56,20 @@ impl Now {
         })
     }
 
-    fn initialize(object: &Object, vm: &Vm, realm: Gc<Realm>) {
-        let names = &NAMES;
-
-        // 2.1.1 Temporal.Now [ %Symbol.toStringTag% ], https://tc39.es/proposal-temporal/#sec-temporal-now-%symbol.tostringtag%
-        object.define_to_string_tag(vm, "Temporal.Now");
-
-        let attr = PropertyAttributes::new(Attribute::WRITABLE | Attribute::CONFIGURABLE);
-        let define_native_function = |name: &PropertyKey, function, length| {
-            object.define_native_function(vm, realm, name, function, length, attr, None);
-        };
-        define_native_function(&names.timeZoneId, raw_native!(Now::time_zone_id), 0);
-        define_native_function(&names.instant, raw_native!(Now::instant), 0);
-        define_native_function(&names.plainDateTimeISO, raw_native!(Now::plain_date_time_iso), 0);
-        define_native_function(&names.zonedDateTimeISO, raw_native!(Now::zoned_date_time_iso), 0);
-        define_native_function(&names.plainDateISO, raw_native!(Now::plain_date_iso), 0);
-        define_native_function(&names.plainTimeISO, raw_native!(Now::plain_time_iso), 0);
+    fn initialize(object: &Object, vm: &Vm, _realm: Gc<Realm>) {
+        object.define_static_properties(
+            vm,
+            static_property_table!([
+                // 2.1.1 Temporal.Now [ %Symbol.toStringTag% ], https://tc39.es/proposal-temporal/#sec-temporal-now-%symbol.tostringtag%
+                string("@@toStringTag", "Temporal.Now"),
+                method("timeZoneId", raw_native!(Now::time_zone_id), 0),
+                method("instant", raw_native!(Now::instant), 0),
+                method("plainDateTimeISO", raw_native!(Now::plain_date_time_iso), 0),
+                method("zonedDateTimeISO", raw_native!(Now::zoned_date_time_iso), 0),
+                method("plainDateISO", raw_native!(Now::plain_date_iso), 0),
+                method("plainTimeISO", raw_native!(Now::plain_time_iso), 0),
+            ]),
+        );
     }
 
     // 2.2.1 Temporal.Now.timeZoneId ( ), https://tc39.es/proposal-temporal/#sec-temporal.now.timezoneid

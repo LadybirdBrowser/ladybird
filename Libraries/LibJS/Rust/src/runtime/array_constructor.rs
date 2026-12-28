@@ -31,12 +31,13 @@ use crate::runtime::map::Map;
 use crate::runtime::map_iterator::map_iteration_is_unobservable;
 use crate::runtime::native_function::{NativeFunction, define_constructor, raw_native};
 use crate::runtime::object::ShouldThrowExceptions;
-use crate::runtime::property_attributes::{Attribute, DEFAULT_ATTRIBUTES, PropertyAttributes};
+use crate::runtime::property_attributes::DEFAULT_ATTRIBUTES;
 use crate::runtime::property_key::PropertyKey;
 use crate::runtime::realm::Realm;
 use crate::runtime::regexp_constructor::is_raw_native_function_running;
 use crate::runtime::set::Set;
 use crate::runtime::set_iterator::set_iteration_is_unobservable;
+use crate::runtime::static_properties::{getter, intrinsic, length, method, prototype, static_property_table, string};
 use crate::runtime::value_conversions::MAX_ARRAY_LIKE_INDEX;
 
 pub(crate) static IS_ARRAY_FUNCTION: RawNativeFunctionPointer = raw_native!(ArrayConstructor::is_array);
@@ -93,31 +94,24 @@ fn array_from_array_set_or_map(
 define_constructor!(ArrayConstructor, Array);
 
 impl ArrayConstructor {
-    fn initialize(object: &Object, vm: &Vm, realm: Gc<Realm>) {
-        let names = &NAMES;
-
-        // 23.1.2.4 Array.prototype, https://tc39.es/ecma262/#sec-array.prototype
-        object.define_constructor_prototype(vm, realm.intrinsics().array_prototype(vm));
-
-        let attributes = PropertyAttributes::new(Attribute::WRITABLE | Attribute::CONFIGURABLE);
-        object.define_native_functions(vm, realm, &[(&names.from, raw_native!(ArrayConstructor::from), 1)]);
-        object.define_native_javascript_backed_function(
+    fn initialize(object: &Object, vm: &Vm, _realm: Gc<Realm>) {
+        object.define_static_properties(
             vm,
-            &names.fromAsync,
-            realm.intrinsics().from_async_array_constructor_function(vm),
-            1,
-            attributes,
+            static_property_table!([
+                // 23.1.2.4 Array.prototype, https://tc39.es/ecma262/#sec-array.prototype
+                prototype(|vm, realm| { Value::from_object(realm.intrinsics().array_prototype(vm)) }),
+                method("from", raw_native!(ArrayConstructor::from), 1),
+                intrinsic("fromAsync", |vm, realm| {
+                    Value::from_object(realm.intrinsics().from_async_array_constructor_function(vm))
+                }),
+                method("isArray", IS_ARRAY_FUNCTION, 1),
+                method("of", OF_FUNCTION, 0),
+                // 23.1.2.5 get Array [ @@species ], https://tc39.es/ecma262/#sec-get-array-@@species
+                getter("@@species", SYMBOL_SPECIES_GETTER),
+                length(1),
+                string("name", "Array"),
+            ]),
         );
-        object.define_native_functions(
-            vm,
-            realm,
-            &[(&names.isArray, IS_ARRAY_FUNCTION, 1), (&names.of, OF_FUNCTION, 0)],
-        );
-
-        // 23.1.2.5 get Array [ @@species ], https://tc39.es/ecma262/#sec-get-array-@@species
-        object.define_species_getter(vm, realm);
-
-        object.define_function_length(vm, 1);
     }
 
     // 23.1.1.1 Array ( ...values ), https://tc39.es/ecma262/#sec-array

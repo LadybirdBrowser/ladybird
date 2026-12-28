@@ -14,7 +14,6 @@ use crate::layout::object::Object;
 use crate::layout::value::Value;
 use crate::layout_forward::RawNativeFunctionPointer;
 use crate::runtime::abstract_operations::construct;
-use crate::runtime::common_property_names::NAMES;
 use crate::runtime::completion::{Must, ThrowCompletionOr};
 use crate::runtime::error::ErrorKind;
 use crate::runtime::error_types::ErrorType;
@@ -24,8 +23,8 @@ use crate::runtime::native_function::raw_native;
 use crate::runtime::number_object::NumberObject;
 use crate::runtime::number_prototype_algorithms;
 use crate::runtime::object::{ORDINARY_OBJECT_METHODS, define_object_class};
-use crate::runtime::property_attributes::{Attribute, PropertyAttributes};
 use crate::runtime::realm::Realm;
+use crate::runtime::static_properties::{intrinsic, method, static_property_table};
 
 /// %Number.prototype%, which is a Number object whose [[NumberData]] is +0𝔽.
 #[repr(C)]
@@ -84,34 +83,27 @@ pub(crate) static VALUE_OF_FUNCTION: RawNativeFunctionPointer = raw_native!(Numb
 
 impl NumberPrototype {
     pub fn create(vm: &Vm, realm: Gc<Realm>) -> Gc<NumberPrototype> {
-        realm.create_prototype_object(vm, |_| NumberPrototype {
+        realm.create_object(vm, |_| NumberPrototype {
             base: NumberObject::new(vm, realm, Self::CLASS, 0.0, realm.object_prototype()),
         })
     }
 
-    fn initialize(object: &Object, vm: &Vm, realm: Gc<Realm>) {
-        let names = &NAMES;
-        let attr = PropertyAttributes::new(Attribute::CONFIGURABLE | Attribute::WRITABLE);
-        object.define_native_functions(
+    fn initialize(object: &Object, vm: &Vm, _realm: Gc<Realm>) {
+        object.define_static_properties(
             vm,
-            realm,
-            &[
-                (&names.toExponential, TO_EXPONENTIAL_FUNCTION, 1),
-                (&names.toFixed, TO_FIXED_FUNCTION, 1),
-                (&names.toLocaleString, raw_native!(NumberPrototype::to_locale_string), 0),
-                (&names.toPrecision, TO_PRECISION_FUNCTION, 1),
-            ],
+            static_property_table!([
+                method("toExponential", TO_EXPONENTIAL_FUNCTION, 1),
+                method("toFixed", TO_FIXED_FUNCTION, 1),
+                method("toLocaleString", raw_native!(NumberPrototype::to_locale_string), 0),
+                method("toPrecision", TO_PRECISION_FUNCTION, 1),
+                method("toString", raw_native!(NumberPrototype::to_string), 1)
+                    .with_builtin(Builtin::NumberPrototypeToString),
+                method("valueOf", VALUE_OF_FUNCTION, 0),
+                intrinsic("constructor", |vm, realm| {
+                    Value::from_object(realm.intrinsics().number_constructor(vm))
+                }),
+            ]),
         );
-        object.define_native_function(
-            vm,
-            realm,
-            &names.toString,
-            raw_native!(NumberPrototype::to_string),
-            1,
-            attr,
-            Some(Builtin::NumberPrototypeToString),
-        );
-        object.define_native_functions(vm, realm, &[(&names.valueOf, VALUE_OF_FUNCTION, 0)]);
     }
 
     // 21.1.3.2 Number.prototype.toExponential ( fractionDigits ), https://tc39.es/ecma262/#sec-number.prototype.toexponential

@@ -10,58 +10,85 @@ use crate::interpreter::vm::Vm;
 use crate::layout::cell::Gc;
 use crate::layout::object::Object;
 use crate::layout::value::Value;
-use crate::runtime::common_property_names::NAMES;
 use crate::runtime::completion::ThrowCompletionOr;
 use crate::runtime::error::ErrorKind;
 use crate::runtime::error_types::ErrorType;
 use crate::runtime::function_object::FunctionObject;
 use crate::runtime::native_function::{NativeFunction, define_constructor, raw_native};
-use crate::runtime::property_attributes::PropertyAttributes;
 use crate::runtime::realm::Realm;
+use crate::runtime::static_properties::{intrinsic, length, method, prototype, static_property_table, string};
 use crate::runtime::symbol::{Kind, Symbol};
 
 define_constructor!(SymbolConstructor, Symbol);
 
 impl SymbolConstructor {
-    fn initialize(object: &Object, vm: &Vm, realm: Gc<Realm>) {
-        let names = &NAMES;
-
-        // 20.4.2.9 Symbol.prototype, https://tc39.es/ecma262/#sec-symbol.prototype
-        object.define_constructor_prototype(vm, realm.intrinsics().symbol_prototype(vm));
-
-        object.define_native_functions(
+    fn initialize(object: &Object, vm: &Vm, _realm: Gc<Realm>) {
+        object.define_static_properties(
             vm,
-            realm,
-            &[
-                (&names.for_, raw_native!(SymbolConstructor::for_), 1),
-                (&names.keyFor, raw_native!(SymbolConstructor::key_for), 1),
-            ],
+            static_property_table!([
+                // 20.4.2.9 Symbol.prototype, https://tc39.es/ecma262/#sec-symbol.prototype
+                prototype(|vm, realm| { Value::from_object(realm.intrinsics().symbol_prototype(vm)) }),
+                method("for", raw_native!(SymbolConstructor::for_), 1),
+                method("keyFor", raw_native!(SymbolConstructor::key_for), 1),
+                intrinsic("asyncDispose", |vm, _| {
+                    Value::from_symbol(vm.well_known_symbols().async_dispose)
+                })
+                .with_attributes(0),
+                intrinsic("asyncIterator", |vm, _| {
+                    Value::from_symbol(vm.well_known_symbols().async_iterator)
+                })
+                .with_attributes(0),
+                intrinsic("dispose", |vm, _| {
+                    Value::from_symbol(vm.well_known_symbols().dispose)
+                })
+                .with_attributes(0),
+                intrinsic("hasInstance", |vm, _| {
+                    Value::from_symbol(vm.well_known_symbols().has_instance)
+                })
+                .with_attributes(0),
+                intrinsic("isConcatSpreadable", |vm, _| {
+                    Value::from_symbol(vm.well_known_symbols().is_concat_spreadable)
+                })
+                .with_attributes(0),
+                intrinsic("iterator", |vm, _| {
+                    Value::from_symbol(vm.well_known_symbols().iterator)
+                })
+                .with_attributes(0),
+                intrinsic("match", |vm, _| { Value::from_symbol(vm.well_known_symbols().match_) }).with_attributes(0),
+                intrinsic("matchAll", |vm, _| {
+                    Value::from_symbol(vm.well_known_symbols().match_all)
+                })
+                .with_attributes(0),
+                intrinsic("replace", |vm, _| {
+                    Value::from_symbol(vm.well_known_symbols().replace)
+                })
+                .with_attributes(0),
+                intrinsic("replaceAll", |vm, _| {
+                    Value::from_symbol(vm.well_known_symbols().replace_all)
+                })
+                .with_attributes(0),
+                intrinsic("search", |vm, _| { Value::from_symbol(vm.well_known_symbols().search) }).with_attributes(0),
+                intrinsic("species", |vm, _| {
+                    Value::from_symbol(vm.well_known_symbols().species)
+                })
+                .with_attributes(0),
+                intrinsic("split", |vm, _| { Value::from_symbol(vm.well_known_symbols().split) }).with_attributes(0),
+                intrinsic("toPrimitive", |vm, _| {
+                    Value::from_symbol(vm.well_known_symbols().to_primitive)
+                })
+                .with_attributes(0),
+                intrinsic("toStringTag", |vm, _| {
+                    Value::from_symbol(vm.well_known_symbols().to_string_tag)
+                })
+                .with_attributes(0),
+                intrinsic("unscopables", |vm, _| {
+                    Value::from_symbol(vm.well_known_symbols().unscopables)
+                })
+                .with_attributes(0),
+                length(0),
+                string("name", "Symbol"),
+            ]),
         );
-
-        let symbols = vm.well_known_symbols();
-        let well_known_symbols = [
-            (&names.asyncDispose, symbols.async_dispose),
-            (&names.asyncIterator, symbols.async_iterator),
-            (&names.dispose, symbols.dispose),
-            (&names.hasInstance, symbols.has_instance),
-            (&names.isConcatSpreadable, symbols.is_concat_spreadable),
-            (&names.iterator, symbols.iterator),
-            (&names.match_, symbols.match_),
-            (&names.matchAll, symbols.match_all),
-            (&names.replace, symbols.replace),
-            (&names.replaceAll, symbols.replace_all),
-            (&names.search, symbols.search),
-            (&names.species, symbols.species),
-            (&names.split, symbols.split),
-            (&names.toPrimitive, symbols.to_primitive),
-            (&names.toStringTag, symbols.to_string_tag),
-            (&names.unscopables, symbols.unscopables),
-        ];
-        for (name, symbol) in well_known_symbols {
-            object.define_direct_property(vm, name, Value::from_symbol(symbol), PropertyAttributes::new(0));
-        }
-
-        object.define_function_length(vm, 0);
     }
 
     // 20.4.1.1 Symbol ( [ description ] ), https://tc39.es/ecma262/#sec-symbol-description

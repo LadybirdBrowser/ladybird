@@ -11,12 +11,12 @@ use crate::layout::cell::Gc;
 use crate::layout::function_object::FunctionObject;
 use crate::layout::object::Object;
 use crate::layout::value::Value;
-use crate::runtime::common_property_names::NAMES;
 use crate::runtime::completion::ThrowCompletionOr;
 use crate::runtime::error::ErrorKind;
 use crate::runtime::error_types::ErrorType;
 use crate::runtime::native_function::{NativeFunction, define_constructor, raw_native};
 use crate::runtime::realm::Realm;
+use crate::runtime::static_properties::{length, method, prototype, static_property_table, string};
 use crate::runtime::temporal::abstract_operations::to_integer_with_truncation;
 use crate::runtime::temporal::calendar::canonicalize_calendar;
 use crate::runtime::temporal::plain_date::{create_iso_date_record, is_valid_iso_date};
@@ -27,18 +27,18 @@ use crate::utf16::Utf16View;
 define_constructor!(PlainMonthDayConstructor, PlainMonthDay, requires_new: "Temporal.PlainMonthDay");
 
 impl PlainMonthDayConstructor {
-    fn initialize(object: &Object, vm: &Vm, realm: Gc<Realm>) {
-        let names = &NAMES;
-
-        // 10.2.1 Temporal.PlainMonthDay.prototype, https://tc39.es/proposal-temporal/#sec-temporal.plainmonthday.prototype
-        object.define_constructor_prototype(vm, realm.intrinsics().temporal_plain_month_day_prototype(vm));
-
-        object.define_function_length(vm, 2);
-
-        object.define_native_functions(
+    fn initialize(object: &Object, vm: &Vm, _realm: Gc<Realm>) {
+        object.define_static_properties(
             vm,
-            realm,
-            &[(&names.from, raw_native!(PlainMonthDayConstructor::from), 1)],
+            static_property_table!([
+                // 10.2.1 Temporal.PlainMonthDay.prototype, https://tc39.es/proposal-temporal/#sec-temporal.plainmonthday.prototype
+                prototype(|vm, realm| {
+                    Value::from_object(realm.intrinsics().temporal_plain_month_day_prototype(vm))
+                }),
+                length(2),
+                method("from", raw_native!(PlainMonthDayConstructor::from), 1),
+                string("name", "PlainMonthDay"),
+            ]),
         );
     }
 

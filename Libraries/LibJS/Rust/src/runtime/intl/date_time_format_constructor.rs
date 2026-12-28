@@ -34,6 +34,7 @@ use crate::runtime::native_function::{NativeFunction, define_constructor, raw_na
 use crate::runtime::property_descriptor::PropertyDescriptor;
 use crate::runtime::property_key::PropertyKey;
 use crate::runtime::realm::Realm;
+use crate::runtime::static_properties::{length, method, prototype, static_property_table, string};
 use crate::runtime::temporal::iso8601::{SubMinutePrecision, parse_utc_offset};
 use crate::runtime::value::ordinary_has_instance;
 use crate::unicode::date_time_format::{
@@ -45,21 +46,21 @@ define_constructor!(DateTimeFormatConstructor, DateTimeFormat);
 
 impl DateTimeFormatConstructor {
     // 11.1 The Intl.DateTimeFormat Constructor, https://tc39.es/ecma402/#sec-intl-datetimeformat-constructor
-    fn initialize(object: &Object, vm: &Vm, realm: Gc<Realm>) {
-        // 11.2.1 Intl.DateTimeFormat.prototype, https://tc39.es/ecma402/#sec-intl.datetimeformat.prototype
-        object.define_constructor_prototype(vm, realm.intrinsics().intl_date_time_format_prototype(vm));
-
-        object.define_native_functions(
+    fn initialize(object: &Object, vm: &Vm, _realm: Gc<Realm>) {
+        object.define_static_properties(
             vm,
-            realm,
-            &[(
-                &NAMES.supportedLocalesOf,
-                raw_native!(DateTimeFormatConstructor::supported_locales_of),
-                1,
-            )],
+            static_property_table!([
+                // 11.2.1 Intl.DateTimeFormat.prototype, https://tc39.es/ecma402/#sec-intl.datetimeformat.prototype
+                prototype(|vm, realm| { Value::from_object(realm.intrinsics().intl_date_time_format_prototype(vm)) }),
+                method(
+                    "supportedLocalesOf",
+                    raw_native!(DateTimeFormatConstructor::supported_locales_of),
+                    1
+                ),
+                length(0),
+                string("name", "DateTimeFormat"),
+            ]),
         );
-
-        object.define_function_length(vm, 0);
     }
 
     // 11.1.1 Intl.DateTimeFormat ( [ locales [ , options ] ] ), https://tc39.es/ecma402/#sec-intl.datetimeformat

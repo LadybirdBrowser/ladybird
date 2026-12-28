@@ -16,6 +16,7 @@ use crate::runtime::native_function::raw_native;
 use crate::runtime::object::define_prototype;
 use crate::runtime::prototype_object::typed_this_object;
 use crate::runtime::realm::Realm;
+use crate::runtime::static_properties::{intrinsic, method, static_property_table, string};
 
 // 19.3 Properties of the Intl.Segmenter Prototype Object, https://tc39.es/ecma402/#sec-properties-of-intl-segmenter-prototype-object
 define_prototype!(SegmenterPrototype);
@@ -25,23 +26,18 @@ fn typed_this_segmenter(vm: &Vm) -> ThrowCompletionOr<Gc<Segmenter>> {
 }
 
 impl SegmenterPrototype {
-    fn initialize(object: &Object, vm: &Vm, realm: Gc<Realm>) {
-        let names = &NAMES;
-
-        // 19.3.4 Intl.Segmenter.prototype [ %Symbol.toStringTag% ], https://tc39.es/ecma402/#sec-intl.segmenter.prototype-%symbol.tostringtag%
-        object.define_to_string_tag(vm, "Intl.Segmenter");
-
-        object.define_native_functions(
+    fn initialize(object: &Object, vm: &Vm, _realm: Gc<Realm>) {
+        object.define_static_properties(
             vm,
-            realm,
-            &[
-                (
-                    &names.resolvedOptions,
-                    raw_native!(SegmenterPrototype::resolved_options),
-                    0,
-                ),
-                (&names.segment, raw_native!(SegmenterPrototype::segment), 1),
-            ],
+            static_property_table!([
+                // 19.3.4 Intl.Segmenter.prototype [ %Symbol.toStringTag% ], https://tc39.es/ecma402/#sec-intl.segmenter.prototype-%symbol.tostringtag%
+                string("@@toStringTag", "Intl.Segmenter"),
+                method("resolvedOptions", raw_native!(SegmenterPrototype::resolved_options), 0),
+                method("segment", raw_native!(SegmenterPrototype::segment), 1),
+                intrinsic("constructor", |vm, realm| {
+                    Value::from_object(realm.intrinsics().intl_segmenter_constructor(vm))
+                }),
+            ]),
         );
     }
 

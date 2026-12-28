@@ -6,7 +6,9 @@
 
 use core::time::Duration;
 
+use ak::waiter_list::AtomicWaitResult;
 use libgc_api::Trace;
+use libjs_abi::Builtin;
 
 use crate::gc::class::{GcCell, define_cell};
 use crate::interpreter::vm::Vm;
@@ -15,21 +17,18 @@ use crate::layout::object::Object;
 use crate::layout::value::Value;
 use crate::runtime::agent::agent_can_suspend;
 use crate::runtime::array_buffer::{Order, ReadWriteModifyOperation, numeric_to_raw_bytes, raw_bytes_to_numeric};
-use crate::runtime::common_property_names::NAMES;
 use crate::runtime::completion::ThrowCompletionOr;
 use crate::runtime::error::ErrorKind;
 use crate::runtime::error_types::ErrorType;
 use crate::runtime::native_function::raw_native;
 use crate::runtime::object::{MayInterfereWithIndexedPropertyAccess, ORDINARY_OBJECT_METHODS, define_object_class};
-use crate::runtime::property_attributes::{Attribute, PropertyAttributes};
 use crate::runtime::property_key::PropertyKey;
 use crate::runtime::realm::Realm;
+use crate::runtime::static_properties::{method, static_property_table, string};
 use crate::runtime::typed_array::{
     ContentType, Kind, TypedArrayBase, TypedArrayWithBufferWitness, typed_array_from, typed_array_length,
     validate_typed_array, validate_typed_array_bounds,
 };
-use ak::waiter_list::AtomicWaitResult;
-use libjs_abi::Builtin;
 
 #[repr(C)]
 #[derive(Trace)]
@@ -320,79 +319,30 @@ impl AtomicsObject {
         })
     }
 
-    fn initialize(object: &Object, vm: &Vm, realm: Gc<Realm>) {
-        let names = &NAMES;
-        let attr = PropertyAttributes::new(Attribute::WRITABLE | Attribute::CONFIGURABLE);
-        let define = |property_key: &PropertyKey, function, length, builtin| {
-            object.define_native_function(vm, realm, property_key, function, length, attr, builtin);
-        };
-        define(
-            &names.add,
-            raw_native!(AtomicsObject::add),
-            3,
-            Some(Builtin::AtomicsAdd),
+    fn initialize(object: &Object, vm: &Vm, _realm: Gc<Realm>) {
+        object.define_static_properties(
+            vm,
+            static_property_table!([
+                method("add", raw_native!(AtomicsObject::add), 3).with_builtin(Builtin::AtomicsAdd),
+                method("and", raw_native!(AtomicsObject::and), 3).with_builtin(Builtin::AtomicsAnd),
+                method("compareExchange", raw_native!(AtomicsObject::compare_exchange), 4)
+                    .with_builtin(Builtin::AtomicsCompareExchange),
+                method("exchange", raw_native!(AtomicsObject::exchange), 3).with_builtin(Builtin::AtomicsExchange),
+                method("isLockFree", raw_native!(AtomicsObject::is_lock_free), 1)
+                    .with_builtin(Builtin::AtomicsIsLockFree),
+                method("load", raw_native!(AtomicsObject::load), 2).with_builtin(Builtin::AtomicsLoad),
+                method("or", raw_native!(AtomicsObject::or), 3).with_builtin(Builtin::AtomicsOr),
+                method("pause", raw_native!(AtomicsObject::pause), 0).with_builtin(Builtin::AtomicsPause),
+                method("store", raw_native!(AtomicsObject::store), 3).with_builtin(Builtin::AtomicsStore),
+                method("sub", raw_native!(AtomicsObject::sub), 3).with_builtin(Builtin::AtomicsSub),
+                method("wait", raw_native!(AtomicsObject::wait), 4),
+                method("waitAsync", raw_native!(AtomicsObject::wait_async), 4),
+                method("notify", raw_native!(AtomicsObject::notify), 3),
+                method("xor", raw_native!(AtomicsObject::xor), 3).with_builtin(Builtin::AtomicsXor),
+                // 25.4.18 Atomics [ %Symbol.toStringTag% ], https://tc39.es/ecma262/#sec-atomics-@@tostringtag
+                string("@@toStringTag", "Atomics"),
+            ]),
         );
-        define(
-            &names.and_,
-            raw_native!(AtomicsObject::and),
-            3,
-            Some(Builtin::AtomicsAnd),
-        );
-        define(
-            &names.compareExchange,
-            raw_native!(AtomicsObject::compare_exchange),
-            4,
-            Some(Builtin::AtomicsCompareExchange),
-        );
-        define(
-            &names.exchange,
-            raw_native!(AtomicsObject::exchange),
-            3,
-            Some(Builtin::AtomicsExchange),
-        );
-        define(
-            &names.isLockFree,
-            raw_native!(AtomicsObject::is_lock_free),
-            1,
-            Some(Builtin::AtomicsIsLockFree),
-        );
-        define(
-            &names.load,
-            raw_native!(AtomicsObject::load),
-            2,
-            Some(Builtin::AtomicsLoad),
-        );
-        define(&names.or_, raw_native!(AtomicsObject::or), 3, Some(Builtin::AtomicsOr));
-        define(
-            &names.pause,
-            raw_native!(AtomicsObject::pause),
-            0,
-            Some(Builtin::AtomicsPause),
-        );
-        define(
-            &names.store,
-            raw_native!(AtomicsObject::store),
-            3,
-            Some(Builtin::AtomicsStore),
-        );
-        define(
-            &names.sub,
-            raw_native!(AtomicsObject::sub),
-            3,
-            Some(Builtin::AtomicsSub),
-        );
-        define(&names.wait, raw_native!(AtomicsObject::wait), 4, None);
-        define(&names.waitAsync, raw_native!(AtomicsObject::wait_async), 4, None);
-        define(&names.notify, raw_native!(AtomicsObject::notify), 3, None);
-        define(
-            &names.xor_,
-            raw_native!(AtomicsObject::xor),
-            3,
-            Some(Builtin::AtomicsXor),
-        );
-
-        // 25.4.18 Atomics [ %Symbol.toStringTag% ], https://tc39.es/ecma262/#sec-atomics-@@tostringtag
-        object.define_to_string_tag(vm, "Atomics");
     }
 
     // 25.4.4 Atomics.add ( typedArray, index, value ), https://tc39.es/ecma262/#sec-atomics.add
