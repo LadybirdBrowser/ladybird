@@ -101,3 +101,16 @@ fn form_fields_across_block_boundaries() {
         assert_eq!(fields, expected);
     }
 }
+
+#[test]
+fn encode_utf8_at_block_boundaries() {
+    for length in 0..=130 {
+        let prefix = "a".repeat(length);
+        let suffix = "b".repeat(64);
+        let input = format!("{prefix}é🚀 ?#/%{suffix}");
+        assert_eq!(
+            utf8_percent_encode_path(&input),
+            format!("{prefix}%C3%A9%F0%9F%9A%80%20%3F%23/%{suffix}")
+        );
+    }
+}
