@@ -4,6 +4,239 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+//! Find the first byte that needs the attention of the URL parser.
+
+use super::percent_encoding::PercentEncodeSet;
+
+pub(super) const USERINFO: Delimiters = Delimiters::new(PercentEncodeSet::Userinfo.table());
+pub(super) const QUERY: Delimiters = Delimiters::new(PercentEncodeSet::SpecialQuery.table());
+pub(super) const FRAGMENT: Delimiters = Delimiters::new(PercentEncodeSet::Fragment.table());
+
+// Two overlapping half-width loads cover a short input without reading
+// past either end. Ignore the duplicate bits from the second half. For path
+// masks the overlap also supplies the previous byte at a segment boundary.
+#[inline(always)]
+fn overlapping_mask<const HALF: usize, const LANES: usize>(bytes: &[u8], mask: impl Fn(&[u8; LANES]) -> u64) -> u64 {
+    let chunks = [
+        *bytes.first_chunk::<HALF>().unwrap(),
+        *bytes.last_chunk::<HALF>().unwrap(),
+    ];
+    let bits = mask(chunks.as_flattened().first_chunk().unwrap());
+    merge_masks::<HALF>(bits, bytes.len())
+}
+
+#[inline]
+fn merge_masks<const HALF: usize>(bits: u64, len: usize) -> u64 {
+    let low = (1 << HALF) - 1;
+    (bits & low) | ((((bits >> HALF) & low) << (len - HALF)) & !low)
+}
+
+#[inline]
+fn short_mask(bytes: &[u8], mask: impl Fn(&[u8; 16]) -> u32) -> u32 {
+    overlapping_mask::<8, 16>(bytes, |chunk| u64::from(mask(chunk))) as u32
+}
+
+#[inline]
+fn quarter_mask(bytes: &[u8], mask: impl Fn(&[u8; 16]) -> u32) -> u32 {
+    let chunks = [
+        *bytes.first_chunk::<4>().unwrap(),
+        *bytes.last_chunk::<4>().unwrap(),
+        [0; 4],
+        [0; 4],
+    ];
+    let bits = mask(chunks.as_flattened().first_chunk().unwrap());
+    merge_masks::<4>(u64::from(bits), bytes.len()) as u32
+}
+
+/// A set of ASCII delimiters, with a single rule for all non-ASCII bytes.
+pub(super) struct Delimiters<const PATH: bool = false> {
+    scalar: [u8; 256],
+    low: [u8; 16],
+    high: [u8; 16],
+}
+
+impl<const PATH: bool> Delimiters<PATH> {
+    pub(super) const fn new(scalar: [bool; 256]) -> Self {
+        // A low nibble selects a bitset of high nibbles which continue
+        // the run. A zero intersection therefore identifies a delimiter.
+        let mut low = [0; 16];
+        let mut i = 0;
+        while i < 128 {
+            if !scalar[i] {
+                low[i & 15] |= 1 << (i >> 4);
+            }
+            i += 1;
+        }
+        let mut high = [1, 2, 4, 8, 16, 32, 64, 128, 0, 0, 0, 0, 0, 0, 0, 0];
+        while i < 256 {
+            assert!(scalar[i] == scalar[128]);
+            if !scalar[i] {
+                assert!(low[i & 15] != 0);
+                high[i >> 4] = 0xff;
+            }
+            i += 1;
+        }
+        let mut table = [0; 256];
+        let mut i = 0;
+        while i < 256 {
+            if scalar[i] {
+                table[i] = 0xff;
+            }
+            i += 1;
+        }
+        // The high bit marks unconditional delimiters for mask64.
+        // On the scalar path a separate value marks segment candidates.
+        if PATH {
+            table[b'.' as usize] = 1;
+            table[b'%' as usize] = 1;
+        }
+        Self {
+            scalar: table,
+            low,
+            high,
+        }
+    }
+
+    #[inline]
+    pub(super) fn find(&self, bytes: &[u8]) -> usize {
+        #[cfg(target_feature = "avx512vbmi")]
+        if bytes.len() >= 32 {
+            if bytes.len() >= 64 {
+                return self.find_vector(bytes, |chunk| self.mask64(chunk));
+            }
+            let hits = overlapping_mask::<32, 64>(bytes, |chunk| self.mask64(chunk));
+            return (hits.trailing_zeros() as usize).min(bytes.len());
+        }
+        self.find_short(bytes)
+    }
+
+    // Most hosts fit in 32 bytes, even when the remaining URL is long.
+    #[inline]
+    pub(super) fn find_short(&self, bytes: &[u8]) -> usize {
+        #[cfg(target_feature = "avx2")]
+        if bytes.len() >= 16 {
+            if bytes.len() >= 32 {
+                return self.find_vector(bytes, |chunk| u64::from(self.mask32(chunk)));
+            }
+            let hits = overlapping_mask::<16, 32>(bytes, |chunk| u64::from(self.mask32(chunk))) as u32;
+            return (hits.trailing_zeros() as usize).min(bytes.len());
+        }
+        if cfg!(any(
+            target_feature = "ssse3",
+            target_feature = "neon",
+            target_feature = "simd128"
+        )) && bytes.len() >= 16
+        {
+            return self.find_vector(bytes, |chunk| u64::from(self.mask16(chunk)));
+        }
+        if cfg!(any(
+            target_feature = "ssse3",
+            target_feature = "neon",
+            target_feature = "simd128"
+        )) && bytes.len() >= 8
+        {
+            let hits = short_mask(bytes, |chunk| self.mask16(chunk));
+            return hits.trailing_zeros().min(bytes.len() as u32) as usize;
+        }
+        if !PATH
+            && cfg!(any(
+                target_feature = "ssse3",
+                target_feature = "neon",
+                target_feature = "simd128"
+            ))
+            && bytes.len() >= 4
+        {
+            let hits = quarter_mask(bytes, |chunk| self.mask16(chunk));
+            return hits.trailing_zeros().min(bytes.len() as u32) as usize;
+        }
+        bytes
+            .iter()
+            .enumerate()
+            .position(|(i, &b)| {
+                let tag = self.scalar[b as usize];
+                tag != 0 && (!PATH || tag == 255 || (i != 0 && bytes[i - 1] == b'/'))
+            })
+            .unwrap_or(bytes.len())
+    }
+
+    #[inline]
+    fn find_vector<const N: usize>(&self, bytes: &[u8], mask: impl Fn(&[u8; N]) -> u64) -> usize {
+        let mut offset = 0;
+        loop {
+            let hits = mask(bytes[offset..].first_chunk::<N>().unwrap());
+            if hits != 0 {
+                return offset + hits.trailing_zeros() as usize;
+            }
+            // Overlap the last full block so we never read beyond the slice.
+            if offset == bytes.len() - N {
+                return bytes.len();
+            }
+            // For a path, overlap by one byte so that a slash in the
+            // last lane can introduce a dot segment in the next block.
+            offset = (offset + N - usize::from(PATH)).min(bytes.len() - N);
+        }
+    }
+
+    #[cfg(target_feature = "avx512vbmi")]
+    #[inline]
+    pub(super) fn mask64(&self, chunk: &[u8; 64]) -> u64 {
+        use wide::{ShuffleExt, u8x64};
+        // One two-table byte permutation looks up all 128 ASCII bytes at
+        // once. The input's high bits identify the non-ASCII bytes.
+        let x = u8x64::from_array(*chunk);
+        let table = self.scalar.as_chunks::<64>().0;
+        let hits = [u8x64::from_array(table[0]), u8x64::from_array(table[1])].shuffle_wrapping(x);
+        let hits = if self.scalar[128] != 0 { hits | x } else { hits & !x }.to_bitmask();
+        if PATH {
+            let starts = x.simd_eq(b'/').to_bitmask() << 1;
+            hits | (starts & (x.simd_eq(b'.') | x.simd_eq(b'%')).to_bitmask())
+        } else {
+            hits
+        }
+    }
+
+    #[inline]
+    pub(super) fn matches16(&self, x: wide::u8x16) -> wide::u8x16 {
+        use wide::u8x16;
+        let low = u8x16::from_array(self.low).shuffle(x & u8x16::splat(15));
+        let high = u8x16::from_array(self.high).shuffle(x >> 4u32);
+        (low & high).simd_eq(0)
+    }
+
+    #[inline]
+    fn mask16(&self, chunk: &[u8; 16]) -> u32 {
+        let x = wide::u8x16::from_array(*chunk);
+        let hits = self.matches16(x);
+        if PATH {
+            let previous = x.shuffle(wide::u8x16::from_array([
+                0, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14,
+            ]));
+            let dots = x.simd_eq(b'.') | x.simd_eq(b'%');
+            (hits | (previous.simd_eq(b'/') & dots)).to_bitmask()
+        } else {
+            hits.to_bitmask()
+        }
+    }
+
+    #[cfg(target_feature = "avx2")]
+    #[inline]
+    fn mask32(&self, chunk: &[u8; 32]) -> u32 {
+        use wide::u8x32;
+        let x = u8x32::from_array(*chunk);
+        let low = u8x32::from([self.low; 2].as_flattened()).swizzle_half_relaxed(x & u8x32::splat(15));
+        let high = u8x32::from([self.high; 2].as_flattened()).swizzle_half_relaxed(x >> 4u32);
+        let hits = (low & high).simd_eq(0).to_bitmask();
+        if PATH {
+            // A dot or percent-encoded dot can only change a path at the start of a
+            // segment. The caller handles the first byte of the input.
+            let starts = x.simd_eq(b'/').to_bitmask() << 1;
+            hits | (starts & (x.simd_eq(b'.') | x.simd_eq(b'%')).to_bitmask())
+        } else {
+            hits
+        }
+    }
+}
+
 // Drop marked lanes and store the retained bytes contiguously.
 // The second 8-byte write can overlap the unused part of the first.
 #[cfg(any(target_feature = "ssse3", target_feature = "neon"))]
@@ -35,4 +268,33 @@ pub(super) fn compact_block(v: wide::u8x16, mask: u32, dst: &mut [u8]) -> usize 
     dst[..8].copy_from_slice(&a);
     dst[mid..mid + 8].copy_from_slice(&b);
     16 - mask.count_ones() as usize
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn delimiter_masks_match_scalar_tables() {
+        // Exercise both halves of every lookup table, the scalar tail and
+        // the overlap of the final vector with the preceding one.
+        for delimiters in [&USERINFO, &QUERY, &FRAGMENT] {
+            for length in [1, 7, 8, 9, 12, 14, 15, 16, 17, 31, 32, 33, 63, 64, 65, 93, 128, 137] {
+                let mut bytes = vec![b'a'; length];
+                for index in [0, length / 2, length - 1] {
+                    for byte in 0..=u8::MAX {
+                        bytes[index] = byte;
+                        let expected = if delimiters.scalar[byte as usize] != 0 {
+                            index
+                        } else {
+                            length
+                        };
+                        assert_eq!(delimiters.find(&bytes), expected, "{length} {index} {byte}");
+                        assert_eq!(delimiters.find_short(&bytes), expected, "{length} {index} {byte}");
+                    }
+                    bytes[index] = b'a';
+                }
+            }
+        }
+    }
 }

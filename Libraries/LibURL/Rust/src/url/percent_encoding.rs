@@ -4,8 +4,10 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+use super::UrlInput;
 use encoding_rs::Encoding;
 use encoding_rs::UTF_8;
+use std::borrow::Cow;
 
 use crate::textcodec::EncodeItem;
 use crate::textcodec::encode_into as textcodec_encode_into;
@@ -51,6 +53,36 @@ impl PercentEncodeSet {
         let mut i = 0;
         while i < 256 {
             table[i] = self.contains(i as u8);
+            i += 1;
+        }
+        table
+    }
+
+    #[inline]
+    pub(super) fn delimiters(self) -> &'static super::scan::Delimiters {
+        use super::scan::Delimiters;
+        use PercentEncodeSet::*;
+        match self {
+            Path => &const { Delimiters::new(Path.table()) },
+            Query => &const { Delimiters::new(Query.table()) },
+            SpecialQuery => &super::scan::QUERY,
+            Fragment => &super::scan::FRAGMENT,
+            C0Control => &const { Delimiters::new(C0Control.table()) },
+            Userinfo => &super::scan::USERINFO,
+            Component => &const { Delimiters::new(Component.table()) },
+            ApplicationXWWWFormUrlencoded => &const { Delimiters::new(ApplicationXWWWFormUrlencoded.table()) },
+        }
+    }
+
+    pub(super) const fn short_table(self) -> [[u8; 4]; 256] {
+        let mut table = [[0; 4]; 256];
+        let mut i = 0;
+        while i < 256 {
+            table[i] = if self.contains(i as u8) {
+                [ESCAPES[3 * i], ESCAPES[3 * i + 1], ESCAPES[3 * i + 2], 3]
+            } else {
+                [i as u8, 0, 0, 1]
+            };
             i += 1;
         }
         table
@@ -386,6 +418,118 @@ pub(super) fn percent_encode_after_encoding_into(
     assert!(did_succeed, "encoding_rs should encode into any output encoding");
 
     // 6. Return output.
+}
+
+// Encode a series of fields and separators in a stack buffer. Each byte
+// writes up to three characters and a count, so a full buffer can be
+// flushed with at most three bytes of unused space. Short results never
+// need a heap allocation when consumed in the callback.
+pub(super) struct PercentEncoder<const N: usize> {
+    set: PercentEncodeSet,
+    table: &'static [[u8; 4]; 256],
+    bytes: [u8; N],
+    written: usize,
+    output: String,
+}
+
+impl<const N: usize> PercentEncoder<N> {
+    #[inline]
+    pub(super) fn new(set: PercentEncodeSet, table: &'static [[u8; 4]; 256]) -> Self {
+        Self {
+            set,
+            table,
+            bytes: [0; N],
+            written: 0,
+            output: String::new(),
+        }
+    }
+
+    fn flush(&mut self) {
+        self.output
+            .push_str(super::input::scratch_str(&self.bytes, self.written));
+        self.written = 0;
+    }
+
+    pub(super) fn finish_with<T>(mut self, convert: impl FnOnce(Cow<'_, str>) -> T) -> T {
+        if self.output.is_empty() {
+            return convert(Cow::Borrowed(super::input::scratch_str(&self.bytes, self.written)));
+        }
+        self.flush();
+        convert(Cow::Owned(self.output))
+    }
+
+    pub(super) fn finish(self) -> String {
+        self.finish_with(|s| s.into_owned())
+    }
+
+    #[inline(always)]
+    pub(super) fn separator(&mut self, byte: u8) {
+        if self.written > N - 4 {
+            self.flush();
+        }
+        self.bytes[self.written] = byte;
+        self.written += 1;
+    }
+
+    #[inline(always)]
+    fn byte(&mut self, byte: u8) {
+        if self.written > N - 4 {
+            self.flush();
+        }
+        let entry = &self.table[usize::from(byte)];
+        self.bytes[self.written..self.written + 4].copy_from_slice(entry);
+        self.written += usize::from(entry[3]);
+    }
+
+    #[inline]
+    pub(super) fn field(&mut self, input: UrlInput<'_>) {
+        match input {
+            UrlInput::Utf8(text) => self.utf8(text.as_bytes()),
+            UrlInput::Latin1(bytes) => self.latin1(bytes),
+            UrlInput::Utf16(units) => self.utf16(units),
+        }
+    }
+
+    pub(super) fn latin1(&mut self, bytes: &[u8]) {
+        for &byte in bytes {
+            if byte.is_ascii() {
+                self.byte(byte);
+            } else {
+                self.byte(0xc0 | (byte >> 6));
+                self.byte(0x80 | (byte & 63));
+            }
+        }
+    }
+    pub(super) fn utf16(&mut self, units: &[u16]) {
+        for c in char::decode_utf16(units.iter().copied()) {
+            let c = c.unwrap_or(char::REPLACEMENT_CHARACTER);
+            for byte in c.encode_utf8(&mut [0; 4]).bytes() {
+                self.byte(byte);
+            }
+        }
+    }
+
+    #[inline(always)]
+    pub(super) fn utf8(&mut self, bytes: &[u8]) {
+        if bytes.len() <= (N - 1 - self.written) / 3 {
+            if bytes.len() >= 16 && self.set.delimiters().find(bytes) == bytes.len() {
+                self.bytes[self.written..self.written + bytes.len()].copy_from_slice(bytes);
+                self.written += bytes.len();
+                return;
+            }
+            let mut written = self.written;
+            for &byte in bytes {
+                let entry = &self.table[usize::from(byte)];
+                self.bytes[written..written + 4].copy_from_slice(entry);
+                written += usize::from(entry[3]);
+            }
+            self.written = written;
+            return;
+        }
+        for &byte in bytes {
+            self.byte(byte);
+        }
+    }
 }
 
 pub(super) fn append_percent_encoded_if_necessary(buffer: &mut String, code_point: char, set: PercentEncodeSet) {

@@ -9,9 +9,7 @@ use std::borrow::Cow;
 use encoding_rs::Encoding;
 
 use super::UrlInput;
-use super::percent_encoding::{
-    PercentEncodeSet, percent_decode_into, percent_encode_after_encoding_into, percent_encode_input_into,
-};
+use super::percent_encoding::{PercentEncodeSet, percent_decode_into, percent_encode_after_encoding_into};
 use crate::textcodec::get_output_encoding;
 
 // https://url.spec.whatwg.org/#concept-urlencoded-parser
@@ -151,16 +149,62 @@ fn decode_from<T>(input: &[u8], first: usize, convert: &mut impl FnMut(Cow<'_, s
     ))
 }
 
+type FormEncoder = super::percent_encoding::PercentEncoder<515>;
+
+fn form_encoder() -> FormEncoder {
+    const FORM_BYTES: [[u8; 4]; 256] = {
+        let mut table = PercentEncodeSet::ApplicationXWWWFormUrlencoded.short_table();
+        table[b' ' as usize] = [b'+', 0, 0, 1];
+        table
+    };
+    FormEncoder::new(PercentEncodeSet::ApplicationXWWWFormUrlencoded, &FORM_BYTES)
+}
+
+fn encode_pairs<F, T>(
+    pairs: impl IntoIterator<Item = (F, F)>,
+    field: impl Fn(&mut FormEncoder, F),
+    convert: impl FnOnce(Cow<'_, str>) -> T,
+) -> T {
+    let pairs = pairs.into_iter();
+    if pairs.size_hint().1 == Some(0) {
+        return convert(Cow::Borrowed(""));
+    };
+    let mut buffer = form_encoder();
+    let mut first = true;
+    for (name, value) in pairs {
+        if !first {
+            buffer.separator(b'&');
+        }
+        first = false;
+        field(&mut buffer, name);
+        buffer.separator(b'=');
+        field(&mut buffer, value);
+    }
+    buffer.finish_with(convert)
+}
+
+/// Serialize a list of native strings directly into the caller's representation.
+/// The encoded result is ASCII and can be consumed without an intermediate String.
+pub fn serialize_utf16_with<'a, T>(
+    pairs: impl IntoIterator<Item = (ak::Utf16StringUnits<'a>, ak::Utf16StringUnits<'a>)>,
+    convert: impl FnOnce(Cow<'_, str>) -> T,
+) -> T {
+    encode_pairs(
+        pairs,
+        |buffer, input| match input {
+            ak::Utf16StringUnits::Ascii(bytes) => buffer.utf8(bytes),
+            ak::Utf16StringUnits::Latin1(bytes) => buffer.latin1(bytes),
+            ak::Utf16StringUnits::Utf16(units) => buffer.utf16(units),
+        },
+        convert,
+    )
+}
+
 /// Encodes one name or value in UTF-8, leaving the rest of an existing query to the caller.
 pub fn encode_component<'a>(input: impl Into<UrlInput<'a>>) -> String {
-    let mut output = String::new();
-    percent_encode_input_into(
-        input.into(),
-        PercentEncodeSet::ApplicationXWWWFormUrlencoded,
-        true,
-        &mut output,
-    );
-    output
+    let mut buffer = form_encoder();
+    buffer.field(input.into());
+    buffer.finish()
 }
 
 // https://url.spec.whatwg.org/#concept-urlencoded-serializer
@@ -171,6 +215,9 @@ pub fn serialize<'a>(
 ) -> String {
     // 1. Set encoding to the result of getting an output encoding from encoding.
     let encoding = get_output_encoding(encoding);
+    if encoding == encoding_rs::UTF_8 {
+        return encode_pairs(tuples, FormEncoder::field, |s| s.into_owned());
+    }
 
     // 2. Let output be the empty string.
     let mut output = String::new();
@@ -179,35 +226,14 @@ pub fn serialize<'a>(
     for (name, value) in tuples {
         // 1. Assert: tuple's name and tuple's value are scalar value strings.
 
-        // 2. Let name be the result of running percent-encode after encoding with encoding, tuple's name, and the application/x-www-form-urlencoded percent-encode set.
-        let mut encoded_name = String::new();
-        percent_encode_after_encoding_into(
-            encoding,
-            name,
-            PercentEncodeSet::ApplicationXWWWFormUrlencoded,
-            true,
-            &mut encoded_name,
-        );
-
-        // 3. Let value be the result of running percent-encode after encoding with encoding, tuple's value, and the application/x-www-form-urlencoded percent-encode set.
-        let mut encoded_value = String::new();
-        percent_encode_after_encoding_into(
-            encoding,
-            value,
-            PercentEncodeSet::ApplicationXWWWFormUrlencoded,
-            true,
-            &mut encoded_value,
-        );
-
-        // 4. If output is not the empty string, then append U+0026 (&) to output.
+        // 2-5. Append the separator, then encode name and value directly into output.
         if !output.is_empty() {
             output.push('&');
         }
-
-        // 5. Append name, followed by U+003D (=), followed by value, to output.
-        output.push_str(&encoded_name);
+        let set = PercentEncodeSet::ApplicationXWWWFormUrlencoded;
+        percent_encode_after_encoding_into(encoding, name, set, true, &mut output);
         output.push('=');
-        output.push_str(&encoded_value);
+        percent_encode_after_encoding_into(encoding, value, set, true, &mut output);
     }
 
     // 4. Return output.
