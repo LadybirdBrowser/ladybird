@@ -7,14 +7,14 @@
 //! Encode one or two groups of four units with a byte shuffle. The
 //! AVX2 encoder shares the packing tables and uses this for its tail.
 
-use crate::utf16_pack::{THREE, TWO};
+use crate::utf16_pack::{THREE, TWO, x86::pack_bytes};
 use core::mem::MaybeUninit;
 use std::arch::x86_64::*;
 
 #[inline]
 #[target_feature(enable = "ssse3,sse4.1,popcnt")]
 pub(super) fn pack<const WIDE: bool>(data: __m128i, mask: u8) -> (__m128i, usize) {
-    let table = if WIDE { &THREE } else { &TWO };
+    let table = if WIDE { THREE } else { TWO };
     // SAFETY: Each table entry has exactly 16 shuffle indices.
     let order = unsafe { _mm_loadu_si128(table[usize::from(mask)].as_ptr().cast()) };
     let packed = _mm_shuffle_epi8(data, order);
@@ -153,61 +153,63 @@ pub(super) unsafe fn latin1(mut bytes: &[u8], output: &mut [MaybeUninit<u8>]) ->
     written + super::encode_latin1_scalar(bytes, &mut output[written..])
 }
 
-// The block uses the same two bytes per surrogate as encode_scalar.
-// The shuffled result contains one vector for one/two-byte text and
-// two shorter vectors when there are wider code units.
+// Encode eight units including at least one three-byte character or
+// surrogate. Each half produces 4..12 bytes. Return the two vectors,
+// the length of the first and the total length, counting two bytes
+// per surrogate as in encode_scalar.
 #[inline]
 #[target_feature(enable = "ssse3,sse4.1,popcnt")]
-fn encode_block(units: __m128i, source: &[u16], index: usize) -> (__m128i, usize, __m128i, usize) {
-    if _mm_testz_si128(units, _mm_set1_epi16(0xf800u16 as i16)) != 0 {
-        let mask = _mm_movemask_epi8(_mm_packus_epi16(units, units));
-        let (left, left_length) = pack::<false>(two(units), mask as u8);
-        return (left, left_length, _mm_setzero_si128(), 0);
-    }
+fn encode_block(units: __m128i, previous: __m128i) -> (__m128i, usize, __m128i, usize) {
     let zero = _mm_setzero_si128();
-    let ascii = _mm_cmpeq_epi16(_mm_and_si128(units, _mm_set1_epi16(-128)), zero);
-    let small = _mm_cmpeq_epi16(_mm_and_si128(units, _mm_set1_epi16(-2048)), zero);
-    let base = _mm_or_si128(
-        _mm_set1_epi16(0x8080u16 as i16),
-        _mm_and_si128(small, _mm_set1_epi16(0x40)),
-    );
+    let top = _mm_and_si128(units, _mm_set1_epi16(-2048));
+    let small = _mm_cmpeq_epi16(top, zero);
+    let surrogate = _mm_cmpeq_epi16(top, _mm_set1_epi16(0xd800u16 as i16));
+    let short = _mm_or_si128(small, surrogate);
     let last = _mm_slli_epi16::<8>(units);
     let first = _mm_and_si128(_mm_srli_epi16::<6>(units), _mm_set1_epi16(63));
     let bits = _mm_or_si128(_mm_and_si128(last, _mm_set1_epi16(0x3f00)), first);
-    let mut payload = _mm_blendv_epi8(_mm_or_si128(bits, base), units, ascii);
     let prefix = _mm_or_si128(_mm_srli_epi16::<12>(units), _mm_set1_epi16(0xe0));
-    let surrogate = _mm_cmpeq_epi16(_mm_srli_epi16::<11>(units), _mm_set1_epi16(0x1b));
-    if _mm_movemask_epi8(surrogate) != 0 {
-        let before = if index == 0 {
-            _mm_slli_si128::<2>(units)
-        } else {
-            let previous = source[index - 1..].first_chunk::<8>().unwrap();
-            // SAFETY: The chunk contains eight units starting one unit earlier.
-            unsafe { _mm_loadu_si128(previous.as_ptr().cast()) }
-        };
-        let low = _mm_cmpeq_epi16(_mm_srli_epi16::<10>(units), _mm_set1_epi16(0x37));
-        let top = _mm_add_epi16(units, _mm_set1_epi16(64));
-        let fields = _mm_or_si128(_mm_srli_epi16::<8>(top), _mm_slli_epi16::<6>(top));
-        let head = _mm_or_si128(
-            _mm_and_si128(fields, _mm_set1_epi16(0x3f07)),
-            _mm_set1_epi16(0x80f0u16 as i16),
-        );
-        let tail = _mm_or_si128(
-            _mm_andnot_si128(_mm_set1_epi16(0x30), payload),
-            _mm_and_si128(_mm_set1_epi16(0x30), _mm_slli_epi16::<4>(before)),
-        );
-        payload = _mm_blendv_epi8(payload, _mm_blendv_epi8(head, tail, low), surrogate);
-    }
-    let maskbits = _mm_blendv_epi8(ascii, _mm_or_si128(small, surrogate), _mm_set1_epi16(-256));
-    let mask = !_mm_movemask_epi8(maskbits);
-    if mask as u16 == u16::MAX {
+    let mut payload = _mm_or_si128(bits, _mm_set1_epi16(0x8080u16 as i16));
+    if _mm_testz_si128(short, short) != 0 {
         let (left, _) = pack::<true>(_mm_unpacklo_epi16(payload, prefix), 0xff);
         let (right, _) = pack::<true>(_mm_unpackhi_epi16(payload, prefix), 0xff);
-        return (left, 12, right, 12);
+        return (left, 12, right, 24);
     }
-    let (left, left_length) = pack::<true>(_mm_unpacklo_epi16(payload, prefix), mask as u8);
-    let (right, right_length) = pack::<true>(_mm_unpackhi_epi16(payload, prefix), (mask >> 8) as u8);
-    (left, left_length, right, right_length)
+    let ascii = _mm_cmpeq_epi16(_mm_and_si128(units, _mm_set1_epi16(-128)), zero);
+    // If the only short lanes are ASCII, the two presence bits
+    // are identical. We can skip two-byte and surrogate handling.
+    let maskbits = if _mm_testc_si128(ascii, short) != 0 {
+        payload = _mm_blendv_epi8(payload, units, ascii);
+        short
+    } else {
+        let base = _mm_and_si128(small, _mm_set1_epi16(0x40));
+        payload = _mm_blendv_epi8(_mm_or_si128(payload, base), units, ascii);
+        if _mm_testz_si128(surrogate, surrogate) == 0 {
+            let before = _mm_alignr_epi8::<14>(units, previous);
+            let low = _mm_cmpeq_epi16(_mm_srli_epi16::<10>(units), _mm_set1_epi16(0x37));
+            let top = _mm_add_epi16(units, _mm_set1_epi16(64));
+            let fields = _mm_or_si128(_mm_srli_epi16::<8>(top), _mm_slli_epi16::<6>(top));
+            let head = _mm_or_si128(
+                _mm_and_si128(fields, _mm_set1_epi16(0x3f07)),
+                _mm_set1_epi16(0x80f0u16 as i16),
+            );
+            let tail = _mm_or_si128(
+                _mm_andnot_si128(_mm_set1_epi16(0x30), payload),
+                _mm_and_si128(_mm_set1_epi16(0x30), _mm_slli_epi16::<4>(before)),
+            );
+            payload = _mm_blendv_epi8(payload, _mm_blendv_epi8(head, tail, low), surrogate);
+        }
+        _mm_or_si128(ascii, _mm_and_si128(short, _mm_set1_epi16(-256)))
+    };
+    let mask = _mm_movemask_epi8(maskbits) ^ 0xffff;
+    let (left, _) = pack::<true>(_mm_unpacklo_epi16(payload, prefix), mask as u8);
+    let (right, _) = pack::<true>(_mm_unpackhi_epi16(payload, prefix), (mask >> 8) as u8);
+    (
+        left,
+        4 + (mask & 255).count_ones() as usize,
+        right,
+        8 + mask.count_ones() as usize,
+    )
 }
 
 /// # Safety
@@ -215,70 +217,92 @@ fn encode_block(units: __m128i, source: &[u16], index: usize) -> (__m128i, usize
 /// `units` must be valid UTF-16, `offset` in 0..=units.len(), and `output`
 /// must hold the encoding from that offset, counting two bytes per surrogate.
 #[target_feature(enable = "ssse3,sse4.1,popcnt")]
-pub(super) unsafe fn encode_tail(units: &[u16], output: &mut [MaybeUninit<u8>], mut offset: usize) -> usize {
+pub(super) unsafe fn encode_tail(units: &[u16], output: &mut [MaybeUninit<u8>], offset: usize) -> usize {
     let mut dest = output.as_mut_ptr().cast::<u8>();
-    // SAFETY: Each iteration reads 32 units, and writes 32 bytes only
-    // when the entire block is ASCII.
-    while units.len() - offset >= 32 {
-        let p = unsafe { units.as_ptr().add(offset) };
-        let (a, b, c, d) = unsafe {
-            (
-                _mm_loadu_si128(p.cast()),
-                _mm_loadu_si128(p.add(8).cast()),
-                _mm_loadu_si128(p.add(16).cast()),
-                _mm_loadu_si128(p.add(24).cast()),
-            )
-        };
-        if _mm_testz_si128(
-            _mm_or_si128(_mm_or_si128(a, b), _mm_or_si128(c, d)),
-            _mm_set1_epi16(-128),
-        ) == 0
-        {
-            break;
-        }
-        unsafe {
-            _mm_storeu_si128(dest.cast(), _mm_packus_epi16(a, b));
-            _mm_storeu_si128(dest.add(16).cast(), _mm_packus_epi16(c, d));
-            dest = dest.add(32);
-        }
-        offset += 32;
-    }
-    // SAFETY: Each block contains eight units and produces at least
-    // eight bytes. Update dest by the encoded length in each case.
-    while units.len() - offset >= 8 {
-        let input = unsafe { _mm_loadu_si128(units.as_ptr().add(offset).cast()) };
-        if _mm_testz_si128(input, _mm_set1_epi16(-128)) != 0 {
-            unsafe {
-                _mm_storel_epi64(dest.cast(), _mm_packus_epi16(input, input));
-                dest = dest.add(8);
-            }
-        } else {
-            let (left, left_length, right, right_length) = encode_block(input, units, offset);
-            // SAFETY: A packed vector represents at least four bytes.
-            // Full 16-byte stores are in bounds if at least 12 more
-            // units follow. Otherwise write only the packed bytes.
-            if units.len() - offset >= 20 {
-                unsafe {
-                    _mm_storeu_si128(dest.cast(), left);
-                    if right_length != 0 {
-                        _mm_storeu_si128(dest.add(left_length).cast(), right);
+    let mut tail = &units[offset..];
+    let mut previous = if offset == 0 {
+        _mm_setzero_si128()
+    } else {
+        _mm_insert_epi16::<7>(_mm_setzero_si128(), i32::from(units[offset - 1]))
+    };
+    while tail.len() >= 8 {
+        // SAFETY: Test and pack whole groups of 16 units. Check two
+        // groups per iteration on long runs. Only write ASCII groups.
+        while let Some((chunk, rest)) = tail.split_first_chunk::<32>() {
+            let p = chunk.as_ptr();
+            let [a, b, c, d] = [0, 8, 16, 24].map(|i| unsafe { _mm_loadu_si128(p.add(i).cast()) });
+            let low = _mm_or_si128(a, b);
+            let high = _mm_or_si128(c, d);
+            if _mm_testz_si128(_mm_or_si128(low, high), _mm_set1_epi16(-128)) == 0 {
+                if _mm_testz_si128(low, _mm_set1_epi16(-128)) != 0 {
+                    unsafe {
+                        _mm_storeu_si128(dest.cast(), pack_bytes(a, b));
+                        dest = dest.add(16);
                     }
+                    tail = &tail[16..];
+                    previous = b;
+                }
+                break;
+            }
+            unsafe {
+                _mm_storeu_si128(dest.cast(), pack_bytes(a, b));
+                _mm_storeu_si128(dest.add(16).cast(), pack_bytes(c, d));
+                dest = dest.add(32);
+            }
+            tail = rest;
+            previous = _mm_setzero_si128();
+        }
+        // SAFETY: Each block contains eight units and produces at least
+        // eight bytes. Update dest by the encoded length in each case.
+        while tail.len() >= 8 {
+            let input = unsafe { _mm_loadu_si128(tail.as_ptr().cast()) };
+            let rest = &tail[8..];
+            if _mm_testz_si128(input, _mm_set1_epi16(-128)) != 0 {
+                unsafe {
+                    _mm_storel_epi64(dest.cast(), pack_bytes(input, input));
+                    dest = dest.add(8);
+                }
+                tail = rest;
+                previous = input;
+                break;
+            }
+            if _mm_testz_si128(input, _mm_set1_epi16(-2048)) != 0 {
+                let mask = _mm_movemask_epi8(pack_bytes(input, input));
+                let (bytes, length) = pack::<false>(two(input), mask as u8);
+                // SAFETY: Each input unit produces at least one byte.
+                unsafe {
+                    if rest.len() >= 8 {
+                        _mm_storeu_si128(dest.cast(), bytes);
+                    } else {
+                        store_partial(dest, bytes, length);
+                    }
+                    dest = dest.add(length);
                 }
             } else {
-                unsafe {
-                    store_partial(dest, left, left_length);
-                    if right_length != 0 {
-                        store_partial(dest.add(left_length), right, right_length);
+                let (left, left_length, right, total) = encode_block(input, previous);
+                // SAFETY: A packed vector represents at least four bytes.
+                // Full 16-byte stores are in bounds if at least 12 more
+                // units follow. Otherwise write only the packed bytes.
+                if rest.len() >= 12 {
+                    unsafe {
+                        _mm_storeu_si128(dest.cast(), left);
+                        _mm_storeu_si128(dest.add(left_length).cast(), right);
+                    }
+                } else {
+                    unsafe {
+                        store_partial(dest, left, left_length);
+                        store_partial(dest.add(left_length), right, total - left_length);
                     }
                 }
+                dest = unsafe { dest.add(total) };
             }
-            dest = unsafe { dest.add(left_length + right_length) };
+            tail = rest;
+            previous = input;
         }
-        offset += 8;
     }
     // SAFETY: dest advanced by the encoded length within this buffer.
     let written = unsafe { dest.offset_from_unsigned(output.as_ptr().cast()) };
-    written + super::encode_scalar(units, offset, &mut output[written..])
+    written + super::encode_scalar(units, units.len() - tail.len(), &mut output[written..])
 }
 
 #[inline]
