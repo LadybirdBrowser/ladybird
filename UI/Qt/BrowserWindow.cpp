@@ -1200,8 +1200,6 @@ void BrowserWindow::initialize_tab(Tab* tab, Optional<SessionStore::ReopenedTab>
 {
     // NB: A tab that had no view, such as a discarded one, has one once it loads.
     QObject::connect(tab, &Tab::loaded, this, [this] {
-        // A queued background tab can load during a download prompt. Its page hasn't agreed to close.
-        cancel_window_close_preflight();
         report_window_to_hub();
     });
 
@@ -1541,7 +1539,7 @@ bool BrowserWindow::close_tab(int index, SessionStore::KeepForReopening keep_for
 {
     // The window's download prompt runs an event loop. Removing its last tab here
     // would leave an empty window if the user cancels the close.
-    if (m_tabs_container->count() == 1 && m_is_deciding_on_downloads)
+    if (m_tabs_container->count() == 1 && is_deciding_on_downloads())
         return false;
 
     cancel_window_close_preflight();
@@ -1550,7 +1548,7 @@ bool BrowserWindow::close_tab(int index, SessionStore::KeepForReopening keep_for
     if (m_tabs_container->count() == 1) {
         QPointer weak_this { this };
         QPointer<Tab> tab_to_close = m_tabs_container->tab(index);
-        stop_downloads = confirm_stopping_downloads();
+        stop_downloads = prepare_to_stop_downloads_on_close();
         if (!stop_downloads || !weak_this || !tab_to_close)
             return false;
 
@@ -3074,15 +3072,9 @@ void BrowserWindow::wheelEvent(QWheelEvent* event)
 
 void BrowserWindow::closeEvent(QCloseEvent* event)
 {
-    if (m_is_deciding_on_downloads) {
-        event->ignore();
-        return;
-    }
     if (!is_closing_after_checks()) {
         event->ignore();
-        // The pages can agree synchronously, before the next turn asks about downloads.
-        if (!m_window_close_approved && !m_window_close_coordinator.is_running())
-            begin_window_close_preflight();
+        request_window_close([](bool) { });
         return;
     }
 
@@ -3131,85 +3123,20 @@ void BrowserWindow::closeEvent(QCloseEvent* event)
     }
 }
 
-void BrowserWindow::request_window_close(Function<void(bool)> on_complete)
-{
-    if (m_is_deciding_on_downloads) {
-        on_complete(false);
-        return;
-    }
-    request_close_preflight([weak_this = QPointer { this }, on_complete = AK::move(on_complete)](bool approved) mutable {
-        if (!approved) {
-            on_complete(false);
-            return;
-        }
-        // Ask about downloads outside the page's reply, once we know which window closes last.
-        QTimer::singleShot(0, qApp, [weak_this, on_complete = AK::move(on_complete)] {
-            on_complete(!weak_this || weak_this->close_after_preflight());
-        });
-    });
-}
-
-Function<void()> BrowserWindow::confirm_stopping_downloads()
-{
-    QPointer weak_this { this };
-    m_is_deciding_on_downloads = true;
-    auto stop_downloads = prepare_to_stop_downloads_on_close();
-    if (weak_this)
-        m_is_deciding_on_downloads = false;
-    return stop_downloads;
-}
-
-bool BrowserWindow::close_after_preflight()
-{
-    if (m_is_deciding_on_downloads || !m_window_close_approved)
-        return false;
-
-    // Another window may have closed, or a download started, while the pages were deciding.
-    QPointer weak_this { this };
-    auto stop_downloads = confirm_stopping_downloads();
-    if (!weak_this)
-        return true;
-
-    // The prompt runs an event loop in which a navigation can withdraw the approval.
-    if (!m_window_close_approved)
-        return false;
-    if (!stop_downloads || !is_window_close_approved()) {
-        cancel_window_close_preflight();
-        return false;
-    }
-    stop_downloads();
-    return close_after_checks();
-}
-
 bool BrowserWindow::is_window_close_approved() const
 {
     if (!m_window_close_approved)
         return false;
-    for (auto const& tab : m_window_close_approved_tabs) {
-        if (tab && !tab->is_window_close_preflight_current())
+    for (int i = 0; i < m_tabs_container->count(); ++i) {
+        if (!tab_at(i)->is_window_close_preflight_current())
             return false;
     }
     return true;
 }
 
-void BrowserWindow::request_close_preflight(Function<void(bool approved)> on_complete)
-{
-    if (is_window_close_approved()) {
-        on_complete(true);
-        return;
-    }
-
-    // A close the user already started on this window gives way to the caller's check, which asks every page again.
-    if (m_window_close_coordinator.is_running() || m_window_close_approved)
-        cancel_window_close_preflight();
-
-    begin_window_close_preflight(AK::move(on_complete));
-}
-
 void BrowserWindow::raise_for_close_prompt()
 {
-    // Only an application-wide check carries a completion; a close the user started on this window is already in front.
-    if (!m_window_close_coordinator.is_running() || !m_window_close_preflight_on_complete)
+    if (!m_window_close_coordinator.is_running())
         return;
 
     // A page's beforeunload prompt shows inside this window, which may sit behind other windows or in the Dock while a
@@ -3256,13 +3183,15 @@ void BrowserWindow::report_session_window_geometry()
     session().window_geometry_changed(*m_session_window_id, window_geometry);
 }
 
-void BrowserWindow::begin_window_close_preflight(Function<void(bool approved)> on_complete)
+void BrowserWindow::request_close_preflight(Function<void(bool approved)> on_complete)
 {
+    if (m_window_close_coordinator.is_running())
+        cancel_window_close_preflight();
+
     m_tab_close_operation.clear();
     m_window_close_active_tab_index = static_cast<i64>(max(m_tabs_container->current_index(), 0));
     m_window_close_original_active_tab = m_current_tab;
-    m_window_close_current_preflight_tab = nullptr;
-    m_window_close_approved_tabs.clear();
+    auto rechecking = exchange(m_window_close_approved, false);
 
     Vector<QPointer<Tab>> tabs;
     if (m_current_tab)
@@ -3276,6 +3205,8 @@ void BrowserWindow::begin_window_close_preflight(Function<void(bool approved)> o
     Vector<WindowCloseCoordinator::Preflight> preflights;
     preflights.ensure_capacity(tabs.size());
     for (auto tab : tabs) {
+        if (rechecking && tab->is_window_close_preflight_current())
+            continue;
         preflights.append([this, tab](Function<void(bool)> on_complete) mutable {
             if (!tab) {
                 on_complete(true);
@@ -3291,23 +3222,13 @@ void BrowserWindow::begin_window_close_preflight(Function<void(bool approved)> o
             // A page only prompts while it's shown, so only tabs whose pages listen for beforeunload are switched to.
             if (tab->is_loaded() && tab->view().needs_beforeunload_check())
                 activate_tab(index);
-            m_window_close_current_preflight_tab = tab;
-            auto weak_this = QPointer<BrowserWindow>(this);
-            tab->request_window_close_preflight([weak_this, tab, on_complete = AK::move(on_complete)](bool approved) mutable {
-                // NB: The coordinator that would take this answer went away with the window.
-                if (!weak_this)
-                    return;
-                if (weak_this->m_window_close_current_preflight_tab == tab)
-                    weak_this->m_window_close_current_preflight_tab = nullptr;
-                if (approved && tab && !weak_this->m_window_close_approved_tabs.contains([&](auto const& approved_tab) { return approved_tab == tab; }))
-                    weak_this->m_window_close_approved_tabs.append(tab);
-                on_complete(approved);
+            tab->request_window_close_preflight([window = QPointer { this }, on_complete = AK::move(on_complete)](bool approved) {
+                if (window)
+                    on_complete(approved);
             });
         });
     }
 
-    // With a completion, approval only marks the window as approved (so that a later close() goes straight through),
-    // and the caller decides when to close it.
     m_window_close_preflight_on_complete = AK::move(on_complete);
 
     auto weak_this = QPointer<BrowserWindow>(this);
@@ -3317,20 +3238,13 @@ void BrowserWindow::begin_window_close_preflight(Function<void(bool approved)> o
             if (!weak_this)
                 return;
             weak_this->m_window_close_approved = true;
-            if (auto on_complete = AK::move(weak_this->m_window_close_preflight_on_complete)) {
-                // The window stays open until the caller closes it, so it goes back to the tab it showed before the
-                // check, which the session store then keeps as its active tab.
-                if (auto* original_tab = weak_this->m_window_close_original_active_tab.data()) {
-                    auto index = weak_this->tab_index(original_tab);
-                    if (index >= 0)
-                        weak_this->activate_tab(index);
-                }
-                on_complete(true);
-                return;
+            auto on_complete = AK::move(weak_this->m_window_close_preflight_on_complete);
+            if (auto* original_tab = weak_this->m_window_close_original_active_tab.data()) {
+                auto index = weak_this->tab_index(original_tab);
+                if (index >= 0)
+                    weak_this->activate_tab(index);
             }
-            QTimer::singleShot(0, weak_this, [weak_this] {
-                weak_this->close_after_preflight();
-            });
+            on_complete(true);
         },
         [weak_this] {
             if (!weak_this)
@@ -3342,8 +3256,6 @@ void BrowserWindow::begin_window_close_preflight(Function<void(bool approved)> o
             }
             weak_this->m_window_close_active_tab_index.clear();
             weak_this->m_window_close_original_active_tab = nullptr;
-            weak_this->m_window_close_current_preflight_tab = nullptr;
-            weak_this->m_window_close_approved_tabs.clear();
             weak_this->for_each_tab([](auto& tab) {
                 tab.cancel_window_close_preflight();
             });
@@ -3370,8 +3282,6 @@ void BrowserWindow::cancel_window_close_preflight()
     m_window_close_approved = false;
     m_window_close_active_tab_index.clear();
     m_window_close_original_active_tab = nullptr;
-    m_window_close_current_preflight_tab = nullptr;
-    m_window_close_approved_tabs.clear();
     for_each_tab([](auto& tab) {
         tab.cancel_window_close_preflight();
     });
@@ -3382,15 +3292,6 @@ void BrowserWindow::on_tab_navigated_by_user(Tab& tab)
     // The user is moving on from the page that the background tabs were opened from.
     if (&tab == m_current_tab)
         m_background_tabs_from_current_tab.clear();
-}
-
-void BrowserWindow::on_tab_load_start(Tab& tab)
-{
-    if (!m_window_close_coordinator.is_running() && !m_window_close_approved)
-        return;
-
-    if (m_window_close_current_preflight_tab == &tab || m_window_close_approved_tabs.contains([&](auto const& approved_tab) { return approved_tab == &tab; }))
-        cancel_window_close_preflight();
 }
 
 }

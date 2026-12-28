@@ -1100,12 +1100,6 @@ void HubConnection::view_state_changed(u64 view_id, Hub::ViewState state)
     }
 }
 
-void HubConnection::view_load_start(u64 view_id)
-{
-    if (auto* view = RemoteView::find(view_id); view && view->on_load_start)
-        view->on_load_start();
-}
-
 void HubConnection::view_load_finish(u64 view_id, URL::URL url)
 {
     auto* view = RemoteView::find(view_id);

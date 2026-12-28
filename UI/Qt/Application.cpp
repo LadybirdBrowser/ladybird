@@ -6,6 +6,7 @@
 
 #include <AK/AllOf.h>
 #include <AK/Hex.h>
+#include <AK/TemporaryChange.h>
 #include <AK/Utf8View.h>
 #include <Hub/LaunchArguments.h>
 #include <LibCore/ArgsParser.h>
@@ -167,7 +168,6 @@
 #endif
 
 #if defined(AK_OS_WINDOWS)
-#    include <AK/TemporaryChange.h>
 #    include <AK/Windows.h>
 #    include <QAbstractNativeEventFilter>
 #    include <QAccessible>
@@ -1857,7 +1857,7 @@ void Application::ask_next_window_to_close_for_private_session_restart()
 
     for (auto* widget : QApplication::topLevelWidgets()) {
         auto* window = as_if<BrowserWindow>(widget);
-        if (!window || window->is_private() == WebView::IsPrivate::No || window->is_window_close_approved())
+        if (!window || window->is_private() == WebView::IsPrivate::No || window->has_agreed_to_close())
             continue;
 
         window->request_close_preflight([this](bool approved) {
@@ -1873,7 +1873,7 @@ void Application::ask_next_window_to_close_for_private_session_restart()
         return;
     }
 
-    // Finish outside a page's reply, after checking again for windows opened or navigated during the preflight.
+    // Finish outside a page's reply, after checking again for windows opened during the preflight.
     QTimer::singleShot(0, m_application.ptr(), [this]() {
         finish_private_session_restart();
     });
@@ -1890,7 +1890,7 @@ void Application::finish_private_session_restart()
         if (!window || window->is_private() == WebView::IsPrivate::No)
             continue;
 
-        if (!window->is_window_close_approved()) {
+        if (!window->has_agreed_to_close()) {
             ask_next_window_to_close_for_private_session_restart();
             return;
         }
@@ -1925,7 +1925,7 @@ void Application::cancel_private_session_restart()
         return;
 
     for (auto* widget : QApplication::topLevelWidgets()) {
-        if (auto* window = as_if<BrowserWindow>(widget); window && window->is_private() == WebView::IsPrivate::Yes)
+        if (auto* window = as_if<BrowserWindow>(widget); window && window->is_private() == WebView::IsPrivate::Yes && !window->is_closing_individually())
             window->cancel_window_close_preflight();
     }
 
@@ -2093,7 +2093,7 @@ static Vector<HubWindow*> windows_to_quit(BrowserWindow* active_window)
 void Application::quit()
 {
     // A quit is already asking the pages, so a repeated one does nothing.
-    if (m_quit_in_progress)
+    if (m_quit_in_progress || m_download_prompt)
         return;
 
     if (m_private_session_restart_in_progress)
@@ -2130,10 +2130,10 @@ void Application::ask_next_window_to_close_for_quit()
     });
 }
 
-bool Application::ask_windows_yet_to_agree_to_quit()
+bool Application::ask_windows_yet_to_agree_to_quit(bool recheck_documents)
 {
     for (auto* window : windows_to_quit(m_active_window)) {
-        if (!window->is_window_close_approved())
+        if (!window->has_agreed_to_close() || (recheck_documents && !window->is_window_close_approved()))
             m_windows_awaiting_quit_preflight.append(&window->widget());
     }
     if (m_windows_awaiting_quit_preflight.is_empty())
@@ -2145,23 +2145,24 @@ bool Application::ask_windows_yet_to_agree_to_quit()
 
 void Application::finish_quit()
 {
-    // A window can open while the quit asks the others, and a navigation or a closed tab withdraws a window's approval,
-    // so any window that hasn't agreed yet gets asked before anything closes.
+    // A window can open while the quit asks the others, so any window that hasn't agreed yet gets asked before anything
+    // closes.
     if (ask_windows_yet_to_agree_to_quit())
         return;
 
     // Downloads are stopped only once every page has agreed, so a page that keeps the windows open leaves them running.
     // The user is not asked again once the update installer has started.
-    if (!m_restart_command.installer.has_value())
-        m_stop_downloads_for_quit = prepare_to_stop_active_downloads(active_window_if_any());
     if (!m_stop_downloads_for_quit) {
-        cancel_quit();
-        return;
+        auto asks_about_downloads = RemoteDownloads::the().has_unresumable_downloads();
+        m_stop_downloads_for_quit = prepare_to_stop_active_downloads();
+        if (!m_stop_downloads_for_quit) {
+            cancel_quit();
+            return;
+        }
+        // The downloads prompt runs an event loop of its own, in which windows can open and pages can change.
+        if (asks_about_downloads && ask_windows_yet_to_agree_to_quit(true))
+            return;
     }
-
-    // The downloads prompt runs an event loop of its own, in which windows can open or lose their approval too.
-    if (ask_windows_yet_to_agree_to_quit())
-        return;
 
     // The windows stay open until the installer is elevated, because the user can still decline the UAC prompt.
     if (m_restart == Restart::ByInstaller && !m_restart_command.installer.has_value()) {
@@ -2193,6 +2194,7 @@ void Application::finish_quit()
 void Application::cancel_quit()
 {
     m_quit_in_progress = false;
+    m_stop_downloads_for_quit = {};
     // Once Sparkle has installed an update, it relaunches Ladybird whenever Ladybird next quits. A canceled quit calls
     // off every other restart. A running installer times out by itself if Ladybird stays open.
     auto was_starting_update_installer = m_restart == Restart::ByInstaller;
@@ -2205,7 +2207,7 @@ void Application::cancel_quit()
 
     // The windows whose pages already agreed go back to needing their own close check.
     for (auto* widget : QApplication::topLevelWidgets()) {
-        if (auto* window = as_if<HubWindow>(widget))
+        if (auto* window = as_if<HubWindow>(widget); window && !window->is_closing_individually())
             window->cancel_window_close_preflight();
     }
 
@@ -2215,12 +2217,14 @@ void Application::cancel_quit()
         m_active_window->report_activation_to_session_store();
 }
 
-Function<void()> Application::prepare_to_stop_active_downloads(QWidget* parent)
+Function<void()> Application::prepare_to_stop_active_downloads(HubWindow* window)
 {
+    if (m_download_prompt)
+        return {};
     auto cancel_unresumable = RemoteDownloads::the().has_unresumable_downloads();
     if (cancel_unresumable) {
-        if (!parent)
-            parent = active_window_if_any();
+        DownloadPrompt prompt;
+        auto* parent = window ? &window->widget() : active_window_if_any();
         QPointer<QMessageBox> dialog = new QMessageBox(parent);
         if (parent)
             close_dialog_with_parent(*dialog);
@@ -2232,15 +2236,19 @@ Function<void()> Application::prepare_to_stop_active_downloads(QWidget* parent)
         auto* quit_button = dialog->addButton("Quit and Cancel Downloads", QMessageBox::DestructiveRole);
         dialog->addButton(QMessageBox::Cancel);
         dialog->setDefaultButton(QMessageBox::Cancel);
-        dialog->exec();
-        if (!dialog)
-            return {};
+        {
+            TemporaryChange deciding { m_download_prompt, &prompt };
+            dialog->exec();
+        }
 
         // The dialog has lost its parent if the window went away in the meantime.
-        auto wants_to_quit = dialog->parentWidget() == parent && dialog->clickedButton() == quit_button;
+        auto wants_to_quit = dialog && dialog->parentWidget() == parent && dialog->clickedButton() == quit_button;
         delete dialog;
-        if (!wants_to_quit)
+        if (!wants_to_quit) {
+            if (prompt.on_cancel)
+                prompt.on_cancel();
             return {};
+        }
     }
 
     return [cancel_unresumable] {
@@ -3053,7 +3061,9 @@ void Application::wait_for_update_installer(MonotonicTime deadline)
         return;
     }
     if (m_restart_command.installer->waits_for_browser_to_end()) {
-        finish_quit();
+        // The windows stayed usable while the installer started.
+        if (!ask_windows_yet_to_agree_to_quit(true))
+            finish_quit();
         return;
     }
     if (MonotonicTime::now() >= deadline) {

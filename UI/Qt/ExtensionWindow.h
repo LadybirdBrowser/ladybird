@@ -45,7 +45,6 @@ public:
     bool close_for_extension();
 
     // ^HubWindow
-    virtual void request_window_close(Function<void(bool closed)> on_complete) override;
     virtual void request_close_preflight(Function<void(bool approved)> on_complete) override;
     virtual void cancel_window_close_preflight() override;
     virtual bool is_window_close_approved() const override;
@@ -63,8 +62,7 @@ private:
     void update_in_use_label();
     void report_to_hub();
     void update_pointer_lock_toast();
-    void close_once_page_agrees(Function<void(bool)> on_complete);
-    void ask_page_to_close();
+    virtual bool can_request_window_close() const override { return !m_is_closing && !m_close_preflight_on_complete; }
     void finish_close_preflight(bool approved);
 
     QString m_extension_name;
@@ -82,9 +80,6 @@ private:
     bool m_has_shown_extension { false };
     bool m_reports_to_hub { false };
     bool m_is_closing { false };
-    bool m_close_approved { false };
-    // Set while a close waits for the user to let the active downloads stop.
-    bool m_is_deciding_on_downloads { false };
     bool m_closing_for_extension { false };
     bool m_page_is_closed { false };
 };

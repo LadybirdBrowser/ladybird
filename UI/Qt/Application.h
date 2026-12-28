@@ -193,7 +193,9 @@ public:
     void restart();
     Optional<RestartCommand> take_restart_command();
     bool is_finishing_quit() const { return m_quit_is_finishing; }
-    Function<void()> prepare_to_stop_active_downloads(QWidget* parent);
+    bool is_deciding_on_downloads() const { return m_download_prompt; }
+    void last_page_closed_during_download_prompt(Function<void()> on_cancel) { m_download_prompt->on_cancel = move(on_cancel); }
+    Function<void()> prepare_to_stop_active_downloads(HubWindow* = nullptr);
 
     void update_feedback_buttons();
     void report_active_view() const;
@@ -299,7 +301,7 @@ private:
     void cancel_private_session_restart();
 
     void ask_next_window_to_close_for_quit();
-    bool ask_windows_yet_to_agree_to_quit();
+    bool ask_windows_yet_to_agree_to_quit(bool recheck_documents = false);
     void finish_quit();
     void cancel_quit();
 
@@ -542,6 +544,10 @@ private:
     QPointer<WebContentView> m_view_picking_compositor_layer;
 
     bool m_private_session_restart_in_progress { false };
+    struct DownloadPrompt {
+        Function<void()> on_cancel;
+    };
+    DownloadPrompt* m_download_prompt { nullptr };
     bool m_quit_in_progress { false };
     bool m_quit_is_finishing { false };
     Vector<QPointer<QWidget>> m_windows_awaiting_quit_preflight;

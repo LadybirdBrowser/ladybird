@@ -395,7 +395,6 @@ private:
     u64 m_next_input_id { 1 };
 
 public:
-    decltype(Hub::View::on_load_start) on_load_start;
     decltype(Hub::View::on_load_finish) on_load_finish;
     Function<void()> on_load_from_user_input;
     decltype(Hub::View::on_ready_to_paint) on_ready_to_paint;

@@ -209,6 +209,7 @@ void PageDialogs::connect_javascript_dialogs()
                 if (!m_preserve_close_retry_state_on_dialog_dismissal)
                     m_already_requested_close = false;
                 m_suppress_javascript_dialogs_until_navigation = false;
+                m_documents_to_close.clear();
                 if (on_before_unload_refused)
                     on_before_unload_refused();
             }
@@ -705,7 +706,7 @@ void PageDialogs::request_close_preflight(Function<void(bool)> on_complete)
         m_javascript_dialog->dismiss();
 
     // Even a page without a beforeunload handler can gain a new iframe while the
-    // user is deciding whether to stop downloads or leave another page.
+    // user is deciding whether to stop downloads.
     auto state = m_view.close_preflight_state();
     m_documents_to_close = state.take_document_ids();
     if (!state.needs_check()) {
@@ -714,7 +715,8 @@ void PageDialogs::request_close_preflight(Function<void(bool)> on_complete)
     }
 
     m_view.request_close_preflight([weak_this = QPointer { this }, on_complete = AK::move(on_complete)](bool approved) {
-        on_complete(!weak_this || approved);
+        // The Hub also answers false when the page goes away. Choosing Stay clears the IDs before the reply arrives.
+        on_complete(!weak_this || approved || (!weak_this->m_documents_to_close.is_empty() && !weak_this->is_close_preflight_current()));
     });
 }
 
