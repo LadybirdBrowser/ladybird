@@ -32,7 +32,7 @@ const focusChangeTrace = ringOutline => `
         BlockContainer<BODY>#body/descendants(foreground) ASSEMBLE
           BlockContainer<BODY>#body/foreground COPY
           BlockContainer<DIV>#ring/descendants(foreground) ASSEMBLE
-            BlockContainer<DIV>#ring/foreground RECORD (empty)
+            BlockContainer<DIV>#ring/foreground SKIP
             BlockContainer<DIV>#ring/outline ${ringOutline}
             BlockContainer<DIV>#ring/overlay SKIP
           BlockContainer<DIV>#selected/descendants(foreground) ASSEMBLE

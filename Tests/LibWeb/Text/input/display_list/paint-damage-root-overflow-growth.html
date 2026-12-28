@@ -24,27 +24,27 @@ displayListTest({
                 @canvas RECORD
                 @viewport ASSEMBLE
                   @viewport/preamble RECORD (empty)
-                  @viewport/scroll-metadata RECORD (empty)
+                  @viewport/scroll-metadata SKIP
                   @viewport/background SKIP
                   @viewport/border SKIP
                   BlockContainer<HTML>#html/descendants(background-and-borders) ASSEMBLE
-                  @viewport/foreground RECORD (empty)
+                  @viewport/foreground SKIP
                   BlockContainer<HTML>#html/descendants(foreground) ASSEMBLE
                   BlockContainer<HTML>#html ASSEMBLE
                     BlockContainer<HTML>#html/preamble RECORD (empty)
-                    BlockContainer<HTML>#html/scroll-metadata RECORD (empty)
+                    BlockContainer<HTML>#html/scroll-metadata SKIP
                     BlockContainer<HTML>#html/background RECORD
                     BlockContainer<HTML>#html/border SKIP
                     BlockContainer<BODY>#body/descendants(background-and-borders) ASSEMBLE
-                      BlockContainer<BODY>#body/scroll-metadata RECORD (empty)
+                      BlockContainer<BODY>#body/scroll-metadata SKIP
                       BlockContainer<BODY>#body/background SKIP
                       BlockContainer<BODY>#body/border SKIP
                       BlockContainer<DIV>#text/descendants(background-and-borders) ASSEMBLE
-                        BlockContainer<DIV>#text/scroll-metadata RECORD (empty)
+                        BlockContainer<DIV>#text/scroll-metadata SKIP
                         BlockContainer<DIV>#text/background SKIP
                         BlockContainer<DIV>#text/border SKIP
                       BlockContainer<DIV>#far/descendants(background-and-borders) ASSEMBLE
-                    BlockContainer<HTML>#html/foreground RECORD (empty)
+                    BlockContainer<HTML>#html/foreground SKIP
                     BlockContainer<BODY>#body/descendants(foreground) ASSEMBLE
                       BlockContainer<BODY>#body/foreground COPY
                       BlockContainer<DIV>#text/descendants(foreground) ASSEMBLE
@@ -55,10 +55,10 @@ displayListTest({
                       BlockContainer<BODY>#body/outline COPY
                       BlockContainer<BODY>#body/overlay COPY
                     BlockContainer<DIV>#far ASSEMBLE
-                      BlockContainer<DIV>#far/scroll-metadata RECORD (empty)
+                      BlockContainer<DIV>#far/scroll-metadata SKIP
                       BlockContainer<DIV>#far/background RECORD
                       BlockContainer<DIV>#far/border SKIP
-                      BlockContainer<DIV>#far/foreground RECORD (empty)
+                      BlockContainer<DIV>#far/foreground SKIP
                       BlockContainer<DIV>#far/outline SKIP
                       BlockContainer<DIV>#far/overlay SKIP
                     BlockContainer<HTML>#html/outline SKIP

@@ -67,10 +67,10 @@ displayListTest({
                     BlockContainer<DIV>#back.item COPY
                     BlockContainer<DIV>#front.item RECORD
                       BlockContainer<DIV>#front.item/preamble RECORD (empty)
-                      BlockContainer<DIV>#front.item/scroll-metadata RECORD (empty)
+                      BlockContainer<DIV>#front.item/scroll-metadata SKIP
                       BlockContainer<DIV>#front.item/background RECORD
                       BlockContainer<DIV>#front.item/border SKIP
-                      BlockContainer<DIV>#front.item/foreground RECORD (empty)
+                      BlockContainer<DIV>#front.item/foreground SKIP
                       BlockContainer<DIV>#front.item/outline SKIP
                     BlockContainer<HTML>#html/outline COPY
                   @viewport/outline COPY
@@ -111,10 +111,10 @@ displayListTest({
                       Box<DIV>#flex/descendants(foreground) REPLAN
                         Box<DIV>#flex/foreground COPY
                         BlockContainer<DIV>#front.item/descendants(foreground) REPLAN
-                          BlockContainer<DIV>#front.item/scroll-metadata RECORD (empty)
+                          BlockContainer<DIV>#front.item/scroll-metadata SKIP
                           BlockContainer<DIV>#front.item/background RECORD
                           BlockContainer<DIV>#front.item/border SKIP
-                          BlockContainer<DIV>#front.item/foreground RECORD (empty)
+                          BlockContainer<DIV>#front.item/foreground SKIP
                           BlockContainer<DIV>#front.item/outline SKIP
                           BlockContainer<DIV>#front.item/overlay SKIP
                         BlockContainer<DIV>#back.item/descendants(foreground) COPY

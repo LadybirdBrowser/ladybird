@@ -1624,6 +1624,17 @@ fn span_decoration_box(
     decoration_box
 }
 
+pub(super) fn caret_is_in<O: Observer>(
+    recorder: &PaintRecorder<'_, O>,
+    block: NodeSlotId,
+    owner: Option<NodeSlotId>,
+) -> bool {
+    recorder
+        .inputs
+        .caret
+        .is_some_and(|caret| caret.target == CaretTarget::InBlock { block, owner })
+}
+
 // Paints the caret when it sits in a fragment owned by `owner`; the block itself
 // (owner == None) also handles blank lines and empty editable elements.
 pub(crate) fn paint_cursor<O: Observer>(
@@ -1634,7 +1645,7 @@ pub(crate) fn paint_cursor<O: Observer>(
     let Some(caret) = recorder.inputs.caret else {
         return;
     };
-    if caret.target != (CaretTarget::InBlock { block, owner }) || !recorder.window_is_focused() {
+    if !caret_is_in(recorder, block, owner) || !recorder.window_is_focused() {
         return;
     }
     let color = caret.color;

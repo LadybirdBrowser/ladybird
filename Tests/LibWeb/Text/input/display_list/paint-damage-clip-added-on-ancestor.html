@@ -38,11 +38,11 @@ displayListTest({
                       BlockContainer<BODY>#body/background COPY
                       BlockContainer<BODY>#body/border COPY
                       BlockContainer<DIV>#wrap/descendants(background-and-borders) ASSEMBLE
-                        BlockContainer<DIV>#wrap/scroll-metadata RECORD (empty)
+                        BlockContainer<DIV>#wrap/scroll-metadata SKIP
                         BlockContainer<DIV>#wrap/background SKIP
                         BlockContainer<DIV>#wrap/border SKIP
                         BlockContainer<DIV>#inner/descendants(background-and-borders) ASSEMBLE
-                          BlockContainer<DIV>#inner/scroll-metadata RECORD (empty)
+                          BlockContainer<DIV>#inner/scroll-metadata SKIP
                           BlockContainer<DIV>#inner/background SKIP
                           BlockContainer<DIV>#inner/border SKIP
                       BlockContainer<DIV>#other/descendants(background-and-borders) COPY
@@ -50,7 +50,7 @@ displayListTest({
                     BlockContainer<BODY>#body/descendants(foreground) ASSEMBLE
                       BlockContainer<BODY>#body/foreground COPY
                       BlockContainer<DIV>#wrap/descendants(foreground) ASSEMBLE
-                        BlockContainer<DIV>#wrap/foreground RECORD (empty)
+                        BlockContainer<DIV>#wrap/foreground SKIP
                         BlockContainer<DIV>#inner/descendants(foreground) ASSEMBLE
                           BlockContainer<DIV>#inner/foreground RECORD
                           BlockContainer<DIV>#inner/outline SKIP

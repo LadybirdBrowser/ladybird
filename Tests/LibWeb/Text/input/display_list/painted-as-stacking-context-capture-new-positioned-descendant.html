@@ -38,25 +38,25 @@ displayListTest({
                   BlockContainer<HTML>#html/descendants(foreground) REPLAN
                   BlockContainer<HTML>#html REPLAN
                     BlockContainer<HTML>#html/preamble RECORD (empty)
-                    BlockContainer<HTML>#html/scroll-metadata RECORD (empty)
+                    BlockContainer<HTML>#html/scroll-metadata SKIP
                     BlockContainer<HTML>#html/background RECORD (empty)
                     BlockContainer<HTML>#html/border SKIP
                     BlockContainer<BODY>#body/descendants(background-and-borders) ASSEMBLE
-                      BlockContainer<BODY>#body/scroll-metadata RECORD (empty)
+                      BlockContainer<BODY>#body/scroll-metadata SKIP
                       BlockContainer<BODY>#body/background SKIP
                       BlockContainer<BODY>#body/border SKIP
                       BlockContainer<DIV>#a/descendants(background-and-borders) COPY
                       BlockContainer<DIV>#b/descendants(background-and-borders) REPLAN
-                    BlockContainer<HTML>#html/foreground RECORD (empty)
+                    BlockContainer<HTML>#html/foreground SKIP
                     BlockContainer<BODY>#body/descendants(foreground) ASSEMBLE
-                      BlockContainer<BODY>#body/foreground RECORD (empty)
+                      BlockContainer<BODY>#body/foreground SKIP
                       BlockContainer<DIV>#a/descendants(foreground) COPY
                       BlockContainer<DIV>#b/descendants(foreground) REPLAN
                       BlockContainer<BODY>#body/outline SKIP
                       BlockContainer<BODY>#body/overlay SKIP
                     BlockContainer<DIV>#a COPY
                     BlockContainer<DIV>#b REPLAN
-                      BlockContainer<DIV>#b/scroll-metadata RECORD (empty)
+                      BlockContainer<DIV>#b/scroll-metadata SKIP
                       BlockContainer<DIV>#b/background SKIP
                       BlockContainer<DIV>#b/border SKIP
                       BlockContainer<DIV>#b0.row/descendants(background-and-borders) COPY
@@ -65,13 +65,13 @@ displayListTest({
                       BlockContainer<DIV>#inserted.row/descendants(floats) RECORD
                       BlockContainer<DIV>#b0.row/descendants(inline-background-and-borders) COPY
                       BlockContainer<DIV>#inserted.row/descendants(inline-background-and-borders) RECORD
-                      BlockContainer<DIV>#b/foreground RECORD (empty)
+                      BlockContainer<DIV>#b/foreground SKIP
                       BlockContainer<DIV>#b0.row/descendants(foreground) COPY
                       BlockContainer<DIV>#inserted.row/descendants(foreground) RECORD
                       BlockContainer<DIV>#b/outline SKIP
                       BlockContainer<DIV>#b/overlay SKIP
                     BlockContainer<DIV>#inserted.row RECORD
-                      BlockContainer<DIV>#inserted.row/scroll-metadata RECORD (empty)
+                      BlockContainer<DIV>#inserted.row/scroll-metadata SKIP
                       BlockContainer<DIV>#inserted.row/background SKIP
                       BlockContainer<DIV>#inserted.row/border SKIP
                       BlockContainer<DIV>#inserted.row/foreground RECORD

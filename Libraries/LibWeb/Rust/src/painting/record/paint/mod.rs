@@ -54,8 +54,11 @@ pub(crate) fn paint_phase_mask<O: Observer>(
         return (1 << PaintPhase::COUNT) - 1;
     }
 
+    let mut phases = PaintPhase::TableCollapsedBorder.bit();
     // Foreground painting includes visible descendants of hidden line containers.
-    let mut phases = PaintPhase::Foreground.bit() | PaintPhase::TableCollapsedBorder.bit();
+    if may_paint_foreground(recorder, paintable, kind) {
+        phases |= PaintPhase::Foreground.bit();
+    }
     if !facts.is_visible {
         return phases;
     }
@@ -96,6 +99,27 @@ pub(crate) fn paint_phase_mask<O: Observer>(
         phases |= PaintPhase::Overlay.bit();
     }
     phases
+}
+
+/// Whether [`paint_box_phase`] may record anything in the foreground phase of a box that is not an SVG one. The boxes
+/// inside it paint their own foregrounds, and so does text that is a producer of its own.
+fn may_paint_foreground<O: Observer>(
+    recorder: &PaintRecorder<'_, O>,
+    paintable: NodeSlotId,
+    kind: Option<NodeKind>,
+) -> bool {
+    let source = recorder.source;
+    if node_painting::is_fragmented_inline(source, paintable) {
+        return true;
+    }
+    if !node_painting::has_lines(source, paintable) {
+        return !matches!(kind, Some(NodeKind::Box | NodeKind::AudioBox));
+    }
+    let paints_fragments = !source.committed_side_data(paintable).fragments().is_empty()
+        && !crate::painting::paint_order_plan::text_fragments_are_producers(source, paintable);
+    paints_fragments
+        || text::caret_is_in(recorder, paintable, None)
+        || paintable_geometry::committed_math_paint_data(source, paintable).is_some()
 }
 
 pub(crate) fn paint<O: Observer>(recorder: &mut PaintRecorder<'_, O>, paintable: NodeSlotId, phase: PaintPhase) {
