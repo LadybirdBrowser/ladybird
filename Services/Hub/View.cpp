@@ -435,7 +435,6 @@ void View::forward_callbacks_to_ui(bool is_tab)
         }
     };
 
-    on_load_start = forward_event<Messages::HubClient::ViewLoadStart>(*this);
     on_load_finish = forward_event<Messages::HubClient::ViewLoadFinish>(*this);
     on_activate_tab = forward_event<Messages::HubClient::ViewActivateTab>(*this);
     on_activate_tab_and_window = forward_event<Messages::HubClient::ViewActivateTabAndWindow>(*this);
