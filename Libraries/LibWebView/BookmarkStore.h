@@ -108,10 +108,10 @@ public:
     Optional<String> try_insert_item(BookmarkItem, Optional<String const&> target_folder_id, Optional<size_t> index, size_t maximum_serialized_bytes, bool* limit_exceeded = nullptr);
     bool can_replace_item(BookmarkItem const&, size_t maximum_serialized_bytes) const;
 
-    // An edit that changes the folder moves the item to the end of the new folder in the same write.
+    // The folder picker can be open while an extension moves the item.
     struct FolderChange {
-        Optional<String> from;
-        Optional<String> to;
+        Optional<String> original;
+        Optional<String> selected;
     };
     bool edit_bookmark(StringView id, URL::URL url, Optional<String> title, Optional<String> favicon_hash, bool favicon_is_site_fallback = false, FolderChange = {}, Optional<UnixDateTime> last_modified = {});
     bool edit_folder(StringView id, Optional<String> title, FolderChange = {}, Optional<UnixDateTime> last_modified = {});
@@ -146,7 +146,7 @@ private:
         bool title { false };
         bool url { false };
     };
-    bool commit_edit(Vector<BookmarkItem>, BookmarkItem const&, EditedFields, FolderChange const&);
+    bool commit_edit(Vector<BookmarkItem>, BookmarkItem const&, EditedFields, BookmarkPosition const&, FolderChange const&);
     bool commit_move(Vector<BookmarkItem>, ReadonlySpan<String> ids, Optional<String const&> target_folder_id, size_t index, EditedFields, Optional<size_t> maximum_serialized_bytes = {});
     void notify_edit(BookmarkItem const&, EditedFields);
     Optional<String> insert_item(BookmarkItem, Optional<String const&> target_folder_id, Optional<size_t> index);
