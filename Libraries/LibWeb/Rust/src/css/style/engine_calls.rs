@@ -585,11 +585,14 @@ pub unsafe extern "C" fn style_engine_viewport_dependent_nodes(
     append: unsafe extern "C" fn(*mut c_void, u32),
 ) {
     let moved = super::input_types::StyleEnvironment::from_bits(moved_axes);
-    let nodes = with_engine(read, host, |engine| {
+    let nodes = with_engine_and_arena(read, host, |engine, arena| {
         let mut nodes = engine.computed_group_sets.viewport_dependent_nodes();
         if let Some(live) = engine.retained.live_style.as_ref() {
             nodes.retain(|&node| StyleNodeID::from_raw(node).is_none_or(|node| live.reads_viewport_axes(node, moved)));
         }
+        nodes.extend(arena.nodes_with_first_line_reading_viewport().map(StyleNodeID::raw));
+        nodes.sort_unstable();
+        nodes.dedup();
         nodes
     });
     for node in nodes {

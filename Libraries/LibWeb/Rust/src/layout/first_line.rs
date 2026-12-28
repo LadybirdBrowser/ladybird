@@ -73,6 +73,23 @@ impl LayoutNodeArena {
         &self.first_line.styles
     }
 
+    /// The elements whose `::first-line` rules apply to a line with a style that may read the size of the viewport, one
+    /// for each such style.
+    pub(crate) fn nodes_with_first_line_reading_viewport(&self) -> impl Iterator<Item = StyleNodeID> {
+        self.first_line
+            .styles
+            .iter()
+            .filter(|(_, style)| style.viewport.is_some())
+            .filter_map(|(&slot, _)| {
+                std::iter::successors(Some(slot), |&slot| {
+                    let parent = self.data(slot).parent.get();
+                    (!parent.is_invalid()).then_some(parent)
+                })
+                .find(|slot| self.first_line.originating_rows.contains(slot))
+                .and_then(|block| self.node_style_node(block))
+            })
+    }
+
     /// Notes whether the element of `slot`, whose style changed, matches rules for `::first-line`.
     pub(super) fn note_first_line_rules(&mut self, slot: NodeSlotId) {
         let data = self.data(slot);

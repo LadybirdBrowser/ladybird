@@ -1,0 +1,36 @@
+no viewport units, 300x400: PASS
+no viewport units, 400x400: PASS
+no viewport units, 400x200: PASS
+no viewport units, 300x200: PASS
+width on the line, 300x400: PASS
+width on the line, 400x400: PASS
+width on the line, 400x200: PASS
+width on the line, 300x200: PASS
+height on the line, 300x400: PASS
+height on the line, 400x400: PASS
+height on the line, 400x200: PASS
+height on the line, 300x200: PASS
+inline box, 300x400: PASS
+inline box, 400x400: PASS
+inline box, 400x200: PASS
+inline box, 300x200: PASS
+custom property of the line, 300x400: PASS
+custom property of the line, 400x400: PASS
+custom property of the line, 400x200: PASS
+custom property of the line, 300x200: PASS
+inline box with generated content, 300x400: PASS
+inline box with generated content, 400x400: PASS
+inline box with generated content, 400x200: PASS
+inline box with generated content, 300x200: PASS
+element without a box, 300x400: PASS
+element without a box, 400x400: PASS
+element without a box, 400x200: PASS
+element without a box, 300x200: PASS
+custom property of the block, 300x400: PASS
+custom property of the block, 400x400: PASS
+custom property of the block, 400x200: PASS
+custom property of the block, 300x200: PASS
+media query, 300x400: PASS
+media query, 400x400: PASS
+media query, 400x200: PASS
+media query, 300x200: PASS

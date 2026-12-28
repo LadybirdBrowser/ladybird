@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    const CASES = {
+        "no viewport units": "p::first-line { font-size: 30px }",
+        "width on the line": "p::first-line { font-size: 10vw }",
+        "height on the line": "p::first-line { font-size: 10vh }",
+        "inline box": "p::first-line { font-size: 30px } span { font-size: 10vw }",
+        "custom property of the line": "p::first-line { --size: 10vw } span { font-size: var(--size, 1em) }",
+        "inline box with generated content":
+            "p::first-line { --size: 10vw } span { font-size: var(--size, 1em) } span::before { content: 'x'; font-size: 10px }",
+        "element without a box": "p::first-line { --size: 10vw } b { display: contents; font-size: var(--size, 1em) }",
+        "custom property of the block": "p { --size: 10vh } p::first-line { font-size: var(--size) }",
+        "media query": "@media (min-width: 350px) { p::first-line { font-size: 40px } }",
+    };
+
+    function load(css, width, height) {
+        return new Promise(resolve => {
+            const iframe = document.createElement("iframe");
+            iframe.style.cssText = `border: 0; width: ${width}px; height: ${height}px`;
+            iframe.onload = () => resolve(iframe);
+            iframe.srcdoc = `<!DOCTYPE html><style>
+                body { margin: 0; font: 20px/1.5 SerenitySans }
+                p { margin: 0 }
+                b { font-weight: normal }
+                ${css}
+                </style><p><b><span>one</span></b><br>two</p>`;
+            document.body.append(iframe);
+        });
+    }
+
+    function measure(iframe) {
+        const document = iframe.contentDocument;
+        const text = document.querySelector("span").getBoundingClientRect();
+        return `${text.width}x${text.height} in ${document.querySelector("p").offsetHeight}`;
+    }
+
+    asyncTest(async done => {
+        for (const [name, css] of Object.entries(CASES)) {
+            const resized = await load(css, 300, 200);
+            measure(resized);
+            for (const [width, height] of [[300, 400], [400, 400], [400, 200], [300, 200]]) {
+                resized.style.width = `${width}px`;
+                resized.style.height = `${height}px`;
+                const fresh = await load(css, width, height);
+                const [actual, expected] = [measure(resized), measure(fresh)];
+                println(`${name}, ${width}x${height}: ${actual === expected ? "PASS" : `FAIL: ${actual}, not ${expected}`}`);
+                fresh.remove();
+            }
+            resized.remove();
+        }
+        done();
+    });
+</script>
