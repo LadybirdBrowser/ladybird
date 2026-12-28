@@ -141,6 +141,45 @@ TEST_CASE(policies_saved_under_a_name_with_a_trailing_dot_still_apply)
     EXPECT(store->is_known_hsts_host("expired-without-dot.test"sv));
 }
 
+TEST_CASE(the_newest_policy_for_a_domain_keeps_its_own_subdomain_directive)
+{
+    auto database = TRY_OR_FAIL(Database::Database::create_memory_backed());
+    EXPECT_EQ(TRY_OR_FAIL(WebView::HSTSStore::migrate_schema(*database)), Database::MigrationOutcome::Success);
+    auto insert = TRY_OR_FAIL(database->prepare_statement("INSERT INTO HSTSPolicies VALUES (?, ?, ?, ?);"sv));
+    auto now = UnixDateTime::now();
+    auto earlier = now - AK::Duration::from_seconds(60);
+    auto expiry = now + AK::Duration::from_seconds(3600);
+    auto later = expiry + AK::Duration::from_seconds(3600);
+    database->execute_statement(insert, {}, "example.test"_string, expiry, false, earlier);
+    database->execute_statement(insert, {}, "example.test."_string, later, false, earlier);
+    database->execute_statement(insert, {}, "example.test.."_string, expiry, true, now);
+    database->execute_statement(insert, {}, "example.test..."_string, earlier, true, now + AK::Duration::from_seconds(60));
+
+    database->execute_statement(insert, {}, "tie.test"_string, expiry, false, now);
+    database->execute_statement(insert, {}, "tie.test."_string, expiry, true, earlier);
+
+    {
+        auto store = TRY_OR_FAIL(WebView::HSTSStore::create(*database));
+    }
+
+    auto select = TRY_OR_FAIL(database->prepare_statement("SELECT domain, expiry_time, include_sub_domains, last_observed_time FROM HSTSPolicies;"sv));
+    size_t rows = 0;
+    database->execute_statement(select, [&](auto row) -> ErrorOr<void> {
+        ++rows;
+        auto domain = database->result_column<String>(row, 0);
+        EXPECT(domain.is_one_of("example.test"sv, "tie.test"sv));
+        auto is_tie = domain == "tie.test"sv;
+        EXPECT_EQ(database->result_column<i64>(row, 1), (is_tie ? expiry : later).milliseconds_since_epoch());
+        EXPECT_EQ(database->result_column<bool>(row, 2), is_tie);
+        EXPECT_EQ(database->result_column<i64>(row, 3), now.milliseconds_since_epoch());
+        return {};
+    });
+    EXPECT_EQ(rows, 2u);
+    auto store = TRY_OR_FAIL(WebView::HSTSStore::create(*database));
+    EXPECT(!store->is_known_hsts_host("sub.example.test"sv));
+    EXPECT(store->is_known_hsts_host("sub.tie.test"sv));
+}
+
 TEST_CASE(policies_saved_under_a_name_with_a_trailing_dot_apply_if_the_database_rejects_writes)
 {
     auto database = TRY_OR_FAIL(Database::Database::create_memory_backed());
