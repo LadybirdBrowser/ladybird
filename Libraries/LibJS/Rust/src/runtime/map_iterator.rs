@@ -44,6 +44,7 @@ pub fn map_iteration_is_unobservable(vm: &Vm, realm: Gc<Realm>, iterator_method:
     // NB: Inspect the intrinsic prototype's own property without invoking it. An accessor or a replacement method
     //     is observable, so it makes the caller take the generic path.
     let next_method = get_own_property_without_side_effects(
+        vm,
         &realm.intrinsics().map_iterator_prototype(),
         &NAMES.next,
         vm.static_property_lookup_cache(StaticPropertyLookupCacheSite::MapIterationIsUnobservableNextMethod),

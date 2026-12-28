@@ -68,6 +68,7 @@ use crate::runtime::big_int::SignedBigInteger;
 use crate::runtime::completion::{Must, Throw, ThrowCompletionOr};
 use crate::runtime::cyclic_module::{CyclicModule, promise_of};
 use crate::runtime::declarative_environment::DeclarativeEnvironment;
+use crate::runtime::descriptor_array::DescriptorArray;
 use crate::runtime::environment_coordinate::EnvironmentCoordinate;
 use crate::runtime::error::ErrorKind;
 use crate::runtime::error_data::{ErrorDataCell, StackFrameSyntax};
@@ -92,6 +93,7 @@ use crate::runtime::reference::Reference;
 use crate::runtime::regexp_prototype::RegexCache;
 use crate::runtime::shape::{ConstructShapeCache, PrototypeTransitionCache};
 use crate::runtime::source_text_module::SourceTextModule;
+use crate::runtime::static_properties::StaticPropertyTable;
 use crate::runtime::symbol::{self, GlobalSymbolRegistry, Symbol, enumerate_well_known_symbols};
 use crate::runtime::synthetic_module::parse_json_module;
 use crate::source_code::SourceCode;
@@ -117,6 +119,10 @@ pub enum CompilationType {
     Function,
     Timer,
 }
+
+/// The descriptor arrays of static property tables, by the addresses of the tables.
+#[derive(Default, Trace)]
+struct StaticDescriptors(HashMap<usize, Gc<DescriptorArray>>);
 
 /// Backing memory for `Vm`'s native function table, which comes straight from the system so unused entries take no memory.
 struct NativeFunctionTableMemory {
@@ -610,12 +616,20 @@ macro_rules! define_well_known_symbols {
 
         impl WellKnownSymbols {
             fn create(vm: &Vm) -> Self {
-                Self {
+                let symbols = Self {
                     $($snake_name: Symbol::create(
                         vm,
                         Some(Utf16String::from_utf8(concat!("Symbol.", stringify!($symbol_name)))),
                         symbol::Kind::Unique,
                     ),)*
+                };
+                $(symbols.$snake_name.set_well_known_symbol(symbol::WellKnownSymbol::$snake_name);)*
+                symbols
+            }
+
+            pub fn get(&self, symbol: symbol::WellKnownSymbol) -> Gc<Symbol> {
+                match symbol {
+                    $(symbol::WellKnownSymbol::$snake_name => self.$snake_name,)*
                 }
             }
         }
@@ -745,6 +759,9 @@ pub struct Vm {
     intrinsic_accessors: RefCell<IntrinsicAccessorMap>,
     /// What the native accessors of the VM make their functions from (see NativeAccessor).
     native_accessor_records: NativeAccessorRecords,
+    /// The descriptor array of each static property table that the shape of an object has had, by the address of the
+    /// table.
+    static_descriptors: GcRefCell<StaticDescriptors>,
     /// The fly strings of the string literals that static_property_key() made keys of, by the address and length of
     /// each literal.
     static_property_names: RefCell<HashMap<(usize, usize), Utf16FlyString, foldhash::fast::RandomState>>,
@@ -931,6 +948,7 @@ impl Vm {
             module_async_evaluation_count: Cell::new(0),
             intrinsic_accessors: RefCell::new(HashMap::default()),
             native_accessor_records: NativeAccessorRecords::default(),
+            static_descriptors: GcRefCell::new(StaticDescriptors::default()),
             static_property_names: RefCell::default(),
             debugger: RefCell::new(None),
             last_throw: RefCell::new(None),
@@ -1516,6 +1534,7 @@ impl Vm {
         }
         self.roots.trace(visitor);
         self.native_accessor_records.trace(visitor);
+        self.static_descriptors.trace(visitor);
         self.empty_string.trace(visitor);
         self.empty_realm.trace(visitor);
         self.error_data_cell_without_frames.trace(visitor);
@@ -1662,6 +1681,17 @@ impl Vm {
 
     pub fn intrinsic_accessors(&self) -> &RefCell<IntrinsicAccessorMap> {
         &self.intrinsic_accessors
+    }
+
+    /// The descriptor array of `table`, which all the shapes with exactly its properties share.
+    pub(crate) fn static_descriptors(&self, table: &'static StaticPropertyTable) -> Gc<DescriptorArray> {
+        let address = core::ptr::from_ref(table).addr();
+        if let Some(descriptors) = self.static_descriptors.borrow().0.get(&address) {
+            return *descriptors;
+        }
+        let descriptors = DescriptorArray::create_static(self, table);
+        self.static_descriptors.borrow_mut(self).0.insert(address, descriptors);
+        descriptors
     }
 
     pub fn native_accessor_records(&self) -> &NativeAccessorRecords {

@@ -59,6 +59,7 @@ use crate::runtime::realm::Realm;
 use crate::runtime::realm_watchpoints;
 use crate::runtime::shape::{CopyFacts, CopyMove, CopyPlan, Shape};
 use crate::runtime::special_property_cache::{self, SpecialPropertyKey};
+use crate::runtime::static_properties::{StaticPropertyTable, StaticPropertyValue};
 use crate::runtime::symbol::Symbol;
 use crate::runtime::value::{PreferredType, same_value};
 use crate::runtime::value_storage;
@@ -587,6 +588,12 @@ pub(crate) fn attributes_for(value: Value, mut attributes: PropertyAttributes) -
         attributes.set_writable(false);
     }
     attributes
+}
+
+/// Whether the value of a slot stands for a value that the first lookup of a property of a static property table makes.
+#[inline]
+fn is_static_placeholder(value: Value) -> bool {
+    value.is_accessor() && value.as_accessor().is_static_placeholder()
 }
 
 fn remove_intrinsic_accessor(vm: &Vm, object: &Object, property_key: &PropertyKey) {
@@ -3068,16 +3075,18 @@ impl Object {
         Some(self.descriptor_of_own_property(vm, storage_entry, parts))
     }
 
-    /// The ordinary [[GetOwnProperty]] of `property_key` where it makes nothing, for an object without intrinsic
-    /// accessors: None where the property is an accessor some of whose functions were not made yet (see
-    /// NativeAccessor), having done nothing.
+    /// The ordinary [[GetOwnProperty]] of `property_key` where it makes nothing: None where the property may wait for its
+    /// value, or is an accessor some of whose functions were not made yet (see NativeAccessor), having done nothing.
     #[cfg(feature = "jit")]
     pub(crate) fn ordinary_get_own_property_making_nothing(
         &self,
         vm: &Vm,
         property_key: &PropertyKey,
     ) -> Option<Option<PropertyDescriptor>> {
-        debug_assert!(!self.has_intrinsic_accessors() && !self.has_unimplemented_properties());
+        debug_assert!(!self.has_unimplemented_properties());
+        if self.property_may_wait_for_value(property_key) {
+            return None;
+        }
         let Some(storage_entry) = self.storage_get(vm, property_key) else {
             return Some(None);
         };
@@ -3796,12 +3805,14 @@ impl Object {
 
         let mut value = self.get_direct(metadata.offset);
         if self.has_intrinsic_accessors() {
-            // NB: The slot of a property that waits for its value holds undefined or a function placeholder.
+            // NB: The slot of a property that waits for its value holds undefined or a placeholder.
             if value.is_undefined() {
                 if let Some(accessor) = find_intrinsic_accessor(vm, self, property_key) {
                     value = accessor(vm, self.shape().realm());
                     self.initialize_direct(metadata.offset, value);
                 }
+            } else if is_static_placeholder(value) {
+                value = self.make_static_property(vm, property_key, metadata.offset);
             } else if value.is_accessor() && value.as_accessor().is_function_placeholder() {
                 let function = value
                     .as_accessor()
@@ -3818,9 +3829,150 @@ impl Object {
         })
     }
 
-    /// storage_get() for a symbol key, which never has an intrinsic accessor.
+    /// Gives this object, which is about to get the properties that it has in every realm, those of `table`, in their
+    /// order. An object that has properties already keeps the values of those that the table has too, and any others
+    /// come after the properties of the table. No script may have seen the object yet.
+    ///
+    /// The caller gives the properties that the table leaves to it (see StaticPropertyValue::Filled) their values.
+    pub fn define_static_properties(&self, vm: &Vm, table: &'static StaticPropertyTable) {
+        debug_assert!(!table.has_conditions());
+        assert!(!self.is_ecmascript_function_object() && self.extensible());
+        let old_shape = self.shape();
+
+        let earlier_keys = MarkedVec::new(vm);
+        let earlier_values = MarkedVec::new(vm);
+        if old_shape.property_count() != 0 {
+            let old_shape_has_placeholders = self.has_intrinsic_accessors();
+            old_shape.for_each_property_in_insertion_order(|property_key, metadata| {
+                let value = self.get_direct(metadata.offset);
+                // NB: A property that still waits for its value is one of an earlier table, and this one has it too.
+                if old_shape_has_placeholders && is_static_placeholder(value) {
+                    assert!(
+                        table.find(property_key).is_some(),
+                        "a later table leaves out a property that still waits for its value"
+                    );
+                } else {
+                    earlier_keys.push(property_key.clone());
+                    earlier_values.push(value);
+                }
+                ControlFlow::Continue(())
+            });
+        }
+        #[cfg_attr(ladybird_gc_lints, expect(gc_container_on_stack, reason = "attributes are no cells"))]
+        let earlier_attributes: Vec<PropertyAttributes> = (0..earlier_keys.len())
+            .map(|index| {
+                let property_key: PropertyKey = earlier_keys.get(index).expect("the index is in bounds");
+                let metadata = old_shape.lookup(&property_key);
+                metadata.expect("the shape has the property").attributes
+            })
+            .collect();
+
+        let placeholder = Value::from_accessor(NativeAccessor::static_placeholder(vm).upcast());
+        let shape = old_shape.create_static_transition(vm, table, self.has_global_object_flag());
+
+        // NB: Nothing below allocates anything but storage until the object has its new shape, so no collection sees
+        //     the slots with the old one.
+        self.ensure_named_storage_capacity(table.len());
+        let slots = self.named_properties.get();
+        for (index, property) in table.properties().iter().enumerate() {
+            // SAFETY: The storage has room for every property of the table.
+            unsafe {
+                slots
+                    .add(index)
+                    .write(property.immediate_value().unwrap_or(placeholder));
+            }
+        }
+        // SAFETY: As above, and the storage is that of a live cell of this thread.
+        unsafe { value_storage::remember_range(slots, table.properties().len()) };
+        self.shape.set(shape);
+        self.set_has_intrinsic_accessors();
+
+        for (index, attributes) in earlier_attributes.into_iter().enumerate() {
+            let property_key: PropertyKey = earlier_keys.get(index).expect("the index is in bounds");
+            let value: Value = earlier_values.get(index).expect("the index is in bounds");
+            match self.shape().lookup(&property_key) {
+                // NB: This is still the first value of the property, so compiled code may rely on it.
+                Some(metadata) if metadata.attributes == attributes => self.initialize_direct(metadata.offset, value),
+                _ => {
+                    self.storage_set(vm, &property_key, ValueAndAttributes::new(value, attributes));
+                }
+            }
+        }
+    }
+
+    /// Makes the value of a property that this object has from a static property table, which nothing has looked up
+    /// yet, and puts it in the slot of the property in place of the placeholder.
+    #[cold]
+    #[inline(never)]
+    fn make_static_property(&self, vm: &Vm, property_key: &PropertyKey, offset: u32) -> Value {
+        let realm = self.shape().realm();
+        let table = self
+            .shape()
+            .static_table()
+            .expect("the object got the property from a table");
+        let property = table
+            .property_of_value(property_key)
+            .expect("the table has the property");
+        let own_key = property.key().property_key(vm);
+        let property_key = &own_key;
+        let value = match table.value_of(property) {
+            StaticPropertyValue::String(string) => {
+                Value::from_string(PrimitiveString::create_from_ascii(vm, string.as_bytes()))
+            }
+            StaticPropertyValue::Method {
+                function,
+                length,
+                builtin,
+            } => Value::from_object(RawNativeFunction::create(
+                vm,
+                function,
+                length,
+                property_key,
+                Some(realm),
+                None,
+                builtin,
+            )),
+            StaticPropertyValue::Accessor(functions) if property_key.is_string() => {
+                let record = vm.native_accessor_records().index_of(property_key, functions);
+                Value::from_accessor(NativeAccessor::shared(vm, record, self.has_global_object_flag()).upcast())
+            }
+            // NB: A shared accessor needs a string key (see define_native_accessor_with_functions()).
+            StaticPropertyValue::Accessor(functions) => {
+                let getter = functions.make_function(vm, realm, property_key, AccessorPart::Getter);
+                let setter = functions.make_function(vm, realm, property_key, AccessorPart::Setter);
+                Value::from_accessor(Accessor::create(vm, getter, setter, None))
+            }
+            StaticPropertyValue::Intrinsic(make) => make(vm, realm),
+            StaticPropertyValue::Filled
+            | StaticPropertyValue::Undefined
+            | StaticPropertyValue::Number(_)
+            | StaticPropertyValue::Alias(_) => unreachable!("a lookup makes no such value"),
+        };
+        // NB: Making an intrinsic makes others, which may have looked this one up themselves.
+        let current = self.get_direct(offset);
+        if !is_static_placeholder(current) {
+            return current;
+        }
+        self.initialize_direct(offset, value);
+        if table.has_aliases() {
+            for other in table.properties() {
+                if !other.shares_value_with(property) {
+                    continue;
+                }
+                // NB: Script may have changed or deleted the property, or defined it again, since.
+                if let Some(metadata) = self.shape().lookup(&other.key().property_key(vm))
+                    && is_static_placeholder(self.get_direct(metadata.offset))
+                {
+                    self.initialize_direct(metadata.offset, value);
+                }
+            }
+        }
+        value
+    }
+
+    /// storage_get() for a symbol key of a private name, which never has an intrinsic accessor.
     fn storage_get_symbol(&self, property_key: &PropertyKey) -> Option<ValueAndAttributes> {
-        assert!(property_key.is_symbol());
+        assert!(property_key.is_private());
         let metadata = self.shape().lookup(property_key)?;
         Some(ValueAndAttributes {
             value: self.get_direct(metadata.offset),
@@ -4291,6 +4443,16 @@ impl Object {
         if !accessor.is_shared() {
             return accessor;
         }
+        let accessor = if accessor.is_static_placeholder() {
+            let property_key = self.shape().key_at_offset(offset).expect("the shape has the property");
+            let accessor = self.make_static_property(vm, &property_key, offset).as_accessor();
+            if !accessor.is_shared() {
+                return accessor;
+            }
+            accessor
+        } else {
+            accessor
+        };
         let shared_accessor: &NativeAccessor = cast_ref(&*accessor);
         let own_accessor = shared_accessor.own_copy(vm, self.shape().realm()).upcast();
         self.replace_direct(vm, offset, Value::from_accessor(own_accessor));
@@ -4723,6 +4885,20 @@ impl Object {
 
     pub fn has_intrinsic_accessors(&self) -> bool {
         self.has_flag(object_flag::HAS_INTRINSIC_ACCESSORS)
+    }
+
+    /// Whether the first lookup of the property with the key may have yet to make its value. False for an object without
+    /// the property, and for an array index, which is no property of the shape.
+    #[cfg(feature = "jit")]
+    pub(crate) fn property_may_wait_for_value(&self, property_key: &PropertyKey) -> bool {
+        // NB: The slot of a property that waits for its value holds undefined or a placeholder, which is a shared
+        //     accessor.
+        self.has_intrinsic_accessors()
+            && !property_key.is_number()
+            && self.shape().lookup(property_key).is_some_and(|metadata| {
+                let value = self.get_direct(metadata.offset);
+                value.is_undefined() || (value.is_accessor() && value.as_accessor().is_shared())
+            })
     }
 
     pub fn set_has_intrinsic_accessors(&self) {

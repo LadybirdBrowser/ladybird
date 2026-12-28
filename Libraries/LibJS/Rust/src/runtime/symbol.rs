@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+use core::cell::Cell;
 use std::collections::HashMap;
 
 use ak::{Utf16FlyString, Utf16String};
@@ -29,6 +30,9 @@ pub struct Symbol {
     header: CellHeader,
     #[gc(untraced)]
     kind: Kind,
+    /// The number of a well-known symbol (see WellKnownSymbol) plus one, or 0 for any other symbol.
+    #[gc(untraced)]
+    well_known_number: Cell<u8>,
     description: Option<Utf16String>,
 }
 
@@ -68,11 +72,52 @@ macro_rules! enumerate_well_known_symbols {
 
 pub(crate) use enumerate_well_known_symbols;
 
+macro_rules! define_well_known_symbol_numbers {
+    ($(($symbol_name:ident, $snake_name:ident),)*) => {
+        /// The well-known symbols by name, for constants that name one, as each VM has a cell of its own for it.
+        #[allow(non_camel_case_types, reason = "the variants have the names of the fields of WellKnownSymbols")]
+        #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+        #[repr(u8)]
+        pub enum WellKnownSymbol {
+            $($snake_name,)*
+        }
+
+        impl WellKnownSymbol {
+            pub const ALL: &[Self] = &[$(Self::$snake_name,)*];
+            /// The names of the symbols as the specification has them after the "@@", in the same order.
+            const NAMES: &[&str] = &[$(stringify!($symbol_name),)*];
+
+            /// The symbol that `name` names after an "@@", like "@@toStringTag".
+            pub const fn from_name(name: &str) -> Self {
+                let name = name.as_bytes();
+                let mut number = 0;
+                while number < Self::NAMES.len() {
+                    let candidate = Self::NAMES[number].as_bytes();
+                    let mut matches = candidate.len() + 2 == name.len();
+                    let mut index = 0;
+                    while matches && index < candidate.len() {
+                        matches = candidate[index] == name[index + 2];
+                        index += 1;
+                    }
+                    if matches {
+                        return Self::ALL[number];
+                    }
+                    number += 1;
+                }
+                panic!("there is no well-known symbol with this name")
+            }
+        }
+    };
+}
+
+enumerate_well_known_symbols!(define_well_known_symbol_numbers);
+
 impl Symbol {
     fn new(description: Option<Utf16String>, kind: Kind) -> Self {
         Self {
             header: CellHeader::for_class(Self::CLASS),
             kind,
+            well_known_number: Cell::new(0),
             description,
         }
     }
@@ -87,6 +132,19 @@ impl Symbol {
 
     pub fn description(&self) -> Option<&Utf16String> {
         self.description.as_ref()
+    }
+
+    /// Which well-known symbol of its VM this is, if it is one.
+    #[inline]
+    pub fn well_known_symbol(&self) -> Option<WellKnownSymbol> {
+        WellKnownSymbol::ALL
+            .get(usize::from(self.well_known_number.get()).wrapping_sub(1))
+            .copied()
+    }
+
+    /// Notes which well-known symbol of its VM this is.
+    pub(crate) fn set_well_known_symbol(&self, symbol: WellKnownSymbol) {
+        self.well_known_number.set(symbol as u8 + 1);
     }
 
     pub fn is_global(&self) -> bool {

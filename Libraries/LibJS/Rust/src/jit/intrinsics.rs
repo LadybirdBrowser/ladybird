@@ -214,7 +214,7 @@ fn has_own_property(vm: &Vm, object: Gc<Object>, key: &PropertyKey) -> Option<bo
     if has_lazy_function_property(object, key) {
         return Some(true);
     }
-    if key.is_string() && object.has_intrinsic_accessors() {
+    if object.property_may_wait_for_value(key) {
         return None;
     }
     object.has_own_property(vm, key).ok()

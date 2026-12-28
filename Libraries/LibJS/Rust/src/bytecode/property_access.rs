@@ -373,6 +373,7 @@ fn get_after_property_cache_miss(
 
 // Non-standard
 pub fn get_own_property_without_side_effects(
+    vm: &Vm,
     object: &Object,
     property_key: &PropertyKey,
     cache: &PropertyLookupCache,
@@ -403,10 +404,10 @@ pub fn get_own_property_without_side_effects(
         ..Default::default()
     });
 
-    let Some(metadata) = metadata else {
-        return Value::EMPTY;
-    };
-    object.get_direct(metadata.offset)
+    // NB: storage_get() makes the function of a method that nothing has looked up yet.
+    object
+        .storage_get(vm, property_key)
+        .map_or(Value::EMPTY, |property| property.value)
 }
 
 pub fn base_object_for_get_impl(vm: &Vm, base_value: Value) -> Option<Gc<Object>> {
