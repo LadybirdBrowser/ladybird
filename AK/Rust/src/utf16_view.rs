@@ -379,15 +379,23 @@ impl<'a> Utf16View<'a> {
         }
     }
 
+    #[inline]
     pub fn to_utf16(&self) -> Vec<u16> {
         let mut code_units = Vec::with_capacity(self.len());
         self.append_to(&mut code_units);
         code_units
     }
 
+    #[inline]
     pub fn append_to(&self, output: &mut Vec<u16>) {
         match self {
-            Self::Latin1(code_units) => output.extend(code_units.iter().copied().map(u16::from)),
+            Self::Latin1(code_units) => {
+                output.reserve(code_units.len());
+                let written = crate::convert_latin1_to_utf16(code_units, output.spare_capacity_mut());
+                // SAFETY: The conversion initialized exactly the reported
+                // number of units at the start of the spare capacity.
+                unsafe { output.set_len(output.len() + written) };
+            }
             Self::Utf16(code_units) => output.extend_from_slice(code_units),
         }
     }

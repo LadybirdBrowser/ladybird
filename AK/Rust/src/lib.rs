@@ -38,6 +38,7 @@ pub mod thread_qos;
 pub mod time;
 pub mod unicode_utils;
 mod utf16_case;
+mod utf16_copy;
 mod utf16_search;
 mod utf16_storage;
 mod utf16_utf8;
@@ -59,6 +60,7 @@ pub use scope_guard::ScopeGuard;
 pub use slice::{Span, SpanMut, slice_from_raw_parts, slice_from_raw_parts_mut};
 pub use string_conversions::{UnsignedInteger, parse_ascii_digits};
 pub use utf16_case::ascii_lowercase_short_raw;
+pub use utf16_copy::convert_latin1_to_utf16;
 pub use utf16_storage::is_ascii;
 pub use utf16_utf8::{
     append_utf16_as_utf8_up_to_unpaired_surrogate, convert_latin1_to_utf8, convert_valid_utf16_to_utf8,
@@ -74,6 +76,7 @@ use core::mem::MaybeUninit;
 use core::ops::Range;
 use std::num::NonZeroUsize;
 use std::sync::atomic::{AtomicU32, Ordering};
+use utf16_copy::convert_utf16_to_latin1;
 use utf16_storage::StorageKind;
 
 /// Set in the raw word of a string that is not a pointer to reference-counted data: a short string, whose bytes are
@@ -368,10 +371,11 @@ macro_rules! impl_utf16_string_owner {
             }
 
             /// Borrows UTF-16 storage, widening Latin-1 only when a UTF-16 slice is needed.
+            #[inline]
             pub fn to_utf16(&self) -> std::borrow::Cow<'_, [u16]> {
                 match self.as_units() {
                     Utf16StringUnits::Ascii(units) | Utf16StringUnits::Latin1(units) => {
-                        units.iter().map(|&unit| u16::from(unit)).collect()
+                        std::borrow::Cow::Owned(Utf16View::Latin1(units).to_utf16())
                     }
                     Utf16StringUnits::Utf16(units) => std::borrow::Cow::Borrowed(units),
                 }
@@ -487,11 +491,9 @@ impl Utf16String {
         }
         if kind != StorageKind::Utf16 {
             let result = Self::create_uninitialized(string.len(), kind);
-            let storage = result.long_storage();
-            for (index, code_unit) in string.iter().enumerate() {
-                // SAFETY: The allocation has space for exactly `string.len()` Latin-1 bytes.
-                unsafe { storage.add(index).write(*code_unit as u8) };
-            }
+            // SAFETY: The fresh allocation has room for one byte per unit.
+            let output = unsafe { crate::slice_from_raw_parts_mut(result.long_storage().cast(), string.len()) };
+            convert_utf16_to_latin1(string, output);
             return result;
         }
 
@@ -670,18 +672,11 @@ impl Utf16String {
                 );
                 match piece {
                     Utf16StringUnits::Ascii(units) | Utf16StringUnits::Latin1(units) => {
-                        let (chunks, remainder) = units.as_chunks::<16>();
-                        for chunk in chunks {
-                            let wide = chunk.map(u16::from);
-                            // SAFETY: `offset + 16 <= length`, and `storage` holds `length` u16 units.
-                            unsafe { std::ptr::copy_nonoverlapping(wide.as_ptr(), storage.add(offset), 16) };
-                            offset += 16;
-                        }
-                        for (index, &byte) in remainder.iter().enumerate() {
-                            // SAFETY: `offset + remainder.len() <= length`, and `storage` holds `length` u16 units.
-                            unsafe { storage.add(offset + index).write(u16::from(byte)) };
-                        }
-                        offset += remainder.len();
+                        // SAFETY: The piece fits in the remaining capacity, and
+                        // this allocation has UTF-16 storage.
+                        let output =
+                            unsafe { crate::slice_from_raw_parts_mut(storage.add(offset).cast(), units.len()) };
+                        offset += convert_latin1_to_utf16(units, output);
                     }
                     Utf16StringUnits::Utf16(units) => {
                         // SAFETY: `offset + units.len() <= length`, and source/destination do not overlap.
