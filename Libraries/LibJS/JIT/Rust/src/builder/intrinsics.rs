@@ -13,6 +13,7 @@ use super::atomics::ATOMICS_ACCESSES;
 use super::checks::SlowPaths;
 use super::data_views::DATA_VIEW_GETTERS;
 use super::data_views::DATA_VIEW_SETTERS;
+use super::inlining::InlineValue;
 use crate::CompileFailure;
 use crate::bytecode::Instruction;
 use crate::bytecode::Operand;
@@ -33,6 +34,7 @@ use crate::snapshot::Forwarding;
 use crate::snapshot::HelperOperand;
 use crate::snapshot::HelperResult;
 use crate::snapshot::Intrinsic;
+use crate::snapshot::call_feedback_flags;
 use crate::snapshot::keyed_feedback_bits;
 use crate::snapshot::value_feedback;
 use ak::ZoneVec;
@@ -47,6 +49,9 @@ pub(super) enum HelperCallee {
     /// The site called the builtin through `call_function`, the realm's `Function.prototype.call`, which the code
     /// checks the callee is, and `target`, the builtin, which it checks the `this` value is.
     ThroughCall { call_function: CellId, target: CellId },
+    /// The site called `function`, which the code checks the callee is: the builtin bound to the value `this`, and to
+    /// no arguments.
+    Bound { function: CellId, this: u64 },
     /// The code knows the callee is the builtin, a function of the realm of the code.
     Known,
 }
@@ -2209,23 +2214,26 @@ impl<'a> GraphBuilder<'a, '_> {
             return Ok(None);
         };
         // NB: `builtin.call(receiver, ...arguments)` calls the builtin with the first argument as its `this` value and
-        //     the other arguments, which the code checks the callee and its `this` value are.
-        let through_call = feedback.function_prototype_call_target().and_then(|call_function| {
-            let forwarded = self
-                .snapshot
-                .optional(feedback.forwarded)
-                .filter(|forwarded| forwarded.forwarding == Forwarding::Call)?;
-            Some((
-                call_function,
-                forwarded.target,
-                forwarded.target_intrinsic?,
-                forwarded.native_call?,
-            ))
+        //     the other arguments, which the code checks the callee and its `this` value are. A function that binds
+        //     the builtin calls it with the bound `this` value.
+        let forwarded = self.snapshot.optional(feedback.forwarded).and_then(|forwarded| {
+            let callee_check = match forwarded.forwarding {
+                Forwarding::Call => HelperCallee::ThroughCall {
+                    call_function: feedback.function_prototype_call_target()?,
+                    target: forwarded.target,
+                },
+                Forwarding::Bound if feedback.flags & call_feedback_flags::POLYMORPHIC == 0 => HelperCallee::Bound {
+                    function: feedback.target?,
+                    this: forwarded.bound_this,
+                },
+                _ => return None,
+            };
+            Some((callee_check, forwarded.target_intrinsic?, forwarded.native_call?))
         });
-        let (intrinsic, native_call) = match through_call {
-            Some((_, _, intrinsic, native_call)) => (intrinsic, Some(native_call)),
+        let (callee_check, intrinsic, native_call) = match forwarded {
+            Some((callee_check, intrinsic, native_call)) => (callee_check, intrinsic, Some(native_call)),
             None => match feedback.monomorphic_intrinsic() {
-                Some((_, intrinsic)) => (intrinsic, feedback.native_call),
+                Some((_, intrinsic)) => (HelperCallee::Feedback, intrinsic, feedback.native_call),
                 None => return Ok(None),
             },
         };
@@ -2238,15 +2246,11 @@ impl<'a> GraphBuilder<'a, '_> {
             return Ok(None);
         }
         if intrinsic == Intrinsic::ObjectKeys
-            && through_call.is_none()
+            && matches!(callee_check, HelperCallee::Feedback)
             && let Some(flow) = self.try_build_keys_length(instruction)?
         {
             return Ok(Some(flow));
         }
-        let callee_check = match through_call {
-            Some((call_function, target, _, _)) => HelperCallee::ThroughCall { call_function, target },
-            None => HelperCallee::Feedback,
-        };
         self.build_helper_call(instruction, intrinsic, callee_check)
     }
 
@@ -2274,11 +2278,15 @@ impl<'a> GraphBuilder<'a, '_> {
         let Some(call) = intrinsic.helper_call() else {
             return Ok(None);
         };
-        let through_call = matches!(callee_check, HelperCallee::ThroughCall { .. });
-        let (receiver, arguments) = if through_call {
-            (arguments.first().copied(), arguments.get(1..).unwrap_or(&[]))
-        } else {
-            (Some(*this_value), &arguments[..])
+        let (receiver, arguments) = match callee_check {
+            HelperCallee::ThroughCall { .. } => match arguments {
+                [receiver, arguments @ ..] => (InlineValue::Operand(*receiver), arguments),
+                // NB: `builtin.call()` calls the builtin with an undefined `this` value.
+                [] if call.receiver == HelperOperand::Value => (InlineValue::Constant(value::UNDEFINED), &[][..]),
+                [] => return Ok(None),
+            },
+            HelperCallee::Bound { this, .. } => (InlineValue::Constant(this), &arguments[..]),
+            HelperCallee::Feedback | HelperCallee::Known => (InlineValue::Operand(*this_value), &arguments[..]),
         };
         // NB: Map.prototype.get and has call the same helper, so that check elimination finds that they look up the same.
         let called = match intrinsic {
@@ -2309,9 +2317,8 @@ impl<'a> GraphBuilder<'a, '_> {
             .is_none_or(|first| (1 + arguments.len()).saturating_sub(first) <= crate::codegen::MAX_INPUT_VALUES);
         if !passes_required_arguments
             || !passes_few_values
-            || (receiver.is_none() && call.receiver != HelperOperand::Value)
             || self.holds_virtual_arguments(*this_value)
-            || receiver.is_some_and(|operand| self.holds_virtual_arguments(operand))
+            || matches!(receiver, InlineValue::Operand(operand) if self.holds_virtual_arguments(operand))
             || arguments.iter().any(|operand| self.holds_virtual_arguments(*operand))
         {
             return Ok(None);
@@ -2338,6 +2345,13 @@ impl<'a> GraphBuilder<'a, '_> {
                 self.check_callee(*callee, call_function)?;
                 self.check_callee(*this_value, target)?;
             }
+            HelperCallee::Bound { function, this } => {
+                if !self.may_speculate(ExitKind::BadCallTarget) {
+                    return Ok(None);
+                }
+                self.check_callee(*callee, function)?;
+                self.embed_value(this);
+            }
             HelperCallee::Feedback => {
                 if self.checked_intrinsic_callee(*call_feedback, *callee)?.is_none() {
                     return Ok(None);
@@ -2352,8 +2366,8 @@ impl<'a> GraphBuilder<'a, '_> {
         }
         let mut slow_paths = self.start_slow_paths(Some(Repr::Tagged))?;
         let mut inputs = self.node_list();
-        let operands =
-            core::iter::once(receiver).chain((0..call.arguments.len()).map(|index| arguments.get(index).copied()));
+        let operands = core::iter::once(Some(receiver))
+            .chain((0..call.arguments.len()).map(|index| arguments.get(index).copied().map(InlineValue::Operand)));
         let kinds = core::iter::once(call.receiver).chain(call.arguments.iter().copied());
         for (index, (operand, kind)) in operands.zip(kinds).enumerate() {
             if kind == HelperOperand::Values {
@@ -2364,23 +2378,21 @@ impl<'a> GraphBuilder<'a, '_> {
                 continue;
             }
             let input = match (operand, kind) {
-                // NB: `builtin.call()` calls the builtin with an undefined `this` value.
-                (None, HelperOperand::Value) if through_call => self.constant(value::UNDEFINED),
-                (Some(operand), HelperOperand::Value | HelperOperand::OptionalValue) => self.read(operand)?,
+                (Some(operand), HelperOperand::Value | HelperOperand::OptionalValue) => self.inline_value(operand)?,
                 (Some(operand), HelperOperand::String) => {
-                    let value = self.read(operand)?;
+                    let value = self.inline_value(operand)?;
                     self.branch_to_slow_path(&mut slow_paths, BranchCondition::String, &[value], true)
                 }
                 (Some(operand), HelperOperand::Primitive) => {
-                    let value = self.read(operand)?;
+                    let value = self.inline_value(operand)?;
                     self.branch_to_slow_path(&mut slow_paths, BranchCondition::Object, &[value], false)
                 }
                 (Some(operand), HelperOperand::PackedElements) => {
-                    let value = self.read(operand)?;
+                    let value = self.inline_value(operand)?;
                     self.branch_unless_elements_kind(&mut slow_paths, value, ElementsKind::Packed)
                 }
                 (Some(operand), HelperOperand::PackedArrayWithoutNamedProperties) => {
-                    let value = self.read(operand)?;
+                    let value = self.inline_value(operand)?;
                     let object = self.branch_unless_elements_kind(&mut slow_paths, value, ElementsKind::Packed);
                     let address = self.cell_address(object);
                     self.embed(self.runtime.array_prototype);
@@ -2393,7 +2405,7 @@ impl<'a> GraphBuilder<'a, '_> {
                     object
                 }
                 (Some(operand), HelperOperand::Int32 { .. }) => {
-                    let value = self.read(operand)?;
+                    let value = self.inline_value(operand)?;
                     self.int32_or_slow_path(&mut slow_paths, value)
                 }
                 (None, HelperOperand::Int32 { absent: Some(absent) }) => self.int32_constant(absent),

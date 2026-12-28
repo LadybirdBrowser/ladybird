@@ -1060,7 +1060,11 @@ impl SnapshotBuilder<'_> {
         if forwarding == Forwarding::Callback {
             self.describe_callback(&mut snapshot, call, target, caller);
         }
-        if forwarding == Forwarding::Call
+        let passes_arguments_on = match bound {
+            Some(bound) => bound.bound_arguments().is_empty(),
+            None => forwarding == Forwarding::Call,
+        };
+        if passes_arguments_on
             && let Some((function, entry)) = native_function_call_target(self.vm, target, caller.realm)
         {
             snapshot.native_call = Some(NativeCallTarget {
@@ -1071,9 +1075,9 @@ impl SnapshotBuilder<'_> {
                 host_member: host_member_of(self.vm, entry),
             });
         }
-        // NB: Only calls of inlining candidates use the bound values.
+        // NB: Only calls of inlining candidates and of native functions use the bound values.
         if let Some(bound) = bound
-            && snapshot.inline_executable.is_some()
+            && (snapshot.inline_executable.is_some() || snapshot.native_call.is_some())
         {
             // NB: The bound function, which the code checks the callee against and so embeds, keeps its bound values
             //     alive. The snapshot notes their cells, which keeps them in place until the code is installed.
