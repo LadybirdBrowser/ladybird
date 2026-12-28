@@ -20,7 +20,7 @@ use crate::runtime::error_types::ErrorType;
 use crate::runtime::function_object::FunctionObject;
 use crate::runtime::intl::abstract_operations::{
     canonicalize_unicode_locale_id, coerce_options_to_object, insert_unicode_extension_and_canonicalize,
-    is_well_formed_language_tag, throw_invalid_language_tag, throw_option_is_not_valid_value, to_ascii_lowercase,
+    is_well_formed_language_tag, throw_invalid_language_tag, throw_option_is_not_valid_value,
 };
 use crate::runtime::intl::locale::{Locale, as_locale, get_locale_variants, weekday_to_u_value};
 use crate::runtime::intrinsics::Intrinsics;
@@ -145,7 +145,7 @@ fn update_language_id(vm: &Vm, tag: Utf16View<'_>, options: &Object) -> ThrowCom
         }
 
         // b. Let lowerVariants be the ASCII-lowercase of variants.
-        let lower_variants = to_ascii_lowercase(Utf16View::of_string(variants));
+        let lower_variants = variants.to_ascii_lowercase();
         let lower_variants_view = Utf16View::of_string(&lower_variants);
 
         // c. Let variantSubtags be StringSplitToList(lowerVariants, "-").

@@ -158,32 +158,12 @@ pub fn equals_ignoring_ascii_case(lhs: Utf16View<'_>, rhs: Utf16View<'_>) -> boo
 
 /// The ASCII-lowercase of `string`, as AK's Utf16String::to_ascii_lowercase.
 pub fn to_ascii_lowercase(string: Utf16View<'_>) -> Utf16String {
-    let code_units: Vec<u16> = string
-        .code_units()
-        .map(|code_unit| {
-            if (u16::from(b'A')..=u16::from(b'Z')).contains(&code_unit) {
-                code_unit + 0x20
-            } else {
-                code_unit
-            }
-        })
-        .collect();
-    Utf16String::from_utf16(&code_units)
+    string.to_utf16_string().to_ascii_lowercase()
 }
 
 /// The ASCII-uppercase of `string`, as AK's Utf16String::to_ascii_uppercase.
 pub fn to_ascii_uppercase(string: Utf16View<'_>) -> Utf16String {
-    let code_units: Vec<u16> = string
-        .code_units()
-        .map(|code_unit| {
-            if (u16::from(b'a')..=u16::from(b'z')).contains(&code_unit) {
-                code_unit - 0x20
-            } else {
-                code_unit
-            }
-        })
-        .collect();
-    Utf16String::from_utf16(&code_units)
+    string.to_utf16_string().to_ascii_uppercase()
 }
 
 /// CreateArrayFromList of a list of strings.
@@ -200,10 +180,7 @@ fn contains_duplicate_variant(variants: &[Utf16String]) -> bool {
         return false;
     }
 
-    let mut lowercase_variants: Vec<Utf16String> = variants
-        .iter()
-        .map(|variant| to_ascii_lowercase(Utf16View::of_string(variant)))
-        .collect();
+    let mut lowercase_variants: Vec<Utf16String> = variants.iter().map(Utf16String::to_ascii_lowercase).collect();
 
     lowercase_variants.sort_unstable_by(|lhs, rhs| {
         let (lhs, rhs) = (Utf16View::of_string(lhs), Utf16View::of_string(rhs));

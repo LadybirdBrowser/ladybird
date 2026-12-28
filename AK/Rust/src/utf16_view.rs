@@ -193,6 +193,15 @@ impl From<Utf16View<'_>> for Utf16String {
     }
 }
 
+#[inline]
+pub(super) fn any_unit<T: Copy>(units: &[T], predicate: impl Fn(T) -> bool) -> bool {
+    match units.len() {
+        0..8 => units.iter().copied().any(predicate),
+        8..32 => find_matching_block::<_, _, false, 8>(units, units, |unit, _| predicate(unit)).is_some(),
+        32..128 => find_matching_block::<_, _, false, 32>(units, units, |unit, _| predicate(unit)).is_some(),
+        _ => find_matching_block::<_, _, false, 128>(units, units, |unit, _| predicate(unit)).is_some(),
+    }
+}
 impl<'a> Utf16View<'a> {
     /// Whether a one-byte representation can hold all the code units in the view.
     #[inline]
@@ -225,6 +234,19 @@ impl<'a> Utf16View<'a> {
             Self::Utf16(code_units) => (&[], code_units),
         };
         narrow.iter().copied().map(u16::from).chain(wide.iter().copied())
+    }
+
+    #[inline]
+    pub fn contains_ascii_uppercase(self) -> bool {
+        self.contains_ascii_letters::<b'A'>()
+    }
+
+    #[inline]
+    pub(super) fn contains_ascii_letters<const FIRST: u8>(self) -> bool {
+        match self {
+            Self::Latin1(bytes) => any_unit(bytes, |byte| byte.wrapping_sub(FIRST) < 26),
+            Self::Utf16(units) => any_unit(units, |unit| unit.wrapping_sub(u16::from(FIRST)) < 26),
+        }
     }
 
     /// The code units as ASCII bytes, if that is all they are.

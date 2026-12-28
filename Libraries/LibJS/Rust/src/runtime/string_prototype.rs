@@ -354,33 +354,29 @@ impl StringPrototype {
 
     /// `S.toLowerCase()` of the string `S`, which runs no code.
     pub fn to_lowercase_string(vm: &Vm, string: Gc<PrimitiveString>) -> ThrowCompletionOr<Value> {
-        let utf16_string = string.utf16_string();
-        let view = Utf16View::of_string(&utf16_string);
-        // OPTIMIZATION: An ASCII string without uppercase letters is its own lowercase form.
-        if let Utf16View::Ascii(units) = view
-            && !units.iter().any(u8::is_ascii_uppercase)
-        {
-            return Ok(Value::from_string(string));
-        }
-        let Some(mapped) = view.to_lowercase() else {
-            return vm.throw_completion(ErrorKind::RangeError, ErrorType::StringSizeMustNotOverflow, &[]);
-        };
-        Ok(string_value(vm, mapped))
+        Self::map_case(vm, string, unicode::CaseMapping::Lowercase)
     }
 
     /// `S.toUpperCase()` of the string `S`, which runs no code.
     pub fn to_uppercase_string(vm: &Vm, string: Gc<PrimitiveString>) -> ThrowCompletionOr<Value> {
-        let utf16_string = string.utf16_string();
-        let view = Utf16View::of_string(&utf16_string);
-        // OPTIMIZATION: An ASCII string without lowercase letters is its own uppercase form.
-        if let Utf16View::Ascii(units) = view
-            && !units.iter().any(u8::is_ascii_lowercase)
-        {
-            return Ok(Value::from_string(string));
-        }
-        let Some(mapped) = view.to_uppercase() else {
+        Self::map_case(vm, string, unicode::CaseMapping::Uppercase)
+    }
+
+    fn map_case(vm: &Vm, string: Gc<PrimitiveString>, mapping: unicode::CaseMapping) -> ThrowCompletionOr<Value> {
+        let original = string.utf16_string_in_place();
+        let mapped = match mapping {
+            unicode::CaseMapping::Lowercase => original.try_to_lowercase(),
+            unicode::CaseMapping::Uppercase => original.try_to_uppercase(crate::utf16::MAX_STRING_LENGTH),
+            unicode::CaseMapping::Titlecase => None,
+        };
+        let Some(mapped) =
+            mapped.or_else(|| unicode::apply_case_mapping(Utf16View::of_string(original), mapping, None, false))
+        else {
             return vm.throw_completion(ErrorKind::RangeError, ErrorType::StringSizeMustNotOverflow, &[]);
         };
+        if original.raw_identity() == mapped.raw_identity() {
+            return Ok(Value::from_string(string));
+        }
         Ok(string_value(vm, mapped))
     }
 

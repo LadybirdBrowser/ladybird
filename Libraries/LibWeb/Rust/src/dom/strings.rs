@@ -412,26 +412,14 @@ pub fn units_start_with_ascii(string: Utf16StringUnits<'_>, ascii: &str) -> bool
 /// Whether `string` has the code units of `other` in ASCII lowercase.
 #[inline]
 pub fn units_equal_ascii_lowercased(string: Utf16StringUnits<'_>, other: Utf16StringUnits<'_>) -> bool {
-    fn lowercase(code_unit: u16) -> u16 {
-        match u8::try_from(code_unit) {
-            Ok(byte) => u16::from(byte.to_ascii_lowercase()),
-            Err(_) => code_unit,
-        }
-    }
-    let (string_length, string) = code_units(string);
-    let (other_length, other) = code_units(other);
-    string_length == other_length && string.eq(other.map(lowercase))
+    let string = ak::Utf16View::from(string);
+    string.equals_ignoring_ascii_case(other.into()) && !string.contains_ascii_uppercase()
 }
 
 /// Whether `string` has an ASCII uppercase code unit.
 #[inline]
 pub fn units_contain_ascii_uppercase(string: Utf16StringUnits<'_>) -> bool {
-    match string {
-        Utf16StringUnits::Ascii(units) | Utf16StringUnits::Latin1(units) => units.iter().any(u8::is_ascii_uppercase),
-        Utf16StringUnits::Utf16(units) => units
-            .iter()
-            .any(|&unit| (u16::from(b'A')..=u16::from(b'Z')).contains(&unit)),
-    }
+    ak::Utf16View::from(string).contains_ascii_uppercase()
 }
 
 /// Whether `string` contains the ASCII code unit `ascii`.
@@ -459,19 +447,7 @@ pub(crate) fn units_end_in_ascii_whitespace(string: Utf16StringUnits<'_>) -> boo
     !string.is_empty() && is_ascii_space(string.code_unit_at(string.len() - 1))
 }
 
-/// The raw word of the string kept in place whose raw word is `raw`, in ASCII lowercase.
-#[inline(always)]
-pub fn ascii_lowercase_short_raw(raw: usize) -> usize {
-    debug_assert!(is_short_raw(raw));
-    // NB: Every byte of the word is below 0x80: the tag byte, which holds the length and the flag and is never an ASCII
-    //     uppercase letter, the ASCII code units, and the zero bytes after them. So adding to each byte carries into
-    //     no other, and a byte's high bit after adding says whether it is at least the letter the addend makes 0x80.
-    const ONES: usize = usize::MAX / 0xff;
-    let at_least_upper_a = raw + ONES * (0x80 - b'A' as usize);
-    let above_upper_z = raw + ONES * (0x80 - b'Z' as usize - 1);
-    let is_upper = at_least_upper_a & !above_upper_z & (ONES * 0x80);
-    raw | (is_upper >> 2)
-}
+pub use ak::ascii_lowercase_short_raw;
 
 /// The hash AK gives a string, as AK::Utf16String::hash() works it out: AK::string_hash() of its code units, which a
 /// long string caches in its header once it is worked out.

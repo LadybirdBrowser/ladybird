@@ -320,32 +320,6 @@ impl<'a> Utf16View<'a> {
             Self::Utf16(units) => parse(units),
         }
     }
-
-    /// The text in lowercase, with ICU's full case mapping in the root locale, which no language tailors.
-    #[cfg(not(test))]
-    pub fn to_lowercase(self) -> Option<Utf16String> {
-        if let Self::Ascii(units) = self {
-            return Some(Utf16String::from_ascii_with(units.len(), |storage| {
-                for (byte, unit) in storage.iter_mut().zip(units) {
-                    *byte = unit.to_ascii_lowercase();
-                }
-            }));
-        }
-        crate::unicode::apply_case_mapping(self, crate::unicode::CaseMapping::Lowercase, None, false)
-    }
-
-    /// The text in uppercase, with ICU's full case mapping in the root locale, which no language tailors.
-    #[cfg(not(test))]
-    pub fn to_uppercase(self) -> Option<Utf16String> {
-        if let Self::Ascii(units) = self {
-            return Some(Utf16String::from_ascii_with(units.len(), |storage| {
-                for (byte, unit) in storage.iter_mut().zip(units) {
-                    *byte = unit.to_ascii_uppercase();
-                }
-            }));
-        }
-        crate::unicode::apply_case_mapping(self, crate::unicode::CaseMapping::Uppercase, None, false)
-    }
 }
 
 /// The WhiteSpace and LineTerminator code points in ECMAScript.
