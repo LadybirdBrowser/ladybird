@@ -19,6 +19,7 @@ use core::ptr::NonNull;
 use std::borrow::Cow;
 
 use ak::Utf16FlyString;
+use libjs_rust::api::static_properties::static_property_table;
 use libjs_rust::api::{
     ErrorKind, ErrorType, Gc, HostObject, JS_HOST_CLASS_IMMUTABLE_PROTOTYPE, JS_HOST_CLASS_IS_PLATFORM_OBJECT,
     JS_HOST_CLASS_MAY_INTERFERE_WITH_INDEXED_PROPERTY_ACCESS, JS_HOST_CLASS_NOT_CACHEABLE_FOR_PROPERTY_ABSENCE,
@@ -36,8 +37,8 @@ use libweb_rust::dom::node_class::NodeClassId;
 use crate::bindings::cpp_cell::vm_of_cell;
 use crate::bindings::dom_node::DomNode;
 use crate::bindings::global_object::window_from_global_object;
-use crate::bindings::interface::define_to_string_tag;
 use crate::bindings::realm_data::wrapper_world_of;
+use crate::bindings::static_properties::to_string_tag;
 use crate::bindings::with_custom_element_reactions;
 use crate::bindings::world::with_call_context;
 use crate::bindings::world_boundary::verify_value_is_of_world_of_realm;
@@ -472,7 +473,7 @@ pub(crate) fn create_window_named_properties_object(vm: &Vm, realm: Gc<Realm>, p
     let named_properties_object =
         unsafe { HostObject::create(vm, realm, &WINDOW_PROPERTIES_HOST_CLASS, Some(prototype), None, None) }
             .upcast::<Object>();
-    define_to_string_tag(vm, named_properties_object, "WindowProperties");
+    named_properties_object.define_static_properties(vm, static_property_table!([to_string_tag("WindowProperties")]));
     named_properties_object
 }
 

@@ -188,12 +188,24 @@ def global_scope_event_target_flag(interface: Optional[Interface]) -> Optional[s
     return GLOBAL_SCOPE_EVENT_TARGET_FLAGS.get(interface.name)
 
 
-def rust_member_definition_entry_point(interface: Interface, member) -> str:
-    """The function of the Rust module of an interface implemented in C++ that defines a member of the interface
-    on its interface prototype object."""
+def rust_member_property(member) -> str:
+    """The constant of the Rust module of an interface implemented in C++ that holds the static property of a member of
+    the interface."""
     # NB: A stringifier that is no attribute defines toString().
     name = getattr(member, "name", "toString")
+    return f"MEMBER_{title_case_to_snake_case(name)}".upper()
+
+
+def rust_member_definition_entry_point(interface: Interface, member) -> str:
+    """The function of the Rust module of an interface implemented in C++ that defines an unforgeable operation or
+    stringifier on a wrapper, or that gives an attribute whose value is not a constant its value on the interface
+    prototype object, see rust_attribute_has_definition_entry_point()."""
+    name = getattr(member, "name", "toString")
     return f"define_member_{title_case_to_snake_case(name)}"
+
+
+def rust_attribute_has_definition_entry_point(attribute) -> bool:
+    return "CachedAccessor" in attribute.extended_attributes
 
 
 def cpp_constructors(interface: Optional[Interface]) -> List:
@@ -249,10 +261,10 @@ def rust_cpp_constructor_entry_point(interface: Interface) -> str:
     return f"web_rust_{title_case_to_snake_case(interface.name)}_construct"
 
 
-def rust_static_operation_definition_entry_point(interface: Interface, operation) -> str:
-    """The function of the Rust module of an interface implemented in C++ that defines a static operation of the
-    interface on its interface object."""
-    return f"define_static_member_{title_case_to_snake_case(operation.name)}"
+def rust_static_member_property(operation) -> str:
+    """The constant of the Rust module of an interface implemented in C++ that holds the static property of a static
+    operation of the interface, which its interface object has."""
+    return f"STATIC_MEMBER_{title_case_to_snake_case(operation.name)}".upper()
 
 
 def cpp_defines_rust_attribute(attribute) -> bool:

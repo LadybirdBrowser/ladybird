@@ -15,6 +15,7 @@ from typing import Dict
 from typing import List
 from typing import Optional
 from typing import TextIO
+from typing import Tuple
 
 from Generators.libweb_bindings import overload_resolution
 from Generators.libweb_bindings.constants import CONSTANT_CPP_TYPES
@@ -25,24 +26,30 @@ from Generators.libweb_bindings.intrinsics import should_have_interface_object
 from Generators.libweb_bindings.named_and_indexed_properties import interface_supports_named_properties
 from Generators.libweb_bindings.named_and_indexed_properties import verify_cpp_special_operations
 from Generators.libweb_bindings.overload_resolution import parameter_list_length
+from Generators.libweb_bindings.property_keys import legacy_window_aliases
+from Generators.libweb_bindings.rust_bindings import VALUE_ITERATOR_PROPERTIES
 from Generators.libweb_bindings.rust_bindings import rust_host_class_flag
 from Generators.libweb_bindings.rust_bindings import write_rust_host_class
+from Generators.libweb_bindings.rust_bindings import write_rust_interface_object_initialization
 from Generators.libweb_bindings.rust_bindings import write_rust_wrapper_host_class
 from Generators.libweb_bindings.rust_event_handlers import event_handler_attribute_number
 from Generators.libweb_bindings.rust_event_handlers import is_event_handler_in_rust
 from Generators.libweb_bindings.rust_members import rust_members
 from Generators.libweb_bindings.rust_reflection import is_reflected_in_rust
 from Generators.libweb_bindings.rust_reflection import reflected_attribute_number
+from Generators.libweb_bindings.rust_static_properties import StaticProperties
+from Generators.libweb_bindings.rust_static_properties import all_of
 from Generators.libweb_bindings.rust_types import attribute_has_rust_steps
 from Generators.libweb_bindings.rust_types import cpp_constructors
-from Generators.libweb_bindings.rust_types import cpp_defines_rust_attribute
 from Generators.libweb_bindings.rust_types import is_implemented_in_rust
 from Generators.libweb_bindings.rust_types import node_class_name
 from Generators.libweb_bindings.rust_types import rust_attribute_function
+from Generators.libweb_bindings.rust_types import rust_attribute_has_definition_entry_point
 from Generators.libweb_bindings.rust_types import rust_cpp_constructor_entry_point
 from Generators.libweb_bindings.rust_types import rust_legacy_factory_function_entry_point
 from Generators.libweb_bindings.rust_types import rust_member_definition_entry_point
-from Generators.libweb_bindings.rust_types import rust_static_operation_definition_entry_point
+from Generators.libweb_bindings.rust_types import rust_member_property
+from Generators.libweb_bindings.rust_types import rust_static_member_property
 from Generators.libweb_bindings.rust_types import without_rust_bindings
 from Generators.libweb_bindings.wrappers import has_unforgeable_members
 from Generators.libweb_bindings.wrappers import interface_needs_wrapper
@@ -56,13 +63,13 @@ from Generators.libweb_bindings.wrappers import wrapper_name
 from Utils.utils import title_case_to_snake_case
 from Utils.webidl_parser import Interface
 
-GLOBAL_EXPOSURE_TABLES = {
-    "Window": "WINDOW_EXPOSED_INTERFACES",
-    "DedicatedWorkerGlobalScope": "DEDICATED_WORKER_EXPOSED_INTERFACES",
-    "SharedWorkerGlobalScope": "SHARED_WORKER_EXPOSED_INTERFACES",
-    "ServiceWorkerGlobalScope": "SERVICE_WORKER_EXPOSED_INTERFACES",
-    "AudioWorkletGlobalScope": "AUDIO_WORKLET_EXPOSED_INTERFACES",
-}
+GLOBAL_INTERFACES = [
+    "Window",
+    "DedicatedWorkerGlobalScope",
+    "SharedWorkerGlobalScope",
+    "ServiceWorkerGlobalScope",
+    "AudioWorkletGlobalScope",
+]
 
 
 def snake(interface: Interface) -> str:
@@ -83,8 +90,15 @@ def integer_constant_value(token: str) -> int:
 
 
 class Writer:
-    def __init__(self, out: TextIO, context: GenerationContext, values: Dict[str, int]):
+    def __init__(
+        self,
+        out: TextIO,
+        context: GenerationContext,
+        values: Dict[str, int],
+        exposed_by_global: Dict[str, List[Interface]],
+    ):
         self.out = out
+        self.exposed_by_global = exposed_by_global
         self.context = context
         self.values = values
         self.immutable_prototypes = {
@@ -103,8 +117,8 @@ class Writer:
         return f"Some({self.value(name)})"
 
     @staticmethod
-    def exposure_checks(extended_attributes: dict, definition: str, experimental_name: Optional[str]) -> str:
-        """The definition of a member, behind the conditions of the extended attributes that expose it conditionally:
+    def exposure_condition(extended_attributes: dict, experimental_name: Optional[str]) -> Optional[str]:
+        """The condition on the realm that the extended attributes expose a member, an interface or a namespace under:
         [Experimental], [NavigatorCompatibilityMode], [Exposed=Window] and [SecureContext], checked in that order."""
         conditions = []
         if "Experimental" in extended_attributes:
@@ -118,130 +132,146 @@ class Writer:
             conditions.append("realm_is_window(realm)")
         if "SecureContext" in extended_attributes:
             conditions.append("realm_is_secure_context(realm)")
-        if not conditions:
-            return f"    {definition}\n"
-        return f"    if {' && '.join(conditions)} {{\n        {definition}\n    }}\n"
+        return all_of(conditions)
 
     def module_of(self, interface: Interface) -> str:
         return f"super::{snake(interface)}"
 
-    def write_attributes(self, interface: Interface, unforgeable: bool) -> None:
-        out = self.out
+    def unforgeable_attribute_definition(self, interface: Interface, attribute) -> str:
+        """The statement that defines an unforgeable attribute on a wrapper."""
+        if not attribute_has_rust_steps(attribute):
+            raise without_rust_bindings(interface, attribute.name)
+        module = self.module_of(interface)
+        getter = f"{module}::{rust_attribute_function(interface, attribute, 'getter')}"
+        has_setter = (
+            not attribute.readonly
+            or "LegacyLenientSetter" in attribute.extended_attributes
+            or "PutForwards" in attribute.extended_attributes
+            or "Replaceable" in attribute.extended_attributes
+        )
+        setter = f"{module}::{rust_attribute_function(interface, attribute, 'setter')}" if has_setter else "None"
+        if "CachedAccessor" in attribute.extended_attributes:
+            raise RuntimeError(f"Unsupported [CachedAccessor] on '{interface.name}.{attribute.name}'")
+        cached = "true" if "CachedAttribute" in attribute.extended_attributes else "false"
+        return (
+            f'define_unforgeable_attribute(vm, realm, object, {self.value(interface.name)}, "{attribute.name}", '
+            f"{getter}, {setter}, {cached}, None);"
+        )
+
+    def member_definition(self, interface: Interface, member) -> str:
+        """The statement that calls the function of the module of the interface that defines the member."""
+        return (
+            f"{self.module_of(interface)}::{rust_member_definition_entry_point(interface, member)}(vm, realm, object);"
+        )
+
+    def add_attributes(self, properties: StaticProperties, interface: Interface) -> None:
         for attribute in interface.regular_attributes:
-            if ("LegacyUnforgeable" in attribute.extended_attributes) != unforgeable:
+            if "LegacyUnforgeable" in attribute.extended_attributes:
                 continue
-            experimental_name = f"{interface.name}.{attribute.name}"
-            if attribute_has_rust_steps(attribute) and not cpp_defines_rust_attribute(attribute):
-                definition = f"{self.module_of(interface)}::{rust_member_definition_entry_point(interface, attribute)}(vm, realm, object);"
-                out.write(self.exposure_checks(attribute.extended_attributes, definition, experimental_name))
-                continue
-            if is_reflected_in_rust(interface, attribute, self.context):
+            condition = self.exposure_condition(attribute.extended_attributes, f"{interface.name}.{attribute.name}")
+            if attribute_has_rust_steps(attribute):
+                statement = None
+                if rust_attribute_has_definition_entry_point(attribute):
+                    statement = self.member_definition(interface, attribute)
+                properties.add(f"{self.module_of(interface)}::{rust_member_property(attribute)}", condition, statement)
+            elif is_reflected_in_rust(interface, attribute, self.context):
                 number = reflected_attribute_number(interface, attribute, self.context)
-                out.write(f"    define_reflected_attribute(vm, realm, object, {number});\n")
-                continue
-            if is_event_handler_in_rust(interface, attribute, self.context):
+                properties.add(f"reflected_attribute({number})", condition)
+            elif is_event_handler_in_rust(interface, attribute, self.context):
                 number = event_handler_attribute_number(interface, attribute, self.context)
-                definition = f"define_event_handler_attribute(vm, realm, object, {number});"
-                out.write(self.exposure_checks(attribute.extended_attributes, definition, experimental_name))
+                properties.add(f"event_handler_attribute({number})", condition)
+            elif "FIXME" in attribute.extended_attributes:
+                properties.add_unimplemented(attribute.name, condition)
+            else:
+                raise without_rust_bindings(interface, attribute.name)
+
+    def add_operations(self, properties: StaticProperties, interface: Interface) -> None:
+        for name, operations in overload_resolution.operation_overload_sets(interface).items():
+            if any("LegacyUnforgeable" in operation.extended_attributes for operation in operations):
+                continue
+            operation = operations[0]
+            properties.add(
+                f"{self.module_of(interface)}::{rust_member_property(operation)}",
+                self.exposure_condition(operation.extended_attributes, f"{interface.name}.{name}"),
+            )
+        for name, extended_attributes in self.unimplemented_operations(interface, unforgeable=False):
+            properties.add_unimplemented(name, self.exposure_condition(extended_attributes, f"{interface.name}.{name}"))
+
+    @staticmethod
+    def unimplemented_operations(interface: Interface, unforgeable: bool) -> List[Tuple[str, dict]]:
+        """The names and the extended attributes of the regular operations that are only marked [FIXME]."""
+        unimplemented = {}
+        implemented = overload_resolution.operation_overload_sets(interface).keys()
+        for operation in interface.regular_operations:
+            if (
+                "FIXME" in operation.extended_attributes
+                and ("LegacyUnforgeable" in operation.extended_attributes) == unforgeable
+                and operation.name not in implemented
+            ):
+                unimplemented.setdefault(operation.name, operation.extended_attributes)
+        return list(unimplemented.items())
+
+    def add_stringifier(self, properties: StaticProperties, interface: Interface) -> None:
+        if interface.stringifier is None or "LegacyUnforgeable" in interface.stringifier.extended_attributes:
+            return
+        properties.add(
+            f"{self.module_of(interface)}::{rust_member_property(interface.stringifier)}",
+            self.exposure_condition(interface.stringifier.extended_attributes, f"{interface.name}.toString"),
+        )
+
+    def unforgeable_member_definitions(self, interface: Interface) -> List[Tuple[Optional[str], str]]:
+        """The statements that define the unforgeable members of the interface on a wrapper, each with the condition on
+        the realm that it is exposed under, if there is one."""
+        definitions = []
+        for attribute in interface.regular_attributes:
+            if "LegacyUnforgeable" not in attribute.extended_attributes:
                 continue
             if "FIXME" in attribute.extended_attributes:
                 definition = f'define_unimplemented_property(vm, object, "{attribute.name}");'
-                out.write(self.exposure_checks(attribute.extended_attributes, definition, experimental_name))
-                continue
-            if not attribute_has_rust_steps(attribute):
-                raise without_rust_bindings(interface, attribute.name)
-            module = self.module_of(interface)
-            getter = f"{module}::{rust_attribute_function(interface, attribute, 'getter')}"
-            has_setter = (
-                not attribute.readonly
-                or "LegacyLenientSetter" in attribute.extended_attributes
-                or "PutForwards" in attribute.extended_attributes
-                or "Replaceable" in attribute.extended_attributes
-            )
-            setter = f"{module}::{rust_attribute_function(interface, attribute, 'setter')}" if has_setter else "None"
-            if "CachedAccessor" in attribute.extended_attributes:
-                raise RuntimeError(f"Unsupported [CachedAccessor] on '{interface.name}.{attribute.name}'")
-            if "LegacyUnforgeable" in attribute.extended_attributes:
-                cached = "true" if "CachedAttribute" in attribute.extended_attributes else "false"
-                definition = (
-                    f'define_unforgeable_attribute(vm, realm, object, {self.value(interface.name)}, "{attribute.name}", '
-                    f"{getter}, {setter}, {cached}, None);"
-                )
             else:
-                raise RuntimeError(f"Unexpected attribute '{interface.name}.{attribute.name}'")
-            out.write(self.exposure_checks(attribute.extended_attributes, definition, experimental_name))
-
-    def write_operations(self, interface: Interface, unforgeable: bool) -> None:
-        out = self.out
+                definition = self.unforgeable_attribute_definition(interface, attribute)
+            condition = self.exposure_condition(attribute.extended_attributes, f"{interface.name}.{attribute.name}")
+            definitions.append((condition, definition))
         for name, operations in overload_resolution.operation_overload_sets(interface).items():
-            if any("LegacyUnforgeable" in operation.extended_attributes for operation in operations) != unforgeable:
-                continue
-            operation = operations[0]
-            definition = f"{self.module_of(interface)}::{rust_member_definition_entry_point(interface, operation)}(vm, realm, object);"
-            out.write(self.exposure_checks(operation.extended_attributes, definition, f"{interface.name}.{name}"))
+            if any("LegacyUnforgeable" in operation.extended_attributes for operation in operations):
+                condition = self.exposure_condition(operations[0].extended_attributes, f"{interface.name}.{name}")
+                definitions.append((condition, self.member_definition(interface, operations[0])))
+        for name, extended_attributes in self.unimplemented_operations(interface, unforgeable=True):
+            condition = self.exposure_condition(extended_attributes, f"{interface.name}.{name}")
+            definitions.append((condition, f'define_unimplemented_property(vm, object, "{name}");'))
+        stringifier = interface.stringifier
+        if stringifier is not None and "LegacyUnforgeable" in stringifier.extended_attributes:
+            condition = self.exposure_condition(stringifier.extended_attributes, f"{interface.name}.toString")
+            definitions.append((condition, self.member_definition(interface, stringifier)))
+        return definitions
 
-        implemented_operation_names = overload_resolution.operation_overload_sets(interface).keys()
-        defined_unimplemented_operation_names = set()
-        for operation in interface.regular_operations:
-            if "FIXME" not in operation.extended_attributes:
-                continue
-            if ("LegacyUnforgeable" in operation.extended_attributes) != unforgeable:
-                continue
-            if operation.name in implemented_operation_names or operation.name in defined_unimplemented_operation_names:
-                continue
-            defined_unimplemented_operation_names.add(operation.name)
-            definition = f'define_unimplemented_property(vm, object, "{operation.name}");'
-            out.write(
-                self.exposure_checks(operation.extended_attributes, definition, f"{interface.name}.{operation.name}")
-            )
-
-    def write_stringifier(self, interface: Interface, unforgeable: bool) -> None:
-        if interface.stringifier is None:
-            return
-        extended_attributes = interface.stringifier.extended_attributes
-        if ("LegacyUnforgeable" in extended_attributes) != unforgeable:
-            return
-        definition = f"{self.module_of(interface)}::{rust_member_definition_entry_point(interface, interface.stringifier)}(vm, realm, object);"
-        self.out.write(self.exposure_checks(extended_attributes, definition, f"{interface.name}.toString"))
-
-    def write_named_special_operation(self, interface: Interface, operation) -> None:
-        self.out.write(
-            f"    {self.module_of(interface)}::{rust_member_definition_entry_point(interface, operation)}(vm, realm, object);\n"
-        )
-
-    def write_special_operations(self, interface: Interface) -> None:
-        out = self.out
-        getter = interface.indexed_property_getter
-        if getter is not None:
-            if getter.name:
-                self.write_named_special_operation(interface, getter)
-            if interface.named_property_getter is not None and interface.named_property_getter.name:
-                self.write_named_special_operation(interface, interface.named_property_getter)
-            out.write("    define_indexed_properties_iterator(vm, realm, object);\n")
-            if interface.iterable is not None and interface.iterable.key_type is None:
-                out.write("    define_value_iterator_properties(vm, realm, object);\n")
-        if (
-            interface.named_property_getter is not None
-            and interface.indexed_property_getter is None
-            and interface.named_property_getter.name
-        ):
-            self.write_named_special_operation(interface, interface.named_property_getter)
-        for operation in (interface.named_property_setter, interface.named_property_deleter):
+    def add_special_operations(self, properties: StaticProperties, interface: Interface) -> None:
+        def add(operation) -> None:
             if operation is not None and operation.name:
-                self.write_named_special_operation(interface, operation)
+                properties.add(f"{self.module_of(interface)}::{rust_member_property(operation)}")
 
-    def write_constants(self, interface: Interface) -> None:
-        if not interface.constants:
-            return
-        entries = []
+        if interface.indexed_property_getter is not None:
+            add(interface.indexed_property_getter)
+        add(interface.named_property_getter)
+        if interface.indexed_property_getter is not None:
+            properties.add("INDEXED_PROPERTIES_ITERATOR")
+            if interface.iterable is not None and interface.iterable.key_type is None:
+                for definition in VALUE_ITERATOR_PROPERTIES:
+                    properties.add(definition)
+        add(interface.named_property_setter)
+        add(interface.named_property_deleter)
+
+    @staticmethod
+    def add_constants(properties: StaticProperties, interface: Interface) -> None:
+        # https://webidl.spec.whatwg.org/#define-the-constants
         for constant in interface.constants:
             if constant.type.nullable or constant.type.name not in CONSTANT_CPP_TYPES:
                 raise RuntimeError(f"Unsupported type '{constant.type.name}' of a constant")
-            entries.append(f'("{constant.name}", {float(integer_constant_value(constant.value))!r})')
-        # https://webidl.spec.whatwg.org/#define-the-constants
-        self.out.write(f"    define_constants(vm, object, &[{', '.join(entries)}]);\n")
+            value = float(integer_constant_value(constant.value))
+            properties.add(f'constant("{constant.name}", {value!r})')
 
-    def write_unscopables(self, interface: Interface) -> None:
+    @staticmethod
+    def add_unscopables(properties: StaticProperties, interface: Interface) -> None:
         names = []
         for attribute in interface.regular_attributes:
             if "FIXME" not in attribute.extended_attributes and "Unscopable" in attribute.extended_attributes:
@@ -251,12 +281,15 @@ class Writer:
                 names.append(name)
         if names:
             quoted = ", ".join(f'"{name}"' for name in names)
-            self.out.write(f"    define_unscopables(vm, realm, object, &[{quoted}]);\n")
+            properties.add(
+                f'intrinsic("@@unscopables", |vm, realm| unscopables(vm, realm, &[{quoted}]))'
+                ".with_attributes(Attribute::CONFIGURABLE)"
+            )
 
-    def write_members(self, interface: Interface) -> None:
-        self.write_attributes(interface, unforgeable=False)
-        self.write_operations(interface, unforgeable=False)
-        self.write_stringifier(interface, unforgeable=False)
+    def add_members(self, properties: StaticProperties, interface: Interface) -> None:
+        self.add_attributes(properties, interface)
+        self.add_operations(properties, interface)
+        self.add_stringifier(properties, interface)
 
     def write_cpp_interface(self, interface: Interface) -> None:
         """The functions that define the properties of the interface objects of an interface implemented in C++."""
@@ -264,64 +297,71 @@ class Writer:
         name = snake(interface)
         id = self.value(interface.name)
         out.write(f"\n// {interface.name}\n\n")
+        constructor_properties = StaticProperties("constructor")
         if interface.is_callback_interface:
+            # https://webidl.spec.whatwg.org/#legacy-callback-interface-object
+            constructor_properties.add("interface_object_length(0)")
+            constructor_properties.add(f'interface_object_name("{interface.name}")')
+            self.add_constants(constructor_properties, interface)
+            properties = StaticProperties("object")
+            properties.add(f'intrinsic("constructor", interface_object_accessor::<{id}>)')
             out.write(
                 f"""fn initialize_{name}_prototype(vm: &Vm, realm: Gc<Realm>, object: Gc<Object>) {{
     set_interface_prototype_object_prototype(vm, realm, object, None);
-}}
-
-fn initialize_{name}_constructor(vm: &Vm, _realm: Gc<Realm>, object: Gc<Object>) {{
-    define_callback_interface_object_properties(vm, object, "{interface.name}");
+{properties}}}
 """
             )
-            self.write_constants(interface)
-            out.write("}\n")
+            write_rust_interface_object_initialization(
+                out, f"initialize_{name}_constructor", None, constructor_properties
+            )
             return
 
-        out.write(f"fn initialize_{name}_prototype(vm: &Vm, realm: Gc<Realm>, object: Gc<Object>) {{\n")
-        out.write(
-            f"    set_interface_prototype_object_prototype(vm, realm, object, {self.interface_name_of(interface.parent_name)});\n"
-        )
-        if interface_supports_named_properties(interface):
-            out.write(f"    object.set_prototype(vm, Some(named_properties_object(vm, realm, {id})));\n")
+        properties = StaticProperties("object")
         if "Global" not in interface.extended_attributes:
-            self.write_members(interface)
-            self.write_special_operations(interface)
+            self.add_members(properties, interface)
+            self.add_special_operations(properties, interface)
             if (
                 (interface.iterable is not None and interface.iterable.key_type is not None)
                 or interface.maplike
                 or interface.setlike
             ):
                 raise without_rust_bindings(interface, "the declarations of its pair iterable, maplike or setlike")
-            self.write_constants(interface)
-            self.write_unscopables(interface)
-        out.write(f'    define_to_string_tag(vm, object, "{interface.namespaced_name}");\n}}\n\n')
+            self.add_constants(properties, interface)
+            self.add_unscopables(properties, interface)
+        properties.add(f'to_string_tag("{interface.namespaced_name}")')
+        properties.add(f'intrinsic("constructor", interface_object_accessor::<{id}>)')
+        out.write(f"fn initialize_{name}_prototype(vm: &Vm, realm: Gc<Realm>, object: Gc<Object>) {{\n")
+        out.write(
+            f"    set_interface_prototype_object_prototype(vm, realm, object, {self.interface_name_of(interface.parent_name)});\n"
+        )
+        if interface_supports_named_properties(interface):
+            out.write(f"    object.set_prototype(vm, Some(named_properties_object(vm, realm, {id})));\n")
+        out.write(f"{properties}}}\n")
 
         constructor_length = 0
         if interface.constructors:
             constructor_length = min(
                 parameter_list_length(constructor.parameters) for constructor in interface.constructors
             )
-        out.write(
-            f"""fn initialize_{name}_constructor(vm: &Vm, realm: Gc<Realm>, object: Gc<Object>) {{
-    define_interface_object_properties(vm, realm, object, "{interface.name}", {constructor_length}, {id}, {self.interface_name_of(interface.parent_name)});
-"""
-        )
-        self.write_constants(interface)
+        properties = constructor_properties
+        properties.add(f"interface_object_length({constructor_length})")
+        properties.add(f'interface_object_name("{interface.name}")')
+        properties.add(f"interface_object_prototype::<{id}>()")
+        self.add_constants(properties, interface)
         for attribute in interface.static_attributes:
             if "FIXME" not in attribute.extended_attributes:
                 raise without_rust_bindings(interface, attribute.name)
-            definition = f'define_unimplemented_property(vm, object, "{attribute.name}");'
-            out.write(
-                self.exposure_checks(attribute.extended_attributes, definition, f"{interface.name}.{attribute.name}")
+            properties.add_unimplemented(
+                attribute.name,
+                self.exposure_condition(attribute.extended_attributes, f"{interface.name}.{attribute.name}"),
             )
-        for operation_name, operations in overload_resolution.operation_overload_sets(interface, static=True).items():
+        implemented = overload_resolution.operation_overload_sets(interface, static=True)
+        for operation_name, operations in implemented.items():
             operation = operations[0]
-            definition = f"{self.module_of(interface)}::{rust_static_operation_definition_entry_point(interface, operation)}(vm, realm, object);"
-            out.write(
-                self.exposure_checks(operation.extended_attributes, definition, f"{interface.name}.{operation_name}")
+            properties.add(
+                f"{self.module_of(interface)}::{rust_static_member_property(operation)}",
+                self.exposure_condition(operation.extended_attributes, f"{interface.name}.{operation_name}"),
             )
-        implemented = overload_resolution.operation_overload_sets(interface, static=True).keys()
         defined = set()
         for operation in interface.static_operations:
             if (
@@ -331,52 +371,65 @@ fn initialize_{name}_constructor(vm: &Vm, _realm: Gc<Realm>, object: Gc<Object>)
             ):
                 continue
             defined.add(operation.name)
-            definition = f'define_unimplemented_property(vm, object, "{operation.name}");'
-            out.write(self.exposure_checks(operation.extended_attributes, definition, None))
-        out.write("}\n")
+            properties.add_unimplemented(operation.name, self.exposure_condition(operation.extended_attributes, None))
+        parent = str(self.value(interface.parent_name)) if interface.parent_name else None
+        write_rust_interface_object_initialization(out, f"initialize_{name}_constructor", parent, properties)
 
         if "Global" in interface.extended_attributes:
             self.write_global_object_initialization(interface)
         elif has_unforgeable_members(interface):
             out.write(f"\nfn define_{name}_unforgeable_members(vm: &Vm, realm: Gc<Realm>, object: Gc<Object>) {{\n")
-            self.write_attributes(interface, unforgeable=True)
-            self.write_operations(interface, unforgeable=True)
-            self.write_stringifier(interface, unforgeable=True)
+            for condition, definition in self.unforgeable_member_definitions(interface):
+                out.write(f"    {definition}\n" if condition is None else f"    if {condition} {{ {definition} }}\n")
             out.write("}\n")
 
     def write_global_object_initialization(self, interface: Interface) -> None:
         """Sets up the global object of a realm, a wrapper of the global: the members of the global's interface, which
-        are properties of the global object itself, and the interfaces exposed on it, which a window gets separately."""
+        are properties of the global object itself, and the interfaces exposed on it."""
         out = self.out
         name = snake(interface)
         id = self.value(interface.name)
-        visibility = "pub(crate) " if interface.name == "Window" else ""
+        properties = StaticProperties("object", is_global_object=True)
+        visibility = ""
+        if interface.name == "Window":
+            visibility = "pub(crate) "
+            for attribute in interface.regular_attributes:
+                if "LegacyUnforgeable" in attribute.extended_attributes:
+                    properties.add(
+                        f'filled("{attribute.name}").with_attributes(UNFORGEABLE)',
+                        self.exposure_condition(attribute.extended_attributes, f"{interface.name}.{attribute.name}"),
+                        self.unforgeable_attribute_definition(interface, attribute),
+                    )
+            assert len(self.unforgeable_member_definitions(interface)) == len(properties.properties), (
+                "the bindings only handle unforgeable attributes of a window"
+            )
+        else:
+            assert not has_unforgeable_members(interface)
+            self.add_exposed_interfaces(properties, interface.name)
+        self.add_members(properties, interface)
+        self.add_constants(properties, interface)
+        if interface.name == "Window":
+            # NB: Pages can see the order, and can take a chrome property at the end as a sign of a spoofed browser.
+            properties.add(
+                'intrinsic("chrome", make_chrome_object).with_attributes(OPERATION)',
+                "realm_has_chrome_object(vm, realm)",
+            )
+            self.add_exposed_interfaces(properties, interface.name)
+
         out.write(
             f"\n{visibility}fn initialize_{name}_global_object(vm: &Vm, realm: Gc<Realm>, object: Gc<Object>) {{\n"
         )
+        out.write(f"    object.set_prototype(vm, Some(interface_prototype_object(realm, {id})));\n")
         if interface.name == "Window":
             out.write(
-                f"""    if object.shape().prototype().is_none() {{
-        object.set_prototype(vm, Some(interface_prototype_object(realm, {id})));
-    }}
-
+                """
     // OPTIMIZATION: The Window wrapper becomes the internal prototype of its WindowProxy. Mark it as a prototype before
-    //               adding its many own properties so that attaching it does not copy them.
+    //               it gets its many own properties so that attaching it does not copy them.
     object.convert_to_prototype_if_needed(vm);
 
 """
             )
-            self.write_attributes(interface, unforgeable=True)
-            self.write_operations(interface, unforgeable=True)
-            self.write_stringifier(interface, unforgeable=True)
-        else:
-            out.write(
-                f"    define_exposed_interfaces(vm, realm, object, &{GLOBAL_EXPOSURE_TABLES[interface.name]});\n\n"
-            )
-        out.write(f"    object.set_prototype(vm, Some(interface_prototype_object(realm, {id})));\n")
-        self.write_members(interface)
-        self.write_constants(interface)
-        out.write("}\n")
+        out.write(f"{properties}}}\n")
 
     def unforgeable_members_function(self, interface: Interface) -> Optional[str]:
         """The function that defines the unforgeable members of an interface and of the interfaces it inherits from on a
@@ -526,9 +579,7 @@ static {constant}: NamespaceDefinition = NamespaceDefinition {{
 """
         )
 
-    def write_interface_exposures(
-        self, interfaces: List[Interface], exposed_by_global: Dict[str, List[Interface]]
-    ) -> None:
+    def write_interface_exposures(self, interfaces: List[Interface]) -> None:
         """Writes the exposure set and the exposure conditions of every interface and namespace."""
 
         def entry(globals: List[int], extended_attributes: dict, name: str) -> str:
@@ -544,7 +595,8 @@ static {constant}: NamespaceDefinition = NamespaceDefinition {{
 """
 
         exposed_names = {
-            global_name: {interface.name for interface in exposed} for global_name, exposed in exposed_by_global.items()
+            global_name: {interface.name for interface in exposed}
+            for global_name, exposed in self.exposed_by_global.items()
         }
         entries = [entry([], {}, "")]
         for interface in interfaces:
@@ -558,21 +610,18 @@ pub(crate) static INTERFACE_EXPOSURES: [InterfaceExposure; {len(entries)}] = [
 """
         )
 
-    def write_exposed_interfaces(self, table: str, exposed_interfaces: List[Interface], is_window: bool) -> None:
-        entries = []
-
-        def entry(name: str, accessor: str, interface: Interface) -> str:
-            return f"""    ExposedInterface {{
-        name: "{name}",
-        accessor: {accessor},
-        conditions: &INTERFACE_EXPOSURES[{self.value(interface.name)}].conditions,
-    }},
-"""
-
-        for interface in exposed_interfaces:
+    def add_exposed_interfaces(self, properties: StaticProperties, global_name: str) -> None:
+        """The properties of a global object that hold the interfaces and the namespaces exposed on it, which create
+        their objects on the first get. The conditions are what the settings object of the realm has, which is the same
+        in every world."""
+        for interface in self.exposed_by_global[global_name]:
             id = self.value(interface.name)
+            condition = self.exposure_condition(
+                {name: value for name, value in interface.extended_attributes.items() if name != "Exposed"},
+                interface.name,
+            )
             if interface.is_namespace:
-                entries.append(entry(interface.name, f"namespace_object_accessor::<{id}>", interface))
+                properties.add(f'intrinsic("{interface.name}", namespace_object_accessor::<{id}>)', condition)
                 continue
             if "LegacyNamespace" in interface.extended_attributes:
                 continue
@@ -580,45 +629,47 @@ pub(crate) static INTERFACE_EXPOSURES: [InterfaceExposure; {len(entries)}] = [
                 continue
             if not should_have_interface_object(interface):
                 continue
-            accessor = f"interface_object_accessor::<{id}>"
-            entries.append(entry(interface.namespaced_name, accessor, interface))
-            if is_window:
-                alias = interface.extended_attributes.get("LegacyWindowAlias")
-                if alias:
-                    if alias.startswith("(") and alias.endswith(")"):
-                        aliases = [name.strip() for name in alias[1:-1].split(",")]
-                    else:
-                        aliases = [alias]
-                    for name in aliases:
-                        entries.append(entry(name, accessor, interface))
+            names = [interface.namespaced_name]
+            if global_name == "Window":
+                names.extend(legacy_window_aliases(interface))
+            for name in names:
+                properties.add(f'intrinsic("{name}", interface_object_accessor::<{id}>)', condition)
             legacy_constructor = lookup_legacy_constructor(interface)
             if legacy_constructor is not None:
-                entries.append(entry(legacy_constructor.name, f"legacy_factory_function_accessor::<{id}>", interface))
-        self.out.write(f"\npub(crate) static {table}: [ExposedInterface; {len(entries)}] = [\n{''.join(entries)}];\n")
+                properties.add(
+                    f'intrinsic("{legacy_constructor.name}", legacy_factory_function_accessor::<{id}>)', condition
+                )
 
 
 IMPORTS = """    use core::ffi::c_void;
 
-    use libjs_rust::api::{Gc, JSHostClass, JSObject, Object, RawNativeFunctionResult, Realm, Vm, object_from_abi};
+    use libjs_rust::api::static_properties::{filled, intrinsic, static_property_table};
+    use libjs_rust::api::{
+        Attribute, Gc, JSHostClass, JSObject, Object, RawNativeFunctionResult, Realm, Vm, global_property_table,
+        object_from_abi,
+    };
     use libweb_rust::dom::node_class::NodeClassId;
 
-    use crate::bindings::event_handlers::define_event_handler_attribute;
+    use crate::bindings::event_handlers::event_handler_attribute;
     use crate::bindings::interface::{
-        NavigatorCompatibilityMode, define_callback_interface_object_properties, define_constants,
-        define_direct_getter_attribute, define_indexed_properties_iterator,
-        define_interface_object_properties, define_to_string_tag, define_unimplemented_property, define_unscopables,
-        define_value_iterator_properties, interface_prototype_object, navigator_compatibility_mode_is,
-        realm_exposes_experimental_member, realm_is_secure_context, realm_is_window,
-        set_interface_prototype_object_prototype,
+        NavigatorCompatibilityMode, define_unimplemented_property, interface_prototype_object,
+        navigator_compatibility_mode_is, realm_exposes_experimental_member, realm_is_secure_context, realm_is_window,
+        set_interface_object_prototype, set_interface_prototype_object_prototype,
     };
     use crate::bindings::intrinsics::{
-        ExposedInterface, ExposureConditions, InterfaceDefinition, InterfaceExposure, InterfaceObjectMetadata,
+        ExposureConditions, InterfaceDefinition, InterfaceExposure, InterfaceObjectMetadata,
         IntrinsicDefinition, IteratorPrototypeDefinition, LegacyFactoryFunctionDefinition, NamespaceDefinition,
-        define_exposed_interfaces, define_unforgeable_attribute, interface_object_accessor, interface_object_host_class,
+        define_unforgeable_attribute, interface_object_accessor, interface_object_host_class,
         interface_prototype_object_host_class, legacy_factory_function_accessor, named_properties_object,
         namespace_object_accessor,
     };
-    use crate::bindings::reflection::define_reflected_attribute;
+    use crate::bindings::reflection::reflected_attribute;
+    use crate::bindings::static_properties::{
+        INDEXED_PROPERTIES_ITERATOR, OPERATION, UNFORGEABLE, VALUE_ITERATOR_ENTRIES, VALUE_ITERATOR_FOR_EACH, VALUE_ITERATOR_KEYS,
+        VALUE_ITERATOR_VALUES, constant, global_object_exposes_shared_array_buffer, interface_object_length,
+        interface_object_name, interface_object_prototype, to_string_tag, unscopables,
+    };
+    use crate::html::chrome_object::{make_chrome_object, realm_has_chrome_object};
     use crate::html::html_constructor::{HtmlConstructorInterface, construct_with_html_constructor};
 """
 
@@ -626,7 +677,14 @@ IMPORTS = """    use core::ffi::c_void;
 def write_rust_interface_objects(
     out: TextIO, context: GenerationContext, interface_sets: InterfaceSets, values: Dict[str, int]
 ) -> None:
-    writer = Writer(out, context, values)
+    exposed_by_global = {
+        "Window": interface_sets.window_exposed,
+        "DedicatedWorkerGlobalScope": interface_sets.dedicated_worker_exposed,
+        "SharedWorkerGlobalScope": interface_sets.shared_worker_exposed,
+        "ServiceWorkerGlobalScope": interface_sets.service_worker_exposed,
+        "AudioWorkletGlobalScope": interface_sets.audio_worklet_exposed,
+    }
+    writer = Writer(out, context, values, exposed_by_global)
     intrinsics = interface_sets.intrinsics
     out.write(
         f"""
@@ -690,20 +748,11 @@ pub(crate) fn iterator_prototype_definition(interface_name: u16) -> &'static Ite
 """
     )
 
-    exposed_by_global = {
-        "Window": interface_sets.window_exposed,
-        "DedicatedWorkerGlobalScope": interface_sets.dedicated_worker_exposed,
-        "SharedWorkerGlobalScope": interface_sets.shared_worker_exposed,
-        "ServiceWorkerGlobalScope": interface_sets.service_worker_exposed,
-        "AudioWorkletGlobalScope": interface_sets.audio_worklet_exposed,
-    }
-    writer.write_interface_exposures(intrinsics, exposed_by_global)
-    for global_name, exposed in exposed_by_global.items():
-        writer.write_exposed_interfaces(GLOBAL_EXPOSURE_TABLES[global_name], exposed, global_name == "Window")
+    writer.write_interface_exposures(intrinsics)
 
     arms = "".join(
         f"        {values[name]} => initialize_{title_case_to_snake_case(name)}_global_object(vm, realm, global),\n"
-        for name in GLOBAL_EXPOSURE_TABLES
+        for name in GLOBAL_INTERFACES
         if name != "Window"
     )
     out.write(
@@ -841,12 +890,12 @@ pub(crate) static CPP_WRAPPER_CLASSES: [Option<&JSHostClass>; {len(entries)}] = 
     )
     rows = "".join(
         f"    (event_target::EVENT_TARGET_IS_{title_case_to_snake_case(name).upper()}, {values[name]}),\n"
-        for name in GLOBAL_EXPOSURE_TABLES
+        for name in GLOBAL_INTERFACES
     )
     out.write(
         f"""
 /// The EVENT_TARGET_* flag of the global objects of each interface, with its Web::Bindings::InterfaceName.
-pub(crate) static GLOBAL_INTERFACE_NAMES: [(u8, u16); {len(GLOBAL_EXPOSURE_TABLES)}] = [
+pub(crate) static GLOBAL_INTERFACE_NAMES: [(u8, u16); {len(GLOBAL_INTERFACES)}] = [
 {rows}];
 
 /// The value of Web::Bindings::InterfaceName of EventTarget.

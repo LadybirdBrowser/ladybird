@@ -9,17 +9,18 @@
 //!
 //! The generated bindings describe each in a line of the table EVENT_HANDLER_ATTRIBUTES, and its getter and setter are
 //! event_handler_getter() and event_handler_setter() for its number in the table, which the compiler specializes for
-//! the attribute. The C++ bindings define the attribute on its interface prototype object, or on the global object for
-//! a global interface, through web_rust_define_event_handler_attribute(), at its place among the members of the
-//! interface. The event handlers themselves are in the event handler maps that libweb_rust keeps for the event target,
-//! and dom::event_handlers compiles those whose value is uncompiled. Script of a wrapper world other than the main one gets
-//! and sets the event handlers of its own world, see dom::event_handlers.
+//! the attribute. The static table of the interface prototype object, or of the global object for a global interface,
+//! has it as event_handler_attribute(), at its place among the members of the interface. The event handlers themselves
+//! are in the event handler maps that libweb_rust keeps for the event target, and dom::event_handlers compiles those
+//! whose value is uncompiled. Script of a wrapper world other than the main one gets and sets the event handlers of its
+//! own world, see dom::event_handlers.
 
 use crate::bindings::world::on_main_thread;
 use core::ffi::c_void;
 use core::ptr::NonNull;
 
-use libjs_rust::api::{Gc, Object, RawNativeFunctionPointer, Realm, ThrowCompletionOr, Value, Vm};
+use libjs_rust::api::static_properties::StaticProperty;
+use libjs_rust::api::{ThrowCompletionOr, Value, Vm};
 use libweb_rust::dom::node_class::NodeClassId;
 
 use crate::bindings::callback::event_handler_value;
@@ -28,7 +29,8 @@ use crate::bindings::dom_node::this_node;
 use crate::bindings::generated::event_handler_attributes::{
     EVENT_HANDLER_ATTRIBUTE_ACCESSORS, EVENT_HANDLER_ATTRIBUTES,
 };
-use crate::bindings::interface::{SecurityCheckType, define_attribute};
+use crate::bindings::interface::SecurityCheckType;
+use crate::bindings::static_properties::attribute;
 use crate::dom::event_handlers::{event_handler_idl_attribute_value, other_world_of_running_script};
 use crate::html::dedicated_worker_global_scope::enable_internal_port;
 use libweb_rust::dom::event_handlers;
@@ -241,10 +243,8 @@ pub(crate) fn event_handler_setter<const NUMBER: usize>(vm: &Vm) -> ThrowComplet
     Ok(Value::UNDEFINED)
 }
 
-/// Defines the event handler IDL attribute of the number on an interface prototype object, or on the global object
-/// for Window.
-pub(crate) fn define_event_handler_attribute(vm: &Vm, realm: Gc<Realm>, object: Gc<Object>, number: usize) {
-    let attribute = &EVENT_HANDLER_ATTRIBUTES[number];
-    let [getter, setter]: [RawNativeFunctionPointer; 2] = EVENT_HANDLER_ATTRIBUTE_ACCESSORS[number];
-    define_attribute(vm, realm, object, attribute.name, getter, setter);
+/// The property of the event handler IDL attribute of the number.
+pub(crate) const fn event_handler_attribute(number: usize) -> StaticProperty {
+    let [getter, setter] = EVENT_HANDLER_ATTRIBUTE_ACCESSORS[number];
+    attribute(EVENT_HANDLER_ATTRIBUTES[number].name, getter, setter)
 }

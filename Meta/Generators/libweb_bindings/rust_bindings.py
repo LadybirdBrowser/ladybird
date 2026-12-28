@@ -57,6 +57,8 @@ from Generators.libweb_bindings.rust_overloads import write_operation_overload_r
 from Generators.libweb_bindings.rust_reflection import is_reflected_in_rust
 from Generators.libweb_bindings.rust_reflection import reflected_attribute_number
 from Generators.libweb_bindings.rust_reflection import write_rust_reflected_attributes
+from Generators.libweb_bindings.rust_static_properties import StaticProperties
+from Generators.libweb_bindings.rust_static_properties import all_of
 from Generators.libweb_bindings.rust_structured_serialize import write_rust_serializable_dispatch
 from Generators.libweb_bindings.rust_to_idl_value import rust_default_value
 from Generators.libweb_bindings.rust_to_idl_value import rust_to_idl_value
@@ -99,9 +101,10 @@ from Generators.libweb_bindings.rust_types import rust_implemented_members
 from Generators.libweb_bindings.rust_types import rust_interface_path
 from Generators.libweb_bindings.rust_types import rust_legacy_factory_function_entry_point
 from Generators.libweb_bindings.rust_types import rust_member_definition_entry_point
+from Generators.libweb_bindings.rust_types import rust_member_property
 from Generators.libweb_bindings.rust_types import rust_module_path
 from Generators.libweb_bindings.rust_types import rust_parameter_type
-from Generators.libweb_bindings.rust_types import rust_static_operation_definition_entry_point
+from Generators.libweb_bindings.rust_types import rust_static_member_property
 from Generators.libweb_bindings.rust_types import rust_type
 from Generators.libweb_bindings.rust_types import stored_script_values
 from Generators.libweb_bindings.rust_types import without_rust_bindings
@@ -285,10 +288,10 @@ def direct_getter_fields(
     )
 
 
-def rust_attribute_definition(interface: Interface, attribute: RustAttribute, context: GenerationContext) -> str:
-    """Define an attribute with Rust bindings, whether the interface is implemented in C++ or Rust."""
-    name = attribute.attribute.name
-    extended_attributes = attribute.attribute.extended_attributes
+def rust_attribute_functions(
+    interface: Interface, attribute: RustAttribute, context: GenerationContext
+) -> Tuple[str, str, Optional[str]]:
+    """The native functions of the getter and the setter of an attribute, and its direct getter if it has one."""
     getter = f"web_native!({attribute.getter_function})"
     if getter_has_host_entry(interface, attribute, context):
         getter = host_entry_native(attribute.getter_function)
@@ -296,31 +299,52 @@ def rust_attribute_definition(interface: Interface, attribute: RustAttribute, co
     if setter_has_host_entry(interface, attribute, context):
         setter = host_entry_native(attribute.setter_function)
     fields = None
-    if "DirectGetter" in extended_attributes:
+    if "DirectGetter" in attribute.attribute.extended_attributes:
         fields = direct_getter_fields(interface, attribute.attribute, context)
-    if "LegacyUnforgeable" in extended_attributes and (fields is not None or is_implemented_in_rust(interface)):
-        cached = "true" if "CachedAttribute" in extended_attributes else "false"
-        interface_name = (
-            "INTERFACE_NAME" if is_implemented_in_rust(interface) else cpp_interface_name_constant(interface)
-        )
-        direct_getter = f"Some({fields})" if fields is not None else "None"
-        return (
-            f"crate::bindings::intrinsics::define_unforgeable_attribute(vm, realm, prototype, "
-            f'{interface_name}, "{name}", {getter}, {setter}, {cached}, {direct_getter});'
-        )
+    return getter, setter, fields
+
+
+def rust_attribute_definition(
+    interface: Interface, attribute: RustAttribute, context: GenerationContext
+) -> Tuple[str, Optional[str]]:
+    """The static property of an attribute on the interface prototype object, with the statement that gives it its value
+    if that is not a constant, whether the interface is implemented in C++ or Rust."""
+    name = attribute.attribute.name
+    getter, setter, fields = rust_attribute_functions(interface, attribute, context)
     if fields is not None:
-        return f'define_direct_getter_attribute(vm, realm, prototype, "{name}", || ({getter}, {fields}), {setter});'
+        return f'direct_getter_attribute("{name}", || ({getter}, {fields}), {setter})', None
     if attribute.is_cached:
-        return f'define_cached_attribute(vm, realm, prototype, "{name}", {getter});'
-    return f'define_attribute(vm, realm, prototype, "{name}", {getter}, {setter});'
+        return (
+            f'filled("{name}").with_attributes(ATTRIBUTE)',
+            f'define_cached_attribute(vm, realm, prototype, "{name}", {getter});',
+        )
+    return f'attribute("{name}", {getter}, {setter})', None
+
+
+def rust_unforgeable_attribute_definition(
+    interface: Interface, attribute: RustAttribute, context: GenerationContext
+) -> str:
+    """The statement that defines an unforgeable attribute of an interface implemented in Rust on a wrapper."""
+    name = attribute.attribute.name
+    getter, setter, fields = rust_attribute_functions(interface, attribute, context)
+    cached = "true" if "CachedAttribute" in attribute.attribute.extended_attributes else "false"
+    direct_getter = f"Some({fields})" if fields is not None else "None"
+    return (
+        f"crate::bindings::intrinsics::define_unforgeable_attribute(vm, realm, prototype, "
+        f'INTERFACE_NAME, "{name}", {getter}, {setter}, {cached}, {direct_getter});'
+    )
+
+
+def rust_operation_function(interface: Interface, operation_set: RustOperationSet, context: GenerationContext) -> str:
+    if operation_has_host_entry(interface, operation_set, context):
+        return host_entry_native(operation_set.function)
+    return native_function_of_operation_set(operation_set)
 
 
 def rust_operation_definition(interface: Interface, operation_set: RustOperationSet, context: GenerationContext) -> str:
-    """Define an operation on the interface prototype or an unforgeable operation on a wrapper."""
+    """The static property of an operation on the interface prototype object."""
     name = operation_set.name
-    function = native_function_of_operation_set(operation_set)
-    if operation_has_host_entry(interface, operation_set, context):
-        function = host_entry_native(operation_set.function)
+    function = rust_operation_function(interface, operation_set, context)
     if any("DirectGetter" in overload.operation.extended_attributes for overload in operation_set.overloads):
         operation = operation_set.overloads[0].operation
         if len(operation_set.overloads) != 1 or operation.parameters or operation_set.is_unforgeable:
@@ -328,9 +352,22 @@ def rust_operation_definition(interface: Interface, operation_set: RustOperation
                 f"Expected a single regular operation without parameters for [DirectGetter] on {interface.name}.{name}"
             )
         fields = direct_getter_fields(interface, operation, context)
-        return f'crate::bindings::interface::define_direct_getter_operation(vm, realm, prototype, "{name}", {function}, {fields});'
-    define = "define_unforgeable_operation" if operation_set.is_unforgeable else "define_operation"
-    return f'{define}(vm, realm, prototype, "{name}", {function}, {operation_set.length});'
+        return (
+            f'intrinsic("{name}", |vm, realm| direct_getter_operation_function(vm, realm, "{name}", {function}, '
+            f"{fields})).with_attributes(OPERATION)"
+        )
+    return f'operation("{name}", {function}, {operation_set.length})'
+
+
+def rust_unforgeable_operation_definition(
+    interface: Interface, operation_set: RustOperationSet, context: GenerationContext
+) -> str:
+    """The statement that defines an unforgeable operation on a wrapper."""
+    function = rust_operation_function(interface, operation_set, context)
+    return (
+        f'define_unforgeable_operation(vm, realm, prototype, "{operation_set.name}", {function}, '
+        f"{operation_set.length});"
+    )
 
 
 def rust_host_class_flag(flag: str) -> str:
@@ -340,9 +377,13 @@ def rust_host_class_flag(flag: str) -> str:
 
 
 def rust_stringifier_definition(stringifier: RustStringifier) -> str:
-    """Define the stringifier on the interface prototype or an unforgeable stringifier on a wrapper."""
-    define = "define_unforgeable_operation" if stringifier.is_unforgeable else "define_operation"
-    return f'{define}(vm, realm, prototype, "toString", web_native!({stringifier.function}), 0);'
+    """The static property of the stringifier on the interface prototype object."""
+    return f'operation("toString", web_native!({stringifier.function}), 0)'
+
+
+def rust_unforgeable_stringifier_definition(stringifier: RustStringifier) -> str:
+    """The statement that defines an unforgeable stringifier on a wrapper."""
+    return f'define_unforgeable_operation(vm, realm, prototype, "toString", web_native!({stringifier.function}), 0);'
 
 
 def wrapper_class_path(interface: Interface) -> str:
@@ -1033,61 +1074,54 @@ def write_rust_collection_declaration(
         )
 
 
-def write_rust_collection_properties(out: TextIO, members: RustMembers, defined_property_names: list[str]) -> None:
-    """Defines the properties of a setlike or maplike declaration on the interface prototype object."""
+def add_rust_collection_properties(
+    properties: StaticProperties, members: RustMembers, defined_property_names: list[str]
+) -> None:
+    """The properties of a setlike or maplike declaration on the interface prototype object."""
 
-    def define_writable_operations(module: str, prefix: str, operations: list[str], lengths: dict[str, int]) -> None:
-        out.writelines(
-            f'        define_operation(vm, realm, prototype, "{name}", '
-            f"web_native!(crate::bindings::{module}::{prefix}_{name}::<Implementation>), {lengths[name]});\n"
-            for name in operations
-        )
+    def add_operations(module: str, prefix: str, operations: list[str], lengths: dict[str, int]) -> None:
+        for name in operations:
+            properties.add(
+                f'operation("{name}", web_native!(crate::bindings::{module}::{prefix}_{name}::<Implementation>), '
+                f"{lengths[name]})"
+            )
         defined_property_names.extend(operations)
 
+    # https://webidl.spec.whatwg.org/#js-setlike
     if members.setlike is not None:
-        out.write(
-            """        crate::bindings::setlike::define_setlike_properties(
-            vm,
-            realm,
-            prototype,
-            web_native!(crate::bindings::setlike::set_size::<Implementation>),
-            web_native!(crate::bindings::setlike::set_iterator_entries::<Implementation>),
-            web_native!(crate::bindings::setlike::set_for_each::<Implementation>),
-            web_native!(crate::bindings::setlike::set_has::<Implementation>),
-            web_native!(crate::bindings::setlike::set_iterator_values::<Implementation>),
-        );
-"""
-        )
+        module = "crate::bindings::setlike"
+        properties.add(f'attribute("size", web_native!({module}::set_size::<Implementation>), None)')
+        properties.add(f'operation("entries", web_native!({module}::set_iterator_entries::<Implementation>), 0)')
+        for name in ("keys", "values"):
+            # NB: The two are functions of their own with a name of their own.
+            properties.add(f'operation("{name}", web_native!({module}::set_iterator_values::<Implementation>), 0)')
+        properties.add('alias("@@iterator", "values")')
+        properties.add(f'operation("forEach", web_native!({module}::set_for_each::<Implementation>), 1)')
+        properties.add(f'operation("has", web_native!({module}::set_has::<Implementation>), 1)')
         defined_property_names.extend(members.setlike.function_names)
-        define_writable_operations(
-            "setlike", "set", members.setlike.writable_operations, {"add": 1, "delete": 1, "clear": 0}
-        )
+        add_operations("setlike", "set", members.setlike.writable_operations, {"add": 1, "delete": 1, "clear": 0})
+    # https://webidl.spec.whatwg.org/#js-maplike
     if members.maplike is not None:
-        out.write(
-            """        crate::bindings::maplike::define_maplike_properties(
-            vm,
-            realm,
-            prototype,
-            web_native!(crate::bindings::maplike::map_size::<Implementation>),
-            web_native!(crate::bindings::maplike::map_iterator_entries::<Implementation>),
-            web_native!(crate::bindings::maplike::map_iterator_keys::<Implementation>),
-            web_native!(crate::bindings::maplike::map_iterator_values::<Implementation>),
-            web_native!(crate::bindings::maplike::map_for_each::<Implementation>),
-            web_native!(crate::bindings::maplike::map_get::<Implementation>),
-            web_native!(crate::bindings::maplike::map_has::<Implementation>),
-        );
-"""
-        )
+        module = "crate::bindings::maplike"
+        properties.add(f'attribute("size", web_native!({module}::map_size::<Implementation>), None)')
+        properties.add(f'operation("entries", web_native!({module}::map_iterator_entries::<Implementation>), 0)')
+        properties.add('alias("@@iterator", "entries")')
+        properties.add(f'operation("keys", web_native!({module}::map_iterator_keys::<Implementation>), 0)')
+        properties.add(f'operation("values", web_native!({module}::map_iterator_values::<Implementation>), 0)')
+        properties.add(f'operation("forEach", web_native!({module}::map_for_each::<Implementation>), 1)')
+        properties.add(f'operation("get", web_native!({module}::map_get::<Implementation>), 1)')
+        properties.add(f'operation("has", web_native!({module}::map_has::<Implementation>), 1)')
         defined_property_names.extend(members.maplike.function_names)
-        define_writable_operations(
-            "maplike", "map", members.maplike.writable_operations, {"set": 2, "delete": 1, "clear": 0}
-        )
+        add_operations("maplike", "map", members.maplike.writable_operations, {"set": 2, "delete": 1, "clear": 0})
 
 
 def write_rust_pair_iterator(out: TextIO, interface: Interface) -> None:
     """The classes of the default iterator objects of the interface, and the steps of its iterator prototype object,
     which the bindings runtime implements for every interface with a pair iterator,
     https://webidl.spec.whatwg.org/#es-iterator-prototype-object"""
+    properties = StaticProperties("prototype")
+    properties.add('operation("next", web_native!(iterator_next::<Implementation>), 0)')
+    properties.add(f'to_string_tag("{interface.name} Iterator")')
     out.write(
         f"""
     /// The class of the cells of the default iterator objects of the interface.
@@ -1102,10 +1136,8 @@ def write_rust_pair_iterator(out: TextIO, interface: Interface) -> None:
     }}
 
     /// Defines the properties of the iterator prototype object.
-    pub(crate) fn initialize_iterator_prototype(vm: &Vm, realm: Gc<Realm>, prototype: Gc<Object>) {{
-        define_operation(vm, realm, prototype, "next", web_native!(iterator_next::<Implementation>), 0);
-        define_to_string_tag(vm, prototype, "{interface.name} Iterator");
-    }}
+    pub(crate) fn initialize_iterator_prototype(vm: &Vm, _realm: Gc<Realm>, prototype: Gc<Object>) {{
+{properties}    }}
 """
     )
 
@@ -1117,12 +1149,11 @@ def write_rust_async_iterator(out: TextIO, context: GenerationContext, interface
     its asynchronous iteration methods, https://webidl.spec.whatwg.org/#es-asynchronous-iterable"""
     async_iterator = rust_members(interface).async_iterator
     assert async_iterator is not None
-    define_return = ""
+    properties = StaticProperties("prototype")
+    properties.add(f'to_string_tag("{interface.name} AsyncIterator")')
+    properties.add('operation("next", web_native!(async_iterator_next::<Implementation>), 0)')
     if async_iterator.defines_return:
-        define_return = (
-            '        define_operation(vm, realm, prototype, "return", '
-            "web_native!(async_iterator_return::<Implementation>), 1);\n"
-        )
+        properties.add('operation("return", web_native!(async_iterator_return::<Implementation>), 1)')
     out.write(
         f"""
     /// The class of the cells of the default asynchronous iterator objects of the interface.
@@ -1138,10 +1169,8 @@ def write_rust_async_iterator(out: TextIO, context: GenerationContext, interface
     }}
 
     /// Defines the properties of the asynchronous iterator prototype object.
-    pub(crate) fn initialize_async_iterator_prototype(vm: &Vm, realm: Gc<Realm>, prototype: Gc<Object>) {{
-        define_to_string_tag(vm, prototype, "{interface.name} AsyncIterator");
-        define_operation(vm, realm, prototype, "next", web_native!(async_iterator_next::<Implementation>), 0);
-{define_return}    }}
+    pub(crate) fn initialize_async_iterator_prototype(vm: &Vm, _realm: Gc<Realm>, prototype: Gc<Object>) {{
+{properties}    }}
 """
     )
     kinds = {"entries": ("key+value", "KeyValue"), "keys": ("key", "Key"), "values": ("value", "Value")}
@@ -1264,13 +1293,24 @@ def with_branded_call_context(steps: str, branded_arguments: List[Tuple[str, str
 """
 
 
+# The static properties of a value iterator, https://webidl.spec.whatwg.org/#define-the-iteration-methods
+VALUE_ITERATOR_PROPERTIES = [
+    "VALUE_ITERATOR_ENTRIES",
+    "VALUE_ITERATOR_KEYS",
+    "VALUE_ITERATOR_VALUES",
+    "VALUE_ITERATOR_FOR_EACH",
+]
+
 RUST_BINDINGS_IMPORTS = """    #![allow(unused_imports)]
 
     use core::ffi::c_void;
 
     use ak::{Utf16FlyString, Utf16String};
+    use libjs_rust::api::static_properties::{
+        StaticProperty, alias, filled, intrinsic, static_property_table,
+    };
     use libjs_rust::api::{
-        ArrayBuffer, DataView, EmbedderClass, ErrorKind, ErrorType, FunctionObject, Gc, JSHostClass, MarkedVec,
+        AccessorPart, ArrayBuffer, DataView, EmbedderClass, ErrorKind, ErrorType, FunctionObject, Gc, JSHostClass, MarkedVec,
         Object, PropertyKey, RawNativeFunctionPointer, RawNativeFunctionResult, Realm, ShouldThrowExceptions, ThrowCompletionOr, TypedArrayBase, TypedArrayKind, Value, Vm,
         is_host_instance_of, raw_native, raw_native_returning_result, HostAddress, HostMember, HostMemberKind,
         HostReceiver, NodeClassIds,
@@ -1294,23 +1334,22 @@ RUST_BINDINGS_IMPORTS = """    #![allow(unused_imports)]
     };
     use crate::bindings::interface::{
         Inherits, Interface, Receiver, Ref, Wrapped, cell_class, construct_arguments, construct_cpp_wrapper, construct_wrapper, create_dictionary_object,
-        define_attribute, define_cached_attribute, define_constants, define_direct_getter_attribute,
+        define_cached_attribute,
         rust_direct_getter,
-        define_indexed_properties_iterator, define_unforgeable_operation,
-        define_interface_object_properties, define_operation, define_to_string_tag, define_unimplemented_property,
-        define_value_iterator_properties, entry_point_arguments, implementation_if, implementation_of,
+        define_unforgeable_operation,
+        define_unimplemented_property,
+        entry_point_arguments, implementation_if, implementation_of,
         navigator_compatibility_mode_is, NavigatorCompatibilityMode, SecurityCheckType, prototype_from_new_target, realm_exposes_experimental_member, realm_is_secure_context,
-        realm_is_window, set_dictionary_member, set_interface_prototype_object_prototype, this_cpp_object, this_object,
+        realm_is_window, set_dictionary_member, set_interface_object_prototype, set_interface_prototype_object_prototype, this_cpp_object, this_object,
         this_object_of_host_class,
         to_interface,
     };
     use crate::bindings::async_iterable::{
         AsyncIterable, AsyncIterationKind, DefaultAsyncIterator, DefaultAsyncIteratorClasses, async_iterator_next,
-        async_iterator_return, create_default_async_iterator, define_async_iterator_properties,
-        define_pair_async_iterator_properties,
+        async_iterator_return, create_default_async_iterator,
     };
     use crate::bindings::iterable::{
-        DefaultIterator, DefaultIteratorClasses, define_pair_iterator_properties, entries, for_each, iterator_next, keys,
+        DefaultIterator, DefaultIteratorClasses, entries, for_each, iterator_next, keys,
         values,
     };
     use crate::bindings::callback::{CallbackFunction, CallbackInterface, CallbackInterfaceObject, PromiseCallbackFunction};
@@ -1328,7 +1367,14 @@ RUST_BINDINGS_IMPORTS = """    #![allow(unused_imports)]
         is_dedicated_worker_global_scope, window_or_worker_global_scope_from_global_object,
     };
     use crate::bindings::promise::{WebIdlPromise, create_rejected_promise};
-    use crate::bindings::reflection::define_reflected_attribute;
+    use crate::bindings::intrinsics::interface_object_accessor;
+    use crate::bindings::reflection::reflected_attribute;
+    use crate::bindings::static_properties::{
+        ATTRIBUTE, INDEXED_PROPERTIES_ITERATOR, OPERATION, VALUE_ITERATOR_ENTRIES, VALUE_ITERATOR_FOR_EACH,
+        VALUE_ITERATOR_KEYS, VALUE_ITERATOR_VALUES, attribute, constant, direct_getter_attribute,
+        direct_getter_operation_function, interface_object_length, interface_object_name, interface_object_prototype,
+        operation, to_string_tag,
+    };
     use crate::bindings::{CallContext, WebIdlResult, with_custom_element_reactions};
     use libweb_rust::dom::node_class::{NodeClass, NodeClassId, node_classes};
 """
@@ -1615,11 +1661,11 @@ def write_rust_interface(
     members = rust_members(interface)
     parent = context.interfaces.get(interface.parent_name)
     if parent is None:
-        inherited_interface_name = "None"
+        inherited_interface = None
     elif is_implemented_in_rust(parent):
-        inherited_interface_name = f"Some(super::{rust_module_name(parent)}::INTERFACE_NAME)"
+        inherited_interface = f"super::{rust_module_name(parent)}::INTERFACE_NAME"
     else:
-        inherited_interface_name = f"Some({cpp_interface_name_constant(parent)})"
+        inherited_interface = cpp_interface_name_constant(parent)
     unforgeable_members_interface = unforgeable_members_interface_name(interface, context)
     unforgeable_members_interface = (
         f"Some({unforgeable_members_interface})" if unforgeable_members_interface is not None else "None"
@@ -1674,16 +1720,6 @@ def write_rust_interface(
     defined_property_names: List[str] = []
     recorded_unimplemented_names: List[str] = []
 
-    if members.constants:
-        constants = "".join(f'        ("{constant.name}", {constant.value}.0),\n' for constant in members.constants)
-        out.write(
-            f"""
-    /// The constants of the interface, which its interface object and its interface prototype object both have.
-    static CONSTANTS: [(&str, f64); {len(members.constants)}] = [
-{constants}    ];
-"""
-        )
-
     write_rust_attributes(out, context, interface, members.attributes)
 
     if interface.name == "CSSStyleProperties":
@@ -1727,17 +1763,17 @@ def write_rust_interface(
 
     if has_unforgeable_members(interface):
         definitions = [
-            rust_attribute_definition(interface, attribute, context)
+            rust_unforgeable_attribute_definition(interface, attribute, context)
             for attribute in members.attributes
             if "LegacyUnforgeable" in attribute.attribute.extended_attributes
         ]
         definitions.extend(
-            rust_operation_definition(interface, operation_set, context)
+            rust_unforgeable_operation_definition(interface, operation_set, context)
             for operation_set in members.operation_sets
             if operation_set.is_unforgeable
         )
         if members.stringifier is not None and members.stringifier.is_unforgeable:
-            definitions.append(rust_stringifier_definition(members.stringifier))
+            definitions.append(rust_unforgeable_stringifier_definition(members.stringifier))
         out.write(
             """
     pub(crate) fn define_unforgeable_members(vm: &Vm, realm: Gc<Realm>, prototype: Gc<Object>) {
@@ -1755,20 +1791,14 @@ def write_rust_interface(
         prototype_definition = "prototype.set_prototype(vm, Some(realm.intrinsics().error_prototype(vm)));"
     else:
         prototype_definition = (
-            f"set_interface_prototype_object_prototype(vm, realm, prototype, {inherited_interface_name});"
+            f"set_interface_prototype_object_prototype(vm, realm, prototype, {rust_option(inherited_interface)});"
         )
-    out.write(
-        f"""
-    /// Defines the properties of the interface prototype object.
-    pub(crate) fn initialize_prototype(vm: &Vm, realm: Gc<Realm>, prototype: Gc<Object>) {{
-        {prototype_definition}
-"""
-    )
     # NB: The properties are defined in the order of the C++ bindings: the attributes, the operations, the operations
     #     that are not implemented, then the constants.
+    properties = StaticProperties("prototype")
     for attribute in members.attributes_in_order:
         if isinstance(attribute, str):
-            out.write(f'        define_unimplemented_property(vm, prototype, "{attribute}");\n')
+            properties.add_unimplemented(attribute)
             recorded_unimplemented_names.append(attribute)
             continue
         if "LegacyUnforgeable" in attribute.attribute.extended_attributes:
@@ -1780,147 +1810,101 @@ def write_rust_interface(
                     f"{interface.path}: {interface.name}.{name} reflects a content attribute, which the Rust bindings "
                     "do not handle for it"
                 )
-            number = reflected_attribute_number(interface, attribute.attribute, context)
-            out.write(f"        define_reflected_attribute(vm, realm, prototype, {number});\n")
+            properties.add(
+                f"reflected_attribute({reflected_attribute_number(interface, attribute.attribute, context)})"
+            )
             defined_property_names.append(name)
             continue
-        is_secure_context_only = "SecureContext" in attribute.attribute.extended_attributes
-        experimental_name = experimental_member_name(interface, name, attribute.attribute.extended_attributes)
-        out.write(
-            member_exposure_definition(
-                rust_attribute_definition(interface, attribute, context),
-                secure_context_only=is_secure_context_only,
-                exposure_condition=attribute.exposure_condition,
-                experimental_name=experimental_name,
-            )
-        )
+        definition, statement = rust_attribute_definition(interface, attribute, context)
+        properties.add(definition, attribute_exposure_condition(interface, attribute), statement)
         defined_property_names.append(name)
     if interface.name == "CSSStyleProperties":
-        out.write(
-            "        Implementation::define_property_accessors(vm, realm, prototype, property_getter, property_setter);\n"
-        )
+        assert not members.operation_sets
+        css = "crate::css::css_style_properties"
+        for attribute_name, property_name in context.css_property_attributes:
+            property_index = f'const {{ {css}::css_property_index("{property_name}") }}'
+            arguments = f'"{attribute_name}", {property_index}, make_property_function'
+            properties.add(f"{css}::css_property_accessor({arguments})")
     for operation_set in members.operation_sets:
         if operation_set.is_unforgeable:
             continue
-        name = operation_set.name
-        out.write(
-            member_exposure_definition(
-                rust_operation_definition(interface, operation_set, context),
-                secure_context_only=operation_set.is_secure_context_only,
-                exposure_condition=operation_set.exposure_condition,
-                experimental_name=experimental_member_name(
-                    interface, operation_set.name, operation_set.overloads[0].operation.extended_attributes
-                ),
-            )
+        properties.add(
+            rust_operation_definition(interface, operation_set, context),
+            operation_exposure_condition(interface, operation_set),
         )
-        defined_property_names.append(name)
+        defined_property_names.append(operation_set.name)
     for name in members.unimplemented_operation_names:
-        out.write(f'        define_unimplemented_property(vm, prototype, "{name}");\n')
+        properties.add_unimplemented(name)
         recorded_unimplemented_names.append(name)
     if members.stringifier is not None and not members.stringifier.is_unforgeable:
-        definition = rust_stringifier_definition(members.stringifier)
-        out.write(member_exposure_definition(definition, exposure_condition=members.stringifier.exposure_condition))
+        properties.add(rust_stringifier_definition(members.stringifier), members.stringifier.exposure_condition)
         defined_property_names.append("toString")
     if members.indexed_property_getter is not None:
         getter = members.indexed_property_getter.operation
         if getter.operation.name:
             getter_set = RustOperationSet(getter.operation.name, [getter])
-            out.write(
-                f'        define_operation(vm, realm, prototype, "{getter_set.name}", web_native!({getter_set.function}), '
-                f"{getter_set.length});\n"
-            )
+            properties.add(f'operation("{getter_set.name}", web_native!({getter_set.function}), {getter_set.length})')
             defined_property_names.append(getter_set.name)
-        out.write("        define_indexed_properties_iterator(vm, realm, prototype);\n")
+        properties.add("INDEXED_PROPERTIES_ITERATOR")
         if members.indexed_property_getter.has_value_iterator:
-            out.write("        define_value_iterator_properties(vm, realm, prototype);\n")
+            for definition in VALUE_ITERATOR_PROPERTIES:
+                properties.add(definition)
     if members.pair_iterator is not None:
-        out.write(
-            """        define_pair_iterator_properties(
-            vm,
-            realm,
-            prototype,
-            web_native!(entries::<Implementation>),
-            web_native!(keys::<Implementation>),
-            web_native!(values::<Implementation>),
-            web_native!(for_each::<Implementation>),
-        );
-"""
-        )
+        # https://webidl.spec.whatwg.org/#define-the-iteration-methods
+        properties.add('operation("entries", web_native!(entries::<Implementation>), 0)')
+        properties.add('alias("@@iterator", "entries")')
+        properties.add('operation("keys", web_native!(keys::<Implementation>), 0)')
+        properties.add('operation("values", web_native!(values::<Implementation>), 0)')
+        properties.add('operation("forEach", web_native!(for_each::<Implementation>), 1)')
         defined_property_names.extend(members.pair_iterator.function_names)
-    write_rust_collection_properties(out, members, defined_property_names)
+    add_rust_collection_properties(properties, members, defined_property_names)
     if members.async_iterator is not None:
-        define = (
-            "define_pair_async_iterator_properties"
-            if members.async_iterator.is_pair
-            else "define_async_iterator_properties"
-        )
-        functions = "".join(
-            f"            web_native!(async_{name}_function),\n" for name in members.async_iterator.function_names
-        )
-        out.write(
-            f"""        {define}(
-            vm,
-            realm,
-            prototype,
-{functions}            {members.async_iterator.length},
-        );
-"""
-        )
+        # https://webidl.spec.whatwg.org/#define-the-asynchronous-iteration-methods
+        for index, name in enumerate(members.async_iterator.function_names):
+            properties.add(f'operation("{name}", web_native!(async_{name}_function), {members.async_iterator.length})')
+            if index == 0:
+                properties.add(f'alias("@@asyncIterator", "{name}")')
         defined_property_names.extend(members.async_iterator.function_names)
-    if members.constants:
-        out.write("        define_constants(vm, prototype, &CONSTANTS);\n")
-        defined_property_names.extend(constant.name for constant in members.constants)
+    constants = [f'constant("{constant.name}", {constant.value}.0)' for constant in members.constants]
+    for definition in constants:
+        properties.add(definition)
+    defined_property_names.extend(constant.name for constant in members.constants)
     # NB: A member that rust_members() accepts and nothing above defines would be missing from the prototype without
     #     any error, so the two are compared.
     assert defined_property_names == members.property_names(), (
         f"{interface.name}: the bindings define {defined_property_names}, its members are {members.property_names()}"
     )
     assert recorded_unimplemented_names == members.unimplemented_property_names()
+    properties.add(f'to_string_tag("{interface.namespaced_name}")')
+    properties.add('intrinsic("constructor", interface_object_accessor::<INTERFACE_NAME>)')
     out.write(
-        f"""        define_to_string_tag(vm, prototype, "{interface.namespaced_name}");
-    }}
-
-    /// Defines the properties of the interface object.
-    pub(crate) fn initialize_constructor(vm: &Vm, realm: Gc<Realm>, constructor: Gc<Object>) {{
-        define_interface_object_properties(vm, realm, constructor, "{interface.name}", {members.constructor_length}, INTERFACE_NAME, {inherited_interface_name});
+        f"""
+    /// Defines the properties of the interface prototype object.
+    pub(crate) fn initialize_prototype(vm: &Vm, realm: Gc<Realm>, prototype: Gc<Object>) {{
+        {prototype_definition}
+{properties}    }}
 """
     )
-    if members.constants:
-        out.write("        define_constants(vm, constructor, &CONSTANTS);\n")
+
+    properties = StaticProperties("constructor")
+    properties.add(f"interface_object_length({members.constructor_length})")
+    properties.add(f'interface_object_name("{interface.name}")')
+    properties.add("interface_object_prototype::<INTERFACE_NAME>()")
+    for definition in constants:
+        properties.add(definition)
     for attribute in members.static_attributes:
-        definition = (
-            f'define_attribute(vm, realm, constructor, "{attribute.attribute.name}", '
-            f"web_native!({attribute.getter_function}), None);"
-        )
-        out.write(
-            member_exposure_definition(
-                definition,
-                secure_context_only="SecureContext" in attribute.attribute.extended_attributes,
-                exposure_condition=attribute.exposure_condition,
-                experimental_name=experimental_member_name(
-                    interface, attribute.attribute.name, attribute.attribute.extended_attributes
-                ),
-            )
+        properties.add(
+            f'attribute("{attribute.attribute.name}", web_native!({attribute.getter_function}), None)',
+            attribute_exposure_condition(interface, attribute),
         )
     for operation_set in members.static_operation_sets:
-        name = operation_set.name
-        definition = (
-            f'define_operation(vm, realm, constructor, "{name}", web_native!({operation_set.function}), '
-            f"{operation_set.length});"
-        )
-        out.write(
-            member_exposure_definition(
-                definition,
-                secure_context_only=operation_set.is_secure_context_only,
-                exposure_condition=operation_set.exposure_condition,
-                experimental_name=experimental_member_name(
-                    interface, operation_set.name, operation_set.overloads[0].operation.extended_attributes
-                ),
-            )
+        properties.add(
+            f'operation("{operation_set.name}", web_native!({operation_set.function}), {operation_set.length})',
+            operation_exposure_condition(interface, operation_set),
         )
     for name in members.unimplemented_static_operation_names:
-        out.write(f'        define_unimplemented_property(vm, constructor, "{name}");\n')
-    out.write("    }\n")
+        properties.add_unimplemented(name)
+    write_rust_interface_object_initialization(out, "initialize_constructor", inherited_interface, properties)
 
     dispatch = StringIO()
     iterator_indices: dict[int, Optional[int]] = {}
@@ -2033,70 +2017,86 @@ def write_rust_namespace(out: TextIO, context: GenerationContext, interface: Int
     for operation_set in members.operation_sets:
         write_rust_operation_set(out, context, interface, operation_set, write_rust_static_operation)
 
+    # The class string of a namespace object is the namespace's identifier.
+    properties = StaticProperties("object")
+    properties.add(f'to_string_tag("{interface.name}")')
+    for attribute in members.attributes:
+        properties.add(
+            f'attribute("{attribute.attribute.name}", web_native!({attribute.getter_function}), None)',
+            attribute_exposure_condition(interface, attribute),
+        )
+    for operation_set in members.operation_sets:
+        properties.add(
+            f'operation("{operation_set.name}", web_native!({operation_set.function}), {operation_set.length})',
+            operation_exposure_condition(interface, operation_set),
+        )
+    if "WithInitializer" in interface.extended_attributes:
+        properties.add_statement("CallContext::new(vm, realm).with_brand(|cx| Implementation::initialize(cx, object));")
+    realm_parameter = "realm" if "realm" in str(properties) else "_realm"
     out.write(
         f"""
     /// Defines the properties of the namespace object.
-    pub(crate) fn initialize_namespace(vm: &Vm, realm: Gc<Realm>, object: Gc<Object>) {{
-        // The class string of a namespace object is the namespace's identifier.
-        define_to_string_tag(vm, object, "{interface.name}");
+    pub(crate) fn initialize_namespace(vm: &Vm, {realm_parameter}: Gc<Realm>, object: Gc<Object>) {{
+{properties}    }}
+}}
 """
     )
-    for attribute in members.attributes:
-        definition = (
-            f'define_attribute(vm, realm, object, "{attribute.attribute.name}", '
-            f"web_native!({attribute.getter_function}), None);"
-        )
-        out.write(
-            member_exposure_definition(
-                definition,
-                secure_context_only="SecureContext" in attribute.attribute.extended_attributes,
-                exposure_condition=attribute.exposure_condition,
-                experimental_name=experimental_member_name(
-                    interface, attribute.attribute.name, attribute.attribute.extended_attributes
-                ),
-            )
-        )
-    for operation_set in members.operation_sets:
-        definition = (
-            f'define_operation(vm, realm, object, "{operation_set.name}", web_native!({operation_set.function}), '
-            f"{operation_set.length});"
-        )
-        out.write(
-            member_exposure_definition(
-                definition,
-                secure_context_only=operation_set.is_secure_context_only,
-                exposure_condition=operation_set.exposure_condition,
-                experimental_name=experimental_member_name(
-                    interface, operation_set.name, operation_set.overloads[0].operation.extended_attributes
-                ),
-            )
-        )
-    if "WithInitializer" in interface.extended_attributes:
-        out.write("        CallContext::new(vm, realm).with_brand(|cx| Implementation::initialize(cx, object));\n")
-    out.write("    }\n}\n")
 
 
-def member_exposure_definition(
-    definition: str,
-    *,
-    secure_context_only: bool = False,
-    exposure_condition: Optional[str] = None,
-    experimental_name: Optional[str] = None,
-) -> str:
-    """Defines a member on the interface or prototype object when it is exposed in the realm."""
+def rust_option(value: Optional[str]) -> str:
+    return "None" if value is None else f"Some({value})"
+
+
+def attribute_exposure_condition(interface: Interface, attribute: RustAttribute) -> Optional[str]:
+    """The condition on the realm that an attribute is exposed in, or none if every realm has it."""
+    extended_attributes = attribute.attribute.extended_attributes
+    return exposure_condition(
+        "SecureContext" in extended_attributes,
+        attribute.exposure_condition,
+        experimental_member_name(interface, attribute.attribute.name, extended_attributes),
+    )
+
+
+def operation_exposure_condition(interface: Interface, operation_set: RustOperationSet) -> Optional[str]:
+    """The condition on the realm that an operation is exposed in, or none if every realm has it."""
+    return exposure_condition(
+        operation_set.is_secure_context_only,
+        operation_set.exposure_condition,
+        experimental_member_name(
+            interface, operation_set.name, operation_set.overloads[0].operation.extended_attributes
+        ),
+    )
+
+
+def exposure_condition(
+    secure_context_only: bool, condition: Optional[str], experimental_name: Optional[str]
+) -> Optional[str]:
     conditions = []
     if secure_context_only:
         conditions.append("realm_is_secure_context(realm)")
-    if exposure_condition is not None:
-        conditions.append(exposure_condition)
+    if condition is not None:
+        conditions.append(condition)
     if experimental_name is not None:
         conditions.append(f'realm_exposes_experimental_member(realm, "{experimental_name}")')
-    if not conditions:
-        return f"        {definition}\n"
-    return f"""        if {" && ".join(conditions)} {{
-            {definition}
-        }}
+    return all_of(conditions)
+
+
+def write_rust_interface_object_initialization(
+    out: TextIO, function: str, inherited_interface: Optional[str], properties: StaticProperties
+) -> None:
+    """The function that gives an interface object its [[Prototype]], the interface object of the interface that
+    `inherited_interface` names if the interface inherits from one, and its properties."""
+    steps = str(properties)
+    if inherited_interface is not None:
+        steps = f"    set_interface_object_prototype(vm, realm, constructor, {inherited_interface});\n{steps}"
+    realm_parameter = "realm" if "realm" in steps else "_realm"
+    out.write(
+        f"""
+    /// Defines the properties of the interface object.
+    pub(crate) fn {function}(vm: &Vm, {realm_parameter}: Gc<Realm>, constructor: Gc<Object>) {{
+{steps}    }}
 """
+    )
 
 
 def write_default_to_json(out: TextIO, context: GenerationContext, interface: Interface, function: str) -> None:
@@ -2126,16 +2126,10 @@ def write_default_to_json(out: TextIO, context: GenerationContext, interface: In
                 f"let value = {getter}?; "
                 f"set_dictionary_member(cx, result, {rust_property_key(attribute.attribute.name)}, value)?;"
             )
-            values.write(
-                member_exposure_definition(
-                    definition,
-                    secure_context_only="SecureContext" in attribute.attribute.extended_attributes,
-                    exposure_condition=attribute.exposure_condition,
-                    experimental_name=experimental_member_name(
-                        interface_in_chain, attribute.attribute.name, attribute.attribute.extended_attributes
-                    ),
-                )
-            )
+            condition = attribute_exposure_condition(interface_in_chain, attribute)
+            if condition is not None:
+                definition = f"if {condition} {{ {definition} }}"
+            values.write(f"        {definition}\n")
     out.write(
         f"""
     fn {function}(vm: &Vm) -> ThrowCompletionOr<Value> {{
@@ -2663,6 +2657,10 @@ def write_css_property_accessors(out: TextIO) -> None:
         with_custom_element_reactions(|| cx.with_brand(|cx| Implementation::set_property_value(&implementation, cx, property, idl_value)))
             .map_err(|exception| exception.throw_in_current_realm(cx.vm()))?;
         Ok(Value::UNDEFINED)
+    }
+
+    fn make_property_function(vm: &Vm, realm: Gc<Realm>, key: &PropertyKey, property_index: u32, part: AccessorPart) -> Gc<FunctionObject> {
+        crate::css::css_style_properties::make_property_function(vm, realm, key, property_index, part, property_getter, property_setter)
     }
 """
     )
@@ -3456,21 +3454,34 @@ pub(crate) mod {rust_module_name(interface)} {{
         if cpp_defines_rust_attribute(attribute.attribute):
             write_rust_attribute_functions(out, interface, attribute)
             continue
-        out.write(
-            f"""
-    /// Defines {interface.name}.{name} on the interface prototype object.
+        definition, statement = rust_attribute_definition(interface, attribute, context)
+        write_rust_member_property(out, interface, attribute.attribute, name, definition)
+        if statement is not None:
+            out.write(
+                f"""
+    /// Gives {interface.name}.{name} its value on the interface prototype object.
     pub(crate) fn {rust_member_definition_entry_point(interface, attribute.attribute)}(vm: &Vm, realm: Gc<Realm>, prototype: Gc<Object>) {{
-        {rust_attribute_definition(interface, attribute, context)}
+        {statement}
     }}
 """
-        )
+            )
     for operation_set in members.operation_sets:
         write_rust_operation_set(out, context, rust_members_of_interface, operation_set, write_rust_operation)
+        operation = operation_set.overloads[0].operation
+        if not operation_set.is_unforgeable:
+            write_rust_member_property(
+                out,
+                interface,
+                operation,
+                f"{operation_set.name}()",
+                rust_operation_definition(interface, operation_set, context),
+            )
+            continue
         out.write(
             f"""
-    /// Defines {interface.name}.{operation_set.name}() on the interface prototype object.
-    pub(crate) fn {rust_member_definition_entry_point(interface, operation_set.overloads[0].operation)}(vm: &Vm, realm: Gc<Realm>, prototype: Gc<Object>) {{
-        {rust_operation_definition(interface, operation_set, context)}
+    /// Defines {interface.name}.{operation_set.name}() on a wrapper.
+    pub(crate) fn {rust_member_definition_entry_point(interface, operation)}(vm: &Vm, realm: Gc<Realm>, prototype: Gc<Object>) {{
+        {rust_unforgeable_operation_definition(interface, operation_set, context)}
     }}
 """
         )
@@ -3478,10 +3489,9 @@ pub(crate) mod {rust_module_name(interface)} {{
         write_rust_operation_set(out, context, rust_members_of_interface, operation_set, write_rust_static_operation)
         out.write(
             f"""
-    /// Defines {interface.name}.{operation_set.name}() on the interface object.
-    pub(crate) fn {rust_static_operation_definition_entry_point(interface, operation_set.overloads[0].operation)}(vm: &Vm, realm: Gc<Realm>, constructor: Gc<Object>) {{
-        define_operation(vm, realm, constructor, "{operation_set.name}", web_native!({operation_set.function}), {operation_set.length});
-    }}
+    /// The property of {interface.name}.{operation_set.name}() on the interface object.
+    pub(crate) const {rust_static_member_property(operation_set.overloads[0].operation)}: StaticProperty =
+        operation("{operation_set.name}", web_native!({operation_set.function}), {operation_set.length});
 """
         )
     if interface.name == "Window":
@@ -3493,17 +3503,35 @@ pub(crate) mod {rust_module_name(interface)} {{
             members.stringifier.method,
             this_function(interface, "toString", "method"),
         )
-        out.write(
-            f"""
-    /// Defines {interface.name}.toString(), the stringifier, on the interface prototype object.
-    pub(crate) fn {rust_member_definition_entry_point(interface, rust_members_of_interface.stringifier)}(vm: &Vm, realm: Gc<Realm>, prototype: Gc<Object>) {{
-        {rust_stringifier_definition(members.stringifier)}
+        stringifier = rust_members_of_interface.stringifier
+        if members.stringifier.is_unforgeable:
+            out.write(
+                f"""
+    /// Defines {interface.name}.toString(), the stringifier, on a wrapper.
+    pub(crate) fn {rust_member_definition_entry_point(interface, stringifier)}(vm: &Vm, realm: Gc<Realm>, prototype: Gc<Object>) {{
+        {rust_unforgeable_stringifier_definition(members.stringifier)}
     }}
 """
-        )
+            )
+        else:
+            write_rust_member_property(
+                out, interface, stringifier, "toString()", rust_stringifier_definition(members.stringifier)
+            )
     write_rust_cpp_constructors(out, context, interface)
     write_rust_legacy_factory_function(out, context, interface)
     out.write("}\n")
+
+
+def write_rust_member_property(out: TextIO, interface: Interface, member, name: str, definition: str) -> None:
+    """The static property of a member of an interface implemented in C++, for the table of its interface prototype
+    object, or of the global object."""
+    out.write(
+        f"""
+    /// The property of {interface.name}.{name}.
+    pub(crate) const {rust_member_property(member)}: StaticProperty =
+        {definition};
+"""
+    )
 
 
 def write_rust_attribute_functions(out: TextIO, interface: Interface, attribute: RustAttribute) -> None:

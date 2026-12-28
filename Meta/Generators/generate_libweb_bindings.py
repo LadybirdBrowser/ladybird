@@ -19,6 +19,7 @@ sys.path.append(str(Path(__file__).resolve().parent.parent))
 from Generators.libweb_bindings import rust_bindings
 from Generators.libweb_bindings import rust_types
 from Generators.libweb_bindings.context import GenerationContext
+from Generators.libweb_bindings.css_properties import css_property_attributes
 from Generators.libweb_bindings.intrinsics import collect_interface_sets
 from Generators.libweb_bindings.intrinsics import write_intrinsic_definitions_header
 from Generators.libweb_bindings.property_keys import names_that_are_no_constants
@@ -50,6 +51,12 @@ def parse_arguments() -> argparse.Namespace:
         "--depfile",
         type=Path,
         help="Path to write dependency file to",
+    )
+    argument_parser.add_argument(
+        "--css-properties",
+        required=True,
+        type=Path,
+        help="Path to CSS/Properties.json, whose properties have accessors on CSSStyleProperties",
     )
     argument_parser.add_argument("paths", nargs="+", type=Path, help="Paths of every IDL file that could be Exposed")
     return argument_parser.parse_args()
@@ -167,6 +174,8 @@ def main() -> int:
 
     context = GenerationContext(modules)
     modules = context.modules
+    context.css_property_attributes = css_property_attributes(arguments.css_properties)
+    dependency_paths.append(arguments.css_properties)
     # NB: The list says which definitions the Rust bindings pass script values without the brand of a wrapper world.
     dependency_paths.append(rust_types.RAW_SCRIPT_VALUE_DEFINITIONS_PATH)
 

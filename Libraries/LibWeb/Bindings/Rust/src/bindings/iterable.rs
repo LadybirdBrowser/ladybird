@@ -9,18 +9,14 @@
 use core::cell::Cell;
 use core::ops::Deref;
 
-use libjs_rust::api::NAMES;
 use libjs_rust::api::{
-    Array, Attribute, EmbedderCell, EmbedderClass, EmbedderValue, ErrorKind, ErrorType, Gc, HostObject, JSHostClass,
-    Must, Object, PropertyAttributes, PropertyKey, RawNativeFunction, RawNativeFunctionPointer, Realm,
+    Array, EmbedderCell, EmbedderClass, EmbedderValue, ErrorKind, ErrorType, Gc, HostObject, JSHostClass, Object,
     ThrowCompletionOr, Trace, Value, Vm, call, create_iterator_result_object, host_data_of, is_host_instance_of,
 };
 
 use crate::bindings::CallContext;
 use crate::bindings::conversions::ToJs;
-use crate::bindings::interface::{
-    Interface, SecurityCheckType, define_operation, perform_a_security_check, this_object,
-};
+use crate::bindings::interface::{Interface, SecurityCheckType, perform_a_security_check, this_object};
 use crate::bindings::intrinsics::ensure_iterator_prototype_object;
 use crate::bindings::world::BrandedCallContext;
 
@@ -75,59 +71,6 @@ impl<T: DefaultIteratorClasses> EmbedderValue for DefaultIterator<T> {
 }
 
 // https://webidl.spec.whatwg.org/#define-the-iteration-methods
-pub(crate) fn define_pair_iterator_properties(
-    vm: &Vm,
-    realm: Gc<Realm>,
-    target: Gc<Object>,
-    entries: RawNativeFunctionPointer,
-    keys: RawNativeFunctionPointer,
-    values: RawNativeFunctionPointer,
-    for_each: RawNativeFunctionPointer,
-) {
-    // 2. Otherwise, if definition has a pair iterator, then:
-    //     1. Define the %Symbol.iterator% and entries methods:
-    //         1. Let steps be the following series of steps:
-    //         2. Let F be CreateBuiltinFunction(steps, 0, "entries", « », realm).
-    let f = Value::from_object(RawNativeFunction::create(
-        vm,
-        entries,
-        0,
-        &NAMES.entries,
-        Some(realm),
-        None,
-        None,
-    ));
-
-    //         3. Perform DefineMethodProperty(target, %Symbol.iterator%, F, false).
-    target.define_direct_property(
-        vm,
-        &PropertyKey::from(vm.well_known_symbols().iterator),
-        f,
-        PropertyAttributes::new(Attribute::CONFIGURABLE | Attribute::WRITABLE),
-    );
-
-    //         4. Perform ! CreateDataPropertyOrThrow(target, "entries", F).
-    target.create_data_property_or_throw(vm, &NAMES.entries, f).must();
-
-    //     2. Define the keys method:
-    //         1. Let steps be the following series of steps:
-    //         2. Let F be CreateBuiltinFunction(steps, 0, "keys", « », realm).
-    //         3. Perform ! CreateDataPropertyOrThrow(target, "keys", F).
-    define_operation(vm, realm, target, "keys", keys, 0);
-
-    //     3. Define the values method:
-    //         1. Let steps be the following series of steps:
-    //         2. Let F be CreateBuiltinFunction(steps, 0, "values", « », realm).
-    //         3. Perform ! CreateDataPropertyOrThrow(target, "values", F).
-    define_operation(vm, realm, target, "values", values, 0);
-
-    //     4. Define the forEach method:
-    //         1. Let steps be the following series of steps, given function argument values callback and thisArg:
-    //         2. Let F be CreateBuiltinFunction(steps, 1, "forEach", « », realm).
-    //         3. Perform ! CreateDataPropertyOrThrow(target, "forEach", F).
-    define_operation(vm, realm, target, "forEach", for_each, 1);
-}
-
 /// A newly created default iterator object for the interface, with the object as its target, the kind, and index set
 /// to 0, in the realm of the call context.
 pub(crate) fn create_default_iterator<T: DefaultIteratorClasses>(

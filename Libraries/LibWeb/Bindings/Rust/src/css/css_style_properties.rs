@@ -6,19 +6,17 @@
 
 //! CSSStyleProperties, https://drafts.csswg.org/cssom/#cssstyleproperties
 
-use core::cell::Cell;
-use std::rc::Rc;
-
-use ak::{Utf16FlyString, Utf16String};
+use ak::Utf16String;
+use libjs_rust::api::static_properties::{StaticProperty, StaticPropertyValue};
 use libjs_rust::api::{
-    AccessorPart, Attribute, FunctionObject, Gc, NativeAccessorFunctions, NativeFunction, Object, PropertyAttributes,
-    PropertyKey, Realm, ThrowCompletionOr, Trace, Value, Vm,
+    AccessorPart, Attribute, FunctionObject, Gc, NativeAccessorFunctionMaker, NativeAccessorFunctions, NativeFunction,
+    PropertyAttributes, PropertyKey, Realm, ThrowCompletionOr, Trace, Value, Vm,
 };
 use libweb_rust::computed_style_read::ComputedStyleDeclarations;
 use libweb_rust::dom::bindings::InterfaceObjectRef;
 use libweb_rust::dom::node::NodeCell;
 use libweb_rust::web_animations::CommittedStyles;
-use libweb_rust::{NativeDeclarationBlock, SharedDeclarationBlock, css_property_names};
+use libweb_rust::{CSS_PROPERTY_NAMES, NativeDeclarationBlock, SharedDeclarationBlock};
 
 use super::css_rule::AnyCSSRule;
 use super::css_style_declaration::{
@@ -28,59 +26,63 @@ use crate::bindings::WebIdlResult;
 use crate::bindings::cpp_cell::CppCell;
 use crate::bindings::interface::{Ref, allocate, inherits, interface_cell, interface_object_ref};
 use crate::bindings::world::BrandedCallContext;
-use crate::html::environments::agent_data;
 
 /// The getter or the setter of the accessors of the CSS properties.
 pub(crate) type CSSPropertyFunction = fn(&Vm, &CSSPropertyAccessor) -> ThrowCompletionOr<Value>;
 
-thread_local! {
-    /// The getter and the setter of the accessors of the CSS properties, which the bindings pass to
-    /// define_property_accessors().
-    static PROPERTY_FUNCTIONS: Cell<Option<(CSSPropertyFunction, CSSPropertyFunction)>> = const { Cell::new(None) };
+/// The accessor `name` of the CSS property at `property_index` of the property names, whose functions `maker` makes.
+/// The bindings generator writes one for each name of css_property_attributes().
+#[inline(always)]
+pub(crate) const fn css_property_accessor(
+    name: &'static str,
+    property_index: u32,
+    maker: NativeAccessorFunctionMaker,
+) -> StaticProperty {
+    StaticProperty::new(
+        name,
+        StaticPropertyValue::Accessor(NativeAccessorFunctions::Made {
+            maker,
+            payload: property_index,
+        }),
+        PropertyAttributes::new(Attribute::CONFIGURABLE | Attribute::ENUMERABLE),
+    )
 }
 
-/// The name of each accessor of the CSS properties with the index of its property in the property names, in the order
-/// the accessors are defined in.
-// NB: Every realm of the agent defines the same accessors, so the agent makes their names once.
-fn property_accessor_names(vm: &Vm) -> Rc<[(Utf16FlyString, u32)]> {
-    agent_data(vm)
-        .css_property_accessor_names
-        .get_or_init(|| {
-            let mut names = Vec::new();
-            for (property_index, (property, _)) in css_property_names().enumerate() {
-                let property_index = u32::try_from(property_index).expect("the CSS property count fits in u32");
-                // https://drafts.csswg.org/cssom/#dom-cssstyleproperties-camel_cased_attribute
-                let camel_cased = css_property_to_idl_attribute(property, false);
-                names.push((Utf16FlyString::from_utf8(&camel_cased), property_index));
-                // https://drafts.csswg.org/cssom/#dom-cssstyleproperties-webkit_cased_attribute
-                if property.starts_with("-webkit-") {
-                    let webkit_cased = css_property_to_idl_attribute(property, true);
-                    names.push((Utf16FlyString::from_utf8(&webkit_cased), property_index));
-                }
-                // https://drafts.csswg.org/cssom/#dom-cssstyleproperties-dashed_attribute
-                if property.contains('-') {
-                    names.push((Utf16FlyString::from_utf8(property), property_index));
-                }
-            }
-            names.into()
-        })
-        .clone()
+/// The index of the property in the property names.
+pub(crate) const fn css_property_index(property: &str) -> u32 {
+    let property = property.as_bytes();
+    let (mut low, mut high) = (0, CSS_PROPERTY_NAMES.len());
+    while low < high {
+        let middle = usize::midpoint(low, high);
+        let name = CSS_PROPERTY_NAMES[middle].0.as_bytes();
+        let mut index = 0;
+        while index < name.len() && index < property.len() && name[index] == property[index] {
+            index += 1;
+        }
+        if index == name.len() && index == property.len() {
+            return middle as u32;
+        }
+        if index == name.len() || (index < property.len() && name[index] < property[index]) {
+            low = middle + 1;
+        } else {
+            high = middle;
+        }
+    }
+    panic!("the CSS parser does not know the property")
 }
 
-/// Makes the getter or the setter of the accessor `key` of the CSS property at `property_index` of the property names.
-fn make_property_function(
+/// Makes the getter or the setter of the accessor `key` of the CSS property at `property_index` of the property names,
+/// which runs `getter` or `setter`.
+pub(crate) fn make_property_function(
     vm: &Vm,
     realm: Gc<Realm>,
     key: &PropertyKey,
     property_index: u32,
     part: AccessorPart,
+    getter: CSSPropertyFunction,
+    setter: CSSPropertyFunction,
 ) -> Gc<FunctionObject> {
-    let (property_name, property_id) = css_property_names()
-        .nth(property_index as usize)
-        .expect("the accessor is that of a CSS property");
-    let (getter, setter) = PROPERTY_FUNCTIONS
-        .get()
-        .expect("the accessors of the CSS properties were defined");
+    let (property_name, property_id) = CSS_PROPERTY_NAMES[property_index as usize];
     let call = |vm: &Vm, accessor: &CSSPropertyAccessor| (accessor.function)(vm, accessor);
     if part == AccessorPart::Getter {
         let capture = CSSPropertyAccessor {
@@ -128,39 +130,6 @@ pub(crate) struct CSSStyleProperties {
 impl_declaration_wrappable!(CSSStyleProperties);
 
 inherits!(CSSStyleProperties, CSSStyleDeclaration, declaration);
-
-/// https://drafts.csswg.org/cssom/#css-property-to-idl-attribute
-fn css_property_to_idl_attribute(property: &str, lowercase_first: bool) -> String {
-    // 1. Let output be the empty string.
-    let mut output = String::new();
-
-    // 2. Let uppercase next be unset.
-    let mut uppercase_next = false;
-
-    // 3. If the lowercase first flag is set, remove the first character from property.
-    let property = if lowercase_first { &property[1..] } else { property };
-
-    // 4. For each character c in property:
-    for c in property.chars() {
-        // 1. If c is "-", set uppercase next.
-        if c == '-' {
-            uppercase_next = true;
-        }
-        // 2. Otherwise, if uppercase next is set, unset uppercase next and append c converted to ASCII uppercase to
-        //    output.
-        else if uppercase_next {
-            uppercase_next = false;
-            output.push(c.to_ascii_uppercase());
-        }
-        // 3. Otherwise, append c to output.
-        else {
-            output.push(c);
-        }
-    }
-
-    // 5. Return output.
-    output
-}
 
 impl CSSStyleProperties {
     /// The object that getComputedStyle() returns.
@@ -222,27 +191,6 @@ impl CSSStyleProperties {
     ) -> WebIdlResult<()> {
         self.declaration
             .set_by_id(property.property, property.property_name, value)
-    }
-
-    /// Defines the accessors of the CSS properties on the interface prototype object. Their functions are made when
-    /// something first asks for them.
-    pub(crate) fn define_property_accessors(
-        vm: &Vm,
-        realm: Gc<Realm>,
-        prototype: Gc<Object>,
-        getter: CSSPropertyFunction,
-        setter: CSSPropertyFunction,
-    ) {
-        PROPERTY_FUNCTIONS.set(Some((getter, setter)));
-        let attributes = PropertyAttributes::new(Attribute::CONFIGURABLE | Attribute::ENUMERABLE);
-        for (name, property_index) in property_accessor_names(vm).iter() {
-            let key = PropertyKey::from(name.clone());
-            let functions = NativeAccessorFunctions::Made {
-                maker: make_property_function,
-                payload: *property_index,
-            };
-            prototype.define_native_accessor_with_functions(vm, realm, &key, functions, attributes);
-        }
     }
 }
 

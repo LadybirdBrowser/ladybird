@@ -1,0 +1,40 @@
+operation: [writable enumerable configurable] value=appendChild/1
+attribute: [enumerable configurable] get=get textContent/0 set=set textContent/1
+direct getter attribute: [enumerable configurable] get=get firstChild/0
+direct getter operation: [writable enumerable configurable] value=hasChildNodes/0
+reflected attribute: [enumerable configurable] get=get hreflang/0 set=set hreflang/1
+event handler attribute: [enumerable configurable] get=get onclick/0 set=set onclick/1
+CSS property: [enumerable configurable] get=get backgroundColor/0 set=set backgroundColor/1
+constant: [enumerable] 
+constructor: [writable configurable] value=Node/0
+prototype: [] 
+window attribute: [enumerable configurable] get=get innerWidth/0 set=set innerWidth/1
+unforgeable window attribute: [enumerable] get=get location/0 set=set location/1
+interface object: [writable configurable] value=Node/0
+PASS: a prototype leads to its constructor
+PASS: the constructor leads back
+PASS: constructors inherit
+PASS: an iterable list iterates after Array.prototype changed
+PASS: @@iterator and values are one function
+PASS: they are the function that Array.prototype had
+PASS: forEach works too
+PASS: entries and @@iterator are one function
+PASS: @@iterator outlives entries
+PASS: the function keeps its name
+PASS: @@iterator does not follow a new entries
+PASS: entries keeps its new value
+PASS: a changed operation has its new value
+PASS: a deleted operation is gone
+PASS: an added property is there
+PASS: a redefined attribute has its new value
+PASS: a property next to them is as it was
+PASS: a frozen prototype still works
+PASS: no other realm sees a change
+PASS: each realm has functions of its own
+PASS: a function is of its realm
+PASS: using the properties keeps their order
+PASS: a replaced interface object has its new value
+PASS: a deleted interface object is gone
+PASS: a variable takes the place of an interface object
+PASS: a node keeps its interface
+PASS: the order of the others stays
