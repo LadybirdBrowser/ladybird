@@ -174,10 +174,7 @@ impl StringConstructor {
         }
 
         // 3. Return result.
-        Ok(Value::from_string(PrimitiveString::create(
-            vm,
-            builder.into_utf16_string(),
-        )))
+        Ok(Value::from_string(PrimitiveString::create_from_builder(vm, builder)))
     }
 
     // 22.1.2.2 String.fromCodePoint ( ...codePoints ), https://tc39.es/ecma262/#sec-string.fromcodepoint
@@ -212,10 +209,7 @@ impl StringConstructor {
         }
 
         // 4. Return result.
-        Ok(Value::from_string(PrimitiveString::create(
-            vm,
-            builder.into_utf16_string(),
-        )))
+        Ok(Value::from_string(PrimitiveString::create_from_builder(vm, builder)))
     }
 
     // 22.1.2.4 String.raw ( template, ...substitutions ), https://tc39.es/ecma262/#sec-string.raw
@@ -299,10 +293,7 @@ impl StringConstructor {
         if pending_undefined != 0 {
             builder.append_repeated(Utf16View::Ascii(b"undefined"), pending_undefined);
         }
-        Ok(Value::from_string(PrimitiveString::create(
-            vm,
-            builder.into_utf16_string(),
-        )))
+        Ok(Value::from_string(PrimitiveString::create_from_builder(vm, builder)))
     }
 }
 

@@ -1017,10 +1017,7 @@ impl DurationPrototype {
         }
 
         // 7. Return result.
-        Ok(Value::from_string(PrimitiveString::create(
-            vm,
-            result.into_utf16_string(),
-        )))
+        Ok(Value::from_string(PrimitiveString::create_from_builder(vm, result)))
     }
 
     // 7.3.25 Temporal.Duration.prototype.valueOf ( ), https://tc39.es/proposal-temporal/#sec-temporal.duration.prototype.valueof

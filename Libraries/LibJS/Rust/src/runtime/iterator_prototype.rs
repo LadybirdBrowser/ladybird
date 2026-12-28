@@ -684,10 +684,7 @@ impl IteratorPrototype {
 
             // b. If value is DONE, return result.
             let Some(value) = value else {
-                return Ok(Value::from_string(PrimitiveString::create(
-                    vm,
-                    result.into_utf16_string(),
-                )));
+                return Ok(Value::from_string(PrimitiveString::create_from_builder(vm, result)));
             };
 
             // c. If first is true, then

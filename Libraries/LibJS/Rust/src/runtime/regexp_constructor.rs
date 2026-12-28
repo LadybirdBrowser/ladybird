@@ -379,10 +379,7 @@ impl RegExpConstructor {
         }
 
         // 5. Return escaped.
-        Ok(Value::from_string(PrimitiveString::create(
-            vm,
-            escaped.into_utf16_string(),
-        )))
+        Ok(Value::from_string(PrimitiveString::create_from_builder(vm, escaped)))
     }
 
     // Whether @@species still resolves to the intrinsic getter, which hands back its this value — so a

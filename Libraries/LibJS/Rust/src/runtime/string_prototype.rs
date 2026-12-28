@@ -1728,7 +1728,7 @@ impl StringPrototype {
         }
 
         // 16. Return result.
-        Ok(string_value(vm, result.into_utf16_string()))
+        Ok(Value::from_string(PrimitiveString::create_from_builder(vm, result)))
     }
 
     // 22.1.3.21 String.prototype.search ( regexp ), https://tc39.es/ecma262/#sec-string.prototype.search
@@ -2566,7 +2566,7 @@ pub(crate) fn pad_string(
     if placement == PadPlacement::Start {
         builder.append(Utf16View::of_string(&string));
     }
-    Ok(string_value(vm, builder.into_utf16_string()))
+    Ok(Value::from_string(PrimitiveString::create_from_builder(vm, builder)))
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -2734,7 +2734,7 @@ fn create_html(vm: &Vm, string: Value, tag: &str, attribute: &str, value: Value)
     builder.append_ascii(">");
 
     // 8. Return p4.
-    Ok(string_value(vm, builder.into_utf16_string()))
+    Ok(Value::from_string(PrimitiveString::create_from_builder(vm, builder)))
 }
 
 /// OPTIMIZATION: The strings that String.prototype.split and String.prototype.match answer, made into an array in one

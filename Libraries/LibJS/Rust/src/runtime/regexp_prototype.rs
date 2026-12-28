@@ -1314,10 +1314,7 @@ impl RegExpPrototype {
         Self::append_truthy_flags(vm, regexp_object, &mut builder)?;
 
         // 20. Return result.
-        Ok(Value::from_string(PrimitiveString::create(
-            vm,
-            builder.into_utf16_string(),
-        )))
+        Ok(Value::from_string(PrimitiveString::create_from_builder(vm, builder)))
     }
 
     /// RegExp.prototype[@@match](string) of `typed_regexp`, which unmodified_regexp() takes, where the steps from step 4
@@ -2003,9 +2000,9 @@ impl RegExpPrototype {
             accumulated_result.append(utf16_view.substring_view(next_source_position, length_s - next_source_position));
         }
 
-        Ok(Some(Value::from_string(PrimitiveString::create(
+        Ok(Some(Value::from_string(PrimitiveString::create_from_builder(
             vm,
-            accumulated_result.into_utf16_string(),
+            accumulated_result,
         ))))
     }
 
@@ -2446,9 +2443,9 @@ impl RegExpPrototype {
 
         // 16. If nextSourcePosition ≥ lengthS, return accumulatedResult.
         if next_source_position >= string.length_in_utf16_code_units() {
-            return Ok(Value::from_string(PrimitiveString::create(
+            return Ok(Value::from_string(PrimitiveString::create_from_builder(
                 vm,
-                accumulated_result.into_utf16_string(),
+                accumulated_result,
             )));
         }
 
@@ -2459,9 +2456,9 @@ impl RegExpPrototype {
         );
         append_replacement_part(vm, &mut accumulated_result, substring)?;
 
-        Ok(Value::from_string(PrimitiveString::create(
+        Ok(Value::from_string(PrimitiveString::create_from_builder(
             vm,
-            accumulated_result.into_utf16_string(),
+            accumulated_result,
         )))
     }
 
