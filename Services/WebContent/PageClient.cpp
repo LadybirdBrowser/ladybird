@@ -566,6 +566,8 @@ void PageClient::set_palette_impl(Gfx::PaletteImpl& impl)
 
 void PageClient::set_preferred_color_scheme(Web::CSS::PreferredColorScheme color_scheme)
 {
+    if (m_preferred_color_scheme == color_scheme)
+        return;
     m_preferred_color_scheme = color_scheme;
     page().invalidate_style_for_preference_change();
 }
@@ -590,12 +592,16 @@ void PageClient::set_screen_shows_high_dynamic_range(bool screen_shows_high_dyna
 
 void PageClient::set_preferred_contrast(Web::CSS::PreferredContrast contrast)
 {
+    if (m_preferred_contrast == contrast)
+        return;
     m_preferred_contrast = contrast;
     page().invalidate_style_for_preference_change();
 }
 
 void PageClient::set_preferred_motion(Web::CSS::PreferredMotion motion)
 {
+    if (m_preferred_motion == motion)
+        return;
     m_preferred_motion = motion;
     page().invalidate_style_for_preference_change();
 }

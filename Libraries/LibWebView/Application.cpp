@@ -4553,8 +4553,8 @@ void Application::initialize_page_options()
 void Application::set_preferred_contrast(Web::CSS::PreferredContrast contrast)
 {
     m_contrast = contrast;
-    ViewImplementation::for_each_view([&](ViewImplementation& view) {
-        view.set_preferred_contrast(m_contrast);
+    ViewImplementation::for_each_view([](ViewImplementation& view) {
+        view.preferred_contrast_changed();
         return IterationDecision::Continue;
     });
 }
@@ -4564,8 +4564,8 @@ void Application::platform_contrast_preference_changed()
     // Only Auto follows the platform.
     if (m_contrast != Web::CSS::PreferredContrast::Auto)
         return;
-    ViewImplementation::for_each_view([&](ViewImplementation& view) {
-        view.set_preferred_contrast(m_contrast);
+    ViewImplementation::for_each_view([](ViewImplementation& view) {
+        view.preferred_contrast_changed();
         return IterationDecision::Continue;
     });
 }
@@ -4573,8 +4573,8 @@ void Application::platform_contrast_preference_changed()
 void Application::set_preferred_motion(Web::CSS::PreferredMotion motion)
 {
     m_motion = motion;
-    ViewImplementation::for_each_view([&](ViewImplementation& view) {
-        view.set_preferred_motion(m_motion);
+    ViewImplementation::for_each_view([](ViewImplementation& view) {
+        view.preferred_motion_changed();
         return IterationDecision::Continue;
     });
     send_motion_preference_to_compositor();
@@ -4585,8 +4585,8 @@ void Application::platform_motion_preference_changed()
     // Only Auto follows the platform.
     if (m_motion != Web::CSS::PreferredMotion::Auto)
         return;
-    ViewImplementation::for_each_view([&](ViewImplementation& view) {
-        view.set_preferred_motion(m_motion);
+    ViewImplementation::for_each_view([](ViewImplementation& view) {
+        view.preferred_motion_changed();
         return IterationDecision::Continue;
     });
     send_motion_preference_to_compositor();
@@ -4668,12 +4668,8 @@ void Application::dump_cookies() const
 }
 
 // The options every page hosting the tab's document runs with.
-void Application::apply_view_options(Badge<ViewImplementation>, ViewImplementation& view, WebContentPage& page)
+void Application::apply_view_options(Badge<ViewImplementation>, WebContentPage& page)
 {
-    view.set_preferred_color_scheme(m_color_scheme);
-    view.set_preferred_contrast(m_contrast);
-    view.set_preferred_motion(m_motion);
-
     apply_content_blocking_policy(page);
 
     page.async_debug_request("set-line-box-borders"sv, m_shows_line_box_borders ? "on"sv : "off"sv);
@@ -4883,8 +4879,8 @@ void Application::update_website_color_scheme()
         return;
     m_color_scheme = color_scheme;
 
-    ViewImplementation::for_each_view([&](ViewImplementation& view) {
-        view.set_preferred_color_scheme(m_color_scheme);
+    ViewImplementation::for_each_view([](ViewImplementation& view) {
+        view.preferred_color_scheme_changed();
         return IterationDecision::Continue;
     });
 }
