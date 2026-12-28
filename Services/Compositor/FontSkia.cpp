@@ -35,6 +35,7 @@
 #endif
 
 #ifdef AK_OS_WINDOWS
+#    include <AK/Windows.h>
 #    include <src/ports/SkTypeface_win_dw.h>
 #endif
 
@@ -44,6 +45,17 @@ using Gfx::FFI::TypefaceFacts;
 
 static FontRasterizer s_font_rasterizer { FontRasterizer::Platform };
 static bool s_use_test_font_rendering { false };
+
+#ifdef AK_OS_WINDOWS
+struct WindowsTextSettings {
+    SkFont::Edging edging { SkFont::Edging::kAntiAlias };
+    SkPixelGeometry pixel_geometry { kUnknown_SkPixelGeometry };
+    // The contrast that other engines use on Windows, unless the ClearType Text Tuner saved one. The gamma is that of sRGB.
+    float contrast { 1.0f };
+    float gamma { SK_GAMMA_EXPONENT };
+};
+static WindowsTextSettings s_windows_text_settings;
+#endif
 
 #if defined(USE_FONTCONFIG)
 static SkFontHinting to_skia_hinting(Gfx::FFI::FontHintingStyle style)
@@ -248,6 +260,43 @@ void use_test_font_rendering()
     s_use_test_font_rendering = true;
 }
 
+#ifdef AK_OS_WINDOWS
+// What the ClearType Text Tuner saved for the first display. Empty if it never ran.
+static Optional<DWORD> clear_type_tuner_value(wchar_t const* name)
+{
+    DWORD value = 0;
+    DWORD size = sizeof(value);
+    if (RegGetValueW(HKEY_CURRENT_USER, L"Software\\Microsoft\\Avalon.Graphics\\DISPLAY1", name, RRF_RT_REG_DWORD, nullptr, &value, &size) != ERROR_SUCCESS)
+        return {};
+    return value;
+}
+
+void load_windows_text_settings()
+{
+    auto& settings = s_windows_text_settings;
+
+    BOOL smooths_fonts = TRUE;
+    if (SystemParametersInfoW(SPI_GETFONTSMOOTHING, 0, &smooths_fonts, 0) && !smooths_fonts) {
+        settings.edging = SkFont::Edging::kAlias;
+        return;
+    }
+
+    UINT smoothing_type = 0;
+    if (SystemParametersInfoW(SPI_GETFONTSMOOTHINGTYPE, 0, &smoothing_type, 0) && smoothing_type == FE_FONTSMOOTHINGCLEARTYPE) {
+        UINT orientation = FE_FONTSMOOTHINGORIENTATIONRGB;
+        SystemParametersInfoW(SPI_GETFONTSMOOTHINGORIENTATION, 0, &orientation, 0);
+        settings.edging = SkFont::Edging::kSubpixelAntiAlias;
+        settings.pixel_geometry = orientation == FE_FONTSMOOTHINGORIENTATIONBGR ? kBGR_H_SkPixelGeometry : kRGB_H_SkPixelGeometry;
+    }
+
+    // The contrast is a percentage, and the gamma is in thousandths.
+    if (auto contrast = clear_type_tuner_value(L"EnhancedContrastLevel"); contrast.has_value())
+        settings.contrast = clamp(static_cast<float>(*contrast) / 100.0f, SkSurfaceProps::kMinContrastInclusive, SkSurfaceProps::kMaxContrastInclusive);
+    if (auto gamma = clear_type_tuner_value(L"GammaLevel"); gamma.has_value())
+        settings.gamma = clamp(static_cast<float>(*gamma) / 1000.0f, 1.0f, 2.2f);
+}
+#endif
+
 #if defined(AK_OS_LINUX) && defined(USE_FONTCONFIG)
 static SkPixelGeometry configured_pixel_geometry()
 {
@@ -282,6 +331,13 @@ SkSurfaceProps skia_text_surface_properties(u32 flags, [[maybe_unused]] bool all
     if (!s_use_test_font_rendering)
         return { flags, geometry, 0.2f, 1.2f };
 #endif
+#if defined(AK_OS_WINDOWS)
+    if (!s_use_test_font_rendering) {
+        if (allows_lcd_text)
+            geometry = s_windows_text_settings.pixel_geometry;
+        return { flags, geometry, s_windows_text_settings.contrast, s_windows_text_settings.gamma };
+    }
+#endif
     return { flags, geometry };
 }
 
@@ -310,6 +366,14 @@ Optional<SkFont> skia_font(FontFacts const& font, float scale, [[maybe_unused]] 
         sk_font.setForceAutoHinting(options.force_autohinting);
         if (requests_lcd_text && options.allows_lcd_text)
             sk_font.setEdging(SkFont::Edging::kSubpixelAntiAlias);
+    }
+#endif
+
+#ifdef AK_OS_WINDOWS
+    if (!s_use_test_font_rendering) {
+        auto edging = s_windows_text_settings.edging;
+        if (edging != SkFont::Edging::kSubpixelAntiAlias || requests_lcd_text)
+            sk_font.setEdging(edging);
     }
 #endif
 
