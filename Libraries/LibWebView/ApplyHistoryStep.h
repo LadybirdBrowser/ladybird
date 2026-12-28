@@ -193,6 +193,9 @@ private:
     i32 m_step;
     // NB: The HTML Standard spells this algorithm argument "checkForCancelation".
     bool const m_check_for_cancelation;
+    // Only clearing the forward session history removes the target of such a traversal. The history limit removes the
+    // oldest steps, which are behind.
+    bool const m_is_forward_traversal;
     Optional<Web::HTML::CrossProcessId> const m_initiator_to_check;
     Optional<Web::HTML::NavigationSourceSnapshot> const m_source_snapshot_params;
     Web::HTML::UserNavigationInvolvement const m_user_involvement;

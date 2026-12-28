@@ -33,6 +33,7 @@ ApplyHistoryStep::ApplyHistoryStep(
     , m_operation_sequence_number(operation_sequence_number)
     , m_step(step)
     , m_check_for_cancelation(check_for_cancelation)
+    , m_is_forward_traversal(navigation_type == Web::Bindings::NavigationType::Traverse && step > traversable.session_history().current_step())
     , m_initiator_to_check(initiator_to_check)
     , m_source_snapshot_params(move(source_snapshot_params))
     , m_user_involvement(user_involvement)
@@ -377,7 +378,8 @@ void ApplyHistoryStep::process_changing_navigable_continuations()
             // AD-HOC: The traversal goes on after such a write, whose entry stays ahead of its step. So a navigable that
             //         the write moved goes to that step too, although it wasn't among changingNavigables in step 6. It
             //         stays in its document, so it has no document to load and no other navigation to give up.
-            if (m_navigation_type == Web::Bindings::NavigationType::Traverse && !m_committed_step.has_value()) {
+            // NB: A push clears the step that a traversal goes forward to, so no navigable is to go there after one.
+            if (m_navigation_type == Web::Bindings::NavigationType::Traverse && !m_is_forward_traversal && !m_committed_step.has_value()) {
                 auto navigables = m_session_history.get_all_navigables_whose_current_session_history_entry_will_change_or_reload(m_traversable, target_step());
                 // A page that may not navigate one of them may not have its traversal do so either.
                 if (m_initiator_to_check.has_value()) {
@@ -418,15 +420,17 @@ void ApplyHistoryStep::process_changing_navigable_continuations()
         //         (pushState during a reload, e.g.). Activating such an entry gives its doc a navigation API entry list
         //         without the document's own entry in it, and leaves the navigable on an entry that the session history
         //         doesn't have. So this looks the target entry up again. A replacement in the claimed slot is the entry
-        //         to activate now. A traversal or reload whose slot is gone is stale — the push that cleared the slot
-        //         owns the visible outcome. And a navigation whose new entry is gone appends it again, after the pushed
-        //         entry.
+        //         to activate now. A navigation whose new entry is gone appends it again, after the pushed entry. So does
+        //         a traversal forward that loaded a document, as the user or the page asked to see that. Any other
+        //         traversal or reload whose slot is gone is stale — the push that cleared the slot owns the visible
+        //         outcome.
         //         See https://github.com/whatwg/html/issues/12961.
         //
         //         Gecko/WebKit/Blink don't look a traversal's target up til the traversal runs, which is after any such
         //         pushState(): Gecko ChildSHistory::Go, WebKit ScheduledHistoryNavigation::fire, Blink
-        //         NavigationControllerImpl::GoToOffsetFromRenderer. So in those, too, the push wins. And they don't add
-        //         a navigation's entry til the navigation commits, which is after any such pushState() as well: Gecko
+        //         NavigationControllerImpl::GoToOffsetFromRenderer. So in those, too, the push wins within a document.
+        //         And they don't add a navigation's entry til the navigation commits, which is after any such
+        //         pushState() as well: Gecko
         //         CanonicalBrowsingContext::SessionHistoryCommit, WebKit HistoryController::updateForStandardLoad,
         //         Blink NavigationControllerImpl::RendererDidNavigateToNewEntry.
         // NB: navigable's own sync navigations wait from step 8 on. So, none of them can change the entry after this.
@@ -442,11 +446,11 @@ void ApplyHistoryStep::process_changing_navigable_continuations()
                 // The navigable has gone on from the traversal's step, while its document for it was loading.
                 end_changing_navigable_job(changing_navigable_continuation);
                 continue;
+            } else if (m_navigation_type == Web::Bindings::NavigationType::Push || (m_is_forward_traversal && !navigable.active_document_is(*claimed_target_entry))) {
+                append_the_claimed_target_entry_again(navigable, *claimed_target_entry);
             } else if (m_navigation_type == Web::Bindings::NavigationType::Traverse || m_navigation_type == Web::Bindings::NavigationType::Reload) {
                 return_result(Web::HTML::HistoryStepResult::Applied);
                 return;
-            } else if (m_navigation_type == Web::Bindings::NavigationType::Push) {
-                append_the_claimed_target_entry_again(navigable, *claimed_target_entry);
             }
         }
 
@@ -509,8 +513,9 @@ void ApplyHistoryStep::process_changing_navigable_continuations()
 }
 
 // https://html.spec.whatwg.org/multipage/browsing-the-web.html#finalize-a-cross-document-navigation
-// A pushState that jumped the queue cleared the entry a navigation appended, as forward history, and took its step. So,
-// we re-run the appending steps of finalizing a cross-doc navigation, against the session history as the push left it.
+// A pushState that jumped the queue cleared the entry a navigation appended, or that a traversal goes forward to, as
+// forward history, and took its step. So, we re-run the appending steps of finalizing a cross-doc navigation, against
+// the session history as the push left it.
 void ApplyHistoryStep::append_the_claimed_target_entry_again(CanonicalNavigable& navigable, CanonicalSessionHistoryEntry& claimed_target_entry)
 {
     // 9.1. Clear the forward session history of traversable.
