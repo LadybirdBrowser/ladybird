@@ -59,7 +59,7 @@ impl WorkLimit {
         let maximum = self.maximum_pending_work_count;
         let reserved = self
             .pending_work_count
-            .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |count| {
+            .try_update(Ordering::Relaxed, Ordering::Relaxed, |count| {
                 count.checked_add(1).filter(|count| *count <= maximum)
             });
         if reserved.is_err() {
