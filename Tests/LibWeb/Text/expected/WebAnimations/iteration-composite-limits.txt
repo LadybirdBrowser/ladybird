@@ -18,8 +18,8 @@ letterSpacing: 1px
 transform: matrix(1, 0, 0, 1, 1000000, 0)
 --function: matrix(1, 0, 17, 1, 0, 0)
 --list: matrix(1, 0, 17, 1, 0, 0)
-transform: matrix3d(-0.5, 0, 0, 0, 0, 0.353553, -0.353553, 0, 0, 0.353553, 0.353553, 0, 0, 0, 0, 1)
---function: matrix3d(-0.5, 0, 0, 0, 0, 0.353553, -0.353553, 0, 0, 0.353553, 0.353553, 0, 0, 0, 0, 1)
+transform: matrix(-0.5, 0, 0, 1, 0, 0)
+--function: matrix(-0.5, 0, 0, 1, 0, 0)
 finished: 30px
 copied: accumulate
 replaced: 10px
