@@ -925,6 +925,13 @@ impl LayoutNodeArena {
                 }
             }
         }
+        // NB: A box can render its part of a first formatted line in another cascade than the rest of its text.
+        users.extend(
+            self.first_line_styles()
+                .iter()
+                .filter(|(_, style)| font_lists.contains(&(style.style().font().frozen_font_list.as_raw() as u64)))
+                .map(|(&slot, _)| slot),
+        );
         for user in users {
             self.enroll_node_for_replaced_content_facts_sync_if_eligible(user);
             self.set_needs_layout_update(user, true);

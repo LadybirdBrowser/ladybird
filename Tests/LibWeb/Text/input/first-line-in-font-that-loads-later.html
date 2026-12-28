@@ -1,0 +1,53 @@
+<!doctype html>
+<style>
+    div {
+        font: 20px/60px serif;
+        width: 500px;
+    }
+    #block::first-line {
+        font-family: LoadedLater, serif;
+    }
+    #inline-container::first-line {
+        font-size: 40px;
+    }
+    #inline {
+        font-family: LoadedLater, serif;
+    }
+    #expected-block {
+        font-family: LoadedLater, serif;
+    }
+    #expected-inline {
+        font:
+            40px LoadedLater,
+            serif;
+    }
+</style>
+<div id="block">first line<br />second line</div>
+<div id="inline-container">
+    <span id="inline">first line<br />second line</span>
+</div>
+<div><span id="expected-block">first line</span></div>
+<div><span id="expected-inline">first line</span></div>
+<script src="include.js"></script>
+<script>
+    function widthOfFirstLine(element) {
+        const text = document.createTreeWalker(element, NodeFilter.SHOW_TEXT).nextNode();
+        const range = document.createRange();
+        range.selectNodeContents(text);
+        return range.getBoundingClientRect().width;
+    }
+
+    asyncTest(async done => {
+        const names = ["block", "inline"];
+        const before = names.map(name => widthOfFirstLine(document.getElementById(name)));
+        const face = new FontFace("LoadedLater", "url(../../Assets/Lato-Bold.ttf)");
+        document.fonts.add(face);
+        await face.load();
+        names.forEach((name, index) => {
+            const width = widthOfFirstLine(document.getElementById(name));
+            const expected = widthOfFirstLine(document.getElementById(`expected-${name}`));
+            println(`${name}: changed: ${width !== before[index]}, as in the loaded font: ${width === expected}`);
+        });
+        done();
+    });
+</script>

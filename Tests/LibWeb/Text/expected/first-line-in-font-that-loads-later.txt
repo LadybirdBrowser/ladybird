@@ -1,0 +1,2 @@
+block: changed: true, as in the loaded font: true
+inline: changed: true, as in the loaded font: true
