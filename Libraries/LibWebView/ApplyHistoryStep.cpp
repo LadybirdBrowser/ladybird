@@ -139,6 +139,20 @@ void ApplyHistoryStep::continue_after_unload_check()
     //    history object length/index update given traversable and targetStep.
     m_nonchanging_navigables_that_still_need_updates = m_session_history.get_all_navigables_that_only_need_history_object_length_index_update(m_traversable, target_step());
 
+    // AD-HOC: A navigable that a traversal got no document for displays another entry than the step has for it. A push,
+    //         a replace or the reload of another navigable isn't about that entry, so it doesn't request it again. The
+    //         navigable only needs its history object length and index updated.
+    if (m_navigation_type.has_value() && m_navigation_type != Web::Bindings::NavigationType::Traverse) {
+        changing_navigables.remove_all_matching([&](CanonicalNavigable const& navigable) {
+            auto const& target_entry = *m_session_history.get_the_target_history_entry(navigable, target_step());
+            auto reloads_navigable = navigable.active_session_history_entry()->document_state->reload_pending;
+            if (navigable.active_document_is(target_entry) || target_entry.document_state->populated_document || reloads_navigable)
+                return false;
+            m_nonchanging_navigables_that_still_need_updates.append(navigable.id());
+            return true;
+        });
+    }
+
     // 8. For each navigable of changingNavigables:
     for (auto& navigable : changing_navigables) {
         // 1. Let targetEntry be the result of getting the target history entry given navigable and targetStep.
@@ -149,7 +163,8 @@ void ApplyHistoryStep::continue_after_unload_check()
         auto& changing_navigable = *m_changing_navigables.last();
 
         // 2. Set navigable's current session history entry to targetEntry.
-        navigable.set_current_session_history_entry(target_entry);
+        // AD-HOC: Not until step 14, where the navigable switches to targetEntry. A navigable displays its current entry,
+        //         so one whose document is still loading, or that gets none, keeps the entry that it has.
 
         // 3. If targetEntry's document is not navigable's active document, then queue a global task on the navigation
         //    and traversal task source of navigable's active window to run these steps:
@@ -390,6 +405,7 @@ void ApplyHistoryStep::process_changing_navigable_continuations()
         }
 
         m_continuation_being_applied = &changing_navigable_continuation;
+        navigable.set_current_session_history_entry(changing_navigable_continuation.target_entry);
         changing_navigable_continuation.continuation = ChangingNavigable::Continuation {
             .history_object_length_and_index = history_object_length_and_index,
             .entries_for_navigation_api = entries_for_navigation_api.release_value(),
@@ -446,9 +462,6 @@ void ApplyHistoryStep::append_the_claimed_target_entry_again(CanonicalNavigable&
 
     // NB: The run now targets a step past the push-committed one. So it's the newest run again and may commit its step.
     m_generation = ++m_traversable_state.generation_counter;
-
-    // The push also took the navigable's current session history entry over.
-    navigable.set_current_session_history_entry(claimed_target_entry);
 }
 
 void ApplyHistoryStep::update_nonchanging_navigables()
@@ -496,12 +509,6 @@ void ApplyHistoryStep::abandon()
     for (auto& changing_navigable : m_changing_navigables) {
         if (changing_navigable->has_pending_job())
             end_changing_navigable_job(*changing_navigable);
-
-        // NB: Nothing selects the target entry of a run that did not commit, so a navigable that did not reach it gives
-        //     it up.
-        auto navigable = m_traversable.find(changing_navigable->id);
-        if (!m_committed_step.has_value() && navigable.has_value() && navigable->current_session_history_entry_is(*changing_navigable->target_entry))
-            navigable->set_current_session_history_entry(navigable->active_session_history_entry());
     }
 }
 
