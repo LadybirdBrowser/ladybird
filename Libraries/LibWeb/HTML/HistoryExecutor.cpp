@@ -318,6 +318,22 @@ void HistoryExecutor::run_ui_beforeunload_check(CrossProcessId check_id, Vector<
     state->fire_beforeunload(navigables);
 }
 
+// Whether a push cleared the entry that a traversal within the displayed document goes to, after the Hub sent the switch
+// to it.
+static bool is_same_document_traversal_to_cleared_entry(Optional<Bindings::NavigationType> navigation_type, SessionHistoryEntry const& target_entry, DOM::Document const& displayed_document)
+{
+    if (navigation_type != Bindings::NavigationType::Traverse || target_entry.document_state()->document_id() != displayed_document.unique_id())
+        return false;
+    auto navigation = displayed_document.window()->navigation();
+    if (navigation->has_entries_and_events_disabled())
+        return false;
+    bool has_target_entry = false;
+    navigation->for_each_entry([&](SessionHistoryEntry& entry) {
+        has_target_entry |= &entry == &target_entry;
+    });
+    return !has_target_entry;
+}
+
 static bool is_same_document_push_or_replace(Optional<Bindings::NavigationType> navigation_type, SessionHistoryEntry const& target_entry, DOM::Document const& displayed_document)
 {
     if (navigation_type != Bindings::NavigationType::Push
@@ -719,6 +735,13 @@ Optional<HistoryExecutor::DequeuedChangingNavigableContinuation> HistoryExecutor
         // NB: Only step 14.10 applies a same-document push or replace: its targetEntry's document is displayedDocument.
         if (is_same_document_push_or_replace(navigation_type, *target_entry, displayed_document)
             && navigable->active_session_history_entry() != target_entry) {
+            discard_pending_document(continuation);
+            on_complete->function()({}, {});
+            return;
+        }
+
+        // The push wins, as the document can't go to an entry that its history doesn't have.
+        if (is_same_document_traversal_to_cleared_entry(navigation_type, *target_entry, displayed_document)) {
             discard_pending_document(continuation);
             on_complete->function()({}, {});
             return;

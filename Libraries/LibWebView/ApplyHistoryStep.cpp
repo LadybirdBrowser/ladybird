@@ -190,6 +190,23 @@ void ApplyHistoryStep::continue_after_unload_check()
     process_changing_navigable_continuations();
 }
 
+// The page can write to a document's history after the Hub sends the switch to another of the document's entries, and
+// before the page makes it. The page leaves the entry of its last such write then. So these writes come before the
+// traversal's step becomes the current one, for the history to be in the order in which the page made the changes.
+void ApplyHistoryStep::record_writes_before_switch(ChangingNavigable& changing_navigable, Web::HTML::SessionHistoryEntryIdentity const& previous_entry)
+{
+    if (m_navigation_type != Web::Bindings::NavigationType::Traverse || !changing_navigable.navigable().active_document_is(*changing_navigable.target_entry))
+        return;
+    auto writes = m_session_history_traversal_queue.take_synchronous_navigation_steps_through(changing_navigable.id, previous_entry);
+    if (writes.is_empty())
+        return;
+    for (auto& write : writes)
+        write.steps(Core::Promise<Empty>::construct());
+
+    // The switch gave the document the history object length from before the writes.
+    m_nonchanging_navigables_that_still_need_updates.append(changing_navigable.id);
+}
+
 // The process running the job applied its continuation.
 void ApplyHistoryStep::did_switch_navigable(ChangingNavigable& changing_navigable)
 {

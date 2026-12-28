@@ -155,12 +155,14 @@ public:
     ChangingNavigable* changing_navigable(Web::HTML::CrossProcessId) const;
 
     void after_document_populated(ChangingNavigable&, bool update_only);
+    void record_writes_before_switch(ChangingNavigable&, Web::HTML::SessionHistoryEntryIdentity const& previous_entry);
     void did_switch_navigable(ChangingNavigable&);
     void nonchanging_navigable_updated();
     // The run goes on once its continuations are processed again.
     void end_changing_navigable_job(ChangingNavigable&);
     void end_loading_jobs();
     bool is_switching_a_navigable() const { return m_continuation_being_applied; }
+    bool is_switching(CanonicalNavigable const& navigable) const { return m_continuation_being_applied && m_continuation_being_applied->id == navigable.id(); }
     bool has_begun_to_switch() const
     {
         return any_of(m_changing_navigables, [](auto const& changing_navigable) { return changing_navigable->continuation.has_value(); });

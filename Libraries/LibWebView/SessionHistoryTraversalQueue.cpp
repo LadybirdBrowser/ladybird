@@ -47,6 +47,25 @@ Optional<SessionHistoryTraversalQueue::Item> SessionHistoryTraversalQueue::take_
     return m_algorithm_set.take(*index);
 }
 
+Vector<SessionHistoryTraversalQueue::Item> SessionHistoryTraversalQueue::take_synchronous_navigation_steps_through(Web::HTML::CrossProcessId target_navigable, Web::HTML::SessionHistoryEntryIdentity const& last_target_entry)
+{
+    auto last = m_algorithm_set.find_first_index_if([&](auto const& item) {
+        return item.target_navigable == target_navigable && item.target_entry && item.target_entry->identity() == last_target_entry;
+    });
+    if (!last.has_value())
+        return {};
+    auto last_sequence_number = m_algorithm_set[*last].sequence_number;
+
+    Vector<Item> taken;
+    m_algorithm_set.remove_all_matching([&](Item& item) {
+        if (item.target_navigable != target_navigable || item.sequence_number > last_sequence_number)
+            return false;
+        taken.append(move(item));
+        return true;
+    });
+    return taken;
+}
+
 void SessionHistoryTraversalQueue::process_queue()
 {
     for (;;) {
