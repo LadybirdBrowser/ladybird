@@ -2456,12 +2456,6 @@ pub fn is_negative(value: &SignedBigInteger) -> bool {
     value.is_negative()
 }
 
-/// The BigInt `value` divided by `divisor`, truncating, with the remainder, as Crypto's divided_by().
-pub fn divided_by(value: &SignedBigInteger, divisor: &SignedBigInteger) -> SignedDivisionResult {
-    let (quotient, remainder) = value.div_rem(divisor);
-    SignedDivisionResult { quotient, remainder }
-}
-
 impl fmt::Debug for RelativeTo {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter
