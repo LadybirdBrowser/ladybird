@@ -748,7 +748,6 @@ static QIcon update_popover_icon(WebView::IsPrivate is_private)
 static constexpr QSize SIDEBAR_NAVIGATION_BUTTON_SIZE { 26, 28 };
 // Back, forward and reload, and the home button when it is shown.
 static constexpr int NAVIGATION_BUTTON_COUNT = 3;
-static constexpr int SIDEBAR_FIELD_TOP_MARGIN = 4;
 static constexpr int SIDEBAR_FIELD_BOTTOM_MARGIN = 8;
 static constexpr int SIDEBAR_FOOTER_HEIGHT = 40;
 // NB: The container draws the line under the toolbar along its bottom edge, below the toolbar's full height.
@@ -770,6 +769,12 @@ static constexpr int FIELD_PANEL_LIST_HORIZONTAL_PADDING = 3;
 static QLinearGradient toolbar_gradient(WindowToolbar const& toolbar, int top)
 {
     auto palette = Theme::chrome_palette(toolbar);
+    if (toolbar.property("verticalTabs").toBool()) {
+        auto row_height = browser_chrome_layout_policy().toolbar_height;
+        if (toolbar.arrangement() == ToolbarArrangement::Sidebar)
+            return ChromeStyle::sidebar_header_gradient(palette, top - row_height, row_height + toolbar.height_in_sidebar());
+        return ChromeStyle::sidebar_header_gradient(palette, top, row_height);
+    }
     auto dark = Theme::is_dark(palette);
     QLinearGradient gradient(0, top + 0.5, 0, top + toolbar.height() - TOOLBAR_BOTTOM_LINE_HEIGHT - 0.5);
     gradient.setColorAt(0, ChromeStyle::horizontal_toolbar_top(palette));
@@ -779,22 +784,28 @@ static QLinearGradient toolbar_gradient(WindowToolbar const& toolbar, int top)
 
 void WindowToolbar::paintEvent(QPaintEvent*)
 {
-    if (property("verticalTabs").toBool() || Theme::has_increased_contrast())
+    if (m_arrangement == ToolbarArrangement::Sidebar || Theme::has_increased_contrast())
         return;
     QPainter painter(this);
     painter.fillRect(rect().adjusted(0, 0, 0, -TOOLBAR_BOTTOM_LINE_HEIGHT), toolbar_gradient(*this, 0));
 }
 
-static void paint_recessed_field(QPainter& painter, QRectF const& field, bool dark, bool hovered)
+static void paint_recessed_field(QPainter& painter, QRectF const& field, QPalette const& palette, bool vertical, bool hovered)
 {
+    auto dark = Theme::is_dark(palette);
     constexpr auto radius = ChromeStyle::LOCATION_EDIT_CORNER_RADIUS;
     QPainterPath shape;
     shape.addRoundedRect(field, radius, radius);
     painter.setRenderHint(QPainter::Antialiasing);
     painter.fillPath(shape.translated(0, 1).subtracted(shape), QColor(255, 255, 255, dark ? 33 : 255));
 
-    auto fill = QColor(Qt::black);
-    fill.setAlphaF((dark ? 0.38 : 0.08) + (hovered ? 0.03 : 0));
+    auto fill = Theme::chrome(palette).sidebar_field;
+    if (!vertical) {
+        fill = Qt::black;
+        fill.setAlphaF((dark ? 0.38 : 0.08) + (hovered ? 0.03 : 0));
+    } else if (hovered) {
+        fill = ChromeStyle::mix(fill, Qt::black, 0.03);
+    }
     painter.fillPath(shape, fill);
 
     // Blur the inside edge with nested rounded cutouts, centered 1.5 px below the field.
@@ -849,14 +860,6 @@ public:
         update();
     }
 
-    void set_in_sidebar(bool in_sidebar)
-    {
-        if (m_in_sidebar == in_sidebar)
-            return;
-        m_in_sidebar = in_sidebar;
-        update();
-    }
-
     void set_suggestions_area(QWidget& suggestions_area) { m_suggestions_area = &suggestions_area; }
 
     void round_corners()
@@ -888,15 +891,15 @@ private:
         // At rest, the panel is the toolbar or the sidebar under the field.
         auto const& chrome = Theme::chrome(*this);
         if (!m_expanded) {
-            if (m_toolbar.property("verticalTabs").toBool() || Theme::has_increased_contrast()) {
-                painter.fillRect(rect(), m_in_sidebar ? chrome.sidebar : chrome.toolbar);
+            if (Theme::has_increased_contrast()) {
+                painter.fillRect(rect(), chrome.toolbar);
                 return;
             }
             auto top = m_toolbar.mapTo(window(), QPoint()).y() - y();
             painter.fillRect(rect(), toolbar_gradient(m_toolbar, top));
             if (auto* edit = m_toolbar.m_location_edit.data(); edit && !edit->hasFocus()) {
                 QRectF field(edit->mapTo(this, QPoint()), edit->size());
-                paint_recessed_field(painter, field, Theme::is_dark(*this), edit->property("fieldHovered").toBool());
+                paint_recessed_field(painter, field, Theme::chrome_palette(m_toolbar), m_toolbar.property("verticalTabs").toBool(), edit->property("fieldHovered").toBool());
             }
             return;
         }
@@ -917,7 +920,6 @@ private:
 
     WindowToolbar& m_toolbar;
     bool m_expanded { false };
-    bool m_in_sidebar { false };
     QPointer<QWidget> m_shadow;
     QPointer<QWidget> m_suggestions_area;
 #if defined(USE_DIRECTX)
@@ -1669,7 +1671,7 @@ void WindowToolbar::lay_out_in_sidebar()
     auto* field_row = new QHBoxLayout;
     // NB: The field's container leaves room for its focus ring all around, which the row's margins make up for.
     auto ring_room = TOOLBAR_LOCATION_FOCUS_RING_ROOM;
-    field_row->setContentsMargins(m_sidebar_inset - ring_room, SIDEBAR_FIELD_TOP_MARGIN - ring_room, m_sidebar_inset - ring_room, SIDEBAR_FIELD_BOTTOM_MARGIN - ring_room);
+    field_row->setContentsMargins(m_sidebar_inset - ring_room, 0, m_sidebar_inset - ring_room, SIDEBAR_FIELD_BOTTOM_MARGIN - ring_room);
     field_row->addWidget(&field_slot(), 1);
     toolbar_layout->addLayout(field_row);
     host_field_in_panel();
@@ -1787,12 +1789,12 @@ void WindowToolbar::update_field_panel()
             qApp->removeEventFilter(this);
     }
 
-    m_field_panel->set_in_sidebar(m_arrangement == ToolbarArrangement::Sidebar);
-
     // NB: The slot keeps the field's place in the toolbar.
     auto margins_at_rest = field_margins_at_rest();
     auto field_height = m_location_edit_container->sizeHint().height() - m_location_edit_layout->contentsMargins().top() - m_location_edit_layout->contentsMargins().bottom();
-    m_field_slot->setFixedHeight(field_height + margins_at_rest.top() + margins_at_rest.bottom());
+    // In the sidebar the focus ring extends into the space below the navigation buttons.
+    auto overlap = m_arrangement == ToolbarArrangement::Sidebar ? margins_at_rest.top() : 0;
+    m_field_slot->setFixedHeight(field_height + margins_at_rest.top() + margins_at_rest.bottom() - overlap);
     if (!m_field_slot->isVisible()) {
         m_field_panel->hide();
         return;
@@ -1800,7 +1802,9 @@ void WindowToolbar::update_field_panel()
 
     auto& window = *m_field_panel->parentWidget();
     auto position = m_field_slot->mapTo(&window, QPoint());
+    position.ry() -= overlap;
     QSize size = m_field_slot->size();
+    size.rheight() += overlap;
     // NB: While the sidebar opens or closes, the slot reaches past its edge. The panel ends there, as the sidebar does
     //     not clip a native view that lies over it.
     QRect visible_rect(QPoint(), size);
@@ -1812,7 +1816,7 @@ void WindowToolbar::update_field_panel()
         size.setHeight(max(0, clipped.bottom() + 1 - position.y()));
     }
     if (expanded) {
-        auto field_rect = QRect(position, m_field_slot->size()).marginsRemoved(margins_at_rest);
+        auto field_rect = QRect(position, m_field_slot->size() + QSize(0, overlap)).marginsRemoved(margins_at_rest);
         position = field_rect.topLeft();
         auto wanted_width = m_arrangement == ToolbarArrangement::Sidebar ? FIELD_PANEL_WIDTH : FIELD_PANEL_MINIMUM_WIDTH;
         auto width = max(field_rect.width(), min(wanted_width, window.width() - position.x() - FIELD_PANEL_WINDOW_MARGIN));
@@ -1899,6 +1903,7 @@ void WindowToolbar::set_arrangement(ToolbarArrangement arrangement, bool window_
     update_field_panel();
     apply_contents_opacity();
 
+    update_location_edit_background();
     setProperty("inSidebar", arrangement == ToolbarArrangement::Sidebar);
     style()->unpolish(this);
     style()->polish(this);
@@ -1916,7 +1921,7 @@ int WindowToolbar::height_in_sidebar() const
 {
     auto field_margins = m_location_edit_layout->contentsMargins();
     auto field_height = m_location_edit_container->sizeHint().height() - field_margins.top() - field_margins.bottom();
-    return SIDEBAR_FIELD_TOP_MARGIN + field_height + SIDEBAR_FIELD_BOTTOM_MARGIN;
+    return field_height + SIDEBAR_FIELD_BOTTOM_MARGIN;
 }
 
 void WindowToolbar::set_contents_opacity(qreal opacity)
@@ -2178,12 +2183,6 @@ void WindowToolbar::update_location_edit_background()
 {
     if (m_field_panel)
         m_field_panel->update();
-    auto tabs_on_top = !property("verticalTabs").toBool();
-    if (!m_location_edit || m_location_edit->property("tabsOnTop").toBool() == tabs_on_top)
-        return;
-    m_location_edit->setProperty("tabsOnTop", tabs_on_top);
-    m_location_edit->style()->unpolish(m_location_edit);
-    m_location_edit->style()->polish(m_location_edit);
 }
 
 void WindowToolbar::set_vertical_tabs_enabled(bool enabled)

@@ -64,6 +64,36 @@ TEST_CASE(horizontal_tab_has_a_silver_top_and_an_open_bottom)
     }
 }
 
+TEST_CASE(selected_sidebar_tabs_have_a_top_highlight_and_a_shadow_below)
+{
+    for (auto layout : { Ladybird::TabLayout::VerticalExpanded, Ladybird::TabLayout::VerticalCollapsed }) {
+        Ladybird::TabBar bar(nullptr);
+        bar.set_tab_layout(layout);
+        bar.setExpanding(false);
+        bar.setUsesScrollButtons(false);
+        bar.addTab(QString {});
+        bar.addTab(QString {});
+        auto width = layout == Ladybird::TabLayout::VerticalExpanded ? 200 : 40;
+        bar.set_available_width(width);
+        bar.resize(width, 70);
+        QImage image(bar.size(), QImage::Format_ARGB32_Premultiplied);
+        image.fill(Qt::transparent);
+        bar.render(&image, {}, {}, {});
+
+        auto center = width / 2;
+        auto surface = Ladybird::Theme::chrome(bar).sidebar_active_tab;
+        EXPECT_EQ(image.pixelColor(center, 9), surface);
+        EXPECT_NE(image.pixelColor(center, 2), surface);
+        auto below = layout == Ladybird::TabLayout::VerticalExpanded ? 32 : 34;
+        EXPECT_EQ(image.pixelColor(center, below - 2), surface);
+        if (!Ladybird::Theme::has_increased_contrast()) {
+            check_tab_highlight(image, center, 2, surface, Ladybird::Theme::is_dark(bar));
+            auto alpha = image.pixelColor(center, below).alpha();
+            EXPECT(alpha > 0 && alpha < 255);
+        }
+    }
+}
+
 static String tab_at_position(Ladybird::TabBar const& bar, QPoint point)
 {
     auto tooltip = bar.tooltip_at(point);

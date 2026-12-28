@@ -75,7 +75,11 @@ static QColor rgba(int red, int green, int blue, qreal alpha)
 static ChromeColors const light_chrome {
     .strip = rgb(0xdcdce0),
     .toolbar = rgb(0xffffff),
-    .sidebar = rgb(0xdcdce0),
+    .sidebar = rgb(0xe2e2e6),
+    .sidebar_header_top = rgb(0xfdfdfe),
+    .sidebar_header_bottom = rgb(0xf8f8fa),
+    .sidebar_field = rgb(0xe7e7ea),
+    .sidebar_active_tab = rgb(0xffffff),
     .field = rgba(0, 0, 0, 0.08),
     .field_focused = rgb(0xffffff),
     .text = rgb(0x1d1d1f),
@@ -97,7 +101,11 @@ static ChromeColors const light_chrome {
 static ChromeColors const dark_chrome {
     .strip = rgb(0x141416),
     .toolbar = rgb(0x2e2e31),
-    .sidebar = rgb(0x2e2e31),
+    .sidebar = rgb(0x29292c),
+    .sidebar_header_top = rgb(0x3e3e42),
+    .sidebar_header_bottom = rgb(0x3b3b3f),
+    .sidebar_field = rgb(0x1f1f22),
+    .sidebar_active_tab = rgb(0x46464a),
     .field = rgba(255, 255, 255, 0.08),
     .field_focused = rgb(0x2e2e31),
     .text = rgb(0xf2f2f5),
@@ -119,7 +127,11 @@ static ChromeColors const dark_chrome {
 static ChromeColors const private_chrome {
     .strip = rgb(0x110a20),
     .toolbar = rgb(0x2f2347),
-    .sidebar = rgb(0x2f2347),
+    .sidebar = rgb(0x2a1f3f),
+    .sidebar_header_top = rgb(0x403556),
+    .sidebar_header_bottom = rgb(0x3d3153),
+    .sidebar_field = rgb(0x201930),
+    .sidebar_active_tab = rgb(0x483e5a),
     .field = rgba(255, 255, 255, 0.09),
     .field_focused = rgb(0x2f2347),
     .text = rgb(0xf3f0fa),
@@ -143,6 +155,10 @@ static ChromeColors const light_increased_contrast_chrome {
     .strip = rgb(0xcfcfd4),
     .toolbar = rgb(0xffffff),
     .sidebar = rgb(0xcfcfd4),
+    .sidebar_header_top = rgb(0xffffff),
+    .sidebar_header_bottom = rgb(0xffffff),
+    .sidebar_field = rgb(0xffffff),
+    .sidebar_active_tab = rgb(0xffffff),
     .field = rgb(0xffffff),
     .field_focused = rgb(0xffffff),
     .text = rgb(0x000000),
@@ -165,6 +181,10 @@ static ChromeColors const dark_increased_contrast_chrome {
     .strip = rgb(0x000000),
     .toolbar = rgb(0x1c1c1e),
     .sidebar = rgb(0x1c1c1e),
+    .sidebar_header_top = rgb(0x1c1c1e),
+    .sidebar_header_bottom = rgb(0x1c1c1e),
+    .sidebar_field = rgb(0x000000),
+    .sidebar_active_tab = rgb(0x1c1c1e),
     .field = rgb(0x000000),
     .field_focused = rgb(0x000000),
     .text = rgb(0xffffff),
@@ -305,7 +325,7 @@ static ChromeColors derive_chrome(ChromeColors const& neutral, Optional<QColor> 
     auto colors = neutral;
     if (!tint_color.has_value())
         return colors;
-    for (auto* surface : { &colors.strip, &colors.toolbar, &colors.sidebar, &colors.field_focused, &colors.separator, &colors.divider })
+    for (auto* surface : { &colors.strip, &colors.toolbar, &colors.sidebar, &colors.sidebar_header_top, &colors.sidebar_header_bottom, &colors.sidebar_field, &colors.sidebar_active_tab, &colors.field_focused, &colors.separator, &colors.divider })
         tint(*surface, *tint_color, surface_saturation);
     for (auto* ink : { &colors.text, &colors.muted, &colors.icon, &colors.disabled })
         tint(*ink, *tint_color, INK_TINT_SATURATION);
@@ -390,8 +410,8 @@ ChromeColors const& chrome()
         previous_palette = palette;
         colors = palette.color(QPalette::Window).lightness() < 128 ? dark_increased_contrast_chrome : light_increased_contrast_chrome;
         colors.strip = colors.sidebar = palette.color(QPalette::Window);
-        colors.toolbar = palette.color(QPalette::Button);
-        colors.field = colors.field_focused = palette.color(QPalette::Base);
+        colors.toolbar = colors.sidebar_header_top = colors.sidebar_header_bottom = colors.sidebar_active_tab = palette.color(QPalette::Button);
+        colors.field = colors.sidebar_field = colors.field_focused = palette.color(QPalette::Base);
         colors.text = palette.color(QPalette::Text);
         colors.muted = palette.color(QPalette::WindowText);
         colors.icon = palette.color(QPalette::ButtonText);

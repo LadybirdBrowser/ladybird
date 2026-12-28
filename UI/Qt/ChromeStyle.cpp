@@ -142,6 +142,15 @@ QColor chrome_control_border(QPalette const&)
     return Theme::panel().separator;
 }
 
+QLinearGradient sidebar_header_gradient(QPalette const& palette, int top, int height)
+{
+    auto const& chrome = Theme::chrome(palette);
+    QLinearGradient gradient(0, top + 0.5, 0, top + height - 0.5);
+    gradient.setColorAt(0, chrome.sidebar_header_top);
+    gradient.setColorAt(1, chrome.sidebar_header_bottom);
+    return gradient;
+}
+
 // The active tab shares the color of the toolbar below it.
 QColor horizontal_toolbar_top(QPalette const& palette)
 {
@@ -750,9 +759,9 @@ QLineEdit#LadybirdLocationEdit QToolButton {{
                surface, hover, border, focus_border, text, placeholder, hover_border,
                not_secure_text, not_secure_background, not_secure_hover, not_secure_pressed, chip_text, chip_background, chip_hover, chip_pressed, focus, LOCATION_EDIT_CORNER_RADIUS,
                style_sheet_color(chrome.hover), style_sheet_color(panel.pressed))
-        // With tabs on top the panel paints the recessed field over the toolbar gradient.
+        // The panel paints the recessed field over the toolbar gradient.
         + (Theme::has_increased_contrast() ? QString() : QStringLiteral(R"(
-QLineEdit#LadybirdLocationEdit[tabsOnTop="true"]:!focus {
+QLineEdit#LadybirdLocationEdit:!focus {
     background: transparent;
     border-color: transparent;
 }

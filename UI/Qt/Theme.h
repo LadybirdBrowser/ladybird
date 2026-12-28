@@ -25,9 +25,13 @@ namespace Ladybird::Theme {
 
 // The colors of the window chrome: the tab strip, the toolbar and what sits on them.
 struct ChromeColors {
-    QColor strip;         // Tab strip, sidebar
-    QColor toolbar;       // Toolbar, active tab, selected tab in the sidebar
-    QColor sidebar;       // Vertical tabs sidebar and rail
+    QColor strip;   // Tab strip
+    QColor toolbar; // Toolbar and active horizontal tab
+    QColor sidebar; // Vertical tabs sidebar and rail
+    QColor sidebar_header_top;
+    QColor sidebar_header_bottom;
+    QColor sidebar_field;
+    QColor sidebar_active_tab;
     QColor field;         // Address field fill
     QColor field_focused; // Address field fill while editing
     QColor text;          // Titles, URL domain
