@@ -293,7 +293,6 @@ fn main() -> Result<(), Box<dyn Error>> {
         "OptionalFloatRect",
         "OptionalColor",
         "VISUAL_VIEWPORT_NODE_INDEX",
-        "DISPLAY_LIST_COMMAND_TYPE_COUNT",
         "RECORD_BOUNDS_LIMIT_IN_DEVICE_PIXELS",
     ]
     .map(String::from)

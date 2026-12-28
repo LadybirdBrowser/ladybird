@@ -245,7 +245,8 @@ impl<'a> TapeWriter<'a> {
         Self { bytes: tape }
     }
 
-    pub fn bytes(&self) -> &[u8] {
+    #[cfg(test)]
+    fn bytes(&self) -> &[u8] {
         self.bytes
     }
 

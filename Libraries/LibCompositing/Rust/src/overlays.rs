@@ -74,11 +74,6 @@ pub fn picture_in_picture_controls_geometry(
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn compositing_scaled_overlay_length(length: i32, device_pixel_ratio: f64) -> i32 {
-    scaled_overlay_length(length, device_pixel_ratio)
-}
-
-#[unsafe(no_mangle)]
 pub extern "C" fn compositing_paused_debugger_overlay_geometry(
     viewport_size: IntSize,
     device_pixel_ratio: f64,
@@ -94,4 +89,16 @@ pub extern "C" fn compositing_picture_in_picture_controls_geometry(
     geometry: &mut PictureInPictureControlsGeometry,
 ) {
     *geometry = picture_in_picture_controls_geometry(viewport_size, device_pixel_ratio);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn overlay_lengths_round_to_device_pixels_and_are_at_least_one() {
+        assert_eq!(scaled_overlay_length(38, 1.25), 48);
+        assert_eq!(scaled_overlay_length(30, 1.25), 38);
+        assert_eq!(scaled_overlay_length(1, 0.25), 1);
+    }
 }

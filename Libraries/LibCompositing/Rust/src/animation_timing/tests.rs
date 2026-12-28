@@ -380,12 +380,15 @@ fn an_infinitely_iterating_effect_after_its_end_is_in_its_last_iteration() {
     assert_eq!(resolved.phase, AnimationEffectPhase::Before);
     let after = ResolvedEffectTiming {
         phase: AnimationEffectPhase::After,
-        local_time: Some(ms(f64::INFINITY)),
         active_time: Some(ms(f64::INFINITY)),
         overall_progress: Some(f64::INFINITY),
     };
     assert_eq!(current_iteration(&timing, &after), Some(f64::INFINITY));
-    assert_eq!(current_direction(&timing, &after), AnimationDirection::Forwards);
+    assert_eq!(
+        transformed_progress(&timing, &after, &Easing::default()),
+        Some(1.0),
+        "the last iteration runs forwards"
+    );
 }
 
 #[test]

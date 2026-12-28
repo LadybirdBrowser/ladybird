@@ -71,8 +71,6 @@ pub enum DisplayListCommandType {
     Canvas2DSolidStrokePath,
 }
 
-pub const DISPLAY_LIST_COMMAND_TYPE_COUNT: usize = DisplayListCommandType::Canvas2DSolidStrokePath as usize + 1;
-
 impl DisplayListCommandType {
     pub const fn is_compositor_metadata(self) -> bool {
         matches!(
@@ -101,8 +99,8 @@ impl DisplayListCommandType {
 
     /// A command of the stream of a 2D canvas, which the canvas replays against its own surface in recording order,
     /// under the state that the commands before it saved, transformed, clipped and restored. Such a command draws no
-    /// known rect, and the display list of a page never holds one. Its name starts with "Canvas2D", which is how the
-    /// build script tells it apart, and it comes after every other command.
+    /// known rect, and the display list of a page never holds one. Its name starts with "Canvas2D", and it comes after
+    /// every other command.
     pub const fn is_canvas_2d(self) -> bool {
         self as u8 >= Self::Canvas2DFillPath as u8
     }
@@ -2105,9 +2103,8 @@ mod tests {
 
     #[test]
     fn the_commands_of_the_canvas_2d_stream_are_the_ones_whose_names_say_so() {
-        // The build script sorts the commands into the C++ lists by their names.
-        for value in 0..DISPLAY_LIST_COMMAND_TYPE_COUNT {
-            let command_type = DisplayListCommandType::try_read_from_bytes(&[value as u8]).unwrap();
+        for value in 0..=DisplayListCommandType::Canvas2DSolidStrokePath as u8 {
+            let command_type = DisplayListCommandType::try_read_from_bytes(&[value]).unwrap();
             let name = format!("{command_type:?}");
             assert_eq!(command_type.is_canvas_2d(), name.starts_with("Canvas2D"), "{name}");
             assert!(!(command_type.is_canvas_2d() && command_type.is_compositor_metadata()));

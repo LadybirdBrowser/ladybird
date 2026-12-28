@@ -39,7 +39,6 @@ pub enum ForceDarkRole {
     #[default]
     None,
     Foreground,
-    ListSymbol,
     Background,
     Svg,
     Border,
@@ -873,9 +872,9 @@ mod tests {
     }
 
     #[test]
-    fn borders_svg_and_list_symbols_classify_with_the_foreground_rule() {
+    fn borders_and_svg_classify_with_the_foreground_rule() {
         let settings = thresholds(128, 128);
-        for role in [ForceDarkRole::Border, ForceDarkRole::Svg, ForceDarkRole::ListSymbol] {
+        for role in [ForceDarkRole::Border, ForceDarkRole::Svg] {
             assert!(should_invert(BLACK, role, &settings));
             assert!(!should_invert(WHITE, role, &settings));
         }

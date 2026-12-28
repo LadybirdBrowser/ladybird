@@ -9,11 +9,6 @@
 
 namespace Compositing {
 
-int scaled_overlay_length(int length, double device_pixel_ratio)
-{
-    return RustFFI::compositing_scaled_overlay_length(length, device_pixel_ratio);
-}
-
 PictureInPictureControlsGeometry picture_in_picture_controls_geometry(Gfx::IntSize viewport_size, double device_pixel_ratio)
 {
     RustFFI::PictureInPictureControlsGeometry geometry;

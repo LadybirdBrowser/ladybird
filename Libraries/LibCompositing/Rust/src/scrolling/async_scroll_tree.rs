@@ -1069,16 +1069,6 @@ impl AsyncScrollTree {
         }
     }
 
-    pub fn set_scroll_offset(
-        &self,
-        scroll_node_index: SpatialNodeIndex,
-        scroll_offset: FloatPoint,
-        scroll_state_snapshot: &mut ScrollStateSnapshot,
-    ) -> Option<FloatPoint> {
-        let node = self.scroll_node_for_index(scroll_node_index)?;
-        Some(self.set_scroll_offset_of_node(node, scroll_offset, scroll_state_snapshot))
-    }
-
     pub fn set_scroll_offset_of_node(
         &self,
         node: &AsyncScrollNode,

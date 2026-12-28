@@ -901,14 +901,6 @@ impl RasterSpaces {
         &self.spaces
     }
 
-    pub fn len(&self) -> usize {
-        self.spaces.len()
-    }
-
-    pub fn is_empty(&self) -> bool {
-        self.spaces.is_empty()
-    }
-
     pub fn deepest_space_of(&self, spatial: SpatialNodeIndex) -> RasterSpaceIndex {
         self.deepest_space_of_spatial_node
             .get(spatial.0 as usize)

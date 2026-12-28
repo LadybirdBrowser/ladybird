@@ -102,7 +102,8 @@ impl ListSpan {
         }
     }
 
-    pub fn contains(&self, position: ListPosition) -> bool {
+    #[cfg(test)]
+    pub(crate) fn contains(&self, position: ListPosition) -> bool {
         self.begin <= position && position < self.end
     }
 }
