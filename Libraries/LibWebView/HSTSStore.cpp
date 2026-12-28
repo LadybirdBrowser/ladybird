@@ -41,6 +41,7 @@ ErrorOr<NonnullOwnPtr<HSTSStore>> HSTSStore::create(Database::Database& database
     Statements statements {};
 
     statements.insert_policy = TRY(database.prepare_statement("INSERT OR REPLACE INTO HSTSPolicies (domain, expiry_time, include_sub_domains, last_observed_time) VALUES (?, ?, ?, ?);"sv));
+    statements.delete_policy = TRY(database.prepare_statement("DELETE FROM HSTSPolicies WHERE domain = ?;"sv));
     statements.delete_expired = TRY(database.prepare_statement("DELETE FROM HSTSPolicies WHERE (expiry_time < ?);"sv));
     statements.select_all_policies = TRY(database.prepare_statement("SELECT domain, expiry_time, include_sub_domains, last_observed_time FROM HSTSPolicies;"sv));
 
@@ -164,9 +165,9 @@ bool HSTSStore::is_known_hsts_host(StringView domain)
     return false;
 }
 
-void HSTSStore::remove_policies_observed_since(UnixDateTime since)
+ErrorOr<void> HSTSStore::remove_policies_observed_since(UnixDateTime since)
 {
-    m_transient_storage.remove_policies_observed_since(since);
+    return m_transient_storage.remove_policies_observed_since(since, m_persisted_storage.ptr());
 }
 
 void HSTSStore::TransientStorage::set_policies(Policies policies)
@@ -228,20 +229,36 @@ void HSTSStore::TransientStorage::update_last_observed_time(StringView domain)
     if (it == m_policies.end())
         return;
 
-    it->value.last_observed_time = UnixDateTime::now();
+    // A clock rollback must not move this policy out of a pending timed clear.
+    it->value.last_observed_time = max(it->value.last_observed_time, UnixDateTime::now());
     m_dirty_policies.set(it->key, it->value);
 }
 
-void HSTSStore::TransientStorage::remove_policies_observed_since(UnixDateTime since)
+ErrorOr<void> HSTSStore::TransientStorage::remove_policies_observed_since(UnixDateTime since, PersistedStorage* storage)
 {
-    for (auto& [domain, policy] : m_policies) {
-        if (policy.last_observed_time >= since) {
-            policy.expiry = UnixDateTime::earliest();
-            m_dirty_policies.set(domain, policy);
-        }
+    // The last observation may be newer than the one on disk. A policy that has already
+    // expired in memory may also still have an unexpired row there.
+    auto now = UnixDateTime::now();
+    auto should_remove = [&](auto const&, StoredPolicy const& policy) {
+        return policy.last_observed_time >= since || policy.expiry < now;
+    };
+    if (storage) {
+        TRY(storage->database->transaction([&]() -> ErrorOr<void> {
+            for (auto const& [domain, policy] : m_policies) {
+                if (should_remove(domain, policy))
+                    TRY(storage->database->try_execute_statement(storage->statements.delete_policy, {}, domain));
+            }
+            for (auto const& [domain, policy] : m_dirty_policies) {
+                if (!m_policies.contains(domain) && should_remove(domain, policy))
+                    TRY(storage->database->try_execute_statement(storage->statements.delete_policy, {}, domain));
+            }
+            return storage->database->try_execute_statement(storage->statements.delete_expired, {}, now);
+        }));
     }
 
-    purge_expired_policies();
+    m_policies.remove_all_matching(should_remove);
+    m_dirty_policies.remove_all_matching(should_remove);
+    return {};
 }
 
 UnixDateTime HSTSStore::TransientStorage::purge_expired_policies()

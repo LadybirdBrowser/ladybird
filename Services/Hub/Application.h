@@ -83,7 +83,7 @@ private:
     virtual void read_clipboard_text(ClipboardType, Function<void(Utf16String)>) const override;
     virtual void read_clipboard_item(Function<void(Web::Clipboard::SystemClipboardItem)>) const override;
     virtual void update_tabs_display() const override;
-    virtual void did_clear_history_since(UnixDateTime) const override;
+    virtual void clear_history_since(UnixDateTime, Function<void(bool)> on_complete) const override;
     virtual void quit_for_signal() override;
     virtual NonnullOwnPtr<WebView::DefaultBrowser> create_default_browser() override;
     virtual NonnullOwnPtr<WebView::CaptureAuthorizer> create_capture_authorizer() override;

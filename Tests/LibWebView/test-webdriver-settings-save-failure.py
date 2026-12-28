@@ -167,6 +167,19 @@ def run_test(webdriver_binary):
             failure = ["browsingDataRemovalFailed", True, True, False]
             success = ["clearedBrowsingData", False, False, False]
 
+            # A headless browser has no Qt history store to wait for. It still clears
+            # websites saved with crash reports and leaves the reports themselves alone.
+            reports = Path(directory) / "data" / "CrashReports"
+            reports.mkdir(parents=True, exist_ok=True)
+            report = reports / "2026-03-04T05-06-07Z-ladybird-render-abc12.txt"
+            report.write_text("A report")
+            website = report.with_suffix(".txt.website")
+            website.write_text("https://example.test/")
+            cleared = clear_data("history")
+            assert cleared == success, cleared
+            assert not website.exists()
+            assert report.read_text() == "A report"
+
             # A file in place of the site cache directory makes the cache impossible to enumerate.
             sites = Path(directory) / "cache" / "RequestServer" / "Sites"
             sites.parent.mkdir(parents=True, exist_ok=True)
@@ -187,9 +200,7 @@ def run_test(webdriver_binary):
                 def log_message(self, format, *args):
                     pass
 
-            def check_site_data(url, setup, database, table):
-                command("url", {"url": url})
-                script(setup)
+            def check_site_data(database, table):
                 open_settings()
 
                 # A failed site data removal must also warn when HTTP cache removal succeeds or is off.
@@ -199,32 +210,55 @@ def run_test(webdriver_binary):
                         return db.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
 
                     initial = stored_items()
-                    assert initial > 0
+                    assert initial > 0, table
                     db.execute(
                         f"CREATE TRIGGER refuse_clear BEFORE DELETE ON {table} BEGIN SELECT RAISE(ABORT, 'test'); END"
                     )
                     for selection in [("site-data",), ("site-data", "cached-files")]:
                         failed = clear_data(*selection)
-                        assert failed == failure, failed
-                        assert stored_items() == initial
+                        assert failed == failure, (table, selection, failed)
+                        assert stored_items() == initial, table
                     db.execute("DROP TRIGGER refuse_clear")
                     retried = clear_data("site-data", "cached-files")
-                    assert retried == success, retried
-                    assert stored_items() == 0
+                    assert retried == success, (table, retried)
+                    assert stored_items() == 0, table
 
             with helpers["LocalHTTPServer"](("127.0.0.1", 0), Handler) as server:
                 threading.Thread(target=server.serve_forever, daemon=True).start()
                 try:
                     url = f"http://127.0.0.1:{server.server_port}/"
-                    check_site_data(url, "localStorage.setItem('key', 'value')", "Ladybird.db", "WebStorage")
-                    check_site_data(
-                        url,
-                        "return navigator.storage.getDirectory().then(d => d.getFileHandle('file', {create: true})).then(() => true)",
-                        "FileSystem/Index.db",
-                        "FileSystemEntries",
+                    command("url", {"url": url})
+                    script("localStorage.setItem('key', 'value')")
+                    check_site_data("Ladybird.db", "WebStorage")
+                    command("url", {"url": url})
+                    script(
+                        "return navigator.storage.getDirectory().then(d => d.getFileHandle('file', {create: true})).then(() => true)"
                     )
+                    check_site_data("FileSystem/Index.db", "FileSystemEntries")
                 finally:
                     server.shutdown()
+
+            # Start with a saved cookie or HSTS policy. Settings must wait for the deletion
+            # to reach disk even though the stores normally synchronize on a timer.
+            saved_items = {
+                "Cookies": (
+                    "INSERT INTO Cookies (name, value, same_site, creation_time, last_access_time, expiry_time, "
+                    "domain, path, secure, http_only, host_only, persistent) "
+                    "VALUES ('stored', '1', 0, :now, :now, :expiry, 'example.test', '/', 0, 0, 1, 1)"
+                ),
+                "HSTSPolicies": (
+                    "INSERT INTO HSTSPolicies (domain, expiry_time, include_sub_domains, last_observed_time) "
+                    "VALUES ('example.test', :expiry, 0, :now)"
+                ),
+            }
+            for table, insert in saved_items.items():
+                helpers["request"](port, "DELETE", f"/session/{session}")
+                session = None
+                now = time.time_ns() // 1_000_000
+                with contextlib.closing(sqlite3.connect(Path(directory) / "data" / "Ladybird.db")) as db, db:
+                    db.execute(insert, {"now": now, "expiry": now + 3_600_000})
+                session = helpers["create_session"](port)
+                check_site_data("Ladybird.db", table)
 
             print("PASS: the settings page warns while settings can't be saved")
         finally:

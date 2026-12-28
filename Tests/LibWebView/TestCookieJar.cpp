@@ -45,12 +45,30 @@ TEST_CASE(cookies_round_trip_on_fresh_database)
         // The jar flushes dirty cookies to the database on destruction.
     }
 
-    auto jar = TRY_OR_FAIL(WebView::CookieJar::create(*database));
+    // Simulate a clock rollback between a failed timed clear and the next read.
+    auto since = UnixDateTime::now() + AK::Duration::from_seconds(600);
+    auto update = TRY_OR_FAIL(database->prepare_statement("UPDATE Cookies SET last_access_time = ?;"sv));
+    database->execute_statement(update, {}, since + AK::Duration::from_seconds(60));
 
+    auto jar = TRY_OR_FAIL(WebView::CookieJar::create(*database));
     auto cookies = jar->get_all_cookies();
     EXPECT_EQ(cookies.size(), 1uz);
     EXPECT_EQ(cookies[0].name, "foo"_string);
     EXPECT_EQ(cookies[0].value, "bar"_string);
+
+    TRY_OR_FAIL(database->execute_raw("PRAGMA query_only = ON;"));
+    EXPECT(jar->expire_cookies_accessed_since(since).is_error());
+    auto url = parse_url("https://example.com/"sv);
+    EXPECT(!jar->get_cookie(url, HTTP::Cookie::Source::Http, {}, HTTP::Cookie::SameSiteContext::same_site()).is_empty());
+
+    // Let the clean cookie expire in memory, then retry with the clock back before its stored expiry.
+    jar->expire_cookies_with_time_offset(AK::Duration::from_seconds(7200));
+    EXPECT(jar->get_all_cookies().is_empty());
+    TRY_OR_FAIL(database->execute_raw("PRAGMA query_only = OFF;"));
+    TRY_OR_FAIL(jar->expire_cookies_accessed_since(since));
+    EXPECT(jar->get_all_cookies().is_empty());
+    auto reopened = TRY_OR_FAIL(WebView::CookieJar::create(*database));
+    EXPECT(reopened->get_all_cookies().is_empty());
 }
 
 TEST_CASE(only_persistent_cookies_survive_a_new_session)
@@ -90,8 +108,17 @@ TEST_CASE(only_persistent_cookies_survive_a_new_session)
         EXPECT(jar->get_named_cookie(url, "c"sv).has_value());
         EXPECT(jar->get_named_cookie(url, "d"sv).has_value());
     }
+    {
+        auto jar = TRY_OR_FAIL(WebView::CookieJar::create(*database, PreviousSessionCookies::Restore));
+        EXPECT_EQ(jar->get_all_cookies().size(), 2uz);
+
+        // Advance past c's expiry, then let the jar synchronize with the original clock.
+        jar->expire_cookies_with_time_offset(AK::Duration::from_seconds(7200));
+        EXPECT_EQ(jar->get_all_cookies().size(), 1uz);
+    }
     auto jar = TRY_OR_FAIL(WebView::CookieJar::create(*database, PreviousSessionCookies::Restore));
-    EXPECT_EQ(jar->get_all_cookies().size(), 2uz);
+    EXPECT(!jar->get_named_cookie(url, "c"sv).has_value());
+    EXPECT(jar->get_named_cookie(url, "d"sv).has_value());
 }
 
 TEST_CASE(a_write_lock_does_not_restore_session_cookies)
@@ -113,8 +140,14 @@ TEST_CASE(a_write_lock_does_not_restore_session_cookies)
     {
         auto jar = TRY_OR_FAIL(WebView::CookieJar::create(*database));
         EXPECT(jar->get_all_cookies().is_empty());
+        EXPECT(jar->expire_cookies_accessed_since(UnixDateTime::epoch()).is_error());
         jar->set_cookie(url, parse_cookie(url, "b=1"sv).release_value(), Source::Http, {}, SameSiteContext::same_site());
         TRY_OR_FAIL(other_connection->execute_raw("ROLLBACK;"));
+
+        // The retry must delete a before the timer or the destructor gets a chance to synchronize.
+        TRY_OR_FAIL(jar->expire_cookies_matching([](auto const& cookie) { return cookie.name == "a"sv; }));
+        auto reopened = TRY_OR_FAIL(WebView::CookieJar::create(*other_connection, WebView::CookieJar::PreviousSessionCookies::Restore));
+        EXPECT(!reopened->get_named_cookie(url, "a"sv).has_value());
     }
 
     auto jar = TRY_OR_FAIL(WebView::CookieJar::create(*database, WebView::CookieJar::PreviousSessionCookies::Restore));
@@ -427,8 +460,28 @@ TEST_CASE(expire_cookies_accessed_since_expires_every_cookie)
             auto jar = TRY_OR_FAIL(WebView::CookieJar::create(*database));
             EXPECT_EQ(jar->get_all_cookies().size(), cookie_count);
 
-            jar->expire_cookies_accessed_since(UnixDateTime::earliest());
+            // Replace one saved cookie before the cutoff and read it afterwards. Let the
+            // replacement expire before the next synchronization, leaving the old row on disk.
+            auto since = UnixDateTime::now() - AK::Duration::from_seconds(60);
+            auto replacement = jar->get_all_cookies().first();
+            replacement.last_access_time = since - AK::Duration::from_seconds(60);
+            replacement.expiry_time = UnixDateTime::now() + AK::Duration::from_seconds(60);
+            jar->update_cookie(move(replacement));
+            EXPECT(!jar->get_cookie(url, HTTP::Cookie::Source::Http, {}, HTTP::Cookie::SameSiteContext::same_site()).is_empty());
+
+            TRY_OR_FAIL(database->execute_raw("PRAGMA query_only = ON;"));
+            EXPECT(jar->expire_cookies_accessed_since(since).is_error());
+            EXPECT_EQ(jar->get_all_cookies().size(), cookie_count);
+            jar->expire_cookies_with_time_offset(AK::Duration::from_seconds(120));
+            EXPECT_EQ(jar->get_all_cookies().size(), cookie_count - 1);
+
+            TRY_OR_FAIL(database->execute_raw("PRAGMA query_only = OFF;"));
+            TRY_OR_FAIL(jar->expire_cookies_accessed_since(since));
             EXPECT(jar->get_all_cookies().is_empty());
+
+            // Settings can report success before the next timer tick or the jar's final synchronization.
+            auto reopened = TRY_OR_FAIL(WebView::CookieJar::create(*database));
+            EXPECT(reopened->get_all_cookies().is_empty());
         }
 
         // The expired cookies must also be gone from the database.

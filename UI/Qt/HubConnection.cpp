@@ -350,9 +350,9 @@ void HubConnection::app_update_tabs_display()
     Application::the().update_tabs_display();
 }
 
-void HubConnection::app_did_clear_history_since(UnixDateTime since)
+void HubConnection::app_clear_history_since(UnixDateTime since, IPC::Reply<bool> reply)
 {
-    Application::the().did_clear_history_since(since);
+    reply(Application::the().clear_history_since(since));
 }
 
 void HubConnection::app_quit_for_signal()

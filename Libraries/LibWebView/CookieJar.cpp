@@ -177,22 +177,33 @@ CookieJar::CookieJar(Optional<PersistedStorage> persisted_storage, IsPrivate is_
             // not yet written dirty, and the expired cookies in the database, for the next synchronization to try
             // again. Each write would wait out the busy timeout, so this one stops at the first failure.
             bool write_failed = !m_persisted_storage->discard_previous_session_cookies_if_needed();
-            for (auto& [key, cookie] : m_transient_storage.take_dirty_cookies()) {
-                if (!write_failed) {
-                    auto result = m_persisted_storage->insert_cookie(cookie);
-                    if (!result.is_error())
-                        continue;
-                    dbgln("Failed to save cookies: {}", result.error());
-                    write_failed = true;
-                }
-                m_transient_storage.restore_dirty_cookie(move(key), move(cookie));
-            }
-
             auto now = m_transient_storage.purge_expired_cookies();
-            if (write_failed)
-                return;
-            if (auto result = m_persisted_storage->database->try_execute_statement(m_persisted_storage->statements.expire_cookie, {}, now); result.is_error())
+            auto dirty = m_transient_storage.take_dirty_cookies();
+            dirty.remove_all_matching([&](auto const& key, auto const& cookie) {
+                if (write_failed)
+                    return false;
+                bool removed = !m_transient_storage.get_cookie(key).has_value();
+                // Leave ordinary expirations to the single DELETE below. A replacement can have a different
+                // expiry on disk, and the clock can move back before a purged cookie's stored expiry.
+                if (removed && cookie.expiry_time != UnixDateTime::earliest()
+                    && cookie.expiry_time.milliseconds_since_epoch() < now.milliseconds_since_epoch())
+                    return false;
+                auto result = removed ? m_persisted_storage->delete_cookie(key) : m_persisted_storage->insert_cookie(cookie);
+                if (!result.is_error())
+                    return true;
+                dbgln("Failed to save cookies: {}", result.error());
+                write_failed = true;
+                return false;
+            });
+
+            if (!write_failed) {
+                auto result = m_persisted_storage->database->try_execute_statement(m_persisted_storage->statements.expire_cookie, {}, now);
+                if (!result.is_error())
+                    return;
                 dbgln("Failed to delete expired cookies: {}", result.error());
+            }
+            for (auto& [key, cookie] : dirty)
+                m_transient_storage.restore_dirty_cookie(move(key), move(cookie));
         });
     m_persisted_storage->synchronization_timer->start();
 }
@@ -673,10 +684,9 @@ void CookieJar::delete_all_cookies(URL::URL const& url)
     }
 }
 
-void CookieJar::expire_cookies_accessed_since(UnixDateTime since)
+ErrorOr<void> CookieJar::expire_cookies_accessed_since(UnixDateTime since)
 {
-    // The browser's clear-data UI still uses the regular synchronization timer.
-    MUST(m_transient_storage.expire_and_purge_cookies_matching([&](auto const& cookie) { return cookie.last_access_time >= since; }));
+    return expire_cookies_matching([&](auto const& cookie) { return cookie.last_access_time >= since; });
 }
 
 ErrorOr<void> CookieJar::expire_cookies_matching(Function<bool(HTTP::Cookie::Cookie const&)> const& matches)
@@ -718,7 +728,8 @@ Vector<HTTP::Cookie::Cookie> CookieJar::get_matching_cookies(URL::URL const& url
 
         // 5. Update the last-access-time of each cookie in the cookie-list to the current date and time.
         // NOTE: We do this first so that both our internal storage and cookie-list are updated.
-        cookie.last_access_time = now;
+        // A clock rollback must not move this cookie out of a pending timed clear.
+        cookie.last_access_time = max(cookie.last_access_time, now);
 
         // 4. The user agent SHOULD sort the cookie-list in the following order:
         auto cookie_path_length = cookie.path.bytes().size();
@@ -828,13 +839,29 @@ UnixDateTime CookieJar::TransientStorage::purge_expired_cookies(Optional<AK::Dur
     if (offset.has_value()) {
         now += *offset;
 
-        for (auto& cookie : m_dirty_cookies)
-            cookie.value.expiry_time -= *offset;
+        for (auto& cookie : m_dirty_cookies) {
+            if (m_cookies.contains(cookie.key))
+                cookie.value.expiry_time -= *offset;
+        }
     }
 
     auto is_expired = [&](auto const&, auto const& cookie) { return cookie.expiry_time < now; };
 
     if (auto removed_entries = m_cookies.take_all_matching(is_expired); !removed_entries.is_empty()) {
+        // A cookie can still have a row on disk, even if it wasn't dirty. Keep its last access time
+        // for timed clears and queue a deletion that survives the clock moving back before its expiry.
+        for (auto const& entry : removed_entries) {
+            if (entry.value.expiry_time == UnixDateTime::earliest())
+                continue;
+            if (auto dirty = m_dirty_cookies.get(entry.key); dirty.has_value()) {
+                // The replaced row may outlive this cookie. Delete it by key on the next synchronization.
+                dirty->last_access_time = entry.value.last_access_time;
+                dirty->expiry_time = UnixDateTime::earliest();
+            } else {
+                m_dirty_cookies.set(entry.key, entry.value);
+            }
+        }
+
         // NB: A cookie that expires at the earliest time was removed on purpose, which was told then.
         if (m_on_cookie_change) {
             for (auto const& entry : removed_entries) {
@@ -857,6 +884,10 @@ ErrorOr<void> CookieJar::TransientStorage::expire_and_purge_cookies_matching(Fun
     }
 
     if (storage) {
+        // Until the startup deletion succeeds, the database holds session cookies in neither map.
+        if (!storage->discard_previous_session_cookies_if_needed())
+            return Error::from_string_literal("Failed to delete previous session cookies");
+
         // A cookie purged since the last synchronization can still have an unexpired row on disk.
         for (auto const& [key, cookie] : m_dirty_cookies) {
             if (!m_cookies.contains(key) && matches(cookie))
@@ -867,7 +898,7 @@ ErrorOr<void> CookieJar::TransientStorage::expire_and_purge_cookies_matching(Fun
         if (!keys.is_empty()) {
             TRY(storage->database->transaction([&]() -> ErrorOr<void> {
                 for (auto const& key : keys)
-                    TRY(storage->database->try_execute_statement(storage->statements.delete_cookie, {}, key.name, key.domain, key.host_only, key.path, key.partition_key));
+                    TRY(storage->delete_cookie(key));
                 return {};
             }));
         }
@@ -945,6 +976,11 @@ void CookieJar::TransientStorage::send_cookie_changed_notifications(ReadonlySpan
         view.notify_cookies_changed(changed_domains, page_cookies, host_cookies);
         return IterationDecision::Continue;
     });
+}
+
+ErrorOr<void> CookieJar::PersistedStorage::delete_cookie(CookieStorageKey const& key)
+{
+    return database->try_execute_statement(statements.delete_cookie, {}, key.name, key.domain, key.host_only, key.path, key.partition_key);
 }
 
 ErrorOr<void> CookieJar::PersistedStorage::insert_cookie(HTTP::Cookie::Cookie const& cookie)

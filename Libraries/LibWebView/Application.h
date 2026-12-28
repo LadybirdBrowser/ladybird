@@ -664,7 +664,7 @@ protected:
     virtual void update_tabs_display() const { }
 
     // The user cleared the history from this time on, so the application's records of it go too.
-    virtual void did_clear_history_since(UnixDateTime) const { }
+    virtual void clear_history_since(UnixDateTime, Function<void(bool)> on_complete) const { on_complete(true); }
 
     // A run stopped by SIGINT or SIGTERM ends like a quit, rather than like a crash.
     virtual void quit_for_signal();

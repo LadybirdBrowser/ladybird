@@ -86,7 +86,7 @@ public:
     Optional<HTTP::Cookie::Cookie> get_named_cookie(URL::URL const& url, StringView name);
     void expire_cookies_with_time_offset(AK::Duration);
     void delete_all_cookies(URL::URL const&);
-    void expire_cookies_accessed_since(UnixDateTime since);
+    ErrorOr<void> expire_cookies_accessed_since(UnixDateTime since);
     ErrorOr<void> expire_cookies_matching(Function<bool(HTTP::Cookie::Cookie const&)> const& matches);
     Requests::CacheSizes estimate_storage_size_accessed_since(UnixDateTime since) const;
 
@@ -115,7 +115,7 @@ private:
         size_t size() const { return m_cookies.size(); }
 
         UnixDateTime purge_expired_cookies(Optional<AK::Duration> offset = {});
-        ErrorOr<void> expire_and_purge_cookies_matching(Function<bool(HTTP::Cookie::Cookie const&)> const& matches, PersistedStorage* = nullptr);
+        ErrorOr<void> expire_and_purge_cookies_matching(Function<bool(HTTP::Cookie::Cookie const&)> const& matches, PersistedStorage*);
 
         Requests::CacheSizes estimate_storage_size_accessed_since(UnixDateTime since) const;
 
@@ -151,6 +151,7 @@ private:
     };
 
     struct WEBVIEW_API PersistedStorage {
+        ErrorOr<void> delete_cookie(CookieStorageKey const&);
         ErrorOr<void> insert_cookie(HTTP::Cookie::Cookie const& cookie);
         bool discard_previous_session_cookies_if_needed();
         TransientStorage::Cookies select_cookies();

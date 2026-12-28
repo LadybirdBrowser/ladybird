@@ -580,10 +580,15 @@ void Application::update_tabs_display() const
         ui->send<Messages::HubClient::AppUpdateTabsDisplay>();
 }
 
-void Application::did_clear_history_since(UnixDateTime since) const
+void Application::clear_history_since(UnixDateTime since, Function<void(bool)> on_complete) const
 {
-    if (auto* ui = ConnectionFromUI::the())
-        ui->send<Messages::HubClient::AppDidClearHistorySince>(since);
+    auto* ui = ConnectionFromUI::the();
+    // A headless browser has no UI history or recently closed sessions.
+    if (!ui)
+        return on_complete(browser_options().headless_mode.has_value());
+    FFI::async_app_clear_history_since(ui->service(), since, [on_complete = move(on_complete)](auto reply) {
+        on_complete(!reply.is_error() && reply.value());
+    });
 }
 
 void Application::quit_for_signal()

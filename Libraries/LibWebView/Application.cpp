@@ -4488,59 +4488,69 @@ NonnullRefPtr<Core::Promise<Application::BrowsingDataSizes>> Application::estima
 NonnullRefPtr<Core::Promise<Empty>> Application::clear_browsing_data(ClearBrowsingDataOptions const& options)
 {
     RefPtr<Core::Promise<Empty>> cache_clear;
-    bool did_change_history = false;
+    bool failed = false;
 
     if (options.delete_cached_files == ClearBrowsingDataOptions::Delete::Yes)
         cache_clear = m_request_server_manager->clear_cache(options.since, options.include_private_data);
 
     if (options.delete_history == ClearBrowsingDataOptions::Delete::Yes) {
-        if (auto result = CrashReportStore::the().remove_websites_saved_since(options.since); result.is_error())
+        if (auto result = CrashReportStore::the().remove_websites_saved_since(options.since); result.is_error()) {
             dbgln("Unable to remove the websites of crash reports: {}", result.error());
+            failed = true;
+        }
         CrashReportOutbox::the().reports_changed();
-        did_change_history = true;
     }
 
     if (options.delete_download_history == ClearBrowsingDataOptions::Delete::Yes)
         m_file_downloader.remove_inactive_downloads_created_since(options.since, options.include_private_data ? Optional<IsPrivate> {} : IsPrivate::No);
 
-    bool site_data_failed = false;
     if (options.delete_site_data == ClearBrowsingDataOptions::Delete::Yes) {
         // A failure in one store shouldn't prevent clearing the others.
         auto clear_site_data = [&](BrowsingSession& session) {
-            session.cookie_jar->expire_cookies_accessed_since(options.since);
+            if (auto result = session.cookie_jar->expire_cookies_accessed_since(options.since); result.is_error()) {
+                dbgln("Unable to clear cookies: {}", result.error());
+                failed = true;
+            }
             if (!session.storage_jar->remove_items_accessed_since(options.since))
-                site_data_failed = true;
-            session.hsts_store->remove_policies_observed_since(options.since);
+                failed = true;
+            if (auto result = session.hsts_store->remove_policies_observed_since(options.since); result.is_error()) {
+                dbgln("Unable to clear HSTS policies: {}", result.error());
+                failed = true;
+            }
             session.authentication_store.remove_entries_created_since(options.since);
             if (auto& store = session.file_system_store; store && !store->remove_storage_keys_modified_since(options.since))
-                site_data_failed = true;
+                failed = true;
             if (!IndexedDBRegistry::the().clear_site_data_since(session, options.since))
-                site_data_failed = true;
+                failed = true;
             if (!session.service_worker_registry->clear_site_data_since(options.since))
-                site_data_failed = true;
+                failed = true;
         };
         clear_site_data(*m_default_session);
         if (auto private_session = m_private_session.strong_ref(); options.include_private_data && private_session)
             clear_site_data(*private_session);
     }
 
-    if (did_change_history)
-        did_clear_history_since(options.since);
-
-    // Let any pending cache clear finish before inviting the user to retry.
+    // The UI owns history and closed sessions. Wait for it and any pending cache clear
+    // before inviting the user to retry, even if a different store has already failed.
     auto promise = Core::Promise<Empty>::construct();
-    auto finish = [promise, site_data_failed] {
-        if (site_data_failed)
-            promise->reject(Error::from_string_literal("Could not clear site data"));
-        else
-            promise->resolve({});
+    auto history_done = [promise, cache_clear, failed](bool history_cleared) {
+        auto finish = [promise, failed = failed || !history_cleared] {
+            if (failed)
+                promise->reject(Error::from_string_literal("Could not clear browsing data"));
+            else
+                promise->resolve({});
+        };
+        if (cache_clear) {
+            cache_clear->when_resolved([finish](Empty) { finish(); })
+                .when_rejected([promise](Error& error) { promise->reject(move(error)); });
+        } else {
+            Core::deferred_invoke(move(finish));
+        }
     };
-    if (cache_clear) {
-        cache_clear->when_resolved([finish](Empty) { finish(); })
-            .when_rejected([promise](Error& error) { promise->reject(move(error)); });
-    } else {
-        Core::deferred_invoke(move(finish));
-    }
+    if (options.delete_history == ClearBrowsingDataOptions::Delete::Yes)
+        clear_history_since(options.since, move(history_done));
+    else
+        history_done(true);
 
     return promise;
 }
