@@ -338,6 +338,9 @@ impl GraphBuilder<'_, '_> {
         if let Some(has_instance) = value.has_instance {
             self.has_instance.insert(value.bits, has_instance);
         }
+        if value.is_plain_object && !self.graph.plain_object_constants.contains(&value.bits) {
+            self.graph.plain_object_constants.push(value.bits);
+        }
         if let Some(typed_array) = value.typed_array
             && !self
                 .graph

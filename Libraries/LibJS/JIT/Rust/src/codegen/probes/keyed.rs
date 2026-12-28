@@ -507,9 +507,12 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
             //     the runtime.
             let object_class = layout.object_class;
             if own && object_class != 0 {
-                self.emit_load_class(scratch, registers.object);
-                self.masm
-                    .branch64_imm(Condition::NotEqual, scratch, object_class as i64, probe);
+                let constant = self.graph.constant_value(self.graph.node(node).inputs[0]);
+                if !constant.is_some_and(|bits| self.graph.plain_object_constants.contains(&bits)) {
+                    self.emit_load_class(scratch, registers.object);
+                    self.masm
+                        .branch64_imm(Condition::NotEqual, scratch, object_class as i64, probe);
+                }
                 self.emit_probe_answer(node, false, done);
             } else {
                 self.masm.jump(probe);

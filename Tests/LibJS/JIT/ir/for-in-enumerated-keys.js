@@ -48,3 +48,42 @@ jit.compile(compare);
 // CHECK: ProbeKeyedCache cache {{[0-9]+}} ({{v[0-9]+}}, [[NAME]], [[LIST]], [[CURSOR]])
 
 if (compare({ a: 2, b: "x", c: 4 }, { a: 3, b: "x1", c: 5 }) !== 3) throw new Error("Lost key across exit");
+
+// A constant that a loop looks its keys up in, like a table of reserved names, rarely has the shape of the objects the
+// loop enumerates, so its probe does without the cache.
+const reserved = { key: true, ref: true };
+function countUnreserved(props) {
+    let count = 0;
+    for (const name in props) if (!reserved.hasOwnProperty(name)) ++count;
+    return count;
+}
+jit.prepare(countUnreserved);
+for (let i = 0; i < 10; ++i) countUnreserved({ key: i, id: i, title: i });
+jit.compile(countUnreserved);
+
+// CHECK-FUNCTION: countUnreserved
+// CHECK-PASS: enumerated keys
+// CHECK: [[NAME:v[0-9]+]] = LoadPropertyIteratorKey
+// CHECK: ProbeHasOwnProperty ({{#0x[0-9a-f]+}}, [[NAME]])
+
+if (countUnreserved({ key: 1, id: 2, title: 3 }) !== 2) throw new Error("wrong count");
+if (countUnreserved({ key: 1, ref: 2 }) !== 0) throw new Error("wrong count of the constant's own names");
+
+// A constant that the loop itself enumerates always has that shape, so its probe keeps the cache.
+const sizes = { small: 1, medium: 2, large: 3 };
+function sumOfSizes() {
+    let sum = 0;
+    for (const name in sizes) sum += sizes[name];
+    return sum;
+}
+jit.prepare(sumOfSizes);
+for (let i = 0; i < 10; ++i) sumOfSizes();
+jit.compile(sumOfSizes);
+
+// CHECK-FUNCTION: sumOfSizes
+// CHECK-PASS: enumerated keys
+// CHECK: OpenPropertyIteration ([[SIZES:#0x[0-9a-f]+]])
+// CHECK: [[NAME:v[0-9]+]] = LoadPropertyIteratorKey ([[LIST:v[0-9]+]], [[CURSOR:v[0-9]+]])
+// CHECK: ProbeKeyedCache cache {{[0-9]+}} ([[SIZES]], [[NAME]], [[LIST]], [[CURSOR]])
+
+if (sumOfSizes() !== 6) throw new Error("wrong sum");
