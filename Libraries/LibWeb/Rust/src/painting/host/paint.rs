@@ -7,7 +7,6 @@
 use crate::layout::svg_formatting_context::FfiSvgNumberPercentage;
 use crate::layout::used_values;
 use crate::painting::display_list::commands::OptionalColor;
-use crate::stage::MainThread;
 use libgfx_rust::{AffineTransform, Color, IntRect, InterpolationColorSpace};
 use std::ffi::c_void;
 
@@ -364,21 +363,6 @@ pub enum FfiLayerImageList {
     MaskBorderSource,
 }
 
-#[derive(Clone, Copy, Debug)]
-#[repr(C)]
-pub struct FfiVectorImageRenderRequest {
-    pub owner: crate::layout::node_data::NodeSlotId,
-    pub is_replaced_content: bool,
-    /// For an image of a background, mask or border image layer, the C++ HTML::DecodedImageData of the image, or null.
-    pub layer_image_data: *mut core::ffi::c_void,
-    pub css_width: crate::css::css_pixels::CssPixels,
-    pub css_height: crate::css::css_pixels::CssPixels,
-    pub raster_scale: f32,
-    pub color_scheme: u8,
-    /// Whether a force-dark page draws the image, which the host then classifies for force dark.
-    pub classifies_for_force_dark: bool,
-}
-
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[repr(C)]
 pub struct FfiFormControlPaintFacts {
@@ -445,33 +429,4 @@ pub struct FfiSnapAreaGeometry {
 pub struct FfiSnapAreaIdentity {
     pub node_id: i64,
     pub pseudo_element_type: u8,
-}
-
-/// How a recording that is published has the host render its SVG images. The fields are private: the callback is
-/// reached only through the method below, which takes the main thread token.
-///
-/// NB: The callback is typed as a safe function because the table only comes from the host through an export whose
-///     safety contract keeps it callable, and the private fields let nothing else call it.
-#[derive(Clone, Copy)]
-#[repr(C)]
-pub struct FfiRecordingPublishCallbacks {
-    context: *mut c_void,
-    render_vector_image:
-        extern "C" fn(*mut c_void, *const FfiVectorImageRenderRequest) -> *const crate::render_state::DocumentHost,
-}
-
-impl FfiRecordingPublishCallbacks {
-    /// Has the host render the SVG image `request` names, and answers the host of the image's document, which keeps
-    /// the image's display list for the request, or none where the image has nothing to show.
-    pub(crate) fn render_vector_image<'a>(
-        &self,
-        _: &'a MainThread,
-        request: &FfiVectorImageRenderRequest,
-    ) -> Option<&'a crate::render_state::DocumentHost> {
-        // The C++ host renders the image synchronously and reads the request only for the duration of the call. The
-        // image's document, and its host, outlive the recording that draws it.
-        let host = (self.render_vector_image)(self.context, request);
-        // SAFETY: The host answers a live document host or null.
-        unsafe { host.as_ref() }
-    }
 }

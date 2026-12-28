@@ -9,7 +9,6 @@
 
 use crate::css::css_pixels::CssPixels;
 use crate::dom::entry_node::EntryNode;
-use crate::painting::host::FfiVectorImageRenderRequest;
 use crate::painting::record::publish::VectorImagesAtNewSizes;
 use crate::painting::vector_image_records::VectorImageRecords;
 use crate::render_state::DocumentHost;
@@ -47,15 +46,6 @@ pub(crate) struct VectorImageKey {
 }
 
 impl VectorImageKey {
-    pub(crate) fn of_request(request: &FfiVectorImageRenderRequest) -> Self {
-        Self::of(&FfiVectorImageKey {
-            css_width: request.css_width,
-            css_height: request.css_height,
-            raster_scale: request.raster_scale,
-            color_scheme: request.color_scheme,
-        })
-    }
-
     pub(crate) fn of(key: &FfiVectorImageKey) -> Self {
         Self {
             css_width_raw: key.css_width.raw_value(),

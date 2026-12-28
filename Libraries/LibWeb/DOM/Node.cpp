@@ -2243,6 +2243,7 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
         .invoke_image_lazy_load_resumption_steps = HTML::web_rust_html_image_invoke_lazy_load_resumption_steps,
         .settle_image_decode = HTML::web_rust_html_image_element_settle_decode,
         .decoded_image_vector_natural_size = HTML::web_rust_decoded_image_data_vector_natural_size,
+        .render_decoded_image_at_scale = HTML::web_rust_decoded_image_data_render_at_scale,
         .create_image_client_set = web_rust_css_image_resources_create_client_set,
         .drop_image_client_set = web_rust_css_image_resources_drop_client_set,
         .issue_speculative_fetch = web_html_issue_speculative_fetch,

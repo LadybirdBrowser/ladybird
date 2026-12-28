@@ -7,6 +7,7 @@
 //! The image an element shows in its image box: the image of the current request of an img element, or the image of
 //! the shared resource request of an image button, an SVG image element, or an object or embed element.
 
+use crate::dom::box_description::dom_node_of_row;
 use crate::dom::entry_node::EntryNode;
 use core::cell::Cell;
 use core::ffi::c_void;
@@ -28,10 +29,13 @@ use crate::html::decoded_image::{
     SHARED_RESOURCE_REQUEST_STATE_FETCHING, SHARED_RESOURCE_REQUEST_STATE_NEW, facts_of,
 };
 use crate::html::{embed, image_button, object};
+use crate::layout::node_data::NodeSlotId;
 use crate::layout::used_values::OptionalCssPixels;
 use crate::painting::drawn_image::DrawnImage;
 use crate::painting::host::FfiNaturalSize;
 use crate::painting::image_content::ImageContent;
+use crate::render_state::{BegunRead, DocumentHost};
+use crate::stage::MainThread;
 use crate::svg::svg_image_element;
 use crate::svg::svg_svg_element::active_view_box;
 
@@ -193,6 +197,22 @@ pub(crate) fn shown_image_data(element: NodeRef) -> Option<(Option<NonNull<c_voi
         // SAFETY: The element keeps its shared resource request alive.
         .and_then(|request| unsafe { image_data_of_shared_resource_request(request) });
     Some((image_data, 1.0))
+}
+
+/// The decoded image data that the box of the row `row` of the layout of `document`, whose host is `host`, shows, or
+/// none: that of the generated content the box owns, if any, or else that of the element the box stands for.
+pub(crate) fn image_data_shown_by_box(
+    main_thread: &MainThread<'_>,
+    document: NodeRef,
+    host: &DocumentHost,
+    read: &BegunRead,
+    row: NodeSlotId,
+) -> Option<NonNull<c_void>> {
+    if let Some(image_data) = host.host_tables().with_owned_image(row, |image| image.image_data()) {
+        return image_data;
+    }
+    let element = dom_node_of_row(main_thread, document, &host.fresh_rows(read), row)?;
+    shown_image_data(element)?.0
 }
 
 /// Whether `element` shows the image of a shared resource request that has not finished fetching yet, as a freshly

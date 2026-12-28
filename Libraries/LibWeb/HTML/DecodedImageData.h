@@ -55,14 +55,6 @@ public:
     // renderings apart.
     SVG::SVGSVGElement& svg_root_element() const;
     DOM::Document& svg_document() const;
-    // Has the image's document keep a rendering of the image for `key`, laid out at the key's CSS size and recorded at
-    // css × raster_scale resolution, and answers the document's host, which keeps it, or none where the image has
-    // nothing to show. Where it classifies for force dark, the host also learns how force dark treats the rendering.
-    enum class ClassifiesForForceDark : u8 {
-        No,
-        Yes,
-    };
-    Layout::RustFFI::DocumentHost const* render_at_scale(Painting::VectorImageKey const&, ClassifiesForForceDark = ClassifiesForForceDark::No) const;
     // Tells the image that its document asked for a frame, so that what it rendered is out of date.
     void did_request_frame();
 

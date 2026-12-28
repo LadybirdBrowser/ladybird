@@ -41,5 +41,6 @@ extern "C" bool web_rust_html_image_invoke_lazy_load_resumption_steps(void* step
 extern "C" void web_rust_html_image_element_settle_decode(void* waiter, bool resumed);
 // Defined in Bindings/Rust/src/html/decoded_image_data.rs.
 extern "C" void web_rust_decoded_image_data_vector_natural_size(void* image_data, DOM::RustFFI::VectorNaturalSize*);
+extern "C" void const* web_rust_decoded_image_data_render_at_scale(void* image_data, i32 css_width, i32 css_height, float raster_scale, u8 color_scheme, bool classifies_for_force_dark);
 
 }

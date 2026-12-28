@@ -16,6 +16,7 @@
 #include <LibWeb/DOM/DocumentObserver.h>
 #include <LibWeb/HTML/DecodedImageData.h>
 #include <LibWeb/HTML/HTMLEmbedElement.h>
+#include <LibWeb/HTML/HTMLImageElement.h>
 #include <LibWeb/HTML/HTMLObjectElement.h>
 #include <LibWeb/Layout/LayoutRustFFI.h>
 #include <LibWeb/Layout/Node.h>
@@ -32,7 +33,6 @@ void web_rust_decoded_image_data_document_state_changed(DecodedImageData*, DOM::
 Gfx::DecodedImageFrame const* web_rust_decoded_image_data_animated_first_frame(DecodedImageData const*, bool premultiply_alpha);
 Gfx::DecodedImageFrame const* web_rust_decoded_image_data_vector_frame(DecodedImageData const*, i32 width, i32 height, u8 color_scheme);
 bool web_rust_decoded_image_data_vector_image_paint(DecodedImageData const*, float dest_width, float dest_height, float accumulated_scale_x, float accumulated_scale_y, u8 color_scheme, DOM::RustFFI::VectorImagePaint*);
-Layout::RustFFI::DocumentHost const* web_rust_decoded_image_data_render_at_scale(DecodedImageData const*, i32 css_width, i32 css_height, float raster_scale, u8 color_scheme, bool classifies_for_force_dark);
 void web_rust_decoded_image_data_did_request_frame(DecodedImageData*);
 Gfx::DecodedImageFrame* web_svg_image_rasterize(SVG::SVGSVGElement& root, Layout::RustFFI::DocumentHost const* host, i32 css_width, i32 css_height, u8 color_scheme, i32 width, i32 height);
 
@@ -168,11 +168,13 @@ Optional<Gfx::DecodedImageFrame> DecodedImageData::default_frame(Gfx::IntSize si
 Optional<Gfx::DecodedImageFrame> DecodedImageData::vector_frame(Gfx::IntSize size, CSS::PreferredColorScheme color_scheme) const
 {
     VERIFY(is_vector());
-    Painting::VectorImageKey key { size.to_type<CSSPixels>(), 1, color_scheme };
-    auto const* host = render_at_scale(key);
+    auto css_size = size.to_type<CSSPixels>();
+    auto css_width = css_size.width().raw_value();
+    auto css_height = css_size.height().raw_value();
+    auto const* host = static_cast<Layout::RustFFI::DocumentHost const*>(web_rust_decoded_image_data_render_at_scale(const_cast<DecodedImageData*>(this), css_width, css_height, 1, to_underlying(color_scheme), false));
     if (!host)
         return {};
-    auto frame = adopt_own_if_nonnull(web_svg_image_rasterize(svg_root_element(), host, key.css_size.width().raw_value(), key.css_size.height().raw_value(), to_underlying(color_scheme), size.width(), size.height()));
+    auto frame = adopt_own_if_nonnull(web_svg_image_rasterize(svg_root_element(), host, css_width, css_height, to_underlying(color_scheme), size.width(), size.height()));
     if (!frame)
         return {};
     return *frame;
@@ -222,11 +224,6 @@ SVG::SVGSVGElement& DecodedImageData::svg_root_element() const
 DOM::Document& DecodedImageData::svg_document() const
 {
     return svg_root_element().document();
-}
-
-Layout::RustFFI::DocumentHost const* DecodedImageData::render_at_scale(Painting::VectorImageKey const& key, ClassifiesForForceDark classifies_for_force_dark) const
-{
-    return web_rust_decoded_image_data_render_at_scale(this, key.css_size.width().raw_value(), key.css_size.height().raw_value(), key.raster_scale, to_underlying(key.color_scheme), classifies_for_force_dark == ClassifiesForForceDark::Yes);
 }
 
 void DecodedImageData::did_request_frame()

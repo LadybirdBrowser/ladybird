@@ -60,6 +60,8 @@ use crate::html::key_input::{
 };
 use crate::html::navigable::{LocalNavigableRef, NavigableRef, RawLocalNavigableRef, UserNavigationInvolvement};
 use crate::html::scroll_into_view::{ScrollIntoViewAlignment, ScrollIntoViewBehavior, ScrollIntoViewMode};
+use crate::painting::vector_image_cache::FfiVectorImageKey;
+use crate::render_state::DocumentHost;
 use crate::stage::MainThread;
 
 /// Whether a node a removing step runs for is the root of the subtree that is removed, laid out as C++'s
@@ -575,6 +577,15 @@ pub struct ElementStepHooks {
     /// See [`decoded_image_vector_natural_size`].
     pub decoded_image_vector_natural_size:
         unsafe extern "C" fn(image_data: NonNull<c_void>, natural_size: &mut VectorNaturalSize),
+    /// See [`render_decoded_image_at_scale`].
+    pub render_decoded_image_at_scale: unsafe extern "C" fn(
+        image_data: NonNull<c_void>,
+        css_width: i32,
+        css_height: i32,
+        raster_scale: f32,
+        color_scheme: u8,
+        classifies_for_force_dark: bool,
+    ) -> *const c_void,
     /// See [`create_image_client_set`].
     pub create_image_client_set: unsafe extern "C" fn(
         resources: NonNull<c_void>,
@@ -2300,6 +2311,35 @@ pub(crate) unsafe fn decoded_image_vector_natural_size(
     // SAFETY: Guaranteed by the caller.
     unsafe { (hooks(main_thread).element_steps.decoded_image_vector_natural_size)(image_data, &mut natural_size) };
     natural_size
+}
+
+/// Has the document of the SVG image of the decoded image data `image_data` keep a rendering of the image for `key`, and
+/// answers the document's host, or none where the image has nothing to show. Where `classifies_for_force_dark` is set,
+/// the host also learns how force dark treats the rendering, see the bindings crate's html::decoded_image_data.
+///
+/// # Safety
+///
+/// `image_data` must be live decoded image data that holds an SVG image.
+pub(crate) unsafe fn render_decoded_image_at_scale<'a>(
+    main_thread: &'a mut MainThread<'_>,
+    image_data: NonNull<c_void>,
+    key: &FfiVectorImageKey,
+    classifies_for_force_dark: bool,
+) -> Option<&'a DocumentHost> {
+    // SAFETY: Guaranteed by the caller. The callback answers the host of the image's document, which outlives the
+    // recording that draws the image, or null.
+    unsafe {
+        (hooks(main_thread).element_steps.render_decoded_image_at_scale)(
+            image_data,
+            key.css_width.raw_value(),
+            key.css_height.raw_value(),
+            key.raster_scale,
+            key.color_scheme,
+            classifies_for_force_dark,
+        )
+        .cast::<DocumentHost>()
+        .as_ref()
+    }
 }
 
 /// The handler of a client set of CSS image resources, which hears of a change of the image data of an entry: the owner
