@@ -44,6 +44,8 @@ LaunchArguments LaunchArguments::inspect(ReadonlySpan<StringView> arguments)
         }
         if (argument == "--headless"sv || argument.starts_with("--headless="sv))
             result.headless = true;
+        if (argument.is_one_of("--help"sv, "--version"sv))
+            result.prints_information = true;
         if (argument.starts_with("--ui-pid="sv))
             ui.pid = argument.substring_view("--ui-pid="sv.length());
         if (parser.option_consumes_next_argument(argument) && i + 1 < arguments.size()) {
