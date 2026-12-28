@@ -26,6 +26,11 @@ use crate::painting::ffi::FfiChromeMetrics;
 use crate::painting::hit_test::HitTestItemKind;
 use crate::painting::hit_test::walk::{PointQuery, topmost_hit};
 use crate::painting::host::FfiHitTestQueryCallbacks;
+use crate::painting::paint_read::PaintRead;
+use crate::painting::paintable_geometry::{
+    content_navigable_rect_or_default, page_rect_or_default, point_misses_fitted_content_navigable,
+};
+use crate::painting::space::PagePoint;
 use crate::painting::visual_context::VisualContextTree;
 use crate::stage_thread::Riding;
 use libgfx_rust::FloatPoint;
@@ -1365,14 +1370,15 @@ impl Lane {
                 return None;
             }
             let kind = source.node_kind_if_live(item.paintable)?;
-            if kind == NodeKind::NavigableContainerViewport {
-                use crate::painting::paint_read::PaintRead;
+            let is_over_content = kind == NodeKind::NavigableContainerViewport
+                && !leaves_point_to_navigable_container(&source, item.paintable, hit.page_point);
+            if is_over_content {
                 let facts = source.replaced_paint_facts(item.paintable)?;
                 let facts = facts
                     .navigable_container()
                     .filter(|facts| facts.has_composited_context)?;
                 let container = source.node(item.paintable)?.style_node?;
-                let origin = crate::painting::paintable_geometry::page_rect(&source, item.paintable).location();
+                let origin = content_navigable_rect_or_default(&source, item.paintable, &facts.natural_size).location();
                 let position = hit.page_point.offset_from(origin);
                 nested = Some((
                     facts.composited_context_id,
@@ -1542,7 +1548,9 @@ impl Lane {
             .ok_or(HoverDeclined::Unplaced("a box that is gone"))?;
         // Content of another navigable takes the move, which leaves this document's hover where it is. A same-process
         // iframe's document hovers it in its own lane, where the point falls in its content.
-        if paintable_kind == NodeKind::NavigableContainerViewport {
+        if paintable_kind == NodeKind::NavigableContainerViewport
+            && !leaves_point_to_navigable_container(arena, paintable, topmost.page_point)
+        {
             let facts = arena
                 .replaced_paint_facts(paintable)
                 .and_then(|facts| facts.navigable_container())
@@ -1550,7 +1558,7 @@ impl Lane {
             let (Some(facts), Some(container)) = (facts, arena.dom_node_style_node(paintable)) else {
                 return Ok(HoverTarget::Unchanged);
             };
-            let origin = crate::painting::paintable_geometry::page_rect(arena, paintable).location();
+            let origin = content_navigable_rect_or_default(arena, paintable, &facts.natural_size).location();
             let position = topmost.page_point.offset_from(origin);
             return Ok(HoverTarget::Nested {
                 container,
@@ -1792,4 +1800,18 @@ pub(crate) fn inject_pointer_left_for_testing(host: &crate::render_state::Docume
         frame_time_nanoseconds,
     );
     super::settle_lanes_for_testing();
+}
+
+/// Whether `point` hits the navigable container in `slot` itself rather than the document it shows, see
+/// [`point_misses_fitted_content_navigable`].
+fn leaves_point_to_navigable_container(rows: &impl PaintRead, slot: NodeSlotId, point: PagePoint) -> bool {
+    rows.replaced_paint_facts(slot)
+        .and_then(|facts| facts.navigable_container())
+        .is_some_and(|facts| {
+            point_misses_fitted_content_navigable(
+                point,
+                page_rect_or_default(rows, slot),
+                content_navigable_rect_or_default(rows, slot, &facts.natural_size),
+            )
+        })
 }

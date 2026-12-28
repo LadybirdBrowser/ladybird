@@ -2105,7 +2105,7 @@ Optional<CSSPixelRect> LocalNavigable::to_local_root_viewport_rect(CSSPixelRect 
         if (!layout_node || !Painting::has_committed_box(*layout_node))
             return {};
 
-        auto offset = Painting::absolute_position(*layout_node);
+        auto offset = content_navigable_viewport_rect(*ancestor->container(), *layout_node).location();
         for (auto& point : points)
             point = Painting::rect_to_viewport(*layout_node, { point.translated(offset), {} }, Layout::RustFFI::ViewportSpace::LayoutViewport).location();
 

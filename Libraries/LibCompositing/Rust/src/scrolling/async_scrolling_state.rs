@@ -102,6 +102,8 @@ pub struct MainThreadWheelEventRegion {
 pub struct NestedContextWheelRegion {
     pub context: ContextRef,
     pub rect: FloatRect,
+    // Where the viewport of the nested context is drawn, clipped to `rect`.
+    pub viewport_rect: FloatRect,
     pub corner_radii: CornerRadii,
     pub child_context_id: CompositorContextId,
     pub paint_order_index: u32,
@@ -382,6 +384,7 @@ pub fn async_scrolling_state_from(
                     .push(NestedContextWheelRegion {
                         context,
                         rect: command.rect,
+                        viewport_rect: command.viewport_rect,
                         corner_radii: command.corner_radii,
                         child_context_id: command.child_context_id,
                         paint_order_index: next_paint_order_index,

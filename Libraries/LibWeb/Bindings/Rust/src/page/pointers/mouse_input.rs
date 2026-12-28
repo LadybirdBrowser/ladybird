@@ -218,8 +218,11 @@ impl Pointers {
         {
             return None;
         }
-        let (container, position_in_content) =
-            HitTarget::of_node(vm, container).content(vm, position.document, position.input.position.into())?;
+        let (container, position_in_content) = HitTarget::of_node(vm, container).content_holding_pointer(
+            vm,
+            position.document,
+            position.input.position.into(),
+        )?;
         Some(Self::send_to_content(
             vm,
             context,

@@ -225,6 +225,9 @@ pub struct FfiLayoutUpdateDocumentFacts {
     pub should_collect_devtools_layout_data: bool,
     pub document_in_quirks_mode: bool,
     pub document_in_limited_quirks_mode: bool,
+    /// Whether an `<svg>` document element is as big as the viewport whatever its width and height are, as in an SVG
+    /// image or a document that an embed or object element shows.
+    pub document_svg_fills_viewport: bool,
     pub suppresses_viewport_scrolling: bool,
     pub viewport_inline_size_raw: i32,
     pub viewport_block_size_raw: i32,
@@ -1010,6 +1013,7 @@ impl LayoutRoundJob {
             viewport_block_size: crate::layout::CssPixels::from_raw(facts.viewport_block_size_raw),
             document_in_quirks_mode: facts.document_in_quirks_mode,
             document_in_limited_quirks_mode: facts.document_in_limited_quirks_mode,
+            document_svg_fills_viewport: facts.document_svg_fills_viewport,
         };
         // The round cannot call the host, which hears of the boxes nodes gain and lose once it is over.
         state.arena_mut().queue_box_presence();
@@ -1568,6 +1572,7 @@ mod tests {
             should_collect_devtools_layout_data: false,
             document_in_quirks_mode: false,
             document_in_limited_quirks_mode: false,
+            document_svg_fills_viewport: false,
             suppresses_viewport_scrolling: false,
             viewport_inline_size_raw: 0,
             viewport_block_size_raw: 0,

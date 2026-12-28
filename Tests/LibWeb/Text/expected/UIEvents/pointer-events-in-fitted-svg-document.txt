@@ -1,0 +1,24 @@
+cover, in the content box
+  document: pointermove at 60, 50
+  document: pointerdown at 60, 50
+  document: pointerup at 60, 50
+cover, on the border
+  object: pointermove
+  object: pointerdown
+  object: pointerup
+contain, touch that leaves the document
+  document: pointerdown at 50, 25
+  document: pointermove at 50, -15
+  document: pointerup at 50, -15
+contain, touch beside the document
+  object: pointerdown
+  object: pointerup
+none, zoomed
+  document: pointerdown at 6, 3
+  document: pointerup at 6, 3
+none, zoomed, beside the document
+  object: pointerdown
+  object: pointerup
+fill, without a width
+  document: pointerdown at 50, 50
+  document: pointerup at 50, 50

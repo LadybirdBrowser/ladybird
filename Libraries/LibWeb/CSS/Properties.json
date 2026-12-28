@@ -4315,7 +4315,6 @@
   },
   "object-fit": {
     "style-group": "MiscLayoutValues",
-    "affects-layout": false,
     "animation-type": "discrete",
     "inherited": false,
     "initial": "fill",

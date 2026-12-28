@@ -2614,11 +2614,13 @@ impl<'a> MouseEventGeometry<'a> {
     }
 
     /// The position in the viewport of the content navigable that the box in `slot` shows, of `position` in the visual
-    /// viewport of the document, or none if that box shows no content navigable.
+    /// viewport of the document, or none if that box shows no content navigable. A position that `pointer` hits is also
+    /// none where it hits the container itself.
     pub(crate) fn position_in_content_navigable(
         &self,
         slot: NodeSlotId,
         position: CssPixelPoint,
+        pointer: ContentNavigablePointer,
     ) -> Option<CssPixelPoint> {
         let host = self.host?;
         let shows_content_navigable = host.row_identities(forced_read()).shell_facts(slot)?.kind
@@ -2627,10 +2629,16 @@ impl<'a> MouseEventGeometry<'a> {
         if !shows_content_navigable {
             return None;
         }
-        let (context, rect) = host.read_rows(forced_read(), false, |rows| {
+        let (context, content_box, rect) = host.read_rows(forced_read(), false, |rows| {
+            let natural_size = rows
+                .replaced_paint_facts(slot)
+                .and_then(|facts| facts.navigable_container())
+                .unwrap_or_default()
+                .natural_size;
             (
                 PlacedContext::of_box(rows, slot),
                 paintable_geometry::page_rect_or_default(rows, slot),
+                paintable_geometry::content_navigable_rect_or_default(rows, slot, &natural_size),
             )
         });
         let page_point = self
@@ -2638,8 +2646,23 @@ impl<'a> MouseEventGeometry<'a> {
             .mapping()
             .point_to_page(context, position, ViewportSpace::VisualViewport, ClipBehavior::Ignore)
             .map_or(position, to_css_point);
-        Some(PagePoint::new(page_point).offset_from(rect.location()))
+        let page_point = PagePoint::new(page_point);
+        if pointer == ContentNavigablePointer::Hits
+            && paintable_geometry::point_misses_fitted_content_navigable(page_point, content_box, rect)
+        {
+            return None;
+        }
+        Some(page_point.offset_from(rect.location()))
     }
+}
+
+/// How a pointer relates to the document in a navigable container that its position is mapped into.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum ContentNavigablePointer {
+    /// The pointer goes to what lies at its position.
+    Hits,
+    /// The document already has the pointer, wherever it moves.
+    IsHeld,
 }
 
 /// Runs `body` with the geometry that the coordinates of the mouse events in `document` are computed from. Layout is

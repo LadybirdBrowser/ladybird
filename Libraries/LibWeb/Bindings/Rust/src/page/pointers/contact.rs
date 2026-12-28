@@ -14,7 +14,7 @@ use ak::fly_string_raw;
 use libcompositing_rust::css_pixels::{CssPixelPoint, FfiCssPixelPoint};
 use libcompositing_rust::node_slot_id::NodeSlotId;
 use libjs_rust::api::{EmbedderCell, Gc, MarkedVec, Vm};
-use libweb_rust::dom::cssom_view::{PositionInEventTarget, with_mouse_event_geometry};
+use libweb_rust::dom::cssom_view::{ContentNavigablePointer, PositionInEventTarget, with_mouse_event_geometry};
 use libweb_rust::html::key_input::EventResult;
 use libweb_rust::html::pointer_input;
 
@@ -217,8 +217,33 @@ impl HitTarget {
         document: DomNode,
         position: CssPixelPoint,
     ) -> Option<(DomNode, CssPixelPoint)> {
-        let position =
-            pointer_input::position_in_content_navigable(on_main_thread(vm), document.cell(), self.slot?, position)?;
+        self.content_with_pointer(vm, document, position, ContentNavigablePointer::Hits)
+    }
+
+    /// The navigable container, with the position in the viewport of its content, which already has the pointer.
+    pub(super) fn content_holding_pointer(
+        self,
+        vm: &Vm,
+        document: DomNode,
+        position: CssPixelPoint,
+    ) -> Option<(DomNode, CssPixelPoint)> {
+        self.content_with_pointer(vm, document, position, ContentNavigablePointer::IsHeld)
+    }
+
+    fn content_with_pointer(
+        self,
+        vm: &Vm,
+        document: DomNode,
+        position: CssPixelPoint,
+        pointer: ContentNavigablePointer,
+    ) -> Option<(DomNode, CssPixelPoint)> {
+        let position = pointer_input::position_in_content_navigable(
+            on_main_thread(vm),
+            document.cell(),
+            self.slot?,
+            position,
+            pointer,
+        )?;
         Some((self.node?, position))
     }
 }
@@ -641,7 +666,7 @@ impl Pointers {
             {
                 let container_box = HitTarget::of_node(vm, container);
                 if container_box.slot.is_some() {
-                    if let Some((_, position)) = container_box.content(vm, document, position) {
+                    if let Some((_, position)) = container_box.content_holding_pointer(vm, document, position) {
                         let input = PointerInput {
                             position: position.into(),
                             ..*input
@@ -684,7 +709,7 @@ impl Pointers {
             pointer.nested_target.set(None);
             let container_box = HitTarget::of_node(vm, previous_nested_target);
             if container_box.slot.is_some() {
-                if let Some((container, position)) = container_box.content(vm, document, position) {
+                if let Some((container, position)) = container_box.content_holding_pointer(vm, document, position) {
                     let content = ContentPointers::of(container);
                     if let Some(child_pointer) = content.local().and_then(|child| child.contact(pointer_id)) {
                         let cleanup = PointerInput {

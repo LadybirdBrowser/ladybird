@@ -28,6 +28,12 @@ static HTML::LocalNavigable* local_content_navigable(Layout::Node& navigable_con
     return container ? as_if<HTML::LocalNavigable>(HTML::content_navigable(*container).ptr()) : nullptr;
 }
 
+static CSSPixelSize content_navigable_viewport_size(Layout::Node const& navigable_container_viewport)
+{
+    auto const& container = as<HTML::NavigableContainer>(*navigable_container_viewport.dom_node());
+    return HTML::content_navigable_viewport_rect(container, navigable_container_viewport).size();
+}
+
 Layout::Node* CommitMessages::bound_layout_node(Layout::BegunRead const& read, NodeIdentity identity) const
 {
     auto* arena = m_document->layout_node_arena_if_created();
@@ -47,7 +53,7 @@ void CommitMessages::append(Layout::BegunRead const& read, Layout::RustFFI::FfiC
     case Layout::RustFFI::FfiCommitMessageKind::NavigableContainerViewportCommitted:
         // A viewport the container's content navigable already has would change nothing where it is applied.
         if (auto* box = bound_layout_node(read, identity)) {
-            if (auto* content_navigable = local_content_navigable(*box); content_navigable && content_navigable->viewport_size() == Painting::content_size(*box))
+            if (auto* content_navigable = local_content_navigable(*box); content_navigable && content_navigable->viewport_size() == content_navigable_viewport_size(*box))
                 return;
         }
         m_messages.append({ .identity = identity, .kind = Kind::NavigableContainerViewportCommitted });
@@ -113,7 +119,7 @@ void CommitMessages::apply(Layout::BegunRead const& read, Message const& message
         // the viewport's rect when its document is painted.
         if (auto* box = bound_layout_node(read, message.identity)) {
             if (auto* content_navigable = local_content_navigable(*box))
-                content_navigable->set_viewport_size(Painting::content_size(*box));
+                content_navigable->set_viewport_size(content_navigable_viewport_size(*box));
         }
         return;
     case Kind::ListItemCounterValueRendered:

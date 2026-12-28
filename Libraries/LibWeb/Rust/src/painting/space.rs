@@ -45,6 +45,10 @@ impl PagePoint {
         Self(self.0.translated(offset.x, offset.y))
     }
 
+    pub(crate) fn lies_in(self, rect: PageRect) -> bool {
+        rect.0.contains_point(self.0)
+    }
+
     /// Where `rect`, which is relative to this point, lies on the page.
     pub(crate) fn place(self, rect: CssPixelRect) -> PageRect {
         PageRect(rect.translated_by(self.0))

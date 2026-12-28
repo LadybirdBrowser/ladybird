@@ -1,0 +1,48 @@
+<!doctype html>
+<style>
+    body { margin: 0 }
+    object { position: absolute; top: 0; left: 0; width: 100px; height: 100px; border: 10px solid black; }
+</style>
+<object data="../wpt-import/css/css-images/support/colors-16x8.svg"></object>
+<script src="../include.js"></script>
+<script>
+    asyncTest(async done => {
+        const object = document.querySelector("object");
+        if (object.contentDocument?.documentElement?.localName != "svg")
+            await new Promise(resolve => object.onload = resolve);
+        for (const type of ["pointerdown", "pointermove", "pointerup"]) {
+            object.addEventListener(type, () => println(`  object: ${type}`));
+            object.contentDocument.addEventListener(type, event => println(`  document: ${type} at ${event.clientX}, ${event.clientY}`));
+        }
+        const perform = async (title, pointerType, ...actions) => {
+            println(title);
+            await internals.performActions(JSON.stringify({ actions: [{ type: "pointer", id: pointerType, parameters: { pointerType }, actions }] }));
+        };
+        const move = (x, y) => ({ type: "pointerMove", x, y });
+        const down = { type: "pointerDown", button: 0 };
+        const up = { type: "pointerUp", button: 0 };
+
+        // The content box clips the document, which is 200px by 100px large and reaches 50px out of it on both sides.
+        object.style.objectFit = "cover";
+        await perform("cover, in the content box", "mouse", move(20, 60), down, up);
+        await perform("cover, on the border", "mouse", move(5, 60), down, up);
+
+        // The document is 100px by 50px large, with 25px of the content box left empty above and below.
+        object.style.objectFit = "contain";
+        await perform("contain, touch that leaves the document", "touch", move(60, 60), down, move(60, 20), up);
+        await perform("contain, touch beside the document", "touch", move(60, 20), down, up);
+
+        // The document is 32px by 16px large, in the middle of a content box of 200px by 200px with a border of 20px.
+        object.style.objectFit = "none";
+        object.style.zoom = "2";
+        await perform("none, zoomed", "touch", move(110, 115), down, up);
+        await perform("none, zoomed, beside the document", "touch", move(100, 115), down, up);
+        object.style.zoom = "";
+
+        // The document fills the content box even without a width of its own.
+        object.style.objectFit = "fill";
+        object.contentDocument.documentElement.setAttribute("width", "0");
+        await perform("fill, without a width", "touch", move(60, 60), down, up);
+        done();
+    });
+</script>

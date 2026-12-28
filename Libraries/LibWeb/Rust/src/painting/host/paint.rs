@@ -245,7 +245,7 @@ pub struct FfiFlexOverlayInput {
     pub color: Color,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[repr(C)]
 pub struct FfiNaturalSize {
     pub width: used_values::OptionalCssPixels,
@@ -388,6 +388,8 @@ pub struct FfiCanvasPaintFacts {
 pub struct FfiNavigableContainerPaintFacts {
     pub has_composited_context: bool,
     pub composited_context_id: u64,
+    /// The natural size of the document the container shows, if it has one.
+    pub natural_size: FfiNaturalSize,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
