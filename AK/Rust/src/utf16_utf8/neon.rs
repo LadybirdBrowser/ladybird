@@ -12,10 +12,49 @@ use core::mem::MaybeUninit;
 
 #[inline]
 #[target_feature(enable = "neon")]
-pub(super) fn surrogate_masks(units: &[u16; 16]) -> (u32, u32) {
+fn surrogate_tags(units: &[u16; 16]) -> uint8x16_t {
     // SAFETY: Each half contains eight code units.
     let (a, b) = unsafe { (vld1q_u16(units.as_ptr()), vld1q_u16(units.as_ptr().add(8))) };
-    let tags = vcombine_u8(vmovn_u16(vshrq_n_u16::<10>(a)), vmovn_u16(vshrq_n_u16::<10>(b)));
+    let high = vuzp2q_u8(vreinterpretq_u8_u16(a), vreinterpretq_u8_u16(b));
+    vshrq_n_u8::<2>(high)
+}
+
+#[inline]
+#[target_feature(enable = "neon")]
+pub(super) fn count_surrogate_pairs(input: &[u16]) -> usize {
+    let (blocks, tail) = input.as_chunks::<16>();
+    let masks = |block, previous| {
+        let tags = surrogate_tags(block);
+        let high = vceqq_u8(tags, vdupq_n_u8(0x36));
+        let low = vceqq_u8(tags, vdupq_n_u8(0x37));
+        (high, vandq_u8(vextq_u8::<15>(previous, high), low))
+    };
+    let zero = vdupq_n_u8(0);
+    let mut previous = zero;
+    let mut count = 0;
+    // Keep counts in byte lanes until the next increment could wrap.
+    for batch in blocks.chunks(u8::MAX as usize) {
+        let mut partial = zero;
+        for block in batch {
+            let (high, pairs) = masks(block, previous);
+            previous = high;
+            partial = vsubq_u8(partial, pairs);
+        }
+        count += usize::from(vaddlvq_u8(partial));
+    }
+    if !tail.is_empty() {
+        // Count only pairs whose low surrogate is in the new lanes.
+        let (_, pairs) = masks(input.last_chunk().unwrap(), previous);
+        let mask = u32::from(mask8(vget_low_u8(pairs))) | (u32::from(mask8(vget_high_u8(pairs))) << 8);
+        count += (mask >> (16 - tail.len())).count_ones() as usize;
+    }
+    count
+}
+
+#[inline]
+#[target_feature(enable = "neon")]
+pub(super) fn surrogate_masks(units: &[u16; 16]) -> (u32, u32) {
+    let tags = surrogate_tags(units);
     let compare = |tag| {
         let mask = vceqq_u8(tags, vdupq_n_u8(tag));
         u32::from(mask8(vget_low_u8(mask))) | (u32::from(mask8(vget_high_u8(mask))) << 8)

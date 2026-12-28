@@ -12,15 +12,49 @@ use core::mem::MaybeUninit;
 use std::arch::x86_64::*;
 
 #[inline]
+#[target_feature(enable = "avx2,popcnt")]
+pub(super) fn count_surrogate_pairs(input: &[u16]) -> usize {
+    let (blocks, tail) = input.as_chunks::<32>();
+    let masks = |block: &[u16; 32], previous| {
+        let tags = surrogate_tags(block.first_chunk().unwrap(), block.last_chunk().unwrap());
+        let high = _mm256_cmpeq_epi8(tags, _mm256_set1_epi8(0x36));
+        let low = _mm256_cmpeq_epi8(tags, _mm256_set1_epi8(0x37));
+        // Shift the high mask by one across both 128-bit lanes.
+        let before = _mm256_permute2x128_si256::<0x21>(previous, high);
+        let pairs = _mm256_and_si256(_mm256_alignr_epi8::<15>(high, before), low);
+        (high, _mm256_movemask_epi8(pairs) as u32)
+    };
+    let mut previous = _mm256_setzero_si256();
+    let mut count = 0;
+    for block in blocks {
+        let (high, mask) = masks(block, previous);
+        previous = high;
+        count += mask.count_ones() as usize;
+    }
+    if !tail.is_empty() {
+        // The overlap supplies the previous unit for the first new lane.
+        let (_, mask) = masks(input.last_chunk().unwrap(), previous);
+        count += (mask >> (32 - tail.len())).count_ones() as usize;
+    }
+    count
+}
+
+#[inline]
 #[target_feature(enable = "avx2")]
-pub(super) fn surrogate_masks(first: &[u16; 16], second: &[u16; 16]) -> (u32, u32) {
+fn surrogate_tags(first: &[u16; 16], second: &[u16; 16]) -> __m256i {
     // SAFETY: Each array contains one full vector of code units.
     let first = unsafe { _mm256_loadu_si256(first.as_ptr().cast()) };
     let second = unsafe { _mm256_loadu_si256(second.as_ptr().cast()) };
-    let tags = _mm256_permute4x64_epi64::<0xd8>(_mm256_packus_epi16(
+    _mm256_permute4x64_epi64::<0xd8>(_mm256_packus_epi16(
         _mm256_srli_epi16::<10>(first),
         _mm256_srli_epi16::<10>(second),
-    ));
+    ))
+}
+
+#[inline]
+#[target_feature(enable = "avx2")]
+pub(super) fn surrogate_masks(first: &[u16; 16], second: &[u16; 16]) -> (u32, u32) {
+    let tags = surrogate_tags(first, second);
     let mask = |tag| _mm256_movemask_epi8(_mm256_cmpeq_epi8(tags, _mm256_set1_epi8(tag))) as u32;
     (mask(0x36), mask(0x37))
 }

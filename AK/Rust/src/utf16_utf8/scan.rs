@@ -14,21 +14,21 @@ use core::mem::MaybeUninit;
 // Most text has no surrogates. Skip whole blocks before tracking pairs.
 // No pair can straddle the skipped prefix since it contains no high surrogate.
 #[inline]
-pub(super) fn skip_surrogate_free_prefix(units: &[u16]) -> &[u16] {
+pub(super) fn skip_surrogate_free_prefix(mut units: &[u16]) -> &[u16] {
     if units.len() < 128 || units[0].wrapping_sub(0xd800) < 0x800 {
         return units;
     }
-    let (blocks, tail) = units.as_chunks::<128>();
-    for (i, block) in blocks.iter().enumerate() {
+    while let Some((block, rest)) = units.split_first_chunk::<128>() {
         if (0..32).fold(false, |found, lane| {
             let [a, b, c, d] = [block[lane], block[lane + 32], block[lane + 64], block[lane + 96]]
                 .map(|unit| unit.wrapping_sub(0xd800));
             found | (a.min(b).min(c.min(d)) < 0x800)
         }) {
-            return &units[i * 128..];
+            break;
         }
+        units = rest;
     }
-    tail
+    units
 }
 
 /// Whether every surrogate belongs to a high-low pair.
@@ -300,11 +300,31 @@ pub(crate) fn count_surrogate_pairs(units: &[u16]) -> usize {
 }
 
 fn count_pairs_in_slice(units: &[u16]) -> usize {
-    let units = skip_surrogate_free_prefix(units);
+    // On short inputs a second pass costs more than tracking pairs
+    // directly, even when the first surrogate is near the end.
+    let units = if units.len() >= 512 {
+        skip_surrogate_free_prefix(units)
+    } else {
+        units
+    };
     #[cfg(target_arch = "x86_64")]
     if is_x86_feature_detected!("avx512bw") && is_x86_feature_detected!("avx512vbmi") {
         // SAFETY: The CPU supports AVX-512BW and VBMI.
         return unsafe { avx512::count_surrogate_pairs(units) };
+    }
+    #[cfg(target_arch = "x86_64")]
+    if units.len() >= 16 && super::has_sse4_1_with_popcnt() {
+        if units.len() >= 32 && is_x86_feature_detected!("avx2") {
+            // SAFETY: The CPU supports AVX2 and POPCNT.
+            return unsafe { avx2::count_surrogate_pairs(units) };
+        }
+        // SAFETY: The CPU supports SSSE3, SSE4.1 and POPCNT.
+        return unsafe { super::sse::count_surrogate_pairs(units) };
+    }
+    #[cfg(all(target_arch = "aarch64", target_endian = "little", target_feature = "neon"))]
+    if units.len() >= 16 {
+        // SAFETY: NEON is enabled for this build.
+        return unsafe { super::neon::count_surrogate_pairs(units) };
     }
     if units.len() < 4 {
         let mut count = 0;
