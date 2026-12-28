@@ -732,6 +732,7 @@ static constexpr int TOOLBAR_LOCATION_EDIT_MARGIN = 6;
 // The address field's focus ring reaches 3 px past its edge. With the toolbar's spacing, this room also puts the
 // downloads button 6 px after the field.
 static constexpr int TOOLBAR_LOCATION_FOCUS_RING_ROOM = 4;
+static constexpr int TOOLBAR_UPDATE_BUTTON_MARGIN = TOOLBAR_HORIZONTAL_MARGIN - TOOLBAR_LOCATION_FOCUS_RING_ROOM;
 static constexpr int UPDATE_POPOVER_WIDTH = 400;
 // The logomark is shorter than its tile, which only shows under the pointer.
 static constexpr int UPDATE_POPOVER_LADYBIRD_TILE_OVERLAP = 4;
@@ -927,17 +928,12 @@ private:
 #endif
 };
 
-// NB: Window controls run to the window's edge. Without them, the address field ends the toolbar, and the room for its
-//     focus ring takes the place of some of the toolbar's margin.
-static int toolbar_left_margin(bool has_custom_window_controls)
+// Window controls run to the edge. Toolbar buttons have the same inset on either side.
+static constexpr int toolbar_edge_margin(bool has_custom_window_controls)
 {
     return has_custom_window_controls ? 0 : TOOLBAR_HORIZONTAL_MARGIN;
 }
 
-static constexpr int toolbar_right_margin(bool has_custom_window_controls)
-{
-    return has_custom_window_controls ? 0 : TOOLBAR_HORIZONTAL_MARGIN - TOOLBAR_LOCATION_FOCUS_RING_ROOM;
-}
 static constexpr int DOWNLOADS_POPOVER_WIDTH = 380;
 static constexpr size_t DOWNLOADS_POPOVER_FULLY_VISIBLE_ROWS = 3;
 static constexpr int DOWNLOAD_LINK_CLICK_GRACE_PERIOD_MS = 1000;
@@ -1619,7 +1615,7 @@ void WindowToolbar::restore_trailing_sidebar_slot()
 int WindowToolbar::trailing_sidebar_slot_right_inset(bool window_controls_visible) const
 {
     auto has_trailing_controls = !use_native_macos_window_controls() && !m_window_controls_on_left && window_controls_visible;
-    auto inset = toolbar_right_margin(has_trailing_controls);
+    auto inset = toolbar_edge_margin(has_trailing_controls);
     if (has_trailing_controls)
         inset += m_window_controls->sizeHint().width() + m_window_controls_separator->width() + (2 * TOOLBAR_SPACING);
     return inset;
@@ -1631,7 +1627,7 @@ void WindowToolbar::lay_out_as_row()
 
     auto* toolbar_layout = new QHBoxLayout(m_toolbar);
     toolbar_layout->setSpacing(TOOLBAR_SPACING);
-    toolbar_layout->setContentsMargins(TOOLBAR_HORIZONTAL_MARGIN, 0, toolbar_right_margin(false), 0);
+    toolbar_layout->setContentsMargins(TOOLBAR_HORIZONTAL_MARGIN, 0, TOOLBAR_HORIZONTAL_MARGIN, 0);
 
     if (m_window_controls_on_left) {
         toolbar_layout->addWidget(m_window_controls, 0, Qt::AlignVCenter);
@@ -1829,6 +1825,15 @@ void WindowToolbar::update_field_panel()
 
 bool WindowToolbar::eventFilter(QObject* watched, QEvent* event)
 {
+    if (watched == m_toolbar && event->type() == QEvent::LayoutRequest && m_arrangement == ToolbarArrangement::Row) {
+        auto margins = m_toolbar->layout()->contentsMargins();
+        auto right = toolbar_right_margin();
+        if (margins.right() != right) {
+            margins.setRight(right);
+            m_toolbar->layout()->setContentsMargins(margins);
+        }
+    }
+
     if (watched == m_update_button) {
         if (first_is_one_of(event->type(), QEvent::Move, QEvent::Resize, QEvent::Show))
             update_update_button_corner();
@@ -2103,6 +2108,26 @@ QToolButton* WindowToolbar::create_navigation_history_toolbar_button(QWidget& pa
     return button;
 }
 
+int WindowToolbar::toolbar_right_margin() const
+{
+    if (!use_native_macos_window_controls() && m_window_controls_visible && !m_window_controls_on_left)
+        return 0;
+
+    // Only count the field's focus ring towards the outer margin when the field ends the row.
+    auto* layout = m_toolbar->layout();
+    for (int i = layout->count() - 1; i >= 0; --i) {
+        auto* item = layout->itemAt(i);
+        if (item->isEmpty())
+            continue;
+        if (item->widget() == m_update_button)
+            return TOOLBAR_UPDATE_BUTTON_MARGIN;
+        if (item->widget() == m_field_slot)
+            return TOOLBAR_HORIZONTAL_MARGIN - TOOLBAR_LOCATION_FOCUS_RING_ROOM;
+        break;
+    }
+    return TOOLBAR_HORIZONTAL_MARGIN;
+}
+
 void WindowToolbar::set_window_controls_visible(bool visible)
 {
     m_window_controls_visible = visible;
@@ -2116,7 +2141,7 @@ void WindowToolbar::set_window_controls_visible(bool visible)
     m_window_controls_separator->setVisible(has_custom_window_controls);
     m_window_controls->setVisible(has_native_window_controls || has_custom_window_controls);
     m_toolbar->setFixedHeight(toolbar_height(visible));
-    m_toolbar->layout()->setContentsMargins(toolbar_left_margin(has_custom_window_controls && m_window_controls_on_left), 0, toolbar_right_margin(has_custom_window_controls && !m_window_controls_on_left), 0);
+    m_toolbar->layout()->setContentsMargins(toolbar_edge_margin(has_custom_window_controls && m_window_controls_on_left), 0, toolbar_right_margin(), 0);
     m_toolbar->layout()->invalidate();
 }
 
@@ -2127,7 +2152,7 @@ int WindowToolbar::lead_beside_collapsed_sidebar(QWidget const& ladybird_buttons
 {
     auto toolbar_spacing = m_toolbar->layout()->spacing();
     auto controls_lead = window_controls_visible && m_window_controls_on_left;
-    auto lead = toolbar_left_margin(!use_native_macos_window_controls() && controls_lead);
+    auto lead = toolbar_edge_margin(!use_native_macos_window_controls() && controls_lead);
     if (controls_lead) {
         lead += m_window_controls->sizeHint().expandedTo(m_window_controls->minimumSize()).width() + toolbar_spacing;
         if constexpr (!use_native_macos_window_controls())
@@ -2135,7 +2160,7 @@ int WindowToolbar::lead_beside_collapsed_sidebar(QWidget const& ladybird_buttons
     }
     // Custom window controls take the place of the leading margin, so the lead counts from the margin the toolbar has
     // now.
-    lead -= toolbar_left_margin(!use_native_macos_window_controls() && m_window_controls_visible && m_window_controls_on_left);
+    lead -= toolbar_edge_margin(!use_native_macos_window_controls() && m_window_controls_visible && m_window_controls_on_left);
 
     auto slot_width = m_sidebar_slot->layout()->sizeHint().width();
     auto slot_spacing = m_sidebar_slot->layout()->spacing();
@@ -2152,7 +2177,7 @@ void WindowToolbar::set_leading_room(int room)
     if (m_arrangement == ToolbarArrangement::Sidebar)
         return;
     auto has_custom_window_controls = !use_native_macos_window_controls() && m_window_controls_visible;
-    auto left_margin = toolbar_left_margin(has_custom_window_controls && m_window_controls_on_left) + room;
+    auto left_margin = toolbar_edge_margin(has_custom_window_controls && m_window_controls_on_left) + room;
     auto margins = m_toolbar->layout()->contentsMargins();
     if (margins.left() == left_margin)
         return;
@@ -2778,7 +2803,7 @@ void WindowToolbar::position_downloads_popover()
 void WindowToolbar::update_update_button_corner()
 {
     static constexpr int gap_above_button = (browser_chrome_layout_policy().toolbar_height - ChromeStyle::UPDATE_BUTTON_HEIGHT) / 2;
-    static constexpr int trailing_room_in_corner = gap_above_button - toolbar_right_margin(false);
+    static constexpr int trailing_room_in_corner = gap_above_button - TOOLBAR_UPDATE_BUTTON_MARGIN;
     if (m_update_button->isHidden())
         return;
 

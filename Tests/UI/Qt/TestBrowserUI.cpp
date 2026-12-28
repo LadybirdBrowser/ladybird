@@ -538,6 +538,29 @@ TEST_CASE(extension_new_tab_page_at_startup_in_new_windows_and_on_home)
     EXPECT(QTest::qWaitFor([&] { return private_window.view().url() == URL::about_newtab(); }));
 }
 
+TEST_CASE(toolbar_buttons_have_equal_outer_margins)
+{
+    auto& window = new_window_with_blank_tabs(1);
+    auto cleanup = delete_after_test(window);
+    window.tab_widget().set_vertical_tabs_enabled(false);
+    auto* toolbar = window.findChild<QWidget*>("LadybirdNavigationToolbar");
+    VERIFY(toolbar);
+    auto* navigation = toolbar->findChild<QWidget*>("LadybirdNavigationButtons");
+    auto* extensions = toolbar->findChild<QToolButton*>("LadybirdExtensionsButton");
+    auto* downloads = toolbar->findChild<QToolButton*>("LadybirdDownloadsButton");
+    VERIFY(navigation && extensions && downloads);
+    VERIFY(QTest::qWaitFor([&] { return navigation->isVisible(); }));
+
+    if (auto* feedback = toolbar->findChild<QWidget*>("LadybirdFeedbackButton"))
+        feedback->hide();
+    extensions->show();
+    downloads->show();
+    auto right_margin = [&](QWidget& button) { return toolbar->width() - button.geometry().right() - 1; };
+    VERIFY(QTest::qWaitFor([&] { return right_margin(*downloads) == navigation->x(); }));
+    downloads->hide();
+    VERIFY(QTest::qWaitFor([&] { return right_margin(*extensions) == navigation->x(); }));
+}
+
 TEST_CASE(horizontal_tab_joins_the_toolbar_and_the_address_field_is_recessed)
 {
     auto& window = new_window_with_blank_tabs(1);
