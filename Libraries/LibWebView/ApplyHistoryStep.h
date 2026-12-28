@@ -151,7 +151,9 @@ public:
     Optional<i32> committed_step() const { return m_committed_step; }
 
     HistoryOperation& operation() const { return m_operation; }
-    i32 target_step() const { return m_target_step; }
+    // NB: The visit that step names now. Removing a child navigable or a synchronous navigation that jumps the queue can
+    //     change which one that is.
+    i32 target_step() const { return m_session_history.get_the_used_step(m_step); }
     Web::HTML::UserNavigationInvolvement user_involvement() const { return m_user_involvement; }
     Optional<Web::Bindings::NavigationType> navigation_type() const { return m_navigation_type; }
     Optional<Web::HTML::NavigationSourceSnapshot> const& source_snapshot_params() const { return m_source_snapshot_params; }
@@ -194,7 +196,6 @@ private:
     Optional<Web::Bindings::NavigationType> const m_navigation_type;
 
     // The algorithm's variables.
-    i32 m_target_step { 0 };
     Vector<NonnullOwnPtr<ChangingNavigable>> m_changing_navigables;
     Vector<Web::HTML::CrossProcessId> m_nonchanging_navigables_that_still_need_updates;
     size_t m_completed_change_jobs { 0 };
