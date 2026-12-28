@@ -305,7 +305,7 @@ pub fn generate() -> LayoutHeader {
     w.define_hex("OBJECT_FLAG_HAS_MAGICAL_LENGTH_PROPERTY", object_flag::HAS_MAGICAL_LENGTH_PROPERTY.into());
     w.define_hex("OBJECT_FLAG_IS_TYPED_ARRAY", object_flag::IS_TYPED_ARRAY.into());
     w.define_hex("OBJECT_FLAG_MAY_INTERFERE_WITH_INDEXED_PROPERTY_ACCESS", object_flag::MAY_INTERFERE_WITH_INDEXED_PROPERTY_ACCESS.into());
-    w.define_hex("OBJECT_FLAG_HAS_INTRINSIC_ACCESSORS", object_flag::HAS_INTRINSIC_ACCESSORS.into());
+    w.define_hex("OBJECT_FLAG_HAS_STATIC_PLACEHOLDERS", object_flag::HAS_STATIC_PLACEHOLDERS.into());
     w.define_hex("OBJECT_FLAG_IS_ECMASCRIPT_FUNCTION_OBJECT", object_flag::IS_ECMASCRIPT_FUNCTION_OBJECT.into());
     w.define_hex("OBJECT_FLAG_IS_FUNCTION", object_flag::IS_FUNCTION.into());
     w.define_hex("OBJECT_FLAG_REQUIRES_SLOW_ADD_OWN_PROPERTY", object_flag::REQUIRES_SLOW_ADD_OWN_PROPERTY.into());

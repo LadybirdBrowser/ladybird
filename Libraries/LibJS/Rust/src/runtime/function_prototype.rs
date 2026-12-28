@@ -525,7 +525,7 @@ fn own_length_and_name(vm: &Vm, function: Gc<FunctionObject>) -> Option<(Value, 
     }
     // OPTIMIZATION: Functions are created with "length" and "name" as their first properties.
     if function.has_ordinary_get_own_property_for(&NAMES.length)
-        && !function.has_intrinsic_accessors()
+        && !function.has_static_placeholders()
         && let Some([length, name]) = function.shape().lookup_first_properties([&NAMES.length, &NAMES.name])
     {
         let (length, name) = (function.get_direct(length.offset), function.get_direct(name.offset));

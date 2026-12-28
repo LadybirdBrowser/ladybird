@@ -545,7 +545,7 @@ macro_rules! define_prototype {
 
 pub(crate) use define_prototype;
 
-/// Computes the value of a property defined with define_intrinsic_accessor().
+/// Makes the value of a property of a static property table, see StaticPropertyValue::Intrinsic.
 pub type NativeIntrinsicAccessor = fn(&Vm, Gc<Realm>) -> Value;
 
 /// The functions of an accessor property that the caller of a [[GetOwnProperty]] reads from the descriptor.
@@ -568,22 +568,10 @@ pub enum KnownOwnProperty {
     ConfigurableOrAbsent,
 }
 
-/// Takes the intrinsic accessor of a property that has not been read yet, which is used at most once.
-fn find_intrinsic_accessor(vm: &Vm, object: &Object, property_key: &PropertyKey) -> Option<NativeIntrinsicAccessor> {
-    if !property_key.is_string() {
-        return None;
-    }
-
-    let mut intrinsic_accessors = vm.intrinsic_accessors().borrow_mut();
-    let intrinsics = intrinsic_accessors.get_mut(&Gc::from_ref(object))?;
-    intrinsics.remove(property_key.as_string())
-}
-
 /// The attributes a property holding `value` gets: accessor properties have no [[Writable]] attribute, so that a shape
 /// tells that its writable properties hold data (which JIT code relies on).
 pub(crate) fn attributes_for(value: Value, mut attributes: PropertyAttributes) -> PropertyAttributes {
-    // NB: A function placeholder stands for the function of a data property.
-    if value.is_accessor() && !value.as_accessor().is_function_placeholder() {
+    if value.is_accessor() {
         attributes.set_writable(false);
     }
     attributes
@@ -593,12 +581,6 @@ pub(crate) fn attributes_for(value: Value, mut attributes: PropertyAttributes) -
 #[inline]
 fn is_static_placeholder(value: Value) -> bool {
     value.is_accessor() && value.as_accessor().is_static_placeholder()
-}
-
-fn remove_intrinsic_accessor(vm: &Vm, object: &Object, property_key: &PropertyKey) {
-    if let Some(intrinsics) = vm.intrinsic_accessors().borrow_mut().get_mut(&Gc::from_ref(object)) {
-        intrinsics.remove(property_key.as_string());
-    }
 }
 
 /// Plain objects (exactly an Object, as create() and create_with_premade_shape() make them) come in size classes by how
@@ -1178,9 +1160,8 @@ impl Object {
             return Some(None);
         };
         let value = self.get_direct(metadata.offset);
-        // NB: The slot of a property that waits for its value holds undefined or a function placeholder, which is an
-        //     accessor.
-        (!value.is_accessor() && !(value.is_undefined() && self.has_intrinsic_accessors())).then_some(Some(value))
+        // NB: The slot of a property that waits for its value holds a placeholder, which is an accessor.
+        (!value.is_accessor()).then_some(Some(value))
     }
 
     // 7.3.2 Get ( O, P ), https://tc39.es/ecma262/#sec-get-o-p
@@ -1469,7 +1450,7 @@ impl Object {
     }
 
     fn can_read_named_values_directly(&self) -> bool {
-        if self.methods().internal_get.is_some() || self.has_intrinsic_accessors() {
+        if self.methods().internal_get.is_some() || self.has_static_placeholders() {
             return false;
         }
         let count = self.shape().property_count();
@@ -1658,7 +1639,7 @@ impl Object {
         let methods = self.methods();
         if shape.is_dictionary()
             || shape.is_prototype_shape()
-            || self.has_intrinsic_accessors()
+            || self.has_static_placeholders()
             || !self.own_property_keys_are_those_of_its_shape()
             || !methods.internal_prevent_extensions.is_none()
             || !methods.internal_define_own_property.is_none()
@@ -1785,7 +1766,7 @@ impl Object {
         if self.ordinary_extensibility()? {
             return Some(false);
         }
-        if !self.own_property_keys_are_those_of_its_shape() || self.has_intrinsic_accessors() {
+        if !self.own_property_keys_are_those_of_its_shape() || self.has_static_placeholders() {
             return None;
         }
         let mut result = true;
@@ -1931,7 +1912,7 @@ impl Object {
 
     /// Whether [[GetOwnProperty]], [[DefineOwnProperty]] and [[IsExtensible]] of this object are the ordinary ones for
     /// `property_key`, with no property that waits for its value. They never throw then, and run no code where the
-    /// object has no intrinsic accessors either. The internal methods of an object never change.
+    /// object has no static placeholders either. The internal methods of an object never change.
     pub fn has_ordinary_own_property_methods_for(&self, property_key: &PropertyKey) -> bool {
         let methods = self.methods();
         if methods.internal_is_extensible.is_some() {
@@ -1962,7 +1943,7 @@ impl Object {
     /// values in its storage.
     pub fn own_named_properties_are_those_of_its_shape(&self) -> bool {
         self.eligible_for_own_property_enumeration_fast_path()
-            && !self.has_intrinsic_accessors()
+            && !self.has_static_placeholders()
             && !self.may_interfere_with_indexed_property_access()
             && !self.has_parameter_map()
             && !self.is_ecmascript_function_object()
@@ -1985,7 +1966,7 @@ impl Object {
             || target_shape.is_prototype_shape()
             || !self.has_ordinary_property_methods()
             || self.has_unimplemented_properties()
-            || self.has_intrinsic_accessors()
+            || self.has_static_placeholders()
             || self.has_global_object_flag()
             || !from.own_property_keys_are_those_of_its_shape()
             || !from.can_read_named_values_directly()
@@ -2254,7 +2235,7 @@ impl Object {
 
                 let value = if from.shape() == from_shape
                     && from_shape.dictionary_generation() == generation
-                    && !from.has_intrinsic_accessors()
+                    && !from.has_static_placeholders()
                 {
                     if !is_enumerable {
                         continue;
@@ -2278,10 +2259,10 @@ impl Object {
                 // NB: Where this object has the ordinary internal methods and none of its properties waits for its
                 //     value, its shape and its storage alone hold its properties that are not array indices. Its
                 //     internal methods are fixed, but code that runs meanwhile can change its flags for properties
-                //     that wait for their values and for intrinsic accessors, so those are checked for each property.
+                //     that are not implemented and for static placeholders, so those are checked for each property.
                 let has_plain_named_properties = has_ordinary_property_methods
                     && !self.has_unimplemented_properties()
-                    && !self.has_intrinsic_accessors();
+                    && !self.has_static_placeholders();
                 if has_plain_named_properties {
                     match self.shape().lookup(&property_key) {
                         Some(metadata) => {
@@ -3640,7 +3621,7 @@ impl Object {
                 //               internal methods, defining only its value writes the same slot and leaves the
                 //               attributes alone. Use the offset we already have instead of looking it up again.
                 if let Some(offset) = existing.property_offset
-                    && !receiver_object.has_intrinsic_accessors()
+                    && !receiver_object.has_static_placeholders()
                     && !receiver_object.has_unimplemented_properties()
                     && receiver_object.has_ordinary_property_methods()
                     && !value.is_accessor()
@@ -3795,22 +3776,8 @@ impl Object {
         let metadata = self.shape().lookup(property_key)?;
 
         let mut value = self.get_direct(metadata.offset);
-        if self.has_intrinsic_accessors() {
-            // NB: The slot of a property that waits for its value holds undefined or a placeholder.
-            if value.is_undefined() {
-                if let Some(accessor) = find_intrinsic_accessor(vm, self, property_key) {
-                    value = accessor(vm, self.shape().realm());
-                    self.initialize_direct(metadata.offset, value);
-                }
-            } else if is_static_placeholder(value) {
-                value = self.make_static_property(vm, property_key, metadata.offset);
-            } else if value.is_accessor() && value.as_accessor().is_function_placeholder() {
-                let function = value
-                    .as_accessor()
-                    .make_function_of_placeholder(vm, self.shape().realm());
-                value = Value::from_object(function);
-                self.initialize_direct(metadata.offset, value);
-            }
+        if self.has_static_placeholders() && is_static_placeholder(value) {
+            value = self.make_static_property(vm, property_key, metadata.offset);
         }
 
         Some(ValueAndAttributes {
@@ -3848,7 +3815,7 @@ impl Object {
         // SAFETY: As above, and the storage is that of a live cell of this thread.
         unsafe { value_storage::remember_range(slots, table.properties().len()) };
         self.shape.set(shape);
-        self.set_has_intrinsic_accessors();
+        self.set_has_static_placeholders();
     }
 
     /// Makes the value of a property that this object has from a static property table, which nothing has looked up
@@ -3921,7 +3888,7 @@ impl Object {
         value
     }
 
-    /// storage_get() for a symbol key of a private name, which never has an intrinsic accessor.
+    /// storage_get() for a symbol key of a private name, which is never in a static property table.
     fn storage_get_symbol(&self, property_key: &PropertyKey) -> Option<ValueAndAttributes> {
         assert!(property_key.is_private());
         let metadata = self.shape().lookup(property_key)?;
@@ -3962,10 +3929,6 @@ impl Object {
         let Some(metadata) = self.shape().lookup(property_key) else {
             return self.storage_add(vm, property_key, value_and_attributes);
         };
-
-        if self.has_intrinsic_accessors() && property_key.is_string() {
-            remove_intrinsic_accessor(vm, self, property_key);
-        }
 
         if attributes != metadata.attributes {
             let shape = self.shape();
@@ -4028,10 +3991,6 @@ impl Object {
 
         // NB: Functions with lazy properties have shapes of their own, which no deletion leads to.
         self.reify_lazy_function_properties(vm);
-
-        if self.has_intrinsic_accessors() && property_key.is_string() {
-            remove_intrinsic_accessor(vm, self, property_key);
-        }
 
         let metadata = self.shape().lookup(property_key).expect("the object has the property");
 
@@ -4184,23 +4143,6 @@ impl Object {
         attribute: PropertyAttributes,
         builtin: Option<Builtin>,
     ) {
-        let shape = self.shape();
-        // OPTIMIZATION: Where the object has a shape of its own (a dictionary shape or the shape of a prototype), the
-        //               function is made by the first lookup of the property, which holds a placeholder that the
-        //               properties of every realm share until then (see storage_get()).
-        // NB: The property lookup caches and JIT code only find the slot of a property after a lookup of it in an
-        //     object of the same shape. Only for a shape that no other object has is that a lookup in this object,
-        //     which made the function.
-        if builtin.is_none()
-            && property_key.is_string()
-            && realm == shape.realm()
-            && (shape.is_dictionary() || shape.is_prototype_shape())
-        {
-            let placeholder = NativeAccessor::function_placeholder(vm, property_key, native_function, length);
-            self.set_has_intrinsic_accessors();
-            self.define_direct_property(vm, property_key, Value::from_accessor(placeholder.upcast()), attribute);
-            return;
-        }
         let function = RawNativeFunction::create(vm, native_function, length, property_key, Some(realm), None, builtin);
         self.define_direct_property(vm, property_key, Value::from_object(function), attribute);
     }
@@ -4242,27 +4184,6 @@ impl Object {
         attributes: PropertyAttributes,
     ) {
         self.storage_set(vm, property_key, ValueAndAttributes::new(value, attributes));
-    }
-
-    /// Defines a property whose value an intrinsic accessor computes the first time the property is read, so that the
-    /// intrinsics a realm's global object exposes are only created when a script uses them.
-    pub fn define_intrinsic_accessor(
-        &self,
-        vm: &Vm,
-        property_key: &PropertyKey,
-        attributes: PropertyAttributes,
-        accessor: NativeIntrinsicAccessor,
-    ) {
-        assert!(property_key.is_string());
-
-        self.storage_set(vm, property_key, ValueAndAttributes::new(Value::UNDEFINED, attributes));
-
-        self.set_has_intrinsic_accessors();
-        vm.intrinsic_accessors()
-            .borrow_mut()
-            .entry(Gc::from_ref(self))
-            .or_default()
-            .insert(property_key.as_string().clone(), accessor);
     }
 
     pub fn get_engine_private_property(&self, key: Gc<Symbol>) -> Option<ValueAndAttributes> {
@@ -4785,26 +4706,24 @@ impl Object {
         self.set_flag(object_flag::IS_TYPED_ARRAY);
     }
 
-    pub fn has_intrinsic_accessors(&self) -> bool {
-        self.has_flag(object_flag::HAS_INTRINSIC_ACCESSORS)
+    pub fn has_static_placeholders(&self) -> bool {
+        self.has_flag(object_flag::HAS_STATIC_PLACEHOLDERS)
     }
 
     /// Whether the first lookup of the property with the key may have yet to make its value. False for an object without
     /// the property, and for an array index, which is no property of the shape.
     #[cfg(feature = "jit")]
     pub(crate) fn property_may_wait_for_value(&self, property_key: &PropertyKey) -> bool {
-        // NB: The slot of a property that waits for its value holds undefined or a placeholder, which is a shared
-        //     accessor.
-        self.has_intrinsic_accessors()
+        self.has_static_placeholders()
             && !property_key.is_number()
-            && self.shape().lookup(property_key).is_some_and(|metadata| {
-                let value = self.get_direct(metadata.offset);
-                value.is_undefined() || (value.is_accessor() && value.as_accessor().is_shared())
-            })
+            && self
+                .shape()
+                .lookup(property_key)
+                .is_some_and(|metadata| is_static_placeholder(self.get_direct(metadata.offset)))
     }
 
-    pub fn set_has_intrinsic_accessors(&self) {
-        self.set_flag(object_flag::HAS_INTRINSIC_ACCESSORS);
+    pub fn set_has_static_placeholders(&self) {
+        self.set_flag(object_flag::HAS_STATIC_PLACEHOLDERS);
     }
 
     pub(crate) fn has_unimplemented_properties(&self) -> bool {
@@ -4859,8 +4778,7 @@ impl Object {
     }
 
     /// Gives a slot its first value, which nothing can have read yet: a slot of an object that is being created, a
-    /// slot of a property that was just added, or the slot of an intrinsic accessor that computes its value the first
-    /// time it is read.
+    /// slot of a property that was just added, or the slot of a static property whose value the first lookup makes.
     pub fn initialize_direct(&self, index: u32, value: Value) {
         // SAFETY: The index is within the named storage.
         unsafe { value_storage::store(self.named_slot_to_initialize(index), value) };

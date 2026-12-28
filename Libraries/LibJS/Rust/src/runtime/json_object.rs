@@ -654,7 +654,7 @@ impl StringifyState<'_> {
 fn is_fast_plain_json_object(object: Gc<Object>) -> bool {
     core::ptr::eq(class_of(object), Object::CLASS)
         && object.eligible_for_own_property_enumeration_fast_path()
-        && !object.has_intrinsic_accessors()
+        && !object.has_static_placeholders()
         && !object.has_parameter_map()
         && !object.shape().is_dictionary()
         && !object.may_interfere_with_indexed_property_access()
@@ -676,7 +676,7 @@ fn can_use_direct_property_access(object: Gc<Object>) -> bool {
     // OPTIMIZATION: Ordinary non-dictionary objects can snapshot their shape and read data
     //               properties directly by offset while that shape remains unchanged.
     object.eligible_for_own_property_enumeration_fast_path()
-        && !object.has_intrinsic_accessors()
+        && !object.has_static_placeholders()
         && !object.has_parameter_map()
         && !object.is_platform_object()
         && !object.shape().is_dictionary()
@@ -688,7 +688,7 @@ fn can_serialize_json_dictionary(object: Gc<Object>) -> bool {
     core::ptr::eq(class_of(object), Object::CLASS)
         && object.shape().is_dictionary()
         && object.eligible_for_own_property_enumeration_fast_path()
-        && !object.has_intrinsic_accessors()
+        && !object.has_static_placeholders()
         && !object.has_parameter_map()
         && !object.has_unimplemented_properties()
         && !object.may_interfere_with_indexed_property_access()
@@ -1223,7 +1223,7 @@ impl JSONObject {
         let property = if core::ptr::eq(class, Array::CLASS) && key.is_number() {
             object.indexed_get(key.as_number())?
         } else if core::ptr::eq(class, Object::CLASS)
-            && !object.has_intrinsic_accessors()
+            && !object.has_static_placeholders()
             && !object.has_parameter_map()
         {
             object.storage_get(vm, key)?

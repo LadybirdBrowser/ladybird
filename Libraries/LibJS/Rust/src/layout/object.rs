@@ -18,7 +18,7 @@ pub mod object_flag {
     pub const HAS_MAGICAL_LENGTH_PROPERTY: u16 = 1 << 2;
     pub const IS_TYPED_ARRAY: u16 = 1 << 3;
     pub const MAY_INTERFERE_WITH_INDEXED_PROPERTY_ACCESS: u16 = 1 << 4;
-    pub const HAS_INTRINSIC_ACCESSORS: u16 = 1 << 5;
+    pub const HAS_STATIC_PLACEHOLDERS: u16 = 1 << 5;
     pub const IS_ECMASCRIPT_FUNCTION_OBJECT: u16 = 1 << 6;
     pub const IS_FUNCTION: u16 = 1 << 7;
     pub const REQUIRES_SLOW_ADD_OWN_PROPERTY: u16 = 1 << 8;

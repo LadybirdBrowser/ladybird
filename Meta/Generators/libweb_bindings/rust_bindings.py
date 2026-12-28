@@ -1966,7 +1966,7 @@ def namespace_function_signatures(context: GenerationContext, interface: Interfa
 
 
 # https://webidl.spec.whatwg.org/#namespace-object
-def write_rust_namespace(out: TextIO, context: GenerationContext, interface: Interface) -> None:
+def write_rust_namespace(out: TextIO, context: GenerationContext, interface: Interface, values: Dict[str, int]) -> None:
     """The bindings of a namespace, whose attributes and operations run in the current realm, as static operations
     do."""
     implementation = rust_interface_path(interface)
@@ -2030,6 +2030,10 @@ def write_rust_namespace(out: TextIO, context: GenerationContext, interface: Int
             f'operation("{operation_set.name}", web_native!({operation_set.function}), {operation_set.length})',
             operation_exposure_condition(interface, operation_set),
         )
+    for owned_interface in context.interfaces.values():
+        if owned_interface.extended_attributes.get("LegacyNamespace") == interface.name:
+            value = values[owned_interface.name]
+            properties.add(f'intrinsic("{owned_interface.name}", interface_object_accessor::<{value}>)')
     if "WithInitializer" in interface.extended_attributes:
         properties.add_statement("CallContext::new(vm, realm).with_brand(|cx| Implementation::initialize(cx, object));")
     realm_parameter = "realm" if "realm" in str(properties) else "_realm"
@@ -3267,7 +3271,7 @@ def write_rust_bindings(
         if interface is None or not is_implemented_in_rust(interface):
             continue
         if interface.is_namespace:
-            write_rust_namespace(out, context, interface)
+            write_rust_namespace(out, context, interface, values)
         else:
             with dom_node_handles() if holds_dom_node_handles(interface, context) else nullcontext():
                 write_rust_interface(out, context, module, interface, values[interface.name])

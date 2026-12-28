@@ -371,26 +371,6 @@ promising configurable: true
 promising enumerable: true
 promising value before: function promising() { [native code] }
 promising value after: replaced
-CompileError writable: true
-CompileError configurable: true
-CompileError enumerable: false
-CompileError value before: function CompileError() { [native code] }
-CompileError value after: replaced
-LinkError writable: true
-LinkError configurable: true
-LinkError enumerable: false
-LinkError value before: function LinkError() { [native code] }
-LinkError value after: replaced
-RuntimeError writable: true
-RuntimeError configurable: true
-RuntimeError enumerable: false
-RuntimeError value before: function RuntimeError() { [native code] }
-RuntimeError value after: replaced
-SuspendError writable: true
-SuspendError configurable: true
-SuspendError enumerable: false
-SuspendError value before: function SuspendError() { [native code] }
-SuspendError value after: replaced
 Exception writable: true
 Exception configurable: true
 Exception enumerable: false
@@ -431,3 +411,23 @@ Tag configurable: true
 Tag enumerable: false
 Tag value before: function Tag() { [native code] }
 Tag value after: replaced
+CompileError writable: true
+CompileError configurable: true
+CompileError enumerable: false
+CompileError value before: function CompileError() { [native code] }
+CompileError value after: replaced
+LinkError writable: true
+LinkError configurable: true
+LinkError enumerable: false
+LinkError value before: function LinkError() { [native code] }
+LinkError value after: replaced
+RuntimeError writable: true
+RuntimeError configurable: true
+RuntimeError enumerable: false
+RuntimeError value before: function RuntimeError() { [native code] }
+RuntimeError value after: replaced
+SuspendError writable: true
+SuspendError configurable: true
+SuspendError enumerable: false
+SuspendError value before: function SuspendError() { [native code] }
+SuspendError value after: replaced
