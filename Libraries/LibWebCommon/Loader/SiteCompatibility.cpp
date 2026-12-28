@@ -151,16 +151,29 @@ bool SiteCompatibilityRule::matches(URL::Site const& site) const
     return m_sites.contains_slow(site);
 }
 
+// Removes the product and the comment that follows it, if any.
 static String remove_product(StringView user_agent, StringView name)
 {
     StringBuilder builder;
     bool first = true;
-    for (auto product : user_agent.split_view(' ')) {
-        if (product.starts_with(name) && product.substring_view(name.length()).starts_with('/'))
+    bool removing_comment = false;
+    bool after_removed_product = false;
+    for (auto token : user_agent.split_view(' ')) {
+        if (removing_comment) {
+            removing_comment = !token.ends_with(')');
+            continue;
+        }
+        if (after_removed_product && token.starts_with('(')) {
+            after_removed_product = false;
+            removing_comment = !token.ends_with(')');
+            continue;
+        }
+        after_removed_product = token.starts_with(name) && token.substring_view(name.length()).starts_with('/');
+        if (after_removed_product)
             continue;
         if (!first)
             builder.append(' ');
-        builder.append(product);
+        builder.append(token);
         first = false;
     }
     return MUST(builder.to_string());
@@ -188,9 +201,17 @@ String SiteCompatibilityRule::apply_user_agent_transformations(StringView user_a
         case UserAgentTransformation::HideLadybird:
             transformed_user_agent = remove_product(transformed_user_agent, "Ladybird"sv);
             break;
-        case UserAgentTransformation::HideChromium:
-            transformed_user_agent = remove_product(transformed_user_agent, "Chrome"sv);
+        case UserAgentTransformation::HideChromium: {
+            auto without_chrome = remove_product(transformed_user_agent, "Chrome"sv);
+            // Without Chrome, the AppleWebKit and Safari products that came with it would read as Safari, whose events
+            // we don't send. A User-Agent without Chrome, such as Safari's own, keeps them.
+            if (without_chrome != transformed_user_agent) {
+                for (auto product : { "AppleWebKit"sv, "Safari"sv })
+                    without_chrome = remove_product(without_chrome, product);
+            }
+            transformed_user_agent = move(without_chrome);
             break;
+        }
         }
     }
     if (m_max_chromium_major_version.has_value())
