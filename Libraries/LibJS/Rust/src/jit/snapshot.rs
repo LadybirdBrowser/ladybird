@@ -112,6 +112,8 @@ struct SnapshotBuilder<'vm> {
     indices: HashMap<InlinedFunction, u32>,
     /// What the compiled executable runs.
     target: CompileTarget,
+    /// See `Executable::may_rely_on_stable_shapes()`.
+    may_rely_on_stable_shapes: bool,
     /// The words the compiled executable's frames start with (see `FunctionFrameFields`).
     compiled_function_fields: FunctionFrameFields,
     /// The closure templates of the compiled executable.
@@ -618,7 +620,7 @@ impl SnapshotBuilder<'_> {
                 property_offset: entry.property_offset,
                 shape_dictionary_generation: entry.shape.map_or(0, |key| key.dictionary_generation),
                 shape_is_dictionary: shape.is_some_and(|shape| shape.is_dictionary()),
-                shape_is_stable: shape.is_some_and(|shape| shape.is_stable()),
+                shape_is_stable: self.may_rely_on_stable_shapes && shape.is_some_and(|shape| shape.is_stable()),
                 writes_data_property: entry.writes_data_property,
                 new_shape: self.optional_cell(entry.new_shape),
                 shape: self.optional_cell(shape),
@@ -1957,6 +1959,7 @@ pub(super) fn capture_snapshot<'d>(
         }],
         indices: HashMap::default(),
         target,
+        may_rely_on_stable_shapes: executable.may_rely_on_stable_shapes(),
         compiled_function_fields,
         closure_templates: List::empty(),
         closure_samples: Vec::new(),

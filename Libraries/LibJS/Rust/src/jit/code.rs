@@ -951,6 +951,22 @@ impl Executable {
         self.jit_state().exit_sites.borrow().clone()
     }
 
+    /// Notes that an object left a shape that the executable's code relied on objects to keep.
+    pub(super) fn note_unstable_shape(&self) {
+        self.add_jit_exit_site((0, ExitKind::UnstableShape), None);
+    }
+
+    /// Whether code of the executable may rely on objects keeping the shapes that no object left yet (see
+    /// `Dependency::StableShape`). What broke that once, like a constructor that is done with its first object only
+    /// after code that uses it is compiled, tends to happen again in the next run.
+    pub(super) fn may_rely_on_stable_shapes(&self) -> bool {
+        !self
+            .jit_state()
+            .exit_sites
+            .borrow()
+            .contains(&(0, ExitKind::UnstableShape))
+    }
+
     /// Recompiles skip speculations that already failed. A shape check can try again once its property
     /// lookup cache has grown past both the local failure and any failure remembered from another run
     /// (see `jit_hints::keeps_shape_exit()`).
