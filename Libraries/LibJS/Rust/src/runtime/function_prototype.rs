@@ -48,9 +48,7 @@ use crate::layout::object::Object;
 use crate::layout::value::Value;
 use crate::layout_forward::RawNativeFunctionPointer;
 use crate::runtime::abstract_operations::{call_function_object, length_of_array_like, throw_if_too_many_arguments};
-use crate::runtime::bound_function::{
-    BOUND_FUNCTION_LENGTH_OFFSET, BOUND_FUNCTION_NAME_OFFSET, BoundFunction, LengthAndNameSlots,
-};
+use crate::runtime::bound_function::BoundFunction;
 use crate::runtime::class_field_definition::ClassElementName;
 use crate::runtime::completion::{Must, ThrowCompletionOr};
 use crate::runtime::ecmascript_function_object::{
@@ -315,52 +313,36 @@ impl FunctionPrototype {
         let target = target_value.as_function();
 
         with_arguments_after_the_first(vm, |arguments| {
-            let function = Self::bind_function::<true>(vm, target, this_argument, arguments)?;
-            Ok(Value::from_object(function.expect("binding that may run code binds")))
+            let function = match Self::bind_without_running_code(vm, target, this_argument, arguments) {
+                Some(function) => function,
+                None => Self::bind_function(vm, target, this_argument, arguments)?,
+            };
+            Ok(Value::from_object(function))
         })
     }
 
-    /// Steps 3 to 11 of Function.prototype.bind ( thisArg, ...args ), of a callable Target in the current realm. Where a step may
-    /// run other code (a proxy trap or a getter of Target) and `MAY_RUN_CODE` is false, returns `None` instead, having
-    /// done nothing observable. JIT code calls it that way.
-    ///
-    /// NB: `MAY_RUN_CODE` is a constant so that the builtin's copy has none of the branches on it.
-    pub(crate) fn bind_function<const MAY_RUN_CODE: bool>(
+    /// Steps 3 to 11 of Function.prototype.bind ( thisArg, ...args ), of a callable Target in the current realm.
+    fn bind_function(
         vm: &Vm,
         target: Gc<FunctionObject>,
         this_argument: Value,
         arguments: &[Value],
-    ) -> ThrowCompletionOr<Option<Gc<BoundFunction>>> {
+    ) -> ThrowCompletionOr<Gc<BoundFunction>> {
         let realm = vm.current_realm().expect("a native function runs in a realm");
-        // OPTIMIZATION: Functions usually have "length" and "name" as own data properties, which reading runs no code
-        //               for. Read both at once then.
-        // NB: Without running code, the steps below cannot read them in any other way. So read them before creating F,
-        //     so that binding returns None before doing any work where it cannot.
-        let own_length_and_name = own_length_and_name(vm, target);
-        if !MAY_RUN_CODE && own_length_and_name.is_none() {
-            return Ok(None);
-        }
 
         // 3. Let F be ? BoundFunctionCreate(Target, thisArg, args).
-        let Some((function, length_and_name_slots)) =
-            BoundFunction::create(vm, realm, target, this_argument, arguments, MAY_RUN_CODE)?
-        else {
-            return Ok(None);
-        };
+        let function = BoundFunction::create(vm, realm, target, this_argument, arguments)?;
 
         // 4. Let L be 0.
         let mut length = 0.0;
 
         // 5. Let targetHasLength be ? HasOwnProperty(Target, "length").
-        let target_has_length = own_length_and_name.is_some() || target.has_own_property(vm, &NAMES.length)?;
+        let target_has_length = target.has_own_property(vm, &NAMES.length)?;
 
         // 6. If targetHasLength is true, then
         if target_has_length {
             // a. Let targetLen be ? Get(Target, "length").
-            let target_length = match own_length_and_name {
-                Some((length, _)) => length,
-                None => target.get(vm, &NAMES.length)?,
-            };
+            let target_length = target.get(vm, &NAMES.length)?;
 
             // b. If targetLen is a Number, then
             if target_length.is_number() {
@@ -392,51 +374,58 @@ impl FunctionPrototype {
         }
 
         // 7. Perform SetFunctionLength(F, L).
-        match length_and_name_slots {
-            LengthAndNameSlots::Premade => {
-                function.initialize_direct(BOUND_FUNCTION_LENGTH_OFFSET, Value::from_f64(length));
-            }
-            LengthAndNameSlots::Absent => function.set_function_length(vm, length),
-        }
+        function.set_function_length(vm, length);
 
         // 8. Let targetName be ? Get(Target, "name").
-        let target_name = match own_length_and_name {
-            Some((_, name)) => name,
-            None => target.get(vm, &NAMES.name)?,
-        };
+        let target_name = target.get(vm, &NAMES.name)?;
 
         // 9. If targetName is not a String, set targetName to the empty String.
+        let target_name = if target_name.is_string() {
+            target_name.as_string().utf16_string()
+        } else {
+            Utf16String::default()
+        };
+
         // 10. Perform SetFunctionName(F, targetName, "bound").
-        match length_and_name_slots {
-            LengthAndNameSlots::Premade => {
-                // OPTIMIZATION: F is not a native function, and targetName is a String by now, so SetFunctionName sets its
-                //               "name" to the string-concatenation of "bound", a space and targetName.
-                let target_name = if target_name.is_string() {
-                    target_name.as_string()
-                } else {
-                    vm.empty_string()
-                };
-                function.initialize_direct(
-                    BOUND_FUNCTION_NAME_OFFSET,
-                    Value::from_string(bound_function_name(vm, target_name)),
-                );
-            }
-            LengthAndNameSlots::Absent => {
-                let target_name = if target_name.is_string() {
-                    target_name.as_string().utf16_string()
-                } else {
-                    Utf16String::default()
-                };
-                function.set_function_name(
-                    vm,
-                    &ClassElementName::PropertyKey(PropertyKey::from(&target_name)),
-                    Some("bound"),
-                );
-            }
-        }
+        function.set_function_name(
+            vm,
+            &ClassElementName::PropertyKey(PropertyKey::from(&target_name)),
+            Some("bound"),
+        );
 
         // 11. Return F.
-        Ok(Some(function))
+        Ok(function)
+    }
+
+    /// bind_function() of a usual Target, whose steps run no other code: a function that has an integer and a string in
+    /// "length" and "name" properties of its own. Returns `None` for others, having done nothing observable. JIT code
+    /// calls it too.
+    ///
+    /// OPTIMIZATION: No step can observe the order of the others then, so this creates F with its properties in place.
+    pub(crate) fn bind_without_running_code(
+        vm: &Vm,
+        target: Gc<FunctionObject>,
+        this_argument: Value,
+        arguments: &[Value],
+    ) -> Option<Gc<BoundFunction>> {
+        let realm = vm.current_realm().expect("a native function runs in a realm");
+        let (target_length, target_name) = own_length_and_name(vm, target)?;
+        if !target_length.is_int32() || !target_name.is_string() || !target.has_ordinary_get_prototype_of() {
+            return None;
+        }
+        let shape = realm.intrinsics().bound_function_shape(vm, target.shape().prototype());
+        let length = (i64::from(target_length.as_i32()) - arguments.len() as i64).max(0);
+        let length = Value::from_i32(length as i32);
+        let name = Value::from_string(bound_function_name(vm, target_name.as_string()));
+        Some(BoundFunction::create_with_length_and_name(
+            vm,
+            shape,
+            target,
+            this_argument,
+            arguments,
+            length,
+            name,
+        ))
     }
 
     // 20.2.3.3 Function.prototype.call ( thisArg, ...args ), https://tc39.es/ecma262/#sec-function.prototype.call

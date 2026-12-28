@@ -335,6 +335,30 @@ describe("length and name of bound functions", () => {
         expect(Math.max.bind().length).toBe(2);
     });
 
+    test("length and name of functions bound by compiled code", () => {
+        const bindOften = (target, ...args) => {
+            let bound;
+            for (let i = 0; i < 300; ++i) bound = target.bind(null, ...args);
+            const { length, name } = bound;
+            expect(Reflect.ownKeys(bound)).toEqual(["length", "name"]);
+            expect(Object.getPrototypeOf(bound)).toBe(Object.getPrototypeOf(target));
+            return [length, name];
+        };
+        const withLength = value => Object.defineProperty(function target() {}, "length", { value });
+
+        expect(bindOften(function target(a, b) {})).toEqual([2, "bound target"]);
+        expect(bindOften(function target(a, b) {}, 1, 2, 3)).toEqual([0, "bound target"]);
+        expect(bindOften(async function target(a, b) {}, 1)).toEqual([1, "bound target"]);
+        expect(bindOften(function* target(a, b) {}, 1)).toEqual([1, "bound target"]);
+        expect(bindOften(Array.prototype.push)).toEqual([1, "bound push"]);
+        expect(bindOften(withLength(-5))).toEqual([0, "bound target"]);
+        expect(bindOften(withLength(3.7), 1)).toEqual([2, "bound target"]);
+        expect(bindOften(withLength(Infinity), 1)).toEqual([Infinity, "bound target"]);
+        expect(bindOften(withLength(-Infinity))).toEqual([0, "bound target"]);
+        expect(bindOften(withLength(2147483648), 1)).toEqual([2147483647, "bound target"]);
+        expect(bindOften(withLength("7"))).toEqual([0, "bound target"]);
+    });
+
     test("a very deep chain of bound functions does not overflow the stack", () => {
         let f = function (...args) {
             return new.target ? { args } : args.length;

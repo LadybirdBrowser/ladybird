@@ -809,7 +809,7 @@ unsafe extern "C" fn function_bind(
     };
     // SAFETY: The caller passes `argument_count` values at `arguments`.
     let arguments = unsafe { ak::slice_from_raw_parts(arguments, argument_count as usize) };
-    let function = FunctionPrototype::bind_function::<false>(vm, target.as_function(), this_argument, arguments).must();
+    let function = FunctionPrototype::bind_without_running_code(vm, target.as_function(), this_argument, arguments);
     ValueResult(function.map_or(Value::EMPTY, Value::from_object).0)
 }
 

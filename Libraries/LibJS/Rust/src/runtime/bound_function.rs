@@ -22,6 +22,7 @@ use crate::runtime::completion::ThrowCompletionOr;
 use crate::runtime::function_object::{FUNCTION_OBJECT_METHODS, FunctionObject};
 use crate::runtime::object::{MayInterfereWithIndexedPropertyAccess, ObjectMethods, StackFrameInfo, allocate_object};
 use crate::runtime::realm::Realm;
+use crate::runtime::shape::Shape;
 
 #[repr(C)]
 #[derive(Trace)]
@@ -77,65 +78,21 @@ impl Object {
     }
 }
 
-/// Whether a bound function was created with the premade shape of Intrinsics::bound_function_shape(), whose "length"
-/// and "name" properties Function.prototype.bind fills in.
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub enum LengthAndNameSlots {
-    Premade,
-    Absent,
-}
-
-/// The offset of "length" in the shape of Intrinsics::bound_function_shape().
-pub const BOUND_FUNCTION_LENGTH_OFFSET: u32 = 0;
-
-/// The offset of "name" in the shape of Intrinsics::bound_function_shape().
-pub const BOUND_FUNCTION_NAME_OFFSET: u32 = 1;
-
 impl BoundFunction {
     pub(crate) const TARGET_OFFSET: usize = core::mem::offset_of!(Self, bound_target_function);
     pub(crate) const THIS_OFFSET: usize = core::mem::offset_of!(Self, bound_this);
     pub(crate) const ARGUMENT_COUNT_OFFSET: usize = core::mem::offset_of!(Self, bound_arguments.count);
 
     // 10.4.1.3 BoundFunctionCreate ( targetFunction, boundThis, boundArgs ), https://tc39.es/ecma262/#sec-boundfunctioncreate
-    // OPTIMIZATION: Function.prototype.bind, the only caller, goes on to define "length" and "name" on the new function.
-    //               When its prototype is %Function.prototype%, it is created with a premade shape that has both
-    //               properties already, holding undefined until the caller writes them, which nothing can observe
-    //               before then.
-    // NB: Where [[GetPrototypeOf]] of targetFunction may run other code and `may_run_code` is false, returns `None`
-    //     instead, having done nothing.
     pub fn create(
         vm: &Vm,
         realm: Gc<Realm>,
         target_function: Gc<FunctionObject>,
         bound_this: Value,
         bound_arguments: &[Value],
-        may_run_code: bool,
-    ) -> ThrowCompletionOr<Option<(Gc<BoundFunction>, LengthAndNameSlots)>> {
+    ) -> ThrowCompletionOr<Gc<BoundFunction>> {
         // 1. Let proto be ? targetFunction.[[GetPrototypeOf]]().
-        if !may_run_code && !target_function.has_ordinary_get_prototype_of() {
-            return Ok(None);
-        }
         let prototype = target_function.internal_get_prototype_of(vm)?;
-
-        let length_and_name_slots = if prototype == Some(realm.function_prototype()) {
-            LengthAndNameSlots::Premade
-        } else {
-            LengthAndNameSlots::Absent
-        };
-        let base = match length_and_name_slots {
-            LengthAndNameSlots::Premade => FunctionObject::new_with_shape(
-                Self::CLASS,
-                realm.intrinsics().bound_function_shape(vm),
-                MayInterfereWithIndexedPropertyAccess::No,
-            ),
-            LengthAndNameSlots::Absent => FunctionObject::new_with_prototype(
-                vm,
-                Self::CLASS,
-                realm,
-                prototype,
-                MayInterfereWithIndexedPropertyAccess::No,
-            ),
-        };
 
         // 2. Let internalSlotsList be the list-concatenation of « [[Prototype]], [[Extensible]] » and the internal slots listed in Table 34.
         // 3. Let obj be MakeBasicObject(internalSlotsList).
@@ -146,6 +103,43 @@ impl BoundFunction {
         // 7. Set obj.[[BoundTargetFunction]] to targetFunction.
         // 8. Set obj.[[BoundThis]] to boundThis.
         // 9. Set obj.[[BoundArguments]] to boundArgs.
+        let base = FunctionObject::new_with_prototype(
+            vm,
+            Self::CLASS,
+            realm,
+            prototype,
+            MayInterfereWithIndexedPropertyAccess::No,
+        );
+
+        // 10. Return obj.
+        Ok(Self::allocate(vm, base, target_function, bound_this, bound_arguments))
+    }
+
+    /// The bound function after SetFunctionLength and SetFunctionName gave it `length` and `name`, with a shape of
+    /// Intrinsics::bound_function_shape().
+    pub fn create_with_length_and_name(
+        vm: &Vm,
+        shape: Gc<Shape>,
+        target_function: Gc<FunctionObject>,
+        bound_this: Value,
+        bound_arguments: &[Value],
+        length: Value,
+        name: Value,
+    ) -> Gc<BoundFunction> {
+        let base = FunctionObject::new_with_shape(Self::CLASS, shape, MayInterfereWithIndexedPropertyAccess::No);
+        let function = Self::allocate(vm, base, target_function, bound_this, bound_arguments);
+        function.initialize_direct_values(&[length, name]);
+        function
+    }
+
+    #[inline(always)]
+    fn allocate(
+        vm: &Vm,
+        base: FunctionObject,
+        target_function: Gc<FunctionObject>,
+        bound_this: Value,
+        bound_arguments: &[Value],
+    ) -> Gc<BoundFunction> {
         base.inline_named_capacity.set(FUNCTION_LENGTH_AND_NAME_SLOTS as u8);
         let object = allocate_object(vm, |_| BoundFunction {
             base,
@@ -169,9 +163,7 @@ impl BoundFunction {
             unsafe { core::ptr::copy_nonoverlapping(bound_arguments.as_ptr(), values, bound_arguments.len()) };
             object.bound_arguments.count.set(count);
         }
-
-        // 10. Return obj.
-        Ok(Some((object, length_and_name_slots)))
+        object
     }
 
     pub fn bound_target_function(&self) -> Gc<FunctionObject> {
