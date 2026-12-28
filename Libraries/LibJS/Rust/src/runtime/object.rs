@@ -2064,14 +2064,7 @@ impl Object {
             if adds {
                 self.unsafe_set_shape(result_shape);
             }
-            for copy_move in &plan.moves {
-                let value = from.get_direct(copy_move.from);
-                if copy_move.to < existing_count {
-                    self.replace_direct(vm, copy_move.to, value);
-                } else {
-                    self.initialize_direct(copy_move.to, value);
-                }
-            }
+            self.move_direct_from(from, &plan.moves);
             true
         })
     }
@@ -4738,6 +4731,28 @@ impl Object {
         unsafe {
             core::ptr::copy_nonoverlapping(from.named_properties.get(), self.named_properties.get(), count as usize);
             value_storage::remember_range(self.named_properties.get(), count as usize);
+        }
+    }
+
+    /// Gives slots of this object the values that `from` has in the slots `moves` pairs them with, both slots of named
+    /// properties of the two objects. Nothing depends on a slot of this object keeping its value: it is not the global
+    /// object, and does not have a prototype shape.
+    fn move_direct_from(&self, from: &Object, moves: &[CopyMove]) {
+        let count = self.shape().property_count();
+        debug_assert!(!self.shape().has_watched_slots() && !self.has_global_object_flag());
+        let (capacity, from_capacity) = (self.named_storage_capacity(), from.named_storage_capacity());
+        assert!(count <= capacity);
+        let (values, from_values) = (self.named_properties.get(), from.named_properties.get());
+        // SAFETY: Both slots of each move are within the named storage of their object. A move only copies a value, so
+        // the storage may even be the same one.
+        unsafe {
+            for copy_move in moves {
+                assert!(copy_move.to < capacity && copy_move.from < from_capacity);
+                values
+                    .add(copy_move.to as usize)
+                    .write(from_values.add(copy_move.from as usize).read());
+            }
+            value_storage::remember_range(values, count as usize);
         }
     }
 
