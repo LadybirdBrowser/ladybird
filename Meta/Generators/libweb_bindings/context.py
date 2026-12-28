@@ -71,6 +71,8 @@ class GenerationContext:
     interfaces: dict[str, Interface] = field(init=False)
     typedefs: dict[str, Typedef] = field(init=False)
     mixins: dict[str, Interface] = field(init=False)
+    # The attributes of CSSStyleProperties for the CSS properties, see css_property_attributes().
+    css_property_attributes: list[tuple[str, str]] = field(init=False, default_factory=list)
 
     def __post_init__(self) -> None:
         self.callback_functions = collect_definitions_by_name(self.modules, lambda module: module.callback_functions)

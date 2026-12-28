@@ -105,6 +105,7 @@ function (generate_js_bindings target)
         "${LADYBIRD_SOURCE_DIR}/Meta/Generators/libweb_bindings/constants.py"
         "${LADYBIRD_SOURCE_DIR}/Meta/Generators/libweb_bindings/context.py"
         "${LADYBIRD_SOURCE_DIR}/Meta/Generators/libweb_bindings/cpp_types.py"
+        "${LADYBIRD_SOURCE_DIR}/Meta/Generators/libweb_bindings/css_properties.py"
         "${LADYBIRD_SOURCE_DIR}/Meta/Generators/libweb_bindings/intrinsics.py"
         "${LADYBIRD_SOURCE_DIR}/Meta/Generators/libweb_bindings/json_conversions.py"
         "${LADYBIRD_SOURCE_DIR}/Meta/Generators/libweb_bindings/named_and_indexed_properties.py"
@@ -118,6 +119,7 @@ function (generate_js_bindings target)
         "${LADYBIRD_SOURCE_DIR}/Meta/Generators/libweb_bindings/rust_names.py"
         "${LADYBIRD_SOURCE_DIR}/Meta/Generators/libweb_bindings/rust_overloads.py"
         "${LADYBIRD_SOURCE_DIR}/Meta/Generators/libweb_bindings/rust_reflection.py"
+        "${LADYBIRD_SOURCE_DIR}/Meta/Generators/libweb_bindings/rust_static_properties.py"
         "${LADYBIRD_SOURCE_DIR}/Meta/Generators/libweb_bindings/rust_structured_serialize.py"
         "${LADYBIRD_SOURCE_DIR}/Meta/Generators/libweb_bindings/rust_to_idl_value.py"
         "${LADYBIRD_SOURCE_DIR}/Meta/Generators/libweb_bindings/rust_to_js_value.py"
@@ -172,11 +174,12 @@ function (generate_js_bindings target)
         COMMAND "${Python3_EXECUTABLE}" "${bindings_generator}" -o "Bindings"
                 --common-output-path "${LIBWEB_COMMON_BINDINGS_DIRECTORY}"
                 --depfile "${LIBWEB_BINDINGS_DEPFILE}"
+                --css-properties "${LIBWEB_INPUT_FOLDER}/CSS/Properties.json"
                 ${LIBWEB_ALL_PARSED_IDL_FILES_ARGUMENT}
         VERBATIM
         COMMENT "Generating LibWeb bindings"
         DEPFILE "${LIBWEB_BINDINGS_DEPFILE}"
-        DEPENDS ${bindings_generator_dependencies} ${LIBWEB_ALL_IDL_FILES} ${LIBWEB_ALL_PARSED_IDL_FILES}
+        DEPENDS ${bindings_generator_dependencies} "${LIBWEB_INPUT_FOLDER}/CSS/Properties.json" ${LIBWEB_ALL_IDL_FILES} ${LIBWEB_ALL_PARSED_IDL_FILES}
     )
 
     add_custom_target(generate_bindings DEPENDS ${LIBWEB_ALL_COMMON_BINDINGS_HEADERS} ${rust_bindings_source})

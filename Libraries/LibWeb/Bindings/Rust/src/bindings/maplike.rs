@@ -7,17 +7,13 @@
 //! The maplike declarations of the interfaces implemented in Rust, https://webidl.spec.whatwg.org/#idl-maplike
 
 use ak::Utf16String;
-use libjs_rust::api::NAMES;
 use libjs_rust::api::{
-    Attribute, ErrorKind, ErrorType, Gc, Map, MapIterator, Object, PropertyAttributes, PropertyKey, PropertyKind,
-    RawNativeFunctionPointer, Realm, ThrowCompletionOr, Value, Vm, call,
+    ErrorKind, ErrorType, Gc, Map, MapIterator, Object, PropertyKind, ThrowCompletionOr, Value, Vm, call,
 };
 
 use crate::bindings::CallContext;
 use crate::bindings::conversions::{ToJs, to_dom_string};
-use crate::bindings::interface::{
-    Interface, SecurityCheckType, define_attribute, define_operation, this_implementation,
-};
+use crate::bindings::interface::{Interface, SecurityCheckType, this_implementation};
 use crate::bindings::world::BrandedCallContext;
 use crate::bindings::world::StoredValue;
 
@@ -56,35 +52,6 @@ pub(crate) trait WritableMaplike: Maplike {
 pub(crate) trait MaplikeDeclaration: Maplike {
     /// Throws unless the JS value converts to the value type of the declaration.
     fn check_value(vm: &Vm, value: Value) -> ThrowCompletionOr<()>;
-}
-
-/// Defines the properties that every maplike declaration has, https://webidl.spec.whatwg.org/#es-maplike
-#[expect(clippy::too_many_arguments, reason = "these are the functions of the declaration")]
-pub(crate) fn define_maplike_properties(
-    vm: &Vm,
-    realm: Gc<Realm>,
-    prototype: Gc<Object>,
-    size: RawNativeFunctionPointer,
-    entries: RawNativeFunctionPointer,
-    keys: RawNativeFunctionPointer,
-    values: RawNativeFunctionPointer,
-    for_each: RawNativeFunctionPointer,
-    get: RawNativeFunctionPointer,
-    has: RawNativeFunctionPointer,
-) {
-    define_attribute(vm, realm, prototype, "size", size, None);
-    define_operation(vm, realm, prototype, "entries", entries, 0);
-    prototype.define_direct_property(
-        vm,
-        &PropertyKey::from(vm.well_known_symbols().iterator),
-        prototype.get_without_side_effects(vm, &NAMES.entries),
-        PropertyAttributes::new(Attribute::CONFIGURABLE | Attribute::WRITABLE),
-    );
-    define_operation(vm, realm, prototype, "keys", keys, 0);
-    define_operation(vm, realm, prototype, "values", values, 0);
-    define_operation(vm, realm, prototype, "forEach", for_each, 1);
-    define_operation(vm, realm, prototype, "get", get, 1);
-    define_operation(vm, realm, prototype, "has", has, 1);
 }
 
 /// Runs the steps with a context of the realm that a collection of a wrapper world lives in.

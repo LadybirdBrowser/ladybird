@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    // The interfaces of a new realm have not been used yet, so each step below is the first to touch what it looks at.
+    function withNewRealm(callback) {
+        const frame = document.createElement("iframe");
+        document.body.appendChild(frame);
+        callback(frame.contentWindow);
+        frame.remove();
+    }
+
+    function check(description, condition) {
+        println(`${condition ? "PASS" : "FAIL"}: ${description}`);
+    }
+
+    function describe(object, key) {
+        const descriptor = Object.getOwnPropertyDescriptor(object, key);
+        if (!descriptor)
+            return "none";
+        const flags = ["writable", "enumerable", "configurable"].filter(flag => descriptor[flag]).join(" ");
+        const functions = ["value", "get", "set"]
+            .filter(part => typeof descriptor[part] === "function")
+            .map(part => `${part}=${descriptor[part].name}/${descriptor[part].length}`);
+        return `[${flags}] ${functions.join(" ")}`;
+    }
+
+    test(() => {
+        withNewRealm(w => {
+            println(`operation: ${describe(w.Node.prototype, "appendChild")}`);
+            println(`attribute: ${describe(w.Node.prototype, "textContent")}`);
+            println(`direct getter attribute: ${describe(w.Node.prototype, "firstChild")}`);
+            println(`direct getter operation: ${describe(w.Node.prototype, "hasChildNodes")}`);
+            println(`reflected attribute: ${describe(w.HTMLAnchorElement.prototype, "hreflang")}`);
+            println(`event handler attribute: ${describe(w.HTMLElement.prototype, "onclick")}`);
+            println(`CSS property: ${describe(w.CSSStyleProperties.prototype, "backgroundColor")}`);
+            println(`constant: ${describe(w.Node, "ELEMENT_NODE")}`);
+            println(`constructor: ${describe(w.Node.prototype, "constructor")}`);
+            println(`prototype: ${describe(w.Node, "prototype")}`);
+            println(`window attribute: ${describe(w, "innerWidth")}`);
+            println(`unforgeable window attribute: ${describe(w, "location")}`);
+            println(`interface object: ${describe(w, "Node")}`);
+        });
+
+        withNewRealm(w => {
+            const prototype = Object.getPrototypeOf(w.document.createElement("video"));
+            check("a prototype leads to its constructor", prototype.constructor === w.HTMLVideoElement);
+            check("the constructor leads back", w.HTMLVideoElement.prototype === prototype);
+            check("constructors inherit", Object.getPrototypeOf(w.HTMLVideoElement) === w.HTMLMediaElement);
+        });
+
+        withNewRealm(w => {
+            w.Array.prototype.values = w.Array.prototype.entries = w.Array.prototype.forEach = null;
+            w.document.body.innerHTML = "<p></p><p></p>";
+            const list = w.document.querySelectorAll("p");
+            check("an iterable list iterates after Array.prototype changed", [...list].length === 2);
+            check("@@iterator and values are one function", list[Symbol.iterator] === list.values);
+            check("they are the function that Array.prototype had", list.values === w.Array.prototype[Symbol.iterator]);
+            let visited = 0;
+            list.forEach(() => ++visited);
+            check("forEach works too", visited === 2);
+        });
+
+        withNewRealm(w => {
+            check("entries and @@iterator are one function", w.FormData.prototype[Symbol.iterator] === w.FormData.prototype.entries);
+            delete w.URLSearchParams.prototype.entries;
+            check("@@iterator outlives entries", [...new w.URLSearchParams("a=1&b=2")].join(" ") === "a,1 b,2");
+            check("the function keeps its name", w.URLSearchParams.prototype[Symbol.iterator].name === "entries");
+            w.Headers.prototype.entries = 1;
+            check("@@iterator does not follow a new entries", [...new w.Headers({ a: "b" })].join(" ") === "a,b");
+            check("entries keeps its new value", w.Headers.prototype.entries === 1);
+        });
+
+        withNewRealm(w => {
+            withNewRealm(other => {
+                w.Node.prototype.appendChild = 1;
+                delete w.Node.prototype.insertBefore;
+                w.Node.prototype.added = 2;
+                Object.defineProperty(w.Node.prototype, "firstChild", { value: 3 });
+                Object.freeze(w.Event.prototype);
+                check("a changed operation has its new value", w.document.body.appendChild === 1);
+                check("a deleted operation is gone", !("insertBefore" in w.document.body));
+                check("an added property is there", w.document.body.added === 2);
+                check("a redefined attribute has its new value", w.document.body.firstChild === 3);
+                check("a property next to them is as it was", w.document.body.nodeType === 1);
+                check("a frozen prototype still works", new w.Event("a").type === "a" && Object.isFrozen(w.Event.prototype));
+
+                const body = other.document.body;
+                check("no other realm sees a change", typeof body.appendChild === "function"
+                    && typeof body.insertBefore === "function" && body.added === undefined && body.firstChild === null
+                    && !Object.isFrozen(other.Event.prototype));
+                check("each realm has functions of its own", other.Node.prototype.cloneNode !== w.Node.prototype.cloneNode);
+                check("a function is of its realm", other.Node.prototype.cloneNode instanceof other.Function);
+            });
+        });
+
+        withNewRealm(w => {
+            const keys = Reflect.ownKeys(w.Node.prototype).map(String).join();
+            for (const key of Reflect.ownKeys(w.Node.prototype))
+                Object.getOwnPropertyDescriptor(w.Node.prototype, key);
+            check("using the properties keeps their order", Reflect.ownKeys(w.Node.prototype).map(String).join() === keys
+                && keys === Reflect.ownKeys(Node.prototype).map(String).join());
+        });
+
+        withNewRealm(w => {
+            const keys = Object.getOwnPropertyNames(w);
+            w.Element = 1;
+            delete w.Text;
+            w.eval("var Comment = 2; function Range(a) {}");
+            check("a replaced interface object has its new value", w.Element === 1);
+            check("a deleted interface object is gone", !("Text" in w) && w.eval("typeof Text") === "undefined");
+            check("a variable takes the place of an interface object", w.Comment === 2 && w.Range.length === 1);
+            check("a node keeps its interface", w.document.createElement("p").constructor.name === "HTMLParagraphElement"
+                && w.document.createTextNode("").constructor.name === "Text");
+            check("the order of the others stays", Object.getOwnPropertyNames(w).join() === keys.filter(key => key !== "Text").join());
+        });
+    });
+</script>

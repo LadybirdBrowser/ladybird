@@ -9,18 +9,18 @@
 //!
 //! The generated bindings describe each in a line of the table REFLECTED_ATTRIBUTES, and its getter and setter are
 //! reflected_getter() and reflected_setter() for its number in the table, which the compiler specializes for the
-//! attribute: the type, the content attribute and the interface are constants of each. The C++ bindings define the
-//! attribute on its interface prototype object through web_rust_define_reflected_attribute(), at its place among the
-//! members of the interface.
+//! attribute: the type, the content attribute and the interface are constants of each. The
+//! static table of the interface prototype object has it as reflected_attribute(), at its place among the members of the
+//! interface.
 //!
 //! The getters and setters do what LibWeb's C++ bindings do for the same attributes, whose reflection they replace.
 
 use core::cell::OnceCell;
 
 use ak::{Utf16FlyString, Utf16String, Utf16StringUnits};
+use libjs_rust::api::static_properties::StaticProperty;
 use libjs_rust::api::{
-    Array, Gc, IntegrityLevel, MarkedVec, Must, Object, PrimitiveString, PropertyKey, RawNativeFunctionPointer, Realm,
-    ThrowCompletionOr, Value, Vm,
+    Array, Gc, IntegrityLevel, MarkedVec, Must, Object, PrimitiveString, PropertyKey, ThrowCompletionOr, Value, Vm,
 };
 use libweb_rust::dom::bindings::{
     self as dom_bindings, ReflectedAttribute as ContentAttribute, ReflectedElementAttribute,
@@ -38,7 +38,8 @@ use crate::bindings::conversions::{
 };
 use crate::bindings::dom_node::{DomNode, this_node, to_dom_node, wrap_node};
 use crate::bindings::generated::reflected_attributes::{REFLECTED_ATTRIBUTE_ACCESSORS, REFLECTED_ATTRIBUTES};
-use crate::bindings::interface::{SecurityCheckType, define_attribute, this_implementation};
+use crate::bindings::interface::{SecurityCheckType, this_implementation};
+use crate::bindings::static_properties::attribute;
 use crate::bindings::world::on_main_thread;
 use crate::bindings::{CallContext, Exception, with_custom_element_reactions};
 use crate::dom::node::node_of;
@@ -416,6 +417,12 @@ impl ReflectedAttribute {
             ..self
         }
     }
+}
+
+/// The property of the reflected attribute of the number.
+pub(crate) const fn reflected_attribute(number: usize) -> StaticProperty {
+    let [getter, setter] = REFLECTED_ATTRIBUTE_ACCESSORS[number];
+    attribute(REFLECTED_ATTRIBUTES[number].name, getter, setter)
 }
 
 /// Defines the table of the reflected attributes, REFLECTED_ATTRIBUTES, from a line for each that gives its number, and
@@ -1137,13 +1144,6 @@ fn is_ascii_whitespace(unit: u16) -> bool {
 /// https://infra.spec.whatwg.org/#ascii-digit
 fn is_ascii_digit(unit: u16) -> bool {
     (u16::from(b'0')..=u16::from(b'9')).contains(&unit)
-}
-
-/// Defines the reflected attribute of the number on an interface prototype object.
-pub(crate) fn define_reflected_attribute(vm: &Vm, realm: Gc<Realm>, prototype: Gc<Object>, number: usize) {
-    let attribute = &REFLECTED_ATTRIBUTES[number];
-    let [getter, setter]: [RawNativeFunctionPointer; 2] = REFLECTED_ATTRIBUTE_ACCESSORS[number];
-    define_attribute(vm, realm, prototype, attribute.name, getter, setter);
 }
 
 #[cfg(test)]

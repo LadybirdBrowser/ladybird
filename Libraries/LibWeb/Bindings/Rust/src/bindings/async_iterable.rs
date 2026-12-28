@@ -9,16 +9,14 @@
 
 use core::cell::Cell;
 
-use libjs_rust::api::NAMES;
 use libjs_rust::api::{
-    Array, Attribute, EmbedderCell, EmbedderClass, EmbedderValue, ErrorKind, ErrorType, Gc, HostObject, JSHostClass,
-    Must, NativeFunction, Object, Promise, PropertyAttributes, PropertyKey, RawNativeFunctionPointer, Realm,
-    RecordedCell, Throw, ThrowCompletionOr, Trace, Value, Vm, call, create_iterator_result_object, host_data_of,
-    is_host_instance_of,
+    Array, EmbedderCell, EmbedderClass, EmbedderValue, ErrorKind, ErrorType, Gc, HostObject, JSHostClass, Must,
+    NativeFunction, Object, Promise, PropertyKey, Realm, RecordedCell, Throw, ThrowCompletionOr, Trace, Value, Vm,
+    call, create_iterator_result_object, host_data_of, is_host_instance_of,
 };
 
 use crate::bindings::CallContext;
-use crate::bindings::interface::{Interface, SecurityCheckType, define_operation, perform_a_security_check};
+use crate::bindings::interface::{Interface, SecurityCheckType, perform_a_security_check};
 use crate::bindings::intrinsics::ensure_iterator_prototype_object;
 use crate::bindings::promise::{NativeSteps, WebIdlPromise, create_promise};
 use crate::bindings::world::BrandedCallContext;
@@ -85,46 +83,6 @@ impl<T: DefaultAsyncIteratorClasses> EmbedderValue for DefaultAsyncIterator<T> {
 }
 
 type IteratorCell<T> = Gc<EmbedderCell<DefaultAsyncIterator<T>>>;
-
-/// Defines the "values" and %Symbol.asyncIterator% methods of an interface with a value asynchronously iterable
-/// declaration on its interface prototype object, https://webidl.spec.whatwg.org/#define-the-asynchronous-iteration-methods
-pub(crate) fn define_async_iterator_properties(
-    vm: &Vm,
-    realm: Gc<Realm>,
-    prototype: Gc<Object>,
-    values: RawNativeFunctionPointer,
-    length: i32,
-) {
-    define_operation(vm, realm, prototype, "values", values, length);
-    prototype.define_direct_property(
-        vm,
-        &PropertyKey::from(vm.well_known_symbols().async_iterator),
-        prototype.get_without_side_effects(vm, &NAMES.values),
-        PropertyAttributes::new(Attribute::CONFIGURABLE | Attribute::WRITABLE),
-    );
-}
-
-/// Defines the "entries", "keys", "values" and %Symbol.asyncIterator% methods of an interface with a pair asynchronously
-/// iterable declaration on its interface prototype object, https://webidl.spec.whatwg.org/#define-the-asynchronous-iteration-methods
-pub(crate) fn define_pair_async_iterator_properties(
-    vm: &Vm,
-    realm: Gc<Realm>,
-    prototype: Gc<Object>,
-    entries: RawNativeFunctionPointer,
-    keys: RawNativeFunctionPointer,
-    values: RawNativeFunctionPointer,
-    length: i32,
-) {
-    define_operation(vm, realm, prototype, "entries", entries, length);
-    prototype.define_direct_property(
-        vm,
-        &PropertyKey::from(vm.well_known_symbols().async_iterator),
-        prototype.get_without_side_effects(vm, &NAMES.entries),
-        PropertyAttributes::new(Attribute::CONFIGURABLE | Attribute::WRITABLE),
-    );
-    define_operation(vm, realm, prototype, "keys", keys, length);
-    define_operation(vm, realm, prototype, "values", values, length);
-}
 
 /// What the steps to get the next iteration result of a pair asynchronously iterable declaration fulfill their promise
 /// with for the next value pair, whose key and value are converted to JavaScript values.

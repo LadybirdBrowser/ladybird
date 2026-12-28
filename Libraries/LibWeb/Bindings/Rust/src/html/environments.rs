@@ -9,13 +9,12 @@
 //! state of the surrounding agent that they keep. C++ callers reach these algorithms, and those of the environment
 //! settings objects, through the exports at the end of the module.
 
-use core::cell::{Cell, OnceCell, RefCell};
+use core::cell::{Cell, RefCell};
 use core::ffi::c_void;
 use core::ptr::NonNull;
 use std::collections::{HashMap, HashSet, VecDeque};
-use std::rc::Rc;
 
-use ak::{Utf16FlyString, Utf16String};
+use ak::Utf16String;
 
 use libjs_rust::api::{
     EmbedderCell, EmbedderClass, EmbedderValue, ExecutionContext, Gc, GcRefCell, Must, Object, OwnedExecutionContext,
@@ -39,8 +38,6 @@ use crate::html::window_proxy::ensure_window_proxy_object;
 
 unsafe extern "C" {
     fn web_html_is_scripting_disabled(settings_object: *mut c_void) -> bool;
-    /// Whether the process hosts the pages of an extension.
-    fn web_extensions_process_hosts_extension_pages() -> bool;
 }
 
 /// https://html.spec.whatwg.org/multipage/webappapis.html#realm-execution-context
@@ -129,10 +126,6 @@ pub(crate) struct AgentData {
     /// The hashes of the date strings that the agent logged it could not parse, see diagnostic_hooks.rs.
     #[gc(untraced)]
     pub(crate) logged_unrecognized_date_string_hashes: RefCell<HashSet<u64>>,
-    /// The names of the accessors of the CSS properties, which every realm of the agent defines, see
-    /// css_style_properties.rs.
-    #[gc(untraced)]
-    pub(crate) css_property_accessor_names: OnceCell<Rc<[(Utf16FlyString, u32)]>>,
 }
 
 static AGENT_DATA_CLASS: EmbedderClass<AgentData> = EmbedderClass::new("HTMLScriptingAgentData");
@@ -710,18 +703,6 @@ pub unsafe extern "C" fn web_html_global_of_realm_execution_context(
 /// The [[HostDefined]] of the realm must be set.
 pub(crate) fn initialize_window_web_interfaces(realm: Gc<Realm>) {
     crate::bindings::intrinsics::initialize_window_global_object(Vm::of_this_thread(), realm);
-    // The pages of an extension and its content scripts get the extension API's chrome object instead.
-    // SAFETY: The function takes nothing.
-    if !unsafe { web_extensions_process_hosts_extension_pages() }
-        && crate::bindings::realm_data::wrapper_world_of(Vm::of_this_thread(), realm).is_main_world()
-        && crate::bindings::interface::navigator_compatibility_mode_is(
-            crate::bindings::interface::NavigatorCompatibilityMode::Chrome,
-        )
-    {
-        // Pages can see the order, and can take a chrome property at the end as a sign of a spoofed browser.
-        crate::html::chrome_object::define_chrome_property(realm);
-    }
-    crate::bindings::intrinsics::define_interfaces_exposed_on_window(Vm::of_this_thread(), realm);
     if crate::html::window::is_internals_object_exposed() {
         crate::internals::internals::define_internals_property(realm);
     }

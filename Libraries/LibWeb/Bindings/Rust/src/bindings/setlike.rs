@@ -9,14 +9,12 @@
 use core::cell::RefCell;
 
 use libjs_rust::api::{
-    Attribute, ErrorKind, ErrorType, Gc, GcWeak, MarkedVec, Object, PropertyAttributes, PropertyKey, PropertyKind,
-    RawNativeFunctionPointer, Realm, Set, SetIterator, ThrowCompletionOr, Trace, Value, Vm, call,
+    ErrorKind, ErrorType, Gc, GcWeak, MarkedVec, Object, PropertyKind, Set, SetIterator, ThrowCompletionOr, Trace,
+    Value, Vm, call,
 };
 
 use crate::bindings::CallContext;
-use crate::bindings::interface::{
-    Interface, SecurityCheckType, define_attribute, define_operation, this_implementation,
-};
+use crate::bindings::interface::{Interface, SecurityCheckType, this_implementation};
 use crate::bindings::realm_data::wrapper_world_of;
 use crate::bindings::world::BrandedCallContext;
 use crate::bindings::wrapper_world::WeakWrapperWorld;
@@ -122,32 +120,6 @@ pub(crate) trait SetlikeDeclaration: Setlike {
     /// The JS value of the JS value converted to the value type of the declaration: the string that it converts to, for
     /// a string type, or else the value itself.
     fn convert_value(vm: &Vm, value: Value) -> ThrowCompletionOr<Value>;
-}
-
-/// Defines the properties that every setlike declaration has, https://webidl.spec.whatwg.org/#es-setlike
-#[expect(clippy::too_many_arguments, reason = "these are the functions of the declaration")]
-pub(crate) fn define_setlike_properties(
-    vm: &Vm,
-    realm: Gc<Realm>,
-    prototype: Gc<Object>,
-    size: RawNativeFunctionPointer,
-    entries: RawNativeFunctionPointer,
-    for_each: RawNativeFunctionPointer,
-    has: RawNativeFunctionPointer,
-    values: RawNativeFunctionPointer,
-) {
-    define_attribute(vm, realm, prototype, "size", size, None);
-    define_operation(vm, realm, prototype, "entries", entries, 0);
-    define_operation(vm, realm, prototype, "keys", values, 0);
-    define_operation(vm, realm, prototype, "values", values, 0);
-    prototype.define_direct_property(
-        vm,
-        &PropertyKey::from(vm.well_known_symbols().iterator),
-        prototype.get_without_side_effects(vm, const { &PropertyKey::from_constant_string("values") }),
-        PropertyAttributes::new(Attribute::CONFIGURABLE | Attribute::WRITABLE),
-    );
-    define_operation(vm, realm, prototype, "forEach", for_each, 1);
-    define_operation(vm, realm, prototype, "has", has, 1);
 }
 
 /// Runs the steps with a context of the realm that a collection of a wrapper world lives in.

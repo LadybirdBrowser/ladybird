@@ -126,13 +126,11 @@ pub mod typed_om {
     pub use crate::css::typed_om::*;
 }
 
-/// The names of the CSS properties and of their legacy aliases, which have an accessor on CSSStyleProperties, each with
-/// the ID of its property, as a Web::CSS::PropertyID.
-pub fn css_property_names() -> impl Iterator<Item = (&'static str, u16)> {
-    css::property_metadata::PROPERTY_NAME_LOOKUP.iter().copied()
-}
 pub use css::canvas_values;
 pub use css::image_resource_key;
+/// The names of the CSS properties and of their legacy aliases, which have an accessor on CSSStyleProperties, each with
+/// the ID of its property, as a Web::CSS::PropertyID.
+pub use css::property_metadata::PROPERTY_NAME_LOOKUP as CSS_PROPERTY_NAMES;
 pub use css::serialize::TextSink;
 pub use html::media::media_element_playback_manager;
 pub use painting::svg_filter::build_canvas_filter;
