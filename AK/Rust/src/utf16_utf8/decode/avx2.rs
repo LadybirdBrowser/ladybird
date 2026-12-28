@@ -13,6 +13,37 @@ use core::mem::MaybeUninit;
 
 #[target_feature(enable = "avx2")]
 #[inline]
+pub(super) fn validate<const ALLOW_SURROGATES: bool>(blocks: &[[u8; 32]]) -> Option<__m128i> {
+    let tables = const { super::checked::block::pair_tables(ALLOW_SURROGATES) };
+    // SAFETY: Each row of the classifier has exactly 16 entries.
+    let table = |i: usize| _mm256_broadcastsi128_si256(unsafe { _mm_loadu_si128(tables[i].as_ptr().cast()) });
+    let mask = _mm256_set1_epi8(15);
+    let high = |v| _mm256_and_si256(_mm256_srli_epi16::<4>(v), mask);
+    let mut previous = _mm256_setzero_si256();
+    let mut invalid = previous;
+    for block in blocks {
+        // SAFETY: The block is 32 bytes long.
+        let bytes = unsafe { _mm256_loadu_si256(block.as_ptr().cast()) };
+        let align = _mm256_permute2x128_si256::<0x21>(previous, bytes);
+        let one = _mm256_alignr_epi8::<15>(bytes, align);
+        let two = _mm256_alignr_epi8::<14>(bytes, align);
+        let three = _mm256_alignr_epi8::<13>(bytes, align);
+        let a = _mm256_shuffle_epi8(table(0), high(one));
+        let b = _mm256_shuffle_epi8(table(1), _mm256_and_si256(one, mask));
+        let c = _mm256_shuffle_epi8(table(2), high(bytes));
+        let conditions = _mm256_and_si256(_mm256_and_si256(a, b), c);
+        let from_three = _mm256_subs_epu8(two, _mm256_set1_epi8(0x60));
+        let from_four = _mm256_subs_epu8(three, _mm256_set1_epi8(0x70));
+        let pair = _mm256_and_si256(_mm256_or_si256(from_three, from_four), _mm256_set1_epi8(-128));
+        let errors = _mm256_xor_si256(conditions, pair);
+        invalid = _mm256_or_si256(invalid, errors);
+        previous = bytes;
+    }
+    (_mm256_testz_si256(invalid, invalid) != 0).then_some(_mm256_extracti128_si256::<1>(previous))
+}
+
+#[target_feature(enable = "avx2")]
+#[inline]
 pub(super) fn analyze(blocks: &[[u8; 16]]) -> (usize, __m128i, __m128i) {
     let (pairs, _) = blocks.as_chunks::<2>();
     let mut total = _mm256_setzero_si256();
@@ -59,7 +90,7 @@ pub(super) fn analyze(blocks: &[[u8; 16]]) -> (usize, __m128i, __m128i) {
 ///
 /// The input must be representable in Latin-1 and the output
 /// must have room for one byte per character.
-/// `tail` continues a valid UTF-8 string. If it begins inside
+/// `tail` continues a valid UTF-8 or WTF-8 string. If it begins inside
 /// a sequence, `before` must end with the preceding bytes of
 /// that sequence.
 #[target_feature(enable = "avx2,popcnt")]
@@ -186,7 +217,7 @@ pub(super) fn widen_ascii(source: &[u8], output: &mut [MaybeUninit<u16>]) -> usi
 /// # Safety
 ///
 /// The output must hold the full UTF-16 encoding of the input.
-/// `tail` continues a valid UTF-8 string. If it begins inside
+/// `tail` continues a valid UTF-8 or WTF-8 string. If it begins inside
 /// a sequence, `before` must end with the preceding bytes of
 /// that sequence.
 #[target_feature(enable = "avx2,popcnt")]

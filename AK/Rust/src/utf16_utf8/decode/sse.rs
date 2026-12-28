@@ -30,9 +30,96 @@ fn partial(bytes: &[u8]) -> __m128i {
 }
 
 #[target_feature(enable = "ssse3,sse4.1,popcnt")]
-pub(super) fn analyze(text: &str) -> Shape {
+pub(super) fn checked_utf16(input: &[u8], output: &mut [MaybeUninit<u16>]) -> Option<usize> {
+    assert!(input.len() <= output.len());
+    let mut prefix = if input.len() >= 64 {
+        if is_x86_feature_detected!("avx2") {
+            // SAFETY: AVX2 is available and the input has at least 64 bytes.
+            unsafe { avx2::widen_ascii(input, output) }
+        } else {
+            widen_ascii(input, output)
+        }
+    } else {
+        0
+    };
+    let mut tail = &input[prefix..];
+    while let Some((block, rest)) = tail.split_first_chunk::<16>() {
+        // SAFETY: The input and destination both include this block.
+        let bytes = unsafe { _mm_loadu_si128(block.as_ptr().cast()) };
+        if _mm_movemask_epi8(bytes) != 0 {
+            break;
+        }
+        let dest = output.as_mut_ptr();
+        unsafe {
+            _mm_storeu_si128(dest.add(prefix).cast(), _mm_cvtepu8_epi16(bytes));
+            _mm_storeu_si128(
+                dest.add(prefix + 8).cast(),
+                _mm_unpackhi_epi8(bytes, _mm_setzero_si128()),
+            );
+        }
+        tail = rest;
+        prefix += 16;
+    }
+    if tail.len() < 24 {
+        return Some(prefix + super::checked::scalar_checked_utf16(tail, &mut output[prefix..])?);
+    }
+    if !validate::<true>(tail) {
+        return None;
+    }
+    // SAFETY: The suffix is valid and there is room for each byte.
+    Some(prefix + unsafe { decode_utf16(tail, &mut output[prefix..]) })
+}
+
+#[target_feature(enable = "ssse3,sse4.1,popcnt")]
+pub(super) fn validate<const ALLOW_SURROGATES: bool>(input: &[u8]) -> bool {
+    let mut previous = _mm_setzero_si128();
+    let mut invalid = previous;
+    let mut tail = input;
+    if input.len() >= 64 && is_x86_feature_detected!("avx2") {
+        let (blocks, rest) = input.as_chunks::<32>();
+        // SAFETY: AVX2 is available.
+        let Some(last) = (unsafe { avx2::validate::<ALLOW_SURROGATES>(blocks) }) else {
+            return false;
+        };
+        previous = last;
+        tail = rest;
+    }
+    let tables = const { super::checked::block::pair_tables(ALLOW_SURROGATES) };
+    // SAFETY: Each row of the classifier has exactly 16 entries.
+    let table = |i: usize| unsafe { _mm_loadu_si128(tables[i].as_ptr().cast()) };
+    let mask = _mm_set1_epi8(15);
+    let high = |v| _mm_and_si128(_mm_srli_epi16::<4>(v), mask);
+    while !tail.is_empty() {
+        let bytes = if let Some((block, rest)) = tail.split_first_chunk::<16>() {
+            tail = rest;
+            // SAFETY: The block is 16 bytes long.
+            unsafe { _mm_loadu_si128(block.as_ptr().cast()) }
+        } else {
+            let last = partial(tail);
+            tail = &[];
+            last
+        };
+        let one = _mm_alignr_epi8::<15>(bytes, previous);
+        let two = _mm_alignr_epi8::<14>(bytes, previous);
+        let three = _mm_alignr_epi8::<13>(bytes, previous);
+        let a = _mm_shuffle_epi8(table(0), high(one));
+        let b = _mm_shuffle_epi8(table(1), _mm_and_si128(one, mask));
+        let c = _mm_shuffle_epi8(table(2), high(bytes));
+        let conditions = _mm_and_si128(_mm_and_si128(a, b), c);
+        let from_three = _mm_subs_epu8(two, _mm_set1_epi8(0x60));
+        let from_four = _mm_subs_epu8(three, _mm_set1_epi8(0x70));
+        let pair = _mm_and_si128(_mm_or_si128(from_three, from_four), _mm_set1_epi8(-128));
+        let errors = _mm_xor_si128(conditions, pair);
+        invalid = _mm_or_si128(invalid, errors);
+        previous = bytes;
+    }
+    _mm_testz_si128(invalid, invalid) != 0 && super::checked::block::complete::<16>(input)
+}
+
+#[target_feature(enable = "ssse3,sse4.1,popcnt")]
+pub(super) fn analyze(text: &[u8]) -> Shape {
     if text.len() <= 32 {
-        let bytes = text.as_bytes();
+        let bytes = text;
         let mut length = text.len();
         let mut max = _mm_setzero_si128();
         let mut visit = |input, active: u32| {
@@ -62,7 +149,7 @@ pub(super) fn analyze(text: &str) -> Shape {
             _mm_testz_si128(excess, excess) == 0
         });
     }
-    let (blocks, tail) = text.as_bytes().as_chunks::<16>();
+    let (blocks, tail) = text.as_chunks::<16>();
     let (extra, mut max, mut widths, blocks) = if blocks.len() >= 8 && is_x86_feature_detected!("avx2") {
         // SAFETY: The CPU supports AVX2.
         let (extra, max, widths) = unsafe { avx2::analyze(blocks) };
@@ -102,7 +189,7 @@ pub(super) fn analyze(text: &str) -> Shape {
     if !tail.is_empty() {
         // SAFETY: The input has at least 16 bytes. Replace repeated
         // bytes with continuations, which count for zero units.
-        let last = text.as_bytes().last_chunk::<16>().unwrap();
+        let last = text.last_chunk::<16>().unwrap();
         let bytes = unsafe { _mm_loadu_si128(last.as_ptr().cast()) };
         let mask = _mm_cmpgt_epi8(
             _mm_set1_epi8(tail.len() as i8),
@@ -162,11 +249,11 @@ fn copy_ascii(source: &[u8], output: &mut [MaybeUninit<u8>]) -> usize {
 
 /// # Safety
 ///
-/// The input must be representable in Latin-1 and the output
-/// must have room for one byte per character.
+/// The input must be valid UTF-8 representing only Latin-1 characters.
+/// The output must have room for one byte per character.
 #[target_feature(enable = "ssse3,sse4.1,popcnt")]
-pub(super) unsafe fn decode_latin1(text: &str, output: &mut [MaybeUninit<u8>]) -> usize {
-    let mut tail = text.as_bytes();
+pub(super) unsafe fn decode_latin1(text: &[u8], output: &mut [MaybeUninit<u8>]) -> usize {
+    let mut tail = text;
     let mut previous = _mm_setzero_si128();
     let mut written = 0;
     let compress = |bytes, previous, active: u32| {
@@ -362,10 +449,11 @@ fn fixed(text: &[u8], output: &mut [MaybeUninit<u16>]) -> (usize, usize) {
 
 /// # Safety
 ///
-/// The output must hold the full UTF-16 encoding of the input.
+/// The input must be valid UTF-8 or WTF-8. The output must hold its
+/// full UTF-16 encoding.
 #[target_feature(enable = "ssse3,sse4.1,popcnt")]
-pub(super) unsafe fn decode_utf16(text: &str, output: &mut [MaybeUninit<u16>]) -> usize {
-    let mut tail = text.as_bytes();
+pub(super) unsafe fn decode_utf16(text: &[u8], output: &mut [MaybeUninit<u16>]) -> usize {
+    let mut tail = text;
     let mut previous = _mm_setzero_si128();
     let mut written = 0;
     if tail.len() >= 64 && matches!(tail[0], 0xc2..=0xef) {

@@ -13,21 +13,24 @@ use core::arch::x86_64::*;
 use core::mem::MaybeUninit;
 
 #[target_feature(enable = "avx512bw")]
-fn visit(bytes: &[u8], mut consume: impl FnMut(__m512i, u64)) {
+fn visit(bytes: &[u8], mut consume: impl FnMut(__m512i, u64) -> bool) -> bool {
     let (blocks, tail) = bytes.as_chunks::<64>();
     for block in blocks {
         // SAFETY: Each block contains 64 bytes.
-        consume(unsafe { _mm512_loadu_si512(block.as_ptr().cast()) }, u64::MAX);
+        if !consume(unsafe { _mm512_loadu_si512(block.as_ptr().cast()) }, u64::MAX) {
+            return false;
+        }
     }
     if !tail.is_empty() {
         let active = (1u64 << tail.len()) - 1;
         // SAFETY: Only read the active tail bytes.
-        consume(unsafe { _mm512_maskz_loadu_epi8(active, tail.as_ptr().cast()) }, active);
+        return consume(unsafe { _mm512_maskz_loadu_epi8(active, tail.as_ptr().cast()) }, active);
     }
+    true
 }
 
 #[target_feature(enable = "avx512bw,avx512vbmi")]
-pub(super) fn analyze(text: &str) -> Shape {
+pub(super) fn analyze(text: &[u8]) -> Shape {
     if text.len() <= 64 {
         let mask = if text.len() == 64 {
             u64::MAX
@@ -67,7 +70,7 @@ pub(super) fn analyze(text: &str) -> Shape {
     };
     let mut flags = _mm512_setzero_si512();
     let mut total = _mm512_setzero_si512();
-    let (blocks, tail) = text.as_bytes().as_chunks::<64>();
+    let (blocks, tail) = text.as_chunks::<64>();
     // SAFETY: The lookup table is one full vector.
     let table = unsafe { _mm512_loadu_si512(CATEGORIES.as_ptr().cast()) };
     let mut classify = |bytes, active| {
@@ -124,13 +127,13 @@ pub(super) fn analyze(text: &str) -> Shape {
 
 /// # Safety
 ///
-/// The input must be representable in Latin-1 and the output
-/// must have room for one byte per character.
+/// The input must be valid UTF-8 representing only Latin-1 characters.
+/// The output must have room for one byte per character.
 #[target_feature(enable = "avx512bw,avx512vbmi2")]
-pub(super) unsafe fn decode_latin1(text: &str, output: &mut [MaybeUninit<u8>]) -> usize {
+pub(super) unsafe fn decode_latin1(text: &[u8], output: &mut [MaybeUninit<u8>]) -> usize {
     let mut carry = 0;
     let mut offset = 0;
-    visit(text.as_bytes(), |bytes, active| {
+    visit(text, |bytes, active| {
         if _mm512_movepi8_mask(bytes) == 0 {
             let count = active.count_ones() as usize;
             debug_assert!(offset + count <= output.len());
@@ -139,7 +142,7 @@ pub(super) unsafe fn decode_latin1(text: &str, output: &mut [MaybeUninit<u8>]) -
                 _mm512_mask_storeu_epi8(output.as_mut_ptr().add(offset).cast(), active, bytes);
             }
             offset += count;
-            return;
+            return true;
         }
         // C2 leaves the continuation byte unchanged. C3 adds 0x40
         // to it, possibly across a vector boundary.
@@ -161,29 +164,99 @@ pub(super) unsafe fn decode_latin1(text: &str, output: &mut [MaybeUninit<u8>]) -
             );
         }
         offset += length;
+        true
     });
     offset
 }
 
+const fn lookbehind(distance: u8) -> [u8; 64] {
+    let mut order = [0; 64];
+    let mut i = 0;
+    while i < 64 {
+        order[i] = 64 - distance + i as u8;
+        i += 1;
+    }
+    order
+}
+
+#[target_feature(enable = "avx512bw,avx512vbmi")]
+#[inline]
+fn valid_block<const ALLOW_SURROGATES: bool>(previous: __m512i, bytes: __m512i) -> bool {
+    let before = |offset| _mm512_permutex2var_epi8(previous, offset, bytes);
+    // SAFETY: Each constant index vector has 64 bytes.
+    let one = before(unsafe { _mm512_loadu_si512(lookbehind(1).as_ptr().cast()) });
+    let two = before(unsafe { _mm512_loadu_si512(lookbehind(2).as_ptr().cast()) });
+    let three = before(unsafe { _mm512_loadu_si512(lookbehind(3).as_ptr().cast()) });
+    let tables = const { super::checked::block::pair_tables(ALLOW_SURROGATES) };
+    // SAFETY: Each row of the classifier has exactly 16 entries.
+    let table = |i: usize| _mm512_broadcast_i32x4(unsafe { _mm_loadu_si128(tables[i].as_ptr().cast()) });
+    let high = |v| _mm512_and_si512(_mm512_srli_epi16::<4>(v), _mm512_set1_epi8(15));
+    let a = _mm512_shuffle_epi8(table(0), high(one));
+    let b = _mm512_permutexvar_epi8(one, table(1));
+    let c = _mm512_shuffle_epi8(table(2), high(bytes));
+    let conditions = _mm512_ternarylogic_epi32::<0x80>(a, b, c);
+    let from_three = _mm512_subs_epu8(two, _mm512_set1_epi8(0x60));
+    let from_four = _mm512_subs_epu8(three, _mm512_set1_epi8(0x70));
+    let pair = _mm512_and_si512(_mm512_or_si512(from_three, from_four), _mm512_set1_epi8(-128));
+    _mm512_cmpneq_epi8_mask(conditions, pair) == 0
+}
+
+#[target_feature(enable = "avx512bw,avx512vbmi")]
+pub(super) fn validate<const ALLOW_SURROGATES: bool>(input: &[u8]) -> bool {
+    let mut previous = _mm512_setzero_si512();
+    visit(input, |bytes, _| {
+        let valid = _mm512_movepi8_mask(_mm512_or_si512(previous, bytes)) == 0
+            || valid_block::<ALLOW_SURROGATES>(previous, bytes);
+        previous = bytes;
+        valid
+    }) && super::checked::block::complete::<64>(input)
+}
+
+#[target_feature(enable = "avx512bw,avx512vbmi,avx512vbmi2")]
+#[inline]
+pub(super) fn checked_utf16(input: &[u8], output: &mut [MaybeUninit<u16>]) -> Option<usize> {
+    assert!(input.len() <= output.len());
+    // SAFETY: At most one code unit is emitted per input byte.
+    unsafe { decode::<true>(input, output) }
+}
+
 /// # Safety
 ///
-/// The output must hold the full UTF-16 encoding of the input.
+/// The input must be valid UTF-8 or WTF-8. The output must hold its
+/// full UTF-16 encoding.
+#[target_feature(enable = "avx512bw,avx512vbmi,avx512vbmi2")]
+pub(super) unsafe fn decode_utf16(text: &[u8], output: &mut [MaybeUninit<u16>]) -> usize {
+    // SAFETY: The input is valid and the caller guarantees enough capacity.
+    unsafe { decode::<false>(text, output) }.unwrap()
+}
+
+// With CHECK, the destination has one unit per input byte, so a
+// malformed sequence can never overrun it. Without CHECK, validation
+// and the exact size come from the caller.
 #[target_feature(enable = "avx512bw,avx512vbmi,avx512vbmi2")]
 #[inline(never)]
-pub(super) unsafe fn decode_utf16(text: &str, output: &mut [MaybeUninit<u16>]) -> usize {
-    const fn lookbehind(distance: u8) -> [u8; 64] {
-        let mut order = [0; 64];
-        let mut i = 0;
-        while i < 64 {
-            order[i] = 64 - distance + i as u8;
-            i += 1;
-        }
-        order
-    }
+unsafe fn decode<const CHECK: bool>(input: &[u8], output: &mut [MaybeUninit<u16>]) -> Option<usize> {
     let mut previous = _mm512_setzero_si512();
     let mut written = 0;
-    visit(text.as_bytes(), |bytes, active| {
-        if _mm512_movepi8_mask(bytes) == 0 {
+    if CHECK && input.len() >= 256 && input[0].is_ascii() {
+        // Skip the shuffle tables for ASCII and widen whole cache lines.
+        for (bytes, units) in input.as_chunks::<128>().0.iter().zip(output.as_chunks_mut::<128>().0) {
+            if !bytes.iter().fold(true, |ascii, byte| ascii & byte.is_ascii()) {
+                break;
+            }
+            for (&byte, unit) in bytes.iter().zip(units) {
+                unit.write(u16::from(byte));
+            }
+            written += 128;
+        }
+        if written == input.len() {
+            return Some(written);
+        }
+    }
+    let success = visit(&input[written..], |bytes, active| {
+        // A pending sequence can cross the start of an ASCII block.
+        let check = if CHECK { _mm512_or_si512(previous, bytes) } else { bytes };
+        if _mm512_movepi8_mask(check) == 0 {
             if active == u64::MAX {
                 debug_assert!(written + 64 <= output.len());
                 // SAFETY: All 64 ASCII bytes expand to one unit apiece.
@@ -197,7 +270,7 @@ pub(super) unsafe fn decode_utf16(text: &str, output: &mut [MaybeUninit<u16>]) -
                 }
                 previous = bytes;
                 written += 64;
-                return;
+                return true;
             }
             let length = active.count_ones() as usize;
             debug_assert!(written + length <= output.len());
@@ -219,7 +292,10 @@ pub(super) unsafe fn decode_utf16(text: &str, output: &mut [MaybeUninit<u16>]) -
             }
             written += length;
             previous = bytes;
-            return;
+            return true;
+        }
+        if CHECK && !valid_block::<true>(previous, bytes) {
+            return false;
         }
         // SAFETY: Each constant index vector below has 64 bytes.
         let before = |offset| _mm512_permutex2var_epi8(previous, offset, bytes);
@@ -299,6 +375,7 @@ pub(super) unsafe fn decode_utf16(text: &str, output: &mut [MaybeUninit<u16>]) -
             }
         }
         written += length;
+        true
     });
-    written
+    (success && (!CHECK || super::checked::block::complete::<64>(input))).then_some(written)
 }

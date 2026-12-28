@@ -4,9 +4,9 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-//! Decode a Rust str directly into AK's Latin-1 or UTF-16 storage.
+//! Decode UTF-8 and WTF-8 directly into AK's Latin-1 or UTF-16 storage.
 //!
-//! The input is already valid UTF-8. One scan gives both the allocation
+//! For validated inputs, one scan gives both the allocation
 //! size and the storage width. Only UTF-8 leading bytes above C3 can
 //! introduce a code point outside Latin-1.
 //!
@@ -31,10 +31,23 @@ use core::mem::MaybeUninit;
 mod avx2;
 #[cfg(target_arch = "x86_64")]
 mod avx512;
+pub(crate) mod checked;
 #[cfg(all(target_arch = "aarch64", target_endian = "little", target_feature = "neon"))]
 mod neon;
 #[cfg(target_arch = "x86_64")]
 mod sse;
+
+// Both input formats use the same counting and decoding rules. Only
+// a Rust str or successful byte validation can produce this view.
+#[derive(Clone, Copy)]
+pub(crate) struct Validated<'a>(&'a [u8]);
+
+impl<'a> From<&'a str> for Validated<'a> {
+    #[inline]
+    fn from(text: &'a str) -> Self {
+        Self(text.as_bytes())
+    }
+}
 
 const LAST_LATIN1_LEAD: u8 = 0xc3;
 const LAST_TWO_BYTE_LEAD: u8 = 0xdf;
@@ -125,151 +138,187 @@ static PACK: [[u8; 16]; 256] = {
     table
 };
 
-#[inline]
-pub(crate) fn analyze(text: &str) -> Shape {
-    #[cfg(target_arch = "x86_64")]
-    {
-        if is_x86_feature_detected!("avx512bw") && is_x86_feature_detected!("avx512vbmi") {
-            // SAFETY: The CPU supports AVX-512BW and VBMI.
-            return unsafe { avx512::analyze(text) };
-        }
-        if super::has_sse4_1_with_popcnt() {
-            // SAFETY: The CPU supports SSSE3, SSE4.1 and POPCNT.
-            return unsafe { sse::analyze(text) };
-        }
-    }
-    #[cfg(all(target_arch = "aarch64", target_endian = "little", target_feature = "neon"))]
-    {
-        // SAFETY: NEON is enabled for this build.
-        unsafe { neon::analyze(text) }
-    }
-    #[cfg(not(all(target_arch = "aarch64", target_endian = "little", target_feature = "neon")))]
-    {
-        let mut length = 0;
-        let mut maximum = 0;
-        let mut widths = 0;
-        for byte in text.bytes() {
-            let units = UNITS_PER_BYTE[usize::from(byte >> 4)];
-            length += usize::from(units);
-            maximum = maximum.max(byte);
-            widths |= units;
-        }
-        Shape::new(text.len(), length, widths & 1 == 0, |limit| maximum > limit)
-    }
-}
-
-/// # Safety
-///
-/// All characters must fit in Latin-1 and `output` must hold one byte per
-/// character.
-#[inline]
-pub(crate) unsafe fn decode_latin1(text: &str, output: &mut [MaybeUninit<u8>]) -> usize {
-    #[cfg(target_arch = "x86_64")]
-    {
-        // SAFETY: The caller guarantees sufficient capacity and Latin-1
-        // input. Select a backend only if all required features are present.
-        if is_x86_feature_detected!("avx512bw") && is_x86_feature_detected!("avx512vbmi2") {
-            return unsafe { avx512::decode_latin1(text, output) };
-        }
-        if super::has_sse4_1_with_popcnt() {
-            return unsafe { sse::decode_latin1(text, output) };
-        }
-    }
-    #[cfg(all(target_arch = "aarch64", target_endian = "little", target_feature = "neon"))]
-    {
-        // SAFETY: NEON is enabled and all characters fit in Latin-1.
-        unsafe { neon::decode_latin1(text, output) }
-    }
-    #[cfg(not(all(target_arch = "aarch64", target_endian = "little", target_feature = "neon")))]
-    {
-        let mut length = 0;
-        for character in text.chars() {
-            output[length].write(character as u8);
-            length += 1;
-        }
-        length
-    }
-}
-
-/// # Safety
-///
-/// `output` must have room for the UTF-16 encoding of `text`.
-#[inline]
-unsafe fn decode_utf16(text: &str, output: &mut [MaybeUninit<u16>]) -> usize {
-    #[cfg(target_arch = "x86_64")]
-    {
-        // SAFETY: The caller guarantees sufficient capacity, and each
-        // backend is selected only when all required features are present.
-        if is_x86_feature_detected!("avx512bw")
-            && is_x86_feature_detected!("avx512vbmi2")
-            && is_x86_feature_detected!("avx512vbmi")
+impl Validated<'_> {
+    #[inline]
+    pub(crate) fn analyze(self) -> Shape {
+        let text = self.0;
+        #[cfg(target_arch = "x86_64")]
         {
-            return unsafe { avx512::decode_utf16(text, output) };
+            if is_x86_feature_detected!("avx512bw") && is_x86_feature_detected!("avx512vbmi") {
+                // SAFETY: The CPU supports AVX-512BW and VBMI.
+                return unsafe { avx512::analyze(text) };
+            }
+            if super::has_sse4_1_with_popcnt() {
+                // SAFETY: The CPU supports SSSE3, SSE4.1 and POPCNT.
+                return unsafe { sse::analyze(text) };
+            }
         }
-        if super::has_sse4_1_with_popcnt() {
-            return unsafe { sse::decode_utf16(text, output) };
+        #[cfg(all(target_arch = "aarch64", target_endian = "little", target_feature = "neon"))]
+        {
+            // SAFETY: NEON is enabled for this build.
+            unsafe { neon::analyze(text) }
+        }
+        #[cfg(not(all(target_arch = "aarch64", target_endian = "little", target_feature = "neon")))]
+        {
+            let mut length = 0;
+            let mut maximum = 0;
+            let mut widths = 0;
+            for &byte in text {
+                let units = UNITS_PER_BYTE[usize::from(byte >> 4)];
+                length += usize::from(units);
+                maximum = maximum.max(byte);
+                widths |= units;
+            }
+            Shape::new(text.len(), length, widths & 1 == 0, |limit| maximum > limit)
         }
     }
-    #[cfg(all(target_arch = "aarch64", target_endian = "little", target_feature = "neon"))]
-    {
-        // SAFETY: NEON is enabled and the caller guarantees enough room.
-        unsafe { neon::decode_utf16(text, output) }
-    }
-    #[cfg(not(all(target_arch = "aarch64", target_endian = "little", target_feature = "neon")))]
-    {
-        let mut length = 0;
-        for unit in text.encode_utf16() {
-            output[length].write(unit);
-            length += 1;
-        }
-        length
-    }
-}
 
-// A fixed stride lets LLVM vectorize the conversion without any masks
-// for the variable number of output units. The width is known exactly.
-#[inline(never)]
-fn fill_fixed(text: &str, output: &mut [MaybeUninit<u16>], shape: Shape) -> usize {
-    let output = &mut output[..shape.length];
-    match shape.encoding {
-        Encoding::Two => {
-            let (pairs, _) = text.as_bytes().as_chunks::<2>();
-            assert_eq!(pairs.len(), output.len());
-            for ([a, b], dst) in pairs.iter().zip(output) {
-                dst.write((u16::from(a & 31) << 6) | u16::from(b & 63));
+    /// # Safety
+    ///
+    /// All characters must fit in Latin-1 and `output` must hold one byte per
+    /// character.
+    #[inline]
+    pub(crate) unsafe fn decode_latin1(self, output: &mut [MaybeUninit<u8>]) -> usize {
+        let text = self.0;
+        #[cfg(target_arch = "x86_64")]
+        {
+            // SAFETY: The caller guarantees sufficient capacity and Latin-1
+            // input. Select a backend only if all required features are present.
+            if is_x86_feature_detected!("avx512bw") && is_x86_feature_detected!("avx512vbmi2") {
+                return unsafe { avx512::decode_latin1(text, output) };
+            }
+            if super::has_sse4_1_with_popcnt() {
+                return unsafe { sse::decode_latin1(text, output) };
             }
         }
-        Encoding::Three => {
-            let (triples, _) = text.as_bytes().as_chunks::<3>();
-            assert_eq!(triples.len(), output.len());
-            for ([a, b, c], dst) in triples.iter().zip(output) {
-                dst.write((u16::from(*a) << 12) | (u16::from(b & 63) << 6) | u16::from(c & 63));
-            }
+        #[cfg(all(target_arch = "aarch64", target_endian = "little", target_feature = "neon"))]
+        {
+            // SAFETY: NEON is enabled and all characters fit in Latin-1.
+            unsafe { neon::decode_latin1(text, output) }
         }
-        Encoding::Four => {
-            let (quads, _) = text.as_bytes().as_chunks::<4>();
-            assert_eq!(quads.len() * 2, output.len());
-            for ([a, b, c, d], [high, low]) in quads.iter().zip(output.as_chunks_mut::<2>().0) {
-                // Bias the upper ten bits by 0xd800 - (0x10000 >> 10).
-                high.write(0xd7c0 + ((u16::from(a & 7) << 8) | (u16::from(b & 63) << 2) | (u16::from(c & 63) >> 4)));
-                low.write(0xdc00 | (u16::from(c & 15) << 6) | u16::from(d & 63));
+        #[cfg(not(all(target_arch = "aarch64", target_endian = "little", target_feature = "neon")))]
+        {
+            let mut length = 0;
+            let mut bytes = text.iter().copied();
+            while let Some(lead) = bytes.next() {
+                let byte = if lead.is_ascii() {
+                    lead
+                } else {
+                    lead << 6 | (bytes.next().unwrap() & 63)
+                };
+                output[length].write(byte);
+                length += 1;
             }
+            length
         }
-        Encoding::Latin1 | Encoding::Variable => unreachable!(),
     }
-    shape.length
-}
 
-/// # Safety
-///
-/// `shape` must describe `text`, and `output` must hold `shape.length` units.
-#[inline]
-pub(crate) unsafe fn write_utf16(text: &str, output: &mut [MaybeUninit<u16>], shape: Shape) -> usize {
-    if matches!(shape.encoding, Encoding::Variable | Encoding::Latin1) {
-        // SAFETY: The caller guarantees space for the entire result.
-        return unsafe { decode_utf16(text, output) };
+    /// # Safety
+    ///
+    /// `output` must have room for the UTF-16 encoding of `self`.
+    #[inline]
+    unsafe fn decode_utf16(self, output: &mut [MaybeUninit<u16>]) -> usize {
+        let text = self.0;
+        #[cfg(target_arch = "x86_64")]
+        {
+            // SAFETY: The caller guarantees sufficient capacity, and each
+            // backend is selected only when all required features are present.
+            if is_x86_feature_detected!("avx512bw")
+                && is_x86_feature_detected!("avx512vbmi2")
+                && is_x86_feature_detected!("avx512vbmi")
+            {
+                return unsafe { avx512::decode_utf16(text, output) };
+            }
+            if super::has_sse4_1_with_popcnt() {
+                return unsafe { sse::decode_utf16(text, output) };
+            }
+        }
+        #[cfg(all(target_arch = "aarch64", target_endian = "little", target_feature = "neon"))]
+        {
+            // SAFETY: NEON is enabled and the caller guarantees enough room.
+            unsafe { neon::decode_utf16(text, output) }
+        }
+        #[cfg(not(all(target_arch = "aarch64", target_endian = "little", target_feature = "neon")))]
+        {
+            checked::scalar_checked_utf16(text, output).unwrap()
+        }
     }
-    fill_fixed(text, output, shape)
+
+    // A fixed stride lets LLVM vectorize the conversion without any masks
+    // for the variable number of output units. The width is known exactly.
+    #[inline(never)]
+    fn fill_fixed(self, output: &mut [MaybeUninit<u16>], shape: Shape) -> usize {
+        let text = self.0;
+        let output = &mut output[..shape.length];
+        match shape.encoding {
+            Encoding::Two => {
+                let (pairs, _) = text.as_chunks::<2>();
+                assert_eq!(pairs.len(), output.len());
+                for ([a, b], dst) in pairs.iter().zip(output) {
+                    dst.write((u16::from(a & 31) << 6) | u16::from(b & 63));
+                }
+            }
+            Encoding::Three => {
+                let (triples, _) = text.as_chunks::<3>();
+                assert_eq!(triples.len(), output.len());
+                for ([a, b, c], dst) in triples.iter().zip(output) {
+                    dst.write((u16::from(*a) << 12) | (u16::from(b & 63) << 6) | u16::from(c & 63));
+                }
+            }
+            Encoding::Four => {
+                let (quads, _) = text.as_chunks::<4>();
+                assert_eq!(quads.len() * 2, output.len());
+                for ([a, b, c, d], [high, low]) in quads.iter().zip(output.as_chunks_mut::<2>().0) {
+                    // Bias the upper ten bits by 0xd800 - (0x10000 >> 10).
+                    high.write(
+                        0xd7c0 + ((u16::from(a & 7) << 8) | (u16::from(b & 63) << 2) | (u16::from(c & 63) >> 4)),
+                    );
+                    low.write(0xdc00 | (u16::from(c & 15) << 6) | u16::from(d & 63));
+                }
+            }
+            Encoding::Latin1 | Encoding::Variable => unreachable!(),
+        }
+        shape.length
+    }
+
+    /// # Safety
+    ///
+    /// `shape` must describe `self`, and `output` must hold `shape.length` units.
+    #[inline]
+    pub(crate) unsafe fn write_utf16(self, output: &mut [MaybeUninit<u16>], shape: Shape) -> usize {
+        if matches!(shape.encoding, Encoding::Variable | Encoding::Latin1) {
+            // SAFETY: The caller guarantees space for the entire result.
+            return unsafe { self.decode_utf16(output) };
+        }
+        self.fill_fixed(output, shape)
+    }
+
+    fn to_non_ascii_string(self) -> Utf16String {
+        debug_assert!(self.0.len() > SHORT_BYTES);
+        let shape = self.analyze();
+        if shape.kind() == StorageKind::Latin1 && shape.length < size_of::<usize>() {
+            let mut bytes = [MaybeUninit::new(0); size_of::<usize>()];
+            // SAFETY: Analysis verified Latin-1 representability and the exact size.
+            let written = unsafe { self.decode_latin1(&mut bytes[..shape.length]) };
+            assert_eq!(written, shape.length);
+            // SAFETY: Every byte was initialized to zero or overwritten by the decoder.
+            return Utf16String::from_short_latin1(bytes.map(|byte| unsafe { byte.assume_init() }), written);
+        }
+        let result = Utf16String::create_uninitialized(shape.length, shape.kind());
+        let dest = result.long_storage();
+        // SAFETY: This fresh allocation has the exact width and length
+        // determined by analyzing the same input. The decoder initializes
+        // the whole payload before we publish the result.
+        let written = unsafe {
+            if shape.kind() == StorageKind::Latin1 {
+                self.decode_latin1(crate::slice_from_raw_parts_mut(dest.cast(), shape.length))
+            } else {
+                self.write_utf16(crate::slice_from_raw_parts_mut(dest.cast(), shape.length), shape)
+            }
+        };
+        assert_eq!(shape.length, written);
+        result
+    }
 }
 
 // Avoid setting up the vector decoder for very small inputs.
@@ -289,29 +338,7 @@ pub(crate) fn from_non_ascii(text: &str) -> Utf16String {
     if text.len() <= SHORT_BYTES {
         return Utf16String::from_utf16(short_units(text, &mut [0; SHORT_BYTES]));
     }
-    let shape = analyze(text);
-    if shape.kind() == StorageKind::Latin1 && shape.length < size_of::<usize>() {
-        let mut bytes = [MaybeUninit::new(0); size_of::<usize>()];
-        // SAFETY: Analysis verified Latin-1 representability and the exact size.
-        let written = unsafe { decode_latin1(text, &mut bytes[..shape.length]) };
-        assert_eq!(written, shape.length);
-        // SAFETY: Every byte was initialized to zero or overwritten by the decoder.
-        return Utf16String::from_short_latin1(bytes.map(|byte| unsafe { byte.assume_init() }), written);
-    }
-    let result = Utf16String::create_uninitialized(shape.length, shape.kind());
-    let dest = result.long_storage();
-    // SAFETY: This fresh allocation has the exact width and length
-    // determined by analyzing the same input. The decoder initializes
-    // the whole payload before we publish the result.
-    let written = unsafe {
-        if shape.kind() == StorageKind::Latin1 {
-            decode_latin1(text, crate::slice_from_raw_parts_mut(dest.cast(), shape.length))
-        } else {
-            write_utf16(text, crate::slice_from_raw_parts_mut(dest.cast(), shape.length), shape)
-        }
-    };
-    assert_eq!(shape.length, written);
-    result
+    Validated::from(text).to_non_ascii_string()
 }
 
 // Bound stack usage both for interning and for comparing with a str.
@@ -327,22 +354,23 @@ pub(crate) fn intern_non_ascii(text: &str) -> Utf16FlyString {
     }
     // A wide lead tells us the storage kind immediately. For short
     // strings the buffer is large enough to skip the counting pass.
+    let input = Validated::from(text);
     let mut units = [MaybeUninit::uninit(); BUFFER_SIZE];
     if text.as_bytes()[0] > LAST_LATIN1_LEAD && text.len() < 128 {
         // SAFETY: The stack buffer holds at least text.len() code units.
         let decoded = unsafe {
-            let length = decode_utf16(text, &mut units);
+            let length = input.decode_utf16(&mut units);
             units[..length].assume_init_ref()
         };
         return Utf16FlyString::from_utf16(decoded);
     }
-    let shape = analyze(text);
+    let shape = input.analyze();
     if shape.kind() == StorageKind::Latin1 {
         let mut bytes = [MaybeUninit::uninit(); BUFFER_SIZE];
         // SAFETY: All characters fit in Latin-1. The converter writes
         // exactly the reported bytes within the stack buffer.
         let decoded = unsafe {
-            let length = decode_latin1(text, &mut bytes);
+            let length = input.decode_latin1(&mut bytes);
             bytes[..length].assume_init_ref()
         };
         return Utf16FlyString::from_latin1(decoded);
@@ -350,7 +378,7 @@ pub(crate) fn intern_non_ascii(text: &str) -> Utf16FlyString {
     // SAFETY: The shape was calculated above for this text and the
     // buffer holds the entire output.
     let decoded = unsafe {
-        let length = write_utf16(text, &mut units, shape);
+        let length = input.write_utf16(&mut units, shape);
         units[..length].assume_init_ref()
     };
     Utf16FlyString::from_utf16(decoded)
@@ -359,16 +387,17 @@ pub(crate) fn intern_non_ascii(text: &str) -> Utf16FlyString {
 pub(crate) fn equal_utf8(mut view: Utf16View<'_>, mut text: &str) -> bool {
     while !text.is_empty() {
         let (prefix, rest) = text.split_at(text.floor_char_boundary(BUFFER_SIZE));
+        let input = Validated::from(prefix);
         let length = match view {
             Utf16View::Latin1(current) => {
-                if analyze(prefix).kind() != StorageKind::Latin1 {
+                if input.analyze().kind() != StorageKind::Latin1 {
                     return false;
                 }
                 let mut bytes = [MaybeUninit::uninit(); BUFFER_SIZE];
                 // SAFETY: Every character fits in Latin-1, and the
                 // decoder initializes no more than prefix.len() bytes.
                 let decoded = unsafe {
-                    let length = decode_latin1(prefix, &mut bytes);
+                    let length = input.decode_latin1(&mut bytes);
                     bytes[..length].assume_init_ref()
                 };
                 if current.get(..decoded.len()) != Some(decoded) {
@@ -381,7 +410,7 @@ pub(crate) fn equal_utf8(mut view: Utf16View<'_>, mut text: &str) -> bool {
                 // SAFETY: The decoder initializes the reported prefix
                 // of at most prefix.len() code units.
                 let decoded = unsafe {
-                    let length = decode_utf16(prefix, &mut units);
+                    let length = input.decode_utf16(&mut units);
                     units[..length].assume_init_ref()
                 };
                 if current.get(..decoded.len()) != Some(decoded) {
@@ -418,31 +447,41 @@ mod tests {
     fn check(text: &str) {
         let expected: Vec<_> = text.encode_utf16().collect();
         let latin1 = expected.iter().all(|&unit| unit <= 0xff);
-        let shape = analyze(text);
+        let shape = Validated::from(text).analyze();
         assert_eq!(shape.length, expected.len());
         assert_eq!(shape.kind() == StorageKind::Latin1, latin1);
         // SAFETY: The buffer has the exact length of the UTF-16 result.
-        check_buffer(&expected, 0xabab, |output| unsafe { decode_utf16(text, output) });
+        check_buffer(&expected, 0xabab, |output| unsafe {
+            Validated::from(text).decode_utf16(output)
+        });
         if !latin1 {
-            check_buffer(&expected, 0xabab, |output| unsafe { write_utf16(text, output, shape) });
+            check_buffer(&expected, 0xabab, |output| unsafe {
+                Validated::from(text).write_utf16(output, shape)
+            });
         }
         #[cfg(target_arch = "x86_64")]
         if super::super::has_sse4_1_with_popcnt() {
             // SAFETY: Check the shorter vectors even on AVX-512 machines.
-            let shape = unsafe { sse::analyze(text) };
+            let shape = unsafe { sse::analyze(text.as_bytes()) };
             assert_eq!(shape.length, expected.len());
             assert_eq!(shape.kind() == StorageKind::Latin1, latin1);
-            check_buffer(&expected, 0xabab, |output| unsafe { sse::decode_utf16(text, output) });
+            check_buffer(&expected, 0xabab, |output| unsafe {
+                sse::decode_utf16(text.as_bytes(), output)
+            });
         }
         assert!(Utf16View::Utf16(&expected) == text);
         if latin1 {
             let bytes: Vec<_> = expected.iter().map(|&unit| unit as u8).collect();
             // SAFETY: All characters fit in Latin-1. The output has one
             // byte for every character, surrounded by initialized guards.
-            check_buffer(&bytes, 0xab, |output| unsafe { decode_latin1(text, output) });
+            check_buffer(&bytes, 0xab, |output| unsafe {
+                Validated::from(text).decode_latin1(output)
+            });
             #[cfg(target_arch = "x86_64")]
             if super::super::has_sse4_1_with_popcnt() {
-                check_buffer(&bytes, 0xab, |output| unsafe { sse::decode_latin1(text, output) });
+                check_buffer(&bytes, 0xab, |output| unsafe {
+                    sse::decode_latin1(text.as_bytes(), output)
+                });
             }
             assert!(Utf16View::Latin1(&bytes) == text);
         }

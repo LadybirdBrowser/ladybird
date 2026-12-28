@@ -12,8 +12,8 @@ use core::arch::aarch64::*;
 use core::mem::MaybeUninit;
 
 #[target_feature(enable = "neon")]
-pub(super) fn analyze(text: &str) -> Shape {
-    let (blocks, tail) = text.as_bytes().as_chunks::<16>();
+pub(super) fn analyze(text: &[u8]) -> Shape {
+    let (blocks, tail) = text.as_chunks::<16>();
     let mut length = 0;
     let mut maximum = vdupq_n_u8(0);
     let mut widths = vdupq_n_u8(0);
@@ -47,8 +47,8 @@ pub(super) fn analyze(text: &str) -> Shape {
 
 #[inline]
 #[target_feature(enable = "neon")]
-fn visit(text: &str, mut consume: impl FnMut(uint8x16_t, uint8x16_t, usize, usize)) {
-    let (blocks, tail) = text.as_bytes().as_chunks::<16>();
+fn visit(text: &[u8], mut consume: impl FnMut(uint8x16_t, uint8x16_t, usize, usize)) {
+    let (blocks, tail) = text.as_chunks::<16>();
     let mut previous = vdupq_n_u8(0);
     for (i, block) in blocks.iter().enumerate() {
         // SAFETY: Each block contains 16 bytes.
@@ -64,6 +64,28 @@ fn visit(text: &str, mut consume: impl FnMut(uint8x16_t, uint8x16_t, usize, usiz
     }
 }
 
+#[target_feature(enable = "neon")]
+pub(super) fn validate<const ALLOW_SURROGATES: bool>(input: &[u8]) -> bool {
+    let tables = const { super::checked::block::pair_tables(ALLOW_SURROGATES) };
+    // SAFETY: Each row of the classifier has exactly 16 entries.
+    let table = |i: usize| unsafe { vld1q_u8(tables[i].as_ptr()) };
+    let mut invalid = vdupq_n_u8(0);
+    visit(input, |bytes, previous, _, _| {
+        let one = vextq_u8::<15>(previous, bytes);
+        let two = vextq_u8::<14>(previous, bytes);
+        let three = vextq_u8::<13>(previous, bytes);
+        let a = vqtbl1q_u8(table(0), vshrq_n_u8::<4>(one));
+        let b = vqtbl1q_u8(table(1), vandq_u8(one, vdupq_n_u8(15)));
+        let c = vqtbl1q_u8(table(2), vshrq_n_u8::<4>(bytes));
+        let conditions = vandq_u8(vandq_u8(a, b), c);
+        let from_three = vqsubq_u8(two, vdupq_n_u8(0x60));
+        let from_four = vqsubq_u8(three, vdupq_n_u8(0x70));
+        let pair = vandq_u8(vorrq_u8(from_three, from_four), vdupq_n_u8(128));
+        invalid = vorrq_u8(invalid, veorq_u8(conditions, pair));
+    });
+    vmaxvq_u8(invalid) == 0 && super::checked::block::complete::<16>(input)
+}
+
 #[inline]
 #[target_feature(enable = "neon")]
 fn order(mask: u8) -> uint8x16_t {
@@ -72,7 +94,7 @@ fn order(mask: u8) -> uint8x16_t {
 }
 
 #[target_feature(enable = "neon")]
-pub(super) fn decode_latin1(text: &str, output: &mut [MaybeUninit<u8>]) -> usize {
+pub(super) fn decode_latin1(text: &[u8], output: &mut [MaybeUninit<u8>]) -> usize {
     let mut written = 0;
     visit(text, |bytes, previous, byte_count, remaining| {
         if byte_count == 16 && vmaxvq_u8(bytes) < 128 {
@@ -107,7 +129,7 @@ pub(super) fn decode_latin1(text: &str, output: &mut [MaybeUninit<u8>]) -> usize
 }
 
 #[target_feature(enable = "neon")]
-pub(super) fn decode_utf16(text: &str, output: &mut [MaybeUninit<u16>]) -> usize {
+pub(super) fn decode_utf16(text: &[u8], output: &mut [MaybeUninit<u16>]) -> usize {
     let mut written = 0;
     visit(text, |bytes, previous, byte_count, remaining| {
         if byte_count == 16 && vmaxvq_u8(bytes) < 128 {
