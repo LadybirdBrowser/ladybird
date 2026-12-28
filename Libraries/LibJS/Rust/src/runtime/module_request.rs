@@ -12,7 +12,7 @@ use libgc_api::Trace;
 use crate::ast;
 use crate::layout::cell::Gc;
 use crate::runtime::module::Module;
-use crate::utf16::{Utf16View, to_utf16_fly_string};
+use crate::utf16::to_utf16_fly_string;
 
 // https://tc39.es/ecma262/#importattribute-record
 #[derive(Clone, PartialEq, Eq, Hash, Trace)]
@@ -50,16 +50,7 @@ impl ModuleRequest {
         // 16.2.2.4 Static Semantics: WithClauseToAttributes, https://tc39.es/ecma262/#sec-withclausetoattributes
         // 2. Sort attributes according to the lexicographic order of their [[Key]] field, treating the value of each such
         //    field as a sequence of UTF-16 code unit values.
-        attributes.sort_by(|lhs, rhs| {
-            let (lhs, rhs) = (Utf16View::of_string(&lhs.key), Utf16View::of_string(&rhs.key));
-            if lhs.is_code_unit_less_than(rhs) {
-                core::cmp::Ordering::Less
-            } else if rhs.is_code_unit_less_than(lhs) {
-                core::cmp::Ordering::Greater
-            } else {
-                core::cmp::Ordering::Equal
-            }
-        });
+        attributes.sort_by(|lhs, rhs| lhs.key.cmp(&rhs.key));
         Self {
             module_specifier: specifier,
             attributes,

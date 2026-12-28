@@ -1,4 +1,26 @@
 describe("Array.prototype.sort", () => {
+    test("default sort compares code units across string representations", () => {
+        for (const length of [0, 3, 7, 8, 15, 31, 32, 63, 128, 1024]) {
+            const prefix = "é".repeat(length);
+            const ordered = ["", "\0", "\0\0", "a", "a\0", "é", "ÿ", "Ā", "\ud800", "𐀀", "\udfff", "\ue000"];
+            const expected = ordered.map(suffix => prefix + suffix);
+            const strings = expected.map((text, index) => (index % 2 ? ("😀" + text + "!").slice(2, -1) : text));
+            expect(strings.reverse().sort()).toEqual(expected);
+        }
+    });
+
+    test("default sort keeps equal string keys in their original order", () => {
+        const name = "é".repeat(64) + "\ud800";
+        const first = { toString: () => name };
+        const last = { toString: () => ("!" + name).slice(1) };
+        const sorted = [name + "\0", first, name, last, "a"].sort();
+        expect(sorted[0]).toBe("a");
+        expect(sorted[1]).toBe(first);
+        expect(sorted[2]).toBe(name);
+        expect(sorted[3]).toBe(last);
+        expect(sorted[4]).toBe(name + "\0");
+    });
+
     test("basic functionality", () => {
         expect(Array.prototype.sort).toHaveLength(1);
 

@@ -4,7 +4,6 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-use core::cmp::Ordering;
 use libgc_api::Trace;
 
 use crate::gc::class::{Class, GcCell, cast_ref, define_cell};
@@ -734,34 +733,25 @@ fn sort_items_by_string(vm: &Vm, items: &MarkedVec<'_, Value>) -> ThrowCompletio
     if items.len() < 2 {
         return Ok(());
     }
-    // OPTIMIZATION: Each comparison would convert both of its elements. The sequence of comparisons is up to the
-    //               implementation, so convert each element once.
+    if items.values().iter().all(|value| value.is_string()) {
+        items
+            .values_mut()
+            .sort_by(|x, y| x.as_string().compare_code_units(&y.as_string()));
+        return Ok(());
+    }
+    // OPTIMIZATION: Convert each element once. Keep the sort key with
+    //               the item to avoid a separate permutation and copy.
     let strings = MarkedVec::with_capacity(vm, items.len());
     for index in 0..items.len() {
         let item = items.get(index).expect("the index is in bounds");
-        strings.push(Value::from_string(item.to_primitive_string(vm)?));
+        strings.push((item.to_primitive_string(vm)?, item));
     }
-    let strings = strings.values();
-    let mut order: Vec<usize> = (0..strings.len()).collect();
-    order.sort_by(|&x, &y| compare_strings(strings[x], strings[y]));
-    let unsorted = MarkedVec::new(vm);
-    unsorted.extend_from_slice(&items.values());
-    let unsorted = unsorted.values();
-    for (item, index) in items.values_mut().iter_mut().zip(order) {
-        *item = unsorted[index];
+    let mut strings = strings.values_mut();
+    strings.sort_by(|(x, _), (y, _)| x.compare_code_units(y));
+    for (item, &(_, value)) in items.values_mut().iter_mut().zip(strings.iter()) {
+        *item = value;
     }
     Ok(())
-}
-
-/// The order of two strings by their code units, as IsLessThan has it.
-pub(crate) fn compare_strings(x: Value, y: Value) -> Ordering {
-    let (x, y) = (x.as_string(), y.as_string());
-    let (x, y) = (x.utf16_string_view(), y.utf16_string_view());
-    let common_length = x.length_in_code_units().min(y.length_in_code_units());
-    (0..common_length)
-        .map(|index| x.code_unit_at(index).cmp(&y.code_unit_at(index)))
-        .find(|order| order.is_ne())
-        .unwrap_or_else(|| x.length_in_code_units().cmp(&y.length_in_code_units()))
 }
 
 // The class tables point at code that uses the heap, so this links only against LibGC.
