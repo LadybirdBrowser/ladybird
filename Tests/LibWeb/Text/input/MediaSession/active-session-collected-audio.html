@@ -23,9 +23,12 @@ async function playAndPauseAudio() {
 
 promiseTest(async () => {
     const weakAudio = await playAndPauseAudio();
-    // The tasks that pausing queued hold the element until they run, and an idle period begins only once they have.
-    await new Promise(resolve => requestIdleCallback(resolve));
-    await internals.gcAsync();
+    // The tasks that pausing queued hold the element until they run, and an idle period begins only once they have. The
+    // element also keeps itself alive until its media pipeline has settled, which scripts cannot observe.
+    while (weakAudio.deref() !== undefined) {
+        await new Promise(resolve => requestIdleCallback(resolve));
+        await internals.gcAsync();
+    }
     println(`audio collected: ${weakAudio.deref() === undefined}`);
     // The cleared session is reported to the UI process from a later task.
     while (internals.nowPlayingStateForTesting() !== null)
