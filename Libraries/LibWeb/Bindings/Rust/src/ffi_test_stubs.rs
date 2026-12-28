@@ -14,8 +14,3 @@ extern "C" fn ladybird_utf16_string_unref(_raw: usize) {}
 extern "C" fn ladybird_utf16_string_create_uninitialized(_length: usize, _has_latin1_storage: bool) -> usize {
     unreachable!("no unit test makes a string the host owns");
 }
-
-#[unsafe(no_mangle)]
-extern "C" fn ladybird_utf16_string_from_utf8(_data: *const u8, _length: usize) -> usize {
-    unreachable!("no unit test makes a string the host owns");
-}

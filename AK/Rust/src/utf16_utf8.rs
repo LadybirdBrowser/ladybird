@@ -13,6 +13,7 @@ use std::mem::MaybeUninit;
 mod avx2;
 #[cfg(target_arch = "x86_64")]
 mod avx512;
+pub(crate) mod decode;
 #[cfg(all(target_arch = "aarch64", target_endian = "little", target_feature = "neon"))]
 mod neon;
 #[cfg(any(
@@ -39,7 +40,7 @@ fn has_avx512_encoder() -> bool {
 
 #[cfg(target_arch = "x86_64")]
 #[inline]
-fn has_sse_encoder() -> bool {
+fn has_sse4_1_with_popcnt() -> bool {
     is_x86_feature_detected!("ssse3") && is_x86_feature_detected!("sse4.1") && is_x86_feature_detected!("popcnt")
 }
 
@@ -110,7 +111,7 @@ pub unsafe fn convert_latin1_to_utf8(bytes: &[u8], output: &mut [MaybeUninit<u8>
             // the caller guarantees space for the result.
             return unsafe { avx512::latin1(bytes, output) };
         }
-        if has_sse_encoder() {
+        if has_sse4_1_with_popcnt() {
             // SAFETY: The CPU supports SSSE3, SSE4.1 and POPCNT. See above for capacity.
             return unsafe { sse::latin1(bytes, output) };
         }
@@ -297,7 +298,7 @@ pub unsafe fn convert_valid_utf16_to_utf8(units: &[u16], output: &mut [MaybeUnin
             // The CPU supports all of the encoder's target features.
             return unsafe { avx512::encode(output, units, None) };
         }
-        if has_sse_encoder() {
+        if has_sse4_1_with_popcnt() {
             // SAFETY: As above. AVX2 also uses the SSE encoder for short tails.
             if units.len() >= 28 && is_x86_feature_detected!("avx2") {
                 return unsafe { avx2::encode(units, output) };
@@ -459,7 +460,7 @@ mod tests {
         // directly, even on CPUs where a wider one is selected by default.
         check_bytes(expected, |dest| unsafe { convert_valid_utf16_to_utf8(units, dest) });
         #[cfg(target_arch = "x86_64")]
-        if has_sse_encoder() {
+        if has_sse4_1_with_popcnt() {
             check_bytes(expected, |dest| unsafe { sse::encode_tail(units, dest, 0) });
             if is_x86_feature_detected!("avx2") {
                 check_bytes(expected, |dest| unsafe { avx2::encode(units, dest) });
@@ -568,7 +569,7 @@ mod tests {
                 convert_latin1_to_utf8(input, dest)
             });
             #[cfg(target_arch = "x86_64")]
-            if has_sse_encoder() {
+            if has_sse4_1_with_popcnt() {
                 check_bytes(expected.as_bytes(), |dest| unsafe { sse::latin1(input, dest) });
             }
             let units: Vec<_> = (0..128)
@@ -619,7 +620,7 @@ mod tests {
                 convert_latin1_to_utf8(input, dest)
             });
             #[cfg(target_arch = "x86_64")]
-            if has_sse_encoder() {
+            if has_sse4_1_with_popcnt() {
                 check_bytes(expected.as_bytes(), |dest| unsafe { sse::latin1(input, dest) });
             }
             assert_eq!(view.to_utf8(), expected);

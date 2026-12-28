@@ -139,13 +139,48 @@ impl PartialEq<str> for Utf16View<'_> {
         }
         match *self {
             Self::Latin1(bytes) if bytes.len() == other.len() => bytes == other.as_bytes() && crate::is_ascii(bytes),
-            Self::Latin1(bytes) => bytes.iter().copied().map(char::from).eq(other.chars()),
+            Self::Latin1(_) if other.len() >= 12 => non_ascii_matches(*self, other),
+            Self::Latin1(bytes) => latin1_equals_utf8(bytes, other),
             Self::Utf16(units) if units.len() == other.len() => {
                 crate::is_ascii(other.as_bytes()) && mixed_equal(other.as_bytes(), units)
             }
+            Self::Utf16(_) if other.len() >= 20 => non_ascii_matches(*self, other),
             Self::Utf16(units) => utf16_equals_utf8(units, other),
         }
     }
+}
+
+#[inline]
+fn non_ascii_matches(view: Utf16View<'_>, s: &str) -> bool {
+    if view.is_empty() {
+        return false;
+    }
+    let c = u32::from(s.chars().next().unwrap());
+    if c <= 0xffff {
+        if view.unit(0) != c as u16 {
+            return false;
+        }
+    } else {
+        let (high, low) = crate::unicode_utils::encode_utf16_surrogate_pair(c);
+        if view.len() < 2 || high != view.unit(0) || low != view.unit(1) {
+            return false;
+        }
+    }
+    crate::utf16_utf8::decode::equal_utf8(view, s)
+}
+
+fn latin1_equals_utf8(bytes: &[u8], text: &str) -> bool {
+    if text.len() > bytes.len() * 2 {
+        return false;
+    }
+    let mut at = 0;
+    for c in text.chars() {
+        if at == bytes.len() || u32::from(bytes[at]) != u32::from(c) {
+            return false;
+        }
+        at += 1;
+    }
+    at == bytes.len()
 }
 
 fn utf16_equals_utf8(units: &[u16], string: &str) -> bool {
@@ -169,6 +204,7 @@ fn utf16_equals_utf8(units: &[u16], string: &str) -> bool {
 }
 
 impl PartialEq<&str> for Utf16View<'_> {
+    #[inline]
     fn eq(&self, other: &&str) -> bool {
         *self == **other
     }

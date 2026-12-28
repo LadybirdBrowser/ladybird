@@ -44,7 +44,6 @@ FlatPtr ladybird_utf16_fly_string_from_latin1(u8 const*, size_t);
 FlatPtr ladybird_utf16_fly_string_from_utf16(u16 const*, size_t);
 FlatPtr ladybird_utf16_fly_string_from_utf16_string(FlatPtr);
 void ladybird_utf16_string_unref(FlatPtr);
-FlatPtr ladybird_utf16_string_from_utf8(u8 const*, size_t);
 
 size_t ladybird_size_required_to_decode_base64(void const*, size_t, bool has_latin1_storage);
 u8 ladybird_decode_base64_into(void const*, size_t, bool has_latin1_storage, bool url, u8 last_chunk_handling, u8* output, size_t* output_length, size_t* read);
