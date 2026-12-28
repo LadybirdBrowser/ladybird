@@ -87,8 +87,9 @@ public:
 
     // Has the desktop ask the user to choose a source of a kind that the options offer, with the cursor in its frames
     // if that is wanted and the desktop can draw it there. The answer comes once, after this returns, unless the choice
-    // is withdrawn first.
-    void choose(u64 choice_id, ScreenCapture::SelectionOptions, bool show_cursor, Function<void(Answer)> on_answer);
+    // is withdrawn first. The other function runs once no dialog of the choice can be open anymore, which can be after
+    // the answer, or after the choice was withdrawn.
+    void choose(u64 choice_id, ScreenCapture::SelectionOptions, bool show_cursor, Function<void(Answer)> on_answer, Function<void()> on_dialog_gone);
     // Closes the desktop's dialog of the choice, and the session that it opened, and leaves the choice unanswered. A
     // session that the portal makes for the choice after this is closed as soon as it is heard of.
     void withdraw(u64 choice_id);
@@ -106,7 +107,7 @@ private:
     void did_change_portal_owner(PortalOwnerChange const&);
     void portal_is_gone();
     void send_close(ByteString const& path, char const* interface);
-    void close_withdrawn_request(Choice&, ByteString const& request_handle);
+    void close_request(Choice&);
 
     Choice* find_choice(u64 choice_id) const;
     ByteString next_handle_token();

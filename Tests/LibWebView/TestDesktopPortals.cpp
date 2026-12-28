@@ -119,6 +119,8 @@ struct StandInPortal {
     DBusMessage* unanswered_start { nullptr };
     bool replies_to_close { true };
     DBusMessage* unanswered_close { nullptr };
+    char const* close_error { nullptr };
+    bool still_has_the_request { false };
     u32 start_response { 0 };
     ByteString client_name;
     ByteString start_request_handle;
@@ -144,6 +146,7 @@ struct StandInPortal {
     u32 available_cursor_modes { 3 };
     bool answers_create_session { true };
     bool answers_screen_cast_start { true };
+    bool replies_to_select_sources { true };
     bool replies_to_screen_cast_start { true };
     DBusMessage* unanswered_screen_cast_start { nullptr };
     u32 select_sources_response { 0 };
@@ -436,7 +439,8 @@ struct StandInPortal {
             selected_cursor_mode = u32_option(message, "cursor_mode"sv);
             selected_persist_mode = u32_option(message, "persist_mode"sv);
             screen_cast_request_handle = request_handle_of(message);
-            reply_with_path(message, screen_cast_request_handle);
+            if (replies_to_select_sources)
+                reply_with_path(message, screen_cast_request_handle);
             send_response(screen_cast_request_handle, select_sources_response);
             return DBUS_HANDLER_RESULT_HANDLED;
         }
@@ -638,7 +642,23 @@ struct StandInPortal {
                 unanswered_close = dbus_message_ref(&message);
                 return DBUS_HANDLER_RESULT_HANDLED;
             }
+            if (close_error) {
+                reply_with_error(message, close_error, "The request isn't closed");
+                return DBUS_HANDLER_RESULT_HANDLED;
+            }
             auto* reply = dbus_message_new_method_return(&message);
+            dbus_connection_send(connection, reply, nullptr);
+            dbus_message_unref(reply);
+            return DBUS_HANDLER_RESULT_HANDLED;
+        }
+        // Without an answer here, libdbus replies that there is no such object.
+        if (still_has_the_request && dbus_message_is_method_call(&message, DBUS_INTERFACE_PROPERTIES, "GetAll")) {
+            auto* reply = dbus_message_new_method_return(&message);
+            DBusMessageIter arguments;
+            DBusMessageIter properties;
+            dbus_message_iter_init_append(reply, &arguments);
+            dbus_message_iter_open_container(&arguments, DBUS_TYPE_ARRAY, "{sv}", &properties);
+            dbus_message_iter_close_container(&arguments, &properties);
             dbus_connection_send(connection, reply, nullptr);
             dbus_message_unref(reply);
             return DBUS_HANDLER_RESULT_HANDLED;
@@ -704,9 +724,8 @@ TEST_CASE(a_portal_that_responds_before_it_replies_still_asked_the_user)
     Core::EventLoop loop;
     StandInPortal portal;
     portal.responds_to_start_before_it_replies = true;
-    auto provider = MUST(WebView::GeolocationProviderPortal::create());
-
     Vector<bool> prompt_changes;
+    auto provider = MUST(WebView::GeolocationProviderPortal::create());
     provider->on_system_prompt_change = [&](bool is_asking_user) { prompt_changes.append(is_asking_user); };
     Optional<double> latitude;
     EXPECT(!provider->request_current_position([&](auto position) { latitude = position.latitude; }, [](auto) { FAIL("unexpected error"); }).is_error());
@@ -844,9 +863,8 @@ TEST_CASE(a_session_the_portal_ends_reports_an_error_and_its_watchers_get_the_ne
         return;
     Core::EventLoop loop;
     StandInPortal portal;
-    auto provider = MUST(WebView::GeolocationProviderPortal::create());
-
     Vector<bool> prompt_changes;
+    auto provider = MUST(WebView::GeolocationProviderPortal::create());
     provider->on_system_prompt_change = [&](bool is_asking_user) { prompt_changes.append(is_asking_user); };
     size_t positions = 0;
     Optional<Core::GeolocationError> error;
@@ -915,9 +933,8 @@ TEST_CASE(a_portal_that_goes_away_reports_an_error_and_its_watchers_get_a_sessio
     Core::EventLoop loop;
     Optional<StandInPortal> portal;
     portal.emplace();
-    auto provider = MUST(WebView::GeolocationProviderPortal::create());
-
     Vector<bool> prompt_changes;
+    auto provider = MUST(WebView::GeolocationProviderPortal::create());
     provider->on_system_prompt_change = [&](bool is_asking_user) { prompt_changes.append(is_asking_user); };
     Vector<double> latitudes;
     Optional<Core::GeolocationError> error;
@@ -967,9 +984,8 @@ TEST_CASE(giving_up_while_the_portal_asks_the_user_closes_the_request)
     Core::EventLoop loop;
     StandInPortal portal;
     portal.answers_start = false;
-    auto provider = MUST(WebView::GeolocationProviderPortal::create());
-
     Optional<bool> is_asking_user;
+    auto provider = MUST(WebView::GeolocationProviderPortal::create());
     provider->on_system_prompt_change = [&](bool is_asking) { is_asking_user = is_asking; };
     auto request = provider->request_current_position([](auto) { FAIL("unexpected position"); }, [](auto) { FAIL("unexpected error"); });
     EXPECT(!request.is_error());
@@ -988,9 +1004,8 @@ TEST_CASE(a_dialog_that_the_portal_keeps_open_after_a_request_is_given_up_still_
     StandInPortal portal;
     portal.answers_start = false;
     portal.replies_to_close = false;
-    auto provider = MUST(WebView::GeolocationProviderPortal::create());
-
     Vector<bool> prompt_changes;
+    auto provider = MUST(WebView::GeolocationProviderPortal::create());
     provider->on_system_prompt_change = [&](bool is_asking_user) { prompt_changes.append(is_asking_user); };
     auto request = provider->request_current_position([](auto) { FAIL("unexpected position"); }, [](auto) { FAIL("unexpected error"); });
     EXPECT(!request.is_error());
@@ -1014,9 +1029,8 @@ TEST_CASE(a_request_given_up_before_the_portal_replies_is_closed_once_it_does)
     StandInPortal portal;
     portal.answers_start = false;
     portal.replies_to_start = false;
-    auto provider = MUST(WebView::GeolocationProviderPortal::create());
-
     Vector<bool> prompt_changes;
+    auto provider = MUST(WebView::GeolocationProviderPortal::create());
     provider->on_system_prompt_change = [&](bool is_asking_user) { prompt_changes.append(is_asking_user); };
     auto request = provider->request_current_position([](auto) { FAIL("unexpected position"); }, [](auto) { FAIL("unexpected error"); });
     EXPECT(!request.is_error());
@@ -1033,6 +1047,76 @@ TEST_CASE(a_request_given_up_before_the_portal_replies_is_closed_once_it_does)
     EXPECT_EQ(prompt_changes, (Vector { true, false }));
 }
 
+TEST_CASE(a_location_dialog_that_the_portal_fails_to_close_asks_the_user_until_the_response)
+{
+    if (!start_a_session_bus())
+        return;
+    Core::EventLoop loop;
+    for (auto const* close_error : { DBUS_ERROR_TIMEOUT, DBUS_ERROR_UNKNOWN_METHOD }) {
+        StandInPortal portal;
+        portal.answers_start = false;
+        portal.close_error = close_error;
+        portal.still_has_the_request = true;
+        Vector<bool> prompt_changes;
+        auto provider = MUST(WebView::GeolocationProviderPortal::create());
+
+        provider->on_system_prompt_change = [&](bool is_asking_user) { prompt_changes.append(is_asking_user); };
+        auto request = provider->request_current_position([](auto) { FAIL("unexpected position"); }, [](auto) { FAIL("unexpected error"); });
+        EXPECT(!request.is_error());
+        EXPECT(spin_until([&] { return !portal.start_request_handle.is_empty(); }));
+        provider->cancel_current_position_request(request.value());
+        EXPECT(spin_until([&] { return portal.requests_closed == 1; }));
+        EXPECT(!spin_until([&] { return prompt_changes.size() > 1; }, AK::Duration::from_milliseconds(200)));
+
+        portal.send_response(portal.start_request_handle, 1);
+        EXPECT(spin_until([&] { return prompt_changes.size() == 2; }));
+        EXPECT_EQ(prompt_changes, (Vector { true, false }));
+    }
+}
+
+TEST_CASE(a_location_request_that_the_portal_no_longer_knows_asks_nobody)
+{
+    if (!start_a_session_bus())
+        return;
+    Core::EventLoop loop;
+    StandInPortal portal;
+    portal.answers_start = false;
+    portal.close_error = DBUS_ERROR_UNKNOWN_METHOD;
+    Vector<bool> prompt_changes;
+    auto provider = MUST(WebView::GeolocationProviderPortal::create());
+
+    provider->on_system_prompt_change = [&](bool is_asking_user) { prompt_changes.append(is_asking_user); };
+    auto request = provider->request_current_position([](auto) { FAIL("unexpected position"); }, [](auto) { FAIL("unexpected error"); });
+    EXPECT(!request.is_error());
+    EXPECT(spin_until([&] { return !portal.start_request_handle.is_empty(); }));
+    provider->cancel_current_position_request(request.value());
+    EXPECT(spin_until([&] { return prompt_changes.size() == 2; }));
+    EXPECT_EQ(prompt_changes, (Vector { true, false }));
+}
+
+TEST_CASE(a_request_given_up_before_the_portal_replies_asks_nobody_once_it_responds)
+{
+    if (!start_a_session_bus())
+        return;
+    Core::EventLoop loop;
+    StandInPortal portal;
+    portal.replies_to_start = false;
+    Vector<bool> prompt_changes;
+    auto provider = MUST(WebView::GeolocationProviderPortal::create());
+
+    provider->on_system_prompt_change = [&](bool is_asking_user) { prompt_changes.append(is_asking_user); };
+    auto request = provider->request_current_position([](auto) { FAIL("unexpected position"); }, [](auto) { FAIL("unexpected error"); });
+    EXPECT(!request.is_error());
+    EXPECT(spin_until([&] { return portal.unanswered_start != nullptr; }));
+    provider->cancel_current_position_request(request.value());
+
+    portal.send_response(portal.start_request_handle, 0);
+    EXPECT(spin_until([&] { return prompt_changes.size() == 2; }));
+    portal.reply_to_start();
+    EXPECT(spin_until([&] { return portal.requests_closed == 1; }));
+    EXPECT_EQ(prompt_changes, (Vector { true, false }));
+}
+
 TEST_CASE(a_start_that_the_portal_refuses_after_the_request_is_given_up_asks_nobody)
 {
     if (!start_a_session_bus())
@@ -1040,9 +1124,8 @@ TEST_CASE(a_start_that_the_portal_refuses_after_the_request_is_given_up_asks_nob
     Core::EventLoop loop;
     StandInPortal portal;
     portal.replies_to_start = false;
-    auto provider = MUST(WebView::GeolocationProviderPortal::create());
-
     Vector<bool> prompt_changes;
+    auto provider = MUST(WebView::GeolocationProviderPortal::create());
     provider->on_system_prompt_change = [&](bool is_asking_user) { prompt_changes.append(is_asking_user); };
     auto request = provider->request_current_position([](auto) { FAIL("unexpected position"); }, [](auto) { FAIL("unexpected error"); });
     EXPECT(!request.is_error());
@@ -1065,9 +1148,8 @@ TEST_CASE(a_session_that_the_portal_ends_while_it_asks_the_user_still_asks_until
     StandInPortal portal;
     portal.answers_start = false;
     portal.replies_to_close = false;
-    auto provider = MUST(WebView::GeolocationProviderPortal::create());
-
     Vector<bool> prompt_changes;
+    auto provider = MUST(WebView::GeolocationProviderPortal::create());
     provider->on_system_prompt_change = [&](bool is_asking_user) { prompt_changes.append(is_asking_user); };
     Optional<Core::GeolocationError> error;
     EXPECT(!provider->request_current_position([](auto) { FAIL("unexpected position"); }, [&](auto failure) { error = failure; }).is_error());
@@ -1090,9 +1172,8 @@ TEST_CASE(an_answer_to_a_later_request_says_nothing_about_one_that_was_given_up)
     StandInPortal portal;
     portal.replies_to_start = false;
     portal.replies_to_close = false;
-    auto provider = MUST(WebView::GeolocationProviderPortal::create());
-
     Vector<bool> prompt_changes;
+    auto provider = MUST(WebView::GeolocationProviderPortal::create());
     provider->on_system_prompt_change = [&](bool is_asking_user) { prompt_changes.append(is_asking_user); };
     auto given_up = provider->request_current_position([](auto) { FAIL("unexpected position"); }, [](auto) { FAIL("unexpected error"); });
     EXPECT(!given_up.is_error());
@@ -1125,9 +1206,8 @@ TEST_CASE(a_portal_that_goes_away_takes_the_requests_being_closed_with_it)
     Optional<StandInPortal> portal;
     portal.emplace();
     portal->replies_to_start = false;
-    auto provider = MUST(WebView::GeolocationProviderPortal::create());
-
     Vector<bool> prompt_changes;
+    auto provider = MUST(WebView::GeolocationProviderPortal::create());
     provider->on_system_prompt_change = [&](bool is_asking_user) { prompt_changes.append(is_asking_user); };
     auto request = provider->request_current_position([](auto) { FAIL("unexpected position"); }, [](auto) { FAIL("unexpected error"); });
     EXPECT(!request.is_error());
@@ -1194,6 +1274,46 @@ TEST_CASE(a_choice_of_application_that_nobody_makes_is_closed)
     EXPECT(!taken.has_value());
     EXPECT(spin_until([&] { return taken.has_value() && portal.open_uri_requests_closed == 1; }));
     EXPECT_EQ(taken, true);
+}
+
+TEST_CASE(a_choice_of_application_stays_open_until_the_portal_has_closed_it)
+{
+    if (!start_a_session_bus())
+        return;
+    Core::EventLoop loop;
+    for (auto const* close_error : { static_cast<char const*>(nullptr), DBUS_ERROR_TIMEOUT, DBUS_ERROR_UNKNOWN_METHOD }) {
+        StandInPortal portal;
+        portal.answers_open_uri = false;
+        portal.replies_to_close = close_error != nullptr;
+        portal.close_error = close_error;
+        portal.still_has_the_request = true;
+
+        Optional<bool> taken;
+        WebView::open_uri_through_portal(URL::Parser::basic_parse("mailto:someone@example.com"sv).release_value(), {}, [&](bool result) { taken = result; }, AK::Duration::from_milliseconds(300));
+        EXPECT(spin_until([&] { return portal.open_uri_requests_closed == 1; }));
+        EXPECT(!spin_until([&] { return taken.has_value(); }, AK::Duration::from_milliseconds(200)));
+
+        portal.send_response(portal.open_uri_request_handle, 0);
+        EXPECT(spin_until([&] { return taken.has_value(); }));
+        EXPECT_EQ(taken, true);
+        Core::EventLoop::current().pump(Core::EventLoop::WaitMode::PollForEvents);
+    }
+}
+
+TEST_CASE(a_choice_of_application_that_the_portal_no_longer_knows_is_over)
+{
+    if (!start_a_session_bus())
+        return;
+    Core::EventLoop loop;
+    StandInPortal portal;
+    portal.answers_open_uri = false;
+    portal.close_error = DBUS_ERROR_UNKNOWN_METHOD;
+
+    Optional<bool> taken;
+    WebView::open_uri_through_portal(URL::Parser::basic_parse("mailto:someone@example.com"sv).release_value(), {}, [&](bool result) { taken = result; }, AK::Duration::from_milliseconds(300));
+    EXPECT(spin_until([&] { return taken.has_value(); }));
+    EXPECT_EQ(taken, true);
+    Core::EventLoop::current().pump(Core::EventLoop::WaitMode::PollForEvents);
 }
 
 TEST_CASE(an_external_url_the_desktop_cant_open_is_not_taken)
@@ -1276,7 +1396,7 @@ TEST_CASE(a_portal_that_goes_away_before_it_answers_takes_no_url)
 static Optional<WebView::ScreenCastPortal::Answer> choose_through_the_portal(WebView::ScreenCastPortal& screen_cast, ScreenCapture::SelectionOptions options = { .offer_monitors = true, .offer_windows = true }, bool show_cursor = true)
 {
     Optional<WebView::ScreenCastPortal::Answer> answer;
-    screen_cast.choose(1, options, show_cursor, [&](auto result) { answer = move(result); });
+    screen_cast.choose(1, options, show_cursor, [&](auto result) { answer = move(result); }, [] { });
     if (!spin_until([&] { return answer.has_value(); }))
         return {};
     return answer;
@@ -1483,7 +1603,7 @@ TEST_CASE(withdrawing_while_the_desktop_asks_the_user_closes_its_dialog_and_the_
     WebView::ScreenCastPortal screen_cast;
 
     bool was_answered = false;
-    screen_cast.choose(1, { .offer_monitors = true, .offer_windows = true }, true, [&](auto) { was_answered = true; });
+    screen_cast.choose(1, { .offer_monitors = true, .offer_windows = true }, true, [&](auto) { was_answered = true; }, [] { });
     EXPECT(screen_cast.is_choosing(1));
     EXPECT(spin_until([&] { return portal.screen_cast_was_started; }));
 
@@ -1506,22 +1626,21 @@ TEST_CASE(a_choice_that_is_withdrawn_before_the_portal_replies_is_closed_once_it
     portal.replies_to_close = false;
     WebView::ScreenCastPortal screen_cast;
 
-    struct Held : public RefCounted<Held> { };
-    auto held = make_ref_counted<Held>();
-    screen_cast.choose(1, { .offer_monitors = true, .offer_windows = true }, true, [held](auto) { FAIL("unexpected answer"); });
+    bool dialog_is_gone = false;
+    screen_cast.choose(1, { .offer_monitors = true, .offer_windows = true }, true, [](auto) { FAIL("unexpected answer"); }, [&] { dialog_is_gone = true; });
     EXPECT(spin_until([&] { return portal.unanswered_screen_cast_start != nullptr; }));
     screen_cast.withdraw(1);
     EXPECT(spin_until([&] { return portal.screen_cast_sessions_closed == 1; }));
     EXPECT_EQ(portal.screen_cast_requests_closed, 0u);
-    EXPECT_EQ(held->ref_count(), 2u);
+    EXPECT(!dialog_is_gone);
 
     portal.reply_to_screen_cast_start();
     EXPECT(spin_until([&] { return portal.unanswered_close != nullptr; }));
     EXPECT_EQ(portal.screen_cast_requests_closed, 1u);
-    EXPECT_EQ(held->ref_count(), 2u);
+    EXPECT(!dialog_is_gone);
 
     portal.reply_to_close();
-    EXPECT(spin_until([&] { return held->ref_count() == 1; }));
+    EXPECT(spin_until([&] { return dialog_is_gone; }));
 }
 
 TEST_CASE(a_portal_that_goes_away_ends_the_choice_that_it_was_closing)
@@ -1535,16 +1654,165 @@ TEST_CASE(a_portal_that_goes_away_ends_the_choice_that_it_was_closing)
     portal->replies_to_close = false;
     WebView::ScreenCastPortal screen_cast;
 
-    struct Held : public RefCounted<Held> { };
-    auto held = make_ref_counted<Held>();
-    screen_cast.choose(1, { .offer_monitors = true, .offer_windows = true }, true, [held](auto) { FAIL("unexpected answer"); });
+    bool dialog_is_gone = false;
+    screen_cast.choose(1, { .offer_monitors = true, .offer_windows = true }, true, [](auto) { FAIL("unexpected answer"); }, [&] { dialog_is_gone = true; });
     EXPECT(spin_until([&] { return portal->screen_cast_was_started; }));
     screen_cast.withdraw(1);
     EXPECT(spin_until([&] { return portal->unanswered_close != nullptr; }));
-    EXPECT_EQ(held->ref_count(), 2u);
+    EXPECT(!dialog_is_gone);
 
     portal.clear();
-    EXPECT(spin_until([&] { return held->ref_count() == 1; }));
+    EXPECT(spin_until([&] { return dialog_is_gone; }));
+}
+
+TEST_CASE(a_withdrawn_choice_is_open_until_the_response_when_the_portal_fails_to_close_it)
+{
+    if (!start_a_session_bus())
+        return;
+    Core::EventLoop loop;
+    for (auto const* close_error : { DBUS_ERROR_TIMEOUT, DBUS_ERROR_UNKNOWN_METHOD }) {
+        StandInPortal portal;
+        portal.answers_screen_cast_start = false;
+        portal.close_error = close_error;
+        portal.still_has_the_request = true;
+        WebView::ScreenCastPortal screen_cast;
+
+        bool dialog_is_gone = false;
+        screen_cast.choose(1, { .offer_monitors = true, .offer_windows = true }, true, [](auto) { FAIL("unexpected answer"); }, [&] { dialog_is_gone = true; });
+        EXPECT(spin_until([&] { return portal.screen_cast_was_started; }));
+        screen_cast.withdraw(1);
+        EXPECT(spin_until([&] { return portal.screen_cast_requests_closed == 1; }));
+        EXPECT(!spin_until([&] { return dialog_is_gone; }, AK::Duration::from_milliseconds(200)));
+
+        portal.send_screen_cast_start_response();
+        EXPECT(spin_until([&] { return dialog_is_gone; }));
+    }
+}
+
+TEST_CASE(a_withdrawn_choice_that_the_portal_no_longer_knows_is_over)
+{
+    if (!start_a_session_bus())
+        return;
+    Core::EventLoop loop;
+    StandInPortal portal;
+    portal.answers_screen_cast_start = false;
+    portal.close_error = DBUS_ERROR_UNKNOWN_METHOD;
+    WebView::ScreenCastPortal screen_cast;
+
+    bool dialog_is_gone = false;
+    screen_cast.choose(1, { .offer_monitors = true, .offer_windows = true }, true, [](auto) { FAIL("unexpected answer"); }, [&] { dialog_is_gone = true; });
+    EXPECT(spin_until([&] { return portal.screen_cast_was_started; }));
+    screen_cast.withdraw(1);
+    EXPECT(spin_until([&] { return dialog_is_gone; }));
+}
+
+TEST_CASE(a_withdrawn_choice_is_over_once_the_portal_responds_however_late_its_replies_are)
+{
+    if (!start_a_session_bus())
+        return;
+    Core::EventLoop loop;
+    StandInPortal portal;
+    portal.replies_to_select_sources = false;
+    portal.replies_to_screen_cast_start = false;
+    WebView::ScreenCastPortal screen_cast;
+
+    bool dialog_is_gone = false;
+    screen_cast.choose(1, { .offer_monitors = true, .offer_windows = true }, true, [](auto) { FAIL("unexpected answer"); }, [&] { dialog_is_gone = true; });
+    EXPECT(spin_until([&] { return portal.unanswered_screen_cast_start != nullptr; }));
+    screen_cast.withdraw(1);
+    EXPECT(spin_until([&] { return portal.screen_cast_sessions_closed == 1; }));
+    EXPECT(!dialog_is_gone);
+
+    portal.send_screen_cast_start_response();
+    EXPECT(spin_until([&] { return dialog_is_gone; }));
+}
+
+TEST_CASE(a_portal_that_gives_up_its_name_ends_the_choice_that_it_was_closing)
+{
+    if (!start_a_session_bus())
+        return;
+    Core::EventLoop loop;
+    StandInPortal portal;
+    portal.answers_screen_cast_start = false;
+    portal.replies_to_close = false;
+    WebView::ScreenCastPortal screen_cast;
+
+    bool dialog_is_gone = false;
+    screen_cast.choose(1, { .offer_monitors = true, .offer_windows = true }, true, [](auto) { FAIL("unexpected answer"); }, [&] { dialog_is_gone = true; });
+    EXPECT(spin_until([&] { return portal.screen_cast_was_started; }));
+    screen_cast.withdraw(1);
+    EXPECT(spin_until([&] { return portal.unanswered_close != nullptr; }));
+    EXPECT(!dialog_is_gone);
+
+    dbus_bus_release_name(portal.connection, "org.freedesktop.portal.Desktop", nullptr);
+    EXPECT(spin_until([&] { return dialog_is_gone; }));
+}
+
+TEST_CASE(a_session_that_the_portal_ends_while_the_desktop_asks_the_user_fails_the_choice_and_has_the_dialog_closed)
+{
+    if (!start_a_session_bus())
+        return;
+    Core::EventLoop loop;
+    for (auto replies_to_start : { true, false }) {
+        StandInPortal portal;
+        portal.answers_screen_cast_start = false;
+        portal.replies_to_screen_cast_start = replies_to_start;
+        portal.replies_to_close = false;
+        WebView::ScreenCastPortal screen_cast;
+
+        bool dialog_is_gone = false;
+        Optional<WebView::ScreenCastPortal::Answer> answer;
+        screen_cast.choose(1, { .offer_monitors = true, .offer_windows = true }, true, [&](auto result) { answer = move(result); }, [&] { dialog_is_gone = true; });
+        EXPECT(spin_until([&] { return portal.screen_cast_was_started; }));
+        portal.close_screen_cast_session_from_the_portal();
+        EXPECT(spin_until([&] { return answer.has_value(); }));
+        EXPECT(failure_of(answer) == WebView::ScreenCastFailure::Failed);
+        EXPECT(!screen_cast.is_choosing(1));
+
+        if (!replies_to_start)
+            portal.reply_to_screen_cast_start();
+        EXPECT(spin_until([&] { return portal.unanswered_close != nullptr; }));
+        EXPECT(!dialog_is_gone);
+        portal.reply_to_close();
+        EXPECT(spin_until([&] { return dialog_is_gone; }));
+    }
+}
+
+TEST_CASE(a_choice_that_is_withdrawn_while_its_failure_is_on_its_way_gets_no_answer)
+{
+    if (!start_a_session_bus())
+        return;
+    Core::EventLoop loop;
+    StandInPortal portal;
+    WebView::ScreenCastPortal screen_cast;
+
+    auto first_answer = choose_through_the_portal(screen_cast);
+    if (!first_answer.has_value() || first_answer->is_error()) {
+        FAIL("The first choice failed");
+        return;
+    }
+    auto first_session = first_answer->value().session;
+    auto first_session_handle = portal.screen_cast_session_handle;
+    first_session->on_closed_by_desktop = [&] { screen_cast.withdraw(2); };
+
+    portal.answers_screen_cast_start = false;
+    portal.screen_cast_was_started = false;
+    bool was_answered = false;
+    screen_cast.choose(2, { .offer_monitors = true, .offer_windows = true }, true, [&](auto) { was_answered = true; }, [] { });
+    EXPECT(spin_until([&] { return portal.screen_cast_was_started; }));
+
+    // The client reads all three signals at once, and so withdraws the choice before the failure is delivered.
+    portal.close_screen_cast_session_from_the_portal();
+    portal.send_response(portal.screen_cast_request_handle, 2);
+    portal.screen_cast_session_handle = first_session_handle;
+    portal.close_screen_cast_session_from_the_portal();
+    wait_until_the_bus_has_passed_on(portal.connection);
+
+    EXPECT(spin_until([&] { return first_session->is_closed(); }));
+    for (int i = 0; i < 5; ++i)
+        Core::EventLoop::current().pump(Core::EventLoop::WaitMode::PollForEvents);
+    EXPECT(!was_answered);
+    EXPECT(!screen_cast.is_choosing(2));
 }
 
 TEST_CASE(a_session_that_the_portal_makes_after_the_choice_is_withdrawn_is_closed)
@@ -1557,15 +1825,14 @@ TEST_CASE(a_session_that_the_portal_makes_after_the_choice_is_withdrawn_is_close
     WebView::ScreenCastPortal screen_cast;
 
     bool was_answered = false;
-    struct Held : public RefCounted<Held> { };
-    auto held = make_ref_counted<Held>();
-    screen_cast.choose(1, { .offer_monitors = true, .offer_windows = true }, true, [&, held](auto) { was_answered = true; });
+    bool dialog_is_gone = false;
+    screen_cast.choose(1, { .offer_monitors = true, .offer_windows = true }, true, [&](auto) { was_answered = true; }, [&] { dialog_is_gone = true; });
     EXPECT(spin_until([&] { return portal.screen_cast_sessions_created == 1; }));
-    EXPECT_EQ(held->ref_count(), 2u);
+    EXPECT(!dialog_is_gone);
 
     screen_cast.withdraw(1);
     EXPECT(!screen_cast.is_choosing(1));
-    EXPECT_EQ(held->ref_count(), 1u);
+    EXPECT(dialog_is_gone);
     portal.send_create_session_response();
     EXPECT(spin_until([&] { return portal.screen_cast_sessions_closed == 1; }));
     EXPECT(!portal.screen_cast_was_started);
@@ -1617,7 +1884,7 @@ TEST_CASE(sessions_and_choices_end_with_the_portal)
 
     portal->answers_screen_cast_start = false;
     Optional<WebView::ScreenCastPortal::Answer> second_answer;
-    screen_cast.choose(2, { .offer_monitors = true, .offer_windows = true }, true, [&](auto result) { second_answer = move(result); });
+    screen_cast.choose(2, { .offer_monitors = true, .offer_windows = true }, true, [&](auto result) { second_answer = move(result); }, [] { });
     EXPECT(spin_until([&] { return portal->screen_cast_was_started; }));
 
     portal.clear();
