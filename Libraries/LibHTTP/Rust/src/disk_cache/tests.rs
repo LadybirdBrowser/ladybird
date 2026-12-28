@@ -535,6 +535,101 @@ mod cache_index {
     }
 
     #[test]
+    fn reading_after_the_clock_moves_back_does_not_hide_a_failed_removal() {
+        for revalidate in [false, true] {
+            let mut state = create_cache_index("reading_after_the_clock_moves_back_does_not_hide_a_failed_removal");
+            let request = HeaderList::new();
+            let response = headers(&[("Cache-Control", "max-age=60")]);
+            create_entry_of_size(&mut state.index, 1, "https://example.com/", &request, &response, 10).unwrap();
+
+            let cutoff = UnixDateTime::now().milliseconds_since_epoch() + 60_000;
+            state
+                .database
+                .execute_raw(&format!("UPDATE CacheIndex SET last_access_time = {cutoff};"))
+                .unwrap();
+            let mut index = state.reloaded_index();
+            let since = UnixDateTime::from_milliseconds_since_epoch(cutoff);
+            assert!(
+                index
+                    .remove_entries_accessed_since(since, |_, _| Err(Error::Message("blocked")))
+                    .is_err()
+            );
+
+            if revalidate {
+                let now = UnixDateTime::now();
+                index
+                    .update_response_headers(&key(1), &NO_VARY_KEY, &response, now, now, false)
+                    .unwrap();
+            } else {
+                index.update_last_access_time(&key(1), &NO_VARY_KEY);
+            }
+
+            let mut removed = Vec::new();
+            index
+                .remove_entries_accessed_since(since, |key, _| {
+                    removed.push(*key);
+                    Ok(())
+                })
+                .unwrap();
+            assert_eq!(removed, [key(1)]);
+            assert!(index.find_entry(&key(1), &request).is_none());
+        }
+    }
+
+    #[test]
+    fn retrying_a_clear_respects_the_replacement_time() {
+        let mut state = create_cache_index("retrying_a_clear_respects_the_replacement_time");
+        let request_headers = HeaderList::new();
+        let response_headers = headers(&[("Cache-Control", "max-age=60")]);
+        let store = |index: &mut CacheIndex| {
+            create_entry_of_size(
+                index,
+                1,
+                "https://example.com/",
+                &request_headers,
+                &response_headers,
+                10,
+            )
+            .unwrap();
+        };
+        store(&mut state.index);
+        let since = UnixDateTime::from_milliseconds_since_epoch(1000);
+        assert!(
+            state
+                .index
+                .remove_entries_accessed_since(since, |_, _| Err(Error::Message("blocked")))
+                .is_err()
+        );
+
+        // Invalidation cannot unlink the body yet. Keep its keys for the next clear
+        // without counting the invalidated entry towards the cache limit.
+        let path = path_for_cache_entry(&state.cache_directory.path, &key(1), &NO_VARY_KEY);
+        std::fs::create_dir(&path).unwrap();
+        state.index.remove_entry(&key(1), &NO_VARY_KEY);
+        assert_eq!(state.index.total_estimated_size(), 0);
+        std::fs::remove_dir(path).unwrap();
+
+        // The clock moved back and a new response now owns the same path.
+        store(&mut state.index);
+        assert_eq!(
+            state.index.total_estimated_size(),
+            state
+                .index
+                .estimate_cache_size_accessed_since(UnixDateTime::earliest())
+                .total
+        );
+        state
+            .database
+            .execute_raw("UPDATE CacheIndex SET last_access_time = 500;")
+            .unwrap();
+        state
+            .index
+            .remove_entries_accessed_since(since, |_, _| panic!("removed replacement"))
+            .unwrap();
+        assert!(state.index.find_entry(&key(1), &request_headers).is_some());
+    }
+
+    #[test]
     fn variants_per_cache_key_are_limited() {
         let mut state = create_cache_index("variants_per_cache_key_are_limited");
 
@@ -1559,6 +1654,17 @@ mod disk_cache {
         assert_eq!(total_cache_size(&disk_cache), 0);
     }
 
+    // Make unlinking the entry fail even if the tests run with elevated privileges.
+    fn block_removal(path: &Path) {
+        std::fs::rename(path, path.with_extension("saved")).unwrap();
+        std::fs::create_dir(path).unwrap();
+    }
+
+    fn allow_removal(path: &Path) {
+        std::fs::remove_dir(path).unwrap();
+        std::fs::rename(path.with_extension("saved"), path).unwrap();
+    }
+
     #[test]
     fn clearing_the_cache_keeps_track_of_files_that_could_not_be_removed() {
         let cache = TestDiskCache::new("clearing_the_cache_keeps_track_of_files_that_could_not_be_removed");
@@ -1573,24 +1679,228 @@ mod disk_cache {
             open_cache_entry_with_mode(&cache, &request, url, &request_headers, CacheMode::NoCache).unwrap();
         assert_eq!(reader.revalidation_type(), RevalidationType::MustRevalidate);
 
-        // Make removing one file fail even when the tests run with elevated privileges.
         let path = path_of_cache_entry(&cache, url);
-        let saved = path.with_extension("saved");
-        std::fs::rename(&path, &saved).unwrap();
-        std::fs::create_dir(&path).unwrap();
+        block_removal(&path);
         assert!(cache.remove_entries_accessed_since(UnixDateTime::earliest()).is_err());
         assert!(!path_of_cache_entry(&cache, other).exists());
 
         // A replacement response arrives while the file is still blocked.
         reader.revalidation_failed();
         drop(reader);
+
+        // A failed read must not make the file invisible to the next clear.
+        assert!(open_cache_entry(&cache, &request, url, &request_headers).is_none());
         assert!(cache.remove_entries_accessed_since(UnixDateTime::earliest()).is_err());
 
-        std::fs::remove_dir(&path).unwrap();
-        std::fs::rename(saved, &path).unwrap();
+        allow_removal(&path);
         cache.remove_entries_accessed_since(UnixDateTime::earliest()).unwrap();
         assert!(!path.exists());
         assert_eq!(total_cache_size(&cache), 0);
+    }
+
+    #[test]
+    fn invalidation_does_not_forget_a_file_that_could_not_be_cleared() {
+        let root = TemporaryDirectory::new("invalidation_does_not_forget_a_file_that_could_not_be_cleared");
+        let open = || DiskCache::create(Mode::Normal, &root.path, |_| {}).unwrap().unwrap();
+        let cache = open();
+        let (_, request) = create_request();
+        let request_headers = create_cacheable_request_headers();
+        let url = "https://example.com/blocked";
+        let since = UnixDateTime::now();
+        store_cache_entry(
+            &cache,
+            &request,
+            url,
+            &request_headers,
+            &create_cacheable_response_headers(),
+            b"cached",
+        );
+
+        let path = path_of_cache_entry(&cache, url);
+        block_removal(&path);
+        assert!(cache.remove_entries_accessed_since(since).is_err());
+        cache.invalidate(&test_partition(), url);
+        assert!(cache.remove_entries_accessed_since(since).is_err());
+        drop(cache);
+
+        allow_removal(&path);
+        let cache = open();
+        assert!(open_cache_entry(&cache, &request, url, &request_headers).is_none());
+        cache
+            .remove_entries_accessed_since(since + Duration::from_seconds(60))
+            .unwrap();
+        assert!(path.exists());
+        cache.remove_entries_accessed_since(since).unwrap();
+        assert!(!path.exists());
+    }
+
+    #[test]
+    fn invalidation_still_forces_a_miss_when_the_file_and_row_cannot_be_removed() {
+        for can_update in [true, false] {
+            let root = TemporaryDirectory::new("invalidation_with_blocked_file_and_index");
+            let open = || DiskCache::create(Mode::Normal, &root.path, |_| {}).unwrap().unwrap();
+            let cache = open();
+            let (_, request) = create_request();
+            let headers = create_cacheable_request_headers();
+            let response = create_cacheable_response_headers();
+            let url = "https://example.com/changed";
+            let since = UnixDateTime::now();
+            store_cache_entry(&cache, &request, url, &headers, &response, b"old");
+            let path = path_of_cache_entry(&cache, url);
+            block_removal(&path);
+            let database = Database::create(cache.cache_directory(), INDEX_DATABASE).unwrap();
+            if can_update {
+                database
+                    .execute_raw("CREATE TRIGGER FailRemoval BEFORE DELETE ON CacheIndex BEGIN SELECT RAISE(ABORT, 'blocked'); END;")
+                    .unwrap();
+            } else {
+                database.execute_raw("BEGIN IMMEDIATE;").unwrap();
+            }
+            cache.invalidate(&test_partition(), url);
+            allow_removal(&path);
+            assert!(open_cache_entry(&cache, &request, url, &headers).is_none());
+            if can_update {
+                database.execute_raw("DROP TRIGGER FailRemoval;").unwrap();
+            } else {
+                database.execute_raw("ROLLBACK;").unwrap();
+            }
+            drop(database);
+
+            // Force another lookup from disk even if the first miss was cached.
+            for number in 0..crate::disk_cache::index::MAXIMUM_LOADED_CACHE_KEY_COUNT {
+                let other = format!("https://example.com/{number}");
+                assert!(open_cache_entry(&cache, &request, &other, &headers).is_none());
+            }
+            assert!(open_cache_entry_with_mode(&cache, &request, url, &headers, CacheMode::ForceCache).is_none());
+            if can_update {
+                drop(cache);
+                let cache = open();
+                assert!(open_cache_entry(&cache, &request, url, &headers).is_none());
+                cache.remove_entries_accessed_since(since).unwrap();
+                assert!(!path.exists());
+                assert_eq!(total_cache_size(&cache), 0);
+            } else {
+                store_cache_entry(&cache, &request, url, &headers, &response, b"new");
+                assert!(open_cache_entry(&cache, &request, url, &headers).is_some());
+            }
+        }
+    }
+
+    #[test]
+    fn retrying_a_clear_after_the_index_was_locked() {
+        #[derive(Debug)]
+        enum Cleanup {
+            Invalidate,
+            Evict,
+            RemoveReader,
+        }
+
+        for cleanup in [Cleanup::Invalidate, Cleanup::Evict, Cleanup::RemoveReader] {
+            let root = TemporaryDirectory::new("clear_with_locked_index");
+            let open = || DiskCache::create(Mode::Normal, &root.path, |_| {}).unwrap().unwrap();
+            let cache = open();
+            let (_, request) = create_request();
+            let request_headers = create_cacheable_request_headers();
+            let url = "https://example.com/blocked";
+            let since = UnixDateTime::now();
+            store_cache_entry(
+                &cache,
+                &request,
+                url,
+                &request_headers,
+                &create_cacheable_response_headers(),
+                b"cached",
+            );
+            let path = path_of_cache_entry(&cache, url);
+            block_removal(&path);
+            let lock = Database::create(cache.cache_directory(), INDEX_DATABASE).unwrap();
+            lock.execute_raw("BEGIN IMMEDIATE;").unwrap();
+            assert!(cache.remove_entries_accessed_since(since).is_err());
+            lock.execute_raw("ROLLBACK;").unwrap();
+
+            match cleanup {
+                Cleanup::Invalidate => cache.invalidate(&test_partition(), url),
+                Cleanup::Evict => {
+                    let before = since + Duration::from_seconds(60);
+                    // The eviction itself may be unable to save the retry record.
+                    lock.execute_raw(
+                        "CREATE TRIGGER FailRemoval BEFORE INSERT ON CacheIndex
+                        BEGIN SELECT RAISE(ABORT, 'blocked'); END;",
+                    )
+                    .unwrap();
+                    cache.remove_entries_accessed_before(before);
+                    assert_ne!(total_cache_size(&cache), 0);
+                    lock.execute_raw("DROP TRIGGER FailRemoval;").unwrap();
+                    cache.remove_entries_accessed_before(before);
+                }
+                Cleanup::RemoveReader => {
+                    allow_removal(&path);
+                    let first = open_cache_entry(&cache, &request, url, &request_headers).unwrap();
+                    let second = open_cache_entry(&cache, &request, url, &request_headers).unwrap();
+                    block_removal(&path);
+                    // The first reader can only invalidate in memory. The second can update the row.
+                    lock.execute_raw("BEGIN IMMEDIATE;").unwrap();
+                    first.remove();
+                    lock.execute_raw("ROLLBACK;").unwrap();
+                    assert_ne!(cache.estimated_size(), 0);
+                    second.remove();
+                }
+            }
+            assert_eq!(total_cache_size(&cache), 0);
+            assert_eq!(cache.estimated_size(), 0);
+            assert!(cache.access_profile(Duration::from_seconds(60)).is_empty());
+
+            // Older versions only look in CacheIndex when clearing a live cache.
+            let mut rows = Vec::new();
+            lock.prepare_statement("SELECT url, request_headers, response_headers, last_access_time FROM CacheIndex;")
+                .unwrap()
+                .execute(&[], |row| {
+                    rows.push((row.text(0), row.blob(1), row.blob(2), row.integer(3)));
+                })
+                .unwrap();
+            assert_eq!(rows.len(), 1, "{cleanup:?}");
+            let (stored_url, stored_request, response, last_access) = &rows[0];
+            assert!(stored_url.is_empty() && stored_request.is_empty());
+            assert_eq!(response, b"Vary:*\n");
+            assert!(*last_access >= since.milliseconds_since_epoch());
+
+            drop(lock);
+            drop(cache);
+
+            let cache = open();
+            assert_eq!(cache.estimated_size(), 0);
+            allow_removal(&path);
+            assert!(open_cache_entry(&cache, &request, url, &request_headers).is_none());
+            cache.remove_entries_accessed_since(since).unwrap();
+            assert!(!path.exists(), "{cleanup:?}");
+        }
+    }
+
+    #[test]
+    fn dropping_an_expired_response_does_not_forget_a_failed_clear() {
+        let cache = TestDiskCache::new("dropping_an_expired_response_does_not_forget_a_failed_clear");
+        let (_, request) = create_request();
+        let request_headers = create_cacheable_request_headers();
+        let response_headers = headers(&[("Cache-Control", "max-age=0")]);
+        let url = "https://example.com/expired";
+        store_cache_entry(&cache, &request, url, &request_headers, &response_headers, b"expired");
+        let path = path_of_cache_entry(&cache, url);
+        block_removal(&path);
+        assert!(cache.remove_entries_accessed_since(UnixDateTime::earliest()).is_err());
+
+        // Obtain the expired reader before asking it to remove the entry, so we can
+        // make that unlink fail independently of the permissions of the test process.
+        allow_removal(&path);
+        let reader =
+            open_cache_entry_with_mode(&cache, &request, url, &request_headers, CacheMode::ForceCache).unwrap();
+        block_removal(&path);
+        reader.remove();
+        drop(reader);
+        assert!(cache.remove_entries_accessed_since(UnixDateTime::earliest()).is_err());
+
+        allow_removal(&path);
+        cache.remove_entries_accessed_since(UnixDateTime::earliest()).unwrap();
+        assert!(!path.exists());
     }
 
     #[test]
@@ -1607,13 +1917,83 @@ mod disk_cache {
             .write_status_and_reason(200, Some("OK"), &request_headers, &response_headers)
             .unwrap();
         writer.write_data(b"hello").unwrap();
+        let temporary_path = path_of_cache_entry(&disk_cache, url).with_extension("tmp");
+        assert!(temporary_path.exists());
 
         disk_cache
             .remove_entries_accessed_since(UnixDateTime::earliest())
             .unwrap();
 
+        assert!(!temporary_path.exists());
         assert!(writer.flush(&request_headers).is_err());
         assert!(open_cache_entry(&disk_cache, &request, url, &request_headers).is_none());
+    }
+
+    #[test]
+    fn a_failed_clear_can_find_an_unfinished_response_after_its_writer_is_gone() {
+        let root = TemporaryDirectory::new("clear_unfinished_response");
+        let open = || DiskCache::create(Mode::Normal, &root.path, |_| {}).unwrap().unwrap();
+        let cache = open();
+        let (_, request) = create_request();
+        let url = "https://example.com/unfinished";
+        let request_headers = create_cacheable_request_headers();
+        let since = UnixDateTime::now();
+        let mut writer = create_cache_entry(&cache, &request, url, &request_headers);
+        writer
+            .write_status_and_reason(200, Some("OK"), &request_headers, &create_cacheable_response_headers())
+            .unwrap();
+        writer.write_data(&[b'x'; 16384]).unwrap();
+        let path = path_of_cache_entry(&cache, url).with_extension("tmp");
+        let other = cache.cache_directory().join("unrelated.tmp");
+        std::fs::write(&other, b"other").unwrap();
+
+        block_removal(&path);
+        assert!(cache.remove_entries_accessed_since(since).is_err());
+        drop(writer);
+        assert!(cache.remove_entries_accessed_since(since).is_err());
+        drop(cache);
+
+        let cache = open();
+        assert!(cache.remove_entries_accessed_since(since).is_err());
+        allow_removal(&path);
+        cache.remove_entries_accessed_since(since).unwrap();
+        assert!(!path.exists());
+        assert!(other.exists());
+    }
+
+    #[test]
+    fn clearing_the_cache_finds_renamed_responses_missing_from_the_index() {
+        let root = TemporaryDirectory::new("clear_unindexed_response");
+        let open = || DiskCache::create(Mode::Normal, &root.path, |_| {}).unwrap().unwrap();
+        let cache = open();
+        let (_, request) = create_request();
+        let url = "https://example.com/old";
+        let request_headers = create_cacheable_request_headers();
+        let response_headers = create_cacheable_response_headers();
+        store_cache_entry(&cache, &request, url, &request_headers, &response_headers, b"old");
+        let old_path = path_of_cache_entry(&cache, url);
+
+        // Simulate a process exit between renaming a response and adding its row to the index.
+        let path = path_of_cache_entry(&cache, "https://example.com/unindexed");
+        std::fs::copy(&old_path, &path).unwrap();
+        drop(cache);
+
+        let cache = open();
+        let later = UnixDateTime::now() + Duration::from_seconds(60);
+        cache.remove_entries_accessed_since(later).unwrap();
+        assert!(!path.exists());
+        assert!(open_cache_entry(&cache, &request, url, &request_headers).is_some());
+
+        std::fs::copy(&old_path, &path).unwrap();
+        block_removal(&path);
+        assert!(cache.remove_entries_accessed_since(UnixDateTime::earliest()).is_err());
+        assert!(!old_path.exists());
+        drop(cache);
+
+        let cache = open();
+        allow_removal(&path);
+        cache.remove_entries_accessed_since(UnixDateTime::earliest()).unwrap();
+        assert!(!path.exists());
     }
 
     #[test]
