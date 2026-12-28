@@ -473,16 +473,27 @@ fn apply_white_space_processing_rules(items: &mut [RenderedTextItem], starts_and
 }
 
 /// https://html.spec.whatwg.org/multipage/dom.html#rendered-text-collection-steps
-fn collect_select_rendered_text(
-    main_thread: &mut MainThread<'_>,
-    node: NodeRef,
-    items: &mut Vec<RenderedTextItem>,
-    inside_optgroup: bool,
-) {
+fn collect_select_rendered_text(main_thread: &mut MainThread<'_>, node: NodeRef, items: &mut Vec<RenderedTextItem>) {
     // A select's light-DOM children have no layout nodes: Its shadow tree renders the control's labels instead.
     // Collect the option text separately, retaining the required line breaks for empty options and groups.
+    // NB: Script can nest nodes deeper than the stack has room for, so this keeps the siblings to go on with after the
+    //     descendants of a node, and whether that node is the optgroup these are in, rather than recurse.
+    let mut enclosing: Vec<(Option<NodeRef>, bool)> = Vec::new();
+    let mut inside_optgroup = false;
     let mut child = node.first_child();
-    while let Some(current) = child {
+    loop {
+        let Some(current) = child else {
+            let Some((next, is_optgroup)) = enclosing.pop() else {
+                return;
+            };
+            if is_optgroup {
+                items.push(RenderedTextItem::RequiredLineBreakCount(1));
+                inside_optgroup = false;
+            }
+            child = next;
+            continue;
+        };
+        child = current.next_sibling();
         match current.class_id() {
             NodeClassId::HTMLOptionElement => {
                 items.push(RenderedTextItem::RequiredLineBreakCount(1));
@@ -495,13 +506,16 @@ fn collect_select_rendered_text(
             NodeClassId::HTMLOptGroupElement => {
                 if !inside_optgroup {
                     items.push(RenderedTextItem::RequiredLineBreakCount(1));
-                    collect_select_rendered_text(main_thread, current, items, true);
-                    items.push(RenderedTextItem::RequiredLineBreakCount(1));
+                    enclosing.push((child, true));
+                    inside_optgroup = true;
+                    child = current.first_child();
                 }
             }
-            _ => collect_select_rendered_text(main_thread, current, items, inside_optgroup),
+            _ => {
+                enclosing.push((child, false));
+                child = current.first_child();
+            }
         }
-        child = current.next_sibling();
     }
 }
 
@@ -518,6 +532,16 @@ fn units_to_vec(units: Utf16StringUnits<'_>) -> Vec<u16> {
     }
 }
 
+/// A node whose child nodes the rendered text collection steps are running for.
+struct NodeCollectingFromChildren {
+    node: NodeRef,
+    rendered_box: hooks::RenderedTextBox,
+    /// Where the items of the node start.
+    start: usize,
+    next_sibling: Option<NodeRef>,
+    parent_has_shadow_root: bool,
+}
+
 /// Appends the items that the rendered text collection steps give for each child of `node` to `items`, in tree order.
 fn collect_rendered_text_of_children(
     main_thread: &mut MainThread<'_>,
@@ -525,29 +549,56 @@ fn collect_rendered_text_of_children(
     node: NodeRef,
     items: &mut Vec<RenderedTextItem>,
 ) {
-    // NB: The children of a shadow host are slotted in its shadow tree, where a slot may skip its contents, as that of a
-    //     closed details element does.
-    let has_shadow_root = node.is_element() && node.shadow_root().is_some();
+    let is_shadow_host = |node: NodeRef| node.is_element() && node.shadow_root().is_some();
+    // NB: Script can nest nodes deeper than the stack has room for, so the steps do not recurse.
+    let mut enclosing: Vec<NodeCollectingFromChildren> = Vec::new();
+    let mut parent_has_shadow_root = is_shadow_host(node);
     let mut child = node.first_child();
-    while let Some(current) = child {
-        if !has_shadow_root
-            || !crate::dom::element_visibility::is_in_content_visibility_hidden_skipped_contents(main_thread, current)
-        {
-            rendered_text_collection_steps(main_thread, read, current, items);
-        }
+    loop {
+        let Some(current) = child else {
+            let Some(parent) = enclosing.pop() else {
+                return;
+            };
+            finish_rendered_text_collection_steps(main_thread, &parent.rendered_box, parent.node, parent.start, items);
+            child = parent.next_sibling;
+            parent_has_shadow_root = parent.parent_has_shadow_root;
+            continue;
+        };
         child = current.next_sibling();
+        // NB: The children of a shadow host are slotted in its shadow tree, where a slot may skip its contents, as that
+        //     of a closed details element does.
+        if parent_has_shadow_root
+            && crate::dom::element_visibility::is_in_content_visibility_hidden_skipped_contents(main_thread, current)
+        {
+            continue;
+        }
+        let start = items.len();
+        let Some(rendered_box) = begin_rendered_text_collection_steps(main_thread, read, current, items) else {
+            continue;
+        };
+        // 1. Let items be the result of running the rendered text collection steps with each child node of node in tree
+        //    order, and then concatenating the results to a single list.
+        enclosing.push(NodeCollectingFromChildren {
+            node: current,
+            rendered_box,
+            start,
+            next_sibling: child,
+            parent_has_shadow_root,
+        });
+        parent_has_shadow_root = is_shadow_host(current);
+        child = current.first_child();
     }
 }
 
-/// Appends the items that the rendered text collection steps give for `node` to `items`.
+/// Begins the rendered text collection steps for `node`. Returns what the rest of the steps, which follow those of its
+/// child nodes, need to know about its box, or None if no steps are left.
 /// https://html.spec.whatwg.org/multipage/dom.html#rendered-text-collection-steps
-fn rendered_text_collection_steps(
+fn begin_rendered_text_collection_steps(
     main_thread: &mut MainThread<'_>,
     read: *const c_void,
     node: NodeRef,
     items: &mut Vec<RenderedTextItem>,
-) {
-    let start = items.len();
+) -> Option<hooks::RenderedTextBox> {
     let rendered_box = hooks::rendered_text_box(main_thread, read, node);
     let has = |flag: u16| rendered_box.flags & flag != 0;
     if node.class_id() == NodeClassId::HTMLSelectElement && has(RENDERED_TEXT_BOX_HAS_LAYOUT_NODE) {
@@ -555,17 +606,26 @@ fn rendered_text_collection_steps(
             if has(RENDERED_TEXT_BOX_ATOMIC_INLINE) {
                 items.push(RenderedTextItem::AtomicInlineStart);
             }
-            collect_select_rendered_text(main_thread, node, items, false);
+            collect_select_rendered_text(main_thread, node, items);
             if has(RENDERED_TEXT_BOX_ATOMIC_INLINE) {
                 items.push(RenderedTextItem::AtomicInlineEnd);
             }
         }
-        return;
+        return None;
     }
+    Some(rendered_box)
+}
 
-    // 1. Let items be the result of running the rendered text collection steps with each child node of node in tree
-    //    order, and then concatenating the results to a single list.
-    collect_rendered_text_of_children(main_thread, read, node, items);
+/// Runs the rendered text collection steps for `node` that follow those of its child nodes, on the items from `start`.
+/// https://html.spec.whatwg.org/multipage/dom.html#rendered-text-collection-steps
+fn finish_rendered_text_collection_steps(
+    main_thread: &mut MainThread<'_>,
+    rendered_box: &hooks::RenderedTextBox,
+    node: NodeRef,
+    start: usize,
+    items: &mut Vec<RenderedTextItem>,
+) {
+    let has = |flag: u16| rendered_box.flags & flag != 0;
 
     // NOTE: Steps are re-ordered here a bit.
 
@@ -682,7 +742,7 @@ fn get_the_text_steps(
     let mut results = Vec::new();
 
     if element.class_id() == NodeClassId::HTMLSelectElement {
-        collect_select_rendered_text(main_thread, element, &mut results, false);
+        collect_select_rendered_text(main_thread, element, &mut results);
     } else {
         // 3. For each child node node of element:
         //    1. Let current be the list resulting in running the rendered text collection steps with node.

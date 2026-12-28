@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<!-- Reading the text of a deeply nested tree takes no more stack than a shallow one. Little of the stack is left when this
+     reads it, so that the tree does not have to be so deep that other things run out of stack. -->
+<body>
+<script>
+    const root = document.createElement("div");
+    let node = root;
+    for (let i = 0; i < 40; ++i) {
+        node.innerHTML = "<div>".repeat(250);
+        while (node.firstChild)
+            node = node.firstChild;
+    }
+    node.textContent = "leaf";
+    document.body.appendChild(root);
+    document.body.innerText;
+
+    let didRead = false;
+    function readNearTheStackLimit() {
+        try {
+            [0].forEach(readNearTheStackLimit);
+        } catch {
+            if (!didRead) {
+                didRead = true;
+                document.body.innerText;
+            }
+        }
+    }
+    readNearTheStackLimit();
+</script>
+</body>
