@@ -105,6 +105,21 @@
         return response;
     }
 
+    // The revalidation holds the cache entry open by the time the server sees it, so the next request gets its result.
+    async function waitForBackgroundRevalidation(url) {
+        const deadline = performance.now() + 10000;
+
+        while (performance.now() < deadline) {
+            const recorded = await fetch(server.recordedRequestHeadersURL(url), { cache: "no-store" });
+
+            if ((await recorded.json())["If-Modified-Since"]) {
+                return;
+            }
+        }
+
+        throw new Error(`Expected a background revalidation of ${url}, but the server received none`);
+    }
+
     function expectHttpStatus(url, response, status) {
         if (response.status != status) {
             println(`Expected response status of ${status} for ${url}, received ${response.status}`);
@@ -902,6 +917,8 @@
             expectCacheStatus(url, response, "read-from-cache");
             expectRevalidationStatus(url, response, null);
 
+            await waitForBackgroundRevalidation(url);
+
             // We must issue another request to inspect the status of the background revalidation request triggered by
             // the previous request.
             response = await cacheFetch(url, {
@@ -945,6 +962,8 @@
                 },
             });
             expectCacheStatus(url, response, "read-from-cache");
+
+            await waitForBackgroundRevalidation(url);
 
             // We must issue another request to inspect the status of the background revalidation request triggered by
             // the previous request. Even though revalidation failed, the revalidation request itself will have written
@@ -991,6 +1010,8 @@
             });
             expectCacheStatus(url, response, "read-from-cache");
             expectRevalidationStatus(url, response, null);
+
+            await waitForBackgroundRevalidation(url);
 
             // We must issue another request to inspect the status of the background revalidation request triggered by
             // the previous request.
