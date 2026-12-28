@@ -38,6 +38,11 @@ enum class RecursionMode {
     Disallowed
 };
 
+enum class UnreadableEntries {
+    Fail,
+    Skip,
+};
+
 enum class PreserveMode {
     Nothing = 0,
     Permissions = (1 << 0),
@@ -60,15 +65,12 @@ ErrorOr<void> remove(StringView path, RecursionMode);
 // With UnreadableEntries::Skip, an entry below the directory that cannot be examined or opened is left out and the walk
 // goes on; errors from the callback still end it.
 using EntryCallback = Function<ErrorOr<void>(int parent_fd, StringView name, struct stat const&)>;
-enum class UnreadableEntries {
-    Fail,
-    Skip,
-};
 ErrorOr<void> for_each_entry_without_following_links(StringView directory_path, EntryCallback const&, UnreadableEntries = UnreadableEntries::Fail);
 #endif
 ErrorOr<void> remove_directory(StringView path);
 ErrorOr<u64> size_from_stat(StringView path);
 ErrorOr<void> set_modification_time(StringView path, UnixDateTime);
+ErrorOr<void> set_modification_time(Core::Handle const&, UnixDateTime);
 
 struct DiskSpace {
     u64 free_bytes { 0 };

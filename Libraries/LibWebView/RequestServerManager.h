@@ -182,7 +182,7 @@ private:
     ByteString cache_path_for_site(Utf16String const& site) const;
     ByteBuffer load_or_create_site_cache_key() const;
     bool is_live_cache_path(ByteString const&) const;
-    Vector<ByteString> dormant_site_cache_paths(Optional<Error>* = nullptr);
+    Vector<ByteString> site_cache_paths(Optional<Error>* = nullptr);
 
     // Enforce the user's combined cache size limit with least-recently-used eviction.
     // Caches of sites without a RequestServer are evicted whole.

@@ -8,6 +8,7 @@ import argparse
 import contextlib
 import http.server
 import json
+import os
 import runpy
 import sqlite3
 import subprocess
@@ -199,6 +200,69 @@ def run_test(webdriver_binary):
             sites.unlink()
             retried = clear_data("cached-files")
             assert retried == success, retried
+
+            # Removing a dormant site cache can fail after its newest file is already gone.
+            # The retry should finish that directory, without clearing a new cache at the old path.
+            script("""
+                const range = document.querySelector('#clear-browsing-data-time-range');
+                range.value = 'lastHour';
+                range.dispatchEvent(new Event('change', {bubbles: true}));
+            """)
+            site = sites / ("a" * 64)
+            cache = site / "Cache"
+            cache.mkdir(parents=True)
+            # A blocked subdirectory must not strand the responses or their index in the set-aside cache.
+            cache_files = [cache / name for name in ("b" * 32, "INDEX.db", "INDEX.db-wal", "INDEX.db-shm")]
+            # Distinguish the saved last use from the time the cleanup marker is created.
+            last_use = int(time.time()) - 120
+            for file in cache_files:
+                file.touch()
+                os.utime(file, (last_use, last_use))
+            blocked = cache / "blocked"
+            blocked.mkdir()
+            older = blocked / "older"
+            older.touch()
+            os.utime(older, (1, 1))
+            blocked.chmod(0o555)
+            try:
+                # A privileged process can still unlink the old file.
+                if os.access(blocked, os.W_OK):
+                    assert clear_data("cached-files") == success
+                else:
+                    assert clear_data("cached-files") == failure
+                    # Older builds uninstall an extension by removing only its site directory.
+                    (pending,) = site.glob("removing-*")
+                    assert not cache.exists()
+                    for file in cache_files:
+                        assert not list(site.rglob(file.name)), file
+                    older = pending / "cache" / "Cache" / "blocked" / "older"
+                    assert older.exists()
+                    # Older builds look at regular file times on retry, even if the newest file is gone.
+                    assert max(int(path.stat().st_mtime) for path in pending.rglob("*") if path.is_file()) == last_use
+            finally:
+                for folder in sites.glob("**/blocked"):
+                    folder.chmod(0o755)
+            cache.mkdir(parents=True, exist_ok=True)
+            replacement = cache / "replacement"
+            replacement.touch()
+            os.utime(replacement, (1, 1))
+            assert clear_data("cached-files") == success
+            assert not older.exists()
+            assert not any(site.glob("removing-*"))
+            assert replacement.exists()
+
+            # A time-limited clear cannot decide whether to skip an unreadable directory.
+            hidden = site / "unreadable"
+            hidden.mkdir()
+            (hidden / "recent").touch()
+            hidden.chmod(0)
+            try:
+                if not os.access(hidden, os.R_OK):
+                    assert clear_data("cached-files") == failure
+            finally:
+                hidden.chmod(0o755)
+            assert clear_data("cached-files") == success
+            assert not site.exists()
 
             class Handler(http.server.BaseHTTPRequestHandler):
                 def do_GET(self):

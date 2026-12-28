@@ -8,10 +8,12 @@
 #include <AK/LexicalPath.h>
 #include <AK/QuickSort.h>
 #include <AK/Random.h>
+#include <AK/ScopeGuard.h>
 #include <LibCore/DirIterator.h>
 #include <LibCore/Directory.h>
 #include <LibCore/EventLoop.h>
 #include <LibCore/File.h>
+#include <LibCore/System.h>
 #include <LibCrypto/Authentication/HMAC.h>
 #include <LibFileSystem/FileSystem.h>
 #include <LibHTTP/Cache/Utilities.h>
@@ -24,6 +26,10 @@
 #include <LibWebView/RequestServerSiteBindings.h>
 #include <LibWebView/WebContentClient.h>
 #include <LibWebView/WorkerAgentManager.h>
+
+#ifndef AK_OS_WINDOWS
+#    include <unistd.h>
+#endif
 
 namespace WebView {
 
@@ -511,15 +517,14 @@ bool RequestServerManager::is_live_cache_path(ByteString const& path) const
     });
 }
 
-Vector<ByteString> RequestServerManager::dormant_site_cache_paths(Optional<Error>* error)
+Vector<ByteString> RequestServerManager::site_cache_paths(Optional<Error>* error)
 {
     Vector<ByteString> paths;
-    Core::DirIterator iterator(sites_directory(), Core::DirIterator::SkipParentAndBaseDir);
+    auto directory = sites_directory();
+    Core::DirIterator iterator(directory, Core::DirIterator::SkipParentAndBaseDir);
     while (iterator.has_next()) {
-        // DirIterator appends '/' even on Windows. Compare with the same separators as cache_path_for_site().
-        auto path = LexicalPath::canonicalized_path(iterator.next_full_path());
-        if (!is_live_cache_path(path))
-            paths.append(move(path));
+        // Compare with the same separators as cache_path_for_site(), including on Windows.
+        paths.append(LexicalPath::join(directory, iterator.next_path()).string());
     }
     if (error && iterator.has_error() && iterator.error().code() != ENOENT)
         *error = iterator.error();
@@ -527,50 +532,249 @@ Vector<ByteString> RequestServerManager::dormant_site_cache_paths(Optional<Error
 }
 
 // NB: A RequestServer can plant links in its cache directory, so they are neither followed nor counted.
-static void for_each_file_under(ByteString const& directory, Function<void(struct stat const&)> const& callback)
+static ErrorOr<void> for_each_file_under(ByteString const& directory, FileSystem::UnreadableEntries unreadable_entries, Function<void(struct stat const&)> const& callback)
 {
+    if (FileSystem::is_link(directory))
+        return {};
+    if (FileSystem::is_regular_file(directory)) {
+        callback(TRY(Core::File::stat(directory)));
+        return {};
+    }
 #ifdef AK_OS_WINDOWS
     // FIXME: Walk with directory handles, so that an entry swapped for a reparse point mid-walk is not followed.
-    if (FileSystem::is_link(directory))
-        return;
     Core::DirIterator iterator(directory, Core::DirIterator::SkipParentAndBaseDir);
     while (iterator.has_next()) {
         auto path = iterator.next_full_path();
         if (FileSystem::is_link(path))
             continue;
         auto stat = Core::File::stat(path);
-        if (stat.is_error())
+        if (stat.is_error()) {
+            if (unreadable_entries == FileSystem::UnreadableEntries::Fail)
+                return stat.release_error();
             continue;
+        }
         if (S_ISDIR(stat.value().st_mode))
-            for_each_file_under(path, callback);
+            TRY(for_each_file_under(path, unreadable_entries, callback));
         else if (S_ISREG(stat.value().st_mode))
             callback(stat.value());
     }
+    if (iterator.has_error() && unreadable_entries == FileSystem::UnreadableEntries::Fail)
+        return iterator.error();
+    return {};
 #else
-    // NB: The totals are kept and used again without another walk, so one entry that cannot be read must not cut them
-    //     short.
     FileSystem::EntryCallback visit = [&](int, StringView, struct stat const& stat) -> ErrorOr<void> {
         if (S_ISREG(stat.st_mode))
             callback(stat);
         return {};
     };
-    (void)FileSystem::for_each_entry_without_following_links(directory, visit, FileSystem::UnreadableEntries::Skip);
+    return FileSystem::for_each_entry_without_following_links(directory, visit, unreadable_entries);
 #endif
 }
 
-static UnixDateTime last_use_of_site_cache(ByteString const& path)
+// A dormant site loses its whole cache if any file was used since the cutoff. The newest
+// file may already be gone after a partial removal. Keep the original time in the name
+// of the directory being removed, separate from any new cache for the same site.
+static Optional<UnixDateTime> last_use_before_removal(ByteString const& path)
+{
+    LexicalPath directory(path);
+    if (!directory.title().starts_with("removing-"sv))
+        return {};
+    auto seconds = directory.extension().to_number<i64>();
+    if (!seconds.has_value())
+        return {};
+    return UnixDateTime::from_seconds_since_epoch(*seconds);
+}
+
+struct SiteCacheEntry {
+    ByteString path;
+    Optional<UnixDateTime> last_use_before_removal;
+};
+
+static ErrorOr<Vector<SiteCacheEntry>> site_cache_entries(ByteString const& path, bool live)
+{
+    Vector<SiteCacheEntry> entries;
+    if (FileSystem::is_link(path) || FileSystem::is_regular_file(path))
+        return entries;
+
+    // A site may have been reopened since the previous clear. Leave its current
+    // cache to the live RequestServer, but still retry any unfinished removals.
+    Core::DirIterator iterator(path, Core::DirIterator::SkipParentAndBaseDir);
+    while (iterator.has_next()) {
+        auto entry = LexicalPath::join(path, iterator.next_path()).string();
+        auto pending = last_use_before_removal(entry);
+        if (!live || pending.has_value())
+            entries.append({ move(entry), pending });
+    }
+    if (iterator.has_error() && iterator.error().code() != ENOENT)
+        return iterator.error();
+    return entries;
+}
+
+static ErrorOr<UnixDateTime> last_use_of_site_cache(Vector<ByteString>& entries)
 {
     UnixDateTime last_use;
-    for_each_file_under(path, [&](struct stat const& stat) {
-        last_use = max(last_use, UnixDateTime::from_seconds_since_epoch(stat.st_mtime));
-    });
+    size_t newest = 0;
+    for (size_t i = 0; i < entries.size(); ++i) {
+        // A missed file could be the only one that selects this site for removal.
+        TRY(for_each_file_under(entries[i], FileSystem::UnreadableEntries::Fail, [&](struct stat const& stat) {
+            auto time = UnixDateTime::from_seconds_since_epoch(stat.st_mtime);
+            if (time > last_use) {
+                last_use = time;
+                newest = i;
+            }
+        }));
+    }
+    // If moving an entry fails, the newest file must still select the remaining entries.
+    swap(entries[newest], entries.last());
     return last_use;
+}
+
+static ErrorOr<void> mark_cache_last_use(ByteString const& path, UnixDateTime last_use)
+{
+    auto file = TRY(Core::File::open(path, Core::File::OpenMode::Write | Core::File::OpenMode::MustBeNew, 0600));
+    auto result = FileSystem::set_modification_time(file->handle(), last_use);
+    file->close();
+    if (result.is_error())
+        (void)FileSystem::remove(path, FileSystem::RecursionMode::Disallowed);
+    return result;
+}
+
+// When an extension's cache is open, older builds uninstall it by clearing
+// the current index. Remove the responses and then the index in place. If
+// a subdirectory cannot be removed, neither the responses nor their URLs
+// should be left in a directory the older build cannot find.
+static ErrorOr<void> remove_dormant_cache_files(ByteString const& cache, UnixDateTime last_use)
+{
+    Core::DirIterator iterator(cache, Core::DirIterator::SkipParentAndBaseDir);
+    if (iterator.has_error())
+        return iterator.error();
+#ifndef AK_OS_WINDOWS
+    auto st = TRY(Core::System::lstat(cache));
+    auto opened = TRY(Core::System::fstat(iterator.fd()));
+    if (!S_ISDIR(st.st_mode) || st.st_dev != opened.st_dev || st.st_ino != opened.st_ino)
+        return Error::from_errno(ENOTDIR);
+#endif
+
+    // Finish enumerating the directory before adding a marker or unlinking any files.
+    Vector<ByteString> files;
+    Vector<ByteString> index_sidecars;
+    Optional<ByteString> index;
+    while (iterator.has_next()) {
+        auto entry = iterator.next().release_value();
+        if (entry.type != Core::DirectoryEntry::Type::File)
+            continue;
+        if (entry.name == "INDEX.db"sv)
+            index = move(entry.name);
+        else if (entry.name.starts_with("INDEX.db-"sv))
+            index_sidecars.append(move(entry.name));
+        else
+            files.append(move(entry.name));
+    }
+    if (iterator.has_error())
+        return iterator.error();
+
+    // Keep the database at its usual path if a response or a SQLite journal cannot be removed.
+    files.extend(move(index_sidecars));
+    if (index.has_value())
+        files.append(index.release_value());
+    if (files.is_empty())
+        return {};
+
+    // A failure after removing the newest response must not change
+    // which time range selects this cache for a retry.
+    auto marker = LexicalPath::join(cache, ByteString::formatted("last-use-{}", generate_random_uuid())).string();
+    TRY(mark_cache_last_use(marker, last_use));
+    ArmedScopeGuard remove_unused_marker = [&] { (void)FileSystem::remove(marker, FileSystem::RecursionMode::Disallowed); };
+    for (auto const& name : files) {
+#ifdef AK_OS_WINDOWS
+        TRY(FileSystem::remove(LexicalPath::join(cache, name).string(), FileSystem::RecursionMode::Disallowed));
+#else
+        if (unlinkat(iterator.fd(), name.characters(), 0) < 0)
+            return Error::from_errno(errno);
+#endif
+        remove_unused_marker.disarm();
+    }
+    return {};
+}
+
+static ErrorOr<ByteString> set_aside_dormant_site_cache(ByteString const& path, Vector<ByteString> const& entries, UnixDateTime last_use)
+{
+    // Keep unfinished removals under the site directory. Older builds remove
+    // that entire directory when uninstalling an extension.
+    auto name = ByteString::formatted("removing-{}.{}", generate_random_uuid(), last_use.seconds_since_epoch());
+    auto directory = LexicalPath::join(path, name).string();
+    TRY(Core::System::mkdir(directory, 0700));
+    ArmedScopeGuard remove_unused_directory = [&] { (void)FileSystem::remove(directory, FileSystem::RecursionMode::Allowed); };
+
+    // Older versions select a directory by the newest regular file under it. Keep
+    // that time outside the cache itself until all of its files have been removed.
+    TRY(mark_cache_last_use(LexicalPath::join(directory, "last-use"sv).string(), last_use));
+    auto cache = LexicalPath::join(directory, "cache"sv).string();
+    TRY(Core::System::mkdir(cache, 0700));
+    for (auto const& entry : entries) {
+        if (LexicalPath::basename(entry) == "Cache"sv && !FileSystem::is_link(entry) && FileSystem::is_directory(entry))
+            TRY(remove_dormant_cache_files(entry, last_use));
+        TRY(FileSystem::move_file(LexicalPath::join(cache, LexicalPath::basename(entry)).string(), entry));
+        remove_unused_directory.disarm();
+    }
+    return directory;
+}
+
+static ErrorOr<void> remove_pending_site_cache(ByteString const& path)
+{
+    if (!FileSystem::is_link(path)) {
+        auto cache = LexicalPath::join(path, "cache"sv).string();
+        if (FileSystem::exists(cache))
+            TRY(FileSystem::remove(cache, FileSystem::RecursionMode::Allowed));
+    }
+    return FileSystem::remove(path, FileSystem::RecursionMode::Allowed);
+}
+
+static ErrorOr<void> clear_site_cache(ByteString const& path, UnixDateTime since, bool live)
+{
+    auto entries = TRY(site_cache_entries(path, live));
+    bool remove_directory = !live && !entries.is_empty();
+    Optional<Error> error;
+    Vector<ByteString> current;
+    for (auto& entry : entries) {
+        if (!entry.last_use_before_removal.has_value()) {
+            current.append(move(entry.path));
+            continue;
+        }
+        if (*entry.last_use_before_removal < since) {
+            remove_directory = false;
+            continue;
+        }
+        auto result = remove_pending_site_cache(entry.path);
+        if (result.is_error() && !error.has_value())
+            error = result.release_error();
+    }
+
+    if (!live && since == UnixDateTime::earliest() && !error.has_value())
+        return FileSystem::remove(path, FileSystem::RecursionMode::Allowed);
+
+    if (!current.is_empty()) {
+        auto last_use = TRY(last_use_of_site_cache(current));
+        if (last_use >= since) {
+            auto pending = TRY(set_aside_dormant_site_cache(path, current, last_use));
+            TRY(remove_pending_site_cache(pending));
+        } else {
+            remove_directory = false;
+        }
+    }
+
+    if (error.has_value())
+        return error.release_value();
+    if (remove_directory)
+        TRY(FileSystem::remove_directory(path));
+    return {};
 }
 
 RequestServerManager::DormantSiteCache RequestServerManager::measure_site_cache(ByteString const& path)
 {
     DormantSiteCache cache;
-    for_each_file_under(path, [&](struct stat const& stat) {
+    // Keep counting the rest of the cache even when a file cannot be read.
+    (void)for_each_file_under(path, FileSystem::UnreadableEntries::Skip, [&](struct stat const& stat) {
         cache.last_use = max(cache.last_use, UnixDateTime::from_seconds_since_epoch(stat.st_mtime));
         cache.size += stat.st_size;
     });
@@ -586,12 +790,17 @@ NonnullRefPtr<Core::Promise<Requests::CacheSizes>> RequestServerManager::estimat
     };
     auto estimation = adopt_ref(*new Estimation);
 
-    for (auto const& path : dormant_site_cache_paths()) {
-        for_each_file_under(path, [&](struct stat const& stat) {
-            estimation->sizes.total += stat.st_size;
-            if (UnixDateTime::from_seconds_since_epoch(stat.st_mtime) >= since)
-                estimation->sizes.since_requested_time += stat.st_size;
-        });
+    for (auto const& path : site_cache_paths()) {
+        auto entries = site_cache_entries(path, is_live_cache_path(path));
+        if (entries.is_error())
+            continue;
+        for (auto const& entry : entries.value()) {
+            (void)for_each_file_under(entry.path, FileSystem::UnreadableEntries::Skip, [&](struct stat const& stat) {
+                estimation->sizes.total += stat.st_size;
+                if (entry.last_use_before_removal.value_or(UnixDateTime::from_seconds_since_epoch(stat.st_mtime)) >= since)
+                    estimation->sizes.since_requested_time += stat.st_size;
+            });
+        }
     }
 
     auto settle = [estimation] {
@@ -622,11 +831,8 @@ NonnullRefPtr<Core::Promise<Empty>> RequestServerManager::clear_cache(UnixDateTi
     };
     auto clearing = adopt_ref(*new Clearing);
 
-    // Dormant sites lose their whole cache if any file was used since the cutoff.
-    for (auto const& path : dormant_site_cache_paths(&clearing->error)) {
-        if (since != UnixDateTime::earliest() && last_use_of_site_cache(path) < since)
-            continue;
-        auto result = FileSystem::remove(path, FileSystem::RecursionMode::Allowed);
+    for (auto const& path : site_cache_paths(&clearing->error)) {
+        auto result = clear_site_cache(path, since, is_live_cache_path(path));
         if (result.is_error() && !clearing->error.has_value())
             clearing->error = result.release_error();
     }
@@ -708,8 +914,9 @@ void RequestServerManager::clear_cache_of_site(Utf16String const& site)
         return;
 
     auto path = cache_path_for_site(site);
-    if (!is_live_cache_path(path)) {
-        auto result = FileSystem::remove(path, FileSystem::RecursionMode::Allowed);
+    auto live = is_live_cache_path(path);
+    auto result = clear_site_cache(path, UnixDateTime::earliest(), live);
+    if (!live) {
         if (!m_dormant_site_caches.has_value())
             return;
         // NB: What could not be removed still counts against the size limit.
@@ -729,8 +936,10 @@ HashMap<ByteString, RequestServerManager::DormantSiteCache>& RequestServerManage
 {
     if (!m_dormant_site_caches.has_value()) {
         HashMap<ByteString, DormantSiteCache> caches;
-        for (auto const& path : dormant_site_cache_paths())
-            caches.set(path, measure_site_cache(path));
+        for (auto const& path : site_cache_paths()) {
+            if (!is_live_cache_path(path))
+                caches.set(path, measure_site_cache(path));
+        }
         m_dormant_site_caches = move(caches);
     }
     return *m_dormant_site_caches;
@@ -813,7 +1022,7 @@ void RequestServerManager::evict_least_recently_used_cache_entries_if_needed()
         dormant_caches.remove_all_matching([&](auto const& path, auto const& cache) {
             if (cache.last_use >= cutoff)
                 return false;
-            (void)FileSystem::remove(path, FileSystem::RecursionMode::Allowed);
+            (void)clear_site_cache(path, UnixDateTime::earliest(), false);
             return true;
         });
     };
