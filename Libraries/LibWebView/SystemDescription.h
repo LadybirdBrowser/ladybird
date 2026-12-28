@@ -6,6 +6,7 @@
 
 #pragma once
 
+#include <AK/ByteString.h>
 #include <AK/Optional.h>
 #include <AK/String.h>
 #include <AK/StringView.h>
@@ -35,6 +36,7 @@ WEBVIEW_API bool is_installed_as_native_package();
 WEBVIEW_API bool updates_from_repository(InstallMethod);
 
 WEBVIEW_API Optional<InstallationScope> scope_of_installation();
+WEBVIEW_API Optional<ByteString> path_of_replaceable_appimage();
 
 // What a report says of the system it came from: the kind of installation it is, and nothing that tells one
 // installation apart from another of the same kind. Each line names a field and its value.

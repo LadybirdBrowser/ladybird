@@ -4,8 +4,11 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+#include <AK/LexicalPath.h>
 #include <AK/NeverDestroyed.h>
+#include <LibCore/Environment.h>
 #include <LibCore/System.h>
+#include <LibFileSystem/FileSystem.h>
 #include <LibWebCommon/WebView/Utilities.h>
 #include <LibWebView/SystemDescription.h>
 #include <LibWebView/SystemDescriptionFFI.h>
@@ -15,7 +18,6 @@
 #endif
 
 #if defined(AK_OS_WINDOWS)
-#    include <AK/LexicalPath.h>
 #    include <AK/Utf16View.h>
 #    include <AK/Vector.h>
 #    include <AK/Windows.h>
@@ -109,6 +111,42 @@ Optional<InstallationScope> scope_of_installation()
         return InstallationScope::CurrentUser;
 #endif
     return {};
+}
+
+// The AppImage that this process runs from, if the user may put another file in its place.
+Optional<ByteString> path_of_replaceable_appimage()
+{
+#if defined(AK_OS_LINUX)
+    auto appimage = Core::Environment::get("APPIMAGE"sv);
+    auto mount = Core::Environment::get("APPDIR"sv);
+    auto executable = Core::System::current_executable_path();
+    if (!appimage.has_value() || !mount.has_value() || executable.is_error())
+        return {};
+
+    // Every process that an AppImage starts inherits these variables, so they can be those of another application.
+    auto real_mount = FileSystem::real_path(*mount);
+    if (real_mount.is_error() || !LexicalPath { executable.release_value() }.is_child_of(LexicalPath { real_mount.release_value() }))
+        return {};
+
+    auto path = FileSystem::real_path(*appimage);
+    if (path.is_error() || !FileSystem::is_regular_file(path.value()))
+        return {};
+    auto directory = LexicalPath::dirname(path.value());
+    if (Core::System::access(directory, W_OK | X_OK).is_error())
+        return {};
+
+    // In a sticky directory such as /tmp, only the owner of a file or of the directory can replace the file.
+    auto file_stat = Core::System::stat(path.value());
+    auto directory_stat = Core::System::stat(directory);
+    if (file_stat.is_error() || directory_stat.is_error())
+        return {};
+    auto is_owner = file_stat.value().st_uid == geteuid() || directory_stat.value().st_uid == geteuid();
+    if ((directory_stat.value().st_mode & S_ISVTX) && !is_owner)
+        return {};
+    return path.release_value();
+#else
+    return {};
+#endif
 }
 
 SystemDescriptionFacts::SystemDescriptionFacts()
