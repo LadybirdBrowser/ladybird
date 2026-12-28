@@ -644,10 +644,10 @@ QString location_edit_style_sheet(QPalette const& palette)
     auto not_secure_background = style_sheet_color(chrome.warning_fill);
     auto not_secure_hover = style_sheet_color(warning_hover);
     auto not_secure_pressed = style_sheet_color(warning_pressed);
-    auto zoom_text = style_sheet_color(chrome.muted);
-    auto zoom_background = style_sheet_color(over(panel.control, surface_color));
-    auto zoom_hover = style_sheet_color(over(panel.pressed, surface_color));
-    auto zoom_pressed = style_sheet_color(over(panel.pressed, over(panel.control, surface_color)));
+    auto chip_text = style_sheet_color(chrome.muted);
+    auto chip_background = style_sheet_color(over(panel.control, surface_color));
+    auto chip_hover = style_sheet_color(over(panel.pressed, surface_color));
+    auto chip_pressed = style_sheet_color(over(panel.pressed, over(panel.control, surface_color)));
 
     return qformatted(R"(
 QLineEdit#LadybirdLocationEdit {{
@@ -715,23 +715,6 @@ QToolButton#LadybirdLocationIcon[notSecure="true"][panelOpen="true"] {{
     background: {10};
 }}
 
-QToolButton#LadybirdLocationZoomIndicator {{
-    color: {11};
-    background: {12};
-    border: 0;
-    border-radius: 5px;
-    padding: 0 8px;
-    font-size: 12px;
-}}
-
-QToolButton#LadybirdLocationZoomIndicator:hover {{
-    background: {13};
-}}
-
-QToolButton#LadybirdLocationZoomIndicator:pressed {{
-    background: {14};
-}}
-
 QToolButton#LadybirdInUseChip {{
     color: {11};
     background: {12};
@@ -765,7 +748,7 @@ QLineEdit#LadybirdLocationEdit QToolButton {{
 }}
 )",
                surface, hover, border, focus_border, text, placeholder, hover_border,
-               not_secure_text, not_secure_background, not_secure_hover, not_secure_pressed, zoom_text, zoom_background, zoom_hover, zoom_pressed, focus, LOCATION_EDIT_CORNER_RADIUS,
+               not_secure_text, not_secure_background, not_secure_hover, not_secure_pressed, chip_text, chip_background, chip_hover, chip_pressed, focus, LOCATION_EDIT_CORNER_RADIUS,
                style_sheet_color(chrome.hover), style_sheet_color(panel.pressed))
         // With tabs on top the panel paints the recessed field over the toolbar gradient.
         + (Theme::has_increased_contrast() ? QString() : QStringLiteral(R"(

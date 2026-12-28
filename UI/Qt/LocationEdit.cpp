@@ -34,6 +34,7 @@
 #include <QMenu>
 #include <QMouseEvent>
 #include <QPainter>
+#include <QPainterPath>
 #include <QPalette>
 #include <QResizeEvent>
 #include <QStyle>
@@ -66,6 +67,62 @@ static void set_panel_open(QToolButton& button, bool open)
     button.style()->polish(&button);
     button.update();
 }
+
+// The pill is smaller than its hit area, which spans the full height of the field.
+class ZoomButton final : public QToolButton {
+public:
+    AK_ALLOC_WITH_KMALLOC;
+
+    explicit ZoomButton(QWidget* parent)
+        : QToolButton(parent)
+    {
+        setFocusPolicy(Qt::TabFocus);
+        auto label_font = font();
+        label_font.setPointSizeF(11.5 * 72 / logicalDpiY());
+        label_font.setWeight(QFont::Medium);
+        label_font.setFeature(QFont::Tag("tnum"), 1);
+        setFont(label_font);
+    }
+
+private:
+    virtual void paintEvent(QPaintEvent*) override
+    {
+        auto palette = Theme::chrome_palette(*this);
+        auto const& chrome = Theme::chrome(palette);
+        auto dark = Theme::is_dark(palette);
+        auto contrast = Theme::has_increased_contrast();
+        auto pressed = isDown() || property(PANEL_OPEN_PROPERTY).toBool();
+        auto fill = dark ? QColor(0x434347) : QColor(0xfafafa);
+        auto ink = dark ? QColor(0xe6e6eb) : QColor(0x39393f);
+        if (contrast) {
+            fill = chrome.toolbar;
+            ink = chrome.text;
+        }
+        if (pressed)
+            fill = Theme::panel(palette).pressed;
+        else if (underMouse())
+            fill = ChromeStyle::mix(fill, chrome.icon, 0.09);
+
+        QPainter painter(this);
+        painter.setRenderHint(QPainter::Antialiasing);
+        QRectF pill(1, (height() - 18) / 2.0, width() - 2, 18);
+        QPainterPath shape;
+        shape.addRoundedRect(pill, 9, 9);
+        if (!pressed && !contrast) {
+            painter.fillPath(shape.translated(0, 0.5), QColor(0, 0, 0, dark ? 84 : 33));
+            painter.fillPath(shape, fill);
+            painter.fillPath(shape.subtracted(shape.translated(0, 1)), QColor(255, 255, 255, dark ? 33 : 255));
+        } else {
+            painter.fillPath(shape, fill);
+            if (contrast)
+                painter.strokePath(shape, QPen(ink, 1));
+        }
+        if (hasFocus())
+            painter.strokePath(shape, QPen(Theme::focus_edge(), 2));
+        painter.setPen(ink);
+        painter.drawText(rect(), Qt::AlignCenter, text());
+    }
+};
 
 class LocationActionButton final : public QToolButton {
 public:
@@ -213,8 +270,7 @@ static constexpr int LOCATION_SITE_SETTINGS_BUTTON_WIDTH = 26;
 static constexpr int LOCATION_TRAILING_ACTION_HEIGHT = 22;
 static constexpr int LOCATION_PILL_HEIGHT = 22;
 static constexpr int LOCATION_PILL_HORIZONTAL_PADDING = 16;
-// The zoom chip is at least wide enough for any zoom level up to 999%, so it keeps its width as the level changes.
-static constexpr int LOCATION_ZOOM_CHIP_MIN_WIDTH = 54;
+static constexpr int LOCATION_ZOOM_CHIP_MIN_WIDTH = 46;
 static constexpr int LOCATION_ZOOM_CHIP_GAP = 3;
 // The translate button's pulse while a download runs: one breath, and how far it fades.
 static constexpr int TRANSLATE_PULSE_DURATION_MS = 1600;
@@ -445,12 +501,8 @@ LocationEdit::LocationEdit(QWidget* parent, WebView::Settings& settings, Nonnull
     m_completion_title->setFont(completion_title_font);
     m_completion_title->hide();
 
-    m_zoom_indicator_button = new QToolButton(this);
+    m_zoom_indicator_button = new ZoomButton(this);
     m_zoom_indicator_button->setObjectName("LadybirdLocationZoomIndicator");
-    m_zoom_indicator_button->setToolButtonStyle(Qt::ToolButtonTextOnly);
-    m_zoom_indicator_button->setFixedHeight(LOCATION_PILL_HEIGHT);
-    m_zoom_indicator_button->setAutoRaise(true);
-    m_zoom_indicator_button->setFocusPolicy(Qt::NoFocus);
     m_zoom_indicator_button->setCursor(Qt::ArrowCursor);
     m_zoom_indicator_button->hide();
     m_zoom_indicator_opacity = new QGraphicsOpacityEffect(m_zoom_indicator_button);
@@ -647,6 +699,11 @@ static void follow_panel(LocationEdit& edit, QWidget& panel, QToolButton& button
 void LocationEdit::follow_bookmark_popover(QWidget& popover)
 {
     follow_panel(*this, popover, *m_trailing_action_button);
+}
+
+void LocationEdit::follow_zoom_popover(QWidget& popover)
+{
+    follow_panel(*this, popover, *m_zoom_indicator_button);
 }
 
 void LocationEdit::follow_translation_menu(QWidget& menu)
@@ -1347,6 +1404,7 @@ void LocationEdit::update_trailing_item_positions()
     auto completion_title_size = m_completion_title->size();
     m_completion_title->move(width() - LOCATION_TRAILING_EDGE_MARGIN - LOCATION_TEXT_PADDING - completion_title_size.width(), (height() - completion_title_size.height()) / 2);
 
+    m_zoom_indicator_button->setFixedHeight(height());
     auto zoom_button_size = m_zoom_indicator_button->size();
     auto zoom_y = (height() - zoom_button_size.height()) / 2;
     m_zoom_indicator_button->move(items_x - LOCATION_ZOOM_CHIP_GAP - zoom_button_size.width(), zoom_y);
@@ -1590,10 +1648,11 @@ void LocationEdit::update_zoom_indicator()
     }
 
     m_zoom_indicator_button->setText(m_zoom_action->text());
+    m_zoom_indicator_button->setAccessibleName(tr("Page zoom, %1").arg(m_zoom_action->text()));
     m_zoom_indicator_button->setToolTip(m_zoom_action->toolTip());
 
-    auto width = max(LOCATION_ZOOM_CHIP_MIN_WIDTH, m_zoom_indicator_button->fontMetrics().horizontalAdvance(m_zoom_indicator_button->text()) + LOCATION_PILL_HORIZONTAL_PADDING);
-    m_zoom_indicator_button->setFixedSize(width, LOCATION_PILL_HEIGHT);
+    auto width = max(LOCATION_ZOOM_CHIP_MIN_WIDTH, m_zoom_indicator_button->fontMetrics().horizontalAdvance(m_zoom_indicator_button->text()) + 14);
+    m_zoom_indicator_button->setFixedSize(width + 2, height());
     if (m_zoom_indicator_button->isHidden() || m_zoom_indicator_fade->endValue().toReal() == 0) {
         if (m_zoom_indicator_button->isHidden())
             m_zoom_indicator_opacity->setOpacity(0);

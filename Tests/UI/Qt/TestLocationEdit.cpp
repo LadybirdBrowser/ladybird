@@ -175,6 +175,9 @@ TEST_CASE(zoom_indicator_hides_while_editing_or_when_the_url_is_hidden)
     field.set_zoom_action(zoom);
     auto* zoom_button = field.findChild<QToolButton*>("LadybirdLocationZoomIndicator");
     VERIFY(zoom_button);
+    EXPECT_EQ(zoom_button->height(), field.height());
+    EXPECT(zoom_button->width() >= 46);
+    EXPECT(zoom_button->accessibleName() == QStringLiteral("Page zoom, 110%"));
     EXPECT(zoom_button->isVisible());
 
     field.setFocus();
@@ -196,6 +199,7 @@ TEST_CASE(zoom_indicator_hides_while_editing_or_when_the_url_is_hidden)
     field.set_url_is_hidden(false);
     EXPECT(zoom_button->isVisible());
     EXPECT(zoom_button->text() == QStringLiteral("130%"));
+    EXPECT(zoom_button->accessibleName() == QStringLiteral("Page zoom, 130%"));
 }
 
 #ifdef AK_OS_MACOS
