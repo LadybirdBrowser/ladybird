@@ -1176,7 +1176,7 @@ mod tests {
         tape[HEADER_SIZE + std::mem::offset_of!(Canvas2DClipPath, winding_rule)] = 7;
         assert_eq!(
             validate_canvas_2d_tape(&tape),
-            Err("Display list command has an invalid enum value")
+            Err("Display list holds an invalid bool or enum value")
         );
     }
 

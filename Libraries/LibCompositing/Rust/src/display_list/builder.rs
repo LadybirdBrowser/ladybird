@@ -10,7 +10,7 @@ use crate::display_list::placement::enclosing_int_rect_within_extent_limit;
 use libgfx_rust::path::Path;
 use libgfx_rust::{AffineTransform, CornerRadii, FloatRect, IntRect, WindingRule, enclosing_int_rect};
 use std::rc::Rc;
-use zerocopy::IntoBytes;
+use zerocopy::{IntoBytes, TryFromBytes};
 
 pub const COMMAND_ALIGNMENT: usize = 8;
 pub const HEADER_SIZE: usize = std::mem::size_of::<DisplayListCommandHeader>();
@@ -744,34 +744,10 @@ pub fn inline_clips_of<'a>(
 }
 
 pub fn read_header(bytes: &[u8]) -> DisplayListCommandHeader {
-    assert!(bytes.len() >= HEADER_SIZE);
-    let cursor = HeaderReader { bytes };
-    DisplayListCommandHeader {
-        command_type: DisplayListCommandType::from_u8(
-            cursor.u8_at(std::mem::offset_of!(DisplayListCommandHeader, command_type)),
-        )
-        .expect("invalid display list command type"),
-        inline_clip_count: cursor.u8_at(std::mem::offset_of!(DisplayListCommandHeader, inline_clip_count)),
-        has_inline_transform: cursor.bool_at(std::mem::offset_of!(DisplayListCommandHeader, has_inline_transform)),
-        padding: 0,
-        payload_size: cursor.u32_at(std::mem::offset_of!(DisplayListCommandHeader, payload_size)),
-    }
-}
-
-struct HeaderReader<'a> {
-    bytes: &'a [u8],
-}
-
-impl HeaderReader<'_> {
-    fn u8_at(&self, offset: usize) -> u8 {
-        self.bytes[offset]
-    }
-    fn bool_at(&self, offset: usize) -> bool {
-        self.bytes[offset] != 0
-    }
-    fn u32_at(&self, offset: usize) -> u32 {
-        u32::from_ne_bytes(self.bytes[offset..offset + 4].try_into().unwrap())
-    }
+    let Ok((header, _)) = DisplayListCommandHeader::try_read_from_prefix(bytes) else {
+        panic!("invalid display list command header");
+    };
+    header
 }
 
 #[cfg(test)]
