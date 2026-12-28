@@ -43,7 +43,7 @@ option(LADYBIRD_ENABLE_CPPTRACE "Enable use of cpptrace as the default library f
 option(LADYBIRD_ENABLE_UPDATE_CHECK "Check for newer releases of Ladybird" ON)
 option(LADYBIRD_ENABLE_SPARKLE "Update the macOS app with Sparkle" ON)
 if (NOT LADYBIRD_ENABLE_UPDATE_CHECK)
-    # Sparkle only installs the releases that the update check finds.
+    # Sparkle only installs releases found by the update check.
     set(LADYBIRD_ENABLE_SPARKLE OFF)
 endif()
 option(LADYBIRD_GENERATE_DSYM "Generate dSYM bundles for binaries and libraries (macOS only)" OFF)
