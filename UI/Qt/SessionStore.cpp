@@ -13,6 +13,7 @@
 #include <LibURL/InternalURLs.h>
 #include <LibURL/Parser.h>
 #include <LibWebCommon/HTML/SessionHistoryEntryDescriptor.h>
+#include <LibWebView/ExtensionPlaces.h>
 #include <LibWebView/HistoryDebug.h>
 #include <UI/Qt/SessionStore.h>
 
@@ -2482,13 +2483,18 @@ ErrorOr<Optional<ClosedSessionUnit>> SessionStore::take_most_recently_closed()
     return take_closed_unit(closed_units.last().session_id);
 }
 
-Vector<RecentlyClosedSessionUnit> SessionStore::recently_closed_units(size_t limit, IncludeWindowTabs include_window_tabs) const
+bool SessionStore::ClosedUnit::is_available_to_extensions() const
+{
+    return origin == ClosedSessionUnit::Origin::CloseAction && (kind == UnitKind::ClosedTab || WebView::ExtensionPlaces::can_restore_closed_window(tabs.size()));
+}
+
+Vector<RecentlyClosedSessionUnit> SessionStore::recently_closed_units(size_t limit, ClosedUnitsFor target) const
 {
     Vector<RecentlyClosedSessionUnit> units;
     auto const& closed_units = m_transient_storage.closed_units();
     for (size_t i = closed_units.size(); i > 0 && units.size() < limit; --i) {
         auto const& unit = closed_units[i - 1];
-        if (unit.tabs.is_empty())
+        if (unit.tabs.is_empty() || (target != ClosedUnitsFor::Browser && !unit.is_available_to_extensions()))
             continue;
         auto active_tab_index = clamp(unit.active_tab_index, 0, index_as_i64(unit.tabs.size() - 1));
         units.append({
@@ -2504,7 +2510,7 @@ Vector<RecentlyClosedSessionUnit> SessionStore::recently_closed_units(size_t lim
             .title = unit.tabs[active_tab_index].data.title,
             .source_view_id = unit.tabs[active_tab_index].data.source_view_id(),
         });
-        if (include_window_tabs == IncludeWindowTabs::Yes && unit.kind == UnitKind::ClosedWindow) {
+        if (target == ClosedUnitsFor::ExtensionList && unit.kind == UnitKind::ClosedWindow) {
             auto& window = units.last();
             window.maximized = unit.geometry.has_value() && unit.geometry->maximized;
             window.tabs.ensure_capacity(unit.tabs.size());
@@ -2608,7 +2614,7 @@ ErrorOr<Optional<ClosedSessionUnit>> SessionStore::take_closed_unit(SessionWindo
 ErrorOr<bool> SessionStore::forget_closed_unit(Optional<SessionWindowId> source_window_id, SessionWindowId unit_id)
 {
     auto unit = m_transient_storage.closed_units().first_matching([&](auto const& entry) { return entry.session_id == unit_id; });
-    if (!unit.has_value() || unit->origin != ClosedSessionUnit::Origin::CloseAction)
+    if (!unit.has_value() || !unit->is_available_to_extensions())
         return false;
     if (source_window_id.has_value()) {
         if (unit->kind != UnitKind::ClosedTab || unit->source_window_id != source_window_id)

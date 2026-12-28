@@ -93,6 +93,9 @@ WEBVIEW_API ExtensionHistoryPage history_page(HistoryEntry const&, bool with_fav
 // A change to the list of closed tabs and windows fires sessions.onChanged.
 WEBVIEW_API void closed_sessions_changed();
 
+// A restored window must fit in one complete report from the UI.
+WEBVIEW_API bool can_restore_closed_window(size_t tab_count);
+
 // The UI holds only the former view ID or window key. Keep the values with each extension
 // so unloading it or revoking its sessions permission also releases the saved values.
 WEBVIEW_API void keep_session_values(u64 source, bool is_window, ViewImplementation const* tab);

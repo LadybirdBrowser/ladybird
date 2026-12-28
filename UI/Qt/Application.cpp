@@ -1964,7 +1964,7 @@ Tab* Application::reopen_recently_closed_tab(BrowserWindow* target_window, Optio
 
 Tab* Application::reopen_closed_window_for_extension(RecentlyClosedSessionUnit const& closed_window)
 {
-    if (!closed_window.was_window || !closed_window.tab_count || closed_window.tab_count > WebView::WindowReport::max_view_count)
+    if (!closed_window.was_window || !WebView::ExtensionPlaces::can_restore_closed_window(closed_window.tab_count))
         return nullptr;
 
     // The ordinary UI can leave a failed tab in the window for the user to reload. An extension

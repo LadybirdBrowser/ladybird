@@ -174,6 +174,11 @@ static void fire_sessions_changed(Extension const& extension)
     WebContentPage::for_each_extension_document(extension, [&](WebContentPage& page, Web::HTML::CrossProcessId document_id) { page.async_deliver_extension_event(document_id, {}, 0, "sessions.onChanged"_string, "[]"_string); }, WebContentPage::IncludeDocumentsToCommit::Yes);
 }
 
+bool can_restore_closed_window(size_t tab_count)
+{
+    return tab_count > 0 && tab_count <= WindowReport::max_view_count;
+}
+
 static String read_closed_sessions_for_testing(Extension const& extension)
 {
     JsonArray array;
@@ -601,6 +606,10 @@ String play_ui_for_testing(StringView action, StringView json)
             return "Unknown extension"_string;
         if (!object.has("tabs"sv) && !object.has("url"sv))
             return "Expected a tab or window"_string;
+        if (auto tabs = object.get_array("tabs"sv); tabs.has_value() && !can_restore_closed_window(tabs->size())) {
+            fire_sessions_changed(*extension);
+            return {};
+        }
         auto entry = object;
         entry.set("id"sv, s_next_closed_session_id++);
         entry.set("closedAt"sv, object.get_i64("time"sv).value_or(0));

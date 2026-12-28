@@ -463,11 +463,7 @@ void HubConnection::extension_read_closed_sessions(u64 max_results, IPC::Reply<S
     }
     auto& session = Application::session_store(WebView::IsPrivate::No);
     JsonArray array;
-    for (auto const& unit : session.recently_closed_units(NumericLimits<size_t>::max(), SessionStore::IncludeWindowTabs::Yes)) {
-        if (array.size() >= max_results)
-            break;
-        if (unit.from_startup_recovery)
-            continue;
+    for (auto const& unit : session.recently_closed_units(max_results, SessionStore::ClosedUnitsFor::ExtensionList)) {
         JsonObject object;
         object.set("id"sv, static_cast<u64>(unit.id));
         object.set("closedAt"sv, unit.closed_at.milliseconds_since_epoch());
@@ -522,9 +518,9 @@ void HubConnection::extension_forget_closed_session(Optional<u64> source_window_
 void HubConnection::extension_restore_closed_session(Optional<u64> closed_session_id, IPC::Reply<Optional<String>, u64, bool> reply)
 {
     auto& session = Application::session_store(WebView::IsPrivate::No);
-    auto closed_sessions = session.recently_closed_units(NumericLimits<size_t>::max());
+    auto closed_sessions = session.recently_closed_units(NumericLimits<size_t>::max(), SessionStore::ClosedUnitsFor::ExtensionRestore);
     auto closed_session = closed_sessions.find_if([&](auto const& unit) {
-        return !unit.from_startup_recovery && (!closed_session_id.has_value() || static_cast<u64>(unit.id) == *closed_session_id);
+        return !closed_session_id.has_value() || static_cast<u64>(unit.id) == *closed_session_id;
     });
     if (closed_session == closed_sessions.end()) {
         reply("Could not restore object using sessionId."_string, 0, false);

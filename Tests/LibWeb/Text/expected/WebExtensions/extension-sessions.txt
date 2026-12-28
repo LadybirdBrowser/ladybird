@@ -33,6 +33,7 @@ forget window as tab: Could not find the closed tab in this window
 mixed: Title 2800, same window ID true
 restored window: true, tabs in order true
 entry gone: true
+latest restorable window: 2 tabs
 restored latest window: true
 tab as window: Could not find the closed window
 unknown window ID: Invalid sessionId: missing.

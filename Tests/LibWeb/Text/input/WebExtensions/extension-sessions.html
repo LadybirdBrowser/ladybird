@@ -160,9 +160,18 @@
         println(`entry gone: ${!after.some(entry => entry.window?.sessionId === closed.sessionId)}`);
 
         await closeWindow();
+        // A window too large for a Hub report mustn't hide the most recent restorable session.
+        const answer = await internals.changeHistoryForTesting(
+            "sessions-close",
+            JSON.stringify({ extension, time: 2900, tabs: Array(10_001).fill({ url: "about:blank" }) })
+        );
+        if (answer !== "") throw new Error(answer);
+        await nextMessage(message => message.changed);
+        const [available] = (await call("getRecentlyClosed", { maxResults: 1 })).result;
+        println(`latest restorable window: ${available.window.tabs.length} tabs`);
         const newest = await call("restore");
         if (!newest.error) await nextMessage(message => message.changed);
-        println(`restored latest window: ${newest.result.window.id === otherWindow}`);
+        println(`restored latest window: ${newest.result?.window.id === otherWindow}`);
 
         await closeWindow();
         const [toForget, keep] = (await call("getRecentlyClosed", { maxResults: 2 })).result;
