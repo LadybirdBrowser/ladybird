@@ -78,7 +78,7 @@ pub enum Shape<'a> {
     },
     Ellipse(FloatRect),
     RoundedRect(RoundedRect),
-    /// The outer rounded rect without the inner one.
+    /// The outer rounded rect without the inner one, whose rect lies within the outer one's.
     RoundedRectRing {
         outer: RoundedRect,
         inner: RoundedRect,
@@ -1967,9 +1967,13 @@ fn play_record_resolving_frame_state<'t, Painter: ReplayPainter + ?Sized>(
                 mode: ClipMode::Intersect,
                 anti_aliased: true,
             });
+            let inner = rounded_rect(command.inner_shadow_rect, command.inner_shadow_corner_radii);
             let shadow = Shape::RoundedRectRing {
-                outer: rounded_rect(command.outer_shadow_rect, command.content_corner_radii),
-                inner: rounded_rect(command.inner_shadow_rect, command.inner_shadow_corner_radii),
+                outer: RoundedRect {
+                    rect: command.outer_shadow_rect.to_float().united(inner.rect),
+                    corner_radii: Default::default(),
+                },
+                inner,
             };
             let paint = shadow_paint(command.color, command.blur_radius);
             canvas.painter.fill(&shadow, &paint);

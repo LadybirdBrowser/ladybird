@@ -35,7 +35,6 @@
 #include <gpu/ganesh/GrDirectContext.h>
 #include <gpu/ganesh/SkImageGanesh.h>
 #include <gpu/ganesh/SkSurfaceGanesh.h>
-#include <pathops/SkPathOps.h>
 
 #include <Compositor/DisplayListRasterCache.h>
 #include <Compositor/FontSkia.h>
@@ -901,19 +900,12 @@ static void draw_shape(SkCanvas& canvas, RustFFI::FfiShape const& shape, SkPaint
         auto inner = to_skia_rrect(shape.inner_rounded_rect);
         auto const& outer_bounds = outer.rect();
         auto const& inner_bounds = inner.rect();
-        // An even-odd fill would also paint where the inner rect reaches outside the outer one.
-        if (blur_sigma > 0 || !outer_bounds.contains(inner_bounds)) {
-            auto ring = Op(SkPath::RRect(outer), SkPath::RRect(inner), SkPathOp::kDifference_SkPathOp);
-            VERIFY(ring.has_value());
-            canvas.drawPath(*ring, blurred(outer_bounds.center()));
-            return;
-        }
-        if (inner_bounds.left() > outer_bounds.left() && inner_bounds.top() > outer_bounds.top() && inner_bounds.right() < outer_bounds.right() && inner_bounds.bottom() < outer_bounds.bottom()) {
+        if (blur_sigma == 0 && inner_bounds.left() > outer_bounds.left() && inner_bounds.top() > outer_bounds.top() && inner_bounds.right() < outer_bounds.right() && inner_bounds.bottom() < outer_bounds.bottom()) {
             canvas.drawDRRect(outer, inner, paint);
             return;
         }
         // Skia's GPU drawDRRect leaves ghost edges where the outlines coincide. A single path cancels those edges.
-        canvas.drawPath(SkPathBuilder(SkPathFillType::kEvenOdd).addRRect(outer).addRRect(inner).setIsVolatile(true).detach(), paint);
+        canvas.drawPath(SkPathBuilder(SkPathFillType::kEvenOdd).addRRect(outer).addRRect(inner).setIsVolatile(true).detach(), blurred(outer_bounds.center()));
         return;
     }
     case RustFFI::ShapeKind::SpreadPath: {
