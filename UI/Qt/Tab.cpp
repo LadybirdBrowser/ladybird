@@ -1254,6 +1254,7 @@ void Tab::show_zoom_popover(QAction& zoom_level)
             view().reset_zoom();
             m_zoom_popover->close();
         };
+        m_location_edit->follow_zoom_popover(*popover);
         m_zoom_popover = popover;
     }
 
