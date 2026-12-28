@@ -1,0 +1,21 @@
+fontWeight: 1000
+filter: sepia(1)
+opacity: 1
+filter: brightness(1)
+width: 0px
+rotate: y 90deg
+--number: 105
+--length: calc((1073741824 * max(20px, 15%)) + (0 * max(20px, 15%)))
+height: 1048576px
+marginLeft: 115px
+backgroundPositionX: 30px, 50px, 60px, 35px, 45px, 65px
+zIndex: -2147483647
+transform: matrix(1.5, 0, 0, 1.5, 0, 0)
+flexGrow: 340282346638528859811704183484516925440
+backwards: 0px
+marginLeft: 1000000px
+letterSpacing: 1px
+transform: matrix(1, 0, 0, 1, 1000000, 0)
+finished: 30px
+copied: accumulate
+replaced: 10px

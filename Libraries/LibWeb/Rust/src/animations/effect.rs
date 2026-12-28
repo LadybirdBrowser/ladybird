@@ -13,7 +13,7 @@ use super::keyframes::{KeyframeOrigin, KeyframeSet};
 use super::timeline_state::{TimelineState, time_unit};
 use super::timing::{self, AnimationEffectPhase, AnimationEffectTiming, FillMode, SpecifiedEffectTiming, TimeValue};
 use super::weak_record_set::WeakRecordSet;
-use crate::css::animation::FfiCompositeOperation;
+use crate::css::animation::{FfiCompositeOperation, IterationCompositeOperation};
 use crate::css::ffi_support::RcRef;
 use crate::css::retained_fly_string::RetainedUtf16FlyString;
 use crate::css::style::effect_descriptions::{EffectAnimation, EffectDescription};
@@ -350,8 +350,10 @@ impl AnimationEffectRecord {
     /// Whether the compositor may run all the effect animates.
     #[must_use]
     pub(crate) fn may_run_on_the_compositor(&self) -> bool {
-        self.keyframes()
-            .is_none_or(|keyframes| keyframes.may_run_on_the_compositor())
+        self.iteration_composite() == IterationCompositeOperation::Replace
+            && self
+                .keyframes()
+                .is_none_or(|keyframes| keyframes.may_run_on_the_compositor())
     }
 
     /// Sets the keyframes of the effect, placing those attached to named timeline ranges on the timeline of the
@@ -400,6 +402,17 @@ impl AnimationEffectRecord {
     pub(crate) fn set_composite(&mut self, composite: FfiCompositeOperation) {
         if self.description.composite != composite {
             self.describe().composite = composite;
+        }
+    }
+
+    #[must_use]
+    pub(crate) fn iteration_composite(&self) -> IterationCompositeOperation {
+        self.description.iteration_composite
+    }
+
+    pub(crate) fn set_iteration_composite(&mut self, iteration_composite: IterationCompositeOperation) {
+        if self.description.iteration_composite != iteration_composite {
+            self.describe().iteration_composite = iteration_composite;
         }
     }
 

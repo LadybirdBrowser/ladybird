@@ -27,6 +27,7 @@ use super::timeline::{TimelineHandle, TimelineKind, ViewTimelineInset, ViewTimel
 use super::timing::{AnimationEffectTiming, FillMode, SpecifiedEffectTiming, TimeValue};
 use crate::css::absolutize::{Absolutized, absolutize_with_element_facts};
 use crate::css::animation::FfiCompositeOperation;
+pub use crate::css::animation::IterationCompositeOperation;
 use crate::css::retained_fly_string::RetainedUtf16FlyString;
 use crate::css::style::effect_descriptions::easing_from_computed_timing_function;
 use crate::css::style_value::{RetainedStyleValueData, StyleValueData, retain_style_value};
@@ -550,6 +551,15 @@ impl EffectRecordRef {
 
     pub fn set_composite(&self, composite: FfiCompositeOperation) {
         self.0.borrow_mut().set_composite(composite);
+    }
+
+    #[must_use]
+    pub fn iteration_composite(&self) -> IterationCompositeOperation {
+        self.0.borrow().iteration_composite()
+    }
+
+    pub fn set_iteration_composite(&self, iteration_composite: IterationCompositeOperation) {
+        self.0.borrow_mut().set_iteration_composite(iteration_composite);
     }
 
     /// Whether the effect's keyframes come from CSS: from a `@keyframes` rule, or a CSS transition.

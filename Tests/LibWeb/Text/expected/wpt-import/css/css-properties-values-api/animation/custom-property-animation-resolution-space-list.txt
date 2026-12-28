@@ -2,11 +2,10 @@ Harness status: OK
 
 Found 6 tests
 
-5 Pass
-1 Fail
+6 Pass
 Pass	Animating a custom property of type <resolution>+
 Pass	Animating a custom property of type <resolution>+ with a single keyframe
 Pass	Animating a custom property of type <resolution>+ with additivity
 Pass	Animating a custom property of type <resolution>+ with a single keyframe and additivity
-Fail	Animating a custom property of type <resolution>+ with iterationComposite
+Pass	Animating a custom property of type <resolution>+ with iterationComposite
 Pass	Animating a custom property of type <resolution>+ with different lengths is discrete

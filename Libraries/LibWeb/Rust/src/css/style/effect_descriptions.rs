@@ -21,7 +21,7 @@ use crate::animations::keyframes::{
     ResourceContext,
 };
 use crate::animations::snapshot::{CompactEffectTiming, EffectTimingSnapshot};
-use crate::css::animation::{CustomPropertyInterval, FfiCompositeOperation};
+use crate::css::animation::{CustomPropertyInterval, FfiCompositeOperation, IterationCompositeOperation};
 use crate::css::custom_properties::CustomPropertyRegistry;
 use crate::css::easing::{Easing, FfiLinearEasingPoint};
 use crate::css::style_value::EasingPayload;
@@ -142,6 +142,8 @@ pub(crate) struct EffectDescription {
     /// https://www.w3.org/TR/web-animations-1/#dom-keyframeeffect-composite
     /// The effect's composite operation, which a keyframe whose own is `auto` runs.
     pub(crate) composite: FfiCompositeOperation,
+    /// https://drafts.csswg.org/web-animations-2/#iteration-composite-operation
+    pub(crate) iteration_composite: IterationCompositeOperation,
 }
 
 /// One of an element's animation effects as a list of the style engine's holds it: its description, beside what the
@@ -209,6 +211,7 @@ impl PublishedEffect {
                 timing_function: CompactEasing::of(easing),
                 animation: EffectAnimation::LaneTransition,
                 composite: FfiCompositeOperation::Replace,
+                iteration_composite: IterationCompositeOperation::Replace,
             }),
             custom_property_interval_values: None,
             timing: Some(timing),
@@ -312,6 +315,12 @@ impl PublishedEffect {
 }
 
 impl EffectDescription {
+    /// Whether the value of the last keyframe accumulates with each iteration.
+    pub(crate) fn accumulates_iterations(&self) -> bool {
+        self.iteration_composite == IterationCompositeOperation::Accumulate
+            || self.keyframe_set.as_ref().is_some_and(|set| set.smil_accumulate())
+    }
+
     /// The description of the effect `identity` names with the default timing function, no keyframes and no
     /// animation.
     pub(crate) fn new(identity: AnimationEffectId) -> Self {
@@ -321,6 +330,7 @@ impl EffectDescription {
             timing_function: CompactEasing::Linear,
             animation: EffectAnimation::Unassociated,
             composite: FfiCompositeOperation::Replace,
+            iteration_composite: IterationCompositeOperation::Replace,
         }
     }
 

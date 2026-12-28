@@ -531,7 +531,11 @@ impl super::StyleEngine {
             {
                 Some(current_key) => {
                     composed.push(anim::SampledAnimationEffect {
-                        accumulated_iterations: timing.accumulated_iterations(effect.keyframe_set.as_deref(), samples),
+                        accumulated_iterations: timing.accumulated_iterations(
+                            effect.description(),
+                            samples,
+                            crate::animations::timing::EndpointInclusiveActiveInterval::No,
+                        ),
                         description: effect.description().clone(),
                         current_key,
                     });
