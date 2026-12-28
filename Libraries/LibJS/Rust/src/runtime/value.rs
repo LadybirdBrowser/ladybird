@@ -25,6 +25,7 @@ use crate::layout_forward::heap_region_base;
 use crate::runtime::abstract_operations::{call, call_function_object};
 use crate::runtime::accessor::Accessor;
 use crate::runtime::array::Array;
+use crate::runtime::array_prototype;
 use crate::runtime::big_int::{BigInt, SignedBigInteger};
 use crate::runtime::big_int_algorithms::{self, CompareResult};
 use crate::runtime::big_int_object::BigIntObject;
@@ -427,6 +428,10 @@ impl Value {
             // OPTIMIZATION: A String object with the builtin conversion methods converts to its [[StringData]].
             if let Some(string) = StringObject::string_data_if_it_converts_to_it(vm, &object) {
                 return Ok(Value::from_string(string));
+            }
+            // OPTIMIZATION: An array with the builtin conversion methods converts to the join of its elements.
+            if let Some(string) = array_prototype::join_if_array_converts_to_it(vm, object, preferred_type) {
+                return Ok(string);
             }
             // OPTIMIZATION: A Date with the builtin conversion methods converts to its [[DateValue]] as a number.
             if preferred_type == PreferredType::Number

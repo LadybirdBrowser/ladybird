@@ -830,6 +830,7 @@ define_static_property_lookup_cache_sites! {
     ArraySpeciesCreateSpecies,
     JSONSerializeToJSON,
     PromiseResolveConstructor,
+    ArrayPrototypeToStringJoin,
     PromiseResolveFunctionThen,
     StringPrototypeMatchMatcher,
     StringPrototypeMatchAllMatcher,
