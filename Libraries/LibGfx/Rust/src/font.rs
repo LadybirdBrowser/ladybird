@@ -809,6 +809,8 @@ struct FrozenEntry {
     /// face's would. A cascade keeps its identity across the load, so the styles naming it stay
     /// the same and only what reads its fonts runs again.
     loaded: std::sync::OnceLock<FontHandle>,
+    /// The number of the fill that gave the entry its loaded font. See [`LAST_FONT_FILL`].
+    loaded_by_fill: std::sync::atomic::AtomicU64,
 }
 
 /// An entry as it selects now: its own font or the one a load filled in, and whether it still
@@ -1040,6 +1042,8 @@ pub struct FrozenFontList {
     /// How many times loads filled pending faces in, so a memo of what the cascade answered can
     /// tell an answer from before a fill.
     fill_generation: std::sync::atomic::AtomicU32,
+    /// The number of the last fill applied to this cascade. See [`LAST_FONT_FILL`].
+    last_fill: std::sync::atomic::AtomicU64,
 }
 
 /// The pending faces of a frozen cascade that loads filled in, each with the font it now selects:
@@ -1086,6 +1090,14 @@ impl FrozenEntry {
     /// The font the entry selects with: its own, or the one a load filled in.
     fn font(&self) -> Option<&FontHandle> {
         self.font.as_ref().or_else(|| self.loaded.get())
+    }
+
+    /// The font the entry selected with when `fill` was the last fill.
+    fn font_as_of(&self, fill: u64) -> Option<&FontHandle> {
+        self.font.as_ref().or_else(|| {
+            let loaded = self.loaded.get()?;
+            (self.loaded_by_fill.load(std::sync::atomic::Ordering::Relaxed) <= fill).then_some(loaded)
+        })
     }
 
     /// The face's load state while it still waits on its load. A face whose display period is over contributes
@@ -1190,16 +1202,30 @@ impl FrozenFontFills {
         resolves_alike.then_some(Self { list, fills })
     }
 
-    /// Fills the faces in. A face some earlier fill already filled keeps the font it was given.
-    pub fn apply(self) {
+    /// Fills the faces in, and answers the number of the fill. A face some earlier fill already filled keeps the font
+    /// it was given.
+    pub fn apply(self) -> u64 {
+        use std::sync::atomic::Ordering;
+        let fill = LAST_FONT_FILL.fetch_add(1, Ordering::Relaxed) + 1;
+        // NB: Both numbers are stored before the font, so whoever sees the font sees them too.
+        self.list.last_fill.store(fill, Ordering::Relaxed);
         for (index, font) in self.fills {
-            let _ = self.list.entries[index].loaded.set(font);
+            let entry = &self.list.entries[index];
+            if entry.loaded.get().is_none() {
+                entry.loaded_by_fill.store(fill, Ordering::Relaxed);
+                let _ = entry.loaded.set(font);
+            }
         }
         self.list
             .fill_generation
             .fetch_add(1, std::sync::atomic::Ordering::Release);
+        fill
     }
 }
+
+/// The number of the last fill applied to any cascade. What was laid out with the fonts of one fill can ask a cascade
+/// for them later, while a load fills it in on another thread.
+static LAST_FONT_FILL: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
 /// The faces that render passes wanted while looking code points up in frozen cascades, each with whether it was
 /// offered to the document once already, until the document requests their loads.
@@ -1325,6 +1351,7 @@ impl FontCascadeListBuilder {
             pending_font,
             wanted: std::sync::atomic::AtomicBool::new(false),
             loaded: std::sync::OnceLock::new(),
+            loaded_by_fill: std::sync::atomic::AtomicU64::new(0),
         });
     }
 
@@ -1396,6 +1423,7 @@ impl FontCascadeListBuilder {
             ideographic_advance: std::sync::atomic::AtomicU64::new(u64::MAX),
             beyond_ascii_answers: std::sync::OnceLock::new(),
             fill_generation: std::sync::atomic::AtomicU32::new(0),
+            last_fill: std::sync::atomic::AtomicU64::new(0),
         }
     }
 }
@@ -1956,6 +1984,23 @@ impl FrozenFontList {
             .expect("a published font cascade has a first available font");
         self.remember(&self.first_available, generation, font);
         font
+    }
+
+    /// The first available font when `fill` was the last fill.
+    pub fn first_available_font_as_of(&self, fill: u64) -> &FontHandle {
+        // NB: A font that a later fill gave is only seen together with the number of that fill, so the number is read
+        //     after the font.
+        let font = self.first_available_font();
+        if self.last_fill.load(std::sync::atomic::Ordering::Relaxed) <= fill {
+            return font;
+        }
+        const SPACE: u32 = 0x20;
+        self.entries
+            .iter()
+            .filter(|entry| entry.covers(SPACE, &self.ranges))
+            .find_map(|entry| entry.font_as_of(fill))
+            .or(self.last_resort.as_ref())
+            .expect("a published font cascade has a first available font")
     }
 
     /// https://drafts.csswg.org/css-values-4/#ic

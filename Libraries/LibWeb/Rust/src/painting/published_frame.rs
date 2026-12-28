@@ -55,6 +55,8 @@ pub(crate) struct PublishedRows {
     /// The epoch of the geometry the rows were published with, which the absolute rects a
     /// recording computes from them are stamped with.
     pub(super) geometry_epoch: u64,
+    /// The last font fill that the rows were laid out with.
+    pub(super) last_font_fill: u64,
     pub(super) ink_overflow: ColumnSnapshot<crate::painting::ink_overflow::InkOverflow, PAINTABLE_SLOTS_PER_CHUNK>,
     pub(crate) ink_overflow_stamp: u64,
     pub(crate) hit_test_items_stamp: u64,

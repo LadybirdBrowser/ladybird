@@ -44,6 +44,7 @@ ALLOWED = {
     "Libraries/LibGfx/Rust/src/system_fonts/test_support.rs:FLY_STRINGS": "test stub for AK's table of fly strings, in the cargo test binary that has no C++ side",
     "Libraries/LibGfx/Rust/src/system_fonts/test_support.rs:FACES": "test stub for LibGfx's registry of pending faces, in the cargo test binary that has no C++ side",
     "Libraries/LibGfx/Rust/src/system_fonts/test_support.rs:DATABASE": "test stub for LibGfx's font database, in the cargo test binary that has no C++ side",
+    "Libraries/LibGfx/Rust/src/font.rs:LAST_FONT_FILL": "numbers the fills of cascades, which only LibWeb's copy of the crate applies and compares: libweb_rust publishes and paints the frames, and the archive of libweb_bindings_rust, which has the style engine fill cascades, holds that copy",
     "Libraries/LibGfx/Rust/src/font.rs:WANTED_PENDING_FACES": "the faces that render passes want, which only LibWeb's copy of the crate fills and drains: libweb_rust makes every cascade with a pending face and looks code points up in it, and the archive of libweb_bindings_rust, which has the document resolve them, holds that copy",
     "Libraries/LibGfx/Rust/src/path.rs:GLYPH_OUTLINE_CACHE": "per-thread memo of a pure function keyed by process-unique FontId and glyph_id; a second copy costs memory, never an answer",
     "Libraries/LibGfx/Rust/src/text_layout.rs:SHAPING_CACHE": "memo of a pure function behind locks, shared by all threads; a second copy costs memory, never an answer",

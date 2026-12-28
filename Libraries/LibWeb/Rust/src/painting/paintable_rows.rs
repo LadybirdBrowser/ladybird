@@ -785,10 +785,12 @@ impl LayoutNodeArena {
     pub(crate) fn publish_rows(&mut self) -> PublishedRows {
         let nodes = self.publish_paint_tree();
         let paint_facts = self.publish_paint_facts();
+        let last_font_fill = self.font_fill_of_layout();
         let store = &mut self.paintable_rows;
         PublishedRows {
             geometry_epoch: store.page_rect_memo_epoch,
             ink_overflow: store.ink_overflow.publish(),
+            last_font_fill,
             ink_overflow_stamp: store.ink_overflow_stamp,
             hit_test_items_stamp: store.hit_test_items_stamp,
             paint_change_stamps: store.paint_change_stamps.publish(),

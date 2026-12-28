@@ -144,6 +144,8 @@ fn link(link: NodeSlotId) -> Option<NodeSlotId> {
 }
 
 pub(crate) trait GeometryRead: Sized {
+    /// The last font fill that what is read was laid out with. See [`ComputedValuesView::first_available_font_as_of`].
+    fn last_font_fill(&self) -> u64;
     fn ink_overflow_stamp(&self) -> u64;
     fn hit_test_items_stamp(&self) -> u64;
     fn stored_ink_overflow(&self, id: NodeSlotId) -> crate::painting::ink_overflow::InkOverflow;
@@ -479,6 +481,10 @@ impl<Live: AsRef<LayoutNodeArena> + LivePageRects> GeometryRead for Live {
     where
         Self: 'a;
 
+    fn last_font_fill(&self) -> u64 {
+        self.as_ref().font_fill_of_layout()
+    }
+
     fn ink_overflow_stamp(&self) -> u64 {
         self.as_ref().paintable_rows.ink_overflow_stamp
     }
@@ -662,6 +668,10 @@ impl GeometryRead for PaintSource<'_> {
         = &'a PaintNode
     where
         Self: 'a;
+
+    fn last_font_fill(&self) -> u64 {
+        self.rows().last_font_fill
+    }
 
     fn ink_overflow_stamp(&self) -> u64 {
         self.rows().ink_overflow_stamp
