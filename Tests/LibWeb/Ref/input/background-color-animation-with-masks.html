@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html class="reftest-wait">
+<link rel="match" href="../expected/background-color-animation-with-masks-ref.html">
+<link rel="stylesheet" href="../data/fonts/ahem.css">
+<style>
+    @keyframes color {
+        from { background-color: red; }
+        to { background-color: green; }
+    }
+    body {
+        display: grid;
+        grid-template: repeat(4, 40px) / repeat(5, 40px);
+        gap: 10px;
+        font: 40px/1 Ahem;
+        color: transparent;
+        --left: linear-gradient(to right, black 50%, transparent 50%);
+        --image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='40' height='40'%3E%3Crect width='20' height='40'/%3E%3C/svg%3E");
+    }
+    .animated { animation: color 1s step-start infinite; }
+    .masked { mask-image: var(--left); }
+    table { border-spacing: 0; }
+    td { padding: 0; height: 40px; }
+    .columns { columns: 2; column-gap: 0; }
+    .first-line { font-size: 20px; }
+    .first-line::first-line { background-color: blue; }
+</style>
+<svg width="0" height="0" style="position: absolute">
+    <mask id="left" maskUnits="userSpaceOnUse" x="0" y="0" width="40" height="40">
+        <rect width="20" height="40" fill="white"/>
+    </mask>
+</svg>
+<div class="animated masked"></div>
+<div class="animated" style="mask-image: var(--image)"></div>
+<div class="animated" style="mask-image: var(--left), var(--image)"></div>
+<div class="animated" style="mask-image: url(#left), var(--left); mask-composite: add"></div>
+<div class="animated" style="mask-image: linear-gradient(to right, white 50%, black 50%); mask-mode: luminance"></div>
+
+<div class="animated" style="-webkit-mask-box-image: var(--image) 0 fill"></div>
+<div class="animated" style="mask-image: linear-gradient(black, black); -webkit-mask-clip: text; font-size: 20px">X</div>
+<div><span class="animated masked">X</span></div>
+<table><tr class="animated masked"><td></td></tr></table>
+<table><tr><td class="animated masked"></td></tr></table>
+
+<div class="columns"><div class="animated masked" style="height: 80px"></div></div>
+<div class="animated masked" style="border-radius: 10px"></div>
+<div class="animated masked" style="filter: brightness(1)"></div>
+<div class="animated masked" style="backdrop-filter: blur(2px)"></div>
+<div class="animated masked" style="opacity: 0.5"></div>
+
+<div class="animated" style="mask-image: var(--left), var(--left); mask-composite: intersect"></div>
+<div class="animated" style="mask-image: url(#left)"></div>
+<div class="animated" style="clip-path: inset(0 50% 0 0)"></div>
+<div class="masked"><div class="animated" style="height: 100%"></div></div>
+<div class="animated first-line">XX</div>
+<script>
+    Promise.all(document.getAnimations().map(animation => animation.ready)).then(() => {
+        document.documentElement.classList.remove("reftest-wait");
+    });
+</script>
+</html>

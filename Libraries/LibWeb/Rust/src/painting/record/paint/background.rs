@@ -24,8 +24,8 @@ use crate::painting::node_painting;
 use crate::painting::paintable_data::FfiPixelBox;
 use crate::painting::record::PaintRecorder;
 use crate::painting::record::paint::background_resolution::{
-    BackgroundPaintInputs, ResolvedBackgroundLayer, operator_erases_destination_outside_the_drawn_geometry,
-    resolve_background_for_paint, resolve_background_layers,
+    BackgroundPaintInputs, ResolvedBackgroundLayer, background_color_animation_effect,
+    operator_erases_destination_outside_the_drawn_geometry, resolve_background_for_paint, resolve_background_layers,
 };
 use crate::painting::record::paint::gradient_resolution::{
     gradient_paint_value, record_gradient_fill, resolve_gradient_paint,
@@ -188,9 +188,9 @@ pub(super) fn paint_background_within<O: Observer>(
     //        background of the box has no such layer.
     // FIXME: Load the images that only a ::first-line names. The box keeps those of its own background under the same
     //        layers, so without an owner such images are left out instead of painting as those.
-    let layer_image_facts_owner = match part {
-        BackgroundPart::FirstLine => NodeSlotId::INVALID,
-        _ => paintable,
+    let (layer_image_facts_owner, color_animation_effect) = match part {
+        BackgroundPart::FirstLine => (NodeSlotId::INVALID, None),
+        _ => (paintable, background_color_animation_effect(recorder, paintable)),
     };
     let resolved = resolve_background_layers(
         recorder,
@@ -205,6 +205,7 @@ pub(super) fn paint_background_within<O: Observer>(
     );
     let inputs = BackgroundPaintInputs {
         resolved,
+        color_animation_effect,
         part,
         border_radii: area.radii,
         image_rendering: style.image_rendering(),
@@ -338,13 +339,6 @@ fn paint_background_layers<O: Observer>(
     let color_box = resolved.color_box;
     let layers = &resolved.layers;
     let is_first_line = matches!(inputs.part, BackgroundPart::FirstLine);
-    let background_color_animation_effect = (!is_first_line
-        && recorder.source.node_has_compositor_animation_frame(
-            paintable,
-            crate::layout::node_data::CompositorAnimationFrameKind::BackgroundColor,
-        ))
-    .then_some(recorder.recorder.accumulated_visual_context().effect)
-    .filter(|frame| !frame.is_none());
 
     let border_box = BackgroundBox {
         rect: background_rect,
@@ -368,7 +362,7 @@ fn paint_background_layers<O: Observer>(
                 converter.enclosing_device_rect(color_box.rect),
                 color,
                 libgfx_rust::CornerRadii::default(),
-                background_color_animation_effect,
+                inputs.color_animation_effect,
                 ForceDarkRole::Background,
             );
         } else if let Some(clip) = contour_clip(color_box.rect) {
@@ -379,7 +373,7 @@ fn paint_background_layers<O: Observer>(
                         converter.rounded_device_rect(color_box.rect),
                         color,
                         libgfx_rust::CornerRadii::default(),
-                        background_color_animation_effect,
+                        inputs.color_animation_effect,
                         ForceDarkRole::Background,
                     );
                 },
@@ -389,7 +383,7 @@ fn paint_background_layers<O: Observer>(
                 converter.rounded_device_rect(color_box.rect),
                 color,
                 color_box.radii.as_corners(&converter),
-                background_color_animation_effect,
+                inputs.color_animation_effect,
                 ForceDarkRole::Background,
             );
         }

@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<style>
+    body {
+        display: grid;
+        grid-template: repeat(4, 40px) / repeat(5, 40px);
+        gap: 10px;
+    }
+    div {
+        width: 20px;
+        background: green;
+    }
+    .masked {
+        width: 100%;
+        mask-image: linear-gradient(to right, black 50%, transparent 50%);
+    }
+</style>
+<div></div>
+<div></div>
+<div></div>
+<div></div>
+<div></div>
+
+<div></div>
+<div style="height: 20px"></div>
+<div></div>
+<div></div>
+<div></div>
+
+<section style="columns: 2; column-gap: 0"><div class="masked" style="height: 80px"></div></section>
+<div class="masked" style="border-radius: 10px"></div>
+<div></div>
+<div></div>
+<div style="opacity: 0.5"></div>
+
+<div></div>
+<div></div>
+<div></div>
+<div></div>
+<div style="width: 40px; border-top: 20px solid blue"></div>

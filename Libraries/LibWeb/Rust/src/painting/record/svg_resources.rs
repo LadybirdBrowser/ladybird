@@ -304,6 +304,7 @@ impl<O: Observer> PaintRecorder<'_, O> {
             let inputs = BackgroundPaintInputs {
                 part,
                 resolved: resolve_mask_layers(self, paintable, style, area.rect),
+                color_animation_effect: None,
                 // https://drafts.csswg.org/css-backgrounds-3/#corner-clipping
                 // Although border images are not affected by border-radius, other effects that clip painting or event
                 // handling to the border, padding, or content edge must clip to their respective curves.

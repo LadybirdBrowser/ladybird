@@ -17,7 +17,9 @@ use crate::painting::paint_read::PaintRead;
 use crate::painting::paintable_geometry;
 use crate::painting::record::PaintRecorder;
 use crate::painting::record::paint::background::paint_resolved_background;
-use crate::painting::record::paint::background_resolution::{BackgroundPaintInputs, resolve_background_layers};
+use crate::painting::record::paint::background_resolution::{
+    BackgroundPaintInputs, background_color_animation_effect, resolve_background_layers,
+};
 use crate::painting::style_queries;
 
 /// Whether a box with this display is a table part whose background is painted in the cells that originate in it:
@@ -60,6 +62,7 @@ pub(crate) fn paint_table_part_background<O: Observer>(recorder: &mut PaintRecor
     let mut inputs = BackgroundPaintInputs {
         part: crate::painting::visual_context::BackgroundPart::Box,
         resolved,
+        color_animation_effect: background_color_animation_effect(recorder, paintable),
         border_radii: BorderRadii::default(),
         image_rendering: style.image_rendering(),
         is_root_element: false,
