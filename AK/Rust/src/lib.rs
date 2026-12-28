@@ -1534,14 +1534,16 @@ fn pack_latin1_ends(first: &[u16; 4], last: &[u16; 4]) -> (u32, u32) {
     {
         use core::arch::x86_64::*;
         // SAFETY: Each input has exactly four units, all in 0..=255.
-        // Packing pairs of overlapping blocks leaves the two ends of
-        // the string in the low 64 bits. x86-64 always has SSE2.
+        // Each end lands in the low four bytes of one half of the
+        // packed vector. x86-64 always has SSE2.
         unsafe {
             let first = _mm_loadl_epi64(first.as_ptr().cast());
             let last = _mm_loadl_epi64(last.as_ptr().cast());
-            let units = _mm_unpacklo_epi64(first, last);
-            let bytes = _mm_cvtsi128_si64(_mm_packus_epi16(units, units));
-            (bytes as u32, (bytes >> 32) as u32)
+            let bytes = utf16_pack::x86::pack_bytes(first, last);
+            (
+                _mm_cvtsi128_si32(bytes) as u32,
+                _mm_cvtsi128_si32(_mm_srli_si128::<8>(bytes)) as u32,
+            )
         }
     }
     #[cfg(not(target_arch = "x86_64"))]
