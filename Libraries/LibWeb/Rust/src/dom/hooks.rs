@@ -134,9 +134,7 @@ fn drop_hook_exception(exception: &mut HookException) {
 /// The callbacks of slots, which fire only where a slot assignment changes.
 #[repr(C)]
 pub struct SlotHooks {
-    /// See [`signal_a_slot_change`].
     pub signal_a_slot_change: extern "C" fn(slot: RawNodeRef),
-    /// See [`slot_assignment_changed`].
     pub slot_assignment_changed: extern "C" fn(slot: RawNodeRef),
 }
 
@@ -146,30 +144,21 @@ pub struct SlotHooks {
 /// where a RawNullableNodeRef may be.
 #[repr(C)]
 pub struct DomHooks {
-    /// See [`tell_pointers_of_removal`].
     pub tell_pointers_of_removal: extern "C" fn(old_parent: RawNodeRef),
-    /// See [`preserve_main_world_wrapper`].
     pub preserve_main_world_wrapper: extern "C" fn(node: RawNodeRef),
-    /// See [`throw_not_supported_error`].
     pub throw_not_supported_error: extern "C" fn(exception: &mut HookException, message: ak::Span<'_, u8>),
     /// The callbacks of slots.
     pub slots: SlotHooks,
-    /// See [`selected_range_changed`].
     pub selected_range_changed: extern "C" fn(document: RawNodeRef),
-    /// See [`update_primary_selection`].
     pub update_primary_selection: extern "C" fn(document: RawNodeRef),
-    /// See [`request_frame_for_pending_repaint`].
     pub request_frame_for_pending_repaint: extern "C" fn(document: RawNodeRef),
-    /// See [`create_range`].
     pub create_range: extern "C" fn(
         start_node: RawNodeRef,
         start_offset: u32,
         end_node: RawNodeRef,
         end_offset: u32,
     ) -> NonNull<RangeCell>,
-    /// See [`ensure_rare_data`].
     pub ensure_rare_data: extern "C" fn(node: RawNodeRef),
-    /// See [`create_collection`].
     pub create_collection: unsafe extern "C" fn(
         root: RawNodeRef,
         scope: CollectionScope,
@@ -177,9 +166,7 @@ pub struct DomHooks {
         flags: u8,
         name: usize,
     ) -> NonNull<CollectionCell>,
-    /// See [`invalidate_property_lookup_caches_of_main_world_wrapper`].
     pub invalidate_property_lookup_caches_of_main_world_wrapper: extern "C" fn(node: RawNodeRef),
-    /// See [`mutation_side_effects`].
     pub mutation_side_effects: unsafe extern "C" fn(
         target: RawNodeRef,
         facts: &MutationRecordFacts,
@@ -188,7 +175,6 @@ pub struct DomHooks {
         previous_sibling: RawNullableNodeRef,
         next_sibling: RawNullableNodeRef,
     ),
-    /// See [`enqueue_mutation_records`].
     pub enqueue_mutation_records: unsafe extern "C" fn(
         target: RawNodeRef,
         facts: &MutationRecordFacts,
@@ -198,7 +184,6 @@ pub struct DomHooks {
         next_sibling: RawNullableNodeRef,
         interested_observers: ak::Span<'_, InterestedObserver>,
     ),
-    /// See [`transient_registered_observer_added`].
     pub transient_registered_observer_added: unsafe extern "C" fn(observer: *const c_void, node: RawNodeRef),
     /// Writes the declarations of the element's inline style to its style attribute. Runs no script.
     pub synchronize_style_attribute: extern "C" fn(element: RawNodeRef),
@@ -214,24 +199,19 @@ pub struct DomHooks {
         value: usize,
         verified_value: &mut usize,
     ) -> bool,
-    /// See [`selection_range_changed`].
     pub selection_range_changed: unsafe extern "C" fn(
         document: RawNodeRef,
         old_range: Option<NonNull<RangeCell>>,
         new_range: Option<NonNull<RangeCell>>,
     ),
-    /// See [`selection_moved_by_user`].
     pub selection_moved_by_user: extern "C" fn(document: RawNodeRef, reset_cursor_blink_cycle: bool),
-    /// See [`window_inner_height`].
     pub window_inner_height: extern "C" fn(document: RawNodeRef) -> i32,
-    /// See [`style_engine_staged_first_input`].
     pub style_engine_staged_first_input: extern "C" fn(document: RawNodeRef),
     /// Destroys the exception that the slot holds, which nothing rethrew. Runs no script.
     pub drop_hook_exception: extern "C" fn(exception: &mut HookException),
     /// Appends `hints`, whose references to their values pass to C++, to `list`. Runs no script.
     pub append_presentational_hints:
         unsafe extern "C" fn(list: *mut c_void, hints: ak::Span<'_, FfiPresentationalHint>),
-    /// See [`box_kind`].
     pub box_kind: extern "C" fn(element: RawNodeRef) -> u8,
     /// See [`ElementStepHooks`].
     pub element_steps: ElementStepHooks,
@@ -312,45 +292,31 @@ pub struct CustomElementHooks {
 /// page and the clipboard.
 #[repr(C)]
 pub struct KeyInputHooks {
-    /// See [`event_handler_of_document`].
     pub event_handler_of_document: extern "C" fn(document: RawNodeRef) -> EventHandlerRef,
-    /// See [`active_document_of_event_handler`].
     pub active_document_of_event_handler: unsafe extern "C" fn(handler: EventHandlerRef) -> RawNullableNodeRef,
     /// See [`key_input_facts`].
     pub facts: extern "C" fn(document: RawNodeRef, facts: &mut KeyInputFacts) -> EventHandlerRef,
-    /// See [`editing_services`].
     pub editing_services: extern "C" fn(document: RawNodeRef) -> u8,
-    /// See [`input_type_name`].
     pub input_type_name: extern "C" fn(input_type: InputType) -> usize,
-    /// See [`replace_word_after_typing`].
     pub replace_word_after_typing: extern "C" fn(target: RawNodeRef, typed_code_point: u32),
-    /// See [`event_handler_step`].
     pub event_handler_step: extern "C" fn(document: RawNodeRef, step: EventHandlerStep, modifiers: u32) -> EventResult,
-    /// See [`content_navigable_event_handler`].
     pub content_navigable_event_handler: extern "C" fn(container: RawNodeRef, handler: &mut EventHandlerRef) -> bool,
-    /// See [`keyboard_activation_target`].
     pub keyboard_activation_target: unsafe extern "C" fn(
         handler: EventHandlerRef,
         step: KeyboardActivationStep,
         element: RawNullableNodeRef,
     ) -> RawNullableNodeRef,
-    /// See [`add_key_kept_by_media_controls`].
     pub add_key_kept_by_media_controls: unsafe extern "C" fn(handler: EventHandlerRef, key: u32),
-    /// See [`take_key_kept_by_media_controls`].
     pub take_key_kept_by_media_controls: unsafe extern "C" fn(handler: EventHandlerRef, key: u32) -> bool,
-    /// See [`scroll_for_key`].
     pub scroll_for_key:
         unsafe extern "C" fn(handler: EventHandlerRef, document: RawNodeRef, key: u32, scroll: KeyScroll),
-    /// See [`script_may_access_clipboard`].
     pub script_may_access_clipboard: extern "C" fn(document: RawNodeRef) -> bool,
-    /// See [`fire_clipboard_event`].
     pub fire_clipboard_event: extern "C" fn(
         target: RawNodeRef,
         document: RawNodeRef,
         action: ClipboardAction,
         may_access_clipboard: bool,
     ) -> bool,
-    /// See [`write_selected_contents_to_clipboard`].
     pub write_selected_contents_to_clipboard: unsafe extern "C" fn(document: RawNodeRef, html: usize, text: usize),
 }
 
@@ -358,41 +324,26 @@ pub struct KeyInputHooks {
 /// events and the user interface that C++ keeps.
 #[repr(C)]
 pub struct EditingHooks {
-    /// See [`dispatch_history_input_event`].
     pub dispatch_history_input_event:
         extern "C" fn(editing_host: RawNodeRef, action: HistoryAction, before_input: bool) -> bool,
-    /// See [`editing_history_state_changed`].
     pub editing_history_state_changed: extern "C" fn(document: RawNodeRef, can_undo: bool, can_redo: bool),
-    /// See [`set_inline_style_property`].
     pub set_inline_style_property: unsafe extern "C" fn(element: RawNodeRef, property: u16, value: usize),
-    /// See [`parse_a_css_color`].
     pub parse_a_css_color:
         unsafe extern "C" fn(value: usize, context: RawNullableNodeRef, rgba: &mut u32, flags: &mut u8) -> bool,
-    /// See [`create_contextual_fragment`].
     pub create_contextual_fragment:
         unsafe extern "C" fn(range: NonNull<RangeCell>, html: usize, inert: bool) -> RawNullableNodeRef,
-    /// See [`materialized_legacy_font_color`].
     pub materialized_legacy_font_color: unsafe extern "C" fn(font: RawNodeRef, color: &mut usize) -> bool,
-    /// See [`did_make_user_edit`].
     pub did_make_user_edit: extern "C" fn(document: RawNodeRef),
-    /// See [`text_content_of_html_fragment`].
     pub text_content_of_html_fragment: unsafe extern "C" fn(document: RawNodeRef, html: usize) -> usize,
-    /// See [`queue_user_edit_tasks`].
     pub queue_user_edit_tasks: extern "C" fn(document: RawNodeRef, tasks: u8),
     /// See [`finish_editing_command`].
     pub scroll_selection_focus_into_view: extern "C" fn(document: RawNodeRef),
-    /// See [`request_spell_check`].
     pub request_spell_check: unsafe extern "C" fn(document: RawNodeRef, request_id: u64, text: usize),
-    /// See [`is_accepted_spelling_word`].
     pub is_accepted_spelling_word: unsafe extern "C" fn(document: RawNodeRef, word: usize) -> bool,
-    /// See [`request_writing_suggestion`].
     pub request_writing_suggestion:
         unsafe extern "C" fn(document: RawNodeRef, request_id: u64, text: usize, caret_offset: u32),
-    /// See [`schedule_translation_rescan`].
     pub schedule_translation_rescan: extern "C" fn(document: RawNodeRef),
-    /// See [`writing_suggestion_changed`].
     pub writing_suggestion_changed: extern "C" fn(text: RawNodeRef),
-    /// See [`can_draw_writing_suggestion_at`].
     pub can_draw_writing_suggestion_at: extern "C" fn(text: RawNodeRef) -> bool,
 }
 
@@ -400,55 +351,31 @@ pub struct EditingHooks {
 /// of their interfaces that Rust has, reach the systems that C++ keeps.
 #[repr(C)]
 pub struct ElementStepHooks {
-    /// See [`document_title_changed`].
     pub document_title_changed: extern "C" fn(document: RawNodeRef),
-    /// See [`disabled_state_may_have_changed`].
     pub disabled_state_may_have_changed: extern "C" fn(element: RawNodeRef),
-    /// See [`click_labeled_control`].
     pub click_labeled_control: extern "C" fn(label: RawNodeRef, event: RawEventRef, control: RawNodeRef) -> bool,
-    /// See [`create_dom_token_list`].
     pub create_dom_token_list: extern "C" fn(element: RawNodeRef, attribute: TokenListAttribute) -> NonNull<c_void>,
-    /// See [`dom_token_list_attribute_changed`].
     pub dom_token_list_attribute_changed: unsafe extern "C" fn(list: NonNull<c_void>),
-    /// See [`create_css_style_properties`].
     pub create_css_style_properties:
         unsafe extern "C" fn(element: RawNodeRef, declarations: NonNull<DeclarationBlock>) -> NonNull<c_void>,
-    /// See [`css_style_properties_declarations`].
     pub css_style_properties_declarations:
         unsafe extern "C" fn(properties: NonNull<c_void>) -> NonNull<DeclarationBlock>,
-    /// See [`css_style_properties_is_updating`].
     pub css_style_properties_is_updating: unsafe extern "C" fn(properties: NonNull<c_void>) -> bool,
-    /// See [`create_style_property_map`].
     pub create_style_property_map: unsafe extern "C" fn(properties: NonNull<c_void>) -> NonNull<c_void>,
-    /// See [`keyboard_scroll_dom_tree_changed`].
     pub keyboard_scroll_dom_tree_changed: extern "C" fn(node: RawNodeRef),
-    /// See [`note_element_assigned_slot_changed`].
     pub note_element_assigned_slot_changed: extern "C" fn(element: RawNodeRef),
-    /// See [`obtain_theme_color`].
     pub obtain_theme_color: extern "C" fn(document: RawNodeRef),
-    /// See [`obtain_supported_color_schemes`].
     pub obtain_supported_color_schemes: extern "C" fn(document: RawNodeRef),
-    /// See [`set_referrer_policy_from_meta_content`].
     pub set_referrer_policy_from_meta_content: unsafe extern "C" fn(document: RawNodeRef, content: usize),
-    /// See [`enforce_meta_content_security_policy`].
     pub enforce_meta_content_security_policy: unsafe extern "C" fn(document: RawNodeRef, input: usize),
-    /// See [`navigable_container`].
     pub navigable_container: extern "C" fn(node: RawNodeRef) -> RawNullableNodeRef,
-    /// See [`appropriate_template_contents_owner_document`].
     pub appropriate_template_contents_owner_document: extern "C" fn(document: RawNodeRef) -> RawNodeRef,
-    /// See [`accessibility_tree_changed`].
     pub accessibility_tree_changed: extern "C" fn(node: RawNodeRef),
-    /// See [`set_link_color`].
     pub set_link_color: extern "C" fn(document: RawNodeRef, kind: LinkColor, has_color: bool, color: u32),
-    /// See [`hyperlink_state_changed`].
     pub hyperlink_state_changed: extern "C" fn(element: RawNodeRef),
-    /// See [`hyperlink_activation_facts`].
     pub hyperlink_activation_facts: extern "C" fn(element: RawNodeRef, event: RawEventRef) -> HyperlinkActivationFacts,
-    /// See [`repaint_images_associated_with_area`].
     pub repaint_images_associated_with_area: extern "C" fn(area: RawNodeRef),
-    /// See [`input_step`].
     pub input_step: extern "C" fn(input: RawNodeRef, step: InputStep, flag: bool, other: RawNullableNodeRef) -> bool,
-    /// See [`format_date_time_parts`].
     pub format_date_time_parts: unsafe extern "C" fn(
         pattern: u8,
         epoch_milliseconds: *const f64,
@@ -456,27 +383,19 @@ pub struct ElementStepHooks {
         context: *mut c_void,
         on_part: unsafe extern "C" fn(context: *mut c_void, sample: usize, kind: DateTimePartKind, value: usize),
     ),
-    /// See [`text_control_step`].
     pub text_control_step: extern "C" fn(text_control: RawNodeRef, step: TextControlStep) -> bool,
-    /// See [`form_step`].
     pub form_step: extern "C" fn(target: RawNodeRef, step: FormStep, other: RawNullableNodeRef) -> bool,
-    /// See [`fire_formdata_event`].
     pub fire_formdata_event: unsafe extern "C" fn(form: RawNodeRef, form_data: NonNull<c_void>),
-    /// See [`plan_form_navigation`].
     pub plan_form_navigation:
         unsafe extern "C" fn(form: RawNodeRef, navigation: &FormNavigation, submitter: RawNodeRef) -> u64,
-    /// See [`fire_command_event`].
     pub fire_command_event: unsafe extern "C" fn(target: RawNodeRef, source: RawNodeRef, raw_command: usize) -> bool,
-    /// See [`fire_beforetoggle_event`].
     pub fire_beforetoggle_event: extern "C" fn(
         element: RawNodeRef,
         cancelable: bool,
         old_state_is_open: bool,
         source: RawNullableNodeRef,
     ) -> bool,
-    /// See [`close_watcher_manager`].
     pub close_watcher_manager: unsafe extern "C" fn(window: RawEventTargetRef) -> NonNull<CloseWatcherManager>,
-    /// See [`window_step`].
     pub window_step: unsafe extern "C" fn(window: RawEventTargetRef, step: WindowStep) -> bool,
     /// See [`fire_a_synthetic_pointer_event`]. C++ registers the function of the bindings itself, so that the call goes from
     /// Rust to Rust.
@@ -487,27 +406,16 @@ pub struct ElementStepHooks {
         modifiers: u32,
         unsafe_creation_time: f64,
     ) -> bool,
-    /// See [`focus_step`].
     pub focus_step: unsafe extern "C" fn(node: RawNodeRef, step: FocusStep, result: &mut RawNullableNodeRef) -> bool,
-    /// See [`focus_action`].
     pub focus_action: extern "C" fn(node: RawNodeRef, action: FocusAction, value: u8),
-    /// See [`fullscreen_step`].
     pub fullscreen_step: extern "C" fn(node: RawNodeRef, step: FullscreenStep, flag: bool) -> bool,
-    /// See [`fullscreen_node`].
     pub fullscreen_node: extern "C" fn(node: RawNodeRef, which: FullscreenNode) -> RawNullableNodeRef,
-    /// See [`run_remaining_exit_fullscreen_steps`].
     pub run_remaining_exit_fullscreen_steps: extern "C" fn(document: RawNodeRef, resize: bool),
-    /// See [`dialog_step`].
     pub dialog_step: extern "C" fn(dialog: RawNodeRef, step: DialogStep),
-    /// See [`inertness_step`].
     pub inertness_step: extern "C" fn(node: RawNodeRef, step: InertnessStep),
-    /// See [`top_layer_step`].
     pub top_layer_step: extern "C" fn(node: RawNodeRef, step: TopLayerStep) -> bool,
-    /// See [`details_step`].
     pub details_step: extern "C" fn(details: RawNodeRef, step: DetailsStep),
-    /// See [`marquee_step`].
     pub marquee_step: extern "C" fn(marquee: RawNodeRef, step: MarqueeStep, generation: u64),
-    /// See [`queue_toggle_event_task`].
     pub queue_toggle_event_task: extern "C" fn(
         element: RawNodeRef,
         tracker: ToggleTaskTracker,
@@ -515,22 +423,14 @@ pub struct ElementStepHooks {
         new_state_is_open: bool,
         source: RawNullableNodeRef,
     ) -> u64,
-    /// See [`remove_task`].
     pub remove_task: extern "C" fn(task_id: u64),
-    /// See [`main_thread_task_generation`].
     pub main_thread_task_generation: extern "C" fn() -> u64,
-    /// See [`select_step`].
     pub select_step: extern "C" fn(select: RawNodeRef, step: SelectStep) -> bool,
-    /// See [`show_picker`].
     pub show_picker: extern "C" fn(input: RawNodeRef, picker: InputPicker) -> bool,
-    /// See [`close_input_picker`].
     pub close_input_picker: extern "C" fn(input: RawNodeRef, even_a_file_picker: bool),
-    /// See [`request_select_dropdown`].
     pub request_select_dropdown:
         unsafe extern "C" fn(select: RawNodeRef, items: ak::Span<'_, SelectPickerItem>) -> bool,
-    /// See [`close_select_dropdown`].
     pub close_select_dropdown: extern "C" fn(element: RawNodeRef),
-    /// See [`select_type_ahead`].
     pub select_type_ahead: unsafe extern "C" fn(
         select: RawNodeRef,
         code_point: u32,
@@ -539,16 +439,11 @@ pub struct ElementStepHooks {
         label_at: TypeAheadLabelAt,
         context: *const c_void,
     ) -> i64,
-    /// See [`data_list_step`].
     pub data_list_step: extern "C" fn(data_list: RawNodeRef, step: DataListStep, root: RawNodeRef),
-    /// See [`media_step`].
     pub media_step: extern "C" fn(element: RawNodeRef, step: MediaStep, argument: f64) -> bool,
-    /// See [`set_media_error`].
     pub set_media_error: unsafe extern "C" fn(element: RawNodeRef, code: u8, message: usize),
-    /// See [`image_step`].
     pub image_step:
         unsafe extern "C" fn(node: RawNodeRef, step: ImageStep, string: usize, auto_width: Option<&f64>) -> f64,
-    /// See [`image_request_step`].
     pub image_request_step: unsafe extern "C" fn(
         img: RawNodeRef,
         step: ImageRequestStep,
@@ -557,27 +452,20 @@ pub struct ElementStepHooks {
         number: f64,
         document: RawNullableNodeRef,
     ) -> usize,
-    /// See [`inline_behavior_is_blocked`].
     pub inline_behavior_is_blocked:
         unsafe extern "C" fn(element: RawNodeRef, inline_type: InlineType, source: usize) -> bool,
-    /// See [`trusted_type_compliant_script_text`].
     pub trusted_type_compliant_script_text: unsafe extern "C" fn(
         element: RawNodeRef,
         script_text: usize,
         sink_is_html: bool,
         compliant_string: &mut usize,
     ) -> bool,
-    /// See [`queue_image_continuation`].
     pub queue_image_continuation:
         unsafe extern "C" fn(img: RawNodeRef, continuation: ImageContinuation, state: &ImageContinuationState) -> u64,
-    /// See [`invoke_image_lazy_load_resumption_steps`].
     pub invoke_image_lazy_load_resumption_steps: unsafe extern "C" fn(steps: NonNull<c_void>) -> bool,
-    /// See [`settle_image_decode`].
     pub settle_image_decode: unsafe extern "C" fn(waiter: NonNull<c_void>, resumed: bool),
-    /// See [`decoded_image_vector_natural_size`].
     pub decoded_image_vector_natural_size:
         unsafe extern "C" fn(image_data: NonNull<c_void>, natural_size: &mut VectorNaturalSize),
-    /// See [`render_decoded_image_at_scale`].
     pub render_decoded_image_at_scale: unsafe extern "C" fn(
         image_data: NonNull<c_void>,
         css_width: i32,
@@ -585,7 +473,6 @@ pub struct ElementStepHooks {
         raster_scale: f32,
         color_scheme: u8,
     ) -> *const c_void,
-    /// See [`create_image_client_set`].
     pub create_image_client_set: unsafe extern "C" fn(
         resources: NonNull<c_void>,
         owner: NonNull<c_void>,
@@ -596,30 +483,22 @@ pub struct ElementStepHooks {
         paint_timing_count: usize,
         image_data: *mut *mut c_void,
     ) -> u64,
-    /// See [`drop_image_client_set`].
     pub drop_image_client_set: unsafe extern "C" fn(resources: NonNull<c_void>, id: u64),
-    /// See [`issue_speculative_fetch`].
     pub issue_speculative_fetch: unsafe extern "C" fn(document: RawNodeRef, fetch: &SpeculativeFetch<'_>),
-    /// See [`rendered_text_box`].
     pub rendered_text_box:
         unsafe extern "C" fn(read: *const c_void, node: RawNodeRef, rendered_box: &mut RenderedTextBox),
-    /// See [`offset_parent_step`].
     pub offset_parent_step:
         unsafe extern "C" fn(read: *const c_void, element: RawNodeRef, step: OffsetParentStep) -> bool,
-    /// See [`intersection_observation_facts`].
     pub intersection_observation_facts: unsafe extern "C" fn(
         document: RawNodeRef,
         observer_document: RawNullableNodeRef,
         facts: &mut IntersectionObservationFacts,
     ) -> RawNullableNodeRef,
-    /// See [`stays_at_scroll_origin`].
     pub stays_at_scroll_origin: extern "C" fn(element: RawNodeRef) -> bool,
-    /// See [`scripting_is_disabled`].
     pub scripting_is_disabled: extern "C" fn(node: RawNodeRef) -> bool,
     // NB: C++ registers the functions of the bindings below themselves, so that the calls go from Rust to Rust.
     /// See [`clear_adopted_style_sheets`].
     pub clear_adopted_style_sheets: extern "C" fn(adopted_style_sheets: NonNull<c_void>),
-    /// See [`scroll_into_view`].
     pub scroll_into_view: unsafe extern "C" fn(
         element: RawNullableNodeRef,
         range: Option<&RangeCell>,
@@ -628,7 +507,6 @@ pub struct ElementStepHooks {
         inline_: ScrollIntoViewAlignment,
         scroll_mode: ScrollIntoViewMode,
     ),
-    /// See [`perform_a_scroll`].
     pub perform_a_scroll: unsafe extern "C" fn(
         element: RawNodeRef,
         position: &FfiCssPixelPoint,
@@ -636,7 +514,6 @@ pub struct ElementStepHooks {
         relative_displacement: Option<&FfiCssPixelPoint>,
         promise: *mut c_void,
     ),
-    /// See [`scroll_window`].
     pub scroll_window: unsafe extern "C" fn(
         window: RawEventTargetRef,
         x: f64,
@@ -644,42 +521,27 @@ pub struct ElementStepHooks {
         relative_displacement: Option<&FfiCssPixelPoint>,
         promise: *mut c_void,
     ),
-    /// See [`resolve_promise`].
     pub resolve_promise: unsafe extern "C" fn(promise: *mut c_void),
-    /// See [`reject_promises`].
     pub reject_promises: unsafe extern "C" fn(promises: *const *mut c_void, count: usize, name: usize, message: usize),
-    /// See [`with_temporary_execution_context`].
     pub with_temporary_execution_context:
         unsafe extern "C" fn(node: RawNodeRef, run: unsafe extern "C" fn(*mut c_void), context: *mut c_void),
-    /// See [`create_text_track`].
     pub create_text_track: extern "C" fn(track_element: RawNodeRef) -> NonNull<c_void>,
-    /// See [`track_element_attribute_changed`].
     pub track_element_attribute_changed:
         unsafe extern "C" fn(text_track: NonNull<c_void>, attribute: TrackElementAttribute, value: usize),
-    /// See [`track_element_inserted`].
     pub track_element_inserted:
         unsafe extern "C" fn(text_track: NonNull<c_void>, parent_text_tracks: Option<NonNull<c_void>>),
-    /// See [`track_element_parent_changed`].
     pub track_element_parent_changed: unsafe extern "C" fn(
         text_track: NonNull<c_void>,
         old_text_tracks: Option<NonNull<c_void>>,
         new_text_tracks: Option<NonNull<c_void>>,
     ),
-    /// See [`canvas_dimensions_changed`].
     pub canvas_dimensions_changed: extern "C" fn(canvas: RawNodeRef),
-    /// See [`finalize_canvas`].
     pub finalize_canvas: extern "C" fn(canvas: RawNodeRef),
-    /// See [`create_a_new_browsing_context_and_document`].
     pub create_a_new_browsing_context_and_document: extern "C" fn(embedder: RawNodeRef) -> NonNull<NodeCell>,
-    /// See [`inform_the_navigation_api_about_aborting_navigation`].
     pub inform_the_navigation_api_about_aborting_navigation: extern "C" fn(navigable: RawLocalNavigableRef),
-    /// See [`perform_url_and_history_update_steps_of_creation`].
     pub perform_url_and_history_update_steps_of_creation: unsafe extern "C" fn(document: RawNodeRef, url: &RustUrl),
-    /// See [`reload`].
     pub reload: extern "C" fn(navigable: RawLocalNavigableRef),
-    /// See [`has_transient_activation`].
     pub has_transient_activation: extern "C" fn(window: NonNull<c_void>) -> bool,
-    /// See [`consume_user_activation`].
     pub consume_user_activation: extern "C" fn(window: NonNull<c_void>),
 }
 

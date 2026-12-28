@@ -109,13 +109,11 @@ pub struct EventHooks {
         invocation_target_in_shadow_tree: bool,
         passive: bool,
     ) -> bool,
-    /// See [`listener_is_of_world_of_event`].
     pub listener_is_of_world_of_event: fn(event: &EventCell, callback: ListenerCallback<'_>) -> bool,
     /// Whether the event is a PointerEvent whose pointerType is "mouse".
     pub is_mouse_pointer_event: fn(event: &EventCell) -> bool,
     /// Retargets the touch lists of the event against its currentTarget, if it is a TouchEvent.
     pub retarget_touch_lists: fn(event: &EventCell),
-    /// See [`set_target_of_coalesced_events`].
     pub set_target_of_coalesced_events: fn(event: &EventCell),
     /// Steps 1 and 2 of the event timing modifications of dispatch for `event`, whose target's relevant global object
     /// is the Window `window`: computes the event's interactionId and answers the PerformanceEventTiming that
@@ -152,15 +150,11 @@ pub struct EventHooks {
     /// WindowProxy, and it is composed.
     pub create_focus_event:
         fn(target: &NodeCell, event_type: FocusEventType, related_target: Option<&NodeCell>) -> EventRef,
-    /// See [`create_page_transition_event`].
     pub create_page_transition_event: fn(event_name: ak::Utf16FlyString, persisted: bool) -> EventRef,
     /// Creates a trusted ContentVisibilityAutoStateChangeEvent whose skipped attribute is `skipped`.
     pub create_content_visibility_auto_state_change_event: fn(skipped: bool) -> EventRef,
-    /// See [`add_event_handler_listener`].
     pub add_event_handler_listener: AddEventHandlerListener,
-    /// See [`connect_storage_for_storage_event_listener`].
     pub connect_storage_for_storage_event_listener: fn(window: &EventTargetCell),
-    /// See [`notify_page_that_window_listens_for_gamepad_events`].
     pub notify_page_that_window_listens_for_gamepad_events: fn(window: &EventTargetCell),
 }
 
