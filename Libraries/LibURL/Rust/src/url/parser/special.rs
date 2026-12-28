@@ -14,6 +14,7 @@ use super::{InputBuffer, Parser};
 use crate::url::host::{ends_in_a_number_checker, ipv4_serialization};
 use crate::url::scan::{self, HOST, LOWERCASE_HOST};
 use crate::url::{HostKind, ParsedUrl, SchemeType, State, UrlComponents};
+use crate::url::{URL_OFFSET_NONE, UrlRef};
 
 enum SpecialUrl {
     Canonical(UrlComponents),
@@ -46,6 +47,40 @@ pub(super) fn missing_host(prefix: &[u8]) -> bool {
 }
 
 impl Parser {
+    #[inline]
+    pub(in crate::url) fn parse_ascii(
+        self,
+        input: &[u8],
+        base: Option<UrlRef<'_>>,
+    ) -> Option<(UrlComponents, Option<String>)> {
+        if input.len() >= URL_OFFSET_NONE as usize {
+            return None;
+        }
+        let parser = Self {
+            #[cfg(feature = "debug-validation-errors")]
+            input_length: input.len(),
+            ..self
+        };
+        let parsed = if let Some((start, scheme)) = special_scheme(input) {
+            #[cfg(all(target_feature = "avx512vbmi", not(feature = "debug-validation-errors")))]
+            if let Some(components) = self.canonical_special(input, start, scheme) {
+                return Some((components, None));
+            }
+            let scanned = parser.scan_special_url(input, start, scheme);
+            if let SpecialUrl::Canonical(components) = scanned {
+                return Some((components, None));
+            }
+            parser.finish_special(crate::url::input::validated_str(input), start, scheme, scanned)?
+        } else {
+            parser.parse(crate::url::input::validated_str(input), base.as_ref())?
+        };
+        let rewritten = match parsed.serialization {
+            Cow::Borrowed(_) => None,
+            Cow::Owned(output) => Some(output),
+        };
+        Some((parsed.components, rewritten))
+    }
+
     // A lowercase special URL with a path, no credentials and no port can be
     // validated while finding its component boundaries. The scans reject all
     // characters removed by preprocessing, including embedded tabs and newlines.
