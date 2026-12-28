@@ -2198,6 +2198,14 @@ impl<'context> InlineFormattingContext<'context> {
         self.atomic_inline_fragment_arrivals.borrow_mut().remove(&node)
     }
 
+    /// Makes room for what the layout of all `count` atomic inlines hands their placement.
+    pub(super) fn reserve_atomic_inlines(&self, count: usize) {
+        // NB: Items resolved again for a first line with styles of its own find the entries of the first time.
+        let missing = count.saturating_sub(self.placed_atomic_inlines.borrow().len());
+        self.placed_atomic_inlines.borrow_mut().reserve(missing);
+        self.atomic_inline_fragment_arrivals.borrow_mut().reserve(missing);
+    }
+
     /// Keeps what placing `node`, an atomic inline this context laid out, takes. A box laid out again keeps what the
     /// context decided about it before.
     fn keep_placed_atomic_inline(&self, node: Node, mut placed_child: formatting_context::PlacedChild) {
@@ -2208,14 +2216,9 @@ impl<'context> InlineFormattingContext<'context> {
         placed_atomic_inlines.insert(node, placed_child);
     }
 
-    fn update_placed_atomic_inline(
-        &self,
-        node: Node,
-        update: impl FnOnce(formatting_context::PlacedChild) -> formatting_context::PlacedChild,
-    ) {
-        let mut placed_atomic_inlines = self.placed_atomic_inlines.borrow_mut();
-        if let Some(placed_child) = placed_atomic_inlines.remove(&node) {
-            placed_atomic_inlines.insert(node, update(placed_child));
+    fn update_placed_atomic_inline(&self, node: Node, update: impl FnOnce(&mut formatting_context::PlacedChild)) {
+        if let Some(placed_child) = self.placed_atomic_inlines.borrow_mut().get_mut(&node) {
+            update(placed_child);
         }
     }
 
@@ -2234,13 +2237,12 @@ impl<'context> InlineFormattingContext<'context> {
     }
 
     fn hide_placed_atomic_inline_for_line_clamp(&self, node: Node) {
-        self.update_placed_atomic_inline(node, |mut placed_child| {
+        self.update_placed_atomic_inline(node, |placed_child| {
             placed_child
                 .facts_decided_by_parent
                 .fragment_facts
                 .show
                 .hide_after_clamp_point();
-            placed_child
         });
     }
 
@@ -4460,7 +4462,7 @@ impl<'context> InlineFormattingContext<'context> {
                     if !line_builder.only_finds_line_breaks() {
                         item.for_each_atomic_inline(&mut |node| {
                             let insets = self.compute_inset(node);
-                            self.update_placed_atomic_inline(node, |placed| placed.with_in_flow_box_insets(insets));
+                            self.update_placed_atomic_inline(node, |placed| placed.take_in_flow_box_insets(insets));
                         });
                     }
                     line_builder.append_ruby(item.take_ruby_column(), &item, iterator.prepared_content());
@@ -4481,7 +4483,7 @@ impl<'context> InlineFormattingContext<'context> {
                     if !line_builder.only_finds_line_breaks() {
                         let insets = self.compute_inset(item.node);
                         self.update_placed_atomic_inline(item.node, |placed_child| {
-                            placed_child.with_in_flow_box_insets(insets)
+                            placed_child.take_in_flow_box_insets(insets);
                         });
                     }
                     if item.can_break_before
