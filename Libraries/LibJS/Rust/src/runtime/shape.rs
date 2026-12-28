@@ -31,6 +31,7 @@ use crate::runtime::property_attributes::{DEFAULT_ATTRIBUTES, PropertyAttributes
 use crate::runtime::property_key::{NonSymbolPropertyKey, PropertyKey};
 use crate::runtime::realm::Realm;
 use crate::runtime::special_property_cache::SpecialPropertyCache;
+use crate::runtime::static_properties::StaticPropertyTable;
 use crate::runtime::watchpoint_set::WatchpointSet;
 
 type RandomState = foldhash::fast::RandomState;
@@ -833,6 +834,47 @@ impl Shape {
         all_default
     }
 
+    /// The static property table that an object of this shape got its first properties from, if any.
+    pub(crate) fn static_table(&self) -> Option<&'static StaticPropertyTable> {
+        self.descriptors.get()?.static_table()
+    }
+
+    /// The shape that an object of this shape gets with the properties of `table` and no others: the shape of a
+    /// prototype, which no other object has, or, for a global object, a dictionary shape. The JIT only treats global
+    /// variables that are never assigned as constants in an object with such a shape.
+    ///
+    /// NB: Lookups in an object with placeholders have to go through the object, and the caches and the JIT only find
+    ///     the slot of a property after a lookup of it in an object of the same shape.
+    pub(crate) fn create_static_transition(
+        &self,
+        vm: &Vm,
+        table: &'static StaticPropertyTable,
+        is_global_object: bool,
+    ) -> Gc<Shape> {
+        self.mark_unstable(vm);
+        let new_shape = Self::create(vm, self.realm());
+        new_shape
+            .flags
+            .set(new_shape.flags.get() | (self.flags.get() & shape_flag::INHERITED));
+        if table.has_non_configurable_properties() {
+            new_shape.set_has_non_configurable_properties();
+        }
+        new_shape.prototype.set(self.prototype());
+        if is_global_object {
+            // NB: A dictionary changes its descriptors in place, so it does not share those of the VM.
+            new_shape.set_dictionary_properties(DescriptorArray::create_static(vm, table));
+        } else {
+            new_shape.descriptors.set(Some(vm.static_descriptors(table)));
+            new_shape.property_count.set(table.len());
+        }
+        if self.is_prototype_shape() {
+            self.invalidate_prototype_if_needed_for_new_prototype(vm, new_shape);
+        } else if !is_global_object {
+            new_shape.set_prototype_shape(vm);
+        }
+        new_shape
+    }
+
     pub fn create_dictionary_transition(&self, vm: &Vm) -> Gc<Shape> {
         self.create_dictionary_transition_with_properties_of(vm, self)
     }
@@ -955,7 +997,11 @@ impl Shape {
         }
 
         let descriptors = match self.descriptors.get() {
-            Some(descriptors) if descriptors.size() == self.property_count() => descriptors,
+            Some(descriptors)
+                if descriptors.size() == self.property_count() && !descriptors.has_only_static_properties() =>
+            {
+                descriptors
+            }
             _ => self.copy_descriptors(vm),
         };
         descriptors.append(vm, property_key, attributes);
@@ -1131,6 +1177,7 @@ impl Shape {
         });
         let count = self.property_count();
         debug_assert_eq!(descriptors.size(), count);
+        debug_assert!(self.is_dictionary() || !descriptors.has_only_static_properties());
         descriptors.append(vm, property_key, attributes);
         self.property_count.set(count + 1);
         if self.is_dictionary() {
@@ -1321,6 +1368,14 @@ impl Shape {
             .get()
             .expect("a shape with properties has descriptors")
             .property_at_enum_index(enum_index)
+    }
+
+    /// The key of the property that objects of this shape keep at `offset` of their storage.
+    pub(crate) fn key_at_offset(&self, offset: u32) -> Option<PropertyKey> {
+        if offset >= self.property_count() {
+            return None;
+        }
+        Some(self.descriptors.get()?.key_at_offset(offset))
     }
 
     /// The attributes of the property that objects of this shape keep at `offset` of their storage, if they have one.

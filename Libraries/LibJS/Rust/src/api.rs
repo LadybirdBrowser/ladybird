@@ -82,7 +82,7 @@ pub use crate::runtime::abstract_operations::{
     create_list_from_array_like, get_function_realm, length_of_array_like, max_js_string_length,
     new_object_environment,
 };
-pub use crate::runtime::accessor::{AccessorPart, NativeAccessorFunctions};
+pub use crate::runtime::accessor::{AccessorPart, NativeAccessorFunctionMaker, NativeAccessorFunctions};
 pub use crate::runtime::agent::{AgentRecord, agent_can_suspend};
 pub use crate::runtime::array::Array;
 pub use crate::runtime::array_buffer::{
@@ -156,6 +156,7 @@ pub use crate::runtime::shared_backing_store::{
     lifeline_from_raw_descriptor, lifeline_into_raw_descriptor, release_stores_of_lost_messages,
 };
 pub use crate::runtime::source_text_module::SourceTextModule;
+pub use crate::runtime::static_properties;
 pub use crate::runtime::string_object::StringObject;
 pub use crate::runtime::synthetic_module::{SyntheticModule, create_text_module, parse_json_module};
 pub use crate::runtime::typed_array::{

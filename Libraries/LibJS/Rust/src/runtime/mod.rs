@@ -166,6 +166,7 @@ pub mod shared_backing_store;
 pub mod shared_function_instance_data;
 pub mod source_text_module;
 pub mod special_property_cache;
+pub mod static_properties;
 pub mod string_constructor;
 pub mod string_conversions;
 pub mod string_iterator;

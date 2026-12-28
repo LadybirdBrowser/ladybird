@@ -19,6 +19,7 @@ use crate::layout::cell::{CellHeader, Gc};
 use crate::layout::shape::MAX_TRANSITIONS_BEFORE_CONVERTING_TO_DICTIONARY;
 use crate::runtime::property_attributes::PropertyAttributes;
 use crate::runtime::property_key::PropertyKey;
+use crate::runtime::static_properties::StaticPropertyTable;
 
 /// Where a shape keeps a property: its slot in the object's named storage and its attributes.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -42,6 +43,9 @@ const LINEAR_SEARCH_LIMIT: usize = 16;
 
 /// Keys, attributes and the object's values have the same slot number. Only large tables need a hash
 /// index, and only dictionaries that have moved a property need to remember insertion order separately.
+///
+/// The first properties can be those of a static property table, which takes no memory here. The keys and everything
+/// else then only cover the properties after them, until one of the first ones changes or goes away.
 #[derive(Clone, Default, libgc_api::Trace)]
 pub(super) struct PropertyTable {
     keys: Vec<PropertyKey>,
@@ -56,6 +60,12 @@ pub(super) struct PropertyTable {
     order: Option<Box<EnumerationOrder>>,
     /// Delete transitions along the chain of shapes leading here.
     delete_transition_count: u32,
+    /// How many of the first properties are those of the static table: all of them or none.
+    static_count: u32,
+    /// The table that the object got its first properties from, if any. Slots that hold a static placeholder need it,
+    /// also once `keys` has the properties.
+    #[gc(untraced)]
+    static_table: Option<&'static StaticPropertyTable>,
 }
 
 #[derive(Clone)]
@@ -92,12 +102,71 @@ fn key_bit(key: &PropertyKey) -> u32 {
 }
 
 impl PropertyTable {
+    /// The properties of `table`.
+    pub fn of_static_table(_: &DeferGc<'_>, table: &'static StaticPropertyTable) -> Self {
+        Self {
+            static_count: table.len(),
+            static_table: Some(table),
+            ..Self::default()
+        }
+    }
+
+    /// The static table, as long as the first properties are those of it.
+    #[inline]
+    fn static_properties(&self) -> Option<&'static StaticPropertyTable> {
+        if self.static_count == 0 {
+            None
+        } else {
+            self.static_table
+        }
+    }
+
+    /// Whether the property at `offset` is one of the static table, as opposed to one of `keys`.
+    #[inline]
+    fn static_properties_with(&self, offset: u32) -> Option<&'static StaticPropertyTable> {
+        self.static_properties().filter(|_| offset < self.static_count)
+    }
+
+    fn len(&self) -> u32 {
+        self.static_count + self.keys.len() as u32
+    }
+
+    /// The position in `keys` and `attributes` of a property that is not one of the static table.
+    #[inline]
+    fn index_of(&self, offset: u32) -> usize {
+        (offset - self.static_count) as usize
+    }
+
+    /// Moves the properties of the static table to `keys`, so that they can change. All offsets stay the same.
+    fn take_over_static_properties(&mut self, vm: &Vm) {
+        let Some(table) = self.static_properties() else {
+            return;
+        };
+        let count = self.static_count as usize;
+        self.reserve(count);
+        let _ = table.for_each(vm, |key, metadata| {
+            self.key_filter |= key_bit(key);
+            self.keys.push(key.clone());
+            self.attributes.push(metadata.attributes);
+            ControlFlow::Continue(())
+        });
+        // The properties of the static table come first.
+        self.keys.rotate_right(count);
+        self.attributes.rotate_right(count);
+        if let Some(order) = &mut self.order {
+            order.prepend(self.static_count);
+        }
+        self.static_count = 0;
+        self.index = (self.keys.len() > LINEAR_SEARCH_LIMIT).then(|| PropertyIndex::new(&self.keys));
+    }
+
     pub fn reserve(&mut self, capacity: usize) {
         self.keys.reserve_exact(capacity);
         self.attributes.reserve_exact(capacity);
     }
 
     pub fn keys(&self) -> &[PropertyKey] {
+        debug_assert!(self.static_count == 0);
         &self.keys
     }
 
@@ -111,72 +180,117 @@ impl PropertyTable {
         }
     }
 
-    fn copy_prefix(&self, _: &DeferGc<'_>, count: u32, removed: Option<u32>) -> Self {
-        if count as usize == self.keys.len() && removed.is_none() {
+    fn copy_prefix(&self, vm: &Vm, _: &DeferGc<'_>, count: u32, removed: Option<u32>) -> Self {
+        if count == self.len() && removed.is_none() {
             return self.clone();
         }
+        let without_static_table;
+        let table = if removed.is_some_and(|offset| offset < self.static_count) {
+            let mut copy = self.clone();
+            copy.take_over_static_properties(vm);
+            without_static_table = copy;
+            &without_static_table
+        } else {
+            self
+        };
         // Only dictionaries have a separate enumeration order, and they are copied in full.
-        debug_assert!(self.order.is_none());
-        let mut keys = self.keys[..count as usize].to_vec();
-        let mut attributes = SmallVec::from_slice(&self.attributes[..count as usize]);
+        debug_assert!(table.order.is_none());
+        // Every shape that shares the table has all the properties of the static table.
+        let own_count = table.index_of(count);
+        let mut keys = table.keys[..own_count].to_vec();
+        let mut attributes = SmallVec::from_slice(&table.attributes[..own_count]);
         if let Some(offset) = removed {
-            keys.remove(offset as usize);
-            attributes.remove(offset as usize);
+            keys.remove(table.index_of(offset));
+            attributes.remove(table.index_of(offset));
         }
         Self {
             index: (keys.len() > LINEAR_SEARCH_LIMIT).then(|| PropertyIndex::new(&keys)),
             keys,
             attributes,
-            key_filter: self.key_filter,
-            delete_transition_count: self.delete_transition_count + u32::from(removed.is_some()),
+            key_filter: table.key_filter,
+            delete_transition_count: table.delete_transition_count + u32::from(removed.is_some()),
             order: None,
+            static_count: table.static_count,
+            static_table: table.static_table,
         }
     }
 
     fn metadata(&self, offset: u32) -> PropertyMetadata {
+        if let Some(table) = self.static_properties_with(offset) {
+            return table.metadata(offset);
+        }
         PropertyMetadata {
             offset,
-            attributes: self.attributes[offset as usize],
+            attributes: self.attributes[self.index_of(offset)],
         }
+    }
+
+    fn key(&self, vm: &Vm, offset: u32) -> PropertyKey {
+        if let Some(table) = self.static_properties_with(offset) {
+            return table.properties()[offset as usize].key().property_key(vm);
+        }
+        self.keys[self.index_of(offset)].clone()
+    }
+
+    fn has_key_at(&self, offset: u32, key: &PropertyKey) -> bool {
+        if let Some(table) = self.static_properties_with(offset) {
+            return table.find(key) == Some(offset);
+        }
+        self.keys[self.index_of(offset)] == *key
     }
 
     #[inline]
     pub fn find(&self, key: &PropertyKey) -> Option<u32> {
+        if let Some(table) = self.static_properties()
+            && let Some(offset) = table.find(key)
+        {
+            return Some(offset);
+        }
+        self.find_after_static_properties(key)
+            .map(|index| self.static_count + index)
+    }
+
+    /// The position of the key in `keys`.
+    #[inline]
+    fn find_after_static_properties(&self, key: &PropertyKey) -> Option<u32> {
         if self.key_filter & key_bit(key) == 0 {
             return None;
         }
         if let Some(index) = &self.index {
             return index
                 .offsets
-                .find(index.hasher.hash_one(key), |&offset| self.keys[offset as usize] == *key)
+                .find(index.hasher.hash_one(key), |&index| self.keys[index as usize] == *key)
                 .copied();
         }
         self.keys
             .iter()
             .position(|candidate| candidate == key)
-            .map(|offset| offset as u32)
+            .map(|index| index as u32)
     }
 
     pub fn append(&mut self, key: PropertyKey, attributes: PropertyAttributes) -> u32 {
         debug_assert!(self.find(&key).is_none());
-        let offset = self.keys.len();
-        assert!(offset < u32::MAX as usize);
-        let offset = offset as u32;
+        assert!(self.keys.len() < (u32::MAX - self.static_count) as usize);
+        let position = self.keys.len() as u32;
         self.key_filter |= key_bit(&key);
         self.keys.push(key);
         self.attributes.push(attributes);
         if let Some(index) = &mut self.index {
-            index.insert(&self.keys, offset);
+            index.insert(&self.keys, position);
         } else if self.keys.len() > LINEAR_SEARCH_LIMIT {
             self.index = Some(PropertyIndex::new(&self.keys));
         }
         if let Some(order) = &mut self.order {
-            order.append(offset);
+            order.append(position);
         }
-        offset
+        self.static_count + position
     }
 
-    fn swap_remove(&mut self, offset: u32) {
+    fn swap_remove(&mut self, vm: &Vm, offset: u32) {
+        if offset < self.static_count {
+            self.take_over_static_properties(vm);
+        }
+        let offset = offset - self.static_count;
         let count = self.keys.len() as u32;
         let last = count - 1;
         if let Some(index) = &mut self.index {
@@ -213,8 +327,15 @@ impl DescriptorArray {
         })
     }
 
+    /// An array of the properties of `table`.
+    pub fn create_static(vm: &Vm, table: &'static StaticPropertyTable) -> Gc<Self> {
+        Self::create(vm, |defer_gc| PropertyTable::of_static_table(defer_gc, table))
+    }
+
     pub fn copy(&self, vm: &Vm, count: u32) -> Gc<Self> {
-        Self::create(vm, |defer_gc| self.entries.borrow().copy_prefix(defer_gc, count, None))
+        Self::create(vm, |defer_gc| {
+            self.entries.borrow().copy_prefix(vm, defer_gc, count, None)
+        })
     }
 
     /// Replacing a property repeatedly can keep arbitrarily many shapes and copies of their
@@ -225,8 +346,20 @@ impl DescriptorArray {
             return None;
         }
         Some(Self::create(vm, |defer_gc| {
-            self.entries.borrow().copy_prefix(defer_gc, count, Some(offset))
+            self.entries.borrow().copy_prefix(vm, defer_gc, count, Some(offset))
         }))
+    }
+
+    /// The static property table that an object of the shapes got its first properties from, if any.
+    pub fn static_table(&self) -> Option<&'static StaticPropertyTable> {
+        self.entries.borrow().static_table
+    }
+
+    /// Whether the properties are exactly those of a static property table. Nothing may change such an array, which all
+    /// the shapes of a VM that have these properties share, unless it belongs to a dictionary.
+    pub fn has_only_static_properties(&self) -> bool {
+        let entries = self.entries.borrow();
+        entries.static_count != 0 && entries.keys.is_empty()
     }
 
     pub fn slots_are_in_insertion_order(&self) -> bool {
@@ -234,7 +367,7 @@ impl DescriptorArray {
     }
 
     pub fn size(&self) -> u32 {
-        self.entries.borrow().keys.len() as u32
+        self.entries.borrow().len()
     }
 
     #[inline]
@@ -247,17 +380,21 @@ impl DescriptorArray {
     pub fn property_at_enum_index(&self, index: u32) -> (PropertyKey, PropertyMetadata) {
         let entries = self.entries.borrow();
         debug_assert!(entries.order.is_none());
-        (entries.keys[index as usize].clone(), entries.metadata(index))
+        (entries.key(Vm::of_cell(self), index), entries.metadata(index))
     }
 
     pub fn attributes_at_offset(&self, offset: u32) -> PropertyAttributes {
-        self.entries.borrow().attributes[offset as usize]
+        self.entries.borrow().metadata(offset).attributes
+    }
+
+    pub fn key_at_offset(&self, offset: u32) -> PropertyKey {
+        self.entries.borrow().key(Vm::of_cell(self), offset)
     }
 
     pub fn metadata_of_key_at_enum_index(&self, index: u32, key: &PropertyKey) -> Option<PropertyMetadata> {
         let entries = self.entries.borrow();
         debug_assert!(entries.order.is_none());
-        (entries.keys[index as usize] == *key).then(|| entries.metadata(index))
+        entries.has_key_at(index, key).then(|| entries.metadata(index))
     }
 
     #[inline]
@@ -273,11 +410,15 @@ impl DescriptorArray {
     pub fn set_attributes(&self, vm: &Vm, key: &PropertyKey, attributes: PropertyAttributes) {
         let mut entries = self.entries.borrow_mut(vm);
         let offset = entries.find(key).expect("the property has a descriptor");
-        entries.attributes[offset as usize] = attributes;
+        if offset < entries.static_count {
+            entries.take_over_static_properties(vm);
+        }
+        let index = entries.index_of(offset);
+        entries.attributes[index] = attributes;
     }
 
     pub fn swap_remove(&self, vm: &Vm, offset: u32) {
-        self.entries.borrow_mut(vm).swap_remove(offset);
+        self.entries.borrow_mut(vm).swap_remove(vm, offset);
     }
 
     pub fn for_each_in_insertion_order(
@@ -286,17 +427,27 @@ impl DescriptorArray {
         count: u32,
     ) {
         let entries = self.entries.borrow();
-        let mut visit = |offset| callback(&entries.keys[offset as usize], entries.metadata(offset));
+        if let Some(table) = entries.static_properties()
+            && table.for_each(Vm::of_cell(self), &mut callback).is_break()
+        {
+            return;
+        }
+        let mut visit = |index| {
+            callback(
+                &entries.keys[index as usize],
+                entries.metadata(entries.static_count + index),
+            )
+        };
         if let Some(order) = &entries.order {
-            debug_assert_eq!(count as usize, entries.keys.len());
-            for &offset in &order.offsets {
-                if offset != DELETED && visit(offset).is_break() {
+            debug_assert_eq!(count, entries.len());
+            for &index in &order.offsets {
+                if index != DELETED && visit(index).is_break() {
                     break;
                 }
             }
         } else {
-            for offset in 0..count {
-                if visit(offset).is_break() {
+            for index in 0..count - entries.static_count {
+                if visit(index).is_break() {
                     break;
                 }
             }
@@ -307,7 +458,8 @@ impl DescriptorArray {
 const DELETED: u32 = u32::MAX;
 
 /// After the first deletion that moves a slot, map enumeration indices to slots and vice versa.
-/// A deletion leaves a hole in the enumeration order, never in the keys or values.
+/// A deletion leaves a hole in the enumeration order, never in the keys or values. Slots of static properties do not
+/// count, as those come first in any case.
 #[derive(Clone)]
 struct EnumerationOrder {
     offsets: Vec<u32>,
@@ -321,6 +473,16 @@ impl EnumerationOrder {
             indices: offsets.clone(),
             offsets,
         }
+    }
+
+    /// Makes room for `count` slots before all the others, which come first in the enumeration order too.
+    fn prepend(&mut self, count: u32) {
+        self.compact();
+        let shift = |values: &mut Vec<u32>| {
+            *values = (0..count).chain(values.iter().map(|value| value + count)).collect();
+        };
+        shift(&mut self.offsets);
+        shift(&mut self.indices);
     }
 
     fn append(&mut self, offset: u32) {

@@ -106,6 +106,12 @@ impl Accessor {
         self.flags.get() & accessor_flag::FUNCTION_PLACEHOLDER != 0
     }
 
+    /// Whether the accessor stands in a property of a static property table for a value that no lookup has made yet.
+    #[inline]
+    pub fn is_static_placeholder(&self) -> bool {
+        self.flags.get() & accessor_flag::STATIC_PLACEHOLDER != 0
+    }
+
     /// Makes the native method that this placeholder stands for, in `realm`.
     pub fn make_function_of_placeholder(&self, vm: &Vm, realm: Gc<Realm>) -> Gc<FunctionObject> {
         assert!(self.is_function_placeholder());
@@ -208,6 +214,10 @@ libgc_api::trace_fields!(unsafe NativeAccessor { base, realm; untraced: record }
 impl NativeAccessor {
     fn new(vm: &Vm, realm: Option<Gc<Realm>>, record: u32, flags: u8) -> Gc<NativeAccessor> {
         let flags = flags | vm.native_accessor_records().lazy_flags(record);
+        Self::new_with_flags(vm, realm, record, flags)
+    }
+
+    fn new_with_flags(vm: &Vm, realm: Option<Gc<Realm>>, record: u32, flags: u8) -> Gc<NativeAccessor> {
         vm.heap().allocate(|_| NativeAccessor {
             base: Accessor {
                 header: CellHeader::for_class(Self::CLASS),
@@ -261,6 +271,27 @@ impl NativeAccessor {
         placeholder
     }
 
+    /// The placeholder that the properties of every static property table hold (see StaticPropertyTable).
+    pub fn static_placeholder(vm: &Vm) -> Gc<NativeAccessor> {
+        let slot = &vm.native_accessor_records().static_placeholder;
+        if let Some(placeholder) = slot.get() {
+            return placeholder;
+        }
+        // NB: The flags of the functions send the code that finds the placeholder where a cache led it to the lookup
+        //     without the cache, which makes the value.
+        let placeholder = Self::new_with_flags(
+            vm,
+            None,
+            NO_RECORD,
+            accessor_flag::SHARED
+                | accessor_flag::STATIC_PLACEHOLDER
+                | accessor_flag::LAZY_GETTER
+                | accessor_flag::LAZY_SETTER,
+        );
+        slot.set(Some(placeholder));
+        placeholder
+    }
+
     /// An accessor of `record` whose functions are made in `realm`, for one property.
     pub fn create(vm: &Vm, realm: Gc<Realm>, record: u32, of_global_object: bool) -> Gc<NativeAccessor> {
         let global_object_flag = if of_global_object {
@@ -273,7 +304,7 @@ impl NativeAccessor {
 
     /// The accessor of its own that a property holding this shared accessor gets, in the realm of its object.
     pub fn own_copy(&self, vm: &Vm, realm: Gc<Realm>) -> Gc<NativeAccessor> {
-        assert!(self.base.is_shared());
+        assert!(self.base.is_shared() && !self.base.is_static_placeholder());
         Self::new(
             vm,
             Some(realm),
@@ -286,6 +317,9 @@ impl NativeAccessor {
 /// Makes the getter or the setter of the property `key` in a realm, from the payload of its record.
 pub type NativeAccessorFunctionMaker = fn(&Vm, Gc<Realm>, &PropertyKey, u32, AccessorPart) -> Gc<FunctionObject>;
 
+/// Gives the behaviour and the field description of a direct getter.
+pub type DirectGetterMaker = fn() -> (RawNativeFunctionPointer, &'static DirectGetter);
+
 /// How to make the functions of a native accessor.
 #[derive(Clone, Copy)]
 pub enum NativeAccessorFunctions {
@@ -297,7 +331,7 @@ pub enum NativeAccessorFunctions {
     /// A getter with a field description and an optional ordinary native setter. Build the description only
     /// when the getter is first requested, without storing it in every native accessor record.
     Direct {
-        getter: fn() -> (RawNativeFunctionPointer, &'static DirectGetter),
+        getter: DirectGetterMaker,
         setter: RawNativeFunctionPointer,
     },
     /// Functions that an embedder makes, both of which exist.
@@ -354,6 +388,9 @@ struct NativeAccessorRecord {
 /// What a record is found by: its key and the addresses and payload of its functions.
 type RecordIdentity = (PropertyKey, usize, usize, u32);
 
+/// The record index of the static placeholder, which has no record.
+const NO_RECORD: u32 = u32::MAX;
+
 /// The records of the native accessors of a VM. A property defined in many realms has one record.
 #[derive(Default)]
 pub struct NativeAccessorRecords {
@@ -362,6 +399,8 @@ pub struct NativeAccessorRecords {
     /// NB: Functions that share an address run the same code, so one record serves them, and a function that has
     ///     more than one address only gets a record for each.
     indices: RefCell<HashMap<RecordIdentity, u32, foldhash::fast::RandomState>>,
+    /// See NativeAccessor::static_placeholder().
+    static_placeholder: NullableMember<NativeAccessor>,
 }
 
 // SAFETY: Visits the key and the shared accessors of every record, which are all the cells the records hold. The keys
@@ -375,6 +414,7 @@ unsafe impl Trace for NativeAccessorRecords {
                 shared_accessor.trace(visitor);
             }
         }
+        self.static_placeholder.trace(visitor);
     }
 }
 
