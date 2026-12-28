@@ -220,7 +220,7 @@ ErrorOr<void> WebSocketConnection::establish_web_socket_connection(URL::URL cons
         return Error::from_string_literal("WebSocket connection was blocked");
     }
 
-    auto host = Fetch::Fetching::host_to_match_against_known_hsts_hosts(*request);
+    auto host = Fetch::Fetching::host_to_match_against_known_hsts_hosts(request->current_url());
     if (!host.has_value())
         return connect(request, protocols, client, loader_config);
     if (ResourceLoader::is_preloaded_hsts_host(*host)) {

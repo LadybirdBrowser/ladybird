@@ -11,7 +11,7 @@
         });
 
         const url = new URL(echoURL);
-        url.hostname = uniqueLocalhostHostname("hsts-maxagezero");
+        url.hostname = uniqueTestHostname("hsts-maxagezero");
 
         internals.setHSTSPolicy(url.hostname, 31536000, false);
 

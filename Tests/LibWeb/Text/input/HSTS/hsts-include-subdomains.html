@@ -10,12 +10,10 @@
             body: "hello",
         });
 
-        const parent = uniqueLocalhostHostname("hsts-subdomains");
+        const parent = uniqueTestHostname("hsts-subdomains");
         const childURL = new URL(echoURL);
         childURL.hostname = `sub.${parent}`;
 
-        // The subdomain must reach the echo server pre-HSTS (this also proves multi-label
-        // *.localhost resolves), otherwise the failure below would be a false PASS.
         let pre;
         try {
             pre = await fetch(childURL, { signal: AbortSignal.timeout(2000) });

@@ -5,6 +5,7 @@
  */
 
 #include <LibFetch/Fetch/Engine/FetchExecutor.h>
+#include <LibHTTP/HSTSPreloadData.h>
 #include <LibWebView/Application.h>
 #include <LibWebView/BlobURLStore.h>
 #include <LibWebView/BrowsingSession.h>
@@ -29,6 +30,13 @@ BrowsingSession::BrowsingSession(IsPrivate is_private)
     , m_id(s_next_id++)
     , m_is_private(is_private)
 {
+}
+
+bool BrowsingSession::is_known_hsts_host(StringView host) const
+{
+    if (HTTP::HSTSPreloadData::the().is_known_preloaded_hsts_host(HTTP::HSTS::canonicalize_domain_name(host)))
+        return true;
+    return hsts_store && hsts_store->is_known_hsts_host(host);
 }
 
 bool BrowsingSession::may_start_download() const

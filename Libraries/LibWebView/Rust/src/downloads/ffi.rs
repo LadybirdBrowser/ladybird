@@ -15,7 +15,7 @@ use std::time::Instant;
 
 use ak::time::UnixDateTime;
 use libhttp_rust::header_list::HeaderListView;
-use liburl_rust::RustUrl;
+use liburl_rust::{RustUrl, Url};
 
 use super::record::Record;
 use super::{
@@ -42,6 +42,7 @@ pub struct DownloadsHost {
     pub context: *mut c_void,
     pub perform: unsafe extern "C" fn(context: *mut c_void, action: &DownloadAction),
     pub options: unsafe extern "C" fn(context: *mut c_void) -> DownloadOptions,
+    pub should_upgrade_to_https: unsafe extern "C" fn(context: *mut c_void, download: u64, url: &RustUrl) -> bool,
     /// Sets the error code of the system if it fails.
     pub move_file:
         unsafe extern "C" fn(from: FfiBytes, to: FfiBytes, may_replace: bool, error_code: &mut i32) -> MoveResult,
@@ -56,6 +57,10 @@ impl Host for DownloadsHost {
     fn options(&self) -> DownloadOptions {
         // SAFETY: The browser gave the callback with its context.
         unsafe { (self.options)(self.context) }
+    }
+
+    fn should_upgrade_to_https(&self, id: DownloadId, url: &Url) -> bool {
+        unsafe { (self.should_upgrade_to_https)(self.context, id.0, &RustUrl::from_url(url)) }
     }
 
     fn move_file(&self, from: &Path, to: &Path, may_replace: bool) -> Result<()> {

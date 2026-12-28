@@ -337,7 +337,7 @@ TEST_CASE(downloads_recorded_by_older_versions_keep_the_cookies_that_are_known)
     struct Expected {
         bool is_same_site { false };
         bool is_same_site_after_starting_over { false };
-        bool may_include_credentials { false };
+        bool has_network_isolation_key { false };
         bool can_restart { false };
         bool can_retry { false };
     };
@@ -365,11 +365,10 @@ TEST_CASE(downloads_recorded_by_older_versions_keep_the_cookies_that_are_known)
 
         WebView::DownloadRequestContext context { request_context, parse(download.display_url), parse(download.url) };
         EXPECT_EQ(context.same_site_context().status == HTTP::Cookie::SameSiteStatus::SameSite, expectation.is_same_site);
-        EXPECT_EQ(context.may_include_credentials(), expectation.may_include_credentials);
-        EXPECT_EQ(context.network_isolation_key().has_value(), expectation.may_include_credentials);
+        EXPECT_EQ(context.network_isolation_key().has_value(), expectation.has_network_isolation_key);
         context.start_over();
         EXPECT_EQ(context.same_site_context().status == HTTP::Cookie::SameSiteStatus::SameSite, expectation.is_same_site_after_starting_over);
-        EXPECT_EQ(context.may_include_credentials(), expectation.may_include_credentials);
+        EXPECT_EQ(context.network_isolation_key().has_value(), expectation.has_network_isolation_key);
     });
     EXPECT_EQ(count, expected.size());
 }
@@ -428,7 +427,7 @@ TEST_CASE(older_versions_can_use_the_database)
             if (has_context)
                 return;
             WebView::DownloadRequestContext context { request_context, URL::Parser::basic_parse(string(download.display_url)).release_value(), URL::Parser::basic_parse(string(download.url)).release_value() };
-            EXPECT(!context.may_include_credentials());
+            EXPECT(!context.network_isolation_key().has_value());
         });
         EXPECT_EQ(count, 1u);
     };
