@@ -12,8 +12,8 @@ use core::ptr::NonNull;
 
 use ak::Utf16String;
 use libjs_rust::api::{
-    Array, EmbedderCell, EmbedderClass, EmbedderValue, ErrorKind, Gc, MarkedVec, Object, PrimitiveString, PromiseState,
-    Realm, Trace, Value, Vm,
+    EmbedderCell, EmbedderClass, EmbedderValue, ErrorKind, Gc, Object, PrimitiveString, PromiseState, Realm, Trace,
+    Value, Vm,
 };
 use libweb_rust::dom::hooks::HookException;
 
@@ -125,15 +125,6 @@ pub extern "C" fn web_webidl_reject_promise_with_string(promise: *mut c_void, re
     reject_promise(vm, promise, Value::from_string(PrimitiveString::create(vm, reason)));
 }
 
-/// resolve_promise(), for C++, with the [[Promise]] of another promise: https://webidl.spec.whatwg.org/#resolve
-#[unsafe(no_mangle)]
-pub extern "C" fn web_webidl_resolve_promise_with_promise(promise: *mut c_void, value: *mut c_void) {
-    let vm = Vm::of_this_thread();
-    // SAFETY: C++ lends two live promises.
-    let (promise, value) = unsafe { (promise_from_abi(promise), promise_from_abi(value)) };
-    resolve_promise(vm, promise, Value::from_object(value.promise()));
-}
-
 /// resolve_promise(), for C++, with the wrapper of an object of an interface implemented in Rust, whose
 /// Web::Bindings::InterfaceName is `interface_name`, in the wrapper world of the realm of the promise:
 /// https://webidl.spec.whatwg.org/#resolve
@@ -153,37 +144,6 @@ pub extern "C" fn web_webidl_resolve_promise_with_rust_interface_object(
     // SAFETY: The bindings return a live wrapper.
     let wrapper = unsafe { Gc::from_non_null(wrapper) };
     resolve_promise(vm, promise, Value::from_object(wrapper));
-}
-
-/// resolve_promise(), for C++, with a new array of the wrappers of objects of an interface implemented in Rust, whose
-/// Web::Bindings::InterfaceName is `interface_name`, in the wrapper world of the realm of the promise, which the array
-/// is created in: https://webidl.spec.whatwg.org/#resolve
-///
-/// # Safety
-///
-/// `cells` must point to `count` live cells of objects of the interface.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_webidl_resolve_promise_with_rust_interface_objects(
-    promise: *mut c_void,
-    interface_name: u16,
-    cells: *const NonNull<c_void>,
-    count: usize,
-) {
-    let vm = Vm::of_this_thread();
-    // SAFETY: C++ lends a live promise.
-    let promise = unsafe { promise_from_abi(promise) };
-    let realm = promise_realm(promise);
-    let wrappers = MarkedVec::with_capacity(vm, count);
-    for index in 0..count {
-        // SAFETY: Guaranteed by the caller, and the realm of the promise is live.
-        let wrapper =
-            unsafe { wrap_rust_interface_object(realm.as_ptr().cast(), interface_name, (*cells.add(index)).as_ptr()) };
-        let wrapper = NonNull::new(wrapper.cast::<Object>()).expect("the bindings return the wrapper of the object");
-        // SAFETY: The bindings return a live wrapper.
-        wrappers.push(Value::from_object(unsafe { Gc::from_non_null(wrapper) }));
-    }
-    let array = Array::create_from_list(vm, realm, &wrappers);
-    resolve_promise(vm, promise, Value::from_object(array.upcast::<Object>()));
 }
 
 /// reject_promise(), for C++, with the wrapper of a DOMException in the wrapper world of the realm of the settings

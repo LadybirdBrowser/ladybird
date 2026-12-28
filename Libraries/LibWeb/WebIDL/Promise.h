@@ -52,14 +52,9 @@ WEB_API void resolve_promise_with_boolean(Promise const&, bool);
 // NB: Resolves or rejects the promise with a string.
 WEB_API void resolve_promise(Promise const&, Utf16String);
 WEB_API void reject_promise(Promise const&, Utf16String);
-// NB: Resolves the promise with the [[Promise]] of another promise.
-WEB_API void resolve_promise(Promise const&, Promise const&);
 // NB: Resolves the promise with the wrapper, in the realm of the promise, of an object of an interface implemented in
 //     Rust.
 WEB_API void resolve_promise(Promise const&, Bindings::InterfaceName, Bindings::RustInterfaceCell&);
-// NB: Resolves the promise with a new array, created in the realm of the promise, of the wrappers in that realm of
-//     objects of an interface implemented in Rust, whose cells start at the given pointers.
-WEB_API void resolve_promise(Promise const&, Bindings::InterfaceName, ReadonlySpan<void*> cells);
 // NB: Rejects the promise with the wrapper of the DOMException, or with a new error of the simple exception's type,
 //     in the realm of the promise.
 WEB_API void reject_promise(Promise const&, GC::Ref<DOMException>);
@@ -81,14 +76,6 @@ requires(IsBaseOf<Bindings::RustInterfaceCell, T> && requires { T::s_interface_n
 void resolve_promise(Promise const& promise, GC::Ref<T> object)
 {
     resolve_promise(promise, T::s_interface_name, *object);
-}
-
-template<typename T>
-requires(IsBaseOf<Bindings::RustInterfaceCell, T> && requires { T::s_interface_name; })
-void resolve_promise(Promise const& promise, ReadonlySpan<GC::Ref<T>> objects)
-{
-    static_assert(sizeof(GC::Ref<T>) == sizeof(void*));
-    resolve_promise(promise, T::s_interface_name, ReadonlySpan<void*> { reinterpret_cast<void* const*>(objects.data()), objects.size() });
 }
 
 template<typename E>
