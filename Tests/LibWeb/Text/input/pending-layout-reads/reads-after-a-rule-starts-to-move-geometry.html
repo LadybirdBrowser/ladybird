@@ -1,0 +1,35 @@
+<!doctype html>
+<style id="sheet">
+    #target {
+        width: 100px;
+    }
+    .toggled {
+        color: green;
+    }
+</style>
+<div id="target"></div>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const toggle = label => {
+            target.classList.toggle("toggled");
+            println(`${label}: ${target.offsetWidth}`);
+        };
+        const rule = sheet.sheet.cssRules[1];
+
+        for (let i = 0; i < 4; ++i) toggle("rule with a color");
+
+        rule.selectorText = "#target.toggled";
+        for (let i = 0; i < 2; ++i) toggle("rule with another selector");
+
+        rule.style.width = "50px";
+        println(`width added: ${target.offsetWidth}`);
+        for (let i = 0; i < 2; ++i) toggle("rule with a width");
+
+        rule.style.width = "";
+        for (let i = 0; i < 2; ++i) toggle("width removed");
+
+        sheet.sheet.insertRule("#target.toggled { width: 70px }", 2);
+        for (let i = 0; i < 2; ++i) toggle("rule inserted");
+    });
+</script>
