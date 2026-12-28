@@ -63,7 +63,7 @@ fn validate<const ALLOW_SURROGATES: bool>(input: &[u8]) -> bool {
 /// encodings. Returns None if any other malformed sequence is present.
 pub fn utf16_from_wtf8(input: &[u8]) -> Option<Vec<u16>> {
     let mut units = Vec::with_capacity(input.len());
-    let length = checked_utf16(input, units.spare_capacity_mut())?;
+    let length = checked_utf16::<true>(input, units.spare_capacity_mut())?;
     // SAFETY: On success, the decoder has initialized exactly this
     // prefix, at most one unit per input byte.
     unsafe { units.set_len(length) };
@@ -71,7 +71,10 @@ pub fn utf16_from_wtf8(input: &[u8]) -> Option<Vec<u16>> {
 }
 
 #[inline]
-pub(super) fn checked_utf16(input: &[u8], output: &mut [MaybeUninit<u16>]) -> Option<usize> {
+pub(super) fn checked_utf16<const ALLOW_SURROGATES: bool>(
+    input: &[u8],
+    output: &mut [MaybeUninit<u16>],
+) -> Option<usize> {
     assert!(input.len() <= output.len());
     #[cfg(target_arch = "x86_64")]
     {
@@ -81,74 +84,99 @@ pub(super) fn checked_utf16(input: &[u8], output: &mut [MaybeUninit<u16>]) -> Op
         {
             // SAFETY: The CPU supports the variable byte shuffles and
             // compress operations used by this decoder.
-            return unsafe { super::avx512::checked_utf16(input, output) };
+            return unsafe { super::avx512::checked_utf16::<ALLOW_SURROGATES>(input, output) };
         }
         if (input.len() >= 24 || (input.len() >= 16 && input[0].is_ascii())) && super::super::has_sse4_1_with_popcnt() {
             // SAFETY: The CPU supports SSSE3, SSE4.1 and POPCNT.
-            return unsafe { super::sse::checked_utf16(input, output) };
+            return unsafe { super::sse::checked_utf16::<ALLOW_SURROGATES>(input, output) };
         }
     }
     #[cfg(all(target_arch = "aarch64", target_endian = "little", target_feature = "neon"))]
     if input.len() >= 16 {
-        if !validate_wtf8(input) {
+        if !validate::<ALLOW_SURROGATES>(input) {
             return None;
         }
         // SAFETY: NEON is available and the validated input produces at
         // most one code unit per byte.
         return Some(unsafe { super::neon::decode_utf16(input, output) });
     }
-    scalar_checked_utf16(input, output)
+    scalar_checked_utf16::<ALLOW_SURROGATES>(input, output)
 }
 
 impl Utf16String {
-    /// Decode UTF-8, preserving lone surrogate code units.
+    /// Decode UTF-8 bytes, rejecting malformed sequences and encoded surrogates.
+    #[inline]
+    pub fn from_utf8_bytes(input: &[u8]) -> Option<Self> {
+        Self::from_bytes::<false>(input)
+    }
+
+    /// Decode WTF-8, preserving lone surrogate code units.
     #[inline]
     pub fn from_wtf8(input: &[u8]) -> Option<Self> {
+        Self::from_bytes::<true>(input)
+    }
+
+    #[inline]
+    fn from_bytes<const ALLOW_SURROGATES: bool>(input: &[u8]) -> Option<Self> {
         if let Some(string) = Self::try_from_ascii(input) {
             return Some(string);
         }
         if input.len() > BUFFER_SIZE {
             // Compute the width and length before allocating for large
             // inputs, including those with lone surrogates.
-            return validate_wtf8(input).then(|| Validated(input).to_non_ascii_string());
+            return validate::<ALLOW_SURROGATES>(input).then(|| Validated(input).to_non_ascii_string());
         }
-        from_short_wtf8(input, Self::from_utf16)
+        from_short_bytes::<ALLOW_SURROGATES, _>(input, Self::from_utf16)
     }
 }
 
 impl Utf16FlyString {
-    /// Intern UTF-8, preserving lone surrogate code units.
+    /// Intern UTF-8 bytes, rejecting malformed sequences and encoded surrogates.
+    #[inline]
+    pub fn from_utf8_bytes(input: &[u8]) -> Option<Self> {
+        Self::from_bytes::<false>(input)
+    }
+
+    /// Intern WTF-8, preserving lone surrogate code units.
     #[inline]
     pub fn from_wtf8(input: &[u8]) -> Option<Self> {
+        Self::from_bytes::<true>(input)
+    }
+
+    #[inline]
+    fn from_bytes<const ALLOW_SURROGATES: bool>(input: &[u8]) -> Option<Self> {
         if let Some(string) = Self::try_from_ascii(input) {
             return Some(string);
         }
         if input.len() > BUFFER_SIZE {
-            let string = validate_wtf8(input).then(|| Validated(input).to_non_ascii_string())?;
+            let string = validate::<ALLOW_SURROGATES>(input).then(|| Validated(input).to_non_ascii_string())?;
             return Some(Self::from_utf16_string(&string));
         }
-        from_short_wtf8(input, Self::from_utf16)
+        from_short_bytes::<ALLOW_SURROGATES, _>(input, Self::from_utf16)
     }
 }
 
 // A fixed-size buffer lets us validate and decode in a single pass
 // without allocating for a fly string hit.
-fn from_short_wtf8<T>(input: &[u8], construct: impl FnOnce(&[u16]) -> T) -> Option<T> {
+fn from_short_bytes<const ALLOW_SURROGATES: bool, T>(input: &[u8], construct: impl FnOnce(&[u16]) -> T) -> Option<T> {
     let mut buffer = [MaybeUninit::uninit(); BUFFER_SIZE];
     // Avoid vector setup for inputs as small as a single code point.
     let length = if input.len() <= 4 {
-        scalar_checked_utf16(input, &mut buffer[..4])?
+        scalar_checked_utf16::<ALLOW_SURROGATES>(input, &mut buffer[..4])?
     } else {
-        checked_utf16(input, &mut buffer)?
+        checked_utf16::<ALLOW_SURROGATES>(input, &mut buffer)?
     };
     // SAFETY: The decoder initialized the reported prefix.
     Some(construct(unsafe { buffer[..length].assume_init_ref() }))
 }
 
 #[inline]
-pub(super) fn scalar_checked_utf16(input: &[u8], output: &mut [MaybeUninit<u16>]) -> Option<usize> {
+pub(super) fn scalar_checked_utf16<const ALLOW_SURROGATES: bool>(
+    input: &[u8],
+    output: &mut [MaybeUninit<u16>],
+) -> Option<usize> {
     let mut written = 0;
-    scalar::<true>(input, |unit| {
+    scalar::<ALLOW_SURROGATES>(input, |unit| {
         output[written].write(unit);
         written += 1;
     })?;
@@ -214,9 +242,12 @@ fn consume<const ALLOW_SURROGATES: bool>(mut input: &[u8], mut emit: impl FnMut(
 
 #[cfg(target_arch = "x86_64")]
 #[inline(always)]
-pub(super) fn decode_one(input: &[u8], output: &mut [MaybeUninit<u16>]) -> Option<(usize, usize)> {
+pub(super) fn decode_one<const ALLOW_SURROGATES: bool>(
+    input: &[u8],
+    output: &mut [MaybeUninit<u16>],
+) -> Option<(usize, usize)> {
     let mut written = 0;
-    let rest = consume::<true>(input, |unit| {
+    let rest = consume::<ALLOW_SURROGATES>(input, |unit| {
         output[written].write(unit);
         written += 1;
     })?;
@@ -353,6 +384,12 @@ mod tests {
         assert_eq!(utf16_from_wtf8(input), expected);
         #[cfg(ladybird_links_ak)]
         {
+            let strict = utf8.ok().map(Utf16String::from_utf8);
+            assert_eq!(Utf16String::from_utf8_bytes(input), strict);
+            assert_eq!(
+                Utf16FlyString::from_utf8_bytes(input),
+                utf8.ok().map(Utf16FlyString::from_utf8)
+            );
             let string = Utf16String::from_wtf8(input);
             let fly_string = Utf16FlyString::from_wtf8(input);
             assert_eq!(string.as_ref().map(|s| s.to_utf16()).as_deref(), expected.as_deref());
@@ -377,7 +414,10 @@ mod tests {
                     assert_eq!(sse::decode_utf16(input, &mut exact), expected.len());
                     assert_eq!(exact.assume_init_ref(), expected);
                 }
-                let length = sse::checked_utf16(input, &mut buffer[1..=input.len()]);
+                let strict = sse::checked_utf16::<false>(input, &mut buffer[1..=input.len()]);
+                assert_eq!(strict.is_some(), utf8.is_ok());
+                buffer.fill(MaybeUninit::new(0xabcd));
+                let length = sse::checked_utf16::<true>(input, &mut buffer[1..=input.len()]);
                 let output = buffer.assume_init_ref();
                 assert_eq!(length.map(|n| &output[1..=n]), expected.as_deref());
                 assert_eq!(output[0], 0xabcd);
@@ -387,6 +427,16 @@ mod tests {
                         .all(|&unit| unit == 0xabcd)
                 );
             }
+        }
+    }
+
+    #[test]
+    fn isolated_surrogates_between_ascii_runs() {
+        for offset in 0..=128 {
+            let mut input = vec![b'a'; offset];
+            input.extend_from_slice(b"\xed\xa0\x80");
+            input.extend([b' '; 130]);
+            check(&input);
         }
     }
 

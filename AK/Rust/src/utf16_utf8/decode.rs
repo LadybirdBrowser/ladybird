@@ -240,7 +240,7 @@ impl Validated<'_> {
         }
         #[cfg(not(all(target_arch = "aarch64", target_endian = "little", target_feature = "neon")))]
         {
-            checked::scalar_checked_utf16(text, output).unwrap()
+            checked::scalar_checked_utf16::<true>(text, output).unwrap()
         }
     }
 

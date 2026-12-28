@@ -218,10 +218,13 @@ pub(super) fn validate<const ALLOW_SURROGATES: bool>(input: &[u8]) -> bool {
 
 #[target_feature(enable = "avx512bw,avx512vbmi,avx512vbmi2")]
 #[inline]
-pub(super) fn checked_utf16(input: &[u8], output: &mut [MaybeUninit<u16>]) -> Option<usize> {
+pub(super) fn checked_utf16<const ALLOW_SURROGATES: bool>(
+    input: &[u8],
+    output: &mut [MaybeUninit<u16>],
+) -> Option<usize> {
     assert!(input.len() <= output.len());
     // SAFETY: At most one code unit is emitted per input byte.
-    unsafe { decode::<true>(input, output) }
+    unsafe { decode::<true, ALLOW_SURROGATES>(input, output) }
 }
 
 /// # Safety
@@ -231,7 +234,7 @@ pub(super) fn checked_utf16(input: &[u8], output: &mut [MaybeUninit<u16>]) -> Op
 #[target_feature(enable = "avx512bw,avx512vbmi,avx512vbmi2")]
 pub(super) unsafe fn decode_utf16(text: &[u8], output: &mut [MaybeUninit<u16>]) -> usize {
     // SAFETY: The input is valid and the caller guarantees enough capacity.
-    unsafe { decode::<false>(text, output) }.unwrap()
+    unsafe { decode::<false, true>(text, output) }.unwrap()
 }
 
 // With CHECK, the destination has one unit per input byte, so a
@@ -239,7 +242,10 @@ pub(super) unsafe fn decode_utf16(text: &[u8], output: &mut [MaybeUninit<u16>]) 
 // and the exact size come from the caller.
 #[target_feature(enable = "avx512bw,avx512vbmi,avx512vbmi2")]
 #[inline(never)]
-unsafe fn decode<const CHECK: bool>(input: &[u8], output: &mut [MaybeUninit<u16>]) -> Option<usize> {
+unsafe fn decode<const CHECK: bool, const ALLOW_SURROGATES: bool>(
+    input: &[u8],
+    output: &mut [MaybeUninit<u16>],
+) -> Option<usize> {
     let mut previous = _mm512_setzero_si512();
     let mut written = 0;
     if CHECK && input.len() >= 256 && input[0].is_ascii() {
@@ -301,7 +307,7 @@ unsafe fn decode<const CHECK: bool>(input: &[u8], output: &mut [MaybeUninit<u16>
             written += length;
             return true;
         }
-        if CHECK && !valid_block::<true>(previous, bytes) {
+        if CHECK && !valid_block::<ALLOW_SURROGATES>(previous, bytes) {
             return false;
         }
         // SAFETY: Each constant index vector below has 64 bytes.
