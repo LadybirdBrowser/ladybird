@@ -29,4 +29,6 @@ debug-validation-errors = []
 idna = "1.1"
 
 [build-dependencies]
+icu_normalizer = { version = "2.2", default-features = false, features = ["compiled_data"] }
+idna_adapter = { version = "1.2", features = ["compiled_data"] }
 ladybird_build_support = { path = "../../../Meta/RustBuildSupport" }
