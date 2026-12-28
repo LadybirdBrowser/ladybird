@@ -244,6 +244,18 @@ void ApplyHistoryStep::end_changing_navigable_job(ChangingNavigable& changing_na
     m_completed_change_jobs++;
 }
 
+void ApplyHistoryStep::end_loading_jobs()
+{
+    for (auto& changing_navigable : m_changing_navigables) {
+        // NB: Also one whose document is ready, as it hasn't begun to unload the document that it replaces.
+        if (changing_navigable->has_pending_job()
+            && !changing_navigable->population.has<Empty>()
+            && changing_navigable.ptr() != m_continuation_being_applied) {
+            end_changing_navigable_job(*changing_navigable);
+        }
+    }
+}
+
 // NB: The page each update was sent to owes its reply, so an update completes once.
 void ApplyHistoryStep::nonchanging_navigable_updated()
 {
