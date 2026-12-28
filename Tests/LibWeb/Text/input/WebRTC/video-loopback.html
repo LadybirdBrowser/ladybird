@@ -71,6 +71,7 @@ asyncTest(async done => {
     const connections = [];
     const workers = [];
     const videos = [];
+    let redraw = null;
     // Sends the canvas from one connection to another, and resolves to an element playing what arrives.
     const connect = async transforms => {
         const a = new RTCPeerConnection();
@@ -135,10 +136,10 @@ asyncTest(async done => {
         await shows(transformedVideo, "red");
         println("with transforms, the other end shows the canvas");
         println(`video has one synchronization source and no contributors: ${transformedReceiver.getSynchronizationSources().length === 1 && transformedReceiver.getContributingSources().length === 0}`);
-        // The canvas has to keep changing for frames to keep coming.
-        const redraw = setInterval(() => fill("rgb(0, 0, 255)"), 50);
+        // The canvas has to keep changing for frames to keep coming. The first frames that the transforms see can still
+        // be red, so it goes on until a blue one is shown.
+        redraw = setInterval(() => fill("rgb(0, 0, 255)"), 50);
         await within(bothReported, "the transforms didn't see three frames each");
-        clearInterval(redraw);
         // Frames reach a receiver's transform from a key frame on. A sender's transform may miss the first frames,
         // which are made before there is anywhere to send them.
         println(`sent: RTCEncodedVideoFrame: ${reports.sent.isVideoFrame}`);
@@ -148,6 +149,7 @@ asyncTest(async done => {
     } catch (error) {
         println(`FAIL: ${error.name}: ${error.message}`);
     } finally {
+        clearInterval(redraw);
         for (const video of videos)
             video.srcObject = null;
         for (const worker of workers)
