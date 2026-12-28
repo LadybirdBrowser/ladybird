@@ -397,6 +397,9 @@ public:
 
     [[nodiscard]] SessionHistorySnapshot session_history_snapshot() const;
     [[nodiscard]] ErrorOr<void> restore_session_history_from_snapshot(SessionHistorySnapshot);
+    // Gives the view a copy of another view's session history, and loads its current entry. Returns false, and changes
+    // nothing, if no document was ever loaded for that entry.
+    [[nodiscard]] bool copy_session_history_from(ViewImplementation const&);
 
     // The UI keeps the session history of a discarded tab. The Hub keeps what else the tab should have once it is
     // loaded again, until the UI restores or forgets it. The UI asks the Hub to keep it as it discards the tab.

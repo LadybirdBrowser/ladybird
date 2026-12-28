@@ -63,7 +63,8 @@ struct SessionHistoryDocumentStateDescriptor {
     bool ever_populated { false };
     UserAgentInitiated user_agent_initiated { UserAgentInitiated::No };
     Utf16String navigable_target_name;
-    // AD-HOC: Only the UI process uses nested histories, so they are not encoded.
+    // AD-HOC: The UI process keeps nested histories with its own entries. So, they're not encoded, and the descriptors
+    //         that it makes have none.
     Vector<SessionHistoryNestedHistoryDescriptor> nested_histories;
 };
 
