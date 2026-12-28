@@ -133,6 +133,43 @@ def run_test(webdriver_binary):
             open_settings()
             assert not note_shown(), "The warning stayed after the first-run setup saved the settings"
 
+            def clear_cache():
+                return command(
+                    "execute/async",
+                    {
+                        "script": """
+                        const done = arguments[0];
+                        const dialog = document.querySelector('#browsing-data-settings-dialog');
+                        const remove = document.querySelector('#clear-browsing-data-remove-data');
+                        if (!dialog.open) dialog.showModal();
+                        for (const box of dialog.querySelectorAll('input[type=checkbox]'))
+                            box.checked = box.id === 'clear-browsing-data-cached-files';
+                        let warned = false;
+                        const alert = window.alert;
+                        window.alert = () => { warned = true; };
+                        document.addEventListener('WebUIMessage', function listener(event) {
+                            const name = event.detail.name;
+                            if (name !== 'clearedBrowsingData' && name !== 'browsingDataRemovalFailed') return;
+                            document.removeEventListener('WebUIMessage', listener);
+                            window.alert = alert;
+                            done([name, warned, dialog.open, remove.disabled]);
+                        });
+                        remove.click();
+                    """,
+                        "args": [],
+                    },
+                )
+
+            # A file in place of the site cache directory makes the cache impossible to enumerate.
+            sites = Path(directory) / "cache" / "RequestServer" / "Sites"
+            sites.parent.mkdir(parents=True, exist_ok=True)
+            sites.touch()
+            failed = clear_cache()
+            assert failed == ["browsingDataRemovalFailed", True, True, False], failed
+            sites.unlink()
+            retried = clear_cache()
+            assert retried == ["clearedBrowsingData", False, False, False], retried
+
             print("PASS: the settings page warns while settings can't be saved")
         finally:
             try:
