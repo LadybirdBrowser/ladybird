@@ -6,7 +6,6 @@
 
 #pragma once
 
-#include <AK/HashTable.h>
 #include <AK/NumericLimits.h>
 #include <AK/Utf16String.h>
 #include <AK/Vector.h>
@@ -43,12 +42,6 @@ template<typename Map>
 size_t hash_map_external_memory_size(Map const& map)
 {
     return map.capacity() * (sizeof(typename Map::KeyType) + sizeof(typename Map::ValueType));
-}
-
-template<typename T, typename TraitsForT, bool is_ordered>
-size_t hash_table_external_memory_size(HashTable<T, TraitsForT, is_ordered> const& table)
-{
-    return table.capacity() * sizeof(T);
 }
 
 }
