@@ -4,91 +4,82 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-//! Reads the data of font files.
+//! Finds font files and maps their data.
 
-use super::into_raw_file;
-use crate::font_data::FontData;
-use crate::typeface::FontDataBacking;
+use super::from_raw_file;
+use crate::font_data::{FontData, FontDataBacking};
 use ak::Span;
+use libcore_rust::anonymous_buffer::SharedMemoryMapping;
 use std::ffi::c_void;
-use std::ptr::NonNull;
 
+// NB: LibCore lists directories and opens files, as on Windows it gets those that the sandbox of a helper process allows
+//     from the process that launched it. The standard library is refused them.
 unsafe extern "C" {
-    /// Calls `visit` with the path of each file at or under the URI, and the `Core::Resource` that has it mapped.
-    fn ladybird_gfx_visit_font_files(
+    /// Calls `receive` with the path of what a `resource://` URI names, if there is such a file or directory.
+    fn ladybird_gfx_path_of_resource(
         uri: Span<u8>,
         context: *mut c_void,
-        visit: extern "C" fn(*mut c_void, Span<u8>, *mut c_void),
+        receive: extern "C" fn(*mut c_void, path: Span<u8>),
     );
-    /// Takes the mapped file out of a `Core::Resource`. The path is what another process opens the file by.
-    fn ladybird_gfx_font_data_of_resource(
-        resource: *mut c_void,
+    /// Calls `visit` with the path if it is that of a file, or with the path of each file under it if it is that of a
+    /// directory.
+    fn ladybird_gfx_visit_files_at(
         path: Span<u8>,
-        bytes: &mut Span<'static, u8>,
-    ) -> *const c_void;
-    /// Maps a file by its descriptor or handle, which it takes over. Gives null if the file cannot be mapped.
-    fn ladybird_gfx_font_data_of_file(file: isize, bytes: &mut Span<'static, u8>) -> *const c_void;
+        context: *mut c_void,
+        visit: extern "C" fn(*mut c_void, path: Span<u8>),
+    );
+    /// The file descriptor of the file, or its handle on Windows, which the caller owns, or `NO_RAW_FILE`.
+    fn ladybird_gfx_open_font_file(path: Span<u8>) -> isize;
 }
 
-/// A file that `visit_font_files()` found.
-pub(crate) struct FoundFontFile<'a> {
-    pub(crate) path: &'a [u8],
-    resource: NonNull<c_void>,
-}
-
-impl FoundFontFile<'_> {
-    pub(crate) fn into_data(self, canonical_path: &[u8]) -> FontData {
-        let mut bytes = Span::default();
-        // SAFETY: The resource is live while the file is visited, and this is the only use of its mapped file. The
-        //         backing keeps the file mapped.
-        unsafe {
-            let backing =
-                ladybird_gfx_font_data_of_resource(self.resource.as_ptr(), Span::new(canonical_path), &mut bytes);
-            FontData::adopt(backing, bytes)
-        }
-        .expect("a visited file is mapped")
+fn path_of_resource(uri: &[u8]) -> Option<Vec<u8>> {
+    extern "C" fn receive(context: *mut c_void, path: Span<u8>) {
+        // SAFETY: This is the variable below, which nothing else uses during the call.
+        unsafe { *context.cast() = Some(path.as_slice().to_vec()) };
     }
-}
-
-/// Visits the file that a `file://` or `resource://` URI names, or each file under the directory that it names.
-pub(crate) fn visit_font_files<Visit: FnMut(FoundFontFile)>(uri: &[u8], mut visit: Visit) {
-    extern "C" fn visit_one<Visit: FnMut(FoundFontFile)>(context: *mut c_void, path: Span<u8>, resource: *mut c_void) {
-        // SAFETY: This is the callback below, which nothing else uses during the call.
-        let visit = unsafe { &mut *context.cast::<Visit>() };
-        visit(FoundFontFile {
-            path: path.as_slice(),
-            resource: NonNull::new(resource).expect("a visited file has a resource"),
-        });
-    }
+    let mut path = None::<Vec<u8>>;
     // SAFETY: The function gets the context that it goes with.
-    unsafe { ladybird_gfx_visit_font_files(Span::new(uri), (&raw mut visit).cast(), visit_one::<Visit>) };
+    unsafe { ladybird_gfx_path_of_resource(Span::new(uri), (&raw mut path).cast(), receive) };
+    path
+}
+
+/// Visits the path of the file that a `file://` or `resource://` URI names, or of each file under the directory that it
+/// names.
+pub(crate) fn visit_font_files<Visit: FnMut(&[u8])>(uri: &[u8], mut visit: Visit) {
+    extern "C" fn visit_path<Visit: FnMut(&[u8])>(visit: *mut c_void, path: Span<u8>) {
+        // SAFETY: This is the callback below, which nothing else uses during the call.
+        unsafe { (*visit.cast::<Visit>())(path.as_slice()) };
+    }
+    let resource_path;
+    let path = match uri.strip_prefix(b"file://") {
+        Some(path) => path,
+        None => {
+            resource_path = path_of_resource(uri);
+            let Some(path) = &resource_path else { return };
+            path
+        }
+    };
+    // SAFETY: The function gets the callback that it goes with.
+    unsafe { ladybird_gfx_visit_files_at(Span::new(path), (&raw mut visit).cast(), visit_path::<Visit>) };
+}
+
+/// Opens a font file to read it.
+pub(super) fn open_file(path: &[u8]) -> Option<std::fs::File> {
+    // SAFETY: The function gives up the file.
+    unsafe { from_raw_file(ladybird_gfx_open_font_file(Span::new(path))) }.map(Into::into)
 }
 
 impl FontData {
-    /// The font data in a backing whose reference C++ gave, or None if it gave null.
-    ///
-    /// # Safety
-    /// The backing must keep the bytes alive and unchanged.
-    unsafe fn adopt(backing: *const c_void, bytes: Span<'static, u8>) -> Option<Self> {
-        let backing = FontDataBacking(NonNull::new(backing.cast_mut())?);
-        Some(Self { backing, bytes })
-    }
-
-    /// The data of the file at a canonical path.
+    /// The data of the file at a canonical path, which another process opens it by.
     pub(crate) fn of_installed_file(path: &[u8]) -> Option<Self> {
-        let mut data = None;
-        visit_font_files(&[b"file://", path].concat(), |file| data = Some(file.into_data(path)));
-        data
+        let mapping = SharedMemoryMapping::of_file(&open_file(path)?).ok()?;
+        let path = path.to_vec();
+        Some(FontDataBacking::InstalledFile { mapping, path }.into())
     }
 
     /// The data of a file that another process opened.
-    pub(crate) fn of_file(file: libipc_rust::wire::File) -> Option<Self> {
-        let file = into_raw_file(std::fs::File::from(file.0).into());
-        let mut bytes = Span::default();
-        // SAFETY: C++ takes over the file, and the backing that it gives keeps the file mapped.
-        unsafe {
-            let backing = ladybird_gfx_font_data_of_file(file, &mut bytes);
-            Self::adopt(backing, bytes)
-        }
+    pub(crate) fn of_brokered_file(file: libipc_rust::wire::File) -> Option<Self> {
+        let mapping = SharedMemoryMapping::of_file(&file.0.into()).ok()?;
+        Some(FontDataBacking::BrokeredFile(mapping).into())
     }
 }

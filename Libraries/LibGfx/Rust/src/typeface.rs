@@ -9,6 +9,7 @@
 
 use crate::face::{self, FfiFaceStyle, FfiFaceVerticalMetrics, HarfBuzzFace, VariationAxis};
 use crate::font::{BoundingBoxInFontUnits, FfiFontRequest, FfiFontSynthesis, FfiVariationAxis, Font, FontHandle};
+use crate::font_data::FontData;
 use crate::harfbuzz::{self, HarfBuzzFont, tag};
 use crate::path::geometry::PathGeometry;
 use ak::{Span, Utf16FlyString};
@@ -16,12 +17,10 @@ use hashbrown::HashTable;
 use libipc_rust::wire::{Decode, Encode};
 use std::cell::UnsafeCell;
 use std::ffi::c_void;
-use std::ptr::{self, NonNull};
+use std::ptr;
 use std::sync::{Arc, Mutex, Weak};
 
 unsafe extern "C" {
-    fn ladybird_gfx_font_data_backing_reference(backing: *const c_void);
-    fn ladybird_gfx_font_data_backing_release(backing: *const c_void);
     fn ladybird_gfx_rasterizer_data_destroy(data: *mut c_void);
 
     // The process-wide state this crate is not allowed to hold; see `LibGfx/RustProcessState.cpp`.
@@ -35,7 +34,7 @@ unsafe extern "C" {
 #[repr(transparent)]
 pub struct TypefaceId(pub u64);
 
-/// A `Gfx::SystemFontIdentifier`.
+/// A font of the font service, which every process with the same generation of fonts has.
 #[repr(C)]
 #[derive(Clone, Copy, Default)]
 pub struct FfiSystemFontIdentifier {
@@ -56,18 +55,6 @@ pub struct FontSynthesisRequest {
     pub allows_weight: bool,
     pub allows_style: bool,
     pub allows_small_caps: bool,
-}
-
-/// What a typeface is made of.
-#[repr(C)]
-pub struct FfiTypefaceRequest<'a> {
-    /// The `Gfx::Typeface::FontDataBacking` that keeps the font data alive, with a reference that the typeface takes
-    /// over.
-    pub backing: *const c_void,
-    /// The font data that has the face.
-    pub font_data: Span<'static, u8>,
-    pub ttc_index: u32,
-    pub system_font_identifier: Option<&'a FfiSystemFontIdentifier>,
 }
 
 /// What a rasterizer keeps with a font or a typeface: a `Gfx::RasterizerData`, which C++ makes on first use and
@@ -91,30 +78,7 @@ impl Drop for RasterizerData {
     }
 }
 
-/// A reference to a `Gfx::Typeface::FontDataBacking`.
-pub(crate) struct FontDataBacking(pub(crate) NonNull<c_void>);
-
-// SAFETY: References to a backing are counted atomically, and nothing changes the font data that it keeps alive.
-unsafe impl Send for FontDataBacking {}
-// SAFETY: See the Send implementation above.
-unsafe impl Sync for FontDataBacking {}
-
-impl Clone for FontDataBacking {
-    fn clone(&self) -> Self {
-        // SAFETY: This has a reference to the backing.
-        unsafe { ladybird_gfx_font_data_backing_reference(self.0.as_ptr()) };
-        Self(self.0)
-    }
-}
-
-impl Drop for FontDataBacking {
-    fn drop(&mut self) {
-        // SAFETY: This owns the reference that it releases.
-        unsafe { ladybird_gfx_font_data_backing_release(self.0.as_ptr()) };
-    }
-}
-
-/// The designs of the system UI font that CSS can name: a `Gfx::SystemUIFontKind`.
+/// The designs of the system UI font that CSS can name.
 #[repr(u8)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Encode, Decode)]
 pub enum SystemUiFontKind {
@@ -151,7 +115,7 @@ pub(crate) trait PlatformFont: Send + Sync {
 
 /// What a typeface keeps alive for as long as it uses the font data or the HarfBuzz face.
 pub(crate) enum Source {
-    FontData(FontDataBacking),
+    FontData(FontData),
     #[allow(dead_code, reason = "only CoreText gives fonts without their data")]
     Platform(Arc<dyn PlatformFont>),
 }
@@ -160,7 +124,7 @@ pub(crate) enum Source {
 #[repr(C)]
 pub struct TypefaceFacts<'a> {
     pub id: TypefaceId,
-    /// The `Gfx::Typeface::FontDataBacking` of the font data, or the `CTFontRef` of a typeface without font data. The
+    /// What `font_data_rust_ref()` keeps the font data alive with, or the `CTFontRef` of a typeface without font data. The
     /// typeface owns a reference to it.
     pub source: *const c_void,
     /// Empty if the platform gives the font without its data.
@@ -225,19 +189,23 @@ impl Drop for Typeface {
 }
 
 impl Typeface {
-    /// # Safety
-    /// The pointers of the request must be what their fields say, and the backing must keep the font data alive and
-    /// unchanged.
-    pub(crate) unsafe fn load(request: &FfiTypefaceRequest) -> Result<Arc<Self>, &'static str> {
-        let backing = FontDataBacking(NonNull::new(request.backing.cast_mut()).expect("font data has a backing"));
-        let face = face::load(request.font_data.as_slice(), request.ttc_index)?;
+    /// The typeface of a face in font data, or why it does not load.
+    pub(crate) fn of_font_data(
+        font_data: FontData,
+        ttc_index: u32,
+        system_font_identifier: Option<FfiSystemFontIdentifier>,
+    ) -> Result<Arc<Self>, &'static str> {
+        let bytes = font_data.bytes();
+        // SAFETY: The typeface keeps the font data alive for as long as it and its face have the bytes.
+        let bytes: &'static [u8] = unsafe { ak::slice_from_raw_parts(bytes.as_ptr(), bytes.len()) };
+        let face = face::load(bytes, ttc_index)?;
         Ok(Self::new(
-            Source::FontData(backing),
-            request.font_data,
-            request.ttc_index,
+            Source::FontData(font_data),
+            Span::new(bytes),
+            ttc_index,
             face,
             None,
-            request.system_font_identifier.copied(),
+            system_font_identifier,
         ))
     }
 
@@ -303,7 +271,7 @@ impl Typeface {
             facts: TypefaceFacts {
                 id: TypefaceId(ladybird_gfx_process_next_typeface_id()),
                 source: match &source {
-                    Source::FontData(backing) => backing.0.as_ptr(),
+                    Source::FontData(font_data) => font_data.as_raw(),
                     Source::Platform(font) => font.as_raw(),
                 },
                 font_data,
@@ -365,11 +333,10 @@ impl Typeface {
         }
     }
 
-    /// What keeps the font data alive, for a typeface that has font data.
     #[cfg(all(feature = "core-text", not(test)))]
-    pub(crate) fn font_data_backing(&self) -> Option<&FontDataBacking> {
+    pub(crate) fn font_data(&self) -> Option<&FontData> {
         match &self.source {
-            Source::FontData(backing) => Some(backing),
+            Source::FontData(font_data) => Some(font_data),
             Source::Platform(_) => None,
         }
     }

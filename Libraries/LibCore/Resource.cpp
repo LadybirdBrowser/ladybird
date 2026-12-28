@@ -77,13 +77,6 @@ ReadonlyBytes Resource::data() const
         [](DirectoryTag) -> ReadonlyBytes { VERIFY_NOT_REACHED(); });
 }
 
-NonnullOwnPtr<Core::MappedFile> Resource::release_mapped_file()
-{
-    return m_data.visit(
-        [](OwnPtr<Core::MappedFile>& file) { return file.release_nonnull(); },
-        [](DirectoryTag) -> NonnullOwnPtr<Core::MappedFile> { VERIFY_NOT_REACHED(); });
-}
-
 FixedMemoryStream Resource::stream() const
 {
     return FixedMemoryStream(data());

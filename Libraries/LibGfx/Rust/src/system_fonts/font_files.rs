@@ -39,11 +39,6 @@ pub(super) fn canonical_path(path: &[u8]) -> std::io::Result<Vec<u8>> {
     path.map(bytes_from_path)
 }
 
-/// Opens a font file to read it.
-pub(super) fn open_file(path: &[u8]) -> Option<std::fs::File> {
-    std::fs::File::open(path_from_bytes(path)?).ok()
-}
-
 // https://learn.microsoft.com/en-us/typography/opentype/spec/otff#ttc-header
 fn number_of_fonts_in_ttc(bytes: &[u8]) -> u32 {
     // TTC Header:
@@ -98,9 +93,9 @@ pub(super) fn for_each_font_file_in_uri(
     loaded_paths: &mut HashSet<Vec<u8>>,
     mut callback: impl FnMut(&FontData, Vec<(SystemFontFile, Arc<Typeface>)>),
 ) {
-    visit_font_files(uri, |file| {
+    visit_font_files(uri, |found_path| {
         let has_extension = |extension: &[u8]| {
-            let path = file.path;
+            let path = found_path;
             path.len() >= extension.len() && path[path.len() - extension.len()..].eq_ignore_ascii_case(extension)
         };
         let format = if has_extension(b".ttf") || has_extension(b".ttc") || has_extension(b".otf") {
@@ -111,10 +106,10 @@ pub(super) fn for_each_font_file_in_uri(
             return;
         };
 
-        let path = match canonical_path(file.path) {
+        let path = match canonical_path(found_path) {
             Ok(path) => path,
             Err(error) => {
-                let path = String::from_utf8_lossy(file.path);
+                let path = String::from_utf8_lossy(found_path);
                 ak::dbgln!("Unable to canonicalize the path of the font file '{path}': {error}");
                 return;
             }
@@ -123,7 +118,9 @@ pub(super) fn for_each_font_file_in_uri(
             return;
         }
 
-        let data = file.into_data(&path);
+        let Some(data) = FontData::of_installed_file(&path) else {
+            return;
+        };
         // NB: The faces of a WOFF file keep the font that it packages, not the file.
         let (data, font_count) = match format {
             FontFileFormat::OpenType => {

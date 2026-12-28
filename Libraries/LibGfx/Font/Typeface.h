@@ -6,21 +6,13 @@
 
 #pragma once
 
-#include <AK/AtomicRefCounted.h>
-#include <AK/ByteString.h>
-#include <AK/Optional.h>
 #include <AK/RefPtr.h>
-#include <AK/String.h>
 #include <AK/Utf16FlyString.h>
-#include <AK/Variant.h>
-#include <LibCore/AnonymousBuffer.h>
-#include <LibCore/MappedFile.h>
 #include <LibGfx/Font/FontPalette.h>
 #include <LibGfx/Font/FontVariationSettings.h>
 #include <LibGfx/Forward.h>
 #include <LibGfx/RasterizerData.h>
 #include <LibGfx/RustFFI.h>
-#include <LibIPC/Forward.h>
 
 namespace Gfx {
 
@@ -67,23 +59,6 @@ class Typeface {
     AK_MAKE_NONMOVABLE(Typeface);
 
 public:
-    // The font data that a typeface was made from, which it keeps alive for as long as it uses the data.
-    struct FontDataBacking final : public AtomicRefCounted<FontDataBacking> {
-        using Storage = Variant<Core::AnonymousBuffer, NonnullOwnPtr<Core::MappedFile>>;
-
-        // Another process can open the font data by its file path, if it has one.
-        explicit FontDataBacking(Storage storage, Optional<ByteString> file_path = {})
-            : storage(move(storage))
-            , file_path(move(file_path))
-        {
-        }
-
-        ReadonlyBytes bytes() const;
-
-        Storage storage;
-        Optional<ByteString> file_path;
-    };
-
     void ref() const;
     void unref() const;
 
@@ -102,8 +77,8 @@ public:
     u8 slope() const { return facts().style.slope; }
 
     ReadonlyBytes font_data() const LIFETIME_BOUND { return facts().font_data; }
-    // What keeps the font data alive. Null for a typeface without font data of its own.
-    RefPtr<FontDataBacking> font_data_backing() const;
+    // What FFI::font_data_rust_ref() keeps the font data alive with. Null for a typeface without font data of its own.
+    void const* font_data_owner() const { return font_data().is_empty() ? nullptr : facts().source; }
     u32 collection_index() const { return facts().ttc_index; }
 
     // What a rasterizer keeps with this typeface. The first call makes it.

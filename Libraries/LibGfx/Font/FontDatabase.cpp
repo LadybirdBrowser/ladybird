@@ -5,10 +5,12 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+#include <AK/Function.h>
+#include <AK/LexicalPath.h>
 #include <AK/Utf16String.h>
-#include <LibCore/MappedFile.h>
+#include <LibCore/DirIterator.h>
+#include <LibCore/File.h>
 #include <LibCore/Resource.h>
-#include <LibGfx/Font/Font.h>
 #include <LibGfx/Font/FontDatabase.h>
 #include <LibIPC/TransportHandleFFI.h>
 
@@ -58,72 +60,55 @@ size_t fallback_typeface_count()
 
 }
 
-// The functions through which Rust finds and reads font files; see Rust/src/system_fonts/font_data.rs. The font data that
-// they give comes with a reference to its backing.
-
 extern "C" {
-void ladybird_gfx_visit_font_files(ReadonlyBytes uri, void* context, void (*visit)(void*, ReadonlyBytes path, void* resource));
-void const* ladybird_gfx_font_data_of_resource(void* resource, ReadonlyBytes path, ReadonlyBytes* bytes);
-void const* ladybird_gfx_font_data_of_file(intptr_t file, ReadonlyBytes* bytes);
-void const* ladybird_gfx_allocate_font_data(size_t size, u8** data);
+void ladybird_gfx_path_of_resource(ReadonlyBytes uri, void* context, void (*receive)(void*, ReadonlyBytes path));
+void ladybird_gfx_visit_files_at(ReadonlyBytes path, void* context, void (*visit)(void*, ReadonlyBytes path));
+intptr_t ladybird_gfx_open_font_file(ReadonlyBytes path);
 size_t ladybird_gfx_casefold(ReadonlySpan<char16_t>);
 }
 
-static Gfx::Typeface::FontDataBacking const* leak_font_data(NonnullRefPtr<Gfx::Typeface::FontDataBacking> backing, ReadonlyBytes& bytes)
+extern "C" void ladybird_gfx_path_of_resource(ReadonlyBytes uri, void* context, void (*receive)(void*, ReadonlyBytes path))
 {
-    bytes = backing->bytes();
-    return &backing.leak_ref();
-}
-
-extern "C" void ladybird_gfx_visit_font_files(ReadonlyBytes uri, void* context, void (*visit)(void*, ReadonlyBytes, void*))
-{
-    auto root_or_error = Core::Resource::load_from_uri(StringView { uri });
-    if (root_or_error.is_error()) {
-        if (root_or_error.error().is_errno() && root_or_error.error().code() == ENOENT)
-            return;
-        dbgln("Unable to read the font files at '{}': {}", StringView { uri }, root_or_error.error());
+    auto resource = Core::Resource::load_from_uri(StringView { uri });
+    if (resource.is_error()) {
+        if (!resource.error().is_errno() || resource.error().code() != ENOENT)
+            dbgln("Unable to find the resource '{}': {}", StringView { uri }, resource.error());
         return;
     }
-    auto root = root_or_error.release_value();
-
-    auto visit_file = [&](Core::Resource& resource) {
-        auto path = resource.filesystem_path();
-        visit(context, path.bytes(), &resource);
-        return IterationDecision::Continue;
-    };
-    if (root->is_directory())
-        root->for_each_descendant_file(visit_file);
-    else
-        visit_file(*root);
+    auto path = resource.value()->filesystem_path();
+    receive(context, path.bytes());
 }
 
-extern "C" void const* ladybird_gfx_font_data_of_resource(void* resource, ReadonlyBytes path, ReadonlyBytes* bytes)
+static ErrorOr<void> visit_files_at(StringView path, Function<void(StringView)> const& visit)
 {
-    auto mapped_file = static_cast<Core::Resource*>(resource)->release_mapped_file();
-    return leak_font_data(make_ref_counted<Gfx::Typeface::FontDataBacking>(move(mapped_file), ByteString { path }), *bytes);
+    auto status = TRY(Core::File::stat(path));
+    if (!S_ISDIR(status.st_mode)) {
+        visit(path);
+        return {};
+    }
+    Core::DirIterator entries { path, Core::DirIterator::SkipParentAndBaseDir };
+    if (entries.has_error())
+        return entries.error();
+    while (entries.has_next()) {
+        // What cannot be read is left out, such as a link to a file that is gone.
+        (void)visit_files_at(LexicalPath::join(path, entries.next_path()).string(), visit);
+    }
+    return {};
 }
 
-extern "C" void const* ladybird_gfx_font_data_of_file(intptr_t file, ReadonlyBytes* bytes)
+extern "C" void ladybird_gfx_visit_files_at(ReadonlyBytes path, void* context, void (*visit)(void*, ReadonlyBytes path))
 {
-#if defined(AK_OS_WINDOWS)
-    auto handle = Core::Handle::adopt(reinterpret_cast<void*>(file));
-#else
-    auto handle = Core::Handle::adopt(static_cast<int>(file));
-#endif
-    auto mapped_file = Core::MappedFile::map_from_handle(move(handle), "brokered font"sv);
-    if (mapped_file.is_error())
-        return nullptr;
-    return leak_font_data(make_ref_counted<Gfx::Typeface::FontDataBacking>(mapped_file.release_value()), *bytes);
+    auto result = visit_files_at(StringView { path }, [&](StringView file_path) { visit(context, file_path.bytes()); });
+    if (result.is_error() && (!result.error().is_errno() || result.error().code() != ENOENT))
+        dbgln("Unable to read the font files at '{}': {}", StringView { path }, result.error());
 }
 
-extern "C" void const* ladybird_gfx_allocate_font_data(size_t size, u8** data)
+extern "C" intptr_t ladybird_gfx_open_font_file(ReadonlyBytes path)
 {
-    auto buffer = Core::AnonymousBuffer::create_with_size(size);
-    if (buffer.is_error())
-        return nullptr;
-    *data = buffer.value().data<u8>();
-    ReadonlyBytes bytes;
-    return leak_font_data(make_ref_counted<Gfx::Typeface::FontDataBacking>(buffer.release_value()), bytes);
+    auto file = Core::File::open(StringView { path }, Core::File::OpenMode::Read);
+    if (file.is_error())
+        return Gfx::FontDatabase::release_handle({});
+    return Gfx::FontDatabase::release_handle(file.value()->leak_handle());
 }
 
 extern "C" size_t ladybird_gfx_casefold(ReadonlySpan<char16_t> text)

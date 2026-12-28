@@ -15,13 +15,11 @@ use super::matcher::PlatformFontName;
 use super::service::OT_NAME_ID_POSTSCRIPT_NAME;
 use crate::face::{FacesOfData, FfiFaceStyle, HarfBuzzFace};
 use crate::font::FfiVariationAxis;
-use crate::font_data::FontData;
+use crate::font_data::{FontData, font_data_rust_ref, font_data_rust_unref};
 use crate::geometry::FloatPoint;
 use crate::harfbuzz;
 use crate::path::geometry::PathGeometry;
-use crate::typeface::{
-    FfiSystemFontIdentifier, FontDataBacking, PlatformFont, PlatformFontIdentity, SystemUiFontKind, Typeface,
-};
+use crate::typeface::{FfiSystemFontIdentifier, PlatformFont, PlatformFontIdentity, SystemUiFontKind, Typeface};
 use std::collections::HashMap;
 use std::ffi::c_void;
 use std::mem::ManuallyDrop;
@@ -197,29 +195,20 @@ pub(super) fn open_platform_font(
     ))
 }
 
-/// Font data for CoreText that keeps its backing for as long as CoreText uses the data.
-///
-/// # Safety
-/// The backing must keep the bytes alive.
-unsafe fn core_text_data(backing: &FontDataBacking, bytes: &[u8]) -> Option<Owned<CFData>> {
-    /// # Safety
-    /// `info` must be a live `Gfx::Typeface::FontDataBacking`.
-    unsafe fn borrow(info: *const c_void) -> ManuallyDrop<FontDataBacking> {
-        ManuallyDrop::new(FontDataBacking(
-            NonNull::new(info.cast_mut()).expect("data has a backing"),
-        ))
+/// Font data for CoreText, which shares it for as long as it uses it.
+fn core_text_data(font_data: &FontData) -> Option<Owned<CFData>> {
+    extern "C" fn reference(font_data: *const c_void) -> *const c_void {
+        // SAFETY: CoreFoundation gives the font data below.
+        unsafe { font_data_rust_ref(font_data) };
+        font_data
     }
-    extern "C" fn reference(info: *const c_void) -> *const c_void {
-        // SAFETY: CoreFoundation gives the backing below.
-        std::mem::forget(FontDataBacking::clone(&*unsafe { borrow(info) }));
-        info
+    extern "C" fn release(font_data: *const c_void) {
+        // SAFETY: CoreFoundation gives the font data below, and gives up a reference that it took.
+        unsafe { font_data_rust_unref(font_data) };
     }
-    extern "C" fn release(info: *const c_void) {
-        // SAFETY: CoreFoundation gives the backing below, and gives up a reference that it took.
-        drop(ManuallyDrop::into_inner(unsafe { borrow(info) }));
-    }
-    // SAFETY: Guaranteed by the caller.
-    unsafe { data_kept_by(bytes, backing.0, reference, release) }
+    let owner = NonNull::new(font_data.as_raw().cast_mut()).expect("font data is not null");
+    // SAFETY: The font data keeps its bytes alive.
+    unsafe { data_kept_by(font_data.bytes(), owner, reference, release) }
 }
 
 /// CoreText also lists the named instances of the faces, so the PostScript name of the face finds its descriptor, and
@@ -240,24 +229,20 @@ fn harfbuzz_reads(bytes: &[u8]) -> bool {
 }
 
 /// The CoreText font of a face in font data. The upper 16 bits of the index select a named instance, from 1, whose
-/// coordinates the font gets as a variation. CoreText keeps the backing while it uses the data. None if CoreText does
-/// not load the face.
+/// coordinates the font gets as a variation. None if CoreText does not load the face.
 fn font_from_data(typeface: &Typeface) -> Option<Owned<CTFont>> {
-    let backing = typeface.font_data_backing()?;
-    let facts = typeface.facts();
-    let bytes = facts.font_data.as_slice();
-    if !harfbuzz_reads(bytes) {
+    let font_data = typeface.font_data()?;
+    if !harfbuzz_reads(font_data.bytes()) {
         return None;
     }
     let postscript_name = typeface.face().name(OT_NAME_ID_POSTSCRIPT_NAME)?;
-    // SAFETY: The backing keeps the font data alive.
-    let data = unsafe { core_text_data(backing, bytes) }?;
+    let data = core_text_data(font_data)?;
     let descriptors = CTFontManagerCreateFontDescriptorsFromData(&data)?;
     let descriptor = descriptor_of_face(&descriptors, &postscript_name)?;
     let font = CTFontCreateWithFontDescriptor(descriptor, 0.0, None)?;
 
     // The upper 16 bits of the index select a named instance, from 1. CoreText gets its coordinates as a variation.
-    let instance_font = (facts.ttc_index >> 16)
+    let instance_font = (typeface.facts().ttc_index >> 16)
         .checked_sub(1)
         .and_then(|instance| coordinates_of_named_instance(typeface.face(), instance))
         .and_then(|coordinates| font_with_variations(&font, 0.0, &coordinates));
@@ -296,13 +281,11 @@ pub extern "C" fn typeface_rust_create_core_text_font(typeface: &Typeface) -> *c
 /// Which of the faces with these indices CoreText loads the way the compositor does to draw them.
 pub(super) fn faces_that_core_text_loads(font_data: &FontData, ttc_indices: &[u32]) -> Vec<bool> {
     let bytes = font_data.bytes();
-    // SAFETY: The backing keeps the font data alive.
-    let core_text_data = || unsafe { core_text_data(&font_data.backing, bytes) };
     let mut descriptors = None;
     let mut loads = |ttc_index: u32| {
         if ttc_index == 0 {
             // The compositor makes the CoreText font of the first face from a font descriptor of all of the data.
-            let descriptor = CTFontManagerCreateFontDescriptorFromData(&*core_text_data()?)?;
+            let descriptor = CTFontManagerCreateFontDescriptorFromData(&*core_text_data(font_data)?)?;
             return CTFontCreateWithFontDescriptor(&descriptor, 0.0, None);
         }
         if !harfbuzz_reads(bytes) {
@@ -312,7 +295,7 @@ pub(super) fn faces_that_core_text_loads(font_data: &FontData, ttc_indices: &[u3
         // CoreText makes descriptors of every face in the data to find one, so the faces of a font collection share them.
         // NB: Only descriptors that exist are kept, so a face after a failed one tries again.
         if descriptors.is_none() {
-            descriptors = CTFontManagerCreateFontDescriptorsFromData(&*core_text_data()?);
+            descriptors = CTFontManagerCreateFontDescriptorsFromData(&*core_text_data(font_data)?);
         }
         let descriptor = descriptor_of_face(descriptors.as_ref()?, &postscript_name)?;
         CTFontCreateWithFontDescriptor(descriptor, 0.0, None)

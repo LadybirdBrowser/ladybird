@@ -160,7 +160,7 @@ impl<Server: FontServer> SharedFontProvider<Server> {
             format,
             file,
         } = font;
-        let data = FontData::of_file(file)?;
+        let data = FontData::of_brokered_file(file)?;
         load_face(&data, ttc_index, format, Some(self.identifier_of(face_id))).ok()
     }
 }
@@ -240,7 +240,7 @@ mod tests {
     use super::*;
     use crate::font_database::FontDatabase;
     use crate::system_fonts::catalog::{FontCatalogBuilder, FontFileFormat};
-    use crate::system_fonts::font_files::open_file;
+    use crate::system_fonts::font_data::open_file;
     use crate::system_fonts::test_support::font_path;
     use crate::system_fonts::to_utf8;
     use libipc_rust::wire;

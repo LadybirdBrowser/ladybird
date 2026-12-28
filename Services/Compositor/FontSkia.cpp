@@ -110,14 +110,16 @@ sk_sp<SkTypeface> make_platform_skia_typeface([[maybe_unused]] sk_sp<SkData> con
 // The font data of a typeface, for Skia. Null for a typeface without font data.
 static sk_sp<SkData> skia_font_data(Gfx::Typeface const& typeface)
 {
-    auto backing = typeface.font_data_backing();
-    if (!backing)
+    auto const* owner = typeface.font_data_owner();
+    if (!owner)
         return nullptr;
 
-    // Skia can keep a typeface in text blobs and glyph caches after the typeface is gone, so the data keeps its backing.
+    // Skia can keep a typeface in text blobs and glyph caches after the typeface is gone, so it gets a reference of its
+    // own to the font data.
+    Gfx::FFI::font_data_rust_ref(owner);
     auto bytes = typeface.font_data();
     return SkData::MakeWithProc(
-        bytes.data(), bytes.size(), [](void const*, void* context) { static_cast<Gfx::Typeface::FontDataBacking*>(context)->unref(); }, backing.leak_ref());
+        bytes.data(), bytes.size(), [](void const*, void* font_data) { Gfx::FFI::font_data_rust_unref(font_data); }, const_cast<void*>(owner));
 }
 
 static SkFontMgr& freetype_font_manager()

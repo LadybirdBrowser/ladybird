@@ -7,7 +7,8 @@
 //! Finds, matches and opens the installed fonts for the other processes.
 
 use super::catalog::{FaceId, FontCatalogBuilder, FontCatalogFace};
-use super::font_files::{for_each_font_file_in_uri, installed_font_paths, open_file};
+use super::font_data::open_file;
+use super::font_files::{for_each_font_file_in_uri, installed_font_paths};
 use super::ipc_types::{BrokeredFont, BrokeredFontFile, BrokeredFontSource};
 use super::matcher::{self, PlatformFontName, SystemFontMatch};
 use crate::face::FfiFaceStyle;
@@ -348,7 +349,7 @@ mod tests {
         let BrokeredFontSource::File(opened) = service.open_font(GENERATION, first).source else {
             panic!("the face is of a file");
         };
-        let data = FontData::of_file(opened.file).unwrap();
+        let data = FontData::of_brokered_file(opened.file).unwrap();
         assert!(data.bytes() == std::fs::read(path_from_bytes(&font_path("text.ttf")).unwrap()).unwrap());
 
         for (generation, face_id) in [
@@ -418,7 +419,7 @@ mod tests {
             let BrokeredFontSource::File(opened) = service.open_font(GENERATION, face_id).source else {
                 panic!("the face is of a file");
             };
-            let typeface = FontData::of_file(opened.file)
+            let typeface = FontData::of_brokered_file(opened.file)
                 .unwrap()
                 .typeface(opened.ttc_index, None)
                 .unwrap();

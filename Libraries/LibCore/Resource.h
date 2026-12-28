@@ -34,7 +34,6 @@ public:
 
     [[nodiscard]] ByteBuffer clone_data() const;
     [[nodiscard]] ReadonlyBytes data() const;
-    [[nodiscard]] NonnullOwnPtr<Core::MappedFile> release_mapped_file();
     [[nodiscard]] FixedMemoryStream stream() const;
 
     [[nodiscard]] Vector<ByteString> children() const;

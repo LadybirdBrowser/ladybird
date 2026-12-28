@@ -228,21 +228,14 @@ fn emoji_fallback_uses_bundled_color_before_an_installed_outline() {
 
 /// Finds the bundled font where the build has it, rather than among the resources of an installed Ladybird.
 #[unsafe(no_mangle)]
-unsafe extern "C" fn ladybird_gfx_visit_font_files(
+extern "C" fn ladybird_gfx_path_of_resource(
     uri: Span<u8>,
     context: *mut c_void,
-    visit: extern "C" fn(*mut c_void, Span<u8>, *mut c_void),
+    receive: extern "C" fn(*mut c_void, Span<u8>),
 ) {
-    type VisitFontFiles =
-        unsafe extern "C" fn(Span<u8>, *mut c_void, extern "C" fn(*mut c_void, Span<u8>, *mut c_void));
-    let uri = match (uri.as_slice(), BUNDLED_EMOJI_FONT) {
-        (b"resource://ladybird/Noto-COLRv1.ttf", Some(path)) => format!("file://{path}").into_bytes(),
-        (uri, _) => uri.to_vec(),
-    };
-    // SAFETY: LibGfx has the function, which this declares as the crate does.
-    unsafe {
-        let visit_font_files = libc::dlsym(libc::RTLD_NEXT, c"ladybird_gfx_visit_font_files".as_ptr());
-        assert!(!visit_font_files.is_null());
-        std::mem::transmute::<*mut c_void, VisitFontFiles>(visit_font_files)(Span::new(&uri), context, visit);
+    if uri.as_slice() == b"resource://ladybird/Noto-COLRv1.ttf"
+        && let Some(path) = BUNDLED_EMOJI_FONT
+    {
+        receive(context, Span::new(path.as_bytes()));
     }
 }
