@@ -62,7 +62,11 @@ pub(super) fn find_matching_block<T: Copy, U: Copy, const REVERSE: bool, const N
 }
 
 #[inline]
-fn differing_block<T: Copy, U: Copy>(left: &[T], right: &[U], equal: impl Fn(T, U) -> bool) -> Option<usize> {
+pub(super) fn differing_block<T: Copy, U: Copy>(
+    left: &[T],
+    right: &[U],
+    equal: impl Fn(T, U) -> bool,
+) -> Option<usize> {
     match left.len() {
         0..8 => left.iter().zip(right).position(|(&a, &b)| !equal(a, b)),
         8..32 => find_matching_block::<_, _, false, 8>(left, right, |a, b| !equal(a, b)),
@@ -190,11 +194,28 @@ impl From<Utf16View<'_>> for Utf16String {
 }
 
 impl<'a> Utf16View<'a> {
+    /// Whether a one-byte representation can hold all the code units in the view.
+    #[inline]
+    pub fn fits_in_latin1(self) -> bool {
+        match self {
+            Self::Latin1(_) => true,
+            Self::Utf16(units) => crate::StorageKind::for_utf16(units) != crate::StorageKind::Utf16,
+        }
+    }
+
     #[inline]
     pub(super) fn slice(self, range: core::ops::Range<usize>) -> Self {
         match self {
             Self::Latin1(units) => Self::Latin1(&units[range]),
             Self::Utf16(units) => Self::Utf16(&units[range]),
+        }
+    }
+
+    #[inline]
+    pub(super) const fn unit(self, index: usize) -> u16 {
+        match self {
+            Self::Latin1(units) => units[index] as u16,
+            Self::Utf16(units) => units[index],
         }
     }
 
