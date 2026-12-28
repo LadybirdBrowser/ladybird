@@ -11,7 +11,6 @@ use crate::layout::cell::Gc;
 use crate::layout::object::Object;
 use crate::layout::value::Value;
 use crate::runtime::abstract_operations::get_options_object;
-use crate::runtime::common_property_names::NAMES;
 use crate::runtime::completion::{Must, ThrowCompletionOr};
 use crate::runtime::error::ErrorKind;
 use crate::runtime::error_types::ErrorType;
@@ -19,10 +18,9 @@ use crate::runtime::intl::date_time_format::{FormattableDateTime, format_date_ti
 use crate::runtime::intl::date_time_format_constructor::{OptionDefaults, OptionRequired, create_date_time_format};
 use crate::runtime::native_function::raw_native;
 use crate::runtime::object::define_prototype;
-use crate::runtime::property_attributes::{Attribute, PropertyAttributes};
-use crate::runtime::property_key::PropertyKey;
 use crate::runtime::prototype_object::typed_this_object;
 use crate::runtime::realm::Realm;
+use crate::runtime::static_properties::{getter, intrinsic, method, static_property_table, string};
 use crate::runtime::temporal::abstract_operations::{
     ArithmeticOperation, DateType, DurationOperation, Overflow, ShowCalendar, get_temporal_overflow_option,
     get_temporal_show_calendar_name_option, is_partial_temporal_object, iso_date_to_fields,
@@ -58,73 +56,47 @@ fn calendar_date_of_this_plain_year_month(vm: &Vm) -> ThrowCompletionOr<Calendar
 }
 
 impl PlainYearMonthPrototype {
-    fn initialize(object: &Object, vm: &Vm, realm: Gc<Realm>) {
-        let names = &NAMES;
-
-        // 9.3.2 Temporal.PlainYearMonth.prototype[ %Symbol.toStringTag% ], https://tc39.es/proposal-temporal/#sec-temporal.plainyearmonth.prototype-%symbol.tostringtag%
-        object.define_to_string_tag(vm, "Temporal.PlainYearMonth");
-
-        let define_getter = |name: &PropertyKey, getter| {
-            object.define_native_accessor(
-                vm,
-                realm,
-                name,
-                getter,
-                None,
-                PropertyAttributes::new(Attribute::CONFIGURABLE),
-            );
-        };
-        define_getter(
-            &names.calendarId,
-            raw_native!(PlainYearMonthPrototype::calendar_id_getter),
-        );
-        define_getter(&names.era, raw_native!(PlainYearMonthPrototype::era_getter));
-        define_getter(&names.eraYear, raw_native!(PlainYearMonthPrototype::era_year_getter));
-        define_getter(&names.year, raw_native!(PlainYearMonthPrototype::year_getter));
-        define_getter(&names.month, raw_native!(PlainYearMonthPrototype::month_getter));
-        define_getter(
-            &names.monthCode,
-            raw_native!(PlainYearMonthPrototype::month_code_getter),
-        );
-        define_getter(
-            &names.daysInYear,
-            raw_native!(PlainYearMonthPrototype::days_in_year_getter),
-        );
-        define_getter(
-            &names.daysInMonth,
-            raw_native!(PlainYearMonthPrototype::days_in_month_getter),
-        );
-        define_getter(
-            &names.monthsInYear,
-            raw_native!(PlainYearMonthPrototype::months_in_year_getter),
-        );
-        define_getter(
-            &names.inLeapYear,
-            raw_native!(PlainYearMonthPrototype::in_leap_year_getter),
-        );
-
-        let attr = PropertyAttributes::new(Attribute::WRITABLE | Attribute::CONFIGURABLE);
-        let define_native_function = |name: &PropertyKey, function, length| {
-            object.define_native_function(vm, realm, name, function, length, attr, None);
-        };
-        define_native_function(&names.with, raw_native!(PlainYearMonthPrototype::with), 1);
-        define_native_function(&names.add, raw_native!(PlainYearMonthPrototype::add), 1);
-        define_native_function(&names.subtract, raw_native!(PlainYearMonthPrototype::subtract), 1);
-        define_native_function(&names.until, raw_native!(PlainYearMonthPrototype::until), 1);
-        define_native_function(&names.since, raw_native!(PlainYearMonthPrototype::since), 1);
-        define_native_function(&names.equals, raw_native!(PlainYearMonthPrototype::equals), 1);
-        define_native_function(&names.toString, raw_native!(PlainYearMonthPrototype::to_string), 0);
-        define_native_function(
-            &names.toLocaleString,
-            raw_native!(PlainYearMonthPrototype::to_locale_string),
-            0,
-        );
-        define_native_function(&names.toJSON, raw_native!(PlainYearMonthPrototype::to_json), 0);
-        define_native_function(&names.valueOf, raw_native!(PlainYearMonthPrototype::value_of), 0);
-        define_native_function(
-            &names.toPlainDate,
-            raw_native!(PlainYearMonthPrototype::to_plain_date),
-            1,
+    fn initialize(object: &Object, vm: &Vm, _realm: Gc<Realm>) {
+        object.define_static_properties(
+            vm,
+            static_property_table!([
+                // 9.3.2 Temporal.PlainYearMonth.prototype[ %Symbol.toStringTag% ], https://tc39.es/proposal-temporal/#sec-temporal.plainyearmonth.prototype-%symbol.tostringtag%
+                string("@@toStringTag", "Temporal.PlainYearMonth"),
+                getter("calendarId", raw_native!(PlainYearMonthPrototype::calendar_id_getter)),
+                getter("era", raw_native!(PlainYearMonthPrototype::era_getter)),
+                getter("eraYear", raw_native!(PlainYearMonthPrototype::era_year_getter)),
+                getter("year", raw_native!(PlainYearMonthPrototype::year_getter)),
+                getter("month", raw_native!(PlainYearMonthPrototype::month_getter)),
+                getter("monthCode", raw_native!(PlainYearMonthPrototype::month_code_getter)),
+                getter("daysInYear", raw_native!(PlainYearMonthPrototype::days_in_year_getter)),
+                getter(
+                    "daysInMonth",
+                    raw_native!(PlainYearMonthPrototype::days_in_month_getter)
+                ),
+                getter(
+                    "monthsInYear",
+                    raw_native!(PlainYearMonthPrototype::months_in_year_getter)
+                ),
+                getter("inLeapYear", raw_native!(PlainYearMonthPrototype::in_leap_year_getter)),
+                method("with", raw_native!(PlainYearMonthPrototype::with), 1),
+                method("add", raw_native!(PlainYearMonthPrototype::add), 1),
+                method("subtract", raw_native!(PlainYearMonthPrototype::subtract), 1),
+                method("until", raw_native!(PlainYearMonthPrototype::until), 1),
+                method("since", raw_native!(PlainYearMonthPrototype::since), 1),
+                method("equals", raw_native!(PlainYearMonthPrototype::equals), 1),
+                method("toString", raw_native!(PlainYearMonthPrototype::to_string), 0),
+                method(
+                    "toLocaleString",
+                    raw_native!(PlainYearMonthPrototype::to_locale_string),
+                    0
+                ),
+                method("toJSON", raw_native!(PlainYearMonthPrototype::to_json), 0),
+                method("valueOf", raw_native!(PlainYearMonthPrototype::value_of), 0),
+                method("toPlainDate", raw_native!(PlainYearMonthPrototype::to_plain_date), 1),
+                intrinsic("constructor", |vm, realm| {
+                    Value::from_object(realm.intrinsics().temporal_plain_year_month_constructor(vm))
+                }),
+            ]),
         );
     }
 

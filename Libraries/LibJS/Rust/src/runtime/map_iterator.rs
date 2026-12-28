@@ -37,7 +37,7 @@ pub fn map_iteration_is_unobservable(vm: &Vm, realm: Gc<Realm>, iterator_method:
         .map_prototype(vm)
         .downcast::<MapPrototype>()
         .expect("%Map.prototype% is a MapPrototype");
-    if iterator_method != map_prototype.entries_function() {
+    if iterator_method != map_prototype.entries_function(vm) {
         return false;
     }
 

@@ -13,13 +13,13 @@ use crate::layout::object::Object;
 use crate::layout::value::Value;
 use crate::layout_forward::RawNativeFunctionPointer;
 use crate::runtime::boolean_object::BooleanObject;
-use crate::runtime::common_property_names::NAMES;
 use crate::runtime::completion::ThrowCompletionOr;
 use crate::runtime::error::ErrorKind;
 use crate::runtime::error_types::ErrorType;
 use crate::runtime::native_function::raw_native;
 use crate::runtime::object::{ORDINARY_OBJECT_METHODS, define_object_class};
 use crate::runtime::realm::Realm;
+use crate::runtime::static_properties::{intrinsic, method, static_property_table};
 
 /// %Boolean.prototype%, which is a Boolean object whose [[BooleanData]] is false.
 #[repr(C)]
@@ -59,19 +59,21 @@ pub(crate) static VALUE_OF_FUNCTION: RawNativeFunctionPointer = raw_native!(Bool
 
 impl BooleanPrototype {
     pub fn create(vm: &Vm, realm: Gc<Realm>) -> Gc<BooleanPrototype> {
-        realm.create_prototype_object(vm, |_| BooleanPrototype {
+        realm.create_object(vm, |_| BooleanPrototype {
             base: BooleanObject::new(vm, realm, Self::CLASS, false, realm.object_prototype()),
         })
     }
 
-    fn initialize(object: &Object, vm: &Vm, realm: Gc<Realm>) {
-        object.define_native_functions(
+    fn initialize(object: &Object, vm: &Vm, _realm: Gc<Realm>) {
+        object.define_static_properties(
             vm,
-            realm,
-            &[
-                (&NAMES.toString, raw_native!(BooleanPrototype::to_string), 0),
-                (&NAMES.valueOf, VALUE_OF_FUNCTION, 0),
-            ],
+            static_property_table!([
+                method("toString", raw_native!(BooleanPrototype::to_string), 0),
+                method("valueOf", VALUE_OF_FUNCTION, 0),
+                intrinsic("constructor", |vm, realm| {
+                    Value::from_object(realm.intrinsics().boolean_constructor(vm))
+                }),
+            ]),
         );
     }
 

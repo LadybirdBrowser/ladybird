@@ -25,12 +25,12 @@ use crate::runtime::native_function::raw_native;
 use crate::runtime::number_object::NumberObject;
 use crate::runtime::object::{MayInterfereWithIndexedPropertyAccess, ORDINARY_OBJECT_METHODS, define_object_class};
 use crate::runtime::primitive_string::PrimitiveString;
-use crate::runtime::property_attributes::{Attribute, PropertyAttributes};
 use crate::runtime::property_descriptor::PropertyDescriptor;
 use crate::runtime::property_key::PropertyKey;
 use crate::runtime::realm::Realm;
 use crate::runtime::regexp_constructor::is_raw_native_function_running;
 use crate::runtime::special_property_cache::{self, SpecialPropertyKey};
+use crate::runtime::static_properties::{accessor, intrinsic, method, static_property_table};
 use crate::runtime::string_object::StringObject;
 use crate::runtime::value::same_value;
 use crate::utf16::{Utf16View, concatenate};
@@ -161,38 +161,32 @@ impl ObjectPrototype {
         realm.create_object(vm, |_| Self::new(vm, realm))
     }
 
-    fn initialize(object: &Object, vm: &Vm, realm: Gc<Realm>) {
-        let names = &NAMES;
-
-        // This must be called after the constructor has returned, so that the below code
-        // can find the ObjectPrototype through normal paths.
-        let attr = PropertyAttributes::new(Attribute::WRITABLE | Attribute::CONFIGURABLE);
-        let define_native_function = |property_key: &PropertyKey, function, length| {
-            object.define_native_function(vm, realm, property_key, function, length, attr, None);
-        };
-        define_native_function(&names.hasOwnProperty, HAS_OWN_PROPERTY_FUNCTION, 1);
-        define_native_function(&names.toString, TO_STRING_FUNCTION, 0);
-        define_native_function(&names.toLocaleString, TO_LOCALE_STRING_FUNCTION, 0);
-        define_native_function(&names.valueOf, VALUE_OF_FUNCTION, 0);
-        define_native_function(
-            &names.propertyIsEnumerable,
-            raw_native!(ObjectPrototype::property_is_enumerable),
-            1,
-        );
-        define_native_function(&names.isPrototypeOf, IS_PROTOTYPE_OF_FUNCTION, 1);
-
-        // Annex B
-        define_native_function(&names.__defineGetter__, raw_native!(ObjectPrototype::define_getter), 2);
-        define_native_function(&names.__defineSetter__, raw_native!(ObjectPrototype::define_setter), 2);
-        define_native_function(&names.__lookupGetter__, raw_native!(ObjectPrototype::lookup_getter), 1);
-        define_native_function(&names.__lookupSetter__, raw_native!(ObjectPrototype::lookup_setter), 1);
-        object.define_native_accessor(
+    fn initialize(object: &Object, vm: &Vm, _realm: Gc<Realm>) {
+        object.define_static_properties(
             vm,
-            realm,
-            &names.__proto__,
-            PROTO_GETTER,
-            raw_native!(ObjectPrototype::proto_setter),
-            PropertyAttributes::new(Attribute::CONFIGURABLE),
+            static_property_table!([
+                method("hasOwnProperty", HAS_OWN_PROPERTY_FUNCTION, 1),
+                intrinsic("toString", |vm, realm| Value::from_object(
+                    realm.intrinsics().object_prototype_to_string_function(vm)
+                )),
+                method("toLocaleString", TO_LOCALE_STRING_FUNCTION, 0),
+                method("valueOf", VALUE_OF_FUNCTION, 0),
+                method(
+                    "propertyIsEnumerable",
+                    raw_native!(ObjectPrototype::property_is_enumerable),
+                    1
+                ),
+                method("isPrototypeOf", IS_PROTOTYPE_OF_FUNCTION, 1),
+                // Annex B
+                method("__defineGetter__", raw_native!(ObjectPrototype::define_getter), 2),
+                method("__defineSetter__", raw_native!(ObjectPrototype::define_setter), 2),
+                method("__lookupGetter__", raw_native!(ObjectPrototype::lookup_getter), 1),
+                method("__lookupSetter__", raw_native!(ObjectPrototype::lookup_setter), 1),
+                accessor("__proto__", PROTO_GETTER, raw_native!(ObjectPrototype::proto_setter)),
+                intrinsic("constructor", |vm, realm| {
+                    Value::from_object(realm.intrinsics().object_constructor(vm))
+                }),
+            ]),
         );
     }
 

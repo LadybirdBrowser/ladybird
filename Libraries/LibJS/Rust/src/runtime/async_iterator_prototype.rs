@@ -16,8 +16,8 @@ use crate::runtime::native_function::{NativeFunction, raw_native};
 use crate::runtime::object::define_prototype;
 use crate::runtime::promise::{Promise, promise_resolve};
 use crate::runtime::promise_capability::{new_promise_capability, try_or_reject};
-use crate::runtime::property_key::PropertyKey;
 use crate::runtime::realm::Realm;
+use crate::runtime::static_properties::{method, static_property_table};
 
 /// %AsyncIteratorPrototype%[@@asyncIterator], which JIT code computes inline: it returns its `this` value.
 pub(crate) static SYMBOL_ASYNC_ITERATOR_FUNCTION: RawNativeFunctionPointer =
@@ -26,22 +26,17 @@ pub(crate) static SYMBOL_ASYNC_ITERATOR_FUNCTION: RawNativeFunctionPointer =
 define_prototype!(AsyncIteratorPrototype);
 
 impl AsyncIteratorPrototype {
-    fn initialize(object: &Object, vm: &Vm, realm: Gc<Realm>) {
-        object.define_native_functions(
+    fn initialize(object: &Object, vm: &Vm, _realm: Gc<Realm>) {
+        object.define_static_properties(
             vm,
-            realm,
-            &[
-                (
-                    &PropertyKey::from(vm.well_known_symbols().async_iterator),
-                    SYMBOL_ASYNC_ITERATOR_FUNCTION,
-                    0,
-                ),
-                (
-                    &PropertyKey::from(vm.well_known_symbols().async_dispose),
+            static_property_table!([
+                method("@@asyncIterator", SYMBOL_ASYNC_ITERATOR_FUNCTION, 0),
+                method(
+                    "@@asyncDispose",
                     raw_native!(AsyncIteratorPrototype::symbol_async_dispose),
-                    0,
+                    0
                 ),
-            ],
+            ]),
         );
     }
 

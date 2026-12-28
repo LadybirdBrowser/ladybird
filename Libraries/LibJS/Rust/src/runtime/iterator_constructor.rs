@@ -33,9 +33,9 @@ use crate::runtime::iterator::{
 };
 use crate::runtime::iterator_helper::{IteratorHelper, IteratorHelperClosure};
 use crate::runtime::native_function::{NativeFunction, define_constructor, raw_native};
-use crate::runtime::property_attributes::{Attribute, PropertyAttributes};
 use crate::runtime::property_key::PropertyKey;
 use crate::runtime::realm::Realm;
+use crate::runtime::static_properties::{length, method, prototype, static_property_table, string};
 use crate::runtime::value::ordinary_has_instance;
 
 define_constructor!(IteratorConstructor, Iterator, requires_new: "Iterator");
@@ -47,22 +47,20 @@ fn current_realm(vm: &Vm) -> Gc<Realm> {
 
 impl IteratorConstructor {
     // 27.1.3.1 The Iterator Constructor, https://tc39.es/ecma262/#sec-iterator-constructor
-    fn initialize(object: &Object, vm: &Vm, realm: Gc<Realm>) {
-        let names = &NAMES;
-
-        // 27.1.3.2.3 Iterator.prototype Iterator.prototype, https://tc39.es/ecma262/#sec-iterator.prototype
-        object.define_constructor_prototype(vm, realm.intrinsics().iterator_prototype(vm));
-
-        let attr = PropertyAttributes::new(Attribute::WRITABLE | Attribute::CONFIGURABLE);
-        let define = |property_key: &PropertyKey, function, length| {
-            object.define_native_function(vm, realm, property_key, function, length, attr, None);
-        };
-        define(&names.concat, raw_native!(IteratorConstructor::concat), 0);
-        define(&names.from, raw_native!(IteratorConstructor::from), 1);
-        define(&names.zip, raw_native!(IteratorConstructor::zip), 1);
-        define(&names.zipKeyed, raw_native!(IteratorConstructor::zip_keyed), 1);
-
-        object.define_function_length(vm, 0);
+    fn initialize(object: &Object, vm: &Vm, _realm: Gc<Realm>) {
+        object.define_static_properties(
+            vm,
+            static_property_table!([
+                // 27.1.3.2.3 Iterator.prototype Iterator.prototype, https://tc39.es/ecma262/#sec-iterator.prototype
+                prototype(|vm, realm| { Value::from_object(realm.intrinsics().iterator_prototype(vm)) }),
+                method("concat", raw_native!(IteratorConstructor::concat), 0),
+                method("from", raw_native!(IteratorConstructor::from), 1),
+                method("zip", raw_native!(IteratorConstructor::zip), 1),
+                method("zipKeyed", raw_native!(IteratorConstructor::zip_keyed), 1),
+                length(0),
+                string("name", "Iterator"),
+            ]),
+        );
     }
 
     // 27.1.3.1.1 Iterator ( ), https://tc39.es/ecma262/#sec-iterator

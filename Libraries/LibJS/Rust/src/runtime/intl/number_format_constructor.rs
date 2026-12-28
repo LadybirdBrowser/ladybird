@@ -27,6 +27,7 @@ use crate::runtime::intrinsics::Intrinsics;
 use crate::runtime::native_function::{NativeFunction, define_constructor, raw_native};
 use crate::runtime::property_descriptor::PropertyDescriptor;
 use crate::runtime::realm::Realm;
+use crate::runtime::static_properties::{length, method, prototype, static_property_table, string};
 use crate::runtime::value::ordinary_has_instance;
 use crate::unicode::number_format::{self as unicode, Notation, NumberFormatStyle, RoundingType};
 use crate::utf16::Utf16View;
@@ -48,21 +49,21 @@ define_constructor!(NumberFormatConstructor, NumberFormat);
 
 impl NumberFormatConstructor {
     // 16.1 The Intl.NumberFormat Constructor, https://tc39.es/ecma402/#sec-intl-numberformat-constructor
-    fn initialize(object: &Object, vm: &Vm, realm: Gc<Realm>) {
-        // 16.2.1 Intl.NumberFormat.prototype, https://tc39.es/ecma402/#sec-intl.numberformat.prototype
-        object.define_constructor_prototype(vm, realm.intrinsics().intl_number_format_prototype(vm));
-
-        object.define_native_functions(
+    fn initialize(object: &Object, vm: &Vm, _realm: Gc<Realm>) {
+        object.define_static_properties(
             vm,
-            realm,
-            &[(
-                &NAMES.supportedLocalesOf,
-                raw_native!(NumberFormatConstructor::supported_locales_of),
-                1,
-            )],
+            static_property_table!([
+                // 16.2.1 Intl.NumberFormat.prototype, https://tc39.es/ecma402/#sec-intl.numberformat.prototype
+                prototype(|vm, realm| { Value::from_object(realm.intrinsics().intl_number_format_prototype(vm)) }),
+                method(
+                    "supportedLocalesOf",
+                    raw_native!(NumberFormatConstructor::supported_locales_of),
+                    1
+                ),
+                length(0),
+                string("name", "NumberFormat"),
+            ]),
         );
-
-        object.define_function_length(vm, 0);
     }
 
     // 16.1.1 Intl.NumberFormat ( [ locales [ , options ] ] ), https://tc39.es/ecma402/#sec-intl.numberformat

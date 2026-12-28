@@ -26,6 +26,7 @@ use crate::runtime::promise_capability::{
 };
 use crate::runtime::prototype_object::typed_this_object;
 use crate::runtime::realm::Realm;
+use crate::runtime::static_properties::{method, static_property_table};
 
 // 27.1.4.2 The %AsyncFromSyncIteratorPrototype% Object, https://tc39.es/ecma262/#sec-%asyncfromsynciteratorprototype%-object
 define_prototype!(AsyncFromSyncIteratorPrototype, prototype: |_, realm| realm.intrinsics().async_iterator_prototype());
@@ -145,15 +146,14 @@ fn async_from_sync_iterator_continuation(
 }
 
 impl AsyncFromSyncIteratorPrototype {
-    fn initialize(object: &Object, vm: &Vm, realm: Gc<Realm>) {
-        object.define_native_functions(
+    fn initialize(object: &Object, vm: &Vm, _realm: Gc<Realm>) {
+        object.define_static_properties(
             vm,
-            realm,
-            &[
-                (&NAMES.next, raw_native!(AsyncFromSyncIteratorPrototype::next), 1),
-                (&NAMES.return_, raw_native!(AsyncFromSyncIteratorPrototype::return_), 1),
-                (&NAMES.throw_, raw_native!(AsyncFromSyncIteratorPrototype::throw_), 1),
-            ],
+            static_property_table!([
+                method("next", raw_native!(AsyncFromSyncIteratorPrototype::next), 1),
+                method("return", raw_native!(AsyncFromSyncIteratorPrototype::return_), 1),
+                method("throw", raw_native!(AsyncFromSyncIteratorPrototype::throw_), 1),
+            ]),
         );
     }
 

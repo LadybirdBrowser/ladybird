@@ -8,7 +8,6 @@ use crate::interpreter::vm::Vm;
 use crate::layout::cell::Gc;
 use crate::layout::object::Object;
 use crate::layout::value::Value;
-use crate::runtime::common_property_names::NAMES;
 use crate::runtime::completion::{Completion, CompletionType, ThrowCompletionOr};
 use crate::runtime::generator_object::GeneratorState;
 use crate::runtime::iterator::create_iterator_result_object;
@@ -17,6 +16,7 @@ use crate::runtime::native_function::raw_native;
 use crate::runtime::object::define_prototype;
 use crate::runtime::prototype_object::typed_this_object;
 use crate::runtime::realm::Realm;
+use crate::runtime::static_properties::{method, static_property_table, string};
 
 define_prototype!(IteratorHelperPrototype, prototype: |vm, realm| realm.intrinsics().iterator_prototype(vm));
 
@@ -24,18 +24,16 @@ const DISPLAY_NAME: &str = "IteratorHelper";
 
 impl IteratorHelperPrototype {
     // 27.1.2.1 The %IteratorHelperPrototype% Object, https://tc39.es/ecma262/#sec-%iteratorhelperprototype%-object
-    fn initialize(object: &Object, vm: &Vm, realm: Gc<Realm>) {
-        object.define_native_functions(
+    fn initialize(object: &Object, vm: &Vm, _realm: Gc<Realm>) {
+        object.define_static_properties(
             vm,
-            realm,
-            &[
-                (&NAMES.next, raw_native!(IteratorHelperPrototype::next), 0),
-                (&NAMES.return_, raw_native!(IteratorHelperPrototype::return_), 0),
-            ],
+            static_property_table!([
+                method("next", raw_native!(IteratorHelperPrototype::next), 0),
+                method("return", raw_native!(IteratorHelperPrototype::return_), 0),
+                // 27.1.2.1.3 %IteratorHelperPrototype% [ %Symbol.toStringTag% ], https://tc39.es/ecma262/#sec-%iteratorhelperprototype%-%symbol.tostringtag%
+                string("@@toStringTag", "Iterator Helper"),
+            ]),
         );
-
-        // 27.1.2.1.3 %IteratorHelperPrototype% [ %Symbol.toStringTag% ], https://tc39.es/ecma262/#sec-%iteratorhelperprototype%-%symbol.tostringtag%
-        object.define_to_string_tag(vm, "Iterator Helper");
     }
 
     // 27.1.2.1.1 %IteratorHelperPrototype%.next ( ), https://tc39.es/ecma262/#sec-%iteratorhelperprototype%.next

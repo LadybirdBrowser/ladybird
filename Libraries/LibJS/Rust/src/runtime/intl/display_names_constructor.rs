@@ -21,26 +21,27 @@ use crate::runtime::intl::display_names::{DisplayNames, Type};
 use crate::runtime::intrinsics::Intrinsics;
 use crate::runtime::native_function::{NativeFunction, define_constructor, raw_native};
 use crate::runtime::realm::Realm;
+use crate::runtime::static_properties::{length, method, prototype, static_property_table, string};
 
 define_constructor!(DisplayNamesConstructor, DisplayNames, requires_new: "Intl.DisplayNames");
 
 impl DisplayNamesConstructor {
     // 12.1 The Intl.DisplayNames Constructor, https://tc39.es/ecma402/#sec-intl-displaynames-constructor
-    fn initialize(object: &Object, vm: &Vm, realm: Gc<Realm>) {
-        // 12.2.1 Intl.DisplayNames.prototype, https://tc39.es/ecma402/#sec-Intl.DisplayNames.prototype
-        object.define_constructor_prototype(vm, realm.intrinsics().intl_display_names_prototype(vm));
-
-        object.define_native_functions(
+    fn initialize(object: &Object, vm: &Vm, _realm: Gc<Realm>) {
+        object.define_static_properties(
             vm,
-            realm,
-            &[(
-                &NAMES.supportedLocalesOf,
-                raw_native!(DisplayNamesConstructor::supported_locales_of),
-                1,
-            )],
+            static_property_table!([
+                // 12.2.1 Intl.DisplayNames.prototype, https://tc39.es/ecma402/#sec-Intl.DisplayNames.prototype
+                prototype(|vm, realm| { Value::from_object(realm.intrinsics().intl_display_names_prototype(vm)) }),
+                method(
+                    "supportedLocalesOf",
+                    raw_native!(DisplayNamesConstructor::supported_locales_of),
+                    1
+                ),
+                length(2),
+                string("name", "DisplayNames"),
+            ]),
         );
-
-        object.define_function_length(vm, 2);
     }
 
     // 12.1.1 Intl.DisplayNames ( locales, options ), https://tc39.es/ecma402/#sec-Intl.DisplayNames

@@ -5,6 +5,7 @@
  */
 
 use ak::Utf16String;
+use ak::character_types::is_unicode_surrogate;
 use libgc_api::Trace;
 
 use crate::gc::class::GcCell;
@@ -21,17 +22,16 @@ use crate::runtime::error_types::ErrorType;
 use crate::runtime::function_object::FunctionObject;
 use crate::runtime::native_function::{NativeFunction, RawNativeFunction, define_native_function_class, raw_native};
 use crate::runtime::primitive_string::PrimitiveString;
-use crate::runtime::property_attributes::{Attribute, PropertyAttributes};
 use crate::runtime::property_key::PropertyKey;
 use crate::runtime::realm::Realm;
 use crate::runtime::regexp_legacy_static_properties::{
     RegExpLegacyStaticProperties, get_legacy_regexp_static_property, set_legacy_regexp_static_property,
 };
 use crate::runtime::regexp_object::{RegExpObject, regexp_alloc};
+use crate::runtime::static_properties::{accessor, getter, length, method, prototype, static_property_table, string};
 use crate::runtime::string_prototype::code_point_at;
 use crate::runtime::value::same_value;
 use crate::utf16::{Utf16StringBuilder, Utf16View};
-use ak::character_types::is_unicode_surrogate;
 
 fn is_syntax_character(code_point: u32) -> bool {
     const SYNTAX_CHARACTERS: &[u8] = b"^$\\.*+?()[]{}|";
@@ -105,83 +105,46 @@ impl RegExpConstructor {
         })
     }
 
-    fn initialize(object: &Object, vm: &Vm, realm: Gc<Realm>) {
-        let names = &NAMES;
-
-        // 22.2.5.2 RegExp.prototype, https://tc39.es/ecma262/#sec-regexp.prototype
-        object.define_constructor_prototype(vm, realm.intrinsics().regexp_prototype(vm));
-
-        object.define_native_functions(vm, realm, &[(&names.escape, raw_native!(RegExpConstructor::escape), 1)]);
-        object.define_species_getter(vm, realm);
-
-        object.define_function_length(vm, 2);
-
-        // Additional properties of the RegExp constructor, https://github.com/tc39/proposal-regexp-legacy-features#additional-properties-of-the-regexp-constructor
-        let configurable = PropertyAttributes::new(Attribute::CONFIGURABLE);
-        let legacy_accessors: [(&PropertyKey, RawNativeFunctionPointer, RawNativeFunctionPointer); 19] = [
-            (
-                &names.input,
-                raw_native!(RegExpConstructor::input_getter),
-                raw_native!(RegExpConstructor::input_setter),
-            ),
-            (
-                &names.inputAlias,
-                raw_native!(RegExpConstructor::input_alias_getter),
-                raw_native!(RegExpConstructor::input_alias_setter),
-            ),
-            (
-                &names.lastMatch,
-                raw_native!(RegExpConstructor::last_match_getter),
-                None,
-            ),
-            (
-                &names.lastMatchAlias,
-                raw_native!(RegExpConstructor::last_match_alias_getter),
-                None,
-            ),
-            (
-                &names.lastParen,
-                raw_native!(RegExpConstructor::last_paren_getter),
-                None,
-            ),
-            (
-                &names.lastParenAlias,
-                raw_native!(RegExpConstructor::last_paren_alias_getter),
-                None,
-            ),
-            (
-                &names.leftContext,
-                raw_native!(RegExpConstructor::left_context_getter),
-                None,
-            ),
-            (
-                &names.leftContextAlias,
-                raw_native!(RegExpConstructor::left_context_alias_getter),
-                None,
-            ),
-            (
-                &names.rightContext,
-                raw_native!(RegExpConstructor::right_context_getter),
-                None,
-            ),
-            (
-                &names.rightContextAlias,
-                raw_native!(RegExpConstructor::right_context_alias_getter),
-                None,
-            ),
-            (&names.dollar_1, raw_native!(RegExpConstructor::group_1_getter), None),
-            (&names.dollar_2, raw_native!(RegExpConstructor::group_2_getter), None),
-            (&names.dollar_3, raw_native!(RegExpConstructor::group_3_getter), None),
-            (&names.dollar_4, raw_native!(RegExpConstructor::group_4_getter), None),
-            (&names.dollar_5, raw_native!(RegExpConstructor::group_5_getter), None),
-            (&names.dollar_6, raw_native!(RegExpConstructor::group_6_getter), None),
-            (&names.dollar_7, raw_native!(RegExpConstructor::group_7_getter), None),
-            (&names.dollar_8, raw_native!(RegExpConstructor::group_8_getter), None),
-            (&names.dollar_9, raw_native!(RegExpConstructor::group_9_getter), None),
-        ];
-        for (property_key, getter, setter) in legacy_accessors {
-            object.define_native_accessor(vm, realm, property_key, getter, setter, configurable);
-        }
+    fn initialize(object: &Object, vm: &Vm, _realm: Gc<Realm>) {
+        object.define_static_properties(
+            vm,
+            static_property_table!([
+                // 22.2.5.2 RegExp.prototype, https://tc39.es/ecma262/#sec-regexp.prototype
+                prototype(|vm, realm| { Value::from_object(realm.intrinsics().regexp_prototype(vm)) }),
+                method("escape", raw_native!(RegExpConstructor::escape), 1),
+                getter("@@species", SYMBOL_SPECIES_GETTER),
+                length(2),
+                // Additional properties of the RegExp constructor, https://github.com/tc39/proposal-regexp-legacy-features#additional-properties-of-the-regexp-constructor
+                accessor(
+                    "input",
+                    raw_native!(RegExpConstructor::input_getter),
+                    raw_native!(RegExpConstructor::input_setter)
+                ),
+                accessor(
+                    "$_",
+                    raw_native!(RegExpConstructor::input_alias_getter),
+                    raw_native!(RegExpConstructor::input_alias_setter)
+                ),
+                getter("lastMatch", raw_native!(RegExpConstructor::last_match_getter)),
+                getter("$&", raw_native!(RegExpConstructor::last_match_alias_getter)),
+                getter("lastParen", raw_native!(RegExpConstructor::last_paren_getter)),
+                getter("$+", raw_native!(RegExpConstructor::last_paren_alias_getter)),
+                getter("leftContext", raw_native!(RegExpConstructor::left_context_getter)),
+                getter("$`", raw_native!(RegExpConstructor::left_context_alias_getter)),
+                getter("rightContext", raw_native!(RegExpConstructor::right_context_getter)),
+                getter("$'", raw_native!(RegExpConstructor::right_context_alias_getter)),
+                getter("$1", raw_native!(RegExpConstructor::group_1_getter)),
+                getter("$2", raw_native!(RegExpConstructor::group_2_getter)),
+                getter("$3", raw_native!(RegExpConstructor::group_3_getter)),
+                getter("$4", raw_native!(RegExpConstructor::group_4_getter)),
+                getter("$5", raw_native!(RegExpConstructor::group_5_getter)),
+                getter("$6", raw_native!(RegExpConstructor::group_6_getter)),
+                getter("$7", raw_native!(RegExpConstructor::group_7_getter)),
+                getter("$8", raw_native!(RegExpConstructor::group_8_getter)),
+                getter("$9", raw_native!(RegExpConstructor::group_9_getter)),
+                string("name", "RegExp"),
+            ]),
+        );
     }
 
     pub fn legacy_static_properties(&self) -> &RegExpLegacyStaticProperties {

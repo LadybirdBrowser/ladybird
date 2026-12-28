@@ -7,6 +7,7 @@
 use crate::interpreter::vm::Vm;
 use crate::layout::cell::Gc;
 use crate::layout::object::Object;
+use crate::layout::value::Value;
 use crate::runtime::abstract_operations::{can_be_held_weakly, ordinary_create_from_constructor_of};
 use crate::runtime::completion::ThrowCompletionOr;
 use crate::runtime::error::ErrorKind;
@@ -15,16 +16,22 @@ use crate::runtime::function_object::FunctionObject;
 use crate::runtime::intrinsics::Intrinsics;
 use crate::runtime::native_function::{NativeFunction, define_constructor};
 use crate::runtime::realm::Realm;
+use crate::runtime::static_properties::{length, prototype, static_property_table, string};
 use crate::runtime::weak_ref::WeakRef;
 
 define_constructor!(WeakRefConstructor, WeakRef, requires_new: "WeakRef");
 
 impl WeakRefConstructor {
-    fn initialize(object: &Object, vm: &Vm, realm: Gc<Realm>) {
-        // 26.1.2.1 WeakRef.prototype, https://tc39.es/ecma262/#sec-weak-ref.prototype
-        object.define_constructor_prototype(vm, realm.intrinsics().weak_ref_prototype(vm));
-
-        object.define_function_length(vm, 1);
+    fn initialize(object: &Object, vm: &Vm, _realm: Gc<Realm>) {
+        object.define_static_properties(
+            vm,
+            static_property_table!([
+                // 26.1.2.1 WeakRef.prototype, https://tc39.es/ecma262/#sec-weak-ref.prototype
+                prototype(|vm, realm| { Value::from_object(realm.intrinsics().weak_ref_prototype(vm)) }),
+                length(1),
+                string("name", "WeakRef"),
+            ]),
+        );
     }
 
     // 26.1.1.1 WeakRef ( target ), https://tc39.es/ecma262/#sec-weak-ref-target

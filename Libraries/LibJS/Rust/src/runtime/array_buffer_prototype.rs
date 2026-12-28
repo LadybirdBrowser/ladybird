@@ -12,7 +12,6 @@ use crate::runtime::abstract_operations::{clamp_relative_index, construct, speci
 use crate::runtime::array_buffer::{
     ArrayBuffer, PreserveResizability, array_buffer_copy_and_detach, create_byte_data_block,
 };
-use crate::runtime::common_property_names::NAMES;
 use crate::runtime::completion::ThrowCompletionOr;
 use crate::runtime::error::ErrorKind;
 use crate::runtime::error_types::ErrorType;
@@ -20,6 +19,7 @@ use crate::runtime::native_function::{RawNativeFunctionPointer, raw_native};
 use crate::runtime::object::define_prototype;
 use crate::runtime::prototype_object::typed_this_value;
 use crate::runtime::realm::Realm;
+use crate::runtime::static_properties::{getter, intrinsic, method, static_property_table, string};
 use crate::runtime::value::same_value;
 
 define_prototype!(ArrayBufferPrototype);
@@ -55,35 +55,29 @@ pub(crate) fn array_buffer_byte_length_value(array_buffer_object: &ArrayBuffer) 
 }
 
 impl ArrayBufferPrototype {
-    fn initialize(object: &Object, vm: &Vm, realm: Gc<Realm>) {
-        let names = &NAMES;
-        object.define_native_getters(
+    fn initialize(object: &Object, vm: &Vm, _realm: Gc<Realm>) {
+        object.define_static_properties(
             vm,
-            realm,
-            &[
-                (&names.byteLength, BYTE_LENGTH_GETTER),
-                (&names.detached, raw_native!(ArrayBufferPrototype::detached_getter)),
-                (&names.maxByteLength, raw_native!(ArrayBufferPrototype::max_byte_length)),
-                (&names.resizable, raw_native!(ArrayBufferPrototype::resizable)),
-            ],
-        );
-        object.define_native_functions(
-            vm,
-            realm,
-            &[
-                (&names.resize, raw_native!(ArrayBufferPrototype::resize), 1),
-                (&names.slice, raw_native!(ArrayBufferPrototype::slice), 2),
-                (&names.transfer, raw_native!(ArrayBufferPrototype::transfer), 0),
-                (
-                    &names.transferToFixedLength,
+            static_property_table!([
+                getter("byteLength", BYTE_LENGTH_GETTER),
+                getter("detached", raw_native!(ArrayBufferPrototype::detached_getter)),
+                getter("maxByteLength", raw_native!(ArrayBufferPrototype::max_byte_length)),
+                getter("resizable", raw_native!(ArrayBufferPrototype::resizable)),
+                method("resize", raw_native!(ArrayBufferPrototype::resize), 1),
+                method("slice", raw_native!(ArrayBufferPrototype::slice), 2),
+                method("transfer", raw_native!(ArrayBufferPrototype::transfer), 0),
+                method(
+                    "transferToFixedLength",
                     raw_native!(ArrayBufferPrototype::transfer_to_fixed_length),
-                    0,
+                    0
                 ),
-            ],
+                intrinsic("constructor", |vm, realm| {
+                    Value::from_object(realm.intrinsics().array_buffer_constructor(vm))
+                }),
+                // 25.1.6.7 ArrayBuffer.prototype [ @@toStringTag ], https://tc39.es/ecma262/#sec-arraybuffer.prototype-@@tostringtag
+                string("@@toStringTag", "ArrayBuffer"),
+            ]),
         );
-
-        // 25.1.6.7 ArrayBuffer.prototype [ @@toStringTag ], https://tc39.es/ecma262/#sec-arraybuffer.prototype-@@tostringtag
-        object.define_to_string_tag(vm, "ArrayBuffer");
     }
 
     // 25.1.6.1 get ArrayBuffer.prototype.byteLength, https://tc39.es/ecma262/#sec-get-arraybuffer.prototype.bytelength

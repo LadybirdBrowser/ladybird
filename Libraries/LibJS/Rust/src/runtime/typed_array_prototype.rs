@@ -6,18 +6,12 @@
 
 use ak::Utf16String;
 
-#[cfg(feature = "jit")]
-use crate::bytecode::executable::StaticPropertyLookupCacheSite;
-#[cfg(feature = "jit")]
-use crate::bytecode::property_access::cached_named_property_slot;
 use crate::gc::root::MarkedVec;
 use crate::interpreter::vm::Vm;
 use crate::layout::cell::Gc;
 use crate::layout::object::Object;
 use crate::layout::value::Value;
 use crate::layout_forward::RawNativeFunctionPointer;
-#[cfg(feature = "jit")]
-use crate::runtime::abstract_operations::cached_species_getter_is_builtin;
 use crate::runtime::abstract_operations::{checked_js_string_length_sum, clamp_relative_index, species_constructor};
 use crate::runtime::array::{Array, sort_items_with_comparator};
 use crate::runtime::array_buffer::{ArrayBuffer, ElementType, Order, clone_array_buffer, numeric_to_raw_bytes};
@@ -28,16 +22,14 @@ use crate::runtime::completion::{Must, ThrowCompletionOr};
 use crate::runtime::error::ErrorKind;
 use crate::runtime::error_types::{AkDouble, ErrorType};
 use crate::runtime::function_object::FunctionObject;
-use crate::runtime::intrinsics::parse_builtin_file;
+use crate::runtime::intrinsics::function_of_builtin_file;
 use crate::runtime::native_function::raw_native;
 use crate::runtime::native_javascript_backed_function::NativeJavaScriptBackedFunction;
 use crate::runtime::object::{PropertyKind, ShouldThrowExceptions, define_prototype};
 use crate::runtime::primitive_string::PrimitiveString;
-use crate::runtime::property_attributes::{Attribute, PropertyAttributes};
 use crate::runtime::property_key::{PropertyKey, StringMayBeNumber};
 use crate::runtime::realm::Realm;
-#[cfg(feature = "jit")]
-use crate::runtime::typed_array::typed_array_constructor_kind;
+use crate::runtime::static_properties::{alias, getter, intrinsic, method, static_property_table};
 use crate::runtime::typed_array::{
     ContentType, Kind, TypedArrayBase, canonical_index_from_double, initialize_typed_array_from_array_buffer,
     is_typed_array_out_of_bounds, is_valid_integer_index, make_typed_array_with_buffer_witness_record,
@@ -47,6 +39,15 @@ use crate::runtime::typed_array::{
 use crate::runtime::value::{is_strictly_equal, same_value, same_value_zero};
 use crate::runtime::value_conversions::MAX_ARRAY_LIKE_INDEX;
 use crate::utf16::{Utf16StringBuilder, Utf16View};
+
+#[cfg(feature = "jit")]
+use crate::bytecode::executable::StaticPropertyLookupCacheSite;
+#[cfg(feature = "jit")]
+use crate::bytecode::property_access::cached_named_property_slot;
+#[cfg(feature = "jit")]
+use crate::runtime::abstract_operations::cached_species_getter_is_builtin;
+#[cfg(feature = "jit")]
+use crate::runtime::typed_array::typed_array_constructor_kind;
 
 define_prototype!(TypedArrayPrototype);
 
@@ -936,74 +937,74 @@ pub(crate) fn typed_array_species_create_abstract_operation(vm: &Vm) -> ThrowCom
     Ok(Value::from_object(result))
 }
 
+/// The function of %TypedArray.prototype% that the builtin file written in JavaScript declares as `name`.
+fn make_javascript_function(vm: &Vm, realm: Gc<Realm>, name: &str) -> Value {
+    let name = ak::Utf16FlyString::from_utf8(name);
+    let shared_data = function_of_builtin_file(vm, JAVASCRIPT_FUNCTIONS, &name);
+    let name = PropertyKey::from_fly_string(name, StringMayBeNumber::No);
+    Value::from_object(NativeJavaScriptBackedFunction::create(vm, realm, shared_data, &name, 1))
+}
+
 impl TypedArrayPrototype {
-    fn initialize(object: &Object, vm: &Vm, realm: Gc<Realm>) {
-        let names = &NAMES;
-        let attr = PropertyAttributes::new(Attribute::WRITABLE | Attribute::CONFIGURABLE);
-        let configurable = PropertyAttributes::new(Attribute::CONFIGURABLE);
-
-        let define_accessor = |property_key: &PropertyKey, getter| {
-            object.define_native_accessor(vm, realm, property_key, getter, None, configurable);
-        };
-        define_accessor(&names.buffer, BUFFER_GETTER);
-        define_accessor(&names.byteLength, BYTE_LENGTH_GETTER);
-        define_accessor(&names.byteOffset, BYTE_OFFSET_GETTER);
-        define_accessor(&names.length, LENGTH_GETTER);
-
-        let define_function = |property_key: &PropertyKey, function, length| {
-            object.define_native_function(vm, realm, property_key, function, length, attr, None);
-        };
-        define_function(&names.at, raw_native!(TypedArrayPrototype::at), 1);
-        define_function(&names.copyWithin, raw_native!(TypedArrayPrototype::copy_within), 2);
-        define_function(&names.entries, ENTRIES_FUNCTION, 0);
-        define_function(&names.fill, FILL_FUNCTION, 1);
-        define_function(&names.includes, raw_native!(TypedArrayPrototype::includes), 1);
-        define_function(&names.indexOf, raw_native!(TypedArrayPrototype::index_of), 1);
-        define_function(&names.join, raw_native!(TypedArrayPrototype::join), 1);
-        define_function(&names.keys, KEYS_FUNCTION, 0);
-        define_function(&names.lastIndexOf, raw_native!(TypedArrayPrototype::last_index_of), 1);
-        define_function(&names.reverse, raw_native!(TypedArrayPrototype::reverse), 0);
-        define_function(&names.set, SET_FUNCTION, 1);
-        define_function(&names.slice, raw_native!(TypedArrayPrototype::slice), 2);
-        define_function(&names.sort, raw_native!(TypedArrayPrototype::sort), 1);
-        define_function(&names.subarray, SUBARRAY_FUNCTION, 2);
-        define_function(
-            &names.toLocaleString,
-            raw_native!(TypedArrayPrototype::to_locale_string),
-            0,
-        );
-        define_function(&names.toReversed, raw_native!(TypedArrayPrototype::to_reversed), 0);
-        define_function(&names.toSorted, raw_native!(TypedArrayPrototype::to_sorted), 1);
-        define_function(&names.with, raw_native!(TypedArrayPrototype::with), 2);
-        define_function(&names.values, VALUES_FUNCTION, 0);
-        for &shared_data in parse_builtin_file(vm, JAVASCRIPT_FUNCTIONS).values().iter() {
-            let name = PropertyKey::from_fly_string(shared_data.name(), StringMayBeNumber::No);
-            let function = NativeJavaScriptBackedFunction::create(vm, realm, shared_data, &name, 1);
-            object.define_native_javascript_backed_function(vm, &name, function, 1, attr);
-        }
-
-        define_accessor(
-            &PropertyKey::from(vm.well_known_symbols().to_string_tag),
-            TO_STRING_TAG_GETTER,
-        );
-
-        // 23.2.3.34 %TypedArray%.prototype.toString ( ), https://tc39.es/ecma262/#sec-%typedarray%.prototype.tostring
-        object.define_direct_property(
+    fn initialize(object: &Object, vm: &Vm, _realm: Gc<Realm>) {
+        object.define_static_properties(
             vm,
-            &names.toString,
-            realm
-                .intrinsics()
-                .array_prototype(vm)
-                .get_without_side_effects(vm, &names.toString),
-            attr,
-        );
-
-        // 23.2.3.37 %TypedArray%.prototype [ @@iterator ] ( ), https://tc39.es/ecma262/#sec-%typedarray%.prototype-@@iterator
-        object.define_direct_property(
-            vm,
-            &PropertyKey::from(vm.well_known_symbols().iterator),
-            object.get_without_side_effects(vm, &names.values),
-            attr,
+            static_property_table!([
+                getter("buffer", BUFFER_GETTER),
+                getter("byteLength", BYTE_LENGTH_GETTER),
+                getter("byteOffset", BYTE_OFFSET_GETTER),
+                getter("length", LENGTH_GETTER),
+                method("at", raw_native!(TypedArrayPrototype::at), 1),
+                method("copyWithin", raw_native!(TypedArrayPrototype::copy_within), 2),
+                method("entries", ENTRIES_FUNCTION, 0),
+                method("fill", FILL_FUNCTION, 1),
+                method("includes", raw_native!(TypedArrayPrototype::includes), 1),
+                method("indexOf", raw_native!(TypedArrayPrototype::index_of), 1),
+                method("join", raw_native!(TypedArrayPrototype::join), 1),
+                method("keys", KEYS_FUNCTION, 0),
+                method("lastIndexOf", raw_native!(TypedArrayPrototype::last_index_of), 1),
+                method("reverse", raw_native!(TypedArrayPrototype::reverse), 0),
+                method("set", SET_FUNCTION, 1),
+                method("slice", raw_native!(TypedArrayPrototype::slice), 2),
+                method("sort", raw_native!(TypedArrayPrototype::sort), 1),
+                method("subarray", SUBARRAY_FUNCTION, 2),
+                method("toLocaleString", raw_native!(TypedArrayPrototype::to_locale_string), 0),
+                method("toReversed", raw_native!(TypedArrayPrototype::to_reversed), 0),
+                method("toSorted", raw_native!(TypedArrayPrototype::to_sorted), 1),
+                method("with", raw_native!(TypedArrayPrototype::with), 2),
+                method("values", VALUES_FUNCTION, 0),
+                intrinsic("every", |vm, realm| { make_javascript_function(vm, realm, "every") }),
+                intrinsic("filter", |vm, realm| { make_javascript_function(vm, realm, "filter") }),
+                intrinsic("find", |vm, realm| { make_javascript_function(vm, realm, "find") }),
+                intrinsic("findIndex", |vm, realm| {
+                    make_javascript_function(vm, realm, "findIndex")
+                }),
+                intrinsic("findLast", |vm, realm| {
+                    make_javascript_function(vm, realm, "findLast")
+                }),
+                intrinsic("findLastIndex", |vm, realm| {
+                    make_javascript_function(vm, realm, "findLastIndex")
+                }),
+                intrinsic("forEach", |vm, realm| {
+                    make_javascript_function(vm, realm, "forEach")
+                }),
+                intrinsic("map", |vm, realm| { make_javascript_function(vm, realm, "map") }),
+                intrinsic("reduce", |vm, realm| { make_javascript_function(vm, realm, "reduce") }),
+                intrinsic("reduceRight", |vm, realm| {
+                    make_javascript_function(vm, realm, "reduceRight")
+                }),
+                intrinsic("some", |vm, realm| { make_javascript_function(vm, realm, "some") }),
+                // 23.2.3.34 %TypedArray%.prototype.toString ( ), https://tc39.es/ecma262/#sec-%typedarray%.prototype.tostring
+                intrinsic("toString", |vm, realm| {
+                    Value::from_object(realm.intrinsics().array_prototype_to_string_function(vm))
+                }),
+                intrinsic("constructor", |vm, realm| {
+                    Value::from_object(realm.intrinsics().typed_array_constructor(vm))
+                }),
+                getter("@@toStringTag", TO_STRING_TAG_GETTER),
+                // 23.2.3.37 %TypedArray%.prototype [ @@iterator ] ( ), https://tc39.es/ecma262/#sec-%typedarray%.prototype-@@iterator
+                alias("@@iterator", "values"),
+            ]),
         );
     }
 

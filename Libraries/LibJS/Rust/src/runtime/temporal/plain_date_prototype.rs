@@ -22,10 +22,9 @@ use crate::runtime::intl::date_time_format::{FormattableDateTime, format_date_ti
 use crate::runtime::intl::date_time_format_constructor::{OptionDefaults, OptionRequired, create_date_time_format};
 use crate::runtime::native_function::raw_native;
 use crate::runtime::object::define_prototype;
-use crate::runtime::property_attributes::{Attribute, PropertyAttributes};
-use crate::runtime::property_key::PropertyKey;
 use crate::runtime::prototype_object::typed_this_object;
 use crate::runtime::realm::Realm;
+use crate::runtime::static_properties::{getter, intrinsic, method, static_property_table, string};
 use crate::runtime::temporal::abstract_operations::{
     ArithmeticOperation, DateType, Disambiguation, DurationOperation, Overflow, ShowCalendar,
     get_temporal_overflow_option, get_temporal_show_calendar_name_option, is_partial_temporal_object,
@@ -66,84 +65,64 @@ fn calendar_date_of(plain_date: &PlainDate) -> CalendarDate {
 }
 
 impl PlainDatePrototype {
-    fn initialize(object: &Object, vm: &Vm, realm: Gc<Realm>) {
-        let names = &NAMES;
-
-        // 3.3.2 Temporal.PlainDate.prototype[ %Symbol.toStringTag% ], https://tc39.es/proposal-temporal/#sec-temporal.plaindate.prototype-%symbol.tostringtag%
-        object.define_to_string_tag(vm, "Temporal.PlainDate");
-
-        let define_getter = |name: &PropertyKey, getter| {
-            object.define_native_accessor(
-                vm,
-                realm,
-                name,
-                getter,
-                None,
-                PropertyAttributes::new(Attribute::CONFIGURABLE),
-            );
-        };
-        define_getter(&names.calendarId, raw_native!(PlainDatePrototype::calendar_id_getter));
-        define_getter(&names.era, raw_native!(PlainDatePrototype::era_getter));
-        define_getter(&names.eraYear, raw_native!(PlainDatePrototype::era_year_getter));
-        define_getter(&names.year, raw_native!(PlainDatePrototype::year_getter));
-        define_getter(&names.month, raw_native!(PlainDatePrototype::month_getter));
-        define_getter(&names.monthCode, raw_native!(PlainDatePrototype::month_code_getter));
-        define_getter(&names.day, raw_native!(PlainDatePrototype::day_getter));
-        define_getter(&names.dayOfWeek, raw_native!(PlainDatePrototype::day_of_week_getter));
-        define_getter(&names.dayOfYear, raw_native!(PlainDatePrototype::day_of_year_getter));
-        define_getter(&names.weekOfYear, raw_native!(PlainDatePrototype::week_of_year_getter));
-        define_getter(&names.yearOfWeek, raw_native!(PlainDatePrototype::year_of_week_getter));
-        define_getter(&names.daysInWeek, raw_native!(PlainDatePrototype::days_in_week_getter));
-        define_getter(
-            &names.daysInMonth,
-            raw_native!(PlainDatePrototype::days_in_month_getter),
+    fn initialize(object: &Object, vm: &Vm, _realm: Gc<Realm>) {
+        object.define_static_properties(
+            vm,
+            static_property_table!([
+                // 3.3.2 Temporal.PlainDate.prototype[ %Symbol.toStringTag% ], https://tc39.es/proposal-temporal/#sec-temporal.plaindate.prototype-%symbol.tostringtag%
+                string("@@toStringTag", "Temporal.PlainDate"),
+                getter("calendarId", raw_native!(PlainDatePrototype::calendar_id_getter)),
+                getter("era", raw_native!(PlainDatePrototype::era_getter)),
+                getter("eraYear", raw_native!(PlainDatePrototype::era_year_getter)),
+                getter("year", raw_native!(PlainDatePrototype::year_getter)),
+                getter("month", raw_native!(PlainDatePrototype::month_getter)),
+                getter("monthCode", raw_native!(PlainDatePrototype::month_code_getter)),
+                getter("day", raw_native!(PlainDatePrototype::day_getter)),
+                getter("dayOfWeek", raw_native!(PlainDatePrototype::day_of_week_getter)),
+                getter("dayOfYear", raw_native!(PlainDatePrototype::day_of_year_getter)),
+                getter("weekOfYear", raw_native!(PlainDatePrototype::week_of_year_getter)),
+                getter("yearOfWeek", raw_native!(PlainDatePrototype::year_of_week_getter)),
+                getter("daysInWeek", raw_native!(PlainDatePrototype::days_in_week_getter)),
+                getter("daysInMonth", raw_native!(PlainDatePrototype::days_in_month_getter)),
+                getter("daysInYear", raw_native!(PlainDatePrototype::days_in_year_getter)),
+                getter("monthsInYear", raw_native!(PlainDatePrototype::months_in_year_getter)),
+                getter("inLeapYear", raw_native!(PlainDatePrototype::in_leap_year_getter)),
+                method(
+                    "toPlainYearMonth",
+                    raw_native!(PlainDatePrototype::to_plain_year_month),
+                    0
+                ),
+                method(
+                    "toPlainMonthDay",
+                    raw_native!(PlainDatePrototype::to_plain_month_day),
+                    0
+                ),
+                method("add", raw_native!(PlainDatePrototype::add), 1),
+                method("subtract", raw_native!(PlainDatePrototype::subtract), 1),
+                method("with", raw_native!(PlainDatePrototype::with), 1),
+                method("withCalendar", raw_native!(PlainDatePrototype::with_calendar), 1),
+                method("until", raw_native!(PlainDatePrototype::until), 1),
+                method("since", raw_native!(PlainDatePrototype::since), 1),
+                method("equals", raw_native!(PlainDatePrototype::equals), 1),
+                method(
+                    "toPlainDateTime",
+                    raw_native!(PlainDatePrototype::to_plain_date_time),
+                    0
+                ),
+                method(
+                    "toZonedDateTime",
+                    raw_native!(PlainDatePrototype::to_zoned_date_time),
+                    1
+                ),
+                method("toString", raw_native!(PlainDatePrototype::to_string), 0),
+                method("toLocaleString", raw_native!(PlainDatePrototype::to_locale_string), 0),
+                method("toJSON", raw_native!(PlainDatePrototype::to_json), 0),
+                method("valueOf", raw_native!(PlainDatePrototype::value_of), 0),
+                intrinsic("constructor", |vm, realm| {
+                    Value::from_object(realm.intrinsics().temporal_plain_date_constructor(vm))
+                }),
+            ]),
         );
-        define_getter(&names.daysInYear, raw_native!(PlainDatePrototype::days_in_year_getter));
-        define_getter(
-            &names.monthsInYear,
-            raw_native!(PlainDatePrototype::months_in_year_getter),
-        );
-        define_getter(&names.inLeapYear, raw_native!(PlainDatePrototype::in_leap_year_getter));
-
-        let attr = PropertyAttributes::new(Attribute::WRITABLE | Attribute::CONFIGURABLE);
-        let define_native_function = |name: &PropertyKey, function, length| {
-            object.define_native_function(vm, realm, name, function, length, attr, None);
-        };
-        define_native_function(
-            &names.toPlainYearMonth,
-            raw_native!(PlainDatePrototype::to_plain_year_month),
-            0,
-        );
-        define_native_function(
-            &names.toPlainMonthDay,
-            raw_native!(PlainDatePrototype::to_plain_month_day),
-            0,
-        );
-        define_native_function(&names.add, raw_native!(PlainDatePrototype::add), 1);
-        define_native_function(&names.subtract, raw_native!(PlainDatePrototype::subtract), 1);
-        define_native_function(&names.with, raw_native!(PlainDatePrototype::with), 1);
-        define_native_function(&names.withCalendar, raw_native!(PlainDatePrototype::with_calendar), 1);
-        define_native_function(&names.until, raw_native!(PlainDatePrototype::until), 1);
-        define_native_function(&names.since, raw_native!(PlainDatePrototype::since), 1);
-        define_native_function(&names.equals, raw_native!(PlainDatePrototype::equals), 1);
-        define_native_function(
-            &names.toPlainDateTime,
-            raw_native!(PlainDatePrototype::to_plain_date_time),
-            0,
-        );
-        define_native_function(
-            &names.toZonedDateTime,
-            raw_native!(PlainDatePrototype::to_zoned_date_time),
-            1,
-        );
-        define_native_function(&names.toString, raw_native!(PlainDatePrototype::to_string), 0);
-        define_native_function(
-            &names.toLocaleString,
-            raw_native!(PlainDatePrototype::to_locale_string),
-            0,
-        );
-        define_native_function(&names.toJSON, raw_native!(PlainDatePrototype::to_json), 0);
-        define_native_function(&names.valueOf, raw_native!(PlainDatePrototype::value_of), 0);
     }
 
     // 3.3.3 get Temporal.PlainDate.prototype.calendarId, https://tc39.es/proposal-temporal/#sec-get-temporal.plaindate.prototype.calendarid

@@ -10,16 +10,14 @@ use crate::layout::object::Object;
 use crate::layout::value::Value;
 use crate::layout_forward::RawNativeFunctionPointer;
 use crate::runtime::abstract_operations::{can_be_held_weakly, preserve_identity_of_value_held_weakly};
-use crate::runtime::common_property_names::NAMES;
 use crate::runtime::completion::ThrowCompletionOr;
 use crate::runtime::error::ErrorKind;
 use crate::runtime::error_types::ErrorType;
 use crate::runtime::native_function::raw_native;
 use crate::runtime::object::define_prototype;
-use crate::runtime::property_attributes::{Attribute, PropertyAttributes};
-use crate::runtime::property_key::PropertyKey;
 use crate::runtime::prototype_object::typed_this_object;
 use crate::runtime::realm::Realm;
+use crate::runtime::static_properties::{intrinsic, method, static_property_table, string};
 use crate::runtime::weak_set::WeakSet;
 
 /// %WeakSet.prototype.add%, which JIT code calls through a runtime helper.
@@ -34,19 +32,20 @@ fn typed_this_weak_set(vm: &Vm) -> ThrowCompletionOr<Gc<WeakSet>> {
 }
 
 impl WeakSetPrototype {
-    fn initialize(object: &Object, vm: &Vm, realm: Gc<Realm>) {
-        let names = &NAMES;
-        let attr = PropertyAttributes::new(Attribute::WRITABLE | Attribute::CONFIGURABLE);
-        let define_native_function = |name: &PropertyKey, function, length| {
-            object.define_native_function(vm, realm, name, function, length, attr, None);
-        };
-
-        define_native_function(&names.add, ADD_FUNCTION, 1);
-        define_native_function(&names.delete_, raw_native!(WeakSetPrototype::delete_), 1);
-        define_native_function(&names.has, HAS_FUNCTION, 1);
-
-        // 24.4.3.5 WeakSet.prototype [ @@toStringTag ], https://tc39.es/ecma262/#sec-weakset.prototype-@@tostringtag
-        object.define_to_string_tag(vm, "WeakSet");
+    fn initialize(object: &Object, vm: &Vm, _realm: Gc<Realm>) {
+        object.define_static_properties(
+            vm,
+            static_property_table!([
+                method("add", ADD_FUNCTION, 1),
+                method("delete", raw_native!(WeakSetPrototype::delete_), 1),
+                method("has", HAS_FUNCTION, 1),
+                intrinsic("constructor", |vm, realm| {
+                    Value::from_object(realm.intrinsics().weak_set_constructor(vm))
+                }),
+                // 24.4.3.5 WeakSet.prototype [ @@toStringTag ], https://tc39.es/ecma262/#sec-weakset.prototype-@@tostringtag
+                string("@@toStringTag", "WeakSet"),
+            ]),
+        );
     }
 
     // 24.4.3.1 WeakSet.prototype.add ( value ), https://tc39.es/ecma262/#sec-weakset.prototype.add

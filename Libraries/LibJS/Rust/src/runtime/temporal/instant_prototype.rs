@@ -26,10 +26,9 @@ use crate::runtime::intl::date_time_format::{FormattableDateTime, format_date_ti
 use crate::runtime::intl::date_time_format_constructor::{OptionDefaults, OptionRequired, create_date_time_format};
 use crate::runtime::native_function::raw_native;
 use crate::runtime::object::define_prototype;
-use crate::runtime::property_attributes::{Attribute, PropertyAttributes};
-use crate::runtime::property_key::PropertyKey;
 use crate::runtime::prototype_object::typed_this_object;
 use crate::runtime::realm::Realm;
+use crate::runtime::static_properties::{getter, intrinsic, method, static_property_table, string};
 use crate::runtime::temporal::abstract_operations::{
     ArithmeticOperation, DurationOperation, SecondsPrecision, Unit, UnitDefault, UnitGroup, UnitValue,
     get_options_or_string_option, get_temporal_fractional_second_digits_option, get_temporal_unit_valued_option,
@@ -56,46 +55,36 @@ fn typed_this_instant(vm: &Vm) -> ThrowCompletionOr<Gc<Instant>> {
 }
 
 impl InstantPrototype {
-    fn initialize(object: &Object, vm: &Vm, realm: Gc<Realm>) {
-        let names = &NAMES;
-
-        // 8.3.2 Temporal.Instant.prototype[ %Symbol.toStringTag% ], https://tc39.es/proposal-temporal/#sec-properties-of-the-temporal-instant-prototype-object
-        object.define_to_string_tag(vm, "Temporal.Instant");
-
-        object.define_native_getters(
+    fn initialize(object: &Object, vm: &Vm, _realm: Gc<Realm>) {
+        object.define_static_properties(
             vm,
-            realm,
-            &[
-                (&names.epochMilliseconds, EPOCH_MILLISECONDS_GETTER),
-                (
-                    &names.epochNanoseconds,
-                    raw_native!(InstantPrototype::epoch_nanoseconds_getter),
+            static_property_table!([
+                // 8.3.2 Temporal.Instant.prototype[ %Symbol.toStringTag% ], https://tc39.es/proposal-temporal/#sec-properties-of-the-temporal-instant-prototype-object
+                string("@@toStringTag", "Temporal.Instant"),
+                getter("epochMilliseconds", EPOCH_MILLISECONDS_GETTER),
+                getter(
+                    "epochNanoseconds",
+                    raw_native!(InstantPrototype::epoch_nanoseconds_getter)
                 ),
-            ],
-        );
-
-        let attr = PropertyAttributes::new(Attribute::WRITABLE | Attribute::CONFIGURABLE);
-        let define_native_function = |name: &PropertyKey, function, length| {
-            object.define_native_function(vm, realm, name, function, length, attr, None);
-        };
-        define_native_function(&names.add, raw_native!(InstantPrototype::add), 1);
-        define_native_function(&names.subtract, raw_native!(InstantPrototype::subtract), 1);
-        define_native_function(&names.until, raw_native!(InstantPrototype::until), 1);
-        define_native_function(&names.since, raw_native!(InstantPrototype::since), 1);
-        define_native_function(&names.round, raw_native!(InstantPrototype::round), 1);
-        define_native_function(&names.equals, raw_native!(InstantPrototype::equals), 1);
-        define_native_function(&names.toString, raw_native!(InstantPrototype::to_string), 0);
-        define_native_function(
-            &names.toLocaleString,
-            raw_native!(InstantPrototype::to_locale_string),
-            0,
-        );
-        define_native_function(&names.toJSON, raw_native!(InstantPrototype::to_json), 0);
-        define_native_function(&names.valueOf, raw_native!(InstantPrototype::value_of), 0);
-        define_native_function(
-            &names.toZonedDateTimeISO,
-            raw_native!(InstantPrototype::to_zoned_date_time_iso),
-            1,
+                method("add", raw_native!(InstantPrototype::add), 1),
+                method("subtract", raw_native!(InstantPrototype::subtract), 1),
+                method("until", raw_native!(InstantPrototype::until), 1),
+                method("since", raw_native!(InstantPrototype::since), 1),
+                method("round", raw_native!(InstantPrototype::round), 1),
+                method("equals", raw_native!(InstantPrototype::equals), 1),
+                method("toString", raw_native!(InstantPrototype::to_string), 0),
+                method("toLocaleString", raw_native!(InstantPrototype::to_locale_string), 0),
+                method("toJSON", raw_native!(InstantPrototype::to_json), 0),
+                method("valueOf", raw_native!(InstantPrototype::value_of), 0),
+                method(
+                    "toZonedDateTimeISO",
+                    raw_native!(InstantPrototype::to_zoned_date_time_iso),
+                    1
+                ),
+                intrinsic("constructor", |vm, realm| {
+                    Value::from_object(realm.intrinsics().temporal_instant_constructor(vm))
+                }),
+            ]),
         );
     }
 

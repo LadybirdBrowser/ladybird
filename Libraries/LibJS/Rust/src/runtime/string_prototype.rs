@@ -34,7 +34,6 @@ use crate::runtime::intl::collator_compare_function::compare_strings;
 use crate::runtime::native_function::raw_native;
 use crate::runtime::object::{NewElements, define_object_class};
 use crate::runtime::primitive_string::PrimitiveString;
-use crate::runtime::property_attributes::{Attribute, PropertyAttributes};
 use crate::runtime::property_key::PropertyKey;
 use crate::runtime::realm::Realm;
 use crate::runtime::realm_watchpoints;
@@ -45,6 +44,7 @@ use crate::runtime::regexp_object::{RegExpFlags, RegExpObject, regexp_create};
 #[cfg(feature = "jit")]
 use crate::runtime::regexp_prototype::LiteralReplacement;
 use crate::runtime::regexp_prototype::RegExpPrototype;
+use crate::runtime::static_properties::{alias, intrinsic, method, number, static_property_table};
 use crate::runtime::string_iterator::StringIterator;
 use crate::runtime::string_object::{STRING_OBJECT_METHODS, StringObject};
 use crate::runtime::value_conversions::MAX_ARRAY_LIKE_INDEX;
@@ -390,117 +390,76 @@ impl StringPrototype {
     }
 
     pub fn create(vm: &Vm, realm: Gc<Realm>) -> Gc<StringPrototype> {
-        realm.create_prototype_object(vm, |_| StringPrototype {
+        realm.create_object(vm, |_| StringPrototype {
             base: StringObject::new(vm, realm, Self::CLASS, vm.empty_string(), realm.object_prototype()),
         })
     }
 
-    fn initialize(object: &Object, vm: &Vm, realm: Gc<Realm>) {
-        StringObject::initialize(object, vm, realm);
-        let names = &NAMES;
-        let attributes = PropertyAttributes::new(Attribute::WRITABLE | Attribute::CONFIGURABLE);
-        let define = |property_key: &PropertyKey, function, length, builtin| {
-            object.define_native_function(vm, realm, property_key, function, length, attributes, builtin);
-        };
-
-        // 22.1.3 Properties of the String Prototype Object, https://tc39.es/ecma262/#sec-properties-of-the-string-prototype-object
-        define(
-            &names.at,
-            raw_native!(StringPrototype::at),
-            1,
-            Some(Builtin::StringPrototypeAt),
-        );
-        define(
-            &names.charAt,
-            raw_native!(StringPrototype::char_at),
-            1,
-            Some(Builtin::StringPrototypeCharAt),
-        );
-        define(
-            &names.charCodeAt,
-            raw_native!(StringPrototype::char_code_at),
-            1,
-            Some(Builtin::StringPrototypeCharCodeAt),
-        );
-        define(
-            &names.codePointAt,
-            raw_native!(StringPrototype::code_point_at),
-            1,
-            Some(Builtin::StringPrototypeCodePointAt),
-        );
-        define(&names.concat, CONCAT_FUNCTION, 1, None);
-        define(&names.endsWith, ENDS_WITH_FUNCTION, 1, None);
-        define(&names.includes, INCLUDES_FUNCTION, 1, None);
-        define(&names.indexOf, INDEX_OF_FUNCTION, 1, None);
-        define(
-            &names.isWellFormed,
-            raw_native!(StringPrototype::is_well_formed),
-            0,
-            None,
-        );
-        define(&names.lastIndexOf, LAST_INDEX_OF_FUNCTION, 1, None);
-        define(&names.localeCompare, LOCALE_COMPARE_FUNCTION, 1, None);
-        define(&names.match_, MATCH_FUNCTION, 1, None);
-        define(&names.matchAll, MATCH_ALL_FUNCTION, 1, None);
-        define(&names.normalize, raw_native!(StringPrototype::normalize), 0, None);
-        define(&names.padEnd, PAD_END_FUNCTION, 1, None);
-        define(&names.padStart, PAD_START_FUNCTION, 1, None);
-        define(&names.repeat, raw_native!(StringPrototype::repeat), 1, None);
-        define(&names.replace, REPLACE_FUNCTION, 2, None);
-        define(&names.replaceAll, REPLACE_ALL_FUNCTION, 2, None);
-        define(&names.search, SEARCH_FUNCTION, 1, None);
-        define(&names.slice, SLICE_FUNCTION, 2, None);
-        define(&names.split, SPLIT_FUNCTION, 2, None);
-        define(&names.startsWith, STARTS_WITH_FUNCTION, 1, None);
-        define(&names.substring, SUBSTRING_FUNCTION, 2, None);
-        define(&names.toLocaleLowerCase, TO_LOCALE_LOWERCASE_FUNCTION, 0, None);
-        define(&names.toLocaleUpperCase, TO_LOCALE_UPPERCASE_FUNCTION, 0, None);
-        define(&names.toLowerCase, TO_LOWERCASE_FUNCTION, 0, None);
-        define(&names.toString, TO_STRING_FUNCTION, 0, None);
-        define(&names.toUpperCase, TO_UPPERCASE_FUNCTION, 0, None);
-        define(
-            &names.toWellFormed,
-            raw_native!(StringPrototype::to_well_formed),
-            0,
-            None,
-        );
-        define(&names.trim, TRIM_FUNCTION, 0, None);
-        define(&names.trimEnd, TRIM_END_FUNCTION, 0, None);
-        define(&names.trimStart, TRIM_START_FUNCTION, 0, None);
-        define(&names.valueOf, VALUE_OF_FUNCTION, 0, None);
-        define(
-            &PropertyKey::from(vm.well_known_symbols().iterator),
-            SYMBOL_ITERATOR_FUNCTION,
-            0,
-            None,
-        );
-
-        // B.2.2 Additional Properties of the String.prototype Object, https://tc39.es/ecma262/#sec-additional-properties-of-the-string.prototype-object
-        define(&names.substr, SUBSTR_FUNCTION, 2, None);
-        define(&names.anchor, raw_native!(StringPrototype::anchor), 1, None);
-        define(&names.big, raw_native!(StringPrototype::big), 0, None);
-        define(&names.blink, raw_native!(StringPrototype::blink), 0, None);
-        define(&names.bold, raw_native!(StringPrototype::bold), 0, None);
-        define(&names.fixed, raw_native!(StringPrototype::fixed), 0, None);
-        define(&names.fontcolor, raw_native!(StringPrototype::fontcolor), 1, None);
-        define(&names.fontsize, raw_native!(StringPrototype::fontsize), 1, None);
-        define(&names.italics, raw_native!(StringPrototype::italics), 0, None);
-        define(&names.link, raw_native!(StringPrototype::link), 1, None);
-        define(&names.small, raw_native!(StringPrototype::small), 0, None);
-        define(&names.strike, raw_native!(StringPrototype::strike), 0, None);
-        define(&names.sub, raw_native!(StringPrototype::sub), 0, None);
-        define(&names.sup, raw_native!(StringPrototype::sup), 0, None);
-        object.define_direct_property(
+    fn initialize(object: &Object, vm: &Vm, _realm: Gc<Realm>) {
+        object.define_static_properties(
             vm,
-            &names.trimLeft,
-            object.get_without_side_effects(vm, &names.trimStart),
-            attributes,
-        );
-        object.define_direct_property(
-            vm,
-            &names.trimRight,
-            object.get_without_side_effects(vm, &names.trimEnd),
-            attributes,
+            static_property_table!([
+                // NB: The property that every String object has (see StringObject::initialize()).
+                number("length", 0.0),
+                // 22.1.3 Properties of the String Prototype Object, https://tc39.es/ecma262/#sec-properties-of-the-string-prototype-object
+                method("at", raw_native!(StringPrototype::at), 1).with_builtin(Builtin::StringPrototypeAt),
+                method("charAt", raw_native!(StringPrototype::char_at), 1).with_builtin(Builtin::StringPrototypeCharAt),
+                method("charCodeAt", raw_native!(StringPrototype::char_code_at), 1)
+                    .with_builtin(Builtin::StringPrototypeCharCodeAt),
+                method("codePointAt", raw_native!(StringPrototype::code_point_at), 1)
+                    .with_builtin(Builtin::StringPrototypeCodePointAt),
+                method("concat", CONCAT_FUNCTION, 1),
+                method("endsWith", ENDS_WITH_FUNCTION, 1),
+                method("includes", INCLUDES_FUNCTION, 1),
+                method("indexOf", INDEX_OF_FUNCTION, 1),
+                method("isWellFormed", raw_native!(StringPrototype::is_well_formed), 0),
+                method("lastIndexOf", LAST_INDEX_OF_FUNCTION, 1),
+                method("localeCompare", LOCALE_COMPARE_FUNCTION, 1),
+                method("match", MATCH_FUNCTION, 1),
+                method("matchAll", MATCH_ALL_FUNCTION, 1),
+                method("normalize", raw_native!(StringPrototype::normalize), 0),
+                method("padEnd", PAD_END_FUNCTION, 1),
+                method("padStart", PAD_START_FUNCTION, 1),
+                method("repeat", raw_native!(StringPrototype::repeat), 1),
+                method("replace", REPLACE_FUNCTION, 2),
+                method("replaceAll", REPLACE_ALL_FUNCTION, 2),
+                method("search", SEARCH_FUNCTION, 1),
+                method("slice", SLICE_FUNCTION, 2),
+                method("split", SPLIT_FUNCTION, 2),
+                method("startsWith", STARTS_WITH_FUNCTION, 1),
+                method("substring", SUBSTRING_FUNCTION, 2),
+                method("toLocaleLowerCase", TO_LOCALE_LOWERCASE_FUNCTION, 0),
+                method("toLocaleUpperCase", TO_LOCALE_UPPERCASE_FUNCTION, 0),
+                method("toLowerCase", TO_LOWERCASE_FUNCTION, 0),
+                method("toString", TO_STRING_FUNCTION, 0),
+                method("toUpperCase", TO_UPPERCASE_FUNCTION, 0),
+                method("toWellFormed", raw_native!(StringPrototype::to_well_formed), 0),
+                method("trim", TRIM_FUNCTION, 0),
+                method("trimEnd", TRIM_END_FUNCTION, 0),
+                method("trimStart", TRIM_START_FUNCTION, 0),
+                method("valueOf", VALUE_OF_FUNCTION, 0),
+                method("@@iterator", SYMBOL_ITERATOR_FUNCTION, 0),
+                // B.2.2 Additional Properties of the String.prototype Object, https://tc39.es/ecma262/#sec-additional-properties-of-the-string.prototype-object
+                method("substr", SUBSTR_FUNCTION, 2),
+                method("anchor", raw_native!(StringPrototype::anchor), 1),
+                method("big", raw_native!(StringPrototype::big), 0),
+                method("blink", raw_native!(StringPrototype::blink), 0),
+                method("bold", raw_native!(StringPrototype::bold), 0),
+                method("fixed", raw_native!(StringPrototype::fixed), 0),
+                method("fontcolor", raw_native!(StringPrototype::fontcolor), 1),
+                method("fontsize", raw_native!(StringPrototype::fontsize), 1),
+                method("italics", raw_native!(StringPrototype::italics), 0),
+                method("link", raw_native!(StringPrototype::link), 1),
+                method("small", raw_native!(StringPrototype::small), 0),
+                method("strike", raw_native!(StringPrototype::strike), 0),
+                method("sub", raw_native!(StringPrototype::sub), 0),
+                method("sup", raw_native!(StringPrototype::sup), 0),
+                alias("trimLeft", "trimStart"),
+                alias("trimRight", "trimEnd"),
+                intrinsic("constructor", |vm, realm| {
+                    Value::from_object(realm.intrinsics().string_constructor(vm))
+                }),
+            ]),
         );
     }
 

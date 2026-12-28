@@ -14,7 +14,6 @@ use crate::interpreter::vm::Vm;
 use crate::layout::cell::Gc;
 use crate::layout::object::Object;
 use crate::layout::value::Value;
-use crate::runtime::common_property_names::NAMES;
 use crate::runtime::completion::ThrowCompletionOr;
 use crate::runtime::error::ErrorKind;
 use crate::runtime::error_types::ErrorType;
@@ -24,9 +23,9 @@ use crate::runtime::intl::abstract_operations::{
 use crate::runtime::intl::single_unit_identifiers::sanctioned_single_unit_identifiers;
 use crate::runtime::native_function::raw_native;
 use crate::runtime::object::{MayInterfereWithIndexedPropertyAccess, ORDINARY_OBJECT_METHODS, define_object_class};
-use crate::runtime::property_attributes::{Attribute, PropertyAttributes};
 use crate::runtime::property_key::PropertyKey;
 use crate::runtime::realm::Realm;
+use crate::runtime::static_properties::{intrinsic, method, static_property_table, string};
 use crate::runtime::symbol::{Kind as SymbolKind, Symbol};
 use crate::unicode::intl as unicode;
 use crate::utf16::Utf16View;
@@ -74,51 +73,45 @@ impl Intl {
         PropertyKey::from(intl.fallback_symbol)
     }
 
-    fn initialize(object: &Object, vm: &Vm, realm: Gc<Realm>) {
-        let names = &NAMES;
-
-        // 8.1.1 Intl[ @@toStringTag ], https://tc39.es/ecma402/#sec-Intl-toStringTag
-        object.define_to_string_tag(vm, "Intl");
-
-        let attr = PropertyAttributes::new(Attribute::WRITABLE | Attribute::CONFIGURABLE);
-        object.define_intrinsic_accessor(vm, &names.Collator, attr, |vm, realm| {
-            Value::from_object(realm.intrinsics().intl_collator_constructor(vm))
-        });
-        object.define_intrinsic_accessor(vm, &names.DateTimeFormat, attr, |vm, realm| {
-            Value::from_object(realm.intrinsics().intl_date_time_format_constructor(vm))
-        });
-        object.define_intrinsic_accessor(vm, &names.DisplayNames, attr, |vm, realm| {
-            Value::from_object(realm.intrinsics().intl_display_names_constructor(vm))
-        });
-        object.define_intrinsic_accessor(vm, &names.DurationFormat, attr, |vm, realm| {
-            Value::from_object(realm.intrinsics().intl_duration_format_constructor(vm))
-        });
-        object.define_intrinsic_accessor(vm, &names.ListFormat, attr, |vm, realm| {
-            Value::from_object(realm.intrinsics().intl_list_format_constructor(vm))
-        });
-        object.define_intrinsic_accessor(vm, &names.Locale, attr, |vm, realm| {
-            Value::from_object(realm.intrinsics().intl_locale_constructor(vm))
-        });
-        object.define_intrinsic_accessor(vm, &names.NumberFormat, attr, |vm, realm| {
-            Value::from_object(realm.intrinsics().intl_number_format_constructor(vm))
-        });
-        object.define_intrinsic_accessor(vm, &names.PluralRules, attr, |vm, realm| {
-            Value::from_object(realm.intrinsics().intl_plural_rules_constructor(vm))
-        });
-        object.define_intrinsic_accessor(vm, &names.RelativeTimeFormat, attr, |vm, realm| {
-            Value::from_object(realm.intrinsics().intl_relative_time_format_constructor(vm))
-        });
-        object.define_intrinsic_accessor(vm, &names.Segmenter, attr, |vm, realm| {
-            Value::from_object(realm.intrinsics().intl_segmenter_constructor(vm))
-        });
-
-        object.define_native_functions(
+    fn initialize(object: &Object, vm: &Vm, _realm: Gc<Realm>) {
+        object.define_static_properties(
             vm,
-            realm,
-            &[
-                (&names.getCanonicalLocales, raw_native!(Intl::get_canonical_locales), 1),
-                (&names.supportedValuesOf, raw_native!(Intl::supported_values_of), 1),
-            ],
+            static_property_table!([
+                // 8.1.1 Intl[ @@toStringTag ], https://tc39.es/ecma402/#sec-Intl-toStringTag
+                string("@@toStringTag", "Intl"),
+                intrinsic("Collator", |vm, realm| {
+                    Value::from_object(realm.intrinsics().intl_collator_constructor(vm))
+                }),
+                intrinsic("DateTimeFormat", |vm, realm| {
+                    Value::from_object(realm.intrinsics().intl_date_time_format_constructor(vm))
+                }),
+                intrinsic("DisplayNames", |vm, realm| {
+                    Value::from_object(realm.intrinsics().intl_display_names_constructor(vm))
+                }),
+                intrinsic("DurationFormat", |vm, realm| {
+                    Value::from_object(realm.intrinsics().intl_duration_format_constructor(vm))
+                }),
+                intrinsic("ListFormat", |vm, realm| {
+                    Value::from_object(realm.intrinsics().intl_list_format_constructor(vm))
+                }),
+                intrinsic("Locale", |vm, realm| {
+                    Value::from_object(realm.intrinsics().intl_locale_constructor(vm))
+                }),
+                intrinsic("NumberFormat", |vm, realm| {
+                    Value::from_object(realm.intrinsics().intl_number_format_constructor(vm))
+                }),
+                intrinsic("PluralRules", |vm, realm| {
+                    Value::from_object(realm.intrinsics().intl_plural_rules_constructor(vm))
+                }),
+                intrinsic("RelativeTimeFormat", |vm, realm| {
+                    Value::from_object(realm.intrinsics().intl_relative_time_format_constructor(vm))
+                }),
+                intrinsic("Segmenter", |vm, realm| {
+                    Value::from_object(realm.intrinsics().intl_segmenter_constructor(vm))
+                }),
+                method("getCanonicalLocales", raw_native!(Intl::get_canonical_locales), 1),
+                method("supportedValuesOf", raw_native!(Intl::supported_values_of), 1),
+            ]),
         );
     }
 

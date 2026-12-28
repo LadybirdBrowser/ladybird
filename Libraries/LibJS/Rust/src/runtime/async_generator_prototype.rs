@@ -9,7 +9,6 @@ use crate::layout::cell::Gc;
 use crate::layout::object::Object;
 use crate::layout::value::Value;
 use crate::runtime::async_generator::{AsyncGenerator, AsyncGeneratorState};
-use crate::runtime::common_property_names::NAMES;
 use crate::runtime::completion::{Completion, CompletionType, Must, ThrowCompletionOr};
 use crate::runtime::error::ErrorKind;
 use crate::runtime::error_types::ErrorType;
@@ -17,7 +16,9 @@ use crate::runtime::iterator::create_iterator_result_object;
 use crate::runtime::native_function::raw_native;
 use crate::runtime::object::define_prototype;
 use crate::runtime::promise_capability::{IntrinsicPromiseCapability, try_or_reject};
+use crate::runtime::property_attributes::Attribute;
 use crate::runtime::realm::Realm;
+use crate::runtime::static_properties::{intrinsic, method, static_property_table, string};
 
 define_prototype!(AsyncGeneratorPrototype, prototype: |_, realm| realm.intrinsics().async_iterator_prototype());
 
@@ -56,19 +57,22 @@ fn async_generator_validate(
 
 impl AsyncGeneratorPrototype {
     // 27.6.1 Properties of the AsyncGenerator Prototype Object, https://tc39.es/ecma262/#sec-properties-of-asyncgenerator-prototype
-    fn initialize(object: &Object, vm: &Vm, realm: Gc<Realm>) {
-        object.define_native_functions(
+    fn initialize(object: &Object, vm: &Vm, _realm: Gc<Realm>) {
+        object.define_static_properties(
             vm,
-            realm,
-            &[
-                (&NAMES.next, raw_native!(AsyncGeneratorPrototype::next), 1),
-                (&NAMES.return_, raw_native!(AsyncGeneratorPrototype::return_), 1),
-                (&NAMES.throw_, raw_native!(AsyncGeneratorPrototype::throw_), 1),
-            ],
+            static_property_table!([
+                method("next", raw_native!(AsyncGeneratorPrototype::next), 1),
+                method("return", raw_native!(AsyncGeneratorPrototype::return_), 1),
+                method("throw", raw_native!(AsyncGeneratorPrototype::throw_), 1),
+                // 27.6.1.1 AsyncGenerator.prototype.constructor, https://tc39.es/ecma262/#sec-asyncgenerator-prototype-constructor
+                intrinsic("constructor", |vm, realm| Value::from_object(
+                    realm.intrinsics().async_generator_function_prototype(vm)
+                ))
+                .with_attributes(Attribute::CONFIGURABLE),
+                // 27.6.1.5 AsyncGenerator.prototype [ @@toStringTag ], https://tc39.es/ecma262/#sec-asyncgenerator-prototype-tostringtag
+                string("@@toStringTag", "AsyncGenerator"),
+            ]),
         );
-
-        // 27.6.1.5 AsyncGenerator.prototype [ @@toStringTag ], https://tc39.es/ecma262/#sec-asyncgenerator-prototype-tostringtag
-        object.define_to_string_tag(vm, "AsyncGenerator");
     }
 
     // 27.6.1.2 AsyncGenerator.prototype.next ( value ), https://tc39.es/ecma262/#sec-asyncgenerator-prototype-next

@@ -18,7 +18,6 @@ use crate::layout::value::Value;
 use crate::layout_forward::RawNativeFunctionPointer;
 use crate::runtime::abstract_operations::{construct, length_of_array_like, throw_if_too_many_arguments};
 use crate::runtime::array::Array;
-use crate::runtime::common_property_names::NAMES;
 use crate::runtime::completion::ThrowCompletionOr;
 use crate::runtime::error::ErrorKind;
 use crate::runtime::error_types::ErrorType;
@@ -28,10 +27,9 @@ use crate::runtime::object::{
     MayInterfereWithIndexedPropertyAccess, ORDINARY_OBJECT_METHODS, PropertyLookupPhase, define_object_class,
 };
 use crate::runtime::object_constructor::{OwnPropertyKeyTypes, try_own_property_keys_without_running_code};
-use crate::runtime::property_attributes::{Attribute, PropertyAttributes};
 use crate::runtime::property_descriptor::{from_property_descriptor, to_property_descriptor};
-use crate::runtime::property_key::PropertyKey;
 use crate::runtime::realm::Realm;
+use crate::runtime::static_properties::{method, static_property_table, string};
 
 #[repr(C)]
 #[derive(Trace)]
@@ -76,36 +74,31 @@ impl ReflectObject {
         })
     }
 
-    fn initialize(object: &Object, vm: &Vm, realm: Gc<Realm>) {
-        let names = &NAMES;
-        let attr = PropertyAttributes::new(Attribute::WRITABLE | Attribute::CONFIGURABLE);
-        let define_native_function = |property_key: &PropertyKey, function, length| {
-            object.define_native_function(vm, realm, property_key, function, length, attr, None);
-        };
-        define_native_function(&names.apply, APPLY_FUNCTION, 3);
-        define_native_function(&names.construct, CONSTRUCT_FUNCTION, 2);
-        define_native_function(&names.defineProperty, DEFINE_PROPERTY_FUNCTION, 3);
-        define_native_function(&names.deleteProperty, raw_native!(ReflectObject::delete_property), 2);
-        define_native_function(&names.get, GET_FUNCTION, 2);
-        define_native_function(
-            &names.getOwnPropertyDescriptor,
-            raw_native!(ReflectObject::get_own_property_descriptor),
-            2,
+    fn initialize(object: &Object, vm: &Vm, _realm: Gc<Realm>) {
+        object.define_static_properties(
+            vm,
+            static_property_table!([
+                method("apply", APPLY_FUNCTION, 3),
+                method("construct", CONSTRUCT_FUNCTION, 2),
+                method("defineProperty", DEFINE_PROPERTY_FUNCTION, 3),
+                method("deleteProperty", raw_native!(ReflectObject::delete_property), 2),
+                method("get", GET_FUNCTION, 2),
+                method(
+                    "getOwnPropertyDescriptor",
+                    raw_native!(ReflectObject::get_own_property_descriptor),
+                    2
+                ),
+                method("getPrototypeOf", GET_PROTOTYPE_OF_FUNCTION, 1),
+                method("has", HAS_FUNCTION, 2),
+                method("isExtensible", IS_EXTENSIBLE_FUNCTION, 1),
+                method("ownKeys", OWN_KEYS_FUNCTION, 1),
+                method("preventExtensions", raw_native!(ReflectObject::prevent_extensions), 1),
+                method("set", raw_native!(ReflectObject::set), 3),
+                method("setPrototypeOf", raw_native!(ReflectObject::set_prototype_of), 2),
+                // 28.1.14 Reflect [ @@toStringTag ], https://tc39.es/ecma262/#sec-reflect-@@tostringtag
+                string("@@toStringTag", "Reflect"),
+            ]),
         );
-        define_native_function(&names.getPrototypeOf, GET_PROTOTYPE_OF_FUNCTION, 1);
-        define_native_function(&names.has, HAS_FUNCTION, 2);
-        define_native_function(&names.isExtensible, IS_EXTENSIBLE_FUNCTION, 1);
-        define_native_function(&names.ownKeys, OWN_KEYS_FUNCTION, 1);
-        define_native_function(
-            &names.preventExtensions,
-            raw_native!(ReflectObject::prevent_extensions),
-            1,
-        );
-        define_native_function(&names.set, raw_native!(ReflectObject::set), 3);
-        define_native_function(&names.setPrototypeOf, raw_native!(ReflectObject::set_prototype_of), 2);
-
-        // 28.1.14 Reflect [ @@toStringTag ], https://tc39.es/ecma262/#sec-reflect-@@tostringtag
-        object.define_to_string_tag(vm, "Reflect");
     }
 
     // 28.1.1 Reflect.apply ( target, thisArgument, argumentsList ), https://tc39.es/ecma262/#sec-reflect.apply

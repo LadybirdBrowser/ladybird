@@ -16,9 +16,7 @@ use crate::runtime::common_property_names::NAMES;
 use crate::runtime::completion::{Must, Throw, ThrowCompletionOr};
 use crate::runtime::error::ErrorKind;
 use crate::runtime::error_types::ErrorType;
-use crate::runtime::native_function::raw_native;
 use crate::runtime::primitive_string::PrimitiveString;
-use crate::runtime::realm::Realm;
 use crate::runtime::typed_array::{
     Kind, TypedArrayBase, Uint8Array, is_typed_array_out_of_bounds, make_typed_array_with_buffer_witness_record,
     typed_array_length, validate_typed_array_bounds,
@@ -45,23 +43,8 @@ pub struct DecodeResult {
 }
 
 impl Uint8ArrayConstructorHelpers {
-    pub fn initialize(vm: &Vm, realm: Gc<Realm>, constructor: &Object) {
-        constructor.define_native_functions(
-            vm,
-            realm,
-            &[
-                (
-                    &NAMES.fromBase64,
-                    raw_native!(Uint8ArrayConstructorHelpers::from_base64),
-                    1,
-                ),
-                (&NAMES.fromHex, raw_native!(Uint8ArrayConstructorHelpers::from_hex), 1),
-            ],
-        );
-    }
-
     // 23.3.1.1 Uint8Array.fromBase64 ( string [ , options ] ), https://tc39.es/ecma262/#sec-uint8array.frombase64
-    fn from_base64(vm: &Vm) -> ThrowCompletionOr<Value> {
+    pub(super) fn from_base64(vm: &Vm) -> ThrowCompletionOr<Value> {
         let realm = vm.current_realm().expect("a builtin runs in a realm");
 
         let string_value = vm.argument(0);
@@ -107,7 +90,7 @@ impl Uint8ArrayConstructorHelpers {
     }
 
     // 23.3.1.2 Uint8Array.fromHex ( string ), https://tc39.es/ecma262/#sec-uint8array.fromhex
-    fn from_hex(vm: &Vm) -> ThrowCompletionOr<Value> {
+    pub(super) fn from_hex(vm: &Vm) -> ThrowCompletionOr<Value> {
         let realm = vm.current_realm().expect("a builtin runs in a realm");
 
         let string_value = vm.argument(0);
@@ -215,29 +198,8 @@ fn parse_last_chunk_handling(vm: &Vm, options: &Object) -> ThrowCompletionOr<Las
 }
 
 impl Uint8ArrayPrototypeHelpers {
-    pub fn initialize(vm: &Vm, realm: Gc<Realm>, prototype: &Object) {
-        prototype.define_native_functions(
-            vm,
-            realm,
-            &[
-                (
-                    &NAMES.setFromBase64,
-                    raw_native!(Uint8ArrayPrototypeHelpers::set_from_base64),
-                    1,
-                ),
-                (
-                    &NAMES.setFromHex,
-                    raw_native!(Uint8ArrayPrototypeHelpers::set_from_hex),
-                    1,
-                ),
-                (&NAMES.toBase64, raw_native!(Uint8ArrayPrototypeHelpers::to_base64), 0),
-                (&NAMES.toHex, raw_native!(Uint8ArrayPrototypeHelpers::to_hex), 0),
-            ],
-        );
-    }
-
     // 23.3.2.1 Uint8Array.prototype.setFromBase64 ( string [ , options ] ), https://tc39.es/ecma262/#sec-uint8array.prototype.setfrombase64
-    fn set_from_base64(vm: &Vm) -> ThrowCompletionOr<Value> {
+    pub(super) fn set_from_base64(vm: &Vm) -> ThrowCompletionOr<Value> {
         let string_value = vm.argument(0);
         let options_value = vm.argument(1);
 
@@ -305,7 +267,7 @@ impl Uint8ArrayPrototypeHelpers {
     }
 
     // 23.3.2.2 Uint8Array.prototype.setFromHex ( string ), https://tc39.es/ecma262/#sec-uint8array.prototype.setfromhex
-    fn set_from_hex(vm: &Vm) -> ThrowCompletionOr<Value> {
+    pub(super) fn set_from_hex(vm: &Vm) -> ThrowCompletionOr<Value> {
         let string_value = vm.argument(0);
 
         // 1. Let into be the this value.
@@ -337,7 +299,7 @@ impl Uint8ArrayPrototypeHelpers {
     }
 
     // 23.3.2.3 Uint8Array.prototype.toBase64 ( [ options ] ), https://tc39.es/ecma262/#sec-uint8array.prototype.tobase64
-    fn to_base64(vm: &Vm) -> ThrowCompletionOr<Value> {
+    pub(super) fn to_base64(vm: &Vm) -> ThrowCompletionOr<Value> {
         let options_value = vm.argument(0);
 
         // 1. Let O be the this value.
@@ -400,7 +362,7 @@ impl Uint8ArrayPrototypeHelpers {
     }
 
     // 23.3.2.4 Uint8Array.prototype.toHex ( ), https://tc39.es/ecma262/#sec-uint8array.prototype.tohex
-    fn to_hex(vm: &Vm) -> ThrowCompletionOr<Value> {
+    pub(super) fn to_hex(vm: &Vm) -> ThrowCompletionOr<Value> {
         // 1. Let O be the this value.
         // 2. Perform ? ValidateUint8Array(O).
         let typed_array = validate_uint8_array(vm)?;

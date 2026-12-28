@@ -8,7 +8,9 @@ use crate::interpreter::vm::Vm;
 use crate::layout::cell::Gc;
 use crate::layout::object::Object;
 use crate::layout::value::Value;
-use crate::runtime::abstract_operations::{call_function_object, ordinary_create_from_constructor_of};
+use crate::runtime::abstract_operations::{
+    SYMBOL_SPECIES_GETTER, call_function_object, ordinary_create_from_constructor_of,
+};
 use crate::runtime::common_property_names::NAMES;
 use crate::runtime::completion::{Completion, ThrowCompletionOr};
 use crate::runtime::error::ErrorKind;
@@ -22,17 +24,22 @@ use crate::runtime::realm::Realm;
 use crate::runtime::regexp_constructor::is_raw_native_function_running;
 use crate::runtime::set::Set;
 use crate::runtime::set_prototype;
+use crate::runtime::static_properties::{getter, length, prototype, static_property_table, string};
 
 define_constructor!(SetConstructor, Set, requires_new: "Set");
 
 impl SetConstructor {
-    fn initialize(object: &Object, vm: &Vm, realm: Gc<Realm>) {
-        // 24.2.2.1 Set.prototype, https://tc39.es/ecma262/#sec-set.prototype
-        object.define_constructor_prototype(vm, realm.intrinsics().set_prototype(vm));
-
-        object.define_species_getter(vm, realm);
-
-        object.define_function_length(vm, 0);
+    fn initialize(object: &Object, vm: &Vm, _realm: Gc<Realm>) {
+        object.define_static_properties(
+            vm,
+            static_property_table!([
+                // 24.2.2.1 Set.prototype, https://tc39.es/ecma262/#sec-set.prototype
+                prototype(|vm, realm| { Value::from_object(realm.intrinsics().set_prototype(vm)) }),
+                getter("@@species", SYMBOL_SPECIES_GETTER),
+                length(0),
+                string("name", "Set"),
+            ]),
+        );
     }
 
     /// Steps 2 and 3 of `new Set(iterable)` with NewTarget, in the realm of the constructor.

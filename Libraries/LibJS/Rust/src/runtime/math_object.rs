@@ -16,16 +16,14 @@ use crate::layout::object::Object;
 use crate::layout::value::Value;
 use crate::layout_forward::RawNativeFunctionPointer;
 use crate::runtime::abstract_operations::require_object_coercible;
-use crate::runtime::common_property_names::NAMES;
 use crate::runtime::completion::{Completion, ThrowCompletionOr};
 use crate::runtime::error::ErrorKind;
 use crate::runtime::error_types::ErrorType;
 use crate::runtime::iterator::{IteratorHint, get_iterator, iterator_close, iterator_step_value};
 use crate::runtime::native_function::raw_native;
 use crate::runtime::object::{MayInterfereWithIndexedPropertyAccess, ORDINARY_OBJECT_METHODS, define_object_class};
-use crate::runtime::property_attributes::{Attribute, PropertyAttributes};
-use crate::runtime::property_key::PropertyKey;
 use crate::runtime::realm::Realm;
+use crate::runtime::static_properties::{method, number, static_property_table, string};
 use crate::runtime::value;
 
 const M_PI_4: f64 = core::f64::consts::FRAC_PI_4;
@@ -73,140 +71,59 @@ impl MathObject {
         })
     }
 
-    fn initialize(object: &Object, vm: &Vm, realm: Gc<Realm>) {
-        let names = &NAMES;
-        let attr = PropertyAttributes::new(Attribute::WRITABLE | Attribute::CONFIGURABLE);
-        let define = |name: &PropertyKey, function, length, builtin| {
-            object.define_native_function(vm, realm, name, function, length, attr, builtin);
-        };
-        define(&names.abs, raw_native!(MathObject::abs), 1, Some(Builtin::MathAbs));
-        define(
-            &names.random,
-            raw_native!(MathObject::random),
-            0,
-            Some(Builtin::MathRandom),
+    fn initialize(object: &Object, vm: &Vm, _realm: Gc<Realm>) {
+        object.define_static_properties(
+            vm,
+            static_property_table!([
+                method("abs", raw_native!(MathObject::abs), 1).with_builtin(Builtin::MathAbs),
+                method("random", raw_native!(MathObject::random), 0).with_builtin(Builtin::MathRandom),
+                method("sqrt", raw_native!(MathObject::sqrt), 1).with_builtin(Builtin::MathSqrt),
+                method("floor", raw_native!(MathObject::floor), 1).with_builtin(Builtin::MathFloor),
+                method("ceil", raw_native!(MathObject::ceil), 1).with_builtin(Builtin::MathCeil),
+                method("round", raw_native!(MathObject::round), 1).with_builtin(Builtin::MathRound),
+                method("max", MAX_FUNCTION, 2),
+                method("min", MIN_FUNCTION, 2),
+                method("trunc", raw_native!(MathObject::trunc), 1).with_builtin(Builtin::MathTrunc),
+                method("sin", raw_native!(MathObject::sin), 1).with_builtin(Builtin::MathSin),
+                method("cos", raw_native!(MathObject::cos), 1).with_builtin(Builtin::MathCos),
+                method("tan", raw_native!(MathObject::tan), 1).with_builtin(Builtin::MathTan),
+                method("pow", raw_native!(MathObject::pow), 2).with_builtin(Builtin::MathPow),
+                method("exp", raw_native!(MathObject::exp), 1).with_builtin(Builtin::MathExp),
+                method("expm1", raw_native!(MathObject::expm1), 1).with_builtin(Builtin::MathExpm1),
+                method("sign", raw_native!(MathObject::sign), 1).with_builtin(Builtin::MathSign),
+                method("clz32", raw_native!(MathObject::clz32), 1).with_builtin(Builtin::MathClz32),
+                method("acos", raw_native!(MathObject::acos), 1).with_builtin(Builtin::MathAcos),
+                method("acosh", raw_native!(MathObject::acosh), 1).with_builtin(Builtin::MathAcosh),
+                method("asin", raw_native!(MathObject::asin), 1).with_builtin(Builtin::MathAsin),
+                method("asinh", raw_native!(MathObject::asinh), 1).with_builtin(Builtin::MathAsinh),
+                method("atan", raw_native!(MathObject::atan), 1).with_builtin(Builtin::MathAtan),
+                method("atanh", raw_native!(MathObject::atanh), 1).with_builtin(Builtin::MathAtanh),
+                method("log1p", raw_native!(MathObject::log1p), 1).with_builtin(Builtin::MathLog1p),
+                method("cbrt", raw_native!(MathObject::cbrt), 1).with_builtin(Builtin::MathCbrt),
+                method("atan2", raw_native!(MathObject::atan2), 2).with_builtin(Builtin::MathAtan2),
+                method("fround", raw_native!(MathObject::fround), 1).with_builtin(Builtin::MathFround),
+                method("f16round", raw_native!(MathObject::f16round), 1).with_builtin(Builtin::MathF16round),
+                method("hypot", raw_native!(MathObject::hypot), 2).with_builtin(Builtin::MathHypot),
+                method("imul", IMUL_FUNCTION, 2).with_builtin(Builtin::MathImul),
+                method("log", raw_native!(MathObject::log), 1).with_builtin(Builtin::MathLog),
+                method("log2", raw_native!(MathObject::log2), 1).with_builtin(Builtin::MathLog2),
+                method("log10", raw_native!(MathObject::log10), 1).with_builtin(Builtin::MathLog10),
+                method("sinh", raw_native!(MathObject::sinh), 1).with_builtin(Builtin::MathSinh),
+                method("cosh", raw_native!(MathObject::cosh), 1).with_builtin(Builtin::MathCosh),
+                method("tanh", raw_native!(MathObject::tanh), 1).with_builtin(Builtin::MathTanh),
+                method("sumPrecise", raw_native!(MathObject::sum_precise), 1),
+                number("E", core::f64::consts::E),
+                number("LN2", core::f64::consts::LN_2),
+                number("LN10", core::f64::consts::LN_10),
+                number("LOG2E", core::f64::consts::LOG2_E),
+                number("LOG10E", core::f64::consts::LOG10_E),
+                number("PI", M_PI),
+                number("SQRT1_2", core::f64::consts::FRAC_1_SQRT_2),
+                number("SQRT2", core::f64::consts::SQRT_2),
+                // 21.3.1.9 Math [ @@toStringTag ], https://tc39.es/ecma262/#sec-math-@@tostringtag
+                string("@@toStringTag", "Math"),
+            ]),
         );
-        define(&names.sqrt, raw_native!(MathObject::sqrt), 1, Some(Builtin::MathSqrt));
-        define(
-            &names.floor,
-            raw_native!(MathObject::floor),
-            1,
-            Some(Builtin::MathFloor),
-        );
-        define(&names.ceil, raw_native!(MathObject::ceil), 1, Some(Builtin::MathCeil));
-        define(
-            &names.round,
-            raw_native!(MathObject::round),
-            1,
-            Some(Builtin::MathRound),
-        );
-        define(&names.max, MAX_FUNCTION, 2, None);
-        define(&names.min, MIN_FUNCTION, 2, None);
-        define(
-            &names.trunc,
-            raw_native!(MathObject::trunc),
-            1,
-            Some(Builtin::MathTrunc),
-        );
-        define(&names.sin, raw_native!(MathObject::sin), 1, Some(Builtin::MathSin));
-        define(&names.cos, raw_native!(MathObject::cos), 1, Some(Builtin::MathCos));
-        define(&names.tan, raw_native!(MathObject::tan), 1, Some(Builtin::MathTan));
-        define(&names.pow, raw_native!(MathObject::pow), 2, Some(Builtin::MathPow));
-        define(&names.exp, raw_native!(MathObject::exp), 1, Some(Builtin::MathExp));
-        define(
-            &names.expm1,
-            raw_native!(MathObject::expm1),
-            1,
-            Some(Builtin::MathExpm1),
-        );
-        define(&names.sign, raw_native!(MathObject::sign), 1, Some(Builtin::MathSign));
-        define(
-            &names.clz32,
-            raw_native!(MathObject::clz32),
-            1,
-            Some(Builtin::MathClz32),
-        );
-        define(&names.acos, raw_native!(MathObject::acos), 1, Some(Builtin::MathAcos));
-        define(
-            &names.acosh,
-            raw_native!(MathObject::acosh),
-            1,
-            Some(Builtin::MathAcosh),
-        );
-        define(&names.asin, raw_native!(MathObject::asin), 1, Some(Builtin::MathAsin));
-        define(
-            &names.asinh,
-            raw_native!(MathObject::asinh),
-            1,
-            Some(Builtin::MathAsinh),
-        );
-        define(&names.atan, raw_native!(MathObject::atan), 1, Some(Builtin::MathAtan));
-        define(
-            &names.atanh,
-            raw_native!(MathObject::atanh),
-            1,
-            Some(Builtin::MathAtanh),
-        );
-        define(
-            &names.log1p,
-            raw_native!(MathObject::log1p),
-            1,
-            Some(Builtin::MathLog1p),
-        );
-        define(&names.cbrt, raw_native!(MathObject::cbrt), 1, Some(Builtin::MathCbrt));
-        define(
-            &names.atan2,
-            raw_native!(MathObject::atan2),
-            2,
-            Some(Builtin::MathAtan2),
-        );
-        define(
-            &names.fround,
-            raw_native!(MathObject::fround),
-            1,
-            Some(Builtin::MathFround),
-        );
-        define(
-            &names.f16round,
-            raw_native!(MathObject::f16round),
-            1,
-            Some(Builtin::MathF16round),
-        );
-        define(
-            &names.hypot,
-            raw_native!(MathObject::hypot),
-            2,
-            Some(Builtin::MathHypot),
-        );
-        define(&names.imul, IMUL_FUNCTION, 2, Some(Builtin::MathImul));
-        define(&names.log, raw_native!(MathObject::log), 1, Some(Builtin::MathLog));
-        define(&names.log2, raw_native!(MathObject::log2), 1, Some(Builtin::MathLog2));
-        define(
-            &names.log10,
-            raw_native!(MathObject::log10),
-            1,
-            Some(Builtin::MathLog10),
-        );
-        define(&names.sinh, raw_native!(MathObject::sinh), 1, Some(Builtin::MathSinh));
-        define(&names.cosh, raw_native!(MathObject::cosh), 1, Some(Builtin::MathCosh));
-        define(&names.tanh, raw_native!(MathObject::tanh), 1, Some(Builtin::MathTanh));
-        define(&names.sumPrecise, raw_native!(MathObject::sum_precise), 1, None);
-
-        // 21.3.1 Value Properties of the Math Object, https://tc39.es/ecma262/#sec-value-properties-of-the-math-object
-        let constant = |name: &PropertyKey, value: f64| {
-            object.define_direct_property(vm, name, Value::from_f64(value), PropertyAttributes::new(0));
-        };
-        constant(&names.E, core::f64::consts::E);
-        constant(&names.LN2, core::f64::consts::LN_2);
-        constant(&names.LN10, core::f64::consts::LN_10);
-        constant(&names.LOG2E, math::log2(core::f64::consts::E));
-        constant(&names.LOG10E, math::log10(core::f64::consts::E));
-        constant(&names.PI, M_PI);
-        constant(&names.SQRT1_2, core::f64::consts::FRAC_1_SQRT_2);
-        constant(&names.SQRT2, core::f64::consts::SQRT_2);
-
-        // 21.3.1.9 Math [ @@toStringTag ], https://tc39.es/ecma262/#sec-math-@@tostringtag
-        object.define_to_string_tag(vm, "Math");
     }
 
     // 21.3.2.1 Math.abs ( x ), https://tc39.es/ecma262/#sec-math.abs

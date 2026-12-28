@@ -8,8 +8,8 @@ use crate::interpreter::vm::Vm;
 use crate::layout::cell::Gc;
 use crate::layout::object::Object;
 use crate::layout::value::Value;
+use crate::runtime::abstract_operations::SYMBOL_SPECIES_GETTER;
 use crate::runtime::array_buffer::{allocate_array_buffer, get_array_buffer_max_byte_length_option};
-use crate::runtime::common_property_names::NAMES;
 use crate::runtime::completion::ThrowCompletionOr;
 use crate::runtime::data_view::DataView;
 use crate::runtime::error::{ErrorKind, RangeError};
@@ -17,6 +17,7 @@ use crate::runtime::error_types::ErrorType;
 use crate::runtime::function_object::FunctionObject;
 use crate::runtime::native_function::{NativeFunction, RawNativeFunctionPointer, define_constructor, raw_native};
 use crate::runtime::realm::Realm;
+use crate::runtime::static_properties::{getter, length, method, prototype, static_property_table, string};
 
 /// ArrayBuffer.isView, which JIT code calls through a runtime helper.
 pub(crate) static IS_VIEW_FUNCTION: RawNativeFunctionPointer = raw_native!(ArrayBufferConstructor::is_view);
@@ -24,16 +25,19 @@ pub(crate) static IS_VIEW_FUNCTION: RawNativeFunctionPointer = raw_native!(Array
 define_constructor!(ArrayBufferConstructor, ArrayBuffer, requires_new: "ArrayBuffer");
 
 impl ArrayBufferConstructor {
-    fn initialize(object: &Object, vm: &Vm, realm: Gc<Realm>) {
-        // 25.1.5.2 ArrayBuffer.prototype, https://tc39.es/ecma262/#sec-arraybuffer.prototype
-        object.define_constructor_prototype(vm, realm.intrinsics().array_buffer_prototype(vm));
-
-        object.define_native_functions(vm, realm, &[(&NAMES.isView, IS_VIEW_FUNCTION, 1)]);
-
-        // 25.1.6.7 ArrayBuffer.prototype [ @@toStringTag ], https://tc39.es/ecma262/#sec-arraybuffer.prototype-@@tostringtag
-        object.define_species_getter(vm, realm);
-
-        object.define_function_length(vm, 1);
+    fn initialize(object: &Object, vm: &Vm, _realm: Gc<Realm>) {
+        object.define_static_properties(
+            vm,
+            static_property_table!([
+                // 25.1.5.2 ArrayBuffer.prototype, https://tc39.es/ecma262/#sec-arraybuffer.prototype
+                prototype(|vm, realm| { Value::from_object(realm.intrinsics().array_buffer_prototype(vm)) }),
+                method("isView", IS_VIEW_FUNCTION, 1),
+                // 25.1.6.7 ArrayBuffer.prototype [ @@toStringTag ], https://tc39.es/ecma262/#sec-arraybuffer.prototype-@@tostringtag
+                getter("@@species", SYMBOL_SPECIES_GETTER),
+                length(1),
+                string("name", "ArrayBuffer"),
+            ]),
+        );
     }
 
     // 25.1.4.1 ArrayBuffer ( length [ , options ] ), https://tc39.es/ecma262/#sec-arraybuffer-length

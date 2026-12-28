@@ -11,7 +11,6 @@ use crate::layout::cell::Gc;
 use crate::layout::object::Object;
 use crate::layout::value::Value;
 use crate::runtime::abstract_operations::get_options_object;
-use crate::runtime::common_property_names::NAMES;
 use crate::runtime::completion::{Must, ThrowCompletionOr};
 use crate::runtime::error::ErrorKind;
 use crate::runtime::error_types::ErrorType;
@@ -19,10 +18,9 @@ use crate::runtime::intl::date_time_format::{FormattableDateTime, format_date_ti
 use crate::runtime::intl::date_time_format_constructor::{OptionDefaults, OptionRequired, create_date_time_format};
 use crate::runtime::native_function::raw_native;
 use crate::runtime::object::define_prototype;
-use crate::runtime::property_attributes::{Attribute, PropertyAttributes};
-use crate::runtime::property_key::PropertyKey;
 use crate::runtime::prototype_object::typed_this_object;
 use crate::runtime::realm::Realm;
+use crate::runtime::static_properties::{getter, intrinsic, method, static_property_table, string};
 use crate::runtime::temporal::abstract_operations::{
     DateType, Overflow, ShowCalendar, get_temporal_overflow_option, get_temporal_show_calendar_name_option,
     is_partial_temporal_object, iso_date_to_fields,
@@ -45,47 +43,30 @@ fn typed_this_plain_month_day(vm: &Vm) -> ThrowCompletionOr<Gc<PlainMonthDay>> {
 }
 
 impl PlainMonthDayPrototype {
-    fn initialize(object: &Object, vm: &Vm, realm: Gc<Realm>) {
-        let names = &NAMES;
-
-        // 10.3.2 Temporal.PlainMonthDay.prototype[ %Symbol.toStringTag% ], https://tc39.es/proposal-temporal/#sec-temporal.plainmonthday.prototype-%symbol.tostringtag%
-        object.define_to_string_tag(vm, "Temporal.PlainMonthDay");
-
-        let define_getter = |name: &PropertyKey, getter| {
-            object.define_native_accessor(
-                vm,
-                realm,
-                name,
-                getter,
-                None,
-                PropertyAttributes::new(Attribute::CONFIGURABLE),
-            );
-        };
-        define_getter(
-            &names.calendarId,
-            raw_native!(PlainMonthDayPrototype::calendar_id_getter),
-        );
-        define_getter(&names.monthCode, raw_native!(PlainMonthDayPrototype::month_code_getter));
-        define_getter(&names.day, raw_native!(PlainMonthDayPrototype::day_getter));
-
-        let attr = PropertyAttributes::new(Attribute::WRITABLE | Attribute::CONFIGURABLE);
-        let define_native_function = |name: &PropertyKey, function, length| {
-            object.define_native_function(vm, realm, name, function, length, attr, None);
-        };
-        define_native_function(&names.with, raw_native!(PlainMonthDayPrototype::with), 1);
-        define_native_function(&names.equals, raw_native!(PlainMonthDayPrototype::equals), 1);
-        define_native_function(&names.toString, raw_native!(PlainMonthDayPrototype::to_string), 0);
-        define_native_function(
-            &names.toLocaleString,
-            raw_native!(PlainMonthDayPrototype::to_locale_string),
-            0,
-        );
-        define_native_function(&names.toJSON, raw_native!(PlainMonthDayPrototype::to_json), 0);
-        define_native_function(&names.valueOf, raw_native!(PlainMonthDayPrototype::value_of), 0);
-        define_native_function(
-            &names.toPlainDate,
-            raw_native!(PlainMonthDayPrototype::to_plain_date),
-            1,
+    fn initialize(object: &Object, vm: &Vm, _realm: Gc<Realm>) {
+        object.define_static_properties(
+            vm,
+            static_property_table!([
+                // 10.3.2 Temporal.PlainMonthDay.prototype[ %Symbol.toStringTag% ], https://tc39.es/proposal-temporal/#sec-temporal.plainmonthday.prototype-%symbol.tostringtag%
+                string("@@toStringTag", "Temporal.PlainMonthDay"),
+                getter("calendarId", raw_native!(PlainMonthDayPrototype::calendar_id_getter)),
+                getter("monthCode", raw_native!(PlainMonthDayPrototype::month_code_getter)),
+                getter("day", raw_native!(PlainMonthDayPrototype::day_getter)),
+                method("with", raw_native!(PlainMonthDayPrototype::with), 1),
+                method("equals", raw_native!(PlainMonthDayPrototype::equals), 1),
+                method("toString", raw_native!(PlainMonthDayPrototype::to_string), 0),
+                method(
+                    "toLocaleString",
+                    raw_native!(PlainMonthDayPrototype::to_locale_string),
+                    0
+                ),
+                method("toJSON", raw_native!(PlainMonthDayPrototype::to_json), 0),
+                method("valueOf", raw_native!(PlainMonthDayPrototype::value_of), 0),
+                method("toPlainDate", raw_native!(PlainMonthDayPrototype::to_plain_date), 1),
+                intrinsic("constructor", |vm, realm| {
+                    Value::from_object(realm.intrinsics().temporal_plain_month_day_constructor(vm))
+                }),
+            ]),
         );
     }
 

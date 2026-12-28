@@ -11,14 +11,13 @@ use crate::layout::cell::Gc;
 use crate::layout::member::RecordedCell;
 use crate::layout::object::Object;
 use crate::layout::value::Value;
-use crate::runtime::common_property_names::NAMES;
 use crate::runtime::completion::ThrowCompletionOr;
 use crate::runtime::console_object_prototype::ConsoleObjectPrototype;
 use crate::runtime::native_function::{RawNativeFunctionPointer, raw_native};
 use crate::runtime::object::{MayInterfereWithIndexedPropertyAccess, ORDINARY_OBJECT_METHODS, define_object_class};
-use crate::runtime::property_attributes::{Attribute, PropertyAttributes};
-use crate::runtime::property_key::PropertyKey;
+use crate::runtime::property_attributes::Attribute;
 use crate::runtime::realm::Realm;
+use crate::runtime::static_properties::{method, static_property_table, string};
 
 #[repr(C)]
 #[derive(libgc_api::Trace)]
@@ -65,38 +64,62 @@ impl ConsoleObject {
     }
 
     fn initialize(object: &Object, vm: &Vm, realm: Gc<Realm>) {
-        let this: &ConsoleObject = cast_ref(object);
-        let names = &NAMES;
-        this.console.set(Some(Console::create(vm, realm)));
-        let attr = PropertyAttributes::new(Attribute::WRITABLE | Attribute::ENUMERABLE | Attribute::CONFIGURABLE);
-        let define =
-            |name: &PropertyKey, function| object.define_native_function(vm, realm, name, function, 0, attr, None);
-        define(&names.assert, ASSERT_FUNCTION);
-        define(&names.clear, raw_native!(ConsoleObject::clear));
-        define(&names.debug, raw_native!(ConsoleObject::debug));
-        define(&names.error, raw_native!(ConsoleObject::error));
-        define(&names.info, raw_native!(ConsoleObject::info));
-        define(&names.log, raw_native!(ConsoleObject::log));
-        define(&names.table, raw_native!(ConsoleObject::table));
-        define(&names.trace, raw_native!(ConsoleObject::trace));
-        define(&names.warn, raw_native!(ConsoleObject::warn));
-        define(&names.dir, raw_native!(ConsoleObject::dir));
-        define(&names.dirxml, raw_native!(ConsoleObject::dirxml));
-        define(&names.count, raw_native!(ConsoleObject::count));
-        define(&names.countReset, raw_native!(ConsoleObject::count_reset));
-        define(&names.group, raw_native!(ConsoleObject::group));
-        define(&names.groupCollapsed, raw_native!(ConsoleObject::group_collapsed));
-        define(&names.groupEnd, raw_native!(ConsoleObject::group_end));
-        define(&names.time, raw_native!(ConsoleObject::time));
-        define(&names.timeLog, raw_native!(ConsoleObject::time_log));
-        define(&names.timeEnd, raw_native!(ConsoleObject::time_end));
-        // AD-HOC: The spec has no profile(), profileEnd() or timeStamp(), but scripts call them, and they throw if
-        //         they're missing. They're for a profiler to act on, and do nothing without one.
-        define(&names.profile, raw_native!(ConsoleObject::do_nothing));
-        define(&names.profileEnd, raw_native!(ConsoleObject::do_nothing));
-        define(&names.timeStamp, raw_native!(ConsoleObject::do_nothing));
+        object.define_static_properties(
+            vm,
+            static_property_table!([
+                method("assert", ASSERT_FUNCTION, 0)
+                    .with_attributes(Attribute::WRITABLE | Attribute::ENUMERABLE | Attribute::CONFIGURABLE),
+                method("clear", raw_native!(ConsoleObject::clear), 0)
+                    .with_attributes(Attribute::WRITABLE | Attribute::ENUMERABLE | Attribute::CONFIGURABLE),
+                method("debug", raw_native!(ConsoleObject::debug), 0)
+                    .with_attributes(Attribute::WRITABLE | Attribute::ENUMERABLE | Attribute::CONFIGURABLE),
+                method("error", raw_native!(ConsoleObject::error), 0)
+                    .with_attributes(Attribute::WRITABLE | Attribute::ENUMERABLE | Attribute::CONFIGURABLE),
+                method("info", raw_native!(ConsoleObject::info), 0)
+                    .with_attributes(Attribute::WRITABLE | Attribute::ENUMERABLE | Attribute::CONFIGURABLE),
+                method("log", raw_native!(ConsoleObject::log), 0)
+                    .with_attributes(Attribute::WRITABLE | Attribute::ENUMERABLE | Attribute::CONFIGURABLE),
+                method("table", raw_native!(ConsoleObject::table), 0)
+                    .with_attributes(Attribute::WRITABLE | Attribute::ENUMERABLE | Attribute::CONFIGURABLE),
+                method("trace", raw_native!(ConsoleObject::trace), 0)
+                    .with_attributes(Attribute::WRITABLE | Attribute::ENUMERABLE | Attribute::CONFIGURABLE),
+                method("warn", raw_native!(ConsoleObject::warn), 0)
+                    .with_attributes(Attribute::WRITABLE | Attribute::ENUMERABLE | Attribute::CONFIGURABLE),
+                method("dir", raw_native!(ConsoleObject::dir), 0)
+                    .with_attributes(Attribute::WRITABLE | Attribute::ENUMERABLE | Attribute::CONFIGURABLE),
+                method("dirxml", raw_native!(ConsoleObject::dirxml), 0)
+                    .with_attributes(Attribute::WRITABLE | Attribute::ENUMERABLE | Attribute::CONFIGURABLE),
+                method("count", raw_native!(ConsoleObject::count), 0)
+                    .with_attributes(Attribute::WRITABLE | Attribute::ENUMERABLE | Attribute::CONFIGURABLE),
+                method("countReset", raw_native!(ConsoleObject::count_reset), 0)
+                    .with_attributes(Attribute::WRITABLE | Attribute::ENUMERABLE | Attribute::CONFIGURABLE),
+                method("group", raw_native!(ConsoleObject::group), 0)
+                    .with_attributes(Attribute::WRITABLE | Attribute::ENUMERABLE | Attribute::CONFIGURABLE),
+                method("groupCollapsed", raw_native!(ConsoleObject::group_collapsed), 0)
+                    .with_attributes(Attribute::WRITABLE | Attribute::ENUMERABLE | Attribute::CONFIGURABLE),
+                method("groupEnd", raw_native!(ConsoleObject::group_end), 0)
+                    .with_attributes(Attribute::WRITABLE | Attribute::ENUMERABLE | Attribute::CONFIGURABLE),
+                method("time", raw_native!(ConsoleObject::time), 0)
+                    .with_attributes(Attribute::WRITABLE | Attribute::ENUMERABLE | Attribute::CONFIGURABLE),
+                method("timeLog", raw_native!(ConsoleObject::time_log), 0)
+                    .with_attributes(Attribute::WRITABLE | Attribute::ENUMERABLE | Attribute::CONFIGURABLE),
+                method("timeEnd", raw_native!(ConsoleObject::time_end), 0)
+                    .with_attributes(Attribute::WRITABLE | Attribute::ENUMERABLE | Attribute::CONFIGURABLE),
+                // AD-HOC: The spec has no profile(), profileEnd() or timeStamp(), but scripts call them, and they throw if
+                //         they're missing. They're for a profiler to act on, and do nothing without one.
+                method("profile", raw_native!(ConsoleObject::do_nothing), 0)
+                    .with_attributes(Attribute::WRITABLE | Attribute::ENUMERABLE | Attribute::CONFIGURABLE),
+                method("profileEnd", raw_native!(ConsoleObject::do_nothing), 0)
+                    .with_attributes(Attribute::WRITABLE | Attribute::ENUMERABLE | Attribute::CONFIGURABLE),
+                method("timeStamp", raw_native!(ConsoleObject::do_nothing), 0)
+                    .with_attributes(Attribute::WRITABLE | Attribute::ENUMERABLE | Attribute::CONFIGURABLE),
+                string("@@toStringTag", "console"),
+            ]),
+        );
 
-        object.define_to_string_tag(vm, "console");
+        let this: &ConsoleObject = cast_ref(object);
+
+        this.console.set(Some(Console::create(vm, realm)));
     }
 
     // 1.1.1. assert(condition, ...data), https://console.spec.whatwg.org/#assert

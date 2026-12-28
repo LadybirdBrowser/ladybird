@@ -19,7 +19,7 @@ pub(crate) fn serialize_a_javascript_value_to_a_json_string(
     value: Value,
 ) -> WebIdlResult<String> {
     // 1. Let result be ? Call(%JSON.stringify%, undefined, « value »).
-    let json_stringify = Value::from_object(realm.intrinsics().json_stringify_function().upcast::<Object>());
+    let json_stringify = Value::from_object(realm.intrinsics().json_stringify_function(vm).upcast::<Object>());
     let result = call(vm, json_stringify, Value::UNDEFINED, &[value])?;
 
     // 2. If result is undefined, then throw a TypeError.
@@ -113,7 +113,7 @@ fn serialize_an_infra_value_to_a_json_string(vm: &Vm, realm: Gc<Realm>, value: &
     //            whitespace inserted.
     // NB: Script can get in here through toJSON on a prototype, and the abort of that script is the one thing that stops
     //     this. Whoever asked is about to be stopped as well, and nobody will look at the string.
-    let json_stringify = Value::from_object(realm.intrinsics().json_stringify_function().upcast::<Object>());
+    let json_stringify = Value::from_object(realm.intrinsics().json_stringify_function(vm).upcast::<Object>());
     let Ok(result) = call(vm, json_stringify, Value::UNDEFINED, &[js_value]) else {
         assert!(vm.interrupt_requested());
         return String::new();

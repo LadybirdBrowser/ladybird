@@ -20,6 +20,7 @@ use crate::runtime::primitive_string::PrimitiveString;
 use crate::runtime::property_key::PropertyKey;
 use crate::runtime::prototype_object::typed_this_object;
 use crate::runtime::realm::Realm;
+use crate::runtime::static_properties::{intrinsic, method, static_property_table, string};
 use crate::runtime::temporal::duration::to_temporal_duration;
 use crate::utf16::{Utf16StringBuilder, Utf16View};
 
@@ -31,28 +32,27 @@ fn typed_this_duration_format(vm: &Vm) -> ThrowCompletionOr<Gc<DurationFormat>> 
 }
 
 impl DurationFormatPrototype {
-    fn initialize(object: &Object, vm: &Vm, realm: Gc<Realm>) {
-        let names = &NAMES;
-
-        // 13.3.5 Intl.DurationFormat.prototype [ %Symbol.toStringTag% ], https://tc39.es/ecma402/#sec-Intl.DurationFormat.prototype-%symbol.tostringtag%
-        object.define_to_string_tag(vm, "Intl.DurationFormat");
-
-        object.define_native_functions(
+    fn initialize(object: &Object, vm: &Vm, _realm: Gc<Realm>) {
+        object.define_static_properties(
             vm,
-            realm,
-            &[
-                (
-                    &names.resolvedOptions,
+            static_property_table!([
+                // 13.3.5 Intl.DurationFormat.prototype [ %Symbol.toStringTag% ], https://tc39.es/ecma402/#sec-Intl.DurationFormat.prototype-%symbol.tostringtag%
+                string("@@toStringTag", "Intl.DurationFormat"),
+                method(
+                    "resolvedOptions",
                     raw_native!(DurationFormatPrototype::resolved_options),
-                    0,
+                    0
                 ),
-                (&names.format, raw_native!(DurationFormatPrototype::format), 1),
-                (
-                    &names.formatToParts,
+                method("format", raw_native!(DurationFormatPrototype::format), 1),
+                method(
+                    "formatToParts",
                     raw_native!(DurationFormatPrototype::format_to_parts),
-                    1,
+                    1
                 ),
-            ],
+                intrinsic("constructor", |vm, realm| {
+                    Value::from_object(realm.intrinsics().intl_duration_format_constructor(vm))
+                }),
+            ]),
         );
     }
 

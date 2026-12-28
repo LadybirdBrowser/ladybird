@@ -8,7 +8,6 @@ use crate::interpreter::vm::Vm;
 use crate::layout::cell::Gc;
 use crate::layout::object::Object;
 use crate::layout::value::Value;
-use crate::runtime::common_property_names::NAMES;
 use crate::runtime::completion::ThrowCompletionOr;
 use crate::runtime::intl::segment_iterator::SegmentIterator;
 use crate::runtime::intl::segmenter::{Direction, create_segment_data_object, find_boundary};
@@ -17,20 +16,21 @@ use crate::runtime::native_function::raw_native;
 use crate::runtime::object::define_prototype;
 use crate::runtime::prototype_object::typed_this_object;
 use crate::runtime::realm::Realm;
+use crate::runtime::static_properties::{method, static_property_table, string};
 use crate::utf16::Utf16View;
 
 // 19.6.2 The %IntlSegmentIteratorPrototype% Object, https://tc39.es/ecma402/#sec-%intlsegmentiteratorprototype%-object
 define_prototype!(SegmentIteratorPrototype, prototype: |vm, realm| realm.intrinsics().iterator_prototype(vm));
 
 impl SegmentIteratorPrototype {
-    fn initialize(object: &Object, vm: &Vm, realm: Gc<Realm>) {
-        // 19.6.2.2 %IntlSegmentIteratorPrototype% [ %Symbol.toStringTag% ], https://tc39.es/ecma402/#sec-%intlsegmentiteratorprototype%.%symbol.tostringtag%
-        object.define_to_string_tag(vm, "Segmenter String Iterator");
-
-        object.define_native_functions(
+    fn initialize(object: &Object, vm: &Vm, _realm: Gc<Realm>) {
+        object.define_static_properties(
             vm,
-            realm,
-            &[(&NAMES.next, raw_native!(SegmentIteratorPrototype::next), 0)],
+            static_property_table!([
+                // 19.6.2.2 %IntlSegmentIteratorPrototype% [ %Symbol.toStringTag% ], https://tc39.es/ecma402/#sec-%intlsegmentiteratorprototype%.%symbol.tostringtag%
+                string("@@toStringTag", "Segmenter String Iterator"),
+                method("next", raw_native!(SegmentIteratorPrototype::next), 0),
+            ]),
         );
     }
 

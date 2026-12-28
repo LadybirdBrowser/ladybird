@@ -12,13 +12,12 @@ use crate::layout::function_object::FunctionObject;
 use crate::layout::object::Object;
 use crate::layout::value::Value;
 use crate::runtime::big_int::{BigInt, number_to_bigint};
-use crate::runtime::common_property_names::NAMES;
 use crate::runtime::completion::{Must, ThrowCompletionOr};
 use crate::runtime::error::ErrorKind;
 use crate::runtime::error_types::ErrorType;
 use crate::runtime::native_function::{NativeFunction, define_constructor, raw_native};
-use crate::runtime::property_attributes::{Attribute, PropertyAttributes};
 use crate::runtime::realm::Realm;
+use crate::runtime::static_properties::{length, method, prototype, static_property_table, string};
 use crate::runtime::temporal::instant::{
     NANOSECONDS_PER_MILLISECOND, compare_epoch_nanoseconds, create_temporal_instant, is_valid_epoch_nanoseconds,
     to_temporal_instant,
@@ -28,30 +27,28 @@ use crate::runtime::temporal::instant::{
 define_constructor!(InstantConstructor, Instant, requires_new: "Temporal.Instant");
 
 impl InstantConstructor {
-    fn initialize(object: &Object, vm: &Vm, realm: Gc<Realm>) {
-        let names = &NAMES;
-
-        // 8.2.1 Temporal.Instant.prototype, https://tc39.es/proposal-temporal/#sec-temporal.instant.prototype
-        object.define_constructor_prototype(vm, realm.intrinsics().temporal_instant_prototype(vm));
-
-        let attr = PropertyAttributes::new(Attribute::WRITABLE | Attribute::CONFIGURABLE);
-        let define_native_function = |name, function, length| {
-            object.define_native_function(vm, realm, name, function, length, attr, None);
-        };
-        define_native_function(&names.from, raw_native!(InstantConstructor::from), 1);
-        define_native_function(
-            &names.fromEpochMilliseconds,
-            raw_native!(InstantConstructor::from_epoch_milliseconds),
-            1,
+    fn initialize(object: &Object, vm: &Vm, _realm: Gc<Realm>) {
+        object.define_static_properties(
+            vm,
+            static_property_table!([
+                // 8.2.1 Temporal.Instant.prototype, https://tc39.es/proposal-temporal/#sec-temporal.instant.prototype
+                prototype(|vm, realm| { Value::from_object(realm.intrinsics().temporal_instant_prototype(vm)) }),
+                method("from", raw_native!(InstantConstructor::from), 1),
+                method(
+                    "fromEpochMilliseconds",
+                    raw_native!(InstantConstructor::from_epoch_milliseconds),
+                    1
+                ),
+                method(
+                    "fromEpochNanoseconds",
+                    raw_native!(InstantConstructor::from_epoch_nanoseconds),
+                    1
+                ),
+                method("compare", raw_native!(InstantConstructor::compare), 2),
+                length(1),
+                string("name", "Instant"),
+            ]),
         );
-        define_native_function(
-            &names.fromEpochNanoseconds,
-            raw_native!(InstantConstructor::from_epoch_nanoseconds),
-            1,
-        );
-        define_native_function(&names.compare, raw_native!(InstantConstructor::compare), 2);
-
-        object.define_function_length(vm, 1);
     }
 
     // 8.1.1 Temporal.Instant ( epochNanoseconds ), https://tc39.es/proposal-temporal/#sec-temporal.instant

@@ -22,6 +22,7 @@ use crate::runtime::iterator::{IteratorHint, get_iterator_impl, iterator_to_list
 use crate::runtime::native_function::{NativeFunction, define_native_function_class};
 use crate::runtime::property_descriptor::PropertyDescriptor;
 use crate::runtime::realm::Realm;
+use crate::runtime::static_properties::{length, prototype, static_property_table, string};
 
 #[repr(C)]
 #[derive(Trace)]
@@ -49,11 +50,16 @@ impl AggregateErrorConstructor {
         })
     }
 
-    fn initialize(object: &Object, vm: &Vm, realm: Gc<Realm>) {
-        // 20.5.7.2.1 AggregateError.prototype, https://tc39.es/ecma262/#sec-aggregate-error.prototype
-        object.define_constructor_prototype(vm, realm.intrinsics().aggregate_error_prototype(vm));
-
-        object.define_function_length(vm, 2);
+    fn initialize(object: &Object, vm: &Vm, _realm: Gc<Realm>) {
+        object.define_static_properties(
+            vm,
+            static_property_table!([
+                // 20.5.7.2.1 AggregateError.prototype, https://tc39.es/ecma262/#sec-aggregate-error.prototype
+                prototype(|vm, realm| { Value::from_object(realm.intrinsics().aggregate_error_prototype(vm)) }),
+                length(2),
+                string("name", "AggregateError"),
+            ]),
+        );
     }
 
     // 20.5.7.1.1 AggregateError ( errors, message [ , options ] ), https://tc39.es/ecma262/#sec-aggregate-error

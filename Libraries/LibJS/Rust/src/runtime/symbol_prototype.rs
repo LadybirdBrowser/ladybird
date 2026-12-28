@@ -10,15 +10,14 @@ use crate::layout::object::Object;
 use crate::layout::value::Value;
 use crate::layout_forward::RawNativeFunctionPointer;
 use crate::runtime::abstract_operations::checked_js_string_length_sum;
-use crate::runtime::common_property_names::NAMES;
 use crate::runtime::completion::ThrowCompletionOr;
 use crate::runtime::error::ErrorKind;
 use crate::runtime::error_types::ErrorType;
 use crate::runtime::native_function::raw_native;
 use crate::runtime::object::define_prototype;
-use crate::runtime::property_attributes::{Attribute, PropertyAttributes};
-use crate::runtime::property_key::PropertyKey;
+use crate::runtime::property_attributes::Attribute;
 use crate::runtime::realm::Realm;
+use crate::runtime::static_properties::{getter, intrinsic, method, static_property_table, string};
 use crate::runtime::symbol::Symbol;
 use crate::runtime::symbol_object::SymbolObject;
 use crate::utf16::Utf16View;
@@ -29,33 +28,22 @@ pub(crate) static TO_STRING_FUNCTION: RawNativeFunctionPointer = raw_native!(Sym
 define_prototype!(SymbolPrototype);
 
 impl SymbolPrototype {
-    fn initialize(object: &Object, vm: &Vm, realm: Gc<Realm>) {
-        let names = &NAMES;
-        object.define_native_functions(
+    fn initialize(object: &Object, vm: &Vm, _realm: Gc<Realm>) {
+        object.define_static_properties(
             vm,
-            realm,
-            &[
-                (&names.toString, TO_STRING_FUNCTION, 0),
-                (&names.valueOf, raw_native!(SymbolPrototype::value_of), 0),
-            ],
+            static_property_table!([
+                method("toString", TO_STRING_FUNCTION, 0),
+                method("valueOf", raw_native!(SymbolPrototype::value_of), 0),
+                getter("description", raw_native!(SymbolPrototype::description_getter)),
+                intrinsic("constructor", |vm, realm| {
+                    Value::from_object(realm.intrinsics().symbol_constructor(vm))
+                }),
+                method("@@toPrimitive", raw_native!(SymbolPrototype::symbol_to_primitive), 1)
+                    .with_attributes(Attribute::CONFIGURABLE),
+                // 20.4.3.6 Symbol.prototype [ @@toStringTag ], https://tc39.es/ecma262/#sec-symbol.prototype-@@tostringtag
+                string("@@toStringTag", "Symbol"),
+            ]),
         );
-        object.define_native_getters(
-            vm,
-            realm,
-            &[(&names.description, raw_native!(SymbolPrototype::description_getter))],
-        );
-        object.define_native_function(
-            vm,
-            realm,
-            &PropertyKey::from(vm.well_known_symbols().to_primitive),
-            raw_native!(SymbolPrototype::symbol_to_primitive),
-            1,
-            PropertyAttributes::new(Attribute::CONFIGURABLE),
-            None,
-        );
-
-        // 20.4.3.6 Symbol.prototype [ @@toStringTag ], https://tc39.es/ecma262/#sec-symbol.prototype-@@tostringtag
-        object.define_to_string_tag(vm, "Symbol");
     }
 
     // 20.4.3.2 get Symbol.prototype.description, https://tc39.es/ecma262/#sec-symbol.prototype.description

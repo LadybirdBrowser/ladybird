@@ -13,15 +13,13 @@ use crate::layout::cell::Gc;
 use crate::layout::function_object::FunctionObject;
 use crate::layout::object::Object;
 use crate::layout::value::Value;
-use crate::runtime::common_property_names::NAMES;
 use crate::runtime::completion::ThrowCompletionOr;
 use crate::runtime::error::ErrorKind;
 use crate::runtime::error_types::ErrorType;
 use crate::runtime::intl::abstract_operations::get_available_named_time_zone_identifier;
 use crate::runtime::native_function::{NativeFunction, define_constructor, raw_native};
-use crate::runtime::property_attributes::{Attribute, PropertyAttributes};
-use crate::runtime::property_key::PropertyKey;
 use crate::runtime::realm::Realm;
+use crate::runtime::static_properties::{length, method, prototype, static_property_table, string};
 use crate::runtime::temporal::calendar::canonicalize_calendar;
 use crate::runtime::temporal::instant::{compare_epoch_nanoseconds, is_valid_epoch_nanoseconds};
 use crate::runtime::temporal::time_zone::{format_offset_time_zone_identifier, parse_time_zone_identifier_or_throw};
@@ -32,20 +30,20 @@ use crate::utf16::Utf16View;
 define_constructor!(ZonedDateTimeConstructor, ZonedDateTime, requires_new: "Temporal.ZonedDateTime");
 
 impl ZonedDateTimeConstructor {
-    fn initialize(object: &Object, vm: &Vm, realm: Gc<Realm>) {
-        let names = &NAMES;
-
-        // 6.2.1 Temporal.ZonedDateTime.prototype, https://tc39.es/proposal-temporal/#sec-temporal.zoneddatetime.prototype
-        object.define_constructor_prototype(vm, realm.intrinsics().temporal_zoned_date_time_prototype(vm));
-
-        let attr = PropertyAttributes::new(Attribute::WRITABLE | Attribute::CONFIGURABLE);
-        let define_native_function = |name: &PropertyKey, function, length| {
-            object.define_native_function(vm, realm, name, function, length, attr, None);
-        };
-        define_native_function(&names.from, raw_native!(ZonedDateTimeConstructor::from), 1);
-        define_native_function(&names.compare, raw_native!(ZonedDateTimeConstructor::compare), 2);
-
-        object.define_function_length(vm, 2);
+    fn initialize(object: &Object, vm: &Vm, _realm: Gc<Realm>) {
+        object.define_static_properties(
+            vm,
+            static_property_table!([
+                // 6.2.1 Temporal.ZonedDateTime.prototype, https://tc39.es/proposal-temporal/#sec-temporal.zoneddatetime.prototype
+                prototype(|vm, realm| {
+                    Value::from_object(realm.intrinsics().temporal_zoned_date_time_prototype(vm))
+                }),
+                method("from", raw_native!(ZonedDateTimeConstructor::from), 1),
+                method("compare", raw_native!(ZonedDateTimeConstructor::compare), 2),
+                length(2),
+                string("name", "ZonedDateTime"),
+            ]),
+        );
     }
 
     // 6.1.1 Temporal.ZonedDateTime ( epochNanoseconds, timeZone [ , calendar ] ), https://tc39.es/proposal-temporal/#sec-temporal.zoneddatetime

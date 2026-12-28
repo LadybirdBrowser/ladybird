@@ -24,9 +24,10 @@ use crate::runtime::error_types::ErrorType;
 use crate::runtime::function_object::FunctionObject;
 use crate::runtime::intrinsics::Intrinsics;
 use crate::runtime::native_function::{NativeFunction, define_constructor, define_native_function_class, raw_native};
-use crate::runtime::property_attributes::{Attribute, PropertyAttributes};
+use crate::runtime::property_attributes::Attribute;
 use crate::runtime::property_descriptor::PropertyDescriptor;
 use crate::runtime::realm::Realm;
+use crate::runtime::static_properties::{length, method, number, prototype, static_property_table, string};
 
 define_constructor!(ErrorConstructor, Error);
 
@@ -49,31 +50,24 @@ pub fn is_error(argument: Value) -> bool {
 }
 
 impl ErrorConstructor {
-    fn initialize(object: &Object, vm: &Vm, realm: Gc<Realm>) {
-        // 20.5.2.1 Error.prototype, https://tc39.es/ecma262/#sec-error.prototype
-        object.define_constructor_prototype(vm, realm.intrinsics().error_prototype(vm));
-
-        object.define_function_length(vm, 1);
-
-        // NB: Not in the specification, but the other engines have it: how many frames the stack of a new error keeps.
-        object.define_direct_property(
+    fn initialize(object: &Object, vm: &Vm, _realm: Gc<Realm>) {
+        object.define_static_properties(
             vm,
-            &NAMES.stackTraceLimit,
-            Value::from_i32(DEFAULT_STACK_TRACE_LIMIT),
-            PropertyAttributes::new(Attribute::WRITABLE | Attribute::ENUMERABLE | Attribute::CONFIGURABLE),
-        );
-
-        object.define_native_functions(
-            vm,
-            realm,
-            &[
-                (&NAMES.isError, IS_ERROR_FUNCTION, 1),
-                (
-                    &NAMES.captureStackTrace,
+            static_property_table!([
+                // 20.5.2.1 Error.prototype, https://tc39.es/ecma262/#sec-error.prototype
+                prototype(|vm, realm| { Value::from_object(realm.intrinsics().error_prototype(vm)) }),
+                length(1),
+                // NB: Not in the specification, but the other engines have it: how many frames the stack of a new error keeps.
+                number("stackTraceLimit", DEFAULT_STACK_TRACE_LIMIT as f64)
+                    .with_attributes(Attribute::WRITABLE | Attribute::ENUMERABLE | Attribute::CONFIGURABLE),
+                method("isError", IS_ERROR_FUNCTION, 1),
+                method(
+                    "captureStackTrace",
                     raw_native!(ErrorConstructor::capture_stack_trace),
-                    2,
+                    2
                 ),
-            ],
+                string("name", "Error"),
+            ]),
         );
     }
 
@@ -197,11 +191,16 @@ macro_rules! define_native_error_constructors {
                     )
                 }
 
-                fn initialize(object: &Object, vm: &Vm, realm: Gc<Realm>) {
-                    // 20.5.6.2.1 NativeError.prototype, https://tc39.es/ecma262/#sec-nativeerror.prototype
-                    object.define_constructor_prototype(vm, realm.intrinsics().$prototype(vm));
-
-                    object.define_function_length(vm, 1);
+                fn initialize(object: &Object, vm: &Vm, _realm: Gc<Realm>) {
+                    object.define_static_properties(
+                        vm,
+                        static_property_table!([
+                            // 20.5.6.2.1 NativeError.prototype, https://tc39.es/ecma262/#sec-nativeerror.prototype
+                            prototype(|vm, realm| Value::from_object(realm.intrinsics().$prototype(vm))),
+                            length(1),
+                            string("name", stringify!($name)),
+                        ]),
+                    );
                 }
 
                 // 20.5.6.1.1 NativeError ( message [ , options ] ), https://tc39.es/ecma262/#sec-nativeerror

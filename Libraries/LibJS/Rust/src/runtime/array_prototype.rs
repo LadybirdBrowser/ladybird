@@ -31,21 +31,19 @@ use crate::runtime::error::ErrorKind;
 use crate::runtime::error_types::{AkDouble, ErrorType};
 use crate::runtime::function_object::FunctionObject;
 use crate::runtime::native_function::raw_native;
-use crate::runtime::native_javascript_backed_function::NativeJavaScriptBackedFunction;
 use crate::runtime::object::{NewElements, PropertyKind, ShouldThrowExceptions, define_object_class};
-use crate::runtime::object_prototype;
 use crate::runtime::primitive_string::PrimitiveString;
-use crate::runtime::property_attributes::{Attribute, DEFAULT_ATTRIBUTES, PropertyAttributes};
+use crate::runtime::property_attributes::{Attribute, DEFAULT_ATTRIBUTES};
 use crate::runtime::property_key::PropertyKey;
 use crate::runtime::realm::Realm;
-use crate::runtime::realm_watchpoints;
 use crate::runtime::regexp_constructor::is_raw_native_function_running;
 use crate::runtime::special_property_cache::{self, SpecialPropertyKey};
+use crate::runtime::static_properties::{alias, intrinsic, method, static_property_table};
 use crate::runtime::value::{
     DecimalDigits, PreferredType, append_number_to_string, is_strictly_equal, same_value_zero,
 };
 use crate::runtime::value_conversions::MAX_ARRAY_LIKE_INDEX;
-use crate::runtime::value_storage;
+use crate::runtime::{object_prototype, realm_watchpoints, value_storage};
 use crate::utf16::{Utf16StringBuilder, Utf16View};
 
 thread_local! {
@@ -131,119 +129,128 @@ pub(crate) static ENTRIES_FUNCTION: RawNativeFunctionPointer = raw_native!(Array
 pub(crate) static KEYS_FUNCTION: RawNativeFunctionPointer = raw_native!(ArrayPrototype::keys);
 pub(crate) static VALUES_FUNCTION: RawNativeFunctionPointer = raw_native!(ArrayPrototype::values);
 
+// 23.1.3.41 Array.prototype [ @@unscopables ], https://tc39.es/ecma262/#sec-array.prototype-@@unscopables
+fn make_unscopables(vm: &Vm, realm: Gc<Realm>) -> Value {
+    let unscopable_list = Object::create(vm, realm, None);
+
+    for name in [
+        &NAMES.at,
+        &NAMES.copyWithin,
+        &NAMES.entries,
+        &NAMES.fill,
+        &NAMES.find,
+        &NAMES.findIndex,
+        &NAMES.findLast,
+        &NAMES.findLastIndex,
+        &NAMES.flat,
+        &NAMES.flatMap,
+        &NAMES.includes,
+        &NAMES.keys,
+        &NAMES.toReversed,
+        &NAMES.toSorted,
+        &NAMES.toSpliced,
+        &NAMES.values,
+    ] {
+        unscopable_list
+            .create_data_property_or_throw(vm, name, Value::TRUE)
+            .must();
+    }
+
+    Value::from_object(unscopable_list)
+}
+
 impl ArrayPrototype {
     pub fn create(vm: &Vm, realm: Gc<Realm>) -> Gc<ArrayPrototype> {
-        realm.create_prototype_object(vm, |_| ArrayPrototype {
+        realm.create_object(vm, |_| ArrayPrototype {
             base: Array::new_with_class(vm, Self::CLASS, realm, realm.object_prototype()),
         })
     }
 
-    fn initialize(object: &Object, vm: &Vm, realm: Gc<Realm>) {
-        let names = &NAMES;
-        let attributes = PropertyAttributes::new(Attribute::WRITABLE | Attribute::CONFIGURABLE);
-        let define_native_function = |name: &PropertyKey, function: RawNativeFunctionPointer, length: i32| {
-            object.define_native_function(vm, realm, name, function, length, attributes, None);
-        };
-        let intrinsics = realm.intrinsics();
-        let define_native_javascript_backed_function =
-            |name: &PropertyKey, function: Gc<NativeJavaScriptBackedFunction>| {
-                object.define_native_javascript_backed_function(vm, name, function, 1, attributes);
-            };
-
-        object.define_native_function(
+    fn initialize(object: &Object, vm: &Vm, _realm: Gc<Realm>) {
+        object.define_static_properties(
             vm,
-            realm,
-            &names.at,
-            raw_native!(ArrayPrototype::at),
-            1,
-            attributes,
-            Some(Builtin::ArrayPrototypeAt),
-        );
-        define_native_function(&names.concat, CONCAT_FUNCTION, 1);
-        define_native_function(&names.copyWithin, raw_native!(ArrayPrototype::copy_within), 2);
-        define_native_function(&names.entries, ENTRIES_FUNCTION, 0);
-        define_native_javascript_backed_function(&names.every, intrinsics.every_array_prototype_function(vm));
-        define_native_function(&names.fill, raw_native!(ArrayPrototype::fill), 1);
-        define_native_javascript_backed_function(&names.filter, intrinsics.filter_array_prototype_function(vm));
-        define_native_javascript_backed_function(&names.find, intrinsics.find_array_prototype_function(vm));
-        define_native_javascript_backed_function(&names.findIndex, intrinsics.find_index_array_prototype_function(vm));
-        define_native_javascript_backed_function(&names.findLast, intrinsics.find_last_array_prototype_function(vm));
-        define_native_javascript_backed_function(
-            &names.findLastIndex,
-            intrinsics.find_last_index_array_prototype_function(vm),
-        );
-        define_native_function(&names.flat, raw_native!(ArrayPrototype::flat), 0);
-        define_native_javascript_backed_function(&names.flatMap, intrinsics.flat_map_array_prototype_function(vm));
-        define_native_javascript_backed_function(&names.forEach, intrinsics.for_each_array_prototype_function(vm));
-        define_native_function(&names.includes, INCLUDES_FUNCTION, 1);
-        define_native_function(&names.indexOf, INDEX_OF_FUNCTION, 1);
-        define_native_function(&names.join, JOIN_FUNCTION, 1);
-        define_native_function(&names.keys, KEYS_FUNCTION, 0);
-        define_native_function(&names.lastIndexOf, raw_native!(ArrayPrototype::last_index_of), 1);
-        define_native_javascript_backed_function(&names.map, intrinsics.map_array_prototype_function(vm));
-        define_native_function(&names.pop, POP_FUNCTION, 0);
-        define_native_function(&names.push, PUSH_FUNCTION, 1);
-        define_native_javascript_backed_function(&names.reduce, intrinsics.reduce_array_prototype_function(vm));
-        define_native_javascript_backed_function(
-            &names.reduceRight,
-            intrinsics.reduce_right_array_prototype_function(vm),
-        );
-        define_native_function(&names.reverse, REVERSE_FUNCTION, 0);
-        define_native_function(&names.shift, SHIFT_FUNCTION, 0);
-        define_native_function(&names.slice, SLICE_FUNCTION, 2);
-        define_native_javascript_backed_function(&names.some, intrinsics.some_array_prototype_function(vm));
-        define_native_function(&names.sort, raw_native!(ArrayPrototype::sort), 1);
-        define_native_function(&names.splice, SPLICE_FUNCTION, 2);
-        define_native_function(&names.toLocaleString, raw_native!(ArrayPrototype::to_locale_string), 0);
-        define_native_function(&names.toReversed, raw_native!(ArrayPrototype::to_reversed), 0);
-        define_native_function(&names.toSorted, raw_native!(ArrayPrototype::to_sorted), 1);
-        define_native_function(&names.toSpliced, raw_native!(ArrayPrototype::to_spliced), 2);
-        define_native_function(&names.toString, TO_STRING_FUNCTION, 0);
-        define_native_function(&names.unshift, UNSHIFT_FUNCTION, 1);
-        define_native_function(&names.values, VALUES_FUNCTION, 0);
-        define_native_function(&names.with, raw_native!(ArrayPrototype::with), 2);
-
-        // Use define_direct_property here instead of define_native_function so that
-        // Object.is(Array.prototype[Symbol.iterator], Array.prototype.values)
-        // evaluates to true
-        // 23.1.3.40 Array.prototype [ @@iterator ] ( ), https://tc39.es/ecma262/#sec-array.prototype-@@iterator
-        object.define_direct_property(
-            vm,
-            &PropertyKey::from(vm.well_known_symbols().iterator),
-            object.get_without_side_effects(vm, &names.values),
-            attributes,
-        );
-
-        // 23.1.3.41 Array.prototype [ @@unscopables ], https://tc39.es/ecma262/#sec-array.prototype-@@unscopables
-        let unscopable_list = Object::create(vm, realm, None);
-        for name in [
-            &names.at,
-            &names.copyWithin,
-            &names.entries,
-            &names.fill,
-            &names.find,
-            &names.findIndex,
-            &names.findLast,
-            &names.findLastIndex,
-            &names.flat,
-            &names.flatMap,
-            &names.includes,
-            &names.keys,
-            &names.toReversed,
-            &names.toSorted,
-            &names.toSpliced,
-            &names.values,
-        ] {
-            unscopable_list
-                .create_data_property_or_throw(vm, name, Value::TRUE)
-                .must();
-        }
-
-        object.define_direct_property(
-            vm,
-            &PropertyKey::from(vm.well_known_symbols().unscopables),
-            Value::from_object(unscopable_list),
-            PropertyAttributes::new(Attribute::CONFIGURABLE),
+            static_property_table!([
+                method("at", raw_native!(ArrayPrototype::at), 1).with_builtin(Builtin::ArrayPrototypeAt),
+                method("concat", CONCAT_FUNCTION, 1),
+                method("copyWithin", raw_native!(ArrayPrototype::copy_within), 2),
+                intrinsic("entries", |vm, realm| {
+                    Value::from_object(realm.intrinsics().array_prototype_entries_function(vm))
+                }),
+                intrinsic("every", |vm, realm| {
+                    Value::from_object(realm.intrinsics().every_array_prototype_function(vm))
+                }),
+                method("fill", raw_native!(ArrayPrototype::fill), 1),
+                intrinsic("filter", |vm, realm| {
+                    Value::from_object(realm.intrinsics().filter_array_prototype_function(vm))
+                }),
+                intrinsic("find", |vm, realm| {
+                    Value::from_object(realm.intrinsics().find_array_prototype_function(vm))
+                }),
+                intrinsic("findIndex", |vm, realm| {
+                    Value::from_object(realm.intrinsics().find_index_array_prototype_function(vm))
+                }),
+                intrinsic("findLast", |vm, realm| {
+                    Value::from_object(realm.intrinsics().find_last_array_prototype_function(vm))
+                }),
+                intrinsic("findLastIndex", |vm, realm| {
+                    Value::from_object(realm.intrinsics().find_last_index_array_prototype_function(vm))
+                }),
+                method("flat", raw_native!(ArrayPrototype::flat), 0),
+                intrinsic("flatMap", |vm, realm| {
+                    Value::from_object(realm.intrinsics().flat_map_array_prototype_function(vm))
+                }),
+                intrinsic("forEach", |vm, realm| {
+                    Value::from_object(realm.intrinsics().for_each_array_prototype_function(vm))
+                }),
+                method("includes", INCLUDES_FUNCTION, 1),
+                method("indexOf", INDEX_OF_FUNCTION, 1),
+                method("join", JOIN_FUNCTION, 1),
+                intrinsic("keys", |vm, realm| {
+                    Value::from_object(realm.intrinsics().array_prototype_keys_function(vm))
+                }),
+                method("lastIndexOf", raw_native!(ArrayPrototype::last_index_of), 1),
+                intrinsic("map", |vm, realm| {
+                    Value::from_object(realm.intrinsics().map_array_prototype_function(vm))
+                }),
+                method("pop", POP_FUNCTION, 0),
+                method("push", PUSH_FUNCTION, 1),
+                intrinsic("reduce", |vm, realm| {
+                    Value::from_object(realm.intrinsics().reduce_array_prototype_function(vm))
+                }),
+                intrinsic("reduceRight", |vm, realm| {
+                    Value::from_object(realm.intrinsics().reduce_right_array_prototype_function(vm))
+                }),
+                method("reverse", REVERSE_FUNCTION, 0),
+                method("shift", SHIFT_FUNCTION, 0),
+                method("slice", SLICE_FUNCTION, 2),
+                intrinsic("some", |vm, realm| {
+                    Value::from_object(realm.intrinsics().some_array_prototype_function(vm))
+                }),
+                method("sort", raw_native!(ArrayPrototype::sort), 1),
+                method("splice", SPLICE_FUNCTION, 2),
+                method("toLocaleString", raw_native!(ArrayPrototype::to_locale_string), 0),
+                method("toReversed", raw_native!(ArrayPrototype::to_reversed), 0),
+                method("toSorted", raw_native!(ArrayPrototype::to_sorted), 1),
+                method("toSpliced", raw_native!(ArrayPrototype::to_spliced), 2),
+                intrinsic("toString", |vm, realm| {
+                    Value::from_object(realm.intrinsics().array_prototype_to_string_function(vm))
+                }),
+                method("unshift", UNSHIFT_FUNCTION, 1),
+                intrinsic("values", |vm, realm| {
+                    Value::from_object(realm.intrinsics().array_prototype_values_function(vm))
+                }),
+                method("with", raw_native!(ArrayPrototype::with), 2),
+                intrinsic("constructor", |vm, realm| {
+                    Value::from_object(realm.intrinsics().array_constructor(vm))
+                }),
+                // Use define_direct_property here instead of define_native_function so that
+                // Object.is(Array.prototype[Symbol.iterator], Array.prototype.values)
+                // evaluates to true
+                // 23.1.3.40 Array.prototype [ @@iterator ] ( ), https://tc39.es/ecma262/#sec-array.prototype-@@iterator
+                alias("@@iterator", "values"),
+                // 23.1.3.41 Array.prototype [ @@unscopables ], https://tc39.es/ecma262/#sec-array.prototype-@@unscopables
+                intrinsic("@@unscopables", make_unscopables).with_attributes(Attribute::CONFIGURABLE),
+            ]),
         );
     }
 
@@ -1338,7 +1345,7 @@ impl ArrayPrototype {
     }
 
     // 23.1.3.36 Array.prototype.toString ( ), https://tc39.es/ecma262/#sec-array.prototype.tostring
-    fn to_string(vm: &Vm) -> ThrowCompletionOr<Value> {
+    pub(crate) fn to_string(vm: &Vm) -> ThrowCompletionOr<Value> {
         let realm = vm.current_realm().expect("a builtin runs in a realm");
 
         // 1. Let array be ? ToObject(this value).
@@ -1349,7 +1356,7 @@ impl ArrayPrototype {
 
         // 3. If IsCallable(func) is false, set func to the intrinsic function %Object.prototype.toString%.
         if !func.is_function() {
-            func = Value::from_object(realm.intrinsics().object_prototype_to_string_function());
+            func = Value::from_object(realm.intrinsics().object_prototype_to_string_function(vm));
         }
 
         // 4. Return ? Call(func, array).

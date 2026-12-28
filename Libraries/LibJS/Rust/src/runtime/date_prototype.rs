@@ -25,10 +25,10 @@ use crate::runtime::intl::date_time_format_constructor::{OptionDefaults, OptionR
 use crate::runtime::native_function::{RawNativeFunctionPointer, raw_native};
 use crate::runtime::object::define_prototype;
 use crate::runtime::primitive_string::PrimitiveString;
-use crate::runtime::property_attributes::{Attribute, PropertyAttributes};
-use crate::runtime::property_key::PropertyKey;
+use crate::runtime::property_attributes::Attribute;
 use crate::runtime::prototype_object::{typed_this_object, typed_this_value};
 use crate::runtime::realm::Realm;
+use crate::runtime::static_properties::{alias, intrinsic, method, static_property_table};
 use crate::runtime::temporal::abstract_operations::{SecondsPrecision, TimeStyle, format_time_string};
 use crate::runtime::temporal::instant::{NANOSECONDS_PER_MILLISECOND, create_temporal_instant};
 use crate::runtime::temporal::time_zone::{format_offset_time_zone_identifier, parse_time_zone_identifier};
@@ -351,98 +351,78 @@ pub fn get_utc_seconds_of_time_value(time: f64) -> f64 {
 }
 
 impl DatePrototype {
-    fn initialize(object: &Object, vm: &Vm, realm: Gc<Realm>) {
-        let names = &NAMES;
-        let attr = PropertyAttributes::new(Attribute::WRITABLE | Attribute::CONFIGURABLE);
-        let define_native_function = |name: &PropertyKey, function, length| {
-            object.define_native_function(vm, realm, name, function, length, attr, None);
-        };
-
-        define_native_function(&names.getDate, GET_DATE_FUNCTION, 0);
-        define_native_function(&names.getDay, GET_DAY_FUNCTION, 0);
-        define_native_function(&names.getFullYear, GET_FULL_YEAR_FUNCTION, 0);
-        define_native_function(&names.getHours, GET_HOURS_FUNCTION, 0);
-        define_native_function(&names.getMilliseconds, GET_MILLISECONDS_FUNCTION, 0);
-        define_native_function(&names.getMinutes, GET_MINUTES_FUNCTION, 0);
-        define_native_function(&names.getMonth, GET_MONTH_FUNCTION, 0);
-        define_native_function(&names.getSeconds, GET_SECONDS_FUNCTION, 0);
-        define_native_function(&names.getTime, GET_TIME_FUNCTION, 0);
-        define_native_function(&names.getTimezoneOffset, GET_TIMEZONE_OFFSET_FUNCTION, 0);
-        define_native_function(&names.getUTCDate, GET_UTC_DATE_FUNCTION, 0);
-        define_native_function(&names.getUTCDay, GET_UTC_DAY_FUNCTION, 0);
-        define_native_function(&names.getUTCFullYear, GET_UTC_FULL_YEAR_FUNCTION, 0);
-        define_native_function(&names.getUTCHours, GET_UTC_HOURS_FUNCTION, 0);
-        define_native_function(&names.getUTCMilliseconds, GET_UTC_MILLISECONDS_FUNCTION, 0);
-        define_native_function(&names.getUTCMinutes, GET_UTC_MINUTES_FUNCTION, 0);
-        define_native_function(&names.getUTCMonth, GET_UTC_MONTH_FUNCTION, 0);
-        define_native_function(&names.getUTCSeconds, GET_UTC_SECONDS_FUNCTION, 0);
-        define_native_function(&names.setDate, raw_native!(DatePrototype::set_date), 1);
-        define_native_function(&names.setFullYear, raw_native!(DatePrototype::set_full_year), 3);
-        define_native_function(&names.setHours, raw_native!(DatePrototype::set_hours), 4);
-        define_native_function(&names.setMilliseconds, raw_native!(DatePrototype::set_milliseconds), 1);
-        define_native_function(&names.setMinutes, raw_native!(DatePrototype::set_minutes), 3);
-        define_native_function(&names.setMonth, raw_native!(DatePrototype::set_month), 2);
-        define_native_function(&names.setSeconds, raw_native!(DatePrototype::set_seconds), 2);
-        define_native_function(&names.setTime, SET_TIME_FUNCTION, 1);
-        define_native_function(&names.setUTCDate, raw_native!(DatePrototype::set_utc_date), 1);
-        define_native_function(&names.setUTCFullYear, raw_native!(DatePrototype::set_utc_full_year), 3);
-        define_native_function(&names.setUTCHours, raw_native!(DatePrototype::set_utc_hours), 4);
-        define_native_function(
-            &names.setUTCMilliseconds,
-            raw_native!(DatePrototype::set_utc_milliseconds),
-            1,
-        );
-        define_native_function(&names.setUTCMinutes, raw_native!(DatePrototype::set_utc_minutes), 3);
-        define_native_function(&names.setUTCMonth, raw_native!(DatePrototype::set_utc_month), 2);
-        define_native_function(&names.setUTCSeconds, raw_native!(DatePrototype::set_utc_seconds), 2);
-        define_native_function(&names.toDateString, raw_native!(DatePrototype::to_date_string), 0);
-        define_native_function(&names.toISOString, raw_native!(DatePrototype::to_iso_string), 0);
-        define_native_function(&names.toJSON, raw_native!(DatePrototype::to_json), 1);
-        define_native_function(
-            &names.toLocaleDateString,
-            raw_native!(DatePrototype::to_locale_date_string),
-            0,
-        );
-        define_native_function(&names.toLocaleString, raw_native!(DatePrototype::to_locale_string), 0);
-        define_native_function(
-            &names.toLocaleTimeString,
-            raw_native!(DatePrototype::to_locale_time_string),
-            0,
-        );
-        define_native_function(&names.toString, raw_native!(DatePrototype::to_string), 0);
-        define_native_function(&names.toTimeString, raw_native!(DatePrototype::to_time_string), 0);
-        define_native_function(&names.toUTCString, raw_native!(DatePrototype::to_utc_string), 0);
-
-        define_native_function(
-            &names.toTemporalInstant,
-            raw_native!(DatePrototype::to_temporal_instant),
-            0,
-        );
-
-        define_native_function(&names.getYear, GET_YEAR_FUNCTION, 0);
-        define_native_function(&names.setYear, raw_native!(DatePrototype::set_year), 1);
-
-        // 21.4.4.45 Date.prototype [ @@toPrimitive ] ( hint ), https://tc39.es/ecma262/#sec-date.prototype-@@toprimitive
-        object.define_native_function(
+    fn initialize(object: &Object, vm: &Vm, _realm: Gc<Realm>) {
+        object.define_static_properties(
             vm,
-            realm,
-            &PropertyKey::from(vm.well_known_symbols().to_primitive),
-            SYMBOL_TO_PRIMITIVE_FUNCTION,
-            1,
-            PropertyAttributes::new(Attribute::CONFIGURABLE),
-            None,
-        );
-
-        // Aliases.
-        define_native_function(&names.valueOf, GET_TIME_FUNCTION, 0);
-
-        // B.2.4.3 Date.prototype.toGMTString ( ), https://tc39.es/ecma262/#sec-date.prototype.togmtstring
-        // The initial value of the "toGMTString" property is %Date.prototype.toUTCString%, defined in 21.4.4.43.
-        object.define_direct_property(
-            vm,
-            &names.toGMTString,
-            object.get_without_side_effects(vm, &names.toUTCString),
-            attr,
+            static_property_table!([
+                method("getDate", GET_DATE_FUNCTION, 0),
+                method("getDay", GET_DAY_FUNCTION, 0),
+                method("getFullYear", GET_FULL_YEAR_FUNCTION, 0),
+                method("getHours", GET_HOURS_FUNCTION, 0),
+                method("getMilliseconds", GET_MILLISECONDS_FUNCTION, 0),
+                method("getMinutes", GET_MINUTES_FUNCTION, 0),
+                method("getMonth", GET_MONTH_FUNCTION, 0),
+                method("getSeconds", GET_SECONDS_FUNCTION, 0),
+                method("getTime", GET_TIME_FUNCTION, 0),
+                method("getTimezoneOffset", GET_TIMEZONE_OFFSET_FUNCTION, 0),
+                method("getUTCDate", GET_UTC_DATE_FUNCTION, 0),
+                method("getUTCDay", GET_UTC_DAY_FUNCTION, 0),
+                method("getUTCFullYear", GET_UTC_FULL_YEAR_FUNCTION, 0),
+                method("getUTCHours", GET_UTC_HOURS_FUNCTION, 0),
+                method("getUTCMilliseconds", GET_UTC_MILLISECONDS_FUNCTION, 0),
+                method("getUTCMinutes", GET_UTC_MINUTES_FUNCTION, 0),
+                method("getUTCMonth", GET_UTC_MONTH_FUNCTION, 0),
+                method("getUTCSeconds", GET_UTC_SECONDS_FUNCTION, 0),
+                method("setDate", raw_native!(DatePrototype::set_date), 1),
+                method("setFullYear", raw_native!(DatePrototype::set_full_year), 3),
+                method("setHours", raw_native!(DatePrototype::set_hours), 4),
+                method("setMilliseconds", raw_native!(DatePrototype::set_milliseconds), 1),
+                method("setMinutes", raw_native!(DatePrototype::set_minutes), 3),
+                method("setMonth", raw_native!(DatePrototype::set_month), 2),
+                method("setSeconds", raw_native!(DatePrototype::set_seconds), 2),
+                method("setTime", SET_TIME_FUNCTION, 1),
+                method("setUTCDate", raw_native!(DatePrototype::set_utc_date), 1),
+                method("setUTCFullYear", raw_native!(DatePrototype::set_utc_full_year), 3),
+                method("setUTCHours", raw_native!(DatePrototype::set_utc_hours), 4),
+                method(
+                    "setUTCMilliseconds",
+                    raw_native!(DatePrototype::set_utc_milliseconds),
+                    1
+                ),
+                method("setUTCMinutes", raw_native!(DatePrototype::set_utc_minutes), 3),
+                method("setUTCMonth", raw_native!(DatePrototype::set_utc_month), 2),
+                method("setUTCSeconds", raw_native!(DatePrototype::set_utc_seconds), 2),
+                method("toDateString", raw_native!(DatePrototype::to_date_string), 0),
+                method("toISOString", raw_native!(DatePrototype::to_iso_string), 0),
+                method("toJSON", raw_native!(DatePrototype::to_json), 1),
+                method(
+                    "toLocaleDateString",
+                    raw_native!(DatePrototype::to_locale_date_string),
+                    0
+                ),
+                method("toLocaleString", raw_native!(DatePrototype::to_locale_string), 0),
+                method(
+                    "toLocaleTimeString",
+                    raw_native!(DatePrototype::to_locale_time_string),
+                    0
+                ),
+                method("toString", raw_native!(DatePrototype::to_string), 0),
+                method("toTimeString", raw_native!(DatePrototype::to_time_string), 0),
+                method("toUTCString", raw_native!(DatePrototype::to_utc_string), 0),
+                method("toTemporalInstant", raw_native!(DatePrototype::to_temporal_instant), 0),
+                method("getYear", GET_YEAR_FUNCTION, 0),
+                method("setYear", raw_native!(DatePrototype::set_year), 1),
+                // 21.4.4.45 Date.prototype [ @@toPrimitive ] ( hint ), https://tc39.es/ecma262/#sec-date.prototype-@@toprimitive
+                method("@@toPrimitive", SYMBOL_TO_PRIMITIVE_FUNCTION, 1).with_attributes(Attribute::CONFIGURABLE),
+                // Aliases.
+                method("valueOf", GET_TIME_FUNCTION, 0),
+                // B.2.4.3 Date.prototype.toGMTString ( ), https://tc39.es/ecma262/#sec-date.prototype.togmtstring
+                // The initial value of the "toGMTString" property is %Date.prototype.toUTCString%, defined in 21.4.4.43.
+                alias("toGMTString", "toUTCString"),
+                intrinsic("constructor", |vm, realm| {
+                    Value::from_object(realm.intrinsics().date_constructor(vm))
+                }),
+            ]),
         );
     }
 

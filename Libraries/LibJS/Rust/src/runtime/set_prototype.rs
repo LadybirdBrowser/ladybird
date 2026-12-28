@@ -22,16 +22,15 @@ use crate::runtime::error_types::ErrorType;
 use crate::runtime::function_object::FunctionObject;
 use crate::runtime::iterator::{get_iterator_from_method, iterator_close, iterator_step_value};
 use crate::runtime::keyed_collections::canonicalize_keyed_collection_key;
-use crate::runtime::native_function::raw_native;
+use crate::runtime::native_function::{RawNativeFunction, raw_native};
 use crate::runtime::object::{
     MayInterfereWithIndexedPropertyAccess, ORDINARY_OBJECT_METHODS, PropertyKind, define_object_class,
 };
-use crate::runtime::property_attributes::{Attribute, PropertyAttributes};
-use crate::runtime::property_key::PropertyKey;
 use crate::runtime::prototype_object::typed_this_object;
 use crate::runtime::realm::Realm;
 use crate::runtime::set::{Set, get_set_record, set_data_has};
 use crate::runtime::set_iterator::SetIterator;
+use crate::runtime::static_properties::{alias, getter, intrinsic, method, static_property_table, string};
 
 /// %Set.prototype.add%, which the Set constructor calls directly when it finds it as the adder, and JIT code calls
 /// through a runtime helper.
@@ -72,7 +71,7 @@ fn current_realm(vm: &Vm) -> Gc<Realm> {
 
 impl SetPrototype {
     pub fn create(vm: &Vm, realm: Gc<Realm>) -> Gc<SetPrototype> {
-        realm.create_prototype_object(vm, |_| SetPrototype {
+        realm.create_object(vm, |_| SetPrototype {
             base: Object::new_with_prototype(
                 vm,
                 Self::CLASS,
@@ -86,58 +85,58 @@ impl SetPrototype {
 
     /// The original Set.prototype.values, which is also the original Set.prototype.keys and
     /// Set.prototype[%Symbol.iterator%].
-    pub fn values_function(&self) -> Gc<FunctionObject> {
-        self.values_function
-            .get()
-            .expect("%Set.prototype% defines values when it is initialized")
+    pub fn values_function(&self, vm: &Vm) -> Gc<FunctionObject> {
+        if let Some(function) = self.values_function.get() {
+            return function;
+        }
+        let realm = Some(self.shape().realm());
+        let function = RawNativeFunction::create(vm, VALUES_FUNCTION, 0, &NAMES.values, realm, None, None).upcast();
+        self.values_function.set(Some(function));
+        function
     }
 
-    fn initialize(object: &Object, vm: &Vm, realm: Gc<Realm>) {
-        let names = &NAMES;
-        let attr = PropertyAttributes::new(Attribute::WRITABLE | Attribute::CONFIGURABLE);
-        let define_native_function = |name: &PropertyKey, function, length| {
-            object.define_native_function(vm, realm, name, function, length, attr, None);
-        };
+    fn of_realm(vm: &Vm, realm: Gc<Realm>) -> Gc<SetPrototype> {
+        realm
+            .intrinsics()
+            .set_prototype(vm)
+            .downcast()
+            .expect("%Set.prototype% is a SetPrototype")
+    }
 
-        define_native_function(&names.add, ADD_FUNCTION, 1);
-        define_native_function(&names.clear, raw_native!(SetPrototype::clear), 0);
-        define_native_function(&names.delete_, DELETE_FUNCTION, 1);
-        define_native_function(&names.difference, raw_native!(SetPrototype::difference), 1);
-        define_native_function(&names.entries, ENTRIES_FUNCTION, 0);
-        define_native_function(&names.forEach, raw_native!(SetPrototype::for_each), 1);
-        define_native_function(&names.has, HAS_FUNCTION, 1);
-        define_native_function(&names.intersection, raw_native!(SetPrototype::intersection), 1);
-        define_native_function(&names.isDisjointFrom, raw_native!(SetPrototype::is_disjoint_from), 1);
-        define_native_function(&names.isSubsetOf, raw_native!(SetPrototype::is_subset_of), 1);
-        define_native_function(&names.isSupersetOf, raw_native!(SetPrototype::is_superset_of), 1);
-        object.define_native_getters(vm, realm, &[(&names.size, SIZE_GETTER)]);
-        define_native_function(
-            &names.symmetricDifference,
-            raw_native!(SetPrototype::symmetric_difference),
-            1,
-        );
-        define_native_function(&names.union_, raw_native!(SetPrototype::union_), 1);
-        define_native_function(&names.values, VALUES_FUNCTION, 0);
-        let values_function = object.get_without_side_effects(vm, &names.values).as_function();
-        object
-            .as_gc()
-            .downcast::<SetPrototype>()
-            .expect("initializing %Set.prototype%")
-            .values_function
-            .set(Some(values_function));
-
-        object.define_direct_property(vm, &names.keys, Value::from_object(values_function), attr);
-
-        // 24.2.3.18 Set.prototype [ @@iterator ] ( ), https://tc39.es/ecma262/#sec-set.prototype-@@iterator
-        object.define_direct_property(
+    fn initialize(object: &Object, vm: &Vm, _realm: Gc<Realm>) {
+        object.define_static_properties(
             vm,
-            &PropertyKey::from(vm.well_known_symbols().iterator),
-            Value::from_object(values_function),
-            attr,
+            static_property_table!([
+                method("add", ADD_FUNCTION, 1),
+                method("clear", raw_native!(SetPrototype::clear), 0),
+                method("delete", DELETE_FUNCTION, 1),
+                method("difference", raw_native!(SetPrototype::difference), 1),
+                method("entries", ENTRIES_FUNCTION, 0),
+                method("forEach", raw_native!(SetPrototype::for_each), 1),
+                method("has", HAS_FUNCTION, 1),
+                method("intersection", raw_native!(SetPrototype::intersection), 1),
+                method("isDisjointFrom", raw_native!(SetPrototype::is_disjoint_from), 1),
+                method("isSubsetOf", raw_native!(SetPrototype::is_subset_of), 1),
+                method("isSupersetOf", raw_native!(SetPrototype::is_superset_of), 1),
+                getter("size", SIZE_GETTER),
+                method(
+                    "symmetricDifference",
+                    raw_native!(SetPrototype::symmetric_difference),
+                    1
+                ),
+                method("union", raw_native!(SetPrototype::union_), 1),
+                intrinsic("values", |vm, realm| {
+                    Value::from_object(SetPrototype::of_realm(vm, realm).values_function(vm))
+                }),
+                alias("keys", "values"),
+                intrinsic("constructor", |vm, realm| {
+                    Value::from_object(realm.intrinsics().set_constructor(vm))
+                }),
+                // 24.2.3.19 Set.prototype [ @@toStringTag ], https://tc39.es/ecma262/#sec-set.prototype-@@tostringtag
+                alias("@@iterator", "values"),
+                string("@@toStringTag", "Set"),
+            ]),
         );
-
-        // 24.2.3.19 Set.prototype [ @@toStringTag ], https://tc39.es/ecma262/#sec-set.prototype-@@tostringtag
-        object.define_to_string_tag(vm, "Set");
     }
 
     // 24.2.3.1 Set.prototype.add ( value ), https://tc39.es/ecma262/#sec-set.prototype.add

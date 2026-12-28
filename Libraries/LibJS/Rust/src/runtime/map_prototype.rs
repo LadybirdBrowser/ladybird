@@ -22,14 +22,13 @@ use crate::runtime::function_object::FunctionObject;
 use crate::runtime::keyed_collections::canonicalize_keyed_collection_key;
 use crate::runtime::map::Map;
 use crate::runtime::map_iterator::MapIterator;
-use crate::runtime::native_function::raw_native;
+use crate::runtime::native_function::{RawNativeFunction, raw_native};
 use crate::runtime::object::{
     MayInterfereWithIndexedPropertyAccess, ORDINARY_OBJECT_METHODS, PropertyKind, define_object_class,
 };
-use crate::runtime::property_attributes::{Attribute, PropertyAttributes};
-use crate::runtime::property_key::PropertyKey;
 use crate::runtime::prototype_object::typed_this_object;
 use crate::runtime::realm::Realm;
+use crate::runtime::static_properties::{alias, getter, intrinsic, method, static_property_table, string};
 
 /// %Map.prototype.set%, which the Map constructor calls directly when it finds it as the adder.
 pub(crate) static SET_FUNCTION: RawNativeFunctionPointer = raw_native!(MapPrototype::set);
@@ -69,7 +68,7 @@ fn typed_this_map(vm: &Vm) -> ThrowCompletionOr<Gc<Map>> {
 
 impl MapPrototype {
     pub fn create(vm: &Vm, realm: Gc<Realm>) -> Gc<MapPrototype> {
-        realm.create_prototype_object(vm, |_| MapPrototype {
+        realm.create_object(vm, |_| MapPrototype {
             base: Object::new_with_prototype(
                 vm,
                 Self::CLASS,
@@ -82,51 +81,53 @@ impl MapPrototype {
     }
 
     /// The original Map.prototype.entries, which is also the original Map.prototype[%Symbol.iterator%].
-    pub fn entries_function(&self) -> Gc<FunctionObject> {
-        self.entries_function
-            .get()
-            .expect("%Map.prototype% defines entries when it is initialized")
+    pub fn entries_function(&self, vm: &Vm) -> Gc<FunctionObject> {
+        if let Some(function) = self.entries_function.get() {
+            return function;
+        }
+        let realm = Some(self.shape().realm());
+        let function = RawNativeFunction::create(vm, ENTRIES_FUNCTION, 0, &NAMES.entries, realm, None, None).upcast();
+        self.entries_function.set(Some(function));
+        function
     }
 
-    fn initialize(object: &Object, vm: &Vm, realm: Gc<Realm>) {
-        let names = &NAMES;
-        let attr = PropertyAttributes::new(Attribute::WRITABLE | Attribute::CONFIGURABLE);
-        let define_native_function = |name: &PropertyKey, function, length| {
-            object.define_native_function(vm, realm, name, function, length, attr, None);
-        };
+    fn of_realm(vm: &Vm, realm: Gc<Realm>) -> Gc<MapPrototype> {
+        realm
+            .intrinsics()
+            .map_prototype(vm)
+            .downcast()
+            .expect("%Map.prototype% is a MapPrototype")
+    }
 
-        define_native_function(&names.clear, raw_native!(MapPrototype::clear), 0);
-        define_native_function(&names.delete_, DELETE_FUNCTION, 1);
-        define_native_function(&names.entries, ENTRIES_FUNCTION, 0);
-        let entries_function = object.get_without_side_effects(vm, &names.entries).as_function();
-        object
-            .as_gc()
-            .downcast::<MapPrototype>()
-            .expect("initializing %Map.prototype%")
-            .entries_function
-            .set(Some(entries_function));
-        define_native_function(&names.forEach, raw_native!(MapPrototype::for_each), 1);
-        define_native_function(&names.get, GET_FUNCTION, 1);
-        define_native_function(&names.getOrInsert, raw_native!(MapPrototype::get_or_insert), 2);
-        define_native_function(
-            &names.getOrInsertComputed,
-            raw_native!(MapPrototype::get_or_insert_computed),
-            2,
-        );
-        define_native_function(&names.has, HAS_FUNCTION, 1);
-        define_native_function(&names.keys, KEYS_FUNCTION, 0);
-        define_native_function(&names.set, SET_FUNCTION, 2);
-        define_native_function(&names.values, VALUES_FUNCTION, 0);
-
-        object.define_native_getters(vm, realm, &[(&names.size, SIZE_GETTER)]);
-
-        object.define_direct_property(
+    fn initialize(object: &Object, vm: &Vm, _realm: Gc<Realm>) {
+        object.define_static_properties(
             vm,
-            &PropertyKey::from(vm.well_known_symbols().iterator),
-            Value::from_object(entries_function),
-            attr,
+            static_property_table!([
+                method("clear", raw_native!(MapPrototype::clear), 0),
+                method("delete", DELETE_FUNCTION, 1),
+                intrinsic("entries", |vm, realm| {
+                    Value::from_object(MapPrototype::of_realm(vm, realm).entries_function(vm))
+                }),
+                method("forEach", raw_native!(MapPrototype::for_each), 1),
+                method("get", GET_FUNCTION, 1),
+                method("getOrInsert", raw_native!(MapPrototype::get_or_insert), 2),
+                method(
+                    "getOrInsertComputed",
+                    raw_native!(MapPrototype::get_or_insert_computed),
+                    2
+                ),
+                method("has", HAS_FUNCTION, 1),
+                method("keys", KEYS_FUNCTION, 0),
+                method("set", SET_FUNCTION, 2),
+                method("values", VALUES_FUNCTION, 0),
+                getter("size", SIZE_GETTER),
+                intrinsic("constructor", |vm, realm| {
+                    Value::from_object(realm.intrinsics().map_constructor(vm))
+                }),
+                alias("@@iterator", "entries"),
+                string("@@toStringTag", "Map"),
+            ]),
         );
-        object.define_to_string_tag(vm, "Map");
     }
 
     // 24.1.3.1 Map.prototype.clear ( ), https://tc39.es/ecma262/#sec-map.prototype.clear

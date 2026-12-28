@@ -26,10 +26,9 @@ use crate::runtime::intl::date_time_format::{FormattableDateTime, format_date_ti
 use crate::runtime::intl::date_time_format_constructor::{OptionDefaults, OptionRequired, create_date_time_format};
 use crate::runtime::native_function::raw_native;
 use crate::runtime::object::define_prototype;
-use crate::runtime::property_attributes::{Attribute, PropertyAttributes};
-use crate::runtime::property_key::PropertyKey;
 use crate::runtime::prototype_object::typed_this_object;
 use crate::runtime::realm::Realm;
+use crate::runtime::static_properties::{getter, intrinsic, method, static_property_table, string};
 use crate::runtime::temporal::abstract_operations::{
     ArithmeticOperation, DateType, Direction, Disambiguation, DurationOperation, OffsetOption, SecondsPrecision,
     ShowCalendar, ShowOffset, ShowTimeZoneName, Unit, UnitDefault, UnitGroup, UnitValue, get_direction_option,
@@ -95,157 +94,85 @@ fn calendar_date_of(zoned_date_time: &ZonedDateTime, iso_date_time: &ISODateTime
 }
 
 impl ZonedDateTimePrototype {
-    fn initialize(object: &Object, vm: &Vm, realm: Gc<Realm>) {
-        let names = &NAMES;
-
-        // 6.3.2 Temporal.ZonedDateTime.prototype[ %Symbol.toStringTag% ], https://tc39.es/proposal-temporal/#sec-temporal.zoneddatetime.prototype-%symbol.tostringtag%
-        object.define_to_string_tag(vm, "Temporal.ZonedDateTime");
-
-        let define_getter = |name: &PropertyKey, getter| {
-            object.define_native_accessor(
-                vm,
-                realm,
-                name,
-                getter,
-                None,
-                PropertyAttributes::new(Attribute::CONFIGURABLE),
-            );
-        };
-        define_getter(
-            &names.calendarId,
-            raw_native!(ZonedDateTimePrototype::calendar_id_getter),
-        );
-        define_getter(
-            &names.timeZoneId,
-            raw_native!(ZonedDateTimePrototype::time_zone_id_getter),
-        );
-        define_getter(&names.era, raw_native!(ZonedDateTimePrototype::era_getter));
-        define_getter(&names.eraYear, raw_native!(ZonedDateTimePrototype::era_year_getter));
-        define_getter(&names.year, raw_native!(ZonedDateTimePrototype::year_getter));
-        define_getter(&names.month, raw_native!(ZonedDateTimePrototype::month_getter));
-        define_getter(&names.monthCode, raw_native!(ZonedDateTimePrototype::month_code_getter));
-        define_getter(&names.day, raw_native!(ZonedDateTimePrototype::day_getter));
-        define_getter(&names.hour, raw_native!(ZonedDateTimePrototype::hour_getter));
-        define_getter(&names.minute, raw_native!(ZonedDateTimePrototype::minute_getter));
-        define_getter(&names.second, raw_native!(ZonedDateTimePrototype::second_getter));
-        define_getter(
-            &names.millisecond,
-            raw_native!(ZonedDateTimePrototype::millisecond_getter),
-        );
-        define_getter(
-            &names.microsecond,
-            raw_native!(ZonedDateTimePrototype::microsecond_getter),
-        );
-        define_getter(
-            &names.nanosecond,
-            raw_native!(ZonedDateTimePrototype::nanosecond_getter),
-        );
-        define_getter(&names.epochMilliseconds, EPOCH_MILLISECONDS_GETTER);
-        define_getter(
-            &names.epochNanoseconds,
-            raw_native!(ZonedDateTimePrototype::epoch_nanoseconds_getter),
-        );
-        define_getter(
-            &names.dayOfWeek,
-            raw_native!(ZonedDateTimePrototype::day_of_week_getter),
-        );
-        define_getter(
-            &names.dayOfYear,
-            raw_native!(ZonedDateTimePrototype::day_of_year_getter),
-        );
-        define_getter(
-            &names.weekOfYear,
-            raw_native!(ZonedDateTimePrototype::week_of_year_getter),
-        );
-        define_getter(
-            &names.yearOfWeek,
-            raw_native!(ZonedDateTimePrototype::year_of_week_getter),
-        );
-        define_getter(
-            &names.hoursInDay,
-            raw_native!(ZonedDateTimePrototype::hours_in_day_getter),
-        );
-        define_getter(
-            &names.daysInWeek,
-            raw_native!(ZonedDateTimePrototype::days_in_week_getter),
-        );
-        define_getter(
-            &names.daysInMonth,
-            raw_native!(ZonedDateTimePrototype::days_in_month_getter),
-        );
-        define_getter(
-            &names.daysInYear,
-            raw_native!(ZonedDateTimePrototype::days_in_year_getter),
-        );
-        define_getter(
-            &names.monthsInYear,
-            raw_native!(ZonedDateTimePrototype::months_in_year_getter),
-        );
-        define_getter(
-            &names.inLeapYear,
-            raw_native!(ZonedDateTimePrototype::in_leap_year_getter),
-        );
-        define_getter(
-            &names.offsetNanoseconds,
-            raw_native!(ZonedDateTimePrototype::offset_nanoseconds_getter),
-        );
-        define_getter(&names.offset, raw_native!(ZonedDateTimePrototype::offset_getter));
-
-        let attr = PropertyAttributes::new(Attribute::WRITABLE | Attribute::CONFIGURABLE);
-        let define_native_function = |name: &PropertyKey, function, length| {
-            object.define_native_function(vm, realm, name, function, length, attr, None);
-        };
-        define_native_function(&names.with, raw_native!(ZonedDateTimePrototype::with), 1);
-        define_native_function(
-            &names.withPlainTime,
-            raw_native!(ZonedDateTimePrototype::with_plain_time),
-            0,
-        );
-        define_native_function(
-            &names.withTimeZone,
-            raw_native!(ZonedDateTimePrototype::with_time_zone),
-            1,
-        );
-        define_native_function(
-            &names.withCalendar,
-            raw_native!(ZonedDateTimePrototype::with_calendar),
-            1,
-        );
-        define_native_function(&names.add, raw_native!(ZonedDateTimePrototype::add), 1);
-        define_native_function(&names.subtract, raw_native!(ZonedDateTimePrototype::subtract), 1);
-        define_native_function(&names.until, raw_native!(ZonedDateTimePrototype::until), 1);
-        define_native_function(&names.since, raw_native!(ZonedDateTimePrototype::since), 1);
-        define_native_function(&names.round, raw_native!(ZonedDateTimePrototype::round), 1);
-        define_native_function(&names.equals, raw_native!(ZonedDateTimePrototype::equals), 1);
-        define_native_function(&names.toString, raw_native!(ZonedDateTimePrototype::to_string), 0);
-        define_native_function(
-            &names.toLocaleString,
-            raw_native!(ZonedDateTimePrototype::to_locale_string),
-            0,
-        );
-        define_native_function(&names.toJSON, raw_native!(ZonedDateTimePrototype::to_json), 0);
-        define_native_function(&names.valueOf, raw_native!(ZonedDateTimePrototype::value_of), 0);
-        define_native_function(&names.startOfDay, raw_native!(ZonedDateTimePrototype::start_of_day), 0);
-        define_native_function(
-            &names.getTimeZoneTransition,
-            raw_native!(ZonedDateTimePrototype::get_time_zone_transition),
-            1,
-        );
-        define_native_function(&names.toInstant, raw_native!(ZonedDateTimePrototype::to_instant), 0);
-        define_native_function(
-            &names.toPlainDate,
-            raw_native!(ZonedDateTimePrototype::to_plain_date),
-            0,
-        );
-        define_native_function(
-            &names.toPlainTime,
-            raw_native!(ZonedDateTimePrototype::to_plain_time),
-            0,
-        );
-        define_native_function(
-            &names.toPlainDateTime,
-            raw_native!(ZonedDateTimePrototype::to_plain_date_time),
-            0,
+    fn initialize(object: &Object, vm: &Vm, _realm: Gc<Realm>) {
+        object.define_static_properties(
+            vm,
+            static_property_table!([
+                // 6.3.2 Temporal.ZonedDateTime.prototype[ %Symbol.toStringTag% ], https://tc39.es/proposal-temporal/#sec-temporal.zoneddatetime.prototype-%symbol.tostringtag%
+                string("@@toStringTag", "Temporal.ZonedDateTime"),
+                getter("calendarId", raw_native!(ZonedDateTimePrototype::calendar_id_getter)),
+                getter("timeZoneId", raw_native!(ZonedDateTimePrototype::time_zone_id_getter)),
+                getter("era", raw_native!(ZonedDateTimePrototype::era_getter)),
+                getter("eraYear", raw_native!(ZonedDateTimePrototype::era_year_getter)),
+                getter("year", raw_native!(ZonedDateTimePrototype::year_getter)),
+                getter("month", raw_native!(ZonedDateTimePrototype::month_getter)),
+                getter("monthCode", raw_native!(ZonedDateTimePrototype::month_code_getter)),
+                getter("day", raw_native!(ZonedDateTimePrototype::day_getter)),
+                getter("hour", raw_native!(ZonedDateTimePrototype::hour_getter)),
+                getter("minute", raw_native!(ZonedDateTimePrototype::minute_getter)),
+                getter("second", raw_native!(ZonedDateTimePrototype::second_getter)),
+                getter("millisecond", raw_native!(ZonedDateTimePrototype::millisecond_getter)),
+                getter("microsecond", raw_native!(ZonedDateTimePrototype::microsecond_getter)),
+                getter("nanosecond", raw_native!(ZonedDateTimePrototype::nanosecond_getter)),
+                getter("epochMilliseconds", EPOCH_MILLISECONDS_GETTER),
+                getter(
+                    "epochNanoseconds",
+                    raw_native!(ZonedDateTimePrototype::epoch_nanoseconds_getter)
+                ),
+                getter("dayOfWeek", raw_native!(ZonedDateTimePrototype::day_of_week_getter)),
+                getter("dayOfYear", raw_native!(ZonedDateTimePrototype::day_of_year_getter)),
+                getter("weekOfYear", raw_native!(ZonedDateTimePrototype::week_of_year_getter)),
+                getter("yearOfWeek", raw_native!(ZonedDateTimePrototype::year_of_week_getter)),
+                getter("hoursInDay", raw_native!(ZonedDateTimePrototype::hours_in_day_getter)),
+                getter("daysInWeek", raw_native!(ZonedDateTimePrototype::days_in_week_getter)),
+                getter("daysInMonth", raw_native!(ZonedDateTimePrototype::days_in_month_getter)),
+                getter("daysInYear", raw_native!(ZonedDateTimePrototype::days_in_year_getter)),
+                getter(
+                    "monthsInYear",
+                    raw_native!(ZonedDateTimePrototype::months_in_year_getter)
+                ),
+                getter("inLeapYear", raw_native!(ZonedDateTimePrototype::in_leap_year_getter)),
+                getter(
+                    "offsetNanoseconds",
+                    raw_native!(ZonedDateTimePrototype::offset_nanoseconds_getter)
+                ),
+                getter("offset", raw_native!(ZonedDateTimePrototype::offset_getter)),
+                method("with", raw_native!(ZonedDateTimePrototype::with), 1),
+                method("withPlainTime", raw_native!(ZonedDateTimePrototype::with_plain_time), 0),
+                method("withTimeZone", raw_native!(ZonedDateTimePrototype::with_time_zone), 1),
+                method("withCalendar", raw_native!(ZonedDateTimePrototype::with_calendar), 1),
+                method("add", raw_native!(ZonedDateTimePrototype::add), 1),
+                method("subtract", raw_native!(ZonedDateTimePrototype::subtract), 1),
+                method("until", raw_native!(ZonedDateTimePrototype::until), 1),
+                method("since", raw_native!(ZonedDateTimePrototype::since), 1),
+                method("round", raw_native!(ZonedDateTimePrototype::round), 1),
+                method("equals", raw_native!(ZonedDateTimePrototype::equals), 1),
+                method("toString", raw_native!(ZonedDateTimePrototype::to_string), 0),
+                method(
+                    "toLocaleString",
+                    raw_native!(ZonedDateTimePrototype::to_locale_string),
+                    0
+                ),
+                method("toJSON", raw_native!(ZonedDateTimePrototype::to_json), 0),
+                method("valueOf", raw_native!(ZonedDateTimePrototype::value_of), 0),
+                method("startOfDay", raw_native!(ZonedDateTimePrototype::start_of_day), 0),
+                method(
+                    "getTimeZoneTransition",
+                    raw_native!(ZonedDateTimePrototype::get_time_zone_transition),
+                    1
+                ),
+                method("toInstant", raw_native!(ZonedDateTimePrototype::to_instant), 0),
+                method("toPlainDate", raw_native!(ZonedDateTimePrototype::to_plain_date), 0),
+                method("toPlainTime", raw_native!(ZonedDateTimePrototype::to_plain_time), 0),
+                method(
+                    "toPlainDateTime",
+                    raw_native!(ZonedDateTimePrototype::to_plain_date_time),
+                    0
+                ),
+                intrinsic("constructor", |vm, realm| {
+                    Value::from_object(realm.intrinsics().temporal_zoned_date_time_constructor(vm))
+                }),
+            ]),
         );
     }
 

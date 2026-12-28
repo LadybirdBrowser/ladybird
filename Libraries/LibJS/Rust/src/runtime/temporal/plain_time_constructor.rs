@@ -11,12 +11,12 @@ use crate::layout::cell::Gc;
 use crate::layout::function_object::FunctionObject;
 use crate::layout::object::Object;
 use crate::layout::value::Value;
-use crate::runtime::common_property_names::NAMES;
 use crate::runtime::completion::ThrowCompletionOr;
 use crate::runtime::error::ErrorKind;
 use crate::runtime::error_types::ErrorType;
 use crate::runtime::native_function::{NativeFunction, define_constructor, raw_native};
 use crate::runtime::realm::Realm;
+use crate::runtime::static_properties::{length, method, prototype, static_property_table, string};
 use crate::runtime::temporal::abstract_operations::to_integer_with_truncation;
 use crate::runtime::temporal::plain_time::{
     compare_time_record, create_temporal_time, create_time_record, is_valid_time, to_temporal_time,
@@ -26,22 +26,18 @@ use crate::runtime::temporal::plain_time::{
 define_constructor!(PlainTimeConstructor, PlainTime, requires_new: "Temporal.PlainTime");
 
 impl PlainTimeConstructor {
-    fn initialize(object: &Object, vm: &Vm, realm: Gc<Realm>) {
-        let names = &NAMES;
-
-        // 4.2.1 Temporal.PlainTime.prototype, https://tc39.es/proposal-temporal/#sec-temporal.plaintime.prototype
-        object.define_constructor_prototype(vm, realm.intrinsics().temporal_plain_time_prototype(vm));
-
-        object.define_native_functions(
+    fn initialize(object: &Object, vm: &Vm, _realm: Gc<Realm>) {
+        object.define_static_properties(
             vm,
-            realm,
-            &[
-                (&names.from, raw_native!(PlainTimeConstructor::from), 1),
-                (&names.compare, raw_native!(PlainTimeConstructor::compare), 2),
-            ],
+            static_property_table!([
+                // 4.2.1 Temporal.PlainTime.prototype, https://tc39.es/proposal-temporal/#sec-temporal.plaintime.prototype
+                prototype(|vm, realm| { Value::from_object(realm.intrinsics().temporal_plain_time_prototype(vm)) }),
+                method("from", raw_native!(PlainTimeConstructor::from), 1),
+                method("compare", raw_native!(PlainTimeConstructor::compare), 2),
+                length(0),
+                string("name", "PlainTime"),
+            ]),
         );
-
-        object.define_function_length(vm, 0);
     }
 
     // 4.1.1 Temporal.PlainTime ( [ hour [ , minute [ , second [ , millisecond [ , microsecond [ , nanosecond ] ] ] ] ] ] ), https://tc39.es/proposal-temporal/#sec-temporal.plaintime

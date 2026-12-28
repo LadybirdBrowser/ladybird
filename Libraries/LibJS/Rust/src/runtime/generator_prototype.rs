@@ -8,14 +8,15 @@ use crate::interpreter::vm::Vm;
 use crate::layout::cell::Gc;
 use crate::layout::object::Object;
 use crate::layout::value::Value;
-use crate::runtime::common_property_names::NAMES;
 use crate::runtime::completion::{Completion, CompletionType, Throw, ThrowCompletionOr};
 use crate::runtime::generator_object::{GeneratorObject, IterationResult};
 use crate::runtime::iterator::create_iterator_result_object;
 use crate::runtime::native_function::raw_native;
 use crate::runtime::object::define_prototype;
+use crate::runtime::property_attributes::Attribute;
 use crate::runtime::prototype_object::typed_this_object;
 use crate::runtime::realm::Realm;
+use crate::runtime::static_properties::{intrinsic, method, static_property_table, string};
 
 // 27.5.1 Properties of the Generator Prototype Object, https://tc39.es/ecma262/#sec-properties-of-generator-prototype
 define_prototype!(GeneratorPrototype, prototype: |vm, realm| realm.intrinsics().iterator_prototype(vm));
@@ -23,19 +24,22 @@ define_prototype!(GeneratorPrototype, prototype: |vm, realm| realm.intrinsics().
 const DISPLAY_NAME: &str = "Generator";
 
 impl GeneratorPrototype {
-    fn initialize(object: &Object, vm: &Vm, realm: Gc<Realm>) {
-        object.define_native_functions(
+    fn initialize(object: &Object, vm: &Vm, _realm: Gc<Realm>) {
+        object.define_static_properties(
             vm,
-            realm,
-            &[
-                (&NAMES.next, raw_native!(GeneratorPrototype::next), 1),
-                (&NAMES.return_, raw_native!(GeneratorPrototype::return_), 1),
-                (&NAMES.throw_, raw_native!(GeneratorPrototype::throw_), 1),
-            ],
+            static_property_table!([
+                method("next", raw_native!(GeneratorPrototype::next), 1),
+                method("return", raw_native!(GeneratorPrototype::return_), 1),
+                method("throw", raw_native!(GeneratorPrototype::throw_), 1),
+                // 27.5.1.1 Generator.prototype.constructor, https://tc39.es/ecma262/#sec-generator.prototype.constructor
+                intrinsic("constructor", |vm, realm| Value::from_object(
+                    realm.intrinsics().generator_function_prototype(vm)
+                ))
+                .with_attributes(Attribute::CONFIGURABLE),
+                // 27.5.1.5 Generator.prototype [ @@toStringTag ], https://tc39.es/ecma262/#sec-generator.prototype-@@tostringtag
+                string("@@toStringTag", "Generator"),
+            ]),
         );
-
-        // 27.5.1.5 Generator.prototype [ @@toStringTag ], https://tc39.es/ecma262/#sec-generator.prototype-@@tostringtag
-        object.define_to_string_tag(vm, "Generator");
     }
 
     // 27.5.1.2 Generator.prototype.next ( value ), https://tc39.es/ecma262/#sec-generator.prototype.next

@@ -7,6 +7,8 @@
 use crate::interpreter::vm::Vm;
 use crate::layout::cell::Gc;
 use crate::layout::object::Object;
+use crate::layout::value::Value;
+use crate::runtime::abstract_operations::SYMBOL_SPECIES_GETTER;
 use crate::runtime::array_buffer::{allocate_shared_array_buffer, get_array_buffer_max_byte_length_option};
 use crate::runtime::completion::ThrowCompletionOr;
 use crate::runtime::error::{ErrorKind, RangeError};
@@ -14,18 +16,23 @@ use crate::runtime::error_types::ErrorType;
 use crate::runtime::function_object::FunctionObject;
 use crate::runtime::native_function::{NativeFunction, define_constructor};
 use crate::runtime::realm::Realm;
+use crate::runtime::static_properties::{getter, length, prototype, static_property_table, string};
 
 define_constructor!(SharedArrayBufferConstructor, SharedArrayBuffer, requires_new: "SharedArrayBuffer");
 
 impl SharedArrayBufferConstructor {
-    fn initialize(object: &Object, vm: &Vm, realm: Gc<Realm>) {
-        // 25.2.4.1 SharedArrayBuffer.prototype, https://tc39.es/ecma262/#sec-sharedarraybuffer.prototype
-        object.define_constructor_prototype(vm, realm.intrinsics().shared_array_buffer_prototype(vm));
-
-        // 25.2.5.7 SharedArrayBuffer.prototype [ @@toStringTag ], https://tc39.es/ecma262/#sec-sharedarraybuffer.prototype.toString
-        object.define_species_getter(vm, realm);
-
-        object.define_function_length(vm, 1);
+    fn initialize(object: &Object, vm: &Vm, _realm: Gc<Realm>) {
+        object.define_static_properties(
+            vm,
+            static_property_table!([
+                // 25.2.4.1 SharedArrayBuffer.prototype, https://tc39.es/ecma262/#sec-sharedarraybuffer.prototype
+                prototype(|vm, realm| { Value::from_object(realm.intrinsics().shared_array_buffer_prototype(vm)) }),
+                // 25.2.5.7 SharedArrayBuffer.prototype [ @@toStringTag ], https://tc39.es/ecma262/#sec-sharedarraybuffer.prototype.toString
+                getter("@@species", SYMBOL_SPECIES_GETTER),
+                length(1),
+                string("name", "SharedArrayBuffer"),
+            ]),
+        );
     }
 
     // 25.2.3.1 SharedArrayBuffer ( length [ , options ] ), https://tc39.es/ecma262/#sec-sharedarraybuffer-length

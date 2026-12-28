@@ -11,7 +11,6 @@ use crate::layout::cell::Gc;
 use crate::layout::object::Object;
 use crate::layout::value::Value;
 use crate::runtime::array_buffer::{ElementType, Order};
-use crate::runtime::common_property_names::NAMES;
 use crate::runtime::completion::ThrowCompletionOr;
 use crate::runtime::data_view::{
     DataView, get_view_byte_length, is_view_out_of_bounds, make_data_view_with_buffer_witness_record,
@@ -20,10 +19,9 @@ use crate::runtime::error::ErrorKind;
 use crate::runtime::error_types::ErrorType;
 use crate::runtime::native_function::{RawNativeFunctionPointer, raw_native};
 use crate::runtime::object::define_prototype;
-use crate::runtime::property_attributes::{Attribute, PropertyAttributes};
-use crate::runtime::property_key::PropertyKey;
 use crate::runtime::prototype_object::typed_this_value;
 use crate::runtime::realm::Realm;
+use crate::runtime::static_properties::{getter, intrinsic, method, static_property_table, string};
 
 define_prototype!(DataViewPrototype);
 
@@ -258,156 +256,64 @@ pub(crate) fn data_view_byte_offset_value(data_view: Gc<DataView>) -> Value {
 }
 
 impl DataViewPrototype {
-    fn initialize(object: &Object, vm: &Vm, realm: Gc<Realm>) {
-        let names = &NAMES;
-        let attr = PropertyAttributes::new(Attribute::WRITABLE | Attribute::CONFIGURABLE);
-        let define_function = |property_key: &PropertyKey, function, length, builtin| {
-            object.define_native_function(vm, realm, property_key, function, length, attr, Some(builtin));
-        };
-
-        define_function(
-            &names.getBigInt64,
-            raw_native!(DataViewPrototype::get_big_int_64),
-            1,
-            Builtin::DataViewPrototypeGetBigInt64,
+    fn initialize(object: &Object, vm: &Vm, _realm: Gc<Realm>) {
+        object.define_static_properties(
+            vm,
+            static_property_table!([
+                method("getBigInt64", raw_native!(DataViewPrototype::get_big_int_64), 1)
+                    .with_builtin(Builtin::DataViewPrototypeGetBigInt64),
+                method("getBigUint64", raw_native!(DataViewPrototype::get_big_uint_64), 1)
+                    .with_builtin(Builtin::DataViewPrototypeGetBigUint64),
+                method("getFloat16", raw_native!(DataViewPrototype::get_float_16), 1)
+                    .with_builtin(Builtin::DataViewPrototypeGetFloat16),
+                method("getFloat32", raw_native!(DataViewPrototype::get_float_32), 1)
+                    .with_builtin(Builtin::DataViewPrototypeGetFloat32),
+                method("getFloat64", raw_native!(DataViewPrototype::get_float_64), 1)
+                    .with_builtin(Builtin::DataViewPrototypeGetFloat64),
+                method("getInt8", raw_native!(DataViewPrototype::get_int_8), 1)
+                    .with_builtin(Builtin::DataViewPrototypeGetInt8),
+                method("getInt16", raw_native!(DataViewPrototype::get_int_16), 1)
+                    .with_builtin(Builtin::DataViewPrototypeGetInt16),
+                method("getInt32", raw_native!(DataViewPrototype::get_int_32), 1)
+                    .with_builtin(Builtin::DataViewPrototypeGetInt32),
+                method("getUint8", raw_native!(DataViewPrototype::get_uint_8), 1)
+                    .with_builtin(Builtin::DataViewPrototypeGetUint8),
+                method("getUint16", raw_native!(DataViewPrototype::get_uint_16), 1)
+                    .with_builtin(Builtin::DataViewPrototypeGetUint16),
+                method("getUint32", raw_native!(DataViewPrototype::get_uint_32), 1)
+                    .with_builtin(Builtin::DataViewPrototypeGetUint32),
+                method("setBigInt64", raw_native!(DataViewPrototype::set_big_int_64), 2)
+                    .with_builtin(Builtin::DataViewPrototypeSetBigInt64),
+                method("setBigUint64", raw_native!(DataViewPrototype::set_big_uint_64), 2)
+                    .with_builtin(Builtin::DataViewPrototypeSetBigUint64),
+                method("setFloat16", raw_native!(DataViewPrototype::set_float_16), 2)
+                    .with_builtin(Builtin::DataViewPrototypeSetFloat16),
+                method("setFloat32", raw_native!(DataViewPrototype::set_float_32), 2)
+                    .with_builtin(Builtin::DataViewPrototypeSetFloat32),
+                method("setFloat64", raw_native!(DataViewPrototype::set_float_64), 2)
+                    .with_builtin(Builtin::DataViewPrototypeSetFloat64),
+                method("setInt8", raw_native!(DataViewPrototype::set_int_8), 2)
+                    .with_builtin(Builtin::DataViewPrototypeSetInt8),
+                method("setInt16", raw_native!(DataViewPrototype::set_int_16), 2)
+                    .with_builtin(Builtin::DataViewPrototypeSetInt16),
+                method("setInt32", raw_native!(DataViewPrototype::set_int_32), 2)
+                    .with_builtin(Builtin::DataViewPrototypeSetInt32),
+                method("setUint8", raw_native!(DataViewPrototype::set_uint_8), 2)
+                    .with_builtin(Builtin::DataViewPrototypeSetUint8),
+                method("setUint16", raw_native!(DataViewPrototype::set_uint_16), 2)
+                    .with_builtin(Builtin::DataViewPrototypeSetUint16),
+                method("setUint32", raw_native!(DataViewPrototype::set_uint_32), 2)
+                    .with_builtin(Builtin::DataViewPrototypeSetUint32),
+                getter("buffer", BUFFER_GETTER),
+                getter("byteLength", BYTE_LENGTH_GETTER),
+                getter("byteOffset", BYTE_OFFSET_GETTER),
+                intrinsic("constructor", |vm, realm| {
+                    Value::from_object(realm.intrinsics().data_view_constructor(vm))
+                }),
+                // 25.3.4.27 DataView.prototype [ @@toStringTag ], https://tc39.es/ecma262/#sec-dataview.prototype-@@tostringtag
+                string("@@toStringTag", "DataView"),
+            ]),
         );
-        define_function(
-            &names.getBigUint64,
-            raw_native!(DataViewPrototype::get_big_uint_64),
-            1,
-            Builtin::DataViewPrototypeGetBigUint64,
-        );
-        define_function(
-            &names.getFloat16,
-            raw_native!(DataViewPrototype::get_float_16),
-            1,
-            Builtin::DataViewPrototypeGetFloat16,
-        );
-        define_function(
-            &names.getFloat32,
-            raw_native!(DataViewPrototype::get_float_32),
-            1,
-            Builtin::DataViewPrototypeGetFloat32,
-        );
-        define_function(
-            &names.getFloat64,
-            raw_native!(DataViewPrototype::get_float_64),
-            1,
-            Builtin::DataViewPrototypeGetFloat64,
-        );
-        define_function(
-            &names.getInt8,
-            raw_native!(DataViewPrototype::get_int_8),
-            1,
-            Builtin::DataViewPrototypeGetInt8,
-        );
-        define_function(
-            &names.getInt16,
-            raw_native!(DataViewPrototype::get_int_16),
-            1,
-            Builtin::DataViewPrototypeGetInt16,
-        );
-        define_function(
-            &names.getInt32,
-            raw_native!(DataViewPrototype::get_int_32),
-            1,
-            Builtin::DataViewPrototypeGetInt32,
-        );
-        define_function(
-            &names.getUint8,
-            raw_native!(DataViewPrototype::get_uint_8),
-            1,
-            Builtin::DataViewPrototypeGetUint8,
-        );
-        define_function(
-            &names.getUint16,
-            raw_native!(DataViewPrototype::get_uint_16),
-            1,
-            Builtin::DataViewPrototypeGetUint16,
-        );
-        define_function(
-            &names.getUint32,
-            raw_native!(DataViewPrototype::get_uint_32),
-            1,
-            Builtin::DataViewPrototypeGetUint32,
-        );
-        define_function(
-            &names.setBigInt64,
-            raw_native!(DataViewPrototype::set_big_int_64),
-            2,
-            Builtin::DataViewPrototypeSetBigInt64,
-        );
-        define_function(
-            &names.setBigUint64,
-            raw_native!(DataViewPrototype::set_big_uint_64),
-            2,
-            Builtin::DataViewPrototypeSetBigUint64,
-        );
-        define_function(
-            &names.setFloat16,
-            raw_native!(DataViewPrototype::set_float_16),
-            2,
-            Builtin::DataViewPrototypeSetFloat16,
-        );
-        define_function(
-            &names.setFloat32,
-            raw_native!(DataViewPrototype::set_float_32),
-            2,
-            Builtin::DataViewPrototypeSetFloat32,
-        );
-        define_function(
-            &names.setFloat64,
-            raw_native!(DataViewPrototype::set_float_64),
-            2,
-            Builtin::DataViewPrototypeSetFloat64,
-        );
-        define_function(
-            &names.setInt8,
-            raw_native!(DataViewPrototype::set_int_8),
-            2,
-            Builtin::DataViewPrototypeSetInt8,
-        );
-        define_function(
-            &names.setInt16,
-            raw_native!(DataViewPrototype::set_int_16),
-            2,
-            Builtin::DataViewPrototypeSetInt16,
-        );
-        define_function(
-            &names.setInt32,
-            raw_native!(DataViewPrototype::set_int_32),
-            2,
-            Builtin::DataViewPrototypeSetInt32,
-        );
-        define_function(
-            &names.setUint8,
-            raw_native!(DataViewPrototype::set_uint_8),
-            2,
-            Builtin::DataViewPrototypeSetUint8,
-        );
-        define_function(
-            &names.setUint16,
-            raw_native!(DataViewPrototype::set_uint_16),
-            2,
-            Builtin::DataViewPrototypeSetUint16,
-        );
-        define_function(
-            &names.setUint32,
-            raw_native!(DataViewPrototype::set_uint_32),
-            2,
-            Builtin::DataViewPrototypeSetUint32,
-        );
-
-        let configurable = PropertyAttributes::new(Attribute::CONFIGURABLE);
-        let define_accessor = |property_key: &PropertyKey, getter| {
-            object.define_native_accessor(vm, realm, property_key, getter, None, configurable);
-        };
-        define_accessor(&names.buffer, BUFFER_GETTER);
-        define_accessor(&names.byteLength, BYTE_LENGTH_GETTER);
-        define_accessor(&names.byteOffset, BYTE_OFFSET_GETTER);
-
-        // 25.3.4.27 DataView.prototype [ @@toStringTag ], https://tc39.es/ecma262/#sec-dataview.prototype-@@tostringtag
-        object.define_to_string_tag(vm, "DataView");
     }
 
     // 25.3.4.1 get DataView.prototype.buffer, https://tc39.es/ecma262/#sec-get-dataview.prototype.buffer

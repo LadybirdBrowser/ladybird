@@ -22,6 +22,7 @@ use crate::runtime::intl::collator::Collator;
 use crate::runtime::intrinsics::Intrinsics;
 use crate::runtime::native_function::{NativeFunction, define_constructor, raw_native};
 use crate::runtime::realm::Realm;
+use crate::runtime::static_properties::{length, method, prototype, static_property_table, string};
 use crate::unicode::intl::{self as unicode, Usage};
 use crate::utf16::Utf16View;
 
@@ -29,19 +30,20 @@ define_constructor!(CollatorConstructor, Collator);
 
 impl CollatorConstructor {
     // 10.1 The Intl.Collator Constructor, https://tc39.es/ecma402/#sec-the-intl-collator-constructor
-    fn initialize(object: &Object, vm: &Vm, realm: Gc<Realm>) {
-        // 10.2.1 Intl.Collator.prototype, https://tc39.es/ecma402/#sec-intl.collator.prototype
-        object.define_constructor_prototype(vm, realm.intrinsics().intl_collator_prototype(vm));
-        object.define_function_length(vm, 0);
-
-        object.define_native_functions(
+    fn initialize(object: &Object, vm: &Vm, _realm: Gc<Realm>) {
+        object.define_static_properties(
             vm,
-            realm,
-            &[(
-                &NAMES.supportedLocalesOf,
-                raw_native!(CollatorConstructor::supported_locales_of),
-                1,
-            )],
+            static_property_table!([
+                // 10.2.1 Intl.Collator.prototype, https://tc39.es/ecma402/#sec-intl.collator.prototype
+                prototype(|vm, realm| { Value::from_object(realm.intrinsics().intl_collator_prototype(vm)) }),
+                length(0),
+                method(
+                    "supportedLocalesOf",
+                    raw_native!(CollatorConstructor::supported_locales_of),
+                    1
+                ),
+                string("name", "Collator"),
+            ]),
         );
     }
 

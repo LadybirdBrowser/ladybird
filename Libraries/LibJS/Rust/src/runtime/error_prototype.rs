@@ -4,7 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-use ak::{Utf16FlyString, Utf16String};
+use ak::Utf16String;
 use libgc_api::Trace;
 
 use crate::gc::class::{GcCell, define_cell};
@@ -23,47 +23,34 @@ use crate::runtime::object::{
     MayInterfereWithIndexedPropertyAccess, ORDINARY_OBJECT_METHODS, define_object_class, define_prototype,
 };
 use crate::runtime::primitive_string::PrimitiveString;
-use crate::runtime::property_attributes::{Attribute, PropertyAttributes};
+use crate::runtime::property_attributes::Attribute;
 use crate::runtime::prototype_object::this_object;
 use crate::runtime::realm::Realm;
+use crate::runtime::static_properties::{accessor, intrinsic, method, static_property_table, string};
 use crate::utf16::{Utf16View, concatenate};
 
 define_prototype!(ErrorPrototype);
 
 impl ErrorPrototype {
-    fn initialize(object: &Object, vm: &Vm, realm: Gc<Realm>) {
-        let names = &NAMES;
-        let attributes = PropertyAttributes::new(Attribute::WRITABLE | Attribute::CONFIGURABLE);
-        object.define_direct_property(
+    fn initialize(object: &Object, vm: &Vm, _realm: Gc<Realm>) {
+        object.define_static_properties(
             vm,
-            &names.name,
-            Value::from_string(PrimitiveString::create_from_fly_string(
-                vm,
-                &Utf16FlyString::from_utf8("Error"),
-            )),
-            attributes,
-        );
-        object.define_direct_property(
-            vm,
-            &names.message,
-            Value::from_utf16_string(vm, Utf16String::default()),
-            attributes,
-        );
-        object.define_native_functions(
-            vm,
-            realm,
-            &[(&names.toString, raw_native!(ErrorPrototype::to_string), 0)],
-        );
-        // Non standard property "stack"
-        // Every other engine seems to have this in some way or another, and the spec
-        // proposal for this is only Stage 1
-        object.define_native_accessor(
-            vm,
-            realm,
-            &names.stack,
-            raw_native!(ErrorPrototype::stack_getter),
-            raw_native!(ErrorPrototype::stack_setter),
-            attributes,
+            static_property_table!([
+                string("name", "Error").with_attributes(Attribute::WRITABLE | Attribute::CONFIGURABLE),
+                string("message", "").with_attributes(Attribute::WRITABLE | Attribute::CONFIGURABLE),
+                method("toString", raw_native!(ErrorPrototype::to_string), 0),
+                // Non standard property "stack"
+                // Every other engine seems to have this in some way or another, and the spec
+                // proposal for this is only Stage 1
+                accessor(
+                    "stack",
+                    raw_native!(ErrorPrototype::stack_getter),
+                    raw_native!(ErrorPrototype::stack_setter)
+                ),
+                intrinsic("constructor", |vm, realm| {
+                    Value::from_object(realm.intrinsics().error_constructor(vm))
+                }),
+            ]),
         );
     }
 
@@ -220,7 +207,7 @@ pub fn stack_string_of(vm: &Vm, object: &Object, error_data: &ErrorData) -> Thro
 }
 
 macro_rules! define_native_error_prototypes {
-    ($($prototype:ident: $class_name:literal;)*) => {
+    ($($prototype:ident: $class_name:literal, $constructor:ident;)*) => {
         $(
             #[repr(C)]
             #[derive(Trace)]
@@ -244,21 +231,13 @@ macro_rules! define_native_error_prototypes {
                 }
 
                 fn initialize(object: &Object, vm: &Vm, _realm: Gc<Realm>) {
-                    let attributes = PropertyAttributes::new(Attribute::WRITABLE | Attribute::CONFIGURABLE);
-                    object.define_direct_property(
+                    object.define_static_properties(
                         vm,
-                        &NAMES.name,
-                        Value::from_string(PrimitiveString::create_from_fly_string(
-                            vm,
-                            &Utf16FlyString::from_utf8($class_name),
-                        )),
-                        attributes,
-                    );
-                    object.define_direct_property(
-                        vm,
-                        &NAMES.message,
-                        Value::from_utf16_string(vm, Utf16String::default()),
-                        attributes,
+                        static_property_table!([
+                            string("name", $class_name).with_attributes(Attribute::WRITABLE | Attribute::CONFIGURABLE),
+                            string("message", "").with_attributes(Attribute::WRITABLE | Attribute::CONFIGURABLE),
+                            intrinsic("constructor", |vm, realm| Value::from_object(realm.intrinsics().$constructor(vm))),
+                        ]),
                     );
                 }
             }
@@ -267,11 +246,11 @@ macro_rules! define_native_error_prototypes {
 }
 
 define_native_error_prototypes! {
-    EvalErrorPrototype: "EvalError";
-    InternalErrorPrototype: "InternalError";
-    RangeErrorPrototype: "RangeError";
-    ReferenceErrorPrototype: "ReferenceError";
-    SyntaxErrorPrototype: "SyntaxError";
-    TypeErrorPrototype: "TypeError";
-    URIErrorPrototype: "URIError";
+    EvalErrorPrototype: "EvalError", eval_error_constructor;
+    InternalErrorPrototype: "InternalError", internal_error_constructor;
+    RangeErrorPrototype: "RangeError", range_error_constructor;
+    ReferenceErrorPrototype: "ReferenceError", reference_error_constructor;
+    SyntaxErrorPrototype: "SyntaxError", syntax_error_constructor;
+    TypeErrorPrototype: "TypeError", type_error_constructor;
+    URIErrorPrototype: "URIError", uri_error_constructor;
 }

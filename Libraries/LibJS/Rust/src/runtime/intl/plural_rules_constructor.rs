@@ -20,6 +20,7 @@ use crate::runtime::intl::plural_rules::PluralRules;
 use crate::runtime::intrinsics::Intrinsics;
 use crate::runtime::native_function::{NativeFunction, define_constructor, raw_native};
 use crate::runtime::realm::Realm;
+use crate::runtime::static_properties::{length, method, prototype, static_property_table, string};
 use crate::unicode::number_format::{self as unicode, Notation};
 use crate::utf16::Utf16View;
 
@@ -27,19 +28,20 @@ define_constructor!(PluralRulesConstructor, PluralRules, requires_new: "Intl.Plu
 
 impl PluralRulesConstructor {
     // 17.1 The Intl.PluralRules Constructor, https://tc39.es/ecma402/#sec-intl-pluralrules-constructor
-    fn initialize(object: &Object, vm: &Vm, realm: Gc<Realm>) {
-        // 17.2.1 Intl.PluralRules.prototype, https://tc39.es/ecma402/#sec-intl.pluralrules.prototype
-        object.define_constructor_prototype(vm, realm.intrinsics().intl_plural_rules_prototype(vm));
-        object.define_function_length(vm, 0);
-
-        object.define_native_functions(
+    fn initialize(object: &Object, vm: &Vm, _realm: Gc<Realm>) {
+        object.define_static_properties(
             vm,
-            realm,
-            &[(
-                &NAMES.supportedLocalesOf,
-                raw_native!(PluralRulesConstructor::supported_locales_of),
-                1,
-            )],
+            static_property_table!([
+                // 17.2.1 Intl.PluralRules.prototype, https://tc39.es/ecma402/#sec-intl.pluralrules.prototype
+                prototype(|vm, realm| { Value::from_object(realm.intrinsics().intl_plural_rules_prototype(vm)) }),
+                length(0),
+                method(
+                    "supportedLocalesOf",
+                    raw_native!(PluralRulesConstructor::supported_locales_of),
+                    1
+                ),
+                string("name", "PluralRules"),
+            ]),
         );
     }
 

@@ -8,10 +8,9 @@ use crate::interpreter::vm::Vm;
 use crate::layout::cell::Gc;
 use crate::layout::object::Object;
 use crate::layout::value::Value;
-use crate::runtime::abstract_operations::{call_function_object, length_of_array_like};
+use crate::runtime::abstract_operations::{SYMBOL_SPECIES_GETTER, call_function_object, length_of_array_like};
 use crate::runtime::array::Array;
 use crate::runtime::canonical_index::{CanonicalIndex, CanonicalIndexType};
-use crate::runtime::common_property_names::NAMES;
 use crate::runtime::completion::{Must, ThrowCompletionOr};
 use crate::runtime::error::ErrorKind;
 use crate::runtime::error_types::ErrorType;
@@ -20,6 +19,7 @@ use crate::runtime::native_function::{NativeFunction, define_constructor, raw_na
 use crate::runtime::object::ShouldThrowExceptions;
 use crate::runtime::property_key::PropertyKey;
 use crate::runtime::realm::Realm;
+use crate::runtime::static_properties::{getter, length, method, prototype, static_property_table, string};
 use crate::runtime::typed_array::{
     iterable_to_list, set_elements_to_numbers_if_unobservable, typed_array_create, typed_array_set_element,
 };
@@ -28,24 +28,19 @@ use crate::runtime::typed_array::{
 define_constructor!(TypedArrayConstructor, TypedArray);
 
 impl TypedArrayConstructor {
-    fn initialize(object: &Object, vm: &Vm, realm: Gc<Realm>) {
-        let names = &NAMES;
-
-        // 23.2.2.3 %TypedArray%.prototype, https://tc39.es/ecma262/#sec-%typedarray%.prototype
-        object.define_constructor_prototype(vm, realm.intrinsics().typed_array_prototype(vm));
-
-        object.define_native_functions(
+    fn initialize(object: &Object, vm: &Vm, _realm: Gc<Realm>) {
+        object.define_static_properties(
             vm,
-            realm,
-            &[
-                (&names.from, raw_native!(TypedArrayConstructor::from), 1),
-                (&names.of, raw_native!(TypedArrayConstructor::of), 0),
-            ],
+            static_property_table!([
+                // 23.2.2.3 %TypedArray%.prototype, https://tc39.es/ecma262/#sec-%typedarray%.prototype
+                prototype(|vm, realm| { Value::from_object(realm.intrinsics().typed_array_prototype(vm)) }),
+                method("from", raw_native!(TypedArrayConstructor::from), 1),
+                method("of", raw_native!(TypedArrayConstructor::of), 0),
+                getter("@@species", SYMBOL_SPECIES_GETTER),
+                length(0),
+                string("name", "TypedArray"),
+            ]),
         );
-
-        object.define_species_getter(vm, realm);
-
-        object.define_function_length(vm, 0);
     }
 
     // 23.2.1.1 %TypedArray% ( ), https://tc39.es/ecma262/#sec-%typedarray%

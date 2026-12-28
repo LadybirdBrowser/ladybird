@@ -34,16 +34,16 @@ use crate::runtime::error_types::{AkDouble, ErrorType};
 use crate::runtime::function_object::FunctionObject;
 use crate::runtime::intrinsics::Intrinsics;
 use crate::runtime::iterator::{get_iterator_from_method_impl, iterator_to_list};
-use crate::runtime::native_function::{NativeFunction, define_native_function_class};
+use crate::runtime::native_function::{NativeFunction, define_native_function_class, raw_native};
 use crate::runtime::object::{
     CacheableGetPropertyMetadata, CacheableSetPropertyMetadata, MayInterfereWithIndexedPropertyAccess,
     ORDINARY_OBJECT_METHODS, ObjectMethods, PropertyLookupPhase, SetResult, define_object_class,
 };
 use crate::runtime::primitive_string::PrimitiveString;
-use crate::runtime::property_attributes::PropertyAttributes;
 use crate::runtime::property_descriptor::PropertyDescriptor;
 use crate::runtime::property_key::PropertyKey;
 use crate::runtime::realm::Realm;
+use crate::runtime::static_properties::{intrinsic, length, method, number, prototype, static_property_table, string};
 use crate::runtime::uint8_array::{Uint8ArrayConstructorHelpers, Uint8ArrayPrototypeHelpers};
 use crate::runtime::value::same_value;
 use crate::runtime::value_conversions;
@@ -97,7 +97,7 @@ impl Kind {
     }
 
     /// The Element Type of Table 71 for the typed array.
-    pub fn element_type(self) -> ElementType {
+    pub const fn element_type(self) -> ElementType {
         match self {
             Self::Uint8Array => ElementType::Uint8,
             Self::Uint8ClampedArray => ElementType::Uint8Clamped,
@@ -1529,6 +1529,16 @@ pub fn canonical_index_from_double(
     Ok(CanonicalIndex::new(index_type, index as u32))
 }
 
+/// static_property_table!() for an object of the typed array class, with some properties that only that of Uint8Array has.
+macro_rules! static_property_table_of_kind {
+    (Uint8Array, [$($before:expr),* $(,)?], uint8_array: [$($property:expr),* $(,)?], [$($after:expr),* $(,)?]) => {
+        static_property_table!([$($before,)* $($property,)* $($after),*])
+    };
+    ($class:ident, [$($before:expr),* $(,)?], uint8_array: [$($property:expr),* $(,)?], [$($after:expr),* $(,)?]) => {
+        static_property_table!([$($before,)* $($after),*])
+    };
+}
+
 /// Generates the class of each kind of typed array, of its prototype and of its constructor, and the functions that
 /// differ between them.
 macro_rules! define_typed_arrays {
@@ -1615,17 +1625,27 @@ macro_rules! define_typed_arrays {
                     )
                 }
 
-                fn initialize(object: &Object, vm: &Vm, realm: Gc<Realm>) {
-                    object.define_direct_property(
+                fn initialize(object: &Object, vm: &Vm, _realm: Gc<Realm>) {
+                    const ELEMENT_SIZE: f64 = Kind::$class.element_type().size() as f64;
+                    object.define_static_properties(
                         vm,
-                        &NAMES.BYTES_PER_ELEMENT,
-                        Value::from_i32(Kind::$class.element_type().size() as i32),
-                        PropertyAttributes::new(0),
+                        static_property_table_of_kind!($class, [
+                                number("BYTES_PER_ELEMENT", ELEMENT_SIZE),
+                            ], uint8_array: [
+                                method(
+                                    "setFromBase64",
+                                    raw_native!(Uint8ArrayPrototypeHelpers::set_from_base64),
+                                    1,
+                                ),
+                                method("setFromHex", raw_native!(Uint8ArrayPrototypeHelpers::set_from_hex), 1),
+                                method("toBase64", raw_native!(Uint8ArrayPrototypeHelpers::to_base64), 0),
+                                method("toHex", raw_native!(Uint8ArrayPrototypeHelpers::to_hex), 0),
+                            ], [
+                                intrinsic("constructor", |vm, realm| {
+                                    Value::from_object(realm.intrinsics().$constructor_accessor(vm))
+                                }),
+                            ]),
                     );
-
-                    if Kind::$class == Kind::Uint8Array {
-                        Uint8ArrayPrototypeHelpers::initialize(vm, realm, object);
-                    }
                 }
             }
 
@@ -1652,23 +1672,25 @@ macro_rules! define_typed_arrays {
                     )
                 }
 
-                fn initialize(object: &Object, vm: &Vm, realm: Gc<Realm>) {
-                    // 23.2.6.2 TypedArray.prototype, https://tc39.es/ecma262/#sec-typedarray.prototype
-                    object.define_constructor_prototype(vm, realm.intrinsics().$prototype_accessor(vm));
-
-                    // 23.2.6.1 TypedArray.BYTES_PER_ELEMENT, https://tc39.es/ecma262/#sec-typedarray.bytes_per_element
-                    object.define_direct_property(
+                fn initialize(object: &Object, vm: &Vm, _realm: Gc<Realm>) {
+                    const ELEMENT_SIZE: f64 = Kind::$class.element_type().size() as f64;
+                    object.define_static_properties(
                         vm,
-                        &NAMES.BYTES_PER_ELEMENT,
-                        Value::from_i32(Kind::$class.element_type().size() as i32),
-                        PropertyAttributes::new(0),
+                        static_property_table_of_kind!($class, [
+                                // 23.2.6.2 TypedArray.prototype, https://tc39.es/ecma262/#sec-typedarray.prototype
+                                prototype(|vm, realm| {
+                                    Value::from_object(realm.intrinsics().$prototype_accessor(vm))
+                                }),
+                                // 23.2.6.1 TypedArray.BYTES_PER_ELEMENT, https://tc39.es/ecma262/#sec-typedarray.bytes_per_element
+                                number("BYTES_PER_ELEMENT", ELEMENT_SIZE),
+                                length(3),
+                            ], uint8_array: [
+                                method("fromBase64", raw_native!(Uint8ArrayConstructorHelpers::from_base64), 1),
+                                method("fromHex", raw_native!(Uint8ArrayConstructorHelpers::from_hex), 1),
+                            ], [
+                                string("name", stringify!($class)),
+                            ]),
                     );
-
-                    object.define_function_length(vm, 3);
-
-                    if Kind::$class == Kind::Uint8Array {
-                        Uint8ArrayConstructorHelpers::initialize(vm, realm, object);
-                    }
                 }
 
                 // 23.2.5.1 TypedArray ( ...args ), https://tc39.es/ecma262/#sec-typedarray

@@ -21,6 +21,7 @@ use crate::runtime::object::define_prototype;
 use crate::runtime::property_key::PropertyKey;
 use crate::runtime::prototype_object::typed_this_object;
 use crate::runtime::realm::Realm;
+use crate::runtime::static_properties::{intrinsic, method, static_property_table, string};
 use crate::unicode::number_format as unicode;
 
 // 17.3 Properties of the Intl.PluralRules Prototype Object, https://tc39.es/ecma402/#sec-properties-of-intl-pluralrules-prototype-object
@@ -31,24 +32,23 @@ fn typed_this_plural_rules(vm: &Vm) -> ThrowCompletionOr<Gc<PluralRules>> {
 }
 
 impl PluralRulesPrototype {
-    fn initialize(object: &Object, vm: &Vm, realm: Gc<Realm>) {
-        let names = &NAMES;
-
-        // 17.3.5 Intl.PluralRules.prototype [ %Symbol.toStringTag% ], https://tc39.es/ecma402/#sec-intl.pluralrules.prototype-%symbol.tostringtag%
-        object.define_to_string_tag(vm, "Intl.PluralRules");
-
-        object.define_native_functions(
+    fn initialize(object: &Object, vm: &Vm, _realm: Gc<Realm>) {
+        object.define_static_properties(
             vm,
-            realm,
-            &[
-                (
-                    &names.resolvedOptions,
+            static_property_table!([
+                // 17.3.5 Intl.PluralRules.prototype [ %Symbol.toStringTag% ], https://tc39.es/ecma402/#sec-intl.pluralrules.prototype-%symbol.tostringtag%
+                string("@@toStringTag", "Intl.PluralRules"),
+                method(
+                    "resolvedOptions",
                     raw_native!(PluralRulesPrototype::resolved_options),
-                    0,
+                    0
                 ),
-                (&names.select, raw_native!(PluralRulesPrototype::select), 1),
-                (&names.selectRange, raw_native!(PluralRulesPrototype::select_range), 2),
-            ],
+                method("select", raw_native!(PluralRulesPrototype::select), 1),
+                method("selectRange", raw_native!(PluralRulesPrototype::select_range), 2),
+                intrinsic("constructor", |vm, realm| {
+                    Value::from_object(realm.intrinsics().intl_plural_rules_constructor(vm))
+                }),
+            ]),
         );
     }
 

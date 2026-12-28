@@ -14,10 +14,10 @@ use crate::runtime::intl::collator::Collator;
 use crate::runtime::intl::collator_compare_function::CollatorCompareFunction;
 use crate::runtime::native_function::raw_native;
 use crate::runtime::object::define_prototype;
-use crate::runtime::property_attributes::{Attribute, PropertyAttributes};
 use crate::runtime::property_key::PropertyKey;
 use crate::runtime::prototype_object::typed_this_object;
 use crate::runtime::realm::Realm;
+use crate::runtime::static_properties::{getter, intrinsic, method, static_property_table, string};
 
 // 10.3 Properties of the Intl.Collator Prototype Object, https://tc39.es/ecma402/#sec-properties-of-the-intl-collator-prototype-object
 define_prototype!(CollatorPrototype);
@@ -27,29 +27,18 @@ fn typed_this_collator(vm: &Vm) -> ThrowCompletionOr<Gc<Collator>> {
 }
 
 impl CollatorPrototype {
-    fn initialize(object: &Object, vm: &Vm, realm: Gc<Realm>) {
-        let names = &NAMES;
-
-        // 10.3.4 Intl.Collator.prototype [ %Symbol.toStringTag% ], https://tc39.es/ecma402/#sec-intl.collator.prototype-%symbol.tostringtag%
-        object.define_to_string_tag(vm, "Intl.Collator");
-
-        let attr = PropertyAttributes::new(Attribute::WRITABLE | Attribute::CONFIGURABLE);
-        object.define_native_function(
+    fn initialize(object: &Object, vm: &Vm, _realm: Gc<Realm>) {
+        object.define_static_properties(
             vm,
-            realm,
-            &names.resolvedOptions,
-            raw_native!(CollatorPrototype::resolved_options),
-            0,
-            attr,
-            None,
-        );
-        object.define_native_accessor(
-            vm,
-            realm,
-            &names.compare,
-            raw_native!(CollatorPrototype::compare_getter),
-            None,
-            attr,
+            static_property_table!([
+                // 10.3.4 Intl.Collator.prototype [ %Symbol.toStringTag% ], https://tc39.es/ecma402/#sec-intl.collator.prototype-%symbol.tostringtag%
+                string("@@toStringTag", "Intl.Collator"),
+                method("resolvedOptions", raw_native!(CollatorPrototype::resolved_options), 0),
+                getter("compare", raw_native!(CollatorPrototype::compare_getter)),
+                intrinsic("constructor", |vm, realm| {
+                    Value::from_object(realm.intrinsics().intl_collator_constructor(vm))
+                }),
+            ]),
         );
     }
 

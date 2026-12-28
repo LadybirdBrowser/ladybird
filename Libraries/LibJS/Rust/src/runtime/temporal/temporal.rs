@@ -13,10 +13,9 @@ use crate::interpreter::vm::Vm;
 use crate::layout::cell::Gc;
 use crate::layout::object::Object;
 use crate::layout::value::Value;
-use crate::runtime::common_property_names::NAMES;
 use crate::runtime::object::{MayInterfereWithIndexedPropertyAccess, ORDINARY_OBJECT_METHODS, define_object_class};
-use crate::runtime::property_attributes::{Attribute, PropertyAttributes};
 use crate::runtime::realm::Realm;
+use crate::runtime::static_properties::{intrinsic, static_property_table, string};
 use crate::runtime::temporal::now::Now;
 
 // 1 The Temporal Object, https://tc39.es/proposal-temporal/#sec-temporal-objects
@@ -44,37 +43,38 @@ impl Temporal {
         })
     }
 
-    fn initialize(object: &Object, vm: &Vm, realm: Gc<Realm>) {
-        let names = &NAMES;
-
-        // 1.1.1 Temporal [ %Symbol.toStringTag% ], https://tc39.es/proposal-temporal/#sec-temporal-%symbol.tostringtag%
-        object.define_to_string_tag(vm, "Temporal");
-
-        let attr = PropertyAttributes::new(Attribute::WRITABLE | Attribute::CONFIGURABLE);
-        object.define_direct_property(vm, &names.Now, Value::from_object(Now::create(vm, realm)), attr);
-        object.define_intrinsic_accessor(vm, &names.Duration, attr, |vm, realm| {
-            Value::from_object(realm.intrinsics().temporal_duration_constructor(vm))
-        });
-        object.define_intrinsic_accessor(vm, &names.Instant, attr, |vm, realm| {
-            Value::from_object(realm.intrinsics().temporal_instant_constructor(vm))
-        });
-        object.define_intrinsic_accessor(vm, &names.PlainDate, attr, |vm, realm| {
-            Value::from_object(realm.intrinsics().temporal_plain_date_constructor(vm))
-        });
-        object.define_intrinsic_accessor(vm, &names.PlainDateTime, attr, |vm, realm| {
-            Value::from_object(realm.intrinsics().temporal_plain_date_time_constructor(vm))
-        });
-        object.define_intrinsic_accessor(vm, &names.PlainMonthDay, attr, |vm, realm| {
-            Value::from_object(realm.intrinsics().temporal_plain_month_day_constructor(vm))
-        });
-        object.define_intrinsic_accessor(vm, &names.PlainTime, attr, |vm, realm| {
-            Value::from_object(realm.intrinsics().temporal_plain_time_constructor(vm))
-        });
-        object.define_intrinsic_accessor(vm, &names.PlainYearMonth, attr, |vm, realm| {
-            Value::from_object(realm.intrinsics().temporal_plain_year_month_constructor(vm))
-        });
-        object.define_intrinsic_accessor(vm, &names.ZonedDateTime, attr, |vm, realm| {
-            Value::from_object(realm.intrinsics().temporal_zoned_date_time_constructor(vm))
-        });
+    fn initialize(object: &Object, vm: &Vm, _realm: Gc<Realm>) {
+        object.define_static_properties(
+            vm,
+            static_property_table!([
+                // 1.1.1 Temporal [ %Symbol.toStringTag% ], https://tc39.es/proposal-temporal/#sec-temporal-%symbol.tostringtag%
+                string("@@toStringTag", "Temporal"),
+                intrinsic("Now", |vm, realm| { Value::from_object(Now::create(vm, realm)) }),
+                intrinsic("Duration", |vm, realm| {
+                    Value::from_object(realm.intrinsics().temporal_duration_constructor(vm))
+                }),
+                intrinsic("Instant", |vm, realm| {
+                    Value::from_object(realm.intrinsics().temporal_instant_constructor(vm))
+                }),
+                intrinsic("PlainDate", |vm, realm| {
+                    Value::from_object(realm.intrinsics().temporal_plain_date_constructor(vm))
+                }),
+                intrinsic("PlainDateTime", |vm, realm| {
+                    Value::from_object(realm.intrinsics().temporal_plain_date_time_constructor(vm))
+                }),
+                intrinsic("PlainMonthDay", |vm, realm| {
+                    Value::from_object(realm.intrinsics().temporal_plain_month_day_constructor(vm))
+                }),
+                intrinsic("PlainTime", |vm, realm| {
+                    Value::from_object(realm.intrinsics().temporal_plain_time_constructor(vm))
+                }),
+                intrinsic("PlainYearMonth", |vm, realm| {
+                    Value::from_object(realm.intrinsics().temporal_plain_year_month_constructor(vm))
+                }),
+                intrinsic("ZonedDateTime", |vm, realm| {
+                    Value::from_object(realm.intrinsics().temporal_zoned_date_time_constructor(vm))
+                }),
+            ]),
+        );
     }
 }

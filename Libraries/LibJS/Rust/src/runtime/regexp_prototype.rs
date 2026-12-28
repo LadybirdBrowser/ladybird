@@ -4,15 +4,15 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-use liballocator::Vector;
-use smallvec::SmallVec;
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::hash::{Hash, Hasher};
 use std::rc::Rc;
 
 use ak::{Utf16FlyString, Utf16String};
+use liballocator::Vector;
 use libjs_abi::Builtin;
+use smallvec::SmallVec;
 
 use crate::bytecode::executable::StaticPropertyLookupCacheSite as CacheSite;
 use crate::gc::root::MarkedVec;
@@ -37,7 +37,7 @@ use crate::runtime::error_types::ErrorType;
 use crate::runtime::native_function::raw_native;
 use crate::runtime::object::define_prototype;
 use crate::runtime::primitive_string::PrimitiveString;
-use crate::runtime::property_attributes::{Attribute, DEFAULT_ATTRIBUTES, PropertyAttributes};
+use crate::runtime::property_attributes::DEFAULT_ATTRIBUTES;
 use crate::runtime::property_key::PropertyKey;
 use crate::runtime::prototype_object::{this_object, typed_this_object};
 use crate::runtime::realm::Realm;
@@ -51,12 +51,12 @@ use crate::runtime::regexp_object::{
     parse_regex_pattern, regexp_create_of_strings,
 };
 use crate::runtime::regexp_string_iterator::RegExpStringIterator;
+use crate::runtime::static_properties::{getter, intrinsic, method, static_property_table};
 use crate::runtime::string_prototype::{SubstringList, code_point_at};
 use crate::runtime::symbol::Symbol;
 use crate::runtime::value::same_value;
 use crate::u32_from_usize;
-use crate::utf16::MAX_STRING_LENGTH;
-use crate::utf16::{Utf16StringBuilder, Utf16View, concatenate};
+use crate::utf16::{MAX_STRING_LENGTH, Utf16StringBuilder, Utf16View, concatenate};
 
 fn contains_code_unit(string: &Utf16String, code_unit: u8) -> bool {
     Utf16View::of_string(string)
@@ -89,14 +89,6 @@ macro_rules! define_regexp_flag_getters {
         )*
 
         impl RegExpPrototype {
-            fn define_flag_accessors(object: &Object, vm: &Vm, realm: Gc<Realm>) {
-                $(
-                    object.define_native_getters(vm, realm, &[
-                        (&NAMES.$property_name, $getter_static),
-                    ]);
-                )*
-            }
-
             $(
                 fn $flag_name(vm: &Vm) -> ThrowCompletionOr<Value> {
                     let realm = vm.current_realm().expect("a builtin runs in a realm");
@@ -962,7 +954,7 @@ impl HandOver {
         string: Gc<PrimitiveString>,
         steps: SymbolMethodSteps,
     ) -> ThrowCompletionOr<Value> {
-        let method = own_property_value(&realm.intrinsics().regexp_prototype(vm), &PropertyKey::from(symbol))
+        let method = own_property_value(vm, &realm.intrinsics().regexp_prototype(vm), &PropertyKey::from(symbol))
             .and_then(|method| method.as_function().downcast::<RawNativeFunction>())
             .expect("the symbol methods of %RegExp.prototype% are the builtins of the realm");
         call_native_function_with_steps(
@@ -979,9 +971,8 @@ impl HandOver {
 }
 
 /// The value of the own property `name` of `object`, if it has one.
-fn own_property_value(object: &Object, name: &PropertyKey) -> Option<Value> {
-    let metadata = object.shape().lookup(name)?;
-    Some(object.get_direct(metadata.offset))
+fn own_property_value(vm: &Vm, object: &Object, name: &PropertyKey) -> Option<Value> {
+    Some(object.storage_get(vm, name)?.value)
 }
 
 /// Whether `object` has an own accessor property `name` whose getter is `intrinsic_getter`.
@@ -991,7 +982,7 @@ fn has_intrinsic_getter(
     vm: &Vm,
     intrinsic_getter: RawNativeFunctionPointer,
 ) -> bool {
-    let Some(accessor) = own_property_value(object, name).filter(|value| value.is_accessor()) else {
+    let Some(accessor) = own_property_value(vm, object, name).filter(|value| value.is_accessor()) else {
         return false;
     };
     accessor
@@ -1000,71 +991,34 @@ fn has_intrinsic_getter(
 }
 
 impl RegExpPrototype {
-    fn initialize(object: &Object, vm: &Vm, realm: Gc<Realm>) {
-        let names = &NAMES;
-        let symbols = vm.well_known_symbols();
-
-        let attributes = PropertyAttributes::new(Attribute::WRITABLE | Attribute::CONFIGURABLE);
-        object.define_native_functions(
+    fn initialize(object: &Object, vm: &Vm, _realm: Gc<Realm>) {
+        object.define_static_properties(
             vm,
-            realm,
-            &[
-                (&names.toString, raw_native!(RegExpPrototype::to_string), 0),
-                (&names.test, TEST_FUNCTION, 1),
-            ],
+            static_property_table!([
+                method("toString", raw_native!(RegExpPrototype::to_string), 0),
+                method("test", TEST_FUNCTION, 1),
+                method("exec", raw_native!(RegExpPrototype::exec), 1).with_builtin(Builtin::RegExpPrototypeExec),
+                method("compile", raw_native!(RegExpPrototype::compile), 2),
+                method("@@match", SYMBOL_MATCH_FUNCTION, 1),
+                method("@@matchAll", SYMBOL_MATCH_ALL_FUNCTION, 1),
+                method("@@replace", SYMBOL_REPLACE_FUNCTION, 2).with_builtin(Builtin::RegExpPrototypeReplace),
+                method("@@search", SYMBOL_SEARCH_FUNCTION, 1),
+                method("@@split", SYMBOL_SPLIT_FUNCTION, 2).with_builtin(Builtin::RegExpPrototypeSplit),
+                getter("flags", FLAGS_GETTER),
+                getter("source", raw_native!(RegExpPrototype::source)),
+                getter("hasIndices", HAS_INDICES_GETTER),
+                getter("global", GLOBAL_GETTER),
+                getter("ignoreCase", IGNORE_CASE_GETTER),
+                getter("multiline", MULTILINE_GETTER),
+                getter("dotAll", DOT_ALL_GETTER),
+                getter("unicode", UNICODE_GETTER),
+                getter("unicodeSets", UNICODE_SETS_GETTER),
+                getter("sticky", STICKY_GETTER),
+                intrinsic("constructor", |vm, realm| {
+                    Value::from_object(realm.intrinsics().regexp_constructor(vm))
+                }),
+            ]),
         );
-        object.define_native_function(
-            vm,
-            realm,
-            &names.exec,
-            raw_native!(RegExpPrototype::exec),
-            1,
-            attributes,
-            Some(Builtin::RegExpPrototypeExec),
-        );
-        object.define_native_functions(
-            vm,
-            realm,
-            &[
-                (&names.compile, raw_native!(RegExpPrototype::compile), 2),
-                (&PropertyKey::from(symbols.match_), SYMBOL_MATCH_FUNCTION, 1),
-                (&PropertyKey::from(symbols.match_all), SYMBOL_MATCH_ALL_FUNCTION, 1),
-            ],
-        );
-        object.define_native_function(
-            vm,
-            realm,
-            &PropertyKey::from(symbols.replace),
-            SYMBOL_REPLACE_FUNCTION,
-            2,
-            attributes,
-            Some(Builtin::RegExpPrototypeReplace),
-        );
-        object.define_native_functions(
-            vm,
-            realm,
-            &[(&PropertyKey::from(symbols.search), SYMBOL_SEARCH_FUNCTION, 1)],
-        );
-        object.define_native_function(
-            vm,
-            realm,
-            &PropertyKey::from(symbols.split),
-            SYMBOL_SPLIT_FUNCTION,
-            2,
-            attributes,
-            Some(Builtin::RegExpPrototypeSplit),
-        );
-
-        object.define_native_getters(
-            vm,
-            realm,
-            &[
-                (&names.flags, FLAGS_GETTER),
-                (&names.source, raw_native!(RegExpPrototype::source)),
-            ],
-        );
-
-        Self::define_flag_accessors(object, vm, realm);
     }
 
     // The below predicates guard the fast paths the way other engines do: They check the object, and rely on a watchpoint
@@ -1084,7 +1038,7 @@ impl RegExpPrototype {
         let regexp_prototype = realm.intrinsics().regexp_prototype(vm);
         let regexp_constructor = realm.intrinsics().regexp_constructor(vm);
 
-        let Some(exec_function) = own_property_value(&regexp_prototype, &NAMES.exec) else {
+        let Some(exec_function) = own_property_value(vm, &regexp_prototype, &NAMES.exec) else {
             return false;
         };
         if !exec_function.is_function()
@@ -1101,7 +1055,7 @@ impl RegExpPrototype {
         }
 
         for (symbol, method) in Self::symbol_methods(vm) {
-            let Some(function) = own_property_value(&regexp_prototype, &PropertyKey::from(symbol)) else {
+            let Some(function) = own_property_value(vm, &regexp_prototype, &PropertyKey::from(symbol)) else {
                 return false;
             };
             if !function.is_function()
@@ -1112,7 +1066,7 @@ impl RegExpPrototype {
             }
         }
 
-        let Some(constructor) = own_property_value(&regexp_prototype, &NAMES.constructor) else {
+        let Some(constructor) = own_property_value(vm, &regexp_prototype, &NAMES.constructor) else {
             return false;
         };
         if !constructor.is_object() || constructor.as_object() != regexp_constructor.upcast::<Object>() {

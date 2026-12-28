@@ -7,6 +7,7 @@
 use crate::interpreter::vm::Vm;
 use crate::layout::cell::Gc;
 use crate::layout::object::Object;
+use crate::layout::value::Value;
 use crate::runtime::abstract_operations::ordinary_create_from_constructor_of;
 use crate::runtime::array_buffer::{ArrayBuffer, Order, array_buffer_byte_length};
 use crate::runtime::byte_length::ByteLength;
@@ -19,15 +20,21 @@ use crate::runtime::function_object::FunctionObject;
 use crate::runtime::intrinsics::Intrinsics;
 use crate::runtime::native_function::{NativeFunction, define_constructor};
 use crate::runtime::realm::Realm;
+use crate::runtime::static_properties::{length, prototype, static_property_table, string};
 
 define_constructor!(DataViewConstructor, DataView, requires_new: "DataView");
 
 impl DataViewConstructor {
-    fn initialize(object: &Object, vm: &Vm, realm: Gc<Realm>) {
-        // 25.3.3.1 DataView.prototype, https://tc39.es/ecma262/#sec-dataview.prototype
-        object.define_constructor_prototype(vm, realm.intrinsics().data_view_prototype(vm));
-
-        object.define_function_length(vm, 1);
+    fn initialize(object: &Object, vm: &Vm, _realm: Gc<Realm>) {
+        object.define_static_properties(
+            vm,
+            static_property_table!([
+                // 25.3.3.1 DataView.prototype, https://tc39.es/ecma262/#sec-dataview.prototype
+                prototype(|vm, realm| { Value::from_object(realm.intrinsics().data_view_prototype(vm)) }),
+                length(1),
+                string("name", "DataView"),
+            ]),
+        );
     }
 
     // 25.3.2.1 DataView ( buffer [ , byteOffset [ , byteLength ] ] ), https://tc39.es/ecma262/#sec-dataview-buffer-byteoffset-bytelength

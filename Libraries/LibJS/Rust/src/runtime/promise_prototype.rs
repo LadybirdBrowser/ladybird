@@ -18,9 +18,9 @@ use crate::runtime::native_function::{NativeFunction, RawNativeFunction, RawNati
 use crate::runtime::object::define_prototype;
 use crate::runtime::promise::{FastPathCaller, Promise, as_promise, is_plain_promise_to_then, promise_resolve};
 use crate::runtime::promise_capability::{PromiseCapability, new_promise_capability};
-use crate::runtime::property_attributes::{Attribute, PropertyAttributes};
 use crate::runtime::prototype_object::typed_this_object;
 use crate::runtime::realm::Realm;
+use crate::runtime::static_properties::{intrinsic, method, static_property_table, string};
 
 define_prototype!(PromisePrototype);
 
@@ -213,16 +213,20 @@ impl PromisePrototype {
         core::ptr::fn_addr_eq(native_function, then)
     }
 
-    fn initialize(object: &Object, vm: &Vm, realm: Gc<Realm>) {
-        let names = &NAMES;
-
-        let attr = PropertyAttributes::new(Attribute::WRITABLE | Attribute::CONFIGURABLE);
-        object.define_native_function(vm, realm, &names.then, THEN_FUNCTION, 2, attr, None);
-        object.define_native_function(vm, realm, &names.catch_, CATCH_FUNCTION, 1, attr, None);
-        object.define_native_function(vm, realm, &names.finally, FINALLY_FUNCTION, 1, attr, None);
-
-        // 27.2.5.5 Promise.prototype [ @@toStringTag ], https://tc39.es/ecma262/#sec-promise.prototype-@@tostringtag
-        object.define_to_string_tag(vm, "Promise");
+    fn initialize(object: &Object, vm: &Vm, _realm: Gc<Realm>) {
+        object.define_static_properties(
+            vm,
+            static_property_table!([
+                method("then", THEN_FUNCTION, 2),
+                method("catch", CATCH_FUNCTION, 1),
+                method("finally", FINALLY_FUNCTION, 1),
+                intrinsic("constructor", |vm, realm| {
+                    Value::from_object(realm.intrinsics().promise_constructor(vm))
+                }),
+                // 27.2.5.5 Promise.prototype [ @@toStringTag ], https://tc39.es/ecma262/#sec-promise.prototype-@@tostringtag
+                string("@@toStringTag", "Promise"),
+            ]),
+        );
     }
 
     // 27.2.5.4 Promise.prototype.then ( onFulfilled, onRejected ), https://tc39.es/ecma262/#sec-promise.prototype.then

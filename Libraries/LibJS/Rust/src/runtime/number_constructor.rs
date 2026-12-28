@@ -11,15 +11,13 @@ use crate::layout::object::Object;
 use crate::layout::value::Value;
 use crate::runtime::abstract_operations::get_prototype_from_constructor;
 use crate::runtime::big_int_algorithms;
-use crate::runtime::common_property_names::NAMES;
 use crate::runtime::completion::ThrowCompletionOr;
 use crate::runtime::function_object::FunctionObject;
 use crate::runtime::intrinsics::Intrinsics;
 use crate::runtime::native_function::{NativeFunction, define_constructor, raw_native};
 use crate::runtime::number_object::NumberObject;
-use crate::runtime::property_attributes::{Attribute, PropertyAttributes};
-use crate::runtime::property_key::PropertyKey;
 use crate::runtime::realm::Realm;
+use crate::runtime::static_properties::{intrinsic, length, method, number, prototype, static_property_table, string};
 
 pub(crate) static IS_NAN_FUNCTION: crate::layout_forward::RawNativeFunctionPointer =
     raw_native!(NumberConstructor::is_nan);
@@ -60,43 +58,34 @@ fn get_value_from_constructor_argument(vm: &Vm) -> ThrowCompletionOr<Value> {
 }
 
 impl NumberConstructor {
-    fn initialize(object: &Object, vm: &Vm, realm: Gc<Realm>) {
-        let names = &NAMES;
-
-        // 21.1.2.15 Number.prototype, https://tc39.es/ecma262/#sec-number.prototype
-        object.define_constructor_prototype(vm, realm.intrinsics().number_prototype(vm));
-
-        let attr = PropertyAttributes::new(Attribute::WRITABLE | Attribute::CONFIGURABLE);
-        object.define_native_function(vm, realm, &names.isFinite, IS_FINITE_FUNCTION, 1, attr, None);
-        object.define_native_function(vm, realm, &names.isInteger, IS_INTEGER_FUNCTION, 1, attr, None);
-        object.define_native_function(vm, realm, &names.isNaN, IS_NAN_FUNCTION, 1, attr, None);
-        object.define_native_function(vm, realm, &names.isSafeInteger, IS_SAFE_INTEGER_FUNCTION, 1, attr, None);
-        object.define_direct_property(
+    fn initialize(object: &Object, vm: &Vm, _realm: Gc<Realm>) {
+        object.define_static_properties(
             vm,
-            &names.parseInt,
-            Value::from_object(realm.intrinsics().parse_int_function()),
-            attr,
+            static_property_table!([
+                // 21.1.2.15 Number.prototype, https://tc39.es/ecma262/#sec-number.prototype
+                prototype(|vm, realm| { Value::from_object(realm.intrinsics().number_prototype(vm)) }),
+                method("isFinite", IS_FINITE_FUNCTION, 1),
+                method("isInteger", IS_INTEGER_FUNCTION, 1),
+                method("isNaN", IS_NAN_FUNCTION, 1),
+                method("isSafeInteger", IS_SAFE_INTEGER_FUNCTION, 1),
+                intrinsic("parseInt", |vm, realm| {
+                    Value::from_object(realm.intrinsics().parse_int_function(vm))
+                }),
+                intrinsic("parseFloat", |vm, realm| {
+                    Value::from_object(realm.intrinsics().parse_float_function(vm))
+                }),
+                number("EPSILON", EPSILON_VALUE),
+                number("MAX_VALUE", f64::MAX),
+                number("MIN_VALUE", f64::from_bits(1)),
+                number("MAX_SAFE_INTEGER", MAX_SAFE_INTEGER_VALUE),
+                number("MIN_SAFE_INTEGER", MIN_SAFE_INTEGER_VALUE),
+                number("NEGATIVE_INFINITY", f64::NEG_INFINITY),
+                number("POSITIVE_INFINITY", f64::INFINITY),
+                number("NaN", f64::NAN),
+                length(1),
+                string("name", "Number"),
+            ]),
         );
-        object.define_direct_property(
-            vm,
-            &names.parseFloat,
-            Value::from_object(realm.intrinsics().parse_float_function()),
-            attr,
-        );
-
-        let constant = |name: &PropertyKey, value: f64| {
-            object.define_direct_property(vm, name, Value::from_f64(value), PropertyAttributes::new(0));
-        };
-        constant(&names.EPSILON, EPSILON_VALUE);
-        constant(&names.MAX_VALUE, f64::MAX);
-        constant(&names.MIN_VALUE, f64::from_bits(1));
-        constant(&names.MAX_SAFE_INTEGER, MAX_SAFE_INTEGER_VALUE);
-        constant(&names.MIN_SAFE_INTEGER, MIN_SAFE_INTEGER_VALUE);
-        constant(&names.NEGATIVE_INFINITY, f64::NEG_INFINITY);
-        constant(&names.POSITIVE_INFINITY, f64::INFINITY);
-        constant(&names.NaN, f64::NAN);
-
-        object.define_function_length(vm, 1);
     }
 
     // 21.1.1.1 Number ( value ), https://tc39.es/ecma262/#sec-number-constructor-number-value

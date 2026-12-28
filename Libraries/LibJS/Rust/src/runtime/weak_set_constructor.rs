@@ -18,16 +18,22 @@ use crate::runtime::intrinsics::Intrinsics;
 use crate::runtime::iterator::get_iterator_values;
 use crate::runtime::native_function::{NativeFunction, define_constructor};
 use crate::runtime::realm::Realm;
+use crate::runtime::static_properties::{length, prototype, static_property_table, string};
 use crate::runtime::weak_set::WeakSet;
 
 define_constructor!(WeakSetConstructor, WeakSet, requires_new: "WeakSet");
 
 impl WeakSetConstructor {
-    fn initialize(object: &Object, vm: &Vm, realm: Gc<Realm>) {
-        // 24.4.2.1 WeakSet.prototype, https://tc39.es/ecma262/#sec-weakset.prototype
-        object.define_constructor_prototype(vm, realm.intrinsics().weak_set_prototype(vm));
-
-        object.define_function_length(vm, 0);
+    fn initialize(object: &Object, vm: &Vm, _realm: Gc<Realm>) {
+        object.define_static_properties(
+            vm,
+            static_property_table!([
+                // 24.4.2.1 WeakSet.prototype, https://tc39.es/ecma262/#sec-weakset.prototype
+                prototype(|vm, realm| { Value::from_object(realm.intrinsics().weak_set_prototype(vm)) }),
+                length(0),
+                string("name", "WeakSet"),
+            ]),
+        );
     }
 
     /// Steps 2 and 3 of `new WeakSet(iterable)` with NewTarget, in the realm of the constructor.

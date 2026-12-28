@@ -5,9 +5,9 @@
  */
 
 use core::fmt::Write;
-use liballocator::Vector;
 
 use ak::Utf16String;
+use liballocator::Vector;
 use libgc_api::Trace;
 
 use crate::gc::class::{Class, define_cell};
@@ -18,14 +18,10 @@ use crate::layout::value::Value;
 use crate::runtime::abstract_operations::{
     CallerMode, checked_js_string_length_sum, max_js_string_length, perform_eval,
 };
-use crate::runtime::common_property_names::NAMES;
 use crate::runtime::completion::ThrowCompletionOr;
 use crate::runtime::error::ErrorKind;
 use crate::runtime::error_types::ErrorType;
-use crate::runtime::function_object::FunctionObject;
-use crate::runtime::object::{MayInterfereWithIndexedPropertyAccess, NativeIntrinsicAccessor};
-use crate::runtime::property_attributes::{Attribute, PropertyAttributes};
-use crate::runtime::property_key::PropertyKey;
+use crate::runtime::object::MayInterfereWithIndexedPropertyAccess;
 use crate::runtime::realm::{Realm, SharedArrayBufferBinding};
 use crate::runtime::string_conversions::parse_first_number_f64;
 use crate::utf16::{TrimMode, Utf16View};
@@ -49,10 +45,114 @@ impl GlobalObject {
     }
 }
 
+/// A property of the global object with the intrinsic that an accessor of Intrinsics gives.
+#[macro_export]
+macro_rules! global_intrinsic {
+    ($name:literal, $accessor:ident) => {
+        $crate::runtime::static_properties::intrinsic($name, |vm, realm| {
+            $crate::layout::value::Value::from_object(realm.intrinsics().$accessor(vm))
+        })
+    };
+}
+
+/// The static property table of a global object: the properties that clause 19 specifies, then the given ones. The
+/// SharedArrayBuffer property has the given condition, as a host can leave it out.
+#[macro_export]
+macro_rules! global_property_table {
+    (shared_array_buffer: $shared_array_buffer_condition:expr, [$($property:expr),* $(,)?]) => {{
+        use $crate::layout::value::Value;
+        use $crate::runtime::property_attributes::PropertyAttributes;
+        use $crate::runtime::static_properties::{StaticProperty, StaticPropertyValue, intrinsic, number};
+        $crate::static_property_table!([
+            // 19.2 Function Properties of the Global Object, https://tc39.es/ecma262/#sec-function-properties-of-the-global-object
+            $crate::global_intrinsic!("eval", eval_function),
+            $crate::global_intrinsic!("isFinite", is_finite_function),
+            $crate::global_intrinsic!("isNaN", is_nan_function),
+            $crate::global_intrinsic!("parseFloat", parse_float_function),
+            $crate::global_intrinsic!("parseInt", parse_int_function),
+            $crate::global_intrinsic!("decodeURI", decode_uri_function),
+            $crate::global_intrinsic!("decodeURIComponent", decode_uri_component_function),
+            $crate::global_intrinsic!("encodeURI", encode_uri_function),
+            $crate::global_intrinsic!("encodeURIComponent", encode_uri_component_function),
+            // 19.1 Value Properties of the Global Object, https://tc39.es/ecma262/#sec-value-properties-of-the-global-object
+            intrinsic("globalThis", |_, realm| {
+                Value::from_object(realm.global_environment().global_this_value())
+            }),
+            number("Infinity", f64::INFINITY),
+            number("NaN", f64::NAN),
+            StaticProperty::new("undefined", StaticPropertyValue::Undefined, PropertyAttributes::new(0)),
+            // 19.3 Constructor Properties of the Global Object, https://tc39.es/ecma262/#sec-constructor-properties-of-the-global-object
+            // NB: The constructors of the builtins the runtime does not have yet are left out, keeping the order of the others.
+            $crate::global_intrinsic!("AggregateError", aggregate_error_constructor),
+            $crate::global_intrinsic!("Array", array_constructor),
+            $crate::global_intrinsic!("ArrayBuffer", array_buffer_constructor),
+            $crate::global_intrinsic!("AsyncDisposableStack", async_disposable_stack_constructor),
+            $crate::global_intrinsic!("BigInt", bigint_constructor),
+            $crate::global_intrinsic!("BigInt64Array", big_int64_array_constructor),
+            $crate::global_intrinsic!("BigUint64Array", big_uint64_array_constructor),
+            $crate::global_intrinsic!("Boolean", boolean_constructor),
+            $crate::global_intrinsic!("DataView", data_view_constructor),
+            $crate::global_intrinsic!("Date", date_constructor),
+            $crate::global_intrinsic!("DisposableStack", disposable_stack_constructor),
+            $crate::global_intrinsic!("Error", error_constructor),
+            $crate::global_intrinsic!("EvalError", eval_error_constructor),
+            $crate::global_intrinsic!("FinalizationRegistry", finalization_registry_constructor),
+            $crate::global_intrinsic!("Float16Array", float16_array_constructor),
+            $crate::global_intrinsic!("Float32Array", float32_array_constructor),
+            $crate::global_intrinsic!("Float64Array", float64_array_constructor),
+            $crate::global_intrinsic!("Function", function_constructor),
+            $crate::global_intrinsic!("Int8Array", int8_array_constructor),
+            $crate::global_intrinsic!("Int16Array", int16_array_constructor),
+            $crate::global_intrinsic!("Int32Array", int32_array_constructor),
+            $crate::global_intrinsic!("Iterator", iterator_constructor),
+            $crate::global_intrinsic!("Map", map_constructor),
+            $crate::global_intrinsic!("Number", number_constructor),
+            $crate::global_intrinsic!("Object", object_constructor),
+            $crate::global_intrinsic!("Promise", promise_constructor),
+            intrinsic("Proxy", |_, realm| {
+                Value::from_object(realm.intrinsics().proxy_constructor())
+            }),
+            $crate::global_intrinsic!("RangeError", range_error_constructor),
+            $crate::global_intrinsic!("ReferenceError", reference_error_constructor),
+            $crate::global_intrinsic!("RegExp", regexp_constructor),
+            $crate::global_intrinsic!("Set", set_constructor),
+            $crate::global_intrinsic!("SharedArrayBuffer", shared_array_buffer_constructor)
+                .when($shared_array_buffer_condition),
+            $crate::global_intrinsic!("String", string_constructor),
+            $crate::global_intrinsic!("SuppressedError", suppressed_error_constructor),
+            $crate::global_intrinsic!("Symbol", symbol_constructor),
+            $crate::global_intrinsic!("SyntaxError", syntax_error_constructor),
+            $crate::global_intrinsic!("TypeError", type_error_constructor),
+            $crate::global_intrinsic!("Uint8Array", uint8_array_constructor),
+            $crate::global_intrinsic!("Uint8ClampedArray", uint8_clamped_array_constructor),
+            $crate::global_intrinsic!("Uint16Array", uint16_array_constructor),
+            $crate::global_intrinsic!("Uint32Array", uint32_array_constructor),
+            $crate::global_intrinsic!("URIError", uri_error_constructor),
+            $crate::global_intrinsic!("WeakMap", weak_map_constructor),
+            $crate::global_intrinsic!("WeakRef", weak_ref_constructor),
+            $crate::global_intrinsic!("WeakSet", weak_set_constructor),
+            // 19.4 Other Properties of the Global Object, https://tc39.es/ecma262/#sec-other-properties-of-the-global-object
+            $crate::global_intrinsic!("Atomics", atomics_object),
+            $crate::global_intrinsic!("Intl", intl_object),
+            $crate::global_intrinsic!("JSON", json_object),
+            $crate::global_intrinsic!("Math", math_object),
+            $crate::global_intrinsic!("Reflect", reflect_object),
+            $crate::global_intrinsic!("Temporal", temporal_object),
+            // B.2.1 Additional Properties of the Global Object, https://tc39.es/ecma262/#sec-additional-properties-of-the-global-object
+            $crate::global_intrinsic!("escape", escape_function),
+            $crate::global_intrinsic!("unescape", unescape_function),
+            // Non-standard
+            $crate::global_intrinsic!("InternalError", internal_error_constructor),
+            $crate::global_intrinsic!("console", console_object),
+            $($property),*
+        ])
+    }};
+}
+
+pub use crate::global_property_table;
+
 // 9.3.3 SetDefaultGlobalBindings ( realmRec ), https://tc39.es/ecma262/#sec-setdefaultglobalbindings
 pub fn set_default_global_bindings(vm: &Vm, realm: Gc<Realm>, shared_array_buffer: SharedArrayBufferBinding) {
-    let names = &NAMES;
-
     // 1. Let global be realmRec.[[GlobalObject]].
     let global = realm.global_object();
 
@@ -63,214 +163,10 @@ pub fn set_default_global_bindings(vm: &Vm, realm: Gc<Realm>, shared_array_buffe
     //     c. Perform ? DefinePropertyOrThrow(global, name, desc).
     //     NOTE: This function is infallible as we set properties directly; property clashes in global object construction are not expected.
 
-    let attr = PropertyAttributes::new(Attribute::WRITABLE | Attribute::CONFIGURABLE);
-    let none = PropertyAttributes::new(0);
-    let define_intrinsic_accessor = |name: &PropertyKey, accessor: NativeIntrinsicAccessor| {
-        global.define_intrinsic_accessor(vm, name, attr, accessor);
-    };
-
-    // 19.2 Function Properties of the Global Object, https://tc39.es/ecma262/#sec-function-properties-of-the-global-object
-    let define_intrinsic_function = |name: &PropertyKey, function: Gc<FunctionObject>| {
-        global.define_direct_property(vm, name, Value::from_object(function), attr);
-    };
-    let intrinsics = realm.intrinsics();
-    define_intrinsic_function(&names.eval, intrinsics.eval_function());
-    define_intrinsic_function(&names.isFinite, intrinsics.is_finite_function());
-    define_intrinsic_function(&names.isNaN, intrinsics.is_nan_function());
-    define_intrinsic_function(&names.parseFloat, intrinsics.parse_float_function());
-    define_intrinsic_function(&names.parseInt, intrinsics.parse_int_function());
-    define_intrinsic_function(&names.decodeURI, intrinsics.decode_uri_function());
-    define_intrinsic_function(&names.decodeURIComponent, intrinsics.decode_uri_component_function());
-    define_intrinsic_function(&names.encodeURI, intrinsics.encode_uri_function());
-    define_intrinsic_function(&names.encodeURIComponent, intrinsics.encode_uri_component_function());
-
-    // 19.1 Value Properties of the Global Object, https://tc39.es/ecma262/#sec-value-properties-of-the-global-object
-    global.define_direct_property(
+    let table = global_property_table!(shared_array_buffer: 1, []);
+    global.define_static_properties(
         vm,
-        &names.globalThis,
-        Value::from_object(realm.global_environment().global_this_value()),
-        attr,
-    );
-    global.define_direct_property(vm, &names.Infinity, Value::from_f64(f64::INFINITY), none);
-    global.define_direct_property(vm, &names.NaN, Value::from_f64(f64::NAN), none);
-    global.define_direct_property(vm, &names.undefined, Value::UNDEFINED, none);
-
-    // 19.3 Constructor Properties of the Global Object, https://tc39.es/ecma262/#sec-constructor-properties-of-the-global-object
-    // NB: The constructors of the builtins the runtime does not have yet are left out, keeping the order of the others.
-    define_intrinsic_accessor(&names.AggregateError, |vm, realm| {
-        Value::from_object(realm.intrinsics().aggregate_error_constructor(vm))
-    });
-    define_intrinsic_accessor(&names.Array, |vm, realm| {
-        Value::from_object(realm.intrinsics().array_constructor(vm))
-    });
-    define_intrinsic_accessor(&names.ArrayBuffer, |vm, realm| {
-        Value::from_object(realm.intrinsics().array_buffer_constructor(vm))
-    });
-    define_intrinsic_accessor(&names.AsyncDisposableStack, |vm, realm| {
-        Value::from_object(realm.intrinsics().async_disposable_stack_constructor(vm))
-    });
-    define_intrinsic_accessor(&names.BigInt, |vm, realm| {
-        Value::from_object(realm.intrinsics().bigint_constructor(vm))
-    });
-    define_intrinsic_accessor(&names.BigInt64Array, |vm, realm| {
-        Value::from_object(realm.intrinsics().big_int64_array_constructor(vm))
-    });
-    define_intrinsic_accessor(&names.BigUint64Array, |vm, realm| {
-        Value::from_object(realm.intrinsics().big_uint64_array_constructor(vm))
-    });
-    define_intrinsic_accessor(&names.Boolean, |vm, realm| {
-        Value::from_object(realm.intrinsics().boolean_constructor(vm))
-    });
-    define_intrinsic_accessor(&names.DataView, |vm, realm| {
-        Value::from_object(realm.intrinsics().data_view_constructor(vm))
-    });
-    define_intrinsic_accessor(&names.Date, |vm, realm| {
-        Value::from_object(realm.intrinsics().date_constructor(vm))
-    });
-    define_intrinsic_accessor(&names.DisposableStack, |vm, realm| {
-        Value::from_object(realm.intrinsics().disposable_stack_constructor(vm))
-    });
-    define_intrinsic_accessor(&names.Error, |vm, realm| {
-        Value::from_object(realm.intrinsics().error_constructor(vm))
-    });
-    define_intrinsic_accessor(&names.EvalError, |vm, realm| {
-        Value::from_object(realm.intrinsics().eval_error_constructor(vm))
-    });
-    define_intrinsic_accessor(&names.FinalizationRegistry, |vm, realm| {
-        Value::from_object(realm.intrinsics().finalization_registry_constructor(vm))
-    });
-    define_intrinsic_accessor(&names.Float16Array, |vm, realm| {
-        Value::from_object(realm.intrinsics().float16_array_constructor(vm))
-    });
-    define_intrinsic_accessor(&names.Float32Array, |vm, realm| {
-        Value::from_object(realm.intrinsics().float32_array_constructor(vm))
-    });
-    define_intrinsic_accessor(&names.Float64Array, |vm, realm| {
-        Value::from_object(realm.intrinsics().float64_array_constructor(vm))
-    });
-    define_intrinsic_accessor(&names.Function, |vm, realm| {
-        Value::from_object(realm.intrinsics().function_constructor(vm))
-    });
-    define_intrinsic_accessor(&names.Int8Array, |vm, realm| {
-        Value::from_object(realm.intrinsics().int8_array_constructor(vm))
-    });
-    define_intrinsic_accessor(&names.Int16Array, |vm, realm| {
-        Value::from_object(realm.intrinsics().int16_array_constructor(vm))
-    });
-    define_intrinsic_accessor(&names.Int32Array, |vm, realm| {
-        Value::from_object(realm.intrinsics().int32_array_constructor(vm))
-    });
-    define_intrinsic_accessor(&names.Iterator, |vm, realm| {
-        Value::from_object(realm.intrinsics().iterator_constructor(vm))
-    });
-    define_intrinsic_accessor(&names.Map, |vm, realm| {
-        Value::from_object(realm.intrinsics().map_constructor(vm))
-    });
-    define_intrinsic_accessor(&names.Number, |vm, realm| {
-        Value::from_object(realm.intrinsics().number_constructor(vm))
-    });
-    define_intrinsic_accessor(&names.Object, |vm, realm| {
-        Value::from_object(realm.intrinsics().object_constructor(vm))
-    });
-    define_intrinsic_accessor(&names.Promise, |vm, realm| {
-        Value::from_object(realm.intrinsics().promise_constructor(vm))
-    });
-    define_intrinsic_accessor(&names.Proxy, |_, realm| {
-        Value::from_object(realm.intrinsics().proxy_constructor())
-    });
-    define_intrinsic_accessor(&names.RangeError, |vm, realm| {
-        Value::from_object(realm.intrinsics().range_error_constructor(vm))
-    });
-    define_intrinsic_accessor(&names.ReferenceError, |vm, realm| {
-        Value::from_object(realm.intrinsics().reference_error_constructor(vm))
-    });
-    define_intrinsic_accessor(&names.RegExp, |vm, realm| {
-        Value::from_object(realm.intrinsics().regexp_constructor(vm))
-    });
-    define_intrinsic_accessor(&names.Set, |vm, realm| {
-        Value::from_object(realm.intrinsics().set_constructor(vm))
-    });
-    if shared_array_buffer == SharedArrayBufferBinding::Exposed {
-        define_intrinsic_accessor(&names.SharedArrayBuffer, |vm, realm| {
-            Value::from_object(realm.intrinsics().shared_array_buffer_constructor(vm))
-        });
-    }
-    define_intrinsic_accessor(&names.String, |vm, realm| {
-        Value::from_object(realm.intrinsics().string_constructor(vm))
-    });
-    define_intrinsic_accessor(&names.SuppressedError, |vm, realm| {
-        Value::from_object(realm.intrinsics().suppressed_error_constructor(vm))
-    });
-    define_intrinsic_accessor(&names.Symbol, |vm, realm| {
-        Value::from_object(realm.intrinsics().symbol_constructor(vm))
-    });
-    define_intrinsic_accessor(&names.SyntaxError, |vm, realm| {
-        Value::from_object(realm.intrinsics().syntax_error_constructor(vm))
-    });
-    define_intrinsic_accessor(&names.TypeError, |vm, realm| {
-        Value::from_object(realm.intrinsics().type_error_constructor(vm))
-    });
-    define_intrinsic_accessor(&names.Uint8Array, |vm, realm| {
-        Value::from_object(realm.intrinsics().uint8_array_constructor(vm))
-    });
-    define_intrinsic_accessor(&names.Uint8ClampedArray, |vm, realm| {
-        Value::from_object(realm.intrinsics().uint8_clamped_array_constructor(vm))
-    });
-    define_intrinsic_accessor(&names.Uint16Array, |vm, realm| {
-        Value::from_object(realm.intrinsics().uint16_array_constructor(vm))
-    });
-    define_intrinsic_accessor(&names.Uint32Array, |vm, realm| {
-        Value::from_object(realm.intrinsics().uint32_array_constructor(vm))
-    });
-    define_intrinsic_accessor(&names.URIError, |vm, realm| {
-        Value::from_object(realm.intrinsics().uri_error_constructor(vm))
-    });
-    define_intrinsic_accessor(&names.WeakMap, |vm, realm| {
-        Value::from_object(realm.intrinsics().weak_map_constructor(vm))
-    });
-    define_intrinsic_accessor(&names.WeakRef, |vm, realm| {
-        Value::from_object(realm.intrinsics().weak_ref_constructor(vm))
-    });
-    define_intrinsic_accessor(&names.WeakSet, |vm, realm| {
-        Value::from_object(realm.intrinsics().weak_set_constructor(vm))
-    });
-
-    // 19.4 Other Properties of the Global Object, https://tc39.es/ecma262/#sec-other-properties-of-the-global-object
-    define_intrinsic_accessor(&names.Atomics, |vm, realm| {
-        Value::from_object(realm.intrinsics().atomics_object(vm))
-    });
-    define_intrinsic_accessor(&names.Intl, |vm, realm| {
-        Value::from_object(realm.intrinsics().intl_object(vm))
-    });
-    define_intrinsic_accessor(&names.JSON, |vm, realm| {
-        Value::from_object(realm.intrinsics().json_object(vm))
-    });
-    define_intrinsic_accessor(&names.Math, |vm, realm| {
-        Value::from_object(realm.intrinsics().math_object(vm))
-    });
-    define_intrinsic_accessor(&names.Reflect, |vm, realm| {
-        Value::from_object(realm.intrinsics().reflect_object(vm))
-    });
-    define_intrinsic_accessor(&names.Temporal, |vm, realm| {
-        Value::from_object(realm.intrinsics().temporal_object(vm))
-    });
-
-    // B.2.1 Additional Properties of the Global Object, https://tc39.es/ecma262/#sec-additional-properties-of-the-global-object
-    define_intrinsic_function(&names.escape, intrinsics.escape_function());
-    define_intrinsic_function(&names.unescape, intrinsics.unescape_function());
-
-    // Non-standard
-    global.define_direct_property(
-        vm,
-        &names.InternalError,
-        Value::from_object(realm.intrinsics().internal_error_constructor(vm)),
-        attr,
-    );
-    global.define_direct_property(
-        vm,
-        &names.console,
-        Value::from_object(realm.intrinsics().console_object(vm)),
-        attr,
+        table.variant(|_| shared_array_buffer == SharedArrayBufferBinding::Exposed),
     );
 
     // 3. Return unused.

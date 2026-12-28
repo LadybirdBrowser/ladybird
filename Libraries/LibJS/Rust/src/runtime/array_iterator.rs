@@ -38,7 +38,8 @@ use crate::runtime::typed_array::{
 use crate::runtime::typed_array_prototype;
 
 pub(crate) fn uses_builtin_array_iterator(vm: &Vm, realm: Gc<Realm>, method: Gc<FunctionObject>) -> bool {
-    method == realm.array_prototype_values_function() && realm_watchpoints::array_iterators_have_builtin_next(vm, realm)
+    method == realm.intrinsics().array_prototype_values_function(vm)
+        && realm_watchpoints::array_iterators_have_builtin_next(vm, realm)
 }
 
 /// Whether calling `method`, the iterator method of `object`, cannot be observed, and makes an array iterator of the

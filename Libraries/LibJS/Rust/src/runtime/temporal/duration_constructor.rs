@@ -12,15 +12,14 @@ use crate::layout::function_object::FunctionObject;
 use crate::layout::object::Object;
 use crate::layout::value::Value;
 use crate::runtime::abstract_operations::{get_options_object, to_integer_if_integral};
-use crate::runtime::common_property_names::NAMES;
 use crate::runtime::completion::ThrowCompletionOr;
 use crate::runtime::error::ErrorKind;
 use crate::runtime::error_types::ErrorType;
 use crate::runtime::native_function::{NativeFunction, define_constructor, raw_native};
 use crate::runtime::realm::Realm;
-use crate::runtime::temporal::abstract_operations::Overflow;
+use crate::runtime::static_properties::{length, method, prototype, static_property_table, string};
 use crate::runtime::temporal::abstract_operations::{
-    UnitCategory, get_temporal_relative_to_option, is_calendar_unit, temporal_unit_category,
+    Overflow, UnitCategory, get_temporal_relative_to_option, is_calendar_unit, temporal_unit_category,
 };
 use crate::runtime::temporal::duration::{
     DurationFields, add_24_hour_days_to_time_duration, compare_time_duration, create_temporal_duration,
@@ -33,22 +32,18 @@ use crate::utf16::Utf16View;
 define_constructor!(DurationConstructor, Duration, requires_new: "Temporal.Duration");
 
 impl DurationConstructor {
-    fn initialize(object: &Object, vm: &Vm, realm: Gc<Realm>) {
-        let names = &NAMES;
-
-        // 7.2.1 Temporal.Duration.prototype, https://tc39.es/proposal-temporal/#sec-temporal.duration.prototype
-        object.define_constructor_prototype(vm, realm.intrinsics().temporal_duration_prototype(vm));
-
-        object.define_native_functions(
+    fn initialize(object: &Object, vm: &Vm, _realm: Gc<Realm>) {
+        object.define_static_properties(
             vm,
-            realm,
-            &[
-                (&names.from, raw_native!(DurationConstructor::from), 1),
-                (&names.compare, raw_native!(DurationConstructor::compare), 2),
-            ],
+            static_property_table!([
+                // 7.2.1 Temporal.Duration.prototype, https://tc39.es/proposal-temporal/#sec-temporal.duration.prototype
+                prototype(|vm, realm| { Value::from_object(realm.intrinsics().temporal_duration_prototype(vm)) }),
+                method("from", raw_native!(DurationConstructor::from), 1),
+                method("compare", raw_native!(DurationConstructor::compare), 2),
+                length(0),
+                string("name", "Duration"),
+            ]),
         );
-
-        object.define_function_length(vm, 0);
     }
 
     // 7.1.1 Temporal.Duration ( [ years [ , months [ , weeks [ , days [ , hours [ , minutes [ , seconds [ , milliseconds [ , microseconds [ , nanoseconds ] ] ] ] ] ] ] ] ] ] ), https://tc39.es/proposal-temporal/#sec-temporal.duration

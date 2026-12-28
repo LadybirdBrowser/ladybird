@@ -243,7 +243,10 @@ pub(crate) fn throw_if_needed_for_call(vm: &Vm, callee: Value, call_type: CallTy
 /// Whether `callee` is the realm's %eval%, which makes a direct eval call evaluate its argument.
 fn is_intrinsic_eval_function(vm: &Vm, callee: Value) -> bool {
     let realm = vm.current_realm().expect("a call runs in a realm");
-    callee == Value::from_object(realm.eval_function())
+    realm
+        .intrinsics()
+        .eval_function_if_made()
+        .is_some_and(|eval| callee == Value::from_object(eval))
 }
 
 fn fill_from_values(slots: &[Cell<Value>], arguments: &[Value]) {
@@ -1214,7 +1217,9 @@ pub fn get_argument(
         // NB: The callee of an unmapped arguments object is an accessor that throws, which the object made below runs.
         is_mapped.then(|| Value::from_object(function()))
     } else if property_key == PropertyKey::from(vm.well_known_symbols().iterator) {
-        Some(Value::from_object(realm.array_prototype_values_function()))
+        Some(Value::from_object(
+            realm.intrinsics().array_prototype_values_function(vm),
+        ))
     } else {
         object_prototype_value(vm, realm, &property_key)
     };

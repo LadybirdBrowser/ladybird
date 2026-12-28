@@ -18,16 +18,22 @@ use crate::runtime::intrinsics::Intrinsics;
 use crate::runtime::iterator::add_entries_from_iterable;
 use crate::runtime::native_function::{NativeFunction, define_constructor};
 use crate::runtime::realm::Realm;
+use crate::runtime::static_properties::{length, prototype, static_property_table, string};
 use crate::runtime::weak_map::WeakMap;
 
 define_constructor!(WeakMapConstructor, WeakMap, requires_new: "WeakMap");
 
 impl WeakMapConstructor {
-    fn initialize(object: &Object, vm: &Vm, realm: Gc<Realm>) {
-        // 24.3.2.1 WeakMap.prototype, https://tc39.es/ecma262/#sec-weakmap.prototype
-        object.define_constructor_prototype(vm, realm.intrinsics().weak_map_prototype(vm));
-
-        object.define_function_length(vm, 0);
+    fn initialize(object: &Object, vm: &Vm, _realm: Gc<Realm>) {
+        object.define_static_properties(
+            vm,
+            static_property_table!([
+                // 24.3.2.1 WeakMap.prototype, https://tc39.es/ecma262/#sec-weakmap.prototype
+                prototype(|vm, realm| { Value::from_object(realm.intrinsics().weak_map_prototype(vm)) }),
+                length(0),
+                string("name", "WeakMap"),
+            ]),
+        );
     }
 
     /// Steps 2 and 3 of `new WeakMap(iterable)` with NewTarget, in the realm of the constructor.
