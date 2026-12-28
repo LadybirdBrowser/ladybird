@@ -462,7 +462,7 @@ impl SyntaxTree<'_> {
         let mut text = Utf16StringBuilder::new();
         text.append_ascii("#");
         text.append(self.name_text(name));
-        text.to_utf16_string()
+        text.into_utf16_string()
     }
 
     fn identifier(&self, name: Name, offset: u32) -> Identifier<'_> {

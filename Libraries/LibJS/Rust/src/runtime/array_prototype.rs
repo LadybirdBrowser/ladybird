@@ -794,7 +794,7 @@ impl ArrayPrototype {
         // 8. Return result.
         Ok(Value::from_string(PrimitiveString::create(
             vm,
-            builder.to_utf16_string(),
+            builder.into_utf16_string(),
         )))
     }
 
@@ -1456,7 +1456,7 @@ impl ArrayPrototype {
         // 7. Return R.
         Ok(Value::from_string(PrimitiveString::create(
             vm,
-            builder.to_utf16_string(),
+            builder.into_utf16_string(),
         )))
     }
 
@@ -2224,7 +2224,7 @@ fn join_elements_without_running_code(
                     builder.append(separator);
                 }
             }
-            (builder.len() as u64 <= max_length).then(|| builder.to_utf16_string())
+            (builder.len() as u64 <= max_length).then(|| builder.into_utf16_string())
         })
     }
 }

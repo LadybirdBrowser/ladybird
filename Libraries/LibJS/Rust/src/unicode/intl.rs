@@ -1311,7 +1311,7 @@ impl LanguageID {
     pub fn to_utf16_string(&self) -> Utf16String {
         let mut builder = Utf16StringBuilder::new();
         append_language_id_to_builder(&mut builder, self);
-        builder.to_utf16_string()
+        builder.into_utf16_string()
     }
 }
 
@@ -1368,7 +1368,7 @@ impl LocaleID {
             }
         }
 
-        builder.to_utf16_string()
+        builder.into_utf16_string()
     }
 
     /// Removes and returns the Unicode locale extensions in their original order.

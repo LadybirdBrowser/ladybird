@@ -1307,7 +1307,7 @@ impl DatePrototype {
         string.append(Utf16View::of_string(&time_zone_string(time)));
         Ok(Value::from_string(PrimitiveString::create(
             vm,
-            string.to_utf16_string(),
+            string.into_utf16_string(),
         )))
     }
 
@@ -1529,7 +1529,7 @@ pub fn time_zone_string(time: f64) -> Utf16String {
     string.append_ascii(" (");
     string.append(Utf16View::of_string(&tz_name));
     string.append_ascii(")");
-    string.to_utf16_string()
+    string.into_utf16_string()
 }
 
 // 21.4.4.41.4 ToDateString ( tv ), https://tc39.es/ecma262/#sec-todatestring
@@ -1548,5 +1548,5 @@ pub fn to_date_string(time: f64) -> Utf16String {
     string.append_ascii(" ");
     string.append(Utf16View::of_string(&time_string(local)));
     string.append(Utf16View::of_string(&time_zone_string(time)));
-    string.to_utf16_string()
+    string.into_utf16_string()
 }

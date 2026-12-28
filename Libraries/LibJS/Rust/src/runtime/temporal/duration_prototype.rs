@@ -1019,7 +1019,7 @@ impl DurationPrototype {
         // 7. Return result.
         Ok(Value::from_string(PrimitiveString::create(
             vm,
-            result.to_utf16_string(),
+            result.into_utf16_string(),
         )))
     }
 

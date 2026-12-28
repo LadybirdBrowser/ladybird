@@ -1585,7 +1585,7 @@ impl TypedArrayPrototype {
         // 9. Return R.
         Ok(Value::from_string(PrimitiveString::create(
             vm,
-            builder.to_utf16_string(),
+            builder.into_utf16_string(),
         )))
     }
 
@@ -2130,7 +2130,7 @@ impl TypedArrayPrototype {
         // 7. Return R.
         Ok(Value::from_string(PrimitiveString::create(
             vm,
-            builder.to_utf16_string(),
+            builder.into_utf16_string(),
         )))
     }
 

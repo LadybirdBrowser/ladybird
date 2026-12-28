@@ -686,7 +686,7 @@ impl IteratorPrototype {
             let Some(value) = value else {
                 return Ok(Value::from_string(PrimitiveString::create(
                     vm,
-                    result.to_utf16_string(),
+                    result.into_utf16_string(),
                 )));
             };
 

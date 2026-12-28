@@ -262,7 +262,7 @@ pub(super) fn try_constant_fold_binary(
             let mut result = Utf16StringBuilder::new();
             result.append(Utf16View::of_string(&a));
             result.append(Utf16View::of_string(&b));
-            return Some(constants.add_string(result.to_utf16_string()));
+            return Some(constants.add_string(result.into_utf16_string()));
         }
         BinaryOp::StrictlyEquals | BinaryOp::StrictlyInequals => {
             let equal = match (lhs_const, rhs_const) {

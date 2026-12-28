@@ -519,7 +519,7 @@ impl Uint8ArrayPrototypeHelpers {
         }
 
         // 6. Return out.
-        Ok(Value::from_string(PrimitiveString::create(vm, out.to_utf16_string())))
+        Ok(Value::from_string(PrimitiveString::create(vm, out.into_utf16_string())))
     }
 }
 

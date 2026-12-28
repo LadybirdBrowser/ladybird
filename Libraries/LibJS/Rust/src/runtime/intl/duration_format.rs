@@ -1283,7 +1283,7 @@ pub fn list_format_parts(
         }
 
         // c. Append string to strings.
-        strings.push(string.to_utf16_string());
+        strings.push(string.into_utf16_string());
     }
 
     // 9. Let formattedPartsList be CreatePartsFromList(lf, strings).
