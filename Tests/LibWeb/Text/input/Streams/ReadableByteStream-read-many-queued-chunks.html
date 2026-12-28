@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    promiseTest(async () => {
+        for (const count of [4, 50000]) {
+            const events = [];
+            let controller;
+            const stream = new ReadableStream({
+                type: "bytes",
+                start(c) {
+                    controller = c;
+                    for (let i = 0; i < count; ++i)
+                        c.enqueue(new Uint8Array([i]));
+                    c.close();
+                },
+                pull() {
+                    events.push("pull");
+                },
+            });
+
+            Promise.resolve().then(() => events.push("before"));
+            const buffer = new Response(stream).arrayBuffer();
+            events.push(`returned ${controller.desiredSize}`);
+            queueMicrotask(() => events.push("after"));
+            const bytes = new Uint8Array(await buffer);
+            events.push("fulfilled");
+            println(`${count} chunks: ${bytes.length === count && bytes.every((byte, i) => byte === i % 256)}`);
+            println(events.join(", "));
+        }
+
+        const stream = new ReadableStream({
+            type: "bytes",
+            autoAllocateChunkSize: 1,
+            async pull(controller) {
+                await Promise.resolve();
+                controller.byobRequest.view[0] = 65;
+                controller.byobRequest.respond(1);
+                controller.byobRequest.view[0] = 66;
+                controller.byobRequest.respond(1);
+                controller.close();
+            },
+        });
+        const blob = await new Response(stream).blob();
+        println(await blob.text());
+    });
+</script>

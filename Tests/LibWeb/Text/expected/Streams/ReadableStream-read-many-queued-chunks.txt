@@ -1,0 +1,5 @@
+4 chunks: true
+pull, enqueued 0, closed, returned, before, pull microtask, after, fulfilled
+200000 chunks: true
+pull, enqueued 0, closed, returned, before, pull microtask, after, fulfilled
+TypeError, desiredSize: -1

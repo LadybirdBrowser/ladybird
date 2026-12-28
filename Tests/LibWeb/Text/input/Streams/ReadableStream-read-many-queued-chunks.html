@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    promiseTest(async () => {
+        for (const count of [4, 200000]) {
+            const events = [];
+            const stream = new ReadableStream(
+                {
+                    start(controller) {
+                        const chunks = [new Uint8Array([65]), new Uint8Array([66])];
+                        for (let i = 0; i < count; ++i)
+                            controller.enqueue(chunks[i % 2]);
+                    },
+                    pull(controller) {
+                        events.push("pull");
+                        controller.enqueue(new Uint8Array([67]));
+                        controller.enqueue(new Uint8Array([68]));
+                        events.push(`enqueued ${controller.desiredSize}`);
+                        controller.close();
+                        events.push("closed");
+                        queueMicrotask(() => events.push("pull microtask"));
+                    },
+                },
+                { highWaterMark: 0 }
+            );
+
+            await Promise.resolve();
+            Promise.resolve().then(() => events.push("before"));
+            const text = new Response(stream).text();
+            events.push("returned");
+            Promise.resolve().then(() => events.push("after"));
+            const result = await text;
+            events.push("fulfilled");
+            println(`${count} chunks: ${result === "AB".repeat(count / 2) + "CD"}`);
+            println(events.join(", "));
+        }
+
+        let controller;
+        const invalid = new ReadableStream({
+            start(c) {
+                controller = c;
+                c.enqueue(new Uint8Array([65]));
+                c.enqueue("invalid");
+                c.enqueue(new Uint8Array([66]));
+                c.enqueue(new Uint8Array([67]));
+                c.close();
+            },
+        });
+        try {
+            await new Response(invalid).blob();
+        } catch (error) {
+            println(`${error.name}, desiredSize: ${controller.desiredSize}`);
+        }
+    });
+</script>
