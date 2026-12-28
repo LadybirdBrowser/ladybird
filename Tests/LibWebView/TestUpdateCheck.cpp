@@ -23,6 +23,18 @@ TEST_CASE(a_downloaded_artifact_matches_its_release)
     EXPECT(WebView::check_downloaded_artifact(directory.path().append("missing"sv).string(), 3, sha256_of_abc).is_error());
 }
 
+TEST_CASE(an_appimage_without_a_valid_attestation_is_refused)
+{
+    Test::TemporaryDirectory directory { "update-check"sv };
+    auto path = directory.path().append("ladybird.AppImage"sv).string();
+    auto attestation = WebView::attestation_path(path);
+    MUST(MUST(Core::File::open(path, Core::File::OpenMode::Write))->write_until_depleted("abc"sv.bytes()));
+
+    EXPECT(WebView::check_appimage(path, attestation, "1.2.3"sv).is_error());
+    MUST(MUST(Core::File::open(attestation, Core::File::OpenMode::Write))->write_until_depleted("{}"sv.bytes()));
+    EXPECT(WebView::check_appimage(path, attestation, "1.2.3"sv).is_error());
+}
+
 TEST_CASE(only_old_artifacts_are_removed)
 {
     Test::TemporaryDirectory directory { "update-check"sv };

@@ -61,6 +61,17 @@ pub struct InstallMethodTraits {
     pub is_native_package: bool,
 }
 
+impl InstallMethodTraits {
+    /// releases.json names architectures the way that each kind of package does.
+    pub fn architecture_name(&self, architecture: Architecture) -> Option<&'static str> {
+        match architecture {
+            Architecture::X86_64 => self.x86_64_name,
+            Architecture::AArch64 => self.aarch64_name,
+            Architecture::Other => None,
+        }
+    }
+}
+
 const INSTALL_METHODS: [InstallMethod; 8] = [
     InstallMethod::AppBundle,
     InstallMethod::AppImage,
