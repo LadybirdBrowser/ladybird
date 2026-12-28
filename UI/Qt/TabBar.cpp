@@ -128,9 +128,9 @@ static constexpr int HORIZONTAL_TAB_MIN_WIDTH_LARGE = HORIZONTAL_TAB_MAX_WIDTH;
 static constexpr int PINNED_TAB_COLUMNS = 4;
 static constexpr int HORIZONTAL_PINNED_TAB_WIDTH = 44;
 // The line between the sidebar's pinned tiles and its other tabs, with the room around it.
-static constexpr int PINNED_TABS_SEPARATOR_HEIGHT = 16;
-// Rows in the sidebar are 30 px, a point apart.
-static constexpr int VERTICAL_TAB_HEIGHT = 31;
+static constexpr int PINNED_TABS_SEPARATOR_HEIGHT = 15;
+// Rows in the sidebar are 30 px, two points apart.
+static constexpr int VERTICAL_TAB_HEIGHT = 32;
 static constexpr qreal VERTICAL_TAB_RADIUS = 6;
 static constexpr qreal COLLAPSED_VERTICAL_TAB_RADIUS = 7;
 static constexpr int VERTICAL_TABS_COLLAPSED_WIDTH = browser_chrome_layout_policy().collapsed_sidebar_width;
@@ -154,9 +154,9 @@ static constexpr int VERTICAL_TABS_TOGGLE_BUTTON_SIZE = 32;
 static constexpr QSize COLLAPSED_VERTICAL_TABS_TOGGLE_BUTTON_SIZE { 32, 28 };
 // The collapsed sidebar's corner below the toolbar, beside the page, is as round as the page's own corners.
 static constexpr int TAB_CARD_SHAPE_HORIZONTAL_INSET = 5;
-// A vertical tab's card fills its row, but for the point between it and the next.
+// A vertical tab's card fills its row, but for the gap between it and the next.
 static constexpr int TAB_CARD_SHAPE_TOP_INSET = 0;
-static constexpr int TAB_CARD_SHAPE_BOTTOM_INSET = 1;
+static constexpr int TAB_CARD_SHAPE_BOTTOM_INSET = 2;
 // The sidebar's tab bar leaves this much room above its first tab and below its last.
 static constexpr int VERTICAL_TAB_BAR_END_ROOM = 2;
 // Between the cards on either side of it, the line has as much room above it as below it.
@@ -167,7 +167,7 @@ static constexpr int PINNED_TILE_ROW_PITCH = VERTICAL_TAB_HEIGHT - TAB_CARD_SHAP
 // With everything in the sidebar, the toolbar's rows and footer keep this far from the sidebar's edges, like its tabs.
 static constexpr int SIDEBAR_CONTENT_INSET = 8;
 // The gap between the address field's row and the sidebar's tabs below it.
-static constexpr int SIDEBAR_TOOLBAR_TABS_GAP = 4;
+static constexpr int SIDEBAR_TOOLBAR_TABS_GAP = 8;
 // With everything in the sidebar, the toolbar's contents fade out of its row at the start of the sidebar's opening, and
 // the sidebar's own fade in at its end. Closing the sidebar plays this backwards.
 static constexpr int TOOLBAR_ROW_FADE_DURATION = 80;
@@ -427,6 +427,30 @@ static QPainterPath horizontal_selected_tab_path(QRectF const& body)
     return path;
 }
 
+static void paint_tab_highlight(QPainter& painter, QRectF const& body, qreal radius, bool dark)
+{
+    // The silver edge and the shading under it fade to nothing before the corners.
+    auto edge = body.adjusted(radius, 0, -radius, 0);
+    if (edge.isEmpty())
+        return;
+    QLinearGradient fade(edge.topLeft(), edge.topRight());
+    auto paint_row = [&](int row, QColor color) {
+        // The rows don't overlap, so applying the highlight opacity here avoids an intermediate layer.
+        color.setAlphaF(color.alphaF() * 0.5);
+        fade.setColorAt(0.5, color);
+        color.setAlpha(0);
+        fade.setColorAt(0, color);
+        fade.setColorAt(1, color);
+        painter.fillRect(QRectF(edge.left(), edge.top() + row, edge.width(), 1), fade);
+    };
+    paint_row(0, dark ? QColor(252, 253, 255, 133) : QColor(148, 155, 169, 128));
+    for (int row = 1; row < 6; ++row) {
+        auto shade = dark ? QColor(242, 244, 255) : QColor(226, 228, 234);
+        shade.setAlphaF((dark ? 0.07 : 0.44) * (6 - row) / 5);
+        paint_row(row, shade);
+    }
+}
+
 static void paint_selected_horizontal_tab(QPainter& painter, QPalette const& palette, QRectF const& body, QPainterPath const& path, bool dragging)
 {
     auto const& chrome = Theme::chrome(palette);
@@ -449,26 +473,7 @@ static void paint_selected_horizontal_tab(QPainter& painter, QPalette const& pal
     }
     painter.fillPath(path, ChromeStyle::horizontal_toolbar_top(palette));
 
-    // The silver edge and the shading under it fade to nothing before the corners.
-    auto edge = body.adjusted(HORIZONTAL_SELECTED_TAB_RADIUS, 0, -HORIZONTAL_SELECTED_TAB_RADIUS, 0);
-    if (edge.isEmpty())
-        return;
-    QLinearGradient fade(edge.topLeft(), edge.topRight());
-    auto paint_row = [&](int row, QColor color) {
-        // The rows don't overlap, so applying the highlight opacity here avoids an intermediate layer.
-        color.setAlphaF(color.alphaF() * 0.5);
-        fade.setColorAt(0.5, color);
-        color.setAlpha(0);
-        fade.setColorAt(0, color);
-        fade.setColorAt(1, color);
-        painter.fillRect(QRectF(edge.left(), edge.top() + row, edge.width(), 1), fade);
-    };
-    paint_row(0, dark ? QColor(252, 253, 255, 133) : QColor(148, 155, 169, 128));
-    for (int row = 1; row < 6; ++row) {
-        auto shade = dark ? QColor(242, 244, 255) : QColor(226, 228, 234);
-        shade.setAlphaF((dark ? 0.07 : 0.44) * (6 - row) / 5);
-        paint_row(row, shade);
-    }
+    paint_tab_highlight(painter, body, HORIZONTAL_SELECTED_TAB_RADIUS, dark);
 }
 
 // The hovered horizontal tab's outline: the selected tab's body, with its rounded top corners but without its feet.
@@ -615,47 +620,38 @@ static QColor horizontal_tab_separator(QPalette const& palette)
     return Theme::chrome(palette).separator;
 }
 
-// In the sidebar, the selected tab is raised: a card in the toolbar's color, with a fine outline and a soft shadow.
 static void paint_selected_vertical_tab(QPainter& painter, QPalette const& palette, QRectF const& shape_rect, qreal radius)
 {
-    // NB: On a dark sidebar a card of the toolbar's color barely stands out, so there the selected tab is lit instead.
-    //     The fill is enough there, and a ring would stack up with the other outlines in the sidebar. With increased
-    //     contrast, it is outlined like the active tab.
-    if (Theme::is_dark(palette)) {
-        painter.setPen(Qt::NoPen);
-        painter.setBrush(QColor(255, 255, 255, 38));
-        painter.drawRoundedRect(shape_rect, radius, radius);
-        if (auto edge = Theme::chrome(palette).active_tab_edge; edge.alpha() > 0) {
-            painter.setPen(QPen(edge, 1));
-            painter.setBrush(Qt::NoBrush);
-            painter.drawRoundedRect(shape_rect.adjusted(0.5, 0.5, -0.5, -0.5), radius - 0.5, radius - 0.5);
-        }
+    auto const& chrome = Theme::chrome(palette);
+    QPainterPath shape;
+    shape.addRoundedRect(shape_rect, radius, radius);
+    if (Theme::has_increased_contrast()) {
+        painter.fillPath(shape, chrome.sidebar_active_tab);
+        painter.strokePath(shape, QPen(chrome.divider, 1));
         return;
     }
 
-    auto shadow = QColor(0, 0, 0, 20);
-    auto outline = QColor(0, 0, 0, 15);
-
-    painter.setPen(Qt::NoPen);
-    // NB: The shadow falls 1 px down and blurs 2 px, drawn as two layers.
-    auto shadow_rect = shape_rect.translated(0, 1);
-    painter.setBrush(QColor(shadow.red(), shadow.green(), shadow.blue(), shadow.alpha() / 2));
-    painter.drawRoundedRect(shadow_rect.adjusted(-1, -1, 1, 1), radius + 1, radius + 1);
-    painter.drawRoundedRect(shadow_rect, radius, radius);
-    painter.setBrush(outline);
-    painter.drawRoundedRect(shape_rect.adjusted(-1, -1, 1, 1), radius + 1, radius + 1);
-    painter.setBrush(Theme::chrome(palette).toolbar);
-    painter.drawRoundedRect(shape_rect, radius, radius);
+    auto dark = Theme::is_dark(palette);
+    auto shadow = dark ? QColor(0, 0, 0) : QColor(23, 23, 38);
+    auto outline = shape.translated(0, 1);
+    // Combine the short shadow and the wider, fainter one in concentric strokes.
+    constexpr Array<double, 5> weights { 0.31, 0.135, 0.04, 0.012, 0.003 };
+    for (size_t i = 0; i < weights.size(); ++i) {
+        shadow.setAlphaF((dark ? 0.60 : 0.22) * weights[i]);
+        painter.strokePath(outline, QPen(shadow, 2 * i + 1));
+    }
+    painter.fillPath(shape, chrome.sidebar_active_tab);
+    paint_tab_highlight(painter, shape_rect, radius, dark);
 }
 
 static QRectF collapsed_vertical_tab_shape_rect(QRectF const& rect)
 {
-    return rect.adjusted(COLLAPSED_VERTICAL_TAB_CARD_INSET, TAB_CARD_SHAPE_TOP_INSET, -COLLAPSED_VERTICAL_TAB_CARD_INSET, -TAB_CARD_SHAPE_BOTTOM_INSET);
+    return rect.adjusted(COLLAPSED_VERTICAL_TAB_CARD_INSET, 0, -COLLAPSED_VERTICAL_TAB_CARD_INSET, 0);
 }
 
 static QRect collapsed_vertical_tab_shape_rect(QRect const& rect)
 {
-    return rect.adjusted(COLLAPSED_VERTICAL_TAB_CARD_INSET, TAB_CARD_SHAPE_TOP_INSET, -COLLAPSED_VERTICAL_TAB_CARD_INSET, -TAB_CARD_SHAPE_BOTTOM_INSET);
+    return rect.adjusted(COLLAPSED_VERTICAL_TAB_CARD_INSET, 0, -COLLAPSED_VERTICAL_TAB_CARD_INSET, 0);
 }
 
 class NewTabButton final : public QToolButton {
@@ -5579,18 +5575,19 @@ void TabWidget::paint_vertical_tabs_column()
     auto column_rect = m_vertical_tab_bar_column->rect();
     auto page_edge_x = vertical_tabs_are_on_right() ? column_rect.left() : column_rect.right();
 
-    // NB: While the sidebar opens or closes, its top row turns between its own color and the toolbar's, which the
-    //     collapsed sidebar sits below, so that the corner doesn't change color at once as the layout switches.
-    auto top_row_height = 0;
-    if (m_vertical_tabs_toggling) {
-        auto collapsedness = vertical_tabs_toggle_collapsedness();
-        top_row_height = WindowToolbar::toolbar_height(should_show_window_controls_in_tab_toolbar());
-        painter.fillRect(QRect(0, 0, column_rect.width(), top_row_height), ChromeStyle::mix(chrome.sidebar, chrome.toolbar, collapsedness));
-        auto faded_divider = chrome.divider;
-        faded_divider.setAlphaF(faded_divider.alphaF() * (1 - collapsedness));
-        painter.fillRect(QRect(page_edge_x, 0, 1, top_row_height), faded_divider);
+    // Continue the toolbar across the open sidebar. With the field below the navigation buttons,
+    // the header covers both rows and the divider beside the page runs all the way to the top.
+    auto divider_top = 0;
+    if (m_vertical_tabs_expanded || m_vertical_tabs_toggling) {
+        auto header_height = WindowToolbar::toolbar_height(should_show_window_controls_in_tab_toolbar());
+        if (toolbar_is_in_sidebar())
+            header_height += m_toolbar->height_in_sidebar();
+        else
+            divider_top = header_height;
+        painter.fillRect(QRect(0, 0, column_rect.width(), header_height), ChromeStyle::sidebar_header_gradient(Theme::chrome_palette(*this), 0, header_height));
+        painter.fillRect(QRect(0, header_height, column_rect.width(), 1), chrome.divider);
     }
-    painter.fillRect(QRect(page_edge_x, top_row_height, 1, column_rect.height() - top_row_height), chrome.divider);
+    painter.fillRect(QRect(page_edge_x, divider_top, 1, column_rect.height() - divider_top), chrome.divider);
 }
 
 void TabWidget::update_vertical_tabs_column_margins()
