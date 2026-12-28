@@ -1985,7 +1985,7 @@ Tab* Application::reopen_closed_window_for_extension(RecentlyClosedSessionUnit c
         prepared_tabs.append(tab);
     }
 
-    auto result = session.take_closed_unit(closed_window.id, prepared_tabs.size());
+    auto result = session.take_closed_unit(closed_window.id, SessionStore::WindowRestore { *window->session_window_id(), prepared_tabs.size() });
     if (result.is_error() || !result.value().has_value())
         return nullptr;
     auto unit = result.value().release_value();
@@ -2009,17 +2009,21 @@ Tab* Application::reopen_tabs(BrowserWindow& window, ClosedSessionUnit& unit, bo
     size_t restored_tab_index = 0;
     for (auto& closed_tab : unit.tabs) {
         auto location = next_insertion_index.has_value() ? BrowserWindow::TabLocation::at_index(*next_insertion_index) : BrowserWindow::TabLocation::end();
-        Optional<SessionStore::ReopenedTab> reopened;
-        if (closed_tab.tab_id.has_value())
-            reopened = SessionStore::ReopenedTab { .unit_id = unit.id, .tab_id = *closed_tab.tab_id, .active_url = closed_tab.active_url, .current_used_step_index = closed_tab.current_used_step_index };
         auto batch = window.batch_reports_to_hub();
         auto open_tab = [&]() -> Tab& {
-            if (prepared_tabs.is_empty())
+            if (prepared_tabs.is_empty()) {
+                Optional<SessionStore::ReopenedTab> reopened;
+                if (closed_tab.tab_id.has_value())
+                    reopened = SessionStore::ReopenedTab { .unit_id = unit.id, .tab_id = *closed_tab.tab_id, .active_url = closed_tab.active_url, .current_used_step_index = closed_tab.current_used_step_index };
                 return window.create_new_tab(Web::HTML::ActivateTab::No, location, { .extension_values = move(closed_tab.extension_values) }, move(reopened));
+            }
             auto& tab = *prepared_tabs[restored_tab_index];
+            tab.set_session_tab_id(*closed_tab.tab_id);
+            // The pin is already saved. Pinning after insertion would flush the temporary selection of the first tab.
+            tab.set_pinned(closed_tab.pinned);
             if (closed_tab.extension_values)
                 closed_tab.extension_values->restore(tab.view().view_id());
-            return window.insert_new_tab(tab, Web::HTML::ActivateTab::No, location, move(reopened));
+            return window.insert_new_tab(tab, Web::HTML::ActivateTab::No, location, {});
         };
         auto& tab = open_tab();
         if (next_insertion_index.has_value())
@@ -2031,7 +2035,7 @@ Tab* Application::reopen_tabs(BrowserWindow& window, ClosedSessionUnit& unit, bo
         if (!closed_tab.history.has_value() || tab.view().restore_session_history_from_snapshot(closed_tab.history.release_value()).is_error())
             tab.navigate(closed_tab.active_url);
 
-        if (closed_tab.pinned) {
+        if (closed_tab.pinned && prepared_tabs.is_empty()) {
             // Back in its own window, a pinned tab goes back to its place in the pinned group.
             Optional<int> pinned_index;
             if (restoring_to_source_window && unit.source_tab_index.has_value())

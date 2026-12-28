@@ -75,7 +75,7 @@ struct ClosedSessionTab {
     URL::URL active_url;
     Optional<WebView::SessionHistorySnapshot> history;
     bool pinned { false };
-    // The tab's saved row, which stays in the database until a tab opened from it takes it over.
+    // The tab's row. A whole window can take all of its rows over together.
     Optional<SessionTabId> tab_id;
     size_t current_used_step_index { 0 };
     RefPtr<SavedSessionValues> extension_values {};
@@ -168,6 +168,12 @@ public:
         SessionTabId tab_id { 0 };
         URL::URL active_url;
         size_t current_used_step_index { 0 };
+    };
+
+    // A hidden window with all its views ready, so all tabs can be registered in a single transaction.
+    struct WindowRestore {
+        SessionWindowId window_id;
+        size_t tab_count;
     };
 
     struct TabOpened {
@@ -276,7 +282,7 @@ public:
         Yes,
     };
     Vector<RecentlyClosedSessionUnit> recently_closed_units(size_t limit, IncludeWindowTabs = IncludeWindowTabs::No) const;
-    ErrorOr<Optional<ClosedSessionUnit>> take_closed_unit(SessionWindowId, Optional<size_t> expected_window_size = {});
+    ErrorOr<Optional<ClosedSessionUnit>> take_closed_unit(SessionWindowId, Optional<WindowRestore> = {});
     ErrorOr<bool> forget_closed_unit(Optional<SessionWindowId> source_window_id, SessionWindowId unit_id);
     ErrorOr<void> remove_entries_accessed_since(UnixDateTime);
 
@@ -535,7 +541,7 @@ private:
         ErrorOr<IdAllocators> create_id_allocators();
         ErrorOr<WebView::SessionHistorySnapshot> load_tab_snapshot(SessionTabId, size_t current_used_step_index);
         ErrorOr<Vector<ClosedUnit>> load_closed_units();
-        ErrorOr<Vector<ClosedSessionTab>> take_closed_unit(SessionWindowId, Optional<size_t> expected_window_size);
+        ErrorOr<Vector<ClosedSessionTab>> take_closed_unit(SessionWindowId, Optional<WindowMetadataWrite> const& destination);
         ErrorOr<bool> compact_closed_unit(SessionWindowId);
 
         NonnullRefPtr<Database::Database> database;

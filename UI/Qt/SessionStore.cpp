@@ -1393,7 +1393,7 @@ ErrorOr<Vector<SessionStore::ClosedUnit>> SessionStore::PersistedStorage::load_c
     return units;
 }
 
-ErrorOr<Vector<ClosedSessionTab>> SessionStore::PersistedStorage::take_closed_unit(SessionWindowId unit_id, Optional<size_t> expected_window_size)
+ErrorOr<Vector<ClosedSessionTab>> SessionStore::PersistedStorage::take_closed_unit(SessionWindowId unit_id, Optional<WindowMetadataWrite> const& destination)
 {
     Vector<ClosedSessionTab> tabs;
     TRY(database->transaction([&]() -> ErrorOr<void> {
@@ -1432,8 +1432,14 @@ ErrorOr<Vector<ClosedSessionTab>> SessionStore::PersistedStorage::take_closed_un
                     tab_rows.append(validated_row.release_value());
                 return {};
             }));
-        if (expected_window_size.has_value() && tab_rows.size() != *expected_window_size)
-            return Error::from_string_literal("Could not read all the tabs of the closed window");
+        if (destination.has_value()) {
+            if (!corrupt_tabs.is_empty() || tab_rows.size() != destination->tabs_in_order.size())
+                return Error::from_string_literal("Could not read all the tabs of the closed window");
+            for (size_t i = 0; i < tab_rows.size(); ++i) {
+                if (tab_rows[i].tab_id != destination->tabs_in_order[i])
+                    return Error::from_string_literal("The tabs of the closed window changed");
+            }
+        }
         for (auto tab_id : corrupt_tabs)
             TRY(delete_tab_rows(tab_id));
         if (!corrupt_tabs.is_empty())
@@ -1448,6 +1454,12 @@ ErrorOr<Vector<ClosedSessionTab>> SessionStore::PersistedStorage::take_closed_un
                 .tab_id = tab_row.tab_id,
                 .current_used_step_index = tab_row.current_used_step_index,
             });
+        }
+        if (destination.has_value()) {
+            TRY(apply_window_metadata(*destination));
+            if (!TRY(compact_closed_unit(unit_id)))
+                return Error::from_string_literal("Could not move all the tabs of the closed window");
+            return {};
         }
         // The rows stay until the tabs that reopen them take them over, so a crash in between loses nothing. But the unit
         // is reopened, so the next launch mustn't reopen it too.
@@ -2505,13 +2517,27 @@ Vector<RecentlyClosedSessionUnit> SessionStore::recently_closed_units(size_t lim
     return units;
 }
 
-ErrorOr<Optional<ClosedSessionUnit>> SessionStore::take_closed_unit(SessionWindowId unit_id, Optional<size_t> expected_window_size)
+ErrorOr<Optional<ClosedSessionUnit>> SessionStore::take_closed_unit(SessionWindowId unit_id, Optional<WindowRestore> restore)
 {
     auto unit = m_transient_storage.closed_units().first_matching([&](auto const& unit) { return unit.session_id == unit_id; });
     if (!unit.has_value())
         return Optional<ClosedSessionUnit> {};
-    if (expected_window_size.has_value() && (unit->kind != UnitKind::ClosedWindow || unit->tabs.size() != *expected_window_size))
-        return Error::from_string_literal("The closed window changed while reopening it");
+    Optional<WindowMetadataWrite> destination;
+    if (restore.has_value()) {
+        if (unit->kind != UnitKind::ClosedWindow || unit->tabs.is_empty() || unit->tabs.size() != restore->tab_count)
+            return Error::from_string_literal("The closed window changed while reopening it");
+        auto const* window = m_transient_storage.find_window(restore->window_id);
+        if (!window || !window->tabs.is_empty() || window_has_pending_tab_closes(restore->window_id))
+            return Error::from_string_literal("Expected an empty window for the restored tabs");
+        destination = window_metadata_write(restore->window_id, *window);
+        destination->active_tab_index = clamp(unit->active_tab_index, 0, index_as_i64(unit->tabs.size() - 1));
+        destination->geometry = unit->geometry;
+        for (auto const& tab : unit->tabs) {
+            destination->tabs_in_order.append(tab.tab_id);
+            if (tab.pinned)
+                destination->pinned_tabs.set(tab.tab_id);
+        }
+    }
 
     ClosedSessionUnit result {
         .id = unit_id,
@@ -2526,8 +2552,8 @@ ErrorOr<Optional<ClosedSessionUnit>> SessionStore::take_closed_unit(SessionWindo
     };
 
     if (m_persisted_storage.has_value()) {
-        result.tabs = TRY(m_persisted_storage->take_closed_unit(unit_id, expected_window_size));
-        if (!result.tabs.is_empty())
+        result.tabs = TRY(m_persisted_storage->take_closed_unit(unit_id, destination));
+        if (!destination.has_value() && !result.tabs.is_empty())
             m_units_being_reopened.set(unit_id, unit->closed_time);
 
         // Reading the saved rows can skip corrupt tabs. Match by ID, not position.
@@ -2548,15 +2574,34 @@ ErrorOr<Optional<ClosedSessionUnit>> SessionStore::take_closed_unit(SessionWindo
                 .active_url = move(tab.active_url),
                 .history = move(tab.history),
                 .pinned = tab.pinned,
-                .tab_id = {},
-                .current_used_step_index = 0,
+                .tab_id = destination.has_value() ? Optional<SessionTabId> { tab.tab_id } : Optional<SessionTabId> {},
+                .current_used_step_index = tab.current_used_step_index,
                 .extension_values = move(tab.data.extension_values),
             });
     }
 
     if (result.tabs.is_empty())
         return Optional<ClosedSessionUnit> {};
-    result.active_tab_index = min(result.active_tab_index, index_as_i64(result.tabs.size() - 1));
+    result.active_tab_index = clamp(result.active_tab_index, 0, index_as_i64(result.tabs.size() - 1));
+    if (destination.has_value()) {
+        // The transaction has committed. Mirror the whole window before the UI starts inserting tabs.
+        for (auto const& tab : result.tabs) {
+            OpenTab opened {
+                .window_id = destination->id,
+                .url = tab.active_url,
+                .current_used_step_index = tab.current_used_step_index,
+                .history = {},
+                .pinned = tab.pinned,
+            };
+            if (!m_persisted_storage.has_value())
+                opened.history = tab.history;
+            (void)m_transient_storage.open_tab(destination->id, *tab.tab_id, move(opened));
+        }
+        m_transient_storage.set_active_tab(*result.tabs[result.active_tab_index].tab_id);
+        if (result.geometry.has_value())
+            m_transient_storage.set_geometry(destination->id, *result.geometry);
+        m_transient_storage.mark_window_metadata_clean(destination->id);
+    }
     return Optional<ClosedSessionUnit> { move(result) };
 }
 

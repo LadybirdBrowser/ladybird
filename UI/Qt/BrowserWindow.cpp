@@ -1187,8 +1187,8 @@ Tab& BrowserWindow::insert_new_tab(Tab& new_tab, Web::HTML::ActivateTab activate
         insertion_index = location.index();
         break;
     }
-    // A new tab is unpinned, so it never lands inside the pinned group.
-    m_tabs_container->insert_tab(constrain_insertion_index(insertion_index, false), tab, "New Tab");
+    // A restored tab can already be pinned.
+    m_tabs_container->insert_tab(constrain_insertion_index(insertion_index, tab->is_pinned()), tab, "New Tab");
 
     if (activate_tab == Web::HTML::ActivateTab::Yes)
         m_tabs_container->set_current_tab(tab);
