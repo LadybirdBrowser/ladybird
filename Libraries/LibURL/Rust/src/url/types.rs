@@ -11,7 +11,7 @@ use std::ops::Range;
 use super::BlobUrlEntry;
 use super::UrlInput;
 use super::percent_encoding::PercentEncodeSet;
-use super::percent_encoding::percent_encode_input_into;
+use super::percent_encoding::PercentEncoder;
 use super::scheme::SchemeType;
 
 #[repr(u8)]
@@ -426,8 +426,12 @@ impl From<Url> for String {
     }
 }
 
-impl Url {
+impl<Slot> Url<String, Slot> {
+    #[inline]
     fn shift_offsets(&mut self, from: Offset, delta: isize) {
+        if delta == 0 {
+            return;
+        }
         let components = &mut self.components;
         let offsets = [
             &mut components.scheme_end,
@@ -435,16 +439,22 @@ impl Url {
             &mut components.host_start,
             &mut components.host_end,
             &mut components.path_start,
-            &mut components.query_start,
-            &mut components.fragment_start,
         ];
+        // Only the query and fragment can be absent. The other fields always
+        // point into the serialization, even when the host is null.
+        let delta = delta as u32;
         for offset in offsets.into_iter().skip(from as usize) {
-            if *offset != URL_OFFSET_NONE {
-                *offset = (*offset as isize + delta) as u32;
-            }
+            *offset = offset.wrapping_add(delta);
+        }
+        if !matches!(from, Offset::FragmentStart) && components.query_start != URL_OFFSET_NONE {
+            components.query_start = components.query_start.wrapping_add(delta);
+        }
+        if components.fragment_start != URL_OFFSET_NONE {
+            components.fragment_start = components.fragment_start.wrapping_add(delta);
         }
     }
 
+    #[inline]
     fn replace_range(&mut self, range: Range<u32>, replacement: &str, shift_from: Offset) {
         let delta = replacement.len() as isize - (range.end - range.start) as isize;
         self.serialization
@@ -457,56 +467,98 @@ impl Url {
         self.components.scheme_type = SchemeType::from_scheme(scheme);
     }
 
-    fn replace_userinfo(&mut self, username: &str, password: &str) {
-        // NB: A URL without a host has no userinfo in its serialization, so it can only have empty credentials.
-        if self.components.host_kind == HostKind::Null {
-            assert!(username.is_empty() && password.is_empty());
-            return;
+    // Insert the component and its delimiters with one move of the remainder of
+    // the URL. Most hosts, credentials and queries fit on the stack.
+    #[inline]
+    fn replace_delimited(&mut self, range: Range<u32>, from: Offset, prefix: &str, text: &str, suffix: &str) {
+        if prefix.is_empty() && suffix.is_empty() {
+            return self.replace_range(range, text, from);
         }
+        let len = prefix.len() + text.len() + suffix.len();
+        let mut buffer = arrayvec::ArrayString::<128>::new();
+        if len <= buffer.capacity() {
+            buffer.push_str(prefix);
+            buffer.push_str(text);
+            buffer.push_str(suffix);
+            self.replace_range(range, &buffer, from);
+        } else {
+            self.replace_range(range, &[prefix, text, suffix].concat(), from);
+        }
+    }
 
-        let userinfo_start = self.components.scheme_end + 3;
-        let mut userinfo = String::with_capacity(username.len() + password.len() + 2);
-        userinfo.push_str(username);
-        if !password.is_empty() {
-            userinfo.push(':');
-            userinfo.push_str(password);
+    // Each credential can be changed independently. Include delimiters in
+    // the replacement only when adding or removing them.
+    #[inline]
+    fn replace_credential(&mut self, range: Range<u32>, from: Offset, input: UrlInput<'_>, prefix: &str, suffix: &str) {
+        if let UrlInput::Utf8(text) = input
+            && super::scan::USERINFO.find(text.as_bytes()) == text.len()
+        {
+            return self.replace_delimited(range, from, prefix, text, suffix);
         }
-        if !userinfo.is_empty() {
-            userinfo.push('@');
-        }
+        self.replace_encoded_credential(range, from, input, prefix, suffix);
+    }
 
-        self.replace_range(userinfo_start..self.components.host_start, &userinfo, Offset::HostStart);
-        self.components.username_end = userinfo_start + username.len() as u32;
+    #[inline(never)]
+    fn replace_encoded_credential(
+        &mut self,
+        range: Range<u32>,
+        from: Offset,
+        input: UrlInput<'_>,
+        prefix: &str,
+        suffix: &str,
+    ) {
+        const USERINFO: [[u8; 4]; 256] = PercentEncodeSet::Userinfo.short_table();
+        let mut encoded = PercentEncoder::<131>::new(PercentEncodeSet::Userinfo, &USERINFO);
+        for b in prefix.bytes() {
+            encoded.separator(b);
+        }
+        encoded.field(input);
+        for b in suffix.bytes() {
+            encoded.separator(b);
+        }
+        encoded.finish_with(|text| self.replace_range(range, &text, from));
     }
 
     // https://url.spec.whatwg.org/#set-the-username
     pub fn set_username<'a>(&mut self, username: impl Into<UrlInput<'a>>) {
-        // To set the username given a url and username, set url’s username to the result of running UTF-8 percent-encode
-        // on username using the userinfo percent-encode set.
-        let mut encoded_username = String::new();
-        percent_encode_input_into(
-            username.into(),
-            PercentEncodeSet::Userinfo,
-            false,
-            &mut encoded_username,
-        );
-        let password = self.password().to_owned();
-        self.replace_userinfo(&encoded_username, &password);
+        let username = username.into();
+        if self.components.host_kind == HostKind::Null {
+            assert!(username.is_empty());
+            return;
+        }
+        let start = self.components.scheme_end + 3;
+        let end = self.components.username_end;
+        let host = self.components.host_start;
+        if end + 1 < host || (start < host && !username.is_empty()) {
+            self.replace_credential(start..end, Offset::UsernameEnd, username, "", "");
+        } else if username.is_empty() {
+            self.replace_range(start..host, "", Offset::HostStart);
+            self.components.username_end = start;
+        } else {
+            self.replace_credential(start..host, Offset::HostStart, username, "", "@");
+            self.components.username_end = self.components.host_start - 1;
+        }
     }
 
     // https://url.spec.whatwg.org/#set-the-password
     pub fn set_password<'a>(&mut self, password: impl Into<UrlInput<'a>>) {
-        // To set the password given a url and password, set url’s password to the result of running UTF-8 percent-encode
-        // on password using the userinfo percent-encode set.
-        let mut encoded_password = String::new();
-        percent_encode_input_into(
-            password.into(),
-            PercentEncodeSet::Userinfo,
-            false,
-            &mut encoded_password,
-        );
-        let username = self.username().to_owned();
-        self.replace_userinfo(&username, &encoded_password);
+        let password = password.into();
+        if self.components.host_kind == HostKind::Null {
+            assert!(password.is_empty());
+            return;
+        }
+        let end = self.components.username_end;
+        let host = self.components.host_start;
+        if end + 1 < host {
+            if password.is_empty() {
+                let keep_at_sign = end > self.components.scheme_end + 3;
+                self.replace_range(end..host - u32::from(keep_at_sign), "", Offset::HostStart);
+            } else {
+                self.replace_credential(end + 1..host - 1, Offset::HostStart, password, "", "");
+            }
+        } else if !password.is_empty() {
+            self.replace_credential(end..host, Offset::HostStart, password, ":", "@");
+        }
     }
 
     // Sets url's host to an already serialized host of the given kind.
@@ -515,23 +567,20 @@ impl Url {
 
         if self.components.host_kind == HostKind::Null {
             let authority_start = self.components.scheme_end + 1;
-            let mut authority = String::with_capacity(host.len() + 2);
-            authority.push_str("//");
-            authority.push_str(host);
-            self.replace_range(authority_start..authority_start, &authority, Offset::UsernameEnd);
+            self.replace_delimited(authority_start..authority_start, Offset::UsernameEnd, "//", host, "");
             self.components.username_end = authority_start + 2;
             self.components.host_start = authority_start + 2;
             self.components.host_end = authority_start + 2 + host.len() as u32;
+            self.components.host_kind = kind;
+            self.update_empty_first_segment_marker();
         } else {
             self.replace_range(
                 self.components.host_start..self.components.host_end,
                 host,
                 Offset::HostEnd,
             );
+            self.components.host_kind = kind;
         }
-
-        self.components.host_kind = kind;
-        self.update_empty_first_segment_marker();
     }
 
     pub(crate) fn set_host_to_null(&mut self) {
@@ -547,16 +596,20 @@ impl Url {
     }
 
     pub fn set_port(&mut self, port: Option<u16>) {
+        if self.port() == port {
+            return;
+        }
         // NB: A URL without a host has no port in its serialization, so it can only have a null port.
         if self.components.host_kind == HostKind::Null {
             assert!(port.is_none());
             return;
         }
 
-        let serialized_port = port.map(|port| format!(":{port}")).unwrap_or_default();
+        let mut buffer = [0; 6];
+        let serialized_port = port.map_or("", |port| super::serialize::serialize_port(port, &mut buffer));
         self.replace_range(
             self.components.host_end..self.components.path_start,
-            &serialized_port,
+            serialized_port,
             Offset::PathStart,
         );
         self.components.port = port.unwrap_or(0);
@@ -587,11 +640,24 @@ impl Url {
 
     // Sets url's query to an already percent-encoded query, or null.
     pub fn set_query(&mut self, query: Option<&str>) {
-        let query_start = self.components.query_start().unwrap_or(self.path_end());
-        let query_end = self.components.fragment_start().unwrap_or(self.end_offset());
-        let serialized_query = query.map(|query| format!("?{query}")).unwrap_or_default();
-        self.replace_range(query_start..query_end, &serialized_query, Offset::FragmentStart);
-        self.components.set_query_start(query.is_some().then_some(query_start));
+        let end = self.components.fragment_start().unwrap_or(self.end_offset());
+        match (self.components.query_start(), query) {
+            (Some(start), Some(query)) => self.replace_range(start + 1..end, query, Offset::FragmentStart),
+            (Some(start), None) => {
+                self.replace_range(start..end, "", Offset::FragmentStart);
+                self.components.set_query_start(None);
+            }
+            (None, Some(query)) if self.components.fragment_start().is_none() => {
+                self.serialization.reserve(1 + query.len());
+                self.set_query_to_empty();
+                self.serialization.push_str(query);
+            }
+            (None, Some(query)) => {
+                self.replace_delimited(end..end, Offset::FragmentStart, "?", query, "");
+                self.components.set_query_start(Some(end));
+            }
+            (None, None) => (),
+        }
     }
 
     // Sets url's fragment to an already percent-encoded fragment, or null.
@@ -600,6 +666,7 @@ impl Url {
         self.serialization.truncate(fragment_start as usize);
         self.components.set_fragment_start(None);
         if let Some(fragment) = fragment {
+            self.serialization.reserve(1 + fragment.len());
             self.set_fragment_to_empty();
             self.serialization.push_str(fragment);
         }
@@ -611,10 +678,14 @@ impl Url {
     // NB: A path whose size is greater than 1 and whose path[0] is the empty string serializes as starting with "//".
     pub(crate) fn update_empty_first_segment_marker(&mut self) {
         let components = self.components;
-        let has_marker = self.slice(components.host_end, components.path_start) == "/.";
-        let needs_marker = components.host_kind == HostKind::Null
-            && !components.has_opaque_path
-            && self.serialize_path().starts_with("//");
+        let bytes = self.as_str().as_bytes();
+        let start = components.path_start as usize;
+        let has_marker = components.host_end != components.path_start
+            && bytes.get(components.host_end as usize..start) == Some(b"/.");
+        // A query or fragment starts with a delimiter, never a slash.
+        // Checking the first two path bytes does not require the path end.
+        let needs_marker =
+            components.host_kind == HostKind::Null && !components.has_opaque_path && bytes[start..].starts_with(b"//");
 
         if has_marker && !needs_marker {
             self.replace_range(components.host_end..components.path_start, "", Offset::PathStart);
@@ -628,8 +699,12 @@ impl Url {
 
     pub(crate) fn append_scheme(&mut self, scheme: &str) {
         self.serialization.push_str(scheme);
+        self.finish_scheme();
+    }
+
+    pub(crate) fn finish_scheme(&mut self) {
         self.components.scheme_end = self.end_offset();
-        self.components.scheme_type = SchemeType::from_scheme(scheme);
+        self.components.scheme_type = SchemeType::from_scheme(&self.serialization);
         self.serialization.push(':');
         self.components.username_end = self.end_offset();
         self.components.host_start = self.end_offset();
@@ -748,11 +823,13 @@ impl Url {
 
         self.update_empty_first_segment_marker();
     }
+}
 
-    #[cfg(debug_assertions)]
+#[cfg(debug_assertions)]
+impl<Serialization: AsRef<str> + std::fmt::Debug, Slot: std::fmt::Debug> Url<Serialization, Slot> {
     pub(crate) fn verify_invariants(&self) {
         let components = self.components;
-        let bytes = self.serialization.as_bytes();
+        let bytes = self.as_str().as_bytes();
         let invariant = |holds: bool, description: &str| assert!(holds, "{description}: {self:?}");
 
         invariant(

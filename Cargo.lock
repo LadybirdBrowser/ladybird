@@ -2456,6 +2456,7 @@ name = "liburl_rust"
 version = "0.1.0"
 dependencies = [
  "ak",
+ "arrayvec",
  "encoding_rs",
  "getrandom 0.4.2",
  "ladybird_allocator",
