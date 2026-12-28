@@ -25,14 +25,10 @@ void web_webidl_resolve_promise_with_string(Promise const&, FlatPtr value);
 void web_webidl_reject_promise_with_string(Promise const&, FlatPtr reason);
 void web_webidl_mark_promise_as_handled(Promise const&);
 PromiseState web_webidl_promise_state(Promise const&);
-Promise* web_webidl_react_to_promise(Promise const&, ReactionSteps* on_fulfilled, ReactionSteps* on_rejected);
 void web_webidl_resolve_promise_with_rust_interface_object(Promise const&, Bindings::InterfaceName, Bindings::RustInterfaceCell*);
 void web_webidl_reject_promise_with_dom_exception(HTML::EnvironmentSettingsObject*, Promise const&, DOMException* exception);
 void web_webidl_reject_promise_with_simple_exception(HTML::EnvironmentSettingsObject*, Promise const&, SimpleExceptionType, FlatPtr message);
 Promise* web_webidl_react_to_promise_with_undefined(Promise const&, GC::Function<void()>& on_fulfilled, GC::Function<void()>& on_rejected);
-
-// Called by Libraries/LibWeb/Bindings/Rust/src/webidl/promise.rs.
-bool web_webidl_run_reaction_steps(ReactionSteps&, Promise** result, DOM::RustFFI::HookException* exception);
 
 // Called by Libraries/LibWeb/Bindings/Rust/src/webidl/promise.rs.
 void web_webidl_run_fulfillment_steps(GC::Function<void()>& steps);
@@ -103,22 +99,6 @@ void reject_promise(Promise const& promise, SimpleException exception)
 }
 
 // https://webidl.spec.whatwg.org/#dfn-perform-steps-once-promise-is-settled
-GC::Ref<Promise> react_to_promise(Promise const& promise, GC::Ptr<ReactionSteps> on_fulfilled_callback, GC::Ptr<ReactionSteps> on_rejected_callback)
-{
-    return *web_webidl_react_to_promise(promise, on_fulfilled_callback.ptr(), on_rejected_callback.ptr());
-}
-
-// Performs the reaction steps, for the Rust bindings, which writes the promise that they return, or puts what the
-// steps threw into the slot of the exception and returns false.
-bool web_webidl_run_reaction_steps(ReactionSteps& steps, Promise** result, DOM::RustFFI::HookException* exception)
-{
-    auto completion = steps.function()();
-    if (!DOM::completed_normally(*exception, completion))
-        return false;
-    *result = completion.release_value().ptr();
-    return true;
-}
-
 GC::Ref<Promise> react_to_promise(Promise const& promise, GC::Ref<GC::Function<void()>> on_fulfilled_steps, GC::Ref<GC::Function<void()>> on_rejected_steps)
 {
     return *web_webidl_react_to_promise_with_undefined(promise, on_fulfilled_steps, on_rejected_steps);

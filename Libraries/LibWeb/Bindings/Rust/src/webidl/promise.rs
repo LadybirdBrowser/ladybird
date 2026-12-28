@@ -15,12 +15,10 @@ use libjs_rust::api::{
     EmbedderCell, EmbedderClass, EmbedderValue, ErrorKind, Gc, Object, PrimitiveString, PromiseState, Realm, Trace,
     Value, Vm,
 };
-use libweb_rust::dom::hooks::HookException;
 
 use crate::bindings::WebIdlResult;
 use crate::bindings::callback::CallbackFunction;
 use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class};
-use crate::bindings::dom_node::hook_exception_in_realm;
 use crate::bindings::environment_settings_object::{CppEnvironmentSettingsObject, settings_object_of_realm};
 use crate::bindings::interface::InterfaceCell;
 use crate::bindings::lent_string::LentUtf16String;
@@ -34,14 +32,6 @@ use crate::bindings::wrapper::wrap_rust_interface_object;
 use crate::webidl::dom_exception::{AnyDOMException, web_dom_exception_create};
 
 unsafe extern "C" {
-    /// Performs the WebIDL::ReactionSteps. Writes the promise that they return, or puts what the steps threw into the
-    /// slot of the exception if this returns false.
-    fn web_webidl_run_reaction_steps(
-        steps: *mut c_void,
-        result: *mut *mut c_void,
-        exception: &mut HookException,
-    ) -> bool;
-
     /// Performs the steps upon fulfillment of a promise, a GC::Function<void()>.
     fn web_webidl_run_fulfillment_steps(steps: *mut c_void);
 }
@@ -320,82 +310,6 @@ pub extern "C" fn web_webidl_mark_promise_as_handled(promise: *mut c_void) {
     let vm = Vm::of_this_thread();
     // SAFETY: C++ lends a live promise.
     mark_promise_as_handled(vm, unsafe { promise_from_abi(promise) });
-}
-
-/// The WebIDL::ReactionSteps of C++ that a reaction to a promise performs.
-#[derive(Trace)]
-struct CppReactionSteps {
-    on_fulfilled: Option<CppCell>,
-    on_rejected: Option<CppCell>,
-}
-
-static CPP_REACTION_STEPS_CLASS: EmbedderClass<CppReactionSteps> = EmbedderClass::new("WebIDLCppReactionSteps");
-
-impl EmbedderValue for CppReactionSteps {
-    const CLASS: &'static EmbedderClass<Self> = &CPP_REACTION_STEPS_CLASS;
-}
-
-/// Performs the reaction steps, which take neither the value nor the reason, and returns the [[Promise]] of the promise
-/// that they return. A DOMException that they throw is thrown in the realm of the call.
-fn run_reaction_steps(cx: &BrandedCallContext<'_>, steps: &CppCell) -> WebIdlResult<Value> {
-    let mut result = core::ptr::null_mut();
-    let mut exception = HookException::new();
-    // SAFETY: The steps are live, and the out parameters outlive the call.
-    let completed = unsafe { web_webidl_run_reaction_steps(steps.as_ptr(), &raw mut result, &mut exception) };
-    if !completed {
-        return Err(hook_exception_in_realm(cx.realm(), &mut exception));
-    }
-    // SAFETY: C++ writes a live promise.
-    let promise = unsafe { promise_from_abi(result) };
-    Ok(Value::from_object(promise.promise()))
-}
-
-fn run_on_fulfilled(
-    cx: &BrandedCallContext<'_>,
-    steps: Gc<EmbedderCell<CppReactionSteps>>,
-    _: Value,
-) -> WebIdlResult<Value> {
-    run_reaction_steps(
-        cx,
-        steps.on_fulfilled.as_ref().expect("the reaction has fulfillment steps"),
-    )
-}
-
-fn run_on_rejected(
-    cx: &BrandedCallContext<'_>,
-    steps: Gc<EmbedderCell<CppReactionSteps>>,
-    _: Value,
-) -> WebIdlResult<Value> {
-    run_reaction_steps(
-        cx,
-        steps.on_rejected.as_ref().expect("the reaction has rejection steps"),
-    )
-}
-
-/// react_to_promise(), for C++, with the WebIDL::ReactionSteps to perform if the promise is fulfilled and if it is
-/// rejected (either null if there are none): https://webidl.spec.whatwg.org/#dfn-perform-steps-once-promise-is-settled
-#[unsafe(no_mangle)]
-pub extern "C" fn web_webidl_react_to_promise(
-    promise: *mut c_void,
-    on_fulfilled: *mut c_void,
-    on_rejected: *mut c_void,
-) -> *mut c_void {
-    let vm = Vm::of_this_thread();
-    // SAFETY: C++ lends a live promise.
-    let promise = unsafe { promise_from_abi(promise) };
-    let steps = CPP_REACTION_STEPS_CLASS.allocate(vm, |_| CppReactionSteps {
-        // SAFETY: C++ lends live steps.
-        on_fulfilled: (!on_fulfilled.is_null()).then(|| unsafe { CppCell::from_raw(on_fulfilled) }),
-        // SAFETY: C++ lends live steps.
-        on_rejected: (!on_rejected.is_null()).then(|| unsafe { CppCell::from_raw(on_rejected) }),
-    });
-    promise_into_abi(react_to_promise(
-        vm,
-        promise,
-        steps,
-        (!on_fulfilled.is_null()).then_some(run_on_fulfilled as ReactionSteps<_>),
-        (!on_rejected.is_null()).then_some(run_on_rejected as ReactionSteps<_>),
-    ))
 }
 
 /// The callbacks that reacting to a promise invokes.
