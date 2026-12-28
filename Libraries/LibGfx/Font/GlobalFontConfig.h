@@ -6,7 +6,6 @@
 
 #pragma once
 
-#include <LibGfx/Font/Font.h>
 #include <LibGfx/RustFFI.h>
 
 // The configuration of Fontconfig, which libgfx_rust reads for the whole process.
@@ -15,7 +14,7 @@ namespace Gfx::GlobalFontConfig {
 // Reads the configuration, unless something has asked for it already.
 void load();
 
-FFI::FontRenderingOptions rendering_options_for_font(Font const&, float scale);
+FFI::FontRenderingOptions rendering_options_for_font(FFI::FontFacts const&, float scale);
 FFI::FontSubpixelOrder subpixel_order();
 
 }

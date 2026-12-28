@@ -10,7 +10,7 @@
 use crate::core::web_content_connection::WebContentConnection;
 use crate::overlays::{OverlayLabel, OverlayLabelShaper};
 use crate::raster_host::NativeHandle;
-use crate::resources::{DrawnFont, Resources};
+use crate::resources::Resources;
 use ak::Utf16FlyString;
 use ak::time::Duration;
 use libcompositing_rust::display_list::commands::CompositorContextId;
@@ -23,7 +23,7 @@ use libcompositing_rust::ipc_types::{
 use libcore_rust::anonymous_buffer::into_raw_shared_memory_handle;
 use libgfx_rust::IntRect;
 use libgfx_rust::face::FfiFaceStyle;
-use libgfx_rust::font::FontHandle;
+use libgfx_rust::font::{FontFacts, FontHandle};
 use libgfx_rust::font_database::FontDatabase;
 use libipc_rust::CallId;
 use libipc_rust::hosted_connection::HostedConnection;
@@ -172,7 +172,7 @@ pub struct FfiCompositorCoreHost {
     /// Arguments: the font, the device pixel ratio, the text, and what receives the shaped label, which is not called
     /// where the rasterizer does not draw the font.
     pub shape_overlay_label: unsafe extern "C" fn(
-        *const DrawnFont,
+        *const FontFacts<'_>,
         f64,
         ak::Span<'_, u8>,
         *mut c_void,

@@ -46,7 +46,7 @@
 #include <LibGfx/Bitmap.h>
 #include <LibGfx/ColorSpace.h>
 #include <LibGfx/DecodedImageFrame.h>
-#include <LibGfx/Font/Font.h>
+#include <LibGfx/RustFFI.h>
 #include <private/SkGainmapShader.h>
 
 namespace Compositor {
@@ -81,7 +81,7 @@ DisplayListPainterResources::DisplayListPainterResources(RefPtr<Gfx::SkiaBackend
 {
 }
 
-Gfx::Font const* DisplayListPainterResources::font(FontResourceId id) const
+Gfx::FFI::FontFacts const* DisplayListPainterResources::font(FontResourceId id) const
 {
     return m_drawn_resources.font(id);
 }
@@ -738,9 +738,9 @@ struct UncachedGlyphRun {
 
 }
 
-static Optional<UncachedGlyphRun> uncached_glyph_run(Gfx::Font const& font, RustFFI::GlyphRunDraw const& draw, bool is_canvas_text)
+static Optional<UncachedGlyphRun> uncached_glyph_run(Gfx::FFI::FontFacts const& font, RustFFI::GlyphRunDraw const& draw, bool is_canvas_text)
 {
-    if (font.is_invisible())
+    if (font.request.is_invisible)
         return {};
     auto sk_font = skia_font(font, draw.scale, !is_canvas_text && draw.lcd_antialiased);
     if (!sk_font.has_value())
@@ -758,7 +758,7 @@ static Optional<UncachedGlyphRun> uncached_glyph_run(Gfx::Font const& font, Rust
     UncachedGlyphRun run { .font = sk_font.release_value(), .glyph_ids = {}, .positions = {} };
     run.glyph_ids.ensure_capacity(draw.glyphs.size());
     run.positions.ensure_capacity(draw.glyphs.size());
-    auto font_ascent = font.pixel_metrics().ascent;
+    auto font_ascent = font.metrics.ascent;
     for (auto const& glyph : draw.glyphs) {
         run.glyph_ids.unchecked_append(static_cast<SkGlyphID>(glyph.glyph_id));
         run.positions.unchecked_append({ glyph.position.x() * draw.horizontal_scale * draw.scale, (glyph.position.y() + font_ascent) * draw.scale });

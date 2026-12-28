@@ -14,7 +14,6 @@ class DecodedImageFrame;
 class Color;
 
 class Emoji;
-class Font;
 class FontService;
 class ImageDecoder;
 
@@ -26,7 +25,6 @@ class SharedImage;
 class SharedImageBuffer;
 class ShareableBitmap;
 struct SystemTheme;
-class Typeface;
 
 template<typename T>
 class Point;
@@ -48,7 +46,7 @@ using FloatSize = Size<float>;
 
 namespace FFI {
 
-struct FfiFontPixelMetrics;
+struct FontFacts;
 
 }
 

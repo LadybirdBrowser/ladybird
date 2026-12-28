@@ -19,7 +19,9 @@ use crate::font_data::{FontData, font_data_rust_ref, font_data_rust_unref};
 use crate::geometry::FloatPoint;
 use crate::harfbuzz;
 use crate::path::geometry::PathGeometry;
-use crate::typeface::{FfiSystemFontIdentifier, PlatformFont, PlatformFontIdentity, SystemUiFontKind, Typeface};
+use crate::typeface::{
+    FfiSystemFontIdentifier, PlatformFont, PlatformFontIdentity, SystemUiFontKind, Typeface, TypefaceFacts,
+};
 use std::collections::HashMap;
 use std::ffi::c_void;
 use std::mem::ManuallyDrop;
@@ -264,8 +266,13 @@ fn installed_bitmap_font(typeface: &Typeface) -> Option<Owned<CTFont>> {
 
 /// The `CTFontRef` that draws a typeface with font data, where Skia would not make the same one from the data. The caller
 /// releases it. Null for any other typeface.
+///
+/// # Safety
+/// `typeface` must be the facts of a live typeface.
 #[unsafe(no_mangle)]
-pub extern "C" fn typeface_rust_create_core_text_font(typeface: &Typeface) -> *const c_void {
+pub unsafe extern "C" fn typeface_rust_create_core_text_font(typeface: *const TypefaceFacts) -> *const c_void {
+    // SAFETY: Guaranteed by the caller. The facts are the first field of the typeface.
+    let typeface = unsafe { &*typeface.cast::<Typeface>() };
     installed_bitmap_font(typeface)
         // The CoreText typeface loader of Skia loads only the first face of font data.
         .or_else(|| {

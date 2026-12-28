@@ -12,6 +12,7 @@
 #include <LibCore/File.h>
 #include <LibCore/Resource.h>
 #include <LibGfx/Font/FontDatabase.h>
+#include <LibGfx/RustFFI.h>
 #include <LibIPC/TransportHandleFFI.h>
 
 namespace Gfx {

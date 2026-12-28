@@ -15,7 +15,7 @@ bool DrawnImageFrame::should_force_dark(bool as_fill) const
     return registered_image_frame && RustFFI::compositor_force_dark_inverts_image_frame(static_cast<RustFFI::RegisteredImageFrame const*>(registered_image_frame), as_fill);
 }
 
-Gfx::Font const* DrawnResources::font(Compositing::FontResourceId id) const
+Gfx::FFI::FontFacts const* DrawnResources::font(Compositing::FontResourceId id) const
 {
     return RustFFI::compositor_drawn_font(this, id.value());
 }

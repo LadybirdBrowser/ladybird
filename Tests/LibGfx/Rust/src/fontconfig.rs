@@ -23,7 +23,7 @@ pub fn rendering_options(font: &FontHandle, scale: f32) -> FontRenderingOptions 
         force_autohinting: false,
         allows_lcd_text: false,
     };
-    fontconfig_rust_rendering_options(font.font(), scale, &mut options);
+    fontconfig_rust_rendering_options(font.facts(), scale, &mut options);
     options
 }
 

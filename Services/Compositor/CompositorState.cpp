@@ -483,7 +483,7 @@ RustFFI::FfiCompositorCoreHost CompositorState::core_host(CompositorState& state
             (*timer)->stop();
             // NB: The timer may be the one whose callback is running.
             Core::deferred_invoke([timer = timer.release_value()] { }); },
-        .shape_overlay_label = [](Gfx::Font const* font, double device_pixel_ratio, ReadonlyBytes text, void* receiver, void (*receive)(void*, RustFFI::FfiOverlayLabel const*)) { Compositor::shape_overlay_label(*font, device_pixel_ratio, StringView { text }, receiver, receive); },
+        .shape_overlay_label = [](Gfx::FFI::FontFacts const* font, double device_pixel_ratio, ReadonlyBytes text, void* receiver, void (*receive)(void*, RustFFI::FfiOverlayLabel const*)) { Compositor::shape_overlay_label(*font, device_pixel_ratio, StringView { text }, receiver, receive); },
     };
 }
 

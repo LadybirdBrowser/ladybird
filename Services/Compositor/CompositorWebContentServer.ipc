@@ -36,7 +36,7 @@ endpoint CompositorWebContentServer
     destroy_context(Web::CompositorContextId context_id) =|
 
     // A font names its typeface by the id the typeface was registered under, until the typeface is unregistered.
-    register_typeface(u64 typeface_id, Gfx::Typeface typeface) =|
+    register_typeface(u64 typeface_id, Gfx::TypefaceSource typeface) =|
     unregister_typeface(u64 typeface_id) =|
 
     // A display list, a visual context tree, a canvas 2D stream and a staged rasterization draw the image frames

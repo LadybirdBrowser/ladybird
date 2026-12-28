@@ -22,7 +22,7 @@ namespace {
 class Resources final : public Compositor::PainterResources {
 public:
     RefPtr<Gfx::SkiaBackendContext> const& skia_backend_context() const override { return skia_backend_context_of_canvas; }
-    Gfx::Font const* font(Compositing::FontResourceId) const override { return nullptr; }
+    Gfx::FFI::FontFacts const* font(Compositing::FontResourceId) const override { return nullptr; }
     Optional<Compositor::DrawnImageFrame> image_frame(Compositing::ImageFrameResourceId) const override { return drawn_image_frame; }
     sk_sp<SkImage> image_of_image_frame(Gfx::DecodedImageFrame const& frame, Compositing::ImageFrameResourceId) const override
     {

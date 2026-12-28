@@ -36,7 +36,7 @@ public:
     ~DrawnResources() = delete;
 
     // Null for a font that the painting does not hold.
-    Gfx::Font const* font(Compositing::FontResourceId) const;
+    Gfx::FFI::FontFacts const* font(Compositing::FontResourceId) const;
     // None for an image without pixels at the time, too.
     Optional<DrawnImageFrame> image_frame(Compositing::ImageFrameResourceId) const;
 };

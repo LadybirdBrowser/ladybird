@@ -6,7 +6,7 @@
 
 //! The configuration of Fontconfig, and how it asks for fonts to be drawn.
 
-use crate::font::Font;
+use crate::font::FontFacts;
 use std::cell::UnsafeCell;
 use std::ffi::{CStr, CString, c_char, c_double, c_int, c_uint, c_void};
 use std::ops::Deref;
@@ -616,15 +616,16 @@ pub extern "C" fn fontconfig_rust_load() {
 
 /// Writes how the configuration asks for a font to be drawn, at its size times a scale.
 #[unsafe(no_mangle)]
-pub extern "C" fn fontconfig_rust_rendering_options(font: &Font, scale: f32, options: &mut FontRenderingOptions) {
-    let facts = font.facts();
-    let font_family = c_string(String::from_utf16_lossy(&font.typeface().facts().family.to_utf16()).as_bytes());
+pub extern "C" fn fontconfig_rust_rendering_options(font: &FontFacts, scale: f32, options: &mut FontRenderingOptions) {
+    // SAFETY: A font keeps its typeface alive.
+    let family = unsafe { &(*font.typeface).family };
+    let font_family = c_string(String::from_utf16_lossy(&family.to_utf16()).as_bytes());
 
     let query = FcPattern::create();
     query.add_string(FC_FAMILY, &font_family);
-    query.add_double(FC_PIXEL_SIZE, (facts.pixel_size * scale).into());
-    query.add_integer(FC_WEIGHT, fontconfig_weight(facts.style.weight));
-    query.add_integer(FC_SLANT, fontconfig_slant(facts.style.slope));
+    query.add_double(FC_PIXEL_SIZE, (font.pixel_size * scale).into());
+    query.add_integer(FC_WEIGHT, fontconfig_weight(font.style.weight));
+    query.add_integer(FC_SLANT, fontconfig_slant(font.style.slope));
 
     let pattern = Configuration::of_process().resolve_rendering_pattern(&query, Some(&font_family));
 

@@ -18,7 +18,7 @@
 #include <LibGfx/Bitmap.h>
 #include <LibGfx/ColorSpace.h>
 #include <LibGfx/DecodedImageFrame.h>
-#include <LibGfx/Font/Font.h>
+#include <LibGfx/RustFFI.h>
 #include <LibGfx/YUVData.h>
 
 #include <core/SkFont.h>
@@ -285,9 +285,9 @@ static u64 text_blob_glyph_hash(ReadonlySpan<DisplayListGlyph> glyphs)
     return hash;
 }
 
-static sk_sp<SkTextBlob> make_text_blob(Gfx::Font const& font, float scale, ReadonlySpan<DisplayListGlyph> glyphs, u8 font_smoothing, bool uses_lcd_text)
+static sk_sp<SkTextBlob> make_text_blob(Gfx::FFI::FontFacts const& font, float scale, ReadonlySpan<DisplayListGlyph> glyphs, u8 font_smoothing, bool uses_lcd_text)
 {
-    if (font.is_invisible())
+    if (font.request.is_invisible)
         return nullptr;
     auto maybe_sk_font = skia_font(font, scale, uses_lcd_text);
     if (!maybe_sk_font.has_value())
@@ -297,7 +297,7 @@ static sk_sp<SkTextBlob> make_text_blob(Gfx::Font const& font, float scale, Read
     SkTextBlobBuilder builder;
     auto const& run = builder.allocRunPos(sk_font, glyphs.size());
 
-    auto font_ascent = font.pixel_metrics().ascent;
+    auto font_ascent = font.metrics.ascent;
     for (size_t i = 0; i < glyphs.size(); ++i) {
         run.glyphs[i] = glyphs[i].glyph_id;
         run.pos[i * 2] = glyphs[i].position.x() * scale;
@@ -306,7 +306,7 @@ static sk_sp<SkTextBlob> make_text_blob(Gfx::Font const& font, float scale, Read
     return builder.make();
 }
 
-sk_sp<SkTextBlob> DisplayListRasterCache::text_blob(Gfx::Font const& font, FontResourceId font_id, float scale, ReadonlySpan<DisplayListGlyph> glyphs, u8 font_smoothing, bool uses_lcd_text)
+sk_sp<SkTextBlob> DisplayListRasterCache::text_blob(Gfx::FFI::FontFacts const& font, FontResourceId font_id, float scale, ReadonlySpan<DisplayListGlyph> glyphs, u8 font_smoothing, bool uses_lcd_text)
 {
     constexpr size_t max_text_blob_cache_bytes = 4 * MiB;
     constexpr auto text_blob_idle_duration = AK::Duration::from_milliseconds(250);

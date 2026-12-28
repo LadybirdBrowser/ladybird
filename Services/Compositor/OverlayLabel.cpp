@@ -12,7 +12,7 @@
 
 namespace Compositor {
 
-void shape_overlay_label(Gfx::Font const& font, double device_pixel_ratio, StringView text, void* receiver, void (*receive)(void*, RustFFI::FfiOverlayLabel const*))
+void shape_overlay_label(Gfx::FFI::FontFacts const& font, double device_pixel_ratio, StringView text, void* receiver, void (*receive)(void*, RustFFI::FfiOverlayLabel const*))
 {
     auto skia_font = Compositor::skia_font(font, static_cast<float>(device_pixel_ratio));
     if (!skia_font.has_value())

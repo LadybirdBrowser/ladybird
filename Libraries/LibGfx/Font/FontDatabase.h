@@ -8,10 +8,7 @@
 
 #include <AK/Error.h>
 #include <AK/Optional.h>
-#include <AK/RefPtr.h>
-#include <AK/Utf16FlyString.h>
-#include <LibGfx/Font/Typeface.h>
-#include <LibGfx/Forward.h>
+#include <AK/StringView.h>
 #include <LibIPC/ChannelEnd.h>
 #include <LibIPC/File.h>
 #include <LibIPC/Forward.h>
