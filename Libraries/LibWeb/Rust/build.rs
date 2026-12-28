@@ -110,7 +110,7 @@ fn expose_shared_abi_types_as_cpp_types(config: &mut cbindgen::Config) {
             "LibWeb/Forward.h",
             "LibCompositing/DisplayList/ContextRef.h",
             "LibWeb/Painting/ChromeMetrics.h",
-            "LibCompositing/DisplayList/DisplayListCommandsGenerated.h",
+            "LibCompositing/DisplayList/PainterTypesRustFFI.h",
         ]
         .map(String::from),
     );

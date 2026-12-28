@@ -6,8 +6,8 @@
 
 #include <AK/StdLibExtras.h>
 #include <LibCompositing/DisplayList/ContextRef.h>
-#include <LibCompositing/DisplayList/DisplayListCommandsGenerated.h>
 #include <LibCompositing/DisplayList/DisplayListResourceIds.h>
+#include <LibCompositing/DisplayList/PainterTypesRustFFI.h>
 #include <LibCompositing/RustFFI.h>
 #include <LibCompositing/Types.h>
 #include <LibCompositing/TypesRustFFI.h>
