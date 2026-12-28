@@ -234,6 +234,19 @@ void ConnectionFromClient::release_memory()
     });
 }
 
+static void clear_caches(Function<void()> on_complete = {})
+{
+    Web::Fetch::Fetching::clear_http_memory_cache();
+    Web::Bindings::clear_javascript_jit_hints();
+    Web::CSS::StyleScope::release_kept_data();
+    WebWorker::post_to_worker_threads(Web::Fetch::Fetching::clear_http_memory_cache, move(on_complete));
+}
+
+void ConnectionFromClient::clear_http_memory_cache(IPC::Reply<> reply)
+{
+    clear_caches([reply = move(reply)] { reply(); });
+}
+
 void ConnectionFromClient::set_font_service(IPC::ChannelEnd<FontClientEndpoint> end, IPC::File catalog, u64 catalog_size, u64 generation)
 {
     MUST(Gfx::FontDatabase::install_font_service(end, move(catalog), catalog_size, generation));
@@ -1586,10 +1599,7 @@ void ConnectionFromClient::debug_request(Web::PageId page_id, ByteString request
     }
 
     if (request == "clear-cache") {
-        Web::Fetch::Fetching::clear_http_memory_cache();
-        WebWorker::post_to_worker_threads(Web::Fetch::Fetching::clear_http_memory_cache);
-        Web::Bindings::clear_javascript_jit_hints();
-        Web::CSS::StyleScope::release_kept_data();
+        clear_caches();
         return;
     }
 

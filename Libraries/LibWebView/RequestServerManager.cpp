@@ -15,6 +15,7 @@
 #include <LibCrypto/Authentication/HMAC.h>
 #include <LibFileSystem/FileSystem.h>
 #include <LibHTTP/Cache/Utilities.h>
+#include <LibIPC/ReplyPromise.h>
 #include <LibWebView/Application.h>
 #include <LibWebView/BrowsingSession.h>
 #include <LibWebView/ExtensionWebRequests.h>
@@ -666,6 +667,21 @@ NonnullRefPtr<Core::Promise<Empty>> RequestServerManager::clear_cache(UnixDateTi
         request->when_resolved([finish](Empty) { finish(); })
             .when_rejected([finish](Error& error) { finish(move(error)); });
     }
+
+    // Clear the whole transient cache once per process, including those hosting only workers.
+    WebContentClient::for_each_client([&](WebContentClient& client) {
+        if (!client.is_open() || client.has_requested_close() || (!include_private_data && client.is_private() == IsPrivate::Yes))
+            return IterationDecision::Continue;
+        ++clearing->pending;
+        auto did_clear = [settle, weak_client = client.make_weak_ptr<WebContentClient>()](IPC::ReplyOr<void> reply) {
+            // A disconnected renderer takes all its in-memory caches with it.
+            if (reply.is_error() && weak_client && weak_client->is_open() && !weak_client->has_requested_close())
+                return settle(IPC::error_from_reply_error(reply.error()));
+            settle();
+        };
+        client.async_clear_http_memory_cache({ move(did_clear), { .time_limit = helper_response_timeout } });
+        return IterationDecision::Continue;
+    });
     settle();
 
     return clearing->promise;

@@ -4490,19 +4490,8 @@ NonnullRefPtr<Core::Promise<Empty>> Application::clear_browsing_data(ClearBrowsi
     RefPtr<Core::Promise<Empty>> promise;
     bool did_change_history = false;
 
-    if (options.delete_cached_files == ClearBrowsingDataOptions::Delete::Yes) {
+    if (options.delete_cached_files == ClearBrowsingDataOptions::Delete::Yes)
         promise = m_request_server_manager->clear_cache(options.since, options.include_private_data);
-
-        // FIXME: Maybe we should forward the "since" parameter to the WebContent process, but the in-memory cache is
-        //        transient anyways, so just assuming they were all accessed in the last hour is fine for now.
-        ViewImplementation::for_each_view([&](ViewImplementation& view) {
-            if (!options.include_private_data && view.is_private() == IsPrivate::Yes)
-                return IterationDecision::Continue;
-            // FIXME: This should be promoted from a debug request to a proper endpoint.
-            view.debug_request("clear-cache"sv);
-            return IterationDecision::Continue;
-        });
-    }
 
     if (options.delete_history == ClearBrowsingDataOptions::Delete::Yes) {
         if (auto result = CrashReportStore::the().remove_websites_saved_since(options.since); result.is_error())
