@@ -2295,7 +2295,7 @@ impl<'a> Planner<'a> {
     /// Whether the box of `element` may hold a `::first-letter`, its own or that of a box above it. Which text that is
     /// taken from depends on how the boxes around the text lay out their children.
     fn may_hold_first_letter(&self, element: StyleNodeID) -> bool {
-        std::iter::successors(Some(element), |&current| self.engine.parent_element_or_host(current))
+        std::iter::successors(Some(element), |&current| self.arena.flat_tree_parent(current))
             .any(|current| self.has_first_letter(current))
     }
 

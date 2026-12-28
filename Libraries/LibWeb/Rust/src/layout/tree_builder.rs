@@ -1846,7 +1846,9 @@ fn create_writing_suggestion_boxes(host: &mut TreeBuilderHost<'_>, element: Styl
             if engine.has_published_first_letter_style(current) {
                 return false;
             }
-            ancestor = engine.parent_element_or_host(current);
+            ancestor = engine
+                .assigned_slot_of(current)
+                .or_else(|| engine.parent_element_or_host(current));
         }
         true
     });

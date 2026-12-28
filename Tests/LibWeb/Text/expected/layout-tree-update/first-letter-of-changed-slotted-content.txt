@@ -1,0 +1,4 @@
+PASS: the slotted element becomes a flex container
+PASS: text goes before the first letter
+PASS: the element with the first letter goes
+3 cases; 3 matched; 0 mismatched

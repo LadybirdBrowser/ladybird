@@ -199,8 +199,12 @@ pub(super) fn first_letter_owners_at_or_above(
     engine: &RetainedState,
     element: StyleNodeID,
 ) -> impl Iterator<Item = StyleNodeID> + '_ {
-    std::iter::successors(Some(element), |&current| engine.parent_element_or_host(current))
-        .filter(|&current| engine.has_published_first_letter_style(current))
+    std::iter::successors(Some(element), |&current| {
+        engine
+            .assigned_slot_of(current)
+            .or_else(|| engine.parent_element_or_host(current))
+    })
+    .filter(|&current| engine.has_published_first_letter_style(current))
 }
 
 /// Whether `LIBWEB_VERIFY_KEPT_LAYOUT_BOXES=1` asks the walk to check every box it keeps against a fresh build, read once.
