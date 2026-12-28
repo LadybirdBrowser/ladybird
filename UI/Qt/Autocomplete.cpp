@@ -73,8 +73,10 @@ enum AutocompleteRole {
 
 static QFont autocomplete_title_font()
 {
-    QFont font = QApplication::font();
+    QFont font = ChromeStyle::address_field_font();
+#if !defined(AK_OS_WINDOWS)
     font.setPixelSize(13);
+#endif
     font.setWeight(QFont::Normal);
     return font;
 }
