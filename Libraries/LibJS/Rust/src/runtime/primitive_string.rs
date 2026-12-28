@@ -463,6 +463,11 @@ impl PrimitiveString {
         Self::create_from_uncached_fly_string(vm, string, cache_slot)
     }
 
+    /// JIT code has already checked the fly string cache for this word.
+    pub(crate) fn create_after_short_string_cache_miss(vm: &Vm, string: &Utf16FlyString) -> Gc<PrimitiveString> {
+        Self::create_from_uncached_fly_string(vm, string, Self::fly_string_cache_slot(vm, string))
+    }
+
     #[inline(never)]
     fn create_from_uncached_fly_string(
         vm: &Vm,

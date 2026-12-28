@@ -499,6 +499,7 @@ pub fn runtime_info(
         to_boolean: addresses.to_boolean,
         strictly_equals: addresses.strictly_equals,
         primitive_to_string: jit_function_address!(super::calls::libjs_jit_primitive_to_string),
+        short_string_cache_miss: jit_function_address!(super::intrinsics::libjs_jit_short_string_cache_miss),
         helper_calls: HelperCallAddresses(super::helper_calls::address),
         big_int_operations: BigIntOperationAddresses(super::big_int_operations::address),
         float64_functions: Float64FunctionAddresses(super::calls::float64_function_address),

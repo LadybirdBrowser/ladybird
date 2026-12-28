@@ -273,7 +273,6 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
             return;
         }
         let scratch = self.pinned.scratch;
-        let output = self.output(node);
         let storage = layout.primitive_string_storage as i32;
         let short_flag = u32::from(layout.utf16_short_string_flag);
         let count_shift = layout.utf16_short_string_length_shift;
@@ -306,6 +305,21 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         self.masm.shl64(other, other, amount);
         self.masm.or64(word, word, other);
 
+        self.emit_cached_fly_string(node, [word, other, amount], slow, done);
+    }
+
+    /// The caller has a nonzero fly string cache and a word with the
+    /// desired contents. A hit returns the boxed cached cell.
+    pub(super) fn emit_cached_fly_string(
+        &mut self,
+        node: NodeId,
+        [word, other, amount]: [Gpr; 3],
+        slow: Label,
+        done: Label,
+    ) {
+        let layout = self.runtime.layout;
+        let storage = layout.primitive_string_storage as i32;
+        let output = self.output(node);
         // See PrimitiveString::fly_string_cache_slot().
         self.masm.move_imm64(other, layout.fly_string_hash_multiplier);
         self.masm.mul64(other, word, other);
