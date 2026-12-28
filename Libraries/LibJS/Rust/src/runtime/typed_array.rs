@@ -18,8 +18,7 @@ use crate::layout::member::RecordedCell;
 use crate::layout::object::{Object, TYPED_ARRAY_CACHED_DATA_OFFSET_INVALID, ViewWindow, typed_array_kind};
 use crate::layout::value::Value;
 use crate::runtime::abstract_operations::{
-    CanonicalIndexMode, IntrinsicDefaultPrototype, canonical_numeric_index_string, construct,
-    get_prototype_from_constructor, length_of_array_like,
+    CanonicalIndexMode, canonical_numeric_index_string, construct, get_prototype_from_constructor, length_of_array_like,
 };
 use crate::runtime::array::Array;
 use crate::runtime::array_buffer::{
@@ -1744,13 +1743,6 @@ macro_rules! define_typed_arrays {
                 return Some(Kind::$class);
             })*
             None
-        }
-
-        /// The %TypedArray.prototype% of the typed array of `kind`, as an intrinsic default prototype.
-        pub fn intrinsic_prototype_of(kind: Kind) -> IntrinsicDefaultPrototype {
-            match kind {
-                $(Kind::$class => Intrinsics::$prototype_accessor,)*
-            }
         }
 
         /// create_with_new_target() of the typed array class of `kind`.

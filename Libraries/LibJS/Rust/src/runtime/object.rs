@@ -4555,10 +4555,6 @@ impl Object {
         self.clear_flag(object_flag::IS_FUNCTION);
     }
 
-    pub fn is_raw_native_function(&self) -> bool {
-        self.has_flag(object_flag::IS_RAW_NATIVE_FUNCTION)
-    }
-
     pub fn set_is_raw_native_function(&self) {
         self.set_flag(object_flag::IS_RAW_NATIVE_FUNCTION);
     }
@@ -5677,15 +5673,7 @@ impl Object {
         self.copy_indexed_property_elements(values);
     }
 
-    /// Initialize consecutive indexed properties. An empty value in an array literal represents a hole.
-    pub fn set_indexed_property_elements(&self, values: &[Value]) {
-        self.copy_indexed_property_elements(values);
-        if values.contains(&Value::EMPTY) {
-            self.indexed_storage_kind.set(IndexedStorageKind::Holey);
-        }
-    }
-
-    /// As above, for values read one at a time from e.g. bytecode or an execution context.
+    /// Initialize consecutive indexed properties from an iterator. An empty value represents a hole.
     pub fn set_indexed_property_elements_from(&self, values: impl ExactSizeIterator<Item = Value>) {
         if self.initialize_indexed_storage(values.len()).is_none() {
             return;
