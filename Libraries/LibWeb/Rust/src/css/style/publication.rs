@@ -494,6 +494,12 @@ impl RetainedState {
             .is_some_and(|record| record.matches_first_line_rules())
     }
 
+    /// Whether `style_record` takes the value of a property that is not inherited by default from its parent.
+    pub(crate) fn style_record_reads_parent_reset_values(&self, style_record: u64) -> bool {
+        self.host_record(style_record)
+            .is_some_and(|record| record.rare().reads.parent_reset_groups != 0)
+    }
+
     /// Whether `style_record` is a sample of the animations of what holds it.
     pub(crate) fn style_record_shows_animations(&self, style_record: u64) -> bool {
         self.style_record_view(style_record)
