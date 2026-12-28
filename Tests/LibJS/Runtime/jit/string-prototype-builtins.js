@@ -65,6 +65,36 @@ describe("String.prototype builtins in JIT code", () => {
         expect(jit.exitCount(upper)).toBe(0);
     });
 
+    test("case mapping in every byte of a short string", () => {
+        const lower = compileCalls(s => s.toLowerCase(), "ABC");
+        const upper = compileCalls(s => s.toUpperCase(), "abc");
+        for (let length = 1; length <= 7; ++length) {
+            for (let i = 0; i < length; ++i) {
+                const before = "A".repeat(i);
+                const after = "z".repeat(length - i - 1);
+                for (const [a, b] of [
+                    ["@", "@"],
+                    ["A", "a"],
+                    ["Z", "z"],
+                    ["[", "["],
+                    ["\0", "\0"],
+                    ["\x7f", "\x7f"],
+                ]) {
+                    const text = before + a + after;
+                    const small = "a".repeat(i) + b + after;
+                    const big = before + a + "Z".repeat(length - i - 1);
+                    expect(lower(text)).toBe(small);
+                    expect(upper(small)).toBe(big);
+                    expect(lower(big)).toBe(small);
+                }
+            }
+        }
+        expect(upper("a\0ßzz")).toBe("A\0SSZZ");
+        expect(lower("\ud800A")).toBe("\ud800a");
+        expect(jit.exitCount(lower)).toBe(0);
+        expect(jit.exitCount(upper)).toBe(0);
+    });
+
     test("toLowerCase and toUpperCase of other values", () => {
         const lower = compileCalls(s => s.toLowerCase(), "ABC");
         const upper = compileCalls(s => s.toUpperCase(), "abc");

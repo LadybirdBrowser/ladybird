@@ -120,6 +120,7 @@ use crate::relocation::RelocationKind;
 use crate::snapshot::COMPRESSED_POINTER_SHIFT;
 use crate::snapshot::CellId;
 use crate::snapshot::ExecutableSnapshot;
+use crate::snapshot::Intrinsic;
 use crate::snapshot::RuntimeInfo;
 use crate::snapshot::Snapshot;
 use crate::snapshot::StressOptions;
@@ -2139,6 +2140,15 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
             }
             Op::ToBoolean => {
                 self.masm.call_absolute(self.runtime.to_boolean);
+            }
+            Op::CallIntrinsic {
+                intrinsic: intrinsic @ (Intrinsic::StringPrototypeToLowerCase | Intrinsic::StringPrototypeToUpperCase),
+            } if self.runtime.layout.fly_string_cache != 0 && self.runtime.short_string_cache_miss != 0 => {
+                let helper = (self.runtime.helper_calls.0)(*intrinsic);
+                if helper == 0 {
+                    return Err(CompileFailure::MissingRuntimeHelper { opcode: None });
+                }
+                self.emit_short_ascii_case(node_id, *intrinsic == Intrinsic::StringPrototypeToUpperCase, helper);
             }
             Op::PrimitiveToString | Op::CallIntrinsic { .. } | Op::ToObject | Op::ArrayCreate => {
                 let function = match node.op {

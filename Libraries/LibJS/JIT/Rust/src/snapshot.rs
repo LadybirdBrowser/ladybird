@@ -1944,6 +1944,8 @@ pub struct RuntimeInfo {
     /// `u64 libjs_jit_primitive_to_string(VM*, u64 primitive)`:
     /// `String(primitive)`, or the empty value on overflow.
     pub primitive_to_string: u64,
+    /// Build a string from a short ASCII storage word after a cache miss.
+    pub short_string_cache_miss: u64,
     /// The runtime helpers of the intrinsics JIT code calls through them
     /// (see `Intrinsic::helper_call()`).
     pub helper_calls: HelperCallAddresses,

@@ -21,12 +21,28 @@ use crate::runtime::array::Array;
 use crate::runtime::array_prototype::has_unobservable_element_writes;
 use crate::runtime::ecmascript_function_object::as_ecmascript_function_object;
 use crate::runtime::module_namespace_object::ModuleNamespaceObject;
+use crate::runtime::primitive_string::PrimitiveString;
 use crate::runtime::property_key::{PropertyKey, StringMayBeNumber};
 use crate::runtime::proxy_object::ProxyObject;
 use crate::runtime::realm_watchpoints;
 use crate::runtime::shape::ShapeKey;
 use crate::runtime::string_object::StringObject;
 use crate::runtime::typed_array::{ContentType, TypedArrayBase};
+
+/// The primitive string for an already mapped ASCII word.
+///
+/// # Safety
+///
+/// `word` must hold an AK short ASCII string with a valid tag, length
+/// and zeroed unused bytes.
+#[jit_abi]
+pub unsafe extern "C" fn libjs_jit_short_string_cache_miss(vm: &Vm, word: u64) -> u64 {
+    debug_assert!(ak::has_short_ascii_storage(word as usize));
+    // SAFETY: A short ASCII word is already a fly string. Its storage
+    // needs no reference count.
+    let string = unsafe { Utf16FlyString::from_raw_owned(word as usize) };
+    Value::from_string(PrimitiveString::create_after_short_string_cache_miss(vm, &string)).0
+}
 
 /// The key snapshot of a for-in loop, where the receiver's shape already has one.
 #[jit_abi]
