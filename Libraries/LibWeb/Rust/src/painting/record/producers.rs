@@ -512,7 +512,6 @@ impl<O: Observer> AssemblyHost for PaintRecorder<'_, O> {
             }
             PaintOrderItem::Producer(producer) => {
                 let paints_nothing = crate::painting::record::assemble::producer_kinds(producer)
-                    .into_iter()
                     .all(|kind| self.producer_is_skipped(scope.owner, kind));
                 return paints_nothing.then(InkBound::nothing);
             }

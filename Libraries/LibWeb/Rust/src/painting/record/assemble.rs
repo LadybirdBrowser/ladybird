@@ -37,24 +37,25 @@ pub(crate) struct ScopePlan {
 /// A box phase in paint order is up to two producers: the scroll metadata recorded with the background, and its
 /// commands. An SVG root paints its background, border and then all of its content as one producer. What a box can
 /// be hit by is not recorded: hit testing walks the paint order over the rows.
-pub(crate) fn producer_kinds(producer: PaintProducer) -> SmallVec<[ProducerKind; 4]> {
+pub(crate) fn producer_kinds(producer: PaintProducer) -> impl Iterator<Item = ProducerKind> {
     use ProducerKind::*;
-    match producer {
-        PaintProducer::BoxPhase(PaintPhase::Background) => smallvec::smallvec![ScrollMetadata, DrawBackground],
-        PaintProducer::BoxPhase(PaintPhase::Border) => smallvec::smallvec![DrawBorder],
-        PaintProducer::BoxPhase(PaintPhase::TableCollapsedBorder) => smallvec::smallvec![DrawTableCollapsedBorder],
-        PaintProducer::BoxPhase(PaintPhase::Foreground) => smallvec::smallvec![DrawForeground],
-        PaintProducer::BoxPhase(PaintPhase::Outline) => smallvec::smallvec![DrawOutline],
-        PaintProducer::BoxPhase(PaintPhase::Overlay) => smallvec::smallvec![DrawOverlay],
-        PaintProducer::SvgRoot => smallvec::smallvec![ScrollMetadata, DrawBackground, DrawBorder, Svg],
-        PaintProducer::SvgBoxForeground => smallvec::smallvec![Svg],
-        PaintProducer::ScopePreamble => smallvec::smallvec![ScopePreamble],
-        PaintProducer::ForegroundHitTest => SmallVec::new(),
-        PaintProducer::FirstLineBackground => smallvec::smallvec![FirstLineBackground],
-        PaintProducer::ForegroundCommands => smallvec::smallvec![DrawForeground],
-        PaintProducer::InlinePiece(index) => smallvec::smallvec![InlinePiece(index)],
-        PaintProducer::TextFragment(index) => smallvec::smallvec![TextFragment(index)],
-    }
+    let (numbered, others): (Option<ProducerKind>, &'static [ProducerKind]) = match producer {
+        PaintProducer::BoxPhase(PaintPhase::Background) => (None, &[ScrollMetadata, DrawBackground]),
+        PaintProducer::BoxPhase(PaintPhase::Border) => (None, &[DrawBorder]),
+        PaintProducer::BoxPhase(PaintPhase::TableCollapsedBorder) => (None, &[DrawTableCollapsedBorder]),
+        PaintProducer::BoxPhase(PaintPhase::Foreground) => (None, &[DrawForeground]),
+        PaintProducer::BoxPhase(PaintPhase::Outline) => (None, &[DrawOutline]),
+        PaintProducer::BoxPhase(PaintPhase::Overlay) => (None, &[DrawOverlay]),
+        PaintProducer::SvgRoot => (None, &[ScrollMetadata, DrawBackground, DrawBorder, Svg]),
+        PaintProducer::SvgBoxForeground => (None, &[Svg]),
+        PaintProducer::ScopePreamble => (None, &[ScopePreamble]),
+        PaintProducer::ForegroundHitTest => (None, &[]),
+        PaintProducer::FirstLineBackground => (None, &[FirstLineBackground]),
+        PaintProducer::ForegroundCommands => (None, &[DrawForeground]),
+        PaintProducer::InlinePiece(index) => (Some(InlinePiece(index)), &[]),
+        PaintProducer::TextFragment(index) => (Some(TextFragment(index)), &[]),
+    };
+    numbered.into_iter().chain(others.iter().copied())
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -556,9 +557,9 @@ impl<'a, H: AssemblyHost> Assembler<'a, H> {
     ) -> bool {
         let mut child_scope_placements = published.child_scope_placements.iter();
         items.iter().all(|item| match *item {
-            PaintOrderItem::Producer(producer) => !producer_kinds(producer)
-                .into_iter()
-                .any(|kind| self.producer_records_again(scope.owner, kind, owner_changes)),
+            PaintOrderItem::Producer(producer) => {
+                !producer_kinds(producer).any(|kind| self.producer_records_again(scope.owner, kind, owner_changes))
+            }
             PaintOrderItem::Scope(child) => {
                 let recorded_placement = child_scope_placements
                     .next()
