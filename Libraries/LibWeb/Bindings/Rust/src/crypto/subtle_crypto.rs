@@ -29,9 +29,9 @@ use crate::bindings::{Exception, MustNotThrow, WebIdlResult};
 use crate::crypto::crypto_algorithms::{
     Aes, AesMode, AesParameterType, AlgorithmMethods, AlgorithmParams, Argon2, Argon2Params, Bytes, CShakeParams,
     ChaCha20Poly1305, Ec, EcAlgorithm, EcParameterType, EncapsulatedKeyData, ExportKeyResult, GeneratedKey, Hkdf,
-    HkdfParams, Hmac, HmacImportParams, HmacKeyGenParams, HybridKem, ImportKeyData, Kmac, KmacImportParams,
-    KmacKeyGenParams, KmacParams, MlDsa, MlKem, Okp, Pbkdf2, Pbkdf2Params, Rsa, RsaAlgorithm, RsaParameterType, Sha,
-    normalized_key_usages, public_key_for_private_key,
+    HkdfParams, Hmac, HmacImportParams, HmacKeyGenParams, ImportKeyData, Kem, Kmac, KmacImportParams, KmacKeyGenParams,
+    KmacParams, MlDsa, Okp, Pbkdf2, Pbkdf2Params, Rsa, RsaAlgorithm, RsaParameterType, Sha, normalized_key_usages,
+    public_key_for_private_key,
 };
 #[allow(
     unused_imports,
@@ -107,8 +107,7 @@ enum RegisteredAlgorithm {
     Ec(EcAlgorithm, EcParameterType),
     Okp(OkpCurve, bool),
     MlDsa(bool),
-    MlKem,
-    HybridKem,
+    Kem,
     CShake,
 }
 
@@ -137,8 +136,7 @@ enum AlgorithmImplementation {
     Ec(Ec),
     Okp(Okp),
     MlDsa(MlDsa),
-    MlKem(MlKem),
-    HybridKem(HybridKem),
+    Kem(Kem),
     CShake(CShakeParams),
 }
 
@@ -167,8 +165,7 @@ impl Deref for AlgorithmImplementation {
             Self::Ec(algorithm) => algorithm,
             Self::Okp(algorithm) => algorithm,
             Self::MlDsa(algorithm) => algorithm,
-            Self::MlKem(algorithm) => algorithm,
-            Self::HybridKem(algorithm) => algorithm,
+            Self::Kem(algorithm) => algorithm,
             Self::CShake(algorithm) => algorithm,
         }
     }
@@ -421,8 +418,7 @@ pub(crate) fn normalize_an_algorithm(
         RegisteredAlgorithm::MlDsa(has_parameters) => {
             AlgorithmImplementation::MlDsa(MlDsa::from_value(vm, algorithm, has_parameters)?)
         }
-        RegisteredAlgorithm::MlKem => AlgorithmImplementation::MlKem(MlKem),
-        RegisteredAlgorithm::HybridKem => AlgorithmImplementation::HybridKem(HybridKem),
+        RegisteredAlgorithm::Kem => AlgorithmImplementation::Kem(Kem),
         RegisteredAlgorithm::CShake => AlgorithmImplementation::CShake(CShakeParams::from_value(vm, algorithm)?),
     };
 
@@ -3277,28 +3273,22 @@ fn supported_algorithms() -> &'static SupportedAlgorithmsMap {
         }
 
         // https://wicg.github.io/webcrypto-modern-algos/#ml-kem-registration
-        for name in ["ML-KEM-512", "ML-KEM-768", "ML-KEM-1024"] {
-            for (operation, registered_algorithm) in [
-                ("generateKey", RegisteredAlgorithm::MlKem),
-                ("importKey", RegisteredAlgorithm::MlKem),
-                ("exportKey", RegisteredAlgorithm::MlKem),
-                ("encapsulate", RegisteredAlgorithm::MlKem),
-                ("decapsulate", RegisteredAlgorithm::MlKem),
-                ("get shared key length", RegisteredAlgorithm::MlKem),
-            ] {
-                define_an_algorithm(&mut internal_object, operation, name, registered_algorithm);
-            }
-        }
-
         // https://wicg.github.io/webcrypto-modern-algos/#hybrid-kems-registration
-        for name in ["MLKEM768-P256", "MLKEM768-X25519", "MLKEM1024-P384"] {
+        for name in [
+            "ML-KEM-512",
+            "ML-KEM-768",
+            "ML-KEM-1024",
+            "MLKEM768-P256",
+            "MLKEM768-X25519",
+            "MLKEM1024-P384",
+        ] {
             for (operation, registered_algorithm) in [
-                ("encapsulate", RegisteredAlgorithm::HybridKem),
-                ("decapsulate", RegisteredAlgorithm::HybridKem),
-                ("get shared key length", RegisteredAlgorithm::HybridKem),
-                ("generateKey", RegisteredAlgorithm::HybridKem),
-                ("importKey", RegisteredAlgorithm::HybridKem),
-                ("exportKey", RegisteredAlgorithm::HybridKem),
+                ("generateKey", RegisteredAlgorithm::Kem),
+                ("importKey", RegisteredAlgorithm::Kem),
+                ("exportKey", RegisteredAlgorithm::Kem),
+                ("encapsulate", RegisteredAlgorithm::Kem),
+                ("decapsulate", RegisteredAlgorithm::Kem),
+                ("get shared key length", RegisteredAlgorithm::Kem),
             ] {
                 define_an_algorithm(&mut internal_object, operation, name, registered_algorithm);
             }

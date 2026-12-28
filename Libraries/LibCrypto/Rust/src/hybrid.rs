@@ -19,7 +19,7 @@ use crate::{
 
 pub const HYBRID_KEM_SEED_SIZE: usize = 32;
 
-const ML_KEM_SEED_SIZE: usize = 64;
+pub const ML_KEM_SEED_SIZE: usize = 64;
 
 /// The bytes are only known to have the length of a public key of `kind`: the ML-KEM key and the group element in them
 /// are checked when the key is used.

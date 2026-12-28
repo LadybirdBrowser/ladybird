@@ -15,8 +15,8 @@ use std::rc::Rc;
 use ak::{Utf16String, Utf16StringUnits};
 use libcrypto_rust::{
     Argon2Inputs, Argon2Type, CShakeKind, CryptoError, EcCurve, HYBRID_KEM_SEED_SIZE, HybridKemKind, KeyAlgorithm,
-    KeyHandle, KeyInfo, KeyMaterial, KmacKind, MlDsaSize, MlKemSize, OkpCurve, RsaJwkInteger, RsaSignaturePadding,
-    SecretBytes, ShaHashKind,
+    KeyHandle, KeyInfo, KeyMaterial, KeyPair, KmacKind, ML_KEM_SEED_SIZE, MlDsaSize, MlKemSize, OkpCurve,
+    RsaJwkInteger, RsaSignaturePadding, SecretBytes, ShaHashKind,
 };
 use libjs_rust::api::{
     ErrorKind, ErrorType, Gc, Object, PropertyKey, Realm, Trace, TypedArrayBase, TypedArrayKind, Value, Vm,
@@ -6994,15 +6994,6 @@ fn mldsa_size(name: &Utf16String) -> MlDsaSize {
     }
 }
 
-fn mlkem_size(name: &Utf16String) -> MlKemSize {
-    match name.as_units() {
-        Utf16StringUnits::Ascii(b"ML-KEM-512") => MlKemSize::MlKem512,
-        Utf16StringUnits::Ascii(b"ML-KEM-768") => MlKemSize::MlKem768,
-        Utf16StringUnits::Ascii(b"ML-KEM-1024") => MlKemSize::MlKem1024,
-        _ => unreachable!("the name identifies an ML-KEM parameter set"),
-    }
-}
-
 pub(crate) fn hybrid_kem_kind_from_name(name: &Utf16String) -> Option<HybridKemKind> {
     match name.as_units() {
         Utf16StringUnits::Ascii(b"MLKEM768-P256") => Some(HybridKemKind::MlKem768P256),
@@ -7010,17 +7001,6 @@ pub(crate) fn hybrid_kem_kind_from_name(name: &Utf16String) -> Option<HybridKemK
         Utf16StringUnits::Ascii(b"MLKEM1024-P384") => Some(HybridKemKind::MlKem1024P384),
         _ => None,
     }
-}
-
-fn hybrid_kem_kind(name: &Utf16String) -> HybridKemKind {
-    hybrid_kem_kind_from_name(name).expect("the name identifies a hybrid KEM instance")
-}
-
-fn hybrid_kem_read_public_key(vm: &Vm, kind: HybridKemKind, bytes: &[u8]) -> WebIdlResult<Ref<CryptoKey>> {
-    let Some(key) = libcrypto_rust::hybrid_kem_read_public_key(kind, bytes) else {
-        return Err(dom_error("DataError", b"Invalid public key length"));
-    };
-    Ok(CryptoKey::create(vm, key))
 }
 
 // NB: A public key whose length belongs to another parameter set is not a key for this one.
@@ -7784,10 +7764,96 @@ impl AlgorithmMethods for MlDsa {
     }
 }
 
-#[derive(Clone, Trace)]
-pub(crate) struct MlKem;
+/// What generates, holds and uses the keys of an ML-KEM parameter set or a hybrid KEM instance.
+#[derive(Clone, Copy)]
+enum KemKind {
+    MlKem(MlKemSize),
+    Hybrid(HybridKemKind),
+}
 
-impl AlgorithmMethods for MlKem {
+impl KemKind {
+    fn from_name(name: &Utf16String) -> Self {
+        match name.as_units() {
+            Utf16StringUnits::Ascii(b"ML-KEM-512") => Self::MlKem(MlKemSize::MlKem512),
+            Utf16StringUnits::Ascii(b"ML-KEM-768") => Self::MlKem(MlKemSize::MlKem768),
+            Utf16StringUnits::Ascii(b"ML-KEM-1024") => Self::MlKem(MlKemSize::MlKem1024),
+            _ => Self::Hybrid(hybrid_kem_kind_from_name(name).expect("the name identifies a KEM")),
+        }
+    }
+
+    /// The algorithm of the keys in SubjectPublicKeyInfo and PrivateKeyInfo structures, which hybrid KEMs do not have.
+    fn der_algorithm(self) -> Option<KeyAlgorithm> {
+        match self {
+            Self::MlKem(size) => Some(KeyAlgorithm::MlKem(size)),
+            Self::Hybrid(_) => None,
+        }
+    }
+
+    fn seed_size(self) -> usize {
+        match self {
+            Self::MlKem(_) => ML_KEM_SEED_SIZE,
+            Self::Hybrid(_) => HYBRID_KEM_SEED_SIZE,
+        }
+    }
+
+    fn generate_key_pair(self) -> Result<KeyPair, CryptoError> {
+        match self {
+            Self::MlKem(size) => libcrypto_rust::mlkem_generate_key_pair(size),
+            Self::Hybrid(kind) => libcrypto_rust::hybrid_kem_generate_key_pair(kind),
+        }
+    }
+
+    fn private_key_from_seed(self, seed: &[u8]) -> Result<KeyHandle, CryptoError> {
+        match self {
+            Self::MlKem(size) => libcrypto_rust::mlkem_private_key_from_seed(size, seed),
+            Self::Hybrid(kind) => libcrypto_rust::hybrid_kem_private_key_from_seed(kind, seed),
+        }
+    }
+
+    /// NB: An ML-KEM key of any length is read here, and fails the encapsulation key check when it is used.
+    fn read_public_key(self, bytes: &[u8]) -> WebIdlResult<KeyHandle> {
+        match self {
+            Self::MlKem(_) => Ok(libcrypto_rust::mlkem_read_public_key(bytes)),
+            Self::Hybrid(kind) => libcrypto_rust::hybrid_kem_read_public_key(kind, bytes)
+                .ok_or_else(|| dom_error("DataError", b"Invalid public key length")),
+        }
+    }
+
+    fn public_bytes(self, key: &KeyHandle) -> Vec<u8> {
+        match self {
+            Self::MlKem(_) => libcrypto_rust::mlkem_public_bytes(key),
+            Self::Hybrid(_) => libcrypto_rust::hybrid_kem_public_bytes(key).to_vec(),
+        }
+    }
+
+    fn seed_bytes(self, key: &KeyHandle) -> WebIdlResult<Vec<u8>> {
+        match self {
+            Self::MlKem(_) => libcrypto_rust::ml_seed_bytes(key).map_err(operation_error),
+            Self::Hybrid(_) => Ok(libcrypto_rust::hybrid_kem_seed_bytes(key).to_vec()),
+        }
+    }
+
+    fn encapsulate(self, key: &KeyHandle) -> Result<(Vec<u8>, Vec<u8>), CryptoError> {
+        match self {
+            Self::MlKem(size) => libcrypto_rust::mlkem_encapsulate(size, key),
+            Self::Hybrid(_) => libcrypto_rust::hybrid_kem_encapsulate(key),
+        }
+    }
+
+    fn decapsulate(self, key: &KeyHandle, ciphertext: &[u8]) -> Result<Vec<u8>, CryptoError> {
+        match self {
+            Self::MlKem(size) => libcrypto_rust::mlkem_decapsulate(size, key, ciphertext),
+            Self::Hybrid(_) => libcrypto_rust::hybrid_kem_decapsulate(key, ciphertext),
+        }
+    }
+}
+
+/// ML-KEM and the hybrid KEMs. They have the same operations, except for what KemKind says and that the hybrid KEMs
+/// have no "spki" and "pkcs8" formats. The steps quoted here are those of ML-KEM.
+#[derive(Clone, Trace)]
+pub(crate) struct Kem;
+
+impl AlgorithmMethods for Kem {
     // https://wicg.github.io/webcrypto-modern-algos/#ml-kem-operations-generate-key
     fn generate_key(
         &self,
@@ -7812,16 +7878,10 @@ impl AlgorithmMethods for MlKem {
         //    by the name member of normalizedAlgorithm.
         // Note: In order to be able to export the seed (d, z), d and z need to be stored as part of the generated key
         //       material.
-        let size = mlkem_size(&params.name);
-        let maybe_key_pair = libcrypto_rust::mlkem_generate_key_pair(size);
+        let maybe_key_pair = KemKind::from_name(&params.name).generate_key_pair();
 
         // 3. If the key generation step fails, then throw an OperationError.
-        let key_pair = maybe_key_pair.map_err(|error| {
-            Exception::Dom(
-                "OperationError",
-                libjs_rust::api::utf16_formatted("Key generation failed: {}", &[&error.message()]),
-            )
-        })?;
+        let key_pair = maybe_key_pair.map_err(operation_error)?;
 
         // 6. Let publicKey be a new CryptoKey representing the encapsulation key of the generated key pair.
         let public_key = CryptoKey::create(cx.vm(), key_pair.public_key);
@@ -7889,11 +7949,14 @@ impl AlgorithmMethods for MlKem {
         extractable: bool,
         usages: &[KeyUsage],
     ) -> WebIdlResult<Ref<CryptoKey>> {
+        let kind = KemKind::from_name(&params.name);
         let key;
 
         // 1. Let keyData be the key data to be imported.
         // 2. If format is "spki":
-        if format == KeyFormat::Spki {
+        if format == KeyFormat::Spki
+            && let Some(expected_oid) = kind.der_algorithm()
+        {
             // 1. If usages contains an entry which is not "encapsulateKey" or "encapsulateBits" then throw
             //    a SyntaxError.
             reject_usages_other_than(&[KeyUsage::EncapsulateKey, KeyUsage::EncapsulateBits], usages)?;
@@ -7906,25 +7969,13 @@ impl AlgorithmMethods for MlKem {
             let spki = parse_a_subject_public_key_info(key_data.as_slice())?;
 
             // 4. If the name member of normalizedAlgorithm is "ML-KEM-512":
-            let expected_oid = if matches!(params.name.as_units(), Utf16StringUnits::Ascii(b"ML-KEM-512")) {
-                // Let expectedOid be id-alg-ml-kem-512 (2.16.840.1.101.3.4.4.1).
-                KeyAlgorithm::MlKem(MlKemSize::MlKem512)
-            }
-            // If the name member of normalizedAlgorithm is "ML-KEM-768":
-            else if matches!(params.name.as_units(), Utf16StringUnits::Ascii(b"ML-KEM-768")) {
-                // Let expectedOid be id-alg-ml-kem-768 (2.16.840.1.101.3.4.4.2).
-                KeyAlgorithm::MlKem(MlKemSize::MlKem768)
-            }
-            // If the name member of normalizedAlgorithm is "ML-KEM-1024":
-            else if matches!(params.name.as_units(), Utf16StringUnits::Ascii(b"ML-KEM-1024")) {
-                // Let expectedOid be id-alg-ml-kem-1024 (2.16.840.1.101.3.4.4.3).
-                KeyAlgorithm::MlKem(MlKemSize::MlKem1024)
-            }
-            // Otherwise:
-            else {
-                // throw a NotSupportedError.
-                return Err(dom_error("NotSupportedError", b"Invalid key format"));
-            };
+            //    Let expectedOid be id-alg-ml-kem-512 (2.16.840.1.101.3.4.4.1).
+            // 4. If the name member of normalizedAlgorithm is "ML-KEM-768":
+            //    Let expectedOid be id-alg-ml-kem-768 (2.16.840.1.101.3.4.4.2).
+            // 4. If the name member of normalizedAlgorithm is "ML-KEM-1024":
+            //    Let expectedOid be id-alg-ml-kem-1024 (2.16.840.1.101.3.4.4.3).
+            // 4. Otherwise:
+            //    throw a NotSupportedError.
 
             // 5. If the algorithm object identifier field of the algorithm AlgorithmIdentifier field of spki is not equal
             //    to expectedOid, then throw a DataError.
@@ -7943,7 +7994,7 @@ impl AlgorithmMethods for MlKem {
             };
 
             // 8. Let key be a new CryptoKey that represents publicKey.
-            key = CryptoKey::create(cx.vm(), libcrypto_rust::mlkem_read_public_key(&public_key));
+            key = CryptoKey::create(cx.vm(), kind.read_public_key(&public_key)?);
 
             // 9. Set the [[type]] internal slot of key to "public"
             key.set_type(KeyType::Public);
@@ -7956,7 +8007,9 @@ impl AlgorithmMethods for MlKem {
             });
         }
         //    -> If format is "pkcs8":
-        else if format == KeyFormat::Pkcs8 {
+        else if format == KeyFormat::Pkcs8
+            && let Some(expected_oid) = kind.der_algorithm()
+        {
             // 1. If usages contains an entry which is not "decapsulateKey" or "decapsulateBits" then throw a SyntaxError.
             reject_usages_other_than(&[KeyUsage::DecapsulateKey, KeyUsage::DecapsulateBits], usages)?;
 
@@ -7978,15 +8031,6 @@ impl AlgorithmMethods for MlKem {
             //    ML-KEM-1024-PrivateKey structure.
             // 4. Otherwise:
             //    throw a NotSupportedError.
-            let expected_oid = if matches!(params.name.as_units(), Utf16StringUnits::Ascii(b"ML-KEM-512")) {
-                KeyAlgorithm::MlKem(MlKemSize::MlKem512)
-            } else if matches!(params.name.as_units(), Utf16StringUnits::Ascii(b"ML-KEM-768")) {
-                KeyAlgorithm::MlKem(MlKemSize::MlKem768)
-            } else if matches!(params.name.as_units(), Utf16StringUnits::Ascii(b"ML-KEM-1024")) {
-                KeyAlgorithm::MlKem(MlKemSize::MlKem1024)
-            } else {
-                return Err(dom_error("NotSupportedError", b"Invalid algorithm"));
-            };
 
             // 5. If the algorithm object identifier field of the privateKeyAlgorithm PrivateKeyAlgorithm field of
             //    privateKeyInfo is not equal to expectedOid, then throw a DataError.
@@ -8047,7 +8091,7 @@ impl AlgorithmMethods for MlKem {
             };
 
             // 3. Let key be a new CryptoKey that represents the ML-KEM public key data in data.
-            key = CryptoKey::create(cx.vm(), libcrypto_rust::mlkem_read_public_key(data.as_slice()));
+            key = CryptoKey::create(cx.vm(), kind.read_public_key(data.as_slice())?);
 
             // 4. Set the [[type]] internal slot of key to "public"
             key.set_type(KeyType::Public);
@@ -8070,20 +8114,14 @@ impl AlgorithmMethods for MlKem {
             };
 
             // 3. If the length in bits of data is not 512 then throw a DataError.
-            if data.as_slice().len() * 8 != 512 {
-                return Err(dom_error("DataError", b"Invalid key format"));
+            if data.as_slice().len() != kind.seed_size() {
+                return Err(dom_error("DataError", b"Invalid seed length"));
             }
 
             // 4. Let privateKey be the result of performing the ML-KEM.KeyGen_internal function described in
             //    Section 6.1 of [FIPS-203] with the parameter set indicated by the name member of
             //    normalizedAlgorithm, using the first 256 bits of data as d and the last 256 bits of data as z.
-            let size = mlkem_size(&params.name);
-            let private_key = libcrypto_rust::mlkem_private_key_from_seed(size, data.as_slice()).map_err(|error| {
-                Exception::Dom(
-                    "OperationError",
-                    libjs_rust::api::utf16_formatted("Key generation failed: {}", &[&error.message()]),
-                )
-            })?;
+            let private_key = kind.private_key_from_seed(data.as_slice()).map_err(operation_error)?;
 
             // 5. Let key be a new CryptoKey that represents the ML-KEM private key identified by privateKey.
             key = CryptoKey::create(cx.vm(), private_key);
@@ -8163,15 +8201,13 @@ impl AlgorithmMethods for MlKem {
                 // 1. If the priv attribute of jwk does not contain a valid base64url encoded seed representing an
                 //    ML-KEM private key, then throw a DataError.
                 let seed = base64_url_bytes_decode(private_seed)?;
-                if seed.as_slice().len() * 8 != 512 {
-                    return Err(dom_error("DataError", b"Seed must be 512 bits long"));
+                if seed.as_slice().len() != kind.seed_size() {
+                    return Err(dom_error("DataError", b"Invalid seed length"));
                 }
 
                 // 2. Let key be a new CryptoKey object that represents the ML-KEM private key identified by
                 //    interpreting the priv attribute of jwk as a base64url encoded seed.
-                let private_key =
-                    libcrypto_rust::mlkem_private_key_from_seed(mlkem_size(&params.name), seed.as_slice())
-                        .map_err(data_error)?;
+                let private_key = kind.private_key_from_seed(seed.as_slice()).map_err(data_error)?;
                 key = CryptoKey::create(cx.vm(), private_key);
 
                 // 3. Set the [[type]] internal slot of key to "private".
@@ -8182,8 +8218,7 @@ impl AlgorithmMethods for MlKem {
                 let Some(public_bytes) = &jwk.r#pub else {
                     return Err(dom_error("DataError", b"JsonWebKey does not contain public key"));
                 };
-                if base64_url_bytes_decode(public_bytes)?.as_slice() != libcrypto_rust::mlkem_public_bytes(key.handle())
-                {
+                if base64_url_bytes_decode(public_bytes)?.as_slice() != kind.public_bytes(key.handle()) {
                     return Err(dom_error("DataError", b"JsonWebKey public key does not match"));
                 }
             }
@@ -8195,13 +8230,15 @@ impl AlgorithmMethods for MlKem {
                     return Err(dom_error("DataError", b"JsonWebKey does not contain public key"));
                 };
                 let public_key = base64_url_bytes_decode(public_bytes)?;
-                if public_key.as_slice().len() != mlkem_size(&params.name).public_key_size() {
+                if let KemKind::MlKem(size) = kind
+                    && public_key.as_slice().len() != size.public_key_size()
+                {
                     return Err(dom_error("DataError", b"Invalid public key length"));
                 }
 
                 // 2. Let key be a new CryptoKey object that represents the ML-KEM public key identified by interpreting
                 //    the pub attribute of jwk as a base64url encoded public key.
-                key = CryptoKey::create(cx.vm(), libcrypto_rust::mlkem_read_public_key(public_key.as_slice()));
+                key = CryptoKey::create(cx.vm(), kind.read_public_key(public_key.as_slice())?);
 
                 // 3. Set the [[type]] internal slot of key to "public".
                 key.set_type(KeyType::Public);
@@ -8241,9 +8278,12 @@ impl AlgorithmMethods for MlKem {
         //    accessed, then throw an OperationError.
         // NB: The key handle is always accessible.
         let handle = key.handle();
+        let kind = KemKind::from_name(&key.algorithm_name());
 
         // 3. If format is "spki":
-        let result = if format == KeyFormat::Spki {
+        let result = if format == KeyFormat::Spki
+            && let Some(algorithm_oid) = kind.der_algorithm()
+        {
             // 1. If the [[type]] internal slot of key is not "public", then throw an InvalidAccessError.
             if key.key_type() != KeyType::Public {
                 return Err(dom_error("InvalidAccessError", b"Key is not a public key"));
@@ -8263,23 +8303,15 @@ impl AlgorithmMethods for MlKem {
             //          Otherwise:
             //             throw a NotSupportedError.
             //    * Set the subjectPublicKey field to keyData.
-            let algorithm_oid = if matches!(key.algorithm_name().as_units(), Utf16StringUnits::Ascii(b"ML-KEM-512")) {
-                KeyAlgorithm::MlKem(MlKemSize::MlKem512)
-            } else if matches!(key.algorithm_name().as_units(), Utf16StringUnits::Ascii(b"ML-KEM-768")) {
-                KeyAlgorithm::MlKem(MlKemSize::MlKem768)
-            } else if matches!(key.algorithm_name().as_units(), Utf16StringUnits::Ascii(b"ML-KEM-1024")) {
-                KeyAlgorithm::MlKem(MlKemSize::MlKem1024)
-            } else {
-                return Err(dom_error("NotSupportedError", b"Invalid algorithm"));
-            };
-
             let data = ml_export_der(key, algorithm_oid)?;
 
             // 4. Let result be the result of DER-encoding data.
             ExportKeyResult::Bytes(data)
         }
         //   -> If format is "pkcs8":
-        else if format == KeyFormat::Pkcs8 {
+        else if format == KeyFormat::Pkcs8
+            && let Some(algorithm_oid) = kind.der_algorithm()
+        {
             // 1. If the [[type]] internal slot of key is not "private", then throw an InvalidAccessError.
             if key.key_type() != KeyType::Private {
                 return Err(dom_error("InvalidAccessError", b"Key is not a private key"));
@@ -8318,16 +8350,6 @@ impl AlgorithmMethods for MlKem {
             //             encoding of OCTET STRING).
             //          Otherwise:
             //             throw a NotSupportedError.
-            let algorithm_oid = if matches!(key.algorithm_name().as_units(), Utf16StringUnits::Ascii(b"ML-KEM-512")) {
-                KeyAlgorithm::MlKem(MlKemSize::MlKem512)
-            } else if matches!(key.algorithm_name().as_units(), Utf16StringUnits::Ascii(b"ML-KEM-768")) {
-                KeyAlgorithm::MlKem(MlKemSize::MlKem768)
-            } else if matches!(key.algorithm_name().as_units(), Utf16StringUnits::Ascii(b"ML-KEM-1024")) {
-                KeyAlgorithm::MlKem(MlKemSize::MlKem1024)
-            } else {
-                return Err(dom_error("NotSupportedError", b"Invalid algorithm"));
-            };
-
             let data = ml_export_der(key, algorithm_oid)?;
 
             // 4. Let result be the result of DER-encoding data.
@@ -8341,7 +8363,7 @@ impl AlgorithmMethods for MlKem {
             }
 
             // 2. Let data be a byte sequence containing the raw octets of the key represented by the [[handle]] internal slot of key.
-            let data = Bytes::new(libcrypto_rust::mlkem_public_bytes(handle));
+            let data = Bytes::new(kind.public_bytes(handle));
 
             // 3. Let result be data.
             ExportKeyResult::Bytes(data)
@@ -8357,8 +8379,7 @@ impl AlgorithmMethods for MlKem {
             //    key represented by the [[handle]] internal slot of key.
             // Note: The d and z values are the seed from which the key was generated or imported, as used by
             //       ML-KEM.KeyGen_internal in Section 6.1 of [FIPS-203].
-            let seed = libcrypto_rust::ml_seed_bytes(handle).map_err(operation_error)?;
-            let data = Bytes::new(seed);
+            let data = Bytes::new(kind.seed_bytes(handle)?);
 
             // 3. Let result be data.
             ExportKeyResult::Bytes(data)
@@ -8378,14 +8399,13 @@ impl AlgorithmMethods for MlKem {
 
             // 5. Set the pub attribute of jwk to the base64url encoded public key corresponding to the [[handle]]
             //    internal slot of key.
-            jwk.r#pub = Some(base64_url_bytes_encode(&libcrypto_rust::mlkem_public_bytes(handle)));
+            jwk.r#pub = Some(base64_url_bytes_encode(&kind.public_bytes(handle)));
 
             // 6. If the [[type]] internal slot of key is "private":
             if key.key_type() == KeyType::Private {
                 // Set the priv attribute of jwk to the base64url encoded seed represented by the [[handle]] internal
                 // slot of key.
-                let seed = libcrypto_rust::ml_seed_bytes(handle).map_err(operation_error)?;
-                jwk.r#priv = Some(base64_url_bytes_encode(&seed));
+                jwk.r#priv = Some(base64_url_bytes_encode(&kind.seed_bytes(handle)?));
             }
 
             // 7. Set the key_ops attribute of jwk to the usages attribute of key.
@@ -8439,21 +8459,14 @@ impl AlgorithmMethods for MlKem {
         // 4. Let sharedKey and ciphertext be the outputs that result from performing the ML-KEM.Encaps function
         //    described in Section 7.2 of [FIPS-203] with the parameter set indicated by the name member of algorithm,
         //    using the key represented by the [[handle]] internal slot of key as the ek input parameter.
-        let size = mlkem_size(&params.name);
-        let encapsulation = libcrypto_rust::mlkem_encapsulate(size, key.handle());
+        let encapsulation = KemKind::from_name(&params.name).encapsulate(key.handle());
 
         // 5. If the ML-KEM.Encaps function returned an error, throw an OperationError.
-        let encapsulation = encapsulation.map_err(|error| {
-            Exception::Dom(
-                "OperationError",
-                libjs_rust::api::utf16_formatted("Key encapsulation failed: {}", &[&error.message()]),
-            )
-        })?;
+        let (shared_key, ciphertext) = encapsulation.map_err(operation_error)?;
 
         // 6. Let result be a new EncapsulatedBits dictionary.
         // 7. Set the sharedKey attribute of result to the result of creating an ArrayBuffer containing sharedKey.
         // 8. Set the ciphertext attribute of result to the result of creating an ArrayBuffer containing ciphertext.
-        let (shared_key, ciphertext) = encapsulation;
         let result = EncapsulatedBitsData {
             shared_key: Bytes::new(shared_key),
             ciphertext: Bytes::new(ciphertext),
@@ -8488,481 +8501,15 @@ impl AlgorithmMethods for MlKem {
         //    7.3 of [FIPS-203] with the parameter set indicated by the name member of algorithm, using the key
         //    represented by the [[handle]] internal slot of key as the dk input parameter, and ciphertext as the c input
         //    parameter.
-        let size = mlkem_size(&params.name);
-
-        let shared_key = libcrypto_rust::mlkem_decapsulate(size, key.handle(), ciphertext.as_slice()).map(Bytes::new);
-
-        let shared_key = shared_key.map_err(|error| {
-            Exception::Dom(
-                "OperationError",
-                libjs_rust::api::utf16_formatted("Key decapsulation failed: {}", &[&error.message()]),
-            )
-        })?;
+        let shared_key = KemKind::from_name(&params.name)
+            .decapsulate(key.handle(), ciphertext.as_slice())
+            .map_err(operation_error)?;
 
         // 5. Return sharedKey.
-        Ok(shared_key)
-    }
-
-    // https://wicg.github.io/webcrypto-modern-algos/#ml-kem-operations-get-shared-key-length
-    fn get_shared_key_length(&self, _: Gc<Realm>) -> WebIdlResult<u32> {
-        // 1. Return 256.
-        Ok(256)
-    }
-}
-
-#[derive(Clone, Trace)]
-pub(crate) struct HybridKem;
-
-impl AlgorithmMethods for HybridKem {
-    // https://wicg.github.io/webcrypto-modern-algos/#hybrid-kems-operations-generate-key
-    fn generate_key(
-        &self,
-        cx: &BrandedCallContext<'_>,
-        params: &AlgorithmParams,
-        extractable: bool,
-        usages: &[KeyUsage],
-    ) -> WebIdlResult<GeneratedKey> {
-        // 1. If usages contains an entry which is not one of "encapsulateKey", "encapsulateBits", "decapsulateKey" or
-        //    "decapsulateBits", then throw a SyntaxError.
-        reject_usages_other_than(
-            &[
-                KeyUsage::EncapsulateKey,
-                KeyUsage::EncapsulateBits,
-                KeyUsage::DecapsulateKey,
-                KeyUsage::DecapsulateBits,
-            ],
-            usages,
-        )?;
-
-        // 2. Generate a hybrid KEM key pair by performing the GenerateKeyPair function described in Section 5.2 of
-        //    [draft-irtf-cfrg-hybrid-kems-12] with the hybrid KEM instance indicated by the name member of
-        //    normalizedAlgorithm.
-        let maybe_key_pair = libcrypto_rust::hybrid_kem_generate_key_pair(hybrid_kem_kind(&params.name));
-
-        // 3. If the key generation step fails, then throw an OperationError.
-        let key_pair = maybe_key_pair.map_err(operation_error)?;
-
-        // 6. Let publicKey be a new CryptoKey representing the encapsulation key of the generated key pair.
-        let public_key = CryptoKey::create(cx.vm(), key_pair.public_key);
-
-        // 7. Set the [[type]] internal slot of publicKey to "public".
-        public_key.set_type(KeyType::Public);
-
-        // 4. Let algorithm be a new KeyAlgorithm object.
-        // 5. Set the name attribute of algorithm to the name attribute of normalizedAlgorithm.
-        // 8. Set the [[algorithm]] internal slot of publicKey to algorithm.
-        public_key.set_algorithm(InternalAlgorithmData::Key {
-            name: params.name.clone(),
-        });
-
-        // 9. Set the [[extractable]] internal slot of publicKey to true.
-        public_key.set_extractable(true);
-
-        // 10. Set the [[usages]] internal slot of publicKey to be the usage intersection of usages and [
-        //     "encapsulateKey", "encapsulateBits" ].
-        public_key.set_usages(usage_intersection(
-            usages,
-            &[KeyUsage::EncapsulateKey, KeyUsage::EncapsulateBits],
-        ));
-
-        // 11. Let privateKey be a new CryptoKey representing the decapsulation key of the generated key pair.
-        let private_key = CryptoKey::create(cx.vm(), key_pair.private_key);
-
-        // 12. Set the [[type]] internal slot of privateKey to "private".
-        private_key.set_type(KeyType::Private);
-
-        // 13. Set the [[algorithm]] internal slot of privateKey to algorithm.
-        private_key.set_algorithm(InternalAlgorithmData::Key {
-            name: params.name.clone(),
-        });
-
-        // 14. Set the [[extractable]] internal slot of privateKey to extractable.
-        private_key.set_extractable(extractable);
-
-        // 15. Set the [[usages]] internal slot of privateKey to be the usage intersection of usages and [
-        //     "decapsulateKey", "decapsulateBits" ].
-        private_key.set_usages(usage_intersection(
-            usages,
-            &[KeyUsage::DecapsulateKey, KeyUsage::DecapsulateBits],
-        ));
-
-        // 16. Let result be a new CryptoKeyPair dictionary.
-        // 17. Set the publicKey attribute of result to be publicKey.
-        // 18. Set the privateKey attribute of result to be privateKey.
-        let result = GeneratedKey::Pair {
-            public_key,
-            private_key,
-        };
-
-        // 19. Return result.
-        Ok(result)
-    }
-
-    // https://wicg.github.io/webcrypto-modern-algos/#hybrid-kems-operations-import-key
-    fn import_key(
-        &self,
-        cx: &BrandedCallContext<'_>,
-        params: &AlgorithmParams,
-        format: KeyFormat,
-        key_data: ImportKeyData,
-        extractable: bool,
-        usages: &[KeyUsage],
-    ) -> WebIdlResult<Ref<CryptoKey>> {
-        let key;
-
-        // 1. Let keyData be the key data to be imported.
-
-        // 2. If format is "raw-public":
-        if format == KeyFormat::RawPublic {
-            // 1. If usages contains an entry which is not "encapsulateKey" or "encapsulateBits" then throw a
-            //    SyntaxError.
-            reject_usages_other_than(&[KeyUsage::EncapsulateKey, KeyUsage::EncapsulateBits], usages)?;
-
-            // 2. Let data be keyData.
-            let ImportKeyData::Bytes(data) = key_data else {
-                unreachable!("raw key data contains bytes")
-            };
-
-            // 3. If the length in bytes of data is not the raw public key length, Nek, for the hybrid KEM instance
-            //    indicated by the name member of normalizedAlgorithm in Section 4 of
-            //    [draft-irtf-cfrg-concrete-hybrid-kems-04], then throw a DataError.
-            // 4. Let key be a new CryptoKey that represents the hybrid KEM public key data in data.
-            key = hybrid_kem_read_public_key(cx.vm(), hybrid_kem_kind(&params.name), data.as_slice())?;
-
-            // 5. Set the [[type]] internal slot of key to "public"
-            key.set_type(KeyType::Public);
-
-            // 6. Let algorithm be a new KeyAlgorithm.
-            // 7. Set the name attribute of algorithm to the name attribute of normalizedAlgorithm.
-            // 8. Set the [[algorithm]] internal slot of key to algorithm.
-            key.set_algorithm(InternalAlgorithmData::Key {
-                name: params.name.clone(),
-            });
-        }
-        //    -> If format is "raw-seed":
-        else if format == KeyFormat::RawSeed {
-            // 1. If usages contains an entry which is not "decapsulateKey" or "decapsulateBits" then throw a
-            //    SyntaxError.
-            reject_usages_other_than(&[KeyUsage::DecapsulateKey, KeyUsage::DecapsulateBits], usages)?;
-
-            // 2. Let data be keyData.
-            let ImportKeyData::Bytes(data) = key_data else {
-                unreachable!("raw key data contains bytes")
-            };
-
-            // 3. If the length in bits of data is not 256 then throw a DataError.
-            if data.as_slice().len() != HYBRID_KEM_SEED_SIZE {
-                return Err(dom_error("DataError", b"Seed must be 256 bits long"));
-            }
-
-            // 4. Let keyPair be the result of performing the DeriveKeyPair function described in Section 5.5 of
-            //    [draft-irtf-cfrg-hybrid-kems-12] with the hybrid KEM instance indicated by the name member of
-            //    normalizedAlgorithm, using data as the seed input parameter.
-            let private_key =
-                libcrypto_rust::hybrid_kem_private_key_from_seed(hybrid_kem_kind(&params.name), data.as_slice());
-
-            // 5. If the DeriveKeyPair function returned an error, then throw an OperationError.
-            let private_key = private_key.map_err(operation_error)?;
-
-            // 6. Let key be a new CryptoKey that represents the hybrid KEM private key identified by the decapsulation
-            //    key of keyPair.
-            key = CryptoKey::create(cx.vm(), private_key);
-
-            // 7. Set the [[type]] internal slot of key to "private"
-            key.set_type(KeyType::Private);
-
-            // 8. Let algorithm be a new KeyAlgorithm.
-            // 9. Set the name attribute of algorithm to the name attribute of normalizedAlgorithm.
-            // 10. Set the [[algorithm]] internal slot of key to algorithm.
-            key.set_algorithm(InternalAlgorithmData::Key {
-                name: params.name.clone(),
-            });
-        }
-        //    -> If format is "jwk":
-        else if format == KeyFormat::Jwk {
-            // 1. If keyData is a JsonWebKey dictionary:
-            //    Let jwk equal keyData.
-            // 1. Otherwise:
-            //    Throw a DataError.
-            let ImportKeyData::JsonWebKey(jwk) = key_data else {
-                return Err(dom_error("DataError", b"Data is not a JsonWebKey dictionary"));
-            };
-
-            // 2. If the priv field of jwk is present and if usages contains an entry which is not "decapsulateKey" or
-            //    "decapsulateBits" then throw a SyntaxError.
-            if jwk.r#priv.is_some() {
-                reject_usages_other_than(&[KeyUsage::DecapsulateKey, KeyUsage::DecapsulateBits], usages)?;
-            }
-
-            // 3. If the priv field of jwk is not present and if usages contains an entry which is not "encapsulateKey"
-            //    or "encapsulateBits" then throw a SyntaxError.
-            if jwk.r#priv.is_none() {
-                reject_usages_other_than(&[KeyUsage::EncapsulateKey, KeyUsage::EncapsulateBits], usages)?;
-            }
-
-            // 4. If the kty field of jwk is not "AKP", then throw a DataError.
-            if jwk.kty.as_ref() != Some(&Utf16String::from_ascii(b"AKP")) {
-                return Err(dom_error("DataError", b"Invalid key type"));
-            }
-
-            // 5. If the alg field of jwk is not present, or its value does not identify the hybrid KEM instance
-            //    indicated by the name member of normalizedAlgorithm, then throw a DataError.
-            // Note: The "alg" values registered in the IANA JSON Web Signature and Encryption Algorithms registry for
-            //       the hybrid KEM instances defined by this specification are MLKEM768-P256, MLKEM768-X25519, and
-            //       MLKEM1024-P384. Implementations should also accept other values from this registry that identify a
-            //       JWE algorithm using the same hybrid KEM instance, provided that the JWE algorithm's JWK
-            //       representation is compatible with the representation defined here apart from the "alg" value.
-            //       Examples include the values proposed in [draft-ietf-jose-hpke-pq-pqt], once registered.
-            if jwk.alg.as_ref() != Some(&params.name) {
-                return Err(dom_error("DataError", b"Invalid algorithm"));
-            }
-
-            // 6. If usages is non-empty and the use field of jwk is present and is not equal to "enc", then throw a
-            //    DataError.
-            if !usages.is_empty()
-                && jwk
-                    .r#use
-                    .as_ref()
-                    .is_some_and(|key_use| key_use != &Utf16String::from_ascii(b"enc"))
-            {
-                return Err(dom_error("DataError", b"Invalid use field"));
-            }
-
-            // 7. If the key_ops field of jwk is present, and is invalid according to the requirements of JSON Web Key
-            //    [JWK], or it does not contain all of the specified usages values, then throw a DataError.
-            validate_jwk_key_ops(&jwk, usages)?;
-
-            // 8. If the ext field of jwk is present and has the value false and extractable is true, then throw a
-            //    DataError.
-            if jwk.ext == Some(false) && extractable {
-                return Err(dom_error("DataError", b"Invalid ext field"));
-            }
-
-            // 9. If the priv field of jwk is present:
-            if let Some(private_seed) = &jwk.r#priv {
-                // 1. If the priv attribute of jwk does not contain a valid base64url encoded 32-byte seed representing
-                //    a hybrid KEM private key, then throw a DataError.
-                let seed = base64_url_bytes_decode(private_seed)?;
-                if seed.as_slice().len() != HYBRID_KEM_SEED_SIZE {
-                    return Err(dom_error("DataError", b"Seed must be 256 bits long"));
-                }
-
-                // 2. Let key be a new CryptoKey object that represents the hybrid KEM private key identified by
-                //    interpreting the priv attribute of jwk as a base64url encoded seed.
-                let private_key =
-                    libcrypto_rust::hybrid_kem_private_key_from_seed(hybrid_kem_kind(&params.name), seed.as_slice())
-                        .map_err(data_error)?;
-                key = CryptoKey::create(cx.vm(), private_key);
-
-                // 3. Set the [[type]] internal slot of key to "private".
-                key.set_type(KeyType::Private);
-
-                // 4. If the pub attribute of jwk does not contain the base64url encoded public key representing the
-                //    hybrid KEM public key corresponding to key, then throw a DataError.
-                let Some(public_bytes) = &jwk.r#pub else {
-                    return Err(dom_error("DataError", b"JsonWebKey does not contain public key"));
-                };
-                if base64_url_bytes_decode(public_bytes)?.as_slice()
-                    != libcrypto_rust::hybrid_kem_public_bytes(key.handle())
-                {
-                    return Err(dom_error("DataError", b"JsonWebKey public key does not match"));
-                }
-            }
-            // 9. Otherwise:
-            else {
-                // 1. If the pub attribute of jwk does not contain a valid base64url encoded raw public key whose length
-                //    is Nek for the hybrid KEM instance indicated by the name member of normalizedAlgorithm in Section
-                //    4 of [draft-irtf-cfrg-concrete-hybrid-kems-04], then throw a DataError.
-                let Some(public_bytes) = &jwk.r#pub else {
-                    return Err(dom_error("DataError", b"JsonWebKey does not contain public key"));
-                };
-                let public_key = base64_url_bytes_decode(public_bytes)?;
-
-                // 2. Let key be a new CryptoKey object that represents the hybrid KEM public key identified by
-                //    interpreting the pub attribute of jwk as a base64url encoded public key.
-                key = hybrid_kem_read_public_key(cx.vm(), hybrid_kem_kind(&params.name), public_key.as_slice())?;
-
-                // 3. Set the [[type]] internal slot of key to "public".
-                key.set_type(KeyType::Public);
-            }
-
-            // 10. Let algorithm be a new instance of a KeyAlgorithm object.
-            // 11. Set the name attribute of algorithm to the name member of normalizedAlgorithm.
-            // 12. Set the [[algorithm]] internal slot of key to algorithm.
-            key.set_algorithm(InternalAlgorithmData::Key {
-                name: params.name.clone(),
-            });
-        }
-        //    -> Otherwise:
-        else {
-            // throw a NotSupportedError.
-            return Err(dom_error("NotSupportedError", b"Invalid key format"));
-        }
-
-        // 3. Return key.
-        Ok(key)
-    }
-
-    // https://wicg.github.io/webcrypto-modern-algos/#hybrid-kems-operations-export-key
-    #[allow(
-        clippy::field_reassign_with_default,
-        reason = "keep the dictionary assignments in specification order"
-    )]
-    fn export_key(
-        &self,
-        cx: &BrandedCallContext<'_>,
-        format: KeyFormat,
-        key: Ref<CryptoKey>,
-    ) -> WebIdlResult<ExportKeyResult> {
-        let vm = cx.vm();
-
-        // 1. Let key be the CryptoKey to be exported.
-
-        // 2. If the underlying cryptographic key material represented by the [[handle]] internal slot of key cannot be
-        //    accessed, then throw an OperationError.
-        // NB: The key handle is always accessible.
-        let handle = key.handle();
-
-        // 3. If format is "raw-public":
-        let result = if format == KeyFormat::RawPublic {
-            // 1. If the [[type]] internal slot of key is not "public", then throw an InvalidAccessError.
-            if key.key_type() != KeyType::Public {
-                return Err(dom_error("InvalidAccessError", b"Key is not a public key"));
-            }
-
-            // 2. Let data be a byte sequence containing the raw octets of the key represented by the [[handle]]
-            //    internal slot of key.
-            let data = Bytes::new(copy_bytes(vm, libcrypto_rust::hybrid_kem_public_bytes(handle))?);
-
-            // 3. Let result be data.
-            ExportKeyResult::Bytes(data)
-        }
-        //   -> If format is "raw-seed":
-        else if format == KeyFormat::RawSeed {
-            // 1. If the [[type]] internal slot of key is not "private", then throw an InvalidAccessError.
-            if key.key_type() != KeyType::Private {
-                return Err(dom_error("InvalidAccessError", b"Key is not a private key"));
-            }
-
-            // 2. Let data be a byte sequence containing the 32-byte seed represented by the [[handle]] internal slot of
-            //    key.
-            let data = Bytes::new(copy_bytes(vm, libcrypto_rust::hybrid_kem_seed_bytes(handle))?);
-
-            // 3. Let result be data.
-            ExportKeyResult::Bytes(data)
-        }
-        //   -> If format is "jwk":
-        else if format == KeyFormat::Jwk {
-            // 1. Let jwk be a new JsonWebKey dictionary.
-            let mut jwk = JsonWebKey::default();
-
-            // 2. Let keyAlgorithm be the [[algorithm]] internal slot of key.
-
-            // 3. Set the kty attribute of jwk to "AKP".
-            jwk.kty = Some(Utf16String::from_ascii(b"AKP"));
-
-            // 4. Set the alg attribute of jwk to the name member of keyAlgorithm.
-            jwk.alg = Some(key.algorithm_name());
-
-            // 5. Set the pub attribute of jwk to the base64url encoded public key corresponding to the [[handle]]
-            //    internal slot of key.
-            jwk.r#pub = Some(base64_url_bytes_encode(libcrypto_rust::hybrid_kem_public_bytes(handle)));
-
-            // 6. If the [[type]] internal slot of key is "private":
-            if key.key_type() == KeyType::Private {
-                // Set the priv attribute of jwk to the base64url encoded 32-byte seed represented by the [[handle]]
-                // internal slot of key.
-                jwk.r#priv = Some(base64_url_bytes_encode(libcrypto_rust::hybrid_kem_seed_bytes(handle)));
-            }
-
-            // 7. Set the key_ops attribute of jwk to the usages attribute of key.
-            jwk.key_ops = Some(
-                key.internal_usages()
-                    .iter()
-                    .map(|&usage| Utf16String::from_ascii(key_usage_to_string(usage).as_bytes()))
-                    .collect(),
-            );
-
-            // 8. Set the ext attribute of jwk to the [[extractable]] internal slot of key.
-            jwk.ext = Some(key.is_extractable());
-
-            // 9. Let result be jwk.
-            ExportKeyResult::JsonWebKey(jwk)
-        }
-        //   -> Otherwise:
-        else {
-            // throw a NotSupportedError.
-            return Err(dom_error("NotSupportedError", b"Invalid key format"));
-        };
-
-        // 4. Return result.
-        Ok(result)
-    }
-
-    fn public_key_usages(&self) -> Option<Vec<KeyUsage>> {
-        Some(vec![KeyUsage::EncapsulateKey, KeyUsage::EncapsulateBits])
-    }
-
-    // https://wicg.github.io/webcrypto-modern-algos/#hybrid-kems-operations-encapsulate
-    fn encapsulate(
-        &self,
-        _: Gc<Realm>,
-        _: &AlgorithmParams,
-        key: Ref<CryptoKey>,
-    ) -> WebIdlResult<EncapsulatedBitsData> {
-        // 1. If the [[type]] internal slot of key is not "public", then throw an InvalidAccessError.
-        if key.key_type() != KeyType::Public {
-            return Err(dom_error("InvalidAccessError", b"Invalid key type"));
-        }
-
-        // 2. Let sharedKey and ciphertext be the outputs that result from performing the Encaps function for the hybrid
-        //    KEM instance indicated by the name member of algorithm in Section 4 of
-        //    [draft-irtf-cfrg-concrete-hybrid-kems-04], using the key represented by the [[handle]] internal slot of
-        //    key as the ek input parameter.
-        let encapsulation = libcrypto_rust::hybrid_kem_encapsulate(key.handle());
-
-        // 3. If the Encaps function returned an error, throw an OperationError.
-        let (shared_key, ciphertext) = encapsulation.map_err(operation_error)?;
-
-        // 4. Let result be a new EncapsulatedBits dictionary.
-        // 5. Set the sharedKey attribute of result to the result of creating an ArrayBuffer containing sharedKey.
-        // 6. Set the ciphertext attribute of result to the result of creating an ArrayBuffer containing ciphertext.
-        let result = EncapsulatedBitsData {
-            shared_key: Bytes::new(shared_key),
-            ciphertext: Bytes::new(ciphertext),
-        };
-
-        // 7. Return result.
-        Ok(result)
-    }
-
-    // https://wicg.github.io/webcrypto-modern-algos/#hybrid-kems-operations-decapsulate
-    fn decapsulate(
-        &self,
-        _: Gc<Realm>,
-        _: &AlgorithmParams,
-        key: Ref<CryptoKey>,
-        ciphertext: &Bytes,
-    ) -> WebIdlResult<Bytes> {
-        // 1. If the [[type]] internal slot of key is not "private", then throw an InvalidAccessError.
-        if key.key_type() != KeyType::Private {
-            return Err(dom_error("InvalidAccessError", b"Invalid key type"));
-        }
-
-        // 2. Let sharedKey be the output that results from performing the Decaps function for the hybrid KEM instance
-        //    indicated by the name member of algorithm in Section 4 of [draft-irtf-cfrg-concrete-hybrid-kems-04], using
-        //    the key represented by the [[handle]] internal slot of key as the dk input parameter, and ciphertext as
-        //    the ct input parameter.
-        let shared_key = libcrypto_rust::hybrid_kem_decapsulate(key.handle(), ciphertext.as_slice());
-
-        // 3. If the Decaps function returned an error, throw an OperationError.
-        let shared_key = shared_key.map_err(operation_error)?;
-
-        // 4. Return sharedKey.
         Ok(Bytes::new(shared_key))
     }
 
-    // https://wicg.github.io/webcrypto-modern-algos/#hybrid-kems-operations-get-shared-key-length
+    // https://wicg.github.io/webcrypto-modern-algos/#ml-kem-operations-get-shared-key-length
     fn get_shared_key_length(&self, _: Gc<Realm>) -> WebIdlResult<u32> {
         // 1. Return 256.
         Ok(256)
