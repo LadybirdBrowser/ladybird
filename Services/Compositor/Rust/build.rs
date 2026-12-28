@@ -105,7 +105,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             "Compositor/PaintingSurface.h",
             "Compositor/PresentableSurface.h",
             "LibCompositing/ResourceIds.h",
-            "LibCompositing/DisplayList/PainterTypesRustFFI.h",
+            "LibCompositing/PainterTypesRustFFI.h",
             "LibGfx/Color.h",
             "LibGfx/CornerRadii.h",
             "LibGfx/Point.h",

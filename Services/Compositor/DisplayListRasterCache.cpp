@@ -13,7 +13,7 @@
 #include <Compositor/SkiaBackendContext.h>
 #include <Compositor/SkiaUtils.h>
 #include <Compositor/VideoFrameSkia.h>
-#include <LibCompositing/DisplayList/PainterTypesRustFFI.h>
+#include <LibCompositing/PainterTypesRustFFI.h>
 #include <LibGfx/Bitmap.h>
 #include <LibGfx/ColorSpace.h>
 #include <LibGfx/DecodedImageFrame.h>
