@@ -666,7 +666,7 @@ IMPORTS = """    use core::ffi::c_void;
     use crate::bindings::reflection::reflected_attribute;
     use crate::bindings::static_properties::{
         INDEXED_PROPERTIES_ITERATOR, OPERATION, UNFORGEABLE, VALUE_ITERATOR_ENTRIES, VALUE_ITERATOR_FOR_EACH, VALUE_ITERATOR_KEYS,
-        VALUE_ITERATOR_VALUES, constant, global_object_exposes_shared_array_buffer, interface_object_length,
+        VALUE_ITERATOR_VALUES, constant, interface_object_length,
         interface_object_name, interface_object_prototype, to_string_tag, unscopables,
     };
     use crate::html::chrome_object::{make_chrome_object, realm_has_chrome_object};

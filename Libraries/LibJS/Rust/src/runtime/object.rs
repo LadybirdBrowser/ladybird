@@ -3820,43 +3820,15 @@ impl Object {
         })
     }
 
-    /// Gives this object, which is about to get the properties that it has in every realm, those of `table`, in their
-    /// order. An object that has properties already keeps the values of those that the table has too, and any others
-    /// come after the properties of the table. No script may have seen the object yet.
+    /// Gives this object, which has no properties yet, those that it has in every realm: the ones of `table`, in their
+    /// order.
     ///
     /// The caller gives the properties that the table leaves to it (see StaticPropertyValue::Filled) their values.
     pub fn define_static_properties(&self, vm: &Vm, table: &'static StaticPropertyTable) {
         debug_assert!(!table.has_conditions());
         assert!(!self.is_ecmascript_function_object() && self.extensible());
         let old_shape = self.shape();
-
-        let earlier_keys = MarkedVec::new(vm);
-        let earlier_values = MarkedVec::new(vm);
-        if old_shape.property_count() != 0 {
-            let old_shape_has_placeholders = self.has_intrinsic_accessors();
-            old_shape.for_each_property_in_insertion_order(|property_key, metadata| {
-                let value = self.get_direct(metadata.offset);
-                // NB: A property that still waits for its value is one of an earlier table, and this one has it too.
-                if old_shape_has_placeholders && is_static_placeholder(value) {
-                    assert!(
-                        table.find(property_key).is_some(),
-                        "a later table leaves out a property that still waits for its value"
-                    );
-                } else {
-                    earlier_keys.push(property_key.clone());
-                    earlier_values.push(value);
-                }
-                ControlFlow::Continue(())
-            });
-        }
-        #[cfg_attr(ladybird_gc_lints, expect(gc_container_on_stack, reason = "attributes are no cells"))]
-        let earlier_attributes: Vec<PropertyAttributes> = (0..earlier_keys.len())
-            .map(|index| {
-                let property_key: PropertyKey = earlier_keys.get(index).expect("the index is in bounds");
-                let metadata = old_shape.lookup(&property_key);
-                metadata.expect("the shape has the property").attributes
-            })
-            .collect();
+        assert!(old_shape.property_count() == 0, "the object has properties already");
 
         let placeholder = Value::from_accessor(NativeAccessor::static_placeholder(vm).upcast());
         let shape = old_shape.create_static_transition(vm, table, self.has_global_object_flag());
@@ -3877,18 +3849,6 @@ impl Object {
         unsafe { value_storage::remember_range(slots, table.properties().len()) };
         self.shape.set(shape);
         self.set_has_intrinsic_accessors();
-
-        for (index, attributes) in earlier_attributes.into_iter().enumerate() {
-            let property_key: PropertyKey = earlier_keys.get(index).expect("the index is in bounds");
-            let value: Value = earlier_values.get(index).expect("the index is in bounds");
-            match self.shape().lookup(&property_key) {
-                // NB: This is still the first value of the property, so compiled code may rely on it.
-                Some(metadata) if metadata.attributes == attributes => self.initialize_direct(metadata.offset, value),
-                _ => {
-                    self.storage_set(vm, &property_key, ValueAndAttributes::new(value, attributes));
-                }
-            }
-        }
     }
 
     /// Makes the value of a property that this object has from a static property table, which nothing has looked up
