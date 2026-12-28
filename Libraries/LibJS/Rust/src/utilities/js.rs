@@ -1525,9 +1525,8 @@ mod repl {
     use crate::lexer::Lexer;
     use crate::runtime::global_environment::GlobalEnvironment;
     use crate::runtime::shape::Shape;
-    use crate::runtime::string_prototype::WHITESPACE_CHARACTER_CODE_UNITS;
+    use crate::runtime::value_conversions::trim_js_whitespace;
     use crate::token::TokenType;
-    use crate::utf16::TrimMode;
 
     /// The realm and the global environment of the REPL, which complete_repl_line() completes names in.
     struct ReplRealm {
@@ -1782,10 +1781,7 @@ mod repl {
         while KEEP_RUNNING_REPL.load(Ordering::Relaxed) {
             let piece = read_next_piece(line_editor)?;
             let code = utf16_from_wtf8(&piece).expect("the lines of a piece are valid UTF-8");
-            if Utf16View::Utf16(&code)
-                .trim(&WHITESPACE_CHARACTER_CODE_UNITS, TrimMode::Both)
-                .is_empty()
-            {
+            if trim_js_whitespace(&code).is_empty() {
                 continue;
             }
 
