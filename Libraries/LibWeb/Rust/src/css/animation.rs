@@ -8889,13 +8889,13 @@ fn composite_batch_value<'a>(
             composite_scalar_value(underlying, animated, operation)
         })
         .unwrap_or_else(handled_without_value)
-    } else if matches!(
-        property_id,
-        crate::css::property_metadata::property_id::FILL | crate::css::property_metadata::property_id::STROKE
-    ) && let (Some(underlying), Some(animated)) = (
-        resolve_root_animation_color(Some(context), underlying),
-        resolve_root_animation_color(Some(context), animated),
-    ) {
+    } else if property_id != crate::css::property_metadata::property_id::CUSTOM
+        && let (Some(underlying), Some(animated)) = (
+            resolve_root_animation_color(Some(context), underlying),
+            resolve_root_animation_color(Some(context), animated),
+        )
+    {
+        // NB: A custom property keeps currentcolor, which stands for the color of the element that uses the property.
         composite_scalar_value(underlying.data(), animated.data(), operation)
     } else if property_id == crate::css::property_metadata::property_id::STROKE_DASHARRAY {
         // https://svgwg.org/svg2-draft/painting.html#StrokeDashing
