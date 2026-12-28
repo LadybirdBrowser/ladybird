@@ -22,7 +22,7 @@ fn display_list_of(
     let tree = output.visual_context_tree.clone()?;
     let properties = display_list_properties_of(output);
     let display_list = DisplayList::new(
-        DisplayListStorage::recorded_chunks(output.chunks.iter().map(|chunk| &**chunk.latest()), tree.clone()),
+        DisplayListStorage::recorded_chunks(output.chunks.iter().map(|chunk| &**chunk.latest())),
         properties.id,
         properties.compatible_visual_context_tree_structural_epoch,
         output.async_scrolling_metadata.clone(),

@@ -857,7 +857,7 @@ mod tests {
             VISUAL_VIEWPORT_NODE_INDEX,
         );
         let original = Arc::new(tree.clone());
-        let list = DisplayListStorage::recorded(&DisplayListBuilder::new().finish(), original.clone());
+        let list = DisplayListStorage::recorded(&DisplayListBuilder::new().finish());
         let mut scene = scene_installing(list, original);
         let mut snapshot = ScrollStateSnapshot::default();
         snapshot.set_device_offset_for_index(scroller, FloatPoint { x: 0.0, y: -50.0 });
@@ -989,7 +989,7 @@ mod tests {
         }
         tree.set_visual_animations(animations);
         let tree = Arc::new(tree);
-        let list = DisplayListStorage::recorded(&builder.finish(), tree.clone());
+        let list = DisplayListStorage::recorded(&builder.finish());
         let mut scene = scene_installing(list, tree);
         if takes_plan {
             let (list, wanted) = scene.wanted_layer_plan(VIEWPORT, &[]).unwrap();
@@ -1131,7 +1131,7 @@ mod tests {
         };
         let now = MonotonicTime::default();
         let tree_at_start = Arc::new(tree.clone());
-        let list = DisplayListStorage::recorded(&builder.finish(), tree_at_start.clone());
+        let list = DisplayListStorage::recorded(&builder.finish());
         let mut scene = scene_installing(list, tree_at_start);
         assert_eq!(layers_planned_anew(&mut scene), Some(1));
         assert!(scene.replace_visual_context_tree(tree_moved_by(10.0), now));
