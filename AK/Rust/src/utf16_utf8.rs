@@ -10,8 +10,14 @@ use crate::Utf16View;
 use std::mem::MaybeUninit;
 
 #[cfg(target_arch = "x86_64")]
+mod avx2;
+#[cfg(target_arch = "x86_64")]
 mod avx512;
+#[cfg(target_arch = "x86_64")]
+mod pack;
 mod scan;
+#[cfg(target_arch = "x86_64")]
+mod sse;
 
 pub(crate) use scan::count_surrogate_pairs;
 pub use scan::validate_utf16;
@@ -24,6 +30,12 @@ fn has_avx512_encoder() -> bool {
         && is_x86_feature_detected!("avx512bw")
         && is_x86_feature_detected!("avx512vl")
         && is_x86_feature_detected!("bmi2")
+}
+
+#[cfg(target_arch = "x86_64")]
+#[inline]
+fn has_sse_encoder() -> bool {
+    is_x86_feature_detected!("ssse3") && is_x86_feature_detected!("sse4.1") && is_x86_feature_detected!("popcnt")
 }
 
 /// The number of bytes needed to encode `bytes` as UTF-8.
@@ -49,9 +61,31 @@ pub fn utf8_length_from_latin1(bytes: &[u8]) -> usize {
 
 #[inline]
 fn count_non_ascii(blocks: &[[u8; 32]]) -> usize {
+    #[cfg(target_arch = "x86_64")]
+    if blocks.len() >= 8 && is_x86_feature_detected!("avx2") {
+        // SAFETY: The CPU supports AVX2.
+        return unsafe { avx2::count_non_ascii(blocks) };
+    }
     let mut count = 0;
     for block in blocks {
-        count += usize::from(block.iter().map(|b| b >> 7).sum::<u8>());
+        #[cfg(target_arch = "x86_64")]
+        {
+            use std::arch::x86_64::*;
+            // SAFETY: Each block contains two full SSE2 vectors or one AVX2 vector.
+            #[cfg(target_feature = "avx2")]
+            let mask = unsafe { _mm256_movemask_epi8(_mm256_loadu_si256(block.as_ptr().cast())) as u32 };
+            #[cfg(not(target_feature = "avx2"))]
+            let mask = unsafe {
+                let a = _mm_movemask_epi8(_mm_loadu_si128(block.as_ptr().cast())) as u32;
+                let b = _mm_movemask_epi8(_mm_loadu_si128(block.as_ptr().add(16).cast())) as u32;
+                (b << 16) | a
+            };
+            count += mask.count_ones() as usize;
+        }
+        #[cfg(not(target_arch = "x86_64"))]
+        {
+            count += usize::from(block.iter().map(|b| b >> 7).sum::<u8>());
+        }
     }
     count
 }
@@ -65,10 +99,16 @@ fn count_non_ascii(blocks: &[[u8; 32]]) -> usize {
 pub unsafe fn convert_latin1_to_utf8(bytes: &[u8], output: &mut [MaybeUninit<u8>]) -> usize {
     debug_assert!(output.len() >= utf8_length_from_latin1(bytes));
     #[cfg(target_arch = "x86_64")]
-    if has_avx512_encoder() {
-        // SAFETY: The CPU supports all of the encoder's target features, and
-        // the caller guarantees space for the result.
-        return unsafe { avx512::latin1(bytes, output) };
+    {
+        if has_avx512_encoder() {
+            // SAFETY: The CPU supports all of the encoder's target features, and
+            // the caller guarantees space for the result.
+            return unsafe { avx512::latin1(bytes, output) };
+        }
+        if has_sse_encoder() {
+            // SAFETY: The CPU supports SSSE3, SSE4.1 and POPCNT. See above for capacity.
+            return unsafe { sse::latin1(bytes, output) };
+        }
     }
     encode_latin1_scalar(bytes, output)
 }
@@ -216,10 +256,19 @@ pub unsafe fn convert_valid_utf16_to_utf8(units: &[u16], output: &mut [MaybeUnin
     debug_assert!(validate_utf16(units));
     debug_assert!(output.len() >= utf8_length_from_valid_utf16(units));
     #[cfg(target_arch = "x86_64")]
-    if has_avx512_encoder() {
-        // SAFETY: The caller guarantees valid input and sufficient output space.
-        // The CPU supports all of the encoder's target features.
-        return unsafe { avx512::encode(output, units, None) };
+    {
+        if has_avx512_encoder() {
+            // SAFETY: The caller guarantees valid input and sufficient output space.
+            // The CPU supports all of the encoder's target features.
+            return unsafe { avx512::encode(output, units, None) };
+        }
+        if has_sse_encoder() {
+            // SAFETY: As above. AVX2 also uses the SSE encoder for short tails.
+            if units.len() >= 28 && is_x86_feature_detected!("avx2") {
+                return unsafe { avx2::encode(units, output) };
+            }
+            return unsafe { sse::encode_tail(units, output, 0) };
+        }
     }
     encode_scalar(units, 0, output)
 }
@@ -355,8 +404,16 @@ mod tests {
         assert_eq!(utf8_length_from_valid_utf16(units), expected.len());
         check_bytes(expected, |dest| encode_scalar(units, 0, dest));
         // SAFETY: This is a valid prefix, and check_bytes provides exactly
-        // the size of its UTF-8 encoding.
+        // the size of its UTF-8 encoding. Also test the narrower backends
+        // directly, even on CPUs where a wider one is selected by default.
         check_bytes(expected, |dest| unsafe { convert_valid_utf16_to_utf8(units, dest) });
+        #[cfg(target_arch = "x86_64")]
+        if has_sse_encoder() {
+            check_bytes(expected, |dest| unsafe { sse::encode_tail(units, dest, 0) });
+            if is_x86_feature_detected!("avx2") {
+                check_bytes(expected, |dest| unsafe { avx2::encode(units, dest) });
+            }
+        }
     }
 
     fn check_repair(units: &[u16], expected: &str) {
@@ -372,6 +429,17 @@ mod tests {
         };
         check(&|dest| scan::repair(units, dest));
         check(&|dest| scan::portable_repair(units, dest));
+        #[cfg(target_arch = "x86_64")]
+        {
+            if units.len() >= 16 && is_x86_feature_detected!("sse4.1") {
+                // SAFETY: The CPU supports SSE4.1.
+                check(&|dest| unsafe { sse::repair(units, dest) });
+            }
+            if units.len() >= 32 && is_x86_feature_detected!("avx2") {
+                // SAFETY: The CPU supports AVX2.
+                check(&|dest| unsafe { avx2::repair(units, dest) });
+            }
+        }
     }
 
     fn check_utf16(units: &[u16]) {
@@ -448,6 +516,10 @@ mod tests {
             check_bytes(expected.as_bytes(), |dest| unsafe {
                 convert_latin1_to_utf8(input, dest)
             });
+            #[cfg(target_arch = "x86_64")]
+            if has_sse_encoder() {
+                check_bytes(expected.as_bytes(), |dest| unsafe { sse::latin1(input, dest) });
+            }
             let units: Vec<_> = (0..128)
                 .map(|i| [0x41, 0x7ff, 0x800, 0x4e2d][usize::from((mask >> (i % 4 * 2)) & 3)])
                 .collect();
@@ -467,6 +539,10 @@ mod tests {
             check_bytes(expected.as_bytes(), |dest| unsafe {
                 convert_latin1_to_utf8(input, dest)
             });
+            #[cfg(target_arch = "x86_64")]
+            if has_sse_encoder() {
+                check_bytes(expected.as_bytes(), |dest| unsafe { sse::latin1(input, dest) });
+            }
             assert_eq!(view.to_utf8(), expected);
             assert_eq!(view.to_wtf8(), expected.as_bytes());
             check_utf16(&input.iter().copied().map(u16::from).collect::<Vec<_>>());
