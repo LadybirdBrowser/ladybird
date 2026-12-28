@@ -32,6 +32,7 @@ use crate::display_list::placement::{
 };
 use crate::display_list::raster_caches::{RasterCaches, byte_size_of_raster};
 use crate::display_list::storage::{ChunkIndexInList, DisplayListStorage, ListSpan};
+use crate::force_dark::ImageVerdict;
 use crate::host::{
     CanvasAtStart, GlyphRunDraw, Gradient, GradientKind, ImageDraw, ImageFrameSource, ImagePattern, RasterDraw,
     RoundedRect, Stroke, SurfaceDraw,
@@ -46,6 +47,7 @@ use crate::visual_context::{
 use ak::Span;
 use ak::math;
 use libgfx_rust::filter::Filter;
+use libgfx_rust::image_frame::ImageFrameHandle;
 use libgfx_rust::path::Path;
 use libgfx_rust::{
     AffineTransform, CapStyle, Color, CompositingAndBlendingOperator, CornerRadii, CornerRadius, FloatMatrix4x4,
@@ -191,6 +193,13 @@ pub trait ReplayPainter {
         paint: PaintRaster<'_, Self>,
     ) -> Option<Self::Raster>;
     fn draw_raster(&mut self, raster: &Self::Raster, draw: &RasterDraw);
+    /// Paints an image frame on the CPU, whose pixels can be read.
+    fn paint_image_frame(
+        &mut self,
+        size: IntSize,
+        start: CanvasAtStart,
+        paint: PaintRaster<'_, Self>,
+    ) -> Option<ImageFrameHandle>;
     fn fill(&mut self, shape: &Shape<'_>, paint: &Paint<'_, Self::Raster>);
     fn stroke(&mut self, shape: &Shape<'_>, stroke: &Stroke<'_>, paint: &Paint<'_, Self::Raster>);
     /// Draws pixels of a surface of the compositor under the canvas's matrix and clip.
@@ -909,6 +918,52 @@ fn replay_vector_image_in_place<'t, Painter: ReplayPainter + ?Sized>(
     if command.apply_force_dark {
         canvas.pop();
     }
+}
+
+/// Whether force-dark inverts the image as a whole, going by a sample of its authored pixels as it does for an image
+/// frame. An image that comes out as an icon or line art is inverted as one picture, which keeps the contrast between
+/// its parts.
+fn force_dark_inverts_vector_image<'t, Painter: ReplayPainter + ?Sized>(
+    command: &PaintVectorImage,
+    records: &'t [u8],
+    context: &RecordsContext<'_, 't>,
+    canvas: &mut ReplayCanvas<'_, Painter>,
+) -> bool {
+    let image_id = command.vector_image_id.0;
+    if let Some(inverts) = canvas.rasters.vector_images.force_dark_inverts(image_id) {
+        return inverts;
+    }
+    // The verdict samples at most about a thousand pixels, so a sample this size shows it all it would see.
+    const MAXIMUM_SAMPLE_DIMENSION: f32 = 64.0;
+    let IntSize { width, height } = command.recorded_size;
+    let scale = (MAXIMUM_SAMPLE_DIMENSION / width.max(height) as f32).min(1.0);
+    let sample_dimension = |length: i32| ((length as f32 * scale).round() as i32).max(1);
+    let sample_size = IntSize {
+        width: sample_dimension(width),
+        height: sample_dimension(height),
+    };
+    let sample = canvas.painter.paint_image_frame(
+        sample_size,
+        canvas_at_start_of_raster(sample_size, 1, IntPoint::default()),
+        &mut |painter_of_sample, start| {
+            let command = PaintVectorImage {
+                rect: FloatRect::new(0.0, 0.0, sample_size.width as f32, sample_size.height as f32),
+                apply_force_dark: false,
+                ..*command
+            };
+            // NB: The rasters of the canvas are the GPU's, which a painter on the CPU cannot draw.
+            let mut rasters = RasterCaches::default();
+            replay_vector_image_in_place(
+                &command,
+                records,
+                context,
+                &mut ReplayCanvas::new(start, painter_of_sample, &mut rasters),
+            );
+        },
+    );
+    let inverts = sample.is_some_and(|sample| ImageVerdict::of(&sample).as_image);
+    canvas.rasters.vector_images.keep_force_dark_verdict(image_id, inverts);
+    inverts
 }
 
 struct VectorImageRasterPlacement {
@@ -1790,7 +1845,7 @@ fn play_record_resolving_frame_state<'t, Painter: ReplayPainter + ?Sized>(
             );
         }
         DisplayListCommandType::PaintVectorImage => {
-            let command = read_command::<PaintVectorImage>(payload);
+            let mut command = read_command::<PaintVectorImage>(payload);
             let records = span_bytes(payload, command.records);
             let vector_image_frame = context.frame.without_scroll_offsets_or_scrollbars();
             let vector_image_context = RecordsContext {
@@ -1798,6 +1853,8 @@ fn play_record_resolving_frame_state<'t, Painter: ReplayPainter + ?Sized>(
                 frame: &vector_image_frame,
                 scrollbar_part: context.scrollbar_part,
             };
+            command.apply_force_dark = command.apply_force_dark
+                && force_dark_inverts_vector_image(&command, records, &vector_image_context, canvas);
             if !draw_vector_image_from_raster(&command, records, &vector_image_context, canvas) {
                 replay_vector_image_in_place(&command, records, &vector_image_context, canvas);
             }
@@ -3545,6 +3602,14 @@ mod tests {
             None
         }
         fn draw_raster(&mut self, _raster: &(), _draw: &RasterDraw) {}
+        fn paint_image_frame(
+            &mut self,
+            _size: IntSize,
+            _start: CanvasAtStart,
+            _paint: PaintRaster<'_, Self>,
+        ) -> Option<ImageFrameHandle> {
+            None
+        }
         fn fill(&mut self, shape: &Shape<'_>, _paint: &Paint<'_, ()>) {
             if let Shape::Rect(rect) = shape {
                 self.filled_rects.push(*rect);

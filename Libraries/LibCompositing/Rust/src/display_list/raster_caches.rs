@@ -73,6 +73,7 @@ struct VectorImageRaster<Raster> {
 
 pub(crate) struct VectorImageRasterCache<Raster> {
     rasters_by_image_id_most_recently_used_first: HashMap<u64, Vec<VectorImageRaster<Raster>>>,
+    force_dark_inverts_by_image_id: HashMap<u64, bool>,
     reserved_bytes: usize,
     budget: BudgetSweptOfIdleRasters,
 }
@@ -86,6 +87,7 @@ impl<Raster> VectorImageRasterCache<Raster> {
     fn new() -> Self {
         Self {
             rasters_by_image_id_most_recently_used_first: HashMap::new(),
+            force_dark_inverts_by_image_id: HashMap::new(),
             reserved_bytes: 0,
             budget: BudgetSweptOfIdleRasters::new(64 * 1024 * 1024),
         }
@@ -106,6 +108,14 @@ impl<Raster> VectorImageRasterCache<Raster> {
         let holding = (raster.raster.clone(), raster.rect_in_raster_pixels);
         rasters.insert(0, raster);
         Some(holding)
+    }
+
+    pub(crate) fn force_dark_inverts(&self, image_id: u64) -> Option<bool> {
+        self.force_dark_inverts_by_image_id.get(&image_id).copied()
+    }
+
+    pub(crate) fn keep_force_dark_verdict(&mut self, image_id: u64, inverts: bool) {
+        self.force_dark_inverts_by_image_id.insert(image_id, inverts);
     }
 
     pub(crate) fn has_raster_at_scale(&self, image_id: u64, raster_scale: i32) -> bool {
@@ -181,10 +191,14 @@ impl<Raster> VectorImageRasterCache<Raster> {
     }
 
     fn forget_images_other_than(&mut self, drawn_image_ids: &[u64]) {
-        if self.rasters_by_image_id_most_recently_used_first.is_empty() {
+        if self.rasters_by_image_id_most_recently_used_first.is_empty()
+            && self.force_dark_inverts_by_image_id.is_empty()
+        {
             return;
         }
         let drawn_image_ids: HashSet<u64> = drawn_image_ids.iter().copied().collect();
+        self.force_dark_inverts_by_image_id
+            .retain(|image_id, _| drawn_image_ids.contains(image_id));
         let budget = &mut self.budget;
         self.rasters_by_image_id_most_recently_used_first
             .retain(|image_id, rasters| {

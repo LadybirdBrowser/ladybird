@@ -4,27 +4,14 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-//! What the compositor process shares with WebContent: the force-dark classification of images, smooth scroll
+//! What the compositor process shares with WebContent: whether a canvas is already dark for force-dark, smooth scroll
 //! animations, and the scroll queries of recorded display lists.
 
-use crate::force_dark::ImageVerdict;
 use crate::scrolling::smooth_scroll_animation::SmoothScrollAnimation;
 use crate::scrolling::{DisplayList, FirstWheelStepRouteForTesting, ScrollAnimationKind};
 use ak::time::Duration;
 use libgfx_rust::FloatPoint;
-use libgfx_rust::image_frame::ImageFrameHandle;
-use std::ffi::c_void;
 use std::sync::Arc;
-
-/// Whether force-dark inverts the image.
-///
-/// # Safety
-/// `frame` must point to a live `Gfx::DecodedImageFrame`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn ladybird_web_force_dark_should_filter_image(frame: *const c_void) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    ImageVerdict::of(&unsafe { ImageFrameHandle::retain(frame) }).as_image
-}
 
 #[unsafe(no_mangle)]
 pub extern "C" fn ladybird_web_force_dark_canvas_is_already_dark(red: u8, green: u8, blue: u8) -> bool {

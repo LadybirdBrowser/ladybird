@@ -86,16 +86,6 @@ unsafe extern "C" {
         width: i32,
         height: i32,
     ) -> *mut c_void;
-    /// Classifies the image for force dark from a sample of its rendering for the key, unless `verdict` is one already,
-    /// tells the host of its document, and answers the verdict, or -1 where there is none.
-    fn web_svg_image_classify_for_force_dark(
-        root: NonNull<c_void>,
-        css_width: i32,
-        css_height: i32,
-        raster_scale: f32,
-        color_scheme: u8,
-        verdict: i8,
-    ) -> i8;
     /// Has the host of the document of the SVG image forget the renderings it keeps.
     fn web_svg_image_forget_renderings(root: NonNull<c_void>);
     /// Continues the animations of the document of the SVG image, which pause while it has no clients.
@@ -110,13 +100,6 @@ struct AnimatedBitmap {
     image: Rc<AnimatedImage>,
     document_observer: OnceCell<CppCell>,
     should_start_animation_on_client_registration: Cell<bool>,
-}
-
-/// A force dark verdict of an SVG image for a rendering of it.
-#[derive(Clone, Copy)]
-struct ForceDarkVerdict {
-    key: VectorImageKey,
-    should_invert: bool,
 }
 
 /// What an SVG image is rendered for.
@@ -141,7 +124,6 @@ struct Vector {
     root: CppCell,
     natural_size: Cell<Option<VectorNaturalSize>>,
     rendered_frames: RefCell<Vec<RenderedFrame>>,
-    force_dark_verdicts: RefCell<Vec<ForceDarkVerdict>>,
     /// The scheme the image's document answers `prefers-color-scheme` with: the used scheme of what last drew it.
     color_scheme: Cell<u8>,
     is_recording_display_list: Cell<bool>,
@@ -355,41 +337,6 @@ impl Vector {
         host
     }
 
-    // Force dark classifies an SVG image as a whole, from a sample of its authored pixels, as it does a raster image: An
-    // image that comes out as an icon or line art is inverted as one picture, which keeps the contrast between its parts.
-    fn classify_for_force_dark(&self, key: VectorImageKey) {
-        let known = self
-            .force_dark_verdicts
-            .borrow()
-            .iter()
-            .find(|verdict| verdict.key == key)
-            .map(|verdict| verdict.should_invert);
-        // SAFETY: The root element is live.
-        let verdict = unsafe {
-            web_svg_image_classify_for_force_dark(
-                self.root(),
-                key.css_width.raw_value(),
-                key.css_height.raw_value(),
-                key.raster_scale,
-                key.color_scheme,
-                known.map_or(-1, i8::from),
-            )
-        };
-        if known.is_some() || verdict < 0 {
-            return;
-        }
-        // An image resized through many sizes would otherwise keep a verdict for each; a dropped one is worked out again.
-        const MAXIMUM_FORCE_DARK_VERDICTS: usize = 8;
-        let mut verdicts = self.force_dark_verdicts.borrow_mut();
-        if verdicts.len() >= MAXIMUM_FORCE_DARK_VERDICTS {
-            verdicts.remove(0);
-        }
-        verdicts.push(ForceDarkVerdict {
-            key,
-            should_invert: verdict != 0,
-        });
-    }
-
     fn current_frame(&self, size: (i32, i32), color_scheme: u8) -> *const c_void {
         if size.0 <= 0 || size.1 <= 0 {
             return core::ptr::null();
@@ -563,7 +510,6 @@ impl DecodedImageData {
 
         vector.natural_size.set(None);
         vector.rendered_frames.borrow_mut().clear();
-        vector.force_dark_verdicts.borrow_mut().clear();
         // SAFETY: The root element is live.
         unsafe { web_svg_image_forget_renderings(vector.root()) };
 
@@ -736,7 +682,6 @@ pub unsafe extern "C" fn web_rust_decoded_image_data_create_vector(root: NonNull
             root: unsafe { CppCell::from_raw(root.as_ptr()) },
             natural_size: Cell::new(None),
             rendered_frames: RefCell::new(Vec::new()),
-            force_dark_verdicts: RefCell::new(Vec::new()),
             color_scheme: Cell::new(0),
             is_recording_display_list: Cell::new(false),
             has_pending_client_notification: Cell::new(false),
@@ -907,8 +852,7 @@ pub extern "C" fn web_rust_decoded_image_data_vector_image_paint(
 }
 
 /// Has the document of an SVG image keep a rendering of it for the key, and answers the document's host, which keeps it,
-/// or null where the image has nothing to show. Where `classifies_for_force_dark` is set, also has the host know how
-/// force dark treats the rendering.
+/// or null where the image has nothing to show.
 #[unsafe(no_mangle)]
 pub extern "C" fn web_rust_decoded_image_data_render_at_scale(
     cell: &EmbedderCell<DecodedImageData>,
@@ -916,16 +860,11 @@ pub extern "C" fn web_rust_decoded_image_data_render_at_scale(
     css_height: i32,
     raster_scale: f32,
     color_scheme: u8,
-    classifies_for_force_dark: bool,
 ) -> *const c_void {
     let (_, data) = lent(cell);
     let vector = data.vector();
     let key = VectorImageKey::of(css_width, css_height, raster_scale, color_scheme);
-    let host = vector.render_at_scale(key);
-    if !host.is_null() && classifies_for_force_dark {
-        vector.classify_for_force_dark(key);
-    }
-    host
+    vector.render_at_scale(key)
 }
 
 /// Tells an SVG image that its document asked for a frame, so that what it rendered is out of date.

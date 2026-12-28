@@ -1489,6 +1489,7 @@ pub struct PaintVectorImage {
     // Whether a raster of the records can differ from replaying them in place: they draw content that changes under
     // them.
     pub requires_direct_replay: bool,
+    // Whether force-dark inverts the image where a sample of it comes out as an icon or line art.
     pub apply_force_dark: bool,
 }
 display_list_record_fields!(PaintVectorImage {

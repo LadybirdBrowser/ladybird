@@ -64,7 +64,6 @@ pub(crate) struct VectorImageRenderRequest {
     image: Arc<VectorImage>,
     /// The color scheme the host renders the SVG image in.
     color_scheme: u8,
-    classifies_for_force_dark: bool,
 }
 
 impl VectorImageRenderRequest {
@@ -75,7 +74,6 @@ impl VectorImageRenderRequest {
         raster_scale: f32,
         image: Arc<VectorImage>,
         color_scheme: u8,
-        classifies_for_force_dark: bool,
     ) -> Self {
         Self {
             source,
@@ -84,19 +82,14 @@ impl VectorImageRenderRequest {
             raster_scale_bits: raster_scale.to_bits(),
             image,
             color_scheme,
-            classifies_for_force_dark,
         }
     }
 
-    /// The records the image is rendered as for the request, if that takes no host. Only the host classifies an image for
-    /// force dark, each time a recording draws it.
+    /// The records the image is rendered as for the request, if that takes no host.
     pub(crate) fn rendering_beside_host(
         &self,
         at_new_sizes: VectorImagesAtNewSizes,
     ) -> Option<Arc<VectorImageRecords>> {
-        if self.classifies_for_force_dark {
-            return None;
-        }
         self.image.rendering_beside_host(&self.key(), at_new_sizes)
     }
 
@@ -155,8 +148,7 @@ impl VectorImageRenderRequest {
         }
         let key = self.key();
         // SAFETY: As above, and the image data holds an SVG image.
-        let image_host =
-            unsafe { render_decoded_image_at_scale(main_thread, image_data, &key, self.classifies_for_force_dark) }?;
+        let image_host = unsafe { render_decoded_image_at_scale(main_thread, image_data, &key) }?;
         image_host.vector_image(&VectorImageKey::of(&key))
     }
 }

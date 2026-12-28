@@ -178,6 +178,7 @@ struct SkiaPainter::PainterCallbacks {
             .draw_image = [](void* context, void const* image, RustFFI::ImageDraw const* draw) { PainterCallbacks::painter(context).draw_image(*static_cast<FoundImage const*>(image), *draw); },
             .make_raster = [](void* context, Gfx::IntSize size, RustFFI::CanvasAtStart const* canvas_at_start, void (*paint)(void*, RustFFI::FfiRasterPainter*), void* paint_context) -> void* { return PainterCallbacks::painter(context).make_raster(size, *canvas_at_start, { paint, paint_context }).release(); },
             .draw_raster = [](void* context, void* raster, RustFFI::RasterDraw const* draw) { PainterCallbacks::painter(context).draw_raster(*static_cast<SkImage*>(raster), *draw); },
+            .paint_image_frame = [](void* context, Gfx::IntSize size, RustFFI::CanvasAtStart const* canvas_at_start, void (*paint)(void*, RustFFI::FfiRasterPainter*), void* paint_context) -> void* { return PainterCallbacks::painter(context).paint_image_frame(size, *canvas_at_start, { paint, paint_context }).leak_ptr(); },
             .fill = [](void* context, RustFFI::FfiShape const* shape, RustFFI::FfiPaint const* paint) { PainterCallbacks::painter(context).fill(*shape, *paint); },
             .stroke = [](void* context, RustFFI::FfiShape const* shape, RustFFI::Stroke const* stroke, RustFFI::FfiPaint const* paint) { PainterCallbacks::painter(context).stroke(*shape, *stroke, *paint); },
             .release_raster = [](void* raster) { static_cast<SkImage*>(raster)->unref(); },
@@ -510,6 +511,28 @@ void SkiaPainter::draw_raster(SkImage& raster, RustFFI::RasterDraw const& draw)
     canvas.setMatrix(SkMatrix::I());
     canvas.drawImageRect(&raster, to_skia_rect(draw.source_rect), to_skia_rect(draw.destination_rect), sampling, &paint, SkCanvas::kStrict_SrcRectConstraint);
     canvas.restore();
+}
+
+OwnPtr<Gfx::DecodedImageFrame> SkiaPainter::paint_image_frame(Gfx::IntSize size, RustFFI::CanvasAtStart const& canvas_at_start, RasterContent content)
+{
+    auto const* drawn_resources = m_resources.drawn_resources();
+    if (!drawn_resources)
+        return {};
+    auto bitmap = Gfx::Bitmap::create(Gfx::BitmapFormat::BGRA8888, Gfx::AlphaType::Premultiplied, size);
+    if (bitmap.is_error())
+        return {};
+    {
+        auto surface = Gfx::PaintingSurface::wrap_bitmap(*bitmap.value());
+        DisplayListRasterCache raster_cache;
+        DisplayListPainterResources resources_on_cpu { {}, *drawn_resources, raster_cache };
+        SkiaPainter painter_of_frame { *surface, canvas_at_start, resources_on_cpu, {} };
+        auto raster_painter = painter_of_frame.raster_painter();
+        content.paint(content.context, &raster_painter);
+    }
+    auto frame = Gfx::DecodedImageFrame::create(*bitmap.value());
+    if (frame.is_error())
+        return {};
+    return make<Gfx::DecodedImageFrame>(frame.release_value());
 }
 
 static SkGradient::Interpolation to_skia_interpolation(Gfx::GradientInterpolationMethod interpolation_method)

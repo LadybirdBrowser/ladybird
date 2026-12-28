@@ -584,7 +584,6 @@ pub struct ElementStepHooks {
         css_height: i32,
         raster_scale: f32,
         color_scheme: u8,
-        classifies_for_force_dark: bool,
     ) -> *const c_void,
     /// See [`create_image_client_set`].
     pub create_image_client_set: unsafe extern "C" fn(
@@ -2314,8 +2313,7 @@ pub(crate) unsafe fn decoded_image_vector_natural_size(
 }
 
 /// Has the document of the SVG image of the decoded image data `image_data` keep a rendering of the image for `key`, and
-/// answers the document's host, or none where the image has nothing to show. Where `classifies_for_force_dark` is set,
-/// the host also learns how force dark treats the rendering, see the bindings crate's html::decoded_image_data.
+/// answers the document's host, or none where the image has nothing to show.
 ///
 /// # Safety
 ///
@@ -2324,7 +2322,6 @@ pub(crate) unsafe fn render_decoded_image_at_scale<'a>(
     main_thread: &'a mut MainThread<'_>,
     image_data: NonNull<c_void>,
     key: &FfiVectorImageKey,
-    classifies_for_force_dark: bool,
 ) -> Option<&'a DocumentHost> {
     // SAFETY: Guaranteed by the caller. The callback answers the host of the image's document, which outlives the
     // recording that draws the image, or null.
@@ -2335,7 +2332,6 @@ pub(crate) unsafe fn render_decoded_image_at_scale<'a>(
             key.css_height.raw_value(),
             key.raster_scale,
             key.color_scheme,
-            classifies_for_force_dark,
         )
         .cast::<DocumentHost>()
         .as_ref()

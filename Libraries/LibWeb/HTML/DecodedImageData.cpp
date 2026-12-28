@@ -171,7 +171,7 @@ Optional<Gfx::DecodedImageFrame> DecodedImageData::vector_frame(Gfx::IntSize siz
     auto css_size = size.to_type<CSSPixels>();
     auto css_width = css_size.width().raw_value();
     auto css_height = css_size.height().raw_value();
-    auto const* host = static_cast<Layout::RustFFI::DocumentHost const*>(web_rust_decoded_image_data_render_at_scale(const_cast<DecodedImageData*>(this), css_width, css_height, 1, to_underlying(color_scheme), false));
+    auto const* host = static_cast<Layout::RustFFI::DocumentHost const*>(web_rust_decoded_image_data_render_at_scale(const_cast<DecodedImageData*>(this), css_width, css_height, 1, to_underlying(color_scheme)));
     if (!host)
         return {};
     auto frame = adopt_own_if_nonnull(web_svg_image_rasterize(svg_root_element(), host, css_width, css_height, to_underlying(color_scheme), size.width(), size.height()));

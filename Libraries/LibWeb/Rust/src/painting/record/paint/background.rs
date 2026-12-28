@@ -1165,7 +1165,6 @@ fn paint_image_layer<O: Observer>(
                 geometry.raster_scale,
                 std::sync::Arc::clone(image),
                 recorder.vector_image_color_scheme(vector_image_source.owner()),
-                recorder.vector_image_classifies_for_force_dark(),
             ));
             // OPTIMIZATION: Paint a single untransformed SVG tile directly to keep filters clipped to the background.
             //               Rasterize other tiles to preserve placement, subpixel opacity and seamless boundaries.

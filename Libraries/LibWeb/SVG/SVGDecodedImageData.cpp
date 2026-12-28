@@ -7,7 +7,6 @@
 #include <AK/NeverDestroyed.h>
 #include <AK/ScopeGuard.h>
 #include <LibAudio/RecordStream.h>
-#include <LibCompositing/RustFFI.h>
 #include <LibGC/Heap.h>
 #include <LibGC/WeakHashMap.h>
 #include <LibGfx/Bitmap.h>
@@ -245,7 +244,6 @@ void web_svg_image_sizing(SVGSVGElement& root, DOM::RustFFI::VectorSizing* sizin
 Layout::RustFFI::DocumentHost const* web_svg_image_kept_rendering(SVGSVGElement& root, i32 css_width, i32 css_height, float raster_scale, u8 color_scheme);
 Layout::RustFFI::DocumentHost const* web_svg_image_render(SVGSVGElement& root, i32 css_width, i32 css_height, float raster_scale, u8 color_scheme, bool color_scheme_changed);
 Gfx::DecodedImageFrame* web_svg_image_rasterize(SVGSVGElement& root, Layout::RustFFI::DocumentHost const* host, i32 css_width, i32 css_height, u8 color_scheme, i32 width, i32 height);
-i8 web_svg_image_classify_for_force_dark(SVGSVGElement& root, i32 css_width, i32 css_height, float raster_scale, u8 color_scheme, i8 verdict);
 void web_svg_image_forget_renderings(SVGSVGElement& root);
 void web_svg_image_continue_animations(SVGSVGElement& root);
 void web_svg_image_tear_down(SVGSVGElement& root);
@@ -380,46 +378,6 @@ Gfx::DecodedImageFrame* web_svg_image_rasterize(SVGSVGElement& root, Layout::Rus
     if (frame.is_error())
         return nullptr;
     return new Gfx::DecodedImageFrame { frame.release_value() };
-}
-
-// Force dark classifies an SVG image as a whole, from a sample of its authored pixels, as it does a raster image.
-i8 web_svg_image_classify_for_force_dark(SVGSVGElement& root, i32 css_width, i32 css_height, float raster_scale, u8 color_scheme, i8 verdict)
-{
-    auto& document = root.document();
-    auto* compositor_host = host_compositor_of(document);
-    auto const* host = host_if_created(document);
-    if (!compositor_host || !host)
-        return -1;
-    auto key = vector_image_key(css_width, css_height, raster_scale, color_scheme);
-    auto ffi_key = Painting::vector_image_key_to_ffi(key);
-
-    if (verdict < 0) {
-        auto list_size = raster_size_of(key);
-        // The classifier samples at most about a thousand pixels, so a sample this size shows it all it would see.
-        constexpr int maximum_sample_dimension = 64;
-        auto scale = min(1.f, static_cast<float>(maximum_sample_dimension) / max(list_size.width(), list_size.height()));
-        Gfx::IntSize sample_size { max(1, static_cast<int>(lroundf(list_size.width() * scale))), max(1, static_cast<int>(lroundf(list_size.height() * scale))) };
-        auto bitmap = Gfx::Bitmap::create_shareable(Gfx::BitmapFormat::BGRA8888, Gfx::AlphaType::Premultiplied, sample_size);
-        if (bitmap.is_error())
-            return -1;
-        Painting::ImagePaint paint { Painting::ImagePaint::VectorImage { .host = host, .key = key, .list_size = list_size } };
-        Painting::ImagePaintRequest request {
-            .document = document,
-            .dest_rect = { {}, sample_size.to_type<float>() },
-            .image_rendering = CSS::ImageRendering::Auto,
-            .color_scheme = key.color_scheme,
-            .gradient_stop_color_resolution_style = {},
-            .accumulated_scale = { 1, 1 },
-        };
-        if (!Painting::rasterize_image_paint(*compositor_host, paint, request, 1, bitmap.value()))
-            return -1;
-        auto frame = Gfx::DecodedImageFrame::create(*bitmap.value());
-        if (frame.is_error())
-            return -1;
-        verdict = Compositing::RustFFI::ladybird_web_force_dark_should_filter_image(&frame.value()) ? 1 : 0;
-    }
-    Layout::RustFFI::render_state_set_vector_image_force_dark(host, &ffi_key, verdict != 0);
-    return verdict;
 }
 
 void web_svg_image_forget_renderings(SVGSVGElement& root)
