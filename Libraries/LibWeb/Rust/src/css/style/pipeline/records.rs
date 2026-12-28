@@ -14,6 +14,7 @@ use super::super::input_types::{StyleEnvironment, TransactionFactSide};
 use super::super::selector_evaluation::StructuralRead;
 use super::super::*;
 use super::drive::DriveRecords;
+use super::rule_changes::EntrySet;
 use super::traversal::InitialStyle;
 use super::write_once::WriteOnce;
 use crate::css::computed_values::{GroupSeed, GroupValueFacts, LonghandID};
@@ -1796,19 +1797,18 @@ impl RetainedRecords {
         cells.release();
     }
 
-    /// Drop any held match list that references an entry flagged in `is_dead`, without copying
+    /// Drop any held match list that references an entry of `dead`, without copying
     /// pages or interning tables when live entry numbers did not change.
-    pub(super) fn drop_dead_matches(&mut self, is_dead: &[bool]) {
+    pub(super) fn drop_dead_matches(&mut self, dead: &EntrySet) {
         // NB: Elements sharing a style hold one list, which is checked once. The lists dropped are
         //     kept until the end, so that no other list takes the place of one of them.
         let mut checked: HashMap<*const u32, bool> = HashMap::default();
         let mut dropped: Vec<MatchList> = Vec::new();
         let mut has_dead = |matches: &MatchList| {
-            *checked.entry(matches.as_ptr()).or_insert_with(|| {
-                matches
-                    .iter()
-                    .any(|&entry| is_dead.get(entry as usize).copied().unwrap_or(false))
-            })
+            !dead.starts_after(matches)
+                && *checked
+                    .entry(matches.as_ptr())
+                    .or_insert_with(|| dead.contains_any(matches))
         };
         for page_index in 0..self.pages.len() {
             if !self.pages[page_index].iter().any(|slot| {
