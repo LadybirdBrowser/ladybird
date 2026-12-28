@@ -13,11 +13,6 @@
 
 namespace Web::Painting {
 
-enum class ScrollDirection : u8 {
-    Horizontal,
-    Vertical,
-};
-
 enum class ScrollHandled {
     No,
     Yes,
