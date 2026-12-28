@@ -9,9 +9,28 @@
 //! The input is already valid UTF-8. One scan gives both the allocation
 //! size and the storage width. Only UTF-8 leading bytes above C3 can
 //! introduce a code point outside Latin-1.
+//!
+//! In a mixed block, associate each output unit with the last input byte
+//! needed to compute it. Discard leading bytes and the first continuation
+//! after a three- or four-byte lead. A four-byte sequence contributes a
+//! high surrogate on its third byte and a low surrogate on its fourth.
+//! Three bytes of lookbehind suffice even when a sequence spans blocks.
+//!
+//! For consecutive input bytes a, b, c, d, the low byte of a decoded
+//! unit comes from the last six bits of the final byte and the bottom
+//! two bits of its predecessor. For a low surrogate, set the top six
+//! bits of the unit to 110111. The high surrogate is the exception. It
+//! is 0xd7c0 + ((a & 7) << 8 | (b & 63) << 2 | (c & 63) >> 4).
+//! When computing its two bytes separately the 0xc0 bias carries into
+//! the upper byte exactly when b >= 0x90.
 
 use crate::{StorageKind, Utf16FlyString, Utf16String, Utf16View};
 use core::mem::MaybeUninit;
+
+#[cfg(target_arch = "x86_64")]
+mod avx2;
+#[cfg(target_arch = "x86_64")]
+mod sse;
 
 const LAST_LATIN1_LEAD: u8 = 0xc3;
 const LAST_TWO_BYTE_LEAD: u8 = 0xdf;
@@ -69,8 +88,45 @@ impl Shape {
 // for ASCII or a BMP lead and 2 for a four-byte lead.
 const UNITS_PER_BYTE: [u8; 16] = [1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 1, 1, 1, 2];
 
+// For SSE and AVX2, count UTF-16 units in the low nibble and BMP
+// scalars in the high nibble. A batch of seven vectors fits both
+// counts in one byte. As above, index by the high nibble of each byte.
+#[cfg(target_arch = "x86_64")]
+const UNITS_AND_BMP: [u8; 16] = [
+    0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0, 0, 0, 0, 0x11, 0x11, 0x11, 2,
+];
+
+// Shuffle the selected words to the front of a 16-byte vector. Latin-1
+// uses the same table with the word indices converted to byte indices.
+#[cfg(target_arch = "x86_64")]
+static PACK: [[u8; 16]; 256] = {
+    let mut table = [[0xff; 16]; 256];
+    let mut mask = 0;
+    while mask < 256 {
+        let mut lane = 0;
+        let mut position = 0;
+        while lane < 8 {
+            if mask & (1 << lane) != 0 {
+                table[mask][position] = lane * 2;
+                table[mask][position + 1] = lane * 2 + 1;
+                position += 2;
+            }
+            lane += 1;
+        }
+        mask += 1;
+    }
+    table
+};
+
 #[inline]
 fn analyze(text: &str) -> Shape {
+    #[cfg(target_arch = "x86_64")]
+    {
+        if super::has_sse4_1_with_popcnt() {
+            // SAFETY: The CPU supports SSSE3, SSE4.1 and POPCNT.
+            return unsafe { sse::analyze(text) };
+        }
+    }
     {
         let mut length = 0;
         let mut maximum = 0;
@@ -91,6 +147,14 @@ fn analyze(text: &str) -> Shape {
 /// character.
 #[inline]
 unsafe fn decode_latin1(text: &str, output: &mut [MaybeUninit<u8>]) -> usize {
+    #[cfg(target_arch = "x86_64")]
+    {
+        // SAFETY: The caller guarantees sufficient capacity and Latin-1
+        // input. Select a backend only if all required features are present.
+        if super::has_sse4_1_with_popcnt() {
+            return unsafe { sse::decode_latin1(text, output) };
+        }
+    }
     {
         let mut length = 0;
         for character in text.chars() {
@@ -106,6 +170,14 @@ unsafe fn decode_latin1(text: &str, output: &mut [MaybeUninit<u8>]) -> usize {
 /// `output` must have room for the UTF-16 encoding of `text`.
 #[inline]
 unsafe fn decode_utf16(text: &str, output: &mut [MaybeUninit<u16>]) -> usize {
+    #[cfg(target_arch = "x86_64")]
+    {
+        // SAFETY: The caller guarantees sufficient capacity, and each
+        // backend is selected only when all required features are present.
+        if super::has_sse4_1_with_popcnt() {
+            return unsafe { sse::decode_utf16(text, output) };
+        }
+    }
     {
         let mut length = 0;
         for unit in text.encode_utf16() {
@@ -308,12 +380,24 @@ mod tests {
         if !latin1 {
             check_buffer(&expected, 0xabab, |output| unsafe { write_utf16(text, output, shape) });
         }
+        #[cfg(target_arch = "x86_64")]
+        if super::super::has_sse4_1_with_popcnt() {
+            // SAFETY: The CPU supports SSSE3, SSE4.1 and POPCNT.
+            let shape = unsafe { sse::analyze(text) };
+            assert_eq!(shape.length, expected.len());
+            assert_eq!(shape.kind() == StorageKind::Latin1, latin1);
+            check_buffer(&expected, 0xabab, |output| unsafe { sse::decode_utf16(text, output) });
+        }
         assert!(Utf16View::Utf16(&expected) == text);
         if latin1 {
             let bytes: Vec<_> = expected.iter().map(|&unit| unit as u8).collect();
             // SAFETY: All characters fit in Latin-1. The output has one
             // byte for every character, surrounded by initialized guards.
             check_buffer(&bytes, 0xab, |output| unsafe { decode_latin1(text, output) });
+            #[cfg(target_arch = "x86_64")]
+            if super::super::has_sse4_1_with_popcnt() {
+                check_buffer(&bytes, 0xab, |output| unsafe { sse::decode_latin1(text, output) });
+            }
             assert!(Utf16View::Latin1(&bytes) == text);
         }
     }
