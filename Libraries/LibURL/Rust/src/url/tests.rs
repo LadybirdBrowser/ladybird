@@ -527,3 +527,48 @@ fn input_storage_and_transcoding_boundaries() {
         assert_eq!(actual.as_str(), format!("{prefix}%EF%BF%BD?%F0%9F%98%80#%EF%BF%BD"));
     }
 }
+
+#[test]
+fn validation_shortcuts_agree_with_the_parser() {
+    use ak::Utf16StringUnits;
+    let network = parse("https://a/b?c#d");
+    let opaque = parse("data:,example");
+    fn check(units: Utf16StringUnits<'_>, base: Option<&Url>) {
+        let options = base.map_or_else(BasicParseOptions::new, |url| BasicParseOptions::new().base_url(url));
+        if let Some(result) = super::parser::can_parse_prefix(units, options.base_url.as_ref()) {
+            assert_eq!(basic_parse(units, options).is_some(), result);
+        }
+    }
+    for base in [None, Some(&network), Some(&opaque)] {
+        for input in [
+            "",
+            "#",
+            "?",
+            "./",
+            ".",
+            "a/b",
+            "/\\[invalid",
+            "/\t/[",
+            "\\\r\\[",
+            "//:1",
+            "x\t:opaque",
+            "http://exaMPLE.test:8080/?#",
+            "https://[::1]:65536/",
+            "http://example.test:ab@other",
+            "https://1.2.3.256/",
+            "http://x.a8/",
+            "https://xn--/",
+            "https://a/é#x",
+            "https://é.invalid/ß",
+            "wss://x:00080",
+            &format!("http://{}:65536/界", "a".repeat(75)),
+            &format!("{}:value", "a".repeat(70)),
+        ] {
+            if input.is_ascii() {
+                check(Utf16StringUnits::Ascii(input.as_bytes()), base);
+            }
+            check(Utf16StringUnits::Latin1(input.as_bytes()), base);
+            check(Utf16StringUnits::Utf16(&input.encode_utf16().collect::<Vec<_>>()), base);
+        }
+    }
+}
