@@ -1,0 +1,15 @@
+content-visibility: hidden, never shown: scroll null, view null
+content-visibility: hidden, shown: scroll 10%, view 83%
+content-visibility: hidden, hidden: scroll null, view null
+content-visibility: hidden, shown again: scroll 10%, view 83%
+Opacity of the subject: 0.87
+closed details, never shown: scroll null, view null
+closed details, shown: scroll 10%, view 83%
+closed details, hidden: scroll null, view null
+closed details, shown again: scroll 10%, view 83%
+Opacity of the subject: 0.87
+content-visibility: auto, never shown: scroll null, view null
+content-visibility: auto, shown: scroll 10%, view 83%
+content-visibility: auto, hidden: scroll null, view null
+content-visibility: auto, shown again: scroll 10%, view 83%
+Opacity of the subject: 0.87
