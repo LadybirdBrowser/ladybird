@@ -71,6 +71,7 @@ members = [
     "Services/VideoDecoderServer/Rust",
     "Services/WebRTCClient",
     "Tests/LibGC/RustAPI",
+    "Tests/LibGfx/Rust",
     "Tests/LibJS/Rust",
     "Tests/LibWasm/Callback",
     "Tests/LibWasm/Rust",

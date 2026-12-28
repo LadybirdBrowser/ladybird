@@ -112,7 +112,7 @@ impl FontDatabase {
     }
 
     /// The typeface for a code point of text that has `base_font` as its first font.
-    pub(crate) fn fallback_typeface(
+    pub fn fallback_typeface(
         &self,
         code_point: u32,
         base_font: &Font,

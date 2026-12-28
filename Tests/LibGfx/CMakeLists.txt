@@ -2,12 +2,9 @@ ladybird_test_suite(LibGfx)
 
 set(TEST_SOURCES
     TestColor.cpp
-    TestFont.cpp
     TestImageDecoder.cpp
     TestImageWriter.cpp
     TestRect.cpp
-    TestWOFF.cpp
-    TestWOFF2.cpp
     TestYUVData.cpp
 )
 
@@ -39,30 +36,24 @@ if (BUILD_SHARED_LIBS AND (APPLE OR LINUX))
     endif()
 endif()
 
-if (APPLE OR LINUX)
-    list(APPEND TEST_SOURCES TestFontService.cpp)
-endif()
-
-if (HAS_FONTCONFIG)
-    list(APPEND TEST_SOURCES
-        TestFontconfigFallback.cpp
-        TestFontconfigFamilies.cpp
-        TestFontconfigMonospacedDefault.cpp
-        TestFontconfigRendering.cpp
-        TestFontconfigRules.cpp
-    )
-    target_link_libraries(TestLibGfx PRIVATE Fontconfig::Fontconfig)
-    if (NOTO_EMOJI_FONT)
-        add_dependencies(TestLibGfx ladybird_build_resource_files)
-        set_property(SOURCE TestFontconfigFallback.cpp APPEND PROPERTY COMPILE_DEFINITIONS TEST_RESOURCE_ROOT="${CMAKE_BINARY_DIR}/${IN_BUILD_PREFIX}${CMAKE_INSTALL_DATADIR}/Lagom")
-    endif()
-
-    # This test replaces FcFontSort for its whole executable, so it is kept apart from the other tests.
-    if (LINUX AND BUILD_SHARED_LIBS)
-        ladybird_test(TestFontconfigFallbackCache.cpp LibGfx LIBS LibGfx Fontconfig::Fontconfig ${CMAKE_DL_LIBS})
-        target_link_options(TestFontconfigFallbackCache PRIVATE LINKER:--export-dynamic-symbol=FcFontSort)
-    endif()
-endif()
-
 target_sources(TestLibGfx PRIVATE ${TEST_SOURCES})
-target_link_libraries(TestLibGfx PRIVATE LibGfx LibImageDecoders LibIPC LibThreading harfbuzz)
+target_link_libraries(TestLibGfx PRIVATE LibGfx LibImageDecoders LibIPC)
+
+# The tests of the installed fonts, which have the font matcher and the C++ that the unit tests of libgfx_rust stand in for.
+set(FONT_MATCHER_FEATURE "")
+set(FONT_TEST_ENVIRONMENT "")
+if (HAS_FONTCONFIG)
+    set(FONT_MATCHER_FEATURE fontconfig)
+    list(APPEND FONT_TEST_ENVIRONMENT "LADYBIRD_FONTCONFIG_LIBRARY=${Fontconfig_LIBRARY}")
+    if (NOTO_EMOJI_FONT)
+        list(APPEND FONT_TEST_ENVIRONMENT "LADYBIRD_NOTO_EMOJI_FONT=${NOTO_EMOJI_FONT}")
+    endif()
+elseif (APPLE)
+    set(FONT_MATCHER_FEATURE core-text)
+endif()
+if (FONT_MATCHER_FEATURE)
+    test_rust_crate(MANIFEST_PATH Rust/Cargo.toml CRATE_NAME libgfx_font_tests IN libgfx_rust LINKS_AK
+        FEATURES allocator ${FONT_MATCHER_FEATURE}
+        ENVIRONMENT ${FONT_TEST_ENVIRONMENT}
+        DEPENDS LibCore LibGfx LibIPC)
+endif()

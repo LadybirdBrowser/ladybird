@@ -1,0 +1,36 @@
+# Copyright (c) 2026-present, the Ladybird developers.
+#
+# SPDX-License-Identifier: BSD-2-Clause
+
+[package]
+name = "libgfx_font_tests"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[lib]
+crate-type = ["rlib"]
+
+# The features that the build has for LibGfx's copy of the crate. The package is empty without a matcher of the platform.
+[features]
+allocator = ["libgfx_rust/allocator"]
+core-text = ["libgfx_rust/core-text"]
+fontconfig = ["libgfx_rust/fontconfig"]
+
+[dependencies]
+ak = { path = "../../../AK/Rust" }
+ladybird_test_links = { path = "../../../Meta/RustTestLinks", features = ["harfbuzz"] }
+libgfx_rust = { path = "../../../Libraries/LibGfx/Rust" }
+libipc_rust = { path = "../../../Libraries/LibIPC/Rust" }
+
+[dev-dependencies]
+libcore_rust = { path = "../../../Libraries/LibCore/Rust" }
+
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+libc = "0.2"
+
+[build-dependencies]
+ladybird_build_support = { path = "../../../Meta/RustBuildSupport" }
+
+[lints]
+workspace = true

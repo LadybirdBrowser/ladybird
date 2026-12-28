@@ -110,7 +110,7 @@ pub struct FfiFontRequest<'a> {
 
 impl FfiFontRequest<'_> {
     /// The request for a font at a size and nothing else.
-    pub(crate) fn at_size(point_size: f32) -> Self {
+    pub fn at_size(point_size: f32) -> Self {
         Self {
             point_size,
             is_invisible: false,
@@ -497,6 +497,10 @@ impl FontHandle {
 
     pub(crate) fn into_arc(self) -> Arc<Font> {
         self.0
+    }
+
+    pub fn font(&self) -> &Font {
+        &self.0
     }
 
     /// The `Gfx::Font` with the reference of the handle, which the caller takes over.
