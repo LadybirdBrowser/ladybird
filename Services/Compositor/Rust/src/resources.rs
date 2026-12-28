@@ -397,6 +397,11 @@ mod ffi_test_stubs {
     extern "C" fn ladybird_gfx_font_data_backing_release(_: *const c_void) {}
 
     #[unsafe(no_mangle)]
+    extern "C" fn ladybird_gfx_process_font_database() -> *const c_void {
+        std::ptr::null()
+    }
+
+    #[unsafe(no_mangle)]
     extern "C" fn ladybird_gfx_process_typeface_destroyed(_: u64) {}
 
     #[unsafe(no_mangle)]

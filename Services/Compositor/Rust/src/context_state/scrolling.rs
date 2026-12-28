@@ -1025,6 +1025,7 @@ mod tests {
     use super::*;
     use crate::host::{FfiCompositorCoreHost, FfiOverlayLabel};
     use crate::raster_host::NativeHandle;
+    use crate::resources::DrawnFont;
     use libcompositing_rust::display_list::commands::{
         ClipNodeIndex, CompositorContextId, ContextRef, EffectNodeIndex, UniqueNodeId,
     };
@@ -1046,9 +1047,7 @@ mod tests {
     unsafe extern "C" fn cancel_timer(_: *mut c_void, _: u64) {}
     unsafe extern "C" fn destroy_timer(_: *mut c_void, _: u64) {}
     unsafe extern "C" fn shape_overlay_label(
-        _: bool,
-        _: ak::Span<'_, u8>,
-        _: f32,
+        _: *const DrawnFont,
         _: f64,
         _: ak::Span<'_, u8>,
         _: *mut c_void,

@@ -11,6 +11,7 @@ use crate::core::web_content_connection::WebContentConnection;
 use crate::overlays::{OverlayLabel, OverlayLabelShaper};
 use crate::raster_host::NativeHandle;
 use crate::resources::{DrawnFont, Resources};
+use ak::Utf16FlyString;
 use ak::time::Duration;
 use libcompositing_rust::display_list::commands::CompositorContextId;
 use libcompositing_rust::ipc_types::compositor_control_server::messages::SetFontService;
@@ -21,12 +22,14 @@ use libcompositing_rust::ipc_types::{
 };
 use libcore_rust::anonymous_buffer::into_raw_shared_memory_handle;
 use libgfx_rust::IntRect;
+use libgfx_rust::face::FfiFaceStyle;
 use libgfx_rust::font::FontHandle;
+use libgfx_rust::font_database::FontDatabase;
 use libipc_rust::CallId;
 use libipc_rust::hosted_connection::HostedConnection;
 use libipc_rust::transport_handle_ffi::{FfiTransportHandle, with_transport_handle_for_cpp};
 use libipc_rust::wire::EndpointMessage;
-use std::cell::RefCell;
+use std::cell::{OnceCell, RefCell};
 use std::collections::HashMap;
 use std::ffi::c_void;
 use std::rc::Rc;
@@ -141,13 +144,11 @@ pub struct DisplayTickResult {
 /// A label of an overlay as the host shaped it, lent for the call it is handed to.
 #[repr(C)]
 pub struct FfiOverlayLabel<'a> {
-    pub font: *const DrawnFont,
     pub glyph_ids: ak::Span<'a, u32>,
     pub glyph_x_positions: ak::Span<'a, f32>,
     pub width: f32,
     pub ascent: f32,
     pub descent: f32,
-    pub font_ascent: f32,
 }
 
 /// The entry points of the host and the object they are called on: `Compositor::RustFFI::FfiCompositorCoreHost`.
@@ -168,12 +169,10 @@ pub struct FfiCompositorCoreHost {
     pub cancel_timer: unsafe extern "C" fn(*mut c_void, u64),
     /// The timer is not set again, so the host forgets it.
     pub destroy_timer: unsafe extern "C" fn(*mut c_void, u64),
-    /// Arguments: whether a font family is given, the font family, the font size in points, the device
-    /// pixel ratio, the text, and what receives the shaped label, which is not called where no font draws the label.
+    /// Arguments: the font, the device pixel ratio, the text, and what receives the shaped label, which is not called
+    /// where the rasterizer does not draw the font.
     pub shape_overlay_label: unsafe extern "C" fn(
-        bool,
-        ak::Span<'_, u8>,
-        f32,
+        *const DrawnFont,
         f64,
         ak::Span<'_, u8>,
         *mut c_void,
@@ -186,6 +185,7 @@ pub struct Host {
     resources: Rc<Resources>,
     display_tick_requests: RefCell<Vec<CompositorContextId>>,
     timer_numbers: RefCell<TimerNumbers>,
+    system_sans_serif_family: OnceCell<Utf16FlyString>,
     web_contents: RefCell<HashMap<WebContentClientId, Rc<WebContentConnection>>>,
     render_clocks: RefCell<HashMap<WebContentClientId, Rc<RenderClockConnection>>>,
     /// What was posted to clients without a connection, encoded.
@@ -212,6 +212,7 @@ impl Host {
             resources,
             display_tick_requests: RefCell::new(Vec::new()),
             timer_numbers: RefCell::default(),
+            system_sans_serif_family: OnceCell::new(),
             web_contents: RefCell::default(),
             render_clocks: RefCell::default(),
             #[cfg(test)]
@@ -425,6 +426,29 @@ impl Host {
         self.timer_numbers.borrow().timer_of_number.get(&number).copied()
     }
 
+    fn font_of_overlay_labels(&self, family: Option<&str>, point_size: f32) -> Option<FontHandle> {
+        const STYLE: FfiFaceStyle = FfiFaceStyle {
+            weight: 400,
+            width: 5,
+            slope: 0,
+        };
+        let database = FontDatabase::of_process();
+        let font = |family: &Utf16FlyString| database.font(family, STYLE, point_size);
+        family
+            .and_then(|family| font(&Utf16FlyString::from_utf8(family)))
+            .or_else(|| {
+                if self.system_sans_serif_family.get().is_none() {
+                    let sans_serif = Utf16FlyString::from_utf8("sans-serif");
+                    let family = database
+                        .provider
+                        .resolve_family(&sans_serif, STYLE.weight, STYLE.slope)?;
+                    self.system_sans_serif_family.get_or_init(|| family);
+                }
+                font(self.system_sans_serif_family.get()?)
+            })
+            .or_else(|| font(&Utf16FlyString::from_utf8("SerenitySans")))
+    }
+
     pub fn overlay_label_shaper(&self, context_id: CompositorContextId) -> ContextOverlayLabelShaper<'_> {
         ContextOverlayLabelShaper { host: self, context_id }
     }
@@ -445,37 +469,41 @@ impl OverlayLabelShaper for ContextOverlayLabelShaper<'_> {
     ) -> Option<OverlayLabel> {
         unsafe extern "C" fn receive(receiver: *mut c_void, label: *const FfiOverlayLabel<'_>) {
             // SAFETY: The receiver is the label below, and the host lends the shaped label for the call.
-            let (receiver, label) = unsafe { (&mut *receiver.cast::<Option<(FontHandle, OverlayLabel)>>(), &*label) };
-            // SAFETY: The host lends a live font with the label.
-            let font = unsafe { FontHandle::retain(label.font.cast()) };
-            let label = OverlayLabel {
+            let (receiver, label) = unsafe { (&mut *receiver.cast::<ShapedLabel>(), &*label) };
+            let ShapedLabel { font, shaped } = receiver;
+            *shaped = Some(OverlayLabel {
                 font_id: font.id().0,
                 glyph_ids: label.glyph_ids.as_slice().to_vec(),
                 glyph_x_positions: label.glyph_x_positions.as_slice().to_vec(),
                 width: label.width,
                 ascent: label.ascent,
                 descent: label.descent,
-                font_ascent: label.font_ascent,
-            };
-            *receiver = Some((font, label));
+                font_ascent: font.facts().metrics.ascent,
+            });
         }
-        let mut label: Option<(FontHandle, OverlayLabel)> = None;
+        struct ShapedLabel {
+            font: FontHandle,
+            shaped: Option<OverlayLabel>,
+        }
+        let mut label = ShapedLabel {
+            font: self.host.font_of_overlay_labels(font_family, font_size_in_points)?,
+            shaped: None,
+        };
+        let font = label.font.as_raw().cast();
         // SAFETY: The host shapes synchronously, and never calls back into the core.
         unsafe {
             (self.host.ffi.shape_overlay_label)(
-                font_family.is_some(),
-                ak::Span::new(font_family.unwrap_or_default().as_bytes()),
-                font_size_in_points,
+                font,
                 device_pixel_ratio,
                 ak::Span::new(text.as_bytes()),
                 (&raw mut label).cast(),
                 receive,
             );
         }
-        let (font, label) = label?;
+        let shaped = label.shaped?;
         self.host
             .resources
-            .add_overlay_font(self.context_id, font)
-            .then_some(label)
+            .add_overlay_font(self.context_id, label.font)
+            .then_some(shaped)
     }
 }
