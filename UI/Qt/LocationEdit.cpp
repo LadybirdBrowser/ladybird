@@ -428,6 +428,9 @@ LocationEdit::LocationEdit(QWidget* parent, WebView::Settings& settings, Nonnull
 {
     setObjectName("LadybirdLocationEdit");
     setMinimumHeight(28);
+#if defined(AK_OS_WINDOWS)
+    setFont(ChromeStyle::address_field_font());
+#endif
     update_chrome_style();
 
     m_focus_ring_effect = new FocusRingEffect(this);
@@ -497,7 +500,7 @@ LocationEdit::LocationEdit(QWidget* parent, WebView::Settings& settings, Nonnull
     m_completion_title->setObjectName("LadybirdLocationCompletionTitle");
     m_completion_title->setAttribute(Qt::WA_TransparentForMouseEvents);
     auto completion_title_font = m_completion_title->font();
-    completion_title_font.setPointSizeF(12);
+    completion_title_font.setPixelSize(12);
     m_completion_title->setFont(completion_title_font);
     m_completion_title->hide();
 
