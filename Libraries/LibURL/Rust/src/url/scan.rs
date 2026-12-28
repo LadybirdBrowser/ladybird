@@ -27,6 +27,7 @@ pub(super) const TAB_OR_NEWLINE: Delimiters = Delimiters::new({
     table
 });
 
+pub(super) const HOST: Delimiters = domain_delimiters(false);
 pub(super) const LOWERCASE_HOST: Delimiters = domain_delimiters(true);
 const NON_SPECIAL_PATH: Delimiters<true> = Delimiters::new(PercentEncodeSet::Path.table());
 pub(super) const PATH: Delimiters<true> = Delimiters::new({
@@ -443,6 +444,7 @@ mod tests {
         // the overlap of the final vector with the preceding one.
         for delimiters in [
             &LOWERCASE_HOST,
+            &HOST,
             &TAB_OR_NEWLINE,
             &USERINFO,
             &OPAQUE_PATH,

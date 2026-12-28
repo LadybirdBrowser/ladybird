@@ -339,3 +339,68 @@ fn ipv6_piece_and_compression_boundaries() {
         assert_eq!(url.as_str(), format!("https://[{expected}]/?q"));
     }
 }
+
+#[test]
+fn map_before_rejecting_forbidden_domain_characters() {
+    // The mark combines with '<' before the check for forbidden domain code points.
+    assert_eq!(parse("http://<\u{0338}/"), parse("http://≮/"));
+    assert_eq!(
+        parse("http://BÜCHER.example/").as_str(),
+        "http://xn--bcher-kva.example/"
+    );
+}
+
+#[test]
+fn host_mapping_agrees_with_uts46() {
+    use ::idna::uts46::{AsciiDenyList, DnsLength, Hyphens, Uts46};
+    // Exercise mapping and composition boundaries, joiner and bidi checks,
+    // a name that becomes an A-label after mapping, and both scratch sizes.
+    for prefix in ["", "a.", "a.XN--bcher-kva.", &"A".repeat(132)] {
+        for suffix in [
+            "ß",
+            "ΣΊΣ",
+            "ＡＢＣ。例え",
+            "ⓧⓝ－－bcher-kva",
+            "xn--ä",
+            "e\u{301}",
+            "<\u{338}",
+            "\u{1100}\u{1161}\u{11a8}",
+            "A\u{ad}\u{308}",
+            "\u{301}a",
+            "\u{200c}",
+            "ب\u{200c}ت",
+            "क्\u{200d}ष",
+            "ب.123",
+            "ب١2",
+            "بA",
+            "BÜCHER.😀",
+            "a\u{80}",
+            "a\u{fffd}",
+            &"界".repeat(300),
+        ] {
+            let domain = format!("{prefix}{suffix}");
+            let expected = Uts46::new()
+                .to_ascii(domain.as_bytes(), AsciiDenyList::URL, Hyphens::Allow, DnsLength::Ignore)
+                .ok()
+                .filter(|value| !value.is_empty());
+            let mut output = String::from("//");
+            let ok = super::idna::domain_to_ascii_into(domain.as_str().into(), &mut output);
+            assert_eq!(ok, expected.is_some(), "{domain:?}");
+            assert_eq!(&output[2..], expected.as_deref().unwrap_or(""), "{domain:?}");
+        }
+    }
+}
+
+#[test]
+fn validate_a_labels_after_mapping() {
+    // All-ASCII domains bypass ToASCII. In a Unicode domain, an A-label
+    // must not itself decode to a label starting with the ACE prefix.
+    assert_eq!(parse("https://xn--xn--x-xbb/").serialized_host(), Some("xn--xn--x-xbb"));
+    assert!(parse_host("xn--xn--x-xbb.é").is_none());
+    assert!(parse_host("é.xn－－xn--2-koc").is_none());
+    // An RTL character in a decoded A-label triggers the bidi rules for
+    // every label, including those that precede it in the domain.
+    assert!(parse_host("1.xn--4db.é").is_none());
+    assert!(parse_host("é.xn--4db.1").is_none());
+    assert!(parse_host("é.xn--4db").is_some());
+}

@@ -14,7 +14,7 @@ getrandom = "0.4"
 ladybird_allocator = { path = "../../RustAllocator", optional = true }
 libregex_compiler = { path = "../../LibRegex/Compiler/Rust" }
 libregex_rust = { path = "../../LibRegex/Rust" }
-libunicode_rust = { path = "../../LibUnicode/Rust", features = ["idna"] }
+libunicode_rust = { path = "../../LibUnicode/Rust" }
 memchr = "2"
 rustc-demangle = "0.1"
 simdutf8 = "0.1.5"

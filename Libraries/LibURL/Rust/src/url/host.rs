@@ -6,21 +6,12 @@
 
 use std::net::Ipv4Addr;
 
-use super::UrlInput;
-
-use libunicode_rust::idna::ToAsciiOptions;
-
-fn idna_to_ascii(domain: UrlInput<'_>, options: ToAsciiOptions) -> Option<String> {
-    libunicode_rust::idna::idna_to_ascii_utf16(&domain.to_utf16(), options)
-}
-
-use super::HostKind;
-use super::State;
 use super::parser::report_validation_error;
 use super::percent_encoding::{
     HEX_VALUE, PercentEncodeSet, percent_decode_input, percent_decode_into, percent_encode_input_into,
 };
 use super::serialize::serialize_ipv4_address;
+use super::{HostKind, State, UrlInput};
 
 mod ipv6;
 pub(super) use ipv6::{Ipv6Host, parse_ipv6_address};
@@ -63,143 +54,6 @@ pub(super) fn parse_opaque_host(input: UrlInput<'_>, output: &mut String) -> Opt
     // 4. Return the result of running UTF-8 percent-encode on input using the C0 control percent-encode set.
     percent_encode_input_into(input, PercentEncodeSet::C0Control, false, output);
     Some(HostKind::Opaque)
-}
-
-// https://url.spec.whatwg.org/#concept-domain-to-ascii
-// NB: The result is appended to output. Nothing is appended on failure.
-fn domain_to_ascii_into(domain: UrlInput<'_>, be_strict: bool, output: &mut String) -> bool {
-    let result_start = output.len();
-
-    // 1. If beStrict is true:
-    if be_strict {
-        // 1. Let result be the result of running Unicode ToASCII with
-        //     domain_name set to domain,
-        //     CheckHyphens set to beStrict,
-        //     CheckBidi set to true,
-        //     CheckJoiners set to true,
-        //     UseSTD3ASCIIRules set to beStrict,
-        //     Transitional_Processing set to false,
-        //     VerifyDnsLength set to beStrict,
-        //     and IgnoreInvalidPunycode set to false. [UTS46]
-        let result = idna_to_ascii(
-            domain,
-            ToAsciiOptions {
-                check_hyphens: be_strict,
-                check_bidi: true,
-                check_joiners: true,
-                use_std3_ascii_rules: be_strict,
-                transitional_processing: false,
-                verify_dns_length: be_strict,
-                ignore_invalid_punycode: false,
-            },
-        );
-
-        // 2. If result is a failure value, domain-to-ASCII validation error, return failure.
-        let Some(result) = result else {
-            report_validation_error(State::Host, 0, None, "domain-to-ASCII");
-            return false;
-        };
-
-        // 3. Return result.
-        output.push_str(&result);
-        return true;
-    }
-
-    // 2. Let result be null.
-    // NB: result is the part of output that follows result_start.
-
-    // 3. If domain is an ASCII string:
-    if domain.is_ascii() {
-        // 1. If running Unicode ToASCII with
-        //     domain_name set to domain,
-        //     CheckHyphens set to false,
-        //     CheckBidi set to true,
-        //     CheckJoiners set to true,
-        //     UseSTD3ASCIIRules set to false,
-        //     Transitional_Processing set to false,
-        //     VerifyDnsLength set to false,
-        //     and IgnoreInvalidPunycode set to false
-        //  is a failure value, domain-to-ASCII validation error. [UTS46]
-        #[cfg(feature = "debug-validation-errors")]
-        if idna_to_ascii(
-            domain,
-            ToAsciiOptions {
-                check_hyphens: false,
-                check_bidi: true,
-                check_joiners: true,
-                use_std3_ascii_rules: false,
-                transitional_processing: false,
-                verify_dns_length: false,
-                ignore_invalid_punycode: false,
-            },
-        )
-        .is_none()
-        {
-            report_validation_error(State::Host, 0, None, "domain-to-ASCII");
-        }
-
-        // 2. Set result to domain, lowercased.
-        domain.append_ascii_lowercase_to(output);
-
-        // NOTE: When beStrict is false and domain is an ASCII string, Unicode ToASCII failures only
-        //       result in validation errors (instead of failing the whole algorithm) due to web
-        //       compatibility. IgnoreInvalidPunycode is not sufficient on its own, as Punycode can
-        //       decode successfully yet still fail validity criteria. E.g., xn--8i7caa decodes to
-        //       ｗｗｗ, whose code points have status "mapped". [UTS46]
-    }
-    // 4. Otherwise:
-    else {
-        // 1. Set result to the result of running Unicode ToASCII with
-        //     domain_name set to domain,
-        //     CheckHyphens set to beStrict,
-        //     CheckBidi set to true,
-        //     CheckJoiners set to true,
-        //     UseSTD3ASCIIRules set to beStrict,
-        //     Transitional_Processing set to false,
-        //     VerifyDnsLength set to beStrict,
-        //     and IgnoreInvalidPunycode set to false. [UTS46]
-        let ascii_domain = idna_to_ascii(
-            domain,
-            ToAsciiOptions {
-                check_hyphens: be_strict,
-                check_bidi: true,
-                check_joiners: true,
-                use_std3_ascii_rules: be_strict,
-                transitional_processing: false,
-                verify_dns_length: be_strict,
-                ignore_invalid_punycode: false,
-            },
-        );
-
-        // 2. If result is a failure value, domain-to-ASCII validation error, return failure.
-        let Some(ascii_domain) = ascii_domain else {
-            report_validation_error(State::Host, 0, None, "domain-to-ASCII");
-            return false;
-        };
-
-        output.push_str(&ascii_domain);
-    };
-    let result = &output[result_start..];
-
-    // 5. If result is the empty string, domain-to-ASCII validation error, return failure.
-    if result.is_empty() {
-        report_validation_error(State::Host, 0, None, "domain-to-ASCII");
-        return false;
-    }
-
-    // 6. If result contains a forbidden domain code point, domain-invalid-code-point validation error, return failure.
-    // NOTE: Due to web compatibility and compatibility with non-DNS-based systems the forbidden domain code points
-    //       are a subset of those disallowed when UseSTD3ASCIIRules is true. See also issue #397.
-    if result.chars().any(is_forbidden_domain_code_point) {
-        report_validation_error(State::Host, 0, None, "domain-invalid-code-point");
-        output.truncate(result_start);
-        return false;
-    }
-
-    // 7. Return result.
-    // NOTE: This document and the web platform at large use Unicode IDNA Compatibility Processing and not IDNA2008. For
-    //       instance, ☕.example becomes xn--53h.example and not failure. [UTS46] [RFC5890]
-    true
 }
 
 struct ParsedIpv4Number {
@@ -594,7 +448,7 @@ fn parse_decoded_domain(domain: UrlInput<'_>, output: &mut String) -> Option<Hos
     // 5. Let asciiDomain be the result of running domain to ASCII with domain and false.
     // 6. If asciiDomain is failure, then return failure.
     let ascii_domain_start = output.len();
-    if !domain_to_ascii_into(domain, false, output) {
+    if !super::idna::domain_to_ascii_into(domain, output) {
         return None;
     }
     let ascii_domain = &output[ascii_domain_start..];
