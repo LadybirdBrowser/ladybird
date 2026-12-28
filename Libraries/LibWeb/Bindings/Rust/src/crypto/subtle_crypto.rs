@@ -12,6 +12,7 @@ use std::collections::HashMap;
 use std::sync::LazyLock;
 
 use ak::Utf16String;
+use libcrypto_rust::OkpCurve;
 use libjs_rust::api::{ErrorKind, ErrorType, Gc, Must, Object, PrimitiveString, PropertyKey, Realm, Trace, Value, Vm};
 
 use crate::bindings::conversions::BufferSource;
@@ -27,10 +28,10 @@ use crate::bindings::world::{self, BrandedCallContext, StoredPromise, StoredValu
 use crate::bindings::{Exception, MustNotThrow, WebIdlResult};
 use crate::crypto::crypto_algorithms::{
     Aes, AesMode, AesParameterType, AlgorithmMethods, AlgorithmParams, Argon2, Argon2Params, Bytes, CShakeParams,
-    ChaCha20Poly1305, EcParameterType, Ecdh, Ecdsa, Ed448, Ed25519, EncapsulatedKeyData, ExportKeyResult, GeneratedKey,
-    Hkdf, HkdfParams, Hmac, HmacImportParams, HmacKeyGenParams, HybridKem, ImportKeyData, Kmac, KmacImportParams,
-    KmacKeyGenParams, KmacParams, MlDsa, MlKem, Pbkdf2, Pbkdf2Params, Rsa, RsaAlgorithm, RsaParameterType, Sha, X448,
-    X25519, normalized_key_usages, public_key_for_private_key,
+    ChaCha20Poly1305, EcParameterType, Ecdh, Ecdsa, EncapsulatedKeyData, ExportKeyResult, GeneratedKey, Hkdf,
+    HkdfParams, Hmac, HmacImportParams, HmacKeyGenParams, HybridKem, ImportKeyData, Kmac, KmacImportParams,
+    KmacKeyGenParams, KmacParams, MlDsa, MlKem, Okp, Pbkdf2, Pbkdf2Params, Rsa, RsaAlgorithm, RsaParameterType, Sha,
+    normalized_key_usages, public_key_for_private_key,
 };
 #[allow(
     unused_imports,
@@ -105,13 +106,10 @@ enum RegisteredAlgorithm {
     Rsa(RsaAlgorithm, RsaParameterType),
     Ecdsa(EcParameterType),
     Ecdh(EcParameterType),
-    Ed25519,
-    Ed448(bool),
+    Okp(OkpCurve, bool),
     MlDsa(bool),
     MlKem,
     HybridKem,
-    X25519(bool),
-    X448(bool),
     CShake,
 }
 
@@ -139,13 +137,10 @@ enum AlgorithmImplementation {
     Rsa(Rsa),
     Ecdsa(Ecdsa),
     Ecdh(Ecdh),
-    Ed25519(Ed25519),
-    Ed448(Ed448),
+    Okp(Okp),
     MlDsa(MlDsa),
     MlKem(MlKem),
     HybridKem(HybridKem),
-    X25519(X25519),
-    X448(X448),
     CShake(CShakeParams),
 }
 
@@ -173,13 +168,10 @@ impl Deref for AlgorithmImplementation {
             Self::Rsa(algorithm) => algorithm,
             Self::Ecdsa(algorithm) => algorithm,
             Self::Ecdh(algorithm) => algorithm,
-            Self::Ed25519(algorithm) => algorithm,
-            Self::Ed448(algorithm) => algorithm,
+            Self::Okp(algorithm) => algorithm,
             Self::MlDsa(algorithm) => algorithm,
             Self::MlKem(algorithm) => algorithm,
             Self::HybridKem(algorithm) => algorithm,
-            Self::X25519(algorithm) => algorithm,
-            Self::X448(algorithm) => algorithm,
             Self::CShake(algorithm) => algorithm,
         }
     }
@@ -429,21 +421,14 @@ pub(crate) fn normalize_an_algorithm(
         RegisteredAlgorithm::Ecdh(parameter_type) => {
             AlgorithmImplementation::Ecdh(Ecdh::from_value(vm, realm, algorithm, parameter_type)?)
         }
-        RegisteredAlgorithm::Ed25519 => AlgorithmImplementation::Ed25519(Ed25519),
-        RegisteredAlgorithm::Ed448(has_parameters) => {
-            AlgorithmImplementation::Ed448(Ed448::from_value(vm, algorithm, has_parameters)?)
+        RegisteredAlgorithm::Okp(curve, has_parameters) => {
+            AlgorithmImplementation::Okp(Okp::from_value(vm, algorithm, curve, has_parameters)?)
         }
         RegisteredAlgorithm::MlDsa(has_parameters) => {
             AlgorithmImplementation::MlDsa(MlDsa::from_value(vm, algorithm, has_parameters)?)
         }
         RegisteredAlgorithm::MlKem => AlgorithmImplementation::MlKem(MlKem),
         RegisteredAlgorithm::HybridKem => AlgorithmImplementation::HybridKem(HybridKem),
-        RegisteredAlgorithm::X25519(has_parameters) => {
-            AlgorithmImplementation::X25519(X25519::from_value(vm, algorithm, has_parameters)?)
-        }
-        RegisteredAlgorithm::X448(has_parameters) => {
-            AlgorithmImplementation::X448(X448::from_value(vm, algorithm, has_parameters)?)
-        }
         RegisteredAlgorithm::CShake => AlgorithmImplementation::CShake(CShakeParams::from_value(vm, algorithm)?),
     };
 
@@ -3217,42 +3202,42 @@ fn supported_algorithms() -> &'static SupportedAlgorithmsMap {
 
         // https://wicg.github.io/webcrypto-secure-curves/#x25519-registration
         for (operation, registered_algorithm) in [
-            ("deriveBits", RegisteredAlgorithm::X25519(true)),
-            ("generateKey", RegisteredAlgorithm::X25519(false)),
-            ("importKey", RegisteredAlgorithm::X25519(false)),
-            ("exportKey", RegisteredAlgorithm::X25519(false)),
+            ("deriveBits", RegisteredAlgorithm::Okp(OkpCurve::X25519, true)),
+            ("generateKey", RegisteredAlgorithm::Okp(OkpCurve::X25519, false)),
+            ("importKey", RegisteredAlgorithm::Okp(OkpCurve::X25519, false)),
+            ("exportKey", RegisteredAlgorithm::Okp(OkpCurve::X25519, false)),
         ] {
             define_an_algorithm(&mut internal_object, operation, "X25519", registered_algorithm);
         }
 
         // https://wicg.github.io/webcrypto-secure-curves/#x448-registration
         for (operation, registered_algorithm) in [
-            ("deriveBits", RegisteredAlgorithm::X448(true)),
-            ("generateKey", RegisteredAlgorithm::X448(false)),
-            ("importKey", RegisteredAlgorithm::X448(false)),
-            ("exportKey", RegisteredAlgorithm::X448(false)),
+            ("deriveBits", RegisteredAlgorithm::Okp(OkpCurve::X448, true)),
+            ("generateKey", RegisteredAlgorithm::Okp(OkpCurve::X448, false)),
+            ("importKey", RegisteredAlgorithm::Okp(OkpCurve::X448, false)),
+            ("exportKey", RegisteredAlgorithm::Okp(OkpCurve::X448, false)),
         ] {
             define_an_algorithm(&mut internal_object, operation, "X448", registered_algorithm);
         }
 
         // https://wicg.github.io/webcrypto-secure-curves/#ed25519-registration
         for (operation, registered_algorithm) in [
-            ("sign", RegisteredAlgorithm::Ed25519),
-            ("verify", RegisteredAlgorithm::Ed25519),
-            ("generateKey", RegisteredAlgorithm::Ed25519),
-            ("importKey", RegisteredAlgorithm::Ed25519),
-            ("exportKey", RegisteredAlgorithm::Ed25519),
+            ("sign", RegisteredAlgorithm::Okp(OkpCurve::Ed25519, false)),
+            ("verify", RegisteredAlgorithm::Okp(OkpCurve::Ed25519, false)),
+            ("generateKey", RegisteredAlgorithm::Okp(OkpCurve::Ed25519, false)),
+            ("importKey", RegisteredAlgorithm::Okp(OkpCurve::Ed25519, false)),
+            ("exportKey", RegisteredAlgorithm::Okp(OkpCurve::Ed25519, false)),
         ] {
             define_an_algorithm(&mut internal_object, operation, "Ed25519", registered_algorithm);
         }
 
         // https://wicg.github.io/webcrypto-secure-curves/#ed448-registration
         for (operation, registered_algorithm) in [
-            ("sign", RegisteredAlgorithm::Ed448(true)),
-            ("verify", RegisteredAlgorithm::Ed448(true)),
-            ("generateKey", RegisteredAlgorithm::Ed448(false)),
-            ("importKey", RegisteredAlgorithm::Ed448(false)),
-            ("exportKey", RegisteredAlgorithm::Ed448(false)),
+            ("sign", RegisteredAlgorithm::Okp(OkpCurve::Ed448, true)),
+            ("verify", RegisteredAlgorithm::Okp(OkpCurve::Ed448, true)),
+            ("generateKey", RegisteredAlgorithm::Okp(OkpCurve::Ed448, false)),
+            ("importKey", RegisteredAlgorithm::Okp(OkpCurve::Ed448, false)),
+            ("exportKey", RegisteredAlgorithm::Okp(OkpCurve::Ed448, false)),
         ] {
             define_an_algorithm(&mut internal_object, operation, "Ed448", registered_algorithm);
         }
