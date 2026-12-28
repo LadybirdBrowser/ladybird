@@ -79,6 +79,8 @@ pub const SHORT_STRING_BYTE_COUNT_SHIFT: u32 = 2;
 pub const HAS_UTF16_STORAGE: u32 = 1;
 /// Set in `Utf16StringDataHeader::flags` once `Utf16StringDataHeader::hash` holds the hash of the string.
 pub const HAS_HASH: u32 = 1 << 1;
+/// Set when the data has been interned in the fly-string table.
+const IS_FLY_STRING: u32 = 1 << 2;
 /// Set in `Utf16StringDataHeader::flags` when Latin-1 storage holds a byte above 0x7F. Without it, Latin-1 storage is
 /// ASCII.
 pub const CONTAINS_NON_ASCII: u32 = 1 << 3;
@@ -385,7 +387,12 @@ macro_rules! impl_utf16_string_owner {
             /// Returns the number of UTF-16 code units, which is the number of bytes of Latin-1 storage.
             #[inline]
             pub fn length_in_code_units(&self) -> usize {
-                self.as_units().len()
+                let raw = self.raw_identity();
+                if has_short_ascii_storage(raw) {
+                    return (raw as u8 >> SHORT_STRING_BYTE_COUNT_SHIFT) as usize;
+                }
+                // SAFETY: The owner keeps the long or static string alive.
+                unsafe { string_header(self.0.raw_word()) }.length_in_code_units as usize
             }
         }
 
@@ -425,6 +432,17 @@ impl Utf16String {
 }
 
 impl Utf16String {
+    /// Short and static strings are always fly strings. Long strings may have been interned since construction.
+    #[inline]
+    pub fn has_fly_string_storage(&self) -> bool {
+        if self.raw_identity() & SHORT_STRING_FLAG != 0 {
+            return true;
+        }
+        // SAFETY: The owner keeps the long string alive.
+        let header = unsafe { string_header(self.0.raw_word()) };
+        header.flags.load(Ordering::Acquire) & IS_FLY_STRING != 0
+    }
+
     /// Creates a string in AK's native representation and initializes its storage from UTF-8.
     pub fn from_utf8(string: &str) -> Self {
         if let Some(string) = Self::try_from_ascii(string.as_bytes()) {
@@ -1176,7 +1194,12 @@ impl Utf16FlyString {
 
     /// Mirrors the AK::Utf16FlyString constructor from a Utf16String: the fly string with the contents of `string`,
     /// which is the storage of `string` itself if AK's fly-string table has no equal string yet.
+    #[inline]
     pub fn from_utf16_string(string: &Utf16String) -> Self {
+        if string.has_fly_string_storage() {
+            return Self(string.0.clone());
+        }
+
         // SAFETY: The string keeps its storage alive for the duration of the call, which adds a reference of its own.
         let raw = unsafe { ladybird_utf16_fly_string_from_utf16_string(string.raw_identity()) };
         // SAFETY: The constructor transfers one ownership reference.
@@ -1526,6 +1549,17 @@ pub unsafe fn release_utf16_string_with(raw: usize, release_last: impl FnOnce(us
     }
 }
 
+/// The raw word must refer to a live long or static string for the returned lifetime.
+#[inline]
+unsafe fn string_header(raw: &usize) -> &Utf16StringDataHeader {
+    if is_static_string(*raw) {
+        static_string_header(*raw)
+    } else {
+        // SAFETY: The caller guarantees that a non-static word points to a live long string.
+        unsafe { &*std::ptr::with_exposed_provenance::<Utf16StringDataHeader>(*raw) }
+    }
+}
+
 /// Decodes the storage referenced by a raw `AK::Utf16String` representation.
 ///
 /// # Safety
@@ -1558,12 +1592,8 @@ pub unsafe fn utf16_string_units(raw: &usize) -> Utf16StringUnits<'_> {
         return Utf16StringUnits::Ascii(unsafe { crate::slice_from_raw_parts(pointer, length) });
     }
 
-    let header = if has_long_storage(*raw) {
-        // SAFETY: The caller guarantees that `raw` points to a live long string allocation.
-        unsafe { &*std::ptr::with_exposed_provenance::<Utf16StringDataHeader>(*raw) }
-    } else {
-        static_string_header(*raw)
-    };
+    // SAFETY: The caller guarantees that this long or static string stays alive.
+    let header = unsafe { string_header(raw) };
     let length = header.length_in_code_units as usize;
     let storage = std::ptr::from_ref(header)
         .cast::<u8>()
@@ -1694,6 +1724,38 @@ mod tests {
         }
         assert_eq!(offset * 2, table.len());
         assert!(count > 0);
+    }
+
+    #[cfg(ladybird_links_ak)]
+    #[test]
+    fn constructors_agree_on_lengths_and_fly_string_identity() {
+        for text in [
+            "",
+            "a",
+            "ab",
+            "abc",
+            "0123",
+            "a\0bcd",
+            "ABCdef",
+            "1234567",
+            "12345678",
+            "blockquote",
+            "füß",
+            "💡",
+        ] {
+            let units: Vec<_> = text.encode_utf16().collect();
+            let string = Utf16String::from_utf16(&units);
+            let fly = Utf16FlyString::from_utf16(&units);
+            assert_eq!(string.length_in_code_units(), units.len());
+            assert_eq!(fly.length_in_code_units(), units.len());
+            assert_eq!(string.to_utf16().as_ref(), units);
+            assert_eq!(string, Utf16String::from_utf8(text));
+            assert_eq!(fly, Utf16FlyString::from_utf8(text));
+            assert_eq!(fly, Utf16FlyString::from_utf16_string(&string));
+            let interned = Utf16String::from(&fly);
+            assert!(interned.has_fly_string_storage());
+            assert_eq!(fly, Utf16FlyString::from_utf16_string(&interned));
+        }
     }
 
     #[test]
