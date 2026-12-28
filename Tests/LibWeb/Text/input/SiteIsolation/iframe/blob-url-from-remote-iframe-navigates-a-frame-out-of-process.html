@@ -55,9 +55,14 @@
 
         const blobFrame = document.createElement("iframe");
         blobFrame.src = await awaitReport("url");
+        // The script of the document can report before the UI process knows which process hosts the document.
+        const blobFrameLoaded = new Promise(resolve => {
+            blobFrame.onload = resolve;
+        });
         document.body.appendChild(blobFrame);
 
         println(`blob document: ${await awaitReport("document")}`);
+        await blobFrameLoaded;
         println(internals.dumpSiteIsolationProcessTree().trimEnd());
     });
 </script>
