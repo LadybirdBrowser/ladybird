@@ -1,0 +1,2 @@
+loaded: kept foreign false
+set again: kept foreign false

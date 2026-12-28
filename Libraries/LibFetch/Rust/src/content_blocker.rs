@@ -5,6 +5,9 @@
  */
 
 use crate::rust_panic::abort_on_panic;
+use adblock::cosmetic_filter_cache::ProceduralOrActionFilter;
+use adblock::filters::cosmetic::CosmeticFilterAction;
+use adblock::filters::cosmetic::CosmeticFilterOperator;
 use adblock::lists::FilterSet;
 use adblock::lists::ParseOptions;
 use adblock::lists::ParsedLine;
@@ -468,8 +471,7 @@ fn cosmetic_css_for_url(engine: &ContentBlockerEngine, url: &str, classes: &[&st
         .collect();
 
     for action in resources.procedural_actions {
-        let Ok(filter) = serde_json::from_str::<adblock::cosmetic_filter_cache::ProceduralOrActionFilter>(&action)
-        else {
+        let Ok(filter) = serde_json::from_str::<ProceduralOrActionFilter>(&action) else {
             continue;
         };
         if let Some((selector, style)) = filter.as_css() {
@@ -812,7 +814,7 @@ pub extern "C" fn rust_content_blocker_removal_rules(
         let (Some(engine), Some(url)) = (engine, as_str(url)) else {
             return;
         };
-        let resources = engine.engine.url_cosmetic_resources(url);
+        let mut resources = engine.engine.url_cosmetic_resources(url);
         let mut lines = resources.injected_script.lines().collect::<Vec<_>>();
         lines.sort_unstable();
         for line in lines {
@@ -839,6 +841,30 @@ pub extern "C" fn rust_content_blocker_removal_rules(
                 attribute,
                 when.split_ascii_whitespace().any(|word| word == "complete"),
                 when.split_ascii_whitespace().any(|word| word == "stay"),
+            );
+        }
+
+        let mut actions = resources.procedural_actions.drain().collect::<Vec<_>>();
+        actions.sort_unstable();
+        for action in actions {
+            let Ok(filter) = serde_json::from_str::<ProceduralOrActionFilter>(&action) else {
+                continue;
+            };
+            let [CosmeticFilterOperator::CssSelector(selector)] = &filter.selector[..] else {
+                continue;
+            };
+            let (name, attribute) = match &filter.action {
+                Some(CosmeticFilterAction::RemoveClass(name)) => (name, false),
+                Some(CosmeticFilterAction::RemoveAttr(name)) => (name, true),
+                _ => continue,
+            };
+            append(
+                context,
+                ak::Span::new(name.as_bytes()),
+                ak::Span::new(selector.as_bytes()),
+                attribute,
+                false,
+                true,
             );
         }
     });

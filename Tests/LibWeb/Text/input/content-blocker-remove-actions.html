@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<script src="include.js"></script>
+<base href="https://example.com/">
+<body>
+<script>
+    promiseTest(async () => {
+        try {
+            internals.setContentBlockers([
+                "example.com##body:remove-class(locked)",
+                "example.com##body:remove-class(kept)",
+                "example.com#@#body:remove-class(kept)",
+                "example.com##body > div:remove-attr(style)",
+                "other.example##body:remove-class(foreign)",
+            ].join("\n"));
+            const frame = document.createElement("iframe");
+            const loaded = new Promise(resolve => frame.onload = resolve);
+            frame.srcdoc = `<body class="locked kept foreign"><div style="display: none"></div>`;
+            document.body.append(frame);
+            await loaded;
+            const body = frame.contentDocument.body;
+            println("loaded: " + body.className + " " + body.firstElementChild.hasAttribute("style"));
+            body.classList.add("locked");
+            body.firstElementChild.style.color = "red";
+            await waitForCondition(() => !body.classList.contains("locked") && !body.firstElementChild.hasAttribute("style"), 100);
+            println("set again: " + body.className + " " + body.firstElementChild.hasAttribute("style"));
+        } finally {
+            internals.setContentBlockers("");
+        }
+    });
+</script>
