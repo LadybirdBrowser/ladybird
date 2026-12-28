@@ -1190,20 +1190,18 @@ impl StringPrototype {
         }
 
         let count = n as usize;
-        let string = string.utf16_string();
-        let string_view = Utf16View::of_string(&string);
-
         checked_js_string_length_product(
             vm,
-            string_view.length_in_code_units(),
+            string.length_in_utf16_code_units(),
             count,
             ErrorType::StringRepeatCountMustNotOverflow,
         )?;
 
         // 6. Return the String value that is made from n copies of S appended together.
-        let mut builder = Utf16StringBuilder::new();
-        builder.append_repeated(string_view, count);
-        Ok(string_value(vm, builder.to_utf16_string()))
+        if count == 1 {
+            return Ok(Value::from_string(string));
+        }
+        Ok(string_value(vm, string.utf16_string_in_place().repeat(count)))
     }
 
     // 22.1.3.19 String.prototype.replace ( searchValue, replaceValue ), https://tc39.es/ecma262/#sec-string.prototype.replace

@@ -568,6 +568,49 @@ impl Utf16String {
         result
     }
 
+    /// Repeat the code units in their existing storage width, including any unpaired surrogates.
+    pub fn repeat(&self, count: usize) -> Self {
+        if count == 1 {
+            return self.clone();
+        }
+
+        let units = self.as_units();
+        if count == 0 || units.is_empty() {
+            return Self::default();
+        }
+        let length = units.len().checked_mul(count).expect("UTF-16 string length overflow");
+        match units {
+            Utf16StringUnits::Ascii(bytes) if length < size_of::<usize>() => {
+                let storage = if let [byte] = bytes {
+                    first_bytes_of_word([*byte; size_of::<usize>()], length)
+                } else {
+                    let pattern = usize::from_le_bytes(Self::short_string_bytes(bytes));
+                    let mut word = pattern;
+                    for _ in 1..count {
+                        word = (word << (bytes.len() * 8)) | pattern;
+                    }
+                    word.to_le_bytes()
+                };
+                Self::from_short_ascii(storage, length)
+            }
+            Utf16StringUnits::Ascii(bytes) | Utf16StringUnits::Latin1(bytes) => {
+                let kind = StorageKind::one_byte(matches!(units, Utf16StringUnits::Ascii(_)));
+                let result = Self::create_uninitialized(length, kind);
+                // SAFETY: This new allocation has room for exactly `length` bytes.
+                let output = unsafe { crate::slice_from_raw_parts_mut(result.long_storage().cast(), length) };
+                write_repeated(output, bytes);
+                result
+            }
+            Utf16StringUnits::Utf16(units) => {
+                let result = Self::create_uninitialized(length, StorageKind::Utf16);
+                // SAFETY: This new allocation has room for exactly `length` aligned UTF-16 code units.
+                let output = unsafe { crate::slice_from_raw_parts_mut(result.long_storage().cast(), length) };
+                write_repeated(output, units);
+                result
+            }
+        }
+    }
+
     pub fn to_ascii_lowercase(&self) -> Self {
         match self.as_units() {
             Utf16StringUnits::Ascii(units) | Utf16StringUnits::Latin1(units)
@@ -872,15 +915,7 @@ impl Utf16String {
         assert!(length <= MAX_LENGTH_IN_CODE_UNITS);
         let has_latin1_storage = kind != StorageKind::Utf16;
         let unit_size = if has_latin1_storage { 1 } else { size_of::<u16>() };
-        assert!(
-            size_of::<Utf16StringDataHeader>()
-                .checked_add(
-                    length
-                        .checked_mul(unit_size)
-                        .expect("UTF-16 string allocation size overflow")
-                )
-                .is_some()
-        );
+        assert!(length <= (isize::MAX as usize - size_of::<Utf16StringDataHeader>()) / unit_size);
         // SAFETY: C++ returns a fully initialized native string owner with trailing storage sized
         // for `length` units. The caller initializes that storage before publishing the owner.
         let raw = unsafe { ladybird_utf16_string_create_uninitialized(length, has_latin1_storage) };
@@ -1257,6 +1292,24 @@ impl Utf16FlyString {
         let raw = unsafe { ladybird_utf16_fly_string_from_utf16_string(string.raw_identity()) };
         // SAFETY: The constructor transfers one ownership reference.
         unsafe { Self::from_raw_owned(raw) }
+    }
+}
+
+// A single code unit becomes a byte fill or a vector broadcast. For longer patterns
+// double the initialized prefix with each copy, truncating only the last copy.
+fn write_repeated<T: Copy>(output: &mut [MaybeUninit<T>], pattern: &[T]) {
+    if let [unit] = pattern {
+        output.fill(MaybeUninit::new(*unit));
+        return;
+    }
+    assert!(!pattern.is_empty());
+    output[..pattern.len()].write_copy_of_slice(pattern);
+    let mut written = pattern.len();
+    while written < output.len() {
+        let (prefix, rest) = output.split_at_mut(written);
+        let length = written.min(rest.len());
+        rest[..length].copy_from_slice(&prefix[..length]);
+        written += length;
     }
 }
 
@@ -1798,6 +1851,47 @@ mod tests {
                 units[index] = 0x7f;
             }
         }
+    }
+
+    #[cfg(ladybird_links_ak)]
+    #[test]
+    fn repeating_preserves_code_units_and_storage_width() {
+        for pattern in [
+            &[][..],
+            &[0],
+            &[65],
+            &[65, 66],
+            &[0, 65, 0],
+            &[0xff],
+            &[0xff, 0x7f, 0xc0],
+            &[0x100],
+            &[0xdc00, 0xd800],
+        ] {
+            let string = Utf16String::from_utf16(pattern);
+            for count in [0, 1, 2, 3, 5, 7, 8, 17, 127, 1024] {
+                let expected = pattern.repeat(count);
+                let result = string.repeat(count);
+                assert_eq!(result, Utf16String::from_utf16(&expected));
+                assert_eq!(result.to_utf16().as_ref(), expected);
+                if count == 1 {
+                    assert_eq!(result.raw_identity(), string.raw_identity());
+                }
+                if count != 0 {
+                    assert_eq!(
+                        core::mem::discriminant(&result.as_units()),
+                        core::mem::discriminant(&string.as_units())
+                    );
+                }
+            }
+        }
+        assert!(Utf16String::default().repeat(usize::MAX).is_empty());
+    }
+
+    #[cfg(ladybird_links_ak)]
+    #[test]
+    #[should_panic(expected = "UTF-16 string length overflow")]
+    fn repeating_checks_the_product() {
+        Utf16String::from_ascii(b"ab").repeat(usize::MAX);
     }
 
     #[cfg(ladybird_links_ak)]
