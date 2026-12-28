@@ -29,7 +29,6 @@ Promise* web_webidl_react_to_promise(Promise const&, ReactionSteps* on_fulfilled
 void web_webidl_resolve_promise_with_rust_interface_object(Promise const&, Bindings::InterfaceName, Bindings::RustInterfaceCell*);
 void web_webidl_reject_promise_with_dom_exception(HTML::EnvironmentSettingsObject*, Promise const&, DOMException* exception);
 void web_webidl_reject_promise_with_simple_exception(HTML::EnvironmentSettingsObject*, Promise const&, SimpleExceptionType, FlatPtr message);
-Promise* web_webidl_upon_fulfillment_with_undefined(Promise const&, GC::Function<void()>* steps);
 Promise* web_webidl_react_to_promise_with_undefined(Promise const&, GC::Function<void()>& on_fulfilled, GC::Function<void()>& on_rejected);
 
 // Called by Libraries/LibWeb/Bindings/Rust/src/webidl/promise.rs.
@@ -118,12 +117,6 @@ bool web_webidl_run_reaction_steps(ReactionSteps& steps, Promise** result, DOM::
         return false;
     *result = completion.release_value().ptr();
     return true;
-}
-
-// https://webidl.spec.whatwg.org/#upon-fulfillment
-GC::Ref<Promise> upon_fulfillment(Promise const& promise, GC::Ptr<GC::Function<void()>> steps)
-{
-    return *web_webidl_upon_fulfillment_with_undefined(promise, steps.ptr());
 }
 
 GC::Ref<Promise> react_to_promise(Promise const& promise, GC::Ref<GC::Function<void()>> on_fulfilled_steps, GC::Ref<GC::Function<void()>> on_rejected_steps)
