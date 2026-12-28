@@ -549,6 +549,7 @@ impl PaintScopePlan {
             last_inputs: std::cell::Cell::new(None),
             leaves_out,
             last_line_left_out: None,
+            box_whose_children_no_phase_paints: None,
         };
         let establishes_stacking_context =
             scope.kind == PaintScopeKind::PaintedAsStackingContext && builder.has_stacking_context(scope.owner);
@@ -607,6 +608,9 @@ struct PaintOrderBuilder<'a, R: PaintRead, LeavesOut: PlanLeavesOut> {
     last_inputs: std::cell::Cell<Option<(NodeSlotId, PaintOrderInputs)>>,
     leaves_out: &'a mut LeavesOut,
     last_line_left_out: Option<(NodeSlotId, u32, bool)>,
+    // Each phase walks the children of a box again. Keep that a walk found none to paint, as with a box that holds
+    // nothing, or only atomic inlines, which its lines paint.
+    box_whose_children_no_phase_paints: Option<NodeSlotId>,
 }
 
 impl<R: PaintRead, LeavesOut: PlanLeavesOut> PaintOrderBuilder<'_, R, LeavesOut> {
@@ -961,6 +965,9 @@ impl<R: PaintRead, LeavesOut: PlanLeavesOut> PaintOrderBuilder<'_, R, LeavesOut>
         phase: StackingContextPaintPhase,
         matches: impl Fn(&Self, NodeSlotId) -> bool,
     ) {
+        if self.box_whose_children_no_phase_paints == Some(paintable) {
+            return;
+        }
         let begin = self.items.len();
         let scope_of = |child| PaintScope {
             owner: child,
@@ -979,10 +986,12 @@ impl<R: PaintRead, LeavesOut: PlanLeavesOut> PaintOrderBuilder<'_, R, LeavesOut>
         } else {
             let mut children_with_no_scope_left_out = SmallVec::<[NodeSlotId; 8]>::new();
             let mut child_count = 0;
+            let mut any_phase_may_paint_a_child = false;
             let mut next_child = crate::painting::paint_order::first_paint_child(self.layout_arena, paintable);
             while let Some(child) = next_child {
                 next_child = crate::painting::paint_order::next_paint_sibling_of_paint_child(self.layout_arena, child);
                 child_count += 1;
+                any_phase_may_paint_a_child |= !self.is_painted_at_its_place_on_a_line(child);
                 let has_a_scope_in_this_phase = matches(self, child) && !self.descendant_phase_is_empty(child, phase);
                 let item_count_before = self.items.len();
                 if has_a_scope_in_this_phase {
@@ -998,6 +1007,10 @@ impl<R: PaintRead, LeavesOut: PlanLeavesOut> PaintOrderBuilder<'_, R, LeavesOut>
             {
                 self.leaves_out
                     .keep_paint_children_for_later_phases(paintable, &children_with_no_scope_left_out);
+            }
+            if !any_phase_may_paint_a_child {
+                self.box_whose_children_no_phase_paints = Some(paintable);
+                return;
             }
         }
         let display = style_queries::display(self.layout_arena, paintable);
