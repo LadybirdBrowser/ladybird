@@ -30,6 +30,7 @@ use liburl_rust::basic_parse;
 use liburl_rust::origin::Origin;
 use liburl_rust::url::ExcludeFragment;
 use liburl_rust::url::UrlInput;
+use liburl_rust::url::UrlPart;
 use libwebcommon_rust::html::sandboxing_flag_set::SandboxingFlagSet;
 use libwebcommon_rust::infra::character_types::is_ascii_whitespace;
 use smallvec::SmallVec;
@@ -275,14 +276,6 @@ fn dom_string(string: &str) -> ak::Utf16String {
     ak::Utf16String::from_ascii(string.as_bytes())
 }
 
-/// `prefix` followed by `string`, a part of the serialization of a URL, which is ASCII.
-fn dom_string_with_prefix(prefix: u8, string: &str) -> ak::Utf16String {
-    ak::Utf16String::from_ascii_with(string.len() + 1, |units| {
-        units[0] = prefix;
-        units[1..].copy_from_slice(string.as_bytes());
-    })
-}
-
 /// The element of `element`, a node that is an element.
 pub(crate) fn as_element<'a>(main_thread: &'a MainThread<'_>, element: NodeRef) -> Element<'a> {
     element
@@ -500,7 +493,7 @@ pub(crate) fn origin(main_thread: &mut MainThread<'_>, element: NodeRef) -> ak::
     let Some(url) = reinitialized_url(main_thread, element) else {
         return ak::Utf16String::default();
     };
-    dom_string(&url.origin().serialize())
+    dom_string(&url.serialize_origin())
 }
 
 /// https://html.spec.whatwg.org/multipage/links.html#dom-hyperlink-protocol
@@ -508,15 +501,7 @@ pub(crate) fn protocol(main_thread: &mut MainThread<'_>, element: NodeRef) -> ak
     // 1. Reinitialize url.
     // 2. If this element's url is null, return ":".
     // 3. Return this element's url's scheme, followed by ":".
-    scheme_followed_by_colon(reinitialized_url(main_thread, element).map_or("", Url::scheme))
-}
-
-/// `scheme` followed by ":".
-fn scheme_followed_by_colon(scheme: &str) -> ak::Utf16String {
-    ak::Utf16String::from_ascii_with(scheme.len() + 1, |units| {
-        units[..scheme.len()].copy_from_slice(scheme.as_bytes());
-        units[scheme.len()] = b':';
-    })
+    ak::Utf16String::from_ascii(reinitialized_url(main_thread, element).map_or(b":", |url| url.part(UrlPart::Protocol)))
 }
 
 /// Basic URL parses `value`, followed by ":", with `url` as url and scheme start state as state override, and returns
@@ -553,7 +538,7 @@ pub(crate) fn username(main_thread: &mut MainThread<'_>, element: NodeRef) -> ak
     // 2. If this element's url is null, return the empty string.
     // 3. Return this element's url's username.
     reinitialized_url(main_thread, element)
-        .map(|url| dom_string(url.username()))
+        .map(|url| ak::Utf16String::from_ascii(url.part(UrlPart::Username)))
         .unwrap_or_default()
 }
 
@@ -582,7 +567,7 @@ pub(crate) fn password(main_thread: &mut MainThread<'_>, element: NodeRef) -> ak
     // 3. If url is null, then return the empty string.
     // 4. Return url's password.
     reinitialized_url(main_thread, element)
-        .map(|url| dom_string(url.password()))
+        .map(|url| ak::Utf16String::from_ascii(url.part(UrlPart::Password)))
         .unwrap_or_default()
 }
 
@@ -609,24 +594,11 @@ pub(crate) fn host(main_thread: &mut MainThread<'_>, element: NodeRef) -> ak::Ut
     // 1. Reinitialize url.
     // 2. Let url be this element's url.
     // 3. If url or url's host is null, return the empty string.
-    let Some(url) = reinitialized_url(main_thread, element) else {
-        return ak::Utf16String::default();
-    };
-    let Some(host) = url.serialized_host() else {
-        return ak::Utf16String::default();
-    };
-
     // 4. If url's port is null, return url's host, serialized.
-    let Some(port) = url.port() else {
-        return dom_string(host);
-    };
-
     // 5. Return url's host, serialized, followed by ":" and url's port, serialized.
-    let mut host_and_port: SmallVec<[u8; 64]> = SmallVec::new();
-    host_and_port.extend_from_slice(host.as_bytes());
-    host_and_port.push(b':');
-    host_and_port.extend_from_slice(port.to_string().as_bytes());
-    ak::Utf16String::from_ascii(&host_and_port)
+    reinitialized_url(main_thread, element)
+        .map(|url| ak::Utf16String::from_ascii(url.part(UrlPart::Host)))
+        .unwrap_or_default()
 }
 
 /// https://html.spec.whatwg.org/multipage/links.html#dom-hyperlink-host
@@ -654,8 +626,7 @@ pub(crate) fn hostname(main_thread: &mut MainThread<'_>, element: NodeRef) -> ak
     // 3. If url or url's host is null, return the empty string.
     // 4. Return url's host, serialized.
     reinitialized_url(main_thread, element)
-        .and_then(Url::serialized_host)
-        .map(dom_string)
+        .map(|url| ak::Utf16String::from_ascii(url.part(UrlPart::Hostname)))
         .unwrap_or_default()
 }
 
@@ -684,8 +655,7 @@ pub(crate) fn port(main_thread: &mut MainThread<'_>, element: NodeRef) -> ak::Ut
     // 3. If url or url's port is null, return the empty string.
     // 4. Return url's port, serialized.
     reinitialized_url(main_thread, element)
-        .and_then(Url::port)
-        .map(|port| dom_string(&port.to_string()))
+        .map(|url| ak::Utf16String::from_ascii(url.part(UrlPart::Port)))
         .unwrap_or_default()
 }
 
@@ -720,7 +690,7 @@ pub(crate) fn pathname(main_thread: &mut MainThread<'_>, element: NodeRef) -> ak
     // 3. If url is null, return the empty string.
     // 4. Return the result of URL path serializing url.
     reinitialized_url(main_thread, element)
-        .map(|url| dom_string(url.serialize_path()))
+        .map(|url| ak::Utf16String::from_ascii(url.part(UrlPart::Pathname)))
         .unwrap_or_default()
 }
 
@@ -752,9 +722,7 @@ pub(crate) fn search(main_thread: &mut MainThread<'_>, element: NodeRef) -> ak::
     // 3. If url is null, or url's query is either null or the empty string, return the empty string.
     // 4. Return "?", followed by url's query.
     reinitialized_url(main_thread, element)
-        .and_then(Url::query)
-        .filter(|query| !query.is_empty())
-        .map(|query| dom_string_with_prefix(b'?', query))
+        .map(|url| ak::Utf16String::from_ascii(url.part(UrlPart::Search)))
         .unwrap_or_default()
 }
 
@@ -806,9 +774,7 @@ pub(crate) fn hash(main_thread: &mut MainThread<'_>, element: NodeRef) -> ak::Ut
     // 3. If url is null, or url's fragment is either null or the empty string, return the empty string.
     // 4. Return "#", followed by url's fragment.
     reinitialized_url(main_thread, element)
-        .and_then(Url::fragment)
-        .filter(|fragment| !fragment.is_empty())
-        .map(|fragment| dom_string_with_prefix(b'#', fragment))
+        .map(|url| ak::Utf16String::from_ascii(url.part(UrlPart::Hash)))
         .unwrap_or_default()
 }
 

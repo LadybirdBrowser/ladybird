@@ -16,7 +16,7 @@ use libjs_rust::api::{
     ForeignCellSlot, Gc, JS_HOST_CLASS_NOT_CACHEABLE_ACROSS_REALMS, JS_HOST_CLASS_NOT_CACHEABLE_FOR_PROPERTY_ABSENCE,
     JSHostObjectHooks, Object, Realm, RecordedCell, Trace, Vm, utf16_formatted,
 };
-use liburl_rust::url::{ExcludeFragment, UrlInput};
+use liburl_rust::url::{ExcludeFragment, UrlInput, UrlPart};
 use liburl_rust::{RustUrl, State, Url, basic_parse_with_state_override};
 use libweb_rust::dom::bindings::{self as dom_bindings, HookException};
 
@@ -211,7 +211,9 @@ impl Location {
         }
 
         // 2. Return this's url, serialized.
-        Ok(UsvString::from_utf8(self.url().serialize(ExcludeFragment::No)))
+        Ok(UsvString::from_ascii(
+            self.url().serialize(ExcludeFragment::No).as_bytes(),
+        ))
     }
 
     // https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-location-href
@@ -240,7 +242,7 @@ impl Location {
         }
 
         // 2. Return the serialization of this's url's origin.
-        Ok(UsvString::from_utf8(&self.url().origin().serialize()))
+        Ok(UsvString::from_ascii(self.url().serialize_origin().as_bytes()))
     }
 
     // https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-location-protocol
@@ -252,7 +254,7 @@ impl Location {
         }
 
         // 2. Return this's url's scheme, followed by ":".
-        Ok(UsvString::from_utf8(&format!("{}:", self.url().scheme())))
+        Ok(UsvString::from_ascii(self.url().part(UrlPart::Protocol)))
     }
 
     // https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-location-protocol
@@ -302,20 +304,10 @@ impl Location {
         }
 
         // 2. Let url be this's url.
-        let url = self.url();
-
         // 3. If url's host is null, return the empty string.
-        let Some(host) = url.serialized_host() else {
-            return Ok(UsvString::from_utf8(""));
-        };
-
         // 4. If url's port is null, return url's host, serialized.
-        let Some(port) = url.port() else {
-            return Ok(UsvString::from_utf8(host));
-        };
-
         // 5. Return url's host, serialized, followed by ":" and url's port, serialized.
-        Ok(UsvString::from_utf8(&format!("{host}:{port}")))
+        Ok(UsvString::from_ascii(self.url().part(UrlPart::Host)))
     }
 
     // https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-location-host
@@ -353,13 +345,8 @@ impl Location {
         }
 
         // 2. If this's url's host is null, return the empty string.
-        let url = self.url();
-        let Some(host) = url.serialized_host() else {
-            return Ok(UsvString::from_utf8(""));
-        };
-
         // 3. Return this's url's host, serialized.
-        Ok(UsvString::from_utf8(host))
+        Ok(UsvString::from_ascii(self.url().part(UrlPart::Hostname)))
     }
 
     // https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-location-hostname
@@ -397,12 +384,8 @@ impl Location {
         }
 
         // 2. If this's url's port is null, return the empty string.
-        let Some(port) = self.url().port() else {
-            return Ok(UsvString::from_utf8(""));
-        };
-
         // 3. Return this's url's port, serialized.
-        Ok(UsvString::from_utf8(&port.to_string()))
+        Ok(UsvString::from_ascii(self.url().part(UrlPart::Port)))
     }
 
     // https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-location-port
@@ -446,7 +429,7 @@ impl Location {
         }
 
         // 2. Return the result of URL path serializing this Location object's url.
-        Ok(UsvString::from_utf8(self.url().serialize_path()))
+        Ok(UsvString::from_ascii(self.url().part(UrlPart::Pathname)))
     }
 
     // https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-location-pathname
@@ -487,13 +470,8 @@ impl Location {
         }
 
         // 2. If this's url's query is either null or the empty string, return the empty string.
-        let url = self.url();
-        let Some(query) = url.query().filter(|query| !query.is_empty()) else {
-            return Ok(UsvString::from_utf8(""));
-        };
-
         // 3. Return "?", followed by this's url's query.
-        Ok(UsvString::from_utf8(&format!("?{query}")))
+        Ok(UsvString::from_ascii(self.url().part(UrlPart::Search)))
     }
 
     // https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-location-search
@@ -539,13 +517,8 @@ impl Location {
         }
 
         // 2. If this's url's fragment is either null or the empty string, return the empty string.
-        let url = self.url();
-        let Some(fragment) = url.fragment().filter(|fragment| !fragment.is_empty()) else {
-            return Ok(UsvString::from_utf8(""));
-        };
-
         // 3. Return "#", followed by this's url's fragment.
-        Ok(UsvString::from_utf8(&["#", fragment].concat()))
+        Ok(UsvString::from_ascii(self.url().part(UrlPart::Hash)))
     }
 
     // https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-location-hash
