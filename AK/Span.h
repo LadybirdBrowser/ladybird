@@ -169,16 +169,6 @@ public:
         return { this->m_values, min(size(), length) };
     }
 
-    [[nodiscard]] Span align_to(size_t alignment) const
-    {
-        auto* start = reinterpret_cast<T*>(align_up_to((FlatPtr)data(), alignment));
-        auto* end = reinterpret_cast<T*>(align_down_to((FlatPtr)(data() + size()), alignment));
-        if (end < start)
-            return {};
-        size_t length = end - start;
-        return { start, length };
-    }
-
     [[nodiscard]] ALWAYS_INLINE constexpr T* offset(size_t start) const
     {
         VERIFY(start < this->m_size);
@@ -236,18 +226,6 @@ public:
             return false;
 
         return TypedTransfer<T>::compare(offset_pointer(size() - other.size()), other.data(), other.size());
-    }
-
-    [[nodiscard]] constexpr size_t matching_prefix_length(ReadonlySpan<T> other) const
-    {
-        auto maximum_length = min(size(), other.size());
-
-        for (size_t i = 0; i < maximum_length; i++) {
-            if (data()[i] != other.data()[i])
-                return i;
-        }
-
-        return maximum_length;
     }
 
     [[nodiscard]] ALWAYS_INLINE constexpr T const& at(size_t index) const

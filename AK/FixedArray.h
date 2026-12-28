@@ -116,11 +116,6 @@ public:
         return m_elements[index];
     }
 
-    T& unchecked_at(size_t index)
-    {
-        return m_elements[index];
-    }
-
     T const& at(size_t index) const
     {
         VERIFY(index < m_size);
@@ -152,14 +147,6 @@ public:
     {
         AK::swap(m_size, other.m_size);
         AK::swap(m_elements, other.m_elements);
-    }
-
-    void fill_with(T const& value)
-    {
-        if (!m_elements)
-            return;
-        for (size_t i = 0; i < m_size; ++i)
-            m_elements[i] = value;
     }
 
     using Iterator = SimpleIterator<FixedArray, T>;
