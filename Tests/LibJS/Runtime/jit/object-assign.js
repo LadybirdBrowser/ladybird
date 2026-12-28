@@ -393,6 +393,17 @@ test("several sources that change and add properties", () => {
     expectFastPathKept(merge);
 });
 
+test("copies change what compiled code took as constant", () => {
+    const prototype = { value: 1, other: 2 };
+    const object = Object.create(prototype);
+    const read = compiled("return a.value;", () => [{}, object]);
+    expect(read(undefined, object)).toBe(1);
+    const assign = compiled("Object.assign(a, b);", i => [{}, { value: i }, { value: 1, more: 2 }]);
+    assign(undefined, prototype, { value: 5, more: 6 });
+    expect(read(undefined, object)).toBe(5);
+    expect(object.more).toBe(6);
+});
+
 test("sources with many or deleted properties", () => {
     const assign = assignThree();
     const many = {};
