@@ -1224,13 +1224,14 @@ impl Live {
             changes,
         } = scratch;
         // NB: A fact only a `:has()` argument tests is kept until the anchors it reaches are found.
-        let add_trigger = |by_element: &mut Vec<(StyleNodeID, Trigger, bool)>, node, trigger| match self
-            .invalidation
-            .reach_of(&trigger)
-        {
-            TriggerReach::None => {}
-            TriggerReach::Indirect => by_element.push((node, trigger, false)),
-            TriggerReach::Direct => by_element.push((node, trigger, true)),
+        let add_reaching =
+            |by_element: &mut Vec<(StyleNodeID, Trigger, bool)>, node, trigger, reach: TriggerReach| match reach {
+                TriggerReach::None => {}
+                TriggerReach::Indirect => by_element.push((node, trigger, false)),
+                TriggerReach::Direct => by_element.push((node, trigger, true)),
+            };
+        let add_trigger = |by_element: &mut Vec<(StyleNodeID, Trigger, bool)>, node, trigger| {
+            add_reaching(by_element, node, trigger, self.invalidation.reach_of(&trigger));
         };
         // NB: A fact of an element that does not arrive or leave only moves where the host makes
         //     it anew, which restyles the element and what its old and new values reach.
@@ -1451,6 +1452,8 @@ impl Live {
         let type_before =
             |node| type_on(TransactionFactSide::Before, node).or_else(|| type_on(TransactionFactSide::After, node));
         let type_now = |node| type_on(TransactionFactSide::After, node);
+        // OPTIMIZATION: Siblings carry much the same names, so what each position reaches is looked up once.
+        let mut position_reaches: HashMap<Trigger, TriggerReach> = HashMap::default();
         for &parent in sibling_parents.iter().filter(|_| reads_positions.any()) {
             let flags = projection.structural_flags(parent);
             if !tree.is_live(parent) || !flags.contains(StructuralFlags::CHILDREN_READ_POSITIONS) {
@@ -1549,7 +1552,13 @@ impl Live {
                     if !moved {
                         continue;
                     }
-                    let mut add = |key| add_trigger(by_element, child, Trigger::Position { from_end, of_type, key });
+                    let mut add = |key| {
+                        let trigger = Trigger::Position { from_end, of_type, key };
+                        let reach = *position_reaches
+                            .entry(trigger)
+                            .or_insert_with(|| self.invalidation.reach_of(&trigger));
+                        add_reaching(by_element, child, trigger, reach);
+                    };
                     add(PositionKey::Any);
                     for &class in row.classes() {
                         add(PositionKey::Class(class));
