@@ -32,7 +32,6 @@ const FRAME_STATE_SAMPLED_BACKGROUND_COLOR: u8 = 1 << 1;
 pub(crate) struct ChunkRecord {
     pub(crate) offset: u32,
     pub(crate) end_offset: u32,
-    pub(crate) run_index: RunIndexInChunk,
     pub(crate) bounding_rect: IntRect,
     draws_something: bool,
     pub(super) frame_state_read_flags: u8,
@@ -87,7 +86,7 @@ impl RecordTable {
     pub fn new(records_of_chunk: &[u8], command_runs: &[DisplayListCommandRun]) -> Self {
         let mut records = Vec::new();
         let mut first_record_index_of_each_run = Vec::with_capacity(command_runs.len() + 1);
-        for (run_index, run) in command_runs.iter().enumerate() {
+        for run in command_runs {
             first_record_index_of_each_run.push(RecordIndexInChunk(records.len() as u32));
             let run_bytes = &records_of_chunk[run.offset as usize..(run.offset + run.size) as usize];
             for_each_command(run_bytes, |header, offset_in_run, payload| {
@@ -100,7 +99,6 @@ impl RecordTable {
                 records.push(ChunkRecord {
                     offset,
                     end_offset,
-                    run_index: RunIndexInChunk(run_index as u32),
                     bounding_rect: bounding_rect.unwrap_or_default(),
                     draws_something: !header.command_type.is_compositor_metadata()
                         && bounding_rect.is_some_and(|rect| !rect.is_empty()),

@@ -7,6 +7,7 @@
 #pragma once
 
 #include <AK/Array.h>
+#include <LibCompositing/Export.h>
 #include <LibCompositing/OverlayGeometry.h>
 #include <LibGfx/Rect.h>
 #include <LibGfx/Size.h>

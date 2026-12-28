@@ -22,7 +22,6 @@ pub const PROGRESS_TIMELINE_TOLERANCE: f64 = 1e-6;
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct ResolvedEffectTiming {
     pub phase: AnimationEffectPhase,
-    pub local_time: Option<TimeValue>,
     pub active_time: Option<TimeValue>,
     pub overall_progress: Option<f64>,
 }
@@ -475,7 +474,6 @@ pub fn resolve_timing_with(
     let active_time = active_time(timing, phase, local_time, fill_mode);
     ResolvedEffectTiming {
         phase,
-        local_time,
         active_time,
         overall_progress: overall_progress(timing, phase, active_time),
     }
@@ -550,16 +548,10 @@ fn current_iteration_with(
 
 /// https://www.w3.org/TR/web-animations-1/#directed-progress
 /// The current direction, which step 2 of calculating the directed progress determines.
-#[must_use]
-pub fn current_direction(timing: &AnimationEffectTiming, resolved: &ResolvedEffectTiming) -> AnimationDirection {
-    current_direction_with(timing, resolved, || simple_iteration_progress(timing, resolved))
-}
-
-/// `current_direction()` with the simple iteration progress given by `simple_iteration_progress`.
-fn current_direction_with(
+fn current_direction(
     timing: &AnimationEffectTiming,
     resolved: &ResolvedEffectTiming,
-    simple_iteration_progress: impl FnOnce() -> Option<f64>,
+    simple_iteration_progress: f64,
 ) -> AnimationDirection {
     // 2. Calculate the current direction using the first matching condition from the following list:
     match timing.playback_direction {
@@ -574,7 +566,7 @@ fn current_direction_with(
         // -> Otherwise,
         PlaybackDirection::Alternate | PlaybackDirection::AlternateReverse => {
             //    1. Let d be the current iteration index.
-            let mut d = current_iteration_with(timing, resolved, simple_iteration_progress)
+            let mut d = current_iteration_with(timing, resolved, || Some(simple_iteration_progress))
                 .expect("an effect with a resolved simple iteration progress has a current iteration");
 
             //    2. If playback direction is alternate-reverse increment d by 1.
@@ -594,12 +586,6 @@ fn current_direction_with(
 }
 
 /// https://www.w3.org/TR/web-animations-1/#directed-progress
-#[must_use]
-pub fn directed_progress(timing: &AnimationEffectTiming, resolved: &ResolvedEffectTiming) -> Option<f64> {
-    directed_progress_and_current_direction(timing, resolved).map(|(directed_progress, _)| directed_progress)
-}
-
-/// https://www.w3.org/TR/web-animations-1/#directed-progress
 /// The directed progress, and the current direction it was calculated with.
 fn directed_progress_and_current_direction(
     timing: &AnimationEffectTiming,
@@ -609,7 +595,7 @@ fn directed_progress_and_current_direction(
     let simple_iteration_progress = simple_iteration_progress(timing, resolved)?;
 
     // 2. Calculate the current direction using the first matching condition from the following list:
-    let current_direction = current_direction_with(timing, resolved, || Some(simple_iteration_progress));
+    let current_direction = current_direction(timing, resolved, simple_iteration_progress);
 
     // 3. If the current direction is forwards then return the simple iteration progress.
     //    Otherwise, return 1.0 - simple iteration progress.
