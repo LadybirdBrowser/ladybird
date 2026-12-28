@@ -116,7 +116,7 @@ pub(crate) fn first_line_background_box<Source: PaintRead + GeometryRead>(
         rect = CssPixelRect::new(left, top, right - left, bottom - top);
     }
     if line.writing_mode == writing_mode::HORIZONTAL_TB {
-        let bounds = content_area_bounds(&entry.style().first_available_font());
+        let bounds = content_area_bounds(&entry.style().first_available_font_as_of(source.last_font_fill()));
         rect.y = line.block_start + line.baseline - bounds.ascent;
         rect.height = bounds.ascent + bounds.descent;
     }

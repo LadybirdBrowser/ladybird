@@ -261,6 +261,8 @@ pub struct RetainedState {
     /// publishes them with every transaction, before it asks for any row.
     document_style_computation_inputs: bridge::FfiDocumentStyleComputationInputs,
     document_fonts: pipeline::compute::DocumentFonts,
+    /// The number of the last fill applied to a font cascade of the document.
+    last_font_fill: u64,
     /// The base URLs a `url()` resolves against, copied at the transaction boundary with the inputs.
     document_resource_contexts: resource_contexts::DocumentResourceContexts,
     /// The document's media features, copied from each transaction's inputs.

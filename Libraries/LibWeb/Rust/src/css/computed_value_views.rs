@@ -1621,6 +1621,17 @@ impl<'a> ComputedValuesView<'a> {
             .clone()
     }
 
+    /// The first available font when `font_fill` was the last font fill. Painting asks for this one: a load can fill
+    /// a font in while a frame laid out without it is painted.
+    pub(crate) fn first_available_font_as_of(self, font_fill: u64) -> libgfx_rust::font::FontHandle {
+        self.font()
+            .frozen_font_list
+            .list()
+            .expect("painting read a font group that never received a frozen font list")
+            .first_available_font_as_of(font_fill)
+            .clone()
+    }
+
     pub(crate) fn line_height(self) -> CssPixels {
         self.font().line_height_used()
     }

@@ -1550,6 +1550,7 @@ pub(crate) fn commit_replacing(
     pass_fragments: &fragment_tree::CompletedPassFragments,
 ) -> CommitNotifications {
     arena.note_layout_commit();
+    arena.note_font_fill_of_layout();
     let number = arena.layout_commit_count() as u32;
     let is_full_commit = arena.data(root).kind.get() == NodeKind::Viewport;
     arena.clear_page_rect_memo();

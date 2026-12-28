@@ -102,6 +102,7 @@ fn text_decoration_lines(style: ComputedValuesView<'_>) -> &[u8] {
 
 // https://drafts.csswg.org/css-text-decor-4/#text-decoration-thickness
 fn automatic_text_decoration_thickness(
+    arena: &impl PaintRead,
     basis_style: Option<ComputedValuesView<'_>>,
     glyph_height: CssPixels,
 ) -> CssPixels {
@@ -109,15 +110,19 @@ fn automatic_text_decoration_thickness(
     // Some font formats (such as OpenType) can offer information about the appropriate thickness of a line
     // decoration. The UA should use such font-based information when choosing auto line thicknesses wherever
     // appropriate.
-    if let Some(thickness) =
-        basis_style.and_then(|style| style.first_available_font().math_data().underline_thickness())
-    {
+    if let Some(thickness) = basis_style.and_then(|style| {
+        style
+            .first_available_font_as_of(arena.last_font_fill())
+            .math_data()
+            .underline_thickness()
+    }) {
         return CssPixels::nearest_value_for_f32(thickness).max(one);
     }
     glyph_height.scaled(0.1).max(one)
 }
 
 fn resolve_text_decoration_thickness(
+    arena: &impl PaintRead,
     style: ComputedValuesView<'_>,
     basis_style: Option<ComputedValuesView<'_>>,
     glyph_height: CssPixels,
@@ -130,7 +135,7 @@ fn resolve_text_decoration_thickness(
     // If the first available font has metrics indicating a preferred underline width, use that width,
     // otherwise behaves as auto.
     if text_reset.text_decoration_thickness_kind != text_decoration_thickness_kind::LENGTH_PERCENTAGE {
-        return automatic_text_decoration_thickness(basis_style, glyph_height);
+        return automatic_text_decoration_thickness(arena, basis_style, glyph_height);
     }
     // https://drafts.csswg.org/css-text-decor-4/#valdef-text-decoration-thickness-length-percentage
     let em = basis_style.map_or(CssPixels::from_raw(0), |basis_style| basis_style.font_size());
@@ -142,9 +147,14 @@ fn resolve_text_decoration_thickness(
 }
 
 /// The height of the glyphs of the font of `style`.
-fn glyph_height_of(style: Option<ComputedValuesView<'_>>) -> CssPixels {
+fn glyph_height_of(arena: &impl PaintRead, style: Option<ComputedValuesView<'_>>) -> CssPixels {
     style.map_or(CssPixels::from_raw(0), |style| {
-        CssPixels::nearest_value_for_f32(style.first_available_font().facts().pixel_size)
+        CssPixels::nearest_value_for_f32(
+            style
+                .first_available_font_as_of(arena.last_font_fill())
+                .facts()
+                .pixel_size,
+        )
     })
 }
 
@@ -302,14 +312,15 @@ pub(crate) fn decoration_sets_for_span(
             // https://drafts.csswg.org/css-text-decor-4/#text-line-constancy
             // However, for underlines and overlines the UA must use a single thickness and position on each line for the
             // decorations deriving from a single decorating box.
-            let decorating_font = decorating_style.first_available_font();
+            let decorating_font = decorating_style.first_available_font_as_of(arena.last_font_fill());
             let text_font = if decorating_node == text_parent {
                 decorating_font.clone()
             } else {
                 let source = crate::painting::text_fragment::style_source(arena, fragment);
-                line_styles
-                    .style(source)
-                    .map_or_else(|| decorating_font.clone(), |style| style.first_available_font())
+                line_styles.style(source).map_or_else(
+                    || decorating_font.clone(),
+                    |style| style.first_available_font_as_of(arena.last_font_fill()),
+                )
             };
             // NB: Like the position of the lines, the typographic mode they follow is that of the decorating box.
             set.text_is_sideways =
@@ -351,7 +362,8 @@ pub(crate) fn decoration_sets_for_span(
         if let Some(style) = line_styles.style(current) {
             let lines = text_decoration_lines(style);
             if !lines.is_empty() {
-                let thickness = resolve_text_decoration_thickness(style, Some(style), glyph_height_of(Some(style)));
+                let thickness =
+                    resolve_text_decoration_thickness(arena, style, Some(style), glyph_height_of(arena, Some(style)));
                 let text_reset = style.text_reset();
                 sets.extend(make_set(
                     current,
@@ -389,7 +401,7 @@ pub(crate) fn decoration_sets_for_span(
                     lines,
                     style.text_reset().text_decoration_style,
                     span.decoration_color.unwrap_or_else(|| decoration_color(style)),
-                    resolve_text_decoration_thickness(style, block_style, glyph_height_of(block_style)),
+                    resolve_text_decoration_thickness(arena, style, block_style, glyph_height_of(arena, block_style)),
                     None,
                 ));
             }
@@ -399,8 +411,8 @@ pub(crate) fn decoration_sets_for_span(
             if let Some(style) = arena.node_style_if_live(current) {
                 let lines = text_decoration_lines(style);
                 if !lines.is_empty() {
-                    let glyph_height = *block_glyph_height.get_or_insert_with(|| glyph_height_of(block_style));
-                    let thickness = resolve_text_decoration_thickness(style, block_style, glyph_height);
+                    let glyph_height = *block_glyph_height.get_or_insert_with(|| glyph_height_of(arena, block_style));
+                    let thickness = resolve_text_decoration_thickness(arena, style, block_style, glyph_height);
                     let text_reset = style.text_reset();
                     sets.extend(make_set(
                         block_node,
@@ -432,13 +444,13 @@ pub(crate) fn decoration_sets_for_span(
         .filter_map(|overlay| overlay.text_decoration.as_ref())
     {
         let text_style = line_styles.style(text_parent);
-        let glyph_height = glyph_height_of(text_style);
+        let glyph_height = glyph_height_of(arena, text_style);
         let thickness = match text_decoration.metrics {
             Some(metrics) => metrics
                 .thickness
-                .unwrap_or_else(|| automatic_text_decoration_thickness(text_style, glyph_height)),
+                .unwrap_or_else(|| automatic_text_decoration_thickness(arena, text_style, glyph_height)),
             None => text_style.map_or(CssPixels::from_integer(1), |style| {
-                resolve_text_decoration_thickness(style, text_style, glyph_height)
+                resolve_text_decoration_thickness(arena, style, text_style, glyph_height)
             }),
         };
         sets.extend(make_set(

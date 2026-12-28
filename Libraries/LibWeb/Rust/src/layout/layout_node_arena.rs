@@ -1530,6 +1530,8 @@ pub(crate) struct LayoutNodeArena {
     verifies_reused_layouts: bool,
     /// How many layouts were committed, full and partial.
     layout_commit_count: u64,
+    /// The last font fill when a layout was last committed. A fork keeps it with the rows it copied.
+    font_fill_of_layout: u64,
     /// How many layout passes ended. A partial relayout is one pass, which commits each of its boundaries.
     layout_pass_count: u64,
     /// Per slot, which fragment held the box's committed link when a commit last met it.
@@ -1800,6 +1802,7 @@ impl LayoutNodeArena {
             forces_parallel_layout: false,
             verifies_reused_layouts: false,
             layout_commit_count: 0,
+            font_fill_of_layout: 0,
             layout_pass_count: 0,
             committed_link_holders: ForkVec::default(),
             pass_level_committed_links: Vec::new(),
@@ -1919,6 +1922,16 @@ impl LayoutNodeArena {
     pub(crate) fn note_layout_commit(&mut self) {
         self.last_proven_geometry = None;
         self.layout_commit_count += 1;
+    }
+
+    /// Notes that the layout being committed used the fonts as the style engine filled them in so far.
+    pub(crate) fn note_font_fill_of_layout(&mut self) {
+        self.font_fill_of_layout = self.with_style_engine(|engine| engine.last_font_fill());
+    }
+
+    /// The last font fill that the committed layout knows. See [`ComputedValuesView::first_available_font_as_of`].
+    pub(crate) fn font_fill_of_layout(&self) -> u64 {
+        self.font_fill_of_layout
     }
 
     pub(crate) fn layout_pass_count(&self) -> u64 {
