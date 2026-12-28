@@ -596,6 +596,17 @@ fn key_usage_to_string(usage: KeyUsage) -> &'static str {
     std::str::from_utf8(KEY_USAGES[usage as usize]).expect("a key usage is ASCII")
 }
 
+/// Throws a SyntaxError if `usages` contains an entry which is not one of `allowed`.
+fn reject_usages_other_than(allowed: &[KeyUsage], usages: &[KeyUsage]) -> WebIdlResult<()> {
+    match usages.iter().find(|usage| !allowed.contains(usage)) {
+        None => Ok(()),
+        Some(&usage) => Err(Exception::Dom(
+            "SyntaxError",
+            libjs_rust::api::utf16_formatted("Invalid key usage '{}'", &[&key_usage_to_string(usage)]),
+        )),
+    }
+}
+
 fn parse_jwk_symmetric_key(jwk: &JsonWebKey) -> WebIdlResult<Bytes> {
     let Some(base64_url_string) = &jwk.k else {
         return Err(dom_error("DataError", b"JWK has no 'k' field"));
@@ -1047,14 +1058,7 @@ impl AlgorithmMethods for HmacKeyGenParams {
         usages: &[KeyUsage],
     ) -> WebIdlResult<GeneratedKey> {
         // 1. If usages contains an entry which is not "sign" or "verify", then throw a SyntaxError.
-        for &usage in usages {
-            if usage != KeyUsage::Sign && usage != KeyUsage::Verify {
-                return Err(Exception::Dom(
-                    "SyntaxError",
-                    libjs_rust::api::utf16_formatted("Invalid key usage '{}'", &[&key_usage_to_string(usage)]),
-                ));
-            }
-        }
+        reject_usages_other_than(&[KeyUsage::Sign, KeyUsage::Verify], usages)?;
 
         // 2. If the length member of normalizedAlgorithm is not present:
         //    Let length be the block size in bits of the hash function identified by the hash member of
@@ -1147,14 +1151,7 @@ impl AlgorithmMethods for HmacImportParams {
 
         // 2. Let keyData be the key data to be imported.
         // 3. If usages contains an entry which is not "sign" or "verify", then throw a SyntaxError.
-        for &usage in usages {
-            if usage != KeyUsage::Sign && usage != KeyUsage::Verify {
-                return Err(Exception::Dom(
-                    "SyntaxError",
-                    libjs_rust::api::utf16_formatted("Invalid key usage '{}'", &[&key_usage_to_string(usage)]),
-                ));
-            }
-        }
+        reject_usages_other_than(&[KeyUsage::Sign, KeyUsage::Verify], usages)?;
 
         // 4. Let hash be a new KeyAlgorithm.
         let hash_name;
@@ -1566,14 +1563,7 @@ impl AlgorithmMethods for KmacKeyGenParams {
         usages: &[KeyUsage],
     ) -> WebIdlResult<GeneratedKey> {
         // 1. If usages contains an entry which is not "sign" or "verify", then throw a SyntaxError.
-        for &usage in usages {
-            if usage != KeyUsage::Sign && usage != KeyUsage::Verify {
-                return Err(Exception::Dom(
-                    "SyntaxError",
-                    libjs_rust::api::utf16_formatted("Invalid key usage '{}'", &[&key_usage_to_string(usage)]),
-                ));
-            }
-        }
+        reject_usages_other_than(&[KeyUsage::Sign, KeyUsage::Verify], usages)?;
 
         let normalized_algorithm = self;
 
@@ -1661,14 +1651,7 @@ impl AlgorithmMethods for KmacImportParams {
         // 1. Let keyData be the key data to be imported.
 
         // 2. If usages contains an entry which is not "sign" or "verify", then throw a SyntaxError.
-        for &usage in usages {
-            if usage != KeyUsage::Sign && usage != KeyUsage::Verify {
-                return Err(Exception::Dom(
-                    "SyntaxError",
-                    libjs_rust::api::utf16_formatted("Invalid key usage '{}'", &[&key_usage_to_string(usage)]),
-                ));
-            }
-        }
+        reject_usages_other_than(&[KeyUsage::Sign, KeyUsage::Verify], usages)?;
 
         let data;
 
@@ -2074,14 +2057,7 @@ impl AlgorithmMethods for Hkdf {
         }
 
         //        1. If usages contains a value that is not "deriveKey" or "deriveBits", then throw a SyntaxError.
-        for &usage in key_usages {
-            if usage != KeyUsage::DeriveKey && usage != KeyUsage::DeriveBits {
-                return Err(Exception::Dom(
-                    "SyntaxError",
-                    libjs_rust::api::utf16_formatted("Invalid key usage '{}'", &[&key_usage_to_string(usage)]),
-                ));
-            }
-        }
+        reject_usages_other_than(&[KeyUsage::DeriveKey, KeyUsage::DeriveBits], key_usages)?;
 
         //        2. If extractable is not false, then throw a SyntaxError.
         if extractable {
@@ -2316,14 +2292,7 @@ impl AlgorithmMethods for Pbkdf2 {
         }
 
         // 2. If usages contains a value that is not "deriveKey" or "deriveBits", then throw a SyntaxError.
-        for &usage in key_usages {
-            if usage != KeyUsage::DeriveKey && usage != KeyUsage::DeriveBits {
-                return Err(Exception::Dom(
-                    "SyntaxError",
-                    libjs_rust::api::utf16_formatted("Invalid key usage '{}'", &[&key_usage_to_string(usage)]),
-                ));
-            }
-        }
+        reject_usages_other_than(&[KeyUsage::DeriveKey, KeyUsage::DeriveBits], key_usages)?;
 
         // 3. If extractable is not false, then throw a SyntaxError.
         if extractable {
@@ -2372,11 +2341,7 @@ impl AlgorithmMethods for Argon2 {
         }
 
         // 3. If usages contains a value that is not "deriveKey" or "deriveBits", then throw a SyntaxError.
-        for &usage in usages {
-            if !(usage == KeyUsage::DeriveKey || usage == KeyUsage::DeriveBits) {
-                return Err(dom_error("SyntaxError", b"Invalid key usage"));
-            }
-        }
+        reject_usages_other_than(&[KeyUsage::DeriveKey, KeyUsage::DeriveBits], usages)?;
 
         // 4. If extractable is not false, then throw a SyntaxError.
         if extractable {
@@ -2801,18 +2766,15 @@ impl AlgorithmMethods for AesCbc {
         key_usages: &[KeyUsage],
     ) -> WebIdlResult<Ref<CryptoKey>> {
         // 1. If usages contains an entry which is not one of "encrypt", "decrypt", "wrapKey" or "unwrapKey", then throw a SyntaxError.
-        for &usage in key_usages {
-            if usage != KeyUsage::Encrypt
-                && usage != KeyUsage::Decrypt
-                && usage != KeyUsage::WrapKey
-                && usage != KeyUsage::UnwrapKey
-            {
-                return Err(Exception::Dom(
-                    "SyntaxError",
-                    libjs_rust::api::utf16_formatted("Invalid key usage '{}'", &[&key_usage_to_string(usage)]),
-                ));
-            }
-        }
+        reject_usages_other_than(
+            &[
+                KeyUsage::Encrypt,
+                KeyUsage::Decrypt,
+                KeyUsage::WrapKey,
+                KeyUsage::UnwrapKey,
+            ],
+            key_usages,
+        )?;
 
         // 2.
         let data;
@@ -2978,18 +2940,15 @@ impl AlgorithmMethods for AesCbc {
         key_usages: &[KeyUsage],
     ) -> WebIdlResult<GeneratedKey> {
         // 1. If usages contains an entry which is not one of "encrypt", "decrypt", "wrapKey" or "unwrapKey", then throw a SyntaxError.
-        for &usage in key_usages {
-            if usage != KeyUsage::Encrypt
-                && usage != KeyUsage::Decrypt
-                && usage != KeyUsage::WrapKey
-                && usage != KeyUsage::UnwrapKey
-            {
-                return Err(Exception::Dom(
-                    "SyntaxError",
-                    libjs_rust::api::utf16_formatted("Invalid key usage '{}'", &[&key_usage_to_string(usage)]),
-                ));
-            }
-        }
+        reject_usages_other_than(
+            &[
+                KeyUsage::Encrypt,
+                KeyUsage::Decrypt,
+                KeyUsage::WrapKey,
+                KeyUsage::UnwrapKey,
+            ],
+            key_usages,
+        )?;
 
         let AesParameters::KeyGen(normalized_algorithm) = &self.parameters else {
             unreachable!("the operation uses KeyGen parameters")
@@ -3154,18 +3113,15 @@ impl AlgorithmMethods for AesCtr {
         key_usages: &[KeyUsage],
     ) -> WebIdlResult<Ref<CryptoKey>> {
         // 1. If usages contains an entry which is not one of "encrypt", "decrypt", "wrapKey" or "unwrapKey", then throw a SyntaxError.
-        for &usage in key_usages {
-            if usage != KeyUsage::Encrypt
-                && usage != KeyUsage::Decrypt
-                && usage != KeyUsage::WrapKey
-                && usage != KeyUsage::UnwrapKey
-            {
-                return Err(Exception::Dom(
-                    "SyntaxError",
-                    libjs_rust::api::utf16_formatted("Invalid key usage '{}'", &[&key_usage_to_string(usage)]),
-                ));
-            }
-        }
+        reject_usages_other_than(
+            &[
+                KeyUsage::Encrypt,
+                KeyUsage::Decrypt,
+                KeyUsage::WrapKey,
+                KeyUsage::UnwrapKey,
+            ],
+            key_usages,
+        )?;
 
         let data;
 
@@ -3430,18 +3386,15 @@ impl AlgorithmMethods for AesCtr {
         key_usages: &[KeyUsage],
     ) -> WebIdlResult<GeneratedKey> {
         // 1. If usages contains an entry which is not one of "encrypt", "decrypt", "wrapKey" or "unwrapKey", then throw a SyntaxError.
-        for &usage in key_usages {
-            if usage != KeyUsage::Encrypt
-                && usage != KeyUsage::Decrypt
-                && usage != KeyUsage::WrapKey
-                && usage != KeyUsage::UnwrapKey
-            {
-                return Err(Exception::Dom(
-                    "SyntaxError",
-                    libjs_rust::api::utf16_formatted("Invalid key usage '{}'", &[&key_usage_to_string(usage)]),
-                ));
-            }
-        }
+        reject_usages_other_than(
+            &[
+                KeyUsage::Encrypt,
+                KeyUsage::Decrypt,
+                KeyUsage::WrapKey,
+                KeyUsage::UnwrapKey,
+            ],
+            key_usages,
+        )?;
 
         // NB: Step 2 is performed by validate_generate_key_parameters().
         self.validate_generate_key_parameters(cx.realm())?;
@@ -3625,18 +3578,15 @@ impl AlgorithmMethods for AesGcm {
         key_usages: &[KeyUsage],
     ) -> WebIdlResult<Ref<CryptoKey>> {
         // 1. If usages contains an entry which is not one of "encrypt", "decrypt", "wrapKey" or "unwrapKey", then throw a SyntaxError.
-        for &usage in key_usages {
-            if usage != KeyUsage::Encrypt
-                && usage != KeyUsage::Decrypt
-                && usage != KeyUsage::WrapKey
-                && usage != KeyUsage::UnwrapKey
-            {
-                return Err(Exception::Dom(
-                    "SyntaxError",
-                    libjs_rust::api::utf16_formatted("Invalid key usage '{}'", &[&key_usage_to_string(usage)]),
-                ));
-            }
-        }
+        reject_usages_other_than(
+            &[
+                KeyUsage::Encrypt,
+                KeyUsage::Decrypt,
+                KeyUsage::WrapKey,
+                KeyUsage::UnwrapKey,
+            ],
+            key_usages,
+        )?;
 
         let data;
 
@@ -4043,18 +3993,15 @@ impl AlgorithmMethods for AesGcm {
         key_usages: &[KeyUsage],
     ) -> WebIdlResult<GeneratedKey> {
         // 1. If usages contains an entry which is not one of "encrypt", "decrypt", "wrapKey" or "unwrapKey", then throw a SyntaxError.
-        for &usage in key_usages {
-            if usage != KeyUsage::Encrypt
-                && usage != KeyUsage::Decrypt
-                && usage != KeyUsage::WrapKey
-                && usage != KeyUsage::UnwrapKey
-            {
-                return Err(Exception::Dom(
-                    "SyntaxError",
-                    libjs_rust::api::utf16_formatted("Invalid key usage '{}'", &[&key_usage_to_string(usage)]),
-                ));
-            }
-        }
+        reject_usages_other_than(
+            &[
+                KeyUsage::Encrypt,
+                KeyUsage::Decrypt,
+                KeyUsage::WrapKey,
+                KeyUsage::UnwrapKey,
+            ],
+            key_usages,
+        )?;
 
         // NB: Step 2 is performed by validate_generate_key_parameters().
         self.validate_generate_key_parameters(cx.realm())?;
@@ -4122,14 +4069,7 @@ impl AlgorithmMethods for AesKw {
         key_usages: &[KeyUsage],
     ) -> WebIdlResult<Ref<CryptoKey>> {
         // 1. If usages contains an entry which is not one of "wrapKey" or "unwrapKey", then throw a SyntaxError.
-        for &usage in key_usages {
-            if usage != KeyUsage::WrapKey && usage != KeyUsage::UnwrapKey {
-                return Err(Exception::Dom(
-                    "SyntaxError",
-                    libjs_rust::api::utf16_formatted("Invalid key usage '{}'", &[&key_usage_to_string(usage)]),
-                ));
-            }
-        }
+        reject_usages_other_than(&[KeyUsage::WrapKey, KeyUsage::UnwrapKey], key_usages)?;
 
         let data;
 
@@ -4391,14 +4331,7 @@ impl AlgorithmMethods for AesKw {
         key_usages: &[KeyUsage],
     ) -> WebIdlResult<GeneratedKey> {
         // 1. If usages contains an entry which is not one of "wrapKey" or "unwrapKey", then throw a SyntaxError.
-        for &usage in key_usages {
-            if usage != KeyUsage::WrapKey && usage != KeyUsage::UnwrapKey {
-                return Err(Exception::Dom(
-                    "SyntaxError",
-                    libjs_rust::api::utf16_formatted("Invalid key usage '{}'", &[&key_usage_to_string(usage)]),
-                ));
-            }
-        }
+        reject_usages_other_than(&[KeyUsage::WrapKey, KeyUsage::UnwrapKey], key_usages)?;
 
         // NB: Step 2 is performed by validate_generate_key_parameters().
         self.validate_generate_key_parameters(cx.realm())?;
@@ -4680,18 +4613,15 @@ impl AlgorithmMethods for AesOcb {
         key_usages: &[KeyUsage],
     ) -> WebIdlResult<GeneratedKey> {
         // 1. If usages contains an entry which is not one of "encrypt", "decrypt", "wrapKey" or "unwrapKey", then throw a SyntaxError.
-        for &usage in key_usages {
-            if usage != KeyUsage::Encrypt
-                && usage != KeyUsage::Decrypt
-                && usage != KeyUsage::WrapKey
-                && usage != KeyUsage::UnwrapKey
-            {
-                return Err(Exception::Dom(
-                    "SyntaxError",
-                    libjs_rust::api::utf16_formatted("Invalid key usage '{}'", &[&key_usage_to_string(usage)]),
-                ));
-            }
-        }
+        reject_usages_other_than(
+            &[
+                KeyUsage::Encrypt,
+                KeyUsage::Decrypt,
+                KeyUsage::WrapKey,
+                KeyUsage::UnwrapKey,
+            ],
+            key_usages,
+        )?;
 
         // NB: Step 2 is performed by validate_generate_key_parameters().
         self.validate_generate_key_parameters(cx.realm())?;
@@ -4746,18 +4676,15 @@ impl AlgorithmMethods for AesOcb {
         // 1. Let keyData be the key data to be imported.
 
         // 2. If usages contains an entry which is not one of "encrypt", "decrypt", "wrapKey" or "unwrapKey", then throw a SyntaxError.
-        for &usage in usages {
-            if usage != KeyUsage::Encrypt
-                && usage != KeyUsage::Decrypt
-                && usage != KeyUsage::WrapKey
-                && usage != KeyUsage::UnwrapKey
-            {
-                return Err(Exception::Dom(
-                    "SyntaxError",
-                    libjs_rust::api::utf16_formatted("Invalid key usage '{}'", &[&key_usage_to_string(usage)]),
-                ));
-            }
-        }
+        reject_usages_other_than(
+            &[
+                KeyUsage::Encrypt,
+                KeyUsage::Decrypt,
+                KeyUsage::WrapKey,
+                KeyUsage::UnwrapKey,
+            ],
+            usages,
+        )?;
 
         let data;
 
@@ -5136,18 +5063,15 @@ impl AlgorithmMethods for ChaCha20Poly1305 {
         key_usages: &[KeyUsage],
     ) -> WebIdlResult<GeneratedKey> {
         // 1. If usages contains an entry which is not one of "encrypt", "decrypt", "wrapKey" or "unwrapKey", then throw a SyntaxError.
-        for &usage in key_usages {
-            if usage != KeyUsage::Encrypt
-                && usage != KeyUsage::Decrypt
-                && usage != KeyUsage::WrapKey
-                && usage != KeyUsage::UnwrapKey
-            {
-                return Err(Exception::Dom(
-                    "SyntaxError",
-                    libjs_rust::api::utf16_formatted("Invalid key usage '{}'", &[&key_usage_to_string(usage)]),
-                ));
-            }
-        }
+        reject_usages_other_than(
+            &[
+                KeyUsage::Encrypt,
+                KeyUsage::Decrypt,
+                KeyUsage::WrapKey,
+                KeyUsage::UnwrapKey,
+            ],
+            key_usages,
+        )?;
 
         // 2. Generate a 256-bit key.
         let key_buffer = generate_random_key(cx.vm(), 256)?;
@@ -5195,18 +5119,15 @@ impl AlgorithmMethods for ChaCha20Poly1305 {
         // 1. Let keyData be the key data to be imported.
 
         // 2. If usages contains an entry which is not one of "encrypt", "decrypt", "wrapKey" or "unwrapKey", then throw a SyntaxError.
-        for &usage in usages {
-            if usage != KeyUsage::Encrypt
-                && usage != KeyUsage::Decrypt
-                && usage != KeyUsage::WrapKey
-                && usage != KeyUsage::UnwrapKey
-            {
-                return Err(Exception::Dom(
-                    "SyntaxError",
-                    libjs_rust::api::utf16_formatted("Invalid key usage '{}'", &[&key_usage_to_string(usage)]),
-                ));
-            }
-        }
+        reject_usages_other_than(
+            &[
+                KeyUsage::Encrypt,
+                KeyUsage::Decrypt,
+                KeyUsage::WrapKey,
+                KeyUsage::UnwrapKey,
+            ],
+            usages,
+        )?;
 
         let data;
 
@@ -5711,18 +5632,15 @@ impl AlgorithmMethods for RsaOaep {
         key_usages: &[KeyUsage],
     ) -> WebIdlResult<GeneratedKey> {
         // 1. If usages contains an entry which is not "encrypt", "decrypt", "wrapKey" or "unwrapKey", then throw a SyntaxError.
-        for &usage in key_usages {
-            if usage != KeyUsage::Encrypt
-                && usage != KeyUsage::Decrypt
-                && usage != KeyUsage::WrapKey
-                && usage != KeyUsage::UnwrapKey
-            {
-                return Err(Exception::Dom(
-                    "SyntaxError",
-                    libjs_rust::api::utf16_formatted("Invalid key usage '{}'", &[&key_usage_to_string(usage)]),
-                ));
-            }
-        }
+        reject_usages_other_than(
+            &[
+                KeyUsage::Encrypt,
+                KeyUsage::Decrypt,
+                KeyUsage::WrapKey,
+                KeyUsage::UnwrapKey,
+            ],
+            key_usages,
+        )?;
 
         let RsaParameters::KeyGen(normalized_algorithm) = &self.parameters else {
             unreachable!("the operation uses RSA key generation parameters")
@@ -5834,14 +5752,7 @@ impl AlgorithmMethods for RsaOaep {
         // 2. If format is "spki":
         if key_format == KeyFormat::Spki {
             // 1. If usages contains an entry which is not "encrypt" or "wrapKey", then throw a SyntaxError.
-            for &usage in usages {
-                if usage != KeyUsage::Encrypt && usage != KeyUsage::WrapKey {
-                    return Err(Exception::Dom(
-                        "SyntaxError",
-                        libjs_rust::api::utf16_formatted("Invalid key usage '{}'", &[&key_usage_to_string(usage)]),
-                    ));
-                }
-            }
+            reject_usages_other_than(&[KeyUsage::Encrypt, KeyUsage::WrapKey], usages)?;
 
             let ImportKeyData::Bytes(key_data) = key_data else {
                 unreachable!("DER key data contains bytes")
@@ -5887,14 +5798,7 @@ impl AlgorithmMethods for RsaOaep {
         // 2. If format is "pkcs8":
         else if key_format == KeyFormat::Pkcs8 {
             // 1. If usages contains an entry which is not "decrypt" or "unwrapKey", then throw a SyntaxError.
-            for &usage in usages {
-                if usage != KeyUsage::Decrypt && usage != KeyUsage::UnwrapKey {
-                    return Err(Exception::Dom(
-                        "SyntaxError",
-                        libjs_rust::api::utf16_formatted("Invalid key usage '{}'", &[&key_usage_to_string(usage)]),
-                    ));
-                }
-            }
+            reject_usages_other_than(&[KeyUsage::Decrypt, KeyUsage::UnwrapKey], usages)?;
 
             let ImportKeyData::Bytes(key_data) = key_data else {
                 unreachable!("DER key data contains bytes")
@@ -5949,26 +5853,12 @@ impl AlgorithmMethods for RsaOaep {
 
             // 2. If the d field of jwk is present and usages contains an entry which is not "decrypt" or "unwrapKey", then throw a SyntaxError.
             if jwk.d.is_some() {
-                for &usage in usages {
-                    if usage != KeyUsage::Decrypt && usage != KeyUsage::UnwrapKey {
-                        return Err(Exception::Dom(
-                            "SyntaxError",
-                            libjs_rust::api::utf16_formatted("Invalid key usage '{}'", &[&key_usage_to_string(usage)]),
-                        ));
-                    }
-                }
+                reject_usages_other_than(&[KeyUsage::Decrypt, KeyUsage::UnwrapKey], usages)?;
             }
 
             // 3. If the d field of jwk is not present and usages contains an entry which is not "encrypt" or "wrapKey", then throw a SyntaxError.
             if jwk.d.is_none() {
-                for &usage in usages {
-                    if usage != KeyUsage::Encrypt && usage != KeyUsage::WrapKey {
-                        return Err(Exception::Dom(
-                            "SyntaxError",
-                            libjs_rust::api::utf16_formatted("Invalid key usage '{}'", &[&key_usage_to_string(usage)]),
-                        ));
-                    }
-                }
+                reject_usages_other_than(&[KeyUsage::Encrypt, KeyUsage::WrapKey], usages)?;
             }
 
             // 4. If the kty field of jwk is not a case-sensitive string match to "RSA", then throw a DataError.
@@ -6322,14 +6212,7 @@ impl AlgorithmMethods for RsaPss {
         key_usages: &[KeyUsage],
     ) -> WebIdlResult<GeneratedKey> {
         // 1. If usages contains an entry which is not "sign" or "verify", then throw a SyntaxError.
-        for &usage in key_usages {
-            if usage != KeyUsage::Sign && usage != KeyUsage::Verify {
-                return Err(Exception::Dom(
-                    "SyntaxError",
-                    libjs_rust::api::utf16_formatted("Invalid key usage '{}'", &[&key_usage_to_string(usage)]),
-                ));
-            }
-        }
+        reject_usages_other_than(&[KeyUsage::Sign, KeyUsage::Verify], key_usages)?;
 
         let RsaParameters::KeyGen(normalized_algorithm) = &self.parameters else {
             unreachable!("the operation uses RSA key generation parameters")
@@ -6535,14 +6418,7 @@ impl AlgorithmMethods for RsaPss {
         // 2. If format is "spki":
         if key_format == KeyFormat::Spki {
             // 1. If usages contains an entry which is not "verify" then throw a SyntaxError.
-            for &usage in usages {
-                if usage != KeyUsage::Verify {
-                    return Err(Exception::Dom(
-                        "SyntaxError",
-                        libjs_rust::api::utf16_formatted("Invalid key usage '{}'", &[&key_usage_to_string(usage)]),
-                    ));
-                }
-            }
+            reject_usages_other_than(&[KeyUsage::Verify], usages)?;
 
             let ImportKeyData::Bytes(key_data) = key_data else {
                 unreachable!("DER key data contains bytes")
@@ -6588,14 +6464,7 @@ impl AlgorithmMethods for RsaPss {
         // 2. If format is "pkcs8":
         else if key_format == KeyFormat::Pkcs8 {
             // 1. If usages contains an entry which is not "sign" then throw a SyntaxError.
-            for &usage in usages {
-                if usage != KeyUsage::Sign {
-                    return Err(Exception::Dom(
-                        "SyntaxError",
-                        libjs_rust::api::utf16_formatted("Invalid key usage '{}'", &[&key_usage_to_string(usage)]),
-                    ));
-                }
-            }
+            reject_usages_other_than(&[KeyUsage::Sign], usages)?;
 
             let ImportKeyData::Bytes(key_data) = key_data else {
                 unreachable!("DER key data contains bytes")
@@ -6652,23 +6521,9 @@ impl AlgorithmMethods for RsaPss {
             //    if the d field of jwk is not present and usages contains an entry which is not "verify"
             //    then throw a SyntaxError.
             if jwk.d.is_some() {
-                for &usage in usages {
-                    if usage != KeyUsage::Sign {
-                        return Err(Exception::Dom(
-                            "SyntaxError",
-                            libjs_rust::api::utf16_formatted("Invalid key usage '{}'", &[&key_usage_to_string(usage)]),
-                        ));
-                    }
-                }
+                reject_usages_other_than(&[KeyUsage::Sign], usages)?;
             } else {
-                for &usage in usages {
-                    if usage != KeyUsage::Verify {
-                        return Err(Exception::Dom(
-                            "SyntaxError",
-                            libjs_rust::api::utf16_formatted("Invalid key usage '{}'", &[&key_usage_to_string(usage)]),
-                        ));
-                    }
-                }
+                reject_usages_other_than(&[KeyUsage::Verify], usages)?;
             }
 
             // 3. If the kty field of jwk is not a case-sensitive string match to "RSA", then throw a DataError.
@@ -7021,14 +6876,7 @@ impl AlgorithmMethods for RsassaPkcs1 {
         key_usages: &[KeyUsage],
     ) -> WebIdlResult<GeneratedKey> {
         // 1. If usages contains an entry which is not "sign" or "verify", then throw a SyntaxError.
-        for &usage in key_usages {
-            if usage != KeyUsage::Sign && usage != KeyUsage::Verify {
-                return Err(Exception::Dom(
-                    "SyntaxError",
-                    libjs_rust::api::utf16_formatted("Invalid key usage '{}'", &[&key_usage_to_string(usage)]),
-                ));
-            }
-        }
+        reject_usages_other_than(&[KeyUsage::Sign, KeyUsage::Verify], key_usages)?;
 
         let RsaParameters::KeyGen(normalized_algorithm) = &self.parameters else {
             unreachable!("the operation uses RSA key generation parameters")
@@ -7222,14 +7070,7 @@ impl AlgorithmMethods for RsassaPkcs1 {
         // 2. If format is "spki":
         if key_format == KeyFormat::Spki {
             // 1. If usages contains an entry which is not "verify", then throw a SyntaxError.
-            for &usage in usages {
-                if usage != KeyUsage::Verify {
-                    return Err(Exception::Dom(
-                        "SyntaxError",
-                        libjs_rust::api::utf16_formatted("Invalid key usage '{}'", &[&key_usage_to_string(usage)]),
-                    ));
-                }
-            }
+            reject_usages_other_than(&[KeyUsage::Verify], usages)?;
 
             let ImportKeyData::Bytes(key_data) = key_data else {
                 unreachable!("DER key data contains bytes")
@@ -7275,14 +7116,7 @@ impl AlgorithmMethods for RsassaPkcs1 {
         // 2. If format is "pkcs8":
         else if key_format == KeyFormat::Pkcs8 {
             // 1. If usages contains an entry which is not "sign" then throw a SyntaxError.
-            for &usage in usages {
-                if usage != KeyUsage::Sign {
-                    return Err(Exception::Dom(
-                        "SyntaxError",
-                        libjs_rust::api::utf16_formatted("Invalid key usage '{}'", &[&key_usage_to_string(usage)]),
-                    ));
-                }
-            }
+            reject_usages_other_than(&[KeyUsage::Sign], usages)?;
 
             let ImportKeyData::Bytes(key_data) = key_data else {
                 unreachable!("DER key data contains bytes")
@@ -7339,23 +7173,9 @@ impl AlgorithmMethods for RsassaPkcs1 {
             //    if the d field of jwk is not present and usages contains an entry which is not "verify"
             //    then throw a SyntaxError.
             if jwk.d.is_some() {
-                for &usage in usages {
-                    if usage != KeyUsage::Sign {
-                        return Err(Exception::Dom(
-                            "SyntaxError",
-                            libjs_rust::api::utf16_formatted("Invalid key usage '{}'", &[&key_usage_to_string(usage)]),
-                        ));
-                    }
-                }
+                reject_usages_other_than(&[KeyUsage::Sign], usages)?;
             } else {
-                for &usage in usages {
-                    if usage != KeyUsage::Verify {
-                        return Err(Exception::Dom(
-                            "SyntaxError",
-                            libjs_rust::api::utf16_formatted("Invalid key usage '{}'", &[&key_usage_to_string(usage)]),
-                        ));
-                    }
-                }
+                reject_usages_other_than(&[KeyUsage::Verify], usages)?;
             }
 
             // 3. If the kty field of jwk is not a case-sensitive string match to "RSA", then throw a DataError.
@@ -8095,14 +7915,7 @@ impl AlgorithmMethods for Ecdsa {
         key_usages: &[KeyUsage],
     ) -> WebIdlResult<GeneratedKey> {
         // 1. If usages contains an entry which is not one of "sign" or "verify", then throw a SyntaxError.
-        for &usage in key_usages {
-            if usage != KeyUsage::Sign && usage != KeyUsage::Verify {
-                return Err(Exception::Dom(
-                    "SyntaxError",
-                    libjs_rust::api::utf16_formatted("Invalid key usage '{}'", &[&key_usage_to_string(usage)]),
-                ));
-            }
-        }
+        reject_usages_other_than(&[KeyUsage::Sign, KeyUsage::Verify], key_usages)?;
 
         let EcParameters::KeyGen(normalized_algorithm) = &self.parameters else {
             unreachable!("the operation uses EC KeyGen parameters")
@@ -8371,14 +8184,7 @@ impl AlgorithmMethods for Ecdsa {
         // 3. If format is "spki":
         if key_format == KeyFormat::Spki {
             // 1. If usages contains an entry which is not "verify" then throw a SyntaxError.
-            for &usage in usages {
-                if usage != KeyUsage::Verify {
-                    return Err(Exception::Dom(
-                        "SyntaxError",
-                        libjs_rust::api::utf16_formatted("Invalid key usage '{}'", &[&key_usage_to_string(usage)]),
-                    ));
-                }
-            }
+            reject_usages_other_than(&[KeyUsage::Verify], usages)?;
 
             // 2. Let spki be the result of running the parse a subjectPublicKeyInfo algorithm over keyData
             // 3. If an error occurred while parsing, then throw a DataError.
@@ -8470,14 +8276,7 @@ impl AlgorithmMethods for Ecdsa {
         // 3. If format is "pkcs8":
         else if key_format == KeyFormat::Pkcs8 {
             // 1. If usages contains an entry which is not "sign" then throw a SyntaxError.
-            for &usage in usages {
-                if usage != KeyUsage::Sign {
-                    return Err(Exception::Dom(
-                        "SyntaxError",
-                        libjs_rust::api::utf16_formatted("Invalid key usage '{}'", &[&key_usage_to_string(usage)]),
-                    ));
-                }
-            }
+            reject_usages_other_than(&[KeyUsage::Sign], usages)?;
 
             // 2. Let privateKeyInfo be the result of running the parse a privateKeyInfo algorithm over keyData.
             // 3. If an error occurs while parsing, then throw a DataError.
@@ -8583,23 +8382,9 @@ impl AlgorithmMethods for Ecdsa {
             // 2. If the d field is present and usages contains a value which is not "sign", or,
             //    if the d field is not present and usages contains a value which is not "verify" then throw a SyntaxError.
             if jwk.d.is_some() {
-                for &usage in usages {
-                    if usage != KeyUsage::Sign {
-                        return Err(Exception::Dom(
-                            "SyntaxError",
-                            libjs_rust::api::utf16_formatted("Invalid key usage '{}'", &[&key_usage_to_string(usage)]),
-                        ));
-                    }
-                }
+                reject_usages_other_than(&[KeyUsage::Sign], usages)?;
             } else {
-                for &usage in usages {
-                    if usage != KeyUsage::Verify {
-                        return Err(Exception::Dom(
-                            "SyntaxError",
-                            libjs_rust::api::utf16_formatted("Invalid key usage '{}'", &[&key_usage_to_string(usage)]),
-                        ));
-                    }
-                }
+                reject_usages_other_than(&[KeyUsage::Verify], usages)?;
             }
 
             // 3. If the kty field of jwk is not "EC", then throw a DataError.
@@ -8759,14 +8544,7 @@ impl AlgorithmMethods for Ecdsa {
             }
 
             // 2. If usages contains an entry which is not "verify" then throw a SyntaxError.
-            for &usage in usages {
-                if usage != KeyUsage::Verify {
-                    return Err(Exception::Dom(
-                        "SyntaxError",
-                        libjs_rust::api::utf16_formatted("Invalid key usage '{}'", &[&key_usage_to_string(usage)]),
-                    ));
-                }
-            }
+            reject_usages_other_than(&[KeyUsage::Verify], usages)?;
 
             // 3. If namedCurve is "P-256", "P-384" or "P-521":
             if let Some(curve) = ec_curve_from_name(&normalized_algorithm.named_curve) {
@@ -8870,14 +8648,7 @@ impl AlgorithmMethods for Ecdh {
         key_usages: &[KeyUsage],
     ) -> WebIdlResult<GeneratedKey> {
         // 1. If usages contains an entry which is not "deriveKey" or "deriveBits" then throw a SyntaxError.
-        for &usage in key_usages {
-            if usage != KeyUsage::DeriveKey && usage != KeyUsage::DeriveBits {
-                return Err(Exception::Dom(
-                    "SyntaxError",
-                    libjs_rust::api::utf16_formatted("Invalid key usage '{}'", &[&key_usage_to_string(usage)]),
-                ));
-            }
-        }
+        reject_usages_other_than(&[KeyUsage::DeriveKey, KeyUsage::DeriveBits], key_usages)?;
 
         let EcParameters::KeyGen(normalized_algorithm) = &self.parameters else {
             unreachable!("the operation uses EC KeyGen parameters")
@@ -9224,14 +8995,7 @@ impl AlgorithmMethods for Ecdh {
         // 3. If format is "pkcs8":
         else if key_format == KeyFormat::Pkcs8 {
             // 1. If usages contains an entry which is not "deriveKey" or "deriveBits" then throw a SyntaxError.
-            for &usage in usages {
-                if usage != KeyUsage::DeriveKey && usage != KeyUsage::DeriveBits {
-                    return Err(Exception::Dom(
-                        "SyntaxError",
-                        libjs_rust::api::utf16_formatted("Invalid key usage '{}'", &[&key_usage_to_string(usage)]),
-                    ));
-                }
-            }
+            reject_usages_other_than(&[KeyUsage::DeriveKey, KeyUsage::DeriveBits], usages)?;
 
             // 2. Let privateKeyInfo be the result of running the parse a privateKeyInfo algorithm over keyData.
             // 3. If an error occurs while parsing, throw a DataError.
@@ -9337,14 +9101,7 @@ impl AlgorithmMethods for Ecdh {
 
             // 2. If the d field is present and if usages contains an entry which is not "deriveKey" or "deriveBits" then throw a SyntaxError.
             if jwk.d.is_some() && !usages.is_empty() {
-                for &usage in usages {
-                    if usage != KeyUsage::DeriveKey && usage != KeyUsage::DeriveBits {
-                        return Err(Exception::Dom(
-                            "SyntaxError",
-                            libjs_rust::api::utf16_formatted("Invalid key usage '{}'", &[&key_usage_to_string(usage)]),
-                        ));
-                    }
-                }
+                reject_usages_other_than(&[KeyUsage::DeriveKey, KeyUsage::DeriveBits], usages)?;
             }
 
             // 3. If the d field is not present and if usages is not empty then throw a SyntaxError.
@@ -9613,14 +9370,7 @@ impl AlgorithmMethods for Ed25519 {
         key_usages: &[KeyUsage],
     ) -> WebIdlResult<GeneratedKey> {
         // 1. If usages contains an entry which is not one of "sign" or "verify", then throw a SyntaxError.
-        for &usage in key_usages {
-            if usage != KeyUsage::Sign && usage != KeyUsage::Verify {
-                return Err(Exception::Dom(
-                    "SyntaxError",
-                    libjs_rust::api::utf16_formatted("Invalid key usage '{}'", &[&key_usage_to_string(usage)]),
-                ));
-            }
-        }
+        reject_usages_other_than(&[KeyUsage::Sign, KeyUsage::Verify], key_usages)?;
 
         // 2. Generate an Ed25519 key pair, as defined in [RFC8032], section 5.1.5.
         let Ok(key_pair) = libcrypto_rust::okp_generate_key_pair(OkpCurve::Ed25519) else {
@@ -9694,14 +9444,7 @@ impl AlgorithmMethods for Ed25519 {
         // 2. If format is "spki":
         if format == KeyFormat::Spki {
             // 1. If usages contains an entry which is not "verify" then throw a SyntaxError.
-            for &usage in usages {
-                if usage != KeyUsage::Verify {
-                    return Err(Exception::Dom(
-                        "SyntaxError",
-                        libjs_rust::api::utf16_formatted("Invalid key usage '{}'", &[&key_usage_to_string(usage)]),
-                    ));
-                }
-            }
+            reject_usages_other_than(&[KeyUsage::Verify], usages)?;
 
             // 2. Let spki be the result of running the parse a subjectPublicKeyInfo algorithm over keyData.
             // 3. If an error occurred while parsing, then throw a DataError.
@@ -9742,14 +9485,7 @@ impl AlgorithmMethods for Ed25519 {
         // 2. If format is "pkcs8":
         else if format == KeyFormat::Pkcs8 {
             // 1. If usages contains an entry which is not "sign" then throw a SyntaxError.
-            for &usage in usages {
-                if usage != KeyUsage::Sign {
-                    return Err(Exception::Dom(
-                        "SyntaxError",
-                        libjs_rust::api::utf16_formatted("Invalid key usage '{}'", &[&key_usage_to_string(usage)]),
-                    ));
-                }
-            }
+            reject_usages_other_than(&[KeyUsage::Sign], usages)?;
 
             // 2. Let privateKeyInfo be the result of running the parse a privateKeyInfo algorithm over keyData.
             // 3. If an error occurs while parsing, then throw a DataError.
@@ -9803,23 +9539,9 @@ impl AlgorithmMethods for Ed25519 {
             // 2. If the d field is present and usages contains a value which is not "sign",
             //    or, if the d field is not present and usages contains a value which is not "verify" then throw a SyntaxError.
             if jwk.d.is_some() {
-                for &usage in usages {
-                    if usage != KeyUsage::Sign {
-                        return Err(Exception::Dom(
-                            "SyntaxError",
-                            libjs_rust::api::utf16_formatted("Invalid key usage '{}'", &[&key_usage_to_string(usage)]),
-                        ));
-                    }
-                }
+                reject_usages_other_than(&[KeyUsage::Sign], usages)?;
             } else {
-                for &usage in usages {
-                    if usage != KeyUsage::Verify {
-                        return Err(Exception::Dom(
-                            "SyntaxError",
-                            libjs_rust::api::utf16_formatted("Invalid key usage '{}'", &[&key_usage_to_string(usage)]),
-                        ));
-                    }
-                }
+                reject_usages_other_than(&[KeyUsage::Verify], usages)?;
             }
 
             // 3. If the kty field of jwk is not "OKP", then throw a DataError.
@@ -9952,14 +9674,7 @@ impl AlgorithmMethods for Ed25519 {
         // For all existing asymmetric algorithms in WebCrypto, "raw-public" acts as an alias of "raw".
         else if format == KeyFormat::Raw || format == KeyFormat::RawPublic {
             // 1. If usages contains an entry which is not "verify" then throw a SyntaxError.
-            for &usage in usages {
-                if usage != KeyUsage::Verify {
-                    return Err(Exception::Dom(
-                        "SyntaxError",
-                        libjs_rust::api::utf16_formatted("Invalid key usage '{}'", &[&key_usage_to_string(usage)]),
-                    ));
-                }
-            }
+            reject_usages_other_than(&[KeyUsage::Verify], usages)?;
 
             // 2. If the length in bits of keyData is not 256 then throw a DataError.
             let ImportKeyData::Bytes(data) = key_data else {
@@ -10193,14 +9908,7 @@ impl AlgorithmMethods for Ed448 {
         key_usages: &[KeyUsage],
     ) -> WebIdlResult<GeneratedKey> {
         // 1. If usages contains a value which is not one of "sign" or "verify", then throw a SyntaxError.
-        for &usage in key_usages {
-            if usage != KeyUsage::Sign && usage != KeyUsage::Verify {
-                return Err(Exception::Dom(
-                    "SyntaxError",
-                    libjs_rust::api::utf16_formatted("Invalid key usage '{}'", &[&key_usage_to_string(usage)]),
-                ));
-            }
-        }
+        reject_usages_other_than(&[KeyUsage::Sign, KeyUsage::Verify], key_usages)?;
 
         // 2. Generate an Ed448 key pair, as defined in [RFC8032], section 5.1.5.
         let Ok(key_pair) = libcrypto_rust::okp_generate_key_pair(OkpCurve::Ed448) else {
@@ -10276,14 +9984,7 @@ impl AlgorithmMethods for Ed448 {
         // 2. If format is "spki":
         if format == KeyFormat::Spki {
             // 1. If usages contains a value which is not "verify" then throw a SyntaxError.
-            for &usage in usages {
-                if usage != KeyUsage::Verify {
-                    return Err(Exception::Dom(
-                        "SyntaxError",
-                        libjs_rust::api::utf16_formatted("Invalid key usage '{}'", &[&key_usage_to_string(usage)]),
-                    ));
-                }
-            }
+            reject_usages_other_than(&[KeyUsage::Verify], usages)?;
 
             // 2. Let spki be the result of running the parse a subjectPublicKeyInfo algorithm over keyData.
             // 3. If an error occurred while parsing, then throw a DataError.
@@ -10325,14 +10026,7 @@ impl AlgorithmMethods for Ed448 {
         // 2. If format is "pkcs8":
         else if format == KeyFormat::Pkcs8 {
             // 1. If usages contains a value which is not "sign" then throw a SyntaxError.
-            for &usage in usages {
-                if usage != KeyUsage::Sign {
-                    return Err(Exception::Dom(
-                        "SyntaxError",
-                        libjs_rust::api::utf16_formatted("Invalid key usage '{}'", &[&key_usage_to_string(usage)]),
-                    ));
-                }
-            }
+            reject_usages_other_than(&[KeyUsage::Sign], usages)?;
 
             // 2. Let privateKeyInfo be the result of running the parse a privateKeyInfo algorithm over keyData.
             // 3. If an error occurs while parsing, then throw a DataError.
@@ -10387,23 +10081,9 @@ impl AlgorithmMethods for Ed448 {
             // 2. If the d field is present and usages contains a value which is not "sign",
             //    or, if the d field is not present and usages contains a value which is not "verify" then throw a SyntaxError.
             if jwk.d.is_some() {
-                for &usage in usages {
-                    if usage != KeyUsage::Sign {
-                        return Err(Exception::Dom(
-                            "SyntaxError",
-                            libjs_rust::api::utf16_formatted("Invalid key usage '{}'", &[&key_usage_to_string(usage)]),
-                        ));
-                    }
-                }
+                reject_usages_other_than(&[KeyUsage::Sign], usages)?;
             } else {
-                for &usage in usages {
-                    if usage != KeyUsage::Verify {
-                        return Err(Exception::Dom(
-                            "SyntaxError",
-                            libjs_rust::api::utf16_formatted("Invalid key usage '{}'", &[&key_usage_to_string(usage)]),
-                        ));
-                    }
-                }
+                reject_usages_other_than(&[KeyUsage::Verify], usages)?;
             }
 
             // 3. If the kty field of jwk is not "OKP", then throw a DataError.
@@ -10534,14 +10214,7 @@ impl AlgorithmMethods for Ed448 {
         // 2. If format is "raw":
         else if format == KeyFormat::Raw {
             // 1. If usages contains a value which is not "verify" then throw a SyntaxError.
-            for &usage in usages {
-                if usage != KeyUsage::Verify {
-                    return Err(Exception::Dom(
-                        "SyntaxError",
-                        libjs_rust::api::utf16_formatted("Invalid key usage '{}'", &[&key_usage_to_string(usage)]),
-                    ));
-                }
-            }
+            reject_usages_other_than(&[KeyUsage::Verify], usages)?;
 
             // 2. Let data be keyData.
             let ImportKeyData::Bytes(data) = key_data else {
@@ -10904,14 +10577,7 @@ impl AlgorithmMethods for X25519 {
         key_usages: &[KeyUsage],
     ) -> WebIdlResult<GeneratedKey> {
         // 1. If usages contains an entry which is not "deriveKey" or "deriveBits" then throw a SyntaxError.
-        for &usage in key_usages {
-            if usage != KeyUsage::DeriveKey && usage != KeyUsage::DeriveBits {
-                return Err(Exception::Dom(
-                    "SyntaxError",
-                    libjs_rust::api::utf16_formatted("Invalid key usage '{}'", &[&key_usage_to_string(usage)]),
-                ));
-            }
-        }
+        reject_usages_other_than(&[KeyUsage::DeriveKey, KeyUsage::DeriveBits], key_usages)?;
 
         // 2. Generate an X25519 key pair, with the private key being 32 random bytes,
         //    and the public key being X25519(a, 9), as defined in [RFC7748], section 6.1.
@@ -11033,14 +10699,7 @@ impl AlgorithmMethods for X25519 {
         // 2. If format is "pkcs8":
         else if key_format == KeyFormat::Pkcs8 {
             // 1. If usages contains an entry which is not "deriveKey" or "deriveBits" then throw a SyntaxError.
-            for &usage in usages {
-                if usage != KeyUsage::DeriveKey && usage != KeyUsage::DeriveBits {
-                    return Err(Exception::Dom(
-                        "SyntaxError",
-                        libjs_rust::api::utf16_formatted("Invalid key usage '{}'", &[&key_usage_to_string(usage)]),
-                    ));
-                }
-            }
+            reject_usages_other_than(&[KeyUsage::DeriveKey, KeyUsage::DeriveBits], usages)?;
 
             // 2. Let privateKeyInfo be the result of running the parse a privateKeyInfo algorithm over keyData.
             // 3. If an error occurs while parsing, then throw a DataError.
@@ -11093,14 +10752,7 @@ impl AlgorithmMethods for X25519 {
 
             // 2. If the d field is present and if usages contains an entry which is not "deriveKey" or "deriveBits" then throw a SyntaxError.
             if jwk.d.is_some() && !usages.is_empty() {
-                for &usage in usages {
-                    if usage != KeyUsage::DeriveKey && usage != KeyUsage::DeriveBits {
-                        return Err(Exception::Dom(
-                            "SyntaxError",
-                            libjs_rust::api::utf16_formatted("Invalid key usage '{}'", &[&key_usage_to_string(usage)]),
-                        ));
-                    }
-                }
+                reject_usages_other_than(&[KeyUsage::DeriveKey, KeyUsage::DeriveBits], usages)?;
             }
 
             // 3. If the d field is not present and if usages is not empty then throw a SyntaxError.
@@ -11484,14 +11136,7 @@ impl AlgorithmMethods for X448 {
         usages: &[KeyUsage],
     ) -> WebIdlResult<GeneratedKey> {
         // 1. If usages contains an entry which is not "deriveKey" or "deriveBits" then throw a SyntaxError.
-        for &usage in usages {
-            if usage != KeyUsage::DeriveKey && usage != KeyUsage::DeriveBits {
-                return Err(Exception::Dom(
-                    "SyntaxError",
-                    libjs_rust::api::utf16_formatted("Invalid key usage '{}'", &[&key_usage_to_string(usage)]),
-                ));
-            }
-        }
+        reject_usages_other_than(&[KeyUsage::DeriveKey, KeyUsage::DeriveBits], usages)?;
 
         // 2. Generate an X448 key pair, with the private key being 56 random bytes, and the public key being X448(a, 5), as defined in [RFC7748], section 6.2.
         let Ok(key_pair) = libcrypto_rust::okp_generate_key_pair(OkpCurve::X448) else {
@@ -11724,14 +11369,7 @@ impl AlgorithmMethods for X448 {
         // 2. If format is "pkcs8":
         if format == KeyFormat::Pkcs8 {
             // 1. If usages contains an entry which is not "deriveKey" or "deriveBits" then throw a SyntaxError.
-            for &usage in usages {
-                if usage != KeyUsage::DeriveKey && usage != KeyUsage::DeriveBits {
-                    return Err(Exception::Dom(
-                        "SyntaxError",
-                        libjs_rust::api::utf16_formatted("Invalid key usage '{}'", &[&key_usage_to_string(usage)]),
-                    ));
-                }
-            }
+            reject_usages_other_than(&[KeyUsage::DeriveKey, KeyUsage::DeriveBits], usages)?;
 
             // 2. Let privateKeyInfo be the result of running the parse a privateKeyInfo algorithm over keyData.
             // 3. If an error occurs while parsing, then throw a DataError.
@@ -11787,14 +11425,7 @@ impl AlgorithmMethods for X448 {
 
             // 2. If the d field is present and if usages contains an entry which is not "deriveKey" or "deriveBits" then throw a SyntaxError.
             if jwk.d.is_some() {
-                for &usage in usages {
-                    if usage != KeyUsage::DeriveKey && usage != KeyUsage::DeriveBits {
-                        return Err(Exception::Dom(
-                            "SyntaxError",
-                            libjs_rust::api::utf16_formatted("Invalid key usage '{}'", &[&key_usage_to_string(usage)]),
-                        ));
-                    }
-                }
+                reject_usages_other_than(&[KeyUsage::DeriveKey, KeyUsage::DeriveBits], usages)?;
             }
 
             // 3. If the d field is not present and if usages is not empty then throw a SyntaxError.
@@ -12177,14 +11808,7 @@ impl AlgorithmMethods for MlDsa {
         usages: &[KeyUsage],
     ) -> WebIdlResult<GeneratedKey> {
         // 1. If usages contains an entry which is not one of "sign" or "verify", then throw a SyntaxError.
-        for &usage in usages {
-            if usage != KeyUsage::Sign && usage != KeyUsage::Verify {
-                return Err(Exception::Dom(
-                    "SyntaxError",
-                    libjs_rust::api::utf16_formatted("Invalid key usage '{}'", &[&key_usage_to_string(usage)]),
-                ));
-            }
-        }
+        reject_usages_other_than(&[KeyUsage::Sign, KeyUsage::Verify], usages)?;
 
         // 2. Generate an ML-DSA key pair, as described in Section 5.1 of [FIPS-204], with the parameter set indicated by the name member of normalizedAlgorithm.
         // Note: In order to be able to export the seed ξ, it needs to be stored as part of the generated key material.
@@ -12267,14 +11891,7 @@ impl AlgorithmMethods for MlDsa {
         // 2. If format is "spki":
         if key_format == KeyFormat::Spki {
             // 1. If usages contains an entry which is not "verify" then throw a SyntaxError.
-            for &usage in usages {
-                if usage != KeyUsage::Verify {
-                    return Err(Exception::Dom(
-                        "SyntaxError",
-                        libjs_rust::api::utf16_formatted("Invalid key usage '{}'", &[&key_usage_to_string(usage)]),
-                    ));
-                }
-            }
+            reject_usages_other_than(&[KeyUsage::Verify], usages)?;
 
             // 2. Let spki be the result of running the parse a subjectPublicKeyInfo algorithm over keyData.
             // 3. If an error occurred while parsing, then throw a DataError.
@@ -12336,14 +11953,7 @@ impl AlgorithmMethods for MlDsa {
         // 2. If format is "pkcs8":
         else if key_format == KeyFormat::Pkcs8 {
             // 1. If usages contains an entry which is not "sign" then throw a SyntaxError.
-            for &usage in usages {
-                if usage != KeyUsage::Sign {
-                    return Err(Exception::Dom(
-                        "SyntaxError",
-                        libjs_rust::api::utf16_formatted("Invalid key usage '{}'", &[&key_usage_to_string(usage)]),
-                    ));
-                }
-            }
+            reject_usages_other_than(&[KeyUsage::Sign], usages)?;
 
             // 2. Let privateKeyInfo be the result of running the parse a privateKeyInfo algorithm over keyData.
             // 3. If an error occurs while parsing, then throw a DataError.
@@ -12424,14 +12034,7 @@ impl AlgorithmMethods for MlDsa {
         //    -> If format is "raw-public":
         else if key_format == KeyFormat::RawPublic {
             // 1. If usages contains an entry which is not "verify" then throw a SyntaxError.
-            for &usage in usages {
-                if usage != KeyUsage::Verify {
-                    return Err(Exception::Dom(
-                        "SyntaxError",
-                        libjs_rust::api::utf16_formatted("Invalid key usage '{}'", &[&key_usage_to_string(usage)]),
-                    ));
-                }
-            }
+            reject_usages_other_than(&[KeyUsage::Verify], usages)?;
 
             // 4. Let key be a new CryptoKey representing the key data provided in keyData.
             let ImportKeyData::Bytes(key_data) = key_data else {
@@ -12452,14 +12055,7 @@ impl AlgorithmMethods for MlDsa {
         //  -> If format is "raw-seed":
         else if key_format == KeyFormat::RawSeed {
             // 1. If usages contains an entry which is not "sign" then throw a SyntaxError.
-            for &usage in usages {
-                if usage != KeyUsage::Sign {
-                    return Err(Exception::Dom(
-                        "SyntaxError",
-                        libjs_rust::api::utf16_formatted("Invalid key usage '{}'", &[&key_usage_to_string(usage)]),
-                    ));
-                }
-            }
+            reject_usages_other_than(&[KeyUsage::Sign], usages)?;
 
             // 2. Let data be keyData.
             let ImportKeyData::Bytes(data) = key_data else {
@@ -12820,15 +12416,15 @@ impl AlgorithmMethods for MlKem {
     ) -> WebIdlResult<GeneratedKey> {
         // 1. If usages contains an entry which is not one of "encapsulateKey", "encapsulateBits", "decapsulateKey" or
         //    "decapsulateBits", then throw a SyntaxError.
-        for &usage in usages {
-            if usage != KeyUsage::EncapsulateKey
-                && usage != KeyUsage::EncapsulateBits
-                && usage != KeyUsage::DecapsulateKey
-                && usage != KeyUsage::DecapsulateBits
-            {
-                return Err(dom_error("SyntaxError", b"Invalid key usage"));
-            }
-        }
+        reject_usages_other_than(
+            &[
+                KeyUsage::EncapsulateKey,
+                KeyUsage::EncapsulateBits,
+                KeyUsage::DecapsulateKey,
+                KeyUsage::DecapsulateBits,
+            ],
+            usages,
+        )?;
 
         // 2. Generate an ML-KEM key pair, as described in Section 7.1 of [FIPS-203], with the parameter set indicated
         //    by the name member of normalizedAlgorithm.
@@ -12918,14 +12514,7 @@ impl AlgorithmMethods for MlKem {
         if format == KeyFormat::Spki {
             // 1. If usages contains an entry which is not "encapsulateKey" or "encapsulateBits" then throw
             //    a SyntaxError.
-            for &usage in usages {
-                if usage != KeyUsage::EncapsulateKey && usage != KeyUsage::EncapsulateBits {
-                    return Err(Exception::Dom(
-                        "SyntaxError",
-                        libjs_rust::api::utf16_formatted("Invalid key usage '{}'", &[&key_usage_to_string(usage)]),
-                    ));
-                }
-            }
+            reject_usages_other_than(&[KeyUsage::EncapsulateKey, KeyUsage::EncapsulateBits], usages)?;
 
             // 2. Let spki be the result of running the parse a subjectPublicKeyInfo algorithm over keyData.
             // 3. If an error occurred while parsing, then throw a DataError.
@@ -12987,14 +12576,7 @@ impl AlgorithmMethods for MlKem {
         //    -> If format is "pkcs8":
         else if format == KeyFormat::Pkcs8 {
             // 1. If usages contains an entry which is not "decapsulateKey" or "decapsulateBits" then throw a SyntaxError.
-            for &usage in usages {
-                if usage != KeyUsage::DecapsulateKey && usage != KeyUsage::DecapsulateBits {
-                    return Err(Exception::Dom(
-                        "SyntaxError",
-                        libjs_rust::api::utf16_formatted("Invalid key usage '{}'", &[&key_usage_to_string(usage)]),
-                    ));
-                }
-            }
+            reject_usages_other_than(&[KeyUsage::DecapsulateKey, KeyUsage::DecapsulateBits], usages)?;
 
             // 2. Let privateKeyInfo be the result of running the parse a privateKeyInfo algorithm over keyData.
             // 3. If an error occurs while parsing, then throw a DataError.
@@ -13075,14 +12657,7 @@ impl AlgorithmMethods for MlKem {
         //    -> If format is "raw-public":
         else if format == KeyFormat::RawPublic {
             // 1. If usages contains an entry which is not "encapsulateKey" or "encapsulateBits" then throw a SyntaxError.
-            for &usage in usages {
-                if usage != KeyUsage::EncapsulateKey && usage != KeyUsage::EncapsulateBits {
-                    return Err(Exception::Dom(
-                        "SyntaxError",
-                        libjs_rust::api::utf16_formatted("Invalid key usage '{}'", &[&key_usage_to_string(usage)]),
-                    ));
-                }
-            }
+            reject_usages_other_than(&[KeyUsage::EncapsulateKey, KeyUsage::EncapsulateBits], usages)?;
 
             // 2. Let data be keyData.
             let ImportKeyData::Bytes(data) = key_data else {
@@ -13105,14 +12680,7 @@ impl AlgorithmMethods for MlKem {
         //    -> If format is "raw-seed":
         else if format == KeyFormat::RawSeed {
             // 1. If usages contains an entry which is not "decapsulateKey" or "decapsulateBits" then throw a SyntaxError.
-            for &usage in usages {
-                if usage != KeyUsage::DecapsulateKey && usage != KeyUsage::DecapsulateBits {
-                    return Err(Exception::Dom(
-                        "SyntaxError",
-                        libjs_rust::api::utf16_formatted("Invalid key usage '{}'", &[&key_usage_to_string(usage)]),
-                    ));
-                }
-            }
+            reject_usages_other_than(&[KeyUsage::DecapsulateKey, KeyUsage::DecapsulateBits], usages)?;
 
             // 2. Let data be keyData.
             let ImportKeyData::Bytes(data) = key_data else {
@@ -13160,22 +12728,14 @@ impl AlgorithmMethods for MlKem {
 
             // 2. If the priv field of jwk is present and if usages contains an entry which is not "decapsulateKey" or
             //    "decapsulateBits" then throw a SyntaxError.
-            if jwk.r#priv.is_some()
-                && usages
-                    .iter()
-                    .any(|&usage| usage != KeyUsage::DecapsulateKey && usage != KeyUsage::DecapsulateBits)
-            {
-                return Err(dom_error("SyntaxError", b"Invalid key usage for a private key"));
+            if jwk.r#priv.is_some() {
+                reject_usages_other_than(&[KeyUsage::DecapsulateKey, KeyUsage::DecapsulateBits], usages)?;
             }
 
             // 3. If the priv field of jwk is not present and if usages contains an entry which is not "encapsulateKey"
             //    or "encapsulateBits" then throw a SyntaxError.
-            if jwk.r#priv.is_none()
-                && usages
-                    .iter()
-                    .any(|&usage| usage != KeyUsage::EncapsulateKey && usage != KeyUsage::EncapsulateBits)
-            {
-                return Err(dom_error("SyntaxError", b"Invalid key usage for a public key"));
+            if jwk.r#priv.is_none() {
+                reject_usages_other_than(&[KeyUsage::EncapsulateKey, KeyUsage::EncapsulateBits], usages)?;
             }
 
             // 4. If the kty field of jwk is not "AKP", then throw a DataError.
@@ -13582,15 +13142,15 @@ impl AlgorithmMethods for HybridKem {
     ) -> WebIdlResult<GeneratedKey> {
         // 1. If usages contains an entry which is not one of "encapsulateKey", "encapsulateBits", "decapsulateKey" or
         //    "decapsulateBits", then throw a SyntaxError.
-        for &usage in usages {
-            if usage != KeyUsage::EncapsulateKey
-                && usage != KeyUsage::EncapsulateBits
-                && usage != KeyUsage::DecapsulateKey
-                && usage != KeyUsage::DecapsulateBits
-            {
-                return Err(dom_error("SyntaxError", b"Invalid key usage"));
-            }
-        }
+        reject_usages_other_than(
+            &[
+                KeyUsage::EncapsulateKey,
+                KeyUsage::EncapsulateBits,
+                KeyUsage::DecapsulateKey,
+                KeyUsage::DecapsulateBits,
+            ],
+            usages,
+        )?;
 
         // 2. Generate a hybrid KEM key pair by performing the GenerateKeyPair function described in Section 5.2 of
         //    [draft-irtf-cfrg-hybrid-kems-12] with the hybrid KEM instance indicated by the name member of
@@ -13674,14 +13234,7 @@ impl AlgorithmMethods for HybridKem {
         if format == KeyFormat::RawPublic {
             // 1. If usages contains an entry which is not "encapsulateKey" or "encapsulateBits" then throw a
             //    SyntaxError.
-            for &usage in usages {
-                if usage != KeyUsage::EncapsulateKey && usage != KeyUsage::EncapsulateBits {
-                    return Err(Exception::Dom(
-                        "SyntaxError",
-                        libjs_rust::api::utf16_formatted("Invalid key usage '{}'", &[&key_usage_to_string(usage)]),
-                    ));
-                }
-            }
+            reject_usages_other_than(&[KeyUsage::EncapsulateKey, KeyUsage::EncapsulateBits], usages)?;
 
             // 2. Let data be keyData.
             let ImportKeyData::Bytes(data) = key_data else {
@@ -13708,14 +13261,7 @@ impl AlgorithmMethods for HybridKem {
         else if format == KeyFormat::RawSeed {
             // 1. If usages contains an entry which is not "decapsulateKey" or "decapsulateBits" then throw a
             //    SyntaxError.
-            for &usage in usages {
-                if usage != KeyUsage::DecapsulateKey && usage != KeyUsage::DecapsulateBits {
-                    return Err(Exception::Dom(
-                        "SyntaxError",
-                        libjs_rust::api::utf16_formatted("Invalid key usage '{}'", &[&key_usage_to_string(usage)]),
-                    ));
-                }
-            }
+            reject_usages_other_than(&[KeyUsage::DecapsulateKey, KeyUsage::DecapsulateBits], usages)?;
 
             // 2. Let data be keyData.
             let ImportKeyData::Bytes(data) = key_data else {
@@ -13762,22 +13308,14 @@ impl AlgorithmMethods for HybridKem {
 
             // 2. If the priv field of jwk is present and if usages contains an entry which is not "decapsulateKey" or
             //    "decapsulateBits" then throw a SyntaxError.
-            if jwk.r#priv.is_some()
-                && usages
-                    .iter()
-                    .any(|&usage| usage != KeyUsage::DecapsulateKey && usage != KeyUsage::DecapsulateBits)
-            {
-                return Err(dom_error("SyntaxError", b"Invalid key usage for a private key"));
+            if jwk.r#priv.is_some() {
+                reject_usages_other_than(&[KeyUsage::DecapsulateKey, KeyUsage::DecapsulateBits], usages)?;
             }
 
             // 3. If the priv field of jwk is not present and if usages contains an entry which is not "encapsulateKey"
             //    or "encapsulateBits" then throw a SyntaxError.
-            if jwk.r#priv.is_none()
-                && usages
-                    .iter()
-                    .any(|&usage| usage != KeyUsage::EncapsulateKey && usage != KeyUsage::EncapsulateBits)
-            {
-                return Err(dom_error("SyntaxError", b"Invalid key usage for a public key"));
+            if jwk.r#priv.is_none() {
+                reject_usages_other_than(&[KeyUsage::EncapsulateKey, KeyUsage::EncapsulateBits], usages)?;
             }
 
             // 4. If the kty field of jwk is not "AKP", then throw a DataError.
