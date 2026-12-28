@@ -286,7 +286,7 @@ pub struct GeneratedCode<'a> {
     /// Where the instructions end and the constants they load begin.
     pub data_offset: u32,
     /// What the code from each offset on was generated for, in emission
-    /// order. Only `dump-asm` reads it.
+    /// order. Only `dump-asm` reads it, and only a compile with `dump-asm` lists it.
     pub annotations: ZoneVec<'a, (u32, CodeAnnotation)>,
     /// The on-stack replacement entry points, as (back edge pc, code offset).
     pub osr_entries: ZoneVec<'a, (u32, u32)>,
@@ -387,7 +387,7 @@ struct Codegen<'a, 'c, M: PortableMacroAssembler> {
     sites: ZoneVec<'a, (NodeId, SiteKind)>,
     /// Out of line stubs that store an exit index and jump to the exit stub.
     exit_site_stubs: ZoneVec<'a, (Label, NodeId, ExitKind)>,
-    annotations: ZoneVec<'a, (u32, CodeAnnotation)>,
+    annotations: Option<ZoneVec<'a, (u32, CodeAnnotation)>>,
     /// The block being emitted.
     block: BlockId,
     deferred_cache_probes: ZoneVec<'a, probes::DeferredCacheProbe>,
@@ -572,7 +572,7 @@ pub fn generate<'a, M: PortableMacroAssembler>(
         exit_interpreter,
         sites: ZoneVec::new_in(work),
         exit_site_stubs: ZoneVec::new_in(work),
-        annotations: ZoneVec::new_in(work),
+        annotations: snapshot.options.dump_asm.then(|| ZoneVec::new_in(work)),
         block: BlockId(0),
         deferred_cache_probes: ZoneVec::new_in(work),
         deferred_vm_cache_probes: ZoneVec::new_in(work),
@@ -629,7 +629,7 @@ pub fn generate<'a, M: PortableMacroAssembler>(
     for (node, kind) in &*codegen.sites {
         codegen.with_site_source(*node, *kind, |site| site.write(&mut sites, artifact))?;
     }
-    let annotations = codegen.annotations.take();
+    let annotations = codegen.annotations.take().unwrap_or(ZoneVec::new_in(work));
     let mut invalidation_patches = ZoneVec::with_capacity_in(codegen.invalidation_points.len(), work);
     for (offset, exit) in &*codegen.invalidation_points {
         let target = codegen.masm.label_offset(*exit).expect("exit stubs are bound");
@@ -1393,8 +1393,10 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
     // Prologue and tails.
 
     fn annotate(&mut self, annotation: CodeAnnotation) {
-        let offset = u32::try_from(self.masm.offset()).expect("code fits in 4 GiB");
-        self.annotations.push((offset, annotation));
+        if let Some(annotations) = &mut self.annotations {
+            let offset = u32::try_from(self.masm.offset()).expect("code fits in 4 GiB");
+            annotations.push((offset, annotation));
+        }
         self.emitting = match annotation {
             CodeAnnotation::Node(node) | CodeAnnotation::Deferred(node) => Some(node),
             _ => None,
@@ -1552,6 +1554,9 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
         let annotations = &mut self.annotations;
         self.masm
             .jumps_passing_indices(&labels, first_index, target, &mut |masm, position| {
+                let Some(annotations) = annotations else {
+                    return;
+                };
                 let offset = u32::try_from(masm.offset()).expect("code fits in 4 GiB");
                 let annotation = CodeAnnotation::Exit {
                     index: first_index + position as u32,
