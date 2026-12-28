@@ -6,18 +6,15 @@
 
 //! Stand-ins for the C++ that the tests of this module reach, and for the font matcher of the platform.
 
-use super::font_files::canonical_path;
+use super::font_files::{canonical_path, path_from_bytes};
 use super::path_font_provider::PathFontProvider;
-use super::{NO_RAW_FILE, from_raw_file};
+use super::{NO_RAW_FILE, into_raw_file};
 use crate::font_data::FontData;
 use crate::font_database::FontDatabase;
 use crate::typeface::Typeface;
 use ak::{Span, Utf16String, Utf16StringDataHeader};
 use std::collections::HashMap;
 use std::ffi::c_void;
-use std::io::Read;
-use std::path::Path;
-use std::ptr;
 use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, LazyLock, Mutex};
 
@@ -140,87 +137,34 @@ pub(super) mod matcher {
     }
 }
 
-// NB: The source of a typeface is an `Arc<Vec<u8>>` here.
-fn into_source(data: Vec<u8>, bytes: &mut Span<'static, u8>) -> *const c_void {
-    let data = Arc::new(data);
-    // SAFETY: The source keeps the bytes alive for as long as they are used.
-    *bytes = Span::new(unsafe { ak::slice_from_raw_parts(data.as_ptr(), data.len()) });
-    Arc::into_raw(data).cast()
-}
-
+/// NB: The tests have no resources.
 #[unsafe(no_mangle)]
-unsafe extern "C" fn ladybird_gfx_font_data_backing_reference(source: *const c_void) {
-    unsafe { Arc::increment_strong_count(source.cast::<Vec<u8>>()) };
-}
-
-#[unsafe(no_mangle)]
-unsafe extern "C" fn ladybird_gfx_font_data_backing_release(source: *const c_void) {
-    unsafe { Arc::decrement_strong_count(source.cast::<Vec<u8>>()) };
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn ladybird_gfx_visit_font_files(
-    uri: Span<u8>,
-    context: *mut c_void,
-    visit: extern "C" fn(*mut c_void, Span<u8>, *mut c_void),
+extern "C" fn ladybird_gfx_path_of_resource(
+    _uri: Span<u8>,
+    _context: *mut c_void,
+    _receive: extern "C" fn(*mut c_void, Span<u8>),
 ) {
-    fn visit_path(path: &Path, visit: &dyn Fn(&Path)) {
-        if !path.is_dir() {
-            visit(path);
-            return;
-        }
-        let mut entries: Vec<_> = std::fs::read_dir(path)
-            .unwrap()
-            .map(|entry| entry.unwrap().path())
-            .collect();
-        entries.sort();
-        for entry in entries {
-            visit_path(&entry, visit);
-        }
-    }
+}
 
-    let Some(path) = uri.as_slice().strip_prefix(b"file://") else {
-        return;
+/// NB: The directories of the tests have no others in them.
+#[unsafe(no_mangle)]
+extern "C" fn ladybird_gfx_visit_files_at(
+    path: Span<u8>,
+    context: *mut c_void,
+    visit: extern "C" fn(*mut c_void, Span<u8>),
+) {
+    let Ok(entries) = std::fs::read_dir(path_from_bytes(path.as_slice()).unwrap()) else {
+        return visit(context, path);
     };
-    let path = super::font_files::path_from_bytes(path).unwrap();
-    if !path.exists() {
-        return;
-    }
-    visit_path(path, &|path| {
-        let mut data = std::fs::read(path).unwrap();
-        visit(
-            context,
-            Span::new(path.as_os_str().as_encoded_bytes()),
-            (&raw mut data).cast(),
-        );
-    });
-}
-
-#[unsafe(no_mangle)]
-unsafe extern "C" fn ladybird_gfx_font_data_of_resource(
-    resource: *mut c_void,
-    _path: Span<u8>,
-    bytes: &mut Span<'static, u8>,
-) -> *const c_void {
-    into_source(std::mem::take(unsafe { &mut *resource.cast::<Vec<u8>>() }), bytes)
-}
-
-#[unsafe(no_mangle)]
-unsafe extern "C" fn ladybird_gfx_font_data_of_file(file: isize, bytes: &mut Span<'static, u8>) -> *const c_void {
-    assert_ne!(file, NO_RAW_FILE);
-    let mut file = std::fs::File::from(unsafe { from_raw_file(file) }.unwrap());
-    let mut data = Vec::new();
-    match file.read_to_end(&mut data) {
-        Ok(_) => into_source(data, bytes),
-        Err(_) => ptr::null(),
+    for entry in entries {
+        visit(context, Span::new(entry.unwrap().path().as_os_str().as_encoded_bytes()));
     }
 }
 
 #[unsafe(no_mangle)]
-extern "C" fn ladybird_gfx_allocate_font_data(size: usize, data: &mut *mut u8) -> *const c_void {
-    let mut zeros = vec![0; size];
-    *data = zeros.as_mut_ptr();
-    Arc::into_raw(Arc::new(zeros)).cast()
+extern "C" fn ladybird_gfx_open_font_file(path: Span<u8>) -> isize {
+    std::fs::File::open(path_from_bytes(path.as_slice()).unwrap())
+        .map_or(NO_RAW_FILE, |file| into_raw_file(file.into()))
 }
 
 #[unsafe(no_mangle)]

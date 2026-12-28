@@ -7,34 +7,15 @@
 //! How a typeface goes to another process.
 
 use crate::face::FfiFaceStyle;
+use crate::font_data::{FontData, FontDataBacking, FontDataInSharedMemory};
 use crate::font_database::FontDatabase;
 use crate::sfnt::MAX_FONT_DATA_SIZE;
-use crate::typeface::{
-    FfiSystemFontIdentifier, FfiTypefaceRequest, FontDataBacking, PlatformFontIdentity, Source, SystemUiFontKind,
-    Typeface,
-};
-use ak::Span;
-use libcore_rust::anonymous_buffer::{AnonymousBuffer, RawSharedMemoryHandle};
+use crate::typeface::{FfiSystemFontIdentifier, PlatformFontIdentity, Source, SystemUiFontKind, Typeface};
+use libcore_rust::anonymous_buffer::AnonymousBuffer;
 use libipc_rust::wire::{ByteString, Decode, Encode};
-use std::ffi::c_void;
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
-use std::mem::{ManuallyDrop, MaybeUninit};
-use std::ptr::{self, NonNull};
 use std::sync::Arc;
-
-unsafe extern "C" {
-    /// Makes shared memory of `size` zeros, and writes where it is to `data`. Gives null if there is no memory.
-    fn ladybird_gfx_allocate_font_data(size: usize, data: &mut *mut u8) -> *const c_void;
-    /// Lends the path that another process can open the font data by, and answers true, or else the shared memory that
-    /// holds it.
-    fn ladybird_gfx_font_data_backing_lend(
-        backing: *const c_void,
-        path: &mut Span<u8>,
-        memory: *mut RawSharedMemoryHandle,
-        size: &mut u64,
-    ) -> bool;
-}
 
 /// What another process makes the same typeface from.
 #[derive(Debug, Encode, Decode)]
@@ -72,28 +53,17 @@ impl TypefaceSource {
         }
         let ttc_index = facts.ttc_index;
         match typeface.source() {
-            Source::FontData(backing) => {
-                let mut path = Span::default();
-                let mut memory = MaybeUninit::uninit();
-                let mut size = 0;
-                // SAFETY: The typeface keeps the backing, which lends what it has for as long, and C++ writes the
-                // memory where it has no path.
-                unsafe {
-                    if ladybird_gfx_font_data_backing_lend(
-                        backing.0.as_ptr(),
-                        &mut path,
-                        memory.as_mut_ptr(),
-                        &mut size,
-                    ) {
-                        let path = ByteString(path.as_slice().to_vec());
-                        return Self::FontFile { path, ttc_index };
-                    }
-                    Self::FontData {
-                        font_data: AnonymousBuffer::share_lent(memory.assume_init(), size),
-                        ttc_index,
-                    }
-                }
-            }
+            Source::FontData(font_data) => match font_data.backing() {
+                FontDataBacking::SharedMemory(font_data) => Self::FontData {
+                    font_data: font_data.memory.share(),
+                    ttc_index,
+                },
+                FontDataBacking::InstalledFile { path, .. } => Self::FontFile {
+                    path: ByteString(path.clone()),
+                    ttc_index,
+                },
+                FontDataBacking::BrokeredFile(_) => unreachable!("a font of the font service has an identifier"),
+            },
             Source::Platform(font) => match font.identity() {
                 PlatformFontIdentity::PostScriptName(name) => Self::PlatformFont(name.clone()),
                 PlatformFontIdentity::SystemUi(kind) => {
@@ -158,25 +128,9 @@ fn load_copy(size: usize, ttc_index: u32, fill: impl FnOnce(&mut [u8]) -> bool) 
     if size > MAX_FONT_DATA_SIZE {
         return Err("Font data is too large");
     }
-    let mut data = ptr::null_mut();
-    // SAFETY: This gets the reference to the backing, if C++ gives one.
-    let backing = unsafe { ladybird_gfx_allocate_font_data(size, &mut data) };
-    let backing = NonNull::new(backing.cast_mut())
-        .map(FontDataBacking)
-        .ok_or("There is no memory for font data")?;
-    // SAFETY: The backing keeps as many bytes alive, which nothing else reaches yet.
-    let font_data = unsafe { ak::slice_from_raw_parts_mut(data, size) };
-    if !fill(font_data) {
+    let mut font_data = FontDataInSharedMemory::allocate(size).ok_or("There is no memory for font data")?;
+    if !fill(font_data.bytes_mut()) {
         return Err("Font data cannot be read");
     }
-    let backing = ManuallyDrop::new(backing);
-    // SAFETY: The typeface takes over the reference to the backing, and nothing changes the font data any more.
-    unsafe {
-        Typeface::load(&FfiTypefaceRequest {
-            backing: backing.0.as_ptr(),
-            font_data: Span::new(font_data),
-            ttc_index,
-            system_font_identifier: None,
-        })
-    }
+    FontData::from(font_data).typeface(ttc_index, None)
 }

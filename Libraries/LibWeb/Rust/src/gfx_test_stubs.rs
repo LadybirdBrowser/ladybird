@@ -36,11 +36,6 @@ extern "C" fn ladybird_gfx_process_typeface_destroyed(_typeface_id: u64) {
 }
 
 #[unsafe(no_mangle)]
-extern "C" fn ladybird_gfx_font_data_backing_release(_backing: *const c_void) {
-    unreachable!("no unit test makes a typeface");
-}
-
-#[unsafe(no_mangle)]
 extern "C" fn ladybird_gfx_rasterizer_data_destroy(_data: *mut c_void) {
     unreachable!("no unit test makes a font");
 }

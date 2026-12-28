@@ -271,8 +271,8 @@ impl Matcher {
         let fonts = self.bundled_emoji_fonts.get_or_insert_with(|| {
             let mut fonts = FcFontSet::create();
             // The color emoji font that comes with Ladybird.
-            visit_font_files(b"resource://ladybird/Noto-COLRv1.ttf", |file| {
-                fonts.scan_file(&c_string(file.path));
+            visit_font_files(b"resource://ladybird/Noto-COLRv1.ttf", |path| {
+                fonts.scan_file(&c_string(path));
             });
             fonts
         });
