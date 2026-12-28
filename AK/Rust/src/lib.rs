@@ -168,6 +168,63 @@ enum StorageKind {
 }
 
 impl StorageKind {
+    const WIDE_BITS: u64 = 0xff00_ff00_ff00_ff00;
+    const NON_ASCII_BITS: u64 = 0xff80_ff80_ff80_ff80;
+
+    #[inline]
+    fn word(units: &[u16; 4]) -> u64 {
+        // SAFETY: Four u16s fill exactly one u64, and the masks are independent of lane order.
+        unsafe { core::mem::transmute::<[u16; 4], u64>(*units) }
+    }
+
+    #[inline]
+    fn from_bits(bits: u64) -> Self {
+        if bits & Self::WIDE_BITS != 0 {
+            Self::Utf16
+        } else {
+            Self::one_byte(bits & Self::NON_ASCII_BITS == 0)
+        }
+    }
+
+    #[inline]
+    fn for_utf16(units: &[u16]) -> Self {
+        let Some(last) = units.last_chunk::<4>() else {
+            let bits = match units {
+                [a, b, c] => a | b | c,
+                [a, b] => a | b,
+                [a] => *a,
+                _ => 0,
+            };
+            return Self::from_bits(u64::from(bits));
+        };
+        // Include both ends up front. The final word may overlap the last full block.
+        let bits = Self::word(units.first_chunk().unwrap()) | Self::word(last);
+        if units.len() <= 8 || bits & Self::WIDE_BITS != 0 {
+            return Self::from_bits(bits);
+        }
+        Self::scan_utf16(units, bits)
+    }
+
+    /// OR preserves exactly the two properties we need, whether any bits above bit 6
+    /// or bit 7 are set. Reduce whole blocks at a time to allow SIMD and an early exit.
+    fn scan_utf16(units: &[u16], mut bits: u64) -> Self {
+        let (blocks, tail) = units.as_chunks::<128>();
+        for block in blocks {
+            bits |= block
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .fold(0, |bits, units| bits | Self::word(units));
+            if bits & Self::WIDE_BITS != 0 {
+                return Self::Utf16;
+            }
+        }
+        for chunk in tail.as_chunks::<4>().0 {
+            bits |= Self::word(chunk);
+        }
+        Self::from_bits(bits)
+    }
+
     fn one_byte(is_ascii: bool) -> Self {
         if is_ascii { Self::Ascii } else { Self::Latin1 }
     }
@@ -444,6 +501,7 @@ impl Utf16String {
     }
 
     /// Creates a string in AK's native representation and initializes its storage from UTF-8.
+    #[inline]
     pub fn from_utf8(string: &str) -> Self {
         if let Some(string) = Self::try_from_ascii(string.as_bytes()) {
             return string;
@@ -458,34 +516,12 @@ impl Utf16String {
     /// Creates a string in AK's native representation and initializes its storage from UTF-16, with one byte per
     /// code unit if none is above U+00FF.
     pub fn from_utf16(string: &[u16]) -> Self {
-        let mut max_unit = 0u16;
-        let (chunks, remainder) = string.as_chunks::<8>();
-        for chunk in chunks {
-            max_unit |= chunk[0] | chunk[1] | chunk[2] | chunk[3] | chunk[4] | chunk[5] | chunk[6] | chunk[7];
-            if max_unit > 0xff {
-                break;
-            }
+        let kind = StorageKind::for_utf16(string);
+        if kind == StorageKind::Ascii && string.len() < size_of::<usize>() {
+            return Self::from_short_ascii_utf16(string);
         }
-        if max_unit <= 0xff {
-            for &code_unit in remainder {
-                max_unit |= code_unit;
-                if max_unit > 0xff {
-                    break;
-                }
-            }
-        }
-
-        if max_unit <= 0xff {
-            let is_ascii = max_unit <= 0x7f;
-            if is_ascii && string.len() < size_of::<usize>() {
-                let mut bytes = [0; size_of::<usize>()];
-                for (index, code_unit) in string.iter().enumerate() {
-                    bytes[index] = *code_unit as u8;
-                }
-                return Self::from_short_ascii(bytes, string.len());
-            }
-
-            let result = Self::create_uninitialized(string.len(), StorageKind::one_byte(is_ascii));
+        if kind != StorageKind::Utf16 {
+            let result = Self::create_uninitialized(string.len(), kind);
             let storage = result.long_storage();
             for (index, code_unit) in string.iter().enumerate() {
                 // SAFETY: The allocation has space for exactly `string.len()` Latin-1 bytes.
@@ -519,6 +555,7 @@ impl Utf16String {
     }
 
     /// Creates a string in AK's native representation from Latin-1 bytes, one per code unit.
+    #[inline]
     pub fn from_latin1(string: &[u8]) -> Self {
         if let Some(string) = Self::try_from_ascii(string) {
             return string;
@@ -625,50 +662,24 @@ impl Utf16String {
     {
         let iter = pieces.into_iter();
         let mut length = 0usize;
-        let mut has_utf16 = false;
-        let mut has_non_ascii = false;
+        let mut kind = StorageKind::Ascii;
         for piece in iter.clone() {
+            length = length.checked_add(piece.len()).expect("UTF-16 string length overflow");
             match piece {
-                Utf16StringUnits::Ascii(units) => {
-                    length += units.len();
+                Utf16StringUnits::Latin1(units) if kind == StorageKind::Ascii => {
+                    kind = StorageKind::one_byte(units.is_ascii());
                 }
-                Utf16StringUnits::Latin1(units) => {
-                    length += units.len();
-                    if !has_utf16 && !has_non_ascii && !units.is_ascii() {
-                        has_non_ascii = true;
+                Utf16StringUnits::Utf16(units) if kind != StorageKind::Utf16 => {
+                    let piece_kind = StorageKind::for_utf16(units);
+                    if piece_kind != StorageKind::Ascii {
+                        kind = piece_kind;
                     }
                 }
-                Utf16StringUnits::Utf16(units) => {
-                    length += units.len();
-                    if !has_utf16 {
-                        let mut max_unit = 0u16;
-                        let (chunks, remainder) = units.as_chunks::<8>();
-                        for chunk in chunks {
-                            max_unit |=
-                                chunk[0] | chunk[1] | chunk[2] | chunk[3] | chunk[4] | chunk[5] | chunk[6] | chunk[7];
-                            if max_unit > 0xff {
-                                has_utf16 = true;
-                                break;
-                            }
-                        }
-                        if !has_utf16 {
-                            for &code_unit in remainder {
-                                max_unit |= code_unit;
-                                if max_unit > 0xff {
-                                    has_utf16 = true;
-                                    break;
-                                }
-                            }
-                        }
-                        if max_unit > 0x7f {
-                            has_non_ascii = true;
-                        }
-                    }
-                }
+                _ => {}
             }
         }
 
-        if has_utf16 {
+        if kind == StorageKind::Utf16 {
             let result = Self::create_uninitialized(length, StorageKind::Utf16);
             let storage = result.long_storage().cast::<u16>();
             let mut offset = 0usize;
@@ -703,7 +714,7 @@ impl Utf16String {
             return result;
         }
 
-        let is_ascii = !has_non_ascii;
+        let is_ascii = kind == StorageKind::Ascii;
         if is_ascii && length < size_of::<usize>() {
             let mut bytes = [0u8; size_of::<usize>()];
             let mut offset = 0usize;
@@ -790,6 +801,25 @@ impl Utf16String {
     }
 
     #[inline]
+    fn from_short_ascii_utf16(string: &[u16]) -> Self {
+        debug_assert!(string.len() < size_of::<usize>());
+        let word = if let Some(first) = string.first_chunk::<4>() {
+            let last = string.last_chunk::<4>().unwrap();
+            let low = u32::from_le_bytes(first.map(|unit| unit as u8));
+            let high = u32::from_le_bytes(last.map(|unit| unit as u8));
+            low as usize | ((high as usize) << ((string.len() - 4) * 8))
+        } else {
+            match string {
+                [a, b, c] => *a as usize | (*b as usize) << 8 | (*c as usize) << 16,
+                [a, b] => *a as usize | (*b as usize) << 8,
+                [a] => *a as usize,
+                _ => 0,
+            }
+        };
+        Self::from_short_ascii(word.to_le_bytes(), string.len())
+    }
+
+    #[inline]
     fn try_from_ascii(string: &[u8]) -> Option<Self> {
         if string.len() < size_of::<usize>() {
             // A short string fits in one word. Check all its bytes together, including the zero padding.
@@ -814,9 +844,19 @@ impl Utf16String {
 
     #[inline]
     fn short_string_bytes(string: &[u8]) -> [u8; size_of::<usize>()] {
-        let mut bytes = [0; size_of::<usize>()];
-        bytes[..string.len()].copy_from_slice(string);
-        bytes
+        debug_assert!(string.len() < size_of::<usize>());
+        // Read the two ends of the slice with fixed-size loads. Overlapping bytes land at the
+        // same position in the word, and no load needs padding beyond the end of the string.
+        let word = if let Some(first) = string.first_chunk::<4>() {
+            let last = string.last_chunk::<4>().unwrap();
+            u32::from_le_bytes(*first) as usize | ((u32::from_le_bytes(*last) as usize) << ((string.len() - 4) * 8))
+        } else if let Some(first) = string.first_chunk::<2>() {
+            let last = string.last_chunk::<2>().unwrap();
+            u16::from_le_bytes(*first) as usize | ((u16::from_le_bytes(*last) as usize) << ((string.len() - 2) * 8))
+        } else {
+            string.first().copied().unwrap_or_default() as usize
+        };
+        word.to_le_bytes()
     }
 
     /// The first `length` bytes are ASCII and the remaining bytes are zero.
@@ -847,7 +887,8 @@ impl Utf16String {
         if kind == StorageKind::Latin1 {
             // SAFETY: The new string is the address of its data, which starts with this header and is not shared yet.
             let header = unsafe { &*std::ptr::with_exposed_provenance::<Utf16StringDataHeader>(raw) };
-            header.flags.fetch_or(CONTAINS_NON_ASCII, Ordering::Relaxed);
+            // Latin-1 allocations start with all flags clear.
+            header.flags.store(CONTAINS_NON_ASCII, Ordering::Relaxed);
         }
         // SAFETY: The allocator transfers one ownership reference.
         unsafe { Self::from_raw_owned(raw) }
@@ -1172,10 +1213,17 @@ impl Utf16FlyString {
     }
 
     /// Creates a string through AK's authoritative UTF-8 fly-string table.
+    #[inline]
     pub fn from_utf8(string: &str) -> Self {
-        if let Some(raw) = utf16_short_string_raw(string) {
-            // SAFETY: Short strings own no allocation or reference count.
-            return Self(unsafe { OwnedUtf16String::from_raw(raw) });
+        if let [byte] = string.as_bytes() {
+            let mut bytes = [0; size_of::<usize>()];
+            bytes[0] = *byte;
+            return Self(Utf16String::from_short_ascii(bytes, 1).0);
+        }
+        if string.len() < size_of::<usize>()
+            && let Some(short) = Utf16String::try_from_ascii(string.as_bytes())
+        {
+            return Self(short.0);
         }
 
         // SAFETY: The string's storage remains alive for the duration of the call.
@@ -1185,7 +1233,12 @@ impl Utf16FlyString {
     }
 
     /// Creates a string through AK's authoritative UTF-16 fly-string table.
+    #[inline]
     pub fn from_utf16(string: &[u16]) -> Self {
+        if string.len() < size_of::<usize>() && StorageKind::for_utf16(string) == StorageKind::Ascii {
+            return Self(Utf16String::from_short_ascii_utf16(string).0);
+        }
+
         // SAFETY: The slice remains alive for the duration of the call.
         let raw = unsafe { ladybird_utf16_fly_string_from_utf16(string.as_ptr(), string.len()) };
         // SAFETY: The constructor transfers one ownership reference.
@@ -1724,6 +1777,27 @@ mod tests {
         }
         assert_eq!(offset * 2, table.len());
         assert!(count > 0);
+    }
+
+    #[test]
+    fn storage_width_accounts_for_every_code_unit() {
+        let mut units = [0x7f; 263];
+        for length in 0..=units.len() {
+            let units = &mut units[..length];
+            assert!(StorageKind::for_utf16(units) == StorageKind::Ascii);
+            for index in 0..length {
+                for (unit, expected) in [
+                    (0x80, StorageKind::Latin1),
+                    (0xff, StorageKind::Latin1),
+                    (0x100, StorageKind::Utf16),
+                    (0xd800, StorageKind::Utf16),
+                ] {
+                    units[index] = unit;
+                    assert!(StorageKind::for_utf16(units) == expected, "{index} of {length}");
+                }
+                units[index] = 0x7f;
+            }
+        }
     }
 
     #[cfg(ladybird_links_ak)]
