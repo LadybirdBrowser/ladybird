@@ -364,6 +364,9 @@ pub fn invalidate_dependents(vm: &Vm, dependency: Dependency) {
             );
         }
         code.invalidate();
+        if matches!(dependency, Dependency::StableShape(_)) {
+            executable.note_unstable_shape();
+        }
         if executable.jit_compile_state() == CompileState::Installed {
             executable.discard_jit_code(vm);
         }

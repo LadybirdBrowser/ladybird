@@ -465,6 +465,9 @@ a realm for the iterator protocol (`runtime/realm_watchpoints.rs`) or the one of
   path writing the watched state needs first. That place calls `invalidate_dependents()`: the code
   is discarded, so nothing enters it anymore, and invalidated, so frames still running it exit
   where they next rely on it.
+- Code that loses a stable shape was compiled before the objects it uses were complete, which tends
+  to happen again. The runtime records that as an exit site (`ExitKind::UnstableShape`), which the
+  JIT hints keep for later runs, and recompiles of the function rely on no stable shapes.
 - Only code that runs while compiled code is suspended in a call or slow path can invalidate it.
   The first node after such a call that relies on a dependency is an `AssumeValid`: a no-op the
   runtime patches into a jump to its exit (`CompiledCode::invalidation_patches`).

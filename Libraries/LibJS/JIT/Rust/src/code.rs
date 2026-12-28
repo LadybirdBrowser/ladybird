@@ -283,11 +283,16 @@ pub enum ExitKind {
     /// the call, in the executable of the function. Recompiles allocate the
     /// objects among the function's arguments at that call.
     LegacyArgumentsRead,
+    /// An object left a shape that the code relied on objects to keep (see
+    /// `Dependency::StableShape`), so the code was invalidated. No code exits
+    /// with this kind: the runtime records it at the start of the executable.
+    /// Recompiles check shapes again after other code ran instead.
+    UnstableShape,
 }
 
 impl ExitKind {
     /// Every kind, each at the index that is its discriminant.
-    pub const ALL: [Self; 17] = [
+    pub const ALL: [Self; 18] = [
         Self::NoFeedback,
         Self::NotObject,
         Self::BadShape,
@@ -305,6 +310,7 @@ impl ExitKind {
         Self::Invalidated,
         Self::Interrupted,
         Self::LegacyArgumentsRead,
+        Self::UnstableShape,
     ];
 }
 

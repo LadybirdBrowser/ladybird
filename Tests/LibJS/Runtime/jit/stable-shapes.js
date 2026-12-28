@@ -108,3 +108,32 @@ describe("stable shapes in JIT code", () => {
         for (let i = 0; i < 20; ++i) expect(run(make(), stay)).toBe(200);
     });
 });
+
+describe("code whose objects left a stable shape", () => {
+    test("is compiled again without relying on stable shapes", () => {
+        const read = new Function("x", "y", "call", "const sum = x.a + y.b; call(); return sum + x.a + y.b;");
+        const call = new Function("debugger;");
+        // NB: Every repeat of the test needs shapes that no object has left yet.
+        globalThis.stableShapeCount = (globalThis.stableShapeCount ?? 0) + 1;
+        const x = { [`x${stableShapeCount}`]: 0, a: 1 };
+        const y = { [`y${stableShapeCount}`]: 0, b: 2 };
+        // NB: Exits and discards forced at random checks may come before the ones the test is about.
+        const expectCompiled = compiled => {
+            if (!jit.forcesExits && !jit.forcesDiscards) expect(jit.isCompiled(read)).toBe(compiled);
+        };
+        jit.prepare(read);
+        for (let i = 0; i < 10; ++i) read(x, y, call);
+        jit.compile(read);
+        expectCompiled(jit.enabled);
+
+        x.leaves = true;
+        expectCompiled(false);
+        expect(read(x, y, call)).toBe(6);
+
+        jit.compile(read);
+        expectCompiled(jit.enabled);
+        y.leaves = true;
+        expectCompiled(jit.enabled);
+        expect(read(x, y, call)).toBe(6);
+    });
+});
