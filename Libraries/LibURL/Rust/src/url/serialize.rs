@@ -28,8 +28,25 @@ fn write_decimal(mut value: u16, buffer: &mut [u8; 6]) -> usize {
 }
 
 // https://url.spec.whatwg.org/#concept-ipv4-serializer
-pub(super) fn serialize_ipv4_address(address: Ipv4Addr, output: &mut String) {
-    write!(output, "{address}").unwrap();
+pub(super) fn serialize_ipv4_address(address: Ipv4Addr, buffer: &mut [u8; 16]) -> &str {
+    let mut length = 0;
+    for (i, octet) in address.octets().into_iter().enumerate() {
+        if i != 0 {
+            buffer[length] = b'.';
+            length += 1;
+        }
+        if octet >= 100 {
+            buffer[length] = b'0' + octet / 100;
+            length += 1;
+        }
+        if octet >= 10 {
+            buffer[length] = b'0' + (octet / 10) % 10;
+            length += 1;
+        }
+        buffer[length] = b'0' + octet % 10;
+        length += 1;
+    }
+    &super::input::validated_str(buffer)[..length]
 }
 
 // https://url.spec.whatwg.org/#find-the-ipv6-address-compressed-piece-index
