@@ -21,7 +21,11 @@
 #include <LibWebView/BrowserProcess.h>
 #include <Tests/LibWebView/PageServer.h>
 #include <UI/Qt/Application.h>
+<<<<<<< HEAD
 #include <UI/Qt/BookmarkStore.h>
+=======
+#include <UI/Qt/BackgroundTabLoader.h>
+>>>>>>> 9878285b8 (UI/Qt: Size background tabs as soon as they get a view)
 #include <UI/Qt/Bookmarks.h>
 #include <UI/Qt/BrowserWindow.h>
 #include <UI/Qt/ChromeStyle.h>
@@ -847,6 +851,642 @@ static void send_key_event(QWidget& widget, QEvent::Type type, Qt::Key key, Qt::
     send_input_from_user(widget, event);
 }
 
+<<<<<<< HEAD
+=======
+static constexpr auto page_that_measures_its_viewport = R"HTML(
+    <!doctype html>
+    <script>
+        const size = () => innerWidth + "x" + innerHeight;
+        const initial = size();
+        addEventListener("load", () => {
+            document.title = [document.visibilityState, initial, size()].join(" ");
+            let resizes = 0;
+            addEventListener("resize", () => ++resizes);
+            document.addEventListener("visibilitychange", () => {
+                if (document.hidden)
+                    return;
+                requestAnimationFrame(() => requestAnimationFrame(() => {
+                    document.title = "shown " + size() + " " + resizes;
+                }));
+            });
+        });
+    </script>
+)HTML"sv;
+
+static void check_background_viewport(BrowserWindow& window, int index)
+{
+    auto& tab = *window.tab_at(index);
+    auto title = [&] { return qstring_from_utf16_string(tab.view().title()); };
+    VERIFY(QTest::qWaitFor([&] { return tab.is_loaded() && title().startsWith("hidden "); }));
+    auto hidden = title().split(' ');
+    VERIFY(hidden.size() == 3);
+    window.activate_tab(index);
+    VERIFY(QTest::qWaitFor([&] { return title().startsWith("shown "); }));
+    auto shown = title().split(' ');
+    VERIFY(shown.size() == 3);
+    EXPECT_EQ(shown[1], QString("%1x%2").arg(tab.view().width()).arg(tab.view().height()));
+    EXPECT_EQ(hidden[1], shown[1]);
+    EXPECT_EQ(hidden[2], shown[1]);
+    EXPECT_EQ(shown[2], QStringLiteral("0"));
+}
+
+static URL::URL viewport_page_url()
+{
+    return URL::create_with_data("text/html"sv, page_that_measures_its_viewport);
+}
+
+TEST_CASE(background_viewport_of_middle_clicked_link)
+{
+    Test::PageServer server([](StringView path) {
+        if (path == "/"sv)
+            return Test::PageResponse { .body = R"(<a style="position:fixed;inset:0" href="/child">Link</a><title>Ready</title>)"sv };
+        return Test::PageResponse { .body = page_that_measures_its_viewport };
+    });
+    auto& window = Application::the().new_window({ server.url("127.0.0.1"sv, "/"sv) });
+    auto cleanup = delete_after_test(window);
+    auto& view = window.view();
+    VERIFY(QTest::qWaitFor([&] { return view.title() == "Ready"_utf16 && !view.is_loading(); }));
+    auto position = view.rect().center();
+    QMouseEvent press(QEvent::MouseButtonPress, position, view.mapToGlobal(position), Qt::MiddleButton, Qt::MiddleButton, Qt::NoModifier);
+    QMouseEvent release(QEvent::MouseButtonRelease, position, view.mapToGlobal(position), Qt::MiddleButton, Qt::NoButton, Qt::NoModifier);
+    send_input_from_user(view, press);
+    send_input_from_user(view, release);
+    VERIFY(QTest::qWaitFor([&] { return window.tab_count() == 2; }));
+    check_background_viewport(window, 1);
+}
+
+TEST_CASE(background_viewport_after_resizing_while_queued)
+{
+    size_t held = 0;
+    Test::PageServer server([&](StringView path) {
+        if (path == "/last"sv)
+            return Test::PageResponse { .body = page_that_measures_its_viewport };
+        ++held;
+        return Test::PageResponse { .body = "<title>Ready</title>"sv, .hold = true };
+    });
+    auto& window = Application::the().new_window({ URL::about_blank() });
+    auto cleanup = delete_after_test(window);
+    auto& store = Application::bookmark_store();
+    auto folder = store.add_folder("Links"_string).release_value();
+    ScopeGuard remove_folder = [&] { store.remove_item(folder); };
+    for (auto path : { "/one"sv, "/two"sv, "/three"sv, "/four"sv, "/last"sv })
+        store.add_bookmark(server.url("127.0.0.1"sv, path), {}, {}, folder);
+    auto& menu = Application::bookmarks().create_context_menu_for_items(window, Array { folder }, [] { }, [] { });
+    menu.actions().first()->trigger();
+    VERIFY(window.tab_count() == 6);
+    VERIFY(QTest::qWaitFor([&] { return held == 4; }));
+    EXPECT(!window.tab_at(5)->is_loaded());
+    auto first_size = window.tab_at(1)->view().size();
+    auto old_size = window.view().size();
+    window.resize(window.size() + QSize(120, 80));
+    VERIFY(QTest::qWaitFor([&] { return window.view().size() != old_size; }));
+    server.send_held_responses();
+    check_background_viewport(window, 5);
+    EXPECT_EQ(window.tab_at(1)->view().size(), first_size);
+}
+
+TEST_CASE(background_viewport_of_restored_pinned_tab)
+{
+    auto& window = Application::the().new_window({}, {}, BrowserWindow::IsPopupWindow::No, WebView::IsPrivate::No, {}, ShowWindow::No);
+    auto cleanup = delete_after_test(window);
+    window.restore_tabs({ { .tab_id = -1, .url = viewport_page_url(), .pinned = true }, { .tab_id = -2, .url = URL::about_blank() } }, 1);
+    VERIFY(QTest::qWaitFor([&] { return qstring_from_utf16_string(window.tab_at(0)->view().title()).startsWith("hidden "); }));
+    window.show();
+    check_background_viewport(window, 0);
+}
+
+TEST_CASE(background_viewport_with_bookmarks_only_on_the_new_tab_page)
+{
+    auto& settings = Application::settings();
+    auto appearance = settings.appearance();
+    ScopeGuard restore = [&] { settings.set_appearance(appearance); };
+    settings.set_appearance({ .show_bookmarks_bar = WebView::ShowBookmarksBar::OnNewTabPage });
+    auto& window = Application::the().new_window({ settings.new_tab_page_url() });
+    auto cleanup = delete_after_test(window);
+    VERIFY(QTest::qWaitFor([&] { return window.bookmarks_bar().isVisible(); }));
+    auto height = window.view().height();
+    window.new_tab_from_url(viewport_page_url(), Web::HTML::ActivateTab::No, BrowserWindow::TabLocation::end());
+    EXPECT_EQ(window.view().height(), height);
+    check_background_viewport(window, 1);
+    EXPECT(!window.bookmarks_bar().isVisible());
+    EXPECT(window.view().height() > height);
+}
+
+TEST_CASE(background_viewport_of_another_new_tab_page)
+{
+    auto& settings = Application::settings();
+    auto appearance = settings.appearance();
+    ScopeGuard restore = [&] { settings.set_appearance(appearance); };
+    settings.set_appearance({ .show_bookmarks_bar = WebView::ShowBookmarksBar::OnNewTabPage });
+    for (bool fullscreen : { false, true }) {
+        Vector<URL::URL> urls { settings.new_tab_page_url() };
+        if (!fullscreen)
+            urls.append(settings.new_tab_page_url());
+        auto& window = Application::the().new_window(urls);
+        auto cleanup = delete_after_test(window);
+        if (fullscreen)
+            window.showFullScreen();
+        VERIFY(QTest::qWaitFor([&] { return window.isFullScreen() == fullscreen && window.bookmarks_bar().isVisible() && !window.view().is_loading(); }));
+        window.duplicate_tab(*window.current_tab(), Web::HTML::ActivateTab::No);
+        window.new_tab_from_url(settings.new_tab_page_url(), Web::HTML::ActivateTab::No, BrowserWindow::TabLocation::end());
+        EXPECT_EQ(window.tab_count(), fullscreen ? 3 : 4);
+        window.for_each_tab([&](Tab& tab) { EXPECT_EQ(tab.view().size(), window.view().size()); });
+    }
+}
+
+TEST_CASE(background_viewport_of_restored_pinned_new_tab_page)
+{
+    auto& settings = Application::settings();
+    auto appearance = settings.appearance();
+    ScopeGuard restore = [&] { settings.set_appearance(appearance); };
+    settings.set_appearance({ .show_bookmarks_bar = WebView::ShowBookmarksBar::OnNewTabPage });
+    auto url = settings.new_tab_page_url();
+    auto& window = Application::the().new_window({}, {}, BrowserWindow::IsPopupWindow::No, WebView::IsPrivate::No, {}, ShowWindow::No);
+    auto cleanup = delete_after_test(window);
+    window.restore_tabs({ { .tab_id = -1, .url = url, .pinned = true }, { .tab_id = -2, .url = url } }, 1);
+    window.show();
+    VERIFY(QTest::qWaitFor([&] { return window.bookmarks_bar().isVisible() && !window.view().is_loading(); }));
+    EXPECT_EQ(window.tab_at(0)->view().size(), window.view().size());
+}
+
+TEST_CASE(background_viewport_with_extension_side_panel)
+{
+    auto& window = Application::the().new_window({ URL::about_blank() });
+    auto cleanup = delete_after_test(window);
+    window.resize(1100, 720);
+    auto width = window.view().width();
+    auto& panel = window.open_extension_side_panel({}, "example"_string);
+    VERIFY(QTest::qWaitFor([&] { return window.view().width() == width - panel.width(); }));
+    Application::background_tab_loader().enqueue(window.create_deferred_tab(viewport_page_url(), BrowserWindow::TabLocation::end()));
+    check_background_viewport(window, 1);
+    window.close_extension_side_panel(panel);
+}
+
+TEST_CASE(background_viewport_with_vertical_tabs)
+{
+    auto& window = Application::the().new_window({ URL::about_blank() });
+    auto cleanup = delete_after_test(window);
+    auto& tabs = window.tab_widget();
+    tabs.set_vertical_tabs_enabled(true);
+    for (bool expanded : { false, true }) {
+        tabs.set_vertical_tabs_expanded(expanded);
+        Application::background_tab_loader().enqueue(window.create_deferred_tab(viewport_page_url(), BrowserWindow::TabLocation::end()));
+        VERIFY(QTest::qWaitFor([&] { return !tabs.vertical_tabs_are_toggling(); }));
+        check_background_viewport(window, window.tab_count() - 1);
+    }
+}
+
+TEST_CASE(background_viewport_in_minimized_window)
+{
+    auto& window = Application::the().new_window({ URL::about_blank() });
+    auto cleanup = delete_after_test(window);
+    window.showMinimized();
+    auto& tab = window.create_deferred_tab(viewport_page_url(), BrowserWindow::TabLocation::end());
+    Application::background_tab_loader().enqueue(tab);
+    VERIFY(QTest::qWaitFor([&] { return tab.is_loaded() && qstring_from_utf16_string(tab.view().title()).startsWith("hidden "); }));
+    window.showNormal();
+    check_background_viewport(window, 1);
+}
+
+TEST_CASE(background_viewport_of_tab_moved_before_loading)
+{
+    auto& source = Application::the().new_window({ URL::about_blank() });
+    auto cleanup_source = delete_after_test(source);
+    auto& destination = Application::the().new_window({ URL::about_blank() });
+    auto cleanup_destination = delete_after_test(destination);
+    destination.resize(950, 710);
+    auto& tab = source.create_deferred_tab(viewport_page_url(), BrowserWindow::TabLocation::end());
+    source.move_tab_to_window(1, destination, 1, Web::HTML::ActivateTab::No);
+    EXPECT_NE(source.view().size(), destination.view().size());
+    Application::background_tab_loader().enqueue(tab);
+    check_background_viewport(destination, 1);
+}
+
+TEST_CASE(background_viewport_of_tab_moved_after_loading)
+{
+    auto& source = Application::the().new_window({ URL::about_blank() });
+    auto cleanup_source = delete_after_test(source);
+    auto& destination = Application::the().new_window({ URL::about_blank() });
+    auto cleanup_destination = delete_after_test(destination);
+    destination.resize(950, 710);
+    auto& tab = source.new_tab_from_url(viewport_page_url(), Web::HTML::ActivateTab::No, BrowserWindow::TabLocation::end());
+    VERIFY(QTest::qWaitFor([&] { return tab.has_had_real_size() && qstring_from_utf16_string(tab.view().title()).startsWith("hidden "); }));
+    auto size = tab.view().size();
+    EXPECT_NE(size, destination.view().size());
+    source.move_tab_to_window(1, destination, 1, Web::HTML::ActivateTab::No);
+    EXPECT_EQ(tab.view().size(), size);
+    auto destination_size = destination.view().size();
+    destination.activate_tab(1);
+    EXPECT(QTest::qWaitFor([&] { return tab.view().size() == destination_size; }));
+}
+
+TEST_CASE(background_viewport_while_another_page_is_fullscreen)
+{
+    auto& window = Application::the().new_window({ URL::about_blank() });
+    auto cleanup = delete_after_test(window);
+    window.resize(750, 520);
+    auto size = window.view().size();
+    window.fullscreen_mode().enter(window.current_tab());
+    VERIFY(QTest::qWaitFor([&] { return window.isFullScreen() && window.view().size() != size; }));
+    window.new_tab_from_url(viewport_page_url(), Web::HTML::ActivateTab::No, BrowserWindow::TabLocation::end());
+    auto& view = window.tab_at(1)->view();
+    auto measured = QString("%1x%2").arg(size.width()).arg(size.height());
+    VERIFY(QTest::qWaitFor([&] { return qstring_from_utf16_string(view.title()).startsWith("hidden "); }));
+    EXPECT_EQ(qstring_from_utf16_string(view.title()), QString("hidden %1 %1").arg(measured));
+
+    window.activate_tab(1);
+    EXPECT(QTest::qWaitFor([&] { return !window.isFullScreen() && view.size() == size; }));
+}
+
+TEST_CASE(javascript_dialogs_identify_a_cross_origin_frame)
+{
+    Test::PageServer server([](StringView path) {
+        if (path == "/frame"sv)
+            return Test::PageResponse { .body = R"(<script>alert("Alert"); confirm("Confirm"); prompt("Prompt");</script>)"sv };
+        return Test::PageResponse { .body = R"(
+            <iframe></iframe>
+            <script>
+                frames[0].location = "http://127.0.0.1:" + location.port + "/frame";
+                onload = () => {
+                    alert("Top");
+                    document.querySelector("iframe").src = "data:text/html,<script>alert('Opaque')<\/script>";
+                };
+            </script>
+        )"sv };
+    });
+    auto& window = Application::the().new_window({ server.url("localhost"sv, "/"sv) });
+    auto& view = window.view();
+    auto* title = view.findChild<QLabel*>("LadybirdJavaScriptDialogTitle");
+    auto* message = view.findChild<QLabel*>("LadybirdJavaScriptDialogMessage");
+    auto* buttons = view.findChild<QDialogButtonBox*>("LadybirdJavaScriptDialogButtons");
+    VERIFY(title && message && buttons);
+    auto origin = qstring_from_ak_string(server.url("127.0.0.1"sv, "/frame"sv).origin().serialize());
+    auto check_dialog = [&](QString const& text, QString const& expected_title) {
+        VERIFY(QTest::qWaitFor([&] { return buttons->isVisible() && message->text() == text; }));
+        EXPECT_EQ(title->text(), expected_title);
+        buttons->button(QDialogButtonBox::Ok)->click();
+    };
+    for (auto text : { "Alert", "Confirm", "Prompt" })
+        check_dialog(text, "Frame from " + origin + " says");
+    check_dialog("Top", "localhost says");
+    check_dialog("Opaque", "This document says");
+}
+
+struct OpenExtensionPopup {
+    QPointer<ExtensionPopover> popover;
+    QToolButton* button;
+};
+
+static OpenExtensionPopup open_extension_popup(BrowserWindow& window)
+{
+    window.activateWindow();
+    VERIFY(QTest::qWaitFor([&] { return window.isActiveWindow(); }));
+    auto* button = button_of_slow_popup(window);
+    VERIFY(button);
+    auto popover = open_popup_from_button(window, *button);
+    VERIFY(QTest::qWaitFor([&] { return popover && popover->isVisible(); }));
+    return { popover, button };
+}
+
+TEST_CASE(extension_popup_dialog_fits_a_short_page)
+{
+    auto& window = Application::the().new_window({ URL::about_blank() });
+    auto [popover, button] = open_extension_popup(window);
+    auto* view = popover->findChild<WebContentView*>();
+    VERIFY(view);
+    auto* title = view->findChild<QLabel*>("LadybirdJavaScriptDialogTitle");
+    auto* label = view->findChild<QLabel*>("LadybirdJavaScriptDialogMessage");
+    auto* area = view->findChild<QScrollArea*>("LadybirdJavaScriptDialogMessageArea");
+    auto* buttons = view->findChild<QDialogButtonBox*>("LadybirdJavaScriptDialogButtons");
+    VERIFY(title && label && area && buttons);
+    auto fits = [&](QWidget& widget) {
+        return widget.isVisible() && !widget.size().isEmpty() && view->rect().contains(QRect(widget.mapTo(view, QPoint {}), widget.size()));
+    };
+
+    HubClientStub& ui = HubConnection::the();
+    popover->set_page_size({ 100, 40 });
+    auto message = QString("A question about this choice.\n").repeated(60);
+    EXPECT(!MUST(ui.handle(make<Messages::HubClient::ViewRequestConfirm>(popover->view_id(), view->url().origin(), utf16_string_from_qstring(message)))));
+    EXPECT(QTest::qWaitFor([&] { return area->viewport()->height() >= 3 * label->fontMetrics().lineSpacing(); }));
+    popover->set_page_size({ 25, 25 });
+    EXPECT(QTest::qWaitFor([&] { return fits(*title) && fits(*area) && fits(*buttons); }));
+    EXPECT(label->isVisible() && label->height() > 0 && label->text() == message);
+    EXPECT(area->viewport()->height() >= 3 * label->fontMetrics().lineSpacing());
+    EXPECT(area->verticalScrollBar()->maximum() > 0);
+    EXPECT(view->screen()->availableGeometry().contains(QRect(view->mapToGlobal(QPoint {}), view->size())));
+    for (auto* choice : buttons->buttons())
+        EXPECT(fits(*choice));
+    buttons->button(QDialogButtonBox::Cancel)->click();
+    EXPECT(view->size() == QSize(25, 25));
+
+    EXPECT(!MUST(ui.handle(make<Messages::HubClient::ViewRequestPrompt>(popover->view_id(), view->url().origin(), "Name?"_utf16, "Default"_utf16))));
+    auto* prompt = view->findChild<QLineEdit*>("LadybirdJavaScriptDialogPrompt");
+    auto* block = view->findChild<QCheckBox*>("LadybirdJavaScriptDialogBlockFurtherDialogs");
+    VERIFY(prompt && block);
+    EXPECT(QTest::qWaitFor([&] { return fits(*title) && fits(*label) && fits(*prompt) && fits(*block) && fits(*buttons); }));
+    EXPECT(label->text() == "Name?" && area->viewport()->height() >= label->fontMetrics().height());
+    buttons->button(QDialogButtonBox::Ok)->click();
+    EXPECT(view->size() == QSize(25, 25));
+}
+
+TEST_CASE(extension_popup_dialog_ignores_input_when_first_shown)
+{
+    auto& window = Application::the().new_window({ URL::about_blank() });
+    auto [popover, button] = open_extension_popup(window);
+    auto* view = popover->findChild<WebContentView*>();
+    VERIFY(view);
+    popover->set_page_size({ 520, 400 });
+    HubClientStub& ui = HubConnection::the();
+    EXPECT(!MUST(ui.handle(make<Messages::HubClient::ViewRequestConfirm>(popover->view_id(), view->url().origin(), "Continue?"_utf16))));
+    auto* buttons = view->findChild<QDialogButtonBox*>("LadybirdJavaScriptDialogButtons");
+    VERIFY(buttons && buttons->isVisible());
+    auto* ok = buttons->button(QDialogButtonBox::Ok);
+    VERIFY(ok && ok->isVisible() && !ok->size().isEmpty());
+    send_mouse_event(*ok, QEvent::MouseButtonPress, Qt::LeftButton);
+    send_mouse_event(*ok, QEvent::MouseButtonRelease, Qt::NoButton);
+    EXPECT(buttons->isVisible());
+    send_key_event(*ok, QEvent::KeyPress, Qt::Key_Return);
+    EXPECT(buttons->isVisible());
+}
+
+TEST_CASE(extension_popup_dialog_during_load)
+{
+    auto& window = Application::the().new_window({ URL::about_blank() });
+    window.activateWindow();
+    VERIFY(QTest::qWaitFor([&] { return window.isActiveWindow(); }));
+    auto* button = button_of_extension(window, "dialog-popup@extensions.tests.ladybird.org"sv);
+    VERIFY(button);
+    auto popover = open_popup_from_button(window, *button);
+    QPointer view = popover->findChild<WebContentView*>();
+    VERIFY(view);
+    QPointer buttons = view->findChild<QDialogButtonBox*>("LadybirdJavaScriptDialogButtons");
+    VERIFY(buttons);
+    VERIFY(QTest::qWaitFor([&] { return buttons && buttons->button(QDialogButtonBox::Ok); }));
+    EXPECT(popover && popover->isVisible() && buttons->isVisible());
+    auto click_ok = [&] {
+        auto* ok = buttons->button(QDialogButtonBox::Ok);
+        send_mouse_event(*ok, QEvent::MouseButtonPress, Qt::LeftButton);
+        send_mouse_event(*ok, QEvent::MouseButtonRelease, Qt::NoButton);
+    };
+    click_ok();
+    EXPECT(buttons && buttons->isVisible());
+    EXPECT(QTest::qWaitFor([&] {
+        if (buttons && buttons->isVisible())
+            click_ok();
+        return view && view->title() == "Accepted"_utf16 && !view->is_loading() && view->size() == QSize(100, 40);
+    }));
+}
+
+template<typename Request>
+static void expect_canceled_popup_request(NonnullOwnPtr<Request> request, auto is_canceled)
+{
+    auto pair = TRY_OR_FAIL(IPC::Transport::create_paired());
+    auto receiver = TRY_OR_FAIL(pair.remote_handle.create_transport());
+    request->set_request_id(1);
+    request->set_reply_poster(IPC::ThreadSafeMessagePoster::create(*pair.local));
+    HubClientStub& ui = HubConnection::the();
+    EXPECT(!MUST(ui.handle(AK::move(request))));
+    pair.local->flush();
+    receiver->wait_until_incoming_is_current();
+    size_t replies = 0;
+    receiver->read_as_many_messages_as_possible_without_blocking([&](auto&& message) {
+        using Response = typename Request::ResponseType;
+        auto reply = MUST(HubClientEndpoint::decode_message(message.bytes.bytes(), message.attachments));
+        VERIFY(reply->message_id() == Response::static_message_id());
+        EXPECT(is_canceled(static_cast<Response&>(*reply)));
+        ++replies;
+    });
+    EXPECT_EQ(replies, 1u);
+}
+
+TEST_CASE(extension_popup_dialog_in_an_inactive_window_is_canceled)
+{
+    auto& window = Application::the().new_window({ URL::about_blank() });
+    auto* button = button_of_slow_popup(window);
+    VERIFY(button);
+    auto& other = Application::the().new_window({ URL::about_blank() });
+    other.activateWindow();
+    VERIFY(QTest::qWaitFor([&] { return other.isActiveWindow(); }));
+    auto popover = open_popup_from_button(window, *button);
+    auto* view = popover->findChild<WebContentView*>();
+    VERIFY(view && !window.isActiveWindow());
+    VERIFY(QTest::qWaitFor([&] { return popover && view->size() == QSize(400, 300); }));
+    expect_canceled_popup_request(make<Messages::HubClient::ViewRequestConfirm>(popover->view_id(), view->url().origin(), "Continue?"_utf16), [](auto& reply) { return !reply.accepted(); });
+    EXPECT(!popover->is_open() && !popover->isVisible());
+}
+
+TEST_CASE(extension_popup_dialog_requests_after_dismissal_are_canceled)
+{
+    auto& window = Application::the().new_window({ URL::about_blank() });
+    auto [popover, button] = open_extension_popup(window);
+    auto* view = popover->findChild<WebContentView*>();
+    VERIFY(view);
+    auto id = popover->view_id();
+    popover->dismiss();
+    VERIFY(popover && !popover->is_open());
+
+    Optional<bool> answer;
+    auto url = URL::Parser::basic_parse("web+test:example"sv).release_value();
+    view->on_request_external_url_confirmation(url, view->url().origin(), "Test App"_string, [&](bool accepted) { answer = accepted; });
+    EXPECT(answer.has_value() && !*answer);
+    EXPECT(popover->windowType() == Qt::Popup);
+    expect_canceled_popup_request(make<Messages::HubClient::ViewRequestFilePicker>(id, Web::HTML::FileFilter {}, Web::HTML::AllowMultipleFiles::No), [](auto& reply) { return reply.selected_files().is_empty(); });
+    expect_canceled_popup_request(make<Messages::HubClient::ViewRequestDatePicker>(id, "date"_utf16, Utf16String {}, Utf16String {}, Utf16String {}), [](auto& reply) { return !reply.picked_value().has_value(); });
+    expect_canceled_popup_request(make<Messages::HubClient::ViewRequestConfirm>(id, view->url().origin(), "Continue?"_utf16), [](auto& reply) { return !reply.accepted(); });
+    view->on_request_color_picker(1, Color::Black);
+    EXPECT(!view->findChild<QDialog*>());
+    EXPECT(view->findChild<QWidget*>("LadybirdJavaScriptDialogOverlay")->isHidden());
+    EXPECT(popover->windowType() == Qt::Popup);
+}
+
+TEST_CASE(extension_popup_stays_open_for_external_url_confirmation)
+{
+    auto& window = Application::the().new_window({ URL::about_blank() });
+    auto [popover, button] = open_extension_popup(window);
+    auto* view = popover->findChild<WebContentView*>();
+    VERIFY(view && view->on_request_external_url_confirmation);
+    Optional<bool> answer;
+    auto url = URL::Parser::basic_parse("web+test:example"sv).release_value();
+    view->on_request_external_url_confirmation(url, view->url().origin(), "Test App"_string, [&](bool accepted) { answer = accepted; });
+    QPointer dialog = view->findChild<QMessageBox*>();
+    VERIFY(dialog && QTest::qWaitForWindowExposed(dialog));
+    VERIFY(popover && popover->isVisible() && button->isChecked() && dialog);
+    EXPECT(dialog->text().contains("Slow popup"));
+    EXPECT(popover->windowType() == Qt::Tool);
+    for (auto* choice : dialog->buttons()) {
+        if (dialog->buttonRole(choice) == QMessageBox::AcceptRole) {
+            choice->click();
+            break;
+        }
+    }
+    EXPECT(answer.value_or(false));
+    EXPECT(popover && QApplication::activePopupWidget() == popover);
+}
+
+TEST_CASE(destroying_an_extension_popup_finishes_each_open_request_once)
+{
+    auto& window = Application::the().new_window({ URL::about_blank() });
+    HubClientStub& ui = HubConnection::the();
+    for (bool file_picker : { false, true }) {
+        auto [popover, button] = open_extension_popup(window);
+        auto* view = popover->findChild<WebContentView*>();
+        VERIFY(view);
+        auto pair = TRY_OR_FAIL(IPC::Transport::create_paired());
+        auto receiver = TRY_OR_FAIL(pair.remote_handle.create_transport());
+        auto send = [&](NonnullOwnPtr<IPC::Message> request) {
+            request->set_request_id(1);
+            request->set_reply_poster(IPC::ThreadSafeMessagePoster::create(*pair.local));
+            EXPECT(!MUST(ui.handle(AK::move(request))));
+        };
+        if (file_picker) {
+            send(make<Messages::HubClient::ViewRequestFilePicker>(popover->view_id(), Web::HTML::FileFilter {}, Web::HTML::AllowMultipleFiles::No));
+            auto* picker = view->findChild<QFileDialog*>();
+            VERIFY(picker && QTest::qWaitForWindowExposed(picker));
+        } else {
+            send(make<Messages::HubClient::ViewRequestConfirm>(popover->view_id(), view->url().origin(), "Continue?"_utf16));
+            auto* buttons = view->findChild<QDialogButtonBox*>("LadybirdJavaScriptDialogButtons");
+            VERIFY(buttons && buttons->isVisible());
+        }
+        VERIFY(popover);
+        popover->dismiss();
+        VERIFY(QTest::qWaitFor([&] { return !popover; }));
+        EXPECT(!button->isChecked());
+
+        pair.local->flush();
+        receiver->wait_until_incoming_is_current();
+        size_t replies = 0;
+        receiver->read_as_many_messages_as_possible_without_blocking([&](auto&& message) {
+            auto header = IPC::MessageHeader::read(message.bytes.bytes());
+            EXPECT(header.has_value() && header->request_id == 1);
+            ++replies;
+        });
+        EXPECT_EQ(replies, 1u);
+    }
+}
+
+TEST_CASE(extension_popup_stays_open_when_the_page_that_asked_is_gone)
+{
+    auto& window = Application::the().new_window({ URL::about_blank() });
+    auto [popover, button] = open_extension_popup(window);
+    auto* view = popover->findChild<WebContentView*>();
+    VERIFY(view);
+    popover->set_page_size({ 100, 40 });
+    HubClientStub& ui = HubConnection::the();
+
+    auto expect_withdrawn_picker = [&](NonnullOwnPtr<IPC::Message> request, Function<void()> const& withdraw) {
+        EXPECT(!MUST(ui.handle(AK::move(request))));
+        QPointer picker = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+        VERIFY(picker && QTest::qWaitForWindowExposed(picker));
+        VERIFY(popover && popover->isVisible() && button->isChecked());
+        EXPECT(popover->windowType() == Qt::Tool);
+        withdraw();
+        EXPECT(QTest::qWaitFor([&] { return !picker || !picker->isVisible(); }));
+        VERIFY(popover && popover->is_open());
+        EXPECT(QApplication::activePopupWidget() == popover && button->isChecked());
+        EXPECT(view->size() == QSize(100, 40));
+    };
+    expect_withdrawn_picker(make<Messages::HubClient::ViewRequestFilePicker>(popover->view_id(), Web::HTML::FileFilter {}, Web::HTML::AllowMultipleFiles::No), view->on_withdraw_file_picker);
+    expect_withdrawn_picker(make<Messages::HubClient::ViewRequestDatePicker>(popover->view_id(), "date"_utf16, ""_utf16, ""_utf16, ""_utf16), view->on_withdraw_date_picker);
+
+    EXPECT(!MUST(ui.handle(make<Messages::HubClient::ViewRequestConfirm>(popover->view_id(), view->url().origin(), "Continue?"_utf16))));
+    auto* buttons = view->findChild<QDialogButtonBox*>("LadybirdJavaScriptDialogButtons");
+    VERIFY(buttons && buttons->isVisible());
+    EXPECT(view->height() > 40);
+    view->on_withdraw_dialog();
+    EXPECT(!buttons->isVisible());
+    EXPECT(popover && popover->is_open() && view->size() == QSize(100, 40));
+}
+
+TEST_CASE(extension_popup_stays_dismissed_when_a_picker_finishes)
+{
+    auto& window = Application::the().new_window({ URL::about_blank() });
+    auto [popover, button] = open_extension_popup(window);
+    QPointer view = popover->findChild<WebContentView*>();
+    VERIFY(view && view->on_request_date_picker);
+    QTest::qWait(500);
+    VERIFY(view);
+    send_key_event(*view, QEvent::KeyPress, Qt::Key_D, Qt::NoModifier, "d");
+    VERIFY(QTest::qWaitFor([] { return QApplication::activeModalWidget(); }));
+    QPointer picker = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+    VERIFY(picker && QTest::qWaitForWindowExposed(picker));
+    VERIFY(popover && view);
+    auto size = view->size();
+    popover->set_page_size({ 280, 120 });
+    popover->dismiss();
+    EXPECT(!popover->is_open());
+    VERIFY(picker);
+    picker->reject();
+    EXPECT(popover && popover->windowType() == Qt::Tool);
+    EXPECT(view && view->size() == size);
+    EXPECT(QTest::qWaitFor([&] { return !popover; }));
+    EXPECT(!button->isChecked());
+}
+
+TEST_CASE(extension_popup_receives_the_file_after_an_unhandled_picker_request)
+{
+    auto& window = Application::the().new_window({ URL::about_blank() });
+    auto [popover, button] = open_extension_popup(window);
+    QPointer view = popover->findChild<WebContentView*>();
+    VERIFY(view);
+    auto click_input = [&] {
+        send_mouse_event(*view, QEvent::MouseButtonPress, Qt::LeftButton);
+        send_mouse_event(*view, QEvent::MouseButtonRelease, Qt::NoButton);
+    };
+
+    auto show_picker = AK::move(view->on_request_file_picker);
+    // The popup ignores input for the first 400ms after it's shown.
+    QTest::qWait(500);
+    VERIFY(view);
+    click_input();
+    VERIFY(QTest::qWaitFor([&] { return view && view->title() == "Canceled 1"_utf16; }));
+
+    view->on_request_file_picker = AK::move(show_picker);
+    auto open_picker = [&] {
+        click_input();
+        VERIFY(QTest::qWaitFor([] { return QApplication::activeModalWidget(); }));
+        auto* picker = qobject_cast<QFileDialog*>(QApplication::activeModalWidget());
+        // The offscreen plugin queues focus before exposure. Closing the picker before focus arrives closes the popup.
+        VERIFY(picker && QTest::qWaitForWindowExposed(picker));
+        VERIFY(popover && popover->isVisible() && button->isChecked());
+        return picker;
+    };
+    auto* picker = open_picker();
+    auto picker_parent_geometry = popover->geometry();
+    popover->set_page_size({ 280, 120 });
+    popover->set_page_size({ 260, 110 });
+    EXPECT(popover->geometry() == picker_parent_geometry);
+    picker->reject();
+    VERIFY(view && popover);
+    EXPECT_EQ(view->size(), QSize(260, 110));
+    auto resized_geometry = popover->geometry();
+    popover->set_page_size({ 260, 110 });
+    EXPECT(popover->geometry() == resized_geometry);
+    VERIFY(QTest::qWaitFor([&] { return view && view->title() == "Canceled 2"_utf16; }));
+
+    auto popup_geometry = popover->geometry();
+    picker = open_picker();
+    popover->move(popover->pos() - QPoint(50, 0));
+    VERIFY(popover->geometry() != popup_geometry);
+    // QFileDialog::selectFile() leaves the file name alone while its field has focus.
+    picker->setFocus();
+    picker->selectFile(QFileInfo(__FILE__).dir().absoluteFilePath("Extensions/slow-popup/manifest.json"));
+    VERIFY(!picker->selectedFiles().isEmpty());
+    static_cast<QDialog&>(*picker).accept();
+    EXPECT(popover && popover->geometry() == popup_geometry);
+    VERIFY(view);
+    QPointer buttons = view->findChild<QDialogButtonBox*>("LadybirdJavaScriptDialogButtons");
+    VERIFY(QTest::qWaitFor([&] { return buttons && buttons->isVisible(); }));
+    auto* title = view->findChild<QLabel*>("LadybirdJavaScriptDialogTitle");
+    EXPECT(title && title->text() == "Slow popup says");
+    buttons->button(QDialogButtonBox::Ok)->click();
+    EXPECT(QTest::qWaitFor([&] { return view && view->title() == "manifest.json"_utf16; }));
+    VERIFY(popover && popover->isVisible() && button->isChecked());
+    EXPECT_EQ(QApplication::activePopupWidget(), popover.data());
+    send_key_event(*view, QEvent::KeyPress, Qt::Key_Escape);
+    EXPECT(QTest::qWaitFor([&] { return !popover; }));
+}
+
+>>>>>>> 9878285b8 (UI/Qt: Size background tabs as soon as they get a view)
 TEST_CASE(escape_closes_find_in_page_after_clicking_the_page)
 {
     Test::PageServer server([](StringView path) {

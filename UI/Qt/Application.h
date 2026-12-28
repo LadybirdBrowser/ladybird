@@ -260,7 +260,7 @@ private:
 
     explicit Application();
 
-    void present_window(BrowserWindow&, WindowConfiguration const&, ShowWindow);
+    void present_window(BrowserWindow&, WindowConfiguration const&, ShowWindow, RestoredSessionWindow const* = nullptr);
     ExtensionWindow& open_extension_window(URL::URL const&, String const& extension_name, WindowConfiguration const&);
 
     // The page settings the Hub had in effect when this process started.

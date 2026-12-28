@@ -339,6 +339,7 @@ public:
 
     void add_tab(Tab* widget, QString const& label);
     void insert_tab(int index, Tab* widget, QString const& label);
+    void prepare_hidden_tab_for(Tab&, URL::URL const& destination);
     ScopeGuard<Function<void()>> defer_tab_updates();
     bool tab_updates_deferred() const { return m_tab_updates_deferred; }
     void remove_tab(int index);
@@ -494,7 +495,9 @@ private:
     void accept_tab_drop(QDropEvent*, int index);
 
     TabBar* m_tab_bar { nullptr };
-    void size_hidden_pages_like_the_current_one();
+    QSize page_size_without_new_tab_bookmarks() const;
+    void size_hidden_page_of(Tab&, URL::URL const& destination);
+    QSize m_page_size_before_fullscreen;
 
     QStackedWidget* m_stacked_widget { nullptr };
     QHBoxLayout* m_page_row { nullptr };

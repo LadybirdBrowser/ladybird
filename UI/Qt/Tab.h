@@ -109,6 +109,14 @@ public:
     void ensure_loaded();
 
     URL::URL url() const;
+<<<<<<< HEAD
+=======
+    bool is_new_tab_page() const;
+    bool is_new_tab_page_url(URL::URL const&) const;
+
+    // The Hub keeps a discarded tab's state under the ID of its last view.
+    Optional<u64> last_view_id() const { return is_loaded() ? Optional<u64> { view().view_id() } : m_deferred_tab->discarded_tab_state_id; }
+>>>>>>> 9878285b8 (UI/Qt: Size background tabs as soon as they get a view)
 
     Optional<SessionTabId> session_tab_id() const;
     void set_session_tab_id(SessionTabId);
@@ -118,6 +126,10 @@ public:
     // geometry. Once it has had one, it keeps its size while hidden and takes the window's when it is shown again.
     bool has_had_real_size() const { return m_has_had_real_size; }
     void did_get_real_size() { m_has_had_real_size = true; }
+
+    // The address that the hidden page was laid out for. The view reports it only once its load has started.
+    Optional<URL::URL> const& hidden_page_destination() const { return m_hidden_page_destination; }
+    void set_hidden_page_destination(URL::URL destination) { m_hidden_page_destination = AK::move(destination); }
 
     void navigate(URL::URL const&);
 
@@ -281,6 +293,7 @@ private:
     QElapsedTimer m_load_started_clock;
     QElapsedTimer m_load_finished_clock;
     bool m_has_had_real_size { false };
+    Optional<URL::URL> m_hidden_page_destination;
     bool m_is_updating_chrome_style { false };
 
     QMenu* m_context_menu { nullptr };

@@ -1379,10 +1379,12 @@ BrowserWindow& Application::new_window(Vector<URL::URL> const& initial_urls, Win
     window->for_each_tab([&](Tab& tab) {
         if (initial_url_index >= initial_urls.size())
             return;
+        auto const& url = initial_urls[initial_url_index];
+        window->tab_widget().prepare_hidden_tab_for(tab, url);
         if (initial_url_index++ == 0 && initial_navigation.has_value())
             tab.view().load(initial_navigation.release_value());
         else
-            tab.navigate(initial_urls[initial_url_index - 1]);
+            tab.navigate(url);
     });
     if (arrange)
         arrange(*window);
@@ -1410,7 +1412,7 @@ static void show_in_front(HubWindow& window, WindowConfiguration const& configur
     widget.raise();
 }
 
-void Application::present_window(BrowserWindow& window, WindowConfiguration const& configuration, ShowWindow show_window)
+void Application::present_window(BrowserWindow& window, WindowConfiguration const& configuration, ShowWindow show_window, RestoredSessionWindow const* restored)
 {
     set_active_window(window);
     QObject::connect(&window, &QObject::destroyed, m_application.ptr(), [this, window = &window] {
@@ -1419,6 +1421,8 @@ void Application::present_window(BrowserWindow& window, WindowConfiguration cons
     });
 
     window.set_window_rect(configuration.x, configuration.y, configuration.width, configuration.height);
+    if (restored)
+        window.restore_tabs(restored->tabs, restored->active_tab_index);
     if (show_window == ShowWindow::Yes) {
         show_in_front(window, configuration);
 
@@ -1646,8 +1650,7 @@ BrowserWindow* Application::restore_previous_session(WindowConfiguration const& 
             : (i == plan.size() - 1 ? frontmost_window_configuration : configuration_for_new_window());
 
         auto* window = new BrowserWindow({}, BrowserWindow::IsPopupWindow::No, WebView::IsPrivate::No, {}, restored.window_id);
-        window->restore_tabs(restored.tabs, restored.active_tab_index);
-        present_window(*window, configuration, ShowWindow::Yes);
+        present_window(*window, configuration, ShowWindow::Yes, &restored);
         frontmost_window = window;
     }
     return frontmost_window;
@@ -1922,7 +1925,13 @@ Tab* Application::reopen_recently_closed_tab(BrowserWindow* target_window, Optio
         Optional<SessionStore::ReopenedTab> reopened;
         if (closed_tab.tab_id.has_value())
             reopened = SessionStore::ReopenedTab { .unit_id = unit.id, .tab_id = *closed_tab.tab_id, .active_url = closed_tab.active_url, .current_used_step_index = closed_tab.current_used_step_index };
+<<<<<<< HEAD
         auto& tab = window->create_new_tab(Web::HTML::ActivateTab::No, location, move(reopened));
+=======
+        auto batch = window->batch_reports_to_hub();
+        auto& tab = window->create_new_tab(Web::HTML::ActivateTab::No, location, { .extension_values = move(closed_tab.extension_values) }, move(reopened));
+        window->tab_widget().prepare_hidden_tab_for(tab, closed_tab.active_url);
+>>>>>>> 9878285b8 (UI/Qt: Size background tabs as soon as they get a view)
         if (next_insertion_index.has_value())
             ++*next_insertion_index;
 
@@ -2678,6 +2687,7 @@ void Application::open_navigation_in_new_tab(Web::HTML::PreparedNavigationDescri
     }
 
     auto& tab = window->create_new_tab(activate_tab, BrowserWindow::TabLocation::after_current_tab());
+    window->tab_widget().prepare_hidden_tab_for(tab, navigation.url);
     tab.view().load(move(navigation));
 }
 
