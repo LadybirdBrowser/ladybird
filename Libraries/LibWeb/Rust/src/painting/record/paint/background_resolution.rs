@@ -26,6 +26,7 @@ use crate::painting::record::PaintRecorder;
 use crate::painting::record::paint::background::{BackgroundBox, background_box_for};
 use crate::painting::space::{PagePoint, PageRect, Space};
 use crate::painting::style_queries;
+use crate::painting::visual_context::EffectNodeIndex;
 use crate::painting::visual_context::node_values::{
     border_radii_data, mix_blend_mode_to_compositing_and_blending_operator,
 };
@@ -121,6 +122,7 @@ impl ResolvedBackground<'_> {
 pub(crate) struct BackgroundPaintInputs<'a> {
     pub part: crate::painting::visual_context::BackgroundPart,
     pub resolved: ResolvedBackground<'a>,
+    pub color_animation_effect: Option<EffectNodeIndex>,
     pub border_radii: crate::painting::border_radii::BorderRadii,
     pub image_rendering: u8,
     pub is_root_element: bool,
@@ -1050,6 +1052,20 @@ pub(crate) fn resolve_mask_layers<'a, O: Observer>(
     )
 }
 
+pub(super) fn background_color_animation_effect<O: Observer>(
+    recorder: &PaintRecorder<'_, O>,
+    paintable: NodeSlotId,
+) -> Option<EffectNodeIndex> {
+    recorder
+        .source
+        .node_has_compositor_animation_frame(
+            paintable,
+            crate::layout::node_data::CompositorAnimationFrameKind::BackgroundColor,
+        )
+        .then_some(recorder.recorder.accumulated_visual_context().effect)
+        .filter(|effect| !effect.is_none())
+}
+
 pub(crate) fn has_background_to_paint(
     arena: &impl PaintRead,
     paintable: NodeSlotId,
@@ -1162,6 +1178,7 @@ pub(crate) fn resolve_background_for_paint<'a, O: Observer>(
     Some(BackgroundPaintInputs {
         part: crate::painting::visual_context::BackgroundPart::Box,
         resolved,
+        color_animation_effect: background_color_animation_effect(recorder, paintable),
         border_radii: source.border_radii,
         image_rendering: source.image_rendering,
         is_root_element: source.is_root_element,
