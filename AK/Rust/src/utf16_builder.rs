@@ -134,7 +134,12 @@ impl Utf16StringBuilder {
 
     #[inline]
     fn spare(&mut self) -> Spare<'_> {
-        let start = self.len();
+        self.storage_from(self.len())
+    }
+
+    #[inline]
+    fn storage_from(&mut self, start: usize) -> Spare<'_> {
+        assert!(start <= self.len());
         let length = self.capacity as usize - start;
         // SAFETY: The builder owns the allocation exclusively. The header is
         // aligned to eight bytes and is followed by space for capacity units.
@@ -391,6 +396,23 @@ impl Utf16StringBuilder {
         self.length += length as u32;
     }
 
+    /// Append the last `length` code units `count` more times.
+    pub fn append_copies_of_end(&mut self, length: usize, count: usize) {
+        if length == 0 || count == 0 {
+            return;
+        }
+
+        let start = self.len().checked_sub(length).expect("suffix exceeds string length");
+        let additional = length.checked_mul(count).expect("UTF-16 string length overflow");
+        self.reserve(additional);
+        let total = length + additional;
+        match self.storage_from(start) {
+            Spare::Latin1(bytes) => repeat_prefix(&mut bytes[..total], length),
+            Spare::Utf16(units) => repeat_prefix(&mut units[..total], length),
+        }
+        self.length += additional as u32;
+    }
+
     /// Take a snapshot, keeping the builder for subsequent edits.
     pub fn to_utf16_string(&self) -> Utf16String {
         self.as_view().into()
@@ -528,6 +550,30 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn repeating_the_suffix_preserves_the_prefix_across_growth() {
+        for suffix in [[0xff, 0], [0xd800, 0x100]] {
+            for count in [0, 1, 2, 33, 512] {
+                let mut builder = Utf16StringBuilder::new();
+                builder.append_ascii("a");
+                builder.append_utf16(&suffix);
+                builder.append_copies_of_end(0, usize::MAX);
+                builder.append_copies_of_end(suffix.len(), count);
+                let mut expected = vec![u16::from(b'a')];
+                expected.extend(suffix.repeat(count + 1));
+                assert_eq!(builder.as_view(), Utf16View::Utf16(&expected));
+            }
+        }
+    }
+
+    #[test]
+    #[should_panic(expected = "UTF-16 string length overflow")]
+    fn repeating_the_suffix_checks_the_length_before_growing() {
+        let mut builder = Utf16StringBuilder::new();
+        builder.append_ascii("ab");
+        builder.append_copies_of_end(2, usize::MAX);
     }
 
     #[test]

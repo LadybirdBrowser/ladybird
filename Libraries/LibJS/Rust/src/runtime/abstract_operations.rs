@@ -2190,11 +2190,11 @@ pub(super) fn append_substitution_with_captures(
     let pending = pending.as_view();
     let mut start = 0;
     for (end, part) in deferred {
-        result.append(pending.substring_view(start, end - start));
+        result.append(pending.slice(start..end));
         result.append(part.view());
         start = end;
     }
-    result.append(pending.substring_view(start, pending.length_in_code_units() - start));
+    result.append(pending.slice(start..pending.len()));
     Ok(())
 }
 

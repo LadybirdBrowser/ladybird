@@ -7,6 +7,7 @@
 use super::{Element, Heap, ObjectField, Storage};
 use allocator_api2::{boxed::Box, collections::TryReserveError, vec};
 use core::fmt;
+use core::mem::MaybeUninit;
 use core::ops::{Deref, DerefMut};
 
 /// Growable storage whose domain follows T, including on growth, cloning
@@ -80,6 +81,11 @@ impl<T: Element> Vector<T> {
 
     pub fn as_mut_ptr(&mut self) -> *mut T {
         self.0.as_mut_ptr()
+    }
+
+    /// Expose the unused part of the allocation for direct writes before `set_len`.
+    pub fn spare_capacity_mut(&mut self) -> &mut [MaybeUninit<T>] {
+        self.0.spare_capacity_mut()
     }
 
     /// Update the length after writing directly into the reserved storage.
