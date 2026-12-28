@@ -7,7 +7,7 @@
 //! Runs the commands of a recording of cargo's builds (see recorder.py), with the stand-ins that build scripts printed
 //! while cargo was recorded replaced by what they print when they run.
 //!
-//!   driver rustc <depfile> <dependencies file> <tag>=<build script output>... -- <rustc> <args>...
+//!   driver rustc <depfile> <dependencies file> <target directory> <tag>=<build script output>... -- <rustc> <args>...
 //!   driver build-script <output> <tag>=<build script output>... -- <build script>
 //!
 //! While recording, each build script prints one of each kind of output, tagged c2n_<hash>, so cargo puts the tags
@@ -152,28 +152,15 @@ fn output_of<'a>(outputs: &'a HashMap<String, BuildOutput>, tag: &str) -> Result
         .ok_or_else(|| format!("no build script output given for {tag}"))
 }
 
-/// The directory the build directory's target directory is, for a unit's --out-dir.
-fn target_root(argv: &[String]) -> PathBuf {
-    let value = |flag: &str| argv.iter().position(|a| a == flag).and_then(|i| argv.get(i + 1));
-    let out_dir = Path::new(value("--out-dir").map(String::as_str).unwrap_or(""));
-    let root = out_dir.parent().and_then(Path::parent).unwrap_or(out_dir);
-    match value("--target") {
-        Some(target) if root.file_name().is_some_and(|name| name == target.as_str()) => {
-            root.parent().unwrap_or(root).to_path_buf()
-        }
-        _ => root.to_path_buf(),
-    }
-}
-
 /// A unit's rustc and environment with the tags replaced.
 fn substitute_rustc(
     argv: &[String],
     environment: Environment,
+    target_directory: &str,
     outputs: &HashMap<String, BuildOutput>,
 ) -> Result<(Vec<String>, Environment), String> {
     // cargo passes every -L at once, those in the target directory first, so that a copy elsewhere of a library a
     // build script built doesn't win; within each kind the order holds.
-    let root = target_root(argv);
     let mut new = Vec::new();
     let mut paths: Vec<String> = Vec::new();
     let mut paths_at = None;
@@ -212,8 +199,9 @@ fn substitute_rustc(
         i += 2;
     }
     if let Some(at) = paths_at {
-        let in_target =
-            |p: &String| Path::new(p.split_once('=').map_or(p.as_str(), |(_, path)| path)).starts_with(&root);
+        let in_target = |p: &String| {
+            Path::new(p.split_once('=').map_or(p.as_str(), |(_, path)| path)).starts_with(target_directory)
+        };
         paths.sort_by_key(|p| !in_target(p));
         let flags: Vec<String> = paths.into_iter().flat_map(|p| ["-L".to_string(), p]).collect();
         new.splice(at..at, flags);
@@ -463,11 +451,12 @@ fn print_output(stdout: &[u8], stderr: &str) {
 }
 
 fn run_rustc(args: &[String]) -> Result<i32, String> {
-    let arguments = split_arguments(args, 2)?;
+    let arguments = split_arguments(args, 3)?;
     let depfile = &arguments.fixed[0];
     let dependencies = &arguments.fixed[1];
+    let target_directory = &arguments.fixed[2];
     let outputs = read_outputs(arguments.tags)?;
-    let (argv, environment) = substitute_rustc(arguments.command, env::vars().collect(), &outputs)?;
+    let (argv, environment) = substitute_rustc(arguments.command, env::vars().collect(), target_directory, &outputs)?;
     // What another machine compiles doesn't take a slot here.
     let (mut command, slot, job_file) = match env::var("CARGO_REPLAY_DISTRIBUTOR") {
         Ok(distributor) if !distributor.is_empty() && distributable(&argv) && !depfile.is_empty() => {

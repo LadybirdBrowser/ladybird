@@ -19,8 +19,6 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from CargoReplay.subst import tag  # noqa: E402
-from CargoReplay.units import arg  # noqa: E402
-from CargoReplay.units import codegen_option  # noqa: E402
 from CargoReplay.units import outputs  # noqa: E402
 from CargoReplay.units import required_arg  # noqa: E402
 
@@ -61,31 +59,23 @@ def test_binary_target(invocation):
     return required_arg(args, "--package").replace("-", "_")
 
 
-def copy_test_binaries(log, invocations):
-    """Has each build of a test binary copy what it builds to where CMake runs it from, as cargo's uplifts are."""
-    records = [json.loads(line) for line in open(log)]
-    for index, invocation in enumerate(invocations):
-        target = test_binary_target(invocation)
-        if target is None:
-            continue
-        built = [
-            r
-            for r in records
-            if r["invocation"] == index and r["kind"] == "rustc" and arg(r["argv"][1:], "--crate-name") == target
-        ]
-        if not built:
-            sys.exit(f"error: recording {invocation.output} recorded no build of {target}")
-        unit = built[-1]
-        unit_outputs = outputs(unit["argv"][1:])
-        binary = unit_outputs.get("link:test") or unit_outputs.get("link:bin")
-        unit["uplifts"].append([binary, invocation.output])
-    with open(log, "w") as f:
-        f.writelines(json.dumps(r) + "\n" for r in records)
-
-
-def same_content(a, b):
-    with open(a, "rb") as f, open(b, "rb") as g:
-        return f.read() == g.read()
+def built_file(messages, manifest_path, output):
+    """What rustc wrote of the file CMake expects as output, going by the messages of the cargo invocation."""
+    artifacts = [json.loads(line) for line in messages.splitlines() if line.startswith("{")]
+    # NB: What else an invocation builds of the package is for the target it asks for, so that one comes last. A library
+    #     of another package can come after it, since a library compiles once the metadata of its dependencies is there.
+    artifacts = [
+        a
+        for a in artifacts
+        if a["reason"] == "compiler-artifact"
+        and os.path.realpath(a["manifest_path"]) == os.path.realpath(manifest_path)
+    ]
+    for path in artifacts[-1]["filenames"] if artifacts else []:
+        if os.path.isfile(path) and os.path.splitext(path)[1] == os.path.splitext(output)[1]:
+            # The path is that of a copy where cargo made one. The stand-in holds the path rustc was to write.
+            with open(path) as f:
+                return f.read()
+    sys.exit(f"error: cargo reported nothing it built for {output}")
 
 
 def manifests(records_path):
@@ -103,11 +93,11 @@ def main():
     invocations_dir, records_path, build_dir = sys.argv[1:]
     build_dir = os.path.abspath(build_dir)
     files = sorted(glob.glob(os.path.join(invocations_dir, "*.txt")))
-    invocations = [read_invocation(f)[:3] for f in files]  # cwd, env, args
+    invocations = [read_invocation(f)[:4] for f in files]  # cwd, env, args, output
 
     # The workspaces of the invocations, by where their Cargo.lock is, whose manifest holds the profiles.
     workspaces = set()
-    for _, _, args in invocations:
+    for _, _, args, _ in invocations:
         root = os.path.dirname(os.path.normpath(required_arg(args, "--manifest-path")))
         while not os.path.exists(os.path.join(root, "Cargo.lock")) and os.path.dirname(root) != root:
             root = os.path.dirname(root)
@@ -116,7 +106,7 @@ def main():
     # And the configuration cargo reads, from where each invocation runs up and from its home, which can set profiles.
     cargo_home = os.environ.get("CARGO_HOME") or os.path.expanduser("~/.cargo")
     configuration = {os.path.join(cargo_home, name) for name in ("config.toml", "config")}
-    for cwd, _, _ in invocations:
+    for cwd, _, _, _ in invocations:
         directory = os.path.abspath(cwd)
         while True:
             configuration |= {os.path.join(directory, ".cargo", name) for name in ("config.toml", "config")}
@@ -143,7 +133,7 @@ def main():
             if k.startswith(("CARGO", "RUST")) and not k.startswith(ignored):
                 key.update(f"{k}={v}\0".encode())
         if invocations:
-            cwd, env, _ = invocations[0]
+            cwd, env, _, _ = invocations[0]
             rustc = env.get("CARGO_BUILD_RUSTC", "rustc")
             key.update(subprocess.run([rustc, "-vV"], capture_output=True, cwd=cwd).stdout)
         return key.hexdigest()
@@ -173,11 +163,14 @@ def main():
     atexit.register(os.remove, base_env)
     # The records each invocation made, by where they start in the log.
     starts = []
-    for cwd, env, args in invocations:
+    # Where CMake looks for what the invocations build, by the path rustc writes it to.
+    uplifts = collections.defaultdict(list)
+    for cwd, env, args, expected_output in invocations:
         starts.append(sum(1 for _ in open(log)) if os.path.exists(log) else 0)
         args = list(args)
         target_dir = args.index("--target-dir") + 1
         args[target_dir] = os.path.join(shadow, os.path.relpath(args[target_dir], build_dir))
+        manifest_path = os.path.join(cwd, required_arg(args, "--manifest-path"))
         os.makedirs(env.get("FFI_OUTPUT_DIR", cwd), exist_ok=True)
         run_env = {
             **{k: v for k, v in os.environ.items() if env.get(k, "") is not None},
@@ -188,11 +181,19 @@ def main():
             "CARGO_INCREMENTAL": "0",
         }
         run_env["RUSTC_WRAPPER"] = os.path.join(HERE, "recorder.py")
-        result = subprocess.run(args, cwd=cwd, env=run_env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        # Has cargo report what it builds, since where it puts that differs between its versions. Without the rendered
+        # diagnostics, it would run rustc with other arguments than a build does.
+        options = ["--message-format=json,json-diagnostic-rendered-ansi"]
+        # The user's configuration can have cargo keep what rustc writes elsewhere, which other builds may share.
+        options += ["--config", f"build.build-dir={json.dumps(args[target_dir], ensure_ascii=False)}"]
+        at = args.index("rustc") + 1
+        args[at:at] = options
+        result = subprocess.run(args, cwd=cwd, env=run_env, capture_output=True, text=True)
         if result.returncode != 0:
-            sys.stderr.write(result.stdout)
+            sys.stderr.write(result.stderr)
             sys.stderr.write(f"error: recording `{' '.join(args)}` failed\n")
             return 1
+        uplifts[built_file(result.stdout, manifest_path, expected_output)].append(expected_output)
 
     def moved(value):
         if isinstance(value, str):
@@ -210,26 +211,10 @@ def main():
             if r["kind"] == "build-script":
                 r["tag"] = tag(r["env"]["OUT_DIR"], shadow)
             else:
-                # cargo hardlinks or, where it can't, copies the artifacts of the package it was asked for out of
-                # deps/, without the hash, which is where CMake looks for them.
-                args = r["argv"][1:]
-                extra = codegen_option(args, "extra-filename") or ""
-                r["uplifts"] = []
-                for kind, path in outputs(args).items():
-                    if kind not in ("link:staticlib", "link:bin", "link:lib", "link:rlib"):
-                        continue
-                    if arg(args, "--crate-name") == "build_script_build":
-                        continue
-                    if kind == "link:bin":
-                        name = r["env"]["CARGO_BIN_NAME"]
-                    else:
-                        name = os.path.basename(path).replace(extra, "")
-                    uplifted = os.path.join(os.path.dirname(os.path.dirname(path)), name)
-                    if os.path.exists(uplifted) and (os.path.samefile(uplifted, path) or same_content(uplifted, path)):
-                        r["uplifts"].append([path, uplifted])
+                written = outputs(r["argv"][1:]).values()
+                r["uplifts"] = [[path, uplifted] for path in written for uplifted in uplifts.get(path, ())]
             f.write(json.dumps(moved(r)) + "\n")
     os.replace(log + ".moved", log)
-    copy_test_binaries(log, [read_invocation(f) for f in files])
 
     os.replace(log, records_path)
     new_manifests = sorted(set(manifests(records_path)) | set(workspace_manifests))

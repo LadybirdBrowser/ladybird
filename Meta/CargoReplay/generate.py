@@ -23,6 +23,7 @@ from CargoReplay.units import codegen_option  # noqa: E402
 from CargoReplay.units import crate_types  # noqa: E402
 from CargoReplay.units import externs  # noqa: E402
 from CargoReplay.units import outputs  # noqa: E402
+from CargoReplay.units import required_arg  # noqa: E402
 
 LINKED = ("staticlib", "bin", "proc-macro", "cdylib", "dylib")
 
@@ -190,7 +191,8 @@ def main():
             dependencies_file = os.path.join(options.scripts, name_of(listed) + ".deps")
             write_if_changed(dependencies_file, listed)
             scripts.add(os.path.basename(dependencies_file))
-            run = [options.driver, "rustc", depfile or "", dependencies_file] + tags + ["--"] + argv
+            target_directory = required_arg(invocations[r["invocation"]].args, "--target-dir")
+            run = [options.driver, "rustc", depfile or "", dependencies_file, target_directory] + tags + ["--"] + argv
             lines.append(f"{run_in_env} {shlex.join(run)}")
             if arg(argv[1:], "--crate-name") == "build_script_build":
                 # cargo runs the build script through a hardlink without the hash.
