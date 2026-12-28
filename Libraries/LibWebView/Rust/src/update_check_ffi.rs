@@ -26,6 +26,8 @@ pub struct FfiReleaseArtifact {
     pub url: FfiBytes,
     pub size: u64,
     pub sha256: FfiBytes,
+    /// Empty if the artifact has none.
+    pub attestation: FfiBytes,
 }
 
 #[repr(C)]
@@ -162,11 +164,14 @@ pub unsafe extern "C" fn webview_update_check_results(
         };
 
         let artifact = newest.as_ref().and_then(|newest| newest.artifact.as_ref());
+        let attestation = artifact.and_then(|artifact| artifact.attestation.as_ref());
+        let attestation = attestation.map(|url| url.serialize(ExcludeFragment::No));
         let artifact = artifact.map(|artifact| FfiReleaseArtifact {
             name: FfiBytes::from_slice(artifact.name.as_bytes()),
             url: FfiBytes::from_slice(artifact.url.serialize(ExcludeFragment::No).as_bytes()),
             size: artifact.size,
             sha256: FfiBytes::from_slice(artifact.sha256.as_bytes()),
+            attestation: FfiBytes::from_slice(attestation.unwrap_or_default().as_bytes()),
         });
         let update = newest.as_ref().map(|newest: &AvailableUpdate| FfiAvailableUpdate {
             version: FfiBytes::from_slice(newest.version.as_bytes()),
