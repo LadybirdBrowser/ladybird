@@ -1656,7 +1656,7 @@ fn play_record_resolving_frame_state<'t, Painter: ReplayPainter + ?Sized>(
                 force_dark_as_fill: command.force_dark_as_fill,
             });
             let draw = ImageDraw {
-                src_rect: command.src_rect,
+                src_rect: command.src_rect().into(),
                 dst_rect: command.dst_rect,
                 scaling_mode: command.scaling_mode,
                 blend: command.blend,
@@ -3754,7 +3754,7 @@ mod tests {
         let context = context_of(ClipNodeIndex::NONE, layer);
         let image = DrawScaledDecodedImageFrame {
             dst_rect: visible_bounds().to_float(),
-            src_rect: OptionalFloatRect::none(),
+            src_rect: FloatRect::default(),
             frame_id: ImageFrameResourceId(1),
             scaling_mode: ScalingMode::NearestNeighbor,
             blend: Blend::NORMAL,

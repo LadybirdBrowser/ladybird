@@ -77,7 +77,7 @@ fn scale_in_space_of_draw(
     let (drawn_size, source_size, scaling_mode) = match command_type {
         DisplayListCommandType::DrawScaledDecodedImageFrame => {
             let draw = read_command::<DrawScaledDecodedImageFrame>(payload);
-            let source_size = draw.src_rect.get().map_or(natural_size, size_of);
+            let source_size = draw.src_rect().map_or(natural_size, size_of);
             (size_of(draw.dst_rect), source_size, draw.scaling_mode)
         }
         DisplayListCommandType::DrawRepeatedDecodedImageFrame => {
