@@ -28,7 +28,7 @@ use crate::html::decoded_image::{
     DecodedImageKind, SHARED_RESOURCE_REQUEST_FACTS_OFFSET, SHARED_RESOURCE_REQUEST_FACTS_STATE_OFFSET,
     SHARED_RESOURCE_REQUEST_STATE_FETCHING, SHARED_RESOURCE_REQUEST_STATE_NEW, facts_of,
 };
-use crate::html::{embed, image_button, object};
+use crate::html::{embed, html_video_element, image_button, object};
 use crate::layout::node_data::NodeSlotId;
 use crate::layout::used_values::OptionalCssPixels;
 use crate::painting::drawn_image::DrawnImage;
@@ -212,6 +212,9 @@ pub(crate) fn image_data_shown_by_box(
         return image_data;
     }
     let element = dom_node_of_row(main_thread, document, &host.fresh_rows(read), row)?;
+    if element.class_id() == NodeClassId::HTMLVideoElement {
+        return html_video_element::shown_poster_frame(element);
+    }
     shown_image_data(element)?.0
 }
 
@@ -346,6 +349,17 @@ pub(crate) unsafe fn content_of_image_data(image_data: Option<NonNull<c_void>>) 
     };
     // SAFETY: The image data keeps the frame alive for the call.
     unsafe { ImageContent::of_frame(frame) }
+}
+
+/// The C++ HTML::DecodedImageData of the poster frame of the video element `video`, if it has one.
+///
+/// # Safety
+///
+/// The element must be live, and the call must be made on the main thread.
+pub(crate) unsafe fn poster_frame_of(video: &NodeCell) -> Option<NonNull<c_void>> {
+    // SAFETY: Guaranteed by the caller.
+    let main_thread = unsafe { main_thread() };
+    html_video_element::poster_frame(NodeRef::from_cell(video, &main_thread))
 }
 
 /// The C++ HTML::DecodedImageData that the element `element` shows in its image box, or none, and the natural size it

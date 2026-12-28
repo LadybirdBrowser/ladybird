@@ -4,14 +4,15 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+use crate::dom::node::NodeCell;
 use crate::layout::replaced_sizing::SizeWithAspectRatio;
 use crate::painting::host::{
     FfiCanvasPaintFacts, FfiFormControlPaintFacts, FfiNavigableContainerPaintFacts, FfiReplacedImagePaintFacts,
     FfiVideoPaintFacts, FfiVideoRepresentation,
 };
 use crate::painting::image_content::ImageContent;
+use crate::painting::paint_changes::poster_frame_paint_facts;
 use crate::painting::record::change_ticks::RowPaintChange;
-use libgfx_rust::image_frame::ImageFrameHandle;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct VideoFrameFacts {
@@ -23,7 +24,7 @@ pub(crate) struct VideoFrameFacts {
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum VideoPaintFacts {
     VideoFrame(Option<VideoFrameFacts>),
-    PosterFrame(Option<ImageFrameHandle>),
+    PosterFrame(Option<ImagePaintFacts>),
     TransparentBlack,
 }
 
@@ -36,7 +37,7 @@ impl Default for VideoPaintFacts {
 impl VideoPaintFacts {
     /// # Safety
     ///
-    /// `facts.poster_frame` must be null or point to a live `Gfx::DecodedImageFrame`.
+    /// `facts.poster_video` must be null or point to a live video element, and the call must be made on the main thread.
     pub(crate) unsafe fn from_ffi(facts: &FfiVideoPaintFacts) -> Self {
         match facts.representation {
             FfiVideoRepresentation::VideoFrame => Self::VideoFrame(facts.has_video_frame.then_some(VideoFrameFacts {
@@ -44,9 +45,12 @@ impl VideoPaintFacts {
                 src_height: facts.video_src_height,
                 sink_handle: facts.video_sink_handle,
             })),
-            FfiVideoRepresentation::PosterFrame => Self::PosterFrame(
-                (!facts.poster_frame.is_null()).then(|| unsafe { ImageFrameHandle::retain(facts.poster_frame) }),
-            ),
+            FfiVideoRepresentation::PosterFrame => {
+                // SAFETY: Guaranteed by the caller.
+                let video = unsafe { facts.poster_video.cast::<NodeCell>().as_ref() };
+                // SAFETY: As above.
+                Self::PosterFrame(video.and_then(|video| unsafe { poster_frame_paint_facts(video) }))
+            }
             FfiVideoRepresentation::TransparentBlack => Self::TransparentBlack,
         }
     }

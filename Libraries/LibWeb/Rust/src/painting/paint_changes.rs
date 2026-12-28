@@ -26,7 +26,9 @@ use super::visual_context::dirty::VisualContextBoxDirtyKind;
 use crate::css::css_pixels::{CssPixelPoint, FfiCssPixelPoint};
 use crate::css::style::index::StyleAtomID;
 use crate::css::style::tree::StyleNodeID;
+use crate::dom::entry_node::EntryNode;
 use crate::dom::node::NodeCell;
+use crate::html::html_video_element;
 use crate::html::image_provider;
 use crate::layout::LayoutNodeArena;
 use crate::layout::generated_image::GeneratedImage;
@@ -618,6 +620,35 @@ pub unsafe extern "C" fn rust_image_data_natural_size(
     *natural_size = unsafe { image_provider::natural_size_of_image_data_at(image_data, resolution) };
 }
 
+/// The facts of the poster frame of the video element `video`, if it has one.
+///
+/// # Safety
+///
+/// The element must be live, and the call must be made on the main thread.
+pub(crate) unsafe fn poster_frame_paint_facts(video: &NodeCell) -> Option<ImagePaintFacts> {
+    // SAFETY: Guaranteed by the caller.
+    let image_data = unsafe { image_provider::poster_frame_of(video) }?;
+    // SAFETY: Guaranteed by the caller; the element keeps its poster frame alive.
+    let (natural_size, content) = unsafe {
+        (
+            image_provider::natural_size_of_image_data(image_data),
+            image_provider::content_of_image_data(Some(image_data)),
+        )
+    };
+    Some(ImagePaintFacts {
+        natural: SizeWithAspectRatio::from_ffi(&natural_size),
+        content,
+        ..Default::default()
+    })
+}
+
+/// Writes the natural size of the playback area of the video element `video`.
+#[unsafe(no_mangle)]
+pub extern "C" fn rust_html_video_element_natural_size(video: EntryNode<'_>, natural_size: &mut FfiNaturalSize) {
+    let (_, video) = video.enter();
+    *natural_size = html_video_element::natural_size(video);
+}
+
 /// The C++ HTML::DecodedImageData that the element `element` shows in its image box, or null, with the natural size it
 /// shows it at in `natural_size`. Answers in `shows_image` whether the element shows an image in an image box at all.
 ///
@@ -642,7 +673,7 @@ pub unsafe extern "C" fn rust_html_element_shown_image(
 
 /// # Safety
 ///
-/// `host` must be a live document host, on the document's thread, and the poster frame `facts` names, if any, must be
+/// `host` must be a live document host, on the document's thread, and the video element `facts` names, if any, must be
 /// live.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn render_state_set_video_paint_facts(

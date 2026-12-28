@@ -217,8 +217,6 @@ pub struct MediaElementOps {
     pub unset_active_flag_of_cues: fn(element: &NodeCell),
     /// Queues the task again that performs automatic text track selection, if the load algorithm removed it.
     pub text_track_tasks_removed: fn(element: &NodeCell),
-    /// Fetches the poster frame of the video element from the URL, and returns the fetch controller.
-    pub fetch_poster_frame: fn(video: &NodeCell, url: &Url) -> NonNull<c_void>,
     /// Invokes each callback that the video element runs, in order, unless it is canceled, with the timestamp and the
     /// metadata.
     pub invoke_video_frame_request_callbacks: fn(video: &NodeCell, now: f64, metadata: &VideoFrameCallbackMetadata),

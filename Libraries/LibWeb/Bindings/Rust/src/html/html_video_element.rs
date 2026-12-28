@@ -14,28 +14,18 @@ use core::ffi::c_void;
 use core::ptr::NonNull;
 
 use ak::Utf16String;
-use libfetch_rust::infrastructure::http::request::CredentialsMode;
-use libjs_rust::api::{Gc, MarkedVec, PropertyKey, Realm, Trace, Value, Vm};
-use liburl_rust::Url;
+use libjs_rust::api::{Gc, MarkedVec, PropertyKey, Realm, Value, Vm};
 use libweb_rust::dom::bindings::{self as dom_bindings, HAVE_NOTHING, VideoFrameCallbackMetadata};
 use libweb_rust::dom::node::NodeCell;
 
 use crate::bindings::WebIdlResult;
 use crate::bindings::callback::CallbackFunction;
-use crate::bindings::cpp_cell::{CppCell, LentCppCell, WeakCppCell, cpp_class};
 use crate::bindings::dom_node::{DomNode, dom_exception};
-use crate::bindings::environment_settings_object::settings_object_of_realm;
 use crate::bindings::global_object::window_from_global_object;
 use crate::bindings::interface::{Ref, cell_from_abi, create_dictionary_object, realm_of_node_document};
 use crate::bindings::promise::promise_from_abi;
 use crate::bindings::world::{BrandedCallContext, StoredPromise, with_call_context};
 use crate::dom::document::document_of;
-use crate::fetch::body::{ProcessBody, fully_read};
-use crate::fetch::infrastructure::http::requests::{
-    Destination, InfrastructureRequest, InitiatorType, destination_to_record, materialize,
-};
-use crate::fetch::infrastructure::http::response_view::CppResponseView;
-use crate::html::fetch_client::FetchClient;
 use crate::html::html_media_element::has_video_track;
 use crate::html::video_playback_quality::VideoPlaybackQuality;
 use crate::permissions_policy::permissions_policy::PolicyControlledFeature;
@@ -54,17 +44,6 @@ unsafe extern "C" {
     fn web_html_video_element_playback_quality_values(video: *mut c_void) -> PlaybackQualityValues;
     fn web_html_video_element_has_picture_in_picture_support(video: *mut c_void) -> bool;
     fn web_html_video_element_enqueue_picture_in_picture_request(video: *mut c_void, promise: *mut c_void);
-
-    /// Returns the fetch controller. The response is given to web_rust_html_video_element_process_response().
-    fn web_html_video_element_fetch_poster_frame(video: *mut c_void, request: *mut c_void) -> *mut c_void;
-
-    /// Decodes the image data, whose first frame becomes the poster frame, and takes the raw string of the poster URL.
-    fn web_html_video_element_decode_poster_frame(
-        video: *mut c_void,
-        image_data: *const u8,
-        image_data_length: usize,
-        poster_url: usize,
-    );
 }
 
 /// https://html.spec.whatwg.org/multipage/media.html#dom-video-videowidth
@@ -287,100 +266,4 @@ pub(super) fn invoke_video_frame_request_callbacks(video: &NodeCell, now: f64, m
         let metadata_object = metadata_object_for(callback.callback_realm());
         callback.invoke_and_report(vm, (), (now, Value::from_object(metadata_object)));
     }
-}
-
-/// https://html.spec.whatwg.org/multipage/media.html#attr-video-poster
-pub(super) fn fetch_poster_frame(video: &NodeCell, url: &Url) -> NonNull<c_void> {
-    let video = DomNode::from(video);
-
-    // 5. Let request be a new request whose URL is the resulting URL record, client is the element's node document's
-    //    relevant settings object, destination is "image", initiator type is "video", credentials mode is "include",
-    //    and whose use-URL-credentials flag is set.
-    let settings_object = settings_object_of_realm(Vm::of_this_thread(), realm_of_node_document(video.as_ptr()));
-    let mut request = InfrastructureRequest::new(url.clone());
-    request.client = Some(FetchClient::SettingsObject(settings_object));
-    request.destination = Some(destination_to_record(Destination::Image));
-    request.initiator_type = Some(InitiatorType::Video);
-    request.credentials_mode = CredentialsMode::Include;
-    request.use_url_credentials = true;
-
-    // 6. Fetch request. This must delay the load event of the element's node document.
-    let request = materialize(&request);
-    // SAFETY: The element and the request are live, and LibWeb returns a live fetch controller.
-    let fetch_controller = unsafe { web_html_video_element_fetch_poster_frame(video.as_ptr(), request.as_ptr()) };
-    NonNull::new(fetch_controller).expect("LibWeb returns a fetch controller")
-}
-
-#[derive(Trace)]
-struct PosterFrameBodySteps {
-    video: WeakCppCell,
-    #[gc(untraced)]
-    poster_url: Utf16String,
-}
-
-impl PosterFrameBodySteps {
-    /// The element, unless it was collected.
-    fn video(&self) -> Option<DomNode> {
-        // SAFETY: The cell is that of a live video element.
-        unsafe { DomNode::from_ptr(self.video.get()?.as_ptr()) }
-    }
-}
-
-impl ProcessBody for PosterFrameBodySteps {
-    fn process_body(&self, _: &Vm, bytes: Vec<u8>) {
-        let Some(video) = self.video() else {
-            return;
-        };
-        // SAFETY: The element is live, the bytes outlive the call, and LibWeb takes the string.
-        unsafe {
-            web_html_video_element_decode_poster_frame(
-                video.as_ptr(),
-                bytes.as_ptr(),
-                bytes.len(),
-                self.poster_url.clone().into_raw(),
-            );
-        }
-    }
-
-    fn process_body_error(&self, _: &Vm, _: Value) {
-        if let Some(video) = self.video() {
-            dom_bindings::clear_video_poster_frame(video.on_main_thread(), video.cell());
-        }
-    }
-}
-
-/// https://html.spec.whatwg.org/multipage/media.html#attr-video-poster
-///
-/// # Safety
-///
-/// `poster_url` must be a raw string that LibWeb hands over.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_rust_html_video_element_process_response(
-    video: &NodeCell,
-    response: &LentCppCell<cpp_class::ResponseView>,
-    poster_url: usize,
-) {
-    let vm = response.vm();
-    let video = DomNode::from(video);
-    // SAFETY: Guaranteed by the caller.
-    let poster_url = unsafe { Utf16String::from_raw_owned(poster_url) };
-
-    let response = CppResponseView::from_lent(response).describe();
-    let body = if response.is_network_error() {
-        None
-    } else {
-        response.unsafe_response().body.as_ref()
-    };
-    let Some(body) = body else {
-        dom_bindings::clear_video_poster_frame(video.on_main_thread(), video.cell());
-        return;
-    };
-
-    let steps = PosterFrameBodySteps {
-        // SAFETY: The element is a live cell of LibWeb's C++ code.
-        video: WeakCppCell::new(vm, &unsafe { CppCell::from_raw(video.as_ptr()) }),
-        poster_url,
-    };
-    let realm = realm_of_node_document(video.as_ptr());
-    fully_read(vm, realm, body, steps, realm);
 }

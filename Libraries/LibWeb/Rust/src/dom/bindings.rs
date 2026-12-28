@@ -6425,12 +6425,6 @@ pub fn video_height(cx: impl OnMainThread, this: &NodeCell) -> u32 {
     crate::html::html_video_element::video_height(node(cx, this))
 }
 
-/// Ends the algorithm that determines the poster frame of `this`, a video element, which then has none.
-pub fn clear_video_poster_frame(cx: impl OnMainThread, this: &NodeCell) {
-    let (mut main_thread, video) = main_thread_and_node(cx, this);
-    crate::html::html_video_element::set_poster_frame(&mut main_thread, video, None);
-}
-
 /// The live cell of the PictureInPictureWindow of `this`, a video element, if it has one.
 pub fn video_picture_in_picture_window(cx: impl OnMainThread, this: &NodeCell) -> Option<NonNull<c_void>> {
     crate::html::html_video_element::picture_in_picture_window(node(cx, this))

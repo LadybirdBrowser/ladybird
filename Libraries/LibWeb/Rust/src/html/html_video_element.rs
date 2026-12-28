@@ -14,16 +14,15 @@ use core::cell::RefCell;
 use core::ffi::c_void;
 use core::mem::offset_of;
 use core::ptr::NonNull;
-use core::ptr::null;
 use core::ptr::null_mut;
 
 use libgc_api::Trace;
 use libgc_api::Visitor;
-use libgfx_rust::image_frame::ImageFrameHandle;
+use liburl_rust::RustUrl;
+use liburl_rust::Url;
+use liburl_rust::url::ExcludeFragment;
 
-use crate::css::css_pixels::CssPixelSize;
 use crate::css::css_pixels::CssPixels;
-use crate::css::css_pixels::FfiCssPixelSize;
 use crate::dom::attributes::changed_attribute_value;
 use crate::dom::dispatch::RESIZE;
 use crate::dom::dispatch::fire_an_event;
@@ -37,6 +36,7 @@ use crate::dom::element_objects::payload_class;
 use crate::dom::entry_node::EntryNode;
 use crate::dom::entry_node::LentNode;
 use crate::dom::hooks;
+use crate::dom::hooks::ImageRequestStep;
 use crate::dom::hooks::MediaStep;
 use crate::dom::layout_invalidation::LayoutUpdateReason;
 use crate::dom::layout_invalidation::set_needs_layout_update;
@@ -51,6 +51,9 @@ use crate::dom::trace::WrappableMember;
 use crate::editing::document_editing::WeakNode;
 use crate::html::event_loop::task::TaskRetention;
 use crate::html::event_loop::task::queue_a_media_element_task;
+use crate::html::image_provider::ElementImage;
+use crate::html::image_provider::absent_natural_size;
+use crate::html::image_provider::natural_size_of_image_data;
 use crate::html::media;
 use crate::html::media::HAVE_CURRENT_DATA;
 use crate::html::media::HAVE_NOTHING;
@@ -62,9 +65,11 @@ use crate::html::media::current_playback_position;
 use crate::html::media::media_core;
 use crate::html::media::step;
 use crate::html::media_data::ops;
-use crate::html::media_data::web_html_media_element_stop_fetch;
 use crate::html::presentational_hints::attribute;
+use crate::layout::used_values::OptionalCssPixels;
+use crate::painting::host::FfiNaturalSize;
 use crate::stage::MainThread;
+use crate::svg::svg_image_element::ImageElementFetchEnd;
 
 #[derive(Trace)]
 #[repr(C)]
@@ -76,15 +81,19 @@ pub(crate) struct VideoPayload {
 const _: () = assert!(HTML_ELEMENT_PAYLOAD_OFFSET + offset_of!(VideoPayload, media) == MEDIA_CORE_OFFSET);
 
 struct VideoCore {
-    poster_frame: RefCell<Option<ImageFrameHandle>>,
+    /// The poster frame, https://html.spec.whatwg.org/multipage/media.html#poster-frame
+    poster_frame: ElementImage,
+    /// The HTML::SharedResourceRequest of the poster frame being fetched, or null.
+    pending_poster_request: WrappableMember,
+    pending_poster_url: RefCell<Option<Url>>,
+    current_poster_fetch_id: Cell<u64>,
 
     intrinsic_video_dimensions: Cell<Option<(u32, u32)>>,
-    natural_dimensions: Cell<Option<CssPixelSize>>,
+    natural_size: Cell<FfiNaturalSize>,
     representation: Cell<Option<VideoRepresentation>>,
-    represented_poster_frame_id: Cell<Option<u64>>,
+    /// The decoded image data of the poster frame that the element represents, only to tell it from another.
+    represented_poster_frame: Cell<Option<NonNull<c_void>>>,
 
-    /// The Fetch::Infrastructure::FetchController of the fetch of the poster frame, or null.
-    fetch_controller: WrappableMember,
     load_event_delayer: RefCell<Option<DocumentLoadEventDelayer>>,
 
     picture_in_picture_window: WrappableMember,
@@ -148,12 +157,19 @@ unsafe extern "C" {
         now: f64,
         metadata: *mut VideoFrameCallbackMetadata,
     ) -> bool;
+
+    /// Returns the HTML::SharedResourceRequest of the poster frame of `video` for `url`, a URL::FFI::RustUrl.
+    fn web_html_video_element_poster_request(video: RawNodeRef, url: *const c_void) -> NonNull<c_void>;
+    /// Fetches `poster_request` if nothing has yet, and calls rust_html_video_element_poster_fetch_ended() once the
+    /// fetch ends.
+    fn web_html_video_element_fetch_poster(video: RawNodeRef, poster_request: NonNull<c_void>, fetch_id: u64);
 }
 
 // SAFETY: Visits the members in place. The other fields hold no cells, as the delayer holds its document weakly.
 unsafe impl Trace for VideoCore {
     fn trace<'c>(&'c self, visitor: &mut Visitor<'c>) {
-        self.fetch_controller.trace(visitor);
+        self.poster_frame.trace(visitor);
+        self.pending_poster_request.trace(visitor);
         self.picture_in_picture_window.trace(visitor);
         self.visual_source.trace(visitor);
         // SAFETY: Nothing changes the lists while a collection runs.
@@ -178,12 +194,14 @@ impl RustPayload for VideoPayload {
         Self {
             media: MediaCore::new(),
             video: VideoCore {
-                poster_frame: RefCell::new(None),
+                poster_frame: ElementImage::default(),
+                pending_poster_request: WrappableMember::null(),
+                pending_poster_url: RefCell::new(None),
+                current_poster_fetch_id: Cell::new(0),
                 intrinsic_video_dimensions: Cell::new(None),
-                natural_dimensions: Cell::new(None),
+                natural_size: Cell::new(absent_natural_size()),
                 representation: Cell::new(None),
-                represented_poster_frame_id: Cell::new(None),
-                fetch_controller: WrappableMember::null(),
+                represented_poster_frame: Cell::new(None),
                 load_event_delayer: RefCell::new(None),
                 picture_in_picture_window: WrappableMember::null(),
                 pending_picture_in_picture_promises: RefCell::new(Vec::new()),
@@ -208,6 +226,11 @@ fn video_core(video: &NodeRef) -> &VideoCore {
     assert_eq!(video.class_id(), NodeClassId::HTMLVideoElement);
     // SAFETY: The payload of a video element is a VideoPayload.
     &unsafe { video.payload::<VideoPayload>() }.video
+}
+
+pub(crate) fn finalize(video: NodeRef) {
+    video_core(&video).poster_frame.unregister_client(video);
+    media::finalize(video);
 }
 
 pub(crate) fn adopting_steps(main_thread: &mut MainThread<'_>, video: NodeRef, old_document: NodeRef) {
@@ -367,41 +390,55 @@ pub(crate) fn update_representation(main_thread: &mut MainThread<'_>, video: Nod
     // The natural height of a video element's playback area is the natural height of the poster frame, if that is
     // available and the element currently represents its poster frame; otherwise it is the natural height of the video
     // resource, if that is available; otherwise the natural height is missing.
-    let mut natural_dimensions = core
-        .intrinsic_video_dimensions
-        .get()
-        .map(|(width, height)| CssPixelSize {
-            width: CssPixels::from_integer(width.into()),
-            height: CssPixels::from_integer(height.into()),
-        });
-
-    let mut poster_frame_id = None;
-    if representation == VideoRepresentation::PosterFrame
-        && let Some(poster_frame) = &*core.poster_frame.borrow()
+    let mut poster_frame = None;
+    if representation == VideoRepresentation::PosterFrame {
+        poster_frame = core.poster_frame.image_data();
+    }
+    let mut natural_size = match poster_frame {
+        // SAFETY: The element keeps its poster frame alive.
+        Some(poster_frame) => unsafe { natural_size_of_image_data(poster_frame) },
+        None => absent_natural_size(),
+    };
+    // NB: An SVG image may lack a natural width or height, which the video resource then gives.
+    if let Some((width, height)) = core.intrinsic_video_dimensions.get()
+        && !(natural_size.width.has_value && natural_size.height.has_value)
     {
-        natural_dimensions = Some(CssPixelSize {
-            width: CssPixels::from_integer(poster_frame.width().into()),
-            height: CssPixels::from_integer(poster_frame.height().into()),
-        });
-        poster_frame_id = Some(poster_frame.id());
+        let dimension = |own: OptionalCssPixels, of_video: u32| {
+            if own.has_value {
+                own.value
+            } else {
+                CssPixels::from_integer(of_video.into())
+            }
+        };
+        let (width, height) = (
+            dimension(natural_size.width, width),
+            dimension(natural_size.height, height),
+        );
+        natural_size = FfiNaturalSize {
+            width: OptionalCssPixels::from(Some(width)),
+            height: OptionalCssPixels::from(Some(height)),
+            has_aspect_ratio: width != CssPixels::default() && height != CssPixels::default(),
+            aspect_ratio_numerator: width,
+            aspect_ratio_denominator: height,
+        };
     }
 
     if core.representation.get() == Some(representation)
-        && core.represented_poster_frame_id.get() == poster_frame_id
-        && core.natural_dimensions.get() == natural_dimensions
+        && core.represented_poster_frame.get() == poster_frame
+        && core.natural_size.get() == natural_size
     {
         return;
     }
     core.representation.set(Some(representation));
-    core.represented_poster_frame_id.set(poster_frame_id);
+    core.represented_poster_frame.set(poster_frame);
 
-    if core.natural_dimensions.get() != natural_dimensions {
+    if core.natural_size.get() != natural_size {
         set_needs_layout_update(
             main_thread,
             video,
             LayoutUpdateReason::HTMLVideoElementNaturalDimensionsChange,
         );
-        core.natural_dimensions.set(natural_dimensions);
+        core.natural_size.set(natural_size);
         step(main_thread, video, MediaStep::RecordReplacedContentInput);
     }
     step(main_thread, video, MediaStep::PushVideoPaintFacts);
@@ -419,10 +456,9 @@ fn determine_element_poster_frame(main_thread: &mut MainThread<'_>, video: NodeR
 
     // 1. If there is an existing instance of this algorithm running for this video element, abort that instance of
     //    this algorithm without changing the poster frame.
-    if let Some(fetch_controller) = video_core(&video).fetch_controller.get() {
-        // SAFETY: The element keeps the fetch controller alive.
-        unsafe { web_html_media_element_stop_fetch(fetch_controller) };
-    }
+    let core = video_core(&video);
+    let fetch_id = core.current_poster_fetch_id.get() + 1;
+    core.current_poster_fetch_id.set(fetch_id);
 
     // 2. If the poster attribute's value is the empty string or if the attribute is absent, then there is no poster
     //    frame; return.
@@ -441,29 +477,111 @@ fn determine_element_poster_frame(main_thread: &mut MainThread<'_>, video: NodeR
         return;
     };
 
-    // NB: The Rust bindings run the remaining steps.
+    // 5. Let request be a new request whose URL is the resulting URL record, client is the element's node document's
+    //    relevant settings object, destination is "image", initiator type is "video", credentials mode is "include",
+    //    and whose use-URL-credentials flag is set.
+    let raw_url = RustUrl::from_url(&url);
+    // SAFETY: The element is live, and the URL lives for the call.
+    let poster_request = unsafe { web_html_video_element_poster_request(video, (&raw const raw_url).cast()) };
+
+    // 6. Fetch request. This must delay the load event of the element's node document.
     let delayer = DocumentLoadEventDelayer::new(video.document());
-    drop(video_core(&video).load_event_delayer.replace(Some(delayer)));
-    let fetch_controller = (ops().fetch_poster_frame)(video.cell(), &url);
-    video_core(&video).fetch_controller.set(fetch_controller);
+    drop(core.load_event_delayer.replace(Some(delayer)));
+    core.pending_poster_request.set(poster_request);
+    core.pending_poster_url.replace(Some(url));
+    // SAFETY: The element is live, and keeps the request alive.
+    unsafe { web_html_video_element_fetch_poster(video, poster_request, fetch_id) };
 }
 
-/// Ends the algorithm that determines the poster frame of `video`, with the poster frame, if there is one.
-pub(crate) fn set_poster_frame(
-    main_thread: &mut MainThread<'_>,
-    video: NodeRef,
-    poster_frame: Option<ImageFrameHandle>,
-) {
+/// Ends the algorithm that determines the poster frame of `video`, with the request whose image that is, if there is
+/// one.
+fn set_poster_frame(main_thread: &mut MainThread<'_>, video: NodeRef, request: Option<NonNull<c_void>>) {
     let core = video_core(&video);
-    drop(core.poster_frame.replace(poster_frame));
+    core.poster_frame.set_resource_request(video, request);
+    core.poster_frame.register_client(video);
+    core.pending_poster_request.clear();
+    core.pending_poster_url.replace(None);
     drop(core.load_event_delayer.take());
-    core.fetch_controller.clear();
     update_representation(main_thread, video);
+}
+
+/// Runs the steps of `video` for the end of the fetch `fetch_id` of a poster frame.
+/// https://html.spec.whatwg.org/multipage/media.html#attr-video-poster
+#[unsafe(no_mangle)]
+pub extern "C" fn rust_html_video_element_poster_fetch_ended(
+    video: EntryNode<'_>,
+    fetch_id: u64,
+    fetch_end: ImageElementFetchEnd,
+) {
+    let (mut main_thread, video) = video.enter();
+    let main_thread = &mut main_thread;
+    let core = video_core(&video);
+    // NB: Shared resource requests carry on for their other users, so an aborted instance of the algorithm still gets
+    //     here.
+    if fetch_id != core.current_poster_fetch_id.get() {
+        return;
+    }
+
+    // 7. If an image is thus obtained, the poster frame is that image. Otherwise, there is no poster frame.
+    match fetch_end {
+        ImageElementFetchEnd::Loaded => {
+            let url = core
+                .pending_poster_url
+                .take()
+                .expect("a poster frame is fetched from a URL");
+            set_poster_frame(main_thread, video, core.pending_poster_request.get());
+
+            // https://w3c.github.io/paint-timing/#sec-modifications-dom
+            // When an Element element's associated image request has become completely available, run the algorithm to
+            // process an image that finished loading passing in element and its associated image request as inputs.
+            let url = ak::Utf16String::from_utf8(url.serialize(ExcludeFragment::No));
+            hooks::image_request_step(
+                main_thread,
+                video,
+                ImageRequestStep::ProcessAnImageThatFinishedLoading,
+                core.poster_frame.image_data().map_or(null_mut(), NonNull::as_ptr),
+                url.raw_identity(),
+                0.0,
+                None,
+            );
+        }
+        ImageElementFetchEnd::Failed => set_poster_frame(main_thread, video, None),
+        ImageElementFetchEnd::Stopped => {
+            core.pending_poster_request.clear();
+            core.pending_poster_url.replace(None);
+            drop(core.load_event_delayer.take());
+        }
+    }
+}
+
+/// Has `video` show its poster frame anew, as that changed, such as an SVG image that redrew itself.
+#[unsafe(no_mangle)]
+pub extern "C" fn rust_html_video_element_poster_frame_changed(video: EntryNode<'_>) {
+    let (mut main_thread, video) = video.enter();
+    // NB: That the poster frame is the same one says nothing about what it shows.
+    video_core(&video).represented_poster_frame.set(None);
+    update_representation(&mut main_thread, video);
+}
+
+/// The natural size of the playback area of `video`.
+pub(crate) fn natural_size(video: NodeRef) -> FfiNaturalSize {
+    video_core(&video).natural_size.get()
+}
+
+/// The HTML::DecodedImageData of the poster frame of `video`, if it has one.
+pub(crate) fn poster_frame(video: NodeRef) -> Option<NonNull<c_void>> {
+    video_core(&video).poster_frame.image_data()
+}
+
+/// The HTML::DecodedImageData of the poster frame that the box of `video` shows when it shows one: that of the element
+/// whose frames it shows in place of its own, if there is one.
+pub(crate) fn shown_poster_frame(video: NodeRef) -> Option<NonNull<c_void>> {
+    poster_frame(visual_source(&video).unwrap_or(video))
 }
 
 fn current_representation(main_thread: &mut MainThread<'_>, video: NodeRef) -> VideoRepresentation {
     let core = media_core(&video);
-    let has_poster_frame = video_core(&video).poster_frame.borrow().is_some();
+    let has_poster_frame = video_core(&video).poster_frame.image_data().is_some();
 
     // https://html.spec.whatwg.org/multipage/media.html#the-video-element:the-video-element-7
     // A video element represents what is given for the first matching condition in the list below:
@@ -747,44 +865,6 @@ pub extern "C" fn rust_html_video_element_natural_media_size(
     };
     (*width, *height) = dimensions;
     true
-}
-
-/// Writes the natural size of `video`, and answers whether it has one.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_html_video_element_natural_element_size(
-    video: EntryNode<'_>,
-    size: &mut FfiCssPixelSize,
-) -> bool {
-    let (_, video) = video.enter();
-    let Some(dimensions) = video_core(&video).natural_dimensions.get() else {
-        return false;
-    };
-    *size = dimensions.into();
-    true
-}
-
-/// The Gfx::DecodedImageFrame that is the poster frame of `video`, or null, which lives until the poster frame changes.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_html_video_element_poster_frame(video: EntryNode<'_>) -> *const c_void {
-    let (_, video) = video.enter();
-    video_core(&video)
-        .poster_frame
-        .borrow()
-        .as_ref()
-        .map_or(null(), ImageFrameHandle::as_raw)
-}
-
-/// Makes `poster_frame` the poster frame of `video`, which has none where it is null.
-///
-/// # Safety
-///
-/// `poster_frame` must be null or a Gfx::DecodedImageFrame that C++ allocated and hands over.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_video_element_set_poster_frame(video: EntryNode<'_>, poster_frame: *mut c_void) {
-    let (mut main_thread, video) = video.enter();
-    // SAFETY: Guaranteed by the caller.
-    let poster_frame = (!poster_frame.is_null()).then(|| unsafe { ImageFrameHandle::adopt(poster_frame) });
-    set_poster_frame(&mut main_thread, video, poster_frame);
 }
 
 #[unsafe(no_mangle)]
