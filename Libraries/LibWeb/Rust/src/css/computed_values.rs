@@ -3621,6 +3621,43 @@ pub(crate) struct GroupValueLayout {
 
 const GROUP_VALUE_LAYOUT: GroupValueLayout = GroupValueLayout::compute();
 
+/// The longhands a payload field holds the computed value of, with their places, group by group.
+struct PayloadHandles {
+    places: [(u16, LonghandPlace); PAYLOAD_HANDLE_LONGHANDS.len() + PAYLOAD_TYPED_LONGHANDS.len()],
+    /// Where the places of each group start in `places`, and at the end where those of the last one stop.
+    first_of_group: [usize; group_index::COUNT + 1],
+}
+
+static PAYLOAD_HANDLES: PayloadHandles = {
+    let mut handles = PayloadHandles {
+        places: [(0, LonghandPlace::NONE); PAYLOAD_HANDLE_LONGHANDS.len() + PAYLOAD_TYPED_LONGHANDS.len()],
+        first_of_group: [0; group_index::COUNT + 1],
+    };
+    let mut count = 0;
+    let mut group = 0;
+    while group < group_index::COUNT {
+        let mut longhand = 0;
+        while longhand < handles.places.len() {
+            let (property, group_of_longhand) = if longhand < PAYLOAD_HANDLE_LONGHANDS.len() {
+                let (property, group, _) = PAYLOAD_HANDLE_LONGHANDS[longhand];
+                (property, group)
+            } else {
+                let (property, group, _, _) = PAYLOAD_TYPED_LONGHANDS[longhand - PAYLOAD_HANDLE_LONGHANDS.len()];
+                (property, group)
+            };
+            if group_of_longhand == group {
+                handles.places[count] = (property, GROUP_VALUE_LAYOUT.places[longhand_index_of(property)]);
+                count += 1;
+            }
+            longhand += 1;
+        }
+        group += 1;
+        handles.first_of_group[group] = count;
+    }
+    assert!(count == handles.places.len());
+    handles
+};
+
 pub(crate) type LonghandMask = [u64; crate::css::property_metadata::LONGHAND_WORD_COUNT];
 
 /// The longhands named by `properties`, ignoring entries for custom properties.
@@ -3962,17 +3999,8 @@ impl GroupValueLayout {
 
     /// The places of the payload handles holding values of `group`.
     pub(crate) fn handles_of(group: usize) -> impl Iterator<Item = (u16, LonghandPlace)> {
-        PAYLOAD_HANDLE_LONGHANDS
-            .iter()
-            .filter(move |(_, handle_group, _)| *handle_group == group)
-            .map(|&(property, _, _)| property)
-            .chain(
-                PAYLOAD_TYPED_LONGHANDS
-                    .iter()
-                    .filter(move |(_, typed_group, _, _)| *typed_group == group)
-                    .map(|&(property, _, _, _)| property),
-            )
-            .map(|property| (property, GROUP_VALUE_LAYOUT.place_of(property)))
+        let PayloadHandles { places, first_of_group } = &PAYLOAD_HANDLES;
+        places[first_of_group[group]..first_of_group[group + 1]].iter().copied()
     }
 }
 
