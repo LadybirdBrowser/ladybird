@@ -2703,6 +2703,11 @@ void CanonicalTraversable::finalize_a_same_document_navigation(HistoryOperation&
 
         // 5.3. Set targetStep to traversable's current session history step.
         target_step = current_step;
+
+        // NB: That step has another entry for a navigable that a traversal got no document for, so applying it doesn't
+        //     make targetEntry the navigable's current entry.
+        if (m_session_history.get_the_target_history_entry(*target_navigable, current_step) != target_entry.ptr())
+            target_navigable->set_current_session_history_entry(target_entry);
     }
 
     // Canonical entries carry a stable ID and a copied value for a directive state shared across

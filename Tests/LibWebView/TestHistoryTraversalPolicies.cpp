@@ -447,8 +447,8 @@ TEST_CASE(push_in_a_frame_of_a_page_that_a_forward_got_no_document_for)
 
 TEST_CASE(back_that_one_of_two_frames_gets_no_document_for)
 {
-    // Today: the frame that got no document stays as it was. The traversal's step becomes the current one, and traversing
-    // to that entry again doesn't request it again.
+    // The frame that got no document stays as it was. The traversal's step becomes the current one, and traversing to a
+    // step with that entry requests it again.
     HistoryTest test;
     load_page_with_two_frames(test);
     test.serve_no_content("/g1");
@@ -460,10 +460,122 @@ TEST_CASE(back_that_one_of_two_frames_gets_no_document_for)
     test.traverse(1);
     EXPECT_EQ(test.displayed(), "/page /f2 /g2"sv);
     EXPECT_EQ(test.controls(), "/page 2/3 back forward"sv);
-    EXPECT_EQ(test.requests_for("/g1"sv), requests);
+    EXPECT_EQ(test.requests_for("/g1"sv), requests + 1);
     test.traverse(1);
     EXPECT_EQ(test.displayed(), "/page /f2 /g2"sv);
     EXPECT_EQ(test.controls(), "/page 3/3 back"sv);
+}
+
+// The second frame gets no document for a traversal to the first step, which has /g1 for it, and the server has one from
+// then on.
+static void load_page_with_a_frame_that_a_back_got_no_document_for(HistoryTest& test)
+{
+    load_page_with_two_frames(test);
+    test.serve_no_content("/g1");
+    test.traverse(-2);
+    test.serve("/g1", {});
+    EXPECT_EQ(test.displayed(), "/page /f1 /g2"sv);
+    EXPECT_EQ(test.controls(), "/page 1/3 forward"sv);
+}
+
+TEST_CASE(forward_after_one_of_two_frames_got_no_document)
+{
+    HistoryTest test;
+    load_page_with_a_frame_that_a_back_got_no_document_for(test);
+    auto requests = test.requests_for("/g1"sv);
+    test.traverse(1);
+    EXPECT_EQ(test.displayed(), "/page /f2 /g1"sv);
+    EXPECT_EQ(test.controls(), "/page 2/3 back forward"sv);
+    EXPECT_EQ(test.requests_for("/g1"sv), requests + 1);
+    test.traverse(-1);
+    EXPECT_EQ(test.displayed(), "/page /f1 /g1"sv);
+    EXPECT_EQ(test.requests_for("/g1"sv), requests + 1);
+}
+
+TEST_CASE(writes_in_another_frame_than_the_one_that_got_no_document)
+{
+    // They aren't about the entry that the frame got no document for, so they don't request it.
+    HistoryTest test;
+    load_page_with_a_frame_that_a_back_got_no_document_for(test);
+    auto requests = test.requests_for("/g1"sv);
+    test.run_and_wait("frame(0).history.pushState(null, '', '#x')"sv);
+    test.settle();
+    EXPECT_EQ(test.displayed(), "/page /f1#x /g2"sv);
+    EXPECT_EQ(test.evaluate("frame(1).history.length"sv), "2"sv);
+    test.run_and_wait("frame(0).history.replaceState(null, '', '#y')"sv);
+    test.settle();
+    EXPECT_EQ(test.displayed(), "/page /f1#y /g2"sv);
+    test.load_in_frame(0, "/f3"sv);
+    EXPECT_EQ(test.displayed(), "/page /f3 /g2"sv);
+    test.run_and_wait("await new Promise(resolve => { document.querySelector('iframe').onload = resolve; frame(0).location.reload(); })"sv);
+    test.settle();
+    EXPECT_EQ(test.displayed(), "/page /f3 /g2"sv);
+    EXPECT_EQ(test.requests_for("/g1"sv), requests);
+    EXPECT_EQ(test.visits(), "/page /f1 /g1 | /page /f1#y /g1 | /page /f3 /g1"sv);
+    test.traverse(-1);
+    EXPECT_EQ(test.displayed(), "/page /f1#y /g1"sv);
+}
+
+TEST_CASE(push_in_the_frame_that_got_no_document)
+{
+    HistoryTest test;
+    load_page_with_a_frame_that_a_back_got_no_document_for(test);
+    auto requests = test.requests_for("/g1"sv);
+    test.run_and_wait("frame(1).history.pushState(null, '', '#x')"sv);
+    test.settle();
+    EXPECT_EQ(test.displayed(), "/page /f1 /g2#x"sv);
+    EXPECT_EQ(test.controls(), "/page 2/2 back"sv);
+    EXPECT_EQ(test.requests_for("/g1"sv), requests);
+    test.traverse(-1);
+    EXPECT_EQ(test.displayed(), "/page /f1 /g1"sv);
+    test.traverse(1);
+    EXPECT_EQ(test.displayed(), "/page /f1 /g2#x"sv);
+}
+
+TEST_CASE(replace_state_in_the_frame_that_got_no_document)
+{
+    HistoryTest test;
+    load_page_with_a_frame_that_a_back_got_no_document_for(test);
+    auto requests = test.requests_for("/g1"sv);
+    for (auto fragment : { "x"sv, "y"sv }) {
+        test.run_and_wait(ByteString::formatted("frame(1).history.replaceState(null, '', '#{}')", fragment));
+        test.settle();
+        EXPECT_EQ(test.displayed(), ByteString::formatted("/page /f1 /g2#{}", fragment));
+    }
+    EXPECT_EQ(test.controls(), "/page 1/3 forward"sv);
+    EXPECT_EQ(test.requests_for("/g1"sv), requests);
+    EXPECT_EQ(test.visits(), "/page /f1 /g1 | /page /f2 /g1 | /page /f2 /g2#y"sv);
+    test.traverse(1);
+    EXPECT_EQ(test.displayed(), "/page /f2 /g1"sv);
+    test.traverse(1);
+    EXPECT_EQ(test.displayed(), "/page /f2 /g2#y"sv);
+}
+
+TEST_CASE(reload_of_the_frame_that_got_no_document)
+{
+    // Today: the reload goes to /g1, which the tab's step has for the frame, and not to the page that the frame displays.
+    HistoryTest test;
+    load_page_with_a_frame_that_a_back_got_no_document_for(test);
+    auto requests = test.requests_for("/g1"sv);
+    test.run("frame(1).location.reload()"sv);
+    test.wait_for_request("/g1"sv, requests);
+    test.settle();
+    EXPECT_EQ(test.displayed(), "/page /f1 /g1"sv);
+    EXPECT_EQ(test.controls(), "/page 1/3 forward"sv);
+}
+
+TEST_CASE(new_frame_beside_the_one_that_got_no_document)
+{
+    HistoryTest test;
+    load_page_with_a_frame_that_a_back_got_no_document_for(test);
+    auto requests = test.requests_for("/g1"sv);
+    test.run_and_wait("await new Promise(resolve => { const frame = document.createElement('iframe'); frame.src = '/h'; frame.onload = resolve; document.body.append(frame); })"sv);
+    test.settle();
+    EXPECT_EQ(test.displayed(), "/page /f1 /g2 /h"sv);
+    test.run_and_wait("document.querySelectorAll('iframe')[2].remove()"sv);
+    test.settle();
+    EXPECT_EQ(test.displayed(), "/page /f1 /g2"sv);
+    EXPECT_EQ(test.requests_for("/g1"sv), requests);
 }
 
 TEST_CASE(back_that_the_page_gets_no_document_for)
@@ -911,13 +1023,12 @@ TEST_CASE(navigation_in_a_frame_with_a_detached_entry)
 
 TEST_CASE(back_with_a_frame_with_a_detached_entry)
 {
-    // Today: the frame's current entry is the one it got no document for, so a traversal to it doesn't load it, even if
-    // the server has a document now.
+    // A traversal to the entry that the frame got no document for requests it again.
     HistoryTest test;
     detach_the_entry_of_the_first_frame(test);
     test.serve("/f1", {});
     test.traverse(-1);
-    EXPECT_EQ(test.displayed(), "/page /f2 /g1"sv);
+    EXPECT_EQ(test.displayed(), "/page /f1 /g1"sv);
     EXPECT_EQ(test.controls(), "/page 1/2 forward"sv);
 }
 
@@ -1282,7 +1393,8 @@ TEST_CASE(stop_drops_a_forward_that_waits_for_the_page_to_unload)
 
 TEST_CASE(forward_while_a_frame_unloads_and_another_loads_for_a_back)
 {
-    // The second frame's load is canceled, so that the press doesn't wait for it. The frame keeps its page.
+    // The second frame's load is canceled. The step that the press goes to has the same entry for it, so it's requested
+    // again.
     HistoryTest test;
     test.serve("/f2", "<script>addEventListener('pagehide', () => { const request = new XMLHttpRequest(); request.open('GET', '/unloading', false); request.send(); })</script>");
     load_page_with_two_frames(test);
@@ -1294,8 +1406,9 @@ TEST_CASE(forward_while_a_frame_unloads_and_another_loads_for_a_back)
     test.release("/unloading"sv);
     // The server hasn't answered for the second frame.
     test.wait_for("the first frame"sv, [&] { return test.requests_for("/f2"sv) > requests; });
+    test.release();
     test.settle();
-    EXPECT_EQ(test.displayed(), "/page /f2 /g2"sv);
+    EXPECT_EQ(test.displayed(), "/page /f2 /g1"sv);
     EXPECT_EQ(test.controls(), "/page 2/3 back forward"sv);
 }
 
