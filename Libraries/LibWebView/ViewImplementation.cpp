@@ -654,7 +654,7 @@ void ViewImplementation::update_displayed_url()
     if (m_top_level_traversable) {
         auto const& current_entry = traversable().session_history().current_entry();
         if (current_entry.url == displayed_url_without_fragment_directive)
-            displayed_url = display_url_for_session_history_entry(current_entry.descriptor(), m_text_fragment_indication_is_visible);
+            displayed_url = display_url_for_session_history_entry(traversable().session_history().entry_descriptor(current_entry), m_text_fragment_indication_is_visible);
     }
 
     if (m_displayed_url == displayed_url)

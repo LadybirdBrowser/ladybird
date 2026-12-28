@@ -160,6 +160,7 @@ public:
     void did_lose_page(WebContentPage&, WebContentProcessLost);
 
     TraversableSessionHistory const& session_history() const { return m_session_history; }
+    void did_replace_document_state_of(CanonicalSessionHistoryEntry const& entry) { m_session_history.did_replace_document_state_of(entry); }
     NonnullRefPtr<CanonicalSessionHistoryEntry> session_history_entry_for(CanonicalNavigable const&, Web::HTML::SameDocumentNavigationEntry const&) const;
     size_t effective_current_session_history_step_index() const;
 
@@ -318,6 +319,8 @@ private:
     struct PendingBeforeunloadCheck {
         Optional<Utf16String> navigation_id;
         RefPtr<CanonicalSessionHistoryEntry> target_entry;
+        // The step that the traversal goes to. The target entry can be in earlier steps as well.
+        i32 target_step { 0 };
         Vector<BeforeunloadGroup> groups;
         size_t next_group { 0 };
         Function<void(bool)> close_preflight;

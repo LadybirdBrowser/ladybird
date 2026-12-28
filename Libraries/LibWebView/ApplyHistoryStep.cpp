@@ -510,9 +510,9 @@ RefPtr<NavigationLoader> ChangingNavigable::population_loader() const
     return {};
 }
 
-Web::HTML::SessionHistoryEntryDescriptor ChangingNavigable::target_entry_descriptor() const
+Web::HTML::SessionHistoryEntryDescriptor ChangingNavigable::target_entry_descriptor(TraversableSessionHistory const& history) const
 {
-    auto descriptor = target_entry->descriptor();
+    auto descriptor = history.entry_descriptor(*target_entry);
     descriptor.document_state.reload_pending = target_entry_reload_pending;
     descriptor.document_state.reload_bypasses_cache = target_entry_reload_bypasses_cache;
     return descriptor;

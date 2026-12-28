@@ -48,7 +48,7 @@ Web::HTML::SessionHistoryDocumentStateDescriptor CanonicalDocumentState::descrip
     };
 }
 
-NonnullRefPtr<CanonicalDocumentState> CanonicalDocumentState::copy_without_nested_histories(Web::HTML::CrossProcessId id) const
+NonnullRefPtr<CanonicalDocumentState> CanonicalDocumentState::copy_with_id(Web::HTML::CrossProcessId id) const
 {
     auto copy = create(id);
     copy->history_policy_container = history_policy_container;
@@ -69,8 +69,6 @@ NonnullRefPtr<CanonicalDocumentState> CanonicalDocumentState::copy_without_neste
     copy->held_extension_uuid = held_extension_uuid;
     return copy;
 }
-
-static NonnullRefPtr<CanonicalSessionHistoryEntry> create_entry_from_descriptor(Web::HTML::SessionHistoryEntryDescriptor const&, CanonicalSessionHistoryEntry::DocumentStates&, CanonicalSessionHistoryEntry::UpdateDocumentState);
 
 static NonnullRefPtr<CanonicalDocumentState> document_state_from_descriptor(Web::HTML::SessionHistoryDocumentStateDescriptor const& descriptor, CanonicalSessionHistoryEntry::DocumentStates& document_states, CanonicalSessionHistoryEntry::UpdateDocumentState update_document_state)
 {
@@ -96,13 +94,6 @@ static NonnullRefPtr<CanonicalDocumentState> document_state_from_descriptor(Web:
     document_state->ever_populated = descriptor.ever_populated;
     document_state->user_agent_initiated = descriptor.user_agent_initiated;
     document_state->navigable_target_name = descriptor.navigable_target_name;
-    document_state->nested_histories.clear();
-    for (auto const& nested_history : descriptor.nested_histories) {
-        CanonicalNestedHistory canonical_nested_history { .id = nested_history.id, .entries = {} };
-        for (auto const& entry : nested_history.entries)
-            canonical_nested_history.entries.append(create_entry_from_descriptor(entry, document_states, update_document_state));
-        document_state->nested_histories.append(move(canonical_nested_history));
-    }
     return document_state;
 }
 
@@ -114,7 +105,6 @@ NonnullRefPtr<CanonicalDocumentState> CanonicalDocumentState::create_from_descri
 
 static void set_entry_fields_from_descriptor(CanonicalSessionHistoryEntry& entry, Web::HTML::SessionHistoryEntryDescriptor const& descriptor)
 {
-    entry.step = descriptor.step;
     entry.url = descriptor.url;
     entry.classic_history_api_state = descriptor.classic_history_api_state;
     entry.navigation_api_state = descriptor.navigation_api_state;
@@ -126,39 +116,21 @@ static void set_entry_fields_from_descriptor(CanonicalSessionHistoryEntry& entry
     entry.directive_state_value = descriptor.directive_state_value;
 }
 
-static NonnullRefPtr<CanonicalSessionHistoryEntry> create_entry_from_descriptor(Web::HTML::SessionHistoryEntryDescriptor const& descriptor, CanonicalSessionHistoryEntry::DocumentStates& document_states, CanonicalSessionHistoryEntry::UpdateDocumentState update_document_state)
-{
-    auto entry = CanonicalSessionHistoryEntry::create(document_state_from_descriptor(descriptor.document_state, document_states, update_document_state));
-    set_entry_fields_from_descriptor(*entry, descriptor);
-    return entry;
-}
-
 // Whether a document state is among the entries of its own nested histories, which a stored snapshot's descriptors
 // naming one another's document states can make it.
-static bool has_document_state_cycle(CanonicalDocumentState const& document_state, Vector<CanonicalDocumentState const*>& ancestors)
+static bool has_document_state_cycle(Web::HTML::SessionHistoryDocumentStateDescriptor const& document_state, Vector<Web::HTML::CrossProcessId>& ancestors)
 {
-    if (ancestors.contains_slow(&document_state))
+    if (ancestors.contains_slow(document_state.id))
         return true;
-    ancestors.append(&document_state);
+    ancestors.append(document_state.id);
     for (auto const& nested_history : document_state.nested_histories) {
         for (auto const& entry : nested_history.entries) {
-            if (has_document_state_cycle(*entry->document_state, ancestors))
+            if (has_document_state_cycle(entry.document_state, ancestors))
                 return true;
         }
     }
     ancestors.take_last();
     return false;
-}
-
-static ErrorOr<void> reject_document_state_cycle(CanonicalDocumentState const& document_state, CanonicalSessionHistoryEntry::DocumentStates& document_states)
-{
-    Vector<CanonicalDocumentState const*> ancestors;
-    if (!has_document_state_cycle(document_state, ancestors))
-        return {};
-    // NB: Breaks the cycle, so that the entries are freed.
-    for (auto& [id, state] : document_states)
-        state->nested_histories.clear();
-    return Error::from_string_literal("A session history entry's document state is among its nested histories' entries");
 }
 
 ErrorOr<NonnullRefPtr<CanonicalSessionHistoryEntry>> CanonicalSessionHistoryEntry::create_from_descriptor(Web::HTML::SessionHistoryEntryDescriptor const& descriptor)
@@ -169,8 +141,11 @@ ErrorOr<NonnullRefPtr<CanonicalSessionHistoryEntry>> CanonicalSessionHistoryEntr
 
 ErrorOr<NonnullRefPtr<CanonicalSessionHistoryEntry>> CanonicalSessionHistoryEntry::create_from_descriptor(Web::HTML::SessionHistoryEntryDescriptor const& descriptor, DocumentStates& document_states, UpdateDocumentState update_document_state)
 {
-    auto entry = create_entry_from_descriptor(descriptor, document_states, update_document_state);
-    TRY(reject_document_state_cycle(*entry->document_state, document_states));
+    Vector<Web::HTML::CrossProcessId> ancestors;
+    if (has_document_state_cycle(descriptor.document_state, ancestors))
+        return Error::from_string_literal("A session history entry's document state is among its nested histories' entries");
+    auto entry = create(document_state_from_descriptor(descriptor.document_state, document_states, update_document_state));
+    set_entry_fields_from_descriptor(*entry, descriptor);
     return entry;
 }
 
@@ -186,7 +161,7 @@ CanonicalSessionHistoryEntry::CanonicalSessionHistoryEntry(NonnullRefPtr<Canonic
 
 CanonicalSessionHistoryEntry::~CanonicalSessionHistoryEntry() = default;
 
-Web::HTML::SessionHistoryEntryDescriptor CanonicalSessionHistoryEntry::descriptor() const
+Web::HTML::SessionHistoryEntryDescriptor CanonicalSessionHistoryEntry::descriptor(i32 step) const
 {
     return {
         .step = step,
@@ -206,7 +181,6 @@ Web::HTML::SessionHistoryEntryDescriptor CanonicalSessionHistoryEntry::descripto
 NonnullRefPtr<CanonicalSessionHistoryEntry> CanonicalSessionHistoryEntry::copy_with_document_state(NonnullRefPtr<CanonicalDocumentState> document_state) const
 {
     auto copy = create(move(document_state));
-    copy->step = step;
     copy->url = url;
     copy->classic_history_api_state = classic_history_api_state;
     copy->navigation_api_state = navigation_api_state;

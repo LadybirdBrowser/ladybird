@@ -328,6 +328,27 @@ static void load_page_with_two_frames(HistoryTest& test)
     EXPECT_EQ(test.visits(), "/page /f1 /g1 | /page /f2 /g1 | /page /f2 /g2"sv);
 }
 
+TEST_CASE(back_that_the_page_holds_to_a_step_of_its_frame)
+{
+    // The page's entry is in the steps of its frame as well. The back goes on to the step it was for.
+    HistoryTest test;
+    test.serve("/page", "<iframe src=/f1></iframe>");
+    test.load("/page"sv);
+    test.load_in_frame(0, "/f2"sv);
+    test.load_in_frame(0, "/f3"sv);
+    test.run_and_wait("history.pushState(null, '', '#pushed')"sv);
+    test.settle();
+    EXPECT_EQ(test.controls(), "/page#pushed 4/4 back"sv);
+
+    test.run_and_wait("navigation.addEventListener('navigate', event => event.intercept({ precommitHandler: () => new Promise(resolve => { window.commit = resolve; }) }), { once: true })"sv);
+    test.run("history.back()"sv);
+    test.wait_for("the page to hold the back"sv, [&] { return test.evaluate("typeof window.commit"sv) == "function"sv; });
+    test.run("commit()"sv);
+    test.settle();
+    EXPECT_EQ(test.displayed(), "/page /f3"sv);
+    EXPECT_EQ(test.controls(), "/page 3/4 back forward"sv);
+}
+
 TEST_CASE(frames_go_back_and_forward)
 {
     HistoryTest test;
@@ -342,9 +363,8 @@ TEST_CASE(frames_go_back_and_forward)
     EXPECT_EQ(test.controls(), "/page 3/3 back"sv);
 }
 
-// FIXME: Disabled, as it crashes the UI process. The current step is /a's, so the push clears /b's entry, and with it
-//        the history of its frame, before push_session_history_entry() looks for that history. It fails
-//        VERIFY(target_entries.has_value()). Before that, the page has the location /a.
+// FIXME: Disabled, as the page has the location /a until the push, and going back from the push traverses to /a again,
+//        which gets no document, so that the frame stays at the pushed entry.
 #if 0
 TEST_CASE(push_in_a_frame_of_a_page_that_a_back_got_no_document_for)
 {
@@ -366,9 +386,8 @@ TEST_CASE(push_in_a_frame_of_a_page_that_a_back_got_no_document_for)
 }
 #endif
 
-// FIXME: Disabled, as it crashes the UI process. The current step is /a's, so the push clears /b's entry, and with it
-//        the history of its frame, before push_session_history_entry() looks for that history. It fails
-//        VERIFY(target_entries.has_value()). Before that, the page has the location /a.
+// FIXME: Disabled, as the page has the location /a until the push, and going back from the push traverses to /a again,
+//        which gets no document, so that the frame stays at the pushed entry.
 #if 0
 TEST_CASE(fragment_navigation_in_a_frame_of_a_page_that_a_back_got_no_document_for)
 {
@@ -390,8 +409,8 @@ TEST_CASE(fragment_navigation_in_a_frame_of_a_page_that_a_back_got_no_document_f
 
 TEST_CASE(frame_push_after_a_forward_that_got_no_document_cannot_be_undone)
 {
-    // Today: the frame's entry gets a step after /b's. The page has the location /b, and its own entry isn't the current
-    // one. Going back from the push leaves the frame at it, as the step before is /b's, which has no such frame.
+    // Today: the frame's entry gets a step after /b's, which displays /a again. Going back from the push leaves the frame
+    // at it, as the step before is /b's, which gets no document.
     HistoryTest test;
     test.serve("/a", "<iframe src=/f></iframe>");
     test.load("/a"sv);
@@ -402,16 +421,39 @@ TEST_CASE(frame_push_after_a_forward_that_got_no_document_cannot_be_undone)
     EXPECT_EQ(test.displayed(), "/a(/b) /f"sv);
     test.run_and_wait("frame(0).history.pushState(null, '', '#pushed')"sv);
     test.settle();
-    EXPECT_EQ(test.displayed(), "/a(/b) /f#pushed"sv);
-    EXPECT_EQ(test.visits(), "/a /f | /b /f | /b /f#pushed"sv);
+    EXPECT_EQ(test.displayed(), "/a /f#pushed"sv);
+    EXPECT_EQ(test.visits(), "/a /f | /b /f | /a /f#pushed"sv);
     EXPECT_EQ(test.controls(), "/a 3/3 back"sv);
     test.traverse(-1);
     EXPECT_EQ(test.displayed(), "/a(/b) /f#pushed"sv);
     EXPECT_EQ(test.controls(), "/a 2/3 back forward"sv);
 }
 
-// FIXME: Disabled, as the page has the location /b, and the frame's entry comes after /b's, so that going back from
-//        it doesn't change the frame.
+TEST_CASE(frame_push_after_a_back_that_got_no_document_cannot_be_undone)
+{
+    // Today: the frame's entry gets a step after /a's, which displays /b again. Going back from the push leaves the frame
+    // at it, as the step before is /a's, which gets no document.
+    HistoryTest test;
+    test.serve("/b", "<iframe src=/g></iframe>");
+    test.load("/a"sv);
+    test.load("/b"sv);
+    test.serve_no_content("/a");
+    test.traverse(-1);
+    EXPECT_EQ(test.displayed(), "/b(/a) /g"sv);
+    test.run_and_wait("frame(0).history.pushState(null, '', '#pushed')"sv);
+    test.settle();
+    EXPECT_EQ(test.displayed(), "/b /g#pushed"sv);
+    EXPECT_EQ(test.visits(), "/a - | /b /g#pushed"sv);
+    EXPECT_EQ(test.controls(), "/b 2/2 back"sv);
+    test.traverse(-1);
+    EXPECT_EQ(test.displayed(), "/b(/a) /g#pushed"sv);
+    EXPECT_EQ(test.controls(), "/b 1/2 forward"sv);
+    test.traverse(1);
+    EXPECT_EQ(test.displayed(), "/b /g#pushed"sv);
+}
+
+// FIXME: Disabled, as the page has the location /b until the push, and the frame's entry comes after /b's, so that going
+//        back from it traverses to /b again, which gets no document.
 #if 0
 TEST_CASE(push_in_a_frame_of_a_page_that_a_forward_got_no_document_for)
 {

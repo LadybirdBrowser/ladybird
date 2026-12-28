@@ -1442,8 +1442,8 @@ ErrorOr<NonnullRefPtr<WebContentPage>> CanonicalNavigable::obtain_page_to_host_i
     auto current_entry_descriptor = [&] {
         // NB: Until the update for its creation, the navigable's entry is the one initializing it created.
         if (auto const* current_entry = traversable.session_history().get_the_target_history_entry(*this, traversable.session_history().current_step()))
-            return current_entry->descriptor();
-        return active_session_history_entry()->descriptor();
+            return traversable.session_history().entry_descriptor(*current_entry);
+        return traversable.session_history().entry_descriptor(*active_session_history_entry());
     };
 
     // The host takes the navigable's node over once the document it is to display is activated; until then, the page
@@ -1991,6 +1991,7 @@ void CanonicalNavigable::apply_history_entry_updates(CanonicalSessionHistoryEntr
         if (m_document_state_populated_by_history_job == entry.document_state)
             m_document_state_populated_by_history_job = document_state;
         entry.document_state = move(document_state);
+        top_level_traversable().did_replace_document_state_of(entry);
     }
     auto& state = *entry.document_state;
     if (updates.navigation_same_site_status.has_value())

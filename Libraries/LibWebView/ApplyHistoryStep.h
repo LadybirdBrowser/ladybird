@@ -65,7 +65,7 @@ struct WEBVIEW_API ChangingNavigable {
     // Whether extensions were told that a traversal or a reload starts to load another document for the navigable.
     bool extensions_saw_load_start { false };
     // The target entry as the job claimed it, for the processes the job runs in.
-    Web::HTML::SessionHistoryEntryDescriptor target_entry_descriptor() const;
+    Web::HTML::SessionHistoryEntryDescriptor target_entry_descriptor(TraversableSessionHistory const&) const;
 
     // Nothing more comes from the process running the job, and it counts towards completedChangeJobs.
     bool job_ended { false };
