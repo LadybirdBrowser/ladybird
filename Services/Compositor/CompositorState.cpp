@@ -57,14 +57,14 @@ static i64 now_nanoseconds()
     return MonotonicTime::now().nanoseconds();
 }
 
-NonnullRefPtr<CompositorState> CompositorState::create(RefPtr<Gfx::SkiaBackendContext> skia_backend_context, bool scrollbars_always_shown)
+NonnullRefPtr<CompositorState> CompositorState::create(RefPtr<Gfx::SkiaBackendContext> skia_backend_context, bool scrollbars_always_shown, bool answers_testing_messages)
 {
-    return adopt_ref(*new CompositorState(move(skia_backend_context), scrollbars_always_shown));
+    return adopt_ref(*new CompositorState(move(skia_backend_context), scrollbars_always_shown, answers_testing_messages));
 }
 
-CompositorState::CompositorState(RefPtr<Gfx::SkiaBackendContext> skia_backend_context, bool scrollbars_always_shown)
+CompositorState::CompositorState(RefPtr<Gfx::SkiaBackendContext> skia_backend_context, bool scrollbars_always_shown, bool answers_testing_messages)
     : m_skia_backend_context(move(skia_backend_context))
-    , m_core(RustFFI::compositor_core_create(core_host(*this), raster_host(*this), scrollbars_always_shown, m_skia_backend_context != nullptr))
+    , m_core(RustFFI::compositor_core_create(core_host(*this), raster_host(*this), scrollbars_always_shown, answers_testing_messages, m_skia_backend_context != nullptr))
 {
 #ifdef USE_DIRECTX
     if (m_skia_backend_context) {

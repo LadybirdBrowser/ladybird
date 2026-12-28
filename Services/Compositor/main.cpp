@@ -39,6 +39,7 @@ ErrorOr<int> ladybird_main(Main::Arguments arguments)
     StringView resource_root;
     bool wait_for_debugger = false;
     bool enable_test_mode = false;
+    bool expose_internals_object = false;
     StringView platform_features;
     bool force_fontconfig = false;
     bool disable_sandbox = false;
@@ -54,6 +55,7 @@ ErrorOr<int> ladybird_main(Main::Arguments arguments)
     args_parser.add_option(resource_root, "Path to the browser's resources", "resource-root", 0, "path");
     args_parser.add_option(wait_for_debugger, "Wait for debugger", "wait-for-debugger");
     args_parser.add_option(enable_test_mode, "Enable test mode", "test-mode");
+    args_parser.add_option(expose_internals_object, "Answer the messages of the internals object", "expose-internals-object");
     args_parser.add_option(platform_features, "The platform features the Browser decided this process may use", "platform-features", 0, "feature,...");
     args_parser.add_option(force_fontconfig, "Force using fontconfig for font loading", "force-fontconfig");
     args_parser.add_option(disable_sandbox, "Disable process sandboxing", "disable-sandbox");
@@ -187,7 +189,7 @@ ErrorOr<int> ladybird_main(Main::Arguments arguments)
     }
 #endif
 
-    auto compositor_state = Compositor::CompositorState::create(move(skia_backend_context), enable_test_mode);
+    auto compositor_state = Compositor::CompositorState::create(move(skia_backend_context), enable_test_mode, enable_test_mode || expose_internals_object);
     TRY(compositor_state->connect_to_browser(mach_server_name, gpu_device_identity, gpu_render_node));
 
     if (stats_log)

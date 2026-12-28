@@ -656,6 +656,8 @@ ErrorOr<NonnullRefPtr<WebView::CompositorClient>> launch_compositor_process(Byte
     arguments.append(s_ladybird_resource_root);
     if (web_content_options.is_test_mode == WebView::IsTestMode::Yes)
         arguments.append("--test-mode"sv);
+    if (web_content_options.expose_internals_object == WebView::ExposeInternalsObject::Yes)
+        arguments.append("--expose-internals-object"sv);
     arguments.append(ByteString::formatted("--platform-features={}", platform_features));
     if (web_content_options.force_fontconfig == WebView::ForceFontconfig::Yes)
         arguments.append("--force-fontconfig"sv);
