@@ -65,11 +65,9 @@ WEB_API void resolve_promise(Promise const&, Bindings::InterfaceName, Bindings::
 //     objects of an interface implemented in Rust, whose cells start at the given pointers.
 WEB_API void resolve_promise(Promise const&, Bindings::InterfaceName, ReadonlySpan<void*> cells);
 // NB: Rejects the promise with the wrapper of the DOMException, or with a new error of the simple exception's type,
-//     in the realm of the promise, or in the realm of the given settings object.
+//     in the realm of the promise.
 WEB_API void reject_promise(Promise const&, GC::Ref<DOMException>);
-WEB_API void reject_promise(HTML::EnvironmentSettingsObject&, Promise const&, GC::Ref<DOMException>);
 WEB_API void reject_promise(Promise const&, SimpleException);
-WEB_API void reject_promise(HTML::EnvironmentSettingsObject&, Promise const&, SimpleException);
 WEB_API GC::Ref<Promise> react_to_promise(Promise const&, GC::Ptr<ReactionSteps> on_fulfilled_callback, GC::Ptr<ReactionSteps> on_rejected_callback);
 // NB: The steps take neither the value nor the reason, and return nothing, so the promise this returns is fulfilled
 //     with undefined.
@@ -79,10 +77,6 @@ WEB_API GC::Ref<Promise> react_to_promise(Promise const&, GC::Ref<GC::Function<v
 WEB_API GC::Ref<Promise> upon_fulfillment(Promise const&, GC::Ptr<GC::Function<void()>>);
 WEB_API void mark_promise_as_handled(Promise const&);
 WEB_API PromiseState promise_state(Promise const&);
-
-// Non-spec, convenience methods.
-WEB_API void reject_promise_with_exception(HTML::EnvironmentSettingsObject&, Promise const&, Exception);
-WEB_API void reject_promise_with_exception(Promise const&, Exception);
 
 // NB: Resolves the promise with the wrapper of an object of an interface implemented in Rust in the realm of the
 //     promise. The implementation objects of C++ interfaces name their interface too, but are Bindings::Wrappables,
@@ -100,13 +94,6 @@ void resolve_promise(Promise const& promise, ReadonlySpan<GC::Ref<T>> objects)
 {
     static_assert(sizeof(GC::Ref<T>) == sizeof(void*));
     resolve_promise(promise, T::s_interface_name, ReadonlySpan<void*> { reinterpret_cast<void* const*>(objects.data()), objects.size() });
-}
-
-template<typename E>
-requires(IsBaseOf<DOMException, E>)
-void reject_promise(HTML::EnvironmentSettingsObject& settings_object, Promise const& promise, GC::Ref<E> exception)
-{
-    reject_promise(settings_object, promise, GC::Ref<DOMException> { exception });
 }
 
 template<typename E>
