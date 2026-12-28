@@ -190,6 +190,25 @@ pub struct Url<Serialization = String, BlobUrlEntrySlot = Option<BlobUrlEntry>> 
 
 pub type UrlRef<'a> = Url<&'a str, ()>;
 
+/// A parsed URL that can borrow the original input when it is already canonical.
+pub type ParsedUrl<'a> = Url<Cow<'a, str>, ()>;
+
+impl ParsedUrl<'_> {
+    /// Whether the serialization is the entire unchanged input.
+    pub fn borrows_input(&self) -> bool {
+        matches!(self.serialization, Cow::Borrowed(_))
+    }
+
+    #[inline]
+    pub fn into_owned(self) -> Url {
+        Url {
+            serialization: self.serialization.into_owned(),
+            components: self.components,
+            blob_url_entry: None,
+        }
+    }
+}
+
 impl<Serialization: PartialEq, BlobUrlEntrySlot> PartialEq for Url<Serialization, BlobUrlEntrySlot> {
     fn eq(&self, other: &Self) -> bool {
         self.serialization == other.serialization && self.components == other.components

@@ -34,6 +34,7 @@ pub use self::scheme::{ExtensionFlavor, is_extension_scheme, is_url_scheme_strin
 pub(crate) use self::serialize::serialize_port;
 pub use self::types::ExcludeFragment;
 pub use self::types::HostKind;
+pub use self::types::ParsedUrl;
 pub use self::types::State;
 pub use self::types::URL_OFFSET_NONE;
 pub use self::types::Url;
@@ -64,7 +65,15 @@ impl<'a> BasicParseOptions<'a> {
 }
 
 // https://url.spec.whatwg.org/#concept-basic-url-parser
+#[inline]
 pub fn basic_parse<'a>(input: impl Into<UrlInput<'a>>, options: BasicParseOptions<'_>) -> Option<Url> {
+    basic_parse_cow(input, options).map(ParsedUrl::into_owned)
+}
+
+/// Parse without copying input that is already in its serialized form. Useful for temporary
+/// URLs, e.g. a base URL or a URL passed directly to a consumer that makes its own copy.
+#[inline]
+pub fn basic_parse_cow<'a>(input: impl Into<UrlInput<'a>>, options: BasicParseOptions<'_>) -> Option<ParsedUrl<'a>> {
     parser::basic_parse(input.into(), options.base_url, options.encoding)
 }
 

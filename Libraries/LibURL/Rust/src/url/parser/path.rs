@@ -6,11 +6,14 @@
 
 //! Path, opaque path, query and fragment states.
 
+use std::borrow::Cow;
+
 use encoding_rs::UTF_8;
 
 use super::Parser;
 use crate::url::percent_encoding::{self, PercentEncodeSet, percent_encode_after_encoding_into};
-use crate::url::{SchemeType, State, Url, input, scan};
+use crate::url::scan::{self, FRAGMENT, OPAQUE_PATH, QUERY, scan_path};
+use crate::url::{HostKind, ParsedUrl, SchemeType, State, URL_OFFSET_NONE, Url, UrlComponents, input};
 
 // https://url.spec.whatwg.org/#shorten-a-urls-path
 #[inline]
@@ -305,7 +308,6 @@ impl Parser {
     }
     // The path, opaque path, query, and fragment states. Change the delimiter set at '?' and '#', without splitting or copying the input.
     pub(super) fn append_tail<const OVERRIDE: bool>(self, url: &mut Url, text: &str, mut state: State) {
-        use crate::url::scan::{FRAGMENT, OPAQUE_PATH, QUERY};
         #[cfg(feature = "debug-validation-errors")]
         self.validate_tail::<OVERRIDE>(text, state, url.is_special());
         let bytes = text.as_bytes();
@@ -395,5 +397,136 @@ impl Parser {
                 }
             }
         }
+    }
+}
+
+impl Parser {
+    #[inline(always)]
+    pub(super) fn scan_suffix(self, input: &[u8], start: usize, components: &mut UrlComponents) -> Option<()> {
+        let i = if components.has_opaque_path {
+            let i = OPAQUE_PATH.find(input);
+            if i > 0 && input[i - 1] == b' ' {
+                return None;
+            }
+            i
+        } else {
+            scan_path(input, 0, components.scheme_type.is_special())
+        };
+        #[cfg(not(feature = "debug-validation-errors"))]
+        match input.get(i) {
+            None => return Some(()),
+            Some(b'?') if i + 1 == input.len() => {
+                components.query_start = (start + i) as u32;
+                return Some(());
+            }
+            Some(b'#') if i + 1 == input.len() => {
+                components.fragment_start = (start + i) as u32;
+                return Some(());
+            }
+            Some(b'?' | b'#') => (),
+            _ => return None,
+        }
+        self.scan_query_and_fragment(input, i, start, components)
+    }
+
+    #[inline(never)]
+    pub(super) fn scan_query_and_fragment(
+        self,
+        input: &[u8],
+        mut i: usize,
+        start: usize,
+        components: &mut UrlComponents,
+    ) -> Option<()> {
+        if input.get(i) == Some(&b'?') {
+            components.query_start = (start + i) as u32;
+            i += 1;
+            let query = &input[i..];
+            i += if query.len() < 8 {
+                QUERY.find_scalar(query)
+            } else {
+                QUERY.find(query)
+            };
+            if input.get(i) == Some(&b'\'') && !components.scheme_type.is_special() {
+                i += PercentEncodeSet::Query.delimiters().find(&input[i..]);
+            }
+        }
+        if input.get(i) == Some(&b'#') {
+            components.fragment_start = (start + i) as u32;
+            i += 1;
+            if i < input.len() {
+                i += FRAGMENT.find(&input[i..]);
+            }
+        }
+        #[cfg(feature = "debug-validation-errors")]
+        if i == input.len() {
+            let state = if components.has_opaque_path {
+                State::OpaquePath
+            } else {
+                State::Path
+            };
+            self.validate_tail::<false>(
+                str::from_utf8(input).unwrap(),
+                state,
+                components.scheme_type.is_special(),
+            );
+        }
+        (i == input.len()).then_some(())
+    }
+
+    // The prefix and its component boundaries are already known. Normalize only the suffix.
+    pub(super) fn normalize<'a>(
+        self,
+        prefix: &str,
+        rest: &str,
+        components: UrlComponents,
+        state: State,
+    ) -> Option<ParsedUrl<'a>> {
+        // When the path was already clean, continue from the last delimiter
+        // we located. This can avoid scanning a long path and query again for
+        // a single escape in the fragment.
+        let start = prefix.len() + usize::from(state != State::OpaquePath);
+        let (unchanged, resume) = if components.fragment_start != URL_OFFSET_NONE && state != State::Fragment {
+            (components.fragment_start as usize + 1 - start, State::Fragment)
+        } else if components.query_start != URL_OFFSET_NONE && matches!(state, State::Path | State::OpaquePath) {
+            (components.query_start as usize + 1 - start, State::Query)
+        } else {
+            (0, state)
+        };
+        let (clean, tail) = rest.split_at(unchanged);
+        let may_need_marker = state == State::Path && components.host_kind == HostKind::Null;
+        let marker_space = if may_need_marker { 2 } else { 0 };
+        let extra = scan::escape_growth(tail.as_bytes()) + marker_space;
+        let mut url = Url {
+            serialization: String::with_capacity(start + rest.len() + extra),
+            components,
+            blob_url_entry: None,
+        };
+        url.serialization.push_str(prefix);
+        if unchanged != 0 {
+            match state {
+                State::Path => url.serialization.push('/'),
+                State::Query => url.serialization.push('?'),
+                _ => (),
+            }
+            url.serialization.push_str(clean);
+        } else {
+            match state {
+                State::Query => url.set_query_to_empty(),
+                State::Fragment => url.set_fragment_to_empty(),
+                _ => (),
+            }
+        }
+        self.append_final_component(&mut url, tail, resume);
+        if may_need_marker {
+            url.update_empty_first_segment_marker();
+        }
+        if url.serialization.len() > URL_OFFSET_NONE as usize {
+            return None;
+        }
+        Some(ParsedUrl {
+            serialization: Cow::Owned(url.serialization),
+            components: url.components,
+            blob_url_entry: (),
+        })
     }
 }

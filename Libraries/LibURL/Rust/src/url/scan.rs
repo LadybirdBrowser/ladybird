@@ -19,6 +19,33 @@ const fn domain_delimiters(uppercase: bool) -> Delimiters {
     Delimiters::new(table)
 }
 
+const fn scheme_delimiters(uppercase: bool, preprocess: bool) -> Delimiters {
+    let mut table = [true; 256];
+    let mut i = 0;
+    while i < 128 {
+        let c = i as u8;
+        table[i] = !(c.is_ascii_alphanumeric()
+            || matches!(c, b'+' | b'-' | b'.')
+            || (preprocess && matches!(c, b'\t' | b'\r' | b'\n')))
+            || (uppercase && c.is_ascii_uppercase());
+        i += 1;
+    }
+    Delimiters::new(table)
+}
+pub(super) const SCHEME_END: Delimiters = scheme_delimiters(false, false);
+pub(super) const RAW_SCHEME_END: Delimiters = scheme_delimiters(false, true);
+const LOWERCASE_SCHEME_END: Delimiters = scheme_delimiters(true, false);
+
+#[inline]
+pub(super) fn scheme_end(bytes: &[u8]) -> (usize, bool) {
+    let lower = LOWERCASE_SCHEME_END.find_short(bytes);
+    if bytes.get(lower).is_some_and(u8::is_ascii_uppercase) {
+        (lower + SCHEME_END.find_short(&bytes[lower..]), true)
+    } else {
+        (lower, false)
+    }
+}
+
 pub(super) const TAB_OR_NEWLINE: Delimiters = Delimiters::new({
     let mut table = [false; 256];
     table[b'\t' as usize] = true;
@@ -26,6 +53,69 @@ pub(super) const TAB_OR_NEWLINE: Delimiters = Delimiters::new({
     table[b'\r' as usize] = true;
     table
 });
+
+// A URL can contain arbitrarily long runs of formatting whitespace.
+#[inline(always)]
+pub(super) fn trim_controls(text: &str) -> &str {
+    let bytes = text.as_bytes();
+    let mut start = 0;
+    let end = bytes.len();
+    while start < end && bytes[start] <= b' ' {
+        if let Some(chunk) = bytes[start..end].first_chunk::<16>() {
+            let hits = wide::u8x16::from_array(*chunk).simd_gt(b' ').to_bitmask();
+            if hits != 0 {
+                start += hits.trailing_zeros() as usize;
+                break;
+            }
+            start += 16;
+        } else {
+            start += 1;
+        }
+    }
+    trim_end_controls(&text[start..])
+}
+
+#[inline]
+pub(super) fn trim_end_controls(text: &str) -> &str {
+    let bytes = text.as_bytes();
+    let mut end = bytes.len();
+    while end != 0 && bytes[end - 1] <= b' ' {
+        if let Some(chunk) = bytes[..end].last_chunk::<16>() {
+            let hits = wide::u8x16::from_array(*chunk).simd_gt(b' ').to_bitmask() as u16;
+            if hits != 0 {
+                end -= hits.leading_zeros() as usize;
+                break;
+            }
+            end -= 16;
+        } else {
+            end -= 1;
+        }
+    }
+    &text[..end]
+}
+
+pub(super) fn skip_tabs_and_newlines(input: &[u8]) -> usize {
+    #[cfg(target_feature = "avx512vbmi")]
+    if input.len() >= 64 {
+        return TAB_OR_NEWLINE.find_vector(input, |chunk| !TAB_OR_NEWLINE.mask64(chunk));
+    }
+    #[cfg(target_feature = "avx2")]
+    if input.len() >= 32 {
+        return TAB_OR_NEWLINE.find_vector(input, |chunk| u64::from(!TAB_OR_NEWLINE.mask32(chunk)));
+    }
+    if cfg!(any(
+        target_feature = "ssse3",
+        target_feature = "neon",
+        target_feature = "simd128"
+    )) && input.len() >= 16
+    {
+        return TAB_OR_NEWLINE.find_vector(input, |chunk| u64::from(!TAB_OR_NEWLINE.mask16(chunk) as u16));
+    }
+    input
+        .iter()
+        .position(|&b| !matches!(b, b'\t' | b'\n' | b'\r'))
+        .unwrap_or(input.len())
+}
 
 pub(super) const HOST: Delimiters = domain_delimiters(false);
 pub(super) const LOWERCASE_HOST: Delimiters = domain_delimiters(true);
@@ -45,6 +135,68 @@ pub(super) const USERINFO: Delimiters = Delimiters::new(PercentEncodeSet::Userin
 pub(super) const QUERY: Delimiters = Delimiters::new(PercentEncodeSet::SpecialQuery.table());
 pub(super) const FRAGMENT: Delimiters = Delimiters::new(PercentEncodeSet::Fragment.table());
 
+// Reserve for escapes before expanding a non-canonical path. Account for all
+// three encode sets and exclude the query and fragment separators.
+const ESCAPES: Delimiters = Delimiters::new({
+    let mut table = PercentEncodeSet::Path.table();
+    table[b'?' as usize] = false;
+    table[b'#' as usize] = false;
+    table[b'\'' as usize] = true;
+    table
+});
+
+pub(super) fn escape_growth(bytes: &[u8]) -> usize {
+    ESCAPES.growth(bytes)
+}
+
+impl Delimiters {
+    #[inline]
+    pub(super) fn growth(&self, bytes: &[u8]) -> usize {
+        #[cfg(target_feature = "avx512vbmi")]
+        if bytes.len() >= 32 {
+            if bytes.len() < 64 {
+                return 2 * overlapping_mask::<32, 64>(bytes, |chunk| self.mask64(chunk)).count_ones() as usize;
+            }
+            return 2 * self.count_vector(bytes, |chunk| self.mask64(chunk));
+        }
+        #[cfg(target_feature = "avx2")]
+        if bytes.len() >= 16 {
+            if bytes.len() < 32 {
+                return 2 * overlapping_mask::<16, 32>(bytes, |chunk| u64::from(self.mask32(chunk))).count_ones()
+                    as usize;
+            }
+            return 2 * self.count_vector(bytes, |chunk| u64::from(self.mask32(chunk)));
+        }
+        if cfg!(any(
+            target_feature = "ssse3",
+            target_feature = "neon",
+            target_feature = "simd128"
+        )) && bytes.len() >= 16
+        {
+            return 2 * self.count_vector(bytes, |chunk| u64::from(self.mask16(chunk)));
+        }
+        if cfg!(any(
+            target_feature = "ssse3",
+            target_feature = "neon",
+            target_feature = "simd128"
+        )) && bytes.len() >= 8
+        {
+            return 2 * short_mask(bytes, |chunk| self.mask16(chunk)).count_ones() as usize;
+        }
+        if cfg!(any(
+            target_feature = "ssse3",
+            target_feature = "neon",
+            target_feature = "simd128"
+        )) && bytes.len() >= 4
+        {
+            return 2 * quarter_mask(bytes, |chunk| self.mask16(chunk)).count_ones() as usize;
+        }
+        2 * bytes
+            .iter()
+            .map(|&b| usize::from(self.scalar[b as usize] != 0))
+            .sum::<usize>()
+    }
+}
 // Two overlapping half-width loads cover a short input without reading
 // past either end. Ignore the duplicate bits from the second half. For path
 // masks the overlap also supplies the previous byte at a segment boundary.
@@ -131,6 +283,16 @@ impl<const PATH: bool> Delimiters<PATH> {
     }
 
     #[inline]
+    pub(super) fn contains(&self, byte: u8) -> bool {
+        self.scalar[usize::from(byte)] != 0
+    }
+
+    #[inline(always)]
+    pub(super) fn find_scalar(&self, bytes: &[u8]) -> usize {
+        bytes.iter().position(|&b| self.contains(b)).unwrap_or(bytes.len())
+    }
+
+    #[inline]
     pub(super) fn find(&self, bytes: &[u8]) -> usize {
         #[cfg(target_feature = "avx512vbmi")]
         if bytes.len() >= 32 {
@@ -190,6 +352,20 @@ impl<const PATH: bool> Delimiters<PATH> {
                 tag != 0 && (!PATH || tag == 255 || (i != 0 && bytes[i - 1] == b'/'))
             })
             .unwrap_or(bytes.len())
+    }
+
+    #[inline]
+    fn count_vector<const N: usize>(&self, bytes: &[u8], mask: impl Fn(&[u8; N]) -> u64) -> usize {
+        let (blocks, tail) = bytes.as_chunks::<N>();
+        let mut count = 0;
+        for block in blocks {
+            count += mask(block).count_ones() as usize;
+        }
+        if !tail.is_empty() {
+            // Ignore lanes already counted in the last full block.
+            count += (mask(bytes.last_chunk::<N>().unwrap()) >> (N - tail.len())).count_ones() as usize;
+        }
+        count
     }
 
     #[inline]
@@ -445,6 +621,7 @@ mod tests {
         for delimiters in [
             &LOWERCASE_HOST,
             &HOST,
+            &SCHEME_END,
             &TAB_OR_NEWLINE,
             &USERINFO,
             &OPAQUE_PATH,
@@ -466,6 +643,20 @@ mod tests {
                     }
                     bytes[index] = b'a';
                 }
+            }
+        }
+    }
+
+    #[test]
+    fn escape_count_ignores_overlapping_lanes() {
+        let bytes: Vec<_> = (0..=255).cycle().take(512).collect();
+        for start in 0..256 {
+            for length in [
+                0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 15, 16, 17, 31, 32, 33, 47, 63, 64, 65, 95, 127, 128, 129, 256,
+            ] {
+                let input = &bytes[start..start + length];
+                let expected = input.iter().filter(|&&b| ESCAPES.scalar[b as usize] != 0).count();
+                assert_eq!(escape_growth(input), 2 * expected, "{start} {length}");
             }
         }
     }
@@ -505,6 +696,18 @@ mod tests {
                 assert_eq!(scan_path(&bytes, 0, false), bytes.len());
                 assert_eq!(scan_path(&bytes, length + 1, true), length + 1);
             }
+        }
+    }
+
+    #[test]
+    fn whitespace_runs_at_vector_boundaries() {
+        for n in 0..=160 {
+            let run = "\r\n\t".repeat(n);
+            let text = format!("{run} é{run}x \0{run}");
+            assert_eq!(trim_controls(&text), format!("é{run}x"));
+            assert_eq!(skip_tabs_and_newlines(text.as_bytes()), run.len());
+            assert_eq!(skip_tabs_and_newlines(run.as_bytes()), run.len());
+            assert_eq!(trim_controls(&run), "");
         }
     }
 
