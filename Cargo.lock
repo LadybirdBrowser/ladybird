@@ -2117,6 +2117,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "libgfx_font_tests"
+version = "0.1.0"
+dependencies = [
+ "ak",
+ "ladybird_build_support",
+ "ladybird_test_links",
+ "libc",
+ "libcore_rust",
+ "libgfx_rust",
+ "libipc_rust",
+]
+
+[[package]]
 name = "libgfx_rust"
 version = "0.1.0"
 dependencies = [

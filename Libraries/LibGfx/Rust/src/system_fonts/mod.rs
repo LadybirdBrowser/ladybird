@@ -46,6 +46,7 @@ use crate::typeface::{SystemUiFontKind, Typeface};
 use ak::{Span, Utf16FlyString};
 use client::FontServiceClient;
 use hashbrown::HashMap;
+pub use host::{FontServiceHost, font_service_rust_clone_catalog, font_service_rust_connect, font_service_rust_create};
 use libcore_rust::anonymous_buffer::SharedMemoryHandle;
 use libipc_rust::transport_handle_ffi::{FfiTransportHandle, transport_from_ffi};
 use path_font_provider::PathFontProvider;

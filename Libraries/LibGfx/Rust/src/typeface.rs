@@ -533,3 +533,6 @@ pub unsafe extern "C" fn typeface_rust_font(typeface: *const Typeface, request: 
     let typeface = ManuallyDrop::new(unsafe { Arc::from_raw(typeface) });
     Arc::into_raw(typeface.font(request))
 }
+
+#[cfg(test)]
+mod tests;
