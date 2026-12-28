@@ -34,6 +34,23 @@ pub(super) fn authority_components(
     }
 }
 
+// Rewriting the host or credentials can grow the authority even if the
+// suffix needs no changes. Check the actual prefix before copying the tail.
+#[inline]
+pub(super) fn finish_clean_authority<'a>(
+    mut serialization: String,
+    tail: &str,
+    components: UrlComponents,
+) -> Option<ParsedUrl<'a>> {
+    super::checked_offset(serialization.len(), tail.len())?;
+    serialization.push_str(tail);
+    Some(ParsedUrl {
+        serialization: Cow::Owned(serialization),
+        components,
+        blob_url_entry: (),
+    })
+}
+
 // The consumed length may differ from the serialized length. Strip leading
 // zeroes and omit the default port without formatting it back into decimal.
 #[inline(always)]
@@ -530,12 +547,7 @@ impl Parser {
             if slash {
                 output.push('/');
             }
-            output.push_str(if slash { tail } else { rest });
-            return Some(ParsedUrl {
-                serialization: Cow::Owned(output),
-                components,
-                blob_url_entry: (),
-            });
+            return finish_clean_authority(output, if slash { tail } else { rest }, components);
         }
         let rest =
             if slash && (components.query_start != URL_OFFSET_NONE || components.fragment_start != URL_OFFSET_NONE) {
@@ -598,12 +610,7 @@ impl Parser {
         }
         if clean {
             output.push('/');
-            output.push_str(tail);
-            return Some(ParsedUrl {
-                serialization: Cow::Owned(output),
-                components,
-                blob_url_entry: (),
-            });
+            return finish_clean_authority(output, tail, components);
         }
         let mut url = Url {
             serialization: output,

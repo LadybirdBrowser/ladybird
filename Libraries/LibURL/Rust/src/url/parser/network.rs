@@ -9,7 +9,7 @@
 
 use std::borrow::Cow;
 
-use super::authority::{authority_components, file_url, split_credentials, split_port};
+use super::authority::{authority_components, file_url, finish_clean_authority, split_credentials, split_port};
 use super::{Parser, starts_with_windows_drive_letter};
 #[cfg(feature = "debug-validation-errors")]
 use crate::url::State;
@@ -212,12 +212,7 @@ impl Parser {
                 if missing_slash {
                     serialization.push('/');
                 }
-                serialization.push_str(tail);
-                return Some(ParsedUrl {
-                    serialization: Cow::Owned(serialization),
-                    components,
-                    blob_url_entry: (),
-                });
+                return finish_clean_authority(serialization, tail, components);
             }
             let rest = if missing_slash
                 && (components.query_start != URL_OFFSET_NONE || components.fragment_start != URL_OFFSET_NONE)
