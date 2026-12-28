@@ -1,16 +1,10 @@
 <!doctype html>
 <script src="../include.js"></script>
+<script src="popup-helpers.js"></script>
 <script>
     // The popup of an extension's toolbar button is shown once its page has loaded and shows content, at the size of that
     // content.
     const extensionId = "basic@extensions.tests.ladybird.org";
-
-    // The state of the popup once the predicate holds for it, which only a change that the browser makes can bring.
-    async function popupState(predicate) {
-        let state = internals.extensionPopupState();
-        while (!predicate(JSON.parse(state))) state = await internals.extensionPopupStateChange(state);
-        return JSON.parse(state);
-    }
 
     promiseTest(async () => {
         const messages = [];
@@ -36,8 +30,7 @@
         const send = command => iframe.contentWindow.postMessage({ ...command, token }, "*");
 
         println(`Opened: "${await internals.openExtensionPopup(extensionId)}"`);
-        // The popup puts a fragment of its own in its URL as it runs, which is before its page has loaded.
-        const opened = JSON.parse(internals.extensionPopupState());
+        const opened = await popupWithToken();
         token = new URL(opened.url).hash.substring(1);
         println(`Shown once it loaded: ${opened.isShown}`);
 
@@ -51,7 +44,7 @@
 
         // A popup that shows no content, such as one that is all a frame, is shown without it after a while.
         await internals.openExtensionPopup(extensionId);
-        const openedAgain = JSON.parse(internals.extensionPopupState());
+        const openedAgain = await popupWithToken();
         token = new URL(openedAgain.url).hash.substring(1);
         println(`Shown once it loaded: ${openedAgain.isShown}`);
         send({ type: "background" });

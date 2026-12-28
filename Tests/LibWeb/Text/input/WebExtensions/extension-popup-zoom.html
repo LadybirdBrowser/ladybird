@@ -1,15 +1,9 @@
 <!doctype html>
 <script src="../include.js"></script>
+<script src="popup-helpers.js"></script>
 <script>
     // A zoomed popup is as big as its zoomed content, and keeps its size when its page is as tall as its viewport.
     const extensionId = "basic@extensions.tests.ladybird.org";
-
-    // The state of the popup once the predicate holds for it, which only a change that the browser makes can bring.
-    async function popupState(predicate) {
-        let state = internals.extensionPopupState();
-        while (!predicate(JSON.parse(state))) state = await internals.extensionPopupStateChange(state);
-        return JSON.parse(state);
-    }
 
     promiseTest(async () => {
         const messages = [];
@@ -35,8 +29,7 @@
         const send = command => iframe.contentWindow.postMessage({ ...command, token }, "*");
 
         println(`Opened: "${await internals.openExtensionPopup(extensionId)}"`);
-        // NB: The popup puts a fragment of its own in its URL as it runs, which is before its page has loaded.
-        const opened = JSON.parse(internals.extensionPopupState());
+        const opened = await popupWithToken();
         token = new URL(opened.url).hash.substring(1);
         const sizeOf = state => `${state.width}x${state.height}`;
 
