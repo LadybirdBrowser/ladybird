@@ -99,6 +99,7 @@ struct HistoryOperation : public Weakable<HistoryOperation> {
     bool is_browser_traversal() const { return parameters.has<BrowserTraversal>(); }
     BrowserTraversal& browser_traversal() { return parameters.get<BrowserTraversal>(); }
     BrowserTraversal const& browser_traversal() const { return parameters.get<BrowserTraversal>(); }
+    bool is_reload() const { return parameters.has<Web::ReloadHistoryOperationParameters>(); }
     bool is_script_traversal() const { return parameters.has<Web::TraverseByDeltaHistoryOperationParameters>() || parameters.has<Web::NavigationAPITraverseHistoryOperationParameters>(); }
 };
 
@@ -2099,7 +2100,7 @@ void CanonicalTraversable::run_history_operation_at_queue_position(HistoryOperat
         return;
     }
     operation->queue_promise = move(promise);
-    if (operation->is_script_traversal()) {
+    if (operation->is_script_traversal() || operation->is_reload() || operation->parameters.has<Web::ResumeTraverseHistoryOperationParameters>()) {
         VERIFY(!m_running_traversal);
         m_running_traversal = operation;
     }
@@ -3045,7 +3046,7 @@ void CanonicalTraversable::finish_history_operation(Web::HTML::CrossProcessId op
     // A load the operation began ends with it if the document it was for was never activated.
     auto const* result = outcome.get_pointer<Web::HTML::HistoryStepResult>();
     auto const* reload = operation->parameters.get_pointer<Web::ReloadHistoryOperationParameters>();
-    if (reload && ((result && *result != Web::HTML::HistoryStepResult::Applied) || operation->has_unactivated_load)) {
+    if (reload && ((result && *result != Web::HTML::HistoryStepResult::Applied) || outcome.has<Web::HistoryTraversalAborted>() || operation->has_unactivated_load)) {
         did_not_apply_reload(reload->navigable_id, operation->target_entry.ptr(), reload_navigation_id(operation_id));
     } else if (operation->has_unactivated_load) {
         if (auto view = this->view(); view.has_value())

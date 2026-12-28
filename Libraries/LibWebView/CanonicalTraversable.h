@@ -309,7 +309,7 @@ private:
         bool activated { false };
     };
     HashMap<Web::HTML::CrossProcessId, ReloadNavigation> m_reload_navigation_ids;
-    // The traversal among the running operations, from the browser's UI or a script, if any.
+    // The traversal or reload among the running operations, from the browser's UI or a script, if any.
     HistoryOperation* m_running_traversal { nullptr };
     RefPtr<WebContentPage> m_page_standing_in_for_lost_document;
 
