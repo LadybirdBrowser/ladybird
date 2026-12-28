@@ -74,6 +74,7 @@ fn expose_shared_abi_types_as_cpp_types(config: &mut cbindgen::Config) {
         ("OptionalFloatSize", "Optional<Gfx::FloatSize>"),
         ("OptionalI64", "Optional<i64>"),
         ("OptionalUsize", "Optional<size_t>"),
+        ("Blend", "Compositing::Blend"),
         ("ClipMode", "Compositing::ClipMode"),
         ("SpatialNodeIndex", "Compositing::SpatialNodeIndex"),
         ("ClipNodeIndex", "Compositing::ClipNodeIndex"),

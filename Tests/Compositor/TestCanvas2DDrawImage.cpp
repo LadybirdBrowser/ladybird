@@ -47,7 +47,7 @@ void draw_image(Compositor::SkiaPainter& painter, Compositing::RustFFI::FfiImage
     draw.src_rect = src_rect;
     draw.dst_rect = dst_rect;
     draw.scaling_mode = scaling_mode;
-    draw.compositing_and_blending_operator = Gfx::CompositingAndBlendingOperator::SourceOver;
+    draw.blend.compositing_and_blending_operator = Gfx::CompositingAndBlendingOperator::SourceOver;
     draw.opacity = 1;
     auto raster_painter = painter.raster_painter();
     auto draw_found_image = [&](void const* image) { raster_painter.draw_image(raster_painter.context, image, &draw); };

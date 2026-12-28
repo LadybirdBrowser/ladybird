@@ -14,7 +14,7 @@ use crate::paint_stage::CompositorPoster;
 use crate::painting::display_list::builder::RecordedDisplayList;
 use crate::painting::display_list::chunks::{Chunk, chunks_of};
 use crate::painting::display_list::commands::{
-    CanvasId, ContextRef, DisplayListCommandRun, DisplayListResourceId, ImageFrameResourceId, SpatialNodeIndex,
+    Blend, CanvasId, ContextRef, DisplayListCommandRun, DisplayListResourceId, ImageFrameResourceId, SpatialNodeIndex,
     VISUAL_VIEWPORT_NODE_INDEX,
 };
 use crate::painting::display_list::ids::allocate_display_list_id;
@@ -79,7 +79,7 @@ pub struct FfiImageRasterization {
 /// What `image` points at must be live for the call.
 unsafe fn record_image(image: &FfiImageRasterization) -> (RecordedDisplayList, DisplayListResources) {
     use crate::painting::display_list::device_pixels::DevicePixelConverter;
-    use crate::painting::display_list::recorder::{DisplayListRecorder, ImageBlend};
+    use crate::painting::display_list::recorder::DisplayListRecorder;
     use crate::painting::record::paint::gradient_resolution::{
         record_resolved_gradient_fill, resolve_gradient_paint_with_input,
     };
@@ -97,7 +97,7 @@ unsafe fn record_image(image: &FfiImageRasterization) -> (RecordedDisplayList, D
                 None,
                 ImageFrameResourceId(frame.id()),
                 image.scaling_mode,
-                ImageBlend::NORMAL,
+                Blend::NORMAL,
                 ForceDarkRole::None,
             );
             resources.images.insert(frame.id(), DrawnImage::Frame(frame));
@@ -132,7 +132,7 @@ unsafe fn record_image(image: &FfiImageRasterization) -> (RecordedDisplayList, D
                 DevicePixelConverter::new(image.device_pixels_per_css_pixel),
                 &resolved,
                 dest_rect,
-                ImageBlend::NORMAL,
+                Blend::NORMAL,
                 ForceDarkRole::None,
             );
         }

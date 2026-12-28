@@ -12,9 +12,10 @@ use crate::css::color_resolution::{ColorResolutionInput, to_color};
 use crate::css::computed_value_views::ComputedValuesView;
 use crate::css::css_pixels::{CssPixelPoint, CssPixelRect, CssPixelSize};
 use crate::css::style_value::{RetainedColorStop, RetainedStyleValueData, StyleValueData};
+use crate::painting::display_list::commands::Blend;
 use crate::painting::display_list::device_pixels::DevicePixelConverter;
 use crate::painting::display_list::recorder::{
-    ColorStops, ConicGradientData, DisplayListRecorder, ImageBlend, LinearGradientData, RadialGradientData,
+    ColorStops, ConicGradientData, DisplayListRecorder, LinearGradientData, RadialGradientData,
 };
 use crate::painting::force_dark::ForceDarkRole;
 use crate::painting::record::PaintRecorder;
@@ -958,7 +959,7 @@ pub(crate) fn record_gradient_fill<O: Observer>(
     recorder: &mut PaintRecorder<'_, O>,
     paint: &ResolvedGradientPaint,
     dest_rect: FloatRect,
-    blend: ImageBlend,
+    blend: Blend,
 ) {
     let converter = recorder.converter;
     record_resolved_gradient_fill(
@@ -976,7 +977,7 @@ pub(crate) fn record_resolved_gradient_fill(
     converter: DevicePixelConverter,
     paint: &ResolvedGradientPaint,
     dest_rect: FloatRect,
-    blend: ImageBlend,
+    blend: Blend,
     force_dark_role: ForceDarkRole,
 ) {
     match paint {
