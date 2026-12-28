@@ -444,6 +444,19 @@ String play_ui_for_testing(StringView action, StringView json)
             release_session_values(*source, is_window, object.get_u64("destination"sv));
         return {};
     }
+    if (action == "bookmarks-edit-folder"sv) {
+        auto extension = Application::extension_registry().find_by_id(object.get_string("extension"sv).value_or({}));
+        if (!extension)
+            return "Unknown extension"_string;
+        auto& store = bookmarks_for_testing(*extension);
+        auto id = object.get_string("id"sv).value_or({});
+        BookmarkPosition position;
+        if (!store.find_item_by_id(id, &position).has_value())
+            return "Unknown folder"_string;
+        if (!store.edit_folder(id, object.get_string("title"sv).copy(), { position.parent_id, object.get_string("parentId"sv).copy() }))
+            return "Could not save folder"_string;
+        return {};
+    }
     auto url = URL::Parser::basic_parse(object.get_string("url"sv).value_or({}));
     if (!url.has_value())
         return "Invalid URL"_string;

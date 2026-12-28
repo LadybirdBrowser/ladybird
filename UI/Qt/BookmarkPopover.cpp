@@ -9,6 +9,7 @@
 #include <UI/Qt/Application.h>
 #include <UI/Qt/BookmarkDialog.h>
 #include <UI/Qt/BookmarkPopover.h>
+#include <UI/Qt/Bookmarks.h>
 #include <UI/Qt/ChromeStyle.h>
 #include <UI/Qt/StringUtils.h>
 
@@ -23,40 +24,6 @@
 namespace Ladybird {
 
 static constexpr int POPOVER_WIDTH = 320;
-
-// The folder holding a bookmark, or none for the Bookmarks Bar, and the number of items in it.
-struct BookmarkPlace {
-    Optional<String> folder_id;
-    size_t sibling_count { 0 };
-};
-
-static Optional<BookmarkPlace> find_bookmark_place(ReadonlySpan<WebView::BookmarkItem> items, StringView id, Optional<String> folder_id = {})
-{
-    for (auto const& item : items) {
-        if (item.id == id)
-            return BookmarkPlace { folder_id, items.size() };
-        if (item.is_folder()) {
-            if (auto place = find_bookmark_place(item.folder().children, id, item.id); place.has_value())
-                return place;
-        }
-    }
-    return {};
-}
-
-static size_t item_count_in_folder(ReadonlySpan<WebView::BookmarkItem> items, Optional<String> const& folder_id)
-{
-    if (!folder_id.has_value())
-        return items.size();
-    for (auto const& item : items) {
-        if (!item.is_folder())
-            continue;
-        if (item.id == *folder_id)
-            return item.folder().children.size();
-        if (auto count = item_count_in_folder(item.folder().children, folder_id); count > 0)
-            return count;
-    }
-    return 0;
-}
 
 BookmarkPopover::BookmarkPopover(QWidget* parent)
     : Popover(parent)
@@ -121,18 +88,18 @@ void BookmarkPopover::set_bookmark(String id, JustAdded just_added)
     m_title_label->setText(just_added == JustAdded::Yes ? "Bookmark added" : "Edit bookmark");
 
     auto& store = Application::bookmark_store();
-    auto item = store.find_item_by_id(m_bookmark_id);
+    WebView::BookmarkPosition position;
+    auto item = store.find_item_by_id(m_bookmark_id, &position);
     if (!item.has_value() || !item->is_bookmark())
         return;
 
     auto const& bookmark = item->bookmark();
     m_name_field->setText(qstring_from_ak_string(bookmark.title.value_or({})));
 
-    auto place = find_bookmark_place(store.root_items(), m_bookmark_id);
-    auto folder_id = place.has_value() ? place->folder_id : Optional<String> {};
+    m_original_folder_id = AK::move(position.parent_id);
     if (m_folder_picker)
         m_folder_picker->deleteLater();
-    m_folder_picker = create_bookmark_folder_picker(m_folder_row, store.root_items(), folder_id);
+    m_folder_picker = create_bookmark_folder_picker(m_folder_row, store.root_items(), m_original_folder_id);
     m_folder_picker->setAccessibleName("Folder");
     if (auto* row_layout = m_folder_row->layout(); row_layout->count() > 1) {
         auto* item = row_layout->takeAt(1);
@@ -153,21 +120,17 @@ void BookmarkPopover::save()
     if (!item.has_value() || !item->is_bookmark())
         return;
 
-    auto url = item->bookmark().url;
     Optional<String> title;
     if (auto name = ak_string_from_qstring(m_name_field->text()); !name.is_empty())
         title = AK::move(name);
-    if (title != item->bookmark().title && !store.edit_bookmark(m_bookmark_id, url, AK::move(title), {}))
-        return;
-
-    auto place = find_bookmark_place(store.root_items(), m_bookmark_id);
     auto target_folder_text = m_folder_picker ? m_folder_picker->currentData().toString() : QString {};
     auto target_folder_id = target_folder_text.isEmpty() ? Optional<String> {} : Optional<String> { ak_string_from_qstring(target_folder_text) };
-    if (place.has_value() && place->folder_id != target_folder_id) {
-        // A bookmark moved to another folder goes to the end of it.
-        auto index = item_count_in_folder(store.root_items(), target_folder_id);
-        store.move_item(m_bookmark_id, target_folder_id, index);
-    }
+    if (title == item->bookmark().title && target_folder_id == m_original_folder_id)
+        return;
+
+    auto bookmark = item->bookmark();
+    bookmark.title = AK::move(title);
+    Application::bookmarks().edit_bookmark(m_bookmark_id, AK::move(bookmark), { m_original_folder_id, target_folder_id });
 }
 
 void BookmarkPopover::showEvent(QShowEvent* event)
