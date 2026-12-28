@@ -207,7 +207,8 @@ impl PooledTile {
         let state = surface
             .target_state()
             .translated(origin_of_layer_space.x as f32, origin_of_layer_space.y as f32)
-            .clipped(with_tile_border(self.held_part_of_cell));
+            .clipped(with_tile_border(self.held_part_of_cell))
+            .showing_only(self.held_part_of_cell);
         surface.with_target_state(state, || {
             raster.clear(surface, clear_color);
             replay(surface);
@@ -1152,7 +1153,7 @@ fn raster_scratch_surface_of_size(
 fn replay_into_scratch_and_copy_into_tiles<'a>(
     raster: &RasterHost,
     scratch: &Rc<PaintingSurface>,
-    target_tiles: impl Iterator<Item = &'a PooledTile>,
+    target_tiles: impl Iterator<Item = &'a PooledTile> + Clone,
     scratch_rect_in_space: IntRect,
     clear_color: Color,
     replay: &dyn Fn(&Rc<PaintingSurface>),
@@ -1160,7 +1161,12 @@ fn replay_into_scratch_and_copy_into_tiles<'a>(
     raster.clear(scratch, clear_color);
     let state = scratch
         .target_state()
-        .translated(-scratch_rect_in_space.x as f32, -scratch_rect_in_space.y as f32);
+        .translated(-scratch_rect_in_space.x as f32, -scratch_rect_in_space.y as f32)
+        .showing_only(
+            target_tiles
+                .clone()
+                .fold(IntRect::default(), |shown, tile| shown.united(tile.held_part_of_cell)),
+        );
     scratch.with_target_state(state, || replay(scratch));
     for tile in target_tiles {
         let rect_in_layer_space = with_tile_border(tile.held_part_of_cell);
