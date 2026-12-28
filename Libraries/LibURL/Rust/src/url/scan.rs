@@ -273,6 +273,44 @@ pub(super) fn path_delimiter(input: &[u8], index: usize, special: bool) -> usize
     index + table.find(&input[index..])
 }
 
+// Keep the extra checks for dot and percent-encoded dot segments
+// out of the scan for a path that needs no normalization.
+#[inline(always)]
+pub(super) fn scan_path(input: &[u8], index: usize, special: bool) -> usize {
+    let end = match input.get(index) {
+        Some(b'?' | b'#') | None => return index,
+        Some(b'.' | b'%')
+            if (index == 0 || input[index - 1] == b'/' || (special && input[index - 1] == b'\\'))
+                && dot_segment(&input[index..], special).is_some() =>
+        {
+            return index;
+        }
+        _ => {
+            let table = if special { &PATH } else { &NON_SPECIAL_PATH };
+            index + table.find(&input[index..])
+        }
+    };
+    if matches!(input.get(end), Some(b'.' | b'%')) {
+        return scan_dot_segments(input, end, special);
+    }
+    end
+}
+
+#[inline(never)]
+fn scan_dot_segments(input: &[u8], mut index: usize, special: bool) -> usize {
+    let table = if special { &PATH } else { &NON_SPECIAL_PATH };
+    loop {
+        if dot_segment(&input[index..], special).is_some() {
+            return index;
+        }
+        index += 1;
+        index += table.find(&input[index..]);
+        if !matches!(input.get(index), Some(b'.' | b'%')) {
+            return index;
+        }
+    }
+}
+
 #[inline]
 pub(super) fn dot_segment(input: &[u8], special: bool) -> Option<(usize, bool)> {
     #[inline]
@@ -407,6 +445,44 @@ mod tests {
                     }
                     bytes[index] = b'a';
                 }
+            }
+        }
+    }
+
+    #[test]
+    fn dot_segments_at_block_boundaries() {
+        for prefix_length in 0..=130 {
+            let prefix = "a".repeat(prefix_length);
+            for dot in [".", "..", "%2e", ".%2E", "%2e.", "%2E%2e"] {
+                let text = format!("{prefix}/{dot}/file");
+                assert_eq!(scan_path(text.as_bytes(), 0, true), prefix_length + 1);
+                let text = format!("{prefix}/{dot}?q");
+                assert_eq!(scan_path(text.as_bytes(), 0, true), prefix_length + 1);
+                let text = format!("{prefix}/{dot}.txt");
+                assert_eq!(scan_path(text.as_bytes(), 0, true), text.len());
+                let text = format!("{prefix}z{dot}/file");
+                assert_eq!(scan_path(text.as_bytes(), 0, true), text.len());
+            }
+        }
+        assert_eq!(scan_path(b"%2e\\dir", 0, true), 0);
+        assert_eq!(scan_path(b"%2e\\dir", 0, false), 7);
+    }
+
+    #[test]
+    fn path_runs_and_chunk_overlap() {
+        for length in 0..=160 {
+            for fill in *b".%a" {
+                let mut bytes = vec![fill; length];
+                bytes.extend_from_slice(b"/%2E%2e/x");
+                let expected = if fill == b'.' && matches!(length, 1 | 2) {
+                    0
+                } else {
+                    length + 1
+                };
+                assert_eq!(scan_path(&bytes, 0, true), expected);
+                bytes[length] = b'\\';
+                assert_eq!(scan_path(&bytes, 0, false), bytes.len());
+                assert_eq!(scan_path(&bytes, length + 1, true), length + 1);
             }
         }
     }
