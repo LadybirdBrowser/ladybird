@@ -23,10 +23,18 @@
 
 namespace WebView {
 
+struct ReleaseArtifact {
+    String name;
+    URL::URL url;
+    u64 size { 0 };
+    ByteString sha256;
+};
+
 struct AvailableUpdate {
     String version;
     Optional<URL::URL> release_notes;
     InstallMethod install_method { InstallMethod::Manual };
+    Optional<ReleaseArtifact> artifact {};
 };
 
 enum class UpdateCheckTrigger : u8 {

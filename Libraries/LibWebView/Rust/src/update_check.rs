@@ -17,6 +17,8 @@ use serde_json::{Map, Value};
 use crate::system_description::{Architecture, InstallMethod, SystemDescription, version_number_from};
 
 const SECONDS_PER_DAY: i64 = 24 * 60 * 60;
+const MAXIMUM_ARTIFACT_SIZE: u64 = 1024 * 1024 * 1024;
+const DOWNLOADS_URL: &str = "https://download.ladybird.org/";
 
 #[repr(u8)]
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -37,11 +39,21 @@ pub enum UpdateCheckResultKind {
     Failed,
 }
 
+/// A file of a release that Ladybird can download and install as an update.
+#[derive(Clone, Debug)]
+pub struct ReleaseArtifact {
+    pub name: String,
+    pub url: Url,
+    pub size: u64,
+    pub sha256: String,
+}
+
 #[derive(Clone, Debug)]
 pub struct AvailableUpdate {
     pub version: String,
     pub release_notes: Option<Url>,
     pub install_method: InstallMethod,
+    pub artifact: Option<ReleaseArtifact>,
 }
 
 fn parse_version(version: &str) -> Option<Vec<u64>> {
@@ -137,6 +149,41 @@ fn is_download_for_system(download: &Map<String, Value>, system: &SystemDescript
     }
 }
 
+fn parse_artifact(download: &Map<String, Value>) -> Option<ReleaseArtifact> {
+    let name = string_member(download, "name")?;
+    let url = basic_parse(string_member(download, "url")?, BasicParseOptions::new())?;
+    let size = download.get("size")?.as_u64()?;
+    let sha256 = string_member(download, "sha256")?;
+
+    // The name ends up in a file name.
+    let is_allowed_in_name = |byte: u8| byte.is_ascii_alphanumeric() || b"-._~+".contains(&byte);
+    let is_valid = !name.is_empty()
+        && name.bytes().all(is_allowed_in_name)
+        && url.serialize(ExcludeFragment::No).starts_with(DOWNLOADS_URL)
+        && (1..=MAXIMUM_ARTIFACT_SIZE).contains(&size)
+        && sha256.len() == 64
+        && sha256.bytes().all(|byte| byte.is_ascii_hexdigit());
+    is_valid.then(|| ReleaseArtifact {
+        name: name.to_owned(),
+        url,
+        size,
+        sha256: sha256.to_owned(),
+    })
+}
+
+/// The artifact of a release is its first download of the right kind for the system. If that download fails a check,
+/// the release has no artifact, and the UI sends the user to the downloads page.
+fn artifact_for_system(release: &Map<String, Value>, system: &SystemDescription) -> Option<ReleaseArtifact> {
+    let extension = match system.install_method {
+        InstallMethod::AppBundle => ".dmg",
+        InstallMethod::Installer => ".exe",
+        _ => "",
+    };
+    downloads_of(release)
+        .find(|download| is_download_for_system(download, system) && name_ends_with(download, extension))
+        .and_then(parse_artifact)
+}
+
 fn release_installs_on(release: &Map<String, Value>, system: &SystemDescription) -> bool {
     let install_method = system.install_method.traits();
     let repository = install_method
@@ -198,6 +245,7 @@ pub fn newest_release_for_system(
                     version: version.to_owned(),
                     release_notes,
                     install_method: system.install_method,
+                    artifact: artifact_for_system(release, system),
                 },
             ));
         }
