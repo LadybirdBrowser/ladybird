@@ -1,3 +1,4 @@
+add_subdirectory(LibAllocator)
 add_subdirectory(LibCore)
 add_subdirectory(LibCrypto)
 add_subdirectory(LibDNS)
