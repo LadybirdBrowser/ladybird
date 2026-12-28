@@ -46,7 +46,9 @@ use crate::runtime::shape::Shape;
 use crate::runtime::special_property_cache::{self, SpecialPropertyKey};
 use crate::runtime::string_object::StringObject;
 use crate::runtime::value::{DecimalDigits, append_number_to_string, same_value};
-use crate::utf16::{MAX_STRING_LENGTH, Utf16StringBuilder, Utf16View};
+use crate::utf16::{
+    MAX_STRING_LENGTH, Utf16StringBuilder, Utf16View, try_append_json_key, try_append_quoted_escaped_for_json,
+};
 
 type JSONPropertyIndex = HashMap<NonSymbolPropertyKey, u32, foldhash::fast::RandomState>;
 
@@ -429,24 +431,24 @@ impl StringifyBuilder {
     #[inline]
     fn append_json_named_key(&mut self, key: &PropertyKey, first: bool) {
         if !self.overflowed {
-            self.overflowed = self
-                .text
-                .try_append_json_key(Utf16View::of_fly_string(key.as_string()), first, MAX_STRING_LENGTH)
-                .is_none();
+            self.overflowed = try_append_json_key(
+                &mut self.text,
+                Utf16View::of_fly_string(key.as_string()),
+                first,
+                MAX_STRING_LENGTH,
+            )
+            .is_none();
         }
     }
 
     fn append_quoted_escaped_for_json(&mut self, view: Utf16View<'_>) {
         if !self.overflowed {
-            self.overflowed = self
-                .text
-                .try_append_quoted_escaped_for_json(view, MAX_STRING_LENGTH)
-                .is_none();
+            self.overflowed = try_append_quoted_escaped_for_json(&mut self.text, view, MAX_STRING_LENGTH).is_none();
         }
     }
 
-    fn finish(&self) -> Option<Utf16String> {
-        (!self.overflowed).then(|| self.text.to_utf16_string())
+    fn finish(self) -> Option<Utf16String> {
+        (!self.overflowed).then(|| self.text.into_utf16_string())
     }
 }
 
@@ -461,7 +463,7 @@ struct StringifyCachedProperty {
 
 impl StringifyCachedProperty {
     #[inline(always)]
-    fn append_serialized_key(&self, builder: &mut StringifyBuilder, keys: Utf16View<'_>, first: bool) {
+    fn append_serialized_key(&self, builder: &mut StringifyBuilder, keys: ak::Utf16View<'_>, first: bool) {
         if self.key_length == 0 {
             self.append_uncached_key(builder, first);
             return;
@@ -470,7 +472,7 @@ impl StringifyCachedProperty {
         let start = usize::from(self.key_start) + skip;
         let length = usize::from(self.key_length) - skip;
         if builder.can_append(length) {
-            builder.text.append_short(keys.substring_view(start, length));
+            builder.text.append(keys.slice(start..start + length));
         }
     }
 
@@ -505,13 +507,13 @@ impl StringifyShapeInfo {
 
             // OPTIMIZATION: Bound the space retained by the cache. Larger keys are quoted on demand.
             let start = keys.len();
-            if keys
-                .try_append_json_key(
-                    Utf16View::of_fly_string(property_key.as_string()),
-                    false,
-                    u16::MAX as usize,
-                )
-                .is_none()
+            if try_append_json_key(
+                &mut keys,
+                Utf16View::of_fly_string(property_key.as_string()),
+                false,
+                u16::MAX as usize,
+            )
+            .is_none()
             {
                 keys.truncate(start);
             }
@@ -781,7 +783,7 @@ fn append_json_large_index(builder: &mut StringifyBuilder, index: u32, first: bo
 fn append_json_property_prefix<const HAS_GAP: bool>(
     state: &mut StringifyState<'_>,
     property: &StringifyCachedProperty,
-    keys: Utf16View<'_>,
+    keys: ak::Utf16View<'_>,
     first: bool,
 ) {
     if !HAS_GAP {
@@ -795,7 +797,7 @@ fn append_json_property_prefix<const HAS_GAP: bool>(
 fn append_json_property_prefix_with_gap(
     state: &mut StringifyState<'_>,
     property: &StringifyCachedProperty,
-    keys: Utf16View<'_>,
+    keys: ak::Utf16View<'_>,
     first: bool,
 ) {
     if !first {
@@ -1188,9 +1190,8 @@ impl JSONObject {
         let Some(text) = state.builder.finish() else {
             return vm.throw_completion(ErrorKind::RangeError, ErrorType::StringSizeMustNotOverflow, &[]);
         };
-        stringify_cache.last_text_length.set(state.builder.len());
-        // NB: A builder that starts with UTF-16 storage keeps it, so the storage of the text itself tells whether the
-        //     text needed it.
+        stringify_cache.last_text_length.set(text.length_in_code_units());
+        // Predict the next width from the finished string, which can be narrower than the builder.
         stringify_cache
             .last_was_utf16
             .set(matches!(text.as_units(), ak::Utf16StringUnits::Utf16(_)));

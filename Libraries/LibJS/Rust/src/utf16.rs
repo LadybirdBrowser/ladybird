@@ -4,16 +4,15 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-//! The operations on AK's UTF-16 strings that the runtime needs and the ak crate does not provide. The ak crate only
-//! exposes a string's storage, so new strings are built here by copying code units.
+//! JavaScript operations and formatting on AK strings and borrowed UTF-16 views.
 
 use core::hash::{Hash, Hasher};
-use liballocator::{Element, Vector};
+use core::mem::MaybeUninit;
+use liballocator::Vector;
 
+pub use ak::Utf16StringBuilder;
 use ak::character_types::is_unicode_surrogate;
-use ak::unicode_utils::{
-    FIRST_SUPPLEMENTARY_PLANE_CODE_POINT, encode_utf16_surrogate_pair, is_utf16_high_surrogate, is_utf16_low_surrogate,
-};
+use ak::unicode_utils::{is_utf16_high_surrogate, is_utf16_low_surrogate};
 use ak::{Utf16FlyString, Utf16String, Utf16StringUnits};
 
 /// The longest string AK stores inline in its one-word representation, as ASCII.
@@ -123,22 +122,22 @@ impl<'a> Utf16View<'a> {
         match self {
             Self::Utf16(units) => callback(units),
             Self::Ascii(units) | Self::Latin1(units) if units.len() <= STACK_CAPACITY => {
-                let mut widened = [0; STACK_CAPACITY];
-                for (wide, &unit) in widened.iter_mut().zip(units) {
-                    *wide = u16::from(unit);
-                }
-                callback(&widened[..units.len()])
+                let mut widened = [MaybeUninit::uninit(); STACK_CAPACITY];
+                let length = ak::convert_latin1_to_utf16(units, &mut widened);
+                // SAFETY: The conversion initialized the entire prefix.
+                callback(unsafe { widened[..length].assume_init_ref() })
             }
-            Self::Ascii(units) | Self::Latin1(units) => {
-                callback(&units.iter().map(|&unit| u16::from(unit)).collect::<Vec<_>>())
-            }
+            Self::Ascii(_) | Self::Latin1(_) => callback(&self.as_ak_view().to_utf16()),
         }
     }
 
     pub fn append_to(self, code_units: &mut Vector<u16>) {
         match self {
             Self::Ascii(units) | Self::Latin1(units) => {
-                code_units.extend(units.iter().copied().map(u16::from));
+                code_units.reserve(units.len());
+                let written = ak::convert_latin1_to_utf16(units, code_units.spare_capacity_mut());
+                // SAFETY: The conversion initialized this many new units.
+                unsafe { code_units.set_len(code_units.len() + written) };
             }
             Self::Utf16(units) => code_units.extend_from_slice(units),
         }
@@ -505,30 +504,23 @@ const JSON_ESCAPES: [u64; 256] = {
 ///               the length of its spelling. The last store can extend two units past the longest
 ///               spelling, and only the characters up to the final length go into the result.
 #[inline(never)]
-fn append_escaped_latin1<T: Element + Copy + From<u8>>(
-    output: &mut CodeUnitBuffer<T>,
-    units: &[u8],
-    mut remaining: usize,
-) -> Option<()> {
-    let mut buffer = [T::from(0); JSON_BLOCK_SIZE * 6 + 2];
+fn append_escaped_latin1(output: &mut Utf16StringBuilder, units: &[u8], mut remaining: usize) -> Option<()> {
+    let mut buffer = [0u8; JSON_BLOCK_SIZE * 6 + 2];
     for chunk in units.chunks(JSON_BLOCK_SIZE) {
         if let Some(block) = chunk.first_chunk()
             && first_json_special_byte(block).is_none()
         {
-            for (dest, &byte) in buffer.iter_mut().zip(block) {
-                *dest = T::from(byte);
-            }
-            output.extend_from_slice(&buffer[..JSON_BLOCK_SIZE]);
+            output.append_latin1(block);
             continue;
         }
         let mut length = 0;
         for &byte in chunk {
             let spelling = JSON_ESCAPES[usize::from(byte)];
-            buffer[length..length + 8].copy_from_slice(&spelling.to_le_bytes().map(T::from));
+            buffer[length..length + 8].copy_from_slice(&spelling.to_le_bytes());
             length += (spelling >> 56) as usize;
         }
         remaining = remaining.checked_sub(length - chunk.len())?;
-        output.extend_from_slice(&buffer[..length]);
+        output.append_latin1(&buffer[..length]);
     }
     Some(())
 }
@@ -640,512 +632,81 @@ fn utf16_json_escape_position(units: &[u16]) -> Option<usize> {
     }
 }
 
-/// Keep the initialized storage separate from the length of the result. Appending a
-/// short string can then use checked fixed-size stores anywhere in the unused space.
-struct CodeUnitBuffer<T: Element> {
-    storage: Vector<T>,
-    length: usize,
-}
-
-impl<T: Element + Copy + From<u8>> CodeUnitBuffer<T> {
-    // NB: The requested capacity can be an upper bound. Only initialize storage a chunk at a time,
-    //     so reserving space for a large result does not touch every page up front.
-    const INITIALIZATION_CHUNK: usize = 16 * 1024;
-
-    fn with_capacity(capacity: usize) -> Self {
-        let mut storage = Vector::with_capacity(capacity);
-        storage.resize(capacity.min(Self::INITIALIZATION_CHUNK), T::from(0));
-        Self { storage, length: 0 }
-    }
-
-    fn capacity(&self) -> usize {
-        self.storage.capacity()
-    }
-
-    #[inline]
-    fn reserve(&mut self, additional: usize) {
-        if additional > self.storage.len() - self.length {
-            self.grow(additional);
-        }
-    }
-
-    #[inline(never)]
-    fn grow(&mut self, additional: usize) {
-        let end = self
-            .length
-            .checked_add(additional)
-            .expect("a string length fits in usize");
-        self.storage.reserve(end - self.storage.len());
-        self.storage.resize(
-            self.storage
-                .capacity()
-                .min(end.saturating_add(Self::INITIALIZATION_CHUNK)),
-            T::from(0),
-        );
-    }
-
-    #[inline(always)]
-    fn append_space(&mut self, count: usize) -> &mut [T] {
-        let start = self.length;
-        if count > self.storage.len() - start {
-            self.grow(count);
-        }
-        self.length = start + count;
-        &mut self.storage[start..self.length]
-    }
-
-    #[inline]
-    fn push(&mut self, value: T) {
-        if self.length == self.storage.len() {
-            self.grow(1);
-        }
-        self.storage[self.length] = value;
-        self.length += 1;
-    }
-
-    #[inline]
-    fn extend_from_slice(&mut self, values: &[T]) {
-        self.append_space(values.len()).copy_from_slice(values);
-    }
-
-    /// Appends the last `length` units `count` more times.
-    fn append_copies_of_end(&mut self, length: usize, count: usize) {
-        let start = self.length - length;
-        self.append_space(length * count);
-        let copies = &mut self.storage[start..self.length];
-        // OPTIMIZATION: Each copy takes all the copies made so far, so that long results take few of them.
-        let mut copied = length;
-        while copied < copies.len() {
-            let (source, target) = copies.split_at_mut(copied);
-            let next = copied.min(target.len());
-            target[..next].copy_from_slice(&source[..next]);
-            copied += next;
-        }
-    }
-
-    fn extend(&mut self, values: impl Iterator<Item = T>) {
-        self.reserve(values.size_hint().0);
-        for value in values {
-            self.push(value);
-        }
-    }
-
-    fn truncate(&mut self, length: usize) {
-        self.length = self.length.min(length);
-    }
-
-    fn as_slice(&self) -> &[T] {
-        &self.storage[..self.length]
-    }
-}
-
-impl<T: Element + Copy + From<u8>> core::ops::Deref for CodeUnitBuffer<T> {
-    type Target = [T];
-
-    fn deref(&self) -> &[T] {
-        self.as_slice()
-    }
-}
-
-/// Appends bytes to Latin-1 or UTF-16 storage, widening each byte if needed.
-#[inline(always)]
-fn extend_from_short_slice<T: Element + Copy + From<u8>>(units: &mut CodeUnitBuffer<T>, source: &[u8]) {
-    #[inline(never)]
-    fn extend_slow<T: Element + Copy + From<u8>>(units: &mut CodeUnitBuffer<T>, source: &[u8]) {
-        let target = units.append_space(source.len());
-        copy_bytes(target, source);
-    }
-    let length = source.len();
-    let remaining = &mut units.storage[units.length..];
-    if length > 32 || length > remaining.len() {
-        return extend_slow(units, source);
-    }
-    let target = &mut remaining[..length];
-    copy_short_bytes(target, source);
-    units.length += length;
-}
-
-#[inline(always)]
-fn copy_short_bytes<T: Copy + From<u8>>(target: &mut [T], source: &[u8]) {
-    // OPTIMIZATION: Two overlapping fixed-size copies cover the whole input, and widening
-    //               the bytes of each chunk together compiles to a SIMD conversion.
-    #[inline(always)]
-    fn copy_ends<const N: usize, T: Copy + From<u8>>(target: &mut [T], source: &[u8]) {
-        let head = source.first_chunk::<N>().unwrap();
-        let tail = source.last_chunk::<N>().unwrap();
-        let head = core::array::from_fn(|i| T::from(head[i]));
-        let tail = core::array::from_fn(|i| T::from(tail[i]));
-        *target.first_chunk_mut::<N>().unwrap() = head;
-        *target.last_chunk_mut::<N>().unwrap() = tail;
-    }
-
-    match source.len() {
-        0 => {}
-        1 => target[0] = T::from(source[0]),
-        2 => target.copy_from_slice(&[T::from(source[0]), T::from(source[1])]),
-        3 => target.copy_from_slice(&[T::from(source[0]), T::from(source[1]), T::from(source[2])]),
-        4..=7 => copy_ends::<4, T>(target, source),
-        8..=16 => copy_ends::<8, T>(target, source),
-        17..=32 => copy_ends::<16, T>(target, source),
-        _ => unreachable!("short copies are at most 32 bytes"),
-    }
-}
-
-#[inline(always)]
-fn append_json_bytes<T: Element + Copy + From<u8>>(
-    output: &mut CodeUnitBuffer<T>,
-    source: &[u8],
-    remaining: usize,
-    needs_escapes: bool,
-) -> Option<()> {
-    let quote = T::from(b'"');
-    if needs_escapes {
-        output.push(quote);
-        append_escaped_latin1(output, source, remaining)?;
-        output.push(quote);
-        return Some(());
-    }
-
-    // OPTIMIZATION: Make room for both quotes and the entire run, then fill it in one go.
-    let [open, text @ .., close] = output.append_space(source.len() + 2) else {
-        unreachable!("the quotes always fit");
-    };
-    *open = quote;
-    *close = quote;
-    if source.len() <= 32 {
-        copy_short_bytes(text, source);
-    } else {
-        copy_bytes(text, source);
-    }
-    Some(())
-}
-
-#[inline(never)]
-fn copy_bytes<T: Copy + From<u8>>(target: &mut [T], source: &[u8]) {
-    for (unit, &byte) in target.iter_mut().zip(source) {
-        *unit = T::from(byte);
-    }
-}
-
 /// The most code units a string can have. Unicode libraries measure text with a signed 32-bit integer, and this leaves
 /// room to join two strings of this length before such a measure overflows.
 pub const MAX_STRING_LENGTH: usize = (1 << 30) - 2;
 
-/// Mirrors AK::Utf16StringBuilder: collects code units as Latin-1 bytes until one of them is above U+00FF, and builds a
-/// string with one byte per code unit when none of them is.
-pub struct Utf16StringBuilder {
-    storage: BuilderStorage,
-}
-
-enum BuilderStorage {
-    Latin1(CodeUnitBuffer<u8>),
-    Utf16(CodeUnitBuffer<u16>),
-}
-
-impl Default for Utf16StringBuilder {
-    fn default() -> Self {
-        Self::with_capacity(0)
-    }
-}
-
-impl Utf16StringBuilder {
-    pub fn new() -> Self {
-        Self::default()
-    }
-
-    pub fn with_capacity(capacity: usize) -> Self {
-        Self {
-            storage: BuilderStorage::Latin1(CodeUnitBuffer::with_capacity(capacity)),
-        }
-    }
-
-    pub fn with_utf16_capacity(capacity: usize) -> Self {
-        Self {
-            storage: BuilderStorage::Utf16(CodeUnitBuffer::with_capacity(capacity)),
-        }
-    }
-
-    pub fn is_empty(&self) -> bool {
-        match &self.storage {
-            BuilderStorage::Latin1(bytes) => bytes.length == 0,
-            BuilderStorage::Utf16(code_units) => code_units.length == 0,
-        }
-    }
-
-    pub fn len(&self) -> usize {
-        match &self.storage {
-            BuilderStorage::Latin1(bytes) => bytes.length,
-            BuilderStorage::Utf16(code_units) => code_units.length,
-        }
-    }
-
-    pub fn as_view(&self) -> Utf16View<'_> {
-        match &self.storage {
-            BuilderStorage::Latin1(bytes) => Utf16View::Latin1(bytes),
-            BuilderStorage::Utf16(code_units) => Utf16View::Utf16(code_units),
-        }
-    }
-
-    pub fn truncate(&mut self, length: usize) {
-        match &mut self.storage {
-            BuilderStorage::Latin1(bytes) => bytes.truncate(length),
-            BuilderStorage::Utf16(code_units) => code_units.truncate(length),
-        }
-    }
-
-    /// The code units as UTF-16, widening the Latin-1 bytes collected so far the first time a code unit is above
-    /// U+00FF.
-    fn utf16_code_units(&mut self, additional: usize) -> &mut CodeUnitBuffer<u16> {
-        if let BuilderStorage::Latin1(bytes) = &self.storage {
-            let mut code_units = CodeUnitBuffer::with_capacity((bytes.len() + additional).max(bytes.capacity()));
-            extend_from_short_slice(&mut code_units, bytes);
-            self.storage = BuilderStorage::Utf16(code_units);
-        }
-        match &mut self.storage {
-            BuilderStorage::Utf16(code_units) => code_units,
-            BuilderStorage::Latin1(_) => unreachable!("the storage was just widened"),
-        }
-    }
-
-    pub fn append(&mut self, view: Utf16View<'_>) {
-        self.append_short(view);
-    }
-
-    /// Like append(), but inline the copies when most inputs are short and the call overhead matters.
-    #[inline(always)]
-    pub(crate) fn append_short(&mut self, view: Utf16View<'_>) {
-        match (&mut self.storage, view) {
-            (BuilderStorage::Latin1(bytes), Utf16View::Ascii(units) | Utf16View::Latin1(units)) => {
-                extend_from_short_slice(bytes, units);
-            }
-            (BuilderStorage::Utf16(code_units), Utf16View::Ascii(units) | Utf16View::Latin1(units)) => {
-                extend_from_short_slice(code_units, units);
-            }
-            (_, Utf16View::Utf16(units)) => self.append_utf16(units),
-        }
-    }
-
-    // NB: This is not inlined, so that appending text with one byte per code unit needs no stack frame.
-    #[inline(never)]
-    fn append_utf16(&mut self, units: &[u16]) {
-        match &mut self.storage {
-            BuilderStorage::Latin1(bytes) if units.iter().all(|&unit| unit <= 0xff) => {
-                for (target, &unit) in bytes.append_space(units.len()).iter_mut().zip(units) {
-                    *target = unit as u8;
-                }
-            }
-            BuilderStorage::Latin1(_) => self.utf16_code_units(units.len()).extend_from_slice(units),
-            BuilderStorage::Utf16(code_units) => code_units.extend_from_slice(units),
-        }
-    }
-
+impl<'a> From<Utf16View<'a>> for ak::Utf16View<'a> {
     #[inline]
-    pub fn append_ascii(&mut self, ascii: &str) {
-        self.append_ascii_bytes(ascii.as_bytes());
+    fn from(view: Utf16View<'a>) -> Self {
+        view.as_ak_view()
     }
+}
 
-    #[inline]
-    pub fn append_ascii_bytes(&mut self, ascii: &[u8]) {
-        debug_assert!(ascii.is_ascii());
-        match &mut self.storage {
-            BuilderStorage::Latin1(bytes) => extend_from_short_slice(bytes, ascii),
-            BuilderStorage::Utf16(code_units) => extend_from_short_slice(code_units, ascii),
-        }
+/// Reserve the separator, quoted property name and colon together.
+/// On failure the caller discards the partial output.
+pub(crate) fn try_append_json_key(
+    builder: &mut Utf16StringBuilder,
+    name: Utf16View<'_>,
+    first: bool,
+    limit: usize,
+) -> Option<()> {
+    let required = name.length_in_code_units() + 3 + usize::from(!first);
+    limit.checked_sub(builder.len())?.checked_sub(required)?;
+    builder.reserve(required);
+    if !first {
+        builder.append_code_unit(u16::from(b','));
     }
+    try_append_quoted_escaped_for_json(builder, name, limit - 1)?;
+    builder.append_code_unit(u16::from(b':'));
+    Some(())
+}
 
-    pub fn append_repeated_ascii(&mut self, ascii: u8, count: usize) {
-        debug_assert!(ascii.is_ascii());
-        match &mut self.storage {
-            BuilderStorage::Latin1(bytes) => bytes.append_space(count).fill(ascii),
-            BuilderStorage::Utf16(code_units) => code_units.append_space(count).fill(u16::from(ascii)),
-        }
-    }
-
-    /// Append the separator, quoted property name and colon in one reservation
-    /// on the common path. On failure the caller discards the partial output.
-    pub(crate) fn try_append_json_key(&mut self, name: Utf16View<'_>, first: bool, limit: usize) -> Option<()> {
-        #[inline(always)]
-        fn key_space<T: Element + Copy + From<u8>>(output: &mut CodeUnitBuffer<T>, length: usize) -> &mut [T] {
-            let [comma, open, text @ .., close, colon] = output.append_space(length + 4) else {
-                unreachable!("the punctuation always fits")
-            };
-            *comma = T::from(b',');
-            *open = T::from(b'"');
-            *close = T::from(b'"');
-            *colon = T::from(b':');
-            text
-        }
-
-        #[inline(always)]
-        fn append_bytes<T: Element + Copy + From<u8>>(
-            output: &mut CodeUnitBuffer<T>,
-            units: &[u8],
-            remaining: usize,
-            needs_escapes: bool,
-        ) -> Option<()> {
-            if needs_escapes {
-                output.push(T::from(b','));
-                append_json_bytes(output, units, remaining, true)?;
-                output.push(T::from(b':'));
-                return Some(());
-            }
-            let text = key_space(output, units.len());
-            if units.len() <= 32 {
-                copy_short_bytes(text, units);
+/// Append a JSON string literal as specified by QuoteJSONString. The caller
+/// must discard any partial output if it would exceed the limit.
+pub(crate) fn try_append_quoted_escaped_for_json(
+    builder: &mut Utf16StringBuilder,
+    string: Utf16View<'_>,
+    limit: usize,
+) -> Option<()> {
+    // Account for the quotes and the unescaped content up front. Only escapes can need more room.
+    let required = string.length_in_code_units() + 2;
+    let mut remaining = limit.checked_sub(builder.len())?.checked_sub(required)?;
+    builder.reserve(required);
+    builder.append_code_unit(u16::from(b'"'));
+    match string {
+        Utf16View::Ascii(units) | Utf16View::Latin1(units) => {
+            if latin1_has_json_special_code_unit(units) {
+                append_escaped_latin1(builder, units, remaining)?;
             } else {
-                copy_bytes(text, units);
-            }
-            Some(())
-        }
-
-        if !first {
-            let remaining = limit.checked_sub(self.len() + name.length_in_code_units() + 4)?;
-            match name {
-                Utf16View::Ascii(units) | Utf16View::Latin1(units) => {
-                    let needs_escapes = latin1_has_json_special_code_unit(units);
-                    return match &mut self.storage {
-                        BuilderStorage::Latin1(bytes) => append_bytes(bytes, units, remaining, needs_escapes),
-                        BuilderStorage::Utf16(words) => append_bytes(words, units, remaining, needs_escapes),
-                    };
-                }
-                Utf16View::Utf16(units) => {
-                    if let BuilderStorage::Utf16(words) = &mut self.storage
-                        && utf16_json_escape_position(units).is_none()
-                    {
-                        key_space(words, units.len()).copy_from_slice(units);
-                        return Some(());
-                    }
-                }
-            }
-            self.append_ascii(",");
-        }
-        self.try_append_quoted_escaped_for_json(name, limit.checked_sub(1)?)?;
-        self.append_ascii(":");
-        Some(())
-    }
-
-    /// Mirrors AK::Utf16StringBuilder::append_quoted_escaped_for_json(): the string as a JSON string literal, which
-    /// QuoteJSONString specifies.
-    /// Returns None if the result would exceed limit. The caller must discard any partial output in that case.
-    pub fn try_append_quoted_escaped_for_json(&mut self, string: Utf16View<'_>, limit: usize) -> Option<()> {
-        // Account for the quotes and the unescaped content up front. Only escapes can need more room.
-        let mut remaining = limit.checked_sub(self.len() + string.length_in_code_units() + 2)?;
-        match string {
-            Utf16View::Ascii(units) | Utf16View::Latin1(units) => {
-                let needs_escapes = latin1_has_json_special_code_unit(units);
-                match &mut self.storage {
-                    BuilderStorage::Latin1(bytes) => append_json_bytes(bytes, units, remaining, needs_escapes)?,
-                    BuilderStorage::Utf16(code_units) => {
-                        append_json_bytes(code_units, units, remaining, needs_escapes)?;
-                    }
-                }
-            }
-            Utf16View::Utf16(mut units) => {
-                match &mut self.storage {
-                    BuilderStorage::Latin1(bytes) => bytes.push(b'"'),
-                    BuilderStorage::Utf16(code_units) => {
-                        code_units.reserve(units.len() + 2);
-                        code_units.push(u16::from(b'"'));
-                    }
-                }
-                while let Some(position) = utf16_json_escape_position(units) {
-                    if position > 0 {
-                        self.append_json_utf16_run(&units[..position]);
-                    }
-                    let unit = units[position];
-                    if let Ok(byte) = u8::try_from(unit)
-                        && JSON_ESCAPES[usize::from(byte)] >> 56 == 2
-                    {
-                        remaining = remaining.checked_sub(1)?;
-                        let spelling = JSON_ESCAPES[usize::from(byte)].to_le_bytes();
-                        self.append_json_escape([spelling[0], spelling[1]]);
-                    } else {
-                        remaining = remaining.checked_sub(5)?;
-                        self.append_json_escape(json_unicode_escape(unit));
-                    }
-                    units = &units[position + 1..];
-                }
-                if !units.is_empty() {
-                    self.append_json_utf16_run(units);
-                }
-                self.append_code_unit(u16::from(b'"'));
+                builder.append_latin1(units);
             }
         }
-        Some(())
-    }
-
-    #[inline]
-    fn append_json_utf16_run(&mut self, units: &[u16]) {
-        match &mut self.storage {
-            BuilderStorage::Latin1(_) => self.append_utf16(units),
-            BuilderStorage::Utf16(code_units) => code_units.extend_from_slice(units),
+        Utf16View::Utf16(mut units) => {
+            while let Some(position) = utf16_json_escape_position(units) {
+                if position > 0 {
+                    builder.append_utf16(&units[..position]);
+                }
+                let unit = units[position];
+                if let Ok(byte) = u8::try_from(unit)
+                    && JSON_ESCAPES[usize::from(byte)] >> 56 == 2
+                {
+                    remaining = remaining.checked_sub(1)?;
+                    let spelling = JSON_ESCAPES[usize::from(byte)].to_le_bytes();
+                    builder.append_ascii_bytes(&spelling[..2]);
+                } else {
+                    remaining = remaining.checked_sub(5)?;
+                    builder.append_ascii_bytes(&json_unicode_escape(unit));
+                }
+                units = &units[position + 1..];
+            }
+            if !units.is_empty() {
+                builder.append_utf16(units);
+            }
         }
     }
-
-    #[inline]
-    fn append_json_escape<const N: usize>(&mut self, escape: [u8; N]) {
-        match &mut self.storage {
-            BuilderStorage::Latin1(bytes) => bytes.extend_from_slice(&escape),
-            BuilderStorage::Utf16(code_units) => code_units.extend_from_slice(&escape.map(u16::from)),
-        }
-    }
-
-    pub fn append_utf8(&mut self, utf8: &str) {
-        if ak::is_ascii(utf8.as_bytes()) {
-            self.append_ascii(utf8);
-            return;
-        }
-        if let BuilderStorage::Latin1(bytes) = &mut self.storage
-            && utf8.chars().all(|code_point| u32::from(code_point) <= 0xff)
-        {
-            bytes.extend(utf8.chars().map(|code_point| code_point as u8));
-            return;
-        }
-        self.utf16_code_units(utf8.len()).extend(utf8.encode_utf16());
-    }
-
-    pub fn append_code_unit(&mut self, code_unit: u16) {
-        match &mut self.storage {
-            BuilderStorage::Latin1(bytes) if code_unit <= 0xff => bytes.push(code_unit as u8),
-            _ => self.utf16_code_units(1).push(code_unit),
-        }
-    }
-
-    /// Appends UTF16EncodeCodePoint(`code_point`), as AK::UnicodeUtils::code_point_to_utf16 encodes it.
-    pub fn append_code_point(&mut self, code_point: u32) {
-        assert!(code_point <= 0x10ffff);
-        if code_point < FIRST_SUPPLEMENTARY_PLANE_CODE_POINT {
-            self.append_code_unit(code_point as u16);
-            return;
-        }
-        let (high_surrogate, low_surrogate) = encode_utf16_surrogate_pair(code_point);
-        let code_units = self.utf16_code_units(2);
-        code_units.push(high_surrogate);
-        code_units.push(low_surrogate);
-    }
-
-    pub fn append_repeated(&mut self, view: Utf16View<'_>, count: usize) {
-        if count == 0 {
-            return;
-        }
-        self.append(view);
-        self.append_copies_of_end(view.length_in_code_units(), count - 1);
-    }
-
-    /// Appends the last `length` code units `count` more times.
-    pub fn append_copies_of_end(&mut self, length: usize, count: usize) {
-        match &mut self.storage {
-            BuilderStorage::Latin1(bytes) => bytes.append_copies_of_end(length, count),
-            BuilderStorage::Utf16(code_units) => code_units.append_copies_of_end(length, count),
-        }
-    }
-
-    pub fn to_utf16_string(&self) -> Utf16String {
-        match &self.storage {
-            BuilderStorage::Latin1(bytes) => Utf16String::from_latin1(bytes),
-            BuilderStorage::Utf16(code_units) => Utf16String::from_utf16(code_units),
-        }
-    }
+    builder.append_code_unit(u16::from(b'"'));
+    Some(())
 }
 
 /// The UTF-16 counterpart of fmt::Display, mirroring AK::Formatter<T> as Utf16String::formatted() uses it: appends the
@@ -1171,7 +732,7 @@ pub fn utf16_formatted(format: &str, arguments: &[&dyn Utf16Display]) -> Utf16St
         arguments.next().is_none(),
         "\"{format}\" was given more arguments than it needs"
     );
-    builder.to_utf16_string()
+    builder.into_utf16_string()
 }
 
 impl<T: Utf16Display + ?Sized> Utf16Display for &T {
@@ -1563,17 +1124,17 @@ mod tests {
     #[test]
     fn short_latin1_appends_preserve_bytes_in_both_encodings() {
         let bytes: Vec<u8> = (0..=255).collect();
-        let mut narrow = CodeUnitBuffer::with_capacity(1);
-        let mut wide = CodeUnitBuffer::with_capacity(1);
-        narrow.push(0xffu8);
-        wide.push(0x100u16);
+        let mut narrow = Utf16StringBuilder::new();
+        narrow.append_code_unit(0xff);
+        let mut wide = Vector::from([0x100u16]);
         for length in 0..=bytes.len() {
             let source = &bytes[..length];
-            extend_from_short_slice(&mut narrow, source);
-            extend_from_short_slice(&mut wide, source);
-            assert_eq!(&narrow[1..], source);
+            let view = Utf16View::Latin1(source);
+            narrow.append(view);
+            view.append_to(&mut wide);
+            assert_eq!(narrow.as_view().slice(1..narrow.len()), view.as_ak_view());
             assert!(wide[1..].iter().copied().eq(source.iter().copied().map(u16::from)));
-            assert_eq!(narrow[0], 0xff);
+            view.with_utf16_code_units(|units| assert_eq!(units, &wide[1..]));
             assert_eq!(wide[0], 0x100);
             narrow.truncate(1);
             wide.truncate(1);
@@ -1582,7 +1143,7 @@ mod tests {
 
     #[test]
     fn initialized_space_is_not_part_of_the_built_string() {
-        let count = CodeUnitBuffer::<u8>::INITIALIZATION_CHUNK * 2 + 11;
+        let count = 32 * 1024 + 11;
         for mut builder in [
             Utf16StringBuilder::with_capacity(count),
             Utf16StringBuilder::with_utf16_capacity(count),
@@ -1596,10 +1157,10 @@ mod tests {
             assert_eq!(builder.len(), count + 1);
             let mut expected = vec![u16::from(b'x'); count - 1];
             expected.extend([0x2603, u16::from(b'z')]);
-            assert!(builder.as_view() == Utf16View::Utf16(&expected));
+            assert_eq!(builder.as_view(), ak::Utf16View::Utf16(&expected));
             builder.truncate(0);
             builder.append_ascii("ok");
-            assert!(builder.as_view() == "ok");
+            assert_eq!(builder.as_view(), "ok");
         }
     }
 
@@ -1607,15 +1168,15 @@ mod tests {
     fn widening_and_reusing_a_string_builder_preserves_code_units() {
         let mut builder = Utf16StringBuilder::with_capacity(2);
         builder.append(Utf16View::Latin1(&[0, 0xff]));
-        assert!(matches!(builder.storage, BuilderStorage::Latin1(_)));
+        assert!(matches!(builder.as_view(), ak::Utf16View::Latin1(_)));
         builder.append_code_point(0x1f642);
         builder.append_ascii("temporary");
         builder.truncate(4);
         builder.append(Utf16View::Latin1(&[0x80]));
-        let BuilderStorage::Utf16(units) = &builder.storage else {
+        let ak::Utf16View::Utf16(units) = builder.as_view() else {
             panic!("a supplementary character requires UTF-16");
         };
-        assert_eq!(units.as_slice(), &[0, 0xff, 0xd83d, 0xde42, 0x80]);
+        assert_eq!(units, &[0, 0xff, 0xd83d, 0xde42, 0x80]);
     }
 
     #[test]
@@ -1624,24 +1185,59 @@ mod tests {
         let expected = b"\"\xff\xe9\x80\xfe\xf0\xe8\xba\xab\xff\\n\xff\\\"\x80\\\\\xe9\"";
         for mut builder in [Utf16StringBuilder::new(), Utf16StringBuilder::with_utf16_capacity(32)] {
             let string = Utf16View::Latin1(bytes);
-            assert!(
-                builder
-                    .try_append_quoted_escaped_for_json(string, expected.len() - 1)
-                    .is_none()
-            );
+            assert!(try_append_quoted_escaped_for_json(&mut builder, string, expected.len() - 1).is_none());
             builder.truncate(0);
-            assert!(
-                builder
-                    .try_append_quoted_escaped_for_json(string, expected.len())
-                    .is_some()
-            );
-            match &builder.storage {
-                BuilderStorage::Latin1(units) => assert_eq!(units.as_slice(), expected),
-                BuilderStorage::Utf16(units) => {
+            assert!(try_append_quoted_escaped_for_json(&mut builder, string, expected.len()).is_some());
+            match builder.as_view() {
+                ak::Utf16View::Latin1(units) => assert_eq!(units, expected),
+                ak::Utf16View::Utf16(units) => {
                     assert!(units.iter().copied().eq(expected.iter().copied().map(u16::from)))
                 }
             }
         }
+    }
+
+    #[test]
+    fn quoting_surrogates_and_escapes_across_blocks() {
+        for count in [0, 1, 15, 29, 30, 31, 32, 63, 64, 247, 255, 511] {
+            let mut input = vec![0x3001; count];
+            input.extend([0xd800, 0xd801, 0xdc00, 0xdfff]);
+            input.extend([0x22, 0, 0x5c, 0x1f, 0x0d].repeat(90));
+            input.extend([0x20; 512]);
+            input.extend([0xd800, 0xdc00, 0xd800]);
+
+            let mut expected = vec![0x22];
+            expected.extend_from_slice(&input[..count]);
+            expected.extend(r"\ud800".encode_utf16());
+            expected.extend([0xd801, 0xdc00]);
+            expected.extend(r"\udfff".encode_utf16());
+            expected.extend(r#"\"\u0000\\\u001f\r"#.repeat(90).encode_utf16());
+            expected.extend([0x20; 512]);
+            expected.extend([0xd800, 0xdc00]);
+            expected.extend(r#"\ud800""#.encode_utf16());
+
+            let mut builder = Utf16StringBuilder::new();
+            let text = Utf16View::Utf16(&input);
+            assert!(try_append_quoted_escaped_for_json(&mut builder, text, expected.len() - 1).is_none());
+            builder.truncate(0);
+            try_append_quoted_escaped_for_json(&mut builder, text, expected.len()).unwrap();
+            assert_eq!(builder.as_view(), ak::Utf16View::Utf16(&expected));
+        }
+    }
+
+    #[test]
+    fn quoting_long_latin1_preserves_bytes_and_checks_the_limit() {
+        let input = b"\xff\n\"\\\0".repeat(220);
+        let escaped = b"\xff\\n\\\"\\\\\\u0000".repeat(220);
+        let mut builder = Utf16StringBuilder::new();
+        let text = Utf16View::Latin1(&input);
+        assert!(try_append_quoted_escaped_for_json(&mut builder, text, escaped.len() + 1).is_none());
+        builder.truncate(0);
+        try_append_quoted_escaped_for_json(&mut builder, text, escaped.len() + 2).unwrap();
+        assert_eq!(
+            builder.as_view().slice(1..builder.len() - 1),
+            ak::Utf16View::Latin1(&escaped)
+        );
     }
 
     #[test]
@@ -1655,9 +1251,9 @@ mod tests {
         ] {
             let mut builder = Utf16StringBuilder::new();
             builder.append_ascii("[");
-            assert!(builder.try_append_quoted_escaped_for_json(string, length - 1).is_none());
+            assert!(try_append_quoted_escaped_for_json(&mut builder, string, length - 1).is_none());
             builder.truncate(1);
-            assert!(builder.try_append_quoted_escaped_for_json(string, length).is_some());
+            assert!(try_append_quoted_escaped_for_json(&mut builder, string, length).is_some());
             assert_eq!(builder.len(), length);
 
             // A key also has a colon, and all but the first have a comma.
@@ -1665,9 +1261,9 @@ mod tests {
                 let key_length = length + 1 + usize::from(!first);
                 for mut builder in [Utf16StringBuilder::new(), Utf16StringBuilder::with_utf16_capacity(1)] {
                     builder.append_ascii("{");
-                    assert!(builder.try_append_json_key(string, first, key_length - 1).is_none());
+                    assert!(try_append_json_key(&mut builder, string, first, key_length - 1).is_none());
                     builder.truncate(1);
-                    assert!(builder.try_append_json_key(string, first, key_length).is_some());
+                    assert!(try_append_json_key(&mut builder, string, first, key_length).is_some());
                     assert_eq!(builder.len(), key_length);
                 }
             }
