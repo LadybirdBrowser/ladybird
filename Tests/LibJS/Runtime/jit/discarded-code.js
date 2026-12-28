@@ -58,6 +58,63 @@ describe("discarded JIT code", () => {
 });
 
 describe("recompiles after discarded code", () => {
+    test("code that keeps exiting into a loop is replaced while it is in use", () => {
+        // NB: Like a tokenizer, whose loop reaches the end of a line only every few calls.
+        const scan = new Function(
+            "text",
+            "position",
+            `debugger;
+            let lines = 0;
+            for (; position < text.length; ++position) {
+                const unit = text.charCodeAt(position);
+                if (unit === 10) lines += 1;
+                else if (unit === 44) break;
+            }
+            return position * 10 + lines;`
+        );
+        const field = "abcdefghijklmnopqrstuvwxyz,";
+        const endOfLine = `a\n${"b".repeat(100)},`;
+        jit.prepare(scan);
+        for (let i = 0; i < 20; ++i) expect(scan(field, 0)).toBe(260);
+        expect(jit.compile(scan)).toBe(jit.enabled);
+        for (let i = 0; i < iterations; ++i) {
+            expect(scan(endOfLine, 0)).toBe(1021);
+            expect(scan(field, 0)).toBe(260);
+        }
+    });
+
+    test("code that is discarded in use while it is replaced can be compiled right away", () => {
+        const scan = new Function(
+            "text",
+            "callback",
+            `debugger;
+            let lines = 0;
+            let position = 0;
+            callback();
+            for (; position < text.length; ++position) {
+                const unit = text.charCodeAt(position);
+                if (unit === 10) lines += 1;
+                else if (unit === 44) break;
+            }
+            return position * 10 + lines;`
+        );
+        const field = "abcdefghijklmnopqrstuvwxyz,";
+        const endOfLine = `a\n${"b".repeat(200)},`;
+        // NB: Always the same callback, which is not inlined, so that calling it does not exit.
+        let action = () => {};
+        const callback = new Function("run", "return () => { debugger; run(); };")(() => action());
+        jit.prepare(scan);
+        for (let i = 0; i < 20; ++i) expect(scan(field, callback)).toBe(260);
+        expect(jit.compile(scan)).toBe(jit.enabled);
+        // NB: The last of these exits starts to compile the replacement.
+        for (let i = 0; i < 5; ++i) scan(endOfLine, callback);
+        action = () => jit.discard(scan);
+        expect(scan(field, callback)).toBe(260);
+        action = () => {};
+        expect(jit.compile(scan)).toBe(jit.enabled);
+        expect(scan(endOfLine, callback)).toBe(2021);
+    });
+
     test("code that exits where it reaches code that never ran is compiled again", () => {
         // NB: Like the per-frame step of an emulator, which reaches new branches as the program it runs goes on.
         const cases = Array.from(

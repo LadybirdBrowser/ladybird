@@ -13,9 +13,7 @@ use libjs_abi::register;
 use libjs_jit::code::SiteKind;
 use libjs_runtime_macros::jit_abi;
 
-use super::code::{
-    CompileState, EXIT_COUNT_BEFORE_DISCARD, EXIT_COUNT_BEFORE_DISCARD_FROM_LOOP, EntryStatus, JitEntry, JitResult,
-};
+use super::code::{CompileState, EXIT_COUNT_BEFORE_REPLACEMENT_FROM_LOOP, EntryStatus, JitEntry, JitResult};
 use super::translate::{self, RegisterDump};
 use super::{executable_of, frame_of, visit_frames_above};
 use crate::bytecode::executable::Executable;
@@ -97,9 +95,15 @@ pub fn enter_jit_code_at_loop(vm: &Vm, frame: NonNull<ExecutionContext>, pc: u32
         if code.reaches_osr_entry_from(pc) {
             executable.head.tier_up_budget.set(tier_up_costs::LOOP_ITERATION);
         } else if !code.may_reach_osr_entry_from(pc)
+            // NB: The code that is being compiled to replace this code gets an entry.
+            && !vm.jit.has_compile_job_of(&executable)
             && (runs_once
-                || code.exit_count() >= EXIT_COUNT_BEFORE_DISCARD_FROM_LOOP
-                || code.count_fruitless_loop_check(frame_ref))
+                || code.count_fruitless_loop_check(frame_ref)
+                || (code.exit_count() >= EXIT_COUNT_BEFORE_REPLACEMENT_FROM_LOOP
+                    // OPTIMIZATION: Code that exits into a loop on some path, like where a tokenizer reaches the end
+                    //               of a line, still runs the calls that do not take that path much faster than the
+                    //               interpreter, so it stays in use until its replacement is compiled.
+                    && !super::tier_up::compile_replacement(vm, executable, frame_ref, pc)))
         {
             // NB: The frame may have exited into this loop, and no later iteration of a loop it is in reaches an entry.
             //     Once the code is detached, a later check here compiles the executable again, with what the exits
@@ -168,7 +172,7 @@ pub fn helper_enter_jit_code_after_catch(vm: &Vm, pc: u32) -> i64 {
         return 0;
     }
     let code = executable.jit_code(vm).expect("the executable has JIT code");
-    if code.compiled_before_handler_caught(pc) && code.count_exit() >= EXIT_COUNT_BEFORE_DISCARD {
+    if code.compiled_before_handler_caught(pc) && executable.count_exit_and_check_limit(vm, code) {
         vm.jit.count_coverage("discard-from-catch");
         executable.discard_jit_code(vm);
     }
