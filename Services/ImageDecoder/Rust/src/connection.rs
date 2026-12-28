@@ -4,12 +4,13 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-use crate::decode::{Animation, decode_image};
+use crate::decode::{Animation, FrameRequest, decode_image};
 use crate::ipc_types::image_decoder_server::{self, messages};
 use crate::ipc_types::{ImageDecoder_FrameResult, image_decoder_client};
 use crate::server::Server;
 use crate::thread_pool;
 use libcore_rust::event_loop_handle::LoopBoundWeak;
+use libimagedecoders_rust::memory::Budget;
 use libipc_rust::transport::Transport;
 use libipc_rust::wire::{EndpointMessage, Misbehavior};
 use libipc_rust::{DispatcherSlot, Reply};
@@ -25,6 +26,8 @@ pub struct Connection {
     /// Decodes for the client that connected it. It goes along with that client, and does not keep the decoder running.
     frame_client: RefCell<Option<Rc<Connection>>>,
     animations: RefCell<HashMap<u64, Arc<Animation>>>,
+    /// What the decoders that run for the client hold counts against this, as does what they hold for its frame client.
+    memory_budget: Arc<Budget>,
 }
 
 /// Tells whether the sender of a request has given up on it. A client that shows many images can lose interest in one
@@ -37,7 +40,7 @@ fn cancellation_of<Response: EndpointMessage>(reply: &Reply<Response>) -> Arc<At
 }
 
 impl Connection {
-    pub fn construct(server: Rc<Server>, transport: Transport) -> Rc<Self> {
+    pub fn construct(server: Rc<Server>, transport: Transport, memory_budget: Arc<Budget>) -> Rc<Self> {
         Rc::new_cyclic(|weak_self: &Weak<Self>| {
             let weak_self = LoopBoundWeak::new(server.event_loop.clone(), weak_self.clone());
             let (_, dispatcher) = DispatcherSlot::connect(transport, move || {
@@ -48,6 +51,7 @@ impl Connection {
                 dispatcher,
                 frame_client: RefCell::new(None),
                 animations: RefCell::new(HashMap::new()),
+                memory_budget,
             }
         })
     }
@@ -82,18 +86,20 @@ impl image_decoder_server::Handler for MessagesFromClient {
         reply: Reply<messages::DecodeImageResponse>,
     ) -> Result<(), Misbehavior> {
         let is_cancelled = cancellation_of(&reply);
+        let memory_budget = self.0.memory_budget.clone();
         thread_pool::submit(move || {
             if is_cancelled.load(Ordering::Relaxed) {
                 return;
             }
-            reply.send(messages::DecodeImageResponse {
-                result: decode_image(
+            let result = memory_budget.charge_during(|| {
+                decode_image(
                     message.data,
                     message.ideal_size,
                     message.still_frame_byte_limit,
                     message.premultiply_alpha,
-                ),
+                )
             });
+            reply.send(messages::DecodeImageResponse { result });
         });
         Ok(())
     }
@@ -105,8 +111,9 @@ impl image_decoder_server::Handler for MessagesFromClient {
         // The client asks for this when it needs the pixels of an image it decoded before, either again after it
         // discarded them or at a larger size than it has, so it is waiting on the reply and the decode runs right here
         // instead of on the thread pool.
+        let decode = || decode_image(message.data, None, None, message.premultiply_alpha);
         Ok(messages::DecodeFirstFrameSynchronouslyResponse {
-            result: decode_image(message.data, None, None, message.premultiply_alpha),
+            result: self.0.memory_budget.charge_without_waiting_during(decode),
         })
     }
 
@@ -143,18 +150,22 @@ impl image_decoder_server::Handler for MessagesFromClient {
         }
 
         let is_cancelled = cancellation_of(&reply);
+        let memory_budget = self.0.memory_budget.clone();
         thread_pool::submit(move || {
-            let result = animation.decode_frames(
-                message.start_frame_index,
-                message.count,
-                message.reduction_denominator,
-                &is_cancelled,
-            );
-            reply.send(messages::DecodeAnimationFramesResponse {
-                result: match result {
-                    Ok(frames) => ImageDecoder_FrameResult::Decoded(frames),
-                    Err(error) => ImageDecoder_FrameResult::Failed(format!("Frame decode failed: {error}").into()),
-                },
+            let request = FrameRequest {
+                start_frame_index: message.start_frame_index,
+                count: message.count,
+                reduction_denominator: message.reduction_denominator,
+            };
+            animation.decode_frames(request, &is_cancelled, &memory_budget, |result| {
+                let (result, _bitmaps) = match result {
+                    Ok(decoded) => (ImageDecoder_FrameResult::Decoded(decoded.frames), decoded.bitmaps),
+                    Err(error) => {
+                        let message = format!("Frame decode failed: {error}");
+                        (ImageDecoder_FrameResult::Failed(message.into()), Vec::new())
+                    }
+                };
+                reply.send(messages::DecodeAnimationFramesResponse { result });
             });
         });
         Ok(())
@@ -168,7 +179,7 @@ impl image_decoder_server::Handler for MessagesFromClient {
                 return Ok(());
             }
         };
-        let frame_client = Connection::construct(self.0.server.clone(), transport);
+        let frame_client = Connection::construct(self.0.server.clone(), transport, self.0.memory_budget.clone());
         let last_frame_client = self.0.frame_client.replace(Some(frame_client));
         if let Some(last_frame_client) = last_frame_client {
             last_frame_client.shutdown();
