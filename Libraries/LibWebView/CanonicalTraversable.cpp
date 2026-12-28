@@ -1375,7 +1375,7 @@ void CanonicalTraversable::did_not_receive_reply(OwedReply const& owed)
         complete_document_unload_task(owed.id);
         return;
     case OwedReply::Kind::NonchangingUpdate: {
-        auto* operation = find_history_operation(owed.id);
+        auto* operation = if_running(owed.operation);
         if (!operation || awaits_crash_recovery)
             return;
         if (operation->algorithm)
@@ -1384,7 +1384,7 @@ void CanonicalTraversable::did_not_receive_reply(OwedReply const& owed)
     }
     case OwedReply::Kind::ChangingJob:
     case OwedReply::Kind::ContinuationApplied: {
-        auto* operation = find_history_operation(owed.id);
+        auto* operation = if_running(owed.operation);
         if (!operation || awaits_crash_recovery)
             return;
         if (auto* changing_navigable = operation->pending_changing_job(owed.navigable_id)) {
@@ -1411,6 +1411,12 @@ ApplyHistoryStep* CanonicalTraversable::find_history_step_run(Web::HTML::CrossPr
     return operation ? operation->algorithm.ptr() : nullptr;
 }
 
+// A finished operation can outlive its registration until the stack unwinds, so a weak pointer alone is not enough.
+HistoryOperation* CanonicalTraversable::if_running(WeakPtr<HistoryOperation> const& operation)
+{
+    return operation && find_history_operation(operation->operation_id) == operation.ptr() ? operation.ptr() : nullptr;
+}
+
 void CanonicalTraversable::add_history_operation_completion_endpoint(HistoryOperation& operation, NonnullRefPtr<WebContentPage> endpoint)
 {
     if (any_of(operation.completion_endpoints, [&](auto const& completion_endpoint) { return completion_endpoint == endpoint; }))
@@ -1423,9 +1429,10 @@ void CanonicalTraversable::add_history_operation_completion_endpoint(HistoryOper
 // NB: The job replies after step 7, including a snapshot of the active document only if step 4 needs one.
 void CanonicalTraversable::did_receive_changing_navigable_history_job_reached_population(WebContentPage& source_page, Web::HTML::CrossProcessId operation_id, Web::HTML::CrossProcessId navigable_id, Optional<Web::HTML::NavigationSourceSnapshot> active_document_source_snapshot_params)
 {
-    if (!source_page.take_owed_reply({ OwedReply::Kind::ChangingJob, operation_id, navigable_id }))
+    auto owed_reply = source_page.take_owed_reply({ OwedReply::Kind::ChangingJob, operation_id, navigable_id });
+    if (!owed_reply.has_value())
         return;
-    auto* operation = find_history_operation(operation_id);
+    auto* operation = if_running(owed_reply->operation);
     auto* changing_navigable = operation ? operation->pending_changing_job(navigable_id) : nullptr;
     if (!changing_navigable)
         return;
@@ -1521,8 +1528,9 @@ void CanonicalTraversable::did_receive_changing_navigable_history_job_reached_po
     // NB: A traversal loads the files of an extension only as the entry's document state held them, see
     //     extension_navigation_access().
     auto started = loader->attempt_to_populate_the_history_entrys_document(*changing_navigable->target_entry, navigable, source_page, source, allow_POST ? AllowPOST::Yes : AllowPOST::No, may_read_local_file, StartedInBrowserUI::No,
-        [this, operation_id, navigable_id, job_page = NonnullRefPtr { source_page }](RefPtr<WebContentPage> host) {
-            continue_history_navigation_population(operation_id, navigable_id, job_page, move(host));
+        [this, weak_operation = operation->make_weak_ptr(), operation_id, navigable_id, job_page = NonnullRefPtr { source_page }](RefPtr<WebContentPage> host) {
+            if (if_running(weak_operation))
+                continue_history_navigation_population(operation_id, navigable_id, job_page, move(host));
         });
 
     // A population that fetches with a source document the UI process cannot find ends without its navigation params.
@@ -1571,7 +1579,7 @@ void CanonicalTraversable::continue_history_navigation_population(Web::HTML::Cro
 
     auto population = loader->take_population();
     ExtensionContentScripts::add_to_population(*host, *loader, changing_navigable->populated_document.ptr(), population);
-    host->owe_reply({ OwedReply::Kind::ChangingJob, operation_id, navigable_id });
+    host->owe_reply({ OwedReply::Kind::ChangingJob, operation_id, navigable_id, operation->make_weak_ptr() });
     if (host == &job_page) {
         host->async_continue_history_navigation_population(operation_id, move(population));
         return;
@@ -1634,7 +1642,7 @@ bool CanonicalTraversable::run_changing_navigable_history_step_job(ApplyHistoryS
         endpoint->begin_top_level_load(changing_navigable.target_entry->url);
     }
 
-    endpoint->owe_reply({ OwedReply::Kind::ChangingJob, operation.operation_id, navigable_id });
+    endpoint->owe_reply({ OwedReply::Kind::ChangingJob, operation.operation_id, navigable_id, operation.make_weak_ptr() });
     endpoint->async_run_changing_navigable_history_job(
         operation.operation_id, navigable_id,
         changing_navigable.target_entry_descriptor(), run.user_involvement(),
@@ -1652,7 +1660,7 @@ void CanonicalTraversable::send_changing_navigable_continuation_task(HistoryOper
     auto endpoint = changing_job_endpoint(changing_navigable);
     auto continuation = *changing_navigable.continuation;
     changing_navigable.hold_parser_start = changing_navigable.populated_document && ExtensionWebNavigation::hold_parser_start(operation.operation_id, changing_navigable.navigable(), *endpoint, *changing_navigable.populated_document);
-    endpoint->owe_reply({ OwedReply::Kind::ContinuationApplied, operation.operation_id, changing_navigable.id });
+    endpoint->owe_reply({ OwedReply::Kind::ContinuationApplied, operation.operation_id, changing_navigable.id, operation.make_weak_ptr() });
     endpoint->async_apply_changing_navigable_continuation(
         operation.operation_id, changing_navigable.id, changing_navigable.target_entry->identity(),
         continuation.history_object_length_and_index.script_history_length,
@@ -1688,7 +1696,7 @@ void CanonicalTraversable::send_displayed_document_unload_task(HistoryOperation&
 
     auto continuation = *changing_navigable.continuation;
     changing_navigable.hold_parser_start = changing_navigable.populated_document && ExtensionWebNavigation::hold_parser_start(operation.operation_id, changing_navigable.navigable(), *endpoint, *changing_navigable.populated_document);
-    endpoint->owe_reply({ OwedReply::Kind::ContinuationApplied, operation.operation_id, changing_navigable.id });
+    endpoint->owe_reply({ OwedReply::Kind::ContinuationApplied, operation.operation_id, changing_navigable.id, operation.make_weak_ptr() });
     endpoint->async_unload_displayed_document_and_apply_changing_navigable_continuation(
         operation.operation_id, changing_navigable.id, changing_navigable.target_entry->identity(),
         continuation.history_object_length_and_index.script_history_length,
@@ -1725,10 +1733,10 @@ void CanonicalTraversable::deactivate_a_document_for_cross_document_navigation(H
 
     // 3. Unload a document and its descendants given displayedDocument, targetEntry's document,
     //    afterPotentialUnloads, and firePageSwapBeforeUnload.
-    unload_a_document_and_its_descendants(changing_navigable.navigable(), endpoint, UnloadReason::Navigation, [this, operation_id = operation.operation_id, navigable_id = changing_navigable.id] {
+    unload_a_document_and_its_descendants(changing_navigable.navigable(), endpoint, UnloadReason::Navigation, [this, weak_operation = operation.make_weak_ptr(), navigable_id = changing_navigable.id] {
         // NB: The process running the job unloads the document it displays: displayedDocument, or the stand-in of a
         //     host chosen for the new document.
-        auto* operation = find_history_operation(operation_id);
+        auto* operation = if_running(weak_operation);
         if (auto* changing_navigable = operation ? operation->pending_changing_job(navigable_id) : nullptr)
             send_displayed_document_unload_task(*operation, *changing_navigable);
     });
@@ -1951,7 +1959,7 @@ NonnullRefPtr<WebContentPage> CanonicalTraversable::changing_job_endpoint(Changi
 
 void CanonicalTraversable::did_receive_descendant_unload_task_complete(WebContentPage& source_page, Web::HTML::CrossProcessId unload_id, Web::HTML::CrossProcessId navigable_id)
 {
-    if (source_page.take_owed_reply({ OwedReply::Kind::DescendantUnload, unload_id, navigable_id }))
+    if (source_page.take_owed_reply({ OwedReply::Kind::DescendantUnload, unload_id, navigable_id }).has_value())
         complete_document_unload_task(unload_id);
 }
 
@@ -1977,12 +1985,12 @@ void CanonicalTraversable::end_history_jobs(CanonicalNavigable const& navigable,
     // NB: A job ends now, but its run goes on later: It can go on to dispatch other jobs, which must not see the tree
     //     mid-change. An update of a nonchanging navigable needs no ending: the page it was sent to replies to it even
     //     if the navigable is gone, or is closed, which ends it.
-    Vector<Web::HTML::CrossProcessId> operations_with_ended_jobs;
+    Vector<WeakPtr<HistoryOperation>> operations_with_ended_jobs;
     for (auto& entry : m_history_operations) {
         auto& operation = *entry.value;
         if (auto* changing_navigable = operation.pending_changing_job(navigable.id()); changing_navigable && (!populated_document || changing_navigable->populated_document == populated_document)) {
             operation.algorithm->end_changing_navigable_job(*changing_navigable);
-            operations_with_ended_jobs.append(operation.operation_id);
+            operations_with_ended_jobs.append(operation.make_weak_ptr());
         }
     }
     if (operations_with_ended_jobs.is_empty())
@@ -1991,8 +1999,8 @@ void CanonicalTraversable::end_history_jobs(CanonicalNavigable const& navigable,
     Core::deferred_invoke([this, weak_this = make_weak_ptr<CanonicalTraversable>(), operations_with_ended_jobs = move(operations_with_ended_jobs)] {
         if (!weak_this)
             return;
-        for (auto operation_id : operations_with_ended_jobs) {
-            if (auto* operation = find_history_operation(operation_id))
+        for (auto const& weak_operation : operations_with_ended_jobs) {
+            if (auto* operation = if_running(weak_operation))
                 operation->algorithm->process_changing_navigable_continuations();
         }
     });
@@ -2002,8 +2010,8 @@ void CanonicalTraversable::check_if_unloading_is_canceled(ApplyHistoryStep& run,
 {
     auto& operation = run.operation();
     PendingBeforeunloadCheck check;
-    check.on_complete = [this, operation_id = operation.operation_id, on_complete = move(on_complete)](Web::HTML::CheckIfUnloadingIsCanceledResult result) {
-        auto* operation = find_history_operation(operation_id);
+    check.on_complete = [this, weak_operation = operation.make_weak_ptr(), on_complete = move(on_complete)](Web::HTML::CheckIfUnloadingIsCanceledResult result) {
+        auto* operation = if_running(weak_operation);
         if (!operation)
             return;
         operation->beforeunload_check_id.clear();
@@ -2031,7 +2039,7 @@ bool CanonicalTraversable::update_nonchanging_navigable_history_step_state(Apply
     if (!endpoint || !endpoint->is_open())
         return false;
     add_history_operation_completion_endpoint(operation, *endpoint);
-    endpoint->owe_reply({ OwedReply::Kind::NonchangingUpdate, operation.operation_id, navigable_id });
+    endpoint->owe_reply({ OwedReply::Kind::NonchangingUpdate, operation.operation_id, navigable_id, operation.make_weak_ptr() });
     endpoint->async_update_nonchanging_navigable_history_state(operation.operation_id, navigable_id,
         history_object_length_and_index.script_history_length, history_object_length_and_index.script_history_index);
     return true;
@@ -2761,13 +2769,13 @@ void CanonicalTraversable::run_history_operation(HistoryOperation& operation)
             // 3.2. Unload a document and its descendants given traversable's active document, null, and afterAllUnloads.
             operation.close().steps_started = true;
             operation.close().responsiveness_watch = nullptr;
-            unload_a_document_and_its_descendants(*this, display_page(), UnloadReason::TraversableClose, [this, operation_id = operation.operation_id] {
-                auto* operation = find_history_operation(operation_id);
+            unload_a_document_and_its_descendants(*this, display_page(), UnloadReason::TraversableClose, [this, weak_operation = operation.make_weak_ptr()] {
+                auto* operation = if_running(weak_operation);
                 if (!operation)
                     return;
                 auto host = display_page();
                 if (!host || !host->is_open()) {
-                    finish_history_operation(operation_id);
+                    finish_history_operation(operation->operation_id);
                     return;
                 }
 
@@ -2960,7 +2968,7 @@ void CanonicalTraversable::finish_history_operation(Web::HTML::CrossProcessId op
     if (auto check_id = operation->beforeunload_check_id; check_id.has_value()) {
         // A prompt for a superseded traversal can still be on its way from the page.
         if (auto check = m_pending_beforeunload_checks.take(*check_id); check.has_value())
-            check->groups[check->next_group - 1].endpoint->take_owed_reply({ OwedReply::Kind::BeforeunloadCheck, *check_id, {} });
+            (void)check->groups[check->next_group - 1].endpoint->take_owed_reply({ OwedReply::Kind::BeforeunloadCheck, *check_id, {} });
     }
 
     // A changing job still pending when its operation finishes never activates the document it populated.
@@ -3339,7 +3347,7 @@ void CanonicalTraversable::dispatch_next_beforeunload_group(Web::HTML::CrossProc
 
 void CanonicalTraversable::did_receive_beforeunload_check_result(WebContentPage& source_page, Web::HTML::CrossProcessId check_id, Web::HTML::CheckIfUnloadingIsCanceledResult result, Web::HTML::UnloadPromptShown unload_prompt_shown)
 {
-    if (!source_page.take_owed_reply({ OwedReply::Kind::BeforeunloadCheck, check_id, {} }))
+    if (!source_page.take_owed_reply({ OwedReply::Kind::BeforeunloadCheck, check_id, {} }).has_value())
         return;
     auto check = m_pending_beforeunload_checks.find(check_id);
     if (check == m_pending_beforeunload_checks.end())
@@ -3365,9 +3373,10 @@ void CanonicalTraversable::did_receive_beforeunload_check_result(WebContentPage&
 
 void CanonicalTraversable::did_receive_changing_navigable_history_job_ready(WebContentPage& source_page, Web::HTML::CrossProcessId operation_id, Web::HTML::CrossProcessId navigable_id, Web::HTML::ChangingNavigableHistoryStepJobDisposition disposition, bool update_only)
 {
-    if (!source_page.take_owed_reply({ OwedReply::Kind::ChangingJob, operation_id, navigable_id }))
+    auto owed_reply = source_page.take_owed_reply({ OwedReply::Kind::ChangingJob, operation_id, navigable_id });
+    if (!owed_reply.has_value())
         return;
-    auto* operation = find_history_operation(operation_id);
+    auto* operation = if_running(owed_reply->operation);
     auto* changing_navigable = operation ? operation->pending_changing_job(navigable_id) : nullptr;
     if (!changing_navigable)
         return;
@@ -3386,14 +3395,15 @@ void CanonicalTraversable::did_receive_changing_navigable_history_job_ready(WebC
 
 void CanonicalTraversable::did_receive_changing_navigable_continuation_applied(WebContentPage& source_page, Web::HTML::CrossProcessId operation_id, Web::HTML::CrossProcessId navigable_id, Optional<Web::HTML::HostedNavigableState> activated_navigable_state, Optional<Web::HTML::SessionHistoryEntryPersistedState> previous_entry_persisted_state)
 {
-    if (!source_page.take_owed_reply({ OwedReply::Kind::ContinuationApplied, operation_id, navigable_id }))
+    auto owed_reply = source_page.take_owed_reply({ OwedReply::Kind::ContinuationApplied, operation_id, navigable_id });
+    if (!owed_reply.has_value())
         return;
-    auto* operation = find_history_operation(operation_id);
+    auto* operation = if_running(owed_reply->operation);
     if (auto* changing_navigable = operation ? operation->pending_changing_job(navigable_id) : nullptr) {
         auto& navigable = changing_navigable->navigable();
         auto const& target_entry = *changing_navigable->target_entry;
         if (activated_navigable_state.has_value() && !target_entry.document_state->populated_document && !navigable.active_document_is(target_entry)) {
-            source_page.owe_reply({ OwedReply::Kind::ContinuationApplied, operation_id, navigable_id });
+            source_page.owe_reply(owed_reply.release_value());
             source_page.client().did_misbehave("changing_navigable_continuation_applied"sv, "activated an entry that has no document"sv);
             return;
         }
@@ -3429,9 +3439,10 @@ void CanonicalTraversable::did_receive_changing_navigable_continuation_applied(W
 
 void CanonicalTraversable::did_receive_nonchanging_navigable_history_state_updated(WebContentPage& source_page, Web::HTML::CrossProcessId operation_id, Web::HTML::CrossProcessId navigable_id)
 {
-    if (!source_page.take_owed_reply({ OwedReply::Kind::NonchangingUpdate, operation_id, navigable_id }))
+    auto owed_reply = source_page.take_owed_reply({ OwedReply::Kind::NonchangingUpdate, operation_id, navigable_id });
+    if (!owed_reply.has_value())
         return;
-    if (auto* operation = find_history_operation(operation_id); operation && operation->algorithm)
+    if (auto* operation = if_running(owed_reply->operation); operation && operation->algorithm)
         operation->algorithm->nonchanging_navigable_updated();
 }
 

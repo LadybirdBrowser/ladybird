@@ -882,9 +882,14 @@ void WebContentPage::owe_reply(OwedReply owed)
     });
 }
 
-bool WebContentPage::take_owed_reply(OwedReply owed)
+Optional<OwedReply> WebContentPage::take_owed_reply(OwedReply const& owed)
 {
-    return m_owed_replies.remove(owed);
+    auto it = m_owed_replies.find(owed);
+    if (it == m_owed_replies.end())
+        return {};
+    auto owed_reply = *it;
+    m_owed_replies.remove(it);
+    return owed_reply;
 }
 
 static bool may_navigate_to_a_local_file(WebContentClient& requesting_client);

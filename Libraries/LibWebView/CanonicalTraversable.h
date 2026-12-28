@@ -218,6 +218,7 @@ private:
 
     HistoryOperation* find_history_operation(Web::HTML::CrossProcessId operation_id);
     ApplyHistoryStep* find_history_step_run(Web::HTML::CrossProcessId operation_id);
+    HistoryOperation* if_running(WeakPtr<HistoryOperation> const&);
     RefPtr<CanonicalNavigation> finalized_navigation(HistoryOperation const&) const;
     Optional<Utf16String> finalized_navigation_id(HistoryOperation const&, Web::HTML::CrossProcessId navigable_id) const;
     bool update_session_history_entry_persisted_state(CanonicalNavigable&, Web::HTML::SessionHistoryEntryPersistedState const&);

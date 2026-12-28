@@ -53,8 +53,9 @@ struct OwedReply {
     Kind kind;
     Web::HTML::CrossProcessId id;
     Web::HTML::CrossProcessId navigable_id;
+    WeakPtr<HistoryOperation> operation {};
 
-    bool operator==(OwedReply const&) const = default;
+    bool operator==(OwedReply const& other) const { return kind == other.kind && id == other.id && navigable_id == other.navigable_id; }
 };
 
 }
@@ -230,7 +231,7 @@ public:
     void did_close_browsing_context();
 
     void owe_reply(OwedReply);
-    bool take_owed_reply(OwedReply);
+    Optional<OwedReply> take_owed_reply(OwedReply const&);
     bool owes_reply() const { return !m_owed_replies.is_empty(); }
 
     // The user activation the UI process gives a page when it delivers input the user produced. Unlike the activation

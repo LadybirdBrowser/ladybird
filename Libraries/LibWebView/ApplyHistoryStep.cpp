@@ -303,13 +303,12 @@ void ApplyHistoryStep::process_changing_navigable_continuations()
                     continue;
                 }
                 m_running_synchronous_navigation_steps = promise;
-                promise->when_resolved([&traversable = m_traversable, operation_id = m_operation_id](Empty&) {
-                    auto* run = traversable.find_history_step_run(operation_id);
-                    if (!run)
+                promise->when_resolved([&traversable = m_traversable, weak_this = make_weak_ptr<ApplyHistoryStep>()](Empty&) {
+                    if (!weak_this || traversable.find_history_step_run(weak_this->m_operation_id) != weak_this.ptr())
                         return;
-                    run->m_traversable_state.running_nested_apply_history_step = false;
-                    run->m_running_synchronous_navigation_steps = nullptr;
-                    run->process_changing_navigable_continuations();
+                    weak_this->m_traversable_state.running_nested_apply_history_step = false;
+                    weak_this->m_running_synchronous_navigation_steps = nullptr;
+                    weak_this->process_changing_navigable_continuations();
                 });
                 return;
             }
