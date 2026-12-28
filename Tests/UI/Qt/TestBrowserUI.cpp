@@ -24,6 +24,7 @@
 #include <LibWebView/BrowserProcess.h>
 #include <Tests/LibWebView/PageServer.h>
 #include <UI/Qt/Application.h>
+#include <UI/Qt/BackgroundTabLoader.h>
 #include <UI/Qt/Bookmarks.h>
 #include <UI/Qt/BrowserWindow.h>
 #include <UI/Qt/ChromeLayout.h>
@@ -1957,6 +1958,251 @@ static void send_key_event(QWidget& widget, QEvent::Type type, Qt::Key key, Qt::
 {
     QKeyEvent event(type, key, modifiers, text);
     send_input_from_user(widget, event);
+}
+
+static constexpr auto page_that_measures_its_viewport = R"HTML(
+    <!doctype html>
+    <script>
+        const size = () => innerWidth + "x" + innerHeight;
+        const initial = size();
+        addEventListener("load", () => {
+            document.title = [document.visibilityState, initial, size()].join(" ");
+            let resizes = 0;
+            addEventListener("resize", () => ++resizes);
+            document.addEventListener("visibilitychange", () => {
+                if (document.hidden)
+                    return;
+                requestAnimationFrame(() => requestAnimationFrame(() => {
+                    document.title = "shown " + size() + " " + resizes;
+                }));
+            });
+        });
+    </script>
+)HTML"sv;
+
+static void check_background_viewport(BrowserWindow& window, int index)
+{
+    auto& tab = *window.tab_at(index);
+    auto title = [&] { return qstring_from_utf16_string(tab.view().title()); };
+    VERIFY(QTest::qWaitFor([&] { return tab.is_loaded() && title().startsWith("hidden "); }));
+    auto hidden = title().split(' ');
+    VERIFY(hidden.size() == 3);
+    window.activate_tab(index);
+    VERIFY(QTest::qWaitFor([&] { return title().startsWith("shown "); }));
+    auto shown = title().split(' ');
+    VERIFY(shown.size() == 3);
+    EXPECT_EQ(shown[1], QString("%1x%2").arg(tab.view().width()).arg(tab.view().height()));
+    EXPECT_EQ(hidden[1], shown[1]);
+    EXPECT_EQ(hidden[2], shown[1]);
+    EXPECT_EQ(shown[2], QStringLiteral("0"));
+}
+
+static URL::URL viewport_page_url()
+{
+    return URL::create_with_data("text/html"sv, page_that_measures_its_viewport);
+}
+
+TEST_CASE(background_viewport_of_middle_clicked_link)
+{
+    Test::PageServer server([](StringView path) {
+        if (path == "/"sv)
+            return Test::PageResponse { .body = R"(<a style="position:fixed;inset:0" href="/child">Link</a><title>Ready</title>)"sv };
+        return Test::PageResponse { .body = page_that_measures_its_viewport };
+    });
+    auto& window = Application::the().new_window({ server.url("127.0.0.1"sv, "/"sv) });
+    auto cleanup = delete_after_test(window);
+    auto& view = window.view();
+    VERIFY(QTest::qWaitFor([&] { return view.title() == "Ready"_utf16 && !view.is_loading(); }));
+    auto position = view.rect().center();
+    QMouseEvent press(QEvent::MouseButtonPress, position, view.mapToGlobal(position), Qt::MiddleButton, Qt::MiddleButton, Qt::NoModifier);
+    QMouseEvent release(QEvent::MouseButtonRelease, position, view.mapToGlobal(position), Qt::MiddleButton, Qt::NoButton, Qt::NoModifier);
+    send_input_from_user(view, press);
+    send_input_from_user(view, release);
+    VERIFY(QTest::qWaitFor([&] { return window.tab_count() == 2; }));
+    check_background_viewport(window, 1);
+}
+
+TEST_CASE(background_viewport_after_resizing_while_queued)
+{
+    size_t held = 0;
+    Test::PageServer server([&](StringView path) {
+        if (path == "/last"sv)
+            return Test::PageResponse { .body = page_that_measures_its_viewport };
+        ++held;
+        return Test::PageResponse { .body = "<title>Ready</title>"sv, .hold = true };
+    });
+    auto& window = Application::the().new_window({ URL::about_blank() });
+    auto cleanup = delete_after_test(window);
+    auto& store = Application::bookmark_store();
+    auto folder = store.add_folder("Links"_string).release_value();
+    ScopeGuard remove_folder = [&] { store.remove_item(folder); };
+    for (auto path : { "/one"sv, "/two"sv, "/three"sv, "/four"sv, "/last"sv })
+        store.add_bookmark(server.url("127.0.0.1"sv, path), {}, {}, folder);
+    auto& menu = Application::bookmarks().create_context_menu_for_items(window, Array { folder }, [] { }, [] { });
+    menu.actions().first()->trigger();
+    VERIFY(window.tab_count() == 6);
+    VERIFY(QTest::qWaitFor([&] { return held == 4; }));
+    EXPECT(!window.tab_at(5)->is_loaded());
+    auto first_size = window.tab_at(1)->view().size();
+    auto old_size = window.view().size();
+    window.resize(window.size() + QSize(120, 80));
+    VERIFY(QTest::qWaitFor([&] { return window.view().size() != old_size; }));
+    server.send_held_responses();
+    check_background_viewport(window, 5);
+    EXPECT_EQ(window.tab_at(1)->view().size(), first_size);
+}
+
+TEST_CASE(background_viewport_of_restored_pinned_tab)
+{
+    auto& window = Application::the().new_window({}, {}, BrowserWindow::IsPopupWindow::No, WebView::IsPrivate::No, {}, ShowWindow::No);
+    auto cleanup = delete_after_test(window);
+    window.restore_tabs({ { .tab_id = -1, .url = viewport_page_url(), .pinned = true }, { .tab_id = -2, .url = URL::about_blank() } }, 1);
+    VERIFY(QTest::qWaitFor([&] { return qstring_from_utf16_string(window.tab_at(0)->view().title()).startsWith("hidden "); }));
+    window.show();
+    check_background_viewport(window, 0);
+}
+
+TEST_CASE(background_viewport_with_bookmarks_only_on_the_new_tab_page)
+{
+    auto& settings = Application::settings();
+    auto appearance = settings.appearance();
+    ScopeGuard restore = [&] { settings.set_appearance(appearance); };
+    settings.set_appearance({ .show_bookmarks_bar = WebView::ShowBookmarksBar::OnNewTabPage });
+    auto& window = Application::the().new_window({ settings.new_tab_page_url() });
+    auto cleanup = delete_after_test(window);
+    VERIFY(QTest::qWaitFor([&] { return window.bookmarks_bar().isVisible(); }));
+    auto height = window.view().height();
+    window.new_tab_from_url(viewport_page_url(), Web::HTML::ActivateTab::No, BrowserWindow::TabLocation::end());
+    EXPECT_EQ(window.view().height(), height);
+    check_background_viewport(window, 1);
+    EXPECT(!window.bookmarks_bar().isVisible());
+    EXPECT(window.view().height() > height);
+}
+
+TEST_CASE(background_viewport_of_another_new_tab_page)
+{
+    auto& settings = Application::settings();
+    auto appearance = settings.appearance();
+    ScopeGuard restore = [&] { settings.set_appearance(appearance); };
+    settings.set_appearance({ .show_bookmarks_bar = WebView::ShowBookmarksBar::OnNewTabPage });
+    for (bool fullscreen : { false, true }) {
+        Vector<URL::URL> urls { settings.new_tab_page_url() };
+        if (!fullscreen)
+            urls.append(settings.new_tab_page_url());
+        auto& window = Application::the().new_window(urls);
+        auto cleanup = delete_after_test(window);
+        if (fullscreen)
+            window.showFullScreen();
+        VERIFY(QTest::qWaitFor([&] { return window.isFullScreen() == fullscreen && window.bookmarks_bar().isVisible() && !window.view().is_loading(); }));
+        window.duplicate_tab(*window.current_tab(), Web::HTML::ActivateTab::No);
+        window.new_tab_from_url(settings.new_tab_page_url(), Web::HTML::ActivateTab::No, BrowserWindow::TabLocation::end());
+        EXPECT_EQ(window.tab_count(), fullscreen ? 3 : 4);
+        window.for_each_tab([&](Tab& tab) { EXPECT_EQ(tab.view().size(), window.view().size()); });
+    }
+}
+
+TEST_CASE(background_viewport_of_restored_pinned_new_tab_page)
+{
+    auto& settings = Application::settings();
+    auto appearance = settings.appearance();
+    ScopeGuard restore = [&] { settings.set_appearance(appearance); };
+    settings.set_appearance({ .show_bookmarks_bar = WebView::ShowBookmarksBar::OnNewTabPage });
+    auto url = settings.new_tab_page_url();
+    auto& window = Application::the().new_window({}, {}, BrowserWindow::IsPopupWindow::No, WebView::IsPrivate::No, {}, ShowWindow::No);
+    auto cleanup = delete_after_test(window);
+    window.restore_tabs({ { .tab_id = -1, .url = url, .pinned = true }, { .tab_id = -2, .url = url } }, 1);
+    window.show();
+    VERIFY(QTest::qWaitFor([&] { return window.bookmarks_bar().isVisible() && !window.view().is_loading(); }));
+    EXPECT_EQ(window.tab_at(0)->view().size(), window.view().size());
+}
+
+TEST_CASE(background_viewport_with_extension_side_panel)
+{
+    auto& window = Application::the().new_window({ URL::about_blank() });
+    auto cleanup = delete_after_test(window);
+    window.resize(1100, 720);
+    auto width = window.view().width();
+    auto& panel = window.open_extension_side_panel({}, "example"_string);
+    VERIFY(QTest::qWaitFor([&] { return window.view().width() == width - panel.width(); }));
+    Application::background_tab_loader().enqueue(window.create_deferred_tab(viewport_page_url(), BrowserWindow::TabLocation::end()));
+    check_background_viewport(window, 1);
+    window.close_extension_side_panel(panel);
+}
+
+TEST_CASE(background_viewport_with_vertical_tabs)
+{
+    auto& window = Application::the().new_window({ URL::about_blank() });
+    auto cleanup = delete_after_test(window);
+    auto& tabs = window.tab_widget();
+    tabs.set_vertical_tabs_enabled(true);
+    for (bool expanded : { false, true }) {
+        tabs.set_vertical_tabs_expanded(expanded);
+        Application::background_tab_loader().enqueue(window.create_deferred_tab(viewport_page_url(), BrowserWindow::TabLocation::end()));
+        VERIFY(QTest::qWaitFor([&] { return !tabs.vertical_tabs_are_toggling(); }));
+        check_background_viewport(window, window.tab_count() - 1);
+    }
+}
+
+TEST_CASE(background_viewport_in_minimized_window)
+{
+    auto& window = Application::the().new_window({ URL::about_blank() });
+    auto cleanup = delete_after_test(window);
+    window.showMinimized();
+    auto& tab = window.create_deferred_tab(viewport_page_url(), BrowserWindow::TabLocation::end());
+    Application::background_tab_loader().enqueue(tab);
+    VERIFY(QTest::qWaitFor([&] { return tab.is_loaded() && qstring_from_utf16_string(tab.view().title()).startsWith("hidden "); }));
+    window.showNormal();
+    check_background_viewport(window, 1);
+}
+
+TEST_CASE(background_viewport_of_tab_moved_before_loading)
+{
+    auto& source = Application::the().new_window({ URL::about_blank() });
+    auto cleanup_source = delete_after_test(source);
+    auto& destination = Application::the().new_window({ URL::about_blank() });
+    auto cleanup_destination = delete_after_test(destination);
+    destination.resize(950, 710);
+    auto& tab = source.create_deferred_tab(viewport_page_url(), BrowserWindow::TabLocation::end());
+    source.move_tab_to_window(1, destination, 1, Web::HTML::ActivateTab::No);
+    EXPECT_NE(source.view().size(), destination.view().size());
+    Application::background_tab_loader().enqueue(tab);
+    check_background_viewport(destination, 1);
+}
+
+TEST_CASE(background_viewport_of_tab_moved_after_loading)
+{
+    auto& source = Application::the().new_window({ URL::about_blank() });
+    auto cleanup_source = delete_after_test(source);
+    auto& destination = Application::the().new_window({ URL::about_blank() });
+    auto cleanup_destination = delete_after_test(destination);
+    destination.resize(950, 710);
+    auto& tab = source.new_tab_from_url(viewport_page_url(), Web::HTML::ActivateTab::No, BrowserWindow::TabLocation::end());
+    VERIFY(QTest::qWaitFor([&] { return tab.has_had_real_size() && qstring_from_utf16_string(tab.view().title()).startsWith("hidden "); }));
+    auto size = tab.view().size();
+    EXPECT_NE(size, destination.view().size());
+    source.move_tab_to_window(1, destination, 1, Web::HTML::ActivateTab::No);
+    EXPECT_EQ(tab.view().size(), size);
+    auto destination_size = destination.view().size();
+    destination.activate_tab(1);
+    EXPECT(QTest::qWaitFor([&] { return tab.view().size() == destination_size; }));
+}
+
+TEST_CASE(background_viewport_while_another_page_is_fullscreen)
+{
+    auto& window = Application::the().new_window({ URL::about_blank() });
+    auto cleanup = delete_after_test(window);
+    window.resize(750, 520);
+    auto size = window.view().size();
+    window.fullscreen_mode().enter(window.current_tab());
+    VERIFY(QTest::qWaitFor([&] { return window.isFullScreen() && window.view().size() != size; }));
+    window.new_tab_from_url(viewport_page_url(), Web::HTML::ActivateTab::No, BrowserWindow::TabLocation::end());
+    auto& view = window.tab_at(1)->view();
+    auto measured = QString("%1x%2").arg(size.width()).arg(size.height());
+    VERIFY(QTest::qWaitFor([&] { return qstring_from_utf16_string(view.title()).startsWith("hidden "); }));
+    EXPECT_EQ(qstring_from_utf16_string(view.title()), QString("hidden %1 %1").arg(measured));
+
+    window.activate_tab(1);
+    EXPECT(QTest::qWaitFor([&] { return !window.isFullScreen() && view.size() == size; }));
 }
 
 TEST_CASE(javascript_dialogs_identify_a_cross_origin_frame)

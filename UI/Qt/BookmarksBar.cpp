@@ -1623,7 +1623,10 @@ void BookmarksBarContainer::update_geometry()
         setGeometry(m_page_stack.x(), m_page_stack.y(), m_page_stack.width(), height);
     m_bar->setGeometry(0, height - full_height, width(), full_height);
     set_view_overlay_height(on_hover && visible ? height : 0);
+    auto visibility_changed = visible == isHidden();
     setVisible(visible);
+    if (visibility_changed && show_bookmarks_bar == WebView::ShowBookmarksBar::OnNewTabPage)
+        parentWidget()->layout()->activate();
 
     if (on_hover && visible) {
         raise();
