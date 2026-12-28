@@ -95,8 +95,9 @@ if (HAS_DIRECTX)
 endif()
 
 if (WIN32)
-    target_link_libraries(LibGfx PRIVATE dwrite)
-    ladybird_delay_load(LibGfx dwrite.dll)
+    target_link_libraries(LibGfx PRIVATE dwrite user32)
+    # NB: The sandbox of WebContent keeps user32.dll from loading. Only the font service, outside of it, calls user32.dll.
+    ladybird_delay_load(LibGfx dwrite.dll user32.dll)
 endif()
 
 if (HAS_VULKAN)
