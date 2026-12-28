@@ -210,11 +210,7 @@ fn encoding_for_byte_serialization(encoding: &Utf16String) -> &'static Encoding 
 
 /// The string of `units`, with U+FFFD in place of every surrogate that is not part of a pair.
 fn to_utf8(units: Utf16StringUnits<'_>) -> String {
-    match units {
-        Utf16StringUnits::Ascii(bytes) => String::from_utf8_lossy(bytes).into_owned(),
-        Utf16StringUnits::Latin1(bytes) => bytes.iter().map(|&byte| char::from(byte)).collect(),
-        Utf16StringUnits::Utf16(code_units) => String::from_utf16_lossy(code_units),
-    }
+    ak::Utf16View::from(units).to_utf8()
 }
 
 /// `value`, with every occurrence of U+000D (CR) not followed by U+000A (LF), and every occurrence of U+000A (LF) not

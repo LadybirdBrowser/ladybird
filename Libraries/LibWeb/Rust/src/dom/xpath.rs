@@ -141,43 +141,7 @@ fn is_xml_whitespace(code_unit: u16) -> bool {
 /// The bytes of the code units as WTF-8, which is UTF-8 that encodes a lone surrogate as it would encode the code
 /// point of the same value, as the XPath compiler reads an expression.
 fn wtf8_from_units(units: Utf16StringUnits<'_>) -> Vec<u8> {
-    match units {
-        Utf16StringUnits::Ascii(bytes) => bytes.to_vec(),
-        Utf16StringUnits::Latin1(bytes) => {
-            let mut result = Vec::with_capacity(bytes.len() * 2);
-            for &byte in bytes {
-                let mut buffer = [0; 4];
-                result.extend_from_slice(char::from(byte).encode_utf8(&mut buffer).as_bytes());
-            }
-            result
-        }
-        Utf16StringUnits::Utf16(units) => {
-            let mut result = Vec::with_capacity(units.len() * 3);
-            for code_point in char::decode_utf16(units.iter().copied()) {
-                let code_point = code_point.map_or_else(|error| u32::from(error.unpaired_surrogate()), u32::from);
-                push_wtf8(&mut result, code_point);
-            }
-            result
-        }
-    }
-}
-
-fn push_wtf8(result: &mut Vec<u8>, code_point: u32) {
-    match code_point {
-        0..=0x7F => result.push(code_point as u8),
-        0x80..=0x7FF => result.extend_from_slice(&[0xC0 | (code_point >> 6) as u8, 0x80 | (code_point & 0x3F) as u8]),
-        0x800..=0xFFFF => result.extend_from_slice(&[
-            0xE0 | (code_point >> 12) as u8,
-            0x80 | ((code_point >> 6) & 0x3F) as u8,
-            0x80 | (code_point & 0x3F) as u8,
-        ]),
-        _ => result.extend_from_slice(&[
-            0xF0 | (code_point >> 18) as u8,
-            0x80 | ((code_point >> 12) & 0x3F) as u8,
-            0x80 | ((code_point >> 6) & 0x3F) as u8,
-            0x80 | (code_point & 0x3F) as u8,
-        ]),
-    }
+    ak::Utf16View::from(units).to_wtf8()
 }
 
 /// The code units of WTF-8 bytes, which are a part of an expression the compiler checked.
