@@ -122,7 +122,7 @@ static ErrorOr<JsonObject, String> update_bookmark(BookmarkStore& store, JsonObj
         updated.folder().title = title;
         if (!store.can_replace_item(updated, FFI::MAX_TREE_JSON_LENGTH))
             return "Bookmark tree is too large"_string;
-        if (!store.edit_folder(id, move(title), now))
+        if (!store.edit_folder(id, move(title), {}, now))
             return "Could not save bookmarks"_string;
     } else {
         auto const& bookmark = item->bookmark();
@@ -143,7 +143,7 @@ static ErrorOr<JsonObject, String> update_bookmark(BookmarkStore& store, JsonObj
         }
         if (!store.can_replace_item(updated, FFI::MAX_TREE_JSON_LENGTH))
             return "Bookmark tree is too large"_string;
-        if (!store.edit_bookmark(id, move(url), move(title), {}, false, now))
+        if (!store.edit_bookmark(id, move(url), move(title), {}, false, {}, now))
             return "Could not save bookmarks"_string;
     }
     return edited_item(store, id);

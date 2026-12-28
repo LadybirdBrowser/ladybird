@@ -1,0 +1,5 @@
+edit failed: true
+unchanged after failure: true
+events after failure: false
+saved folder: Renamed in destination
+edit events: Renamed, source to destination
