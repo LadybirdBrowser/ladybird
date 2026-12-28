@@ -4,14 +4,24 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+#include <AK/ByteBuffer.h>
+#include <AK/Hex.h>
 #include <AK/JsonObject.h>
+#include <AK/LexicalPath.h>
 #include <LibCore/BrowserVersion.h>
+#include <LibCore/DirIterator.h>
+#include <LibCore/Directory.h>
 #include <LibCore/EventLoop.h>
+#include <LibCore/File.h>
+#include <LibCore/System.h>
 #include <LibCore/Timer.h>
+#include <LibCrypto/Hash/Hash.h>
+#include <LibFileSystem/FileSystem.h>
 #include <LibHTTP/HeaderList.h>
 #include <LibRequests/NetworkError.h>
 #include <LibRequests/Request.h>
 #include <LibRequests/RequestClient.h>
+#include <LibThreading/ThreadPool.h>
 #include <LibURL/Parser.h>
 #include <LibWebCommon/Loader/UserAgent.h>
 #include <LibWebView/Application.h>
@@ -30,6 +40,11 @@ namespace WebView {
 
 static constexpr size_t maximum_feed_size = 4 * MiB;
 static constexpr auto request_timeout = AK::Duration::from_seconds(30);
+// The downloader waits up to a minute before it retries a request, and reports nothing meanwhile.
+static constexpr auto longest_wait_for_data = AK::Duration::from_seconds(120);
+
+// Younger files are kept: another instance of Ladybird may still be downloading or installing one.
+static constexpr auto age_of_old_artifact = AK::Duration::from_seconds(24 * 60 * 60);
 
 // A timer waits at most this long, and then works out again how long until the next check is due.
 static constexpr auto longest_timer_wait = AK::Duration::from_seconds(24 * 60 * 60);
@@ -167,6 +182,7 @@ void UpdateChecker::start()
     if (!BROWSER_IS_RELEASE_BUILD)
         return;
     m_started = true;
+    remove_old_artifacts(artifact_directory(), UnixDateTime::now());
 
     if (auto state = read_state(); !state.first_start.has_value() && !state.last_check.has_value()) {
         state.first_start = m_first_start = UnixDateTime::now();
@@ -391,6 +407,8 @@ void UpdateChecker::finish(ErrorOr<StringView> payload)
         }
     }
     for (auto const& [result, trigger] : reports) {
+        if (result.update.has_value())
+            m_newest_update = result.update;
         if (on_result)
             on_result(result, trigger);
     }
@@ -402,6 +420,162 @@ void UpdateChecker::skip_version(String const& version)
     auto state = read_state();
     state.skipped_version = version;
     write_state(state);
+}
+
+ErrorOr<void> check_downloaded_artifact(ByteString const& path, u64 expected_size, StringView expected_sha256)
+{
+    auto file = TRY(Core::File::open(path, Core::File::OpenMode::Read));
+    if (TRY(file->size()) != expected_size)
+        return Error::from_string_literal("The download has another size than releases.json gives");
+
+    Crypto::Hash::Hasher hasher { Crypto::Hash::HashKind::SHA256 };
+    auto buffer = TRY(ByteBuffer::create_uninitialized(1 * MiB));
+    while (!file->is_eof())
+        hasher.update(TRY(file->read_some(buffer)));
+    if (!encode_hex(hasher.finish().bytes()).equals_ignoring_ascii_case(expected_sha256))
+        return Error::from_string_literal("The download has another SHA-256 than releases.json gives");
+    return {};
+}
+
+void remove_old_artifacts(ByteString const& directory, UnixDateTime now)
+{
+    Core::DirIterator iterator { directory, Core::DirIterator::SkipParentAndBaseDir };
+    while (iterator.has_next()) {
+        auto path = iterator.next_full_path();
+        auto stat = Core::File::stat(path);
+        if (stat.is_error() || now - UnixDateTime::from_seconds_since_epoch(stat.value().st_mtime) < age_of_old_artifact)
+            continue;
+        (void)FileSystem::remove(path, FileSystem::RecursionMode::Disallowed);
+    }
+}
+
+class UpdateChecker::DownloadObserver final : public FileDownloaderObserver {
+    AK_ALLOC_WITH_KMALLOC;
+
+public:
+    explicit DownloadObserver(UpdateChecker& update_checker)
+        : FileDownloaderObserver(update_checker.m_downloader)
+        , m_update_checker(update_checker)
+    {
+    }
+
+private:
+    virtual void download_updated(FileDownloader::Download const& download) override
+    {
+        m_update_checker.download_did_update(download);
+    }
+
+    UpdateChecker& m_update_checker;
+};
+
+ByteString UpdateChecker::artifact_directory() const
+{
+    return LexicalPath { m_state_path }.parent().append("Updates"sv).string();
+}
+
+void UpdateChecker::download_update(String const& version)
+{
+    // A download that lost its connection is paused. It resumes from where it stopped.
+    if (m_download.has_value() && m_download->version == version) {
+        m_downloader.resume_download(m_download->id);
+        return;
+    }
+    if (auto previous_download = exchange(m_download, {}); previous_download.has_value())
+        m_downloader.cancel_download(previous_download->id);
+    m_downloader.prune_inactive_downloads(IsPrivate::No);
+
+    if (!m_newest_update.has_value() || m_newest_update->version != version || !m_newest_update->artifact.has_value()) {
+        finish_download(version, Error::from_string_literal("The last check found no download of this version"));
+        return;
+    }
+    auto const& artifact = *m_newest_update->artifact;
+
+    auto directory = artifact_directory();
+    if (auto result = Core::Directory::create(directory, Core::Directory::CreateDirectories::Yes); result.is_error()) {
+        finish_download(version, result.release_error());
+        return;
+    }
+
+    if (!m_download_observer)
+        m_download_observer = make<DownloadObserver>(*this);
+    if (!m_download_timeout) {
+        m_download_timeout = Core::Timer::create_single_shot(longest_wait_for_data, [this] {
+            if (m_download.has_value())
+                m_downloader.cancel_download(m_download->id);
+        });
+    }
+
+    // Instances of Ladybird with different profiles share the directory. The process ID keeps their files apart.
+    auto filename = ByteString::formatted("{}-{}", Core::System::getpid(), artifact.name);
+    auto id = m_downloader.download_file(IsPrivate::No, artifact.url, LexicalPath::join(directory, filename.view()),
+        FileDownloader::MayReplaceDestination::Yes, FileDownloader::HTTPResponsePolicy::Default, {},
+        FileDownloader::RequestCredentials::Omit);
+    m_download = UpdateDownload { version, artifact, id };
+
+    // A download can fail before download_file() returns its ID, so its first state is handled here.
+    download_did_update(*m_downloader.download(id));
+}
+
+void UpdateChecker::download_did_update(FileDownloader::Download const& download)
+{
+    if (!m_download.has_value() || m_download->id != download.id)
+        return;
+
+    if (download.status == FileDownloader::DownloadStatus::InProgress) {
+        m_download_timeout->restart();
+        return;
+    }
+    m_download_timeout->stop();
+
+    auto version = m_download->version;
+    switch (download.status) {
+    case FileDownloader::DownloadStatus::InProgress:
+        VERIFY_NOT_REACHED();
+    case FileDownloader::DownloadStatus::Paused:
+        // The downloader pauses a failed download first, and reports the error in a later update.
+        if (!download.error.has_value())
+            return;
+        [[fallthrough]];
+    case FileDownloader::DownloadStatus::Canceled:
+    case FileDownloader::DownloadStatus::Failed:
+        warnln("Unable to download the update: {}", download.error.value_or("The server stopped sending it"_string));
+        if (download.status != FileDownloader::DownloadStatus::Paused)
+            m_download.clear();
+        if (on_download_finished)
+            on_download_finished(version, {});
+        return;
+    case FileDownloader::DownloadStatus::Completed:
+        break;
+    }
+
+    Threading::ThreadPool::the().submit([version, path = download.destination.string(), size = m_download->artifact.size, sha256 = m_download->artifact.sha256, event_loop = Core::EventLoop::current_weak()] {
+        auto result = check_downloaded_artifact(path, size, sha256);
+        if (result.is_error())
+            (void)FileSystem::remove(path, FileSystem::RecursionMode::Disallowed);
+
+        auto strong_event_loop = event_loop->take();
+        if (!strong_event_loop)
+            return;
+        strong_event_loop->deferred_invoke([version, path, result = move(result)] mutable {
+            auto* update_checker = Application::the().update_checker();
+            if (!update_checker)
+                return;
+            if (result.is_error())
+                update_checker->finish_download(version, result.release_error());
+            else
+                update_checker->finish_download(version, path);
+        });
+    });
+}
+
+void UpdateChecker::finish_download(String const& version, ErrorOr<ByteString> path)
+{
+    if (m_download.has_value() && m_download->version == version)
+        m_download.clear();
+    if (path.is_error())
+        warnln("Unable to download the update: {}", path.error());
+    if (on_download_finished)
+        on_download_finished(version, path.is_error() ? Optional<ByteString> {} : path.release_value());
 }
 
 #endif

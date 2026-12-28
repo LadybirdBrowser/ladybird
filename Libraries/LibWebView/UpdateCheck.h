@@ -8,8 +8,10 @@
 
 #include <AK/ByteBuffer.h>
 #include <AK/ByteString.h>
+#include <AK/Error.h>
 #include <AK/Function.h>
 #include <AK/Optional.h>
+#include <AK/OwnPtr.h>
 #include <AK/RefPtr.h>
 #include <AK/String.h>
 #include <AK/Time.h>
@@ -19,6 +21,7 @@
 #include <LibRequests/Forward.h>
 #include <LibURL/URL.h>
 #include <LibWebView/Export.h>
+#include <LibWebView/FileDownloader.h>
 #include <LibWebView/SystemDescription.h>
 
 namespace WebView {
@@ -63,6 +66,8 @@ constexpr StringView RELEASES_FEED_URL = "https://download.ladybird.org/releases
 
 WEBVIEW_API AK::Duration time_until_next_update_check(UnixDateTime last_check, UnixDateTime now, AK::Duration interval);
 WEBVIEW_API String release_page_url(StringView version);
+WEBVIEW_API ErrorOr<void> check_downloaded_artifact(ByteString const& path, u64 expected_size, StringView expected_sha256);
+WEBVIEW_API void remove_old_artifacts(ByteString const& directory, UnixDateTime now);
 
 class WEBVIEW_API UpdateChecker : public Weakable<UpdateChecker> {
     AK_MAKE_NONCOPYABLE(UpdateChecker);
@@ -78,8 +83,10 @@ public:
     void settings_changed();
     void check(UpdateCheckTrigger);
     void skip_version(String const&);
+    void download_update(String const& version);
 
     Function<void(UpdateCheckResult const&, UpdateCheckTrigger)> on_result;
+    Function<void(String const& version, Optional<ByteString> path)> on_download_finished;
 
 private:
     struct State {
@@ -99,6 +106,16 @@ private:
     void stop_request(Error);
     void finish(ErrorOr<StringView> payload);
 
+    class DownloadObserver;
+    struct UpdateDownload {
+        String version;
+        ReleaseArtifact artifact;
+        u64 id { 0 };
+    };
+    ByteString artifact_directory() const;
+    void download_did_update(FileDownloader::Download const&);
+    void finish_download(String const& version, ErrorOr<ByteString> path);
+
     ByteString m_state_path;
     bool m_started { false };
     Optional<UnixDateTime> m_first_start;
@@ -110,6 +127,12 @@ private:
     RefPtr<Requests::Request> m_request;
     ByteBuffer m_payload;
     Vector<UpdateCheckTrigger> m_waiting_triggers;
+
+    Optional<AvailableUpdate> m_newest_update;
+    FileDownloader m_downloader;
+    OwnPtr<DownloadObserver> m_download_observer;
+    Optional<UpdateDownload> m_download;
+    RefPtr<Core::Timer> m_download_timeout;
 };
 
 #endif
