@@ -72,10 +72,6 @@ pub struct Bool(ObjcBool);
 impl Bool {
     pub const YES: Self = Self(1);
     pub const NO: Self = Self(0);
-
-    pub fn is_yes(self) -> bool {
-        self.0 != 0
-    }
 }
 
 impl From<bool> for Bool {
