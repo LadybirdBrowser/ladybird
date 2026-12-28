@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<meta http-equiv="Content-Security-Policy" content="frame-src 'none'; object-src 'none'">
+<script src="../include.js"></script>
+<script>
+    promiseTest(async () => {
+        const violations = [];
+        const dataURLBlocked = new Promise(resolve => {
+            document.addEventListener("securitypolicyviolation", event => {
+                violations.push(`${event.effectiveDirective} blocked ${event.blockedURI}`);
+                if (event.blockedURI === "data") resolve();
+            });
+        });
+
+        const settled = element => new Promise(resolve => (element.onload = element.onerror = resolve));
+        const append = async (tagName, attributeName, value) => {
+            const element = document.createElement(tagName);
+            element.setAttribute(attributeName, value);
+            const appended = settled(element);
+            document.body.appendChild(element);
+            await appended;
+            return element;
+        };
+
+        const iframe = await append("iframe", "srcdoc", "Previous document");
+        const navigated = settled(iframe);
+        iframe.contentWindow.location = "about:blank";
+        await navigated;
+        println(`Document of an iframe that navigated: ${iframe.contentDocument?.URL}`);
+
+        const object = await append("object", "data", "about:blank");
+        println(`Document of an object: ${object.contentDocument?.URL}`);
+
+        const childCount = window.length;
+        await append("embed", "src", "about:blank");
+        println(`Child navigables of an embed: ${window.length - childCount}`);
+
+        append("object", "data", "data:text/html,");
+        await dataURLBlocked;
+        println(`Violations: ${violations.join(", ")}`);
+    });
+</script>
