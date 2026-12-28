@@ -49,12 +49,22 @@ struct ScreenCastPortal::Choice : public RefCounted<Choice> {
         early_responses.clear();
     }
 
+    void report_that_dialog_is_gone()
+    {
+        if (auto callback = move(on_dialog_gone))
+            callback();
+    }
+
     u64 id { 0 };
     u32 offered_source_types { 0 };
     bool wants_cursor { false };
+    // Empty once the choice was withdrawn, or has failed while its request was open.
     Function<void(Answer)> on_answer;
+    Function<void()> on_dialog_gone;
     Step step { Step::ReadingProperties };
     bool is_withdrawn { false };
+    // The choice can still be withdrawn until this is delivered, even once its request is gone.
+    bool has_undelivered_failure { false };
 
     u32 version { 0 };
     u32 source_types { 0 };
@@ -245,15 +255,16 @@ void ScreenCastPortal::send_close(ByteString const& path, char const* interface)
     dbus_message_unref(message);
 }
 
-// The call keeps the choice, and what its answer holds, until the portal has closed the request.
-void ScreenCastPortal::close_withdrawn_request(Choice& choice, ByteString const& request_handle)
+// The choice stays until the request is gone, or responds.
+void ScreenCastPortal::close_request(Choice& choice)
 {
-    if (!m_connection || !dbus_validate_path(request_handle.characters(), nullptr))
+    // The portal can only close a request that it has replied to, so did_reply_to_request() closes this one.
+    if (!m_connection || choice.is_waiting_for_reply_to_request)
         return;
-    auto* message = dbus_message_new_method_call(portal_bus_name, request_handle.characters(), request_interface, "Close");
-    dbus_message_set_auto_start(message, false);
-    (void)m_event_loop_connection->send_with_reply(message, [choice = NonnullRefPtr { choice }](DBusMessage&) { }, DBusEventLoopConnection::ReplyTimeLimit::None);
-    dbus_message_unref(message);
+    close_portal_request(*m_event_loop_connection, choice.request_handle, [weak_this = make_weak_ptr(), choice = NonnullRefPtr { choice }] {
+        if (weak_this && choice->step != Step::Over)
+            weak_this->forget(*choice);
+    });
 }
 
 ByteString ScreenCastPortal::next_handle_token()
@@ -275,13 +286,14 @@ bool ScreenCastPortal::is_choosing(u64 choice_id) const
     return find_choice(choice_id) != nullptr;
 }
 
-void ScreenCastPortal::choose(u64 choice_id, ScreenCapture::SelectionOptions options, bool show_cursor, Function<void(Answer)> on_answer)
+void ScreenCastPortal::choose(u64 choice_id, ScreenCapture::SelectionOptions options, bool show_cursor, Function<void(Answer)> on_answer, Function<void()> on_dialog_gone)
 {
     auto choice = adopt_ref(*new Choice);
     choice->id = choice_id;
     choice->offered_source_types = (options.offer_monitors ? source_type_monitor : 0) | (options.offer_windows ? source_type_window : 0);
     choice->wants_cursor = show_cursor;
     choice->on_answer = move(on_answer);
+    choice->on_dialog_gone = move(on_dialog_gone);
     m_choices.append(choice);
     if (!connect()) {
         fail(*choice, ScreenCastFailure::NotAvailable);
@@ -297,24 +309,23 @@ void ScreenCastPortal::withdraw(u64 choice_id)
         return;
     NonnullRefPtr choice = *found_choice;
     choice->is_withdrawn = true;
-    // What the answer holds counts as an open prompt, so it stays until the portal has closed the dialog that it may
-    // show. The other steps can wait for the portal for longer, and show none.
-    if (choice->step != Step::SelectingSources && choice->step != Step::Starting)
-        choice->on_answer = nullptr;
+    choice->on_answer = nullptr;
     switch (choice->step) {
     case Step::ReadingProperties:
         forget(*choice);
         return;
     case Step::CreatingSession:
         // The choice waits for the portal to say which session it made, to close that.
+        choice->report_that_dialog_is_gone();
         return;
     case Step::SelectingSources:
     case Step::Starting:
-    case Step::OpeningRemote:
         // Closing the session leaves a request that it started open, along with any dialog that the request shows.
-        // The portal can only close a request that it has replied to, so one that it hasn't is left to its reply.
-        if (!choice->request_handle.is_empty() && !choice->is_waiting_for_reply_to_request)
-            close_withdrawn_request(*choice, choice->request_handle);
+        close_request(*choice);
+        send_close(choice->session_handle, session_interface);
+        choice->session_handle = {};
+        return;
+    case Step::OpeningRemote:
         send_close(choice->session_handle, session_interface);
         choice->session_handle = {};
         forget(*choice);
@@ -414,12 +425,9 @@ void ScreenCastPortal::did_reply_to_request(Choice& choice, Step step, DBusMessa
     char const* request_handle = nullptr;
     if (dbus_message_get_type(&reply) == DBUS_MESSAGE_TYPE_METHOD_RETURN)
         dbus_message_get_args(&reply, nullptr, DBUS_TYPE_OBJECT_PATH, &request_handle, DBUS_TYPE_INVALID);
-    // A Response that came before the reply moved the choice on already, unless it was withdrawn.
-    if (choice.step != step) {
-        if (choice.is_withdrawn && request_handle)
-            close_withdrawn_request(choice, request_handle);
+    // A Response that came before the reply moved the choice on already.
+    if (choice.step != step)
         return;
-    }
     choice.is_waiting_for_reply_to_request = false;
     auto early_responses = move(choice.early_responses);
     ScopeGuard unref_early_responses = [&] {
@@ -427,10 +435,10 @@ void ScreenCastPortal::did_reply_to_request(Choice& choice, Step step, DBusMessa
             dbus_message_unref(response);
     };
     if (!request_handle) {
-        if (choice.is_withdrawn)
-            forget(choice);
-        else
+        if (choice.on_answer)
             fail(choice, ScreenCastFailure::Failed);
+        else
+            forget(choice);
         return;
     }
     // A portal older than handle tokens makes up its own name for the request, and can have responded to it already.
@@ -441,6 +449,8 @@ void ScreenCastPortal::did_reply_to_request(Choice& choice, Step step, DBusMessa
             return;
         }
     }
+    if (!choice.on_answer && step != Step::CreatingSession)
+        close_request(choice);
 }
 
 void ScreenCastPortal::did_receive_signal(DBusMessage& message)
@@ -486,10 +496,20 @@ void ScreenCastPortal::did_receive_signal(DBusMessage& message)
                 continue;
             NonnullRefPtr protected_choice = choice;
             protected_choice->session_handle = {};
-            if (protected_choice->is_withdrawn)
-                forget(*protected_choice);
-            else
+            if (protected_choice->step == Step::OpeningRemote) {
                 fail(*protected_choice, ScreenCastFailure::Failed);
+                return;
+            }
+            // The request goes on without the session, along with any dialog that it shows.
+            protected_choice->has_undelivered_failure = true;
+            Core::deferred_invoke([weak_this = make_weak_ptr(), protected_choice, on_answer = move(protected_choice->on_answer)] {
+                protected_choice->has_undelivered_failure = false;
+                if (weak_this && protected_choice->step == Step::Over)
+                    weak_this->forget(*protected_choice);
+                if (!exchange(protected_choice->is_withdrawn, true))
+                    on_answer(ScreenCastFailure::Failed);
+            });
+            close_request(*protected_choice);
             return;
         }
         for (size_t i = 0; i < m_sessions.size(); ++i) {
@@ -518,10 +538,10 @@ void ScreenCastPortal::portal_is_gone()
         if (choice->step == Step::Over)
             continue;
         choice->session_handle = {};
-        if (choice->is_withdrawn)
-            forget(*choice);
-        else
+        if (choice->on_answer)
             fail(*choice, ScreenCastFailure::Failed);
+        else
+            forget(*choice);
     }
     Vector<NonnullRefPtr<ScreenCastSession>> sessions;
     for (auto const& session : m_sessions) {
@@ -546,9 +566,11 @@ void ScreenCastPortal::did_respond(Choice& choice, DBusMessage& response)
     }
     choice.request_handle = {};
     choice.is_waiting_for_reply_to_request = false;
+    if (choice.step == Step::Starting)
+        choice.report_that_dialog_is_gone();
 
-    if (choice.is_withdrawn) {
-        // Only a choice that was withdrawn while the portal made its session waits for this, to close the session.
+    if (!choice.on_answer) {
+        // A choice that was withdrawn while the portal made its session waits for this, to close the session.
         if (choice.step == Step::CreatingSession && response_code == response_success && has_results)
             send_close(session_handle_of(results), session_interface);
         forget(choice);
@@ -690,6 +712,7 @@ void ScreenCastPortal::answer(Choice& choice, Answer answer)
     choice.request_handle = {};
     choice.is_waiting_for_reply_to_request = false;
     choice.forget_early_responses();
+    choice.report_that_dialog_is_gone();
     // The answer comes after the call that asked, and outside of the connection's own filter and replies, as what it
     // leads to can close the connection or ask the portal again.
     Core::deferred_invoke([weak_this = make_weak_ptr(), choice = NonnullRefPtr { choice }, answer = move(answer)]() mutable {
@@ -720,7 +743,9 @@ void ScreenCastPortal::forget(Choice& choice)
     choice.request_handle = {};
     choice.is_waiting_for_reply_to_request = false;
     choice.forget_early_responses();
-    m_choices.remove_first_matching([&](auto const& other) { return other.ptr() == &choice; });
+    choice.report_that_dialog_is_gone();
+    if (!choice.has_undelivered_failure)
+        m_choices.remove_first_matching([&](auto const& other) { return other.ptr() == &choice; });
 }
 
 }
