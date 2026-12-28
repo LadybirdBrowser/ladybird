@@ -18,7 +18,12 @@
                 const result = await eraser.remove(call, ...args);
                 println(`${label}: ${result}`);
             };
-            const state = async id => (await call("search", { id }))[0]?.state ?? "gone";
+            const state = async id => {
+                const downloads = await call("search", { id });
+                if (!Array.isArray(downloads))
+                    throw new Error(`downloads.search failed: ${downloads}`);
+                return downloads.length === 0 ? "gone" : downloads[0].state;
+            };
             const heldURL = await server.createEcho("GET", `/held-${token}`, {
                 status: 200,
                 body: "still in progress",

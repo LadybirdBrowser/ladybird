@@ -20,6 +20,8 @@ struct TestHost {
     options: Cell<DownloadOptions>,
     hsts: Cell<bool>,
     marked: RefCell<Vec<(PathBuf, bool)>>,
+    undeletable_record: Cell<Option<i64>>,
+    removed_records: RefCell<Vec<i64>>,
 }
 
 impl Host for Rc<TestHost> {
@@ -40,6 +42,14 @@ impl Host for Rc<TestHost> {
 
     fn mark_as_downloaded(&self, path: &Path, is_private: bool) {
         self.marked.borrow_mut().push((path.to_owned(), is_private));
+    }
+
+    fn try_remove_record(&self, id: i64) -> bool {
+        if self.undeletable_record.get() == Some(id) {
+            return false;
+        }
+        self.removed_records.borrow_mut().push(id);
+        true
     }
 }
 
@@ -86,6 +96,8 @@ impl Browser {
             }),
             marked: RefCell::default(),
             hsts: Cell::new(false),
+            undeletable_record: Cell::new(None),
+            removed_records: RefCell::new(Vec::new()),
         });
         Self {
             downloads: Downloads::new(Box::new(host.clone())),
@@ -111,8 +123,20 @@ impl Browser {
         }
     }
 
+    fn clear_regular_since(&mut self, since: UnixDateTime) -> bool {
+        self.downloads
+            .remove_inactive_created_since(since, DownloadHistoryScope::Regular)
+    }
+
     fn actions(&mut self) -> Vec<Action> {
-        std::iter::from_fn(|| self.downloads.next_action()).collect()
+        std::iter::from_fn(|| {
+            let action = self.downloads.next_action()?;
+            if !matches!(&action, Action::RemoveRecord(id) if self.host.undeletable_record.get() == Some(*id)) {
+                self.downloads.did_perform(&action);
+            }
+            Some(action)
+        })
+        .collect()
     }
 
     fn requests(&mut self) -> Vec<NewRequest> {
@@ -853,18 +877,251 @@ fn inactive_downloads_of_a_time_can_be_removed() {
     browser.downloads.cancel(canceled);
     let created = browser.get(canceled).created_time;
     let later = UnixDateTime::from_nanoseconds_since_epoch(created.nanoseconds_since_epoch() + 1);
-    browser.downloads.remove_inactive_created_since(later, None);
     browser
         .downloads
-        .remove_inactive_created_since(UnixDateTime::epoch(), Some(true));
+        .remove_inactive_created_since(later, DownloadHistoryScope::All);
+    browser
+        .downloads
+        .remove_inactive_created_since(UnixDateTime::epoch(), DownloadHistoryScope::Private);
     assert_eq!(browser.downloads.all().count(), 2);
     browser
         .downloads
-        .remove_inactive_created_since(UnixDateTime::epoch(), Some(false));
+        .remove_inactive_created_since(UnixDateTime::epoch(), DownloadHistoryScope::Regular);
     assert_eq!(
         browser.downloads.all().map(|download| download.id).collect::<Vec<_>>(),
         [active]
     );
+}
+
+#[test]
+fn clearing_download_history_includes_only_the_selected_private_session() {
+    let mut browser = Browser::new();
+    let mut add = |is_private: bool, session: Option<u64>| {
+        let new = NewDownload {
+            is_private,
+            private_session: session.map(|id| Session { id, has_ended: false }),
+            ..browser.new_download()
+        };
+        let id = browser.downloads.add(new);
+        browser.downloads.cancel(id);
+        id
+    };
+    let normal = add(false, None);
+    let closing = add(true, Some(1));
+    let current = add(true, Some(2));
+    let unassigned = add(true, None);
+
+    let since = UnixDateTime::epoch();
+    assert!(
+        browser
+            .downloads
+            .remove_inactive_created_since(since, DownloadHistoryScope::RegularAndPrivateSession { id: 2 })
+    );
+    assert!(browser.downloads.get(normal).is_none());
+    assert!(browser.downloads.get(current).is_none());
+    assert!(browser.downloads.get(closing).is_some());
+    assert!(browser.downloads.get(unassigned).is_some());
+
+    // Settings can clear every session, including ones still closing after a reset.
+    assert!(
+        browser
+            .downloads
+            .remove_inactive_created_since(since, DownloadHistoryScope::All)
+    );
+    assert_eq!(browser.downloads.all().count(), 0);
+}
+
+#[test]
+fn clearing_download_history_retries_failed_deletions() {
+    let mut browser = Browser::new();
+    browser.downloads.restore(Vec::new(), 0);
+    let active = browser.downloads.add(browser.new_download());
+    let other = browser.downloads.add(browser.new_download());
+    let retained = browser.downloads.add(browser.new_download());
+    browser.downloads.cancel(other);
+    browser.downloads.cancel(retained);
+    browser.actions();
+
+    browser
+        .host
+        .undeletable_record
+        .set(Some(retained.0.try_into().unwrap()));
+    let since = UnixDateTime::epoch();
+    assert!(
+        !browser
+            .downloads
+            .remove_inactive_created_since(since, DownloadHistoryScope::All)
+    );
+    assert!(matches!(
+        browser.actions().as_slice(),
+        [Action::Removed { download, .. }, Action::Forgotten(id)] if *download == other && *id == other
+    ));
+    assert!(browser.downloads.get(other).is_none());
+    assert!(browser.downloads.get(retained).is_some());
+    assert!(
+        !browser
+            .downloads
+            .remove_inactive_created_since(since, DownloadHistoryScope::All)
+    );
+    assert!(browser.actions().is_empty());
+
+    browser.host.undeletable_record.set(None);
+    assert!(
+        browser
+            .downloads
+            .remove_inactive_created_since(since, DownloadHistoryScope::All)
+    );
+    assert!(matches!(
+        browser.actions().as_slice(),
+        [Action::Removed { download, .. }, Action::Forgotten(id)] if *download == retained && *id == retained
+    ));
+    assert!(browser.downloads.get(retained).is_none());
+    assert_eq!(browser.get(active).status, DownloadStatus::InProgress);
+}
+
+#[test]
+fn clearing_download_history_retries_a_record_already_missing_from_the_list() {
+    let mut browser = Browser::new();
+    browser.downloads.restore(Vec::new(), 0);
+    let id = browser.downloads.add(browser.new_download());
+    browser.downloads.cancel(id);
+    browser.actions();
+    let record_id = id.0.try_into().unwrap();
+    browser.host.undeletable_record.set(Some(record_id));
+    browser.downloads.remove_inactive(id);
+    assert!(browser.downloads.get(id).is_none());
+    browser.actions();
+
+    let since = UnixDateTime::epoch();
+    assert!(
+        !browser
+            .downloads
+            .remove_inactive_created_since(since, DownloadHistoryScope::Regular)
+    );
+    browser.host.undeletable_record.set(None);
+    assert!(
+        browser
+            .downloads
+            .remove_inactive_created_since(since, DownloadHistoryScope::All)
+    );
+    assert_eq!(*browser.host.removed_records.borrow(), [record_id]);
+    assert!(browser.actions().is_empty());
+}
+
+#[test]
+fn clearing_download_history_retries_a_failed_deletion_from_startup() {
+    let mut browser = Browser::new();
+    browser.downloads.restore(Vec::new(), 0);
+    let (_, first) = browser.start(browser.new_download());
+    browser.respond_splittable(&first);
+    browser.receive(&first, 0, MIB);
+    browser.downloads.pause_all();
+    let record = last_record(browser.actions()).unwrap();
+    std::fs::remove_file(&record.temporary_path).unwrap();
+
+    let id = record.id;
+    let since = record.created_time;
+    let later = UnixDateTime::from_nanoseconds_since_epoch(since.nanoseconds_since_epoch() + 1);
+    browser.host.undeletable_record.set(Some(id));
+    let mut downloads = Downloads::new(Box::new(browser.host.clone()));
+    downloads.restore(vec![record], id.try_into().unwrap());
+    assert_eq!(downloads.all().count(), 0);
+
+    assert!(downloads.remove_inactive_created_since(later, DownloadHistoryScope::All));
+    assert!(downloads.remove_inactive_created_since(since, DownloadHistoryScope::Private));
+    assert!(!downloads.remove_inactive_created_since(since, DownloadHistoryScope::Regular));
+    assert!(!downloads.remove_inactive_created_since(since, DownloadHistoryScope::All));
+    browser.host.undeletable_record.set(None);
+    assert!(downloads.remove_inactive_created_since(since, DownloadHistoryScope::RegularAndPrivateSession { id: 1 }));
+
+    assert_eq!(*browser.host.removed_records.borrow(), [id]);
+
+    // A successful retry leaves nothing to delete or announce.
+    browser.host.undeletable_record.set(Some(id));
+    assert!(downloads.remove_inactive_created_since(since, DownloadHistoryScope::All));
+    assert!(downloads.next_action().is_none());
+}
+
+fn download_retried_after_clock_rollback() -> (Browser, DownloadId, UnixDateTime) {
+    let mut browser = Browser::new();
+    browser.downloads.restore(Vec::new(), 0);
+    let (id, first) = browser.start(browser.new_download());
+    browser.respond_splittable(&first);
+    browser.receive(&first, 0, MIB);
+    browser.downloads.pause_all();
+    let mut record = last_record(browser.actions()).unwrap();
+    let since = UnixDateTime::from_milliseconds_since_epoch(record.created_time.milliseconds_since_epoch() + 3_600_000);
+    record.created_time = since;
+
+    let record_id = record.id;
+    browser.host.undeletable_record.set(Some(record_id));
+    browser.downloads = Downloads::new(Box::new(browser.host.clone()));
+    browser.downloads.restore(vec![record], id.0);
+    browser.downloads.cancel(id);
+    let actions = browser.actions();
+    browser.wake(&actions);
+    assert!(!browser.clear_regular_since(since));
+
+    browser.downloads.retry(id, false);
+    assert!(browser.get(id).created_time < since);
+    assert!(browser.clear_regular_since(since));
+    (browser, id, since)
+}
+
+#[test]
+fn retrying_a_download_with_an_earlier_clock_does_not_hide_its_saved_record() {
+    let (mut browser, id, since) = download_retried_after_clock_rollback();
+    let record_id = i64::try_from(id.0).unwrap();
+    // Cancel the next attempt before it can save a replacement record.
+    browser.downloads.cancel(id);
+    browser.actions();
+    assert!(
+        browser
+            .downloads
+            .remove_inactive_created_since(since, DownloadHistoryScope::Private)
+    );
+    assert!(!browser.clear_regular_since(since));
+
+    browser.host.undeletable_record.set(None);
+    assert!(browser.clear_regular_since(since));
+    assert_eq!(*browser.host.removed_records.borrow(), [record_id]);
+    // The current attempt is outside the time range and stays in the list.
+    assert_eq!(browser.get(id).status, DownloadStatus::Canceled);
+    assert!(browser.actions().is_empty());
+    assert!(browser.clear_regular_since(since));
+    assert_eq!(*browser.host.removed_records.borrow(), [record_id]);
+}
+
+#[test]
+fn a_new_resumable_attempt_uses_its_own_creation_time_for_removal() {
+    let (mut browser, id, since) = download_retried_after_clock_rollback();
+    let request = browser.request();
+    browser.respond_splittable(&request);
+    browser.receive(&request, 0, MIB);
+    browser.downloads.pause_all();
+    let saved = last_record(browser.actions()).unwrap();
+    assert!(saved.created_time < since);
+
+    browser.downloads.cancel(id);
+    browser.actions();
+    assert!(browser.clear_regular_since(since));
+    assert!(!browser.clear_regular_since(saved.created_time));
+    browser.host.undeletable_record.set(None);
+    assert!(browser.clear_regular_since(saved.created_time));
+    assert!(browser.downloads.get(id).is_none());
+}
+
+#[test]
+fn forgetting_a_retried_download_keeps_the_time_of_the_failed_removal() {
+    let (mut browser, id, since) = download_retried_after_clock_rollback();
+    browser.downloads.cancel(id);
+    browser.actions();
+    browser.downloads.remove_inactive(id);
+    assert!(browser.downloads.get(id).is_none());
+    assert!(!browser.clear_regular_since(since));
+    browser.host.undeletable_record.set(None);
+    assert!(browser.clear_regular_since(since));
+    assert_eq!(*browser.host.removed_records.borrow(), [i64::try_from(id.0).unwrap()]);
 }
 
 fn last_record(actions: Vec<Action>) -> Option<Record> {
@@ -891,12 +1148,6 @@ fn a_download_goes_on_in_the_next_run() {
     );
 
     let next_run = || Downloads::new(Box::new(browser.host.clone()));
-    let is_removed = |downloads: &mut Downloads| {
-        let actions = std::iter::from_fn(|| downloads.next_action());
-        actions
-            .into_iter()
-            .any(|action| matches!(action, Action::RemoveRecord(42)))
-    };
 
     // A record that cannot be read is left alone, with its file.
     let mut downloads = next_run();
@@ -906,7 +1157,7 @@ fn a_download_goes_on_in_the_next_run() {
     };
     downloads.restore(vec![unknown], 42);
     assert_eq!(downloads.all().count(), 0);
-    assert!(!is_removed(&mut downloads));
+    assert!(browser.host.removed_records.borrow().is_empty());
     assert_eq!(browser.files().len(), 1);
 
     let mut downloads = next_run();
@@ -926,7 +1177,7 @@ fn a_download_goes_on_in_the_next_run() {
     };
     downloads.restore(vec![wrong], 42);
     assert_eq!(downloads.all().count(), 0);
-    assert!(is_removed(&mut downloads));
+    assert_eq!(*browser.host.removed_records.borrow(), [42]);
     assert_eq!(browser.files(), [""; 0]);
 }
 

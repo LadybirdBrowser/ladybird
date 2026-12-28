@@ -205,11 +205,13 @@ TEST_CASE(saving_a_download_again_replaces_its_segments)
 
     auto updated = example_download();
     updated.segments = bytes("[2]"sv);
+    updated.created_time = 500;
     updated.can_restart_from_zero = false;
     store->save_download(updated, example_request_context());
 
     check_only_download(*store, [](WebView::FFI::DownloadRecord const& download) {
         EXPECT_EQ(string(download.segments), "[2]"sv);
+        EXPECT_EQ(download.created_time, 500);
         EXPECT(!download.can_restart_from_zero);
     });
 }

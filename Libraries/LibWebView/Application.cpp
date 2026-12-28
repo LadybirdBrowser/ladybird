@@ -4507,9 +4507,8 @@ NonnullRefPtr<Core::Promise<Empty>> Application::clear_browsing_data(ClearBrowsi
     }
 
     if (options.delete_download_history == ClearBrowsingDataOptions::Delete::Yes) {
-        auto private_session = m_private_session.strong_ref();
-        bool include_private_data = options.scope.all_private_sessions || (private_session && options.scope.includes(*private_session));
-        m_file_downloader.remove_inactive_downloads_created_since(options.since, include_private_data ? Optional<IsPrivate> {} : IsPrivate::No);
+        if (!m_file_downloader.remove_inactive_downloads_created_since(options.since, options.scope))
+            failed = true;
     }
 
     if (options.delete_site_data == ClearBrowsingDataOptions::Delete::Yes) {
