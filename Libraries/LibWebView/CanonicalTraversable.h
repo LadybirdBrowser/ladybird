@@ -265,12 +265,13 @@ private:
     void end_history_queue_turn(HistoryOperation&);
     void append_history_queue_turn(HistoryOperation&);
     bool has_run_outside_the_queue() const;
+    bool has_to_wait_for(SessionHistoryTraversalQueue::WaitFor) const;
     void traverse_the_history_by_a_delta_at_queue_position(HistoryOperation&, Web::TraverseByDeltaHistoryOperationParameters const&);
     void perform_a_navigation_api_traversal_at_queue_position(HistoryOperation&, Web::NavigationAPITraverseHistoryOperationParameters const&);
     void finalize_a_same_document_navigation(HistoryOperation&, Web::FinalizeSameDocumentNavigationHistoryOperationParameters const&);
     void create_a_new_child_navigable(HistoryOperation&, Web::HTML::CrossProcessId navigable_id);
     HistoryOperation& begin_browser_history_traversal(i32 target_step, bool check_for_cancelation, Function<void()> on_ready);
-    void enqueue_browser_history_traversal(i32 target_step, bool check_for_cancelation, Function<void()> on_ready = nullptr);
+    HistoryOperation& enqueue_browser_history_traversal(i32 target_step, bool check_for_cancelation, Function<void()> on_ready = nullptr);
     void run_browser_history_traversal_at_queue_position(i32 target_step, bool check_for_cancelation, Function<void()> on_ready, NonnullRefPtr<Core::Promise<Empty>>);
     void did_attempt_to_populate_the_history_entry_document(WebContentPage& source_page, Web::FinalizeCrossDocumentNavigationHistoryOperationParameters const&);
     void navigate_to_a_javascript_url(WebContentPage& source_page, CanonicalNavigable&, CanonicalNavigation&, Web::FinalizeCrossDocumentNavigationHistoryOperationParameters const&);
@@ -288,7 +289,6 @@ private:
     Optional<i32> browser_ui_target_step() const;
     void run_browser_ui_traversal_at_queue_position(Function<Optional<i32>()> select_target_step, Function<void()> on_ready, NonnullRefPtr<Core::Promise<Empty>>);
     void supersede_running_traversal(i32 target_step, Function<void()> on_ready);
-    void drop_next_traversal(HistoryOperation&);
     void abandon_traversal_load();
 
     RefPtr<CanonicalSessionHistoryEntry> session_history_entry_named(CanonicalNavigable const&, Function<bool(CanonicalSessionHistoryEntry const&)> const& matches);
@@ -303,12 +303,10 @@ private:
     NonnullOwnPtr<StorageJar> m_session_storage;
 
     // https://html.spec.whatwg.org/multipage/document-sequences.html#tn-session-history-traversal-queue
-    SessionHistoryTraversalQueue m_history_traversal_queue { [this](auto wait_for) {
-        return m_running_traversal || (wait_for == SessionHistoryTraversalQueue::WaitFor::AllLoads && has_run_outside_the_queue());
-    } };
+    SessionHistoryTraversalQueue m_history_traversal_queue { [this](auto wait_for) { return has_to_wait_for(wait_for); } };
     TraversableApplyHistoryStepState m_apply_history_step_traversable_state;
     u64 m_next_sequence_number { 1 };
-    // Traversals that script asked for before this don't run.
+    // Traversals and reloads that script asked for before this don't run.
     u64 m_last_user_action { 0 };
     HashMap<Web::HTML::CrossProcessId, NonnullOwnPtr<HistoryOperation>> m_history_operations;
     // NB: Navigation IDs for BiDi reloads belong to their queued history operations.
@@ -317,8 +315,8 @@ private:
         bool activated { false };
     };
     HashMap<Web::HTML::CrossProcessId, ReloadNavigation> m_reload_navigation_ids;
-    // The traversal or reload under way, from the browser's UI or a script, if any. It can be loading outside the queue,
-    // and one from the browser's UI can still be waiting for its first turn.
+    // The traversal or reload under way, from the browser's UI or a script, if any. It can be loading outside the queue.
+    // Or the last press on Back or Forward, waiting for its first turn, whose step the next press counts from.
     HistoryOperation* m_running_traversal { nullptr };
     RefPtr<WebContentPage> m_page_standing_in_for_lost_document;
 

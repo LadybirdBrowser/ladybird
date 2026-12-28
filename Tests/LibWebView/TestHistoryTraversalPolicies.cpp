@@ -1485,9 +1485,6 @@ TEST_CASE(frame_push_between_a_loading_back_and_another_back)
     EXPECT_EQ(test.controls(), "/a 1/4 forward"sv);
 }
 
-// FIXME: Disabled, as the second press overtakes the navigation: it goes to the first step at once, and the navigation is
-//        then a push from there, so that the tab displays /page /f1 /g2.
-#if 0
 TEST_CASE(frame_navigation_between_a_loading_back_and_another_back)
 {
     HistoryTest test;
@@ -1498,15 +1495,61 @@ TEST_CASE(frame_navigation_between_a_loading_back_and_another_back)
     test.hold("/f2");
     test.press_and_wait_for_request(-1, "/f2"sv);
     test.run("frame(1).location.href = '/g2'"sv);
-    test.wait_for("the other frame's navigation"sv, [&] { return !!test.traversable().children()[1]->navigation_being_finalized(); });
+    // The server hasn't answered for /f2.
+    test.wait_for("the other frame's navigation"sv, [&] { return test.displayed() == "/page /f3 /g2"sv; });
     test.press(-1);
     test.release();
     test.settle();
-    // The second press goes back from the other frame's new entry, so that it's not displayed.
+    // The second press goes back from the step that the first one was to reach. The other frame's new entry is still ahead.
     EXPECT(test.displays_current_step());
-    EXPECT(test.displayed().ends_with(" /g1"sv));
+    EXPECT_EQ(test.displayed(), "/page /f1 /g1"sv);
+    EXPECT_EQ(test.controls(), "/page 1/4 forward"sv);
+    test.traverse(3);
+    EXPECT_EQ(test.displayed(), "/page /f3 /g2"sv);
 }
-#endif
+
+TEST_CASE(press_after_a_queued_push)
+{
+    // The frame switches while the page pushes an entry, which is recorded once the frame has, and before the press.
+    HistoryTest test;
+    test.serve("/f2", "<script>addEventListener('pagehide', () => { const request = new XMLHttpRequest(); request.open('GET', '/unloading', false); request.send(); })</script>");
+    test.serve("/page", "<iframe src=/f1></iframe>");
+    test.hold("/unloading");
+    test.load("/a"sv);
+    test.load("/page"sv);
+    test.load_in_frame(0, test.url("/f2"sv, "localhost"sv).serialize().to_byte_string());
+    test.press_and_wait_for_request(-1, "/unloading"sv);
+    test.run_and_wait("history.pushState(null, '', '#pushed')"sv);
+    test.press(-1);
+    EXPECT(test.controls().ends_with(" 1/3 forward"sv));
+    test.release();
+    test.settle();
+    EXPECT_EQ(test.displayed(), "/a"sv);
+    EXPECT_EQ(test.controls(), "/a 1/3 forward"sv);
+    test.traverse(2);
+    EXPECT_EQ(test.displayed(), "/page#pushed /f1"sv);
+}
+
+TEST_CASE(press_after_a_queued_reload_of_script)
+{
+    // The reload waits for the traversal. The press replaces what it would reload, so it doesn't run.
+    HistoryTest test;
+    test.load("/a"sv);
+    test.load("/b"sv);
+    test.load("/c"sv);
+    test.hold("/b");
+    test.press_and_wait_for_request(-1, "/b"sv);
+    auto requests_for_a = test.requests_for("/a"sv);
+    auto requests_for_c = test.requests_for("/c"sv);
+    test.run_and_wait("location.reload()"sv);
+    test.press(-1);
+    test.release();
+    test.settle();
+    EXPECT_EQ(test.displayed(), "/a"sv);
+    EXPECT_EQ(test.controls(), "/a 1/3 forward"sv);
+    EXPECT_EQ(test.requests_for("/a"sv), requests_for_a + 1);
+    EXPECT_EQ(test.requests_for("/c"sv), requests_for_c);
+}
 
 static void serve_page_that_unloads_slowly(HistoryTest& test, StringView host_of_b)
 {
@@ -1515,6 +1558,37 @@ static void serve_page_that_unloads_slowly(HistoryTest& test, StringView host_of
     test.load("/a"sv);
     test.load("/b"sv, host_of_b);
     test.load("/c"sv);
+}
+
+TEST_CASE(browser_reload_and_a_press_while_the_page_unloads_for_a_back)
+{
+    // Both are queued while /c unloads. The press is the last thing that the user does.
+    HistoryTest test;
+    serve_page_that_unloads_slowly(test, "127.0.0.1"sv);
+    test.press_and_wait_for_request(-1, "/wait"sv);
+    test.view().reload();
+    test.press(-1);
+    test.release();
+    test.settle();
+    EXPECT_EQ(test.displayed(), "/a"sv);
+    EXPECT_EQ(test.controls(), "/a 1/3 forward"sv);
+}
+
+TEST_CASE(presses_in_a_row_while_the_page_unloads_for_a_back)
+{
+    HistoryTest test;
+    serve_page_that_unloads_slowly(test, "127.0.0.1"sv);
+    test.press_and_wait_for_request(-1, "/wait"sv);
+    test.press(-1);
+    EXPECT_EQ(test.controls(), "/c 1/3 forward"sv);
+    test.press(1);
+    EXPECT_EQ(test.controls(), "/c 2/3 back forward"sv);
+    test.press(1);
+    EXPECT_EQ(test.controls(), "/c 3/3 back"sv);
+    test.release();
+    test.settle();
+    EXPECT_EQ(test.displayed(), "/c"sv);
+    EXPECT_EQ(test.controls(), "/c 3/3 back"sv);
 }
 
 TEST_CASE(back_from_a_page_that_unloads_slowly)
