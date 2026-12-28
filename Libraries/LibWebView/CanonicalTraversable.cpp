@@ -3053,8 +3053,6 @@ void CanonicalTraversable::abandon_browser_traversal_load()
     if (!changing_navigable || changing_navigable->population.has<Empty>())
         return;
 
-    // NB: The job set the current entry to its target entry, which a later step to that entry would see as no change.
-    set_current_session_history_entry(active_session_history_entry());
     finish_history_operation(traversal->operation_id);
 }
 

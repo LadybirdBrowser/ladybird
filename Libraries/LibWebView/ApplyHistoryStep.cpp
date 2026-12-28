@@ -476,6 +476,12 @@ void ApplyHistoryStep::abandon()
     for (auto& changing_navigable : m_changing_navigables) {
         if (changing_navigable->has_pending_job())
             end_changing_navigable_job(*changing_navigable);
+
+        // NB: Nothing selects the target entry of a run that did not commit, so a navigable that did not reach it gives
+        //     it up.
+        auto navigable = m_traversable.find(changing_navigable->id);
+        if (!m_committed_step.has_value() && navigable.has_value() && navigable->current_session_history_entry_is(*changing_navigable->target_entry))
+            navigable->set_current_session_history_entry(navigable->active_session_history_entry());
     }
 }
 
