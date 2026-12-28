@@ -1098,7 +1098,7 @@ define_ops! {
         CheckObject,
         /// Exits unless input 0 is an object or null.
         CheckObjectOrNull,
-        /// Exits with `ExitKind::BadCallTarget` unless input 0 is an ECMAScript
+        /// Exits with `ExitKind::BadClosure` unless input 0 is an ECMAScript
         /// function object with the `SharedFunctionInstanceData` `shared_data`:
         /// a closure of the function the code inlines.
         CheckClosure {

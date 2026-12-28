@@ -679,6 +679,11 @@ the exit out of the sites they avoid once the cache has more (`Executable::jit_e
 since the interpreter added the shapes the code did not know. Each such exit needs a larger cache,
 and caches stop growing once megamorphic, so this ends.
 
+**One closure, then several.** Code for a call that saw one closure checks for that closure, and
+code for a call that saw several closures of one function checks for any of them (`CheckClosure`).
+The checks exit with kinds of their own, `BadCallTarget` and `BadClosure`, so a call where the first
+failed because of another closure of the function still inlines the function in the next compile.
+
 **Interrupts.** Another thread can stop script on a VM (`Vm::request_interrupt()`). It cannot patch
 compiled code the VM's thread is running, so it raises `Vm::jit_native_stack_limit` above every
 stack pointer. Every entry of compiled code and every call out of it then takes the path it takes

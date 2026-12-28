@@ -1044,7 +1044,7 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
             && self
                 .peek(*callee)
                 .is_some_and(|slot| self.graph.constant_value(slot.node) == Some(function_bits));
-        if without_frames.is_some() && !constant_callee && !self.may_speculate(ExitKind::BadCallTarget) {
+        if without_frames.is_some() && !constant_callee && !self.may_check_callee(target.closures) {
             return Ok(None);
         }
         if let Some(index) = target.environment {
@@ -2554,18 +2554,29 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
     /// This lets recursive functions inline their own calls twice over, and lets functions that share one executable
     /// inline each other, like the constructors that `Class.create()` returns in Prototype-style code.
     fn may_inline_calls_of(&self, callee_executable: &crate::snapshot::ExecutableSnapshot) -> bool {
-        self.may_inline_calls_of_below(callee_executable, &[])
+        self.may_inline_calls_of_below(callee_executable, false, &[])
     }
 
-    /// Like `may_inline_calls_of()`, once the calls of the executables
+    /// Whether the call being built may check its callee: that it is the one
+    /// its feedback saw, or with `closure`, one of the closures of a function.
+    fn may_check_callee(&self, closure: bool) -> bool {
+        self.may_speculate(if closure {
+            ExitKind::BadClosure
+        } else {
+            ExitKind::BadCallTarget
+        })
+    }
+
+    /// Like `may_inline_calls_of()`, or with `closure`, for a call that checks
+    /// its callee is a closure of the function, once the calls of the executables
     /// `inlined_above` (their cells) are inlined here, one in the other.
     fn may_inline_calls_of_below(
         &self,
         callee_executable: &crate::snapshot::ExecutableSnapshot,
+        closure: bool,
         inlined_above: &[CellId],
     ) -> bool {
-        self.may_inline_unchecked_calls_of_below(callee_executable, inlined_above)
-            && self.may_speculate(ExitKind::BadCallTarget)
+        self.may_inline_unchecked_calls_of_below(callee_executable, inlined_above) && self.may_check_callee(closure)
     }
 
     /// Like `may_inline_calls_of_below()`, for a call that inlines its
@@ -2640,7 +2651,7 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
             return None;
         }
         let may_inline = if checks_callee {
-            self.may_inline_calls_of_below(callee_executable, inlined_above)
+            self.may_inline_calls_of_below(callee_executable, closure, inlined_above)
         } else {
             self.may_inline_unchecked_calls_of_below(callee_executable, inlined_above)
         };

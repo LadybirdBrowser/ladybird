@@ -451,6 +451,7 @@ fn portable_exit_kind(kind: ExitKind) -> Option<u8> {
         ExitKind::NotObject
         | ExitKind::BadShape
         | ExitKind::BadCallTarget
+        | ExitKind::BadClosure
         | ExitKind::UnexpectedValue
         | ExitKind::SlowPath
         | ExitKind::ArgumentsIndex
@@ -625,7 +626,7 @@ fn seen_slot<'f>(feedback: &'f ExecutableFeedback, bytecode: &[u8], pc: u32, kin
                 .get(usize::from(slot))
                 .map(|keyed| SeenSlot::Keyed(&keyed.bits))
         }
-        ExitKind::BadCallTarget => {
+        ExitKind::BadCallTarget | ExitKind::BadClosure => {
             let slot = feedback_slots_at(bytecode, pc)?.call?;
             feedback
                 .call()
