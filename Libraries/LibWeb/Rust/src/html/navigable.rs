@@ -1859,11 +1859,27 @@ pub unsafe extern "C" fn rust_html_trace_local_navigable(core: &LocalNavigableCo
 /// # Safety
 ///
 /// `core` must be the core of a local navigable that is being finalized, on the main thread.
+///
+/// Gives what delays the load event of the container document, if anything does. The caller owns it, and has to end the
+/// delay with rust_html_end_container_document_load_event_delay() once the garbage collection is over.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_finalize_local_navigable(core: &LocalNavigableCore) {
+pub unsafe extern "C" fn rust_html_finalize_local_navigable(core: &LocalNavigableCore) -> *mut c_void {
     core.ongoing_navigation.set(None);
     core.pending_navigations.0.set(None);
-    core.container_document_load_event_delayer.0.set(None);
+    core.container_document_load_event_delayer
+        .0
+        .take()
+        .map_or(core::ptr::null_mut(), |delayer| Box::into_raw(delayer).cast())
+}
+
+/// # Safety
+///
+/// `delayer` must be what rust_html_finalize_local_navigable() gave, which this takes, and the call must be made on the
+/// main thread, outside of garbage collection.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_html_end_container_document_load_event_delay(delayer: NonNull<c_void>) {
+    // SAFETY: Guaranteed by the caller.
+    drop(unsafe { Box::from_raw(delayer.cast::<DocumentLoadEventDelayer>().as_ptr()) });
 }
 
 #[repr(u8)]
