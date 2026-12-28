@@ -1,0 +1,21 @@
+Harness status: OK
+
+Found 16 tests
+
+16 Pass
+Pass	Property background-size value '1px'
+Pass	Property background-size value '1px auto'
+Pass	Property background-size value '2% 3%'
+Pass	Property background-size value 'auto'
+Pass	Property background-size value 'auto auto'
+Pass	Property background-size value 'auto 4%'
+Pass	Property background-size value 'contain'
+Pass	Property background-size value 'cover'
+Pass	Property background-size value 'calc(10px + 0.5em) calc(10px - 0.5em)'
+Pass	Property background-size value 'calc(10px - 0.5em) calc(10px + 0.5em)'
+Pass	Property background-size value 'auto 1px, 2% 3%, contain'
+Pass	Property background-size value 'auto' multiple base values
+Pass	Property background-size value 'auto, auto' multiple base values
+Pass	Property background-size value 'auto, auto, auto' multiple base values
+Pass	Property background-size value 'auto, 100%' multiple base values
+Pass	Property background-size value '100%' multiple base values

@@ -823,7 +823,7 @@
     "inherited": false,
     "initial": "scroll",
     "multiplicity": "coordinating-list",
-    "requires-computation": "always",
+    "requires-computation": "never",
     "valid-types": [
       "background-attachment"
     ]
@@ -848,7 +848,7 @@
     "initial": "border-box",
     "multiplicity": "coordinating-list",
     "__comment": "FIXME: Support `border-area`",
-    "requires-computation": "always",
+    "requires-computation": "never",
     "valid-types": [
       "background-box"
     ]
@@ -889,7 +889,7 @@
     "inherited": false,
     "initial": "padding-box",
     "multiplicity": "coordinating-list",
-    "requires-computation": "always",
+    "requires-computation": "non-inherited-value",
     "valid-identifiers": [
       "border-box",
       "content-box",
@@ -920,7 +920,7 @@
     "inherited": false,
     "initial": "0%",
     "multiplicity": "coordinating-list",
-    "requires-computation": "always",
+    "requires-computation": "cascaded-value",
     "valid-types": [
       "length [-∞,∞]",
       "percentage [-∞,∞]"
@@ -939,7 +939,7 @@
     "inherited": false,
     "initial": "0%",
     "multiplicity": "coordinating-list",
-    "requires-computation": "always",
+    "requires-computation": "cascaded-value",
     "valid-types": [
       "length [-∞,∞]",
       "percentage [-∞,∞]"
@@ -959,7 +959,7 @@
     "initial": "repeat",
     "multiplicity": "coordinating-list",
     "max-values": 2,
-    "requires-computation": "always",
+    "requires-computation": "never",
     "valid-types": [
       "repetition"
     ],
@@ -976,7 +976,7 @@
     "initial": "auto",
     "multiplicity": "coordinating-list",
     "max-values": 2,
-    "requires-computation": "always",
+    "requires-computation": "cascaded-value",
     "valid-types": [
       "length [0,∞]",
       "percentage [0,∞]"

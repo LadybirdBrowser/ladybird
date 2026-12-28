@@ -427,7 +427,11 @@ pub(super) fn serialize(
         property_id::BACKGROUND_POSITION => {
             let x = get(property_id::BACKGROUND_POSITION_X);
             let y = get(property_id::BACKGROUND_POSITION_Y);
-            let count = layer_count(x).max(layer_count(y));
+            // NB: Lists of different lengths repeat on their own, which the shorthand can't express.
+            let count = layer_count(x);
+            if layer_count(y) != count {
+                return;
+            }
             for index in 0..count {
                 if index != 0 {
                     sink.push_ascii(", ");
@@ -480,12 +484,19 @@ pub(super) fn serialize(
                     }
                 })
                 .collect::<Vec<_>>();
+            // NB: A computed background has the layers of its background-image, whatever the other lists hold.
             let count = values
                 .iter()
-                .take(ids.len() - usize::from(background))
+                .take(if background && mode.is_resolved() {
+                    1
+                } else {
+                    ids.len() - usize::from(background)
+                })
                 .map(|value| layer_count(value))
                 .max()
                 .unwrap_or(1);
+            // NB: The lists of a computed background can be longer than its one layer.
+            let value_is_whole = count == 1 && !(background && mode.is_resolved());
             let initials = ids.iter().map(|id| text(&initial(*id), mode)).collect::<Vec<_>>();
             for entry in 0..count {
                 if entry != 0 {
@@ -493,7 +504,7 @@ pub(super) fn serialize(
                 }
                 let texts = values
                     .iter()
-                    .map(|value| text(if count == 1 { value } else { layer(value, entry) }, mode))
+                    .map(|value| text(if value_is_whole { value } else { layer(value, entry) }, mode))
                     .collect::<Vec<_>>();
                 if background && mode.is_resolved() {
                     // NB: Computed backgrounds include every component, with the color on the last layer, in the

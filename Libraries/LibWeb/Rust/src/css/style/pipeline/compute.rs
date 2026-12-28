@@ -785,18 +785,6 @@ impl RetainedState {
             }
             direct_inheritance.extend(native_font.iter().map(|&(property, _)| (property, false)));
         }
-        // https://drafts.csswg.org/css-backgrounds-3/#layering
-        // The background layer longhands repeat to as many layers as background-image has, which
-        // the drive coordinates them to as it computes background-image.
-        if hard.contains(&prop::BACKGROUND_IMAGE) {
-            easy.retain(|(property, ..)| {
-                let is_layer = crate::css::style_compute::BACKGROUND_LAYER_LONGHANDS.contains(property);
-                if is_layer {
-                    hard.push(*property);
-                }
-                !is_layer
-            });
-        }
 
         let mut selected = [0_u64; LONGHAND_WORD_COUNT];
         let mut select = |property: u16, groups: &mut u32| {

@@ -323,8 +323,8 @@ const _: () = assert!(size_of::<Record>() == 64);
 const _: () = assert!(std::mem::offset_of!(Record, payloads) == 0);
 const _: () = assert!(std::mem::offset_of!(Record, header) == 56);
 const _: () = assert!(size_of::<RecordFacts>() == 4);
-const _: () = assert!(size_of::<GroupValueFacts>() == 40);
-const _: () = assert!(size_of::<RareStyleFacts>() == 128);
+const _: () = assert!(size_of::<GroupValueFacts>() == 32);
+const _: () = assert!(size_of::<RareStyleFacts>() == 120);
 
 /// The scopes an element's winning `animation-name` and `position-try-fallbacks` were declared in, packed into one
 /// word, since every record with a style of its own holds them.

@@ -1,0 +1,12 @@
+Harness status: OK
+
+Found 7 tests
+
+7 Pass
+Pass	Property background-origin value 'border-box'
+Pass	Property background-origin value 'padding-box'
+Pass	Property background-origin value 'content-box'
+Pass	Property background-origin value 'border-box, padding-box, content-box'
+Pass	Property background-origin value 'border-box' multiple base values
+Pass	Property background-origin value 'border-box, padding-box' multiple base values
+Pass	Property background-origin value 'border-box, padding-box, content-box' multiple base values

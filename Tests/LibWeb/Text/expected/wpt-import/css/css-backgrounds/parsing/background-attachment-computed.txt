@@ -1,0 +1,10 @@
+Harness status: OK
+
+Found 5 tests
+
+5 Pass
+Pass	Property background-attachment value 'fixed'
+Pass	Property background-attachment value 'scroll, fixed, local'
+Pass	Property background-attachment value 'scroll' multiple base values
+Pass	Property background-attachment value 'scroll, fixed' multiple base values
+Pass	Property background-attachment value 'scroll, fixed, local' multiple base values
