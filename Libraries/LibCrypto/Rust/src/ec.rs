@@ -310,6 +310,11 @@ pub fn ec_verify(key: &KeyHandle, digest: &[u8], signature: &[u8]) -> Result<boo
     openssl::ecdsa_verify(&public_key.key, digest, signature)
 }
 
+/// Verifies a signature that is a DER ECDSA-Sig-Value.
+pub fn ec_verify_der(key: &KeyHandle, digest: &[u8], signature: &[u8]) -> Result<bool, CryptoError> {
+    openssl::verify_digest(&public_key(key).key, digest, signature)
+}
+
 pub fn ec_public_key_scalar_size(key: &KeyHandle) -> usize {
     public_key(key).curve.scalar_size()
 }

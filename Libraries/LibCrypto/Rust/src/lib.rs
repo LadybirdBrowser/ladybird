@@ -27,7 +27,7 @@ mod sys;
 pub use ec::{
     ec_compute_coordinate, ec_export_der, ec_export_private_scalar, ec_export_public_coordinates,
     ec_export_uncompressed, ec_generate_key_pair, ec_key_from_coordinates, ec_key_is_valid, ec_parse_raw_public_key,
-    ec_public_key_scalar_size, ec_sign, ec_verify,
+    ec_public_key_scalar_size, ec_sign, ec_verify, ec_verify_der,
 };
 pub use hybrid::{
     HYBRID_KEM_SEED_SIZE, hybrid_kem_decapsulate, hybrid_kem_encapsulate, hybrid_kem_generate_key_pair,
