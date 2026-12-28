@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<style id="transitions"></style>
+<style>
+    [style*="unused"] { color: red; }
+    .none { appearance: none; }
+    @starting-style {
+        .thumb::slider-thumb, .track::slider-track, .fill::slider-fill { opacity: 0; }
+    }
+</style>
+<div id="panel"></div>
+<script>
+    promiseTest(async () => {
+        const parts = { thumb: "::slider-thumb", track: "::slider-track", fill: "::slider-fill" };
+        transitions.textContent = Object.entries(parts)
+            .map(([name, part]) => `.${name}${part} { transition: opacity 1000s linear; }`)
+            .join("\n");
+
+        for (const names of ["thumb", "track", "fill", "thumb track fill"]) {
+            panel.style.display = "none";
+            panel.innerHTML = `<input type="range" class="${names}">`;
+            const input = panel.firstChild;
+            const show = async label => {
+                panel.style.display = "";
+                await animationFrame();
+                await animationFrame();
+                const style = getComputedStyle(input, parts.track);
+                println(`${names}, ${label}: ${style.borderRadius} ${style.backgroundColor}`);
+                panel.style.display = "none";
+                await animationFrame();
+            };
+            await show("native");
+            input.classList.add("none");
+            await show("no appearance");
+            input.value = 70;
+            await show("value set while hidden");
+            input.classList.remove("none");
+            await show("native again");
+        }
+    });
+</script>

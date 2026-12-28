@@ -1590,9 +1590,6 @@ void Element::apply_style_main_effects(Layout::BegunRead const& read, CSS::MainE
     if (has_flag(effects, CSS::MainEffects::Timelines))
         document().did_change_timeline_declarations();
 
-    if (has_flag(effects, CSS::MainEffects::FormControl))
-        computed_properties_changed();
-
     // The host styles the boxes of the element and its pseudo-elements the render side left to it.
     if (has_flag(effects, CSS::MainEffects::HostBoxFacts)) {
         apply_computed_style_to_layout_node_if_needed(read, invalidation);
