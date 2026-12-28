@@ -1598,12 +1598,13 @@ pub unsafe fn reference_utf16_string(raw: usize) {
 
     // SAFETY: The caller guarantees that `raw` points to a live long string allocation.
     let header = unsafe { &*std::ptr::with_exposed_provenance::<Utf16StringDataHeader>(raw) };
-    let result = header
-        .reference_count
-        .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |count| {
-            (count != 0).then(|| count.checked_add(1)).flatten()
-        });
-    assert!(result.is_ok(), "invalid UTF-16 string reference count");
+    // A live owner keeps the count above zero, so this needs no retry loop.
+    // As with Arc, leave headroom for racing increments and never unwind
+    // after an invalid increment.
+    let old_count = header.reference_count.fetch_add(1, Ordering::Relaxed);
+    if old_count == 0 || old_count > i32::MAX as u32 {
+        std::process::abort();
+    }
 }
 
 /// Releases an ownership reference to a raw `AK::Utf16String` representation.
@@ -1622,25 +1623,22 @@ pub unsafe fn release_utf16_string_with(raw: usize, release_last: impl FnOnce(us
 
     // SAFETY: The caller guarantees that `raw` points to a live long string allocation.
     let header = unsafe { &*std::ptr::with_exposed_provenance::<Utf16StringDataHeader>(raw) };
+    let mut reference_count = header.reference_count.load(Ordering::Relaxed);
     loop {
-        let reference_count = header.reference_count.load(Ordering::Relaxed);
         assert!(reference_count != 0, "invalid UTF-16 string reference count");
         if reference_count == 1 {
             // The callback performs the final release decrement and acquire fence.
             release_last(raw);
             return;
         }
-        if header
-            .reference_count
-            .compare_exchange_weak(
-                reference_count,
-                reference_count - 1,
-                Ordering::Release,
-                Ordering::Relaxed,
-            )
-            .is_ok()
-        {
-            return;
+        match header.reference_count.compare_exchange_weak(
+            reference_count,
+            reference_count - 1,
+            Ordering::Release,
+            Ordering::Relaxed,
+        ) {
+            Ok(_) => return,
+            Err(current) => reference_count = current,
         }
     }
 }
@@ -1942,6 +1940,29 @@ mod tests {
     #[should_panic(expected = "UTF-16 string length overflow")]
     fn repeating_checks_the_product() {
         Utf16String::from_ascii(b"ab").repeat(usize::MAX);
+    }
+
+    #[cfg(ladybird_links_ak)]
+    #[test]
+    fn concurrent_clones_release_their_references() {
+        let string = Utf16String::from_utf8("shared string with non-ASCII text 💡");
+        assert!(string.is_only_owner_of_storage());
+        let fly = Utf16FlyString::from_utf16_string(&string);
+        assert_eq!(string.raw_identity(), fly.raw_identity());
+        std::thread::scope(|scope| {
+            for _ in 0..4 {
+                scope.spawn(|| {
+                    for _ in 0..512 {
+                        let copy = string.clone();
+                        let other = fly.clone();
+                        assert_eq!(copy.raw_identity(), other.raw_identity());
+                        assert!(!copy.is_only_owner_of_storage());
+                    }
+                });
+            }
+        });
+        drop(fly);
+        assert!(string.is_only_owner_of_storage());
     }
 
     #[cfg(ladybird_links_ak)]
