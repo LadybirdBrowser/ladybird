@@ -195,6 +195,13 @@ pub const STYLE_SCOPE_COUNTER_STYLES_READ_THE_VIEWPORT: u16 = 1 << 10;
 /// Whether the scope has ever owned a sheet that could name a layer, even while disabled.
 const STYLE_SCOPE_SHEETS_MAY_NAME_LAYERS: u16 = 1 << 11;
 
+pub(crate) fn has_content_blocker_sheet(document: NodeRef) -> bool {
+    document
+        .document_core()
+        .style_engine_host()
+        .is_some_and(|host| host.non_author_sheets().content_blocker_sheet() != 0)
+}
+
 /// The STYLE_SCOPE_* flags a document or shadow root starts with, which it keeps beside its StyleScopeField.
 pub(crate) const STYLE_SCOPE_INITIAL_FLAGS: u16 =
     STYLE_SCOPE_USER_STYLE_SHEET_NEEDS_UPDATE | STYLE_SCOPE_NEEDS_COUNTER_STYLE_CACHE_UPDATE;
@@ -204,14 +211,27 @@ pub(crate) const STYLE_SCOPE_INITIAL_FLAGS: u16 =
 pub struct StyleScopeFields {
     /// The state of a document's user style sheet, whose reference the scope holds, or null.
     pub user_style_sheet: Cell<*const c_void>,
+    pub content_blocker_sheet: Cell<*const c_void>,
+    pub site_compatibility_sheet: Cell<*const c_void>,
     /// Changes whenever the injected sheets of the user origin do.
     pub injected_user_style_sheets_version: Cell<u64>,
 }
 
+impl StyleScopeFields {
+    fn user_sheets(&self) -> impl Iterator<Item = *const c_void> {
+        [
+            self.user_style_sheet.get(),
+            self.content_blocker_sheet.get(),
+            self.site_compatibility_sheet.get(),
+        ]
+        .into_iter()
+        .filter(|sheet| !sheet.is_null())
+    }
+}
+
 impl Drop for StyleScopeFields {
     fn drop(&mut self) {
-        let user_style_sheet = self.user_style_sheet.get();
-        if !user_style_sheet.is_null() {
+        for user_style_sheet in self.user_sheets() {
             // SAFETY: The scope holds a reference to the state.
             unsafe { web_css_sheet_state_unref(user_style_sheet) };
         }
@@ -268,8 +288,7 @@ unsafe impl Trace for StyleScopeField {
         let Some(raw_visitor) = visitor.as_raw() else {
             return;
         };
-        let user_style_sheet = data.fields.user_style_sheet.get();
-        if !user_style_sheet.is_null() {
+        for user_style_sheet in data.fields.user_sheets() {
             // SAFETY: The scope holds a reference to the state, and the visitor is LibGC's.
             unsafe { web_css_sheet_state_visit_edges(user_style_sheet, raw_visitor.as_ptr().cast()) };
         }
@@ -306,6 +325,8 @@ impl StyleScopeField {
             self.0.set(Box::into_raw(Box::new(StyleScopeData {
                 fields: StyleScopeFields {
                     user_style_sheet: Cell::new(std::ptr::null()),
+                    content_blocker_sheet: Cell::new(std::ptr::null()),
+                    site_compatibility_sheet: Cell::new(std::ptr::null()),
                     injected_user_style_sheets_version: Cell::new(0),
                 },
                 rule_cache: Cell::default(),

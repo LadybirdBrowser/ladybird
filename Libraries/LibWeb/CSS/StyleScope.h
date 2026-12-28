@@ -70,6 +70,8 @@ public:
 
     void invalidate_user_style_sheet() const;
     [[nodiscard]] StyleSheetState* user_style_sheet() const;
+    [[nodiscard]] StyleSheetState* content_blocker_sheet() const;
+    [[nodiscard]] StyleSheetState* site_compatibility_sheet() const;
 
     // Style sheets that are added to a document from outside of it, such as by a WebExtension. They take part in the
     // cascade with their origin, but are not in any StyleSheetList and no script of the document can reach them. Those

@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<script src="include.js"></script>
+<style>
+    .author { display: none; }
+    body { height: 300vh; }
+</style>
+<button id="first">first</button><button id="second">second</button>
+<p><span id="words">select this text</span></p>
+<div id="container"><dialog id="notice"><button id="inside">inside</button></dialog></div>
+<dialog id="other"><button id="under">under</button></dialog>
+<script>
+    promiseTest(async () => {
+        function check(label, dialog = notice) {
+            first.focus();
+            const hit = document.elementFromPoint(12, 12);
+            println(label + ": " + [hit === first, document.activeElement === first, dialog.open, dialog.matches(":modal")].join(" "));
+            first.blur();
+        }
+        try {
+            internals.setContentBlockers("###notice");
+            notice.showModal();
+            check("hidden");
+            let clicked = false;
+            first.onclick = () => clicked = true;
+            internals.click(12, 12);
+            println("clicked: " + clicked);
+            first.focus();
+            internals.sendKey(first, "Tab");
+            println("tab: " + document.activeElement.id);
+            const rect = words.getBoundingClientRect();
+            const y = rect.top + rect.height / 2;
+            internals.mouseDown(rect.left, y);
+            internals.mouseMove(rect.right, y);
+            internals.mouseUp(rect.right, y);
+            println("selection: " + getSelection().toString());
+            await internals.wheel(12, 120, 0, 100);
+            println("scroll: " + await waitForCondition(() => scrollY > 0, 100));
+            scrollTo(0, 0);
+            internals.setContentBlockingEnabled(false);
+            check("disabled");
+            internals.setContentBlockingEnabled(true);
+            check("enabled");
+            notice.id = "changed";
+            check("different id", container.firstElementChild);
+            container.firstElementChild.id = "notice";
+            internals.setContentBlockers("##.mask");
+            check("unmatched");
+            notice.className = "mask";
+            check("new class");
+            notice.className = "";
+            container.className = "mask";
+            check("ancestor");
+            container.className = "";
+            check("unhidden");
+            notice.close();
+            container.className = "mask";
+            println("before: " + getComputedStyle(container).display);
+            notice.showModal();
+            check("ancestor hidden first");
+            notice.close();
+            container.className = "";
+            other.showModal();
+            notice.className = "mask";
+            notice.showModal();
+            check("two");
+            under.focus();
+            println("other: " + (document.activeElement === under));
+            notice.close();
+            other.close();
+            const host = document.createElement("div");
+            document.body.append(host);
+            const root = host.attachShadow({ mode: "open" });
+            root.innerHTML = '<dialog class="mask"></dialog><slot></slot>';
+            const shadowDialog = root.firstChild;
+            shadowDialog.showModal();
+            check("shadow", shadowDialog);
+            shadowDialog.close();
+            host.append(notice);
+            notice.className = "";
+            root.lastChild.className = "mask";
+            notice.showModal();
+            check("slot");
+            notice.close();
+            root.innerHTML = '<div class="mask"><slot name="masked"></slot></div><slot></slot>';
+            notice.showModal();
+            check("other slot");
+            notice.slot = "masked";
+            check("masked slot");
+            notice.slot = "";
+            check("other slot again");
+            notice.close();
+            container.append(notice);
+            notice.style.display = "none";
+            internals.setContentBlockers("###notice");
+            notice.showModal();
+            check("filter and inline");
+            internals.setContentBlockers("###unrelated");
+            check("only inline");
+            notice.close();
+            for (const how of ["sheet", "inline", "hidden", "user"]) {
+                notice.className = how === "sheet" ? "author" : "";
+                notice.style.display = how === "inline" ? "none" : "";
+                notice.hidden = how === "hidden";
+                internals.setUserStyle(how === "user" ? "dialog { display: none !important }" : "");
+                notice.showModal();
+                check(how);
+                notice.close();
+            }
+            internals.setUserStyle("");
+            internals.setContentBlockers("###notice");
+            notice.replaceWith(notice.cloneNode(true));
+            const events = [];
+            notice.oncancel = event => {
+                events.push(event.type);
+                if (events.length === 1)
+                    event.preventDefault();
+            };
+            notice.showModal();
+            notice.requestClose();
+            check("canceled");
+            const closed = new Promise(resolve => notice.onclose = event => {
+                events.push(event.type);
+                resolve();
+            });
+            first.focus();
+            internals.sendKey(first, "Escape");
+            await closed;
+            println(events.join(" "));
+            check("closed");
+            const editor = document.createElement("div");
+            editor.contentEditable = "true";
+            editor.innerHTML = '<div class="editable"><dialog></dialog></div>';
+            document.body.append(editor);
+            internals.setContentBlockers("##.editable:read-only");
+            const editorDialog = editor.querySelector("dialog");
+            editorDialog.showModal();
+            check("read-only", editorDialog);
+            editorDialog.close();
+            internals.setContentBlockers("##.editable:read-write");
+            first.focus();
+            editorDialog.showModal();
+            check("read-write", editorDialog);
+            second.focus();
+            editorDialog.close();
+            println("focus kept: " + (document.activeElement === second));
+            editor.remove();
+        } finally {
+            internals.setContentBlockingEnabled(true);
+            internals.setContentBlockers("");
+            internals.setUserStyle("");
+        }
+    });
+</script>

@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<script src="include.js"></script>
+<base href="https://example.com/">
+<body>
+<script>
+    promiseTest(async () => {
+        const frame = document.createElement("iframe");
+        async function load(markup) {
+            const loaded = new Promise(resolve => frame.onload = resolve);
+            frame.srcdoc = markup;
+            if (!frame.isConnected)
+                document.body.append(frame);
+            await loaded;
+            return frame.contentDocument;
+        }
+        try {
+            internals.setContentBlockers([
+                "example.com##.masked",
+                "example.com##+js(ra, open, .open, stay)",
+                "example.com##+js(rc, shown, .class, stay)",
+                "example.com##+js(rc, panel-open, body, stay)",
+                "example.com##+js(rc, unrelated, .visible, stay)",
+            ].join("\n"));
+            let doc = await load(`
+                <style>.class:not(.shown), body:not(.panel-open) .ancestor { display: none }</style>
+                <body class="panel-open">
+                <button>button</button>
+                <dialog class="open"></dialog>
+                <dialog class="class shown"></dialog>
+                <dialog class="ancestor"></dialog>
+                <dialog class="visible unrelated"></dialog>
+                <dialog class="nested"><button>nested</button></dialog>`);
+            const check = label => {
+                const button = doc.querySelector("button");
+                button.focus();
+                const { left, top } = button.getBoundingClientRect();
+                const hit = doc.elementFromPoint(left + 5, top + 5) === button;
+                println(`${label}: ${hit} ${doc.activeElement === button}`);
+                button.blur();
+            };
+            const cases = {
+                open: [dialog => dialog.open, dialog => dialog.open = true],
+                class: [dialog => dialog.classList.contains("shown"), dialog => dialog.classList.add("shown")],
+                ancestor: [() => doc.body.classList.contains("panel-open"), () => doc.body.classList.add("panel-open")],
+                visible: [dialog => dialog.classList.contains("unrelated"), dialog => dialog.classList.add("unrelated")],
+            };
+            for (const [name, [isSet, set]] of Object.entries(cases)) {
+                const dialog = doc.querySelector("." + name);
+                await waitForCondition(() => !isSet(dialog), 100);
+                dialog.showModal();
+                check(`${name}, removed before`);
+                await waitForCondition(() => name !== "open" || !dialog.open, 100);
+                set(dialog);
+                check(`${name}, set`);
+                await waitForCondition(() => !isSet(dialog), 100);
+                check(`${name}, removed`);
+                set(dialog);
+                dialog.close();
+                check(`${name}, closed`);
+            }
+            const inserted = doc.createElement("dialog");
+            inserted.className = "ancestor";
+            await waitForCondition(() => !doc.body.classList.contains("panel-open"), 100);
+            doc.body.append(inserted);
+            inserted.showModal();
+            check("inserted after the removal");
+            inserted.close();
+            const nested = doc.querySelector(".nested");
+            doc.querySelector(".visible").showModal();
+            nested.showModal();
+            println("nested, focused: " + (doc.activeElement === nested.firstElementChild));
+            check("nested");
+
+            doc = await load(`<button>button</button><div><div class="masked"><dialog></dialog></div></div>`);
+            const wrapped = doc.querySelector("dialog");
+            wrapped.showModal();
+            check("wrapped");
+            wrapped.parentNode.parentNode.style.display = "none";
+            check("wrapper hidden");
+            wrapped.parentNode.className = "";
+            wrapped.parentNode.parentNode.style.display = "";
+            check("nothing hidden");
+            wrapped.parentNode.style.display = "none";
+            check("hidden by the page");
+        } finally {
+            internals.setContentBlockers("");
+        }
+    });
+</script>

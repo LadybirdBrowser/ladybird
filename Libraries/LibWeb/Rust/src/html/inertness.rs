@@ -9,6 +9,7 @@
 
 use std::collections::HashSet;
 
+use crate::css::style::scope_sheets::has_content_blocker_sheet;
 use crate::dom::document_highlights;
 use crate::dom::element::as_element;
 use crate::dom::element_core::ELEMENT_IS_INERT;
@@ -45,12 +46,39 @@ fn has_inert_attribute(main_thread: &MainThread<'_>, element: NodeRef) -> bool {
 }
 
 /// https://html.spec.whatwg.org/multipage/interactive-elements.html#blocked-by-a-modal-dialog
-/// NB: A document is blocked by the topmost modal dialog in its top layer.
+// AD-HOC: HTML lets the topmost modal dialog block the document even when it isn't rendered. Skip one the
+//         content blocker hides, since the user can't interact with it to get back to the page.
 pub(crate) fn blocking_modal_dialog(document: NodeRef) -> Option<NodeRef> {
-    (0..top_layer::top_layer_len(document)).rev().find_map(|index| {
-        let element = top_layer::top_layer_element(document, index);
-        (element.class_id().is_a(NodeClassId::HTMLDialogElement) && dialog::is_modal(element)).then_some(element)
-    })
+    modal_dialogs(document)
+        .rev()
+        .find(|&dialog| !dialog::hidden_by_content_blocker(dialog))
+}
+
+/// The modal dialogs in the top layer of `document`, with the topmost one last.
+pub(super) fn modal_dialogs(document: NodeRef) -> impl DoubleEndedIterator<Item = NodeRef> {
+    (0..top_layer::top_layer_len(document))
+        .map(move |index| top_layer::top_layer_element(document, index))
+        .filter(|&element| element.class_id().is_a(NodeClassId::HTMLDialogElement) && dialog::is_modal(element))
+}
+
+pub(super) fn content_blocker_may_change_visibility(dialog: NodeRef) -> bool {
+    has_content_blocker_sheet(dialog.document())
+        || dialog::hidden_by_content_blocker(dialog)
+        || dialog.document().document_core().changed_by_content_blocker.get()
+}
+
+pub(crate) fn update_modal_visibility(main_thread: &mut MainThread<'_>, document: NodeRef) {
+    if !modal_dialogs(document).any(content_blocker_may_change_visibility) {
+        return;
+    }
+    let previous = blocking_modal_dialog(document);
+    for dialog in modal_dialogs(document) {
+        dialog::update_hidden_by_content_blocker(main_thread, dialog);
+    }
+    let current = blocking_modal_dialog(document);
+    if current != previous {
+        update_inertness(main_thread, document, current);
+    }
 }
 
 /// https://html.spec.whatwg.org/multipage/interaction.html#inert-subtrees
@@ -115,6 +143,8 @@ pub(crate) fn update_inertness_after_assigned_slot_change(
     old_slot: Option<NodeRef>,
     new_slot: Option<NodeRef>,
 ) {
+    update_modal_visibility(main_thread, slottable.document());
+
     // NB: Inertness passes down the flat tree, so a slottable takes the inertness of the slot it is assigned to, or of
     //     its host where it has none. The children of a slot are its fallback content, which is in the flat tree below
     //     the slot only while no slottable is assigned to it, so their inertness follows its assignment too.

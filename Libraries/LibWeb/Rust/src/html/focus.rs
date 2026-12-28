@@ -70,6 +70,7 @@ use crate::html::form_controls::is_disabled_form_control;
 use crate::html::html_canvas_element::is_being_used_as_relevant_canvas_fallback_content;
 use crate::html::hyperlink;
 use crate::html::image::area_has_rendered_associated_image;
+use crate::html::inertness::{content_blocker_may_change_visibility, modal_dialogs};
 use crate::html::input_state::{INPUT_FACT_HAS_DATE_PICKER, INPUT_FACT_HAS_SELECTABLE_TEXT, facts, type_state};
 use crate::html::key_input::editing_host_focus_changed;
 use crate::html::label;
@@ -3162,6 +3163,12 @@ pub(crate) fn focus(
     // 1. If the allow focus steps given this's node document return false, then return.
     if !hooks::focus_step(main_thread, element.document(), FocusStep::AllowFocus).0 {
         return;
+    }
+
+    for dialog in modal_dialogs(element.document()) {
+        if content_blocker_may_change_visibility(dialog) {
+            update_style_for_rendering(main_thread, dialog);
+        }
     }
 
     // AD-HOC: Focusing a label that is not itself focusable focuses its labeled control instead, whether or not the

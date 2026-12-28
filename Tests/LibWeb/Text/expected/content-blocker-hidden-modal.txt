@@ -1,0 +1,33 @@
+hidden: true true true true
+clicked: true
+tab: second
+selection: select this text
+scroll: true
+disabled: false false true true
+enabled: true true true true
+different id: false false true true
+unmatched: false false true true
+new class: true true true true
+ancestor: true true true true
+unhidden: false false true true
+before: none
+ancestor hidden first: true true true true
+two: false false true true
+other: true
+shadow: true true true true
+slot: true true true true
+other slot: false false true true
+masked slot: true true true true
+other slot again: false false true true
+filter and inline: true true true true
+only inline: false false true true
+sheet: false false true true
+inline: false false true true
+hidden: false false true true
+user: false false true true
+canceled: true true true true
+cancel cancel close
+closed: true true false false
+read-only: false false true true
+read-write: true true true true
+focus kept: true

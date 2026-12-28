@@ -112,8 +112,28 @@ void StyleScope::invalidate_user_style_sheet() const
         fields().user_style_sheet = nullptr;
         sheet->unref();
     }
+    if (auto* sheet = content_blocker_sheet()) {
+        fields().content_blocker_sheet = nullptr;
+        sheet->unref();
+    }
+    if (auto* sheet = site_compatibility_sheet()) {
+        fields().site_compatibility_sheet = nullptr;
+        sheet->unref();
+    }
     invalidate_style_cache();
     invalidate_counter_style_cache();
+}
+
+StyleSheetState* StyleScope::content_blocker_sheet() const
+{
+    auto const* fields = fields_if_any();
+    return fields ? static_cast<StyleSheetState*>(const_cast<void*>(fields->content_blocker_sheet)) : nullptr;
+}
+
+StyleSheetState* StyleScope::site_compatibility_sheet() const
+{
+    auto const* fields = fields_if_any();
+    return fields ? static_cast<StyleSheetState*>(const_cast<void*>(fields->site_compatibility_sheet)) : nullptr;
 }
 
 StyleSheetState* StyleScope::user_style_sheet() const
@@ -186,16 +206,13 @@ void StyleScope::build_user_style_sheet_if_needed() const
     auto user_style_source = document().page().user_style();
     auto const& content_blocker_style_source = document().content_blocker_style_sheet();
 
-    Utf16StringBuilder source;
-    if (user_style_source.has_value())
-        source.append(user_style_source->utf16_view());
-    if (!content_blocker_style_source.is_empty()) {
-        if (!source.is_empty())
-            source.append_ascii('\n');
-        source.append(content_blocker_style_source.utf16_view());
-    }
-
     Parser::ParsingParams params(document());
+    if (user_style_source.has_value() && !user_style_source->is_empty())
+        fields().user_style_sheet = &parse_css_stylesheet(params, user_style_source->utf16_view()).leak_ref();
+    if (!content_blocker_style_source.is_empty())
+        fields().content_blocker_sheet = &parse_css_stylesheet(params, content_blocker_style_source.utf16_view()).leak_ref();
+
+    Utf16StringBuilder source;
     if (!document().is_decoded_svg()) {
         auto const& origin = document().origin();
         auto top_level_origin = document().relevant_settings_object().top_level_origin().value_or(origin);
@@ -211,12 +228,8 @@ void StyleScope::build_user_style_sheet_if_needed() const
             source.append_ascii(" { display: none !important; }"sv);
         }
     }
-    if (!source.is_empty()) {
-        auto* previous = user_style_sheet();
-        fields().user_style_sheet = &parse_css_stylesheet(params, source.view()).leak_ref();
-        if (previous)
-            previous->unref();
-    }
+    if (!source.is_empty())
+        fields().site_compatibility_sheet = &parse_css_stylesheet(params, source.view()).leak_ref();
 }
 
 extern "C" void rust_register_preparsed_user_agent_stylesheets();
@@ -323,6 +336,10 @@ void StyleScope::for_each_stylesheet(CascadeOrigin cascade_origin, Function<void
     if (cascade_origin == CascadeOrigin::User) {
         build_user_style_sheet_if_needed();
         if (auto* sheet = user_style_sheet())
+            callback(*sheet);
+        if (auto* sheet = content_blocker_sheet())
+            callback(*sheet);
+        if (auto* sheet = site_compatibility_sheet())
             callback(*sheet);
         for_each_sheet(m_node, StyleEngineFFI::FfiScopeSheets::InjectedUser, callback);
     }

@@ -244,6 +244,7 @@ pub extern "C" fn style_engine_gather_computation_inputs(document: EntryNode<'_>
         .set(has_starting_style_rules);
 
     let mut inputs = FfiDocumentStyleComputationInputs {
+        content_blocker_sheet: host.non_author_sheets().content_blocker_sheet(),
         in_quirks_mode: document.document_core().in_quirks_mode(),
         viewport_width: viewport_size.width,
         viewport_height: viewport_size.height,

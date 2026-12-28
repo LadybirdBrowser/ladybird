@@ -568,6 +568,7 @@ impl Application<'_> {
         style_computer.begin_style_installation();
         self.swap_in_styles_and_perform_effects(main_thread, installation, invalidation);
         style_computer.end_style_installation();
+        crate::html::inertness::update_modal_visibility(main_thread, self.document);
         self.update_shadow_trees_of_form_controls(main_thread, installation);
 
         // The render side noted the boxes whose visual contexts the moves change, which the document updates ahead of

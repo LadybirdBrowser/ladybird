@@ -1348,6 +1348,10 @@ impl RetainedState {
                 reads_attributes: false,
                 container_units,
                 display_none_is_animated: false,
+                display_none_from_content_blocker: inputs.content_blocker_sheet != 0 && winners.iter().any(|winner| {
+                    winner.property == prop::DISPLAY
+                        && matches!(winner.source, WinnerSource::Rule(rule) if self.rule_source_identity(rule) == Some(inputs.content_blocker_sheet))
+                }),
             },
             length: crate::css::style_compute::FfiLengthResolutionContext {
                 resolved_viewport_relative_length: std::ptr::null_mut(),
