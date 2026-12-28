@@ -1,0 +1,13 @@
+<!DOCTYPE html>
+<!-- Serializing a tree that script nested very deeply takes no more stack than a shallow one. -->
+<script>
+    const root = document.createElement("div");
+    let node = root;
+    for (let i = 0; i < 300; ++i) {
+        node.innerHTML = "<div>".repeat(400);
+        while (node.firstChild)
+            node = node.firstChild;
+    }
+    root.innerHTML;
+    root.outerHTML;
+</script>
