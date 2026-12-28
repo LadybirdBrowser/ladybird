@@ -2,6 +2,10 @@
 <script src="../include.js"></script>
 <button id="button">Button</button>
 <input id="inputbutton" type="button" value="Input button" />
+<form>
+    <input id="field" />
+    <button id="submitter">Submit</button>
+</form>
 <script>
     test(() => {
         const button = document.getElementById("button");
@@ -38,6 +42,22 @@
                 `${name} focus change: active=${document.activeElement.id}, pressed=${button.matches(":active")}, clicks=${clicks}`
             );
         }
+
+        const field = document.getElementById("field");
+        const submitter = document.getElementById("submitter");
+        let beforeSubmit;
+        field.onbeforeinput = () => { beforeSubmit = performance.now(); };
+        submitter.onclick = event => {
+            event.preventDefault();
+            println(`Default button: trusted=${event.isTrusted}, shiftKey=${event.shiftKey}`);
+            if (beforeSubmit !== undefined) {
+                println(`Default button clicked after beforeinput: ${beforeSubmit <= event.timeStamp && event.timeStamp <= performance.now()}`);
+                beforeSubmit = undefined;
+            }
+        };
+        internals.sendKey(field, "Return");
+        internals.sendKey(field, "Return", internals.MOD_SHIFT);
+        submitter.click();
 
         const link = document.createElement("a");
         link.href = "#keyboard-activation";

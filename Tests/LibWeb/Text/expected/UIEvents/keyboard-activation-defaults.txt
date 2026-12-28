@@ -4,5 +4,10 @@ inputbutton Space: trusted clicks=[true]
 inputbutton Enter: trusted clicks=[true]
 Enter focus change: active=inputbutton, pressed=false, clicks=0
 Space focus change: active=inputbutton, pressed=false, clicks=0
+Default button: trusted=true, shiftKey=false
+Default button clicked after beforeinput: true
+Default button: trusted=true, shiftKey=true
+Default button clicked after beforeinput: true
+Default button: trusted=false, shiftKey=false
 Focused hyperlink descendant: clicks=0
 Hyperlink Enter: keydown, click trusted=true, keyup

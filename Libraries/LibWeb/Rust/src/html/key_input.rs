@@ -463,7 +463,9 @@ pub(crate) enum InputEventsTargetEdit {
     Insert,
     /// Runs what the Enter key does, inserts the data where that did not handle the key, and then asks for a replacement
     /// of the word that the typed code point ended.
-    ReturnKey,
+    ReturnKey {
+        modifiers: u32,
+    },
     Delete,
     /// Inserts the data as plain text, or its HTML, if any, where the target takes rich text.
     InsertFromClipboard,
@@ -730,8 +732,8 @@ impl InputEventsTarget {
                     self.replace_word_after_typing(main_thread, typed_code_point);
                 }
             }
-            InputEventsTargetEdit::ReturnKey => {
-                if !self.handle_return_key(main_thread, input_type, &input_type_name) {
+            InputEventsTargetEdit::ReturnKey { modifiers } => {
+                if !self.handle_return_key(main_thread, input_type, &input_type_name, modifiers) {
                     self.handle_insert(main_thread, &input_type_name, &data.to_utf16_string());
                 }
                 self.replace_word_after_typing(main_thread, typed_code_point);
@@ -820,10 +822,11 @@ impl InputEventsTarget {
         main_thread: &mut MainThread<'_>,
         input_type: InputType,
         input_type_name: &ak::Utf16FlyString,
+        modifiers: u32,
     ) -> bool {
         if self.kind == InputEventsTargetKind::TextControl {
             if self.node.class_id() == NodeClassId::HTMLInputElement {
-                input_interaction::handle_return_key(main_thread, self.node);
+                input_interaction::handle_return_key(main_thread, self.node, modifiers);
             } else {
                 // NB: Avoid the platform code point.
                 self.handle_insert(main_thread, input_type_name, &ak::Utf16String::from_ascii(b"\n"));
@@ -3017,7 +3020,7 @@ impl<'a, 'b> KeyInput<'a, 'b> {
                 input_type,
                 InputData::code_point(code_point),
                 InputData::code_point(u32::from(b'\n')),
-                InputEventsTargetEdit::ReturnKey,
+                InputEventsTargetEdit::ReturnKey { modifiers },
                 u32::from(b'\n'),
             );
         }
