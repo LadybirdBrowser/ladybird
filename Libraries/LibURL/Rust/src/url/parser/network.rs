@@ -33,9 +33,7 @@ impl Parser {
         scheme_end: usize,
     ) -> Option<ParsedUrl<'a>> {
         let start = scheme_end + 3;
-        if authority.len() > URL_OFFSET_NONE as usize - start {
-            return None;
-        }
+        super::checked_offset(start, authority.len())?;
         let special = scheme_type.is_special();
         let file = scheme_type == SchemeType::File;
         let mut authority = authority;

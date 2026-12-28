@@ -117,9 +117,7 @@ impl Parser {
         input: &[u8],
         base: Option<UrlRef<'_>>,
     ) -> Option<(UrlComponents, Option<String>)> {
-        if input.len() >= URL_OFFSET_NONE as usize {
-            return None;
-        }
+        super::checked_offset(0, input.len())?;
         let parser = Self {
             #[cfg(feature = "debug-validation-errors")]
             input_length: input.len(),
@@ -299,7 +297,8 @@ impl Parser {
             }
             SpecialUrl::AddSlash(components, offset) => {
                 let end = components.path_start as usize;
-                let mut output = String::with_capacity(end + 1 + (text.len() - offset));
+                let length = super::checked_offset(end, 1 + (text.len() - offset))?;
+                let mut output = String::with_capacity(length as usize);
                 output.push_str(&text[..end]);
                 output.push('/');
                 if offset != text.len() {
@@ -466,7 +465,8 @@ impl Parser {
         } else if same_prefix && suffix.starts_with('/') {
             Cow::Borrowed(text)
         } else {
-            let mut output = String::with_capacity(prefix_len + 1 + tail.len());
+            let length = super::checked_offset(prefix_len, 1 + tail.len())?;
+            let mut output = String::with_capacity(length as usize);
             output.push_str(prefix);
             output.push('/');
             output.push_str(tail);

@@ -21,7 +21,7 @@ use std::borrow::Cow;
 
 use encoding_rs::{Encoding, UTF_8};
 
-use super::{ParsedUrl, SchemeType, State, URL_OFFSET_NONE, Url, UrlComponents, UrlInput, UrlRef};
+use super::{ParsedUrl, SchemeType, State, Url, UrlComponents, UrlInput, UrlRef};
 use crate::textcodec::get_output_encoding;
 
 use authority::file_url;
@@ -245,6 +245,8 @@ fn owned<'a>(url: Url) -> ParsedUrl<'a> {
     }
 }
 
+// The end offset can be u32::MAX. An optional delimiter, when present,
+// always points to a byte before the end of the serialization.
 #[inline]
 fn checked_offset(start: usize, length: usize) -> Option<u32> {
     u32::try_from(start.checked_add(length)?).ok()
@@ -252,7 +254,7 @@ fn checked_offset(start: usize, length: usize) -> Option<u32> {
 
 // AD-HOC: Component offsets are 32-bit, so longer URLs are treated as failure.
 fn exceeds_maximum_length(url: &Url) -> bool {
-    url.as_str().len() > u32::MAX as usize
+    checked_offset(0, url.as_str().len()).is_none()
 }
 
 #[cfg(feature = "debug-validation-errors")]
@@ -316,9 +318,7 @@ impl Parser {
 
     #[inline]
     fn parse<'a>(self, text: &'a str, base: Option<&UrlRef<'_>>) -> Option<ParsedUrl<'a>> {
-        if text.len() >= URL_OFFSET_NONE as usize {
-            return None;
-        }
+        checked_offset(0, text.len())?;
         let parser = Self {
             #[cfg(feature = "debug-validation-errors")]
             input_length: text.len(),
@@ -505,6 +505,13 @@ impl Parser {
 }
 
 #[test]
+fn input_and_output_accept_the_same_length_limit() {
+    let end = checked_offset("http://".len(), u32::MAX as usize - "http://".len()).unwrap();
+    assert_eq!(checked_offset(0, end as usize), Some(u32::MAX));
+    assert_eq!(checked_offset(end as usize, 1), None);
+}
+
+#[test]
 fn rewritten_authority_must_leave_room_for_the_suffix() {
     // Exercise the length boundary without allocating a multi-gigabyte URL.
     let prefix = "http://0.0.0.0/".len();
@@ -520,7 +527,7 @@ fn rewritten_authority_must_leave_room_for_the_suffix() {
     for suffix in [b"aa?", b"aa#", b"aa?x".as_slice(), b"aa#x"] {
         let start = u32::MAX as usize - 1;
         assert!(Parser::new(None).scan_suffix(suffix, start, &mut components).is_none());
-        assert_eq!(components.query_start, URL_OFFSET_NONE);
-        assert_eq!(components.fragment_start, URL_OFFSET_NONE);
+        assert_eq!(components.query_start, super::URL_OFFSET_NONE);
+        assert_eq!(components.fragment_start, super::URL_OFFSET_NONE);
     }
 }
