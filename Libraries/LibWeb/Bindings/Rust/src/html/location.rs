@@ -273,10 +273,7 @@ impl Location {
 
         // 4. Let possibleFailure be the result of basic URL parsing the given value, followed by ":", with copyURL as url
         //    and scheme start state as state override.
-        let mut input = value.to_utf16().into_owned();
-        input.push(u16::from(b':'));
-        let succeeded =
-            basic_parse_with_state_override(UrlInput::Utf16(&input), &mut copy_url, State::SchemeStart, None);
+        let succeeded = copy_url.set_protocol(value.units());
 
         // 5. If possibleFailure is failure, then throw a "SyntaxError" DOMException.
         if !succeeded {
@@ -452,10 +449,8 @@ impl Location {
         }
 
         // 5. Set copyURL's path to the empty list.
-        copy_url.set_path([]);
-
         // 6. Basic URL parse the given value, with copyURL as url and path start state as state override.
-        basic_parse_with_state_override(value.units(), &mut copy_url, State::PathStart, None);
+        copy_url.parse_and_set_path(value.units());
 
         // 7. Location-object navigate this to copyURL.
         self.navigate(cx.vm(), &copy_url, NavigationHistoryBehavior::Auto)
@@ -495,13 +490,11 @@ impl Location {
         // 5. Otherwise, run these substeps:
         else {
             // 1. Let input be the given value with a single leading "?" removed, if any.
-            let input = value.strip_ascii_prefix(b'?').unwrap_or(value);
+            let input = UrlInput::from(value.units()).without_leading_ascii(b'?');
 
             // 2. Set copyURL's query to the empty string.
-            copy_url.set_query(Some(""));
-
             // 3. Basic URL parse input, with copyURL as url and query state as state override.
-            basic_parse_with_state_override(input.units(), &mut copy_url, State::Query, None);
+            copy_url.parse_and_set_query(input, None);
         }
 
         // 6. Location-object navigate this to copyURL.
@@ -533,22 +526,21 @@ impl Location {
         throw_if_not_same_origin_domain_with_entry_settings_object(cx.vm(), &relevant_document)?;
 
         // 3. Let copyURL be a copy of this's url.
-        let mut copy_url = Url::clone(&self.url());
+        let current_url = self.url();
+        let mut copy_url = Url::clone(&current_url);
 
         // 4. Let thisURLFragment be copyURL's fragment if it is non-null; otherwise the empty string.
-        let this_url_fragment = copy_url.fragment().unwrap_or_default().to_string();
+        let this_url_fragment = current_url.fragment().unwrap_or_default();
 
         // 5. Let input be the given value with a single leading "#" removed, if any.
-        let input = value.strip_ascii_prefix(b'#').unwrap_or(value);
+        let input = UrlInput::from(value.units()).without_leading_ascii(b'#');
 
         // 6. Set copyURL's fragment to the empty string.
-        copy_url.set_fragment(Some(""));
-
         // 7. Basic URL parse input, with copyURL as url and fragment state as state override.
-        basic_parse_with_state_override(input.units(), &mut copy_url, State::Fragment, None);
+        copy_url.parse_and_set_fragment(input);
 
         // 8. If copyURL's fragment is thisURLFragment, then return.
-        if copy_url.fragment() == Some(this_url_fragment.as_str()) {
+        if copy_url.fragment() == Some(this_url_fragment) {
             return Ok(());
         }
 

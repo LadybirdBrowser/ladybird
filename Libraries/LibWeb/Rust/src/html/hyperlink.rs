@@ -33,7 +33,6 @@ use liburl_rust::url::UrlInput;
 use liburl_rust::url::UrlPart;
 use libwebcommon_rust::html::sandboxing_flag_set::SandboxingFlagSet;
 use libwebcommon_rust::infra::character_types::is_ascii_whitespace;
-use smallvec::SmallVec;
 
 use crate::dom::attributes::changed_attribute_value;
 use crate::dom::attributes::set_an_attribute_value;
@@ -504,20 +503,6 @@ pub(crate) fn protocol(main_thread: &mut MainThread<'_>, element: NodeRef) -> ak
     ak::Utf16String::from_ascii(reinitialized_url(main_thread, element).map_or(b":", |url| url.part(UrlPart::Protocol)))
 }
 
-/// Basic URL parses `value`, followed by ":", with `url` as url and scheme start state as state override, and returns
-/// whether that did not result in failure.
-fn basic_parse_scheme(url: &mut Url, value: Utf16StringUnits<'_>) -> bool {
-    let mut input: SmallVec<[u16; 32]> = SmallVec::new();
-    match value {
-        Utf16StringUnits::Ascii(units) | Utf16StringUnits::Latin1(units) => {
-            input.extend(units.iter().map(|&unit| u16::from(unit)));
-        }
-        Utf16StringUnits::Utf16(units) => input.extend_from_slice(units),
-    }
-    input.push(u16::from(b':'));
-    liburl_rust::basic_parse_with_state_override(UrlInput::Utf16(&input), url, State::SchemeStart, None)
-}
-
 /// https://html.spec.whatwg.org/multipage/links.html#dom-hyperlink-protocol
 pub(crate) fn set_protocol(main_thread: &mut MainThread<'_>, element: NodeRef, value: &ak::Utf16String) {
     // 1. Reinitialize url.
@@ -525,7 +510,7 @@ pub(crate) fn set_protocol(main_thread: &mut MainThread<'_>, element: NodeRef, v
     change_url(main_thread, element, |url| {
         // 3. Basic URL parse the given value, followed by ":", with this element's url as url and scheme start state as
         //    state override.
-        basic_parse_scheme(url, value.as_units());
+        url.set_protocol(value.as_units());
 
         // 4. Update href.
         true
@@ -705,10 +690,8 @@ pub(crate) fn set_pathname(main_thread: &mut MainThread<'_>, element: NodeRef, v
         }
 
         // 4. Set url's path to the empty list.
-        url.set_path(core::iter::empty());
-
         // 5. Basic URL parse the given value, with url as url and path start state as state override.
-        liburl_rust::basic_parse_with_state_override(value.as_units(), url, State::PathStart, None);
+        url.parse_and_set_path(value.as_units());
 
         // 6. Update href.
         true
@@ -726,18 +709,6 @@ pub(crate) fn search(main_thread: &mut MainThread<'_>, element: NodeRef) -> ak::
         .unwrap_or_default()
 }
 
-/// The given value with a single leading `prefix` removed, if any.
-fn without_leading(units: Utf16StringUnits<'_>, prefix: u8) -> Utf16StringUnits<'_> {
-    match units {
-        Utf16StringUnits::Ascii(units) if units.first() == Some(&prefix) => Utf16StringUnits::Ascii(&units[1..]),
-        Utf16StringUnits::Latin1(units) if units.first() == Some(&prefix) => Utf16StringUnits::Latin1(&units[1..]),
-        Utf16StringUnits::Utf16(units) if units.first() == Some(&u16::from(prefix)) => {
-            Utf16StringUnits::Utf16(&units[1..])
-        }
-        units => units,
-    }
-}
-
 /// https://html.spec.whatwg.org/multipage/links.html#dom-hyperlink-search
 pub(crate) fn set_search(main_thread: &mut MainThread<'_>, element: NodeRef, value: &ak::Utf16String) {
     // 1. Reinitialize url.
@@ -751,15 +722,13 @@ pub(crate) fn set_search(main_thread: &mut MainThread<'_>, element: NodeRef, val
         // 5. Otherwise:
         else {
             // 1. Let input be the given value with a single leading "?" removed, if any.
-            let input = without_leading(value.as_units(), b'?');
+            let input = UrlInput::from(value.as_units()).without_leading_ascii(b'?');
 
             // 2. Set url's query to the empty string.
-            url.set_query(Some(""));
-
             // 3. Basic URL parse input, with null, this element's node document's document's character encoding, url
             //    as url, and query state as state override.
             // FIXME: Pass the character encoding of the element's node document.
-            liburl_rust::basic_parse_with_state_override(input, url, State::Query, None);
+            url.parse_and_set_query(input, None);
         }
 
         // 6. Update href.
@@ -791,13 +760,11 @@ pub(crate) fn set_hash(main_thread: &mut MainThread<'_>, element: NodeRef, value
         // 5. Otherwise:
         else {
             // 1. Let input be the given value with a single leading "#" removed, if any.
-            let input = without_leading(value.as_units(), b'#');
+            let input = UrlInput::from(value.as_units()).without_leading_ascii(b'#');
 
             // 2. Set url's fragment to the empty string.
-            url.set_fragment(Some(""));
-
             // 3. Basic URL parse input, with url as url and fragment state as state override.
-            liburl_rust::basic_parse_with_state_override(input, url, State::Fragment, None);
+            url.parse_and_set_fragment(input);
         }
 
         // 6. Update href.
