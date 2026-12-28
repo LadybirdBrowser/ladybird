@@ -176,8 +176,6 @@ static_assert(sizeof(Compositing::RustFFI::OptionalFloatRect) == sizeof(Optional
 static_assert(alignof(Compositing::RustFFI::OptionalFloatRect) == alignof(Optional<Gfx::FloatRect>));
 static_assert(sizeof(Compositing::RustFFI::OptionalColor) == sizeof(Optional<Gfx::Color>));
 static_assert(alignof(Compositing::RustFFI::OptionalColor) == alignof(Optional<Gfx::Color>));
-static_assert(sizeof(Compositing::RustFFI::OptionalU32) == sizeof(Optional<u32>));
-static_assert(alignof(Compositing::RustFFI::OptionalU32) == alignof(Optional<u32>));
 static_assert(sizeof(Compositing::RustFFI::OptionalAffineTransform) == sizeof(Optional<Gfx::AffineTransform>));
 static_assert(alignof(Compositing::RustFFI::OptionalAffineTransform) == alignof(Optional<Gfx::AffineTransform>));
 

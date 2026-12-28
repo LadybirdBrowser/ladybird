@@ -67,7 +67,6 @@ fn expose_shared_abi_types_as_cpp_types(config: &mut cbindgen::Config) {
     for (rust_name, cpp_name) in [
         ("OptionalFloatRect", "Optional<Gfx::FloatRect>"),
         ("OptionalColor", "Optional<Gfx::Color>"),
-        ("OptionalU32", "Optional<u32>"),
         ("OptionalAffineTransform", "Optional<Gfx::AffineTransform>"),
         ("OptionalCssPixels", "Optional<Web::CSSPixels>"),
         ("OptionalCssPixelRect", "Optional<Web::CSSPixelRect>"),
@@ -345,7 +344,6 @@ fn main() -> Result<(), Box<dyn Error>> {
         [
             "OptionalFloatRect",
             "OptionalColor",
-            "OptionalU32",
             "OptionalAffineTransform",
             "FontResourceId",
             "ImageFrameResourceId",
@@ -377,7 +375,6 @@ fn main() -> Result<(), Box<dyn Error>> {
         "UniqueNodeId",
         "OptionalFloatRect",
         "OptionalColor",
-        "OptionalU32",
         "OptionalAffineTransform",
         "VISUAL_VIEWPORT_NODE_INDEX",
         "DISPLAY_LIST_COMMAND_TYPE_COUNT",
@@ -401,7 +398,6 @@ fn main() -> Result<(), Box<dyn Error>> {
         ("FfiCssPixelRect", "Web::CSSPixelRect"),
         ("OptionalFloatRect", "Optional<Gfx::FloatRect>"),
         ("OptionalColor", "Optional<Gfx::Color>"),
-        ("OptionalU32", "Optional<u32>"),
         ("OptionalAffineTransform", "Optional<Gfx::AffineTransform>"),
         ("CompositorContextId", "Web::CompositorContextId"),
         ("UniqueNodeId", "Web::UniqueNodeID"),

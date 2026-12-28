@@ -1785,35 +1785,17 @@ fn play_record_resolving_frame_state<'t, Painter: ReplayPainter + ?Sized>(
         }
         DisplayListCommandType::DrawTiledDecodedImageFrame => {
             let command = read_command::<DrawTiledDecodedImageFrame>(payload);
-            let tile_rect = command.tile_rect;
-            let clip_rect = command.clip_rect.to_float();
-            let mut pattern_rect = clip_rect;
-            if let Some(tile_count_x) = command.tile_count_x.get() {
-                let width_to_last_tile = (tile_count_x as f32 - 1.0) * command.tile_step.width;
-                (pattern_rect.x, pattern_rect.width) = (tile_rect.x, width_to_last_tile + tile_rect.width);
-            }
-            if let Some(tile_count_y) = command.tile_count_y.get() {
-                let height_to_last_tile = (tile_count_y as f32 - 1.0) * command.tile_step.height;
-                (pattern_rect.y, pattern_rect.height) = (tile_rect.y, height_to_last_tile + tile_rect.height);
-            }
-            let pattern_rect = pattern_rect.intersected(clip_rect);
-            if pattern_rect.is_empty() {
-                return;
-            }
             let pattern = ImagePattern {
                 source_rect: OptionalFloatRect::some(command.src_rect),
-                tile_rect,
+                tile_rect: command.tile_rect,
                 tile_step: command.tile_step,
-                repeat: Repeat {
-                    x: command.tile_count_x.get() != Some(1),
-                    y: command.tile_count_y.get() != Some(1),
-                },
+                repeat: command.repeat,
                 scaling_mode: command.scaling_mode,
                 apply_force_dark: command.apply_force_dark,
                 ..Default::default()
             };
             canvas.painter.fill(
-                &Shape::Rect(pattern_rect),
+                &Shape::Rect(command.painted_rect),
                 &Paint::new(PaintSource::ImageFramePattern(command.frame_id, pattern)),
             );
         }

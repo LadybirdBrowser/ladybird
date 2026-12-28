@@ -1175,29 +1175,27 @@ impl DisplayListRecorder {
     pub fn draw_tiled_decoded_image_frame(
         &mut self,
         tile_rect: FloatRect,
-        clip_rect: IntRect,
+        painted_rect: FloatRect,
         src_rect: FloatRect,
         tile_step: FloatSize,
         frame_id: ImageFrameResourceId,
         scaling_mode: ScalingMode,
-        tile_count_x: Option<u32>,
-        tile_count_y: Option<u32>,
+        repeat: Repeat,
         force_dark_role: ForceDarkRole,
     ) {
-        if tile_rect.is_empty() || clip_rect.is_empty() || src_rect.is_empty() {
+        if tile_rect.is_empty() || painted_rect.is_empty() || src_rect.is_empty() {
             return;
         }
         let apply_force_dark = self.force_dark_applies(force_dark_role);
         self.append_command(
             &DrawTiledDecodedImageFrame {
                 tile_rect,
-                clip_rect,
+                painted_rect,
                 src_rect,
                 tile_step,
                 frame_id,
                 scaling_mode,
-                tile_count_x: OptionalU32::from(tile_count_x),
-                tile_count_y: OptionalU32::from(tile_count_y),
+                repeat,
                 apply_force_dark,
             },
             &[],

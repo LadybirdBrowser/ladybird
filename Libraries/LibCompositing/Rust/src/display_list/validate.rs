@@ -433,16 +433,9 @@ fn validate_command_fields(
         }
         T::DrawTiledDecodedImageFrame => {
             p.enum_at::<ScalingMode>(offset_of!(DrawTiledDecodedImageFrame, scaling_mode))?;
-            validate_optional_at(
-                p,
-                offset_of!(DrawTiledDecodedImageFrame, tile_count_x),
-                offset_of!(OptionalU32, has_value),
-            )?;
-            validate_optional_at(
-                p,
-                offset_of!(DrawTiledDecodedImageFrame, tile_count_y),
-                offset_of!(OptionalU32, has_value),
-            )?;
+            let repeat = offset_of!(DrawTiledDecodedImageFrame, repeat);
+            p.bool_at(repeat + offset_of!(Repeat, x))?;
+            p.bool_at(repeat + offset_of!(Repeat, y))?;
             p.bool_at(offset_of!(DrawTiledDecodedImageFrame, apply_force_dark))?;
         }
         T::DrawCompositedContext => {
