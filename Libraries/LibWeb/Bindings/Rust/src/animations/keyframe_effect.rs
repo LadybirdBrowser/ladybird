@@ -401,7 +401,7 @@ fn animation_properties(vm: &Vm, keyframe_object: Gc<Object>) -> WebIdlResult<Ve
     }
 
     // 6. Sort animation properties in ascending order by the Unicode codepoints that define each property name.
-    animation_properties.sort_by(|a, b| a.to_utf16().cmp(&b.to_utf16()));
+    animation_properties.sort();
 
     Ok(animation_properties)
 }

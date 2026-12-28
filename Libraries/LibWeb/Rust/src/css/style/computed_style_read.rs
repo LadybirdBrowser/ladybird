@@ -686,7 +686,7 @@ impl ComputedStyleDeclarations {
             insert_names_of_held_values(&mut names, store.as_ref());
             names.extend(registry.names_with_initial_values().cloned());
             let mut names: Vec<Utf16String> = names.iter().map(Utf16String::from).collect();
-            names.sort_by(|first, second| first.to_utf16().cmp(&second.to_utf16()));
+            names.sort();
             *cached = Some(ComputedCustomPropertyNames { names, store, registry });
         }
         read(&cached.as_ref().expect("the names were just computed").names)
