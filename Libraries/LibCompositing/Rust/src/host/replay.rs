@@ -5,8 +5,8 @@
  */
 
 use crate::display_list::commands::{
-    Blend, ClipMode, DisplayListGlyph, DisplayListGradientSpreadMethod, FontResourceId, ImageFrameResourceId,
-    OptionalFloatRect, Repeat, ReplayClip, ReplayLayer, VideoSinkHandle,
+    Blend, ClipMode, DisplayListGlyph, DisplayListGradientSpreadMethod, FontResourceId, FontSmoothing,
+    ImageFrameResourceId, OptionalFloatRect, Repeat, ReplayClip, ReplayLayer, VideoSinkHandle,
 };
 use crate::display_list::replay::{ImageSource, Paint, PaintRaster, PaintSource, ReplayPainter, Shape, UseImage};
 use ak::Span;
@@ -107,7 +107,7 @@ pub struct GlyphRunDraw<'a> {
     pub scale: f32,
     /// Condenses the glyphs and their positions towards the start of the baseline.
     pub horizontal_scale: f32,
-    pub font_smoothing: u8,
+    pub font_smoothing: FontSmoothing,
     pub lcd_antialiased: bool,
     pub stroke_width: f32,
 }

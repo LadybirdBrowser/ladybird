@@ -1,6 +1,6 @@
 #include <AK/Optional.h>
 #include <AK/Time.h>
-#include <LibCompositing/DisplayList/DisplayListResources.h>
+#include <LibCompositing/DisplayList/DisplayListResourceIds.h>
 #include <LibCompositing/Forward.h>
 #include <LibCompositing/Types.h>
 #include <LibCore/AnonymousBuffer.h>

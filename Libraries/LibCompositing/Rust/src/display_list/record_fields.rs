@@ -156,6 +156,7 @@ record_field_enum!(
     CapStyle,
     ClipMode,
     CompositingAndBlendingOperator,
+    FontSmoothing,
     InterpolationColorSpace,
     JoinStyle,
     LineStyle,

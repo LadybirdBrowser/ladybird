@@ -7,16 +7,11 @@
 #pragma once
 
 #include <AK/Optional.h>
+#include <LibCompositing/Forward.h>
 #include <LibGfx/Forward.h>
 
 class SkFont;
 class SkSurfaceProps;
-
-namespace Compositing {
-
-enum class FontSmoothing : u8;
-
-}
 
 namespace Compositor {
 

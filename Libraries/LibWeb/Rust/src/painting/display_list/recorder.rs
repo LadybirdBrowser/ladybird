@@ -7,6 +7,7 @@
 use super::builder::{DisplayListBuilder, HEADER_SIZE, OpenGroup, PendingInlineClip};
 use super::chunks::Chunk;
 use super::commands::*;
+use crate::css::css_enums::font_smoothing;
 use crate::layout::node_data::NodeSlotId;
 use crate::painting::display_list::{Immutable, IntoBytes};
 use crate::painting::force_dark::{ForceDarkResolver, ForceDarkRole, ForceDarkSettings};
@@ -230,6 +231,15 @@ pub struct StrokePathParams<'a> {
     pub paint_style_or_color: PaintStyleOrColor,
     pub thickness: f32,
     pub should_anti_alias: ShouldAntiAlias,
+}
+
+fn font_smoothing_of_style(value: u8) -> FontSmoothing {
+    match value {
+        font_smoothing::NONE => FontSmoothing::None,
+        font_smoothing::ANTIALIASED => FontSmoothing::Antialiased,
+        font_smoothing::SUBPIXEL_ANTIALIASED => FontSmoothing::SubpixelAntialiased,
+        _ => FontSmoothing::Auto,
+    }
 }
 
 pub struct GlyphRunForRecording<Glyphs: IntoIterator<Item = DisplayListGlyph>> {
@@ -1172,7 +1182,7 @@ impl DisplayListRecorder {
         let glyph_bounding_rect = glyph_bounding_rect.inflated_edges(margin, margin, margin, margin);
         let command = DrawGlyphRun {
             stroke_width,
-            font_smoothing: run.font_smoothing,
+            font_smoothing: font_smoothing_of_style(run.font_smoothing),
             font_id: run.font_id,
             glyphs,
             rect,
@@ -1257,7 +1267,7 @@ impl DisplayListRecorder {
             ..*layer
         }));
         let command = PaintTextShadow {
-            font_smoothing: run.font_smoothing,
+            font_smoothing: font_smoothing_of_style(run.font_smoothing),
             font_id: run.font_id,
             glyphs,
             layers,

@@ -14,7 +14,7 @@ use libcompositing_rust::display_list::IntoBytes;
 use libcompositing_rust::display_list::builder::{DisplayListBuilder, HEADER_SIZE, PendingInlineClip};
 use libcompositing_rust::display_list::commands::{
     ContextRef, DisplayListCommand, DisplayListDataSpan, DisplayListGlyph, DrawGlyphRun, FillPath, FillRect,
-    FontResourceId, OptionalFloatRect, PathPaint, ReplayLayer, StrokePath,
+    FontResourceId, FontSmoothing, OptionalFloatRect, PathPaint, ReplayLayer, StrokePath,
 };
 use libcompositing_rust::display_list::replay::{
     RecordsContext, ReplayCanvas, ReplayFrame, ReplayPainter, replay_records,
@@ -597,7 +597,7 @@ impl OverlayRecorder<'_> {
                 horizontal_scale: 1.0,
                 color,
                 orientation: GlyphRunOrientation::Horizontal,
-                font_smoothing: 0,
+                font_smoothing: FontSmoothing::Auto,
             },
             &inline_data,
         );
