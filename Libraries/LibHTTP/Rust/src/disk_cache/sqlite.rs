@@ -131,6 +131,7 @@ pub enum Value<'a> {
     Integer(i64),
 }
 
+#[derive(Clone)]
 pub struct Database {
     connection: Rc<Connection>,
     database_path: Option<PathBuf>,
@@ -341,18 +342,18 @@ impl Database {
 }
 
 /// A transaction that rolls back unless it is committed.
-struct Transaction<'a> {
+pub(super) struct Transaction<'a> {
     database: &'a Database,
     active: bool,
 }
 
 impl<'a> Transaction<'a> {
-    fn begin(database: &'a Database) -> Result<Self, Error> {
+    pub(super) fn begin(database: &'a Database) -> Result<Self, Error> {
         database.execute_raw("BEGIN IMMEDIATE;")?;
         Ok(Self { database, active: true })
     }
 
-    fn commit(mut self) -> Result<(), Error> {
+    pub(super) fn commit(mut self) -> Result<(), Error> {
         self.database.execute_raw("COMMIT;")?;
         self.active = false;
         Ok(())
