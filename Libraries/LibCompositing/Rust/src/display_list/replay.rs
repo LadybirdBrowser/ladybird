@@ -434,7 +434,7 @@ impl<'p, Painter: ReplayPainter + ?Sized> ReplayCanvas<'p, Painter> {
     fn draws_glyph_run_with_lcd_antialiasing(&self, run: &DrawGlyphRun) -> bool {
         if self.opaque_text_background.is_empty()
             || run.stroke_width != 0.0
-            || run.orientation != GlyphRunOrientation::Horizontal
+            || !matches!(run.orientation, GlyphRunOrientation::Horizontal)
             || !self.level.draws_onto_lcd_text_target
         {
             return false;
@@ -508,7 +508,7 @@ pub fn scrollbar_shown_by_frame<'a>(
     command: &PaintScrollBar,
 ) -> Option<&'a ScrollbarShownByFrame> {
     scrollbars.iter().find(|scrollbar| {
-        scrollbar.scroll_node_index == command.scroll_node_index && scrollbar.vertical == command.vertical
+        (scrollbar.scroll_node_index, scrollbar.vertical) == (command.scroll_node_index, command.vertical)
     })
 }
 
@@ -1397,7 +1397,7 @@ fn path_gradient<'t>(kind: GradientKind, gradient: &PathGradient, payload: &'t [
         colors: span_of_validated_values(payload, gradient.color_stops.colors),
         positions: span_of_validated_values(payload, gradient.color_stops.positions),
         spread_method: gradient.spread_method,
-        converts_linear_rgb_to_srgb: gradient.color_space == InterpolationColorSpace::LinearRGB,
+        converts_linear_rgb_to_srgb: matches!(gradient.color_space, InterpolationColorSpace::LinearRGB),
         ..Default::default()
     }
 }
@@ -1518,7 +1518,7 @@ fn play_record_resolving_frame_state<'t, Painter: ReplayPainter + ?Sized>(
     match header.command_type {
         DisplayListCommandType::FillRect => {
             let command = read_command::<FillRect>(payload);
-            let color = if command.background_color_animation_effect == EffectNodeIndex::NONE {
+            let color = if command.background_color_animation_effect.is_none() {
                 command.color
             } else {
                 tree.sampled_background_color(command.background_color_animation_effect)
@@ -1570,7 +1570,7 @@ fn play_record_resolving_frame_state<'t, Painter: ReplayPainter + ?Sized>(
         }
         DisplayListCommandType::FillRectWithRoundedCorners => {
             let command = read_command::<FillRectWithRoundedCorners>(payload);
-            let color = if command.background_color_animation_effect == EffectNodeIndex::NONE {
+            let color = if command.background_color_animation_effect.is_none() {
                 command.color
             } else {
                 tree.sampled_background_color(command.background_color_animation_effect)
@@ -2293,7 +2293,8 @@ impl<Painter: ReplayPainter + ?Sized> ReplayDriver<'_, Painter> {
         let image = read_command::<DrawScaledDecodedImageFrame>(payload);
         // Interpolated samples round to the surface precision before the filter is applied.
         // Keep the layer for those images so that the filter sees the same colors.
-        matches!(image.scaling_mode, ScalingMode::None | ScalingMode::NearestNeighbor) && image.blend == Blend::NORMAL
+        matches!(image.scaling_mode, ScalingMode::None | ScalingMode::NearestNeighbor) && { image.blend }
+            == Blend::NORMAL
     }
 
     fn clip_is_left_to_composite(&self, clip: ClipNodeIndex) -> bool {
@@ -3634,7 +3635,7 @@ mod tests {
             size: 0,
             context: ContextRef { spatial, ..context },
             ink_bounds,
-            has_compositor_metadata: false,
+            ..Default::default()
         }
     }
 

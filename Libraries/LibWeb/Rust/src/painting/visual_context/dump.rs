@@ -852,7 +852,7 @@ mod section_dump_tests {
         ClipData, ClipMode, ClipNodeData, ClipNodeIndex, EffectNodeData, EffectNodeIndex, EffectsData, ScrollData,
         SpatialData, VISUAL_VIEWPORT_NODE_INDEX, VisualContextTree, scroll_state::NO_SCROLL_STATE_SLOT,
     };
-    use libgfx_rust::{CompositingAndBlendingOperator, CornerRadii, FloatRect, IntRect};
+    use libgfx_rust::{CompositingAndBlendingOperator, CornerRadii, FloatRect};
 
     fn tree_section_text_of(
         tree: &VisualContextTree,
@@ -869,8 +869,7 @@ mod section_dump_tests {
             offset: 0,
             size: 0,
             context: ContextRef { spatial, ..context },
-            ink_bounds: IntRect::default(),
-            has_compositor_metadata: false,
+            ..Default::default()
         }
     }
 

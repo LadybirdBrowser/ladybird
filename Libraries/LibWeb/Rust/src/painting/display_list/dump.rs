@@ -1254,7 +1254,7 @@ fn gain_map_size_of_command(
         return None;
     }
     gain_map_sizes
-        .get(&read_command::<DrawScaledDecodedImageFrame>(payload).frame_id.0)
+        .get(&{ read_command::<DrawScaledDecodedImageFrame>(payload).frame_id.0 })
         .copied()
 }
 

@@ -6,8 +6,9 @@
 
 use crate::geometry::{FloatPoint, FloatRect, IntPoint, IntRect};
 use libipc_rust::wire::{Decode, Encode};
+use zerocopy::{Immutable, IntoBytes};
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Encode, Decode)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Encode, Decode, Immutable, IntoBytes)]
 #[repr(C)]
 pub struct CornerRadius {
     pub horizontal_radius: i32,
@@ -20,7 +21,7 @@ impl CornerRadius {
     }
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Encode, Decode)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Encode, Decode, Immutable, IntoBytes)]
 #[repr(C)]
 pub struct CornerRadii {
     pub top_left: CornerRadius,

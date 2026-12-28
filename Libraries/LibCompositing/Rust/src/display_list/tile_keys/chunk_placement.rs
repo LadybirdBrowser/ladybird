@@ -246,9 +246,10 @@ impl TileKeyingOfRasterSpace<'_> {
                 hasher.write_u32(fill.compositing_and_blending_operator as u32);
                 hasher.write_u32(fill.background_color_animation_effect.0);
                 color = fill.color;
-                draws_recorded_color_with_source_over = fill.compositing_and_blending_operator
-                    == CompositingAndBlendingOperator::Normal
-                    && fill.background_color_animation_effect.is_none();
+                draws_recorded_color_with_source_over = matches!(
+                    fill.compositing_and_blending_operator,
+                    CompositingAndBlendingOperator::Normal
+                ) && fill.background_color_animation_effect.is_none();
                 (fill.rect, CornerRadii::default(), None)
             }
             DisplayListCommandType::FillRectWithRoundedCorners => {

@@ -5,7 +5,7 @@
  */
 
 //! Every field of a display list command, by name, with its value, as the display list dump lists them. The command
-//! structs list their fields once, for both their bytes and this, and a list that leaves out a field does not compile.
+//! structs list their fields for this, and a list that leaves out a field does not compile.
 
 use super::builder::read_command;
 use super::commands::*;
@@ -59,23 +59,21 @@ pub trait RecordFields {
     fn visit_record_fields(&self, visit: &mut dyn FnMut(&'static str, RecordFieldValue<'_>, bool));
 }
 
-/// Lists the fields of a command struct, or of a struct a command holds, for both its bytes and its dump. A field whose
+/// Lists the fields of a command struct, or of a struct a command holds, for its dump. A field whose
 /// neutral value is not the one of its type names it after `=`.
 #[macro_export]
 macro_rules! display_list_record_fields {
     ($name:ident { $($field:ident $(= $neutral:expr)?),* $(,)? }) => {
-        $crate::ffi_bytes_fields!($name { $($field),* });
-
         impl $crate::display_list::record_fields::RecordFields for $name {
             fn visit_record_fields(
                 &self,
                 visit: &mut dyn FnMut(&'static str, $crate::display_list::record_fields::RecordFieldValue<'_>, bool),
             ) {
-                let Self { $($field),* } = self;
+                let Self { $($field),* } = *self;
                 $(
                     visit(
                         stringify!($field),
-                        $crate::display_list::record_fields::RecordField::record_field_value($field),
+                        $crate::display_list::record_fields::RecordField::record_field_value(&$field),
                         $crate::display_list_field_holds_neutral_value!($field $(, $neutral)?),
                     );
                 )*
@@ -88,10 +86,10 @@ macro_rules! display_list_record_fields {
 #[macro_export]
 macro_rules! display_list_field_holds_neutral_value {
     ($field:ident) => {
-        $crate::display_list::record_fields::RecordField::holds_neutral_value($field)
+        $crate::display_list::record_fields::RecordField::holds_neutral_value(&$field)
     };
     ($field:ident, $neutral:expr) => {
-        *$field == $neutral
+        $field == $neutral
     };
 }
 

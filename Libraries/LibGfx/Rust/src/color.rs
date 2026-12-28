@@ -6,8 +6,9 @@
 
 use ak::math;
 use libipc_rust::wire::{Decode, Encode};
+use zerocopy::{Immutable, IntoBytes};
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Encode, Decode)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Encode, Decode, Immutable, IntoBytes)]
 #[repr(transparent)]
 pub struct Color(pub u32);
 
