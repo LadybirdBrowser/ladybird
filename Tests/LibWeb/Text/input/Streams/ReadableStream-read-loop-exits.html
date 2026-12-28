@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    promiseTest(async () => {
+        for (const action of ["invalid", "error", "throw"]) {
+            const events = [];
+            const stream = new ReadableStream(
+                {
+                    start(controller) {
+                        controller.enqueue(new Uint8Array([65]));
+                    },
+                    pull(controller) {
+                        events.push("pull");
+                        controller.enqueue(new Uint8Array([66]));
+                        queueMicrotask(() => events.push("microtask"));
+                        if (action === "throw")
+                            throw new RangeError();
+                        if (action === "error") {
+                            controller.error(new SyntaxError());
+                        } else {
+                            controller.enqueue("invalid");
+                            controller.enqueue(new Uint8Array([67]));
+                            events.push("queued " + -controller.desiredSize);
+                            controller.close();
+                        }
+                        events.push("returned");
+                    },
+                },
+                { highWaterMark: 0 }
+            );
+            await Promise.resolve();
+            const result = new Response(stream).text();
+            events.push("reading");
+            try {
+                events.push(await result);
+            } catch (error) {
+                events.push(error.name);
+            }
+            println(action + ": " + events.join(", "));
+        }
+
+        for (const action of ["cancel", "error", "release", "throw"]) {
+            const events = [];
+            let controller;
+            const stream = new ReadableStream(
+                {
+                    start(c) {
+                        controller = c;
+                        c.enqueue("first");
+                    },
+                    cancel(reason) {
+                        events.push("cancel " + reason);
+                    },
+                },
+                { highWaterMark: 0 }
+            );
+            const reader = stream.getReader();
+            const chunk = reader.read().then(({ value }) => {
+                events.push(value);
+                if (action === "cancel")
+                    return reader.cancel("stop");
+                if (action === "error")
+                    controller.error(new RangeError());
+                if (action === "release")
+                    reader.releaseLock();
+                if (action === "throw")
+                    throw new SyntaxError();
+            });
+            const pending = reader.read().then(
+                ({ done }) => events.push("done " + done),
+                error => events.push("read " + error.name)
+            );
+            await chunk.then(
+                () => events.push("handled"),
+                error => {
+                    events.push("caught " + error.name);
+                    controller.close();
+                }
+            );
+            await pending;
+            if (action === "release") {
+                controller.enqueue("second");
+                controller.close();
+                events.push((await stream.getReader().read()).value);
+            }
+            println("reader " + action + ": " + events.join(", "));
+        }
+
+        const events = [];
+        let pulls = 0;
+        const source = new ReadableStream(
+            {
+                pull(controller) {
+                    const id = ++pulls;
+                    events.push("pull " + id);
+                    controller.enqueue(new Uint8Array([64 + id]));
+                    queueMicrotask(() => events.push("after " + id));
+                    if (id === 4)
+                        controller.close();
+                },
+            },
+            { highWaterMark: 0 }
+        );
+        events.push(await new Response(source).text());
+        println(events.join(", "));
+
+        let controller;
+        const open = new ReadableStream({
+            start(c) {
+                controller = c;
+                for (let i = 0; i < 4; ++i)
+                    c.enqueue(new Uint8Array([65]));
+            },
+        });
+        const text = new Response(open).text();
+        queueMicrotask(() => {
+            controller.enqueue(new Uint8Array([66]));
+            controller.close();
+        });
+        println(await text);
+    });
+</script>
