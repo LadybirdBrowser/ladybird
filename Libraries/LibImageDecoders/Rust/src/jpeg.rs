@@ -18,6 +18,9 @@ use zune_jpeg::{JpegDecoder, PlaneInfo};
 
 const DCT_SIZE: usize = 8;
 
+/// How many scans a progressive image may have. Each takes time in proportion to the size of the image.
+const MAX_SCAN_COUNT: usize = 1000;
+
 /// What to do with a file that was cut off short or is damaged.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Damage {
@@ -49,7 +52,7 @@ fn decoder_for(data: &[u8], output_layout: PixelLayout, damage: Damage) -> JpegD
         .set_max_width(u16::MAX.into())
         .set_max_height(u16::MAX.into())
         .set_strict_mode(damage == Damage::Refuse)
-        .jpeg_set_max_scans(usize::MAX)
+        .jpeg_set_max_scans(MAX_SCAN_COUNT)
         .jpeg_set_out_colorspace(output_layout);
     JpegDecoder::new_with_options(ZCursor::new(data), options)
 }
