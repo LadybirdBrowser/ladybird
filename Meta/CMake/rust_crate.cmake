@@ -313,16 +313,12 @@ function(_cargo_replay_generate)
         message(FATAL_ERROR "Generating the commands of the recorded cargo builds failed")
     endif()
 
-    # Changes to what was recorded need recording again: to the manifests, and to a build script beside one, which
-    # cargo finds there.
+    # Changes to what was recorded need recording again. A build script that is added or removed without a change to its
+    # manifest is only noticed when something else configures the build again. Noticing it sooner would take a glob,
+    # which every build would have to check first, or a dependency on each script, which would record again for each
+    # edit to one.
     file(STRINGS "${records}.manifests" manifests)
     file(GLOB scripts "${script_dir}/*.py" "${script_dir}/*.rs")
-    set(build_script_globs)
-    foreach (manifest IN LISTS manifests)
-        get_filename_component(manifest_dir "${manifest}" DIRECTORY)
-        list(APPEND build_script_globs "${manifest_dir}/build.rs")
-    endforeach()
-    file(GLOB build_scripts CONFIGURE_DEPENDS ${build_script_globs})
     set_property(DIRECTORY "${CMAKE_SOURCE_DIR}" APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
         ${manifests} ${scripts} "${CMAKE_SOURCE_DIR}/Cargo.lock" "${CMAKE_SOURCE_DIR}/rust-toolchain.toml")
 
