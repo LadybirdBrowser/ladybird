@@ -116,10 +116,11 @@ ErrorOr<int> ladybird_main(Main::Arguments arguments)
 
     AK::set_rich_debug_enabled(true);
 
-    // Headless mode has no use for a UI, so the Hub takes over this process.
+    // Neither headless mode nor printing the version or usage has a use for a UI, so the Hub takes over this process.
+    // Starting Qt fails without a display.
     auto browser_arguments = arguments.strings.slice(1);
     auto launch = Hub::LaunchArguments::inspect(browser_arguments);
-    if (launch.headless) {
+    if (launch.headless || launch.prints_information) {
         auto hub_path = TRY(Ladybird::Application::hub_executable_path());
 #if defined(AK_OS_WINDOWS)
         return run_hub_in_place_of_this_process(hub_path, browser_arguments, launch.options_end);

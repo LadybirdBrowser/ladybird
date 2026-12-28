@@ -157,6 +157,15 @@ TEST_CASE(hub_launch_skips_required_option_values)
     EXPECT(!launch.ui_process_id.has_value());
 }
 
+TEST_CASE(hub_launch_recognizes_options_that_only_print_information)
+{
+    EXPECT(Hub::LaunchArguments::inspect(Array { "--version"sv }).prints_information);
+    EXPECT(Hub::LaunchArguments::inspect(Array { "--help"sv }).prints_information);
+    EXPECT(!Hub::LaunchArguments::inspect(Array { "about:blank"sv }).prints_information);
+    EXPECT(!Hub::LaunchArguments::inspect(Array { "--profile"sv, "--version"sv }).prints_information);
+    EXPECT(!Hub::LaunchArguments::inspect(Array { "--"sv, "--help"sv }).prints_information);
+}
+
 TEST_CASE(only_a_positive_pid_from_the_last_ui_option_starts_a_watcher)
 {
     auto launch = Hub::LaunchArguments::inspect(Array { "--ui-pid=123"sv, "--ui-info=ff"sv, "--ui-pid"sv, "456"sv });
