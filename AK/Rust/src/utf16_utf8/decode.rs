@@ -31,6 +31,8 @@ use core::mem::MaybeUninit;
 mod avx2;
 #[cfg(target_arch = "x86_64")]
 mod avx512;
+#[cfg(all(target_arch = "aarch64", target_endian = "little", target_feature = "neon"))]
+mod neon;
 #[cfg(target_arch = "x86_64")]
 mod sse;
 
@@ -100,7 +102,10 @@ const UNITS_AND_BMP: [u8; 16] = [
 
 // Shuffle the selected words to the front of a 16-byte vector. Latin-1
 // uses the same table with the word indices converted to byte indices.
-#[cfg(target_arch = "x86_64")]
+#[cfg(any(
+    target_arch = "x86_64",
+    all(target_arch = "aarch64", target_endian = "little", target_feature = "neon")
+))]
 static PACK: [[u8; 16]; 256] = {
     let mut table = [[0xff; 16]; 256];
     let mut mask = 0;
@@ -133,6 +138,12 @@ fn analyze(text: &str) -> Shape {
             return unsafe { sse::analyze(text) };
         }
     }
+    #[cfg(all(target_arch = "aarch64", target_endian = "little", target_feature = "neon"))]
+    {
+        // SAFETY: NEON is enabled for this build.
+        unsafe { neon::analyze(text) }
+    }
+    #[cfg(not(all(target_arch = "aarch64", target_endian = "little", target_feature = "neon")))]
     {
         let mut length = 0;
         let mut maximum = 0;
@@ -164,6 +175,12 @@ unsafe fn decode_latin1(text: &str, output: &mut [MaybeUninit<u8>]) -> usize {
             return unsafe { sse::decode_latin1(text, output) };
         }
     }
+    #[cfg(all(target_arch = "aarch64", target_endian = "little", target_feature = "neon"))]
+    {
+        // SAFETY: NEON is enabled and all characters fit in Latin-1.
+        unsafe { neon::decode_latin1(text, output) }
+    }
+    #[cfg(not(all(target_arch = "aarch64", target_endian = "little", target_feature = "neon")))]
     {
         let mut length = 0;
         for character in text.chars() {
@@ -193,6 +210,12 @@ unsafe fn decode_utf16(text: &str, output: &mut [MaybeUninit<u16>]) -> usize {
             return unsafe { sse::decode_utf16(text, output) };
         }
     }
+    #[cfg(all(target_arch = "aarch64", target_endian = "little", target_feature = "neon"))]
+    {
+        // SAFETY: NEON is enabled and the caller guarantees enough room.
+        unsafe { neon::decode_utf16(text, output) }
+    }
+    #[cfg(not(all(target_arch = "aarch64", target_endian = "little", target_feature = "neon")))]
     {
         let mut length = 0;
         for unit in text.encode_utf16() {
