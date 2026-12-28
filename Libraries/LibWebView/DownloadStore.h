@@ -37,8 +37,8 @@ public:
 
     ~DownloadStore();
 
-    void save_download(FFI::DownloadRecord const&, DownloadRequestContext::Saved const&, UnixDateTime updated_at = UnixDateTime::now());
-    void remove_download(i64 id);
+    bool save_download(FFI::DownloadRecord const&, DownloadRequestContext::Saved const&, UnixDateTime updated_at = UnixDateTime::now());
+    bool remove_download(i64 id);
     // The callback must not use the store.
     void for_each_resumable_download(Function<void(FFI::DownloadRecord const&, DownloadRequestContext::Saved const&)> const&);
 

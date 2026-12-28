@@ -100,6 +100,28 @@ pub enum DownloadCredentials {
     Include,
 }
 
+/// Settings can clear every session. An extension can include only the selected
+/// private session. The downloads list shows either regular or private downloads.
+#[repr(C, u8)]
+#[derive(Clone, Copy)]
+pub enum DownloadHistoryScope {
+    Regular,
+    Private,
+    All,
+    RegularAndPrivateSession { id: u64 },
+}
+
+impl DownloadHistoryScope {
+    fn includes(self, download: &Download) -> bool {
+        match self {
+            Self::Regular => !download.is_private,
+            Self::Private => download.is_private,
+            Self::All => true,
+            Self::RegularAndPrivateSession { id } => !download.is_private || download.private_session == Some(id),
+        }
+    }
+}
+
 /// What the user can set.
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -118,6 +140,8 @@ pub trait Host {
     /// The operating system checks a file before it is first opened, as long as the file carries the mark that browsers
     /// give their downloads.
     fn mark_as_downloaded(&self, path: &Path, is_private: bool);
+    /// Removes a resumable download's record before forgetting its history entry.
+    fn try_remove_record(&self, id: i64) -> bool;
 }
 
 /// The private session that a download belongs to.
@@ -384,6 +408,8 @@ struct Retry {
 
 struct Entry {
     download: Download,
+    /// Retrying changes the start time, but the previous attempt's record can still be on disk.
+    saved_creation_time: Option<UnixDateTime>,
     /// The directory of the partial file, also on retry.
     temporary_directory: PathBuf,
     /// Stays for a turn of the event loop once the download has ended.
@@ -400,6 +426,8 @@ pub struct Downloads {
     wakes: HashMap<WakeId, Wake>,
     actions: VecDeque<Action>,
     keeps_records: bool,
+    /// Failed deletions with no entry left in the downloads list. Only regular downloads have records.
+    pending_record_removals: Vec<(i64, UnixDateTime)>,
     directories_without_orphans: HashSet<PathBuf>,
     /// When the event that is handled came.
     now: Instant,
@@ -415,6 +443,7 @@ impl Downloads {
             wakes: HashMap::new(),
             actions: VecDeque::new(),
             keeps_records: false,
+            pending_record_removals: Vec::new(),
             directories_without_orphans: HashSet::new(),
             now: Instant::now(),
         }
@@ -427,6 +456,18 @@ impl Downloads {
 
     pub fn next_action(&mut self) -> Option<Action> {
         self.actions.pop_front()
+    }
+
+    // A failed save or removal leaves the previous record in place.
+    fn did_perform(&mut self, action: &Action) {
+        let (id, created_time) = match action {
+            Action::SaveRecord(record) => (record.id, Some(record.created_time)),
+            Action::RemoveRecord(id) => (*id, None),
+            _ => return,
+        };
+        if let Some(index) = self.index_of(DownloadId(id as u64)) {
+            self.entries[index].saved_creation_time = created_time;
+        }
     }
 
     pub fn all(&self) -> impl Iterator<Item = &Download> {
@@ -514,6 +555,7 @@ impl Downloads {
                 .temporary_directory
                 .unwrap_or_else(|| files::directory_of(&download.destination).to_owned()),
             download,
+            saved_creation_time: None,
             transfer: None,
             retry,
         });
@@ -1460,14 +1502,47 @@ impl Downloads {
         }
     }
 
-    /// Removes what the user sees of the downloads of a kind, or of both, that ended.
-    pub fn remove_inactive_created_since(&mut self, since: UnixDateTime, only_private: Option<bool>) {
-        let ids = self.ids_where(|download| {
-            download.created_time >= since && only_private.is_none_or(|is_private| download.is_private == is_private)
-        });
-        for id in ids.into_iter().rev() {
-            self.remove_inactive(id);
+    /// Removes finished downloads in the selected sessions, leaving the files alone.
+    pub fn remove_inactive_created_since(&mut self, since: UnixDateTime, scope: DownloadHistoryScope) -> bool {
+        let mut success = true;
+        if !matches!(scope, DownloadHistoryScope::Private) {
+            self.pending_record_removals.retain(|&(id, created_time)| {
+                if created_time < since {
+                    return true;
+                }
+                let removed = self.host.try_remove_record(id);
+                success &= removed;
+                !removed
+            });
         }
+        for index in (0..self.entries.len()).rev() {
+            let entry = &self.entries[index];
+            let download = &entry.download;
+            if download.status.is_active() || !scope.includes(download) {
+                continue;
+            }
+            let remove_entry = download.created_time >= since;
+            if !remove_entry && entry.saved_creation_time.is_none_or(|time| time < since) {
+                continue;
+            }
+
+            // Ending the transfer normally removes its record. If that failed, keep the entry
+            // until deletion succeeds so a retry can find it and we only notify listeners once.
+            if self.keeps_records
+                && !download.is_private
+                && let Ok(id) = i64::try_from(download.id.0)
+                && !self.host.try_remove_record(id)
+            {
+                success = false;
+                continue;
+            }
+            if remove_entry {
+                self.forget(index);
+            } else {
+                self.entries[index].saved_creation_time = None;
+            }
+        }
+        success
     }
 
     /// Leaves no record of the downloads of a private session, or of any, for the next one. A transfer goes on without
@@ -1503,7 +1578,18 @@ impl Downloads {
     }
 
     fn remove(&mut self, index: usize) {
-        self.remove_record(self.entries[index].download.id);
+        let download = &self.entries[index].download;
+        if self.keeps_records
+            && !download.is_private
+            && let Ok(id) = i64::try_from(download.id.0)
+        {
+            let created_time = self.entries[index].saved_creation_time.unwrap_or(download.created_time);
+            self.remove_record_without_entry(id, created_time);
+        }
+        self.forget(index);
+    }
+
+    fn forget(&mut self, index: usize) {
         let Download {
             id,
             is_private,

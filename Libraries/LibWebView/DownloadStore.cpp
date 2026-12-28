@@ -141,6 +141,7 @@ ErrorOr<NonnullOwnPtr<DownloadStore>> DownloadStore::create(Database::Database& 
             same_site = excluded.same_site,
             top_level_navigation = excluded.top_level_navigation,
             safe_method = excluded.safe_method,
+            created_time = excluded.created_time,
             updated_time = excluded.updated_time;
     )#"sv));
 
@@ -218,12 +219,10 @@ DownloadStore::DownloadStore(Database::Database& database, Statements&& statemen
 
 DownloadStore::~DownloadStore() = default;
 
-void DownloadStore::save_download(FFI::DownloadRecord const& download, DownloadRequestContext::Saved const& request_context, UnixDateTime updated_at)
+bool DownloadStore::save_download(FFI::DownloadRecord const& download, DownloadRequestContext::Saved const& request_context, UnixDateTime updated_at)
 {
-    if (!m_database)
-        return;
-    if (download.id < 0 || download.total_size < 0)
-        return;
+    if (!m_database || download.id < 0 || download.total_size < 0)
+        return false;
 
     auto text = [](FFI::FfiBytes bytes) { return MUST(String::from_utf8(string_view(bytes))); };
     auto site = [](Optional<Utf16String> const& site) { return site.has_value() ? site->to_utf8() : String {}; };
@@ -268,18 +267,20 @@ void DownloadStore::save_download(FFI::DownloadRecord const& download, DownloadR
             static_cast<i64>(to_underlying(download.retry_credentials)));
     });
     warn_of_store_write_failure("download"sv, s_has_warned_of_write_failure, result);
+    return !result.is_error();
 }
 
-void DownloadStore::remove_download(i64 id)
+bool DownloadStore::remove_download(i64 id)
 {
     if (!m_database)
-        return;
+        return true;
 
     auto result = m_database->transaction([&]() -> ErrorOr<void> {
         TRY(m_database->try_execute_statement(m_statements.delete_download, {}, id));
         return m_database->try_execute_statement(m_statements.delete_request_context, {}, id);
     });
     warn_of_store_delete_failure("download"sv, result);
+    return !result.is_error();
 }
 
 // NB: An older version's record doesn't have the page that the download is of. But a same-site download is of a page of

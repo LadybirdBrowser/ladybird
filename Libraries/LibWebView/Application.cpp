@@ -4521,8 +4521,10 @@ NonnullRefPtr<Core::Promise<Empty>> Application::clear_browsing_data(ClearBrowsi
         did_change_history = true;
     }
 
-    if (options.delete_download_history == ClearBrowsingDataOptions::Delete::Yes)
-        m_file_downloader.remove_inactive_downloads_created_since(options.since);
+    if (options.delete_download_history == ClearBrowsingDataOptions::Delete::Yes) {
+        if (!m_file_downloader.remove_inactive_downloads_created_since(options.since, { .all_private_sessions = true }))
+            display_error_dialog("Could not clear all finished downloads from the list."sv);
+    }
 
     if (options.delete_site_data == ClearBrowsingDataOptions::Delete::Yes) {
         m_default_session->cookie_jar->expire_cookies_accessed_since(options.since);

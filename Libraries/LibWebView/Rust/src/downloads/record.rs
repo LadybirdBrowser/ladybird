@@ -153,7 +153,7 @@ impl Downloads {
             if let Some(checked) = record.check(segments) {
                 self.add_restored(DownloadId(id), record, policy, checked);
             } else {
-                self.actions.push_back(Action::RemoveRecord(record.id));
+                self.remove_record_without_entry(record.id, record.created_time);
                 // NB: A file that cannot be removed is an orphan, which is removed later.
                 std::fs::remove_file(&record.temporary_path).ok();
             }
@@ -210,6 +210,7 @@ impl Downloads {
         self.entries.push(Entry {
             temporary_directory: files::directory_of(&transfer.temporary_path).to_owned(),
             download,
+            saved_creation_time: Some(record.created_time),
             transfer: Some(transfer),
             retry: record.retry_credentials.map(|credentials| Retry {
                 credentials,
@@ -276,6 +277,14 @@ impl Downloads {
             credentials: transfer.credentials,
             retry_credentials: retry.map(|retry| retry.credentials),
         }));
+    }
+
+    // A clear can retry a failed deletion by looking at the download, except when
+    // startup rejected it or the user already removed it from the list.
+    pub(super) fn remove_record_without_entry(&mut self, id: i64, created_time: UnixDateTime) {
+        if !self.host.try_remove_record(id) {
+            self.pending_record_removals.push((id, created_time));
+        }
     }
 
     pub(super) fn remove_record(&mut self, id: DownloadId) {

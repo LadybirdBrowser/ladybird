@@ -19,8 +19,8 @@ use liburl_rust::{RustUrl, Url};
 
 use super::record::Record;
 use super::{
-    Action, Download, DownloadCredentials, DownloadId, DownloadOptions, DownloadResponsePolicy, DownloadStatus,
-    Downloads, Host, NewDownload, RequestId, Session, WakeId,
+    Action, Download, DownloadCredentials, DownloadHistoryScope, DownloadId, DownloadOptions, DownloadResponsePolicy,
+    DownloadStatus, Downloads, Host, NewDownload, RequestId, Session, WakeId,
 };
 use crate::ffi_bytes::{FfiBytes, OnBytes};
 use crate::rust_panic::abort_on_panic;
@@ -40,13 +40,15 @@ pub enum MoveResult {
 #[derive(Clone, Copy)]
 pub struct DownloadsHost {
     pub context: *mut c_void,
-    pub perform: unsafe extern "C" fn(context: *mut c_void, action: &DownloadAction),
+    /// Returns false if saving or removing a record failed.
+    pub perform: unsafe extern "C" fn(context: *mut c_void, action: &DownloadAction) -> bool,
     pub options: unsafe extern "C" fn(context: *mut c_void) -> DownloadOptions,
     pub should_upgrade_to_https: unsafe extern "C" fn(context: *mut c_void, download: u64, url: &RustUrl) -> bool,
     /// Sets the error code of the system if it fails.
     pub move_file:
         unsafe extern "C" fn(from: FfiBytes, to: FfiBytes, may_replace: bool, error_code: &mut i32) -> MoveResult,
     pub mark_as_downloaded: unsafe extern "C" fn(path: FfiBytes, is_private: bool),
+    pub try_remove_record: unsafe extern "C" fn(context: *mut c_void, id: i64) -> bool,
 }
 
 fn path_bytes(path: &Path) -> FfiBytes {
@@ -76,6 +78,11 @@ impl Host for DownloadsHost {
     fn mark_as_downloaded(&self, path: &Path, is_private: bool) {
         // SAFETY: The path lives for the call.
         unsafe { (self.mark_as_downloaded)(path_bytes(path), is_private) };
+    }
+
+    fn try_remove_record(&self, id: i64) -> bool {
+        // SAFETY: The browser gave the callback with its context.
+        unsafe { (self.try_remove_record)(self.context, id) }
     }
 }
 
@@ -299,7 +306,9 @@ impl FfiDownloads {
                     let action = self.downloads.borrow_mut().next_action();
                     let Some(action) = action else { break };
                     // SAFETY: The browser gave the callback with its context.
-                    unsafe { (self.host.perform)(self.host.context, &(&action).into()) };
+                    if unsafe { (self.host.perform)(self.host.context, &(&action).into()) } {
+                        self.downloads.borrow_mut().did_perform(&action);
+                    }
                 }
                 self.is_performing.set(false);
             }
@@ -542,16 +551,15 @@ pub extern "C" fn webview_downloads_discard_private(
     downloads.handle(|downloads| downloads.discard_private(session));
 }
 
-/// `since` is in nanoseconds since the Unix epoch. If `only_private` is not null, only private or only other downloads
-/// are removed.
+/// `since` is in nanoseconds since the Unix epoch. Returns false if any record could not be removed.
 #[unsafe(no_mangle)]
 pub extern "C" fn webview_downloads_remove_inactive_created_since(
     downloads: &FfiDownloads,
     since: i64,
-    only_private: Option<&bool>,
-) {
+    scope: DownloadHistoryScope,
+) -> bool {
     let since = UnixDateTime::from_nanoseconds_since_epoch(since);
-    downloads.handle(|downloads| downloads.remove_inactive_created_since(since, only_private.copied()));
+    downloads.handle(|downloads| downloads.remove_inactive_created_since(since, scope))
 }
 
 /// Whether a download goes on without the windows of its session.

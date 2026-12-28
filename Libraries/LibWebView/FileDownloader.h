@@ -163,7 +163,7 @@ public:
     void fail_download(u64 id, String);
     void remove_inactive_download(u64 id);
     void prune_inactive_downloads(IsPrivate);
-    void remove_inactive_downloads_created_since(UnixDateTime, Optional<IsPrivate> = {});
+    bool remove_inactive_downloads_created_since(UnixDateTime, BrowsingDataScope);
 
     Vector<Download> downloads() const;
     // The downloads of one browsing session, which that session's UI lists without the other's.
@@ -198,7 +198,7 @@ private:
     };
 
     u64 add_download(DownloadSource const&, FFI::FfiNewDownload&, URL::URL const&, LexicalPath const&, Optional<DownloadRequestContext> = {});
-    void perform(FFI::DownloadAction const&);
+    bool perform(FFI::DownloadAction const&);
     void start_request(FFI::DownloadAction const&);
     void observe_request(u64 id, u64 request_id, NonnullRefPtr<Requests::Request>);
 

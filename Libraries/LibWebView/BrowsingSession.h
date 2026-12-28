@@ -9,6 +9,7 @@
 #include <AK/ByteString.h>
 #include <AK/HashMap.h>
 #include <AK/NonnullOwnPtr.h>
+#include <AK/Optional.h>
 #include <AK/OwnPtr.h>
 #include <AK/RefCounted.h>
 #include <AK/RefPtr.h>
@@ -98,6 +99,18 @@ private:
     bool m_browsing_has_ended { false };
     u64 m_id { 0 };
     IsPrivate m_is_private { IsPrivate::No };
+};
+
+// Settings can clear every session. An extension may include at most the private
+// session it selected, even when a reset has left processes of an older one alive.
+struct BrowsingDataScope {
+    bool all_private_sessions { false };
+    Optional<u64> private_session_id {};
+
+    bool includes(BrowsingSession const& session) const
+    {
+        return session.is_private() == IsPrivate::No || all_private_sessions || private_session_id == session.id();
+    }
 };
 
 }
