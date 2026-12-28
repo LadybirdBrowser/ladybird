@@ -18,6 +18,7 @@ use core::cell::UnsafeCell;
 use libgc_api::Trace;
 
 use crate::css::style::bridge::FfiStateFact;
+use crate::css::style::computed_style_read;
 use crate::css::style::dom_inputs::record_element_state_changed;
 use crate::dom::attributes::remove_an_attribute_by_name;
 use crate::dom::attributes::set_an_attribute_value;
@@ -27,6 +28,7 @@ use crate::dom::element_core::DIALOG_IS_MODAL;
 use crate::dom::element_objects::PayloadClass;
 use crate::dom::element_objects::RustPayload;
 use crate::dom::element_objects::payload_class;
+use crate::dom::element_visibility::update_style_for_rendering;
 use crate::dom::fullscreen::fullscreen_flag;
 use crate::dom::hooks;
 use crate::dom::hooks::DialogStep;
@@ -74,6 +76,8 @@ pub struct DialogCore {
     /// https://html.spec.whatwg.org/multipage/interactive-elements.html#dialog-close-watcher
     #[gc(untraced = "a flag holds no cells")]
     has_close_watcher: Cell<bool>,
+    #[gc(untraced = "a flag holds no cells")]
+    hidden_by_content_blocker: Cell<bool>,
     /// Whether the old state of the dialog toggle task tracker is "open", rather than "closed".
     /// https://html.spec.whatwg.org/multipage/interaction.html#toggle-task-old-state
     #[gc(untraced = "a flag holds no cells")]
@@ -108,6 +112,7 @@ impl RustPayload for DialogCore {
             previously_focused_element: NodeMember::null(),
             // Each dialog element has a close watcher, which is a close watcher or null, initially null.
             has_close_watcher: Cell::new(false),
+            hidden_by_content_blocker: Cell::new(false),
             // When the element is created, it must be set to the empty string.
             return_value: UnsafeCell::new(ak::Utf16String::default()),
             // Each dialog element has a request close return value, which is a string or null, initially null.
@@ -218,7 +223,16 @@ pub(crate) fn is_modal(dialog: NodeRef) -> bool {
         != 0
 }
 
-/// Whether `document` is blocked by a modal dialog: whether its top layer contains a modal dialog element.
+pub(super) fn hidden_by_content_blocker(dialog: NodeRef) -> bool {
+    dialog_core(&dialog).hidden_by_content_blocker.get()
+}
+
+pub(super) fn update_hidden_by_content_blocker(main_thread: &MainThread<'_>, dialog: NodeRef) {
+    if let Some(hidden) = computed_style_read::hidden_by_content_blocker(main_thread, dialog) {
+        dialog_core(&dialog).hidden_by_content_blocker.set(hidden);
+    }
+}
+
 /// https://html.spec.whatwg.org/multipage/interactive-elements.html#blocked-by-a-modal-dialog
 pub(crate) fn document_is_blocked_by_a_modal_dialog(document: NodeRef) -> bool {
     inertness::blocking_modal_dialog(document).is_some()
@@ -452,6 +466,12 @@ fn show_a_modal_dialog(
         top_layer::add_an_element_to_the_top_layer(main_thread, subject);
     }
     if modal_state_changed {
+        dialog_core(&subject).hidden_by_content_blocker.set(false);
+        if inertness::content_blocker_may_change_visibility(subject) {
+            // NB: The installed style is that of the closed dialog, which isn't rendered.
+            update_style_for_rendering(main_thread, subject);
+        }
+        update_hidden_by_content_blocker(main_thread, subject);
         inertness::update_inertness_after_modal_blocking_change(main_thread, subject);
     }
 
@@ -597,7 +617,9 @@ pub(crate) fn close_the_dialog(
     }
 
     // 7. Let wasModal be the value of subject's is modal flag.
-    let was_modal = is_modal(subject);
+    // AD-HOC: A modal dialog that the content blocker hides doesn't block the page, so the user can have moved the focus
+    //         since it was shown. Leave it there.
+    let was_modal = is_modal(subject) && !hidden_by_content_blocker(subject);
 
     // 8. Set is modal of subject to false.
     // NB: The document is no longer blocked by subject, which only a pending removal keeps in the top layer.

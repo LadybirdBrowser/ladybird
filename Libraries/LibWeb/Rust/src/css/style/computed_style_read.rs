@@ -156,6 +156,30 @@ pub(crate) fn display_is_none(record: &Record) -> bool {
     base.computed_values().display().is_none()
 }
 
+/// Whether the content blocker may be why `element` isn't rendered: One of its rules hides the element or an ancestor,
+/// or something else does in a document that it changed. None where the element has no style that would tell.
+pub(crate) fn hidden_by_content_blocker(main_thread: &MainThread<'_>, element: NodeRef) -> Option<bool> {
+    let changed_by_content_blocker = element.document().document_core().changed_by_content_blocker.get();
+    let mut has_style = false;
+    let mut current = Some(element);
+    while let Some(node) = current {
+        if let Some(record) = node
+            .read(main_thread)
+            .as_element()
+            .and_then(|element| element.installed_style())
+        {
+            if !are_displayed(&record.payloads)
+                && (changed_by_content_blocker || record.rare().reads.display_none_from_content_blocker)
+            {
+                return Some(true);
+            }
+            has_style |= node == element;
+        }
+        current = crate::dom::queries::flat_tree_parent(node);
+    }
+    has_style.then_some(false)
+}
+
 pub(crate) fn has_animated_overlay(record: &Record) -> bool {
     record.sample_of_animations().is_some()
 }

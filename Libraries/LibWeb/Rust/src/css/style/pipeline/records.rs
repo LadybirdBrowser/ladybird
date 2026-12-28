@@ -285,6 +285,7 @@ pub(crate) struct ComputationReads {
     /// Whether the element's `display` computed to `none` only through the custom properties its
     /// animations sampled, and so to something else when ignoring them.
     pub(in crate::css::style) display_none_is_animated: bool,
+    pub(in crate::css::style) display_none_from_content_blocker: bool,
 }
 
 /// What a style records of its computation beyond its values: the flags beside its values, what

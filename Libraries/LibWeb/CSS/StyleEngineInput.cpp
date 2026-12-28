@@ -666,6 +666,8 @@ static StyleEngineFFI::FfiNonAuthorSheetsKey non_author_style_sheets_key(DOM::Do
         .namespace_style_sheets = to_underlying(document.namespace_style_sheets()),
         .is_html_document = document.document_type() == DOM::Document::Type::HTML,
         .user_style_sheet = style_scope.user_style_sheet() ? style_scope.user_style_sheet()->native_sheet().identity() : 0,
+        .content_blocker_sheet = style_scope.content_blocker_sheet() ? style_scope.content_blocker_sheet()->native_sheet().identity() : 0,
+        .site_compatibility_sheet = style_scope.site_compatibility_sheet() ? style_scope.site_compatibility_sheet()->native_sheet().identity() : 0,
         .injected_user_style_sheets_version = style_scope.injected_user_style_sheets_version(),
     };
 }

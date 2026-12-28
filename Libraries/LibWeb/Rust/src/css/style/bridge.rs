@@ -225,6 +225,7 @@ impl FfiHostHandle {
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct FfiDocumentStyleComputationInputs {
+    pub content_blocker_sheet: u64,
     pub in_quirks_mode: bool,
     pub viewport_width: f64,
     pub viewport_height: f64,
@@ -314,6 +315,7 @@ impl FfiDocumentStyleComputationInputs {
 impl Default for FfiDocumentStyleComputationInputs {
     fn default() -> Self {
         Self {
+            content_blocker_sheet: 0,
             in_quirks_mode: false,
             viewport_width: 0.0,
             viewport_height: 0.0,

@@ -22,6 +22,8 @@ pub struct FfiNonAuthorSheetsKey {
     pub is_html_document: bool,
     /// The native identity of the user sheet, which is rebuilt rather than edited, or 0.
     pub user_style_sheet: u64,
+    pub content_blocker_sheet: u64,
+    pub site_compatibility_sheet: u64,
     pub injected_user_style_sheets_version: u64,
 }
 
@@ -53,6 +55,10 @@ pub(crate) struct NonAuthorSheets {
 }
 
 impl NonAuthorSheets {
+    pub(super) fn content_blocker_sheet(&self) -> u64 {
+        self.key.get().map_or(0, |key| key.content_blocker_sheet)
+    }
+
     fn match_identities(&self, identities: &[u64]) -> bool {
         self.recorded
             .borrow()

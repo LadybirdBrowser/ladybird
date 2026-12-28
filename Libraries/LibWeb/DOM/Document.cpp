@@ -834,6 +834,7 @@ void Document::apply_content_blocker_removals()
             for (auto const& name : rule.names) {
                 if (!still_applies(rule) || !element->is_connected() || &element->document() != this)
                     break;
+                m_document_core.changed_by_content_blocker = true;
                 if (rule.attribute)
                     element->remove_attribute(name);
                 else if (element->has_class(name))

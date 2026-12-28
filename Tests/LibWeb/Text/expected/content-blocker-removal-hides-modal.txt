@@ -1,0 +1,23 @@
+open, removed before: false false
+open, set: false false
+open, removed: true true
+open, closed: true true
+class, removed before: true true
+class, set: false false
+class, removed: true true
+class, closed: true true
+ancestor, removed before: true true
+ancestor, set: false false
+ancestor, removed: true true
+ancestor, closed: true true
+visible, removed before: false false
+visible, set: false false
+visible, removed: false false
+visible, closed: true true
+inserted after the removal: true true
+nested, focused: true
+nested: false false
+wrapped: true true
+wrapper hidden: true true
+nothing hidden: false false
+hidden by the page: false false
