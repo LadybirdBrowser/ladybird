@@ -740,13 +740,13 @@ impl Value {
             return Ok(NAMES.undefined.clone());
         }
         if self.is_null() {
-            return Ok(PropertyKey::from_constant_string("null"));
+            return Ok(const { PropertyKey::from_constant_string("null") });
         }
         if self.is_boolean() {
             return Ok(if self.as_bool() {
-                PropertyKey::from_constant_string("true")
+                const { PropertyKey::from_constant_string("true") }
             } else {
-                PropertyKey::from_constant_string("false")
+                const { PropertyKey::from_constant_string("false") }
             });
         }
 

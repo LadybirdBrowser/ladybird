@@ -15,7 +15,7 @@ from pathlib import Path
 
 from Generators.generate_utf16_static_strings import is_short_string
 from Generators.libweb_bindings.context import GenerationContext
-from Generators.libweb_bindings.operations import operation_is_default_to_json
+from Utils.webidl_parser import Interface
 from Utils.webidl_parser import Module
 from Utils.webidl_parser import parse_module
 
@@ -26,21 +26,44 @@ used_property_key_names: set[str] = set()
 
 
 def property_key_names(context: GenerationContext) -> set[str]:
-    """The names that the generated code may use for a constant key: the members of the dictionaries, the attributes
-    of an interface with a [Default] toJSON(), and the [Replaceable] and [PutForwards] attributes with the attributes
-    they forward to."""
+    """The names that the generated code may use for a constant key: the members of the dictionaries, and the names of
+    the interfaces and namespaces and of all their members, which the static tables of the properties of their objects
+    have. An attribute that [PutForwards] forwards to is a member of another interface."""
     names = set()
     for dictionary in context.dictionaries.values():
         names.update(member.name for member in dictionary.members)
     for interface in context.interfaces.values():
-        if any(operation_is_default_to_json(operation) for operation in interface.regular_operations):
-            names.update(attribute.name for attribute in interface.regular_attributes)
-        for attribute in interface.regular_attributes:
-            if "Replaceable" in attribute.extended_attributes:
-                names.add(attribute.name)
+        names.add(interface.name)
+        names.update(legacy_window_aliases(interface))
+        if legacy_factory_function := interface.extended_attributes.get("LegacyFactoryFunction"):
+            names.add(legacy_factory_function.partition("(")[0].strip())
+        names.update(constant.name for constant in interface.constants)
+        for attribute in interface.regular_attributes + interface.static_attributes:
+            names.add(attribute.name)
             if put_forwards := attribute.extended_attributes.get("PutForwards"):
-                names.update((attribute.name, put_forwards))
+                names.add(put_forwards)
+        names.update(operation.name for operation in interface.regular_operations + interface.static_operations)
+        for operation in (
+            interface.named_property_getter,
+            interface.named_property_setter,
+            interface.named_property_deleter,
+            interface.indexed_property_getter,
+            interface.indexed_property_setter,
+        ):
+            if operation is not None and operation.name:
+                names.add(operation.name)
     return names
+
+
+def legacy_window_aliases(interface: Interface) -> list[str]:
+    """The names of the other properties of a window that hold the interface object,
+    https://webidl.spec.whatwg.org/#LegacyWindowAlias"""
+    alias = interface.extended_attributes.get("LegacyWindowAlias")
+    if not alias:
+        return []
+    if alias.startswith("(") and alias.endswith(")"):
+        return [name.strip() for name in alias[1:-1].split(",")]
+    return [alias]
 
 
 def read_idl_files(idl_files_list: Path) -> list[Module]:

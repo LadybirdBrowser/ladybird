@@ -15,11 +15,12 @@ the lists that a manifest names, lays out the table, and writes:
 - the table and a constant for every string, for the ak crate (--rust)
 
 Besides the lists, the manifest can name Libraries/LibWeb/idl_files.cmake, for the names of the property keys that the
-Rust bindings of the IDL files it lists make (see Meta/Generators/libweb_bindings/property_keys.py).
+Rust bindings of the IDL files it lists make (see Meta/Generators/libweb_bindings/property_keys.py), and
+Libraries/LibWeb/CSS/Properties.json, for the names of the attributes of CSSStyleProperties.
 
-The strings of the C++ lists come first in the table, then those of the Rust lists, then the names from the IDL files,
-so that a change to a Rust list or to an IDL file changes no offset that C++ code has, and makes no C++ code compile
-again but the table itself.
+The strings of the C++ lists come first in the table, then those of the Rust lists, then the names from the IDL files
+and of the CSS properties, so that a change to a Rust list, to an IDL file or to a CSS property changes no offset that
+C++ code has, and makes no C++ code compile again but the table itself.
 
 A string that fits a short string (up to 7 ASCII bytes on a 64-bit machine) is never static, as its Utf16FlyString is
 already a constant. The Rust output still has a constant for it, so that every listed name can be a `match` pattern.
@@ -405,16 +406,23 @@ pub static STATIC_STRING_LOOKUP: [u32; {len(entries)}] = [
     )
     out.write("];\n\n")
 
+    # NB: These are constants and no statics, so that a binary only has them if its code looks a string up when it runs.
+    #     The entries hold no pointers, so that loading such a binary does not have to change them.
+    sorted_strings = sorted(table.static_strings, key=lambda s: s.string.encode("utf-8", "surrogatepass"))
     out.write(
-        "/// Every static string with the offset of its data, in the order of its UTF-8 bytes, for a lookup at compile time.\n"
+        "/// The static strings one after another, in the order of their UTF-8 bytes, for a lookup at compile time.\n"
     )
-    out.write(
-        "// NB: This is a constant and not a static, so that it is in no binary: it is only read at compile time.\n"
-    )
+    out.write("pub(crate) const UTF16_STATIC_STRING_NAMES: &str = concat!(\n")
+    for static_string in sorted_strings:
+        out.write(f"    {rust_string_literal(static_string.string)},\n")
+    out.write(");\n\n")
+    out.write("/// Where each of UTF16_STATIC_STRING_NAMES ends, and the offset of the data of the static string.\n")
     out.write("#[allow(clippy::large_const_arrays)]\n")
-    out.write(f"pub(crate) const UTF16_STATIC_STRING_ENTRIES: [(&str, u32); {len(table.static_strings)}] = [\n")
-    for static_string in sorted(table.static_strings, key=lambda s: s.string.encode("utf-8", "surrogatepass")):
-        out.write(f"    ({rust_string_literal(static_string.string)}, {static_string.offset}),\n")
+    out.write(f"pub(crate) const UTF16_STATIC_STRING_ENTRIES: [(u32, u32); {len(sorted_strings)}] = [\n")
+    end = 0
+    for static_string in sorted_strings:
+        end += len(static_string.string.encode("utf-8", "surrogatepass"))
+        out.write(f"    ({end}, {static_string.offset}),\n")
     out.write("];\n\n")
 
     for index, string in enumerate(table.all_strings):
@@ -507,6 +515,11 @@ def main() -> None:
             names, idl_files = read_property_key_names(path)
             idl_strings.extend(names)
             inputs.extend(idl_files)
+        elif path.name == "Properties.json":
+            sys.path.append(str(Path(__file__).resolve().parent.parent))
+            from Generators.libweb_bindings.css_properties import css_property_attributes
+
+            idl_strings.extend(sorted({attribute for attribute, _ in css_property_attributes(path)}))
         elif path.suffix == ".rs":
             rust_strings.extend(read_list(path))
         else:
