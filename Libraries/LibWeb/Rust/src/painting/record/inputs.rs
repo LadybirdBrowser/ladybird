@@ -58,9 +58,9 @@ pub(crate) struct RecordingInputs {
     // Carried on the recording so the compositor can tell which listener state it saw; no
     // recorded content reads it.
     pub wheel_event_listener_state_generation: u64,
-    // Only the recording window needs the device viewport size. A resize can reuse
+    // Not among the inputs that decide what a recording reuses. A resize can reuse
     // runs that still cover the window and whose inputs are unchanged.
-    pub device_viewport_size: IntSize,
+    pub device_viewport_rect: IntRect,
     pub css_viewport_rect: CssPixelRect,
     pub should_show_line_box_borders: bool,
     pub force_dark_enabled: bool,
@@ -80,14 +80,12 @@ pub(crate) struct RecordingInputs {
     pub notes_record_origins: bool,
     pub canvas_fill_rect: Option<IntRect>,
     pub opaque_canvas: bool,
-    pub bitmap_rect: IntRect,
     pub publishes_recording: bool,
     /// What the compositor clears the surface with below the recording, for a top-level traversable.
     pub surface_clear_color: Option<Color>,
-    /// What the recording's display list is stamped with for async scrolling, but for the keyboard scroll state.
-    pub async_scrolling_metadata: Option<libcompositing_rust::ipc_types::Compositing_AsyncScrollingMetadata>,
+    /// The unique ID of the document, which the recording's display list is stamped with for async scrolling.
+    pub document_id: i64,
     pub window_is_focused: bool,
-    pub outline_auto_color: Color,
     pub selection_background_from_palette: Color,
     pub selection_background_light: Color,
     pub selection_background_dark: Color,
@@ -119,8 +117,21 @@ pub(crate) struct RecordingInputs {
     pub dims_page_for_find_in_page: bool,
     pub find_in_page_dim_opacity: f32,
     pub find_in_page_current_match_scale: f32,
-    pub mark_color: Color,
-    pub mark_text_color: Color,
+}
+
+impl RecordingInputs {
+    pub(crate) fn device_viewport_size(&self) -> IntSize {
+        IntSize {
+            width: self.device_viewport_rect.width,
+            height: self.device_viewport_rect.height,
+        }
+    }
+
+    /// The rect of the bitmap the recording is drawn into, which shows the device viewport.
+    pub(crate) fn bitmap_rect(&self) -> IntRect {
+        let size = self.device_viewport_size();
+        IntRect::new(0, 0, size.width, size.height)
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]

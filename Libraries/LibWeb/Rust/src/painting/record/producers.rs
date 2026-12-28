@@ -100,7 +100,7 @@ impl<O: Observer> PaintRecorder<'_, O> {
             // embedded document’s used color scheme instead of a transparent canvas.
             if inputs.opaque_canvas {
                 this.recorder.fill_rect(
-                    inputs.bitmap_rect,
+                    inputs.bitmap_rect(),
                     inputs.uncaptured.canvas_color,
                     ForceDarkRole::Background,
                 );
@@ -115,7 +115,7 @@ impl<O: Observer> PaintRecorder<'_, O> {
             // would otherwise be applied twice.
             if inputs.uncaptured.background_color.alpha() == 255 || !root_paint_covers_canvas(this.source, root) {
                 this.recorder.fill_rect(
-                    inputs.bitmap_rect,
+                    inputs.bitmap_rect(),
                     inputs.uncaptured.background_color,
                     ForceDarkRole::Background,
                 );

@@ -392,7 +392,7 @@ pub(crate) fn record_find_in_page_overlay<O: Observer>(recorder: &mut PaintRecor
     let mut chunks = Vec::new();
     let dim_rect = inputs
         .canvas_fill_rect
-        .map_or(inputs.bitmap_rect, |rect| rect.united(inputs.bitmap_rect));
+        .map_or(inputs.bitmap_rect(), |rect| rect.united(inputs.bitmap_rect()));
     let viewport_context = recorder.own_context(recorder.viewport);
     let dim_context = if has_dim_effect {
         in_dim_effect(viewport_context)

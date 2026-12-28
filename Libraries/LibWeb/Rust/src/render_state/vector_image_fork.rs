@@ -25,7 +25,7 @@ use crate::painting::recording_slot::{FrameInputs, freeze_recording_frame, recor
 use crate::painting::vector_image_cache::{FfiVectorImageKey, VectorImageCache};
 use crate::painting::vector_image_records::VectorImageRecords;
 use crate::stage::MainThread;
-use libgfx_rust::{IntRect, IntSize};
+use libgfx_rust::IntRect;
 use std::sync::Arc;
 
 pub(crate) struct VectorImageFork {
@@ -112,7 +112,7 @@ impl VectorImageFork {
         refresh_scroll_state(
             arena,
             tree_inputs.device_pixels_per_css_pixel,
-            inputs.device_viewport_size,
+            inputs.device_viewport_size(),
         );
 
         let frame_inputs = FrameInputs {
@@ -176,24 +176,14 @@ impl VectorImageFork {
 
     fn inputs_for(&self, key: &FfiVectorImageKey) -> RecordingInputs {
         let device_length = |length: CssPixels| (length.to_double() * f64::from(key.raster_scale)).round() as i32;
-        let device_viewport_size = IntSize {
-            width: device_length(key.css_width),
-            height: device_length(key.css_height),
-        };
         let mut inputs = self.inputs.clone();
         inputs.publishes_recording = false;
-        inputs.device_viewport_size = device_viewport_size;
+        inputs.device_viewport_rect = IntRect::new(0, 0, device_length(key.css_width), device_length(key.css_height));
         inputs.css_viewport_rect = CssPixelRect {
             x: CssPixels::default(),
             y: CssPixels::default(),
             width: key.css_width,
             height: key.css_height,
-        };
-        inputs.bitmap_rect = IntRect {
-            x: 0,
-            y: 0,
-            width: device_viewport_size.width,
-            height: device_viewport_size.height,
         };
         inputs
     }

@@ -436,7 +436,7 @@ impl<O: Observer> PaintRecorder<'_, O> {
     /// Records the document of an SVG image, whose viewport is `viewport`, as the content of an SVG resource is
     /// recorded: under no visual context, with the transforms, clips and effects of its boxes in the records.
     pub(crate) fn record_svg_image_document(&mut self, viewport: NodeSlotId) {
-        let consumer_clip_rect = self.inputs.bitmap_rect.to_float();
+        let consumer_clip_rect = self.inputs.bitmap_rect().to_float();
         let walk = SvgResourceWalk {
             enclosing_context: self.recorder.accumulated_visual_context(),
             draws_clip_path_geometry: false,

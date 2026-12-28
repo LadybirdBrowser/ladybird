@@ -19,6 +19,7 @@
 use crate::layout::node_data::NodeSlotId;
 use crate::layout::{LayoutNodeArena, RowsVersion};
 use crate::paint_stage::Presenting;
+use crate::painting::display_list::commands::UniqueNodeId;
 use crate::painting::ffi::FfiFlightBlocker;
 use crate::painting::paint_read::PaintSource;
 use crate::painting::paint_state::{PendingRecording, PendingRecordingTrace};
@@ -34,6 +35,7 @@ use crate::render_state::{LockstepProof, SampledFrame, TaskBoundary};
 use crate::stage_thread::InFlight;
 #[cfg(not(test))]
 use crate::stage_thread::{ParkedJob, StopWord};
+use libcompositing_rust::ipc_types::Compositing_AsyncScrollingMetadata;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 
@@ -503,7 +505,7 @@ fn window_to_record(
     Some(crate::painting::record::window::window_of_frame(
         published.and_then(|published| published.window.as_ref().zip(published.visual_context_tree.as_deref())),
         tree,
-        inputs.device_viewport_size,
+        inputs.device_viewport_size(),
         inputs.device_pixels_per_css_pixel,
         paint_state.scroll_own_offsets(),
     ))
@@ -537,9 +539,20 @@ pub(crate) fn record_frame(
     );
     let output = &mut recording.output;
     output.surface_clear_color = inputs.surface_clear_color;
-    output.async_scrolling_metadata = inputs.async_scrolling_metadata.clone().map(|mut metadata| {
-        metadata.has_blocking_wheel_event_listeners |= output.has_blocking_wheel_event_listeners;
-        metadata
+    let covers_viewport_with_blocking_wheel_event_region =
+        inputs.uncaptured.has_blocking_wheel_event_region_covering_viewport;
+    let viewport_chains_to_ancestors =
+        crate::painting::chrome_geometry::scroll_boundary_behavior(&source, viewport).chains_to_ancestors;
+    output.async_scrolling_metadata = Some(Compositing_AsyncScrollingMetadata {
+        document_id: Some(UniqueNodeId(inputs.document_id)),
+        viewport_rect: inputs.device_viewport_rect,
+        wheel_event_listener_state_generation: inputs.wheel_event_listener_state_generation,
+        has_blocking_wheel_event_listeners: covers_viewport_with_blocking_wheel_event_region
+            || output.has_blocking_wheel_event_listeners,
+        has_blocking_wheel_event_region_covering_viewport: covers_viewport_with_blocking_wheel_event_region,
+        viewport_keeps_horizontal_scrolls: !viewport_chains_to_ancestors.horizontal,
+        viewport_keeps_vertical_scrolls: !viewport_chains_to_ancestors.vertical,
+        device_pixels_per_css_pixel: inputs.device_pixels_per_css_pixel,
     });
     let trace = trace_recordings.then_some(PendingRecordingTrace {
         viewport,

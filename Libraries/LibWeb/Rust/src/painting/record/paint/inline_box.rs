@@ -276,7 +276,6 @@ fn paint_pieces<O: Observer>(
             node,
             recorder.inputs.accessibility_focus_target,
             || recorder.window_is_focused(),
-            recorder.inputs.outline_auto_color.0,
         );
         for piece_index in piece_indices {
             let piece = &root_pieces[*piece_index as usize];

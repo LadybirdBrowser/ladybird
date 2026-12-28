@@ -34,11 +34,9 @@ pub struct FfiRecordingInputs {
     pub canvas_fill_rect: used_values::OptionalIntRect,
     pub canvas_color: Color,
     pub opaque_canvas: bool,
-    pub bitmap_rect: IntRect,
     pub background_color: Color,
     pub publishes_recording: bool,
     pub window_is_focused: bool,
-    pub outline_auto_color: Color,
     pub selection_background_from_palette: Color,
     pub selection_background_light: Color,
     pub selection_background_dark: Color,
@@ -66,41 +64,8 @@ pub struct FfiRecordingInputs {
     pub dims_page_for_find_in_page: bool,
     pub find_in_page_dim_opacity: f32,
     pub find_in_page_current_match_scale: f32,
-    pub mark_color: Color,
-    pub mark_text_color: Color,
     /// What the compositor clears the surface with below the recording, for a top-level traversable.
     pub surface_clear_color: OptionalColor,
-    pub has_async_scrolling_metadata: bool,
-    pub async_scrolling_metadata: FfiAsyncScrollingMetadata,
-}
-
-/// What a recording's display list is stamped with for async scrolling, as the host knows it where the recording begins:
-/// `Compositing::AsyncScrollingMetadata` but for the keyboard scroll state, which each frame sets.
-#[derive(Clone, Copy, Debug)]
-#[repr(C)]
-pub struct FfiAsyncScrollingMetadata {
-    pub document_id: i64,
-    pub viewport_keeps_horizontal_scrolls: bool,
-    pub viewport_keeps_vertical_scrolls: bool,
-    pub device_pixels_per_css_pixel: f64,
-}
-
-impl FfiAsyncScrollingMetadata {
-    fn to_metadata(
-        self,
-        inputs: &FfiRecordingInputs,
-    ) -> libcompositing_rust::ipc_types::Compositing_AsyncScrollingMetadata {
-        libcompositing_rust::ipc_types::Compositing_AsyncScrollingMetadata {
-            document_id: Some(crate::painting::display_list::commands::UniqueNodeId(self.document_id)),
-            viewport_rect: inputs.device_viewport_rect,
-            wheel_event_listener_state_generation: inputs.wheel_event_listener_state_generation,
-            has_blocking_wheel_event_listeners: inputs.has_blocking_wheel_event_region_covering_viewport,
-            has_blocking_wheel_event_region_covering_viewport: inputs.has_blocking_wheel_event_region_covering_viewport,
-            viewport_keeps_horizontal_scrolls: self.viewport_keeps_horizontal_scrolls,
-            viewport_keeps_vertical_scrolls: self.viewport_keeps_vertical_scrolls,
-            device_pixels_per_css_pixel: self.device_pixels_per_css_pixel,
-        }
-    }
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -159,10 +124,7 @@ impl FfiRecordingInputs {
                 background_color: self.background_color,
             },
             wheel_event_listener_state_generation: self.wheel_event_listener_state_generation,
-            device_viewport_size: libgfx_rust::IntSize {
-                width: self.device_viewport_rect.width,
-                height: self.device_viewport_rect.height,
-            },
+            device_viewport_rect: self.device_viewport_rect,
             css_viewport_rect: self.css_viewport_rect.into(),
             should_show_line_box_borders: self.should_show_line_box_borders,
             force_dark_enabled: self.force_dark_enabled,
@@ -178,14 +140,10 @@ impl FfiRecordingInputs {
             notes_record_origins: self.notes_record_origins,
             canvas_fill_rect: self.canvas_fill_rect.has_value.then_some(self.canvas_fill_rect.value),
             opaque_canvas: self.opaque_canvas,
-            bitmap_rect: self.bitmap_rect,
             publishes_recording: self.publishes_recording,
             surface_clear_color: self.surface_clear_color.get(),
-            async_scrolling_metadata: self
-                .has_async_scrolling_metadata
-                .then(|| self.async_scrolling_metadata.to_metadata(self)),
+            document_id: document_facts.document_id,
             window_is_focused: self.window_is_focused,
-            outline_auto_color: self.outline_auto_color,
             selection_background_from_palette: self.selection_background_from_palette,
             selection_background_light: self.selection_background_light,
             selection_background_dark: self.selection_background_dark,
@@ -233,8 +191,6 @@ impl FfiRecordingInputs {
             dims_page_for_find_in_page: self.dims_page_for_find_in_page,
             find_in_page_dim_opacity: self.find_in_page_dim_opacity,
             find_in_page_current_match_scale: self.find_in_page_current_match_scale,
-            mark_color: self.mark_color,
-            mark_text_color: self.mark_text_color,
         })
     }
 }

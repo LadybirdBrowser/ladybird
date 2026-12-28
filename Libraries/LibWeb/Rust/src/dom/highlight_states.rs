@@ -401,9 +401,10 @@ pub(super) fn paint_custom_highlights(
     );
 }
 
-/// What a recording of `document` paints of its focused text control's selection, of its focused area element and of
-/// its text fragment directives, which it reads off the document rather than the boxes.
+/// The unique ID of `document`, and what a recording of it paints of its focused text control's selection, of its focused
+/// area element and of its text fragment directives, which it reads off the document rather than the boxes.
 pub(crate) struct DocumentRecordingFacts {
+    pub document_id: i64,
     pub focused_text_control: Option<FocusedTextControlSelection>,
     pub focused_area_outline: Option<FocusedAreaOutline>,
     pub text_fragment_indications: Box<[FfiTextFragmentIndicationRange]>,
@@ -417,6 +418,7 @@ pub(crate) fn document_recording_facts(
     read: &BegunRead,
 ) -> DocumentRecordingFacts {
     let document = NodeRef::from_cell(document, main_thread);
+    let document_id = crate::dom::node_directory::unique_id(main_thread, document);
     let focused_area = focused_area(document);
     let reads = HighlightReads::new(main_thread, host, document, read);
     let focused_text_control = focused_area.filter(is_text_control).and_then(|text_control| {
@@ -489,6 +491,7 @@ pub(crate) fn document_recording_facts(
         });
     }
     DocumentRecordingFacts {
+        document_id,
         focused_text_control,
         focused_area_outline,
         text_fragment_indications: text_fragment_indications.into(),

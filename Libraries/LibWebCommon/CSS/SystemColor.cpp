@@ -8,11 +8,6 @@
 
 namespace Web::CSS::SystemColor {
 
-Color accent_color(PreferredColorScheme)
-{
-    return Color(61, 174, 233);
-}
-
 // NB: The dark canvas is the page color of Ladybird's own pages, --page in ladybird.css.
 Color canvas(PreferredColorScheme scheme)
 {
@@ -73,16 +68,6 @@ Color inactive_highlight(PreferredColorScheme scheme)
     if (scheme == PreferredColorScheme::Dark)
         return Color(0x60, 0x60, 0x60);
     return Color(0xd4, 0xd4, 0xd4);
-}
-
-Color mark(PreferredColorScheme)
-{
-    return Color(255, 255, 0);
-}
-
-Color mark_text(PreferredColorScheme)
-{
-    return Color(0, 0, 0);
 }
 
 }

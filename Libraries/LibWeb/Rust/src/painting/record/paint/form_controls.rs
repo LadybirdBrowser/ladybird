@@ -52,8 +52,9 @@ fn form_control_system_colors<O: Observer>(
     recorder: &PaintRecorder<'_, O>,
     paintable: NodeSlotId,
 ) -> FormControlSystemColors {
-    use crate::css::color_resolution::{PREFERRED_COLOR_SCHEME_DARK, system_color_for_keyword};
+    use crate::css::color_resolution::PREFERRED_COLOR_SCHEME_DARK;
     use crate::css::css_enums::keyword;
+    use crate::painting::style_queries::system_color;
     let style = recorder.source.node_style_if_live(paintable);
     let (dark, accent_color) = style.map_or((false, None), |style| {
         let ui = style.inherited_ui();
@@ -62,14 +63,10 @@ fn form_control_system_colors<O: Observer>(
             (!ui.accent_color.is_auto).then_some(Color(ui.accent_color.color.resolve(style.current_color()))),
         )
     });
-    let system_color = |keyword_code: u16| {
-        let rgba = system_color_for_keyword(keyword_code, dark).expect("system color keyword resolves");
-        Color::from_rgba(rgba.r, rgba.g, rgba.b, rgba.a)
-    };
     FormControlSystemColors {
-        canvas: system_color(keyword::CANVAS),
-        canvas_text: system_color(keyword::CANVASTEXT),
-        accent: accent_color.unwrap_or_else(|| system_color(keyword::ACCENTCOLOR)),
+        canvas: system_color(keyword::CANVAS, dark),
+        canvas_text: system_color(keyword::CANVASTEXT, dark),
+        accent: accent_color.unwrap_or_else(|| system_color(keyword::ACCENTCOLOR, dark)),
     }
 }
 
