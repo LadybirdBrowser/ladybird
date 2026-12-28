@@ -1564,11 +1564,14 @@ mod disk_cache {
         let cache = TestDiskCache::new("clearing_the_cache_keeps_track_of_files_that_could_not_be_removed");
         let (_, request) = create_request();
         let request_headers = create_cacheable_request_headers();
-        let response_headers = create_cacheable_response_headers();
+        let response_headers = headers(&[("Cache-Control", "max-age=60"), ("ETag", "\"v1\"")]);
         let url = "https://example.com/blocked";
         store_cache_entry(&cache, &request, url, &request_headers, &response_headers, b"blocked");
         let other = "https://example.com/other";
         store_cache_entry(&cache, &request, other, &request_headers, &response_headers, b"other");
+        let mut reader =
+            open_cache_entry_with_mode(&cache, &request, url, &request_headers, CacheMode::NoCache).unwrap();
+        assert_eq!(reader.revalidation_type(), RevalidationType::MustRevalidate);
 
         // Make removing one file fail even when the tests run with elevated privileges.
         let path = path_of_cache_entry(&cache, url);
@@ -1577,6 +1580,11 @@ mod disk_cache {
         std::fs::create_dir(&path).unwrap();
         assert!(cache.remove_entries_accessed_since(UnixDateTime::earliest()).is_err());
         assert!(!path_of_cache_entry(&cache, other).exists());
+
+        // A replacement response arrives while the file is still blocked.
+        reader.revalidation_failed();
+        drop(reader);
+        assert!(cache.remove_entries_accessed_since(UnixDateTime::earliest()).is_err());
 
         std::fs::remove_dir(&path).unwrap();
         std::fs::rename(saved, &path).unwrap();
