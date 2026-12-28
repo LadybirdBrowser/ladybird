@@ -81,9 +81,7 @@ impl Wrappable for Location {
         }
     }
 
-    fn initialize_wrapper(vm: &Vm, wrapper: Gc<Object>) {
-        initialize_location_object(vm, wrapper);
-    }
+    const INITIALIZE_WRAPPER: Option<fn(&Vm, Gc<Object>)> = Some(initialize_location_object);
 }
 
 impl Location {

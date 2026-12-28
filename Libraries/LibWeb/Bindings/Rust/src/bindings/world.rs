@@ -176,6 +176,8 @@ unsafe impl libweb_rust::dom::bindings::OnMainThread for &BrandedCallContext<'_>
 
 impl CallContext<'_> {
     /// Runs the steps with a context of the same realm whose values carry a brand that no other call has.
+    /// NB: Each caller passes a closure of its own, so inlining this does not copy the steps.
+    #[inline(always)]
     pub(crate) fn with_brand<R>(&self, steps: impl for<'w> FnOnce(&mut BrandedCallContext<'w>) -> R) -> R {
         steps(&mut BrandedCallContext {
             call_context: CallContext::new(self.vm(), self.realm()),

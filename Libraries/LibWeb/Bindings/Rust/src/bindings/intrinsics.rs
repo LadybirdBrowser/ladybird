@@ -177,7 +177,7 @@ pub(crate) fn add_interface_prototype_to_table(realm: Gc<Realm>, interface_name:
 }
 
 /// A new wrapper of the interface that the Web::Bindings::InterfaceName `interface_name` names, of the host class
-/// `table`, with `prototype`, the interface prototype object of the interface in the realm, as its prototype.
+/// `table`, with the interface prototype object of the interface in the realm as its prototype.
 /// OPTIMIZATION: New wrappers of an interface in a realm share their shape, which the table of interfaces of the realm
 ///               keeps, so that a new wrapper does not go through the transition from the empty object shape of the
 ///               realm to the prototype. A class whose objects each get a shape of their own creates them as before.
@@ -190,7 +190,6 @@ pub(crate) unsafe fn create_wrapper_with_kept_shape(
     realm: Gc<Realm>,
     interface_name: u16,
     table: &'static JSHostClass,
-    prototype: Gc<Object>,
     wrappable: Option<NonNull<c_void>>,
     host_data: Option<NonNull<c_void>>,
 ) -> Gc<HostObject> {
@@ -201,6 +200,7 @@ pub(crate) unsafe fn create_wrapper_with_kept_shape(
         // SAFETY: Guaranteed by the caller, and the realm keeps the shape that the new wrappers of the interface share.
         return unsafe { create_wrapper_with_shape_and_allocator(vm, table, shape, allocator, wrappable, host_data) };
     }
+    let prototype = interface_prototype_object(realm, interface_name);
     let Some(shape) = HostObject::shared_shape_for_new_object(vm, realm, table, Some(prototype)) else {
         // SAFETY: Guaranteed by the caller.
         return unsafe { HostObject::create(vm, realm, table, Some(prototype), wrappable, host_data) };
@@ -235,30 +235,6 @@ pub(crate) unsafe fn create_wrapper_of_cpp_interface_with_shape_kept_in_realm(
     // SAFETY: Guaranteed by the caller, and the realm keeps the shape and the allocator of the new wrappers of the
     //         interface, which are of the host class of the allocator.
     Some(unsafe { HostObject::create_with_shared_shape_and_allocator(vm, allocator, shape, Some(wrappable), None) })
-}
-
-/// A new wrapper of the wrappable in the realm, of the host class `table`, with the shape and the allocator that the
-/// table of interfaces of the realm keeps for the interface that the Web::Bindings::InterfaceName `interface_name`
-/// names, or None if it keeps none yet.
-///
-/// # Safety
-///
-/// `realm` must be a live realm of the VM, `table` the host class of the wrappers of the interface, and `wrappable` a
-/// live cell.
-#[inline(always)]
-pub(crate) unsafe fn create_wrapper_with_shape_kept_in_realm(
-    vm: &Vm,
-    realm: Gc<Realm>,
-    interface_name: u16,
-    table: &'static JSHostClass,
-    wrappable: Option<NonNull<c_void>>,
-) -> Option<Gc<HostObject>> {
-    let (shape, allocator) = realm
-        .embedder_data::<RealmData>()
-        .and_then(|data| data.intrinsics.wrapper_shape_and_allocator(interface_name))?;
-    // SAFETY: Guaranteed by the caller, and the realm keeps the shape and the allocator of the new wrappers of the
-    //         interface.
-    Some(unsafe { create_wrapper_with_shape_and_allocator(vm, table, shape, allocator, wrappable, None) })
 }
 
 /// A new wrapper of the host class `table` with `shape` and `allocator`, which the table of interfaces of a realm keeps
@@ -825,13 +801,8 @@ pub(crate) unsafe fn create_wrapper_of_cpp_interface(
             }
             let prototype = interface_prototype_object(realm, interface_name);
             HostObject::create(vm, realm, host_class, Some(prototype), Some(wrappable), None)
-        } else if let Some(wrapper) =
-            create_wrapper_with_shape_kept_in_realm(vm, realm, interface_name, host_class, Some(wrappable))
-        {
-            wrapper
         } else {
-            let prototype = interface_prototype_object(realm, interface_name);
-            create_wrapper_with_kept_shape(vm, realm, interface_name, host_class, prototype, Some(wrappable), None)
+            create_wrapper_with_kept_shape(vm, realm, interface_name, host_class, Some(wrappable), None)
         }
     };
     define_unforgeable_members(vm, realm, wrapper.upcast(), interface_name);
