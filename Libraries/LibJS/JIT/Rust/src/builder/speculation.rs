@@ -1217,17 +1217,6 @@ impl<'a> GraphBuilder<'a, '_> {
             self.end_hot_path(&mut paths, &[result]);
             return Ok(Some(paths));
         }
-        if op == BinaryOp::Mod {
-            if !int32_results {
-                return Ok(None);
-            }
-            let mut paths = self.start_slow_paths(Some(Repr::Tagged))?;
-            let (lhs, rhs) = (self.int32_on_path(&mut paths, lhs), self.int32_on_path(&mut paths, rhs));
-            let result = self.int32_binary(op, lhs, rhs);
-            let result = self.tagged(result);
-            self.end_hot_path(&mut paths, &[result]);
-            return Ok(Some(paths));
-        }
         let numbers = (feedback & (arith_feedback::DOUBLE | arith_feedback::INT32_OVERFLOW) != 0
             || (feedback & arith_feedback::INT32 != 0 && !int32_results))
             && self.may_be_number(&[lhs, rhs]);
@@ -1251,7 +1240,11 @@ impl<'a> GraphBuilder<'a, '_> {
                 self.float64_on_path(&mut paths, lhs),
                 self.float64_on_path(&mut paths, rhs),
             );
-            let result = self.emit(Op::Float64Binary { op }, &[lhs, rhs], Some(Repr::Float64));
+            let result = if op == BinaryOp::Mod {
+                self.integer_remainder_on_path(&mut paths, lhs, rhs)
+            } else {
+                self.emit(Op::Float64Binary { op }, &[lhs, rhs], Some(Repr::Float64))
+            };
             let result = self.emit(Op::BoxFloat64, &[result], Some(Repr::Tagged));
             self.end_hot_path(&mut paths, &[result]);
             started = true;
@@ -1261,6 +1254,38 @@ impl<'a> GraphBuilder<'a, '_> {
             self.build_concatenation_paths(&mut paths, lhs, rhs, integers);
         }
         Ok(Some(paths))
+    }
+
+    /// The remainder of two doubles, where they are positive integers below 2^53: tests send other values on.
+    ///
+    /// NB: The remainder is exact, as the truncated quotient is the integer part of the exact one. Rounding moves a
+    ///     quotient of a dividend below 2^53 by less than 1 / rhs, while the next integer is at least that far away.
+    fn integer_remainder_on_path(&mut self, paths: &mut SlowPaths<'a>, lhs: NodeId, rhs: NodeId) -> NodeId {
+        const LIMIT: f64 = 9_007_199_254_740_992.0;
+        let trunc = Op::Float64Unary {
+            op: Float64UnaryOp::Trunc,
+        };
+        for operand in [lhs, rhs] {
+            if self.graph.constant_value(operand).is_some_and(|bits| {
+                let number = f64::from_bits(bits);
+                number > 0.0 && number < LIMIT && number.fract() == 0.0
+            }) {
+                continue;
+            }
+            for (comparison, bound) in [(Comparison::GreaterThan, 0.0_f64), (Comparison::LessThan, LIMIT)] {
+                let bound = self.typed_constant(bound.to_bits(), Repr::Float64);
+                self.branch_to_next_case(paths, BranchCondition::Float64(comparison), &[operand, bound], true);
+            }
+            let integer = self.emit(trunc.clone(), &[operand], Some(Repr::Float64));
+            let is_integer = BranchCondition::Float64(Comparison::StrictlyEquals);
+            self.branch_to_next_case(paths, is_integer, &[integer, operand], true);
+        }
+        let binary =
+            |this: &mut Self, op, lhs, rhs| this.emit(Op::Float64Binary { op }, &[lhs, rhs], Some(Repr::Float64));
+        let quotient = binary(self, BinaryOp::Div, lhs, rhs);
+        let quotient = self.emit(trunc, &[quotient], Some(Repr::Float64));
+        let product = binary(self, BinaryOp::Mul, quotient, rhs);
+        binary(self, BinaryOp::Sub, lhs, product)
     }
 
     /// The paths of an `Add` of strings: two strings, and if `integers`, a
