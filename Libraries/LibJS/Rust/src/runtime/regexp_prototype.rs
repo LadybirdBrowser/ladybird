@@ -2052,11 +2052,9 @@ impl RegExpPrototype {
             && let Some(matches) = compiled_regex.find_all(string_view, 0)
         {
             slots.reserve_exact(matches.len() * slots_per_match);
-            slots.extend(
-                matches
-                    .iter()
-                    .flat_map(|found| [found.start() as i32, found.end() as i32]),
-            );
+            for found in matches.iter() {
+                slots.extend_from_slice(&[found.start() as i32, found.end() as i32]);
+            }
         } else {
             let mut last_index = 0;
             while last_index <= length {
