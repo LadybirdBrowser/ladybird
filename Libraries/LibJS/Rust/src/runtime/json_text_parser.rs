@@ -33,7 +33,9 @@ use crate::runtime::property_attributes::DEFAULT_ATTRIBUTES;
 use crate::runtime::property_key::{NonSymbolPropertyKey, PropertyKey, StringMayBeNumber};
 use crate::runtime::realm::Realm;
 use crate::runtime::shape::Shape;
-use crate::utf16::{Utf16View, latin1_json_special_code_unit_position, utf16_json_special_code_unit_position};
+use crate::utf16::{
+    Utf16View, is_json_special_code_unit, latin1_json_special_code_unit_position, utf16_json_special_code_unit_position,
+};
 
 /// An unescaped value in an ASCII text needs no second scan to decide how to store it.
 #[derive(Clone, Copy)]
@@ -43,7 +45,9 @@ enum StringContents {
 }
 
 /// The code units of a JSON text: Latin-1 bytes or UTF-16 code units.
-trait CodeUnit: Copy + Eq + Hash + From<u8> + Into<u32> + 'static {
+trait CodeUnit: Copy + Eq + Hash + From<u8> + Into<u32> + TryFrom<u16> + 'static {
+    fn view(units: &[Self]) -> Utf16View<'_>;
+
     /// The value and length of a run of digits in the next eight units, if supported.
     fn digit_chunk(_units: &[Self]) -> Option<(u64, usize)> {
         None
@@ -98,6 +102,10 @@ fn slices_equal_fast<C: CodeUnit>(lhs: &[C], rhs: &[C]) -> bool {
 }
 
 impl CodeUnit for u8 {
+    fn view(units: &[Self]) -> Utf16View<'_> {
+        Utf16View::Latin1(units)
+    }
+
     #[inline(always)]
     fn digit_chunk(units: &[u8]) -> Option<(u64, usize)> {
         json_number::digit_chunk(units)
@@ -185,6 +193,10 @@ impl CodeUnit for u8 {
 }
 
 impl CodeUnit for u16 {
+    fn view(units: &[Self]) -> Utf16View<'_> {
+        Utf16View::Utf16(units)
+    }
+
     fn parse_float_literal(units: &[u16]) -> f64 {
         let bytes: SmallVec<[u8; 64]> = units.iter().map(|&unit| unit as u8).collect();
         u8::parse_float_literal(&bytes)
@@ -522,6 +534,13 @@ impl KeyCache {
     }
 
     /// The name starts at the beginning of source and spans length code units.
+    fn decoded_key<C: CodeUnit>(&mut self, units: &[C]) -> NonSymbolPropertyKey {
+        match C::view(units).as_array_index() {
+            Some(index) => NonSymbolPropertyKey::from(index),
+            None => self.named_key(units, units.len()),
+        }
+    }
+
     /// The caller has already checked whether the decoded key is an array index.
     #[inline(always)]
     fn named_key<C: CodeUnit>(&mut self, source: &[C], length: usize) -> NonSymbolPropertyKey {
@@ -745,7 +764,7 @@ struct Parser<'a, 'vm, C: CodeUnit> {
     units: &'a [C],
     contents: StringContents,
     position: usize,
-    decoded: Vec<u16>,
+    decoded: DecodedString<C>,
     depth: usize,
     active_predictions: u16,
     // NB: The shapes stay on the stack where the collector can see them.
@@ -756,6 +775,51 @@ struct Parser<'a, 'vm, C: CodeUnit> {
 enum StringToken<'a, C> {
     Unescaped(&'a [C]),
     Escaped,
+}
+
+/// Copy ordinary runs in the input width. Only a Unicode escape in a
+/// Latin-1 text can require wider storage, even for an unpaired surrogate.
+enum DecodedString<C> {
+    InputWidth(Vec<C>),
+    Widened(Vec<u16>),
+}
+
+impl<C: CodeUnit> DecodedString<C> {
+    fn clear_and_reserve(&mut self, capacity: usize) {
+        match self {
+            Self::InputWidth(units) => {
+                units.clear();
+                units.reserve(capacity);
+            }
+            Self::Widened(units) => {
+                units.clear();
+                units.reserve(capacity);
+            }
+        }
+    }
+
+    fn append(&mut self, units: &[C]) {
+        match self {
+            Self::InputWidth(output) => output.extend_from_slice(units),
+            Self::Widened(output) => C::view(units).as_ak_view().append_to(output),
+        }
+    }
+
+    fn push(&mut self, code_unit: u16) {
+        match self {
+            Self::InputWidth(output) => {
+                if let Ok(unit) = C::try_from(code_unit) {
+                    output.push(unit);
+                } else {
+                    let mut wide = Vec::with_capacity(output.capacity());
+                    C::view(output).as_ak_view().append_to(&mut wide);
+                    wide.push(code_unit);
+                    *self = Self::Widened(wide);
+                }
+            }
+            Self::Widened(output) => output.push(code_unit),
+        }
+    }
 }
 
 impl<'a, 'vm, C: CodeUnit> Parser<'a, 'vm, C> {
@@ -777,7 +841,7 @@ impl<'a, 'vm, C: CodeUnit> Parser<'a, 'vm, C> {
             units,
             contents,
             position: 0,
-            decoded: Vec::new(),
+            decoded: DecodedString::InputWidth(Vec::new()),
             depth: 0,
             active_predictions: 0,
             predicted_shapes: [None; PREDICTED_OBJECT_SLOTS],
@@ -837,9 +901,14 @@ impl<'a, 'vm, C: CodeUnit> Parser<'a, 'vm, C> {
                 let source = &self.units[self.position + 1..];
                 let string = match self.scan_string()? {
                     StringToken::Unescaped(units) => C::unescaped_string(self, source, units.len()),
-                    StringToken::Escaped => self
-                        .strings
-                        .get_or_create(self.vm, &self.decoded, StringContents::Unknown),
+                    StringToken::Escaped => match &self.decoded {
+                        DecodedString::InputWidth(units) => {
+                            self.strings.get_or_create(self.vm, units, StringContents::Unknown)
+                        }
+                        DecodedString::Widened(units) => {
+                            self.strings.get_or_create(self.vm, units, StringContents::Unknown)
+                        }
+                    },
                 };
                 Ok(Value::from_string(string))
             }
@@ -996,9 +1065,9 @@ impl<'a, 'vm, C: CodeUnit> Parser<'a, 'vm, C> {
                 let source = &self.units[self.position + 1..];
                 match self.scan_string()? {
                     StringToken::Unescaped(units) => self.tables.keys.named_key(source, units.len()),
-                    StringToken::Escaped => match Utf16View::Utf16(&self.decoded).as_array_index() {
-                        Some(index) => NonSymbolPropertyKey::from(index),
-                        None => self.tables.keys.named_key(&self.decoded, self.decoded.len()),
+                    StringToken::Escaped => match &self.decoded {
+                        DecodedString::InputWidth(units) => self.tables.keys.decoded_key(units),
+                        DecodedString::Widened(units) => self.tables.keys.decoded_key(units),
                     },
                 }
             };
@@ -1220,7 +1289,7 @@ impl<'a, 'vm, C: CodeUnit> Parser<'a, 'vm, C> {
 
     /// Keep ordinary runs together and reuse the same buffer for all escaped names and values in this text.
     #[inline(never)]
-    fn decode_escapes(&mut self, start: usize, mut position: usize) -> ThrowCompletionOr<()> {
+    fn decode_escapes(&mut self, start: usize, first_escape: usize) -> ThrowCompletionOr<()> {
         const SIMPLE_ESCAPES: [u8; 256] = {
             let mut table = [0; 256];
             table[b'"' as usize] = b'"';
@@ -1252,14 +1321,38 @@ impl<'a, 'vm, C: CodeUnit> Parser<'a, 'vm, C> {
         //     units there so that they fail the same check as any other invalid code unit.
         let index = |unit: C| usize::from(u8::try_from(unit.into()).unwrap_or_default());
 
-        self.decoded.clear();
-        self.decoded
-            .extend(self.units[start..position].iter().map(|&unit| unit.into() as u16));
-        loop {
-            let Some(&escaped) = self.units.get(position + 1) else {
+        let tail = C::view(&self.units[first_escape..]).as_ak_view();
+        // The next quote may itself be escaped. Use its offset only to estimate the capacity.
+        let estimate = if tail.len() < 32 {
+            tail.len()
+        } else if let Some(quote) = tail.position(|unit| unit == u16::from(b'"')) {
+            quote
+        } else {
+            return json_malformed(self.vm);
+        };
+        self.decoded.clear_and_reserve(first_escape - start + estimate);
+        let mut position = start;
+        for offset in tail.matching_positions(|unit| is_json_special_code_unit(u32::from(unit))) {
+            let special = first_escape + offset;
+            // A quoted backslash or quotation mark was consumed with the preceding escape.
+            if special < position {
+                continue;
+            }
+            if special > position {
+                self.decoded.append(&self.units[position..special]);
+            }
+            match self.units[special].into() {
+                0x22 => {
+                    self.position = special + 1;
+                    return Ok(());
+                }
+                0x5C => {}
+                _ => return json_malformed(self.vm),
+            }
+            let Some(&escaped) = self.units.get(special + 1) else {
                 return json_malformed(self.vm);
             };
-            position += 2;
+            position = special + 2;
             let unit = if escaped == C::from(b'u') {
                 let Some(digits) = self.units[position..].first_chunk::<4>() else {
                     return json_malformed(self.vm);
@@ -1278,23 +1371,8 @@ impl<'a, 'vm, C: CodeUnit> Parser<'a, 'vm, C> {
                 u16::from(decoded)
             };
             self.decoded.push(unit);
-            // No need to scan for the next escape when it immediately follows this one.
-            if self.units.get(position) == Some(&C::from(b'\\')) {
-                continue;
-            }
-            let start = position;
-            position = C::skip_ordinary_string_units(self.units, start);
-            self.decoded
-                .extend(self.units[start..position].iter().map(|&unit| unit.into() as u16));
-            match self.units.get(position).map(|&unit| unit.into()) {
-                Some(0x22) => {
-                    self.position = position + 1;
-                    return Ok(());
-                }
-                Some(0x5C) => {}
-                _ => return json_malformed(self.vm),
-            }
         }
+        json_malformed(self.vm)
     }
 
     #[inline(always)]
