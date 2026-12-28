@@ -42,6 +42,7 @@ use crate::layout::execution_context::ExecutionContext;
 use crate::layout::feedback::CallFeedbackForwarding;
 use crate::layout::function_object::{EcmascriptFunctionObject, FunctionObject, NativeFunction, RawNativeFunction};
 use crate::layout::object::{IndexedStorageKind, Object};
+use crate::layout::primitive_string::PrimitiveString;
 use crate::layout::value::Value;
 use crate::layout_forward::RawNativeFunctionPointer;
 use crate::runtime::abstract_operations::{
@@ -1529,6 +1530,12 @@ pub extern "C" fn libjs_jit_store_holey_element(object: &Object, index: u32, val
     ));
     assert!(index < object.indexed_array_like_size());
     object.indexed_put(index, Value::from_bits(value), DEFAULT_ATTRIBUTES);
+}
+
+/// Code unit order of two strings whose tags the JIT has checked.
+#[jit_abi]
+pub extern "C" fn libjs_jit_string_order(lhs: &PrimitiveString, rhs: &PrimitiveString) -> i32 {
+    lhs.compare_code_units(rhs) as i32
 }
 
 /// `u64 libjs_jit_primitive_to_string(VM*, u64 primitive)`: `String(primitive)`, which is ToString of the primitive,

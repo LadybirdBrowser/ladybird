@@ -308,7 +308,7 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
             match self.graph.node(node).op {
                 // Loosely equal strings are strictly equal too.
                 Op::StringsEqual { equal } | Op::StringEqualsValue { equal, .. } => {
-                    self.emit_strictly_equals(node, equal);
+                    self.emit_comparison_call(node, self.runtime.strictly_equals, !equal);
                 }
                 _ => self.emit_same_value_call(node),
             }
@@ -342,7 +342,7 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
     }
 
     /// Strict equality cannot run JavaScript or collect.
-    pub(super) fn emit_strictly_equals(&mut self, node: NodeId, equal: bool) {
+    pub(super) fn emit_comparison_call(&mut self, node: NodeId, helper: u64, invert: bool) {
         let output = self.output(node);
         let saved = self.registers_live_across_call(node);
         self.emit_save_across_call(node, &saved);
@@ -351,11 +351,11 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         self.masm.move64(self.pinned.scratch, self.input(node, 1));
         self.masm.move64(args[0], self.input(node, 0));
         self.masm.move64(args[1], self.pinned.scratch);
-        self.masm.call_absolute(self.runtime.strictly_equals);
-        if equal {
-            self.masm.move32(output, M::RETURN_GPRS[0]);
-        } else {
+        self.masm.call_absolute(helper);
+        if invert {
             self.masm.xor32_imm(output, M::RETURN_GPRS[0], 1);
+        } else {
+            self.masm.move32(output, M::RETURN_GPRS[0]);
         }
         self.emit_restore_after_call(node, &saved);
     }

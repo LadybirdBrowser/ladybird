@@ -1944,6 +1944,8 @@ pub struct RuntimeInfo {
     pub to_boolean: u64,
     /// `u64 asm_helper_strictly_equals(u64 encoded_lhs, u64 encoded_rhs)`, returning 0 or 1.
     pub strictly_equals: u64,
+    /// `i32 libjs_jit_string_order(PrimitiveString*, PrimitiveString*)`, returning -1, 0 or 1.
+    pub string_order: u64,
     /// `u64 libjs_jit_primitive_to_string(VM*, u64 primitive)`:
     /// `String(primitive)`, or the empty value on overflow.
     pub primitive_to_string: u64,

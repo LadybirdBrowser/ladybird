@@ -249,6 +249,7 @@ names every op.
 | **Strings and for-in** | |
 | StringLength, LoadStringCodeUnit | The length of a string, and a code unit of a readable string at an index in bounds, which the refinements of their branches establish. Strings never change. |
 | SingleCharacterString | The VM's string of an ASCII code unit (refined below 128). |
+| StringOrder | Code unit order of two strings given their cell pointers. Returns -1, 0 or 1. |
 | StringsEqual | Equality or inequality of two strings. May compare their contents out of line through the runtime. |
 | StringEqualsValue | StringsEqual for a string and a value, which need not be a string. |
 | ConcatenateStrings | The concatenation of two strings, a rope or a cached short string, or the empty value where only the slow path makes it. If it is a `key` (`ConcatenateKeyStrings` in dumps), it is the string that the same two strings made when it became a property key before, where the VM remembers that, which the caches of keyed accesses know. |

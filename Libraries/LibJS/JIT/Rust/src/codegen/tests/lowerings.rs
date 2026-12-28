@@ -1026,6 +1026,10 @@ fn comparison(comparison: Comparison, lhs: u64, rhs: u64, rhs_is_immediate: bool
         Comparison::StrictlyInequals => equal(false).map(|equal| !equal),
         Comparison::LooselyEquals => equal(true),
         Comparison::LooselyInequals => equal(true).map(|equal| !equal),
+        _ if tag(lhs) == STRING_TAG && tag(rhs) == STRING_TAG => {
+            // The fake string order compares their addresses. Both tags are the same.
+            Some(comparison.compare_int32(lhs.cmp(&rhs) as i32, 0))
+        }
         _ => Some(relation(number(lhs)?, number(rhs)?)),
     }
 }
