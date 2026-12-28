@@ -29,16 +29,6 @@ CanonicalDocumentState::~CanonicalDocumentState() = default;
 
 Web::HTML::SessionHistoryDocumentStateDescriptor CanonicalDocumentState::descriptor() const
 {
-    Vector<Web::HTML::SessionHistoryNestedHistoryDescriptor> nested_history_descriptors;
-    nested_history_descriptors.ensure_capacity(nested_histories.size());
-    for (auto const& nested_history : nested_histories) {
-        Vector<Web::HTML::SessionHistoryEntryDescriptor> entries;
-        entries.ensure_capacity(nested_history.entries.size());
-        for (auto const& entry : nested_history.entries)
-            entries.unchecked_append(entry->descriptor());
-        nested_history_descriptors.unchecked_append({ .id = nested_history.id, .entries = move(entries) });
-    }
-
     return {
         .id = id,
         .history_policy_container = history_policy_container,
@@ -54,7 +44,7 @@ Web::HTML::SessionHistoryDocumentStateDescriptor CanonicalDocumentState::descrip
         .ever_populated = ever_populated,
         .user_agent_initiated = user_agent_initiated,
         .navigable_target_name = navigable_target_name,
-        .nested_histories = move(nested_history_descriptors),
+        .nested_histories = {},
     };
 }
 

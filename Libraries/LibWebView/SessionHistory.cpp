@@ -291,10 +291,17 @@ static void assign_fresh_ids_to_restored_entries(Vector<Web::HTML::SessionHistor
 
 static void for_each_document_state(Vector<NonnullRefPtr<CanonicalSessionHistoryEntry>> const& entries, Function<void(CanonicalDocumentState&)> const& callback)
 {
-    for (auto const& entry : entries) {
-        callback(*entry->document_state);
-        for (auto const& nested_history : entry->document_state->nested_histories)
-            for_each_document_state(nested_history.entries, callback);
+    Vector<Vector<NonnullRefPtr<CanonicalSessionHistoryEntry>> const*> entry_lists { &entries };
+    HashTable<CanonicalDocumentState const*> seen_document_states;
+    for (size_t i = 0; i < entry_lists.size(); ++i) {
+        for (auto const& entry : *entry_lists[i]) {
+            auto& document_state = *entry->document_state;
+            if (seen_document_states.set(&document_state) != HashSetResult::InsertedNewEntry)
+                continue;
+            callback(document_state);
+            for (auto const& nested_history : document_state.nested_histories)
+                entry_lists.append(&nested_history.entries);
+        }
     }
 }
 
@@ -476,9 +483,8 @@ Optional<i32> TraversableSessionHistory::step_at_delta_from(i32 used_step, int d
 Vector<Web::HTML::CrossProcessId> TraversableSessionHistory::document_states_holding_local_file_content() const
 {
     Vector<Web::HTML::CrossProcessId> ids;
-    HashTable<Web::HTML::CrossProcessId> seen_ids;
     for_each_document_state(m_entries, [&](CanonicalDocumentState& document_state) {
-        if (document_state.held_local_file_content && seen_ids.set(document_state.id) == HashSetResult::InsertedNewEntry)
+        if (document_state.held_local_file_content)
             ids.append(document_state.id);
     });
     return ids;

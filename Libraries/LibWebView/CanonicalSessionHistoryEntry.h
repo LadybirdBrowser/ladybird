@@ -40,6 +40,8 @@ public:
 
     ~CanonicalDocumentState();
 
+    // The descriptor leaves out the nested histories. Entries of the same document share its document state, so with
+    // them, the descriptors of n entries would hold n copies of each nested history, and that at every level.
     Web::HTML::SessionHistoryDocumentStateDescriptor descriptor() const;
 
     // NB: The identity the processes hosting the document state's documents give it.

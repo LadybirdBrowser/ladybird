@@ -321,23 +321,12 @@ static bool can_go_forward(WebView::TraversableSessionHistory const& history)
     return history.current_used_step_index() + 1 < history.used_step_count();
 }
 
-static void expect_nested_history(Web::HTML::SessionHistoryEntryDescriptor const& entry, size_t index, StringView expected_id, size_t expected_size)
-{
-    VERIFY(index < entry.document_state.nested_histories.size());
-    EXPECT_EQ(entry.document_state.nested_histories[index].id, navigable_id(expected_id));
-    EXPECT_EQ(entry.document_state.nested_histories[index].entries.size(), expected_size);
-}
-
-static void expect_nested_entry(Web::HTML::SessionHistoryNestedHistoryDescriptor const& nested_history, size_t index, i32 expected_step, StringView expected_url)
-{
-    VERIFY(index < nested_history.entries.size());
-    EXPECT_EQ(nested_history.entries[index].step, expected_step);
-    EXPECT_EQ(nested_history.entries[index].url, parse_url(expected_url));
-}
-
 static void expect_nested_history(WebView::CanonicalSessionHistoryEntry const& entry, size_t index, StringView expected_id, size_t expected_size)
 {
-    expect_nested_history(entry.descriptor(), index, expected_id, expected_size);
+    auto const& nested_histories = entry.document_state->nested_histories;
+    VERIFY(index < nested_histories.size());
+    EXPECT_EQ(nested_histories[index].id, navigable_id(expected_id));
+    EXPECT_EQ(nested_histories[index].entries.size(), expected_size);
 }
 
 static void expect_nested_entry(WebView::CanonicalNestedHistory const& nested_history, size_t index, i32 expected_step, StringView expected_url)
@@ -373,14 +362,13 @@ TEST_CASE(entry_updates_address_the_navigables_session_history_entries)
     EXPECT(traversable.update_session_history_entry_navigation_api_state(child, updated_entry_identity, state_record(9)));
     EXPECT(traversable.update_session_history_entry_scroll_restoration_mode(child, updated_entry_identity, Web::HTML::ScrollRestorationMode::Manual));
 
-    auto copied_entries = traversable.session_history().entries();
-    VERIFY(copied_entries.size() == 2);
-    for (auto const& top_level_entry : copied_entries) {
-        VERIFY(top_level_entry.document_state.nested_histories.size() == 1);
-        auto const& nested_entries = top_level_entry.document_state.nested_histories[0].entries;
-        VERIFY(nested_entries.size() == 2);
-        expect_entry_state(nested_entries[0], 3, 3, "child-0"sv, "child-id-0"sv, Web::HTML::ScrollRestorationMode::Auto);
-        expect_entry_state(nested_entries[1], 4, 9, "child-1"sv, "child-id-1"sv, Web::HTML::ScrollRestorationMode::Manual);
+    auto const& history = traversable.session_history();
+    VERIFY(history.size() == 2);
+    for (size_t i = 0; i < history.size(); ++i) {
+        expect_nested_history(*history.entry_at(i), 0, "frame-1"sv, 2);
+        auto const& nested_entries = history.entry_at(i)->document_state->nested_histories[0].entries;
+        expect_entry_state(nested_entries[0]->descriptor(), 3, 3, "child-0"sv, "child-id-0"sv, Web::HTML::ScrollRestorationMode::Auto);
+        expect_entry_state(nested_entries[1]->descriptor(), 4, 9, "child-1"sv, "child-id-1"sv, Web::HTML::ScrollRestorationMode::Manual);
     }
 
     // An entry of another navigable's session history entries is not addressable through this one.
@@ -945,11 +933,11 @@ TEST_CASE(nested_cross_document_push_updates_copied_session_histories)
     VERIFY(target_step.has_value());
     EXPECT_EQ(*target_step, 2);
 
-    auto entries = history.entries();
-    EXPECT_EQ(entries.size(), 2uz);
-    for (auto const& parent_entry : entries) {
+    EXPECT_EQ(history.size(), 2uz);
+    for (size_t i = 0; i < history.size(); ++i) {
+        auto const& parent_entry = *history.entry_at(i);
         expect_nested_history(parent_entry, 0, "frame"sv, 2);
-        auto const& nested_history = parent_entry.document_state.nested_histories.first();
+        auto const& nested_history = parent_entry.document_state->nested_histories.first();
         expect_nested_entry(nested_history, 0, 0, "https://frame.example/first"sv);
         expect_nested_entry(nested_history, 1, 2, "https://frame.example/second"sv);
     }
@@ -982,13 +970,13 @@ TEST_CASE(nested_cross_document_replacement_updates_copied_session_histories)
     VERIFY(target_step.has_value());
     EXPECT_EQ(*target_step, 1);
 
-    auto entries = history.entries();
-    EXPECT_EQ(entries.size(), 2uz);
-    for (auto const& parent_entry : entries) {
+    EXPECT_EQ(history.size(), 2uz);
+    for (size_t i = 0; i < history.size(); ++i) {
+        auto const& parent_entry = *history.entry_at(i);
         expect_nested_history(parent_entry, 0, "frame"sv, 1);
-        auto const& nested_history = parent_entry.document_state.nested_histories.first();
+        auto const& nested_history = parent_entry.document_state->nested_histories.first();
         expect_nested_entry(nested_history, 0, 0, "https://frame.example/replaced"sv);
-        EXPECT_EQ(nested_history.entries.first().navigation_api_key, Utf16String::from_utf8("child-new"sv));
+        EXPECT_EQ(nested_history.entries.first()->navigation_api_key, Utf16String::from_utf8("child-new"sv));
     }
 }
 
@@ -1016,12 +1004,11 @@ TEST_CASE(nested_finalization_rejects_a_changed_initial_entry_identity)
     auto target_step = finalize_cross_document_navigation_for_testing(history, child, pending_entry(move(committed_entry)), Web::HTML::HistoryHandlingBehavior::Replace);
     EXPECT(!target_step.has_value());
 
-    auto entries = history.entries();
-    auto const& nested_history = entries.first().document_state.nested_histories.first();
+    auto const& nested_history = history.entry_at(0)->document_state->nested_histories.first();
     auto const& nested_entries = nested_history.entries;
     EXPECT_EQ(nested_entries.size(), 1uz);
     expect_nested_entry(nested_history, 0, 0, "about:blank"sv);
-    EXPECT_EQ(nested_entries.first().navigation_api_key, Utf16String::from_utf8("canonical-initial"sv));
+    EXPECT_EQ(nested_entries.first()->navigation_api_key, Utf16String::from_utf8("canonical-initial"sv));
 }
 
 TEST_CASE(nested_finalization_rejects_wrong_active_entry_for_populated_history)
@@ -1044,8 +1031,7 @@ TEST_CASE(nested_finalization_rejects_wrong_active_entry_for_populated_history)
     child.set_active_session_history_entry(canonical_entry(committed_entry));
     EXPECT(!finalize_cross_document_navigation_for_testing(history, child, pending_entry(move(committed_entry)), Web::HTML::HistoryHandlingBehavior::Replace).has_value());
 
-    auto entries = history.entries();
-    auto const& nested_history = entries.first().document_state.nested_histories.first();
+    auto const& nested_history = history.entry_at(0)->document_state->nested_histories.first();
     EXPECT_EQ(nested_history.entries.size(), 1uz);
     expect_nested_entry(nested_history, 0, 0, "https://frame.example/first"sv);
 }
@@ -1113,6 +1099,22 @@ TEST_CASE(restore_from_ui_snapshot_preserves_shared_document_state_identity)
     EXPECT_EQ(first_id.namespace_id, 4u);
     EXPECT(first_id != original_id);
     EXPECT_EQ(first_id, second_id);
+}
+
+TEST_CASE(entry_descriptors_leave_out_nested_histories)
+{
+    WebView::TraversableSessionHistory history { initial_history_entry() };
+    auto frame = nested_history("frame"sv, { entry(1, "https://frame.example/"sv) });
+    EXPECT(history.initialize_for_testing({
+                                              entry(0, "https://a.example/"sv, 1, "main"sv, { frame }),
+                                              entry(2, "https://a.example/#pushed"sv, 1, "main"sv, { frame }),
+                                          },
+        { 0, 1, 2 }, 2));
+
+    expect_nested_history(*history.entry_at(0), 0, "frame"sv, 1);
+    EXPECT_EQ(history.entries().size(), 2uz);
+    for (auto const& entry : history.entries())
+        EXPECT(entry.document_state.nested_histories.is_empty());
 }
 
 // The browser reads the local file an entry names for a history step only when it populated local file content for the
