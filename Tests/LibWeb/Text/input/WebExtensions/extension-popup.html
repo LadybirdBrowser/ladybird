@@ -1,16 +1,10 @@
 <!doctype html>
 <script src="../include.js"></script>
+<script src="popup-helpers.js"></script>
 <script>
     // The popup of an extension's toolbar button shows a page of the extension in the extension's process, talks to the
     // background page, and closes when its script asks. The size of a popup is tested in extension-popup-size.html.
     const extensionId = "basic@extensions.tests.ladybird.org";
-
-    // The state of the popup once the predicate holds for it, which only a change that the browser makes can bring.
-    async function popupState(predicate) {
-        let state = internals.extensionPopupState();
-        while (!predicate(JSON.parse(state))) state = await internals.extensionPopupStateChange(state);
-        return JSON.parse(state);
-    }
 
     promiseTest(async () => {
         const messages = [];
@@ -42,8 +36,7 @@
         println(`Nothing open: ${internals.extensionPopupState()}`);
 
         println(`Opened: "${await internals.openExtensionPopup(extensionId)}"`);
-        // NB: The popup puts a fragment of its own in its URL as it runs, which is before its page has loaded.
-        const opened = JSON.parse(internals.extensionPopupState());
+        const opened = await popupWithToken();
         const url = new URL(opened.url);
         token = url.hash.substring(1);
         url.hash = "";
@@ -97,12 +90,16 @@
         // A page of the extension opens the popup with browserAction.openPopup(), and a popup that is open stays.
         send({ type: "open popup" });
         println(`browserAction.openPopup(): ${(await nextMessage("open popup result")).result}`);
-        const reopened = await popupState(state => state !== null && state.isShown && new URL(state.url).hash !== "");
+        // Give the reopened popup something to paint so it needn't wait five seconds to show a blank page.
+        const reopened = await popupWithToken();
+        token = new URL(reopened.url).hash.substring(1);
+        send({ type: "hidden content" });
+        send({ type: "reveal" });
+        await popupState(state => state?.isShown);
         println(`Shows: ${new URL(reopened.url).pathname}`);
         send({ type: "open popup", args: [{ windowId: null }] });
         println(`browserAction.openPopup() again: ${(await nextMessage("open popup result")).result}`);
         println(`Still the same popup: ${JSON.parse(internals.extensionPopupState()).url === reopened.url}`);
-        token = new URL(reopened.url).hash.substring(1);
         send({ type: "close" });
         println(`Closed by its script: ${JSON.stringify(await popupState(state => state === null))}`);
     });
