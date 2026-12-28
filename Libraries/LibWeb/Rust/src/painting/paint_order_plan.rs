@@ -457,10 +457,17 @@ impl PaintOrderInputs {
     }
 
     pub(crate) fn gather(arena: &impl PaintRead, row: NodeSlotId) -> Self {
-        arena.with_committed_fragment_link(row, |link| Self::gather_with_link(arena, row, link))
+        arena.with_committed_fragment_link(row, |link| Self::gather_with_link(arena, row, link, false))
     }
 
-    pub(crate) fn gather_with_link(arena: &impl PaintRead, row: NodeSlotId, link: Option<&FragmentLink>) -> Self {
+    /// Gathers the inputs of `row` with its fragment held by `link`. `is_known_atomic_inline` says that the caller
+    /// knows its containing block to show it as an atomic inline, which is looked up otherwise.
+    pub(crate) fn gather_with_link(
+        arena: &impl PaintRead,
+        row: NodeSlotId,
+        link: Option<&FragmentLink>,
+        is_known_atomic_inline: bool,
+    ) -> Self {
         let node = arena.node(row);
         let display = node_facts::node_display(node.and_then(PaintRow::style));
         let kind = node.map(|node| node.kind());
@@ -482,7 +489,8 @@ impl PaintOrderInputs {
         };
         let atomic_inline_content = !fragmented_inline
             && display.is_inline_outside()
-            && is_an_atomic_inline_fragment_of(arena, row, containing_block);
+            && (is_known_atomic_inline || is_an_atomic_inline_fragment_of(arena, row, containing_block));
+        debug_assert!(!is_known_atomic_inline || is_an_atomic_inline_fragment_of(arena, row, containing_block));
         use PaintOrderFlag::*;
         let decisions = [
             (EstablishesContext, paintable.establishes_stacking_context()),
