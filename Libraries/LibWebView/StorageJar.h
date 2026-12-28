@@ -85,7 +85,7 @@ public:
     StorageSetResult set_item(StorageEndpointType storage_endpoint, String const& storage_key, Utf16String const& bottle_key, Utf16String const& bottle_value);
     // Returns false if the item could not be removed from the database, which then keeps it.
     bool remove_item(StorageEndpointType storage_endpoint, String const& storage_key, Utf16String const& key);
-    void remove_items_accessed_since(UnixDateTime);
+    bool remove_items_accessed_since(UnixDateTime);
     // Returns false if the items could not be removed from the database, which then keeps them.
     bool clear_storage_key(StorageEndpointType storage_endpoint, String const& storage_key);
     // Clear whole bottles and notify their mirrors only after the deletion has succeeded.

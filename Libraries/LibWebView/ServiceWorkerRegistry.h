@@ -135,7 +135,7 @@ public:
     // Clearing a registration does not by itself clear the origin's caches, or vice versa.
     ErrorOr<void> clear_registrations_since(UnixDateTime, Function<bool(URL::Origin const&)> const& matches = {});
     ErrorOr<void> clear_caches_since(UnixDateTime, Function<bool(URL::Origin const&)> const& matches = {});
-    void clear_site_data_since(UnixDateTime);
+    bool clear_site_data_since(UnixDateTime);
     void clear_site_data_of(Web::StorageAPI::StorageKey const&);
 
     Vector<Web::HTML::SerializedEnvironmentSettingsObject> settings_of_job_clients_for_testing() const;

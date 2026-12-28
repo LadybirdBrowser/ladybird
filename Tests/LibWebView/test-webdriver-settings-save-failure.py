@@ -5,10 +5,14 @@
 # SPDX-License-Identifier: BSD-2-Clause
 
 import argparse
+import contextlib
+import http.server
 import json
 import runpy
+import sqlite3
 import subprocess
 import tempfile
+import threading
 import time
 
 from pathlib import Path
@@ -133,17 +137,17 @@ def run_test(webdriver_binary):
             open_settings()
             assert not note_shown(), "The warning stayed after the first-run setup saved the settings"
 
-            def clear_cache():
+            def clear_data(*categories):
                 return command(
                     "execute/async",
                     {
                         "script": """
-                        const done = arguments[0];
+                        const [categories, done] = arguments;
                         const dialog = document.querySelector('#browsing-data-settings-dialog');
                         const remove = document.querySelector('#clear-browsing-data-remove-data');
                         if (!dialog.open) dialog.showModal();
                         for (const box of dialog.querySelectorAll('input[type=checkbox]'))
-                            box.checked = box.id === 'clear-browsing-data-cached-files';
+                            box.checked = categories.some(category => box.id === 'clear-browsing-data-' + category);
                         let warned = false;
                         const alert = window.alert;
                         window.alert = () => { warned = true; };
@@ -156,19 +160,60 @@ def run_test(webdriver_binary):
                         });
                         remove.click();
                     """,
-                        "args": [],
+                        "args": [categories],
                     },
                 )
+
+            failure = ["browsingDataRemovalFailed", True, True, False]
+            success = ["clearedBrowsingData", False, False, False]
 
             # A file in place of the site cache directory makes the cache impossible to enumerate.
             sites = Path(directory) / "cache" / "RequestServer" / "Sites"
             sites.parent.mkdir(parents=True, exist_ok=True)
             sites.touch()
-            failed = clear_cache()
-            assert failed == ["browsingDataRemovalFailed", True, True, False], failed
+            failed = clear_data("cached-files")
+            assert failed == failure, failed
             sites.unlink()
-            retried = clear_cache()
-            assert retried == ["clearedBrowsingData", False, False, False], retried
+            retried = clear_data("cached-files")
+            assert retried == success, retried
+
+            class Handler(http.server.BaseHTTPRequestHandler):
+                def do_GET(self):
+                    self.send_response(200)
+                    self.send_header("Content-Type", "text/html")
+                    self.end_headers()
+                    self.wfile.write(b"<!doctype html>")
+
+                def log_message(self, format, *args):
+                    pass
+
+            with helpers["LocalHTTPServer"](("127.0.0.1", 0), Handler) as server:
+                threading.Thread(target=server.serve_forever, daemon=True).start()
+                try:
+                    command("url", {"url": f"http://127.0.0.1:{server.server_port}/"})
+                    script("localStorage.setItem('key', 'value')")
+                    open_settings()
+                finally:
+                    server.shutdown()
+
+            # A failed site data removal must also warn when HTTP cache removal succeeds or is off.
+            with contextlib.closing(sqlite3.connect(Path(directory) / "data" / "Ladybird.db")) as db:
+
+                def stored_items():
+                    return db.execute("SELECT COUNT(*) FROM WebStorage").fetchone()[0]
+
+                assert stored_items() == 1
+                db.execute(
+                    "CREATE TRIGGER refuse_clear BEFORE DELETE ON WebStorage BEGIN SELECT RAISE(ABORT, 'test'); END"
+                )
+                for selection in [("site-data",), ("site-data", "cached-files")]:
+                    failed = clear_data(*selection)
+                    assert failed == failure, failed
+                    assert stored_items() == 1
+                db.execute("DROP TRIGGER refuse_clear")
+                retried = clear_data("site-data", "cached-files")
+                assert retried == success, retried
+                assert stored_items() == 0
 
             print("PASS: the settings page warns while settings can't be saved")
         finally:

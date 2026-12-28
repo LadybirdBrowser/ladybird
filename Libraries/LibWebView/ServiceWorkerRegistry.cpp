@@ -3643,12 +3643,15 @@ ErrorOr<void> ServiceWorkerRegistry::clear_registrations_matching(Function<bool(
 }
 
 // FIXME: Clear the registrations of an origin whose response has the `Clear-Site-Data` header with "storage".
-void ServiceWorkerRegistry::clear_site_data_since(UnixDateTime since)
+bool ServiceWorkerRegistry::clear_site_data_since(UnixDateTime since)
 {
-    if (auto result = clear_registrations_since(since); result.is_error())
-        warnln("Unable to clear service worker registrations: {}", result.error());
-    if (auto result = clear_caches_since(since); result.is_error())
-        warnln("Unable to clear Cache Storage: {}", result.error());
+    auto registrations = clear_registrations_since(since);
+    auto caches = clear_caches_since(since);
+    if (registrations.is_error())
+        warnln("Unable to clear service worker registrations: {}", registrations.error());
+    if (caches.is_error())
+        warnln("Unable to clear Cache Storage: {}", caches.error());
+    return !registrations.is_error() && !caches.is_error();
 }
 
 ErrorOr<void> ServiceWorkerRegistry::clear_registrations_since(UnixDateTime since, Function<bool(URL::Origin const&)> const& matches)

@@ -4487,11 +4487,11 @@ NonnullRefPtr<Core::Promise<Application::BrowsingDataSizes>> Application::estima
 
 NonnullRefPtr<Core::Promise<Empty>> Application::clear_browsing_data(ClearBrowsingDataOptions const& options)
 {
-    RefPtr<Core::Promise<Empty>> promise;
+    RefPtr<Core::Promise<Empty>> cache_clear;
     bool did_change_history = false;
 
     if (options.delete_cached_files == ClearBrowsingDataOptions::Delete::Yes)
-        promise = m_request_server_manager->clear_cache(options.since, options.include_private_data);
+        cache_clear = m_request_server_manager->clear_cache(options.since, options.include_private_data);
 
     if (options.delete_history == ClearBrowsingDataOptions::Delete::Yes) {
         if (auto result = CrashReportStore::the().remove_websites_saved_since(options.since); result.is_error())
@@ -4503,40 +4503,46 @@ NonnullRefPtr<Core::Promise<Empty>> Application::clear_browsing_data(ClearBrowsi
     if (options.delete_download_history == ClearBrowsingDataOptions::Delete::Yes)
         m_file_downloader.remove_inactive_downloads_created_since(options.since, options.include_private_data ? Optional<IsPrivate> {} : IsPrivate::No);
 
+    bool site_data_failed = false;
     if (options.delete_site_data == ClearBrowsingDataOptions::Delete::Yes) {
-        m_default_session->cookie_jar->expire_cookies_accessed_since(options.since);
-        m_default_session->storage_jar->remove_items_accessed_since(options.since);
-        m_default_session->hsts_store->remove_policies_observed_since(options.since);
-        m_default_session->authentication_store.remove_entries_created_since(options.since);
-        if (auto& store = m_default_session->file_system_store)
-            store->remove_storage_keys_modified_since(options.since);
-        IndexedDBRegistry::the().clear_site_data_since(*m_default_session, options.since);
-        m_default_session->service_worker_registry->clear_site_data_since(options.since);
-
-        if (auto private_session = m_private_session.strong_ref(); options.include_private_data && private_session) {
-            private_session->cookie_jar->expire_cookies_accessed_since(options.since);
-            private_session->storage_jar->remove_items_accessed_since(options.since);
-            private_session->hsts_store->remove_policies_observed_since(options.since);
-            private_session->authentication_store.remove_entries_created_since(options.since);
-            if (auto& store = private_session->file_system_store)
+        // A failure in one store shouldn't prevent clearing the others.
+        auto clear_site_data = [&](BrowsingSession& session) {
+            session.cookie_jar->expire_cookies_accessed_since(options.since);
+            if (!session.storage_jar->remove_items_accessed_since(options.since))
+                site_data_failed = true;
+            session.hsts_store->remove_policies_observed_since(options.since);
+            session.authentication_store.remove_entries_created_since(options.since);
+            if (auto& store = session.file_system_store)
                 store->remove_storage_keys_modified_since(options.since);
-            IndexedDBRegistry::the().clear_site_data_since(*private_session, options.since);
-            private_session->service_worker_registry->clear_site_data_since(options.since);
-        }
+            if (!IndexedDBRegistry::the().clear_site_data_since(session, options.since))
+                site_data_failed = true;
+            if (!session.service_worker_registry->clear_site_data_since(options.since))
+                site_data_failed = true;
+        };
+        clear_site_data(*m_default_session);
+        if (auto private_session = m_private_session.strong_ref(); options.include_private_data && private_session)
+            clear_site_data(*private_session);
     }
 
     if (did_change_history)
         did_clear_history_since(options.since);
 
-    if (!promise) {
-        promise = Core::Promise<Empty>::construct();
-
-        Core::deferred_invoke([promise]() {
+    // Let any pending cache clear finish before inviting the user to retry.
+    auto promise = Core::Promise<Empty>::construct();
+    auto finish = [promise, site_data_failed] {
+        if (site_data_failed)
+            promise->reject(Error::from_string_literal("Could not clear site data"));
+        else
             promise->resolve({});
-        });
+    };
+    if (cache_clear) {
+        cache_clear->when_resolved([finish](Empty) { finish(); })
+            .when_rejected([promise](Error& error) { promise->reject(move(error)); });
+    } else {
+        Core::deferred_invoke(move(finish));
     }
 
-    return promise.release_nonnull();
+    return promise;
 }
 
 void Application::initialize_page_options()

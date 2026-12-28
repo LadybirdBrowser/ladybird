@@ -150,21 +150,23 @@ bool StorageJar::remove_item(StorageEndpointType storage_endpoint, String const&
     return true;
 }
 
-void StorageJar::remove_items_accessed_since(UnixDateTime since)
+bool StorageJar::remove_items_accessed_since(UnixDateTime since)
 {
     Vector<StorageBottleLocation> affected_bottles;
     if (m_persisted_storage.has_value()) {
         auto result = m_persisted_storage->delete_items_accessed_since(since);
-        if (result.is_error())
+        if (result.is_error()) {
             warnln("Unable to remove the Web Storage items accessed of late: {}", result.error());
-        else
-            affected_bottles = result.release_value();
+            return false;
+        }
+        affected_bottles = result.release_value();
     } else {
         affected_bottles = m_transient_storage.delete_items_accessed_since(since);
     }
 
     for (auto const& bottle : affected_bottles)
         notify({ StorageChange::Type::Reset, bottle.storage_endpoint, bottle.storage_key, {}, {}, {} });
+    return true;
 }
 
 bool StorageJar::clear_storage_key(StorageEndpointType storage_endpoint, String const& storage_key)
