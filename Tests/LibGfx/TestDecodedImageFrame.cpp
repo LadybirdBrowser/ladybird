@@ -116,12 +116,6 @@ TEST_CASE(decoded_pixels_are_unlocked_before_sharing_the_iosurface)
     VERIFY(surface->lock_read_only());
     EXPECT_EQ(received.bitmap_sharing_pixels()->get_pixel(64, 32), Gfx::Color(117, 252, 76));
     surface->unlock_read_only();
-
-    // The decoder keeps the frames of an animation, and shares the same surface again.
-    auto received_again = TRY_OR_FAIL(decoder->frame(0)).decoded_frame;
-    VERIFY(received_again.iosurface());
-    EXPECT_EQ(received_again.iosurface()->id(), surface->id());
-    EXPECT_EQ(surface_seed(*surface), surface_seed(fresh) + 1);
 }
 
 TEST_CASE(copy_to_decoded_image_frame_unlocks_the_iosurface)

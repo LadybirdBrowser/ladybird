@@ -4,17 +4,30 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-use crate::bitmap::{AlphaType, Bitmap, BitmapBuffer, BitmapFormat};
+use crate::bitmap::{AlphaType, Bitmap, BitmapBuffer, BitmapFormat, Pixel};
 use crate::exif::{Orientation, read_orientation};
-use crate::image_decoder::{AnimationFrame, DecodeError, EncodedImage, ImageDecoder, OpenImage};
+use crate::image_decoder::{DecodeError, EncodedImage, ImageDecoder, OpenImage};
+use crate::memory::{Buffer, WrittenRows};
 use ::png::{
-    BlendOp, ColorType, Decoder, DecodingError, DisposeOp, Info, InterlaceInfo, Limits, Reader, Transformations,
+    BlendOp, ColorType, Decoder, DecodingError, DisposeOp, FrameControl, Info, InterlaceInfo, Limits, Reader,
+    Transformations,
 };
 use ak::math;
 use libimagedecoderclient_rust::image::{ColorSpace, IntSize};
 use std::io::Cursor;
 
 const PNG_SIGNATURE: [u8; 8] = [0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A];
+
+/// The bytes of the file, for a reader that outlives the call that makes it.
+struct FileBytes(EncodedImage);
+
+impl AsRef<[u8]> for FileBytes {
+    fn as_ref(&self) -> &[u8] {
+        &self.0
+    }
+}
+
+type PngReader = Reader<Cursor<FileBytes>>;
 
 fn is_truncation(error: &DecodingError) -> bool {
     matches!(error, DecodingError::IoError(error) if error.kind() == std::io::ErrorKind::UnexpectedEof)
@@ -74,14 +87,16 @@ fn interlaced_row_count(width: usize, height: usize) -> usize {
 }
 
 /// Decodes the next frame, of `width` by `height` pixels, into `destination` as BGRA rows of `stride` bytes. The pixels
-/// decoded before an error are kept, and the others are left as they were.
+/// decoded before an error are kept, and the others are left as they were. Counts the rows from the first one on that
+/// it wrote to, also when it fails.
 fn decode_frame(
-    reader: &mut Reader<Cursor<&[u8]>>,
+    reader: &mut PngReader,
     (width, height): (usize, usize),
     row_buffer: &mut Vec<u8>,
     destination: &mut [u8],
     stride: usize,
     gamma_16: Option<&[u8]>,
+    written_row_count: &mut usize,
 ) -> Result<(), DecodingError> {
     let (color_type, depth) = reader.output_color_type();
     let bytes_per_pixel = color_type.samples() * (depth as usize / 8);
@@ -99,6 +114,8 @@ fn decode_frame(
             row_buffer.resize(row.data().len() / bytes_per_pixel * 4, 0);
             convert_row(color_type, row.data(), row_buffer, gamma_16);
             ::png::expand_interlaced_row(destination, stride, row_buffer, &pass, 32);
+            // The rows of a pass are spread out over the frame.
+            *written_row_count = height;
         }
     } else {
         for destination in destination.chunks_mut(stride).take(height) {
@@ -111,6 +128,7 @@ fn decode_frame(
                 &mut destination[..width * 4],
                 gamma_16,
             );
+            *written_row_count += 1;
         }
     }
 
@@ -143,8 +161,8 @@ fn gamma_curve(gamma: ::png::ScaledFloat) -> Option<impl Fn(f64) -> u8> {
     })
 }
 
-fn apply_gamma(frame: &mut BitmapBuffer, table: &[u8; 256]) {
-    for [blue, green, red, _] in frame.rows_mut().flatten() {
+fn apply_gamma_to_row(row: &mut [Pixel], table: &[u8; 256]) {
+    for [blue, green, red, _] in row {
         *blue = table[*blue as usize];
         *green = table[*green as usize];
         *red = table[*red as usize];
@@ -162,17 +180,19 @@ fn new_frame(info: &Info<'_>) -> Result<BitmapBuffer, DecodeError> {
     BitmapBuffer::new(BitmapFormat::BGRA8888, AlphaType::Unpremultiplied, image_size(info)?)
 }
 
+/// Gives no image for data that is damaged.
 fn decode_still_image(
-    reader: &mut Reader<Cursor<&[u8]>>,
+    reader: &mut PngReader,
     gamma_table: Option<&[u8; 256]>,
     gamma_16: Option<&[u8]>,
-) -> Result<BitmapBuffer, DecodeError> {
+) -> Result<Option<BitmapBuffer>, DecodeError> {
     let mut frame = new_frame(reader.info())?;
     let stride = frame.pitch();
     let (width, height) = reader.info().size();
 
     // A truncated image keeps the rows that arrived, and the rest stays transparent.
     let mut row_buffer = Vec::new();
+    let mut written_row_count = 0;
     match decode_frame(
         reader,
         (width as usize, height as usize),
@@ -180,15 +200,19 @@ fn decode_still_image(
         frame.pixels_mut(),
         stride,
         gamma_16,
+        &mut written_row_count,
     ) {
-        Err(error) if !is_truncation(&error) => return Err(DecodeError("Failed to decode a PNG")),
+        Err(error) if !is_truncation(&error) => return Ok(None),
         _ => {}
     }
 
     if let Some(table) = gamma_table {
-        apply_gamma(&mut frame, table);
+        for row in frame.rows_mut().take(written_row_count) {
+            apply_gamma_to_row(row, table);
+        }
     }
-    Ok(frame)
+    frame.set_written_rows(0..written_row_count);
+    Ok(Some(frame))
 }
 
 struct Rect {
@@ -200,17 +224,17 @@ struct Rect {
 
 /// An unpremultiplied BGRA image, whose rows are packed.
 struct Canvas {
-    pixels: Vec<u8>,
+    pixels: Buffer<u8>,
     width: usize,
     height: usize,
 }
 
 impl Canvas {
-    fn new(width: usize, height: usize) -> Option<Self> {
-        Some(Self {
-            pixels: vec![0; width.checked_mul(height)?.checked_mul(4)?],
-            width,
-            height,
+    fn new(size: IntSize) -> Result<Self, DecodeError> {
+        Ok(Self {
+            pixels: Buffer::for_pixels_of(size)?,
+            width: size.width as usize,
+            height: size.height as usize,
         })
     }
 
@@ -303,46 +327,49 @@ fn duration_in_milliseconds(delay_num: u16, delay_den: u16) -> u32 {
     delay_num as u32 * 1000 / denominator
 }
 
-/// Decodes the frames of an animation. Decoding stops at the first error, and the frames before it are kept.
-fn decode_animation(
-    reader: &mut Reader<Cursor<&[u8]>>,
-    frame_count: u32,
-    gamma_table: Option<&[u8; 256]>,
-    orientation: Orientation,
-) -> Vec<AnimationFrame> {
-    let mut decoded_frames = Vec::new();
-    let (width, height) = reader.info().size();
-    let Some(mut canvas) = Canvas::new(width as usize, height as usize) else {
-        return decoded_frames;
-    };
+/// The animation, drawn up to one of its frames.
+struct Playback {
+    reader: PngReader,
+    canvas: Canvas,
+    /// What the canvas held before the last frame, if that frame is to be undone.
+    previous_canvas: Option<Canvas>,
+    /// The pixels of the last frame.
+    frame: Option<Canvas>,
+    row_buffer: Vec<u8>,
+    /// The rows of the canvas that frames have drawn on.
+    drawn_rows: WrittenRows,
+    drawn_frame_count: usize,
+    last_frame: Option<(Rect, DisposeOp)>,
+}
 
-    // A default image without an fcTL chunk is not part of the animation.
-    if reader.info().frame_control.is_none() && reader.next_frame_info().is_err() {
-        return decoded_frames;
+impl Playback {
+    fn new(data: &EncodedImage) -> Result<Self, DecodeError> {
+        let reader = read_animation_info(data).map_err(|_| DecodeError("Failed to read the header of a PNG"))?;
+        let canvas = Canvas::new(image_size(reader.info())?)?;
+        Ok(Self {
+            reader,
+            canvas,
+            previous_canvas: None,
+            frame: None,
+            row_buffer: Vec::new(),
+            drawn_rows: WrittenRows::default(),
+            drawn_frame_count: 0,
+            last_frame: None,
+        })
     }
 
-    let mut frame = Canvas {
-        pixels: Vec::new(),
-        width: 0,
-        height: 0,
-    };
-    let mut previous_canvas = Canvas {
-        pixels: Vec::new(),
-        width: 0,
-        height: 0,
-    };
-    let mut row_buffer = Vec::new();
+    /// Moves the reader on to the image data of the next frame, and gives the rectangle that the frame covers.
+    fn read_next_frame_info(reader: &mut PngReader, is_first_frame: bool) -> Result<(Rect, FrameControl), DecodeError> {
+        const FAILURE: DecodeError = DecodeError("The PNG has no such frame");
 
-    for frame_index in 0..frame_count {
-        // The reader starts out at the first frame's image data, and has to be moved on to each later one.
-        if frame_index != 0 && reader.next_frame_info().is_err() {
-            return decoded_frames;
+        // The reader starts out at the image data of the default image, which is the first frame if an fcTL chunk comes
+        // before it. A default image without one is not part of the animation.
+        if !is_first_frame || reader.info().frame_control.is_none() {
+            reader.next_frame_info().map_err(|_| FAILURE)?;
         }
-        let Some(frame_control) = reader.info().frame_control else {
-            return decoded_frames;
-        };
+        let frame_control = reader.info().frame_control.ok_or(FAILURE)?;
         if frame_control.width == 0 || frame_control.height == 0 {
-            return decoded_frames;
+            return Err(FAILURE);
         }
         let frame_rect = Rect {
             x: frame_control.x_offset as usize,
@@ -350,30 +377,67 @@ fn decode_animation(
             width: frame_control.width as usize,
             height: frame_control.height as usize,
         };
+        Ok((frame_rect, frame_control))
+    }
 
-        frame.width = frame_rect.width;
-        frame.height = frame_rect.height;
-        frame.pixels.clear();
-        frame.pixels.resize(frame_rect.width * frame_rect.height * 4, 0);
-        let frame_size = (frame_rect.width, frame_rect.height);
-        if decode_frame(
-            reader,
-            frame_size,
-            &mut row_buffer,
+    fn dispose_of_last_frame(&mut self) {
+        let Some((frame_rect, dispose_op)) = self.last_frame.take() else {
+            return;
+        };
+        match dispose_op {
+            // No disposal is done on this frame before rendering the next; the contents of the output buffer are left
+            // as is.
+            DisposeOp::None => {}
+            // The frame's region of the output buffer is to be cleared to fully transparent black before rendering the
+            // next frame.
+            DisposeOp::Background => self.canvas.clear(&frame_rect),
+            // The frame's region of the output buffer is to be reverted to the previous contents before rendering the
+            // next frame.
+            DisposeOp::Previous => {
+                if let Some(previous_canvas) = &self.previous_canvas {
+                    self.canvas
+                        .copy_pixels((frame_rect.x, frame_rect.y), previous_canvas, &frame_rect);
+                }
+            }
+        }
+    }
+
+    fn draw_next_frame(&mut self) -> Result<(), DecodeError> {
+        const FAILURE: DecodeError = DecodeError("Failed to decode a frame of a PNG");
+
+        self.dispose_of_last_frame();
+        let (frame_rect, frame_control) = Self::read_next_frame_info(&mut self.reader, self.drawn_frame_count == 0)?;
+
+        let frame_size = IntSize {
+            width: frame_rect.width as i32,
+            height: frame_rect.height as i32,
+        };
+        let frame = match &mut self.frame {
+            Some(frame) if (frame.width, frame.height) == (frame_rect.width, frame_rect.height) => frame,
+            frame => {
+                *frame = None;
+                frame.insert(Canvas::new(frame_size)?)
+            }
+        };
+        decode_frame(
+            &mut self.reader,
+            (frame_rect.width, frame_rect.height),
+            &mut self.row_buffer,
             &mut frame.pixels,
             frame_rect.width * 4,
             None,
+            &mut 0,
         )
-        .is_err()
-        {
-            return decoded_frames;
-        }
+        .map_err(|_| FAILURE)?;
 
         // Only keep a copy of the canvas when the frame asks for it to be restored.
         if frame_control.dispose_op == DisposeOp::Previous {
-            previous_canvas.width = canvas.width;
-            previous_canvas.height = canvas.height;
-            previous_canvas.pixels.clone_from(&canvas.pixels);
+            let previous_canvas = match &mut self.previous_canvas {
+                Some(previous_canvas) => previous_canvas,
+                empty => empty.insert(Canvas::new(image_size(self.reader.info())?)?),
+            };
+            let drawn = self.drawn_rows.items(self.canvas.width * 4);
+            previous_canvas.pixels[drawn.clone()].copy_from_slice(&self.canvas.pixels[drawn]);
         }
 
         let location = (frame_rect.x, frame_rect.y);
@@ -387,61 +451,86 @@ fn decode_animation(
                     width: frame.width,
                     height: frame.height,
                 };
-                canvas.copy_pixels(location, &frame, &source_rect);
+                self.canvas.copy_pixels(location, frame, &source_rect);
             }
             // The frame should be composited onto the output buffer based on its alpha, using a simple OVER operation.
-            BlendOp::Over => canvas.blend_pixels(location, &frame),
+            BlendOp::Over => self.canvas.blend_pixels(location, frame),
         }
 
-        let Ok(mut buffer) = new_frame(reader.info()) else {
-            return decoded_frames;
-        };
-        for (row, source) in buffer.rows_mut().zip(canvas.pixels.chunks_exact(canvas.width * 4)) {
-            row.as_flattened_mut().copy_from_slice(source);
-        }
-        if let Some(table) = gamma_table {
-            apply_gamma(&mut buffer, table);
-        }
-        let Ok(buffer) = buffer.oriented(orientation) else {
-            return decoded_frames;
-        };
-        decoded_frames.push(AnimationFrame {
-            bitmap: buffer.into_bitmap(),
-            duration: duration_in_milliseconds(frame_control.delay_num, frame_control.delay_den),
-        });
-
-        match frame_control.dispose_op {
-            // No disposal is done on this frame before rendering the next; the contents of the output buffer are left
-            // as is.
-            DisposeOp::None => {}
-            // The frame's region of the output buffer is to be cleared to fully transparent black before rendering the
-            // next frame.
-            DisposeOp::Background => canvas.clear(&frame_rect),
-            // The frame's region of the output buffer is to be reverted to the previous contents before rendering the
-            // next frame.
-            DisposeOp::Previous => canvas.copy_pixels(location, &previous_canvas, &frame_rect),
-        }
+        let last_row = (frame_rect.y + frame_rect.height).min(self.canvas.height);
+        self.drawn_rows.add(frame_rect.y..last_row);
+        self.drawn_frame_count += 1;
+        self.last_frame = Some((frame_rect, frame_control.dispose_op));
+        Ok(())
     }
 
-    decoded_frames
+    /// Copies what the canvas shows to a bitmap of its size that nothing was written to.
+    fn copy_to(&self, buffer: &mut BitmapBuffer, gamma_table: Option<&[u8; 256]>) {
+        let drawn_rows = self.drawn_rows.range();
+        let rows = buffer
+            .rows_mut()
+            .zip(self.canvas.pixels.chunks_exact(self.canvas.width * 4));
+        for (row, source) in rows.skip(drawn_rows.start).take(drawn_rows.len()) {
+            row.as_flattened_mut().copy_from_slice(source);
+            if let Some(table) = gamma_table {
+                apply_gamma_to_row(row, table);
+            }
+        }
+        buffer.set_written_rows(drawn_rows);
+    }
 }
 
-fn read_info(data: &[u8]) -> Result<Reader<Cursor<&[u8]>>, DecodingError> {
-    read_until_image_data(Decoder::new(Cursor::new(data)))
+/// How long each frame of an animation is shown, for the frames that the file has. Reading stops at the first one that
+/// is cut off or damaged, as showing a frame takes drawing those before it.
+fn read_frame_durations(data: &EncodedImage, frame_count: u32) -> Vec<u32> {
+    let mut durations = Vec::new();
+    let Ok(mut reader) = read_animation_info(data) else {
+        return durations;
+    };
+    while durations.len() < frame_count as usize {
+        let Ok((frame_rect, frame_control)) = Playback::read_next_frame_info(&mut reader, durations.is_empty()) else {
+            break;
+        };
+        let row_count = if reader.info().interlaced {
+            interlaced_row_count(frame_rect.width, frame_rect.height)
+        } else {
+            frame_rect.height
+        };
+        let has_rows = (0..row_count).all(|_| matches!(reader.next_row(), Ok(Some(_))));
+        // Reading on past the last row checks the rest of the frame's data. A file that ends there still has the whole
+        // frame.
+        let has_whole_frame = has_rows && reader.next_row().map_or_else(|error| is_truncation(&error), |_| true);
+        if !has_whole_frame {
+            break;
+        }
+        durations.push(duration_in_milliseconds(
+            frame_control.delay_num,
+            frame_control.delay_den,
+        ));
+    }
+    durations
+}
+
+fn cursor(data: &EncodedImage) -> Cursor<FileBytes> {
+    Cursor::new(FileBytes(data.clone()))
+}
+
+fn read_info(data: &EncodedImage) -> Result<PngReader, DecodingError> {
+    read_until_image_data(Decoder::new(cursor(data)))
 }
 
 /// Reads up to the image data again, for decoding the frames of an animation.
-fn read_animation_info(data: &[u8]) -> Result<Reader<Cursor<&[u8]>>, DecodingError> {
+fn read_animation_info(data: &EncodedImage) -> Result<PngReader, DecodingError> {
     // The decoder counts a row of output against its memory limit for every frame it starts, and never gives it back,
     // so the default limit cuts a long animation short. The limit also bounds the inflated ICC profile and text, which
     // this reader skips, so all it allocates is bounded by the input, and it can go without one.
-    let mut decoder = Decoder::new_with_limits(Cursor::new(data), Limits { bytes: usize::MAX });
+    let mut decoder = Decoder::new_with_limits(cursor(data), Limits { bytes: usize::MAX });
     decoder.set_ignore_iccp_chunk(true);
     decoder.set_ignore_text_chunk(true);
     read_until_image_data(decoder)
 }
 
-fn read_until_image_data(mut decoder: Decoder<Cursor<&[u8]>>) -> Result<Reader<Cursor<&[u8]>>, DecodingError> {
+fn read_until_image_data(mut decoder: Decoder<Cursor<FileBytes>>) -> Result<PngReader, DecodingError> {
     // Palette and low bit depth images are expanded, 16-bit samples are cut to 8 bits, and every image gets an alpha
     // channel. The output is then always 8-bit RGBA or gray+alpha.
     decoder.set_transformations(Transformations::EXPAND | Transformations::STRIP_16 | Transformations::ALPHA);
@@ -473,22 +562,25 @@ fn gamma_table(info: &Info<'_>) -> Option<[u8; 256]> {
     applicable_gamma_curve(info).map(|convert| std::array::from_fn(|sample| convert(sample as f64 / 255.0)))
 }
 
-/// Decodes a still image, or the default image of an animation.
-fn decode_default_image(data: &[u8]) -> Result<BitmapBuffer, DecodeError> {
-    const FAILURE: DecodeError = DecodeError("Failed to decode a PNG");
-
-    let mut reader = read_info(data).map_err(|_| FAILURE)?;
+/// Decodes a still image, or the default image of an animation. Gives no image for data that is damaged, and fails if
+/// there is no memory for the image.
+fn decode_default_image(data: &EncodedImage) -> Result<Option<BitmapBuffer>, DecodeError> {
+    let Ok(mut reader) = read_info(data) else {
+        return Ok(None);
+    };
     let info = reader.info();
     if info.animation_control.is_none()
         && info.bit_depth == ::png::BitDepth::Sixteen
         && let Some(convert) = applicable_gamma_curve(info)
     {
         // The decoder needs its transformations before read_info() tells us if gAMA applies.
-        let mut decoder = Decoder::new(Cursor::new(data));
+        let mut decoder = Decoder::new(cursor(data));
         decoder.set_ignore_iccp_chunk(true);
         decoder.set_ignore_text_chunk(true);
         decoder.set_transformations(Transformations::EXPAND | Transformations::ALPHA);
-        let mut reader = decoder.read_info().map_err(|_| FAILURE)?;
+        let Ok(mut reader) = decoder.read_info() else {
+            return Ok(None);
+        };
         let table: Vec<_> = (0..=u16::MAX)
             .map(|sample| convert(f64::from(sample) / 65_535.0))
             .collect();
@@ -502,18 +594,43 @@ struct Png {
     data: EncodedImage,
     size: IntSize,
     orientation: Orientation,
-    /// The frames of an animation. A still image is only decoded once its frame is asked for.
-    animation_frames: Vec<AnimationFrame>,
+    gamma_table: Option<[u8; 256]>,
+    /// How many frames the animation has. An image that has none shows its default image, which is only decoded once
+    /// its frame is asked for.
+    animation_frame_count: usize,
+    playback: Option<Playback>,
 }
 
 impl Png {
     fn decode_default_image(&self) -> Result<Bitmap, DecodeError> {
-        let frame = match decode_default_image(&self.data) {
-            Ok(frame) => frame.oriented(self.orientation)?,
+        let frame = match decode_default_image(&self.data)? {
+            Some(frame) => frame.oriented(self.orientation)?,
             // INTEROP: The header told the size of the image, so one that is broken after it shows as a transparent one.
-            Err(_) => BitmapBuffer::new(BitmapFormat::BGRA8888, AlphaType::Premultiplied, self.size)?,
+            None => {
+                let mut frame = BitmapBuffer::new(BitmapFormat::BGRA8888, AlphaType::Premultiplied, self.size)?;
+                frame.set_written_rows(0..0);
+                frame
+            }
         };
         Ok(frame.into_bitmap())
+    }
+
+    fn decode_animation_frame(&mut self, index: usize) -> Result<Bitmap, DecodeError> {
+        let stored_size = self.orientation.oriented_size(self.size);
+        let mut buffer = BitmapBuffer::new(BitmapFormat::BGRA8888, AlphaType::Unpremultiplied, stored_size)?;
+
+        // A frame that comes before the last one drawn takes starting over. So does any frame after a failure.
+        let playback = self.playback.take();
+        let mut playback = match playback.filter(|playback| index + 1 >= playback.drawn_frame_count) {
+            Some(playback) => playback,
+            None => Playback::new(&self.data)?,
+        };
+        while playback.drawn_frame_count <= index {
+            playback.draw_next_frame()?;
+        }
+        playback.copy_to(&mut buffer, self.gamma_table.as_ref());
+        self.playback = Some(playback);
+        Ok(buffer.oriented(self.orientation)?.into_bitmap())
     }
 }
 
@@ -529,41 +646,29 @@ pub fn open(data: &EncodedImage) -> Result<OpenImage, DecodeError> {
         .as_deref()
         .and_then(read_orientation)
         .unwrap_or_default();
-    let mut png = Png {
+    // Only decoding an animation tells how many of its frames can be shown. One of a size that no bitmap has shows none,
+    // and its rows are not read.
+    let has_bitmap = image_size(info)?.byte_count_of_bitmap().is_some();
+    let frame_durations = match info.animation_control {
+        Some(animation) if animation.num_frames > 0 && has_bitmap => read_frame_durations(data, animation.num_frames),
+        _ => Vec::new(),
+    };
+    let png = Png {
         data: data.clone(),
         size: orientation.oriented_size(image_size(info)?),
         orientation,
-        animation_frames: Vec::new(),
+        gamma_table: gamma_table(info),
+        animation_frame_count: frame_durations.len(),
+        playback: None,
     };
 
-    // Only decoding an animation tells how many of its frames can be shown.
-    if let Some(animation) = info.animation_control
-        && animation.num_frames > 0
-    {
-        if let Ok(mut animation_reader) = read_animation_info(data) {
-            let gamma_table = gamma_table(info);
-            png.animation_frames = decode_animation(
-                &mut animation_reader,
-                animation.num_frames,
-                gamma_table.as_ref(),
-                orientation,
-            );
-        }
-        // An animation that is broken before its first frame shows the default image instead.
-        if png.animation_frames.is_empty() {
-            png.animation_frames.push(AnimationFrame {
-                bitmap: png.decode_default_image()?,
-                duration: 0,
-            });
-        }
-    }
-
-    let header_tells_still_image = png.animation_frames.is_empty();
+    let header_tells_still_image = info.animation_control.is_none_or(|animation| animation.num_frames == 0);
     Ok(OpenImage {
-        frame_durations: if header_tells_still_image {
+        // An animation that is broken before its first frame shows the default image instead.
+        frame_durations: if frame_durations.is_empty() {
             vec![0]
         } else {
-            png.animation_frames.iter().map(|frame| frame.duration).collect()
+            frame_durations
         },
         loop_count: info.animation_control.map_or(0, |animation| animation.num_plays),
         header_tells_still_image,
@@ -581,9 +686,246 @@ pub fn open(data: &EncodedImage) -> Result<OpenImage, DecodeError> {
 
 impl ImageDecoder for Png {
     fn frame(&mut self, index: usize, _reduction_denominator: u8) -> Result<Bitmap, DecodeError> {
-        match self.animation_frames.get(index) {
-            Some(frame) => Ok(frame.bitmap.clone()),
-            None => self.decode_default_image(),
+        if self.animation_frame_count == 0 {
+            return self.decode_default_image();
         }
+        self.decode_animation_frame(index)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::memory::Budget;
+    use std::sync::Arc;
+
+    const RED: Pixel = [0, 0, 255, 255];
+    const GREEN: Pixel = [0, 255, 0, 255];
+    const BLUE: Pixel = [255, 0, 0, 255];
+    const WHITE: Pixel = [255, 255, 255, 255];
+    const TRANSPARENT: Pixel = [0, 0, 0, 0];
+
+    fn chunk(kind: &[u8; 4], data: &[u8]) -> Vec<u8> {
+        let mut crc = u32::MAX;
+        for &byte in kind.iter().chain(data) {
+            crc ^= u32::from(byte);
+            for _ in 0..8 {
+                crc = (crc >> 1) ^ (0xEDB8_8320 & 0u32.wrapping_sub(crc & 1));
+            }
+        }
+        let mut chunk = (data.len() as u32).to_be_bytes().to_vec();
+        chunk.extend_from_slice(kind);
+        chunk.extend_from_slice(data);
+        chunk.extend_from_slice(&(!crc).to_be_bytes());
+        chunk
+    }
+
+    /// The image data of a frame whose pixels all have the color, which is not compressed.
+    fn image_data(width: u32, height: u32, color: Pixel) -> Vec<u8> {
+        let [blue, green, red, alpha] = color;
+        let mut rows = Vec::new();
+        for _ in 0..height {
+            rows.push(0);
+            for _ in 0..width {
+                rows.extend_from_slice(&[red, green, blue, alpha]);
+            }
+        }
+        let (mut a, mut b) = (1u32, 0u32);
+        for &byte in &rows {
+            a = (a + u32::from(byte)) % 65521;
+            b = (b + a) % 65521;
+        }
+        let len = u16::try_from(rows.len()).unwrap();
+        let mut data = vec![0x78, 0x01, 0x01];
+        data.extend_from_slice(&len.to_le_bytes());
+        data.extend_from_slice(&(!len).to_le_bytes());
+        data.extend_from_slice(&rows);
+        data.extend_from_slice(&(b << 16 | a).to_be_bytes());
+        data
+    }
+
+    struct Frame {
+        rect: (u32, u32, u32, u32),
+        color: Pixel,
+        dispose_op: DisposeOp,
+        blend_op: BlendOp,
+        /// Whether the image data ends before its last row, within chunks that are whole.
+        lacks_rows: bool,
+    }
+
+    impl Frame {
+        fn new(rect: (u32, u32, u32, u32), color: Pixel, dispose_op: DisposeOp) -> Self {
+            Self {
+                rect,
+                color,
+                dispose_op,
+                blend_op: BlendOp::Source,
+                lacks_rows: false,
+            }
+        }
+    }
+
+    /// An animation whose default image is not one of its frames. Each frame is shown for a tenth of a second.
+    fn animated_png((width, height): (u32, u32), declared_frame_count: u32, frames: &[Frame]) -> Vec<u8> {
+        let mut png = PNG_SIGNATURE.to_vec();
+        let header = [&width.to_be_bytes()[..], &height.to_be_bytes(), &[8, 6, 0, 0, 0]].concat();
+        png.extend(chunk(b"IHDR", &header));
+        png.extend(chunk(b"acTL", &[declared_frame_count.to_be_bytes(), [0; 4]].concat()));
+        png.extend(chunk(b"IDAT", &image_data(1, 1, TRANSPARENT)));
+        let mut sequence_number = 0u32;
+        for frame in frames {
+            let (x, y, width, height) = frame.rect;
+            let mut control = Vec::new();
+            for field in [sequence_number, width, height, x, y] {
+                control.extend_from_slice(&field.to_be_bytes());
+            }
+            control.extend_from_slice(&[0, 1, 0, 10, frame.dispose_op as u8, frame.blend_op as u8]);
+            png.extend(chunk(b"fcTL", &control));
+            let mut data = (sequence_number + 1).to_be_bytes().to_vec();
+            let image_data = image_data(width, height, frame.color);
+            let kept_byte_count = if frame.lacks_rows {
+                image_data.len() / 2
+            } else {
+                image_data.len()
+            };
+            data.extend(&image_data[..kept_byte_count]);
+            png.extend(chunk(b"fdAT", &data));
+            sequence_number += 2;
+        }
+        png.extend(chunk(b"IEND", &[]));
+        png
+    }
+
+    fn pixels_of(image: &mut OpenImage, index: usize) -> Vec<Vec<Pixel>> {
+        let bitmap = image.frame(index, None).unwrap();
+        let size = bitmap.size();
+        (0..size.height as usize)
+            .map(|y| (0..size.width as usize).map(|x| bitmap.pixel(x, y)).collect())
+            .collect()
+    }
+
+    #[test]
+    fn frames_of_an_animation_are_drawn_when_they_are_asked_for() {
+        let frames = [
+            Frame::new((0, 0, 3, 2), RED, DisposeOp::None),
+            Frame::new((1, 0, 2, 1), GREEN, DisposeOp::Previous),
+            Frame::new((0, 1, 1, 1), BLUE, DisposeOp::Background),
+            Frame::new((2, 1, 1, 1), WHITE, DisposeOp::None),
+        ];
+        let mut image = open(&Arc::new(animated_png((3, 2), 4, &frames))).unwrap();
+        assert_eq!(image.frame_durations, [100; 4]);
+        assert!(!image.header_tells_still_image);
+
+        let expected = [
+            [[RED, RED, RED], [RED, RED, RED]],
+            [[RED, GREEN, GREEN], [RED, RED, RED]],
+            [[RED, RED, RED], [BLUE, RED, RED]],
+            [[RED, RED, RED], [TRANSPARENT, RED, WHITE]],
+        ];
+        for index in [0, 1, 2, 3, 3, 1, 0, 2, 3] {
+            assert_eq!(pixels_of(&mut image, index), expected[index], "frame {index}");
+        }
+    }
+
+    #[test]
+    fn a_frame_is_blended_over_the_canvas() {
+        let half_blue = [255, 0, 0, 128];
+        let over = |color| Frame {
+            blend_op: BlendOp::Over,
+            ..Frame::new((0, 0, 1, 1), color, DisposeOp::None)
+        };
+        let frames = [Frame::new((0, 0, 2, 1), RED, DisposeOp::None), over(half_blue)];
+        let mut image = open(&Arc::new(animated_png((2, 1), 2, &frames))).unwrap();
+        assert_eq!(pixels_of(&mut image, 1), [[[128, 0, 127, 255], RED]]);
+    }
+
+    #[test]
+    fn the_memory_of_an_animation_does_not_grow_with_its_frames() {
+        const CANVAS_BYTE_COUNT: u64 = 64 * 64 * 4;
+        let mut frames = vec![Frame::new((0, 0, 64, 64), RED, DisposeOp::None)];
+        frames.extend((1..200).map(|index| Frame::new((index % 64, 0, 1, 1), GREEN, DisposeOp::Previous)));
+        let data = Arc::new(animated_png((64, 64), 200, &frames));
+
+        let budget = Budget::new(4 * CANVAS_BYTE_COUNT);
+        budget.charge_during(|| {
+            let mut image = open(&data).unwrap();
+            assert_eq!(image.frame_durations.len(), 200);
+            assert_eq!(budget.used(), 0);
+            for index in 0..200 {
+                let frame = image.frame(index, None).unwrap();
+                assert_eq!(frame.pixel(index % 64, 0), if index == 0 { RED } else { GREEN });
+                assert_eq!(frame.pixel(63, 63), RED);
+            }
+            assert_eq!(budget.used(), 2 * CANVAS_BYTE_COUNT + 4);
+            drop(image);
+            assert_eq!(budget.used(), 0);
+        });
+    }
+
+    #[test]
+    fn an_animation_that_needs_more_memory_than_there_is_fails() {
+        let frames = [Frame::new((0, 0, 1, 1), RED, DisposeOp::None)];
+
+        let data = Arc::new(animated_png((64, 64), 1, &frames));
+        let budget = Budget::new(64 * 64 * 4);
+        budget.charge_during(|| {
+            let mut image = open(&data).unwrap();
+            assert!(image.frame(0, None).is_err());
+        });
+        assert_eq!(budget.used(), 0);
+        assert!(open(&data).unwrap().frame(0, None).is_ok());
+
+        let mut image = open(&Arc::new(animated_png((60000, 60000), 1, &frames))).unwrap();
+        assert!(image.frame(0, None).is_err());
+        let mut image = open(&Arc::new(animated_png((4_000_000, 1), 1, &frames))).unwrap();
+        assert_eq!(image.frame_durations, [0]);
+        assert!(image.frame(0, None).is_err());
+    }
+
+    #[test]
+    fn a_canvas_holds_only_the_rows_that_frames_draw_on() {
+        let frames = [Frame::new((1, 2, 1, 1), RED, DisposeOp::None)];
+        let mut image = open(&Arc::new(animated_png((3, 4), 1, &frames))).unwrap();
+        let mut expected = [[TRANSPARENT; 3]; 4];
+        expected[2][1] = RED;
+        assert_eq!(pixels_of(&mut image, 0), expected);
+    }
+
+    #[test]
+    fn only_the_frames_that_the_file_has_are_counted() {
+        let frames = [RED, GREEN, BLUE].map(|color| Frame::new((0, 0, 2, 2), color, DisposeOp::None));
+        let frame_count_of = |data: &[u8]| {
+            let image = open(&Arc::new(data.to_vec())).unwrap();
+            (image.frame_durations.len(), image.header_tells_still_image)
+        };
+        let whole = animated_png((2, 2), 3, &frames);
+        assert_eq!(frame_count_of(&whole), (3, false));
+
+        assert_eq!(frame_count_of(&animated_png((2, 2), 1000, &frames)), (3, false));
+
+        const IEND_SIZE: usize = 12;
+        const CRC_SIZE: usize = 4;
+        let without_end = &whole[..whole.len() - IEND_SIZE];
+        assert_eq!(frame_count_of(without_end), (3, false));
+        assert_eq!(
+            frame_count_of(&without_end[..without_end.len() - CRC_SIZE - 6]),
+            (2, false)
+        );
+
+        let damaged = || Frame {
+            lacks_rows: true,
+            ..Frame::new((0, 0, 2, 2), GREEN, DisposeOp::None)
+        };
+        let mut frames = [RED, GREEN, BLUE].map(|color| Frame::new((0, 0, 2, 2), color, DisposeOp::None));
+        frames[1] = damaged();
+        let mut image = open(&Arc::new(animated_png((2, 2), 3, &frames))).unwrap();
+        assert_eq!(image.frame_durations, [100]);
+        assert_eq!(pixels_of(&mut image, 0), [[RED; 2]; 2]);
+        frames[0] = damaged();
+        assert_eq!(frame_count_of(&animated_png((2, 2), 3, &frames)), (1, false));
+
+        let mut image = open(&Arc::new(animated_png((2, 2), 3, &[]))).unwrap();
+        assert_eq!(image.frame_durations, [0]);
+        assert_eq!(pixels_of(&mut image, 0), [[TRANSPARENT; 2]; 2]);
     }
 }
