@@ -73,6 +73,16 @@
         at("letterSpacing", ["1px", "0px"], { iterationStart: 1e300 });
         at("transform", ["scale(1) translateX(0px)", "translateX(1px) scale(1)"], { iterationStart: 1e6 });
 
+        // A function outside of a list accumulates like a list of one.
+        CSS.registerProperty({ name: "--function", syntax: "<transform-function>", inherits: false, initialValue: "scale(1)" });
+        CSS.registerProperty({ name: "--list", syntax: "<transform-list>", inherits: false, initialValue: "scale(1)" });
+        for (const property of ["--function", "--list"])
+            atCustom(property, ["translateX(0px)", "skewX(45deg)"], { iterationStart: 17 });
+
+        // Two 2D matrices, one of them mirrored, interpolate through 3D ones, in a custom property as in transform.
+        at("transform", ["matrix(-1, 0, 0, 1, 0, 0)", "matrix(1, 0, 0, 1, 0, 0)"], { iterationStart: 0.25 });
+        atCustom("--function", ["matrix(-1, 0, 0, 1, 0, 0)", "matrix(1, 0, 0, 1, 0, 0)"], { iterationStart: 0.25 });
+
         // The last iteration holds after the end.
         const animation = target.animate({ marginLeft: ["0px", "10px"] }, { duration: 1000, iterations: 3, fill: "forwards", iterationComposite: "accumulate" });
         animation.finish();

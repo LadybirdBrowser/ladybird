@@ -1,0 +1,17 @@
+Harness status: OK
+
+Found 11 tests
+
+9 Pass
+2 Fail
+Pass	Animating a custom property of type <transform-list> containing multiple values
+Pass	Animating a custom property of type <transform-list> containing multiple values with a single keyframe
+Pass	Animating a custom property of type <transform-list> containing multiple values with additivity
+Pass	Animating a custom property of type <transform-list> containing multiple values with a single keyframe and additivity
+Pass	Animating a custom property of type <transform-list> containing multiple values with iterationComposite
+Fail	Animating a custom property of type <transform-list> containing multiple values and with mismatching list lengths
+Pass	Animating a custom property of type <transform-list> | none with additivity when underlying value is none
+Pass	Animating a custom property of type <transform-list> | none with accumulation when underlying value is none
+Pass	Additive <transform-list> | none animation with dynamic underlying value update from none
+Fail	Additive <transform-list> animation stacked on top of a discrete var(--invalid, invalid) animation
+Pass	Additive <transform-list> animation stacked on top of a discrete none animation

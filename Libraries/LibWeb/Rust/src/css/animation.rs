@@ -5664,12 +5664,24 @@ fn convert_transform_pair_to_common_primitive<'a>(
     ) {
         return None;
     }
-    // A pair of one-argument translates or scales already uses the same primitive. Expanding
-    // both would make the sample at progress zero compare unequal to the transition's start
-    // value when the style changes back before the next animation frame.
+    // https://drafts.csswg.org/css-transforms-2/#interpolation-of-transform-functions
+    // "Two transform functions with the same name and the same number of arguments are interpolated numerically without a
+    // former conversion."
+    // NB: Converting both would make the sample at progress zero compare unequal to the transition's start value when the
+    //     style changes back before the next animation frame. Rotations convert, to interpolate around an axis.
     if from_function == to_function
-        && matches!(from_function, TRANSFORM_FUNCTION_TRANSLATE | TRANSFORM_FUNCTION_SCALE)
-        && matches!((from_arguments.as_slice(), to_arguments.as_slice()), ([_], [_]))
+        && matches!(
+            from_function,
+            TRANSFORM_FUNCTION_TRANSLATE
+                | TRANSFORM_FUNCTION_TRANSLATE_X
+                | TRANSFORM_FUNCTION_TRANSLATE_Y
+                | TRANSFORM_FUNCTION_TRANSLATE_Z
+                | TRANSFORM_FUNCTION_SCALE
+                | TRANSFORM_FUNCTION_SCALE_X
+                | TRANSFORM_FUNCTION_SCALE_Y
+                | TRANSFORM_FUNCTION_SCALE_Z
+        )
+        && from_arguments.as_slice().len() == to_arguments.as_slice().len()
     {
         return Some((
             from_function,
@@ -6531,7 +6543,11 @@ fn interpolate_transform_list_impl(
         for (from, to) in from_arguments.iter().zip(to_arguments.iter()) {
             if matches!(
                 transform_function,
-                TRANSFORM_FUNCTION_TRANSLATE | TRANSFORM_FUNCTION_TRANSLATE_3D
+                TRANSFORM_FUNCTION_TRANSLATE
+                    | TRANSFORM_FUNCTION_TRANSLATE_3D
+                    | TRANSFORM_FUNCTION_TRANSLATE_X
+                    | TRANSFORM_FUNCTION_TRANSLATE_Y
+                    | TRANSFORM_FUNCTION_TRANSLATE_Z
             ) {
                 arguments.push(interpolate_translate_component(
                     property_id,
@@ -6571,6 +6587,110 @@ fn transform_list_values(value: &StyleValueData) -> Option<(&[RetainedStyleValue
         StyleValueData::Keyword { keyword } if *keyword == crate::css::style_compute::none_keyword() => {
             Some((&[], 0, false))
         }
+        _ => None,
+    }
+}
+
+/// A registered custom property's `<transform-list>`, or its `<transform-function>` as a list of one. The keyword none
+/// belongs to neither type.
+fn custom_property_transform_list(value: &StyleValueData) -> Option<StyleValueData> {
+    match value {
+        StyleValueData::Transformation(_) => Some(transform_list_from_values(
+            vec![RetainedStyleValueData::from_arc(StyleValueArc::new(value.clone()))],
+            0,
+            false,
+        )),
+        StyleValueData::ValueList {
+            values, separator: 0, ..
+        } if values
+            .as_slice()
+            .iter()
+            .all(|value| matches!(value.data(), StyleValueData::Transformation(_))) =>
+        {
+            Some(value.clone())
+        }
+        _ => None,
+    }
+}
+
+fn holds_3d_transform(value: &StyleValueData) -> bool {
+    match value {
+        StyleValueData::Transformation(transformation) => {
+            !is_2d_transform(transformation.transform_function)
+                && !matches!(
+                    transformation.transform_function,
+                    TRANSFORM_FUNCTION_MATRIX
+                        | TRANSFORM_FUNCTION_SKEW
+                        | TRANSFORM_FUNCTION_SKEW_X
+                        | TRANSFORM_FUNCTION_SKEW_Y
+                )
+        }
+        StyleValueData::ValueList { values, .. } => {
+            values.as_slice().iter().any(|value| holds_3d_transform(value.data()))
+        }
+        _ => false,
+    }
+}
+
+/// Whether the arguments of a `matrix3d()` are those of a 2D transform.
+fn matrix_arguments_are_2d(arguments: &[RetainedStyleValueData]) -> bool {
+    const TOLERANCE: f64 = 1e-6;
+    [2, 3, 6, 7, 8, 9, 10, 11, 14, 15].iter().all(|&index| {
+        let expected = if matches!(index, 10 | 15) { 1.0 } else { 0.0 };
+        matches!(arguments[index].data(), StyleValueData::Number { value } if (value - expected).abs() <= TOLERANCE)
+    })
+}
+
+/// The transform list `list`, combined from 2D functions only, with each `matrix3d()` in it that is a 2D transform as
+/// a `matrix()`. Interpolating with a mirrored matrix goes through 3D ones.
+fn with_2d_matrices(list: StyleValueData) -> StyleValueData {
+    let Some((values, separator, collapsible)) = transform_list_values(&list) else {
+        return list;
+    };
+    let values = values
+        .iter()
+        .map(|value| match value.data() {
+            StyleValueData::Transformation(transformation)
+                if transformation.transform_function == TRANSFORM_FUNCTION_MATRIX_3D
+                    && matrix_arguments_are_2d(transformation.values.as_slice()) =>
+            {
+                let arguments = transformation.values.as_slice();
+                RetainedStyleValueData::from_arc(StyleValueArc::new(StyleValueData::Transformation(
+                    StyleValueBox::new(TransformationPayload {
+                        property: transformation.property,
+                        transform_function: TRANSFORM_FUNCTION_MATRIX,
+                        values: RetainedStyleValueDataList::from_retained_values(
+                            [0, 1, 4, 5, 12, 13].map(|index| arguments[index].clone()).to_vec(),
+                        ),
+                        matrix_values: RetainedStyleValueDataList::from_retained_values(Vec::new()),
+                    }),
+                )))
+            }
+            _ => value.clone(),
+        })
+        .collect();
+    transform_list_from_values(values, separator, collapsible)
+}
+
+/// `list`, combined from `from` and `to`, as a value of their type, or none where they aren't of the same type.
+fn custom_property_transform_like(
+    from: &StyleValueData,
+    to: &StyleValueData,
+    list: StyleValueData,
+) -> Option<StyleValueData> {
+    let list = if holds_3d_transform(from) || holds_3d_transform(to) {
+        list
+    } else {
+        with_2d_matrices(list)
+    };
+    match (from, to) {
+        (StyleValueData::ValueList { .. }, StyleValueData::ValueList { .. }) => Some(list),
+        (StyleValueData::Transformation(_), StyleValueData::Transformation(_)) => match &list {
+            StyleValueData::ValueList { values, .. } if values.as_slice().len() == 1 => {
+                Some(values.as_slice()[0].data().clone())
+            }
+            _ => None,
+        },
         _ => None,
     }
 }
@@ -6844,7 +6964,11 @@ fn accumulate_transform_functions_impl(
             &animated_arguments,
             effective_rotation_radians(underlying).zip(effective_rotation_radians(animated)),
         )?,
-        TRANSFORM_FUNCTION_SCALE | TRANSFORM_FUNCTION_SCALE_3D => underlying_arguments
+        TRANSFORM_FUNCTION_SCALE
+        | TRANSFORM_FUNCTION_SCALE_3D
+        | TRANSFORM_FUNCTION_SCALE_X
+        | TRANSFORM_FUNCTION_SCALE_Y
+        | TRANSFORM_FUNCTION_SCALE_Z => underlying_arguments
             .iter()
             .zip(animated_arguments.iter())
             .map(|(underlying, animated)| {
@@ -8305,6 +8429,13 @@ pub(crate) fn interpolate_value(
     if property_id == crate::css::property_metadata::property_id::CUSTOM {
         // https://drafts.css-houdini.org/css-properties-values-api/#animation-behavior-of-custom-properties
         // When referenced by animations and transitions, custom property values interpolate by computed value, in accordance with the type that they parsed as.
+        if let (Some(from_list), Some(to_list)) =
+            (custom_property_transform_list(from), custom_property_transform_list(to))
+            && let Some(Some(list)) = interpolate_transform_list(context, property_id, &from_list, &to_list, delta)
+            && let Some(value) = custom_property_transform_like(from, to, list)
+        {
+            return owned(value);
+        }
         let result = interpolate_scalar_value(property_id, from, to, delta, &[]);
         if !result.handled
             && let Some(mix) = current_color_interpolation_mix(from, to, delta)
@@ -8774,6 +8905,21 @@ fn composite_batch_value<'a>(
         composite_offset_path(underlying, animated, operation).map_or_else(handled_without_value, owned)
     } else if property_id == crate::css::property_metadata::property_id::OFFSET_ROTATE {
         composite_offset_rotate(underlying, animated).map_or_else(handled_without_value, owned)
+    } else if property_id == crate::css::property_metadata::property_id::CUSTOM
+        && let (Some(underlying_list), Some(animated_list)) = (
+            custom_property_transform_list(underlying),
+            custom_property_transform_list(animated),
+        )
+    {
+        // NB: A single transform function can't hold the concatenation of two, so it accumulates instead.
+        let operation = if matches!(animated, StyleValueData::Transformation(_)) {
+            FfiCompositeOperation::Accumulate
+        } else {
+            operation
+        };
+        composite_transform_list(context, &underlying_list, &animated_list, operation)
+            .and_then(|list| custom_property_transform_like(underlying, animated, list))
+            .map_or_else(handled_without_value, owned)
     } else if property_id == crate::css::property_metadata::property_id::TRANSFORM {
         composite_transform_list(context, underlying, animated, operation).map_or_else(handled_without_value, owned)
     } else if is_gap_decoration_list_property(property_id) {
@@ -8842,7 +8988,9 @@ fn accumulate_iterations<'a>(
     count: f64,
     value: BatchAnimationValue<'a>,
 ) -> BatchAnimationValue<'a> {
-    let is_transform = property_id == crate::css::property_metadata::property_id::TRANSFORM;
+    let is_transform = property_id == crate::css::property_metadata::property_id::TRANSFORM
+        || property_id == crate::css::property_metadata::property_id::CUSTOM
+            && custom_property_transform_list(last).is_some();
     if (is_transform || matches!(last, StyleValueData::Integer { .. }))
         && count <= MAX_ITERATIONS_ACCUMULATED_ONE_BY_ONE
     {
@@ -8857,7 +9005,15 @@ fn accumulate_iterations<'a>(
     let once = accumulate_onto(context, property_id, last, value);
     // NB: Where the functions of the two lists didn't match, the rest of the list is now a matrix, and each further
     //     iteration accumulates the matrix of what `last` holds there.
-    let collapsed = collapse_transform_list_like(context, last, once.data());
+    let collapsed = if property_id == crate::css::property_metadata::property_id::CUSTOM {
+        // NB: A custom property may hold a function that is in no list, and keeps 2D matrices as such.
+        custom_property_transform_list(last)
+            .zip(custom_property_transform_list(once.data()))
+            .and_then(|(last_list, once_list)| collapse_transform_list_like(context, &last_list, &once_list))
+            .and_then(|list| custom_property_transform_like(last, once.data(), list))
+    } else {
+        collapse_transform_list_like(context, last, once.data())
+    };
     let last = collapsed.as_ref().unwrap_or(last);
     match repeatedly_accumulated_value(context, property_id, last, count - 1.0) {
         Some(rest) => accumulate_onto(context, property_id, rest.data(), once),
@@ -8982,6 +9138,12 @@ fn evaluate_animation_value(
     input: &AnimationValueInput,
     underlying_override: Option<&StyleValueData>,
 ) -> AnimatedProperty {
+    // NB: What the percentages of a custom property's transform refer to isn't known until another property uses it.
+    let context = &FfiAnimationContext {
+        has_transform_reference_box: context.has_transform_reference_box
+            && input.property_id != crate::css::property_metadata::property_id::CUSTOM,
+        ..*context
+    };
     let keyframes = input.keyframes;
     let plan = |index: usize| &input.keyframe_plans[keyframes[index].keyframe];
     let (start_index, end_index) = keyframe_interval(keyframes.len(), input.current_key, |index| plan(index).key);
@@ -9076,7 +9238,8 @@ fn evaluate_animation_value(
     let accumulates_endpoints = matches!(
         input.property_id,
         crate::css::property_metadata::property_id::TRANSFORM | crate::css::property_metadata::property_id::ROTATE
-    ) || !(0.0..=1.0).contains(&progress)
+    ) || custom_property_transform_list(last).is_some()
+        || !(0.0..=1.0).contains(&progress)
         || !is_replace(start_plan)
         || !is_replace(end_plan);
     let (start, end) = if accumulates && accumulates_endpoints {
