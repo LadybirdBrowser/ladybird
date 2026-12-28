@@ -11,11 +11,11 @@ use super::core_text::*;
 use super::core_text_rules::{
     Coordinate, coordinates_of_named_instance, named_instance_with_variation, with_coordinates,
 };
-use super::font_data::FontData;
 use super::matcher::PlatformFontName;
 use super::service::OT_NAME_ID_POSTSCRIPT_NAME;
 use crate::face::{FacesOfData, FfiFaceStyle, HarfBuzzFace};
 use crate::font::FfiVariationAxis;
+use crate::font_data::FontData;
 use crate::geometry::FloatPoint;
 use crate::harfbuzz;
 use crate::path::geometry::PathGeometry;
@@ -297,7 +297,7 @@ pub extern "C" fn typeface_rust_create_core_text_font(typeface: &Typeface) -> *c
 pub(super) fn faces_that_core_text_loads(font_data: &FontData, ttc_indices: &[u32]) -> Vec<bool> {
     let bytes = font_data.bytes();
     // SAFETY: The backing keeps the font data alive.
-    let core_text_data = || unsafe { core_text_data(font_data.backing(), bytes) };
+    let core_text_data = || unsafe { core_text_data(&font_data.backing, bytes) };
     let mut descriptors = None;
     let mut loads = |ttc_index: u32| {
         if ttc_index == 0 {

@@ -7,12 +7,12 @@
 //! Answers from the catalog and the matches of the font service, which opens each font that this process uses.
 
 use super::catalog::{FaceId, FontCatalog, FontCatalogFace};
-use super::font_data::FontData;
 use super::font_files::load_face;
 use super::ipc_types::{BrokeredFont, BrokeredFontFile, BrokeredFontSource};
 use super::matcher::{PlatformFontName, open_platform_font, system_ui_typeface};
 use super::path_font_provider::PathFontProvider;
 use crate::face::FfiFaceStyle;
+use crate::font_data::FontData;
 use crate::font_database::{FallbackQuery, FamilyFace, SystemFontProvider};
 use crate::typeface::{FfiSystemFontIdentifier, SystemUiFontKind, Typeface};
 use ak::Utf16FlyString;

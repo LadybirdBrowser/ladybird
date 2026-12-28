@@ -7,7 +7,8 @@
 //! Finds the font files that are installed and loads their faces.
 
 use super::catalog::FontFileFormat;
-use super::font_data::{FontData, visit_font_files};
+use super::font_data::visit_font_files;
+use crate::font_data::FontData;
 use crate::typeface::{FfiSystemFontIdentifier, Typeface};
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -83,7 +84,7 @@ pub(super) fn load_face(
 ) -> Result<Arc<Typeface>, &'static str> {
     match format {
         FontFileFormat::OpenType => data.typeface(ttc_index, system_font_identifier),
-        FontFileFormat::Woff => data.unpacked()?.typeface(ttc_index, system_font_identifier),
+        FontFileFormat::Woff => FontData::unpack(data.bytes())?.typeface(ttc_index, system_font_identifier),
     }
 }
 
@@ -129,7 +130,7 @@ pub(super) fn for_each_font_file_in_uri(
                 let font_count = number_of_fonts_in_ttc(data.bytes());
                 (data, font_count)
             }
-            FontFileFormat::Woff => match data.unpacked() {
+            FontFileFormat::Woff => match FontData::unpack(data.bytes()) {
                 Ok(data) => (data, 1),
                 Err(_) => return,
             },

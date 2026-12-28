@@ -25,6 +25,7 @@ pub mod face_font;
 pub mod filter;
 pub mod font;
 mod font_capitals;
+pub mod font_data;
 pub mod font_database;
 mod font_metrics;
 #[cfg(feature = "fontconfig")]
