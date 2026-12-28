@@ -9,6 +9,7 @@
 #include <AK/Array.h>
 #include <AK/HashMap.h>
 #include <AK/StringBuilder.h>
+#include <LibCore/System.h>
 #include <LibTest/TestCase.h>
 #include <LibURL/Parser.h>
 #include <LibWebCommon/WebView/ConsoleOutput.h>
@@ -16,6 +17,7 @@
 #include <LibWebView/CanonicalTraversable.h>
 #include <LibWebView/CookieJar.h>
 #include <LibWebView/HeadlessWebView.h>
+#include <LibWebView/WebContentClient.h>
 
 // What a tab displays, and what its history says, after traversals that something gets in the way of.
 //
@@ -2258,4 +2260,253 @@ TEST_CASE(stop_during_a_slow_reload)
     EXPECT_EQ(test.evaluate("window.stays"sv), "true"sv);
     test.traverse(-1);
     EXPECT_EQ(test.displayed(), "/a"sv);
+}
+
+// What goes on while a traversal or a reload loads. Neither holds the history queue then.
+
+TEST_CASE(navigation_of_another_frame_during_a_slow_back)
+{
+    HistoryTest test;
+    load_page_with_two_frames(test);
+    test.load_in_frame(0, "/f3"sv);
+    test.hold("/f2");
+    test.press_and_wait_for_request(-1, "/f2"sv);
+    test.run("frame(1).location.href = '/g3'"sv);
+    // The server hasn't answered for /f2.
+    test.wait_for("the other frame's navigation"sv, [&] { return test.displayed() == "/page /f3 /g3"sv; });
+    EXPECT_EQ(test.visits(), "/page /f1 /g1 | /page /f2 /g1 | /page /f2 /g2 | /page /f3 /g2 | /page /f3 /g3"sv);
+    EXPECT_EQ(test.controls(), "/page 3/5 back forward"sv);
+    test.release();
+    test.settle();
+    // The navigation stays ahead of the step that the traversal goes to.
+    EXPECT_EQ(test.displayed(), "/page /f2 /g2"sv);
+    EXPECT_EQ(test.controls(), "/page 3/5 back forward"sv);
+    test.traverse(2);
+    EXPECT_EQ(test.displayed(), "/page /f3 /g3"sv);
+}
+
+TEST_CASE(navigation_of_a_frame_during_a_slow_back_of_the_page)
+{
+    for (auto host_of_a : hosts) {
+        HistoryTest test;
+        test.serve("/b", "<iframe src=/f1></iframe>");
+        test.load("/a"sv, host_of_a);
+        test.load("/b"sv);
+        test.hold("/a");
+        test.press_and_wait_for_request(-1, "/a"sv);
+        test.run("frame(0).location.href = '/f2'"sv);
+        // The server hasn't answered for /a.
+        test.wait_for("the frame's navigation"sv, [&] { return test.displayed() == "/b /f2"sv; });
+        test.release();
+        test.settle();
+        EXPECT_EQ(test.displayed(), "/a"sv);
+        EXPECT_EQ(test.controls(), "/a 1/3 forward"sv);
+        test.traverse(2);
+        EXPECT_EQ(test.displayed(), "/b /f2"sv);
+    }
+}
+
+TEST_CASE(navigation_of_another_frame_during_a_slow_forward)
+{
+    HistoryTest test;
+    load_page_with_two_frames(test);
+    test.traverse(-2);
+    test.hold("/f2");
+    test.press_and_wait_for_request(1, "/f2"sv);
+    test.run("frame(1).location.href = '/g3'"sv);
+    // The server hasn't answered for /f2.
+    test.wait_for("the other frame's navigation"sv, [&] { return test.displayed() == "/page /f1 /g3"sv; });
+    EXPECT_EQ(test.visits(), "/page /f1 /g1 | /page /f1 /g3"sv);
+    test.release();
+    test.settle();
+    EXPECT_EQ(test.displayed(), "/page /f2 /g3"sv);
+    EXPECT_EQ(test.visits(), "/page /f1 /g1 | /page /f1 /g3 | /page /f2 /g3"sv);
+    EXPECT_EQ(test.controls(), "/page 3/3 back"sv);
+}
+
+TEST_CASE(new_frame_during_a_slow_back)
+{
+    HistoryTest test;
+    test.load("/a"sv);
+    test.load("/b"sv);
+    test.hold("/a");
+    test.press_and_wait_for_request(-1, "/a"sv);
+    test.run("const iframe = document.createElement('iframe'); iframe.src = '/f'; document.body.append(iframe);"sv);
+    // The server hasn't answered for /a.
+    test.wait_for("the new frame"sv, [&] { return test.displayed() == "/b /f"sv; });
+    EXPECT_EQ(test.visits(), "/a - | /b /f"sv);
+    test.release();
+    test.settle();
+    EXPECT_EQ(test.displayed(), "/a"sv);
+    EXPECT_EQ(test.controls(), "/a 1/2 forward"sv);
+}
+
+TEST_CASE(writes_during_a_slow_back_are_recorded_at_once)
+{
+    HistoryTest test;
+    test.load("/a"sv);
+    test.load("/b"sv);
+    test.hold("/a");
+    test.press_and_wait_for_request(-1, "/a"sv);
+    test.run("history.replaceState(null, '', '#replaced'); history.pushState(null, '', '#pushed')"sv);
+    // The server hasn't answered for /a.
+    test.wait_for("the writes"sv, [&] { return test.visits() == "/a | /b#replaced | /b#pushed"sv; });
+    test.release();
+    test.settle();
+    EXPECT_EQ(test.displayed(), "/a"sv);
+    EXPECT_EQ(test.controls(), "/a 1/3 forward"sv);
+}
+
+TEST_CASE(frame_that_navigates_during_a_slow_back_does_not_ask_before_it_unloads)
+{
+    // The traversal asked whether it could unload the documents before it loaded, and doesn't ask again.
+    HistoryTest test;
+    test.serve("/b", "<iframe src=/f1></iframe>");
+    test.serve("/f2", "<script>addEventListener('beforeunload', () => navigator.sendBeacon('/asked')); addEventListener('pagehide', () => navigator.sendBeacon('/unloaded'))</script>");
+    test.load("/a"sv);
+    test.load("/b"sv);
+    test.hold("/a");
+    test.press_and_wait_for_request(-1, "/a"sv);
+    test.run("frame(0).location.href = '/f2'"sv);
+    test.wait_for("the frame's navigation"sv, [&] { return test.displayed() == "/b /f2"sv; });
+    test.release();
+    test.settle();
+    test.wait_for_request("/unloaded"sv, 0);
+    EXPECT_EQ(test.displayed(), "/a"sv);
+    EXPECT_EQ(test.requests_for("/asked"sv), 0u);
+}
+
+TEST_CASE(back_of_script_waits_for_a_slow_back_only_while_that_has_a_target)
+{
+    HistoryTest test;
+    test.load("/a"sv);
+    test.load("/b"sv);
+    test.hold("/a");
+    auto requests = test.requests_for("/a"sv);
+    test.run("history.back(); history.back()"sv);
+    test.wait_for_request("/a"sv, requests);
+    // The history only keeps the newest 50 steps, so the last push has it drop /a.
+    test.run("for (let i = 1; i < 50; ++i) history.pushState(null, '', `#${i}`)"sv);
+    // The server hasn't answered for /a.
+    test.settle();
+    EXPECT_EQ(test.displayed(), "/b#48"sv);
+    EXPECT_EQ(test.controls(), "/b#48 49/50 back forward"sv);
+    test.release();
+    test.settle();
+    EXPECT_EQ(test.displayed(), "/b#48"sv);
+}
+
+TEST_CASE(stop_after_two_backs_in_a_row)
+{
+    HistoryTest test;
+    test.load("/a"sv);
+    test.load("/b"sv);
+    test.load("/c"sv);
+    test.hold("/b");
+    test.press_and_wait_for_request(-1, "/b"sv);
+    test.press(-1);
+    EXPECT(test.controls().ends_with(" 1/3 forward"sv));
+    test.view().stop_loading();
+    EXPECT_EQ(test.controls(), "/c 3/3 back"sv);
+    test.release();
+    test.settle();
+    EXPECT_EQ(test.displayed(), "/c"sv);
+    EXPECT_EQ(test.controls(), "/c 3/3 back"sv);
+}
+
+TEST_CASE(presses_in_a_row_during_a_slow_back)
+{
+    // Each counts from the target of the one before, which has yet to start.
+    HistoryTest test;
+    test.load("/a"sv);
+    test.load("/b"sv);
+    test.load("/c"sv);
+    test.load("/d"sv);
+    test.hold("/c");
+    test.press_and_wait_for_request(-1, "/c"sv);
+    test.press(-1);
+    test.press(-1);
+    EXPECT(test.controls().ends_with(" 1/4 forward"sv));
+    test.press(1);
+    EXPECT(test.controls().ends_with(" 2/4 back forward"sv));
+    // The server hasn't answered for /c.
+    test.settle();
+    EXPECT_EQ(test.displayed(), "/b"sv);
+    EXPECT_EQ(test.controls(), "/b 2/4 back forward"sv);
+}
+
+TEST_CASE(push_during_a_slow_reload)
+{
+    // The reload loads the address that the page had when it was asked for. The entry that the page pushed since takes
+    // that address, so the page and its entry agree.
+    for (auto by_script : { false, true }) {
+        HistoryTest test;
+        test.load("/a"sv);
+        test.load("/b"sv);
+        test.hold("/b");
+        auto requests = test.requests_for("/b"sv);
+        if (by_script)
+            test.run("location.reload()"sv);
+        else
+            test.view().reload();
+        test.wait_for_request("/b"sv, requests);
+        test.run("history.pushState('pushed', '', '/pushed')"sv);
+        test.wait_for("the push"sv, [&] { return test.visits() == "/a | /b | /pushed"sv; });
+        test.release();
+        test.settle();
+        EXPECT_EQ(test.displayed(), "/b"sv);
+        EXPECT_EQ(test.evaluate("history.state"sv), "null"sv);
+        EXPECT_EQ(test.evaluate("navigation.entries().indexOf(navigation.currentEntry)"sv), "2"sv);
+        EXPECT_EQ(test.controls(), "/b 3/3 back"sv);
+        EXPECT_EQ(test.visits(), "/a | /b | /b"sv);
+        // The first press only leaves the entry that the page pushed.
+        test.traverse(-1);
+        EXPECT_EQ(test.displayed(), "/b"sv);
+        EXPECT_EQ(test.controls(), "/b 2/3 back forward"sv);
+        test.traverse(-1);
+        EXPECT_EQ(test.displayed(), "/a"sv);
+    }
+}
+
+TEST_CASE(close_during_a_slow_back)
+{
+    for (auto host_of_a : hosts) {
+        HistoryTest test;
+        test.load("/a"sv, host_of_a);
+        test.load("/b"sv);
+        test.hold("/a");
+        test.press_and_wait_for_request(-1, "/a"sv);
+        bool closed = false;
+        test.view().on_close = [&] { closed = true; };
+        test.traversable().definitely_close_top_level_traversable(false);
+        // The server hasn't answered for /a.
+        test.wait_for("the tab to close"sv, [&] { return closed; });
+    }
+}
+
+TEST_CASE(process_of_a_loaded_frame_dies_before_the_frame_switches)
+{
+    // The other frame's page is still unloading for a navigation, and the traversal can't switch the first frame until it
+    // has.
+    HistoryTest test;
+    test.serve("/page", "<iframe></iframe><iframe src=/g1></iframe>");
+    test.serve("/g1", "<script>addEventListener('pagehide', () => { const request = new XMLHttpRequest(); request.open('GET', '/unloading', false); request.send(); })</script>");
+    test.load("/page"sv);
+    test.load_in_frame(0, test.url("/f1"sv, "localhost"sv).serialize().to_byte_string());
+    test.load_in_frame(0, test.url("/f2"sv).serialize().to_byte_string());
+    auto const& history = test.traversable().session_history();
+    NonnullRefPtr document_state = history.get_the_target_history_entry(*test.traversable().children()[0], history.current_step() - 1)->document_state;
+    test.hold("/f1");
+    test.hold("/unloading");
+    test.press_and_wait_for_request(-1, "/f1"sv);
+    test.run("frame(1).location.href = '/g2'"sv);
+    test.wait_for_request("/unloading"sv, 0);
+    test.release("/f1"sv);
+    test.wait_for("the frame's document"sv, [&] { return document_state->populated_document && document_state->populated_document->host(); });
+    MUST(Core::System::kill(document_state->populated_document->host()->client().pid(), SIGKILL));
+    test.wait_for("the frame's document to be gone"sv, [&] { return !document_state->populated_document; });
+    test.release("/unloading"sv);
+    test.settle();
+    EXPECT_EQ(test.displayed(), "/page /f2 /g2"sv);
+    EXPECT(!test.view().is_loading());
 }

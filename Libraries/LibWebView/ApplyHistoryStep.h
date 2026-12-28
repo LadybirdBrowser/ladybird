@@ -145,8 +145,8 @@ public:
     HistoryOperation& operation() const { return m_operation; }
     // NB: The visit that step names now. Removing a child navigable or a synchronous navigation that jumps the queue can
     //     change which one that is. A traversal that has made its step the current one goes on for whichever is current,
-    //     as a push may have followed it since.
-    i32 target_step() const { return m_committed_step.has_value() ? m_session_history.current_step() : m_session_history.get_the_used_step(m_step); }
+    //     as a push may have followed it since. So does a reload, which is of the page and not of a step.
+    i32 target_step() const { return m_session_history.get_the_used_step(m_committed_step.has_value() || m_navigation_type == Web::Bindings::NavigationType::Reload ? m_session_history.current_step() : m_step); }
     Web::HTML::UserNavigationInvolvement user_involvement() const { return m_user_involvement; }
     Optional<Web::Bindings::NavigationType> navigation_type() const { return m_navigation_type; }
     Optional<Web::HTML::NavigationSourceSnapshot> const& source_snapshot_params() const { return m_source_snapshot_params; }
@@ -168,6 +168,8 @@ public:
         return any_of(m_changing_navigables, [](auto const& changing_navigable) { return changing_navigable->continuation.has_value(); });
     }
     void process_changing_navigable_continuations();
+    void go_on_in_a_later_turn();
+    void end_jobs_without_a_target();
 
 private:
     bool initiator_is_allowed_by_sandboxing_to_navigate(CanonicalNavigable const&) const;
@@ -177,6 +179,8 @@ private:
     void append_the_claimed_target_entry_again(CanonicalNavigable&, CanonicalSessionHistoryEntry& claimed_target_entry);
 
     void set_ongoing_navigation_to_traversal(CanonicalNavigable&, CanonicalSessionHistoryEntry const&);
+    ApplyHistoryStep* other_run_loading_for(CanonicalNavigable const&) const;
+    bool is_in_claimed_slot(ChangingNavigable const&, CanonicalSessionHistoryEntry const& target_entry) const;
     void return_result(Web::HTML::HistoryStepResult);
 
     CanonicalTraversable& m_traversable;
