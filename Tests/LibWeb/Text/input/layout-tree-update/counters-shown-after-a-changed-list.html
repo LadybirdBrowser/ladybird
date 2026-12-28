@@ -1,0 +1,62 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script src="resources/full-rebuild-comparison.js"></script>
+<style>
+    .increment { counter-increment: c; }
+    .shows::before { content: counter(c); }
+    .names-list-item::before { content: counter(list-item); }
+    .marker::marker { content: counters(list-item, ".") " "; }
+    .reversed { counter-reset: reversed(c); }
+</style>
+<div id="fixture"></div>
+<script>
+    const element = id => document.getElementById(id);
+    const case_ = (name, markup, mutate) => ({
+        name,
+        setup(fixture) {
+            fixture.innerHTML = markup;
+            return mutate;
+        },
+    });
+    const cousin = `
+        <div class="increment"><div id="a" class="increment"></div></div>
+        <div id="b"><div class="shows"></div><div id="c"></div></div>`;
+    test(() => runLayoutTreeFullRebuildComparisonCases([
+        case_("a nested increment goes before a later element", cousin, () => element("a").classList.remove("increment")),
+        case_("a nested increment is hidden while the later list changes too", cousin, () => {
+            element("a").style.display = "none";
+            element("c").style.display = "grid";
+        }),
+        case_("a nested increment goes while the later container becomes a flex container", cousin, () => {
+            element("a").classList.remove("increment");
+            element("b").style.display = "flex";
+        }),
+        case_("a pseudo-element uses a counter that a kept box after it increments",
+            `<div id="a"><div><div class="increment"></div></div><div class="shows"></div></div>`,
+            () => element("a").classList.add("shows")),
+        case_("an increment moves the start of a reversed counter",
+            `<div class="reversed"><div class="increment shows"></div><div id="a"></div></div>`,
+            () => element("a").innerHTML = `<div class="increment"></div>`),
+        case_("an increment in a shadow tree goes before a slotted element",
+            `<div id="host"><div class="shows"></div></div><div class="shows"></div>`,
+            () => {
+                const root = element("host").attachShadow({ mode: "open" });
+                root.innerHTML = `<div><div id="d"></div></div><slot></slot>`;
+                document.body.offsetHeight;
+                root.getElementById("d").innerHTML = `<div style="counter-increment: c"></div>`;
+            }),
+        case_("a display: contents element holds an increment after a kept box",
+            `<div id="a"><div style="display: contents"><div></div><div class="increment"></div></div><div class="shows"></div></div>`,
+            () => element("a").classList.add("shows")),
+        case_("a list item goes before the others of a list whose counter is named after it",
+            `<ul id="a"><li>one</li><li>two</li></ul><p class="names-list-item"></p>`,
+            () => element("a").prepend(document.createElement("li"))),
+        case_("a list item goes into an element among the items of an ordered list",
+            `<ol><div id="a"><li>one</li></div><li>two</li></ol>`,
+            () => element("a").append(document.createElement("li"))),
+        case_("a list item goes before one with a marker that shows the numbers of both lists",
+            `<ol style="list-style: none"><div id="a"></div><li><ol><li class="marker">one</li></ol></li></ol>`,
+            () => element("a").append(document.createElement("li"))),
+        case_("a counter that nothing uses again changes", cousin.replace("shows", ""), () => element("a").classList.remove("increment")),
+    ]));
+</script>

@@ -40,20 +40,9 @@
         ["remove it from the element", (fixture, cls) => fixture.querySelector("#carrier").classList.remove(cls)],
     ];
 
-    // FIXME: These combinations do not update later counter values incrementally yet.
-    const knownMismatches = new Set([
-        "increment: insert an element carrying it in a nested block",
-        "increment: toggle it on a list item",
-        "set: insert an element carrying it in a nested block",
-        "set: toggle it on a list item",
-        "before-reset: insert an element carrying it in a nested block",
-        "before-set: insert an element carrying it in a nested block",
-    ]);
-
     const cases = [];
     for (const cls of counterProperties) {
         for (const [mutationName, mutate] of counterMutations) {
-            if (knownMismatches.has(`${cls}: ${mutationName}`)) continue;
             cases.push({
                 name: `${cls}: ${mutationName}`,
                 setup(fixture) {

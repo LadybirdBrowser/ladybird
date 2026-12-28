@@ -11,8 +11,8 @@ PASS: first build
 PASS: hide a whole section
 PASS: remove a section
 PASS: insert a section
-FAIL: remove a counter-increment of 10 from the first section
-FAIL: insert a counter-increment of 10 at the start of the first section
+PASS: remove a counter-increment of 10 from the first section
+PASS: insert a counter-increment of 10 at the start of the first section
 first: 30 boxes: BlockContainer=10 GeneratedTextNode(anonymous)=12 InlineNode(anonymous)=8
   text: 110 111 112 113 114 115 116 . 1 117 . 2
 section-1: 0 boxes: 

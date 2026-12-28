@@ -59,7 +59,10 @@ pub(crate) struct TreeBuilderState {
     /// The boxes whose `::first-letter` is split out again once the build is over, see
     /// [`list_unit::split_first_letters_again`].
     first_letter_owners_to_split_again: Vec<StyleNodeID>,
-    /// Whether the build changed the quote depth of boxes it kept, which only a build of every box finds again.
+    /// The first owners of counters that the last child list planned again kept after each place where it changed.
+    counter_owners_kept_after_changes: Vec<crate::layout::counters::CounterOwner>,
+    /// Whether the build changed the quote depth of boxes it kept, or a counter value one of them shows, which only a
+    /// build of every box finds again.
     asks_for_every_box_again: bool,
     /// Whether the build reached an element no style update settled, which it built no box for.
     reached_unstyled_element: bool,
