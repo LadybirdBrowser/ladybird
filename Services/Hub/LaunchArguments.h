@@ -26,6 +26,8 @@ struct LaunchArguments {
 
     size_t options_end;
     bool headless { false };
+    // Whether the browser only prints its version or usage and exits.
+    bool prints_information { false };
     Optional<pid_t> ui_process_id {};
 };
 
