@@ -292,8 +292,6 @@ public:
 
     Element const* enclosing_link_element() const;
 
-    Utf16String child_text_content() const;
-
     Node& shadow_including_root();
     Node const& shadow_including_root() const
     {
@@ -411,8 +409,6 @@ public:
 
     // NB: Empty if the steps threw.
     Optional<Utf16String> serialize_fragment(HTML::RequireWellFormed, FragmentSerializationMode = FragmentSerializationMode::Inner) const;
-
-    void replace_all(GC::Ptr<Node>);
 
     bool is_uninteresting_whitespace_node() const;
 

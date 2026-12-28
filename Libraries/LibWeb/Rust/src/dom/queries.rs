@@ -503,14 +503,6 @@ pub extern "C" fn rust_dom_descendant_text_content(node: EntryNode<'_>) -> usize
     descendant_text_content(&main_thread, node).into_raw()
 }
 
-/// The raw word of a reference to the child text content of the node, which passes to the caller.
-/// https://dom.spec.whatwg.org/#concept-child-text-content
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_dom_child_text_content(node: EntryNode<'_>) -> usize {
-    let (main_thread, node) = node.enter();
-    child_text_content(&main_thread, node).into_raw()
-}
-
 /// https://dom.spec.whatwg.org/#concept-child-text-content
 pub(crate) fn child_text_content(main_thread: &MainThread<'_>, node: NodeRef) -> ak::Utf16String {
     // The child text content of a node node is the concatenation of the data of all the Text node children of node, in
