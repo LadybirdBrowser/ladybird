@@ -32,18 +32,7 @@ static void populate_tab_bar(Ladybird::TabBar& bar, int tab_count)
     bar.show();
 }
 
-static void check_tab_highlight(QImage const& image, int center, int top, QColor surface, bool dark)
-{
-    // At the center, the silver edge peaks at 25% in light mode and 26% in dark mode.
-    auto check_row = [&](int row, int red, double opacity) {
-        auto expected = surface.red() + (red - surface.red()) * opacity;
-        EXPECT(abs(image.pixelColor(center, top + row).red() - expected) < 2);
-    };
-    check_row(0, dark ? 252 : 148, dark ? 0.26 : 0.25);
-    check_row(1, dark ? 242 : 226, dark ? 0.035 : 0.22);
-}
-
-TEST_CASE(horizontal_tab_has_a_silver_top_and_an_open_bottom)
+TEST_CASE(selected_horizontal_tab_has_a_flat_fill_and_an_open_bottom)
 {
     Ladybird::TabBar bar(nullptr);
     populate_tab_bar(bar, 2);
@@ -56,15 +45,16 @@ TEST_CASE(horizontal_tab_has_a_silver_top_and_an_open_bottom)
     auto surface = image.pixelColor(center, 20);
     EXPECT_EQ(surface.alpha(), 255);
     EXPECT_EQ(image.pixelColor(center, bar.height() - 1), surface);
-    EXPECT_NE(image.pixelColor(center, 5), surface);
     EXPECT_EQ(image.pixelColor(center, 11), surface);
-    if (!Ladybird::Theme::has_increased_contrast()) {
-        check_tab_highlight(image, center, 5, surface, Ladybird::Theme::is_dark(bar));
-        EXPECT(image.pixelColor(center, 4).alpha() > 0);
+    EXPECT_EQ(image.pixelColor(center, 5), surface);
+    if (Ladybird::Theme::has_increased_contrast()) {
+        EXPECT_EQ(image.pixelColor(center, 4), Ladybird::Theme::chrome(bar).divider);
+    } else {
+        EXPECT_EQ(image.pixelColor(center, 4).alpha(), 0);
     }
 }
 
-TEST_CASE(selected_sidebar_tabs_have_a_top_highlight_and_a_shadow_below)
+TEST_CASE(selected_sidebar_tabs_have_a_flat_fill)
 {
     for (auto layout : { Ladybird::TabLayout::VerticalExpanded, Ladybird::TabLayout::VerticalCollapsed }) {
         Ladybird::TabBar bar(nullptr);
@@ -83,13 +73,14 @@ TEST_CASE(selected_sidebar_tabs_have_a_top_highlight_and_a_shadow_below)
         auto center = width / 2;
         auto surface = Ladybird::Theme::chrome(bar).sidebar_active_tab;
         EXPECT_EQ(image.pixelColor(center, 9), surface);
-        EXPECT_NE(image.pixelColor(center, 2), surface);
         auto below = layout == Ladybird::TabLayout::VerticalExpanded ? 32 : 34;
         EXPECT_EQ(image.pixelColor(center, below - 2), surface);
-        if (!Ladybird::Theme::has_increased_contrast()) {
-            check_tab_highlight(image, center, 2, surface, Ladybird::Theme::is_dark(bar));
-            auto alpha = image.pixelColor(center, below).alpha();
-            EXPECT(alpha > 0 && alpha < 255);
+        if (Ladybird::Theme::has_increased_contrast()) {
+            EXPECT_NE(image.pixelColor(center, 2), surface);
+            EXPECT(image.pixelColor(center, below).alpha() > 0);
+        } else {
+            EXPECT_EQ(image.pixelColor(center, 2), surface);
+            EXPECT_EQ(image.pixelColor(center, below).alpha(), 0);
         }
     }
 }

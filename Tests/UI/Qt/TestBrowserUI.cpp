@@ -608,7 +608,7 @@ TEST_CASE(toolbar_buttons_have_equal_outer_margins)
     VERIFY(QTest::qWaitFor([&] { return right_margin(*extensions) == navigation->x(); }));
 }
 
-TEST_CASE(horizontal_tab_joins_the_toolbar_and_the_address_field_is_recessed)
+TEST_CASE(horizontal_tab_toolbar_and_address_field_have_flat_fills)
 {
     auto& window = new_window_with_blank_tabs(1);
     auto cleanup = delete_after_test(window);
@@ -636,12 +636,12 @@ TEST_CASE(horizontal_tab_joins_the_toolbar_and_the_address_field_is_recessed)
     if (Theme::has_increased_contrast())
         return;
 
-    EXPECT_NE(row.pixelColor(0, 0), row.pixelColor(0, toolbar->height() - 2));
+    EXPECT_EQ(row.pixelColor(0, 0), row.pixelColor(0, toolbar->height() - 2));
     auto idle = render(*panel);
     auto top = field.mapTo(panel, QPoint(field.width() / 2, 0));
     auto inside = top + QPoint(0, 6);
-    EXPECT(idle.pixelColor(top).lightness() < idle.pixelColor(inside).lightness());
-    EXPECT(idle.pixelColor(inside).lightness() < idle.pixelColor(0, inside.y()).lightness());
+    EXPECT_EQ(idle.pixelColor(top), idle.pixelColor(inside));
+    EXPECT_NE(idle.pixelColor(inside), idle.pixelColor(0, inside.y()));
 
     field.setFocus(Qt::MouseFocusReason);
     auto focused = render(*panel);

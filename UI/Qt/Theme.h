@@ -28,9 +28,6 @@ struct ChromeColors {
     QColor strip;   // Tab strip
     QColor toolbar; // Toolbar and active horizontal tab
     QColor sidebar; // Vertical tabs sidebar and rail
-    QColor sidebar_header_top;
-    QColor sidebar_header_bottom;
-    QColor sidebar_field;
     QColor sidebar_active_tab;
     QColor field;         // Address field fill
     QColor field_focused; // Address field fill while editing
