@@ -5,7 +5,9 @@
  */
 
 use crate::css::container_conditions::{ContainerConditionData, ContainerConditionsData};
-use crate::css::counter_style::{CounterStyleData, FfiCounterStyle, normalized_counter_style_name};
+use crate::css::counter_style::{
+    CounterStyleData, FfiCounterStyle, is_non_overridable_counter_style_name, normalized_counter_style_name,
+};
 use crate::css::css_enums::{keyword_from_ascii_case_insensitive, keyword_to_generic_font_family};
 use crate::css::css_string::CssString;
 use crate::css::css_tokenizer::{
@@ -1124,16 +1126,7 @@ where
         (Rule::At(rule), ParsedRuleKind::CounterStyle) => parse_single_name(&rule.prelude, |name| {
             is_valid_custom_ident(name, &["none"])
                 && (parse_context.is_some_and(|context| context.is_ua_style_sheet)
-                    || ![
-                        b"decimal".as_slice(),
-                        b"disc",
-                        b"square",
-                        b"circle",
-                        b"disclosure-open",
-                        b"disclosure-closed",
-                    ]
-                    .iter()
-                    .any(|reserved| equals_ascii_case_insensitive(name, reserved)))
+                    || !is_non_overridable_counter_style_name(name))
         }),
         (Rule::At(rule), ParsedRuleKind::Keyframes) => {
             let values = non_whitespace(&rule.prelude);

@@ -73,10 +73,8 @@ Viewport <#document> at [0,0] [0+0+0 800 0+0+0] [0+0+0 600 0+0+0] [BFC] children
           GeneratedTextNode <(anonymous)> (not painted)
       BlockContainer <div> at [8,232] [0+0+0 784 0+0+0] [0+0+0 16 0+0+0] children: inline
         InlineNode <(anonymous)> at [8,232] [0+0+0 25.53125 0+0+0] [0+0+0 16 0+0+0]
-          frag 0 from GeneratedTextNode start: 0, length: 3, rect: [8,232 19.6875x16] baseline: 13
-              "일억 "
-          frag 1 from GeneratedTextNode start: 4, length: 1, rect: [27.6875,232 5.84375x16] baseline: 13
-              "일"
+          frag 0 from GeneratedTextNode start: 0, length: 4, rect: [8,232 25.53125x16] baseline: 13
+              "일억 일"
           GeneratedTextNode <(anonymous)> (not painted)
       BlockContainer <div> at [8,248] [0+0+0 784 0+0+0] [0+0+0 16 0+0+0] children: inline
         InlineNode <(anonymous)> at [8,248] [0+0+0 31.375 0+0+0] [0+0+0 16 0+0+0]

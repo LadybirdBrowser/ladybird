@@ -160,8 +160,11 @@ fn counter_style_mutation_preserves_names_and_descriptor_snapshots() {
         assert!(descriptors.remove(data.descriptors[0].id, data.descriptors[0].name.units()));
         assert!(retained.descriptors().descriptors.is_empty());
         assert_eq!(changed.descriptors().descriptors.len(), 1);
-        assert!(counter_style_set_name(&rule, view(&utf16("名前 空白"))));
-        assert_eq!(retained.name().units(), utf16("名前 空白"));
+        for invalid in ["", "123", "inherit", "名前 空白"] {
+            assert!(!counter_style_set_name(&rule, view(&utf16(invalid))));
+        }
+        assert!(counter_style_set_name(&rule, view(&utf16("名前"))));
+        assert_eq!(retained.name().units(), utf16("名前"));
         assert_eq!(changed.name().units(), utf16("upper-roman"));
     }
 }

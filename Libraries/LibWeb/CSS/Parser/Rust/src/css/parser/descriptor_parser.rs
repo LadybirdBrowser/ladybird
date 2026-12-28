@@ -83,6 +83,17 @@ fn parse_counter_style_name(_context: &ParseContext, value: &ComponentValue) -> 
     })
 }
 
+/// Parses the text as a <counter-style-name>.
+pub(crate) fn parse_counter_style_name_text(source: &[u16]) -> Option<CssString> {
+    let (values, _) = declaration_value_with_source(TokenizerInput::Utf16(source))?;
+    let StyleValueData::CustomIdent { custom_ident } =
+        parse_counter_style_name(&ParseContext::default(), single_non_whitespace(&values)?)?
+    else {
+        return None;
+    };
+    Some(custom_ident)
+}
+
 fn parse_symbol(_context: &ParseContext, value: &ComponentValue) -> Option<StyleValueData> {
     if let Some(string) = value.string() {
         return Some(string_style_value(string));

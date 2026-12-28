@@ -81,8 +81,10 @@ fn the_generic_systems() {
     assert_eq!(generate(&registry, &cyclic, 1), "a");
     assert_eq!(generate(&registry, &cyclic, 3), "c");
     assert_eq!(generate(&registry, &cyclic, 4), "a");
-    // Cyclic uses no negative sign, so a negative value wraps in the unsigned modulus C++ computes.
-    assert_eq!(generate(&registry, &cyclic, -1), "c");
+    // Cyclic uses no negative sign, and the symbols repeat before the first one too.
+    assert_eq!(generate(&registry, &cyclic, 0), "c");
+    assert_eq!(generate(&registry, &cyclic, -1), "b");
+    assert_eq!(generate(&registry, &cyclic, -2), "a");
 
     let alphabetic = style(
         "alphabetic",
@@ -422,6 +424,8 @@ fn the_extended_cjk_styles() {
     );
     // The Korean styles put a space between groups.
     assert_eq!(generate(&registry, &korean, 10001), "\u{c77c}\u{b9cc} \u{c77c}");
+    assert_eq!(generate(&registry, &korean, 10000), "\u{c77c}\u{b9cc}");
+    assert_eq!(generate(&registry, &korean, 100000001), "\u{c77c}\u{c5b5} \u{c77c}");
 }
 
 #[test]

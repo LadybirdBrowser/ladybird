@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html>
+<meta charset="utf-8">
+<title>CSS Counter Styles: decimal-leading-zero</title>
+<link rel="author" title="Tim Nguyen" href="https://github.com/nt1m">
+<link rel="help" href="https://drafts.csswg.org/css-counter-styles-3/#decimal-leading-zero">
+<link rel="help" href="https://drafts.csswg.org/css-counter-styles-3/#counter-style-pad">
+<link rel="match" href="../../../../../expected/wpt-import/css/css-counter-styles/decimal-leading-zero/counter-decimal-leading-zero-ref.html">
+<meta name="assert" content="decimal-leading-zero is decimal with pad: 2 &quot;0&quot;; the negative sign counts toward the pad width, so -1 is &quot;-1&quot; and not &quot;-01&quot;.">
+<style>
+  div::after { content: counter(n, decimal-leading-zero); }
+  ol { margin: 0; }
+</style>
+<div style="counter-reset: n 0"></div>
+<div style="counter-reset: n 1"></div>
+<div style="counter-reset: n 2"></div>
+<div style="counter-reset: n 9"></div>
+<div style="counter-reset: n 10"></div>
+<div style="counter-reset: n 11"></div>
+<div style="counter-reset: n 99"></div>
+<div style="counter-reset: n 100"></div>
+<div style="counter-reset: n 1000"></div>
+<div style="counter-reset: n -1"></div>
+<div style="counter-reset: n -9"></div>
+<div style="counter-reset: n -10"></div>
+<div style="counter-reset: n -100"></div>
+<ol style="list-style-type: decimal-leading-zero">
+  <li value="1">x</li>
+  <li value="10">x</li>
+  <li value="-1">x</li>
+</ol>

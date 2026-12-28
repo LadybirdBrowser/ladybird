@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html  lang="en" >
+<head>
+<meta charset="utf-8"/>
+<title>myanmar, 0-9</title>
+<link rel='author' title='Richard Ishida' href='mailto:ishida@w3.org'>
+<link rel='help' href='http://www.w3.org/TR/css-counter-styles-3/#simple-numeric'>
+<link rel='match' href='../../../../../expected/wpt-import/css/css-counter-styles/myanmar/css3-counter-styles-140-ref.html'>
+<meta name="assert" content="list-style-type:myanmar produces numbers up to 9 per the spec.">
+<style type='text/css'>
+ol li { list-style-type: myanmar;  }
+/* the following CSS is not part of the test */
+.test { font-size: 25px; }
+ol { margin: 0; padding-left: 8em; list-style-position: inside; }
+</style>
+</head>
+<body>
+<p class="instructions">Test passes if the two columns are the same, IGNORING the suffix.</p>
+<div class="test">
+<ol>
+<li title="1">၁</li>
+<li title="2">၂</li>
+<li title="3">၃</li>
+<li title="4">၄</li>
+<li title="5">၅</li>
+<li title="6">၆</li>
+<li title="7">၇</li>
+<li title="8">၈</li>
+<li title="9">၉</li>
+</ol></div>
+<!--Notes:
+You will need an appropriate font to run this test.
+To see the ASCII decimal number associated with a row, mouse over it and the number will pop up in a tooltip.
+-->
+</body>
+</html>

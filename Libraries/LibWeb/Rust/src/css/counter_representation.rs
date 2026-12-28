@@ -15,6 +15,7 @@ use crate::css::css_enums::symbols_type;
 use crate::css::css_string::CssString;
 use crate::css::style_value::CounterStylePayload;
 use crate::css::style_value::StyleValueData;
+use crate::layout::text_chunker::GraphemeSegmenter;
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::sync::LazyLock;
@@ -291,12 +292,17 @@ fn append_repeated(representation: &mut Vec<u16>, symbol: &[u16], count: u64) ->
     true
 }
 
-// C++ computes `value % symbol_list.size()` and `value - 1 % ...` in the unsigned type the size
-// brings to the expression, so a negative value wraps rather than indexing backwards. Only the
-// cyclic system reaches these with a negative value - every other one takes the absolute value
-// first - but the wrap is observable there, so it is reproduced exactly.
-fn wrapping_index(value: i64, modulus: usize) -> usize {
-    ((value as u64) % (modulus as u64)) as usize
+/// The index of the symbol for `value` among `count` symbols that repeat, before the first one for a negative value too.
+fn wrapping_index(value: i64, count: usize) -> usize {
+    value.rem_euclid(count as i64) as usize
+}
+
+fn grapheme_cluster_count(text: &[u16]) -> usize {
+    let segmenter = GraphemeSegmenter::new(text);
+    std::iter::successors(segmenter.next_boundary(0, false), |&boundary| {
+        segmenter.next_boundary(boundary, false)
+    })
+    .count()
 }
 
 impl CounterStyle {
@@ -314,13 +320,16 @@ impl CounterStyle {
             && self.range.len() == 1
             && self.range[0].start == i32::MIN
             && self.range[0].end == i32::MAX
-            && !self.pads_too_much(symbols[0].len())
+            && !self.pads_too_much(&symbols[0])
     }
 
-    /// Whether a representation of `length` units, with no negative sign, needs so much padding that the fallback style
-    /// represents the value instead.
-    fn pads_too_much(&self, length: usize) -> bool {
-        let difference = i64::from(self.pad_minimum_length) - length as i64;
+    /// Whether `representation`, with no negative sign, needs so much padding that the fallback style represents the
+    /// value instead.
+    fn pads_too_much(&self, representation: &[u16]) -> bool {
+        if self.pad_minimum_length <= 0 {
+            return false;
+        }
+        let difference = i64::from(self.pad_minimum_length) - grapheme_cluster_count(representation) as i64;
         difference > 0 && repeats_too_much(0, &self.pad_symbol, difference as u64)
     }
 
@@ -359,7 +368,7 @@ impl CounterStyle {
             .range
             .iter()
             .any(|entry| entry.start == i32::MIN && entry.end == i32::MAX);
-        !represents_every_value || rest.iter().any(|symbol| symbol != first) || self.pads_too_much(first.len())
+        !represents_every_value || rest.iter().any(|symbol| symbol != first) || self.pads_too_much(first)
     }
 
     /// The representation before the pad and the negative sign are applied, or nothing when this
@@ -781,6 +790,15 @@ fn generate_an_extended_cjk_representation(mut value: i64, style: ExtendedCjkSty
     for group_index in (0..groups.len()).rev() {
         let group_value = groups[group_index];
 
+        // 8. For the Korean styles, insert a space (" " U+0020) between each group.
+        // NB: A group of zeros has no text to separate from the others.
+        if matches!(style, KoreanHangulFormal | KoreanHanjaInformal | KoreanHanjaFormal)
+            && group_value != 0
+            && !representation.is_empty()
+        {
+            representation.push(u16::from(b' '));
+        }
+
         let mut digits = Vec::new();
         let mut remaining = group_value;
         while remaining > 0 {
@@ -861,11 +879,6 @@ fn generate_an_extended_cjk_representation(mut value: i64, style: ExtendedCjkSty
         //    group. The ones group has no marker.
         if group_value != 0 && group_index != 0 {
             representation.extend_from_slice(characters.group_markers[group_index - 1]);
-        }
-
-        // 8. For the Korean styles, insert a space (" " U+0020) between each group.
-        if matches!(style, KoreanHangulFormal | KoreanHanjaInformal | KoreanHanjaFormal) && group_index != 0 {
-            representation.push(u16::from(b' '));
         }
     }
 
@@ -958,15 +971,20 @@ pub(crate) fn generate_a_counter_representation<'a>(
         // https://drafts.csswg.org/css-counter-styles-3/#counter-style-pad
         // Let difference be the provided <integer> minus the number of grapheme clusters in the
         // initial representation for the counter value.
-        // FIXME: We should be counting grapheme clusters here.
-        let mut difference = i64::from(counter_style.pad_minimum_length) - representation.len() as i64;
+        // OPTIMIZATION: Without a minimum length there is nothing to prepend, so nothing is counted.
+        let pads = counter_style.pad_minimum_length > 0;
+        let mut difference = if pads {
+            i64::from(counter_style.pad_minimum_length) - grapheme_cluster_count(&representation) as i64
+        } else {
+            0
+        };
 
         // If the counter value is negative and the counter style uses a negative sign, further
         // reduce difference by the number of grapheme clusters in the counter style's negative
         // descriptor's <symbol>(s).
-        // FIXME: We should be counting grapheme clusters here.
-        if value_is_negative_and_uses_negative_sign {
-            difference -= (counter_style.negative_prefix.len() + counter_style.negative_suffix.len()) as i64;
+        if pads && value_is_negative_and_uses_negative_sign {
+            difference -= (grapheme_cluster_count(&counter_style.negative_prefix)
+                + grapheme_cluster_count(&counter_style.negative_suffix)) as i64;
         }
 
         // If difference is greater than zero, prepend difference copies of the specified <symbol>
