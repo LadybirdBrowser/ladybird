@@ -7,6 +7,7 @@
 #pragma once
 
 #include <AK/Optional.h>
+#include <AK/Platform.h>
 #include <LibCompositing/Forward.h>
 #include <LibGfx/Forward.h>
 
@@ -26,6 +27,11 @@ void set_font_rasterizer(FontRasterizer);
 
 // Keep the font rendering settings used by the test baselines.
 void use_test_font_rendering();
+
+#ifdef AK_OS_WINDOWS
+// Reads how the user wants text to look. Call this before the sandbox closes the registry, and before any text is drawn.
+void load_windows_text_settings();
+#endif
 
 SkSurfaceProps skia_text_surface_properties(u32 flags, bool allows_lcd_text);
 

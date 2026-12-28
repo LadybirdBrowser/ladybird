@@ -120,6 +120,9 @@ ErrorOr<int> ladybird_main(Main::Arguments arguments)
 
     if (enable_test_mode)
         Compositor::use_test_font_rendering();
+#if defined(AK_OS_WINDOWS)
+    Compositor::load_windows_text_settings();
+#endif
 
     Core::ResourceImplementation::install(make<Core::ResourceImplementationFile>(resource_root));
     if (force_fontconfig)
