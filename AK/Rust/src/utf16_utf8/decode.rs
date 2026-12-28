@@ -334,6 +334,27 @@ pub(crate) fn short_units<'a>(text: &str, output: &'a mut [u16; SHORT_BYTES]) ->
     &output[..length]
 }
 
+/// Decode UTF-8 directly to a buffer of UTF-16 code units.
+pub fn utf16_from_utf8(text: &str) -> Vec<u16> {
+    if crate::is_ascii(text.as_bytes()) {
+        return Utf16View::Latin1(text.as_bytes()).to_utf16();
+    }
+    if text.len() <= SHORT_BYTES {
+        return short_units(text, &mut [0; SHORT_BYTES]).to_vec();
+    }
+    let input = Validated::from(text);
+    let shape = input.analyze();
+    let mut output = Vec::with_capacity(shape.length);
+    // SAFETY: The output has room for the exact number of units reported
+    // by analyze for this input. write_utf16 initializes that prefix.
+    unsafe {
+        let written = input.write_utf16(output.spare_capacity_mut(), shape);
+        assert_eq!(written, shape.length);
+        output.set_len(written);
+    }
+    output
+}
+
 pub(crate) fn from_non_ascii(text: &str) -> Utf16String {
     if text.len() <= SHORT_BYTES {
         return Utf16String::from_utf16(short_units(text, &mut [0; SHORT_BYTES]));
@@ -446,6 +467,7 @@ mod tests {
 
     fn check(text: &str) {
         let expected: Vec<_> = text.encode_utf16().collect();
+        assert_eq!(utf16_from_utf8(text), expected);
         let latin1 = expected.iter().all(|&unit| unit <= 0xff);
         let shape = Validated::from(text).analyze();
         assert_eq!(shape.length, expected.len());
