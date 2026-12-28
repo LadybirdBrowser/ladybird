@@ -12,6 +12,7 @@
 
 use super::planned_build::{UnitCommit, commit_plan, run_post_commit_events};
 use super::*;
+use crate::layout::counters::CounterOwner;
 use crate::layout::layout_node_arena::PlannedLinks;
 use crate::layout::tree_plan::box_fact;
 use crate::layout::tree_plan::planner::{ListWindow, PlanContext, Planner, SubtreePlan, UnitPlanning};
@@ -837,7 +838,6 @@ fn last_kept_entry_showing_counter_value(
     element: StyleNodeID,
     plan: &SubtreePlan,
 ) -> Option<u32> {
-    use crate::layout::counters::CounterOwner;
     let generated_content = arena.generated_content();
     if !generated_content.any_content_shows_counter_value() {
         return None;
@@ -1004,6 +1004,46 @@ fn old_rows_between(arena: &LayoutNodeArena, start: NodeSlotId, last: NodeSlotId
     })
 }
 
+/// The owners of counters of the first boxes the list keeps after each place where `planned` holds other boxes than
+/// `old_rows`, what the list held before.
+fn counter_owners_kept_after_changes(
+    arena: &LayoutNodeArena,
+    planned: &[PlannedRow],
+    old_rows: &[OldRow],
+) -> Vec<CounterOwner> {
+    let mut previous = None;
+    let previous_in_old_list: HashMap<NodeSlotId, Option<NodeSlotId>> = old_rows
+        .iter()
+        .filter(|row| !row.is_wrapper)
+        .map(|row| (row.slot, previous.replace(row.slot)))
+        .collect();
+    let mut owners = Vec::new();
+    let mut previous = None;
+    let mut list_changed = false;
+    for row in planned.iter().filter(|row| row.role != PlannedRole::Wrapper) {
+        let previous = previous.replace(row.slot);
+        list_changed |= previous_in_old_list.get(&row.slot) != Some(&previous);
+        if row.role != PlannedRole::Kept || !list_changed {
+            continue;
+        }
+        // NB: The top box of a table is its anonymous wrapper. The box of a text owns no counters.
+        let mut slot = row.slot;
+        if arena.data(slot).kind.get() == NodeKind::TableWrapper {
+            slot = arena.data(slot).first_child.get();
+        }
+        let data = arena.data(slot);
+        let generated_for = data.generated_for.get();
+        if let Some(element) = arena.node_style_node(slot)
+            && element.element_index().is_some()
+            && (generated_for != 0 || !node_facts::has_flag(data, NodeFlag::Anonymous))
+        {
+            owners.push(CounterOwner { element, generated_for });
+            list_changed = false;
+        }
+    }
+    owners
+}
+
 /// The facts of a box's display that tell an anonymous box of a list from another.
 const WRAPPER_KEY_FACTS: u32 = box_fact::INLINE_OUTSIDE
     | box_fact::FLOW_INSIDE
@@ -1072,6 +1112,9 @@ fn reconcile(
         "a window ends at a box the list keeps"
     );
     let old_rows: Vec<_> = old_rows_between(host.arena(), start, end).collect();
+    if !host.arena().has_no_counters() {
+        state.counter_owners_kept_after_changes = counter_owners_kept_after_changes(host.arena(), &planned, &old_rows);
+    }
 
     // The anonymous boxes the list makes again take over those it had: the one that held the first box below them the
     // list keeps, under the same parent, or else the next one under that parent, in the order of the list, that is

@@ -3403,6 +3403,7 @@ impl<'a> Planner<'a> {
                 owner,
                 ContentRecord {
                     shows_counter_value,
+                    names_list_item_counter: false,
                     accessible_text: AccessibleText::Unchanged,
                 },
             ));
@@ -3512,6 +3513,7 @@ impl<'a> Planner<'a> {
                 owner,
                 ContentRecord {
                     shows_counter_value: resolved.shows_counter_value,
+                    names_list_item_counter: resolved.renders_list_item_counter_value,
                     accessible_text: resolved.accessible_text,
                 },
             ));

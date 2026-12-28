@@ -59,6 +59,8 @@ pub(crate) struct GeneratedContent {
     accessible_texts: crate::cow_map::CowMap<CounterOwner, Vec<u16>>,
     /// Owners whose generated content can change when a counter value changes.
     owners_showing_counter_values: crate::cow_map::CowSet<CounterOwner>,
+    /// Whether a content named the `list-item` counter, which only list markers show otherwise.
+    any_content_named_list_item_counter: bool,
     /// The elements that could own something in the tables above, themselves or through a pseudo-element, by slot.
     elements_with_content: BitColumn,
 }
@@ -74,6 +76,10 @@ impl GeneratedContent {
         !self.owners_showing_counter_values.is_empty()
     }
 
+    pub(crate) fn any_content_named_list_item_counter(&self) -> bool {
+        self.any_content_named_list_item_counter
+    }
+
     /// Whether the content `owner` last resolved to shows the value of a counter, which a counter changing before it
     /// changes: a `counter()` or `counters()` of its content, or the counter style its marker shows, that represents
     /// some values differently.
@@ -85,8 +91,10 @@ impl GeneratedContent {
     pub(crate) fn note_content(&mut self, owner: CounterOwner, record: ContentRecord) {
         let ContentRecord {
             shows_counter_value,
+            names_list_item_counter,
             accessible_text,
         } = record;
+        self.any_content_named_list_item_counter |= names_list_item_counter;
         match accessible_text {
             AccessibleText::Unchanged => {}
             AccessibleText::Remove => {
@@ -130,6 +138,8 @@ impl GeneratedContent {
 #[derive(Clone)]
 pub(crate) struct ContentRecord {
     pub(crate) shows_counter_value: bool,
+    /// Whether the content names the `list-item` counter in a `counter()` or `counters()`.
+    pub(crate) names_list_item_counter: bool,
     pub(crate) accessible_text: AccessibleText,
 }
 
@@ -642,6 +652,7 @@ mod tests {
         let mut generated_content = GeneratedContent::default();
         let mut record = ContentRecord {
             shows_counter_value: true,
+            names_list_item_counter: false,
             accessible_text: AccessibleText::Set(vec![42]),
         };
         generated_content.note_content(owner, record.clone());

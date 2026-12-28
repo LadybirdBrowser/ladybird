@@ -7,13 +7,15 @@
 //! The CSS counters sets the layout tree build resolves, one per element and pseudo-element that
 //! keeps a box, and the reads that generated content and list markers make of them.
 
-use super::layout_node_arena::LayoutNodeArena;
+use super::generated_content::{content_is_normal, for_each_counter_name_content_uses};
+use super::layout_node_arena::{CounterTables, LayoutNodeArena};
 use super::node_data::{
     GENERATED_FOR_AFTER, GENERATED_FOR_BACKDROP, GENERATED_FOR_BEFORE, GENERATED_FOR_MARKER, pseudo_kind_of,
 };
 use crate::css::computed_value_views::ComputedValuesView;
 use crate::css::css_string::CssString;
 use crate::css::style::RetainedState;
+use crate::css::style::fast_hash::FastMap as HashMap;
 use crate::css::style::tree::StyleNodeID;
 use crate::painting::style_queries;
 use std::sync::Arc;
@@ -1009,6 +1011,281 @@ pub(crate) fn last_owner_in_tree_order_within(
         current = last_child;
     }
     current
+}
+
+/// Whether `owner` takes part in counter resolution (see [`is_rendered`]) with a style it still has. While a build is
+/// under way, the box of a pseudo-element that is gone stays until the build plans the list it is in.
+fn resolves_counters(arena: &LayoutNodeArena, engine: &RetainedState, owner: CounterOwner) -> bool {
+    is_rendered(arena, engine, owner) && style_of(arena, engine, owner).is_some()
+}
+
+/// The first owner after `child`, a child of `parent`, among the children of `parent` that take part in counter
+/// resolution (see [`is_rendered`]), or the first of them for none. The children are in the order that
+/// [`for_each_preceding_child`] visits backward.
+fn next_rendered_child(
+    arena: &LayoutNodeArena,
+    engine: &RetainedState,
+    parent: StyleNodeID,
+    child: Option<CounterOwner>,
+) -> Option<CounterOwner> {
+    let pseudo_element = |generated_for| {
+        Some(CounterOwner {
+            element: parent,
+            generated_for,
+        })
+        .filter(|&owner| resolves_counters(arena, engine, owner))
+    };
+    let rendered_element = |node: StyleNodeID| {
+        Some(CounterOwner::element(node))
+            .filter(|&owner| node.element_index().is_some() && resolves_counters(arena, engine, owner))
+    };
+    let child_element = child
+        .filter(|child| child.generated_for == 0)
+        .map(|child| child.element);
+    if child_element.is_none() {
+        let marker = pseudo_element(GENERATED_FOR_MARKER);
+        let before = pseudo_element(GENERATED_FOR_BEFORE);
+        match child.map(|child| child.generated_for) {
+            None if marker.is_some() => return marker,
+            None | Some(GENERATED_FOR_MARKER) if before.is_some() => return before,
+            None | Some(GENERATED_FOR_MARKER | GENERATED_FOR_BEFORE) => {}
+            Some(_) => return None,
+        }
+    }
+    let assigned = if engine.element_is_slot(parent) {
+        engine.assigned_nodes_of(parent)
+    } else {
+        &[]
+    };
+    let next_element = if assigned.is_empty() {
+        let first = match child_element {
+            Some(child) => engine.next_sibling_in_dom_order(child),
+            None => engine.first_dom_child(engine.shadow_root_of(parent).unwrap_or(parent)),
+        };
+        std::iter::successors(first, |&node| engine.next_sibling_in_dom_order(node)).find_map(rendered_element)
+    } else {
+        let start = child_element
+            .and_then(|child| assigned.iter().position(|&candidate| candidate == child))
+            .map_or(0, |position| position + 1);
+        assigned[start..].iter().copied().find_map(rendered_element)
+    };
+    next_element.or_else(|| pseudo_element(GENERATED_FOR_AFTER))
+}
+
+/// The first owner after the sub-tree of `owner` in tree order that takes part in counter resolution.
+fn next_owner_after_sub_tree_of(
+    arena: &LayoutNodeArena,
+    engine: &RetainedState,
+    mut owner: CounterOwner,
+) -> Option<CounterOwner> {
+    loop {
+        let parent = parent_element(engine, owner)?;
+        let next = next_rendered_child(arena, engine, parent, Some(owner));
+        if next.is_some() {
+            return next;
+        }
+        owner = CounterOwner::element(parent);
+    }
+}
+
+/// Whether `element` had another counter than `list-item` when its counters were last resolved.
+pub(crate) fn has_counters_beside_list_items(arena: &LayoutNodeArena, element: StyleNodeID) -> bool {
+    arena.with_style_store(|engine| {
+        arena
+            .counters_sets()
+            .retained_counters_of(engine, CounterOwner::element(element))
+            .iter()
+            .any(|counter| !is_list_item_counter_name(counter.name.units()))
+    })
+}
+
+/// Which `list-item` counters of an owner count as changed where their values are other ones.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ListItemCounters {
+    All,
+    /// Those of the lists the owner is in, which its list marker may show. A list passes its counter on to everything
+    /// after it under the same parent too, where only content that names the counter shows it.
+    // FIXME: The marker of a list item that is in no list shows the counter of a list before it.
+    OfListsAroundOwner,
+    None,
+}
+
+/// The counters set of an owner before the build under way.
+#[derive(Clone)]
+enum PreviousSet {
+    Known(Option<CountersSet>),
+    /// The build resolved it while it planned the list.
+    Replaced,
+}
+
+/// Whether the content of `owner` shows another value with the counters `counters` than it did with `previous`.
+fn shows_another_value(
+    arena: &LayoutNodeArena,
+    engine: &RetainedState,
+    owner: CounterOwner,
+    previous: &[Counter],
+    counters: &[Counter],
+) -> bool {
+    let Some(style) = style_of(arena, engine, owner) else {
+        return false;
+    };
+    let is_list_item_marker = owner.generated_for == GENERATED_FOR_MARKER;
+    // NB: Such a marker shows the innermost list-item counter alone.
+    let has_normal_marker_content = is_list_item_marker && content_is_normal(style.content_value());
+    let mut shows_another = false;
+    for_each_counter_name_content_uses(style, is_list_item_marker, |name| {
+        let values = |set: &[Counter]| -> smallvec::SmallVec<[CounterValue; 4]> {
+            set.iter()
+                .filter(|counter| counter.name.units() == name)
+                .map(Counter::value)
+                .collect()
+        };
+        let (previous, counters) = (values(previous), values(counters));
+        shows_another |= if has_normal_marker_content {
+            previous.last() != counters.last()
+        } else {
+            previous != counters
+        };
+    });
+    shows_another
+}
+
+/// Resolves counters again that `root`, an element whose child list a build planned again, may have moved for the owners
+/// after the list, and for `kept_after_changes`, the first owners the list kept after each place where it changed. Answers
+/// whether that changed a counter value that the content of an owner shows, which its box then shows no more.
+// NB: An owner only sees what the list changed through the owner immediately preceding it in tree order. So where the
+//     counters of an owner stay as they were, so do those of the owners after it, up to the next place that changed.
+pub(crate) fn resolve_counters_after_changed_child_list(
+    arena: &mut LayoutNodeArena,
+    root: StyleNodeID,
+    kept_after_changes: &[CounterOwner],
+) -> bool {
+    arena.with_counter_tables_lent(|arena, tables| {
+        // NB: What a counter that counts down starts from follows from all it counts, so it changes where it began.
+        let reversed_counters_begin_at: smallvec::SmallVec<[CounterOwner; 1]> = arena.with_style_store(|engine| {
+            tables
+                .counters_sets
+                .retained_counters_of(engine, CounterOwner::element(root))
+                .iter()
+                .filter(|counter| counter.reversed)
+                .map(|counter| counter.originating_element)
+                .collect()
+        });
+        let after_list =
+            arena.with_style_store(|engine| next_owner_after_sub_tree_of(arena, engine, CounterOwner::element(root)));
+        // NB: A list leaves the `list-item` counters of the boxes it keeps stale where no list marker shows one, and the
+        //     document is told.
+        let (in_list, elsewhere) = if tables.generated_content.any_content_named_list_item_counter() {
+            (ListItemCounters::All, ListItemCounters::All)
+        } else {
+            (ListItemCounters::None, ListItemCounters::OfListsAroundOwner)
+        };
+        let mut shows_another_value = false;
+        for &owner in &reversed_counters_begin_at {
+            shows_another_value |= resolve_counters_from(arena, tables, owner, HashMap::default(), elsewhere);
+        }
+        for &owner in kept_after_changes {
+            // NB: The plan of the list resolved the counters of the `display: contents` elements between the two.
+            let previous_sets = arena.with_style_store(|engine| {
+                std::iter::successors(parent_element(engine, owner), |&parent| {
+                    parent_element(engine, CounterOwner::element(parent))
+                })
+                .take_while(|&parent| parent != root)
+                .map(|parent| (parent, PreviousSet::Replaced))
+                .collect()
+            });
+            shows_another_value |= resolve_counters_from(arena, tables, owner, previous_sets, in_list);
+        }
+        if let Some(owner) = after_list {
+            shows_another_value |= resolve_counters_from(arena, tables, owner, HashMap::default(), elsewhere);
+        }
+        shows_another_value
+    })
+}
+
+/// Resolves the counters of `start` and the owners after it again, until those of an owner stay as they were. Answers
+/// whether the content of one shows another counter value then. `previous_sets` holds the sets that the elements whose
+/// counters were resolved again had before.
+fn resolve_counters_from(
+    arena: &LayoutNodeArena,
+    tables: &mut CounterTables,
+    start: CounterOwner,
+    mut previous_sets: HashMap<StyleNodeID, PreviousSet>,
+    list_item_counters: ListItemCounters,
+) -> bool {
+    let CounterTables {
+        counters_sets: sets,
+        generated_content,
+        ..
+    } = tables;
+    let mut shows_another = false;
+    let mut current =
+        Some(start).filter(|&start| arena.with_style_store(|engine| resolves_counters(arena, engine, start)));
+    while let Some(owner) = current {
+        let holds_set = sets.holds_set_of(owner);
+        let (held, previous) = arena.with_style_store(|engine| {
+            let held = sets.set_of(engine, owner).cloned();
+            // NB: An owner without a set of its own had that of its parent element. The plan of a list resolves the
+            //     counters of the `display: contents` elements in it.
+            let previous = if holds_set {
+                let is_replaced = owner.generated_for == 0 && arena.bound_row(owner.element).is_invalid();
+                if is_replaced {
+                    PreviousSet::Replaced
+                } else {
+                    PreviousSet::Known(held.clone())
+                }
+            } else {
+                parent_element(engine, owner)
+                    .and_then(|parent| previous_sets.get(&parent).cloned())
+                    .unwrap_or_else(|| PreviousSet::Known(held.clone()))
+            };
+            (held, previous)
+        });
+        resolve_counters_into(arena, sets, owner);
+        let next = arena.with_style_store(|engine| {
+            // NB: The content of the owner instantiated the counters it uses that it did not have.
+            for counter in held.iter().flat_map(|set| set.iter()) {
+                let is_used_only = counter.originating_element == owner
+                    && sets
+                        .set_of(engine, owner)
+                        .is_none_or(|set| set.iter().all(|resolved| resolved.name != counter.name));
+                if is_used_only {
+                    sets.instantiate_unused_counter(engine, owner, &CounterName::Units(counter.name.units()));
+                }
+            }
+            let counters = sets.retained_counters_of(engine, owner);
+            let shows_value = generated_content.shows_counter_value(owner);
+            if let PreviousSet::Known(previous) = &previous {
+                let previous = previous.as_ref().map_or(&[][..], |set| set.as_slice());
+                let counts = |counter: &&Counter| {
+                    !is_list_item_counter_name(counter.name.units())
+                        || match list_item_counters {
+                            ListItemCounters::All => true,
+                            ListItemCounters::OfListsAroundOwner => {
+                                let creator = counter.originating_element.element;
+                                creator == owner.element || is_in_sub_tree_of(engine, owner, creator)
+                            }
+                            ListItemCounters::None => false,
+                        }
+                };
+                if previous == counters || previous.iter().filter(counts).eq(counters.iter().filter(counts)) {
+                    return None;
+                }
+                shows_another |= shows_value && shows_another_value(arena, engine, owner, previous, counters);
+            } else {
+                shows_another |= shows_value;
+            }
+            (owner.generated_for == 0)
+                .then(|| next_rendered_child(arena, engine, owner.element, None))
+                .flatten()
+                .or_else(|| next_owner_after_sub_tree_of(arena, engine, owner))
+        });
+        if owner.generated_for == 0 {
+            previous_sets.insert(owner.element, previous);
+        }
+        current = next;
+    }
+    shows_another
 }
 
 // https://drafts.csswg.org/css-lists-3/#auto-numbering

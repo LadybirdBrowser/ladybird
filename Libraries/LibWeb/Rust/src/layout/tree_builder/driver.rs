@@ -217,6 +217,14 @@ fn child_lists_of_pending_build(arena: &LayoutNodeArena) -> Option<ChildLists> {
         if row.is_invalid() || !arena.layout_change_is_noted_in_row(row) {
             return None;
         }
+        // NB: A list that moves a counter that a box after it shows has the build make every box again (see
+        //     `run_unit`). The document marks the lists whose items it moves.
+        if arena.generated_content().any_content_shows_counter_value()
+            && (arena.generated_content().any_content_named_list_item_counter()
+                || crate::layout::counters::has_counters_beside_list_items(arena, element))
+        {
+            return None;
+        }
         lists.fixes_table_up |= child_list_change_fixes_table_up_again(display_of_box(arena, row));
         // NB: The build splits the first letter of a box at or above a list out again (see `update_child_list`).
         if holds_pseudo_elements
@@ -510,6 +518,20 @@ fn run_unit(
         marked_children,
     };
     update_child_list(host, state, unit.row, element, &place);
+    // NB: The list resolved counters for its new boxes alone. Where another box shows a counter value that the list moved,
+    //     only a build of every box shows the new one.
+    let kept_after_changes = std::mem::take(&mut state.counter_owners_kept_after_changes);
+    if matches!(unit.root, UnitRoot::Element(_))
+        && !state.asks_for_every_box_again
+        && !host.arena().has_no_counters()
+        && crate::layout::counters::resolve_counters_after_changed_child_list(
+            host.arena_mut(),
+            element,
+            &kept_after_changes,
+        )
+    {
+        state.asks_for_every_box_again = true;
+    }
 }
 
 /// Retires the marks of `dirty`, the nodes the build was asked to build. A node marked during the build keeps its mark

@@ -1,0 +1,12 @@
+PASS: a nested increment goes before a later element
+PASS: a nested increment is hidden while the later list changes too
+PASS: a nested increment goes while the later container becomes a flex container
+PASS: a pseudo-element uses a counter that a kept box after it increments
+PASS: an increment moves the start of a reversed counter
+PASS: an increment in a shadow tree goes before a slotted element
+PASS: a display: contents element holds an increment after a kept box
+PASS: a list item goes before the others of a list whose counter is named after it
+PASS: a list item goes into an element among the items of an ordered list
+PASS: a list item goes before one with a marker that shows the numbers of both lists
+PASS: a counter that nothing uses again changes
+11 cases; 11 matched; 0 mismatched

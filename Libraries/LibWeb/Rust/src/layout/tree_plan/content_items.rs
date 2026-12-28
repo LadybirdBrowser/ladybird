@@ -266,6 +266,7 @@ pub(crate) fn fill_pending_content(
             }
             record = Some(ContentRecord {
                 shows_counter_value: resolved.shows_counter_value,
+                names_list_item_counter: resolved.renders_list_item_counter_value,
                 accessible_text: resolved.accessible_text,
             });
         }
