@@ -442,6 +442,7 @@ fn values() -> Vec<u64> {
             2_147_483_648.0,
             -2_147_483_649.0,
             4_294_967_297.0,
+            9_007_199_254_740_991.0,
             1e300,
             9.3e18,
             -9_223_372_036_854_775_808.0,
@@ -537,7 +538,12 @@ fn binary(op: BinaryOp, lhs: u64, rhs: u64, feedback: u8) -> u64 {
         }
         BinaryOp::Mod => {
             if !int32_results || !both_int32 {
-                return MARKER;
+                // NB: Numbers take the fast path where they are positive integers below 2^53.
+                let fits = |value: &f64| *value > 0.0 && *value < 2f64.powi(53) && value.fract() == 0.0;
+                return match (number(lhs).filter(fits), number(rhs).filter(fits)) {
+                    (Some(l), Some(r)) => box_number(l % r),
+                    _ => MARKER,
+                };
             }
             if r == 0 {
                 return EXITED;
