@@ -155,6 +155,7 @@ private:
     void fit_feedback_popover();
     void move_popover_to_button(Popover&, QWidget& button, Optional<QRect> button_rect = {});
     int room_for_popover_at_button(Popover const&, QWidget const& button) const;
+    int toolbar_right_margin() const;
     void size_navigation_buttons(QSize, int spacing);
     void lay_out_as_row();
     void lay_out_in_sidebar();
