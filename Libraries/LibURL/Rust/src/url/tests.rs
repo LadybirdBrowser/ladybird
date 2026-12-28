@@ -416,3 +416,43 @@ fn borrow_an_opaque_url() {
     assert!(!url.borrows_input());
     assert_eq!(url.as_str(), "data:,a b");
 }
+
+#[test]
+fn borrow_an_unchanged_serialization() {
+    for input in [
+        "https://example.org/a%20b/path?query#fragment",
+        "http://127.0.0.1:8000/",
+        "https://[2001:db8::1]/",
+        "ftp://user:password@host:123/file",
+        "ws://host/?#",
+        "blob:https://example.org/uuid",
+        "data:,hello",
+        "custom://Example/Path#hash",
+    ] {
+        let parsed = basic_parse_cow(input, BasicParseOptions::new()).unwrap();
+        assert!(parsed.borrows_input(), "{input}");
+        assert_eq!(parsed.as_str().as_ptr(), input.as_ptr());
+        assert_eq!(parsed.as_str(), input);
+        assert_eq!(parsed.into_owned(), parse(input));
+    }
+}
+
+#[test]
+fn rewritten_serializations_own_their_bytes() {
+    for (input, expected) in [
+        ("https://example.org?q#f", "https://example.org/?q#f"),
+        ("http://User:A:B@Foo:080/a", "http://User:A%3AB@foo/a"),
+        ("https://a@b:c@d:00444", "https://a%40b:c@d:444/"),
+        ("http://0x7f.01:00000/", "http://127.0.0.1:0/"),
+        ("https://[ABCD:0:0:1:0:0:2:3]/", "https://[abcd::1:0:0:2:3]/"),
+        (" \x01Ht\ntPs://E\txamPle.org\r/abc ", "https://example.org/abc"),
+        ("file://localhost/c|/../a%3Fb", "file:///c:/a%3Fb"),
+        ("custom:/a/..//x", "custom:/.//x"),
+        ("data:a  ?b#c", "data:a %20?b#c"),
+    ] {
+        let url = basic_parse_cow(input, BasicParseOptions::new()).unwrap();
+        assert!(!url.borrows_input(), "{input}");
+        assert_eq!(url.as_str(), expected);
+        assert_eq!(url.components(), parse(expected).components());
+    }
+}

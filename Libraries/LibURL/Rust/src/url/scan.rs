@@ -117,6 +117,51 @@ pub(super) fn skip_tabs_and_newlines(input: &[u8]) -> usize {
         .unwrap_or(input.len())
 }
 
+pub(super) const OPAQUE_HOST: Delimiters = Delimiters::new({
+    let mut table = PercentEncodeSet::C0Control.table();
+    let mut i = 0;
+    while i < 128 {
+        table[i] |= super::host::is_forbidden_host_code_point(i as u8 as char);
+        i += 1;
+    }
+    table
+});
+const fn authority_delimiters(special: bool, host: bool) -> Delimiters {
+    let mut table = [false; 256];
+    table[b'/' as usize] = true;
+    table[b'?' as usize] = true;
+    table[b'#' as usize] = true;
+    table[b':' as usize] = host;
+    table[b'@' as usize] = host;
+    table[b'\\' as usize] = special;
+    Delimiters::new(table)
+}
+// A closing bracket must occur within the host, before any credentials
+// separator or the end of the authority.
+pub(super) const IPV6_HOST_END: Delimiters = Delimiters::new({
+    let mut table = [false; 256];
+    table[b']' as usize] = true;
+    table[b'@' as usize] = true;
+    table[b'/' as usize] = true;
+    table[b'?' as usize] = true;
+    table[b'#' as usize] = true;
+    table
+});
+pub(super) const SPECIAL_HOST_END: Delimiters = authority_delimiters(true, true);
+// An opaque host can contain non-ASCII and C0 controls. Stop at
+// forbidden bytes so host and port parsing will reject them before
+// any percent-encoding or allocation.
+pub(super) const OPAQUE_HOST_END: Delimiters = Delimiters::new({
+    let mut table = [false; 256];
+    let mut i = 0;
+    while i < 128 {
+        table[i] = super::host::is_forbidden_host_code_point(i as u8 as char);
+        i += 1;
+    }
+    table
+});
+pub(super) const SPECIAL_AUTHORITY_END: Delimiters = authority_delimiters(true, false);
+pub(super) const OPAQUE_AUTHORITY_END: Delimiters = authority_delimiters(false, false);
 pub(super) const HOST: Delimiters = domain_delimiters(false);
 pub(super) const LOWERCASE_HOST: Delimiters = domain_delimiters(true);
 const NON_SPECIAL_PATH: Delimiters<true> = Delimiters::new(PercentEncodeSet::Path.table());
@@ -622,8 +667,14 @@ mod tests {
             &LOWERCASE_HOST,
             &HOST,
             &SCHEME_END,
+            &IPV6_HOST_END,
+            &SPECIAL_HOST_END,
+            &OPAQUE_HOST_END,
+            &SPECIAL_AUTHORITY_END,
+            &OPAQUE_AUTHORITY_END,
             &TAB_OR_NEWLINE,
             &USERINFO,
+            &OPAQUE_HOST,
             &OPAQUE_PATH,
             &QUERY,
             &FRAGMENT,

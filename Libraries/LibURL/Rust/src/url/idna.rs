@@ -152,6 +152,16 @@ fn check_bidi(mapped: &[char]) -> Result<(), MappingError> {
     Ok(())
 }
 
+pub(super) type AsciiDomain = arrayvec::ArrayString<512>;
+
+#[inline(never)]
+pub(super) fn mapped_ascii(domain: &str, output: &mut AsciiDomain) -> Result<(), MappingError> {
+    if domain.len() > 128 {
+        return Err(MappingError::Fallback);
+    }
+    map_domain::<false>(domain, &mut ['\0'; 128], output)
+}
+
 // A very long label can exceed the encoder's limit before we need
 // any scratch storage. Count only scalars which are their own UTS #46
 // mappings and start at normalization boundaries. Stop at the first
