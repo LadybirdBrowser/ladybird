@@ -53,7 +53,7 @@ void ApplyHistoryStep::apply_the_history_step()
     // FIXME: 1. Assert: This is running within traversable's session history traversal queue.
 
     // 2. Let targetStep be the result of getting the used step given traversable and step.
-    m_target_step = m_session_history.get_the_used_step(m_step);
+    // NB: This is target_step().
 
     // 3. If initiatorToCheck is not null, then:
     if (m_initiator_to_check.has_value()) {
@@ -75,7 +75,7 @@ void ApplyHistoryStep::apply_the_history_step()
         };
         if (initiator.has_value())
             source_snapshot_params.sandboxing_flags |= initiator->active_document().active_sandboxing_flag_set();
-        for (auto& navigable : m_session_history.get_all_navigables_whose_current_session_history_entry_will_change_or_reload(m_traversable, m_target_step)) {
+        for (auto& navigable : m_session_history.get_all_navigables_whose_current_session_history_entry_will_change_or_reload(m_traversable, target_step())) {
             // NB: A removed initiator is no longer related to any navigable in the canonical tree. Apply the sandboxed
             //     navigation flag instead of treating the missing relationship as permission.
             auto allowed = initiator.has_value()
@@ -90,7 +90,7 @@ void ApplyHistoryStep::apply_the_history_step()
 
     // 4. Let navigablesCrossingDocuments be the result of getting all navigables that might experience a
     //    cross-document traversal given traversable and targetStep.
-    auto navigables_crossing_documents = m_session_history.get_all_navigables_that_might_experience_a_cross_document_traversal(m_traversable, m_target_step);
+    auto navigables_crossing_documents = m_session_history.get_all_navigables_that_might_experience_a_cross_document_traversal(m_traversable, target_step());
 
     // 5. If checkForCancelation is true, and the result of checking if unloading is canceled given
     //    navigablesCrossingDocuments, traversable, targetStep, and userInvolvement is not "continue", then return
@@ -120,7 +120,7 @@ void ApplyHistoryStep::continue_after_unload_check()
 {
     // 6. Let changingNavigables be the result of get all navigables whose current session history entry will change
     //    or reload given traversable and targetStep.
-    auto changing_navigables = m_session_history.get_all_navigables_whose_current_session_history_entry_will_change_or_reload(m_traversable, m_target_step);
+    auto changing_navigables = m_session_history.get_all_navigables_whose_current_session_history_entry_will_change_or_reload(m_traversable, target_step());
 
     // AD-HOC: Unconditionally populating a document here could unload and re-navigate a frame because an unrelated
     //         navigable was created or destroyed, which no other engine does. So an update for a navigable's creation
@@ -129,7 +129,7 @@ void ApplyHistoryStep::continue_after_unload_check()
     //         nested history kept. See https://github.com/whatwg/html/issues/12724.
     if (!m_navigation_type.has_value()) {
         changing_navigables.remove_all_matching([&](CanonicalNavigable const& navigable) {
-            auto const& target_entry = *m_session_history.get_the_target_history_entry(navigable, m_target_step);
+            auto const& target_entry = *m_session_history.get_the_target_history_entry(navigable, target_step());
             auto crosses_documents = !navigable.active_document_is(target_entry) || target_entry.document_state->reload_pending;
             return navigable.ongoing_navigation_id().has_value() || (crosses_documents && !navigable.ongoing_navigation().has<OngoingTraversal>());
         });
@@ -137,12 +137,12 @@ void ApplyHistoryStep::continue_after_unload_check()
 
     // 7. Let nonchangingNavigablesThatStillNeedUpdates be the result of getting all navigables that only need
     //    history object length/index update given traversable and targetStep.
-    m_nonchanging_navigables_that_still_need_updates = m_session_history.get_all_navigables_that_only_need_history_object_length_index_update(m_traversable, m_target_step);
+    m_nonchanging_navigables_that_still_need_updates = m_session_history.get_all_navigables_that_only_need_history_object_length_index_update(m_traversable, target_step());
 
     // 8. For each navigable of changingNavigables:
     for (auto& navigable : changing_navigables) {
         // 1. Let targetEntry be the result of getting the target history entry given navigable and targetStep.
-        auto* target_entry = m_session_history.get_the_target_history_entry(navigable, m_target_step);
+        auto* target_entry = m_session_history.get_the_target_history_entry(navigable, target_step());
         VERIFY(target_entry);
 
         m_changing_navigables.append(make<ChangingNavigable>(navigable, *target_entry));
@@ -323,10 +323,6 @@ void ApplyHistoryStep::process_changing_navigable_continuations()
             return;
         auto& changing_navigable_continuation = *m_changing_navigable_continuations.take_first();
 
-        // NB: targetStep was computed before the asynchronous parts of this algorithm. Re-normalize it in case a
-        //     child navigable's removal made it unused meanwhile.
-        m_target_step = m_session_history.get_the_used_step(m_step);
-
         auto& navigable = changing_navigable_continuation.navigable();
 
         // AD-HOC: The spec has the continuation activate the target entry the job's task retained, without checking it
@@ -350,7 +346,7 @@ void ApplyHistoryStep::process_changing_navigable_continuations()
         //         CanonicalBrowsingContext::SessionHistoryCommit, WebKit HistoryController::updateForStandardLoad,
         //         Blink NavigationControllerImpl::RendererDidNavigateToNewEntry.
         // NB: navigable's own sync navigations wait from step 8 on. So, none of them can change the entry after this.
-        if (auto* target_entry = m_session_history.get_the_target_history_entry(navigable, m_target_step)) {
+        if (auto* target_entry = m_session_history.get_the_target_history_entry(navigable, target_step())) {
             NonnullRefPtr claimed_target_entry = changing_navigable_continuation.target_entry;
             auto is_in_claimed_slot = target_entry->document_state == claimed_target_entry->document_state
                 && target_entry->navigation_api_key == claimed_target_entry->navigation_api_key;
@@ -368,14 +364,14 @@ void ApplyHistoryStep::process_changing_navigable_continuations()
 
         // 7. Let (scriptHistoryLength, scriptHistoryIndex) be the result of getting the history object length and
         //    index given traversable and targetStep.
-        auto history_object_length_and_index = m_session_history.get_the_history_object_length_and_index(m_target_step);
+        auto history_object_length_and_index = m_session_history.get_the_history_object_length_and_index(target_step());
 
         // 8. Append navigable to navigablesThatMustWaitBeforeHandlingSyncNavigation.
         m_navigables_that_must_wait_before_handling_sync_navigation.set(changing_navigable_continuation.id);
 
         // 9. Let entriesForNavigationAPI be the result of getting session history entries for the navigation API
         //    given navigable and targetStep.
-        auto entries_for_navigation_api = m_session_history.get_session_history_entries_for_the_navigation_api(navigable, m_target_step);
+        auto entries_for_navigation_api = m_session_history.get_session_history_entries_for_the_navigation_api(navigable, target_step());
         if (!entries_for_navigation_api.has_value()) {
             // AD-HOC: The canonical mirror is reconciling the navigable, so its continuation cannot be applied.
             end_changing_navigable_job(changing_navigable_continuation);
@@ -426,11 +422,9 @@ void ApplyHistoryStep::append_the_claimed_target_entry_again(CanonicalNavigable&
     // 9.2. Set targetStep to traversable's current session history step + 1.
     // 9.3. Set historyEntry's step to targetStep.
     // 9.4. Append historyEntry to targetEntries.
-    auto target_step = m_session_history.push_session_history_entry(navigable, claimed_target_entry);
+    m_step = m_session_history.push_session_history_entry(navigable, claimed_target_entry);
 
     // NB: The run now targets a step past the push-committed one. So it's the newest run again and may commit its step.
-    m_step = target_step;
-    m_target_step = target_step;
     m_generation = ++m_traversable_state.generation_counter;
 
     // The push also took the navigable's current session history entry over.
@@ -439,12 +433,9 @@ void ApplyHistoryStep::append_the_claimed_target_entry_again(CanonicalNavigable&
 
 void ApplyHistoryStep::update_nonchanging_navigables()
 {
-    // NB: targetStep is re-normalized once more; the continuation loop can have removed child navigables.
-    m_target_step = m_session_history.get_the_used_step(m_step);
-
     // 17. Let (scriptHistoryLength, scriptHistoryIndex) be the result of getting the history object length and index
     //     given traversable and targetStep.
-    auto history_object_length_and_index = m_session_history.get_the_history_object_length_and_index(m_target_step);
+    auto history_object_length_and_index = m_session_history.get_the_history_object_length_and_index(target_step());
 
     // 18. For each navigable of nonchangingNavigablesThatStillNeedUpdates, queue a global task on the navigation and
     //     traversal task source given navigable's active window to run the steps:
@@ -469,11 +460,11 @@ void ApplyHistoryStep::set_current_session_history_step()
     //         See https://github.com/whatwg/html/issues/12576.
     if (m_generation > m_traversable_state.committed_generation) {
         // 20. Set traversable's current session history step to targetStep.
-        auto used_target_step = m_session_history.get_the_used_step(m_target_step);
-        if (m_session_history.current_step() != used_target_step)
+        auto target_step = this->target_step();
+        if (m_session_history.current_step() != target_step)
             m_traversable_state.committed_generation = m_generation;
-        m_session_history.set_current_session_history_step(used_target_step);
-        m_committed_step = used_target_step;
+        m_session_history.set_current_session_history_step(target_step);
+        m_committed_step = target_step;
     }
 
     // 21. Return "applied".
