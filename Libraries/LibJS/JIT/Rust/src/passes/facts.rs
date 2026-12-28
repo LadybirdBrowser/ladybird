@@ -175,7 +175,7 @@ pub(super) struct Moved<'n> {
     cells: MovedLists<'n, CellId>,
     contents: MovedLists<'n, (Location, NodeId)>,
     anchors: MovedLists<'n, ((NodeId, Established), NodeId)>,
-    branch_outcomes: MovedLists<'n, (BranchKey, bool)>,
+    branch_outcomes: MovedLists<'n, (BranchKeyId, bool)>,
 }
 
 impl<'n> Moved<'n> {
@@ -363,17 +363,38 @@ impl<K: PartialEq + Copy> PartialEq for FactSet<'_, K> {
 /// A branch on a condition that tests nothing but the values of its inputs,
 /// which never change, so that a branch decides every later one on the same
 /// values: the condition, and the inputs, where constants are their values.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct BranchKey {
     condition: u64,
     inputs: [BranchInput; 2],
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 enum BranchInput {
     Absent,
     Value(NodeId),
     Constant(u64),
+}
+
+/// The number of a `BranchKey` in `BranchKeys`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub struct BranchKeyId(u32);
+
+/// Numbers for the branch keys of a function.
+// OPTIMIZATION: Facts remember the outcome of every branch on the way to a point, and both edges of each branch copy
+//               that list. So the lists hold these numbers instead of the keys, which are several times as large.
+pub struct BranchKeys<'w>(ZoneMap<'w, BranchKey, BranchKeyId>);
+
+impl<'w> BranchKeys<'w> {
+    pub fn new_in(zone: &'w Zone) -> Self {
+        Self(ZoneMap::new_in(zone))
+    }
+
+    /// The number of `key`, which stays the same from now on.
+    pub fn id(&mut self, key: BranchKey) -> BranchKeyId {
+        let next = BranchKeyId(u32::try_from(self.0.len()).expect("the branches of a graph fit in 2^32"));
+        *self.0.entry(key).or_insert(next)
+    }
 }
 
 impl BranchKey {
@@ -646,7 +667,7 @@ pub(super) struct Facts<'w> {
     anchors: FactMap<'w, (NodeId, Established), NodeId>,
     /// Whether branches on conditions of the values they test alone (see
     /// `BranchKey`) held, where they went the same way on every path here.
-    branch_outcomes: FactMap<'w, BranchKey, bool>,
+    branch_outcomes: FactMap<'w, BranchKeyId, bool>,
 }
 
 impl PartialEq for Facts<'_> {
@@ -806,7 +827,7 @@ impl<'w> Facts<'w> {
 
     /// If this branch already went the same way on every path here, return its outcome.
     /// Otherwise split the facts at the branch, keeping the false edge here and returning the true edge.
-    pub fn split_on_branch(&mut self, key: BranchKey) -> ControlFlow<bool, Self> {
+    pub fn split_on_branch(&mut self, key: BranchKeyId) -> ControlFlow<bool, Self> {
         let index = match self.branch_outcomes.find(&key) {
             Ok(index) => return ControlFlow::Break(self.branch_outcomes.as_slice()[index].1),
             Err(index) => index,
@@ -1227,10 +1248,14 @@ mod tests {
 
     #[test]
     fn both_edges_remember_the_outcome_of_a_branch() {
-        let key = |value| BranchKey {
-            condition: 0,
-            inputs: [BranchInput::Value(NodeId(value)), BranchInput::Absent],
+        let mut keys = BranchKeys::new_in(crate::test_zone());
+        let mut key = |value| {
+            keys.id(BranchKey {
+                condition: 0,
+                inputs: [BranchInput::Value(NodeId(value)), BranchInput::Absent],
+            })
         };
+        assert!(key(1) < key(2) && key(2) < key(3));
         let mut failed = facts();
         // Insert between two outcomes that the edges have in common.
         let _ = failed.split_on_branch(key(1));
