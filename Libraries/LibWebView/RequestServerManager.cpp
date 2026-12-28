@@ -663,7 +663,7 @@ NonnullRefPtr<Core::Promise<Empty>> RequestServerManager::clear_cache(UnixDateTi
             }
             settle(move(error));
         };
-        auto request = instance->control_client().clear_cache(since);
+        auto request = instance->control_client().clear_cache(since, helper_response_timeout);
         request->when_resolved([finish](Empty) { finish(); })
             .when_rejected([finish](Error& error) { finish(move(error)); });
     }
@@ -721,7 +721,7 @@ void RequestServerManager::clear_cache_of_site(Utf16String const& site)
     }
     for (auto& instance : m_instances) {
         if (instance->cache_path() == path)
-            (void)instance->control_client().clear_cache(UnixDateTime::earliest());
+            (void)instance->control_client().clear_cache(UnixDateTime::earliest(), helper_response_timeout);
     }
 }
 
