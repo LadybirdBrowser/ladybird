@@ -50,11 +50,6 @@ struct SitePermission {
     u8 dismissals { 0 };
 };
 
-struct SiteDecision {
-    URL::Origin origin;
-    PermissionDecision decision;
-};
-
 class WEBVIEW_API PermissionManagerObserver {
 public:
     virtual ~PermissionManagerObserver() = default;
@@ -96,7 +91,6 @@ public:
 
     // Only the given sites' states, for a process that shows those sites and no others.
     Web::Permissions::PermissionSnapshot snapshot_for(Vector<URL::Origin> const& top_level_origins) const;
-    Vector<SiteDecision> site_decisions(Web::Permissions::PermissionName) const;
 
     // The earliest time at which run_expiry() has something to expire.
     Optional<UnixDateTime> next_deadline() const;

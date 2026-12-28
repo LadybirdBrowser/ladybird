@@ -138,25 +138,6 @@ pub unsafe extern "C" fn webview_permissions_snapshot(
     })
 }
 
-/// Hands `on_decision` each decision that the session holds itself for the permission.
-///
-/// # Safety
-/// `on_decision` must accept `context`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn webview_permissions_site_decisions(
-    store: &PermissionStore,
-    name: PermissionName,
-    context: *mut c_void,
-    on_decision: unsafe extern "C" fn(context: *mut c_void, origin: FfiBytes, decision: PermissionDecision),
-) {
-    abort_on_panic(|| {
-        for (origin, decision) in store.site_decisions(name) {
-            // SAFETY: The caller gives a callback that takes the context.
-            unsafe { on_decision(context, FfiBytes::from_slice(origin.as_str().as_bytes()), decision) };
-        }
-    });
-}
-
 /// # Safety
 /// `origin` must lend its bytes for the call.
 #[unsafe(no_mangle)]

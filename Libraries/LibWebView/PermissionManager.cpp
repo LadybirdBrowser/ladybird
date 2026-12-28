@@ -4,7 +4,6 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#include <LibURL/Parser.h>
 #include <LibWebView/PermissionManager.h>
 #include <LibWebView/StringFFI.h>
 
@@ -125,15 +124,6 @@ Web::Permissions::PermissionSnapshot PermissionManager::snapshot_for(Vector<URL:
         snapshot.entries.append({ snapshot.origins[origin_index], static_cast<PermissionName>(name), static_cast<EffectiveState>(state) });
     });
     return snapshot;
-}
-
-Vector<SiteDecision> PermissionManager::site_decisions(PermissionName name) const
-{
-    Vector<SiteDecision> decisions;
-    FFI::webview_permissions_site_decisions(m_store, to_ffi(name), &decisions, [](void* context, FFI::FfiBytes origin, FFI::PermissionDecision decision) {
-        static_cast<Vector<SiteDecision>*>(context)->append({ URL::Parser::basic_parse(string_view(origin))->origin(), static_cast<PermissionDecision>(decision) });
-    });
-    return decisions;
 }
 
 Optional<UnixDateTime> PermissionManager::next_deadline() const
