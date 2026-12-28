@@ -2,7 +2,9 @@
 //
 // SPDX-License-Identifier: BSD-2-Clause
 
-// What travels beside a display list's tape, which only Rust sends and receives.
+// The types that only Rust sends and receives, which have no C++ counterpart.
+
+// What travels beside a display list's tape.
 
 struct Compositing::AsyncScrollingMetadata {
     Optional<Web::UniqueNodeID> document_id;
@@ -28,4 +30,13 @@ struct Compositing::DisplayListProperties {
     Optional<Gfx::Color> surface_clear_color;
     Gfx::Color root_group_color;
     Optional<Compositing::DisplayListWindow> window;
+}
+
+// The records of one canvas, on the display list tape (see Rust/src/display_list/canvas_2d.rs), in the stream that
+// WebContent shares between all of its canvases. A segment that draws another canvas (DrawCanvas) observes that canvas
+// as the segments before it leave it, without requiring an eager flush at record time.
+struct Compositing::Canvas2DCommandStreamSegment {
+    Compositing::CanvasId canvas_id;
+    ByteBuffer tape;
+    bool present;
 }
