@@ -10,7 +10,7 @@
         });
 
         const url = new URL(echoURL);
-        url.hostname = uniqueLocalhostHostname("hsts-worker");
+        url.hostname = uniqueTestHostname("hsts-worker");
 
         const workerScript = `
             let targetURL = null;

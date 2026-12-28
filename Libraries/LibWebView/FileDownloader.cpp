@@ -103,6 +103,11 @@ FileDownloader::FileDownloader()
         .context = this,
         .perform = [](void* context, FFI::DownloadAction const* action) { static_cast<FileDownloader*>(context)->perform(*action); },
         .options = [](void*) { return download_options(); },
+        .should_upgrade_to_https = [](void* context, u64 id, URL::FFI::RustUrl const* raw_url) {
+            URL::URL url;
+            url.set_from_rust(*raw_url);
+            auto& transfer = static_cast<FileDownloader*>(context)->m_transfers.get(id).value();
+            return transfer.request_session->should_upgrade_to_https(url); },
         .move_file = move_downloaded_file,
         .mark_as_downloaded = mark_as_downloaded,
     });
@@ -341,24 +346,12 @@ void FileDownloader::start_request(FFI::DownloadAction const& action)
     if (new_request.if_range.data)
         headers->set({ "If-Range"sv, string_view(new_request.if_range) });
 
-    // NB: Only a download that was restored has no session yet, which is never a private one.
-    auto& transfer = m_transfers.ensure(id);
-    if (!transfer.request_session)
-        transfer.request_session = make<UIRequestSession>(transfer.is_private, nullptr);
+    auto& transfer = m_transfers.get(id).value();
     URL::URL url;
     url.set_from_rust(new_request.url);
-    auto& request_context = *transfer.request_context;
-    request_context.set_current_url(url);
-    auto network_isolation_key = request_context.network_isolation_key();
-    auto client = transfer.request_session->client(network_isolation_key);
-    if (client.is_error()) {
-        fail_download(id, MUST(String::formatted("Unable to launch RequestServer: {}", client.error())));
-        return;
-    }
-
     auto cache_mode = new_request.range.data ? HTTP::CacheMode::NoStore : HTTP::CacheMode::Default;
-    auto include_credentials = new_request.includes_credentials && request_context.may_include_credentials() ? HTTP::Cookie::IncludeCredentials::Yes : HTTP::Cookie::IncludeCredentials::No;
-    auto request = client.value()->start_request("GET"sv, url, request_context.same_site_context(), *headers, {}, cache_mode, include_credentials, Requests::RequestClient::TransferLease::No, new_request.segment_index, Requests::RequestClient::CacheMissNotification::No, 0, move(network_isolation_key));
+    auto credentials = new_request.includes_credentials ? HTTP::Cookie::IncludeCredentials::Yes : HTTP::Cookie::IncludeCredentials::No;
+    auto request = transfer.request_session->start_request("GET"sv, url, *headers, {}, cache_mode, credentials, &*transfer.request_context, new_request.segment_index);
     if (!request) {
         fail_download(id, "Unable to start request to download file"_string);
         return;
@@ -538,8 +531,11 @@ void FileDownloader::adopt_download_store(Badge<Application>, DownloadStore& dow
     });
     FFI::webview_downloads_restore(m_rust, static_cast<u64>(download_store.maximum_download_id()));
     for (auto& [id, request_context] : request_contexts) {
-        if (download(id).has_value())
-            m_transfers.ensure(id).request_context = move(request_context);
+        if (!download(id).has_value())
+            continue;
+        auto& transfer = m_transfers.ensure(id);
+        transfer.request_session = make<UIRequestSession>(IsPrivate::No);
+        transfer.request_context = move(request_context);
     }
 }
 

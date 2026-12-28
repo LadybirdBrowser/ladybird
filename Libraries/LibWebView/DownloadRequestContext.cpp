@@ -159,11 +159,6 @@ bool DownloadRequestContext::is_started_by_page() const
     return m_request->client_snapshot() || m_request->reserved_client_snapshot() || m_request->mode() == Request::Mode::Navigate;
 }
 
-bool DownloadRequestContext::may_include_credentials() const
-{
-    return network_isolation_key().has_value();
-}
-
 DownloadRequestContext::Saved DownloadRequestContext::save() const
 {
     Saved saved {

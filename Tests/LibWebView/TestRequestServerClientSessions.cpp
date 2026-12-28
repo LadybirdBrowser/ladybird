@@ -82,6 +82,17 @@ int client_id_of(Requests::RequestClient& client)
     return client.request_server_client_id();
 }
 
+Optional<int> ui_request_client_id(WebView::UIRequestSession session)
+{
+    auto url = URL::Parser::basic_parse("http://127.0.0.1/"sv).release_value();
+    auto request = session.start_request("GET"sv, url, HTTP::HeaderList::create(), {}, HTTP::CacheMode::NoStore, HTTP::Cookie::IncludeCredentials::No);
+    if (!request)
+        return {};
+    auto id = request->request_server_client_id();
+    request->stop();
+    return id;
+}
+
 int connect_request_server_client(WebView::BrowsingSession& session)
 {
     auto connection = MUST(WebView::connect_new_request_server_client(session, RequestServer::SiteBinding::Bound));
@@ -183,7 +194,7 @@ TEST_CASE(request_servers_retire_when_the_private_session_ends)
     RefPtr<WebView::BrowsingSession> session = WebView::Application::session_for_new_view(WebView::IsPrivate::Yes);
     auto session_id = session->id();
     WebView::UIRequestSession ui_request(WebView::IsPrivate::Yes);
-    (void)TRY_OR_FAIL(ui_request.client());
+    EXPECT(ui_request_client_id(ui_request).has_value());
     auto browser = TRY_OR_FAIL(manager.browser_instance(*session));
     auto site = TRY_OR_FAIL(manager.instance_for_site(*session, "https://example.com"_utf16));
     EXPECT_EQ(WebView::Application::session_for_new_view(WebView::IsPrivate::Yes)->id(), session_id);
@@ -195,7 +206,7 @@ TEST_CASE(request_servers_retire_when_the_private_session_ends)
     EXPECT(!regular->is_retired());
     auto next_session = WebView::Application::session_for_new_view(WebView::IsPrivate::Yes);
     EXPECT_NE(next_session->id(), session_id);
-    EXPECT(ui_request.client().is_error());
+    EXPECT(!ui_request_client_id(ui_request).has_value());
 }
 
 TEST_CASE(retiring_a_private_session_settles_pending_requests)
@@ -289,6 +300,36 @@ TEST_CASE(a_request_server_uses_the_cookies_of_its_own_clients_alone)
 
     a.instance->control_client().on_client_disconnected(b.client->client_id());
     EXPECT_EQ(app->session_for_request_server_client(b.client->client_id()).ptr(), &session);
+}
+
+TEST_CASE(browser_requests_apply_hsts_before_selecting_a_site)
+{
+    Test::HeadlessTestEnvironment environment { "TestBrowserRequestHSTS"sv };
+    auto app = TRY_OR_FAIL(environment.create_application());
+    auto& store = *WebView::Application::default_session().hsts_store;
+    store.store_policy("example.test"_string, { AK::Duration::from_seconds(600), false });
+    store.store_policy("expired.test"_string, { AK::Duration::from_seconds(-1), false });
+    store.store_policy("localhost"_string, { AK::Duration::from_seconds(600), true });
+    store.store_policy("127.0.0.1"_string, { AK::Duration::from_seconds(600), false });
+
+    auto check = [](StringView input, StringView expected) {
+        WebView::UIRequestSession session { WebView::IsPrivate::No };
+        auto url = URL::Parser::basic_parse(input).release_value();
+        auto request = session.start_request("GET"sv, url, HTTP::HeaderList::create(), {}, HTTP::CacheMode::NoStore, HTTP::Cookie::IncludeCredentials::No);
+        VERIFY(request);
+        request->stop();
+        EXPECT_EQ(url.serialize(), expected);
+    };
+    check("http://example.test/"sv, "https://example.test/"sv);
+    check("http://example.test:80/"sv, "https://example.test/"sv);
+    check("http://example.test.:8080/list"sv, "https://example.test.:8080/list"sv);
+    check("http://sub.example.test/"sv, "http://sub.example.test/"sv);
+    check("http://expired.test/"sv, "http://expired.test/"sv);
+    check("http://127.0.0.1/"sv, "http://127.0.0.1/"sv);
+    check("http://localhost/"sv, "http://localhost/"sv);
+    check("http://sub.localhost/"sv, "http://sub.localhost/"sv);
+    check("http://localhost./"sv, "http://localhost./"sv);
+    check("http://sub.localhost./"sv, "http://sub.localhost./"sv);
 }
 
 TEST_CASE(a_request_of_the_browser_itself_has_the_cookies_of_the_site_it_is_for)
@@ -419,7 +460,7 @@ TEST_CASE(request_server_client_sessions)
     // The views of the first private session keep it alive after the user restarts private browsing.
     auto first_private_session = WebView::Application::session_for_new_view(WebView::IsPrivate::Yes);
     auto first_private_client = connect_request_server_client(*first_private_session);
-    auto first_ui_private_client = client_id_of(*TRY_OR_FAIL(WebView::UIRequestSession(WebView::IsPrivate::Yes).client()));
+    auto first_ui_private_client = ui_request_client_id(WebView::UIRequestSession(WebView::IsPrivate::Yes)).release_value();
     VERIFY(app->session_for_request_server_client(first_ui_private_client) == first_private_session);
 
     app->reset_private_browsing_session();
@@ -427,7 +468,7 @@ TEST_CASE(request_server_client_sessions)
     auto second_private_client = connect_request_server_client(*second_private_session);
 
     // The UI process's own private client is replaced along with the session, so its requests use the new cookies.
-    auto second_ui_private_client = client_id_of(*TRY_OR_FAIL(WebView::UIRequestSession(WebView::IsPrivate::Yes).client()));
+    auto second_ui_private_client = ui_request_client_id(WebView::UIRequestSession(WebView::IsPrivate::Yes)).release_value();
     VERIFY(app->session_for_request_server_client(second_ui_private_client) == second_private_session);
 
     VERIFY(first_private_session.ptr() != second_private_session.ptr());
@@ -546,6 +587,7 @@ TEST_CASE(request_server_clients_look_up_known_hsts_hosts_of_their_session)
     auto normal_client = connect_client(normal_session);
     auto private_client = connect_client(*private_session);
     EXPECT(look_up(*normal_client, "normal.test"_string));
+    EXPECT(look_up(*normal_client, "anything.dev."_string));
     EXPECT(!look_up(*normal_client, "private.test"_string));
     EXPECT(look_up(*private_client, "private.test"_string));
     EXPECT(!look_up(*private_client, "normal.test"_string));

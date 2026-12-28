@@ -258,7 +258,7 @@ bool hub_web_ui_consume_user_activation(u64 web_ui_id)
     return web_ui && web_ui->consume_user_activation();
 }
 
-static Requests::Request* start_request(RequestOptions options, URL::URL const& url, HTTP::HeaderList const& headers, ReadonlyBytes body, WebView::IsPrivate is_private)
+static Requests::Request* start_request(RequestOptions options, URL::URL url, HTTP::HeaderList const& headers, ReadonlyBytes body, WebView::IsPrivate is_private)
 {
     WebView::UIRequestSession session(is_private);
     auto cache_mode = options.no_store ? HTTP::CacheMode::NoStore : HTTP::CacheMode::Default;

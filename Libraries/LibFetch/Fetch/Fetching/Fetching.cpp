@@ -289,20 +289,22 @@ static bool is_request_from_an_svg_image(Infrastructure::Request const& request)
 }
 
 // https://fetch.spec.whatwg.org/#concept-main-fetch
-Optional<String> host_to_match_against_known_hsts_hosts(Infrastructure::Request const& request)
+Optional<String> host_to_match_against_known_hsts_hosts(URL::URL const& url)
 {
     // 10. Set request’s current URL’s scheme to "https" if all of the following conditions are true:
     if (
         // - request’s current URL’s scheme is "http"
-        request.current_url().scheme() == "http"sv
+        url.scheme() == "http"sv
         // - request’s current URL’s host is a domain
-        && request.current_url().host().has_value() && request.current_url().host()->is_domain()
+        && url.host().has_value() && url.host()->is_domain()
+        // - request's current URL's host's public suffix is not "localhost" or "localhost."
+        && !url.host()->is_loopback_or_localhost()
         // - Matching request’s current URL’s host per Known HSTS Host Domain Name Matching results in either a
         //   superdomain match with an asserted includeSubDomains directive or a congruent match (with or without an
         //   asserted includeSubDomains directive) [HSTS]
         // FIXME: or DNS resolution for the request finds a matching HTTPS RR per section 9.5 of [SVCB].
     ) {
-        return request.current_url().host()->get<String>();
+        return url.host()->get<String>();
     }
     return {};
 }
@@ -560,7 +562,7 @@ MainFetchPreparation prepare_main_fetch(Infrastructure::FetchParams const& fetch
     }
 
     // 10. Set request’s current URL’s scheme to "https" if all of the following conditions are true:
-    auto host = host_to_match_against_known_hsts_hosts(*request);
+    auto host = host_to_match_against_known_hsts_hosts(request->current_url());
     if (!host.has_value())
         return { move(response), {} };
     if (auto is_known_hsts_host = known_hsts_host_provider.known_answer(*host); is_known_hsts_host.has_value()) {

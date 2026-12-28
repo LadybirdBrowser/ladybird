@@ -873,6 +873,7 @@ private:
         URL::URL url;
         ByteString path;
         ContentBlockerListUpdateTrigger trigger;
+        bool may_redirect_to_http { false };
         u8 redirect_count { 0 };
     };
     Vector<ByteString> m_explicit_content_blocker_list_paths;
