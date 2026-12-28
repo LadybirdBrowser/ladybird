@@ -179,21 +179,21 @@ pub fn canonicalize_a_pathname(value: &str) -> String {
     let mut dummy_url = create_a_dummy_url();
 
     // 6. Empty dummyURL’s path.
-    dummy_url.set_path([]);
-
     // 7. Run basic URL parser given modified value with dummyURL as url and path start state as state override.
-    let _ = basic_parse_with_state_override(&modified_value, &mut dummy_url, State::PathStart, None);
+    dummy_url.parse_and_set_path(&modified_value);
 
     // 8. Let result be the result of URL path serializing dummyURL.
-    let mut result = dummy_url.serialize_path().to_string();
+    let result = dummy_url.serialize_path();
 
     // 9. If leading slash is false, then set result to the code point substring from 2 to the end of the string within result.
-    if !leading_slash {
-        result = result.chars().skip(2).collect();
-    }
+    let result = if leading_slash {
+        result
+    } else {
+        result.get(2..).unwrap_or_default()
+    };
 
     // 10. Return result.
-    result
+    result.to_owned()
 }
 
 // https://urlpattern.spec.whatwg.org/#canonicalize-an-opaque-pathname
@@ -232,10 +232,8 @@ pub fn canonicalize_a_search(value: &str) -> String {
     let mut dummy_url = create_a_dummy_url();
 
     // 3. Set dummyURL’s query to the empty string.
-    dummy_url.set_query(Some(""));
-
     // 4. Run basic URL parser given value with dummyURL as url and query state as state override.
-    let _ = basic_parse_with_state_override(value, &mut dummy_url, State::Query, None);
+    dummy_url.parse_and_set_query(value, None);
 
     // 5. Return dummyURL’s query.
     dummy_url.query().expect("query should be present").to_string()
@@ -252,10 +250,8 @@ pub fn canonicalize_a_hash(value: &str) -> String {
     let mut dummy_url = create_a_dummy_url();
 
     // 3. Set dummyURL’s fragment to the empty string.
-    dummy_url.set_fragment(Some(""));
-
     // 4. Run basic URL parser given value with dummyURL as url and fragment state as state override.
-    let _ = basic_parse_with_state_override(value, &mut dummy_url, State::Fragment, None);
+    dummy_url.parse_and_set_fragment(value);
 
     // 5. Return dummyURL’s fragment.
     dummy_url.fragment().expect("fragment should be present").to_string()
