@@ -350,7 +350,7 @@ private:
     void show_openssl_mismatch_card(BrowserWindow&);
 #if defined(LADYBIRD_HAS_UPDATE_CHECK)
     void display_update_check_result(WebView::UpdateCheckResult::Kind, Optional<String> const& version, Optional<URL::URL> const& release_notes, WebView::InstallMethod, bool has_artifact, WebView::UpdateCheckTrigger);
-    void finish_update_download(String const& version, Optional<ByteString> path);
+    void finish_update_download(String const& version, WebView::UpdateDownloadResult, ByteString path);
 #endif
     void open_file(String const& path) const;
 

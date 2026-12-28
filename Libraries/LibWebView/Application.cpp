@@ -937,8 +937,8 @@ ErrorOr<void> Application::initialize(Main::Arguments const& arguments)
         m_update_checker->on_result = [this](UpdateCheckResult const& result, UpdateCheckTrigger trigger) {
             display_update_check_result(result, trigger);
         };
-        m_update_checker->on_download_finished = [this](String const& version, Optional<ByteString> path) {
-            finish_update_download(version, move(path));
+        m_update_checker->on_download_finished = [this](String const& version, UpdateDownloadResult result, ByteString path) {
+            finish_update_download(version, result, move(path));
         };
         if (!profile().is_temporary())
             m_update_checker->start();

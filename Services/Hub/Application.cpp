@@ -527,10 +527,10 @@ void Application::display_update_check_result(WebView::UpdateCheckResult const& 
     ui->send<Messages::HubClient::AppDisplayUpdateCheckResult>(result.kind, move(version), move(release_notes), install_method, has_artifact, trigger);
 }
 
-void Application::finish_update_download(String const& version, Optional<ByteString> path)
+void Application::finish_update_download(String const& version, WebView::UpdateDownloadResult result, ByteString path)
 {
     if (auto* ui = ConnectionFromUI::the())
-        ui->send<Messages::HubClient::AppFinishUpdateDownload>(version, move(path));
+        ui->send<Messages::HubClient::AppFinishUpdateDownload>(version, result, move(path));
 }
 #endif
 

@@ -61,6 +61,12 @@ struct UpdateCheckResult {
     Optional<AvailableUpdate> update;
 };
 
+enum class UpdateDownloadResult : u8 {
+    Ready,
+    Failed,
+    NotVerified,
+};
+
 #if defined(LADYBIRD_HAS_UPDATE_CHECK)
 
 constexpr StringView RELEASES_FEED_URL = "https://download.ladybird.org/releases.json"sv;
@@ -89,7 +95,7 @@ public:
     void download_update(String const& version);
 
     Function<void(UpdateCheckResult const&, UpdateCheckTrigger)> on_result;
-    Function<void(String const& version, Optional<ByteString> path)> on_download_finished;
+    Function<void(String const& version, UpdateDownloadResult, ByteString path)> on_download_finished;
 
 private:
     struct State {
