@@ -1356,7 +1356,7 @@ impl Live {
                         }
                         LocalFeatureKey::Emptiness => add_trigger(by_element, node, Trigger::Emptiness),
                         LocalFeatureKey::Language => {
-                            if cfg!(target_os = "macos") {
+                            if bridge::GenericFontLanguage::CHOOSES_FONTS {
                                 self.hints.add(node, RESTYLE_SELF);
                             }
                             add_trigger(by_element, node, Trigger::Language);
@@ -2066,7 +2066,7 @@ impl Live {
                 }
                 LocalFeatureKey::CustomState(custom_state) => untested(Trigger::CustomState(custom_state)),
                 LocalFeatureKey::Emptiness => untested(Trigger::Emptiness),
-                LocalFeatureKey::Language => !cfg!(target_os = "macos") && untested(Trigger::Language),
+                LocalFeatureKey::Language => !bridge::GenericFontLanguage::CHOOSES_FONTS && untested(Trigger::Language),
                 LocalFeatureKey::Directionality => untested(Trigger::Directionality),
                 LocalFeatureKey::HeadingLevel => untested(Trigger::Heading),
                 LocalFeatureKey::Part(part) => untested(Trigger::Part(part)),

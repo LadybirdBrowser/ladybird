@@ -11,6 +11,7 @@
 use super::bridge::{
     FONT_SYNTHESIS_NO_SMALL_CAPS, FONT_SYNTHESIS_NO_WEIGHT, FONT_SYNTHESIS_STYLE_OBLIQUE_ONLY,
     FONT_SYNTHESIS_STYLE_SHIFT, FontResolutionFeatureInput, FontResolutionRequest, FontSizeAdjustKind,
+    GenericFontLanguage,
 };
 use super::font_face_snapshot::{FamilyFeatureValues, FontFace, FontFaceGroup, FontFaceSnapshot};
 use super::font_resolution::FontRequest;
@@ -139,31 +140,54 @@ pub(super) fn names_any_family(request: &FontRequest, families: &[Utf16FlyString
         })
 }
 
+/// The fonts that a generic family names in a language that has fonts of its own, the preferred one first.
+#[cfg(target_os = "macos")]
+fn generic_fonts_of_language(family: u8, language: GenericFontLanguage) -> &'static [&'static str] {
+    use GenericFontLanguage::*;
+    match (language, family) {
+        (SimplifiedChinese, generic_font_family::SERIF) => &["Songti SC"],
+        (SimplifiedChinese, generic_font_family::SANS_SERIF) => &["PingFang SC"],
+        (TraditionalChinese, generic_font_family::SERIF) => &["Songti TC"],
+        (TraditionalChinese, generic_font_family::SANS_SERIF) => &["PingFang TC"],
+        (Japanese, generic_font_family::SERIF) => &["Hiragino Mincho ProN"],
+        (Japanese, generic_font_family::SANS_SERIF) => &["Hiragino Sans"],
+        (Korean, generic_font_family::SERIF) => &["AppleMyungjo"],
+        (Korean, generic_font_family::SANS_SERIF) => &["Apple SD Gothic Neo"],
+        _ => &[],
+    }
+}
+
+/// The fonts that a generic family names in a language that has fonts of its own, the preferred one first.
+// NB: Windows installs most of these only for users of the language, so each list ends with the one it always has.
+#[cfg(windows)]
+fn generic_fonts_of_language(family: u8, language: GenericFontLanguage) -> &'static [&'static str] {
+    use GenericFontLanguage::*;
+    match (language, family) {
+        (SimplifiedChinese, generic_font_family::SERIF) => &["Noto Serif SC", "SimSun", "Microsoft YaHei"],
+        (SimplifiedChinese, generic_font_family::SANS_SERIF) => &["Noto Sans SC", "Microsoft YaHei"],
+        (SimplifiedChinese, generic_font_family::MONOSPACE) => &["NSimSun", "Microsoft YaHei"],
+        (TraditionalChinese, generic_font_family::SERIF) => &["Noto Serif TC", "PMingLiU", "Microsoft JhengHei"],
+        (TraditionalChinese, generic_font_family::SANS_SERIF) => &["Noto Sans TC", "Microsoft JhengHei"],
+        (TraditionalChinese, generic_font_family::MONOSPACE) => &["MingLiU", "Microsoft JhengHei"],
+        (Japanese, generic_font_family::SERIF) => &["Noto Serif JP", "Yu Mincho", "MS PMincho", "Yu Gothic"],
+        (Japanese, generic_font_family::SANS_SERIF) => &["Noto Sans JP", "Meiryo", "Yu Gothic"],
+        (Japanese, generic_font_family::MONOSPACE) => &["BIZ UDGothic", "MS Gothic"],
+        (Korean, generic_font_family::SERIF) => &["Noto Serif KR", "Batang", "Malgun Gothic"],
+        (Korean, generic_font_family::SANS_SERIF) => &["Noto Sans KR", "Malgun Gothic"],
+        (Korean, generic_font_family::MONOSPACE) => &["GulimChe", "Malgun Gothic"],
+        _ => &[],
+    }
+}
+
+#[cfg(not(any(target_os = "macos", windows)))]
+fn generic_fonts_of_language(_family: u8, _language: GenericFontLanguage) -> &'static [&'static str] {
+    &[]
+}
+
 #[cfg(target_os = "macos")]
 mod macos {
     use super::*;
-    use crate::css::style::bridge::GenericFontLanguage;
     use libgfx_rust::typeface::SystemUiFontKind;
-
-    pub(super) fn generic_font_name(family: u8, language: GenericFontLanguage) -> Option<Utf16FlyString> {
-        let serif = match family {
-            generic_font_family::SERIF => true,
-            generic_font_family::SANS_SERIF => false,
-            _ => return None,
-        };
-        let name = match (language, serif) {
-            (GenericFontLanguage::SimplifiedChinese, true) => "Songti SC",
-            (GenericFontLanguage::SimplifiedChinese, false) => "PingFang SC",
-            (GenericFontLanguage::TraditionalChinese, true) => "Songti TC",
-            (GenericFontLanguage::TraditionalChinese, false) => "PingFang TC",
-            (GenericFontLanguage::Japanese, true) => "Hiragino Mincho ProN",
-            (GenericFontLanguage::Japanese, false) => "Hiragino Sans",
-            (GenericFontLanguage::Korean, true) => "AppleMyungjo",
-            (GenericFontLanguage::Korean, false) => "Apple SD Gothic Neo",
-            (GenericFontLanguage::Default, _) => return None,
-        };
-        Some(Utf16FlyString::from_utf8(name))
-    }
 
     pub(super) fn system_ui_font_kind(family: &[u16]) -> Option<SystemUiFontKind> {
         let is = |name: &str| ak::Utf16View::Utf16(family).code_units().eq(name.encode_utf16());
@@ -191,39 +215,32 @@ mod macos {
     pub(super) fn system_ui_typeface(kind: SystemUiFontKind, style: FfiFaceStyle) -> Option<Arc<Typeface>> {
         FontDatabase::of_process().provider.system_ui_typeface(kind, style)
     }
-
-    /// Whether a generic family of a request, in its language, names a family whose `@font-feature-values` the request
-    /// reads.
-    pub(in super::super) fn generic_font_uses_feature_values_for_family(
-        request: &FontRequest,
-        family: &Utf16FlyString,
-    ) -> bool {
-        let language = request.ffi().generic_font_language;
-        if language == GenericFontLanguage::Default || FontPlugin::the().is_layout_test_mode() {
-            return false;
-        }
-        if request
-            .feature_value(FontResolutionFeatureInput::FontVariantAlternates)
-            .is_none()
-            && request.feature_value(FontResolutionFeatureInput::FontPalette).is_none()
-        {
-            return false;
-        }
-        request.families().iter().any(|requested| {
-            let StyleValueData::Keyword { keyword } = requested.data() else {
-                return false;
-            };
-            keyword_to_generic_font_family(*keyword)
-                .and_then(|generic| generic_font_name(generic, language))
-                .is_some_and(|name| name.to_utf16().eq_ignore_ascii_case_utf16(&family.to_utf16()))
-        })
-    }
 }
-#[cfg(target_os = "macos")]
-pub(super) use macos::generic_font_uses_feature_values_for_family;
-#[cfg(not(target_os = "macos"))]
-pub(super) fn generic_font_uses_feature_values_for_family(_request: &FontRequest, _family: &Utf16FlyString) -> bool {
-    false
+
+/// Whether a generic family of a request, in its language, names a family whose `@font-feature-values` the request
+/// reads.
+pub(super) fn generic_font_uses_feature_values_for_family(request: &FontRequest, family: &Utf16FlyString) -> bool {
+    let language = request.ffi().generic_font_language;
+    if language == GenericFontLanguage::Default || FontPlugin::the().is_layout_test_mode() {
+        return false;
+    }
+    if request
+        .feature_value(FontResolutionFeatureInput::FontVariantAlternates)
+        .is_none()
+        && request.feature_value(FontResolutionFeatureInput::FontPalette).is_none()
+    {
+        return false;
+    }
+    request.families().iter().any(|requested| {
+        let StyleValueData::Keyword { keyword } = requested.data() else {
+            return false;
+        };
+        keyword_to_generic_font_family(*keyword).is_some_and(|generic| {
+            generic_fonts_of_language(generic, language)
+                .iter()
+                .any(|name| family.to_utf16().eq_ignore_ascii_case(name))
+        })
+    })
 }
 
 /// The size that lookups select fonts at, which font-size-adjust can change for each family, with the variations that a
@@ -694,13 +711,16 @@ impl<'a> Resolver<'a> {
     }
 
     fn find_generic_font(&self, family: u8, size: &SelectedSize) -> Option<FontCascadeListBuilder> {
+        if !FontPlugin::the().is_layout_test_mode() {
+            for name in generic_fonts_of_language(family, self.scalars.generic_font_language) {
+                let name = Utf16FlyString::from_utf8(name);
+                if let Some(font_list) = self.find_font(&name, FontFamilySource::SystemOnly, size) {
+                    return Some(font_list);
+                }
+            }
+        }
         #[cfg(target_os = "macos")]
         if !FontPlugin::the().is_layout_test_mode() {
-            if let Some(name) = macos::generic_font_name(family, self.scalars.generic_font_language)
-                && let Some(font_list) = self.find_font(&name, FontFamilySource::SystemOnly, size)
-            {
-                return Some(font_list);
-            }
             let name = Utf16FlyString::from_utf8(generic_font_family::NAMES[usize::from(family)]);
             if let Some(kind) = macos::system_ui_font_kind(&name.to_utf16())
                 && let Some(typeface) = macos::system_ui_typeface(kind, self.installed_font_style())

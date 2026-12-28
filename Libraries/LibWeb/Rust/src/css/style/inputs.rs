@@ -921,7 +921,7 @@ impl RetainedState {
     }
 
     pub(super) fn generic_font_language(&self, node: StyleNodeID) -> bridge::GenericFontLanguage {
-        if cfg!(target_os = "macos") {
+        if bridge::GenericFontLanguage::CHOOSES_FONTS {
             bridge::GenericFontLanguage::from_tag(self.element_language_tag(node))
         } else {
             bridge::GenericFontLanguage::Default
