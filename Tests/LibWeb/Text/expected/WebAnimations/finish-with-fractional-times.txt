@@ -1,0 +1,4 @@
+finish(): 0 still running, 0 not at the end
+currentTime: 0 still running, 0 not at the end
+finish(), then a new easing: 0 still running, 0 not at the end
+a microsecond before the end: running
