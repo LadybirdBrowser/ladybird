@@ -13,7 +13,6 @@ use libgfx_rust::face::FfiFaceStyle;
 use libgfx_rust::font::FontHandle;
 use libgfx_rust::font_database::FontDatabase;
 use libgfx_rust::typeface::Typeface;
-use std::ffi::c_void;
 use std::sync::{Arc, Mutex, OnceLock};
 
 /// The family of the font that comes with Ladybird, which layout tests draw all text in.
@@ -261,12 +260,6 @@ pub extern "C" fn font_plugin_install(is_layout_test_mode: bool) {
         measure_initial_font: FontPlugin::measure_initial_font,
     };
     assert!(PLUGIN.set(plugin).is_ok(), "a process installs one font plugin");
-}
-
-/// The default font at a size, as a `Gfx::Font` with a reference that the caller takes over.
-#[unsafe(no_mangle)]
-pub extern "C" fn font_plugin_default_font(point_size: f32) -> *const c_void {
-    FontPlugin::the().default_font(point_size).into_raw()
 }
 
 #[unsafe(no_mangle)]

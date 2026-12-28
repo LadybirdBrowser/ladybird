@@ -9,12 +9,12 @@
 
 #include <AK/EnumBits.h>
 #include <AK/FixedBitmap.h>
+#include <AK/Function.h>
 #include <AK/HashMap.h>
 #include <AK/Optional.h>
 #include <AK/RefCounted.h>
 #include <AK/Span.h>
 #include <AK/Utf16FlyString.h>
-#include <LibGfx/FontCascadeList.h>
 #include <LibGfx/InterpolationColorSpace.h>
 #include <LibGfx/ScalingMode.h>
 #include <LibWeb/CSS/CountersSet.h>
@@ -343,7 +343,7 @@ public:
     Color color() const { return m_inherited.text->color_value(); }
     RefPtr<StyleValue const> background_color_style_value() const;
 
-    Gfx::FontCascadeList const& font_list() const { return m_inherited.font->font_list_value(); }
+    void for_each_font(Function<void(ComputedValuesFFI::FfiFontOfStyle const&)> const& callback) const { m_inherited.font->for_each_font(callback); }
     CSSPixels font_size() const { return m_inherited.font->font_size; }
     double font_weight() const { return m_inherited.font->font_weight; }
 
@@ -430,7 +430,9 @@ public:
     struct FontValues : ComputedValuesFFI::FontValues {
         static constexpr size_t style_group_index = to_underlying(StyleGroupIndex::FontValues);
 
-        WEB_API Gfx::FontCascadeList const& font_list_value() const;
+        ComputedValuesFFI::FfiFontOfStyle first_available_font() const;
+        // Leaves out the faces that wait on their loads.
+        WEB_API void for_each_font(Function<void(ComputedValuesFFI::FfiFontOfStyle const&)> const&) const;
         FontStyleKeyword font_style_keyword() const;
     };
 

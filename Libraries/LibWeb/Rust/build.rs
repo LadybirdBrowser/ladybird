@@ -1711,6 +1711,10 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
         "Gfx::FFI::FrozenFontListRef".to_string(),
     );
     computed_values_config.includes.push("LibGfx/RustFFI.h".to_string());
+    computed_values_config
+        .export
+        .rename
+        .insert("Utf16FlyString".to_string(), "AK::Utf16FlyString".to_string());
 
     // The effects whose descriptions and samples cross here are named by their identities.
     declare_animation_effect_id_of_animations_header(&mut computed_values_config);

@@ -16,7 +16,6 @@
 #include <LibGC/Heap.h>
 #include <LibGC/HeapVector.h>
 #include <LibGfx/Bitmap.h>
-#include <LibGfx/Font/Font.h>
 #include <LibGfx/FourCC.h>
 #include <LibGfx/ImageFormats/PNGWriter.h>
 #include <LibIPC/Decoder.h>
@@ -76,6 +75,7 @@
 #include <LibWebCommon/HTML/SelectedFile.h>
 #include <LibWebCommon/Loader/ContentBlocking.h>
 #include <LibWebCommon/Page/Screenshot.h>
+#include <math.h>
 
 extern "C" {
 
@@ -688,13 +688,13 @@ EventResult Page::handle_mousecancel()
 
 static WebView::DictionaryLookupTextStyle dictionary_lookup_text_style_from_layout_node(Layout::Node const& layout_node, double scale)
 {
-    auto const& font = layout_node.first_available_font();
+    auto font = layout_node.first_available_font();
     return {
-        .font_family = MUST(font.family().view().to_utf8()),
-        .ui_point_size = font.pixel_size() * static_cast<float>(scale),
-        .optical_size = font.variation_settings().get(Gfx::FourCC("opsz")),
-        .weight = font.weight(),
-        .slope = font.slope(),
+        .font_family = MUST(font.family->view().to_utf8()),
+        .ui_point_size = font.pixel_size * static_cast<float>(scale),
+        .optical_size = isnan(font.optical_size) ? Optional<float> {} : font.optical_size,
+        .weight = font.weight,
+        .slope = font.slope,
     };
 }
 
@@ -716,10 +716,9 @@ static Optional<Gfx::IntPoint> dictionary_lookup_baseline_origin(DOM::Range cons
     if (!navigable || rect.width() <= 0 || rect.height() <= 0)
         return {};
 
-    auto const& font = layout_node.first_available_font();
     CSSPixelPoint baseline_origin {
         CSSPixels::nearest_value_for(rect.x()),
-        CSSPixels::nearest_value_for(rect.y() + font.pixel_metrics().ascent),
+        CSSPixels::nearest_value_for(rect.y() + layout_node.first_available_font().ascent),
     };
     return page.css_to_device_point(navigable->to_page_position(baseline_origin)).to_type<int>();
 }

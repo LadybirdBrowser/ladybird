@@ -1896,14 +1896,13 @@ void ConnectionFromClient::inspect_dom_node(Web::PageId page_id, WebView::DOMNod
     auto serialize_used_fonts = [&]() {
         JsonArray serialized;
 
-        auto const& font_list = computed_values->font_list();
-        for (size_t index = 0; auto const* font = font_list.font_at(index); ++index) {
+        computed_values->for_each_font([&](auto const& font) {
             JsonObject font_object;
-            font_object.set("name"sv, MUST(font->family().view().to_utf8()));
-            font_object.set("size"sv, font->point_size());
-            font_object.set("weight"sv, font->weight());
+            font_object.set("name"sv, MUST(font.family->view().to_utf8()));
+            font_object.set("size"sv, font.point_size);
+            font_object.set("weight"sv, font.weight);
             serialized.must_append(move(font_object));
-        }
+        });
 
         return serialized;
     };

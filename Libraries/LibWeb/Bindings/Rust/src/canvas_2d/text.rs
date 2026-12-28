@@ -25,8 +25,7 @@ pub(crate) struct ShapedRun {
     visual_index: i32,
 }
 
-/// The text shaped from the baseline start, with a run for each part of it that one font of the cascade draws, as
-/// Gfx::shape_text() shapes it across a Gfx::FontCascadeList.
+/// The text shaped from the baseline start, with a run for each part of it that one font of the cascade draws.
 pub(crate) fn shape_text(
     fonts: &FrozenFontList,
     text: &[u16],

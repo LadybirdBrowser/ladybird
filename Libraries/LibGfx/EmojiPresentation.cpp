@@ -4,8 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#include <LibGfx/FontCascadeList.h>
-#include <LibGfx/RustFFI.h>
+#include <LibGfx/EmojiPresentation.h>
 #include <LibUnicode/CharacterTypes.h>
 
 namespace Gfx {
@@ -38,27 +37,6 @@ EmojiPresentationResult emoji_presentation_for_code_point(u32 code_point, Option
     if (Unicode::code_point_has_emoji_presentation_property(code_point))
         return { EmojiPresentation::Emoji, ForcedPresentation::No };
     return { EmojiPresentation::Text, ForcedPresentation::No };
-}
-
-// https://drafts.csswg.org/css-fonts/#first-available-font
-Gfx::Font const& FontCascadeList::first_available_font() const
-{
-    return *static_cast<Font const*>(FFI::ladybird_gfx_frozen_font_list_first_available_font(this));
-}
-
-Font const* FontCascadeList::font_at(size_t index) const
-{
-    return static_cast<Font const*>(FFI::ladybird_gfx_frozen_font_list_font(this, index));
-}
-
-void FontCascadeList::ref() const
-{
-    FFI::ladybird_gfx_frozen_font_list_retain(this);
-}
-
-void FontCascadeList::unref() const
-{
-    FFI::ladybird_gfx_frozen_font_list_release(this);
 }
 
 }
