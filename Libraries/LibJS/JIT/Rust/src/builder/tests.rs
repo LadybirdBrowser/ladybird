@@ -813,6 +813,7 @@ fn instanceof_depends_on_the_prototype_chain_of_the_target() {
             GlobalValueSnapshot {
                 bits: value::tagged(value::OBJECT_TAG) | function.test_address(),
                 cell: Some(function),
+                is_plain_object: false,
                 intrinsic: None,
                 inline_executable: None,
                 typed_array: None,
@@ -3243,6 +3244,7 @@ fn captured_object_bindings_are_guarded_before_becoming_constants() {
         crate::snapshot::GlobalValueSnapshot {
             bits,
             cell: Some(object),
+            is_plain_object: false,
             intrinsic: None,
             inline_executable: None,
             typed_array: None,
@@ -3297,6 +3299,7 @@ fn captured_typed_arrays_use_guarded_fixed_lengths() {
         GlobalValueSnapshot {
             bits,
             cell: Some(object),
+            is_plain_object: false,
             intrinsic: None,
             inline_executable: None,
             has_instance: None,
@@ -3454,6 +3457,7 @@ mod globals {
                 bits: crate::ir::value::UNDEFINED,
                 inline_executable: None,
                 cell: None,
+                is_plain_object: false,
                 intrinsic: None,
                 has_instance: None,
                 typed_array: None,

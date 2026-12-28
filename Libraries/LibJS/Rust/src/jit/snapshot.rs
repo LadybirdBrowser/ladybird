@@ -37,7 +37,7 @@ use crate::bytecode::feedback::{CallFeedbackForwarding, CallSite, call_feedback_
 use crate::bytecode::instruction::instruction_length_from_bytes;
 use crate::bytecode::{instruction_at, op};
 use crate::fast_hash::HashMap;
-use crate::gc::class::Extends;
+use crate::gc::class::{Extends, GcCell};
 use crate::gc::defer_gc::{DeferGc, Deferred};
 use crate::gc::root::MarkedVec;
 use crate::interpreter::vm::Vm;
@@ -837,6 +837,7 @@ impl SnapshotBuilder<'_> {
             bits: value.0,
             inline_executable: caller.and_then(|caller| self.inline_executable_index(cell, caller)),
             cell: cell.map(|cell| self.cell(cell)),
+            is_plain_object: value.is_object() && core::ptr::eq(value.as_object().class(), Object::CLASS),
             intrinsic: intrinsic_in_realm(self.vm, cell, realm),
             has_instance: self.ordinary_has_instance(value, realm),
             typed_array: value

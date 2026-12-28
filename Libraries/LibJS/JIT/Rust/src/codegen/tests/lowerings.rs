@@ -2427,6 +2427,7 @@ fn global_variables_the_snapshot_knows() {
     let value_of = |bits: u64| GlobalValueSnapshot {
         bits,
         cell: None,
+        is_plain_object: false,
         intrinsic: None,
         inline_executable: None,
         typed_array: None,
@@ -2600,6 +2601,7 @@ fn instance_of_global_functions_walks_prototype_chains() {
                     bits: function_value,
                     inline_executable: None,
                     cell: None,
+                    is_plain_object: false,
                     intrinsic: None,
                     typed_array: None,
                     has_instance: Some(OrdinaryHasInstanceSnapshot {

@@ -273,6 +273,9 @@ pub struct GlobalValueSnapshot {
     /// The value's cell, for values that are cells, which code that folds
     /// the value embeds.
     pub cell: Option<CellId>,
+    /// Whether the value is an object of the class of plain objects, whose only own string-keyed properties are those
+    /// of its shape. The class of an object never changes.
+    pub is_plain_object: bool,
     /// Which intrinsic the value is, if it is one the compiler knows.
     pub intrinsic: Option<Intrinsic>,
     /// The snapshot executable of the value, if it is a function whose

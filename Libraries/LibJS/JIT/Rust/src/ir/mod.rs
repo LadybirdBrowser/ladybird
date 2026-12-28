@@ -2070,6 +2070,8 @@ pub struct Graph<'z> {
     /// The bits of a value that say where its cell is, and what they are relative to (see `cell_address_of()`).
     pub heap_region_offset_mask: u64,
     pub heap_region_base: u64,
+    /// The embedded objects that are plain objects.
+    pub plain_object_constants: ZoneVec<'z, u64>,
     /// Immutable properties of embedded typed arrays. Their fixed lengths
     /// require a valid cached storage offset before each access.
     pub typed_array_constants: ZoneVec<'z, (u64, crate::snapshot::TypedArraySnapshot)>,
@@ -2145,6 +2147,7 @@ impl<'z> Graph<'z> {
             stable_shapes: ZoneVec::new_in(zone),
             heap_region_offset_mask: 0,
             heap_region_base: 0,
+            plain_object_constants: ZoneVec::new_in(zone),
             typed_array_constants: ZoneVec::new_in(zone),
             direct_call_targets: ZoneVec::new_in(zone),
             native_call_targets: ZoneVec::new_in(zone),
@@ -2183,6 +2186,7 @@ impl<'z> Graph<'z> {
             stable_shapes,
             heap_region_offset_mask,
             heap_region_base,
+            plain_object_constants,
             typed_array_constants,
             direct_call_targets,
             native_call_targets,
@@ -2249,6 +2253,7 @@ impl<'z> Graph<'z> {
             stable_shapes: ZoneVec::from_slice_in(stable_shapes, zone),
             heap_region_offset_mask: *heap_region_offset_mask,
             heap_region_base: *heap_region_base,
+            plain_object_constants: ZoneVec::from_slice_in(plain_object_constants, zone),
             typed_array_constants: ZoneVec::from_slice_in(typed_array_constants, zone),
             direct_call_targets: ZoneVec::from_slice_in(direct_call_targets, zone),
             native_call_targets: ZoneVec::from_slice_in(native_call_targets, zone),
