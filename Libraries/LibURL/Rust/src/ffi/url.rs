@@ -14,9 +14,8 @@ use crate::url::HostKind;
 use crate::url::Url;
 use crate::url::UrlComponents;
 use crate::url::UrlRef;
-use crate::url::basic_parse;
 use crate::url::is_extension_scheme;
-use crate::url::{UrlInput, parse_host_into};
+use crate::url::{UrlInput, basic_parse_cow, parse_host_into};
 
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -80,7 +79,7 @@ pub struct RustUrl {
 }
 
 impl RustUrl {
-    pub fn from_url<Slot: BlobUrlEntrySlot>(url: &Url<String, Slot>) -> Self {
+    pub fn from_url<Serialization: AsRef<str>, Slot: BlobUrlEntrySlot>(url: &Url<Serialization, Slot>) -> Self {
         Self {
             serialization: RustUrlByteSlice::from_str(url.as_str()),
             components: url.components(),
@@ -188,7 +187,7 @@ pub unsafe extern "C" fn rust_url_basic_parse(
             options = options.base_url(unsafe { base_url.borrow() });
         }
 
-        let Some(url) = basic_parse(input, options) else {
+        let Some(url) = basic_parse_cow(input, options) else {
             // SAFETY: on_complete is a valid function pointer; ctx is caller-provided.
             unsafe { on_complete(ctx, std::ptr::null()) };
             return false;
