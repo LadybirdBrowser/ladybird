@@ -10,6 +10,7 @@
 #include <AK/Function.h>
 #include <AK/Optional.h>
 #include <AK/String.h>
+#include <AK/Time.h>
 #include <LibURL/Forward.h>
 #include <LibWebView/Export.h>
 
@@ -28,7 +29,9 @@ struct PortalOwnerChange {
 ByteString portal_owner_match_rule();
 Optional<PortalOwnerChange> portal_owner_change(DBusMessage&);
 
-// Says if the desktop took the URL. A user who dismisses the desktop's choice of application has answered it.
-WEBVIEW_API void open_uri_through_portal(URL::URL const&, Optional<String> const& activation_token, Function<void(bool taken)>);
+// Says if the desktop took the URL. A user who dismisses the desktop's choice of application has answered it. The choice
+// closes once the time limit is over, as if the user had dismissed it.
+static constexpr auto open_uri_time_limit = AK::Duration::from_seconds(300);
+WEBVIEW_API void open_uri_through_portal(URL::URL const&, Optional<String> const& activation_token, Function<void(bool taken)>, AK::Duration time_limit = open_uri_time_limit);
 
 }
