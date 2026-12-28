@@ -143,14 +143,8 @@ void register_geometry_host(Layout::NodeArena& arena)
 
 Utf16String serialize_painting_dump(Layout::BegunRead const& read, DOM::Document const& document, DisplayListDumpOptions const& options)
 {
-    struct DumpContext {
-        Utf16String dump;
-    } context;
-
     Layout::RustFFI::FfiPaintingDumpCallbacks callbacks {
-        .context = &context,
-        .append_text = [](void* context_pointer, u8 const* bytes, size_t byte_count) { static_cast<DumpContext*>(context_pointer)->dump = Utf16String::from_utf8_without_validation(StringView { bytes, byte_count }); },
-        .gain_map_size = [](void*, void const* image_frame, Gfx::IntSize* size) {
+        .gain_map_size = [](void const* image_frame, Gfx::IntSize* size) {
             auto const* gain_map = static_cast<Gfx::DecodedImageFrame const*>(image_frame)->gain_map();
             if (gain_map && gain_map->metadata.base_hdr_headroom < gain_map->metadata.alternate_hdr_headroom)
                 *size = gain_map->image.size(); },
@@ -166,8 +160,7 @@ Utf16String serialize_painting_dump(Layout::BegunRead const& read, DOM::Document
         .raw_node_indices = options.raw_node_indices,
         .jsonl = options.jsonl,
     };
-    Layout::RustFFI::painting_dump(&document, document_host(document), &read, viewport_row_slot(read, document), device_viewport_rect, ffi_options, callbacks);
-    return move(context.dump);
+    return Utf16String::adopt_raw(Layout::RustFFI::painting_dump(&document, document_host(document), &read, viewport_row_slot(read, document), device_viewport_rect, ffi_options, callbacks));
 }
 
 OwnersOfVisualContextNodes describe_owners_of_visual_context_nodes(DOM::Document const& document, ReadonlySpan<u32> spatial_node_indices, ReadonlySpan<u32> effect_node_indices)
@@ -203,17 +196,9 @@ static void append_bytes_to_string_builder(void* context, u8 const* bytes, size_
     static_cast<StringBuilder*>(context)->append(StringView { bytes, byte_count });
 }
 
-void dump_stacking_context_tree(Layout::BegunRead const& read, StringBuilder& builder, DOM::Document const& document)
+Utf16String dump_stacking_context_tree(Layout::BegunRead const& read, DOM::Document const& document)
 {
-    struct DumpContext {
-        StringBuilder& builder;
-    } context { builder };
-    Layout::RustFFI::FfiStackingContextDumpCallbacks callbacks {
-        .context = &context,
-        .append_text = [](void* context_pointer, u8 const* bytes, size_t byte_count) { static_cast<DumpContext*>(context_pointer)->builder.append(StringView { bytes, byte_count }); },
-    };
-    Layout::RustFFI::render_state_dump_stacking_context_tree(
-        &document, document_host(document), &read, callbacks);
+    return Utf16String::adopt_raw(Layout::RustFFI::render_state_dump_stacking_context_tree(&document, document_host(document), &read));
 }
 
 static void push_bytes_to_dump_sink(void* sink, ReadonlyBytes bytes)
