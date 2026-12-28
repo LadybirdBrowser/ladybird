@@ -107,14 +107,6 @@ private:
 struct TraversableApplyHistoryStepState {
     // https://html.spec.whatwg.org/multipage/document-sequences.html#tn-running-nested-apply-history-step
     bool running_nested_apply_history_step { false };
-
-    // AD-HOC: Concurrent runs share the current-step commit: a run commits its target step only if no newer run (a
-    //         synchronous navigation that jumped the queue while it was paused) has moved the current step first, so
-    //         the current step cannot move backwards past a newer run's commit. A newer run whose commit moves nothing
-    //         (a synchronous replace re-commits the step it started from) leaves the paused run's own commit intact.
-    //         See https://github.com/whatwg/html/issues/12576.
-    u64 generation_counter { 0 };
-    u64 committed_generation { 0 };
 };
 
 // https://html.spec.whatwg.org/multipage/browsing-the-web.html#apply-the-history-step
@@ -152,8 +144,9 @@ public:
 
     HistoryOperation& operation() const { return m_operation; }
     // NB: The visit that step names now. Removing a child navigable or a synchronous navigation that jumps the queue can
-    //     change which one that is.
-    i32 target_step() const { return m_session_history.get_the_used_step(m_step); }
+    //     change which one that is. A traversal that has made its step the current one goes on for whichever is current,
+    //     as a push may have followed it since.
+    i32 target_step() const { return m_committed_step.has_value() ? m_session_history.current_step() : m_session_history.get_the_used_step(m_step); }
     Web::HTML::UserNavigationInvolvement user_involvement() const { return m_user_involvement; }
     Optional<Web::Bindings::NavigationType> navigation_type() const { return m_navigation_type; }
     Optional<Web::HTML::NavigationSourceSnapshot> const& source_snapshot_params() const { return m_source_snapshot_params; }
@@ -162,6 +155,7 @@ public:
     ChangingNavigable* changing_navigable(Web::HTML::CrossProcessId) const;
 
     void after_document_populated(ChangingNavigable&, bool update_only);
+    void did_switch_navigable(ChangingNavigable&);
     void nonchanging_navigable_updated();
     // The run goes on once its continuations are processed again.
     void end_changing_navigable_job(ChangingNavigable&);
@@ -174,6 +168,7 @@ public:
     void process_changing_navigable_continuations();
 
 private:
+    bool initiator_is_allowed_by_sandboxing_to_navigate(CanonicalNavigable const&) const;
     void continue_after_unload_check();
     void update_nonchanging_navigables();
     void set_current_session_history_step();
@@ -212,8 +207,6 @@ private:
     HashTable<Web::HTML::CrossProcessId> m_navigables_that_must_wait_before_handling_sync_navigation;
     size_t m_completed_nonchanging_jobs { 0 };
 
-    // AD-HOC: The generation that orders the runs' commits of the current step (whatwg/html#12576).
-    u64 m_generation;
     // How far the run lets synchronous navigation steps jump.
     Optional<u64> m_synchronous_navigation_steps_to_jump_through;
 

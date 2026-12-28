@@ -852,25 +852,6 @@ TEST_CASE(push_in_another_frame_clears_the_target_of_a_forward)
     EXPECT_EQ(test.controls(), "/page 2/2 back"sv);
 }
 
-TEST_CASE(push_during_a_back)
-{
-    // Today: the push counts from the step that the traversal leaves, and its step stays the current one, although the
-    // traversal then displays /a. The browser can't go forward from /a, and going back from it goes to /b.
-    HistoryTest test;
-    test.load("/a"sv);
-    test.load("/b"sv);
-    test.hold("/a");
-    test.press_and_wait_for_request(-1, "/a"sv);
-    test.run_and_wait("history.pushState(null, '', '#pushed')"sv);
-    test.release();
-    test.settle();
-    EXPECT_EQ(test.displayed(), "/a"sv);
-    EXPECT_EQ(test.visits(), "/a | /b | /b#pushed"sv);
-    EXPECT_EQ(test.controls(), "/a 3/3 back"sv);
-}
-
-// FIXME: Disabled, as the tab displays /a while the current step is that of /b#pushed.
-#if 0
 TEST_CASE(push_during_a_back_leaves_the_controls_with_the_page)
 {
     HistoryTest test;
@@ -882,8 +863,13 @@ TEST_CASE(push_during_a_back_leaves_the_controls_with_the_page)
     test.release();
     test.settle();
     EXPECT(test.displays_current_step());
+    // The traversal goes on, and the push's entry stays in the history.
+    EXPECT_EQ(test.displayed(), "/a"sv);
+    EXPECT_EQ(test.visits(), "/a | /b | /b#pushed"sv);
+    EXPECT_EQ(test.controls(), "/a 1/3 forward"sv);
+    test.traverse(2);
+    EXPECT_EQ(test.displayed(), "/b#pushed"sv);
 }
-#endif
 
 TEST_CASE(replace_state_during_a_back)
 {
@@ -901,24 +887,6 @@ TEST_CASE(replace_state_during_a_back)
     EXPECT_EQ(test.controls(), "/a 1/2 forward"sv);
 }
 
-TEST_CASE(frame_push_during_a_back_of_the_page)
-{
-    // Today: as with a push of the page itself, the push's step stays the current one, while the tab displays /a.
-    HistoryTest test;
-    test.serve("/b", "<iframe src=/g></iframe>");
-    test.load("/a"sv);
-    test.load("/b"sv);
-    test.hold("/a");
-    test.press_and_wait_for_request(-1, "/a"sv);
-    test.run_and_wait("frame(0).history.pushState(null, '', '#pushed')"sv);
-    test.release();
-    test.settle();
-    EXPECT_EQ(test.displayed(), "/a"sv);
-    EXPECT_EQ(test.controls(), "/a 3/3 back"sv);
-}
-
-// FIXME: Disabled, as the tab displays /a while the current step is /b's with the frame's new entry.
-#if 0
 TEST_CASE(frame_push_during_a_back_of_the_page_leaves_the_controls_with_the_page)
 {
     HistoryTest test;
@@ -931,13 +899,15 @@ TEST_CASE(frame_push_during_a_back_of_the_page_leaves_the_controls_with_the_page
     test.release();
     test.settle();
     EXPECT(test.displays_current_step());
+    EXPECT_EQ(test.displayed(), "/a"sv);
+    EXPECT_EQ(test.visits(), "/a | /b | /b"sv);
+    EXPECT_EQ(test.controls(), "/a 1/3 forward"sv);
 }
-#endif
 
 TEST_CASE(frame_push_during_a_back_of_another_frame)
 {
     // https://github.com/whatwg/html/issues/12576
-    // Today: both the traversal and the push are applied, and no step has what the frames display then.
+    // The frame that pushed goes back to what the traversal's step has for it.
     HistoryTest test;
     load_page_with_two_frames(test);
     test.traverse(-1);
@@ -946,9 +916,75 @@ TEST_CASE(frame_push_during_a_back_of_another_frame)
     test.run_and_wait("frame(1).history.pushState(null, '', '#pushed')"sv);
     test.release();
     test.settle();
-    EXPECT_EQ(test.displayed(), "/page /f1 /g1#pushed"sv);
+    EXPECT_EQ(test.displayed(), "/page /f1 /g1"sv);
+    EXPECT_EQ(test.visits(), "/page /f1 /g1 | /page /f2 /g1 | /page /f2 /g1#pushed"sv);
+    EXPECT_EQ(test.controls(), "/page 1/3 forward"sv);
+}
+
+TEST_CASE(frame_push_during_a_back_of_a_sandboxed_frame)
+{
+    // A sandboxed frame may not navigate the other frame, so its traversal doesn't take the push of that one back.
+    HistoryTest test;
+    test.serve("/page", "<iframe sandbox='allow-scripts allow-same-origin' src=/f1></iframe><iframe src=/g1></iframe>");
+    test.load("/page"sv);
+    test.load_in_frame(0, "/f2"sv);
+    test.hold("/f1");
+    auto requests = test.requests_for("/f1"sv);
+    test.run("frame(0).history.back()"sv);
+    test.wait_for_request("/f1"sv, requests);
+    test.run_and_wait("frame(1).history.pushState(null, '', '#pushed')"sv);
+    test.release();
+    test.settle();
+    EXPECT_EQ(test.displayed(), "/page /f2 /g1#pushed"sv);
     EXPECT_EQ(test.visits(), "/page /f1 /g1 | /page /f2 /g1 | /page /f2 /g1#pushed"sv);
     EXPECT_EQ(test.controls(), "/page 3/3 back"sv);
+}
+
+TEST_CASE(push_after_one_of_two_frames_went_back)
+{
+    // The first frame displays what the traversal's step has for it, so the push follows that step.
+    for (size_t pushing_frame : { 0, 1 }) {
+        HistoryTest test;
+        load_page_with_two_frames(test);
+        test.hold("/g1");
+        test.press_and_wait_for_request(-2, "/g1"sv);
+        test.wait_for("the first frame"sv, [&] { return test.displayed() == "/page /f1 /g2"sv; });
+        test.run_and_wait(ByteString::formatted("frame({}).history.pushState(null, '', '#pushed')", pushing_frame));
+        test.release();
+        test.settle();
+        if (pushing_frame == 0) {
+            // The step after the push has /g1 for the second frame too.
+            EXPECT_EQ(test.displayed(), "/page /f1#pushed /g1"sv);
+            EXPECT_EQ(test.visits(), "/page /f1 /g1 | /page /f1#pushed /g1"sv);
+        } else {
+            // Today: the push ends the load of the second frame, which doesn't go back.
+            EXPECT_EQ(test.displayed(), "/page /f1 /g2#pushed"sv);
+            EXPECT_EQ(test.visits(), "/page /f1 /g1 | /page /f1 /g2#pushed"sv);
+        }
+        EXPECT_EQ(test.controls(), "/page 2/2 back"sv);
+        test.traverse(-1);
+        EXPECT_EQ(test.displayed(), "/page /f1 /g1"sv);
+    }
+}
+
+TEST_CASE(push_in_the_task_that_goes_back)
+{
+    // https://github.com/LadybirdBrowser/ladybird/issues/20562
+    HistoryTest test;
+    test.load("/a"sv);
+    test.run_and_wait("history.pushState(null, '', '#1')"sv);
+    test.settle();
+    test.run_and_wait("history.back(); history.pushState(null, '', '#pushed')"sv);
+    test.settle();
+    EXPECT_EQ(test.displayed(), "/a"sv);
+    EXPECT_EQ(test.visits(), "/a | /a#1 | /a#pushed"sv);
+    EXPECT_EQ(test.controls(), "/a 1/3 forward"sv);
+    test.run_and_wait("history.pushState(null, '', '#next')"sv);
+    test.settle();
+    EXPECT_EQ(test.visits(), "/a | /a#next"sv);
+    test.traverse(-1);
+    EXPECT_EQ(test.displayed(), "/a"sv);
+    EXPECT_EQ(test.evaluate("navigation.currentEntry.url === location.href"sv), "true"sv);
 }
 
 // FIXME: Disabled, as the page crashes: applying the traversal panics in LibWeb/Bindings/Rust/src/html/navigation.rs,
@@ -1213,10 +1249,6 @@ TEST_CASE(history_limit_keeps_the_entry_of_an_idle_frame)
 
 // Presses of the browser's buttons, with something between or during them.
 
-// FIXME: Disabled, as the page displays /page#1, while the current step is that of /page#2, before the frame's new
-//        entry. The push runs within the first traversal and moves the current step past the one that the traversal
-//        reaches.
-#if 0
 TEST_CASE(frame_push_between_two_queued_backs)
 {
     HistoryTest test;
@@ -1233,16 +1265,13 @@ TEST_CASE(frame_push_between_two_queued_backs)
     test.press(-1);
     earlier_steps->resolve({});
     test.settle();
-    // The second press goes back from the frame's new entry, so that it's still ahead.
+    // The second press goes back from the step that the first one was to reach. The frame's new entry is still ahead.
     EXPECT(test.displays_current_step());
-    EXPECT(test.displayed().ends_with(" /f"sv));
+    EXPECT_EQ(test.displayed(), "/page /f"sv);
     EXPECT(test.visits().contains("/f#pushed"sv));
     EXPECT(test.view().can_navigate_forward());
 }
-#endif
 
-// FIXME: Disabled, as the tab displays /a, while the current step is that of /c with the frame's new entry.
-#if 0
 TEST_CASE(frame_push_between_a_loading_back_and_another_back)
 {
     HistoryTest test;
@@ -1257,8 +1286,9 @@ TEST_CASE(frame_push_between_a_loading_back_and_another_back)
     test.release();
     test.settle();
     EXPECT(test.displays_current_step());
+    EXPECT_EQ(test.displayed(), "/a"sv);
+    EXPECT_EQ(test.controls(), "/a 1/4 forward"sv);
 }
-#endif
 
 // FIXME: Disabled, as the second press overtakes the navigation: it goes to the first step at once, and the navigation is
 //        then a push from there, so that the tab displays /page /f1 /g2.
