@@ -3217,13 +3217,12 @@ void WebContentView::update_cursor(Gfx::Cursor cursor)
                 return;
             }
             auto const& bitmap = *image_cursor.bitmap.bitmap();
-            auto qimage = image_borrowing_bitmap(bitmap);
+            auto qimage = image_from_bitmap(bitmap);
             if (qimage.isNull()) {
                 dbgln("Failed to set cursor: Null QImage.");
                 return;
             }
-            // NB: QPixmap can share the image's pixels, and the system may draw the cursor after we unmap the bitmap.
-            auto qpixmap = QPixmap::fromImage(qimage.copy());
+            auto qpixmap = QPixmap::fromImage(qimage);
             if (qpixmap.isNull()) {
                 dbgln("Failed to set cursor: Couldn't create QPixmap from QImage.");
                 return;

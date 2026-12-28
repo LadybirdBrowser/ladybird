@@ -2000,6 +2000,39 @@ TEST_CASE(extension_side_panel_shares_the_page_row_across_tabs)
     Application::settings().set_tab_settings(tabs);
 }
 
+TEST_CASE(extension_icon_keeps_its_pixels_when_its_bitmap_changes)
+{
+    struct PixelLayout {
+        Gfx::BitmapFormat format;
+        Gfx::AlphaType alpha_type;
+    };
+    auto fill = [](Gfx::Bitmap& bitmap, Gfx::Color color) {
+        for (int y = 0; y < bitmap.height(); ++y) {
+            for (int x = 0; x < bitmap.width(); ++x)
+                bitmap.set_pixel(x, y, color);
+        }
+    };
+    for (auto [format, alpha_type] : {
+             PixelLayout { Gfx::BitmapFormat::BGRA8888, Gfx::AlphaType::Premultiplied },
+             PixelLayout { Gfx::BitmapFormat::BGRA8888, Gfx::AlphaType::Unpremultiplied },
+             PixelLayout { Gfx::BitmapFormat::BGRx8888, Gfx::AlphaType::Premultiplied },
+             PixelLayout { Gfx::BitmapFormat::RGBA8888, Gfx::AlphaType::Premultiplied },
+             PixelLayout { Gfx::BitmapFormat::RGBA8888, Gfx::AlphaType::Unpremultiplied },
+             PixelLayout { Gfx::BitmapFormat::RGBx8888, Gfx::AlphaType::Premultiplied },
+         }) {
+        for (auto alpha : { 0x80, 0xff }) {
+            auto bitmap = MUST(Gfx::Bitmap::create_shareable(format, alpha_type, { 48, 48 }));
+            fill(*bitmap, Gfx::Color(0x40, 0x40, 0x40, alpha));
+            auto icon = icon_of_extension_action({ .icon = bitmap->to_shareable_bitmap() });
+            auto before = icon.pixmap(QSize { 48, 48 }, 1.0).toImage().copy();
+            EXPECT(!before.isNull());
+
+            fill(*bitmap, Gfx::Color::Red);
+            EXPECT(icon.pixmap(QSize { 48, 48 }, 1.0).toImage() == before);
+        }
+    }
+}
+
 TEST_CASE(extension_side_panel_header_uses_the_selected_tabs_sidebar_action)
 {
     auto& window = Application::the().new_window({ URL::about_blank(), URL::about_blank() });

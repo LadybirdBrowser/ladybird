@@ -390,7 +390,7 @@ void Tab::initialize(Optional<u64> hub_view_id)
             return;
         }
 
-        auto qimage = image_borrowing_bitmap(*bitmap);
+        auto qimage = image_from_bitmap(*bitmap);
         if (qimage.isNull())
             return;
         auto qpixmap = QPixmap::fromImage(qimage);
