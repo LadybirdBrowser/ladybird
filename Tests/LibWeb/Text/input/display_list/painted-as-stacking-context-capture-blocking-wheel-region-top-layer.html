@@ -46,17 +46,17 @@ displayListTest({
                   BlockContainer<DIALOG>#modal/descendants(foreground) ASSEMBLE
                   BlockContainer<HTML>#html ASSEMBLE
                     BlockContainer<HTML>#html/preamble RECORD (empty)
-                    BlockContainer<HTML>#html/scroll-metadata RECORD (empty)
+                    BlockContainer<HTML>#html/scroll-metadata SKIP
                     BlockContainer<HTML>#html/background RECORD (empty)
                     BlockContainer<HTML>#html/border SKIP
                     BlockContainer<BODY>#body/descendants(background-and-borders) ASSEMBLE
-                      BlockContainer<BODY>#body/scroll-metadata RECORD (empty)
+                      BlockContainer<BODY>#body/scroll-metadata SKIP
                       BlockContainer<BODY>#body/background SKIP
                       BlockContainer<BODY>#body/border SKIP
                       BlockContainer<DIV>#host/descendants(background-and-borders) ASSEMBLE
-                    BlockContainer<HTML>#html/foreground RECORD (empty)
+                    BlockContainer<HTML>#html/foreground SKIP
                     BlockContainer<BODY>#body/descendants(foreground) ASSEMBLE
-                      BlockContainer<BODY>#body/foreground RECORD (empty)
+                      BlockContainer<BODY>#body/foreground SKIP
                       BlockContainer<DIV>#host/descendants(foreground) ASSEMBLE
                       BlockContainer<BODY>#body/outline SKIP
                       BlockContainer<BODY>#body/overlay SKIP
@@ -64,23 +64,23 @@ displayListTest({
                       BlockContainer<DIV>#host/scroll-metadata RECORD (empty)
                       BlockContainer<DIV>#host/background SKIP
                       BlockContainer<DIV>#host/border SKIP
-                      BlockContainer<DIV>#host/foreground RECORD (empty)
+                      BlockContainer<DIV>#host/foreground SKIP
                       BlockContainer<DIV>#host/outline SKIP
                       BlockContainer<DIV>#host/overlay SKIP
                     BlockContainer<HTML>#html/outline SKIP
                   BlockContainer(anonymous) ASSEMBLE
                     BlockContainer(anonymous)/preamble RECORD (empty)
-                    BlockContainer(anonymous)/scroll-metadata RECORD (empty)
+                    BlockContainer(anonymous)/scroll-metadata SKIP
                     BlockContainer(anonymous)/background RECORD
                     BlockContainer(anonymous)/border SKIP
-                    BlockContainer(anonymous)/foreground RECORD (empty)
+                    BlockContainer(anonymous)/foreground SKIP
                     BlockContainer(anonymous)/outline SKIP
                   BlockContainer<DIALOG>#modal ASSEMBLE
                     BlockContainer<DIALOG>#modal/preamble RECORD (empty)
                     BlockContainer<DIALOG>#modal/scroll-metadata RECORD
                     BlockContainer<DIALOG>#modal/background RECORD
                     BlockContainer<DIALOG>#modal/border SKIP
-                    BlockContainer<DIALOG>#modal/foreground RECORD (empty)
+                    BlockContainer<DIALOG>#modal/foreground SKIP
                     BlockContainer<DIALOG>#modal/outline SKIP
                     BlockContainer<DIALOG>#modal/overlay SKIP
                   @viewport/outline COPY
@@ -129,26 +129,26 @@ displayListTest({
                       BlockContainer<BODY>#body/outline COPY
                       BlockContainer<BODY>#body/overlay COPY
                     BlockContainer<DIV>#host ASSEMBLE
-                      BlockContainer<DIV>#host/scroll-metadata RECORD (empty)
+                      BlockContainer<DIV>#host/scroll-metadata SKIP
                       BlockContainer<DIV>#host/background SKIP
                       BlockContainer<DIV>#host/border SKIP
-                      BlockContainer<DIV>#host/foreground RECORD (empty)
+                      BlockContainer<DIV>#host/foreground SKIP
                       BlockContainer<DIV>#host/outline SKIP
                       BlockContainer<DIV>#host/overlay SKIP
                     BlockContainer<HTML>#html/outline COPY
                   BlockContainer(anonymous) ASSEMBLE
                     BlockContainer(anonymous)/preamble RECORD (empty)
-                    BlockContainer(anonymous)/scroll-metadata RECORD (empty)
+                    BlockContainer(anonymous)/scroll-metadata SKIP
                     BlockContainer(anonymous)/background RECORD
                     BlockContainer(anonymous)/border SKIP
-                    BlockContainer(anonymous)/foreground RECORD (empty)
+                    BlockContainer(anonymous)/foreground SKIP
                     BlockContainer(anonymous)/outline SKIP
                   BlockContainer<DIALOG>#modal ASSEMBLE
                     BlockContainer<DIALOG>#modal/preamble RECORD (empty)
-                    BlockContainer<DIALOG>#modal/scroll-metadata RECORD (empty)
+                    BlockContainer<DIALOG>#modal/scroll-metadata SKIP
                     BlockContainer<DIALOG>#modal/background RECORD
                     BlockContainer<DIALOG>#modal/border SKIP
-                    BlockContainer<DIALOG>#modal/foreground RECORD (empty)
+                    BlockContainer<DIALOG>#modal/foreground SKIP
                     BlockContainer<DIALOG>#modal/outline SKIP
                     BlockContainer<DIALOG>#modal/overlay SKIP
                   @viewport/outline COPY

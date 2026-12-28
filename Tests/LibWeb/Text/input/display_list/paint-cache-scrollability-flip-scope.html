@@ -170,9 +170,9 @@ displayListTest({
                       BlockContainer<DIV>#inner/descendants(inline-background-and-borders) ASSEMBLE
                         BlockContainer<DIV>#inner-content.tall/descendants(inline-background-and-borders) ASSEMBLE
                       BlockContainer<DIV>#filler.tall/descendants(inline-background-and-borders) ASSEMBLE
-                      BlockContainer<DIV>#outer.box/foreground RECORD (empty)
+                      BlockContainer<DIV>#outer.box/foreground SKIP
                       BlockContainer<DIV>#inner/descendants(foreground) ASSEMBLE
-                        BlockContainer<DIV>#inner/foreground RECORD (empty)
+                        BlockContainer<DIV>#inner/foreground SKIP
                         BlockContainer<DIV>#inner-content.tall/descendants(foreground) ASSEMBLE
                           BlockContainer<DIV>#inner-content.tall/foreground COPY
                           BlockContainer<DIV>#inner-content.tall/outline COPY
@@ -180,7 +180,7 @@ displayListTest({
                         BlockContainer<DIV>#inner/outline SKIP
                         BlockContainer<DIV>#inner/overlay RECORD
                       BlockContainer<DIV>#filler.tall/descendants(foreground) ASSEMBLE
-                        BlockContainer<DIV>#filler.tall/foreground RECORD (empty)
+                        BlockContainer<DIV>#filler.tall/foreground SKIP
                         BlockContainer<DIV>#filler.tall/outline SKIP
                         BlockContainer<DIV>#filler.tall/overlay SKIP
                       BlockContainer<DIV>#outer.box/outline SKIP
@@ -289,9 +289,9 @@ displayListTest({
                         BlockContainer<DIV>#inserted-content.tall/border SKIP
                       BlockContainer<DIV>#inserted-content.tall/descendants(floats) RECORD
                       BlockContainer<DIV>#inserted-content.tall/descendants(inline-background-and-borders) RECORD
-                      BlockContainer<DIV>#inserted.box/foreground RECORD (empty)
+                      BlockContainer<DIV>#inserted.box/foreground SKIP
                       BlockContainer<DIV>#inserted-content.tall/descendants(foreground) RECORD
-                        BlockContainer<DIV>#inserted-content.tall/foreground RECORD (empty)
+                        BlockContainer<DIV>#inserted-content.tall/foreground SKIP
                         BlockContainer<DIV>#inserted-content.tall/outline SKIP
                         BlockContainer<DIV>#inserted-content.tall/overlay SKIP
                       BlockContainer<DIV>#inserted.box/outline SKIP

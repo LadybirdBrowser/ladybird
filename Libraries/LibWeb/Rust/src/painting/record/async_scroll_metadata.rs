@@ -235,6 +235,17 @@ impl<O: Observer> PaintRecorder<'_, O> {
         }
     }
 
+    /// Whether [`Self::record_async_scrolling_metadata`] may record anything for the box, which it does for few boxes.
+    pub(crate) fn may_record_async_scrolling_metadata(&self, paintable: NodeSlotId) -> bool {
+        self.records_per_box_wheel_hit_test_targets
+            || self
+                .source
+                .node_has_dom_paint_fact(paintable, DomPaintFact::InsideBlockingWheelEventHandler)
+            || self
+                .source
+                .node_has_dom_paint_fact(paintable, DomPaintFact::NestedNavigableContainer)
+    }
+
     pub(crate) fn record_async_scrolling_metadata(&mut self, paintable: NodeSlotId) {
         self.record_wheel_hit_test_target(paintable);
         self.record_blocking_wheel_event_region(paintable);

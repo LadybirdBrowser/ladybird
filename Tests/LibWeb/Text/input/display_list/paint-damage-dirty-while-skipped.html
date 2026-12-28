@@ -123,18 +123,18 @@ displayListTest({
                       BlockContainer<BODY>#body/overlay COPY
                     BlockContainer<DIV>#root REPLAN
                       BlockContainer<DIV>#root/preamble RECORD (empty)
-                      BlockContainer<DIV>#root/scroll-metadata RECORD (empty)
+                      BlockContainer<DIV>#root/scroll-metadata SKIP
                       BlockContainer<DIV>#root/background SKIP
                       BlockContainer<DIV>#root/border SKIP
                       BlockContainer<DIV>#target/descendants(background-and-borders) RECORD
-                      BlockContainer<DIV>#root/foreground RECORD (empty)
+                      BlockContainer<DIV>#root/foreground SKIP
                       BlockContainer<DIV>#target/descendants(foreground) RECORD
                       BlockContainer<DIV>#target RECORD
                         BlockContainer<DIV>#target/preamble RECORD (empty)
-                        BlockContainer<DIV>#target/scroll-metadata RECORD (empty)
+                        BlockContainer<DIV>#target/scroll-metadata SKIP
                         BlockContainer<DIV>#target/background RECORD
                         BlockContainer<DIV>#target/border SKIP
-                        BlockContainer<DIV>#target/foreground RECORD (empty)
+                        BlockContainer<DIV>#target/foreground SKIP
                         BlockContainer<DIV>#target/outline SKIP
                       BlockContainer<DIV>#root/outline SKIP
                     BlockContainer<HTML>#html/outline COPY
@@ -181,10 +181,10 @@ displayListTest({
                       BlockContainer<DIV>#target/descendants(foreground) ASSEMBLE
                       BlockContainer<DIV>#target ASSEMBLE
                         BlockContainer<DIV>#target/preamble RECORD (empty)
-                        BlockContainer<DIV>#target/scroll-metadata RECORD (empty)
+                        BlockContainer<DIV>#target/scroll-metadata SKIP
                         BlockContainer<DIV>#target/background RECORD
                         BlockContainer<DIV>#target/border SKIP
-                        BlockContainer<DIV>#target/foreground RECORD (empty)
+                        BlockContainer<DIV>#target/foreground SKIP
                         BlockContainer<DIV>#target/outline SKIP
                       BlockContainer<DIV>#root/outline COPY
                     BlockContainer<HTML>#html/outline COPY

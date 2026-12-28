@@ -31,30 +31,30 @@ displayListTest({
                 @canvas RECORD (empty)
                 @viewport RECORD
                   @viewport/preamble RECORD (empty)
-                  @viewport/scroll-metadata RECORD (empty)
+                  @viewport/scroll-metadata SKIP
                   @viewport/background SKIP
                   @viewport/border SKIP
                   BlockContainer<HTML>#html/descendants(background-and-borders) RECORD
-                  @viewport/foreground RECORD (empty)
+                  @viewport/foreground SKIP
                   BlockContainer<HTML>#html/descendants(foreground) RECORD
                   BlockContainer<HTML>#html RECORD
                     BlockContainer<HTML>#html/preamble RECORD (empty)
-                    BlockContainer<HTML>#html/scroll-metadata RECORD (empty)
+                    BlockContainer<HTML>#html/scroll-metadata SKIP
                     BlockContainer<HTML>#html/background RECORD (empty)
                     BlockContainer<HTML>#html/border SKIP
                     BlockContainer<BODY>#body/descendants(background-and-borders) RECORD
-                      BlockContainer<BODY>#body/scroll-metadata RECORD (empty)
+                      BlockContainer<BODY>#body/scroll-metadata SKIP
                       BlockContainer<BODY>#body/background SKIP
                       BlockContainer<BODY>#body/border SKIP
                       BlockContainer<DIV>#tall/descendants(background-and-borders) RECORD
-                        BlockContainer<DIV>#tall/scroll-metadata RECORD (empty)
+                        BlockContainer<DIV>#tall/scroll-metadata SKIP
                         BlockContainer<DIV>#tall/background SKIP
                         BlockContainer<DIV>#tall/border SKIP
-                    BlockContainer<HTML>#html/foreground RECORD (empty)
+                    BlockContainer<HTML>#html/foreground SKIP
                     BlockContainer<BODY>#body/descendants(foreground) RECORD
-                      BlockContainer<BODY>#body/foreground RECORD (empty)
+                      BlockContainer<BODY>#body/foreground SKIP
                       BlockContainer<DIV>#tall/descendants(foreground) RECORD
-                        BlockContainer<DIV>#tall/foreground RECORD (empty)
+                        BlockContainer<DIV>#tall/foreground SKIP
                         BlockContainer<DIV>#tall/outline SKIP
                         BlockContainer<DIV>#tall/overlay SKIP
                       BlockContainer<BODY>#body/outline SKIP

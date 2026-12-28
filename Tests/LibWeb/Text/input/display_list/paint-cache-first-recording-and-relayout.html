@@ -28,38 +28,38 @@ displayListTest({
                 @canvas RECORD (empty)
                 @viewport RECORD
                   @viewport/preamble RECORD (empty)
-                  @viewport/scroll-metadata RECORD (empty)
+                  @viewport/scroll-metadata SKIP
                   @viewport/background SKIP
                   @viewport/border SKIP
                   BlockContainer<HTML>#html/descendants(background-and-borders) RECORD
-                  @viewport/foreground RECORD (empty)
+                  @viewport/foreground SKIP
                   BlockContainer<HTML>#html/descendants(foreground) RECORD
                   BlockContainer<HTML>#html RECORD
                     BlockContainer<HTML>#html/preamble RECORD (empty)
-                    BlockContainer<HTML>#html/scroll-metadata RECORD (empty)
+                    BlockContainer<HTML>#html/scroll-metadata SKIP
                     BlockContainer<HTML>#html/background RECORD (empty)
                     BlockContainer<HTML>#html/border SKIP
                     BlockContainer<BODY>#body/descendants(background-and-borders) RECORD
-                      BlockContainer<BODY>#body/scroll-metadata RECORD (empty)
+                      BlockContainer<BODY>#body/scroll-metadata SKIP
                       BlockContainer<BODY>#body/background SKIP
                       BlockContainer<BODY>#body/border SKIP
                       BlockContainer<DIV>#root/descendants(background-and-borders) RECORD
-                        BlockContainer<DIV>#root/scroll-metadata RECORD (empty)
+                        BlockContainer<DIV>#root/scroll-metadata SKIP
                         BlockContainer<DIV>#root/background SKIP
                         BlockContainer<DIV>#root/border SKIP
                         BlockContainer<DIV>#card0.card/descendants(background-and-borders) RECORD
-                          BlockContainer<DIV>#card0.card/scroll-metadata RECORD (empty)
+                          BlockContainer<DIV>#card0.card/scroll-metadata SKIP
                           BlockContainer<DIV>#card0.card/background SKIP
                           BlockContainer<DIV>#card0.card/border RECORD
                         BlockContainer<DIV>#card1.card/descendants(background-and-borders) RECORD
-                          BlockContainer<DIV>#card1.card/scroll-metadata RECORD (empty)
+                          BlockContainer<DIV>#card1.card/scroll-metadata SKIP
                           BlockContainer<DIV>#card1.card/background SKIP
                           BlockContainer<DIV>#card1.card/border RECORD
-                    BlockContainer<HTML>#html/foreground RECORD (empty)
+                    BlockContainer<HTML>#html/foreground SKIP
                     BlockContainer<BODY>#body/descendants(foreground) RECORD
-                      BlockContainer<BODY>#body/foreground RECORD (empty)
+                      BlockContainer<BODY>#body/foreground SKIP
                       BlockContainer<DIV>#root/descendants(foreground) RECORD
-                        BlockContainer<DIV>#root/foreground RECORD (empty)
+                        BlockContainer<DIV>#root/foreground SKIP
                         BlockContainer<DIV>#card0.card/descendants(foreground) RECORD
                           BlockContainer<DIV>#card0.card/foreground RECORD
                           BlockContainer<DIV>#card0.card/outline SKIP
@@ -104,7 +104,7 @@ displayListTest({
                         BlockContainer<DIV>#root/border COPY
                         BlockContainer<DIV>#card0.card/descendants(background-and-borders) COPY
                         BlockContainer<DIV>#card1.card/descendants(background-and-borders) ASSEMBLE
-                          BlockContainer<DIV>#card1.card/scroll-metadata RECORD (empty)
+                          BlockContainer<DIV>#card1.card/scroll-metadata SKIP
                           BlockContainer<DIV>#card1.card/background SKIP
                           BlockContainer<DIV>#card1.card/border RECORD
                     BlockContainer<HTML>#html/foreground COPY

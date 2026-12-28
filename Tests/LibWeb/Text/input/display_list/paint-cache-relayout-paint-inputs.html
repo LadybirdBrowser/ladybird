@@ -61,7 +61,7 @@ displayListTest({
                       BlockContainer<BODY>#body/background COPY
                       BlockContainer<BODY>#body/border COPY
                       BlockContainer<DIV>#target/descendants(background-and-borders) ASSEMBLE
-                        BlockContainer<DIV>#target/scroll-metadata RECORD (empty)
+                        BlockContainer<DIV>#target/scroll-metadata SKIP
                         BlockContainer<DIV>#target/background RECORD
                         BlockContainer<DIV>#target/border SKIP
                         InlineNode<SPAN>#inline/descendants(background-and-borders) RECORD
@@ -74,7 +74,7 @@ displayListTest({
                     BlockContainer<BODY>#body/descendants(foreground) ASSEMBLE
                       BlockContainer<BODY>#body/foreground COPY
                       BlockContainer<DIV>#target/descendants(foreground) ASSEMBLE
-                        BlockContainer<DIV>#target/foreground RECORD (empty)
+                        BlockContainer<DIV>#target/foreground SKIP
                         InlineNode<SPAN>#inline/descendants(foreground) RECORD
                         BlockContainer<DIV>#target/outline SKIP
                         BlockContainer<DIV>#target/overlay SKIP
@@ -82,7 +82,7 @@ displayListTest({
                       BlockContainer<BODY>#body/outline COPY
                       BlockContainer<BODY>#body/overlay COPY
                     InlineNode<SPAN>#inline RECORD
-                      InlineNode<SPAN>#inline/scroll-metadata RECORD (empty)
+                      InlineNode<SPAN>#inline/scroll-metadata SKIP
                       InlineNode<SPAN>#inline/background SKIP
                       InlineNode<SPAN>#inline/border SKIP
                       InlineNode<SPAN>#inline/inline-piece RECORD (empty)
@@ -131,7 +131,7 @@ displayListTest({
                           BlockContainer<BODY>#body/background COPY
                           BlockContainer<BODY>#body/border COPY
                           BlockContainer<DIV>#target/descendants(background-and-borders) ASSEMBLE
-                            BlockContainer<DIV>#target/scroll-metadata RECORD (empty)
+                            BlockContainer<DIV>#target/scroll-metadata SKIP
                             BlockContainer<DIV>#target/background RECORD
                             BlockContainer<DIV>#target/border SKIP
                             InlineNode<SPAN>#inline/descendants(background-and-borders) RECORD
@@ -144,7 +144,7 @@ displayListTest({
                         BlockContainer<BODY>#body/descendants(foreground) ASSEMBLE
                           BlockContainer<BODY>#body/foreground COPY
                           BlockContainer<DIV>#target/descendants(foreground) ASSEMBLE
-                            BlockContainer<DIV>#target/foreground RECORD (empty)
+                            BlockContainer<DIV>#target/foreground SKIP
                             InlineNode<SPAN>#inline/descendants(foreground) RECORD
                             BlockContainer<DIV>#target/outline SKIP
                             BlockContainer<DIV>#target/overlay SKIP
@@ -152,7 +152,7 @@ displayListTest({
                           BlockContainer<BODY>#body/outline COPY
                           BlockContainer<BODY>#body/overlay COPY
                         InlineNode<SPAN>#inline RECORD
-                          InlineNode<SPAN>#inline/scroll-metadata RECORD (empty)
+                          InlineNode<SPAN>#inline/scroll-metadata SKIP
                           InlineNode<SPAN>#inline/background SKIP
                           InlineNode<SPAN>#inline/border SKIP
                           InlineNode<SPAN>#inline/inline-piece RECORD (empty)

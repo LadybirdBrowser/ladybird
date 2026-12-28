@@ -60,7 +60,7 @@ displayListTest({
                         BlockContainer<DIV>#scroller/border COPY
                         BlockContainer<DIV>#tall/descendants(background-and-borders) COPY
                       BlockContainer<DIV>#nested/descendants(background-and-borders) COPY
-                      BlockContainer<DIV>#moved/foreground RECORD (empty)
+                      BlockContainer<DIV>#moved/foreground SKIP
                       BlockContainer<DIV>#text/descendants(foreground) COPY
                       BlockContainer<DIV>#layer/descendants(foreground) COPY
                       BlockContainer<DIV>#scroller/descendants(foreground) ASSEMBLE
@@ -125,16 +125,16 @@ displayListTest({
                           BlockContainer<DIV>#tall/background RECORD
                           BlockContainer<DIV>#tall/border SKIP
                       BlockContainer<DIV>#nested/descendants(background-and-borders) ASSEMBLE
-                      BlockContainer<DIV>#moved/foreground RECORD (empty)
+                      BlockContainer<DIV>#moved/foreground SKIP
                       BlockContainer<DIV>#text/descendants(foreground) ASSEMBLE
                         BlockContainer<DIV>#text/foreground RECORD
                         BlockContainer<DIV>#text/outline SKIP
                         BlockContainer<DIV>#text/overlay SKIP
                       BlockContainer<DIV>#layer/descendants(foreground) ASSEMBLE
                       BlockContainer<DIV>#scroller/descendants(foreground) ASSEMBLE
-                        BlockContainer<DIV>#scroller/foreground RECORD (empty)
+                        BlockContainer<DIV>#scroller/foreground SKIP
                         BlockContainer<DIV>#tall/descendants(foreground) ASSEMBLE
-                          BlockContainer<DIV>#tall/foreground RECORD (empty)
+                          BlockContainer<DIV>#tall/foreground SKIP
                           BlockContainer<DIV>#tall/outline SKIP
                           BlockContainer<DIV>#tall/overlay SKIP
                         BlockContainer<DIV>#scroller/outline SKIP
@@ -145,14 +145,14 @@ displayListTest({
                         BlockContainer<DIV>#nested/scroll-metadata RECORD
                         BlockContainer<DIV>#nested/background RECORD
                         BlockContainer<DIV>#nested/border SKIP
-                        BlockContainer<DIV>#nested/foreground RECORD (empty)
+                        BlockContainer<DIV>#nested/foreground SKIP
                         BlockContainer<DIV>#nested/outline SKIP
                       BlockContainer<DIV>#layer ASSEMBLE
                         BlockContainer<DIV>#layer/preamble RECORD (empty)
                         BlockContainer<DIV>#layer/scroll-metadata RECORD
                         BlockContainer<DIV>#layer/background RECORD
                         BlockContainer<DIV>#layer/border SKIP
-                        BlockContainer<DIV>#layer/foreground RECORD (empty)
+                        BlockContainer<DIV>#layer/foreground SKIP
                         BlockContainer<DIV>#layer/outline SKIP
                       BlockContainer<DIV>#moved/outline SKIP
                     BlockContainer<HTML>#html/outline COPY

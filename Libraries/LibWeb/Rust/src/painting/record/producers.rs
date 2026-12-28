@@ -178,6 +178,7 @@ impl<O: Observer> PaintRecorder<'_, O> {
 
     fn producer_is_skipped(&mut self, owner: NodeSlotId, kind: ProducerKind) -> bool {
         draw_phase(kind).is_some_and(|phase| self.base_paint_facts(owner).paint_phase_mask & phase.bit() == 0)
+            || (kind == ProducerKind::ScrollMetadata && !self.may_record_async_scrolling_metadata(owner))
             || (kind != ProducerKind::Svg
                 && !self.is_recording_svg_resource_content()
                 && self.inputs.isolated_subtree.is_some()
