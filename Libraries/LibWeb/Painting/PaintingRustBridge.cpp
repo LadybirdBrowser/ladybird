@@ -6,8 +6,6 @@
 
 #include <AK/StdLibExtras.h>
 #include <AK/StringBuilder.h>
-#include <LibCore/ElapsedTimer.h>
-#include <LibCore/Environment.h>
 #include <LibGfx/CompositingAndBlendingOperator.h>
 #include <LibGfx/CornerRadii.h>
 #include <LibGfx/DecodedImageFrame.h>
@@ -20,21 +18,11 @@
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/Element.h>
 #include <LibWeb/DOM/Node.h>
-#include <LibWeb/DOM/Range.h>
-#include <LibWeb/DOM/ShadowRoot.h>
-#include <LibWeb/DOM/Text.h>
-#include <LibWeb/HTML/HTMLBRElement.h>
-#include <LibWeb/HTML/HTMLCanvasElement.h>
-#include <LibWeb/HTML/HTMLElement.h>
-#include <LibWeb/HTML/HTMLHtmlElement.h>
 #include <LibWeb/HTML/HTMLImageElement.h>
-#include <LibWeb/HTML/HTMLInputElement.h>
-#include <LibWeb/HTML/HTMLVideoElement.h>
 #include <LibWeb/HTML/LocalNavigable.h>
 #include <LibWeb/HTML/NavigableContainer.h>
 #include <LibWeb/Layout/LayoutRustFFI.h>
 #include <LibWeb/Layout/Node.h>
-#include <LibWeb/Page/EventHandler.h>
 #include <LibWeb/Page/Page.h>
 #include <LibWeb/Painting/BoxViews.h>
 #include <LibWeb/Painting/ChromeMetrics.h>
@@ -42,14 +30,9 @@
 #include <LibWeb/Painting/ImagePaint.h>
 #include <LibWeb/Painting/PaintFacts.h>
 #include <LibWeb/Painting/PaintingRustBridge.h>
-#include <LibWeb/Painting/ScrollSnap.h>
 #include <LibWeb/Painting/Scrolling.h>
-#include <LibWeb/SVG/SVGClipPathElement.h>
 #include <LibWeb/SVG/SVGDecodedImageData.h>
-#include <LibWeb/SVG/SVGFilterElement.h>
-#include <LibWeb/SVG/SVGGraphicsElement.h>
 #include <LibWeb/SVG/SVGImageElement.h>
-#include <LibWeb/SVG/SVGMaskElement.h>
 #include <LibWebCommon/CSS/SystemColor.h>
 
 namespace Web::Painting {
@@ -58,10 +41,6 @@ static_assert(to_underlying(CSS::FontSmoothing::Auto) == to_underlying(Compositi
 static_assert(to_underlying(CSS::FontSmoothing::None) == to_underlying(Compositing::FontSmoothing::None));
 static_assert(to_underlying(CSS::FontSmoothing::Antialiased) == to_underlying(Compositing::FontSmoothing::Antialiased));
 static_assert(to_underlying(CSS::FontSmoothing::SubpixelAntialiased) == to_underlying(Compositing::FontSmoothing::SubpixelAntialiased));
-
-static_assert(sizeof(Layout::RustFFI::ScrollDirection) == sizeof(ScrollDirection));
-static_assert(to_underlying(Layout::RustFFI::ScrollDirection::Horizontal) == to_underlying(ScrollDirection::Horizontal));
-static_assert(to_underlying(Layout::RustFFI::ScrollDirection::Vertical) == to_underlying(ScrollDirection::Vertical));
 
 namespace {
 
@@ -81,16 +60,6 @@ static_assert(sizeof(RustOptionalLayout<CSSPixelRect>) == sizeof(Optional<CSSPix
 static_assert(alignof(RustOptionalLayout<CSSPixelRect>) == alignof(Optional<CSSPixelRect>));
 static_assert(sizeof(RustOptionalLayout<Gfx::IntRect>) == sizeof(Optional<Gfx::IntRect>));
 static_assert(alignof(RustOptionalLayout<Gfx::IntRect>) == alignof(Optional<Gfx::IntRect>));
-static_assert(sizeof(RustOptionalLayout<float>) == sizeof(Optional<float>));
-static_assert(alignof(RustOptionalLayout<float>) == alignof(Optional<float>));
-static_assert(sizeof(RustOptionalLayout<Gfx::FloatPoint>) == sizeof(Optional<Gfx::FloatPoint>));
-static_assert(alignof(RustOptionalLayout<Gfx::FloatPoint>) == alignof(Optional<Gfx::FloatPoint>));
-static_assert(sizeof(RustOptionalLayout<Gfx::FloatSize>) == sizeof(Optional<Gfx::FloatSize>));
-static_assert(alignof(RustOptionalLayout<Gfx::FloatSize>) == alignof(Optional<Gfx::FloatSize>));
-static_assert(sizeof(RustOptionalLayout<i64>) == sizeof(Optional<i64>));
-static_assert(alignof(RustOptionalLayout<i64>) == alignof(Optional<i64>));
-static_assert(sizeof(RustOptionalLayout<size_t>) == sizeof(Optional<size_t>));
-static_assert(alignof(RustOptionalLayout<size_t>) == alignof(Optional<size_t>));
 
 static_assert(sizeof(Optional<CSSPixels>) == 8);
 static_assert(alignof(Optional<CSSPixels>) == 4);
@@ -135,29 +104,11 @@ static_assert(offsetof(ChromeMetrics, resize_gripper_padding) == 6 * sizeof(CSSP
 VERIFY_SHARED_FFI_TYPE(Optional<CSSPixels>);
 VERIFY_SHARED_FFI_TYPE(Optional<CSSPixelRect>);
 VERIFY_SHARED_FFI_TYPE(Optional<Gfx::IntRect>);
-VERIFY_SHARED_FFI_TYPE(Optional<Gfx::FloatPoint>);
-VERIFY_SHARED_FFI_TYPE(Optional<Gfx::FloatSize>);
 VERIFY_SHARED_FFI_TYPE(Optional<Gfx::FloatRect>);
 VERIFY_SHARED_FFI_TYPE(Optional<Gfx::Color>);
 VERIFY_SHARED_FFI_TYPE(Optional<Gfx::AffineTransform>);
-VERIFY_SHARED_FFI_TYPE(Optional<i64>);
-VERIFY_SHARED_FFI_TYPE(Optional<size_t>);
 VERIFY_SHARED_FFI_TYPE(Optional<u32>);
-VERIFY_SHARED_FFI_TYPE(Optional<float>);
 #undef VERIFY_SHARED_FFI_TYPE
-
-namespace {
-
-static bool rust_painting_timing_enabled()
-{
-    static bool enabled = [] {
-        auto value = Core::Environment::get("LADYBIRD_RUST_PAINTING_TIMING"sv);
-        return value.has_value() && !value->is_empty() && *value != "0"sv;
-    }();
-    return enabled;
-}
-
-}
 
 Compositing::RustFFI::FfiVisualContextTreeInputs visual_context_tree_inputs(DOM::Document& document)
 {
@@ -378,8 +329,8 @@ struct RecordingInputsStorage {
 static void fill_recording_inputs(RecordingInputsStorage& storage, Layout::BegunRead const& read, DOM::Document& document, Optional<Gfx::Color> surface_clear_color, PaintCommandCacheMode cache_mode, HTML::PaintConfig const& config, InspectorOverlayInputs const& overlay_inputs)
 {
     auto device_pixels_per_css_pixel = document.page().client().device_pixels_per_css_pixel();
-    auto navigable_of_document = document.navigable();
-    auto device_viewport_rect = navigable_of_document ? navigable_of_document->present_viewport_rect() : Gfx::IntRect {};
+    auto navigable = document.navigable();
+    auto device_viewport_rect = navigable->present_viewport_rect();
     auto has_root_blocking_wheel_event_listener = Painting::has_root_blocking_wheel_event_listener(document);
     auto& inputs = storage.inputs;
     auto find_in_page_dim = document.page().find_in_page_dim(document);
@@ -437,8 +388,7 @@ static void fill_recording_inputs(RecordingInputsStorage& storage, Layout::Begun
         };
     }
     inputs.device_viewport_rect = device_viewport_rect;
-    if (auto navigable = document.navigable())
-        inputs.css_viewport_rect = navigable->viewport_rect();
+    inputs.css_viewport_rect = navigable->viewport_rect();
     inputs.should_show_line_box_borders = config.should_show_line_box_borders;
     inputs.force_dark_enabled = config.force_dark_enabled;
     inputs.force_dark_foreground_threshold = config.force_dark_foreground_threshold;
@@ -451,16 +401,13 @@ static void fill_recording_inputs(RecordingInputsStorage& storage, Layout::Begun
     inputs.wheel_event_listener_state_generation = document.page().wheel_event_listener_state_generation();
     inputs.chrome_metrics = document.page().chrome_metrics();
     inputs.paint_viewport_scrollbars = should_paint_viewport_scrollbars();
-    if (auto navigable = document.navigable()) {
-        if (auto origin = navigable->middle_button_scroll_origin(); origin.has_value()) {
-            inputs.middle_button_scroll_active = true;
-            inputs.middle_button_scroll_origin = *origin;
-        }
+    if (auto origin = navigable->middle_button_scroll_origin(); origin.has_value()) {
+        inputs.middle_button_scroll_active = true;
+        inputs.middle_button_scroll_origin = *origin;
     }
     inputs.publishes_recording = cache_mode == PaintCommandCacheMode::ReadWrite;
     {
-        auto navigable = document.navigable();
-        inputs.window_is_focused = navigable && navigable->is_focused();
+        inputs.window_is_focused = navigable->is_focused();
         inputs.outline_auto_color = CSS::SystemColor::accent_color(CSS::PreferredColorScheme::Auto);
         auto palette = document.page().palette();
         inputs.palette_is_dark = palette.is_dark();
@@ -486,7 +433,7 @@ static void fill_recording_inputs(RecordingInputsStorage& storage, Layout::Begun
         bool opaque_canvas = false;
         // NB: The container's document is laid out ahead of the document of the navigable it hosts, and its box is read
         //     as it last laid it out, as the embedding document's own read.
-        if (auto container_element = document.navigable()->container()) {
+        if (auto container_element = navigable->container()) {
             Layout::ForcedReadScope container_read { container_element->document() };
             if (auto const* container_node = container_element->unsafe_layout_node(container_read)) {
                 auto container_scheme = container_node->color_scheme();
@@ -494,9 +441,9 @@ static void fill_recording_inputs(RecordingInputsStorage& storage, Layout::Begun
                     container_scheme = CSS::PreferredColorScheme::Light;
                 opaque_canvas = container_scheme != color_scheme;
             }
-        } else if (document.navigable()->parent()) {
+        } else if (navigable->parent()) {
             // NB: The container of a local root lives in another process, which replicates its used color scheme.
-            opaque_canvas = document.navigable()->container_state().element.used_color_scheme != color_scheme;
+            opaque_canvas = navigable->container_state().element.used_color_scheme != color_scheme;
         }
         inputs.canvas_fill_rect = config.canvas_fill_rect;
         inputs.canvas_color = CSS::SystemColor::canvas(color_scheme);
@@ -507,21 +454,19 @@ static void fill_recording_inputs(RecordingInputsStorage& storage, Layout::Begun
     }
     inputs.has_navigable_container_with_composited_context = reconcile_navigable_container_paint_facts(read, document);
     inputs.surface_clear_color = surface_clear_color;
-    if (auto navigable = document.navigable()) {
-        bool viewport_keeps_horizontal_scrolls = false;
-        bool viewport_keeps_vertical_scrolls = false;
-        if (auto* viewport_box = document.layout_node(read)) {
-            viewport_keeps_horizontal_scrolls = Painting::box_ending_scroll_chain(*viewport_box, 1, 0) == viewport_box;
-            viewport_keeps_vertical_scrolls = Painting::box_ending_scroll_chain(*viewport_box, 0, 1) == viewport_box;
-        }
-        inputs.has_async_scrolling_metadata = true;
-        inputs.async_scrolling_metadata = {
-            .document_id = document.unique_id().value(),
-            .viewport_keeps_horizontal_scrolls = viewport_keeps_horizontal_scrolls,
-            .viewport_keeps_vertical_scrolls = viewport_keeps_vertical_scrolls,
-            .device_pixels_per_css_pixel = device_pixels_per_css_pixel,
-        };
+    bool viewport_keeps_horizontal_scrolls = false;
+    bool viewport_keeps_vertical_scrolls = false;
+    if (auto* viewport_box = document.layout_node(read)) {
+        viewport_keeps_horizontal_scrolls = Painting::box_ending_scroll_chain(*viewport_box, 1, 0) == viewport_box;
+        viewport_keeps_vertical_scrolls = Painting::box_ending_scroll_chain(*viewport_box, 0, 1) == viewport_box;
     }
+    inputs.has_async_scrolling_metadata = true;
+    inputs.async_scrolling_metadata = {
+        .document_id = document.unique_id().value(),
+        .viewport_keeps_horizontal_scrolls = viewport_keeps_horizontal_scrolls,
+        .viewport_keeps_vertical_scrolls = viewport_keeps_vertical_scrolls,
+        .device_pixels_per_css_pixel = device_pixels_per_css_pixel,
+    };
 }
 
 Optional<DisplayListRecording> start_rust_display_list_recording(Layout::BegunRead const& read, DOM::Document& document, u64 visual_context_tree_structural_epoch, Optional<Gfx::Color> surface_clear_color, PaintCommandCacheMode cache_mode, HTML::PaintConfig const& config, InspectorOverlayInputs const& overlay_inputs, Optional<Compositor::FlightPresentation> committed)
@@ -553,9 +498,7 @@ Optional<DisplayListRecording> start_rust_display_list_recording(Layout::BegunRe
 Optional<ElementSnapshot> snapshot_element(Layout::BegunRead const& read, DOM::Document& document, Layout::Node const& layout_node, Optional<CSSPixelSize> maximum_size, Optional<CSSPixelPoint> point_in_viewport)
 {
     auto* host = document_host(document);
-    HTML::PaintConfig paint_config { .records_whole_document = true };
-    if (auto navigable = document.navigable())
-        paint_config = navigable->stamp_paint_config(paint_config);
+    auto paint_config = document.navigable()->stamp_paint_config({ .records_whole_document = true });
     RecordingInputsStorage storage;
     fill_recording_inputs(storage, read, document, {}, PaintCommandCacheMode::ReadOnly, paint_config, {});
     RecordingPublishContext publish_context { host, read };
@@ -580,11 +523,8 @@ void render_vector_images(Layout::BegunRead const& read, DOM::Document& document
 void publish_rust_display_list_recording(Layout::BegunRead const& read, DOM::Document& document)
 {
     RecordingPublishContext publish_context { document_host(document), read };
-    auto rust_timer = Core::ElapsedTimer::start_new(Core::TimerType::Precise);
     Layout::RustFFI::render_state_publish_recording(publish_context.host, recording_publish_callbacks(publish_context));
     Layout::RustFFI::render_state_take_recording_trace(&document, document_host(document), &read);
-    if (rust_painting_timing_enabled())
-        dbgln("PAINT_RECORD rust={} µs", rust_timer.elapsed_time().to_microseconds());
 }
 
 Layout::RustFFI::FfiVectorImageKey vector_image_key_to_ffi(VectorImageKey const& key)
