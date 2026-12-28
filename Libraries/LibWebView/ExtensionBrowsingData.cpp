@@ -125,8 +125,9 @@ void remove(Extension const& extension, StringView options_json, ExtensionAPIRep
             .since = since == 0 ? UnixDateTime::earliest() : UnixDateTime::from_milliseconds_since_epoch(since),
             .delete_cached_files = data.get_bool("cache"sv).value() ? Delete::Yes : Delete::No,
             .delete_download_history = data.get_bool("downloads"sv).value() ? Delete::Yes : Delete::No,
-            .include_private_data = private_session != nullptr,
         };
+        if (private_session)
+            options.scope.private_session_id = private_session->id();
         if (auto result = clear_site_data(data, options.since, private_session.ptr()); result.is_error()) {
             warnln("Unable to clear site data: {}", result.error());
             return reply("Could not clear site data"_string, {});

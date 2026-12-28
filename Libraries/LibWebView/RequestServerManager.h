@@ -158,7 +158,7 @@ public:
     void web_request_interception_changed();
 
     NonnullRefPtr<Core::Promise<Requests::CacheSizes>> estimate_cache_size_accessed_since(UnixDateTime since);
-    NonnullRefPtr<Core::Promise<Empty>> clear_cache(UnixDateTime since, bool include_private_data = true);
+    NonnullRefPtr<Core::Promise<Empty>> clear_cache(UnixDateTime since, BrowsingDataScope);
     // Clears what the disk cache keeps of the documents whose top-level site is the one given.
     void clear_cache_of_site(Utf16String const& site);
 

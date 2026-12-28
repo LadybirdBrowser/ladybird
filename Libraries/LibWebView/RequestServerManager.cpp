@@ -613,7 +613,7 @@ NonnullRefPtr<Core::Promise<Requests::CacheSizes>> RequestServerManager::estimat
     return estimation->promise;
 }
 
-NonnullRefPtr<Core::Promise<Empty>> RequestServerManager::clear_cache(UnixDateTime since, bool include_private_data)
+NonnullRefPtr<Core::Promise<Empty>> RequestServerManager::clear_cache(UnixDateTime since, BrowsingDataScope scope)
 {
     struct Clearing : public RefCounted<Clearing> {
         size_t pending { 1 };
@@ -645,9 +645,9 @@ NonnullRefPtr<Core::Promise<Empty>> RequestServerManager::clear_cache(UnixDateTi
     };
 
     for (auto& instance : m_instances) {
-        auto is_private = instance->session()->is_private() == IsPrivate::Yes;
-        if (!include_private_data && is_private)
+        if (!scope.includes(*instance->session()))
             continue;
+        auto is_private = instance->session()->is_private() == IsPrivate::Yes;
         ++clearing->pending;
         ++instance->m_pending_cache_clears;
         auto finish = [settle, is_private, weak_instance = instance->make_weak_ptr()](Optional<Error> error = {}) {
@@ -679,7 +679,7 @@ NonnullRefPtr<Core::Promise<Empty>> RequestServerManager::clear_cache(UnixDateTi
 
     // Clear the whole transient cache once per process, including those hosting only workers.
     WebContentClient::for_each_client([&](WebContentClient& client) {
-        if (!include_private_data && client.is_private() == IsPrivate::Yes)
+        if (!scope.includes(client.session()))
             return IterationDecision::Continue;
         ++clearing->pending;
         if (!client.is_open() || client.has_requested_close()) {

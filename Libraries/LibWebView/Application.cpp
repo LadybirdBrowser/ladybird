@@ -2460,8 +2460,11 @@ void Application::complete_webdriver_screenshot_command_if_answered(u64 command_
 void Application::reset_private_browsing_session()
 {
     m_file_downloader.discard_private_downloads();
-    if (auto session = m_private_session.strong_ref())
+    if (auto session = m_private_session.strong_ref()) {
+        // Settings can still clear this session's site data while its old views are closing.
+        m_replaced_private_sessions.append(m_private_session);
         ExtensionDownloads::private_session_did_end(session->id());
+    }
 
     // RequestServer answers our own private client with the cookies of the session it was created for, so the next
     // private request made by the UI process needs a client of the new session.
@@ -2479,6 +2482,8 @@ void Application::private_browsing_did_end(BrowsingSession& session)
     if (m_private_session.ptr() == &session) {
         m_private_session.clear();
         settings().forget_private_host_settings();
+    } else {
+        m_replaced_private_sessions.remove_all_matching([&](auto const& previous) { return !previous || previous.ptr() == &session; });
     }
     ExtensionDownloads::private_session_did_end(session.id());
     m_file_downloader.discard_private_downloads(&session);
@@ -4491,7 +4496,7 @@ NonnullRefPtr<Core::Promise<Empty>> Application::clear_browsing_data(ClearBrowsi
     bool failed = false;
 
     if (options.delete_cached_files == ClearBrowsingDataOptions::Delete::Yes)
-        cache_clear = m_request_server_manager->clear_cache(options.since, options.include_private_data);
+        cache_clear = m_request_server_manager->clear_cache(options.since, options.scope);
 
     if (options.delete_history == ClearBrowsingDataOptions::Delete::Yes) {
         if (auto result = CrashReportStore::the().remove_websites_saved_since(options.since); result.is_error()) {
@@ -4501,8 +4506,11 @@ NonnullRefPtr<Core::Promise<Empty>> Application::clear_browsing_data(ClearBrowsi
         CrashReportOutbox::the().reports_changed();
     }
 
-    if (options.delete_download_history == ClearBrowsingDataOptions::Delete::Yes)
-        m_file_downloader.remove_inactive_downloads_created_since(options.since, options.include_private_data ? Optional<IsPrivate> {} : IsPrivate::No);
+    if (options.delete_download_history == ClearBrowsingDataOptions::Delete::Yes) {
+        auto private_session = m_private_session.strong_ref();
+        bool include_private_data = options.scope.all_private_sessions || (private_session && options.scope.includes(*private_session));
+        m_file_downloader.remove_inactive_downloads_created_since(options.since, include_private_data ? Optional<IsPrivate> {} : IsPrivate::No);
+    }
 
     if (options.delete_site_data == ClearBrowsingDataOptions::Delete::Yes) {
         // A failure in one store shouldn't prevent clearing the others.
@@ -4526,8 +4534,12 @@ NonnullRefPtr<Core::Promise<Empty>> Application::clear_browsing_data(ClearBrowsi
                 failed = true;
         };
         clear_site_data(*m_default_session);
-        if (auto private_session = m_private_session.strong_ref(); options.include_private_data && private_session)
-            clear_site_data(*private_session);
+        auto private_sessions = m_replaced_private_sessions;
+        private_sessions.append(m_private_session);
+        for (auto const& weak_session : private_sessions) {
+            if (auto session = weak_session.strong_ref(); session && options.scope.includes(*session))
+                clear_site_data(*session);
+        }
     }
 
     // The UI owns history and closed sessions. Wait for it and any pending cache clear

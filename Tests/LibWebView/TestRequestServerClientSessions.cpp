@@ -232,7 +232,7 @@ TEST_CASE(retiring_a_private_session_settles_pending_requests)
     Core::EventLoop::current().spin_until([&] { return received; });
 
     auto estimate = manager.estimate_cache_size_accessed_since(UnixDateTime::earliest());
-    auto clear = manager.clear_cache(UnixDateTime::earliest());
+    auto clear = manager.clear_cache(UnixDateTime::earliest(), { .private_session_id = session->id() });
     session = nullptr;
     EXPECT(!instance->control_client().is_open());
     Core::EventLoop::current().spin_until([&] { return finished && estimate->is_resolved() && clear->is_resolved(); });
@@ -422,7 +422,12 @@ TEST_CASE(private_views_start_with_fresh_site_data_after_the_last_one_closes)
     Test::HeadlessTestEnvironment environment { "TestPrivateViewSiteData"sv };
     auto app = TRY_OR_FAIL(environment.create_application<TestApplication>());
     auto theme = TRY_OR_FAIL(Gfx::load_system_theme(LexicalPath::join(WebView::s_ladybird_resource_root, "themes"sv, "Default.ini"sv).string()));
-    Test::PageServer server([](StringView path, StringView request) -> Test::PageResponse {
+    size_t requests = 0;
+    Test::PageServer server([&](StringView path, StringView request) -> Test::PageResponse {
+        if (path == "/cached"sv) {
+            ++requests;
+            return { .cache_control = "max-age=3600"sv, .body = "!"sv };
+        }
         if (path == "/write"sv)
             return { .headers = "Set-Cookie: marker=private; HttpOnly\r\n"sv, .body = "<script>localStorage.marker = 'private'; document.title = 'result:stored'</script>"sv };
         if (request.contains("marker=private"sv))
@@ -441,7 +446,49 @@ TEST_CASE(private_views_start_with_fresh_site_data_after_the_last_one_closes)
         EXPECT_EQ(visit("/read"sv)->title(), "result:cookie:private"sv);
     }
     Core::EventLoop::current().spin_until([] { return !WebView::Application::private_session_if_open(); });
-    EXPECT_EQ(visit("/read"sv)->title(), "result:empty"sv);
+    auto old_view = visit("/read"sv);
+    EXPECT_EQ(old_view->title(), "result:empty"sv);
+    EXPECT_EQ(visit("/write"sv)->title(), "result:stored"sv);
+
+    // Resetting private browsing can leave the old views alive while the next session opens.
+    // A clear for the new session should leave the response in the old view's cache.
+    auto fetch = [](auto& view) {
+        auto title = view->title();
+        view->run_javascript("fetch('/cached').then(response => response.text()).then(text => document.title += text)"_string);
+        EXPECT(Test::spin_until([&] { return title != view->title(); }));
+    };
+    fetch(old_view);
+    app->reset_private_browsing_session();
+    auto new_view = visit("/write"sv);
+    fetch(new_view);
+    fetch(old_view);
+    fetch(new_view);
+    EXPECT_EQ(requests, 2u);
+
+    auto& manager = WebView::Application::request_server_manager();
+    TRY_OR_FAIL(manager.clear_cache(UnixDateTime::earliest(), { .private_session_id = new_view->page().client().session().id() })->await());
+    fetch(old_view);
+    EXPECT_EQ(requests, 2u);
+    fetch(new_view);
+    EXPECT_EQ(requests, 3u);
+
+    // Settings clears site data and caches in both sessions, including the one being replaced.
+    auto& old_cookies = *old_view->page().client().session().cookie_jar;
+    auto& new_cookies = *new_view->page().client().session().cookie_jar;
+    EXPECT_EQ(old_cookies.get_all_cookies().size(), 1u);
+    EXPECT_EQ(new_cookies.get_all_cookies().size(), 1u);
+    using Delete = WebView::Application::ClearBrowsingDataOptions::Delete;
+    auto clear = app->clear_browsing_data({
+        .delete_cached_files = Delete::Yes,
+        .delete_site_data = Delete::Yes,
+        .scope = { .all_private_sessions = true },
+    });
+    TRY_OR_FAIL(clear->await());
+    EXPECT(old_cookies.get_all_cookies().is_empty());
+    EXPECT(new_cookies.get_all_cookies().is_empty());
+    fetch(old_view);
+    fetch(new_view);
+    EXPECT_EQ(requests, 5u);
 }
 
 // RequestServer asks the UI process for the cookies of a request by the ID of the client that made it. The UI process

@@ -216,6 +216,7 @@ void SettingsUI::perform_action(FFI::SettingsPageAction const& action)
                                             .delete_history = options.history ? Delete::Yes : Delete::No,
                                             .delete_download_history = options.download_history ? Delete::Yes : Delete::No,
                                             .delete_site_data = options.site_data ? Delete::Yes : Delete::No,
+                                            .scope = { .all_private_sessions = true },
                                         })
             ->when_resolved([weak_this = make_weak_ptr<SettingsUI>()](Empty) {
                 if (auto self = weak_this.strong_ref())
