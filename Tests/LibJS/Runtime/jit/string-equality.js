@@ -88,6 +88,9 @@ describe("String equality in JIT code", () => {
             const rope = "left part " + i + " right part";
             expect(equals(rope, made("left part ", String(i), " right part"))).toBeTrue();
             expect(equals(rope, "left part " + i + " right parT")).toBeFalse();
+            expect(equals(rope, "left part " + i + " right parts")).toBeFalse();
+            expect(equals(rope, long)).toBeFalse();
+            expect(differs(wide, "left part " + i + " right part")).toBeTrue();
         }
     });
 
