@@ -45,8 +45,6 @@ WEB_API GC::Ref<Promise> create_promise_for(HTML::EnvironmentSettingsObject&);
 WEB_API GC::Ref<Promise> create_promise_for(DOM::Node const&);
 WEB_API GC::Ref<Promise> create_promise_for(HTML::Window const&);
 WEB_API GC::Ref<Promise> create_resolved_promise_for(HTML::EnvironmentSettingsObject&);
-WEB_API GC::Ref<Promise> create_resolved_promise_for(HTML::EnvironmentSettingsObject&, GC::Ref<Bindings::Wrappable>);
-WEB_API GC::Ref<Promise> create_resolved_promise_for(DOM::Node const&);
 WEB_API HTML::EnvironmentSettingsObject& promise_relevant_settings_object(Promise const&);
 WEB_API void resolve_promise(Promise const&);
 // NB: Resolves the promise with a boolean.
@@ -56,8 +54,6 @@ WEB_API void resolve_promise(Promise const&, Utf16String);
 WEB_API void reject_promise(Promise const&, Utf16String);
 // NB: Resolves the promise with the [[Promise]] of another promise.
 WEB_API void resolve_promise(Promise const&, Promise const&);
-// NB: Resolves the promise with the wrapper of the wrappable in the realm of the promise.
-WEB_API void resolve_promise(Promise const&, GC::Ref<Bindings::Wrappable>);
 // NB: Resolves the promise with the wrapper, in the realm of the promise, of an object of an interface implemented in
 //     Rust.
 WEB_API void resolve_promise(Promise const&, Bindings::InterfaceName, Bindings::RustInterfaceCell&);
@@ -79,8 +75,7 @@ WEB_API void mark_promise_as_handled(Promise const&);
 WEB_API PromiseState promise_state(Promise const&);
 
 // NB: Resolves the promise with the wrapper of an object of an interface implemented in Rust in the realm of the
-//     promise. The implementation objects of C++ interfaces name their interface too, but are Bindings::Wrappables,
-//     which the overload above takes.
+//     promise.
 template<typename T>
 requires(IsBaseOf<Bindings::RustInterfaceCell, T> && requires { T::s_interface_name; })
 void resolve_promise(Promise const& promise, GC::Ref<T> object)

@@ -7,7 +7,6 @@
 #include <AK/Function.h>
 #include <LibGC/Function.h>
 #include <LibGC/Heap.h>
-#include <LibWeb/Bindings/Wrappable.h>
 #include <LibWeb/DOM/Node.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
 #include <LibWeb/WebIDL/DOMException.h>
@@ -29,9 +28,7 @@ void web_webidl_mark_promise_as_handled(Promise const&);
 PromiseState web_webidl_promise_state(Promise const&);
 Promise* web_webidl_react_to_promise(Promise const&, ReactionSteps* on_fulfilled, ReactionSteps* on_rejected);
 void web_webidl_resolve_promise_with_promise(Promise const&, Promise const& value);
-void web_webidl_resolve_promise_with_wrappable(Promise const&, GC::Cell* wrappable);
 void web_webidl_resolve_promise_with_rust_interface_object(Promise const&, Bindings::InterfaceName, Bindings::RustInterfaceCell*);
-Promise* web_webidl_create_promise_resolved_with_wrappable(HTML::EnvironmentSettingsObject&, GC::Cell* wrappable);
 void web_webidl_reject_promise_with_dom_exception(HTML::EnvironmentSettingsObject*, Promise const&, DOMException* exception);
 void web_webidl_reject_promise_with_simple_exception(HTML::EnvironmentSettingsObject*, Promise const&, SimpleExceptionType, FlatPtr message);
 Promise* web_webidl_upon_fulfillment_with_undefined(Promise const&, GC::Function<void()>* steps);
@@ -66,16 +63,6 @@ GC::Ref<Promise> create_resolved_promise_for(HTML::EnvironmentSettingsObject& se
     return *web_webidl_create_promise_resolved_with_undefined(settings_object);
 }
 
-GC::Ref<Promise> create_resolved_promise_for(HTML::EnvironmentSettingsObject& settings_object, GC::Ref<Bindings::Wrappable> wrappable)
-{
-    return *web_webidl_create_promise_resolved_with_wrappable(settings_object, static_cast<GC::Cell*>(wrappable.ptr()));
-}
-
-GC::Ref<Promise> create_resolved_promise_for(DOM::Node const& node)
-{
-    return create_resolved_promise_for(HTML::relevant_settings_object(node));
-}
-
 HTML::EnvironmentSettingsObject& promise_relevant_settings_object(Promise const& promise)
 {
     return *web_webidl_promise_relevant_settings_object(promise);
@@ -105,11 +92,6 @@ void reject_promise(Promise const& promise, Utf16String reason)
 void resolve_promise(Promise const& promise, Promise const& value)
 {
     web_webidl_resolve_promise_with_promise(promise, value);
-}
-
-void resolve_promise(Promise const& promise, GC::Ref<Bindings::Wrappable> wrappable)
-{
-    web_webidl_resolve_promise_with_wrappable(promise, static_cast<GC::Cell*>(wrappable.ptr()));
 }
 
 void resolve_promise(Promise const& promise, Bindings::InterfaceName interface_name, Bindings::RustInterfaceCell& object)
