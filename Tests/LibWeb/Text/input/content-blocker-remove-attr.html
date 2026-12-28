@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<script src="include.js"></script>
+<base href="https://example.com/">
+<body>
+<script>
+    promiseTest(async () => {
+        try {
+            internals.setContentBlockers([
+                "example.com##+js(ra, style, body[style*=overflow], stay)",
+                "example.com##+js(ra, class, div[style*=visibility], stay)",
+                "example.com##+js(remove-attr, data-one|data-two, , complete)",
+                "example.com##+js(ra, title)",
+                "example.com##+js(ra, data-lock, .locked > div, stay)",
+                "example.com##+js(ra, popover, , stay)",
+            ].join("\n"));
+            const frame = document.createElement("iframe");
+            const loaded = new Promise(resolve => frame.onload = resolve);
+            frame.srcdoc = `<body style="overflow:hidden" title="test" data-one data-two>
+                <div style="visibility:hidden" class="gone"></div>
+                <script>
+                    document.addEventListener("DOMContentLoaded", () => {
+                        document.body.dataset.parsed = document.body.hasAttribute("data-one") + " " + document.body.hasAttribute("title");
+                    });
+                <\/script>`;
+            document.body.append(frame);
+            await loaded;
+            const body = frame.contentDocument.body;
+            println("parsed: " + body.dataset.parsed);
+            println("loaded: " + ["style", "data-one", "data-two"].filter(name => body.hasAttribute(name)).length);
+            println("class: " + body.firstElementChild.hasAttribute("class"));
+            body.style.overflow = "hidden";
+            body.toggleAttribute("data-one");
+            const added = body.firstElementChild.cloneNode();
+            added.className = "again";
+            body.append(added);
+            await waitForCondition(() => !body.hasAttribute("style") && !added.hasAttribute("class"), 100);
+            println("restored: " + body.hasAttribute("style") + " " + body.hasAttribute("data-one"));
+            println("inserted: " + added.hasAttribute("class"));
+            added.setAttribute("data-lock", "");
+            await timeout(100);
+            println("unmatched: " + added.hasAttribute("data-lock"));
+            body.className = "locked";
+            await waitForCondition(() => !added.hasAttribute("data-lock"), 100);
+            println("parent changed: " + added.hasAttribute("data-lock"));
+            added.setAttribute("data-lock", "");
+            await waitForCondition(() => !added.hasAttribute("data-lock"), 100);
+            println("set again: " + added.hasAttribute("data-lock"));
+
+            const doc = frame.contentDocument;
+            const url = await httpTestServer().createEcho("GET", "/content-blocker-remove-attr", {
+                status: 200,
+                headers: { "Access-Control-Allow-Origin": "*" },
+                delay_ms: 300,
+                body: "",
+            });
+            const waiting = body.appendChild(doc.createElement("div"));
+            waiting.popover = "manual";
+            const request = new XMLHttpRequest();
+            request.open("GET", url, false);
+            request.send();
+            println("during a synchronous request: " + waiting.hasAttribute("popover"));
+            await waitForCondition(() => !waiting.hasAttribute("popover"), 100);
+            println("after it: " + waiting.hasAttribute("popover"));
+            waiting.remove();
+
+            const popovers = [1, 2].map(() => {
+                const popover = body.appendChild(doc.createElement("div"));
+                popover.addEventListener("beforetoggle", event => {
+                    if (event.newState === "closed")
+                        internals.setContentBlockingEnabled(false);
+                });
+                popover.popover = "manual";
+                popover.showPopover();
+                return popover;
+            });
+            await waitForCondition(() => popovers.some(popover => !popover.popover), 100);
+            println("turned off: " + popovers.map(popover => popover.hasAttribute("popover")).join(" "));
+            popovers.forEach(popover => popover.remove());
+            internals.setContentBlockingEnabled(true);
+
+            const otherDocument = doc.implementation.createHTMLDocument();
+            const pair = [1, 2].map(() => {
+                const popover = body.appendChild(doc.createElement("div"));
+                popover.popover = "manual";
+                popover.showPopover();
+                return popover;
+            });
+            pair[0].addEventListener("beforetoggle", () => otherDocument.body.append(pair[1]));
+            await waitForCondition(() => !pair[0].popover, 100);
+            println("adopted meanwhile: " + pair.map(popover => popover.hasAttribute("popover")).join(" "));
+
+            const reopened = new Promise(resolve => {
+                added.addEventListener("beforetoggle", event => {
+                    if (event.newState !== "closed")
+                        return;
+                    doc.open();
+                    doc.write('<body>done');
+                    doc.close();
+                    resolve();
+                });
+            });
+            added.popover = "manual";
+            added.showPopover();
+            await reopened;
+            println("reopened: " + doc.body.textContent);
+        } finally {
+            internals.setContentBlockingEnabled(true);
+            internals.setContentBlockers("");
+        }
+    });
+</script>

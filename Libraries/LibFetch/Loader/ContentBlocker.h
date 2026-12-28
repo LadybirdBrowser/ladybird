@@ -70,6 +70,7 @@ public:
     struct RemovalRule {
         Vector<Utf16FlyString> names;
         Utf16String selector;
+        bool attribute;
         bool complete;
         bool stay;
 

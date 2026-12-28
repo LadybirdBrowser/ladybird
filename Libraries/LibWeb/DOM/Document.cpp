@@ -816,7 +816,7 @@ void Document::apply_content_blocker_removals()
     }
 
     auto matches = [](Element& element, ContentBlocker::RemovalRule const& rule) {
-        return any_of(rule.names, [&](auto const& name) { return element.has_class(name); })
+        return any_of(rule.names, [&](auto const& name) { return rule.attribute ? element.has_attribute(name) : element.has_class(name); })
             && (rule.selector.is_empty() || RustFFI::rust_dom_element_matches_removal_selector(&element, rule.selector.raw_identity()));
     };
     auto still_applies = [&](ContentBlocker::RemovalRule const& rule) {
@@ -834,7 +834,9 @@ void Document::apply_content_blocker_removals()
             for (auto const& name : rule.names) {
                 if (!still_applies(rule) || !element->is_connected() || &element->document() != this)
                     break;
-                if (element->has_class(name))
+                if (rule.attribute)
+                    element->remove_attribute(name);
+                else if (element->has_class(name))
                     element->class_list()->remove(name.view());
             }
         }

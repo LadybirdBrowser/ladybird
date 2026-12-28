@@ -213,6 +213,12 @@ ContentBlocker::Result ContentBlocker::check_request(URL::URL const& url, URL::U
     return { result.blocked, take_url(result.rewritten_url), take_url(result.redirect) };
 }
 
+// Without these attributes, a frame or a script can do more than the page allowed it to do.
+static bool is_security_attribute(StringView name)
+{
+    return name.is_one_of_ignoring_ascii_case("integrity"sv, "sandbox"sv);
+}
+
 Vector<ContentBlocker::RemovalRule> ContentBlocker::removal_rules_for_url(URL::URL const& url) const
 {
     if (!has_cosmetic_rules())
@@ -222,14 +228,16 @@ Vector<ContentBlocker::RemovalRule> ContentBlocker::removal_rules_for_url(URL::U
     auto url_string = serialized_url(url);
     MutexLocker locker(m_mutex);
     ContentBlocking::FFI::rust_content_blocker_removal_rules(m_engine.load(), url_string.bytes(), &rules,
-        [](void* context, ReadonlyBytes names, ReadonlyBytes selector, bool complete, bool stay) {
+        [](void* context, ReadonlyBytes names, ReadonlyBytes selector, bool attribute, bool complete, bool stay) {
             Vector<Utf16FlyString> tokens;
             for (auto token : StringView { names }.split_view('|')) {
+                if (attribute && is_security_attribute(token))
+                    continue;
                 if (!token.is_empty() && !token.find_any_of(" \t\n\f\r"sv).has_value())
                     tokens.append(Utf16FlyString::from_utf8(token));
             }
             if (!tokens.is_empty())
-                static_cast<Vector<RemovalRule>*>(context)->append(RemovalRule { move(tokens), Utf16String::from_utf8(StringView { selector }), complete, stay });
+                static_cast<Vector<RemovalRule>*>(context)->append(RemovalRule { move(tokens), Utf16String::from_utf8(StringView { selector }), attribute, complete, stay });
         });
     return rules;
 }
