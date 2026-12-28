@@ -2593,7 +2593,7 @@ mod tests {
 
     fn display_list_recorded_by(builder: DisplayListBuilder, tree: &Arc<VisualContextTree>) -> Rc<DisplayList> {
         Rc::new(DisplayList::new(
-            DisplayListStorage::recorded(&builder.finish(), tree.clone()),
+            DisplayListStorage::recorded(&builder.finish()),
             1,
             tree.structural_epoch,
             None,

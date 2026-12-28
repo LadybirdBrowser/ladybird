@@ -293,13 +293,10 @@ pub unsafe extern "C" fn painting_dump(
             .expect("the dump records the document first");
     // The dump shows the tape as the compositor replays it, with the records of the SVG images it draws.
     let tape = recording.display_list();
-    let display_list = DisplayListStorage::recorded(
-        &display_list_holding_vector_image_records(&tape, &recording.resources.vector_images),
-        recording
-            .visual_context_tree
-            .clone()
-            .expect("a recording was recorded against a tree"),
-    );
+    let display_list = DisplayListStorage::recorded(&display_list_holding_vector_image_records(
+        &tape,
+        &recording.resources.vector_images,
+    ));
     let owners = {
         crate::painting::ffi::read_arena(host, read, viewport, |arena, viewport| {
             let mut owners = VisualContextNodeOwners::collect(arena, viewport);
@@ -1488,10 +1485,7 @@ mod tests {
         };
         builder.finish_group(group, &group_command, ContextRef::default());
         builder.append(&fill, &[], ContextRef::default());
-        let display_list = DisplayListStorage::recorded(
-            &builder.finish(),
-            std::sync::Arc::new(VisualContextTree::create_identity()),
-        );
+        let display_list = DisplayListStorage::recorded(&builder.finish());
         let layer_of = |header: &DisplayListCommandHeader, _| match header.command_type {
             DisplayListCommandType::DrawIsolatedGroup => LayerIndex(1),
             _ => LayerIndex(0),

@@ -226,7 +226,6 @@ impl ListChunk {
 pub struct DisplayListStorage {
     chunks_in_paint_order: Vec<Arc<ListChunk>>,
     first_run_index_of_each_chunk_then_run_count: Vec<u32>,
-    tree_if_recorded_in_this_process: Option<Arc<VisualContextTree>>,
     // A transform animation can change which 3D contexts sort their planes by depth between samples.
     cached_depth_sorting: Mutex<Option<(u64, Arc<DepthSorting>)>>,
     summary: OnceLock<DisplayListSummary>,
@@ -234,10 +233,7 @@ pub struct DisplayListStorage {
 }
 
 impl DisplayListStorage {
-    fn new(
-        chunks_in_paint_order: Vec<Arc<ListChunk>>,
-        tree_if_recorded_in_this_process: Option<Arc<VisualContextTree>>,
-    ) -> Arc<Self> {
+    fn new(chunks_in_paint_order: Vec<Arc<ListChunk>>) -> Arc<Self> {
         let mut first_run_index_of_each_chunk_then_run_count = Vec::with_capacity(chunks_in_paint_order.len() + 1);
         let mut run_count = 0u32;
         for chunk in &chunks_in_paint_order {
@@ -248,7 +244,6 @@ impl DisplayListStorage {
         Arc::new(Self {
             chunks_in_paint_order,
             first_run_index_of_each_chunk_then_run_count,
-            tree_if_recorded_in_this_process,
             cached_depth_sorting: Mutex::new(None),
             summary: OnceLock::new(),
             declaration_of_mask_content_by_mask_effect: OnceLock::new(),
@@ -269,44 +264,42 @@ impl DisplayListStorage {
         if record_byte_count > u64::from(u32::MAX) {
             return Err("Display list holds more bytes of records than a list can hold");
         }
-        Ok(Self::new(chunks, None))
+        Ok(Self::new(chunks))
     }
 
-    /// A list this process recorded against `visual_context_tree`.
-    pub fn recorded(recorded: &RecordedDisplayList, visual_context_tree: Arc<VisualContextTree>) -> Arc<Self> {
-        Self::new(
-            chunks_of_recording(&recorded.bytes, &recorded.command_runs, &recorded.chunks),
-            Some(visual_context_tree),
-        )
+    /// A list this process recorded.
+    pub fn recorded(recorded: &RecordedDisplayList) -> Arc<Self> {
+        Self::new(chunks_of_recording(
+            &recorded.bytes,
+            &recorded.command_runs,
+            &recorded.chunks,
+        ))
     }
 
-    /// The list of a recording this process made of `chunks`, one after another, against `visual_context_tree`: the
-    /// list `recorded` makes of the tape of those chunks, without putting the tape together first.
-    pub fn recorded_chunks<'a>(
-        chunks: impl Iterator<Item = &'a Chunk>,
-        visual_context_tree: Arc<VisualContextTree>,
-    ) -> Arc<Self> {
+    /// The list of a recording this process made of `chunks`, one after another: the list `recorded` makes of the tape
+    /// of those chunks, without putting the tape together first.
+    pub fn recorded_chunks<'a>(chunks: impl Iterator<Item = &'a Chunk>) -> Arc<Self> {
         Self::new(
             chunks
                 .filter(|chunk| !chunk.runs.is_empty())
                 .map(|chunk| Arc::new(ListChunk::copied(&chunk.records, &chunk.runs, 0)))
                 .collect(),
-            Some(visual_context_tree),
         )
     }
 
-    /// An empty list, recorded against a tree with no node but the visual viewport.
+    /// An empty list.
     pub fn empty() -> Arc<Self> {
-        Self::new(Vec::new(), Some(Arc::new(VisualContextTree::create_identity())))
+        Self::new(Vec::new())
     }
 
     /// The list of what `builder` recorded so far, cut into the chunks it ended, as tests build lists.
     #[cfg(test)]
     pub(crate) fn of_builder(builder: &super::builder::DisplayListBuilder) -> Arc<Self> {
-        Self::new(
-            chunks_of_recording(builder.bytes(), builder.command_runs(), builder.chunks()),
-            None,
-        )
+        Self::new(chunks_of_recording(
+            builder.bytes(),
+            builder.command_runs(),
+            builder.chunks(),
+        ))
     }
 
     pub fn chunks(&self) -> &[Arc<ListChunk>] {
@@ -325,12 +318,6 @@ impl DisplayListStorage {
                 .iter()
                 .zip(&other.chunks_in_paint_order)
                 .all(|(chunk, other_chunk)| chunk.id == other_chunk.id)
-    }
-
-    /// The tree a list this process recorded was recorded against, which it replays against and goes to the compositor
-    /// with. A list from another process comes without one.
-    pub fn visual_context_tree(&self) -> Option<&Arc<VisualContextTree>> {
-        self.tree_if_recorded_in_this_process.as_ref()
     }
 
     pub fn byte_size(&self) -> usize {
@@ -775,7 +762,7 @@ mod tests {
         let list = DisplayListStorage::of_chunks(received).unwrap();
         // The chunks of a recording of the same chunks are the same, and so is what is known of them.
         let tape = RecordedDisplayList::of_chunks(chunks);
-        let recorded = DisplayListStorage::recorded(&tape, Arc::new(VisualContextTree::create_identity()));
+        let recorded = DisplayListStorage::recorded(&tape);
         assert_eq!(list.summary(), recorded.summary());
         let ids = |list: &DisplayListStorage| list.chunks().iter().map(|chunk| chunk.id).collect::<Vec<_>>();
         assert_eq!(ids(&list), [first.id, second.id]);
@@ -808,7 +795,7 @@ mod tests {
         builder.append(&fill_rect(0), &[], ContextRef::default());
         let mut recorded = Arc::new(builder.finish());
         let records = recorded.bytes.clone();
-        let storage = DisplayListStorage::recorded(&recorded, Arc::new(VisualContextTree::create_identity()));
+        let storage = DisplayListStorage::recorded(&recorded);
         Arc::make_mut(&mut recorded).bytes[0] = 9;
         assert_eq!(storage.chunk(ChunkIndexInList(0)).records(), &records[..]);
         drop(recorded);
