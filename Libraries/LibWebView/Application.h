@@ -559,7 +559,10 @@ public:
     NonnullRefPtr<Core::Promise<Empty>> clear_browsing_data(ClearBrowsingDataOptions const&);
 
     // Options every page runs with, which the user can change while browsing.
+    Web::CSS::PreferredColorScheme website_color_scheme() const { return m_color_scheme; }
+    Web::CSS::PreferredContrast preferred_contrast() const { return m_contrast; }
     void set_preferred_contrast(Web::CSS::PreferredContrast);
+    Web::CSS::PreferredMotion preferred_motion() const { return m_motion; }
     void set_preferred_motion(Web::CSS::PreferredMotion);
     void set_user_agent_string(String);
     void set_navigator_compatibility_mode(Web::NavigatorCompatibilityMode);
@@ -579,7 +582,7 @@ public:
 
     FileDownloader& file_downloader() { return m_file_downloader; }
 
-    void apply_view_options(Badge<ViewImplementation>, ViewImplementation&, WebContentPage&);
+    void apply_view_options(Badge<ViewImplementation>, WebContentPage&);
 
     ErrorOr<void> toggle_devtools_enabled();
     ErrorOr<void> launch_devtools_client();

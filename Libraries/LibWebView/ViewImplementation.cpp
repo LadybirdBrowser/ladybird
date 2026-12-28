@@ -2726,20 +2726,20 @@ Web::CSS::PreferredColorScheme ViewImplementation::preferred_color_scheme_for_pa
 {
     if (page.client().hosted_web_ui().has_value())
         return Application::the().interface_color_scheme();
-    return m_preferred_color_scheme;
+    return Application::the().website_color_scheme();
 }
 
 bool ViewImplementation::websites_prefer_dark()
 {
-    if (m_preferred_color_scheme != Web::CSS::PreferredColorScheme::Auto)
-        return m_preferred_color_scheme == Web::CSS::PreferredColorScheme::Dark;
+    auto color_scheme = Application::the().website_color_scheme();
+    if (color_scheme != Web::CSS::PreferredColorScheme::Auto)
+        return color_scheme == Web::CSS::PreferredColorScheme::Dark;
     auto theme = system_theme();
     return theme.is_valid() && Gfx::PaletteImpl::create_with_anonymous_buffer(move(theme))->flag(Gfx::FlagRole::IsDark);
 }
 
-void ViewImplementation::set_preferred_color_scheme(Web::CSS::PreferredColorScheme color_scheme)
+void ViewImplementation::preferred_color_scheme_changed()
 {
-    m_preferred_color_scheme = color_scheme;
     set_page_background_color(preferred_canvas_background_color());
 
     traversable().for_each_hosting_page([&](WebContentPage& page) {
@@ -2758,34 +2758,34 @@ void ViewImplementation::update_interface_color_scheme()
 }
 
 // Pages can't read the platform's settings, so Auto reaches them as what the platform asks for.
-static Web::CSS::PreferredContrast contrast_for_pages(Web::CSS::PreferredContrast contrast)
+static Web::CSS::PreferredContrast contrast_for_pages()
 {
+    auto contrast = Application::the().preferred_contrast();
     if (contrast != Web::CSS::PreferredContrast::Auto)
         return contrast;
     return Application::the().platform_prefers_more_contrast() ? Web::CSS::PreferredContrast::More : Web::CSS::PreferredContrast::NoPreference;
 }
 
-void ViewImplementation::set_preferred_contrast(Web::CSS::PreferredContrast contrast)
+void ViewImplementation::preferred_contrast_changed()
 {
-    m_preferred_contrast = contrast;
     traversable().for_each_hosting_page([&](WebContentPage& page) {
-        page.async_set_preferred_contrast(contrast_for_pages(contrast));
+        page.async_set_preferred_contrast(contrast_for_pages());
     });
 }
 
 // Pages can't read the platform's settings, so Auto reaches them as what the platform asks for.
-static Web::CSS::PreferredMotion motion_for_pages(Web::CSS::PreferredMotion motion)
+static Web::CSS::PreferredMotion motion_for_pages()
 {
+    auto motion = Application::the().preferred_motion();
     if (motion != Web::CSS::PreferredMotion::Auto)
         return motion;
     return Application::the().platform_prefers_reduced_motion() ? Web::CSS::PreferredMotion::Reduce : Web::CSS::PreferredMotion::NoPreference;
 }
 
-void ViewImplementation::set_preferred_motion(Web::CSS::PreferredMotion motion)
+void ViewImplementation::preferred_motion_changed()
 {
-    m_preferred_motion = motion;
     traversable().for_each_hosting_page([&](WebContentPage& page) {
-        page.async_set_preferred_motion(motion_for_pages(motion));
+        page.async_set_preferred_motion(motion_for_pages());
     });
 }
 
@@ -2836,8 +2836,8 @@ void ViewImplementation::send_preferences_to_page(WebContentPage& page)
 {
     send_system_theme_to_page(page);
     page.async_set_preferred_color_scheme(preferred_color_scheme_for_page(page));
-    page.async_set_preferred_contrast(contrast_for_pages(m_preferred_contrast));
-    page.async_set_preferred_motion(motion_for_pages(m_preferred_motion));
+    page.async_set_preferred_contrast(contrast_for_pages());
+    page.async_set_preferred_motion(motion_for_pages());
     page.async_set_preferred_languages(Application::settings().languages());
     page.async_set_zoom_level(m_zoom_level);
     send_browsing_behavior(page);
@@ -4810,10 +4810,9 @@ void ViewImplementation::set_page_background_color(Gfx::Color color)
 
 Gfx::Color ViewImplementation::preferred_canvas_background_color() const
 {
-    if (m_preferred_color_scheme == Web::CSS::PreferredColorScheme::Dark)
-        return Web::CSS::SystemColor::canvas(Web::CSS::PreferredColorScheme::Dark);
-    if (m_preferred_color_scheme == Web::CSS::PreferredColorScheme::Light)
-        return Web::CSS::SystemColor::canvas(Web::CSS::PreferredColorScheme::Light);
+    auto color_scheme = Application::the().website_color_scheme();
+    if (color_scheme != Web::CSS::PreferredColorScheme::Auto)
+        return Web::CSS::SystemColor::canvas(color_scheme);
     return m_system_canvas_background_color;
 }
 
@@ -5431,7 +5430,7 @@ void ViewImplementation::prepare_page_for_navigable(WebContentPage& page)
     page.client().authorize_audio_playback(page.id());
     if (Application::browser_options().webdriver_browser_endpoint.has_value())
         Application::the().push_webdriver_session_config(page);
-    Application::the().apply_view_options({}, *this, page);
+    Application::the().apply_view_options({}, page);
     send_force_dark(page);
     send_preferences_to_page(page);
     if (auto screens = screen_rects(); screens.has_value())
