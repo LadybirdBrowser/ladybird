@@ -1361,7 +1361,7 @@ pub(super) fn run_attribute_change_steps(
 }
 
 /// Runs the steps that Rust has for the class of `element`, if any, once the computed properties of `element` changed.
-pub(super) fn run_class_computed_properties_change_steps(main_thread: &mut MainThread<'_>, element: NodeRef) {
+pub(crate) fn run_class_computed_properties_change_steps(main_thread: &mut MainThread<'_>, element: NodeRef) {
     if let Some(computed_properties_change_steps) = element_steps(element.class_id()).computed_properties_change_steps {
         computed_properties_change_steps(main_thread, element);
     }

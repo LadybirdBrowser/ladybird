@@ -22,7 +22,6 @@ use super::element_core::{
     ELEMENT_STYLE_USES_ATTR_CSS_FUNCTION, ELEMENT_STYLE_USES_CUSTOM_FUNCTION, ELEMENT_STYLE_USES_IF_CSS_FUNCTION,
     ELEMENT_STYLE_USES_TREE_COUNTING_FUNCTION, InstalledStyleField,
 };
-use super::element_steps::run_class_computed_properties_change_steps;
 use super::entry_node::EntryNode;
 use super::layout_invalidation::{
     LayoutTreeUpdateReason, UPDATE_LAYOUT_DEBUG, has_display_contents, may_have_layout_box,
@@ -1060,10 +1059,6 @@ pub(crate) fn apply_style_main_effects(
     if effects.intersects(MainEffects::TIMELINES) {
         // SAFETY: The document is live.
         unsafe { web_dom_document_did_change_timeline_declarations(document) };
-    }
-
-    if effects.intersects(MainEffects::FORM_CONTROL) && element.class_id().is_a(NodeClassId::HTMLElement) {
-        run_class_computed_properties_change_steps(main_thread, element);
     }
 
     // The host styles the boxes of the element and its pseudo-elements the render side left to it.

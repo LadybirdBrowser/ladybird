@@ -32,6 +32,7 @@ use crate::dom::abstract_element::AbstractElement;
 use crate::dom::character_data::white_space_collapse_changed;
 use crate::dom::cssom_view::document_element;
 use crate::dom::element::{Element, swap_in_custom_highlight_style};
+use crate::dom::element_steps::run_class_computed_properties_change_steps;
 use crate::dom::element_style::{
     COMPUTED_PSEUDO_ELEMENTS, ComposedPseudoElements, DisplayNoneState, apply_display_none_change,
     apply_style_main_effects, cancel_animations_of_hidden_flat_tree_descendants,
@@ -567,6 +568,7 @@ impl Application<'_> {
         style_computer.begin_style_installation();
         self.swap_in_styles_and_perform_effects(main_thread, installation, invalidation);
         style_computer.end_style_installation();
+        self.update_shadow_trees_of_form_controls(main_thread, installation);
 
         // The render side noted the boxes whose visual contexts the moves change, which the document updates ahead of
         // its next paint.
@@ -575,6 +577,27 @@ impl Application<'_> {
             && (document_damage.updates_visual_contexts() || document_damage.needs_stacking_context_tree_rebuild())
         {
             self.host.paint_preparation().visual_contexts_need_update.set(true);
+        }
+    }
+
+    /// Has the form controls that `installation` gave a style bring their shadow trees in line with it.
+    ///
+    /// This writes style attributes and can create elements, which are the input of the next style update. So it waits
+    /// until the whole installation is in: The starting style of an element installed later is read with none of that
+    /// pending.
+    fn update_shadow_trees_of_form_controls(self, main_thread: &mut MainThread<'_>, installation: &StyleInstallation) {
+        for effects in &installation.effects {
+            if !effects.effects.intersects(MainEffects::FORM_CONTROL) {
+                continue;
+            }
+            if let Some(element) = self.connected_element(effects.style_node)
+                && element.class_id().is_a(NodeClassId::HTMLElement)
+                && AbstractElement::of_element(element)
+                    .installed_style(main_thread)
+                    .is_some()
+            {
+                run_class_computed_properties_change_steps(main_thread, element);
+            }
         }
     }
 
