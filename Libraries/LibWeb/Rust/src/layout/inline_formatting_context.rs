@@ -650,8 +650,14 @@ fn apply_block_ellipsis(
     context: &InlineFormattingContext<'_>,
     ellipsis_text: &[u16],
 ) {
-    let (style_source, style) = (context.containing_block, context.style(context.containing_block));
-    let language = super::text_chunker::shaping_language(&context.pass, context.containing_block, &style);
+    let style_source = context.containing_block;
+    // "The block overflow ellipsis must not be included in either the ::first-letter nor the ::first-line
+    // pseudo-elements."
+    let style = {
+        let _reads = context.read_line_styles(false);
+        context.style(style_source)
+    };
+    let language = super::text_chunker::shaping_language(&context.pass, style_source, &style);
     // NB: The code points after the first can make it the start of an emoji sequence.
     let mut code_points = char::decode_utf16(ellipsis_text.iter().copied())
         .map(|result| result.unwrap_or(char::REPLACEMENT_CHARACTER) as u32);

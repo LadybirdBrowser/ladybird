@@ -42,6 +42,16 @@ impl<'a, Source: PaintRead> LineStyles<'a, Source> {
     }
 
     pub(crate) fn of_fragment(source: &'a Source, block: NodeSlotId, fragment: &FragmentRecord) -> Self {
+        // https://drafts.csswg.org/css-overflow-4/#block-ellipsis
+        // "The block overflow ellipsis must not be included in either the ::first-letter nor the ::first-line
+        // pseudo-elements."
+        if fragment.is_block_ellipsis {
+            return Self {
+                source,
+                block,
+                first_line_styles: None,
+            };
+        }
         Self::of_line(source, block, fragment.line_index)
     }
 
