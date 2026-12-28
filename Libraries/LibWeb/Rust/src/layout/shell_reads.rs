@@ -288,6 +288,24 @@ pub extern "C" fn layout_row_paintable_layout_node_shell(
 }
 
 #[unsafe(no_mangle)]
+pub extern "C" fn layout_canvas_image_affects_dark_samples(
+    host: &DocumentHost,
+    root: NodeSlotId,
+    source: NodeSlotId,
+) -> bool {
+    read_rows(host, |rows| {
+        let Some(style) = rows.node_style_if_live(source) else {
+            return false;
+        };
+        let opacity = rows.node_style_if_live(root).map_or(1.0, |root| {
+            let effects = root.effects();
+            effects.opacity * crate::painting::css_filter::background_opacity(&effects.filter).unwrap_or(1.0)
+        });
+        crate::painting::record::paint::background_resolution::sampled_image_clip(style, opacity).is_some()
+    })
+}
+
+#[unsafe(no_mangle)]
 pub extern "C" fn layout_dark_background_samples(
     host: &DocumentHost,
     root: NodeSlotId,

@@ -4368,7 +4368,9 @@ static bool visible_page_background_is_dark(DOM::Document const& document, Layou
     auto body_background_propagates = document.body_background_propagates_to_canvas(read);
     auto const* root = html_element ? html_element->layout_node(read) : nullptr;
     auto const* source = body_background_propagates ? document.body()->layout_node(read) : root;
-    bool canvas_is_dark = is_dark(canvas) && !(source && source->has_background_image());
+    bool canvas_is_dark = is_dark(canvas);
+    if (canvas_is_dark && source && source->has_background_image())
+        canvas_is_dark = !Layout::RustFFI::layout_canvas_image_affects_dark_samples(viewport->document_host(), Layout::Node::slot_id(root), Layout::Node::slot_id(source));
     auto dark_samples = Layout::RustFFI::layout_dark_background_samples(viewport->document_host(), Layout::Node::slot_id(viewport),
         &viewport_rect, canvas_is_dark ? ~0ULL : 0, Layout::Node::slot_id(root), Layout::Node::slot_id(source));
     return popcount(dark_samples) > 32;

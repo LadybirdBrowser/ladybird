@@ -1,0 +1,13 @@
+<!DOCTYPE html>
+<html class="reftest-wait">
+<link rel="match" href="../expected/force-dark-ignores-faint-gradients-ref.html">
+<style>
+    html { color-scheme: dark; }
+    body { background: black radial-gradient(rgb(0 0 0 / 1%), transparent); }
+    div { position: fixed; inset: 0; width: 40px; height: 40px; background: white; }
+</style>
+<div></div>
+<script>
+    internals.setForceDarkEnabled(true);
+    requestAnimationFrame(() => requestAnimationFrame(() => document.documentElement.classList.remove("reftest-wait")));
+</script>

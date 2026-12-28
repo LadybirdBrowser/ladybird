@@ -417,25 +417,67 @@ fn layer_image_source(
     })
 }
 
-fn background_image_clip(style: ComputedValuesView<'_>) -> Option<u8> {
+fn maximum_image_alpha(style: ComputedValuesView<'_>, image: &StyleValueData) -> u8 {
+    let stops = match image {
+        StyleValueData::LinearGradient(gradient) => &gradient.color_stop_list,
+        StyleValueData::RadialGradient(gradient) => &gradient.color_stop_list,
+        StyleValueData::ConicGradient(gradient) => &gradient.color_stop_list,
+        StyleValueData::ImageSet(set) => {
+            return set
+                .options
+                .as_slice()
+                .iter()
+                .map(|option| maximum_image_alpha(style, option.values()[0].data()))
+                .max()
+                .unwrap_or(0);
+        }
+        _ => return 255,
+    };
+    let input = crate::css::color_resolution::ColorResolutionInput::for_style(style);
+    stops
+        .as_slice()
+        .iter()
+        .map(|stop| crate::css::color_resolution::to_color(stop.color_value(), &input).map_or(255, |color| color.a))
+        .max()
+        .unwrap_or(0)
+}
+
+fn light_over_black(color: Color) -> bool {
+    !canvas_is_already_dark(Color::from_rgb(0, 0, 0).blend(color))
+}
+
+pub(crate) fn sampled_image_clip(style: ComputedValuesView<'_>, opacity: f32) -> Option<u8> {
     use css_enums::background_box;
+    let white = Color::from_rgb(255, 255, 255);
+    if !style_queries::background_layers_have_image(style) || !light_over_black(white.with_opacity(opacity)) {
+        return None;
+    }
     let background = style.background();
     let images = style_queries::comma_items(style_queries::handle_value(&background.background_image)?);
     let clips = style_queries::comma_items(style_queries::handle_value(&background.background_clip)?);
-    let mut outermost = None;
+    let boxes = [
+        background_box::BORDER_BOX,
+        background_box::PADDING_BOX,
+        background_box::CONTENT_BOX,
+    ];
+    let mut alpha = [0.0; 3];
     for (index, image) in images.iter().enumerate() {
         if !style_queries::is_abstract_image(image) {
             continue;
         }
         let clip = css_enums::keyword_to_background_box(keyword_of(cycled(&clips, index)))?;
-        match clip {
-            background_box::BORDER_BOX => return Some(clip),
-            background_box::PADDING_BOX => outermost = Some(clip),
-            background_box::CONTENT_BOX if outermost.is_none() => outermost = Some(clip),
-            _ => {}
+        let Some(first) = boxes.iter().position(|&area| area == clip) else {
+            continue;
+        };
+        let layer = f32::from(maximum_image_alpha(style, image)) / 255.0;
+        for coverage in &mut alpha[first..] {
+            *coverage += (1.0 - *coverage) * layer;
         }
     }
-    outermost
+    boxes
+        .into_iter()
+        .zip(alpha)
+        .find_map(|(clip, alpha)| light_over_black(white.with_opacity(alpha * opacity)).then_some(clip))
 }
 
 type OverflowClips = FastMap<(NodeSlotId, NodeSlotId), u64>;
@@ -589,12 +631,12 @@ impl BackgroundSamples {
     ) -> (u64, u64) {
         use crate::painting::paintable_geometry::first_fragment_border_box_rect;
         let color = Color(style.background_color()).with_opacity(self.opacity);
-        if color.alpha() == 0 && !style_queries::background_layers_have_image(style) {
+        let image_clip = sampled_image_clip(style, self.opacity);
+        if color.alpha() == 0 && image_clip.is_none() {
             return (0, 0);
         }
         let dark = canvas_is_already_dark(Color::from_rgb(255, 255, 255).blend(color));
-        let light = !canvas_is_already_dark(Color::from_rgb(0, 0, 0).blend(color));
-        let image_clip = background_image_clip(style);
+        let light = light_over_black(color);
         if !dark && !light && image_clip.is_none() {
             return (0, 0);
         }
