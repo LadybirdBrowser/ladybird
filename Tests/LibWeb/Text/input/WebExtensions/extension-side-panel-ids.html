@@ -13,7 +13,9 @@
             if (ready.error) throw new Error(ready.error);
             const error = await internals.clickExtensionAction(id);
             if (error) throw new Error(error);
-            const { opened, closed } = await nextMessage(message => message.opened);
+            const response = await nextMessage(message => message.opened || message.error);
+            if (response.error) throw new Error(response.error);
+            const { opened, closed } = response;
             println(JSON.stringify(opened));
             println(JSON.stringify(closed));
         } finally {

@@ -70,6 +70,8 @@ addEventListener("message", async event => {
                 await check(name, properties, { tabId });
             }
             await check("setPanel", { panel: 42 });
+            await check("setPanel", { panel: { toJSON: () => "/panel.html?wrong" } });
+            await check("setTitle", { tabId: { toJSON: () => null }, title: "Changed" });
             await check("isOpen");
             await check("isOpen", { tabId });
             await check("isOpen", { windowId: "1" });
