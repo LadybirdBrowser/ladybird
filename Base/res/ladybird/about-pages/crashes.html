@@ -150,38 +150,13 @@
                 color: var(--error);
             }
 
-            .quiet-button {
+            .report button.link-button {
                 flex: none;
-
-                height: 24px;
-                padding: 0 10px;
-
-                border: none;
-                border-radius: 7px;
-                background: none;
-                color: var(--body);
-
-                font: inherit;
-                font-size: 12px;
-
-                cursor: pointer;
+                min-height: 24px;
+                padding: 2px 10px;
             }
 
-            .quiet-button:hover {
-                background-color: var(--control-hover);
-            }
-
-            .quiet-button:active {
-                background-color: var(--control-pressed);
-            }
-
-            .quiet-button:disabled {
-                color: var(--muted);
-                background: none;
-                cursor: default;
-            }
-
-            .report.expanded .report-row .quiet-button,
+            .report.expanded .report-row .link-button,
             .report:not(.expanded) .report-details {
                 display: none;
             }
@@ -205,23 +180,6 @@
 
             .report-note textarea {
                 height: 64px;
-                padding: 8px 10px;
-
-                border: none;
-                border-radius: 7px;
-                outline: none;
-                box-shadow: inset 0 0 0 1px var(--separator);
-                background-color: var(--page);
-                color: var(--text);
-
-                font: inherit;
-                font-size: 13px;
-
-                resize: vertical;
-            }
-
-            .report-note textarea:focus {
-                box-shadow: inset 0 0 0 2px var(--link);
             }
 
             .report-websites {
@@ -271,24 +229,6 @@
                 font-size: 12px;
             }
 
-            .report-show {
-                margin: -1px -4px;
-                padding: 1px 4px;
-
-                border: none;
-                border-radius: 4px;
-                background: none;
-                color: var(--link);
-
-                font: inherit;
-
-                cursor: pointer;
-            }
-
-            .report-show:hover {
-                background-color: var(--control);
-            }
-
             .report-text-note {
                 margin: 0;
                 color: var(--muted);
@@ -336,8 +276,8 @@
                         <span class="report-when"></span>
                     </button>
                     <span class="report-status"></span>
-                    <button class="quiet-button report-delete">Delete</button>
-                    <button class="quiet-button report-send">Send</button>
+                    <button class="link-button report-delete">Delete</button>
+                    <button class="link-button report-send">Send</button>
                 </div>
                 <div class="report-details">
                     <label class="report-note">
@@ -353,9 +293,9 @@
                     <div class="report-footer">
                         <span class="report-included">
                             Crash details, Ladybird version and the kind of system it runs on.
-                            <button class="report-show">Show report</button>
+                            <button class="report-show link-button">Show report</button>
                         </span>
-                        <button class="quiet-button report-delete">Delete</button>
+                        <button class="link-button report-delete">Delete</button>
                         <button class="secondary-button report-send">Send</button>
                     </div>
                 </div>

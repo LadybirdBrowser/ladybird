@@ -24,41 +24,6 @@
                 font-weight: 600;
             }
 
-            .search-field {
-                display: flex;
-                align-items: center;
-                gap: 8px;
-                width: 280px;
-                height: 28px;
-                padding: 0 10px;
-                border-radius: 7px;
-                background-color: var(--control);
-            }
-
-            .search-field:focus-within {
-                background-color: var(--page);
-                box-shadow:
-                    0 0 0 1px var(--focus-edge),
-                    0 0 0 3px var(--focus-ring);
-            }
-
-            .search-field svg {
-                flex-shrink: 0;
-                width: 14px;
-                height: 14px;
-                color: var(--muted);
-            }
-
-            .search-field input,
-            .search-field input:focus {
-                flex: 1;
-                min-width: 0;
-                height: auto;
-                padding: 0;
-                background: transparent;
-                box-shadow: none;
-            }
-
             .history-status {
                 color: var(--muted);
                 font-size: 12px;
@@ -212,25 +177,15 @@
                 justify-content: center;
                 margin-top: 16px;
             }
-
-            .visually-hidden {
-                position: absolute;
-                width: 1px;
-                height: 1px;
-                margin: -1px;
-                padding: 0;
-                overflow: hidden;
-                clip: rect(0, 0, 0, 0);
-                border: 0;
-            }
         </style>
     </head>
     <body>
         <div class="history-header">
             <h1>History</h1>
-            <label class="search-field">
+            <label class="search-container">
                 <span class="visually-hidden">Search history</span>
                 <svg
+                    class="search-icon"
                     viewBox="0 0 16 16"
                     fill="none"
                     stroke="currentColor"
@@ -240,7 +195,14 @@
                 >
                     <path d="M7 2.5a4.5 4.5 0 1 1 0 9a4.5 4.5 0 1 1 0-9zM10.5 10.5L14 14" />
                 </svg>
-                <input id="history-search" type="search" placeholder="Search history" spellcheck="false" autofocus />
+                <input
+                    class="search-input"
+                    id="history-search"
+                    type="search"
+                    placeholder="Search history"
+                    spellcheck="false"
+                    autofocus
+                />
             </label>
             <button id="clear-history" class="secondary-button">Clear history…</button>
         </div>
