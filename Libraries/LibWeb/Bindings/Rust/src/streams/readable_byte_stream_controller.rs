@@ -35,6 +35,7 @@ use crate::streams::readable_stream::{
     readable_stream_get_num_read_requests, readable_stream_has_byob_reader, readable_stream_has_default_reader,
 };
 use crate::streams::readable_stream_byob_request::ReadableStreamBYOBRequest;
+use crate::streams::readable_stream_default_reader::readable_stream_default_reader_read;
 use crate::streams::underlying_source::{ReadableStreamController, UnderlyingSource};
 
 // https://streams.spec.whatwg.org/#pull-into-descriptor-reader-type
@@ -280,7 +281,12 @@ impl ReadableByteStreamController {
     }
 
     // https://streams.spec.whatwg.org/#rbs-controller-private-pull
-    pub(crate) fn pull_steps(this: Ref<Self>, cx: &BrandedCallContext<'_>, read_request: ReadRequest) {
+    #[must_use]
+    pub(crate) fn pull_steps(
+        this: Ref<Self>,
+        cx: &BrandedCallContext<'_>,
+        read_request: ReadRequest,
+    ) -> Option<ReadRequest> {
         let vm = cx.vm();
 
         // 1. Let stream be this.[[stream]].
@@ -295,10 +301,8 @@ impl ReadableByteStreamController {
             assert!(readable_stream_get_num_read_requests(stream) == 0);
 
             // 2. Perform ! ReadableByteStreamControllerFillReadRequestFromQueue(this, readRequest).
-            readable_byte_stream_controller_fill_read_request_from_queue(cx, this, read_request);
-
             // 3. Return.
-            return;
+            return readable_byte_stream_controller_fill_read_request_from_queue(cx, this, read_request);
         }
 
         // 4. Let autoAllocateChunkSize be this.[[autoAllocateChunkSize]].
@@ -317,7 +321,7 @@ impl ReadableByteStreamController {
                     read_request.error_steps(vm, throw.value());
 
                     // 2. Return.
-                    return;
+                    return None;
                 }
             };
 
@@ -353,6 +357,7 @@ impl ReadableByteStreamController {
 
         // 7. Perform ! ReadableByteStreamControllerCallPullIfNeeded(this).
         readable_byte_stream_controller_call_pull_if_needed(cx, this);
+        None
     }
 
     // https://streams.spec.whatwg.org/#abstract-opdef-readablebytestreamcontroller-releasesteps
@@ -1068,11 +1073,12 @@ pub(crate) fn readable_byte_stream_controller_fill_pull_into_descriptor_from_que
 }
 
 // https://streams.spec.whatwg.org/#abstract-opdef-readablebytestreamcontrollerfillreadrequestfromqueue
+#[must_use]
 pub(crate) fn readable_byte_stream_controller_fill_read_request_from_queue(
     cx: &BrandedCallContext<'_>,
     controller: Ref<ReadableByteStreamController>,
     read_request: ReadRequest,
-) {
+) -> Option<ReadRequest> {
     let vm = cx.vm();
 
     // 1. Assert: controller.[[queueTotalSize]] > 0.
@@ -1108,7 +1114,7 @@ pub(crate) fn readable_byte_stream_controller_fill_read_request_from_queue(
     .must();
 
     // 7. Perform readRequest’s chunk steps, given view.
-    read_request.chunk_steps(vm, Value::from_object(view));
+    read_request.chunk_steps(vm, Value::from_object(view))
 }
 
 // https://streams.spec.whatwg.org/#abstract-opdef-readablebytestreamcontrollergetbyobrequest
@@ -1280,7 +1286,11 @@ pub(crate) fn readable_byte_stream_controller_process_read_requests_using_queue(
             .expect("the list of read requests is not empty");
 
         // 4. Perform ! ReadableByteStreamControllerFillReadRequestFromQueue(controller, readRequest).
-        readable_byte_stream_controller_fill_read_request_from_queue(cx, controller, read_request);
+        if let Some(next_request) =
+            readable_byte_stream_controller_fill_read_request_from_queue(cx, controller, read_request)
+        {
+            readable_stream_default_reader_read(cx.vm(), reader, next_request);
+        }
     }
 }
 
