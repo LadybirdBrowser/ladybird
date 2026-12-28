@@ -66,5 +66,9 @@ struct Web::NavigationAPITraversalRejected {
 }
 
 [ExistingCpp]
+struct Web::HistoryTraversalAborted {
+}
+
+[ExistingCpp]
 struct Web::FlushSessionHistoryTraversalQueueOperationParameters {
 }

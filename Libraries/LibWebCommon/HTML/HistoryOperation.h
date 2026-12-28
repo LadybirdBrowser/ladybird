@@ -105,8 +105,12 @@ using HistoryOperationParameters = Variant<
 struct NavigationAPITraversalRejected {
 };
 
+// The user pressed Back, Forward or Stop before the traversal was over.
+struct HistoryTraversalAborted {
+};
+
 // What the requesting page learns as its history operation completes.
-using HistoryOperationOutcome = Variant<Empty, HTML::HistoryStepResult, NavigationAPITraversalRejected>;
+using HistoryOperationOutcome = Variant<Empty, HTML::HistoryStepResult, NavigationAPITraversalRejected, HistoryTraversalAborted>;
 
 }
 

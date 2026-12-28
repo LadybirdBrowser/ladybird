@@ -37,6 +37,7 @@ bool web_rust_navigation_fire_a_download_request_navigate_event(void* navigation
 void web_rust_navigation_initialize_the_navigation_api_entries_for_reconstructed_session_history(void* navigation, ReadonlySpan<SessionHistoryEntry*> new_shes, SessionHistoryEntry* initial_she);
 void web_rust_navigation_traversal_rejected(void* navigation, NavigationAPIMethodTracker* api_method_tracker);
 void web_rust_navigation_traversal_completed(void* navigation, NavigationAPIMethodTracker* api_method_tracker, u8 result);
+void web_rust_navigation_traversal_aborted(void* navigation, NavigationAPIMethodTracker* api_method_tracker);
 
 // Called by Bindings/Rust/src/html/navigation.rs and Bindings/Rust/src/html/navigate_event.rs.
 bool web_html_navigation_can_have_its_url_rewritten(DOM::Document*, URL::FFI::RustUrl const*);
@@ -157,6 +158,9 @@ void web_html_navigation_request_traversal(void* navigation, DOM::Document* docu
             },
             [&](NavigationAPITraversalRejected) {
                 web_rust_navigation_traversal_rejected(&navigation, &api_method_tracker);
+            },
+            [&](HistoryTraversalAborted) {
+                web_rust_navigation_traversal_aborted(&navigation, &api_method_tracker);
             });
     });
 

@@ -2354,6 +2354,44 @@ pub extern "C" fn web_rust_navigation_traversal_rejected(navigation: &InterfaceC
     );
 }
 
+/// AD-HOC: The steps for when the user pressed Back, Forward or Stop before the traversal was over, which the
+/// spec lacks.
+#[unsafe(no_mangle)]
+pub extern "C" fn web_rust_navigation_traversal_aborted(navigation: &InterfaceCell, api_method_tracker: *mut c_void) {
+    let vm = navigation.vm();
+    let navigation = navigation.object::<Navigation>();
+    // SAFETY: LibWeb passes a live tracker.
+    let api_method_tracker = unsafe { tracker_from_abi(api_method_tracker) }.expect("LibWeb passes a tracker");
+
+    // NB: Before the task that rejects its promises, as script that runs until then can ask for the traversal again.
+    navigation
+        .upcoming_traverse_api_method_trackers
+        .borrow_mut(vm)
+        .retain(|_, tracker| *tracker != api_method_tracker);
+
+    queue_a_global_task(
+        vm,
+        navigation.global_object(),
+        TaskSource::NavigationAndTraversal,
+        (navigation, api_method_tracker),
+        |vm, (navigation, api_method_tracker)| {
+            if navigation.ongoing_api_method_tracker.get() == Some(api_method_tracker) {
+                navigation.abort_the_ongoing_navigation(vm, None);
+                return;
+            }
+
+            // NB: A navigate event for a cross-document traversal has cleaned the tracker up already, but its promises
+            //     are still pending. Rejecting does nothing if they are settled.
+            let realm = navigation.realm();
+            with_temporary_execution_context(realm, || {
+                let error = exception_value(vm, realm, Exception::dom("AbortError", "Navigation aborted"));
+                api_method_tracker.committed_promise.reject(vm, error);
+                api_method_tracker.finished_promise.reject(vm, error);
+            });
+        },
+    );
+}
+
 /// The steps of performing a navigation API traversal for when applying the traverse history step has a result,
 /// an HTML::HistoryStepResult.
 #[unsafe(no_mangle)]
