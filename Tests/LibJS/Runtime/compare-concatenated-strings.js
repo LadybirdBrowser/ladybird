@@ -8,7 +8,9 @@ function variants(start, end) {
     const wide = ("\u4e2d" + flat).slice(1);
     const nested = start + end.slice(0, 1) + end.slice(1);
     const nestedRight = start + (end.slice(0, 1) + end.slice(1));
-    return [() => start + end, () => flat, () => wide, () => nested, () => nestedRight];
+    const middle = flat.length >> 1;
+    const splitElsewhere = () => flat.slice(0, middle) + flat.slice(middle);
+    return [() => start + end, () => flat, () => wide, () => nested, () => nestedRight, splitElsewhere];
 }
 
 test("equal strings", () => {
@@ -50,6 +52,19 @@ test("different strings of the same length", () => {
                 expect(right() === left()).toBeFalse();
             }
         }
+    }
+});
+
+test("names with the same endings in a list", () => {
+    // The names are too long to be stored inline, but the keys are not, so each name is a rope of two flat halves.
+    const keys = ["alpha", "gamma", "delta", "kappa"].map(key => `${key}.with.a.much.longer.name`);
+    const names = keys.flatMap(key => [key + ":change", key + ":before"]);
+    for (let round = 0; round < 3; ++round) {
+        keys.forEach((key, index) => {
+            expect(names.indexOf(key + ":change")).toBe(index * 2);
+            expect(names.findIndex(name => name === key + ":before")).toBe(index * 2 + 1);
+            expect(names.findIndex(name => name === key + ":chance")).toBe(-1);
+        });
     }
 });
 

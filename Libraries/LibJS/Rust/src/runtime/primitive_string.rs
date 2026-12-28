@@ -1053,29 +1053,46 @@ impl PrimitiveString {
             .set(self.deferred_kind_and_flags.get() | INTERNED_FLAG);
     }
 
-    /// The halves of this string if it is a rope that was not compared before, and neither half is a rope.
-    fn halves_for_first_comparison(&self) -> Option<(Gc<PrimitiveString>, Gc<PrimitiveString>)> {
-        let flags = self.deferred_kind_and_flags.get();
-        if flags & (DEFERRED_KIND_MASK | COMPARED_AS_ROPE_FLAG) != DeferredKind::Rope as u8 {
+    /// The halves of this string if it is a rope and neither half is one.
+    fn halves_without_ropes(&self) -> Option<(Gc<PrimitiveString>, Gc<PrimitiveString>)> {
+        if !self.has_deferred_kind(DeferredKind::Rope) {
             return None;
         }
-        self.deferred_kind_and_flags.set(flags | COMPARED_AS_ROPE_FLAG);
         let (lhs, rhs) = self.as_rope_string().halves();
         let has_rope = lhs.has_deferred_kind(DeferredKind::Rope) || rhs.has_deferred_kind(DeferredKind::Rope);
         (!has_rope).then_some((lhs, rhs))
+    }
+
+    /// Notes that this string was compared as a rope, and returns whether that is the first time.
+    fn note_comparison_as_rope(&self) -> bool {
+        let flags = self.deferred_kind_and_flags.get();
+        self.deferred_kind_and_flags.set(flags | COMPARED_AS_ROPE_FLAG);
+        flags & COMPARED_AS_ROPE_FLAG == 0
     }
 
     /// Whether this string equals `other`, which is as long as it, if one of them is a rope.
     // NB: This is not inlined, so that comparisons without ropes cost no more for it.
     #[inline(never)]
     fn equals_with_rope(&self, other: &PrimitiveString) -> bool {
+        let (halves, other_halves) = (self.halves_without_ropes(), other.halves_without_ropes());
+        // OPTIMIZATION: Names that programs put together from the same kinds of parts, like "name:change", have equal
+        //               halves if they are equal, and the halves are often the same strings.
+        if let (Some((lhs, rhs)), Some((other_lhs, other_rhs))) = (halves, other_halves)
+            && lhs.length_in_utf16_code_units() == other_lhs.length_in_utf16_code_units()
+        {
+            return *lhs == *other_lhs && *rhs == *other_rhs;
+        }
         // OPTIMIZATION: Programs put strings together only to compare them once. Compare the halves of a rope then,
         //               instead of building the string. A rope that is compared again becomes one string, which is
         //               cheaper to compare.
-        if let Some(halves) = self.halves_for_first_comparison() {
+        if let Some(halves) = halves
+            && self.note_comparison_as_rope()
+        {
             return other.is_concatenation_of(halves);
         }
-        if let Some(halves) = other.halves_for_first_comparison() {
+        if let Some(halves) = other_halves
+            && other.note_comparison_as_rope()
+        {
             return self.is_concatenation_of(halves);
         }
         self.utf16_string_view() == other.utf16_string_view()
