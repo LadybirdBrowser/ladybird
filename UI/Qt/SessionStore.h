@@ -248,7 +248,7 @@ public:
     // The closed units, most recently closed first.
     Vector<RecentlyClosedSessionUnit> recently_closed_units(size_t limit) const;
     ErrorOr<Optional<ClosedSessionUnit>> take_closed_unit(SessionWindowId);
-    ErrorOr<bool> forget_closed_tab(SessionWindowId source_window_id, SessionWindowId unit_id);
+    ErrorOr<bool> forget_closed_tab(Optional<SessionWindowId> source_window_id, SessionWindowId unit_id);
     ErrorOr<void> remove_entries_accessed_since(UnixDateTime);
 
     // The windows startup recovery kept open, in activation order with the frontmost last. It's handed over once.

@@ -92,6 +92,15 @@
         println(`window and tab titles: ${await call(allowedPage, "titles", privateWindow)}`);
         println(`allowed private actions: ${await call(allowedPage, "actions", privateWindow)}`);
         println(`denied private actions: ${await call(deniedPage, "actions", privateWindow)}`);
+        // Both extensions have a closed tab in the normal window. Only one sees the private window.
+        for (const [extension, page] of [[allowed, allowedPage], [denied, deniedPage]]) {
+            await internals.changeHistoryForTesting(
+                "sessions-close",
+                JSON.stringify({ extension: extension.id, url: target, window: normal.window })
+            );
+            const result = await call(page, "forgetClosedTab", privateWindow);
+            println(`forget in private window: ${result.replace(String(privateWindow), "<window>")}`);
+        }
         for (const [windowId, cookieStoreId] of [
             [normalWindow, "firefox-default"],
             [privateWindow, "firefox-private"],
