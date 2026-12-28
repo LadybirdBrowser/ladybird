@@ -260,3 +260,82 @@ fn numeric_host_forms() {
         assert!(parse_host(input).is_none(), "{input}");
     }
 }
+
+#[test]
+fn ipv6_zero_run_selection() {
+    for mask in 0..=255_u32 {
+        let pieces = (0..8)
+            .map(|i| if mask & (1 << i) == 0 { "00AB" } else { "0000" })
+            .collect::<Vec<_>>();
+        let literal = pieces.join(":");
+        let address: std::net::Ipv6Addr = literal.parse().unwrap();
+        let url = parse(&format!("https://[{literal}]/"));
+        assert_eq!(url.as_str(), format!("https://[{address}]/"));
+        assert_eq!(url, parse(url.as_str()));
+    }
+}
+
+#[test]
+fn embedded_ipv4_requires_four_decimal_octets() {
+    for input in [
+        "1.",
+        "1.2.3",
+        "1.2.3.",
+        "1.2.3.4.",
+        "1.2.3.4.5",
+        "1.00.3.4",
+        "0x1.2.3.4",
+        "1.2.256.4",
+        "1.2.3.99999",
+    ] {
+        let text = format!("https://[::{input}]/");
+        assert!(basic_parse(&text, Default::default()).is_none(), "{input}");
+    }
+    assert_eq!(
+        parse("http://[0:0:0:0:0:0:13.1.68.3]/").as_str(),
+        "http://[::d01:4403]/"
+    );
+    assert_eq!(
+        parse("http://[::ffff:255.0.128.1]/").as_str(),
+        "http://[::ffff:ff00:8001]/"
+    );
+}
+
+#[test]
+fn ipv6_piece_and_compression_boundaries() {
+    for input in [
+        "",
+        ":",
+        "1:",
+        ":1",
+        ":::1",
+        "1:::",
+        "::1::",
+        "1:2:3:4:5:6:7",
+        "1:2:3:4:5:6:7:8:9",
+        "1:2:3:4:5:6:7::8",
+        "00000::",
+        "1::G",
+        "::12345",
+        "1:2:3:4:5:6::1.2.3.4",
+        "1:2:3:4:5:1.2.3.4",
+        "::1.2.3.04",
+    ] {
+        let text = format!("https://[{input}]/");
+        assert!(basic_parse(&text, Default::default()).is_none(), "{input}");
+    }
+    for (input, expected) in [
+        ("::", "::"),
+        ("::AB", "::ab"),
+        ("A:b:C:d:E:f:0:1", "a:b:c:d:e:f:0:1"),
+        ("A:00::3:4:5:6:7", "a::3:4:5:6:7"),
+        ("1:2:3:4:5:6:7::", "1:2:3:4:5:6:7:0"),
+        (
+            "ABCD:EF01:2345:6789:1111:2222:255.255.255.255",
+            "abcd:ef01:2345:6789:1111:2222:ffff:ffff",
+        ),
+    ] {
+        let url = parse(&format!("https://[{input}]:443/?q"));
+        assert_eq!(url.as_str(), format!("https://[{expected}]/?q"));
+    }
+}
