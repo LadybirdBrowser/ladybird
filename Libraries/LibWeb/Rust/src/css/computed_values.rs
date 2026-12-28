@@ -3621,6 +3621,22 @@ pub(crate) struct GroupValueLayout {
 
 const GROUP_VALUE_LAYOUT: GroupValueLayout = GroupValueLayout::compute();
 
+// NB: Styles sharing their inherited set hold the same inherited longhands, also those that are no field of a group.
+const _: () = {
+    let ungrouped = STYLE_GROUP_MASKS.ungrouped_inherited();
+    let mut index = 0;
+    while index < ungrouped.len() {
+        assert!(match StyleBitField::of(ungrouped[index]) {
+            Some(field) => matches!(field.word(), BitWord::Inherited),
+            None => {
+                let place = GROUP_VALUE_LAYOUT.places[longhand_index_of(ungrouped[index])];
+                (place.group as usize) < crate::css::computed_value_types::STYLE_GROUP_RARE_SET_START
+            }
+        });
+        index += 1;
+    }
+};
+
 /// The longhands a payload field holds the computed value of, with their places, group by group.
 struct PayloadHandles {
     places: [(u16, LonghandPlace); PAYLOAD_HANDLE_LONGHANDS.len() + PAYLOAD_TYPED_LONGHANDS.len()],

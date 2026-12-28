@@ -637,7 +637,7 @@ impl ChildImpact {
     /// Which children of an element computing `new` where it computed `old` compute anew, where
     /// they inherited `inherited`.
     pub(super) fn of_records(new: &Record, old: &Record, inherited: &crate::css::computed_values::StyleGroups) -> Self {
-        // An inherited longhand no group holds reaches the children through the table alone.
+        // An inherited longhand that is no field of a group reaches the children by its value alone.
         let ungrouped_inherited_moved = || {
             crate::css::computed_values::StyleGroupMasks::get()
                 .ungrouped_inherited()
@@ -659,7 +659,8 @@ impl ChildImpact {
             || new.effective_color_scheme() != old.effective_color_scheme()
             || new.facts().publication_dependency_flags() != old.facts().publication_dependency_flags()
             || new.facts().display != old.facts().display
-            || ungrouped_inherited_moved()
+            // OPTIMIZATION: Styles often share the inherited set, which holds all of these values.
+            || (!new.value_groups().shares_inherited_groups_with(old.value_groups()) && ungrouped_inherited_moved())
         {
             return ChildImpact::All;
         }
