@@ -12,6 +12,7 @@
 #include <LibCore/ArgsParser.h>
 #include <LibCore/EventLoop.h>
 #include <LibCore/System.h>
+#include <LibCore/Timer.h>
 #include <LibGfx/SystemTheme.h>
 #include <LibTest/TestCase.h>
 #include <LibURL/Parser.h>
@@ -328,6 +329,60 @@ TEST_CASE(pending_child_history_input_does_not_interrupt_crash_recovery)
     Core::EventLoop::current().spin_until([&] { return loads > before_reload; });
     EXPECT_EQ(view->url(), url);
     EXPECT_EQ(traversable.children().size(), 1u);
+}
+
+TEST_CASE(crash_during_a_history_step_that_changes_a_frame_too)
+{
+    Test::HeadlessTestEnvironment environment { "CrashDuringHistoryStep"sv };
+    auto app = TRY_OR_FAIL(environment.create_application<TestApplication>());
+    auto theme_path = LexicalPath::join(WebView::s_ladybird_resource_root, "themes"sv, "Default.ini"sv);
+    auto theme = TRY_OR_FAIL(Gfx::load_system_theme(theme_path.string()));
+    String parent;
+    Test::PageServer server { [&](StringView path) {
+        return Test::PageResponse { .body = path == "/parent"sv ? parent.bytes_as_string_view() : R"(<script>
+            const block = milliseconds => { const end = performance.now() + milliseconds; while (performance.now() < end) {} };
+            onmessage = () => history.pushState(1, "");
+            onpopstate = () => block(2000);
+        </script>)"sv };
+    } };
+    parent = MUST(String::formatted(R"(<script>
+            const block = milliseconds => {{ const end = performance.now() + milliseconds; while (performance.now() < end) {{}} }};
+            navigation.onnavigate = event => {{ if (event.navigationType === "traverse") setTimeout(() => block(500), 0); }};
+        </script><iframe src="{}"></iframe>)",
+        server.url("localhost"sv, "/child"sv)));
+    auto view = WebView::HeadlessWebView::create(theme, { 800, 600 });
+    unsigned loads = 0;
+    view->on_load_finish = [&](auto const&) { ++loads; };
+    Core::EventLoop::current().spin_until([&] { return loads == 1; });
+    auto url = server.url("127.0.0.1"sv, "/parent"sv);
+    view->load_from_browser_ui(url);
+    Core::EventLoop::current().spin_until([&] { return loads == 2; });
+
+    auto& traversable = view->traversable();
+    VERIFY(traversable.children().size() == 1);
+    auto frame_page = traversable.page_hosting(*traversable.children().first());
+    VERIFY(frame_page && &frame_page->client() != &view->page().client());
+    auto initial_steps = traversable.session_history().used_step_count();
+    view->run_javascript("history.pushState(1, '')"_string);
+    Core::EventLoop::current().spin_until([&] { return traversable.session_history().used_step_count() == initial_steps + 1; });
+    view->run_javascript("frames[0].postMessage('push', '*')"_string);
+    Core::EventLoop::current().spin_until([&] { return traversable.session_history().used_step_count() == initial_steps + 2; });
+
+    // The frame's process gets its part of the step first, and is still busy with it when the page's process ends.
+    view->run_javascript("history.go(-2)"_string);
+    bool step_is_under_way = false;
+    auto timer = Core::Timer::create_single_shot(AK::Duration::from_milliseconds(1000), [&] { step_is_under_way = true; });
+    timer->start();
+    Core::EventLoop::current().spin_until([&] { return step_is_under_way; });
+    EXPECT(traversable.has_pending_history_steps());
+    view->page().client().shutdown();
+    Core::EventLoop::current().spin_until([&] { return view->crash_overlay_active(); });
+    Core::EventLoop::current().pump(Core::EventLoop::WaitMode::PollForEvents);
+
+    auto loads_before_reload = loads;
+    view->reload();
+    Core::EventLoop::current().spin_until([&] { return loads > loads_before_reload; });
+    EXPECT_EQ(view->url(), url);
 }
 
 TEST_CASE(crash_discards_pending_child_shortcut)
