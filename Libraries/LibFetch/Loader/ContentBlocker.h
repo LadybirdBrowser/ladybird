@@ -12,6 +12,7 @@
 #include <AK/String.h>
 #include <AK/Utf16FlyString.h>
 #include <AK/Utf16String.h>
+#include <AK/Vector.h>
 #include <AK/kmalloc.h>
 #include <LibCore/ImmutableBytes.h>
 #include <LibFetch/Export.h>
@@ -66,6 +67,15 @@ public:
     static ErrorOr<ByteBuffer> compile_rules(ReadonlyBytes);
     ErrorOr<void> set_compiled_rules(Core::ImmutableBytes);
 
+    struct RemovalRule {
+        Vector<Utf16FlyString> names;
+        Utf16String selector;
+        bool complete;
+        bool stay;
+
+        bool operator==(RemovalRule const&) const = default;
+    };
+    Vector<RemovalRule> removal_rules_for_url(URL::URL const&) const;
     Utf16String cosmetic_style_sheet_for_url(URL::URL const&) const;
     Utf16String cosmetic_style_sheet_for_url(URL::URL const&, ReadonlySpan<Utf16FlyString> classes, ReadonlySpan<Utf16FlyString> ids) const;
     bool has_generic_cosmetic_selectors_for_url(URL::URL const&, ReadonlySpan<Utf16FlyString> classes, ReadonlySpan<Utf16FlyString> ids) const;

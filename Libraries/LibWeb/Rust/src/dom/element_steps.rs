@@ -1422,6 +1422,7 @@ pub(super) fn run_moving_steps(
     subtree_root: NodeRef,
 ) {
     node::moving_steps(main_thread, node);
+    element::queue_content_blocker_removals_if_observed(node);
     if !node.is_element() {
         return;
     }
@@ -1455,6 +1456,7 @@ pub(super) fn run_children_changed_steps(
     removed_child: Option<NodeRef>,
     old_previous_sibling: Option<NodeRef>,
 ) {
+    element::queue_content_blocker_removals_if_observed(node);
     if !node.is_element() {
         return;
     }

@@ -173,7 +173,7 @@ static void invalidate_content_blocker_style_if_needed(Element& element)
     if (!element.document().content_blocker_style_sheet_may_need_refresh_for_class_or_id(id.has_value() ? &id.value() : nullptr, element.class_names()))
         return;
 
-    element.document().page().invalidate_user_style();
+    element.document().page().invalidate_user_style(Page::RefreshRemovalRules::No);
 }
 
 Element::Element(VtableProbe probe)
@@ -454,6 +454,11 @@ bool RustFFI::web_dom_content_blocker_has_cosmetic_rules()
     return ContentBlocker::the().has_cosmetic_rules();
 }
 
+void RustFFI::web_dom_document_queue_content_blocker_removals(Node* document)
+{
+    as<Document>(*document).queue_content_blocker_removals();
+}
+
 void RustFFI::web_dom_element_invalidate_content_blocker_style_if_needed(Node* element)
 {
     invalidate_content_blocker_style_if_needed(as<Element>(*element));
@@ -603,7 +608,7 @@ void Element::set_inline_style(GC::Ptr<CSS::CSSStyleProperties> style)
 // element whose definition observes the attribute is told of each one, as whoever listens for DOM mutations is.
 bool Element::style_attribute_is_watched_as_it_changes() const
 {
-    if (document().page().listen_for_dom_mutations())
+    if (document().page().listen_for_dom_mutations() || document().observes_content_blocker_removals())
         return true;
     if (!is_custom())
         return false;
