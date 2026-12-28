@@ -162,8 +162,8 @@ impl StyleGroupMasks {
     }
 
     /// The inherited longhands no group holds, which a child reads from its parent's table alone.
-    pub fn ungrouped_inherited(&self) -> &[u16] {
-        &self.ungrouped_inherited[..self.ungrouped_inherited_count]
+    pub const fn ungrouped_inherited(&self) -> &[u16] {
+        self.ungrouped_inherited.split_at(self.ungrouped_inherited_count).0
     }
 
     fn longhand_index(property: u16) -> Option<usize> {
