@@ -22,6 +22,7 @@ use super::rule_changes::RuleIndexChanges;
 use super::rules::RuleIndex;
 use super::traversal::{self, DemandedPseudoElement, PassContext, PseudoElementRead};
 use crate::css::style::input_types::StyleEnvironment;
+use crate::css::style_compute::RootFontReads;
 use std::sync::Arc;
 
 /// The records computed on demand in one generation of the engine.
@@ -1329,11 +1330,11 @@ impl StyleEngine {
             None => None,
         };
         let own = self.host_record(own)?.clone();
-        // NB: The sizes of containers and the place among siblings can move the style on the line without moving the one
-        //     elsewhere.
+        // NB: The sizes of containers, the place among siblings and the font of the root element can move the style on the
+        //     line without moving the one elsewhere.
         let reads_what_moves_alone = |record: &Record| {
             let reads = &record.rare().reads;
-            reads.container_units != 0 || reads.reads_sibling_position
+            reads.container_units != 0 || reads.reads_sibling_position || reads.reads_root_font != RootFontReads::None
         };
         let first_line = element.as_ref().and_then(|element| element.first_line.as_deref());
         if reads_what_moves_alone(&own) || first_line.is_some_and(reads_what_moves_alone) {

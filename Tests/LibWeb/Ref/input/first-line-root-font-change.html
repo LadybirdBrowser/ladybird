@@ -1,0 +1,18 @@
+<!DOCTYPE html>
+<html class="reftest-wait">
+<link rel="match" href="../expected/first-line-root-font-change-ref.html">
+<style>
+html { font: 25px/1.2 sans-serif; }
+body { margin: 8px; font-size: 20px; }
+p::first-line { font-size: 40px; }
+span { font-size: min(1rem, 1em); }
+</style>
+<p>One <span>two</span><br>three</p>
+<script>
+document.body.offsetTop;
+requestAnimationFrame(() => requestAnimationFrame(() => {
+    document.documentElement.style.fontSize = "32px";
+    document.documentElement.className = "";
+}));
+</script>
+</html>
