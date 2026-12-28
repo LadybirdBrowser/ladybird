@@ -137,17 +137,19 @@ def run_test(webdriver_binary):
             open_settings()
             assert not note_shown(), "The warning stayed after the first-run setup saved the settings"
 
-            def clear_data(*categories):
+            def clear_data(*categories, reopen=False):
                 return command(
                     "execute/async",
                     {
                         "script": """
-                        const [categories, done] = arguments;
+                        const [categories, reopen, done] = arguments;
                         const dialog = document.querySelector('#browsing-data-settings-dialog');
                         const remove = document.querySelector('#clear-browsing-data-remove-data');
                         if (!dialog.open) dialog.showModal();
-                        for (const box of dialog.querySelectorAll('input[type=checkbox]'))
-                            box.checked = categories.some(category => box.id === 'clear-browsing-data-' + category);
+                        for (const box of dialog.querySelectorAll('input[type=checkbox]')) {
+                            const selected = categories.some(category => box.id === 'clear-browsing-data-' + category);
+                            if (box.checked !== selected) box.click();
+                        }
                         let warned = false;
                         const alert = window.alert;
                         window.alert = () => { warned = true; };
@@ -159,13 +161,21 @@ def run_test(webdriver_binary):
                             done([name, warned, dialog.open, remove.disabled]);
                         });
                         remove.click();
+                        if (reopen) {
+                            dialog.close();
+                            dialog.showModal();
+                        }
                     """,
-                        "args": [categories],
+                        "args": [categories, reopen],
                     },
                 )
 
             failure = ["browsingDataRemovalFailed", True, True, False]
             success = ["clearedBrowsingData", False, False, False]
+
+            # Finish a removal while the user is making a new selection.
+            reopened = clear_data("history", reopen=True)
+            assert reopened == ["clearedBrowsingData", False, True, False], reopened
 
             # A headless browser has no Qt history store to wait for. It still clears
             # websites saved with crash reports and leaves the reports themselves alone.
@@ -200,7 +210,7 @@ def run_test(webdriver_binary):
                 def log_message(self, format, *args):
                     pass
 
-            def check_site_data(database, table):
+            def check_site_data(database, table, reconnect_url=None):
                 open_settings()
 
                 # A failed site data removal must also warn when HTTP cache removal succeeds or is off.
@@ -214,22 +224,76 @@ def run_test(webdriver_binary):
                     db.execute(
                         f"CREATE TRIGGER refuse_clear BEFORE DELETE ON {table} BEGIN SELECT RAISE(ABORT, 'test'); END"
                     )
+                    if reconnect_url:
+                        # Set the access time and the first clear two hours ahead of the page's clock.
+                        with db:
+                            later = time.time_ns() // 1_000_000 + 7_200_000
+                            db.execute("UPDATE WebStorage SET last_access_time = ?", (later,))
+                        script("""
+                            const later = Temporal.Now.zonedDateTimeISO().add({hours: 2});
+                            Temporal.Now.zonedDateTimeISO = () => later;
+                        """)
+                    if table in ("HSTSPolicies", "WebStorage"):
+                        script("""
+                            const range = document.querySelector('#clear-browsing-data-time-range');
+                            range.value = 'lastHour';
+                            range.dispatchEvent(new Event('change', {bubbles: true}));
+                        """)
                     for selection in [("site-data",), ("site-data", "cached-files")]:
                         failed = clear_data(*selection)
                         assert failed == failure, (table, selection, failed)
                         assert stored_items() == initial, table
+                    if reconnect_url:
+                        # Reconnect at the earlier time without closing the Settings dialog.
+                        status, payload, raw = helpers["request"](port, "GET", f"/session/{session}/window")
+                        assert status == 200, raw
+                        tab = command("window/new", {"type": "tab"})["handle"]
+                        command("window", {"handle": tab})
+                        command("url", {"url": reconnect_url})
+                        assert script("return localStorage.getItem('key')") == "value"
+                        script("""
+                            localStorage.setItem('same', 'value');
+                            localStorage.setItem('changed', 'updated');
+                            localStorage.setItem('new', 'earlier');
+                        """)
+                        helpers["request"](port, "DELETE", f"/session/{session}/window")
+                        command("window", {"handle": payload["value"]})
+                    if table == "HSTSPolicies":
+                        # A lookup can evict an expired policy before the next database sync.
+                        # After clock rollback, that row can appear unexpired on disk alone.
+                        with db:
+                            db.execute(
+                                "INSERT INTO HSTSPolicies (domain, expiry_time, include_sub_domains, last_observed_time) "
+                                "SELECT 'evicted.test', expiry_time, include_sub_domains, last_observed_time "
+                                "FROM HSTSPolicies WHERE domain = 'example.test'"
+                            )
+                        # Make the saved policy too old for a new "Last hour" request.
+                        assert script("""
+                            const later = Temporal.Now.zonedDateTimeISO().add({hours: 2});
+                            Temporal.Now.zonedDateTimeISO = () => later;
+                            return !document.querySelector('#clear-browsing-data-retry').hidden;
+                        """)
                     db.execute("DROP TRIGGER refuse_clear")
                     retried = clear_data("site-data", "cached-files")
                     assert retried == success, (table, retried)
-                    assert stored_items() == 0, table
+                    if reconnect_url:
+                        # Only the key first written at the earlier time is outside the range.
+                        items = db.execute("SELECT bottle_key, bottle_value FROM WebStorage").fetchall()
+                        assert items == [("new", "earlier")], items
+                    else:
+                        assert stored_items() == 0, table
+                    assert script("return document.querySelector('#clear-browsing-data-retry').hidden")
 
             with helpers["LocalHTTPServer"](("127.0.0.1", 0), Handler) as server:
                 threading.Thread(target=server.serve_forever, daemon=True).start()
                 try:
                     url = f"http://127.0.0.1:{server.server_port}/"
                     command("url", {"url": url})
-                    script("localStorage.setItem('key', 'value')")
-                    check_site_data("Ladybird.db", "WebStorage")
+                    script("""
+                        for (const key of ['key', 'same', 'changed'])
+                            localStorage.setItem(key, 'value');
+                    """)
+                    check_site_data("Ladybird.db", "WebStorage", reconnect_url=url)
                     command("url", {"url": url})
                     script(
                         "return navigator.storage.getDirectory().then(d => d.getFileHandle('file', {create: true})).then(() => true)"

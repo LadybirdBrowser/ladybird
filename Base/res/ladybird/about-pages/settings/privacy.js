@@ -18,6 +18,7 @@ const clearBrowsingDataCachedFilesSize = document.querySelector("#clear-browsing
 const clearBrowsingDataDownloadHistory = document.querySelector("#clear-browsing-data-download-history");
 const clearBrowsingDataHistory = document.querySelector("#clear-browsing-data-history");
 const clearBrowsingDataRemoveData = document.querySelector("#clear-browsing-data-remove-data");
+const clearBrowsingDataRetry = document.querySelector("#clear-browsing-data-retry");
 const clearBrowsingDataSiteData = document.querySelector("#clear-browsing-data-site-data");
 const clearBrowsingDataSiteDataSize = document.querySelector("#clear-browsing-data-site-data-size");
 const clearBrowsingDataTimeRange = document.querySelector("#clear-browsing-data-time-range");
@@ -61,8 +62,18 @@ function computeTimeRange() {
     }
 }
 
+// Retrying the same selection must include items that have since aged out of a rolling range.
+let removalStart;
+let closeOnSuccess = false;
+
+function resetRemovalStart() {
+    removalStart = undefined;
+    closeOnSuccess = false;
+    clearBrowsingDataRetry.hidden = true;
+}
+
 function estimateBrowsingDataSizes() {
-    const since = computeTimeRange();
+    const since = removalStart ?? computeTimeRange();
 
     ladybird.sendMessage("estimateBrowsingDataSizes", {
         since: since?.epochMilliseconds,
@@ -84,9 +95,8 @@ browsingDataSettingsClose.addEventListener("click", () => {
     browsingDataSettingsDialog.close();
 });
 
-clearBrowsingDataTimeRange.addEventListener("change", () => {
-    estimateBrowsingDataSizes();
-});
+// The close event is queued. A new dialog can already be open when it arrives.
+browsingDataSettingsDialog.addEventListener("beforetoggle", resetRemovalStart);
 
 let clearingBrowsingData = false;
 
@@ -99,18 +109,21 @@ function setRemoveDataEnabledState() {
             !clearBrowsingDataSiteData.checked);
 }
 
-clearBrowsingDataCachedFiles.addEventListener("change", setRemoveDataEnabledState);
-clearBrowsingDataHistory.addEventListener("change", setRemoveDataEnabledState);
-clearBrowsingDataDownloadHistory.addEventListener("change", setRemoveDataEnabledState);
-clearBrowsingDataSiteData.addEventListener("change", setRemoveDataEnabledState);
+browsingDataSettingsDialog.addEventListener("change", event => {
+    const refreshSizes = removalStart || event.target === clearBrowsingDataTimeRange;
+    resetRemovalStart();
+    setRemoveDataEnabledState();
+    if (refreshSizes) estimateBrowsingDataSizes();
+});
 
 clearBrowsingDataRemoveData.addEventListener("click", () => {
-    const since = computeTimeRange();
+    removalStart ??= computeTimeRange();
     clearingBrowsingData = true;
+    closeOnSuccess = true;
     setRemoveDataEnabledState();
 
     ladybird.sendMessage("clearBrowsingData", {
-        since: since?.epochMilliseconds,
+        since: removalStart?.epochMilliseconds,
         cachedFiles: clearBrowsingDataCachedFiles.checked,
         history: clearBrowsingDataHistory.checked,
         downloadHistory: clearBrowsingDataDownloadHistory.checked,
@@ -206,14 +219,19 @@ document.addEventListener("WebUIMessage", event => {
     } else if (event.detail.name === "clearedBrowsingData" || event.detail.name === "browsingDataRemovalFailed") {
         clearingBrowsingData = false;
         setRemoveDataEnabledState();
-        estimateBrowsingDataSizes();
         if (event.detail.name === "clearedBrowsingData") {
-            browsingDataSettingsDialog.close();
+            if (closeOnSuccess) browsingDataSettingsDialog.close();
         } else {
+            if (removalStart) {
+                const start = new Date(removalStart.epochMilliseconds).toLocaleString();
+                clearBrowsingDataRetry.textContent = `Retrying will remove data since ${start}.`;
+                clearBrowsingDataRetry.hidden = false;
+            }
             window.alert(
                 "Ladybird could not remove all the selected browsing data. Some data may already have been removed."
             );
         }
+        estimateBrowsingDataSizes();
     } else if (event.detail.name === "loadPasskeys") {
         updatePasskeys(event.detail.data);
     } else if (event.detail.name === "passkeyRemovalFailed") {

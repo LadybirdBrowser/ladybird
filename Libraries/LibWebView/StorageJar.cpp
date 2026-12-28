@@ -44,11 +44,20 @@ ErrorOr<NonnullOwnPtr<StorageJar>> StorageJar::create(Database::Database& databa
     Statements statements {};
 
     statements.get_item = TRY(database.prepare_statement("SELECT bottle_value FROM WebStorage WHERE storage_endpoint = ? AND storage_key = ? AND bottle_key = ?;"sv));
-    statements.set_item = TRY(database.prepare_statement("INSERT OR REPLACE INTO WebStorage (storage_endpoint, storage_key, bottle_key, bottle_value, last_access_time) VALUES (?, ?, ?, ?, ?);"sv));
+    statements.set_item = TRY(database.prepare_statement(R"#(
+        INSERT INTO WebStorage (storage_endpoint, storage_key, bottle_key, bottle_value, last_access_time)
+        VALUES (?, ?, ?, ?, ?)
+        ON CONFLICT(storage_endpoint, storage_key, bottle_key) DO UPDATE SET
+            bottle_value = excluded.bottle_value,
+            last_access_time = MAX(COALESCE(last_access_time, excluded.last_access_time), excluded.last_access_time);
+    )#"sv));
     statements.delete_item = TRY(database.prepare_statement("DELETE FROM WebStorage WHERE storage_endpoint = ? AND storage_key = ? AND bottle_key = ?;"sv));
     statements.delete_items_accessed_since = TRY(database.prepare_statement("DELETE FROM WebStorage WHERE last_access_time >= ?;"sv));
     statements.bottles_accessed_since = TRY(database.prepare_statement("SELECT DISTINCT storage_endpoint, storage_key FROM WebStorage WHERE last_access_time >= ?;"sv));
-    statements.mark_accessed = TRY(database.prepare_statement("UPDATE WebStorage SET last_access_time = ? WHERE storage_endpoint = ? AND storage_key = ?;"sv));
+    statements.mark_accessed = TRY(database.prepare_statement(R"#(
+        UPDATE WebStorage SET last_access_time = ?1
+        WHERE storage_endpoint = ?2 AND storage_key = ?3 AND (last_access_time IS NULL OR last_access_time < ?1);
+    )#"sv));
     statements.clear = TRY(database.prepare_statement("DELETE FROM WebStorage WHERE storage_endpoint = ? AND storage_key = ?;"sv));
     statements.get_keys = TRY(database.prepare_statement("SELECT bottle_key FROM WebStorage WHERE storage_endpoint = ? AND storage_key = ?;"sv));
     statements.get_items = TRY(database.prepare_statement("SELECT bottle_key, bottle_value FROM WebStorage WHERE storage_endpoint = ? AND storage_key = ?;"sv));
@@ -290,8 +299,10 @@ StorageSetResult StorageJar::TransientStorage::set_item(StorageLocation const& k
 
     Optional<Utf16String> old_value;
     auto current_size = bottle.usage;
+    auto last_access_time = UnixDateTime::now();
 
     if (auto entry = bottle.items.get(key.bottle_key); entry.has_value()) {
+        last_access_time = max(last_access_time, entry->last_access_time);
         old_value = entry->value;
         current_size -= entry->quota_size;
     }
@@ -300,7 +311,7 @@ StorageSetResult StorageJar::TransientStorage::set_item(StorageLocation const& k
     if (auto quota = quota_for(key.storage_endpoint); quota.has_value() && current_size + new_size > *quota)
         return StorageOperationError::QuotaExceededError;
 
-    bottle.items.set(key.bottle_key, { value, UnixDateTime::now(), new_size });
+    bottle.items.set(key.bottle_key, { value, last_access_time, new_size });
     bottle.usage = current_size + new_size;
     return old_value;
 }
@@ -339,7 +350,7 @@ void StorageJar::TransientStorage::mark_accessed(StorageEndpointType storage_end
 
     auto now = UnixDateTime::now();
     for (auto& entry : bottle->items)
-        entry.value.last_access_time = now;
+        entry.value.last_access_time = max(entry.value.last_access_time, now);
 }
 
 u64 StorageJar::TransientStorage::bottle_usage(StorageEndpointType storage_endpoint, String const& storage_key)

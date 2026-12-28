@@ -46,6 +46,7 @@ private:
         Database::StatementID insert_policy { 0 };
         Database::StatementID delete_policy { 0 };
         Database::StatementID delete_expired { 0 };
+        Database::StatementID delete_observed_since { 0 };
         Database::StatementID select_all_policies { 0 };
     };
 

@@ -43,6 +43,7 @@ ErrorOr<NonnullOwnPtr<HSTSStore>> HSTSStore::create(Database::Database& database
     statements.insert_policy = TRY(database.prepare_statement("INSERT OR REPLACE INTO HSTSPolicies (domain, expiry_time, include_sub_domains, last_observed_time) VALUES (?, ?, ?, ?);"sv));
     statements.delete_policy = TRY(database.prepare_statement("DELETE FROM HSTSPolicies WHERE domain = ?;"sv));
     statements.delete_expired = TRY(database.prepare_statement("DELETE FROM HSTSPolicies WHERE (expiry_time < ?);"sv));
+    statements.delete_observed_since = TRY(database.prepare_statement("DELETE FROM HSTSPolicies WHERE last_observed_time >= ? OR expiry_time < ?;"sv));
     statements.select_all_policies = TRY(database.prepare_statement("SELECT domain, expiry_time, include_sub_domains, last_observed_time FROM HSTSPolicies;"sv));
 
     return adopt_own(*new HSTSStore { PersistedStorage { database, statements } });
@@ -252,7 +253,8 @@ ErrorOr<void> HSTSStore::TransientStorage::remove_policies_observed_since(UnixDa
                 if (!m_policies.contains(domain) && should_remove(domain, policy))
                     TRY(storage->database->try_execute_statement(storage->statements.delete_policy, {}, domain));
             }
-            return storage->database->try_execute_statement(storage->statements.delete_expired, {}, now);
+            // An expired policy evicted since the last sync can look unexpired on disk after a clock rollback.
+            return storage->database->try_execute_statement(storage->statements.delete_observed_since, {}, since, now);
         }));
     }
 
