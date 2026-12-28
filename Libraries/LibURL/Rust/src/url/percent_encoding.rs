@@ -128,6 +128,30 @@ pub(super) fn append_percent_encoded_byte(output: &mut String, byte: u8) {
     output.push_str(&TEXT[index..index + 3]);
 }
 
+// Starting at a byte that must be escaped, emit it and every following
+// non-ASCII byte. All percent-encode sets include those bytes.
+#[inline(always)]
+pub(super) fn append_escaped_run(output: &mut String, bytes: &[u8], mut i: usize, _set: PercentEncodeSet) -> usize {
+    #[cfg(any(target_feature = "ssse3", target_feature = "neon"))]
+    if bytes.len() - i >= 32 {
+        let written = append_escaped_blocks::<true>(output, &bytes[i..], _set);
+        if written != 0 {
+            return i + written;
+        }
+    }
+    append_percent_encoded_byte(output, bytes[i]);
+    i += 1;
+    let lookup = _set.lookup();
+    while let Some(&byte) = bytes.get(i)
+        && lookup[byte as usize]
+        && !matches!(byte, b'?' | b'#')
+    {
+        append_percent_encoded_byte(output, byte);
+        i += 1;
+    }
+    i
+}
+
 #[cfg(any(target_feature = "ssse3", target_feature = "neon"))]
 #[inline(never)]
 fn append_escaped_blocks<const STRUCTURAL: bool>(
@@ -657,13 +681,5 @@ impl<const N: usize> PercentEncoder<N> {
         for &byte in bytes {
             self.byte(byte);
         }
-    }
-}
-
-pub(super) fn append_percent_encoded_if_necessary(buffer: &mut String, code_point: char, set: PercentEncodeSet) {
-    if !code_point.is_ascii() || set.lookup()[code_point as usize] {
-        append_percent_encoded(buffer, code_point);
-    } else {
-        buffer.push(code_point);
     }
 }
