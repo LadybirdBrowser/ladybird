@@ -126,7 +126,7 @@ pub fn string_index_of(string: Utf16View<'_>, search_value: Utf16View<'_>, from_
     string.find_code_unit_offset(search_value, from_index)
 }
 
-// 6.1.4.2 StringLastIndexOf ( string, searchValue, fromIndex ),
+// 6.1.4.2 StringLastIndexOf ( string, searchValue, fromIndex ), https://tc39.es/ecma262/#sec-stringlastindexof
 pub fn string_last_index_of(string: Utf16View<'_>, search_value: Utf16View<'_>, from_index: usize) -> Option<usize> {
     // 1. Let len be the length of string.
     let string_length = string.length_in_code_units();
@@ -135,21 +135,19 @@ pub fn string_last_index_of(string: Utf16View<'_>, search_value: Utf16View<'_>, 
     let search_length = search_value.length_in_code_units();
 
     // 3. Assert: fromIndex + searchLen ≤ len.
-    assert!(from_index + search_length <= string_length);
+    let end = from_index
+        .checked_add(search_length)
+        .expect("a search fits in the string");
+    assert!(end <= string_length);
 
     // 4. For each integer i such that 0 ≤ i ≤ fromIndex, in descending order, do
-    for i in (1..=from_index + 1).rev() {
-        // a. Let candidate be the substring of string from i to i + searchLen.
-        let candidate = string.substring_view(i - 1, search_length);
-
-        // b. If candidate is searchValue, return i.
-        if candidate == search_value {
-            return Some(i - 1);
-        }
-    }
-
+    //    a. Let candidate be the substring of string from i to i + searchLen.
+    //    b. If candidate is searchValue, return i.
     // 5. Return NOT-FOUND.
-    None
+    string
+        .substring_view(0, end)
+        .as_ak_view()
+        .rfind(search_value.as_ak_view())
 }
 
 // 7.2.9 Static Semantics: IsStringWellFormedUnicode ( string )

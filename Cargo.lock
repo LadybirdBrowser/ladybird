@@ -2298,7 +2298,6 @@ dependencies = [
  "libregex_compiler",
  "libregex_rust",
  "libunicode_rust",
- "memchr",
  "num-bigint 0.5.1",
  "num-integer",
  "num-traits",

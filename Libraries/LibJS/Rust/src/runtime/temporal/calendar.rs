@@ -273,7 +273,7 @@ fn sorted_calendar_fields(fields: &[CalendarField]) -> Vec<CalendarFieldData> {
     result.sort_by(|lhs, rhs| {
         let lhs = Utf16View::of_fly_string(lhs.property.as_string());
         let rhs = Utf16View::of_fly_string(rhs.property.as_string());
-        lhs.code_units().cmp(rhs.code_units())
+        lhs.as_ak_view().cmp(&rhs.as_ak_view())
     });
 
     result

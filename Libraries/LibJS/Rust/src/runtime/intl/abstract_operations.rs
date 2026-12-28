@@ -153,19 +153,7 @@ pub fn throw_invalid_language_tag<T>(vm: &Vm, tag: Utf16View<'_>) -> ThrowComple
 
 /// AK's Utf16View::equals_ignoring_ascii_case.
 pub fn equals_ignoring_ascii_case(lhs: Utf16View<'_>, rhs: Utf16View<'_>) -> bool {
-    fn to_ascii_lowercase(code_unit: u16) -> u16 {
-        if (u16::from(b'A')..=u16::from(b'Z')).contains(&code_unit) {
-            code_unit + 0x20
-        } else {
-            code_unit
-        }
-    }
-
-    lhs.length_in_code_units() == rhs.length_in_code_units()
-        && lhs
-            .code_units()
-            .zip(rhs.code_units())
-            .all(|(lhs, rhs)| to_ascii_lowercase(lhs) == to_ascii_lowercase(rhs))
+    lhs.equals_ignoring_ascii_case(rhs)
 }
 
 /// The ASCII-lowercase of `string`, as AK's Utf16String::to_ascii_lowercase.
@@ -219,7 +207,7 @@ fn contains_duplicate_variant(variants: &[Utf16String]) -> bool {
 
     lowercase_variants.sort_unstable_by(|lhs, rhs| {
         let (lhs, rhs) = (Utf16View::of_string(lhs), Utf16View::of_string(rhs));
-        lhs.code_units().cmp(rhs.code_units())
+        lhs.as_ak_view().cmp(&rhs.as_ak_view())
     });
 
     lowercase_variants.windows(2).any(|pair| pair[0] == pair[1])
