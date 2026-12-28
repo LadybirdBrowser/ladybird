@@ -56,7 +56,15 @@ fn visit_surrogates(units: &[u16], mut visit: impl FnMut(usize, u32, u32) -> boo
         unsafe {
             super::sse::surrogate_masks(units.first_chunk().unwrap(), units.last_chunk().unwrap())
         }
-        #[cfg(not(target_arch = "x86_64"))]
+        #[cfg(all(target_arch = "aarch64", target_endian = "little", target_feature = "neon"))]
+        {
+            // SAFETY: NEON is enabled for this build.
+            unsafe { super::neon::surrogate_masks(units) }
+        }
+        #[cfg(not(any(
+            target_arch = "x86_64",
+            all(target_arch = "aarch64", target_endian = "little", target_feature = "neon")
+        )))]
         {
             let mut highs = 0;
             let mut lows = 0;
