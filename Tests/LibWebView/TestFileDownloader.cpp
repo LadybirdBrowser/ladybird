@@ -14,23 +14,31 @@
 #include <AK/String.h>
 #include <AK/StringBuilder.h>
 #include <LibCore/Directory.h>
+#include <LibCore/Environment.h>
 #include <LibCore/EventLoop.h>
 #include <LibCore/File.h>
 #include <LibCore/StandardPaths.h>
 #include <LibCore/System.h>
 #include <LibCore/Timer.h>
+#include <LibDatabase/Database.h>
 #include <LibFileSystem/FileSystem.h>
 #include <LibHTTP/Cookie/ParsedCookie.h>
+#include <LibHTTP/HSTS/ParsedHSTSPolicy.h>
 #include <LibHTTP/NetworkIsolationKey.h>
 #include <LibRequests/Request.h>
 #include <LibRequests/RequestClient.h>
+#include <LibRequests/RequestControlClient.h>
 #include <LibTest/TestCase.h>
 #include <LibThreading/Thread.h>
 #include <LibURL/Parser.h>
 #include <LibWebView/Application.h>
 #include <LibWebView/CookieJar.h>
+#include <LibWebView/DownloadStore.h>
 #include <LibWebView/FileDownloader.h>
+#include <LibWebView/HSTSStore.h>
 #include <LibWebView/PartitionedRequestServerClient.h>
+#include <LibWebView/ReportSubmission.h>
+#include <LibWebView/RequestServerManager.h>
 #include <signal.h>
 #include <stdlib.h>
 #include <sys/socket.h>
@@ -111,8 +119,6 @@ public:
 
     u16 port() const { return m_port; }
 
-    void hold_responses(bool hold) { m_hold_responses.store(hold); }
-
     void answer_next_request_with(ByteString response)
     {
         MutexLocker locker { m_mutex };
@@ -126,6 +132,8 @@ public:
         MutexLocker locker { m_mutex };
         return m_range_requests;
     }
+
+    size_t tls_handshakes() const { return m_tls_handshakes.load(); }
 
     size_t request_count()
     {
@@ -187,6 +195,10 @@ private:
             auto read = Core::System::read(client, buffer);
             if (read.is_error() || read.value() == 0)
                 return true;
+            if (request.is_empty() && buffer[0] == 0x16) {
+                ++m_tls_handshakes;
+                return true;
+            }
             request.append(StringView { buffer.span().trim(read.value()) });
         }
 
@@ -215,9 +227,6 @@ private:
                 return true;
             }
         }
-
-        while (m_hold_responses.load() && !m_shutting_down.load())
-            (void)Core::System::sleep_ms(10);
 
         if (range_header.has_value() && m_range_request_behavior != RangeRequestBehavior::Serve) {
             {
@@ -337,7 +346,6 @@ private:
     Vector<NonnullRefPtr<Threading::Thread>> m_stalled_connection_threads;
     StallBehavior m_stall_behavior { StallBehavior::None };
     Atomic<bool> m_shutting_down { false };
-    Atomic<bool> m_hold_responses { false };
     Atomic<bool> m_stall_pending { false };
     Atomic<bool> m_cut_off_next_body { false };
 
@@ -346,6 +354,7 @@ private:
     Vector<ByteString> m_request_cookies;
     Vector<ByteString> m_request_authorizations;
     Optional<ByteString> m_next_response;
+    Atomic<size_t> m_tls_handshakes { 0 };
     size_t m_request_count { 0 };
     size_t m_refused_count { 0 };
 };
@@ -628,9 +637,9 @@ struct AdoptedDownloadOptions {
 };
 
 // Makes a request, and has a download adopt the response once its headers are there.
-u64 adopt_download(TestHttpServer& server, LexicalPath const& destination, size_t body_size, AdoptedDownloadOptions const& options)
+u64 adopt_download(TestHttpServer& server, LexicalPath const& destination, size_t body_size, AdoptedDownloadOptions const& options, StringView host = "127.0.0.1"sv)
 {
-    auto url = file_url(server);
+    auto url = URL::Parser::basic_parse(ByteString::formatted("http://{}:{}/file", host, server.port())).release_value();
     auto saved = options.request_context;
     saved.original_same_site_status = saved.same_site_context.status;
     WebView::DownloadRequestContext request_context { saved, url, url };
@@ -876,14 +885,6 @@ TEST_CASE(own_requests_of_a_restored_download_use_the_cookies_of_its_context)
             id = adopt_download(server, destination, body.size(), context.options);
             Core::EventLoop::current().spin_until([&] { return downloader.download(id)->can_resume; });
             downloader.pause_download(id);
-
-            // NB: A download on one connection has a range with an end, which restoring it needs, only once it resumes.
-            server.hold_responses(true);
-            auto request_count = server.request_count();
-            downloader.resume_download(id);
-            Core::EventLoop::current().spin_until([&] { return server.request_count() > request_count; });
-            downloader.pause_download(id);
-            server.hold_responses(false);
             VERIFY(downloader.download(id)->status == WebView::FileDownloader::DownloadStatus::Paused);
         }
 
@@ -902,6 +903,291 @@ TEST_CASE(own_requests_of_a_restored_download_use_the_cookies_of_its_context)
         expect_file_matches(destination.string(), body.bytes());
         expect_cookies_of_own_requests(server, first, context.cookies);
     }
+}
+
+TEST_CASE(report_submissions_apply_hsts_to_the_configured_endpoint)
+{
+    Test::HeadlessTestEnvironment environment { "TestReportHSTS"sv };
+    signal(SIGPIPE, SIG_IGN);
+    auto app = TRY_OR_FAIL(environment.create_application());
+    TestHttpServer server { make_body(2), RangeSupport::No };
+    auto endpoint = ByteString::formatted("http://reports.test:{}", server.port());
+    constexpr auto name = "LADYBIRD_REPORTS_ENDPOINT"sv;
+    auto previous = Core::Environment::get(name).map([](auto value) { return ByteString { value }; });
+    TRY_OR_FAIL(Core::Environment::set(name, endpoint, Core::Environment::Overwrite::Yes));
+    ScopeGuard restore_endpoint = [&] {
+        if (previous.has_value())
+            MUST(Core::Environment::set(name, *previous, Core::Environment::Overwrite::Yes));
+        else
+            MUST(Core::Environment::unset(name));
+    };
+    WebView::Application::default_session().hsts_store->store_policy("reports.test"_string, { AK::Duration::from_seconds(600), false });
+    auto submission = WebView::ReportSubmission::create({ .manifest = "{}"sv, .attachments = {} });
+    submission->start();
+    Core::EventLoop::current().spin_until([&] { return server.tls_handshakes() > 0 || server.request_count() > 0; });
+    submission->cancel();
+    EXPECT(server.tls_handshakes() > 0);
+    EXPECT_EQ(server.request_count(), 0u);
+}
+
+TEST_CASE(own_requests_of_a_download_follow_hsts_policies)
+{
+    Test::HeadlessTestEnvironment environment { "TestDownloadHSTS"sv };
+    signal(SIGPIPE, SIG_IGN);
+    auto app = TRY_OR_FAIL(environment.create_application());
+    auto body = make_body(4 * KiB);
+    auto& downloader = app->file_downloader();
+
+    for (auto redirects : { false, true }) {
+        auto session = WebView::Application::session_for_new_view(redirects ? WebView::IsPrivate::Yes : WebView::IsPrivate::No);
+        auto& store = *session->hsts_store;
+        TestHttpServer server { body, RangeSupport::No };
+        TestHttpServer redirecting_server { body, RangeSupport::No };
+        store.store_policy("download.test"_string, { .max_age = AK::Duration::from_seconds(600), .include_sub_domains = true });
+        auto url = URL::Parser::basic_parse(ByteString::formatted("http://sub.download.test:{}/file", server.port())).release_value();
+        auto target = url;
+        target.set_scheme("https"sv);
+        if (redirects) {
+            redirecting_server.answer_next_request_with(ByteString::formatted("HTTP/1.1 302 Found\r\nLocation: {}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n", url));
+            url = file_url(redirecting_server);
+        }
+
+        auto site = "https://download.test"_utf16;
+        auto instance = TRY_OR_FAIL(WebView::Application::request_server_manager().instance_for_site(*session, site));
+        auto& control = instance->control_client();
+        auto retrieve = move(control.on_retrieve_http_cookie);
+        ScopeGuard restore_callback = [&] { control.on_retrieve_http_cookie = move(retrieve); };
+        control.on_retrieve_http_cookie = [&](int client_id, URL::URL const& request_url, auto const& context, auto same_site) {
+            if (request_url.equals(target)) {
+                EXPECT(context.has_value() && context->top_level_site == site);
+                EXPECT(instance->navigation_client_may_use_cookies_under(client_id, site));
+                control.on_store_response_cookies_and_hsts_policy(client_id, request_url, context, same_site, {}, HTTP::HSTS::ParsedHSTSPolicy { AK::Duration::from_seconds(600), false });
+            }
+            return retrieve(client_id, request_url, context, same_site);
+        };
+
+        DownloadWatcher watcher;
+        auto destination = LexicalPath::join(environment.directory(), ByteString::formatted("hsts-{}", redirects));
+        auto id = downloader.download_file(session->is_private(), url, destination);
+        watcher.watch(id);
+        Core::EventLoop::current().spin_until([&] { return watcher.is_finished(); });
+        EXPECT_EQ(redirecting_server.request_count(), redirects ? 1u : 0u);
+        EXPECT_EQ(server.request_count(), 0u);
+        EXPECT(server.tls_handshakes() > 0);
+        EXPECT_EQ(watcher.status(), WebView::FileDownloader::DownloadStatus::Failed);
+        auto download = downloader.download(id).release_value();
+        EXPECT(download.url.equals(url));
+        store.store_policy("download.test"_string, {});
+        EXPECT(store.is_known_hsts_host("sub.download.test"sv));
+        if (session->is_private() == WebView::IsPrivate::Yes)
+            EXPECT(!WebView::Application::default_session().hsts_store->is_known_hsts_host("sub.download.test"sv));
+        store.store_policy("sub.download.test"_string, {});
+    }
+}
+
+TEST_CASE(private_download_rechecks_its_own_hsts_policy_on_resume_and_retry)
+{
+    Test::HeadlessTestEnvironment environment { "TestPrivateDownloadHSTS"sv };
+    signal(SIGPIPE, SIG_IGN);
+    auto app = TRY_OR_FAIL(environment.create_application());
+    auto& downloader = app->file_downloader();
+    WebView::Application::settings().set_config_variable(WebView::ConfigVariableID::MaximumConnectionsPerDownload, 1);
+    auto session = WebView::Application::session_for_new_view(WebView::IsPrivate::Yes);
+    auto& regular = *WebView::Application::default_session().hsts_store;
+    regular.store_policy("download.test"_string, { .max_age = AK::Duration::from_seconds(600) });
+    TestHttpServer server { make_body(12 * MiB), RangeSupport::Yes };
+    auto url = URL::Parser::basic_parse(ByteString::formatted("http://download.test:{}/file", server.port())).release_value();
+    auto id = downloader.download_file(session->is_private(), url, LexicalPath::join(environment.directory(), "private"sv));
+    Core::EventLoop::current().spin_until([&] { return downloader.download(id)->can_resume; });
+    downloader.pause_download(id);
+    EXPECT_EQ(server.request_count(), 1u);
+
+    regular.store_policy("download.test"_string, {});
+    session->hsts_store->store_policy("download.test"_string, { .max_age = AK::Duration::from_seconds(600) });
+    downloader.resume_download(id);
+    EXPECT(!downloader.download(id)->can_resume);
+    EXPECT_EQ(downloader.download(id)->downloaded_size, 0u);
+    Core::EventLoop::current().spin_until([&] { return server.tls_handshakes() > 0 || !server.range_requests().is_empty(); });
+    EXPECT(server.tls_handshakes() > 0);
+    EXPECT(server.range_requests().is_empty());
+    downloader.cancel_download(id);
+    auto handshakes = server.tls_handshakes();
+    auto requests = server.request_count();
+    retry_download(id);
+    Core::EventLoop::current().spin_until([&] { return server.tls_handshakes() > handshakes || server.request_count() > requests; });
+    EXPECT(server.tls_handshakes() > handshakes);
+    EXPECT(downloader.download(id)->url.equals(url));
+    downloader.cancel_download(id);
+    EXPECT(!regular.is_known_hsts_host("download.test"sv));
+}
+
+TEST_CASE(hsts_takes_effect_before_splitting_an_http_response_and_on_segment_retry)
+{
+    Test::HeadlessTestEnvironment environment { "TestSegmentHSTS"sv };
+    signal(SIGPIPE, SIG_IGN);
+    auto app = TRY_OR_FAIL(environment.create_application());
+    auto& downloader = app->file_downloader();
+    auto& store = *WebView::Application::default_session().hsts_store;
+    WebView::Application::settings().set_config_variable(WebView::ConfigVariableID::MaximumConnectionsPerDownload, 4);
+
+    for (bool retry : { false, true }) {
+        TestHttpServer server { make_body(12 * MiB), RangeSupport::Yes };
+        auto url = URL::Parser::basic_parse(ByteString::formatted("http://download.test:{}/file", server.port())).release_value();
+        auto destination = LexicalPath::join(environment.directory(), retry ? "retry"sv : "split"sv);
+        DownloadWatcher watcher;
+        if (retry)
+            server.cut_off_next_body();
+        auto id = downloader.download_file(WebView::IsPrivate::No, url, destination);
+        watcher.watch(id);
+        if (retry) {
+            Core::EventLoop::current().spin_until([&] { return downloader.download(id)->can_resume; });
+            VERIFY(downloader.segment_progress(id).size() == 4);
+        }
+        store.store_policy("download.test"_string, { AK::Duration::from_seconds(600), false });
+        Core::EventLoop::current().spin_until([&] { return watcher.is_finished(); });
+        EXPECT(server.tls_handshakes() > 0);
+        EXPECT(watcher.status() == WebView::FileDownloader::DownloadStatus::Failed);
+        EXPECT_EQ(watcher.downloaded_size(), 0u);
+        EXPECT(!watcher.can_resume());
+        EXPECT(downloader.segment_progress(id).is_empty());
+        if (!retry)
+            EXPECT(server.range_requests().is_empty());
+        store.store_policy("download.test"_string, {});
+    }
+}
+
+TEST_CASE(hsts_precedes_the_same_origin_check_on_a_download_redirect)
+{
+    Test::HeadlessTestEnvironment environment { "TestDownloadRedirectHSTS"sv };
+    signal(SIGPIPE, SIG_IGN);
+    auto app = TRY_OR_FAIL(environment.create_application());
+    auto& downloader = app->file_downloader();
+    auto& session = WebView::Application::default_session();
+    TestHttpServer server { make_body(4 * KiB), RangeSupport::No };
+    AdoptedDownloadOptions options {
+        .request_context = { .same_site_context = same_site_navigation },
+        .retry_credentials = WebView::FileDownloader::RequestCredentials::SameOrigin,
+    };
+    auto id = adopt_download(server, LexicalPath::join(environment.directory(), "redirect"sv), 4 * KiB, options, "download.test"sv);
+    downloader.cancel_download(id);
+
+    auto instance = TRY_OR_FAIL(WebView::Application::request_server_manager().instance_for_site(session, "https://download.test"_utf16));
+    auto& control = instance->control_client();
+    auto retrieve = move(control.on_retrieve_http_cookie);
+    ScopeGuard restore_callback = [&] { control.on_retrieve_http_cookie = move(retrieve); };
+    control.on_retrieve_http_cookie = [&](int client_id, URL::URL const& url, auto const& context, auto same_site) {
+        EXPECT(url.scheme() == "http"sv);
+        return retrieve(client_id, url, context, same_site);
+    };
+
+    DownloadWatcher watcher;
+    watcher.watch(id);
+    server.answer_next_request_with("HTTP/1.1 302 Found\r\nLocation: /other\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"sv);
+    retry_download(id);
+    session.hsts_store->store_policy("download.test"_string, { AK::Duration::from_seconds(600), false });
+    Core::EventLoop::current().spin_until([&] { return watcher.is_finished(); });
+    EXPECT_EQ(server.request_count(), 2u);
+    EXPECT(server.tls_handshakes() > 0);
+}
+
+TEST_CASE(hsts_only_replaces_an_adopted_response_if_it_can_be_requested_again)
+{
+    Test::HeadlessTestEnvironment environment { "TestAdoptedHSTS"sv };
+    signal(SIGPIPE, SIG_IGN);
+    auto app = TRY_OR_FAIL(environment.create_application());
+    auto& downloader = app->file_downloader();
+    auto& session = WebView::Application::default_session();
+    WebView::Application::settings().set_config_variable(WebView::ConfigVariableID::MaximumConnectionsPerDownload, 1);
+    using Credentials = WebView::FileDownloader::RequestCredentials;
+    for (auto credentials : { Optional<Credentials> {}, Optional<Credentials> { Credentials::Include }, Optional<Credentials> { Credentials::SameOrigin } }) {
+        TestHttpServer server { make_body(12 * MiB), RangeSupport::Yes };
+        auto site = "https://download.test"_utf16;
+        auto instance = TRY_OR_FAIL(WebView::Application::request_server_manager().instance_for_site(session, site));
+        auto& control = instance->control_client();
+        auto retrieve = move(control.on_retrieve_http_cookie);
+        ScopeGuard restore_callback = [&] { control.on_retrieve_http_cookie = move(retrieve); };
+        size_t cookie_lookups = 0;
+        control.on_retrieve_http_cookie = [&](int client_id, URL::URL const& url, auto const& context, auto same_site) {
+            if (url.scheme() == "https"sv)
+                ++cookie_lookups;
+            return retrieve(client_id, url, context, same_site);
+        };
+        DownloadWatcher watcher;
+        auto destination = LexicalPath::join(environment.directory(), "adopted"sv);
+        auto id = adopt_download(server, destination, 12 * MiB, { .request_context = { .same_site_context = same_site_navigation }, .retry_credentials = credentials }, "download.test"sv);
+        watcher.watch(id);
+        Core::EventLoop::current().spin_until([&] { return downloader.download(id)->can_resume; });
+        downloader.pause_download(id);
+        session.hsts_store->store_policy("download.test"_string, { AK::Duration::from_seconds(600), false });
+        downloader.resume_download(id);
+        EXPECT((downloader.download(id)->status == WebView::FileDownloader::DownloadStatus::InProgress) == credentials.has_value());
+        Core::EventLoop::current().spin_until([&] { return watcher.is_finished(); });
+        EXPECT(watcher.status() == WebView::FileDownloader::DownloadStatus::Failed);
+        EXPECT_EQ(server.tls_handshakes() > 0, credentials.has_value());
+        EXPECT(server.range_requests().is_empty());
+        EXPECT_EQ(cookie_lookups, credentials == Credentials::Include ? 1u : 0u);
+        EXPECT_EQ(downloader.download(id)->can_retry, credentials.has_value());
+        if (credentials == Credentials::SameOrigin && downloader.download(id)->can_retry) {
+            auto handshakes = server.tls_handshakes();
+            retry_download(id);
+            Core::EventLoop::current().spin_until([&] { return watcher.is_finished(); });
+            EXPECT(server.tls_handshakes() > handshakes);
+            EXPECT_EQ(cookie_lookups, 0u);
+        }
+        session.hsts_store->store_policy("download.test"_string, {});
+    }
+}
+
+TEST_CASE(hsts_discards_only_the_http_ranges_of_restored_downloads)
+{
+    Test::HeadlessTestEnvironment environment { "TestRestoredHSTS"sv };
+    auto profile = LexicalPath::join(environment.directory(), "profile"sv);
+    Array arguments { "--profile-path"sv, profile.string().view() };
+    auto database = TRY_OR_FAIL(Database::Database::create(profile.append("data"sv).string(), "Ladybird"sv));
+    EXPECT_EQ(TRY_OR_FAIL(WebView::DownloadStore::migrate_schema(*database)), Database::MigrationOutcome::Success);
+    auto store = TRY_OR_FAIL(WebView::DownloadStore::create(*database));
+    auto display_url = "http://download.test/file"_string;
+    for (int id : { 1, 2 }) {
+        auto path = LexicalPath::join(environment.directory(), ByteString::formatted("partial-{}", id));
+        auto file = TRY_OR_FAIL(Core::File::open(path.string(), Core::File::OpenMode::Write));
+        TRY_OR_FAIL(file->truncate(6 * MiB));
+        store->save_download({
+            .id = id,
+            .url = id == 1 ? display_url : "https://download.test/other"_string,
+            .display_url = display_url,
+            .destination = ByteString::formatted("{}/file-{}", environment.directory(), id),
+            .temporary_destination = path.string(),
+            .total_size = 8 * MiB,
+            .etag = "\"test-etag\""_string,
+            .last_modified = {},
+            .segments = { { 0, 4 * MiB - 1, 2 * MiB }, { 4 * MiB, 8 * MiB - 1, 6 * MiB } },
+            .created_time = UnixDateTime::now(),
+            .can_restart_from_zero = true,
+            .request_context = { .is_started_by_page = false, .same_site_context = same_site_navigation },
+        });
+    }
+    auto app = TRY_OR_FAIL(environment.create_application<ApplicationWithDatabase>(arguments));
+    auto& downloader = app->file_downloader();
+    auto& hsts = *WebView::Application::default_session().hsts_store;
+    hsts.store_policy("download.test"_string, { AK::Duration::from_seconds(600), false });
+    downloader.resume_download(1);
+    EXPECT_EQ(downloader.download(1)->downloaded_size, 0u);
+    EXPECT(!downloader.download(1)->can_resume);
+    EXPECT(downloader.segment_progress(1).is_empty());
+    EXPECT_EQ(TRY_OR_FAIL(FileSystem::size_from_stat(LexicalPath::join(environment.directory(), "partial-1"sv).string())), 0u);
+    hsts.store_policy("download.test"_string, {});
+    downloader.resume_download(2);
+    EXPECT_EQ(downloader.download(2)->downloaded_size, 2 * MiB);
+    EXPECT_EQ(downloader.segment_progress(2).size(), 2u);
+    auto records = store->resumable_downloads();
+    EXPECT_EQ(records.size(), 1u);
+    for (auto const& record : records) {
+        EXPECT_EQ(record.display_url, display_url);
+        EXPECT_EQ(record.url, "https://download.test/other"sv);
+        EXPECT_EQ(record.etag, "\"test-etag\""sv);
+    }
+    downloader.cancel_download(1);
+    downloader.cancel_download(2);
 }
 
 TEST_CASE(file_downloader)

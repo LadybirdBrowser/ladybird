@@ -271,8 +271,11 @@ bool hub_web_ui_consume_user_activation(u64 web_ui_id)
     return web_ui && web_ui->consume_user_activation();
 }
 
-static Requests::Request* start_request(u64 id, RequestOptions options, URL::URL const& url, HTTP::HeaderList const& headers, ReadonlyBytes body, WebView::IsPrivate is_private)
+static Requests::Request* start_request(u64 id, RequestOptions options, URL::URL url, HTTP::HeaderList const& headers, ReadonlyBytes body, WebView::IsPrivate is_private)
 {
+    auto session = WebView::Application::session_for_new_view(is_private);
+    session->apply_hsts(url);
+
     // Only a request that's bound to the site it's for has cookies and HTTP credentials.
     Optional<HTTP::NetworkIsolationKey> key;
     if (options.include_credentials)
@@ -281,7 +284,7 @@ static Requests::Request* start_request(u64 id, RequestOptions options, URL::URL
     RefPtr<Requests::RequestClient> client;
     if (key.has_value()) {
         WebView::NavigationRequestSites sites { .top_level_site = key->top_level_site, .frame_site = key->frame_site };
-        if (auto result = WebView::PartitionedRequestServerClient::connect(*WebView::Application::session_for_new_view(is_private), move(sites), {}); !result.is_error()) {
+        if (auto result = WebView::PartitionedRequestServerClient::connect(*session, move(sites), {}); !result.is_error()) {
             partitioned_client = result.release_value();
             client = partitioned_client->client();
         }
@@ -291,7 +294,7 @@ static Requests::Request* start_request(u64 id, RequestOptions options, URL::URL
     if (!client)
         return nullptr;
     auto cache_mode = options.no_store ? HTTP::CacheMode::NoStore : HTTP::CacheMode::Default;
-    auto credentials = options.include_credentials ? HTTP::Cookie::IncludeCredentials::Yes : HTTP::Cookie::IncludeCredentials::No;
+    auto credentials = key.has_value() ? HTTP::Cookie::IncludeCredentials::Yes : HTTP::Cookie::IncludeCredentials::No;
     auto request = client->start_request(ByteString(options.method), url, HTTP::Cookie::SameSiteContext::same_site(), headers, body, cache_mode, credentials, Requests::RequestClient::TransferLease::No, {}, Requests::RequestClient::CacheMissNotification::No, 0, move(key));
     if (!request)
         return nullptr;

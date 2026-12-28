@@ -1229,7 +1229,7 @@ TEST_CASE(a_fetch_stopped_while_it_looks_up_a_known_hsts_host_is_stopped_once_it
     request_server.hold_known_hsts_host_lookups();
 
     auto record = make_ref_counted<AlgorithmCalls>();
-    auto request = harness.create_request_for("http://localhost:8000/looked-up"sv);
+    auto request = harness.create_request_for("http://looked-up.test:8000/"sv);
     auto controller = GC::make_root(harness.fetch(request, recording_responses(GC::Heap::the(), record)));
     request_server.wait_for_known_hsts_host_lookup();
     EXPECT(commands->steps.is_empty());
@@ -1241,7 +1241,7 @@ TEST_CASE(a_fetch_stopped_while_it_looks_up_a_known_hsts_host_is_stopped_once_it
 
     EXPECT_EQ(commands->steps, (Vector<ByteString> { "start fetch 1", "stop 1", "end of fetch 1" }));
     EXPECT(record->responses.is_empty());
-    EXPECT_EQ(request_server.messages(), (Vector<ByteString> { "start 0 GET /looked-up", "stop 0" }));
+    EXPECT_EQ(request_server.messages(), (Vector<ByteString> { "start 0 GET /", "stop 0" }));
 }
 
 TEST_CASE(a_fetch_that_stops_while_it_looks_up_an_authentication_entry_does_not_go_on)
@@ -1326,7 +1326,7 @@ TEST_CASE(a_redirect_whose_fetch_stops_while_it_looks_up_a_known_hsts_host_is_no
     auto controller = GC::make_root(harness.fetch(request, recording_responses(GC::Heap::the(), record)));
     auto request_id = request_server.wait_for_request("GET"sv);
     request_server.hold_known_hsts_host_lookups();
-    request_server.send_headers(request_id, 302, { { "Location"sv, "http://localhost:8000/looked-up"sv } });
+    request_server.send_headers(request_id, 302, { { "Location"sv, "http://looked-up.test:8000/"sv } });
     request_server.send_finished(request_id);
     request_server.deliver_sent_messages();
     request_server.wait_for_known_hsts_host_lookup();

@@ -147,8 +147,9 @@ private:
     Download* mutable_download_or_null(u64 id);
     ActiveDownload* active_download(u64 id);
     ActiveDownload* create_active_download(Download const&, MayReplaceDestination);
+    bool prepare_download_request(BrowsingSession&, Download&, ActiveDownload&, URL::URL);
     void start_download_request(u64 id, URL::URL const&);
-    static ErrorOr<RefPtr<Requests::Request>> start_own_request(IsPrivate, ActiveDownload&, HTTP::HeaderList const&, HTTP::CacheMode, u32 segment_index);
+    static ErrorOr<RefPtr<Requests::Request>> start_own_request(BrowsingSession&, ActiveDownload&, HTTP::HeaderList const&, HTTP::CacheMode, u32 segment_index);
     void follow_download_redirect(u64 id, HTTP::HeaderList const&);
     void attach_request_to_download(u64 id, size_t segment_index, NonnullRefPtr<Requests::Request>,
         ResponseFinished = {});
@@ -179,11 +180,12 @@ private:
     static void remove_orphaned_temporary_files(HashTable<ByteString> const& directories, HashTable<ByteString> const& temporary_paths_in_use);
 
     void maybe_split_download(u64 id);
-    void start_segment_request(u64 id, size_t segment_index);
+    bool start_segment_request(u64 id, size_t segment_index);
     bool retry_segment_request(u64 id, size_t segment_index, AK::Duration delay = {});
     void handle_rate_limited_segment(u64 id, size_t segment_index, HTTP::HeaderList const&);
     void abandon_segmentation(u64 id);
     void restart_download_from_zero(u64 id, String reason_if_exhausted);
+    void discard_partial_file(Download&, ActiveDownload&);
     void maybe_finish_download(u64 id);
     void discard_active_download(u64 id);
 
