@@ -28,4 +28,9 @@ if (APPLE)
         "-framework CoreFoundation" "-framework CoreServices" "-framework IOKit"
         "-framework IOSurface" "-framework Security" "-framework CoreGraphics"
     )
+
+    ladybird_test(TestAudioServerSandbox.cpp LibSandbox LIBS LibSandbox "-framework AudioToolbox" "-framework CoreAudio")
+    target_sources(TestAudioServerSandbox PRIVATE ${LADYBIRD_SOURCE_DIR}/Services/AudioServer/SandboxMacOS.cpp)
+    target_include_directories(TestAudioServerSandbox PRIVATE ${LADYBIRD_SOURCE_DIR}/Services)
+    set_tests_properties(TestAudioServerSandbox PROPERTIES SKIP_REGULAR_EXPRESSION "Skipping: this machine has no audio output")
 endif()
