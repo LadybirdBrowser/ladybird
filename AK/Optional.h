@@ -345,14 +345,6 @@ public:
         construct_at<RemoveConst<T>>(&m_storage, forward<Parameters>(parameters)...);
     }
 
-    template<typename Callable>
-    ALWAYS_INLINE constexpr void lazy_emplace(Callable callable)
-    {
-        clear();
-        m_has_value = true;
-        construct_at<RemoveConst<T>>(&m_storage, callable());
-    }
-
     [[nodiscard]] ALWAYS_INLINE constexpr bool has_value() const { return m_has_value; }
 
     template<typename Self>

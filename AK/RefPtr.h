@@ -198,23 +198,6 @@ public:
         return *this;
     }
 
-    ALWAYS_INLINE bool assign_if_null(RefPtr&& other)
-    {
-        if (this == &other)
-            return is_null();
-        *this = move(other);
-        return true;
-    }
-
-    template<typename U>
-    ALWAYS_INLINE bool assign_if_null(RefPtr<U>&& other)
-    {
-        if (this == &other)
-            return is_null();
-        *this = move(other);
-        return true;
-    }
-
     ALWAYS_INLINE void clear()
     {
         auto* ptr = exchange(m_ptr, nullptr);
