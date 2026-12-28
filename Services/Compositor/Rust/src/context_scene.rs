@@ -22,7 +22,7 @@ use libgfx_rust::{
 use std::borrow::Cow;
 use std::cell::OnceCell;
 use std::io::Write;
-use std::rc::{Rc, Weak};
+use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -41,19 +41,13 @@ impl PreparedVisualContextTree {
     }
 }
 
-/// The scene's plan and the identity of the list it was made for.
-struct HeldLayerPlan {
-    plan: LayerPlan,
-    display_list: Weak<DisplayList>,
-}
-
 #[derive(Default)]
 pub struct ContextScene {
     display_list: Option<Rc<DisplayList>>,
     visual_context_tree: Option<Arc<VisualContextTree>>,
     // The dependency order is fixed until a different tree is published, even as the offsets change.
     sticky_nodes: OnceCell<Box<[SpatialNodeIndex]>>,
-    layer_plan: Option<HeldLayerPlan>,
+    layer_plan: Option<LayerPlan>,
     async_visual_viewport_transform: Option<TransformWithOrigin>,
     visual_context_tree_for_compositing: Option<Arc<VisualContextTree>>,
     sampled_visual_context_tree: Option<Arc<VisualContextTree>>,
@@ -433,27 +427,24 @@ impl ContextScene {
         &self,
         viewport_rect: IntRect,
         scroll_offsets: &'a [FloatPoint],
-    ) -> Option<(Weak<DisplayList>, WantedLayerPlan<'a>)> {
+    ) -> Option<WantedLayerPlan<'a>> {
         let list = self.display_list.as_ref()?;
         let tree = self.tree_of_layer_plans.as_ref()?;
         let earlier = self
             .layer_plan
             .as_ref()
-            .map(|held| &held.plan.inputs)
+            .map(|held| &held.inputs)
             .filter(|inputs| Arc::ptr_eq(inputs.tree(), tree))
             .cloned();
-        Some((
-            Rc::downgrade(list),
-            WantedLayerPlan {
-                list: list.storage().clone(),
-                tree: tree.clone(),
-                scroll_offsets: Cow::Borrowed(scroll_offsets),
-                viewport_rect,
-                scrollers_in_use: self.scrollers_in_use.clone(),
-                still_canvases: self.still_canvases.clone(),
-                earlier,
-            },
-        ))
+        Some(WantedLayerPlan {
+            list: list.storage().clone(),
+            tree: tree.clone(),
+            scroll_offsets: Cow::Borrowed(scroll_offsets),
+            viewport_rect,
+            scrollers_in_use: self.scrollers_in_use.clone(),
+            still_canvases: self.still_canvases.clone(),
+            earlier,
+        })
     }
 
     /// Takes the scroll nodes of the scrollers in use, in the order of their indices, which the plans of layers asked
@@ -473,23 +464,23 @@ impl ContextScene {
         true
     }
 
-    pub(crate) fn reuse_layer_plan(&self, list: &Weak<DisplayList>, wanted: &WantedLayerPlan<'_>) -> Option<LayerPlan> {
+    pub(crate) fn reuse_layer_plan(&self, wanted: &WantedLayerPlan<'_>) -> Option<LayerPlan> {
         let held = self.layer_plan.as_ref()?;
-        if Weak::ptr_eq(list, &held.display_list) {
-            return wanted.matches(&held.plan.inputs).then(|| held.plan.clone());
+        if Arc::ptr_eq(&wanted.list, held.inputs.list()) {
+            return wanted.matches(&held.inputs).then(|| held.clone());
         }
 
         // A new list can contain exactly the same chunks. Give it its own stack identity even in that case.
         let inputs = wanted.earlier.as_ref().map(|_| wanted.inputs())?;
-        held.plan.inputs.plan_alike_as(&inputs).then(|| LayerPlan {
+        held.inputs.plan_alike_as(&inputs).then(|| LayerPlan {
             inputs: Arc::new(inputs),
-            stack: Arc::new((*held.plan.stack).clone()),
-            ..held.plan.clone()
+            stack: Arc::new((*held.stack).clone()),
+            ..held.clone()
         })
     }
 
-    pub(crate) fn hold_layer_plan(&mut self, display_list: Weak<DisplayList>, plan: LayerPlan) {
-        self.layer_plan = Some(HeldLayerPlan { plan, display_list });
+    pub(crate) fn hold_layer_plan(&mut self, plan: LayerPlan) {
+        self.layer_plan = Some(plan);
     }
 
     pub(crate) fn make_layer_plan(wanted: WantedLayerPlan<'_>) -> LayerPlan {
@@ -738,10 +729,10 @@ impl ContextScene {
         let Some(held) = &self.layer_plan else {
             return true;
         };
-        let Some((list, wanted)) = self.wanted_layer_plan(viewport_rect, scroll_state_snapshot.device_offsets()) else {
+        let Some(wanted) = self.wanted_layer_plan(viewport_rect, scroll_state_snapshot.device_offsets()) else {
             return true;
         };
-        if !Weak::ptr_eq(&held.display_list, &list) || !wanted.matches(&held.plan.inputs) {
+        if !wanted.matches(&held.inputs) {
             return true;
         }
         let Some(part_of_viewport_frames_show) = self.part_of_layout_viewport_frames_show(viewport_rect) else {
@@ -751,8 +742,8 @@ impl ContextScene {
             .samples_of_visual_animations
             .as_ref()
             .map_or(now.nanoseconds(), |samples| samples.time_ns);
-        let animations = held.plan.inputs.tree().visual_animations();
-        let stack = &held.plan.stack;
+        let animations = held.inputs.tree().visual_animations();
+        let stack = &held.stack;
         stack.running_animations_can_show_within(
             |animation_index| {
                 animations
@@ -992,10 +983,10 @@ mod tests {
         let list = DisplayListStorage::recorded(&builder.finish());
         let mut scene = scene_installing(list, tree);
         if takes_plan {
-            let (list, wanted) = scene.wanted_layer_plan(VIEWPORT, &[]).unwrap();
+            let wanted = scene.wanted_layer_plan(VIEWPORT, &[]).unwrap();
             let plan = ContextScene::make_layer_plan(wanted);
             assert_eq!(plan.stack.why_list_is_one_layer, None);
-            scene.hold_layer_plan(list, plan);
+            scene.hold_layer_plan(plan);
         }
         scene
     }
@@ -1120,13 +1111,13 @@ mod tests {
             tree.local_transform(moving, &[]).matrix.elements[0][3]
         };
         let layers_planned_anew = |scene: &mut ContextScene| {
-            let (list, wanted) = scene.wanted_layer_plan(VIEWPORT, &[]).unwrap();
-            if scene.reuse_layer_plan(&list, &wanted).is_some() {
+            let wanted = scene.wanted_layer_plan(VIEWPORT, &[]).unwrap();
+            if scene.reuse_layer_plan(&wanted).is_some() {
                 return None;
             }
             let plan = ContextScene::make_layer_plan(wanted);
             let layer_count = plan.stack.layers().len();
-            scene.hold_layer_plan(list, plan);
+            scene.hold_layer_plan(plan);
             Some(layer_count)
         };
         let now = MonotonicTime::default();

@@ -11,12 +11,10 @@ use libcompositing_rust::display_list::commands::{CanvasId, SpatialNodeIndex};
 use libcompositing_rust::display_list::layers::LayerStack;
 use libcompositing_rust::display_list::layers::planning::InputsOfLayerPlan;
 use libcompositing_rust::display_list::storage::DisplayListStorage;
-use libcompositing_rust::scrolling::DisplayList;
 use libcompositing_rust::visual_context::VisualContextTree;
 use libgfx_rust::{FloatPoint, IntRect};
 use std::borrow::Cow;
 use std::io::Write;
-use std::rc::Weak;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -162,14 +160,13 @@ impl PreparedLayerPlan {
 /// Publishes to the context's result slot and reports whether it needs a wake.
 pub(crate) type StackPreparationTask = Box<dyn FnOnce() -> bool + Send>;
 
-/// A result slot owned by the context, with the identity of the list on the event loop.
+/// A result slot owned by the context.
 pub(crate) struct PendingLayerPlan {
-    display_list: Weak<DisplayList>,
     result: Arc<Mutex<Option<PreparedLayerPlan>>>,
 }
 
 impl PendingLayerPlan {
-    pub fn new(display_list: Weak<DisplayList>, wanted: WantedLayerPlan<'_>) -> (Self, StackPreparationTask) {
+    pub fn new(wanted: WantedLayerPlan<'_>) -> (Self, StackPreparationTask) {
         let result = Arc::new(Mutex::new(None));
         let pending = Arc::downgrade(&result);
         let asked_at = Instant::now();
@@ -185,15 +182,14 @@ impl PendingLayerPlan {
             *result.lock().unwrap() = Some(plan);
             true
         });
-        (Self { display_list, result }, task)
+        (Self { result }, task)
     }
 
     pub fn is_ready(&self) -> bool {
         self.result.lock().unwrap().is_some()
     }
 
-    pub fn take(self) -> (Weak<DisplayList>, PreparedLayerPlan) {
-        let result = self.result.lock().unwrap().take().expect("planning has completed");
-        (self.display_list, result)
+    pub fn take(self) -> PreparedLayerPlan {
+        self.result.lock().unwrap().take().expect("planning has completed")
     }
 }
