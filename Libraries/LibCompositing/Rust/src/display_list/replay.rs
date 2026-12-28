@@ -9,15 +9,15 @@ use crate::display_list::builder::{
     read_command,
 };
 use crate::display_list::commands::{
-    CanvasId, ClipMode, ClipNodeIndex, DisplayListCommandHeader, DisplayListCommandRun, DisplayListCommandType,
+    Blend, CanvasId, ClipMode, ClipNodeIndex, DisplayListCommandHeader, DisplayListCommandRun, DisplayListCommandType,
     DisplayListDataSpan, DisplayListGlyph, DisplayListGradientColorStops, DisplayListGradientSpreadMethod,
     DisplayListPaintStyle, DisplayListPaintStyleType, DrawCanvas, DrawCompositedContext, DrawEllipse, DrawGlyphRun,
     DrawIsolatedGroup, DrawLine, DrawRect, DrawRepeatedDecodedImageFrame, DrawRepeatedTile,
     DrawScaledDecodedImageFrame, DrawTiledDecodedImageFrame, DrawVideoFrame, EffectNodeIndex, FillPath, FillRect,
     FillRectWithRoundedCorners, FillRoundedRectRing, ImageFrameResourceId, InlineClipKind, LayerColorFilter,
-    OptionalColor, OptionalFloatRect, PaintCaret, PaintConicGradient, PaintInnerBoxShadow, PaintLinearGradient,
-    PaintOuterBoxShadow, PaintPathBoxShadow, PaintRadialGradient, PaintScrollBar, PaintTextShadow, PaintVectorImage,
-    PathPaintKind, Repeat, ReplayClip, ReplayLayer, SpatialNodeIndex, StrokePath, TextShadowLayer, VideoSinkHandle,
+    OptionalFloatRect, PaintCaret, PaintConicGradient, PaintInnerBoxShadow, PaintLinearGradient, PaintOuterBoxShadow,
+    PaintPathBoxShadow, PaintRadialGradient, PaintScrollBar, PaintTextShadow, PaintVectorImage, PathPaintKind, Repeat,
+    ReplayClip, ReplayLayer, SpatialNodeIndex, StrokePath, TextShadowLayer, VideoSinkHandle,
 };
 use crate::display_list::depth_sorted_plan::{
     DepthSortedReplayPlan, DepthSortedReplayStep, build_depth_sorted_replay_plan,
@@ -120,8 +120,7 @@ pub enum ImageSource {
 pub struct Paint<'a, Raster> {
     pub source: PaintSource<'a, Raster>,
     pub opacity: f32,
-    pub compositing_and_blending_operator: CompositingAndBlendingOperator,
-    pub isolated_backdrop_color: OptionalColor,
+    pub blend: Blend,
     pub anti_aliased: bool,
     /// The sigma of a Gaussian blur of what is drawn, in the coordinates of the shape. 0 for none.
     pub blur_sigma: f32,
@@ -151,8 +150,7 @@ impl<'a, Raster> Paint<'a, Raster> {
         Self {
             source,
             opacity: 1.0,
-            compositing_and_blending_operator: CompositingAndBlendingOperator::Normal,
-            isolated_backdrop_color: OptionalColor::none(),
+            blend: Blend::NORMAL,
             anti_aliased: true,
             blur_sigma: 0.0,
             blur_ignores_matrix: false,
@@ -414,7 +412,7 @@ impl<'p, Painter: ReplayPainter + ?Sized> ReplayCanvas<'p, Painter> {
         compositing_and_blending_operator: CompositingAndBlendingOperator,
     ) {
         let paint = Paint {
-            compositing_and_blending_operator,
+            blend: Blend::with_destination(compositing_and_blending_operator),
             ..color_paint(color, 1.0, ShouldAntiAlias::Yes)
         };
         self.painter.fill(&Shape::Rect(rect.to_float()), &paint);
@@ -1661,8 +1659,7 @@ fn play_record_resolving_frame_state<'t, Painter: ReplayPainter + ?Sized>(
                 src_rect: command.src_rect,
                 dst_rect: command.dst_rect,
                 scaling_mode: command.scaling_mode,
-                compositing_and_blending_operator: command.compositing_and_blending_operator,
-                isolated_backdrop_color: command.isolated_backdrop_color,
+                blend: command.blend,
                 ..Default::default()
             };
             canvas
@@ -1752,8 +1749,7 @@ fn play_record_resolving_frame_state<'t, Painter: ReplayPainter + ?Sized>(
             canvas.painter.fill(
                 &Shape::EverythingInsideClip,
                 &Paint {
-                    compositing_and_blending_operator: command.compositing_and_blending_operator,
-                    isolated_backdrop_color: command.isolated_backdrop_color,
+                    blend: command.blend,
                     ..Paint::new(PaintSource::RasterPattern(&raster, pattern))
                 },
             );
@@ -1776,8 +1772,7 @@ fn play_record_resolving_frame_state<'t, Painter: ReplayPainter + ?Sized>(
             canvas.painter.fill(
                 &Shape::EverythingInsideClip,
                 &Paint {
-                    compositing_and_blending_operator: command.compositing_and_blending_operator,
-                    isolated_backdrop_color: command.isolated_backdrop_color,
+                    blend: command.blend,
                     ..Paint::new(PaintSource::ImageFramePattern(command.frame_id, pattern))
                 },
             );
@@ -1837,8 +1832,7 @@ fn play_record_resolving_frame_state<'t, Painter: ReplayPainter + ?Sized>(
             canvas.painter.fill(
                 &Shape::Rect(rect),
                 &Paint {
-                    compositing_and_blending_operator: command.compositing_and_blending_operator,
-                    isolated_backdrop_color: command.isolated_backdrop_color,
+                    blend: command.blend,
                     anti_aliased: false,
                     ..Paint::new(PaintSource::Gradient(gradient))
                 },
@@ -1862,8 +1856,7 @@ fn play_record_resolving_frame_state<'t, Painter: ReplayPainter + ?Sized>(
             canvas.painter.fill(
                 &Shape::Rect(command.rect.to_float()),
                 &Paint {
-                    compositing_and_blending_operator: command.compositing_and_blending_operator,
-                    isolated_backdrop_color: command.isolated_backdrop_color,
+                    blend: command.blend,
                     ..Paint::new(PaintSource::Gradient(gradient))
                 },
             );
@@ -1887,8 +1880,7 @@ fn play_record_resolving_frame_state<'t, Painter: ReplayPainter + ?Sized>(
             canvas.painter.fill(
                 &Shape::Rect(command.rect.to_float()),
                 &Paint {
-                    compositing_and_blending_operator: command.compositing_and_blending_operator,
-                    isolated_backdrop_color: command.isolated_backdrop_color,
+                    blend: command.blend,
                     ..Paint::new(PaintSource::Gradient(gradient))
                 },
             );
@@ -2307,9 +2299,7 @@ impl<Painter: ReplayPainter + ?Sized> ReplayDriver<'_, Painter> {
         let image = read_command::<DrawScaledDecodedImageFrame>(payload);
         // Interpolated samples round to the surface precision before the filter is applied.
         // Keep the layer for those images so that the filter sees the same colors.
-        matches!(image.scaling_mode, ScalingMode::None | ScalingMode::NearestNeighbor)
-            && image.compositing_and_blending_operator == CompositingAndBlendingOperator::Normal
-            && !image.isolated_backdrop_color.has_value
+        matches!(image.scaling_mode, ScalingMode::None | ScalingMode::NearestNeighbor) && image.blend == Blend::NORMAL
     }
 
     fn clip_is_left_to_composite(&self, clip: ClipNodeIndex) -> bool {
@@ -3767,8 +3757,7 @@ mod tests {
             src_rect: OptionalFloatRect::none(),
             frame_id: ImageFrameResourceId(1),
             scaling_mode: ScalingMode::NearestNeighbor,
-            compositing_and_blending_operator: CompositingAndBlendingOperator::Normal,
-            isolated_backdrop_color: OptionalColor::none(),
+            blend: Blend::NORMAL,
             apply_force_dark: false,
             force_dark_as_fill: false,
         };

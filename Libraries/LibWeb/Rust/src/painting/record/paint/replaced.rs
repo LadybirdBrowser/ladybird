@@ -5,7 +5,6 @@
  */
 
 use crate::painting::display_list::device_pixels::rounded_device_position;
-use crate::painting::display_list::recorder::ImageBlend;
 use crate::painting::paint_read::{GeometryRead, PaintRead};
 use crate::painting::record::trace::Observer;
 
@@ -17,7 +16,7 @@ use crate::layout::replaced_sizing::{Fraction, run_default_sizing_algorithm};
 use crate::painting::border_radii::border_radii;
 use crate::painting::display_list::builder::PendingInlineClip;
 use crate::painting::display_list::commands::{
-    CanvasId, CompositorContextId, CompositorNestedContextWheelRegion, VideoSinkHandle,
+    Blend, CanvasId, CompositorContextId, CompositorNestedContextWheelRegion, VideoSinkHandle,
 };
 use crate::painting::force_dark::ForceDarkRole;
 use crate::painting::record::PaintRecorder;
@@ -214,7 +213,7 @@ pub(crate) fn paint_replaced_image_content<O: Observer>(
         dest_rect,
         object_size,
         image_rendering,
-        ImageBlend::NORMAL,
+        Blend::NORMAL,
         ForceDarkRole::Foreground,
     );
 }
@@ -286,7 +285,7 @@ pub(crate) fn paint_image_foreground<O: Observer>(recorder: &mut PaintRecorder<'
             recorder.converter,
             &paint,
             image_rect_device_pixels.to_float(),
-            ImageBlend::NORMAL,
+            Blend::NORMAL,
             ForceDarkRole::Foreground,
         );
     }
@@ -481,7 +480,7 @@ pub(crate) fn paint_video_foreground<O: Observer>(recorder: &mut PaintRecorder<'
                     &crate::painting::drawn_image::DrawnImage::Frame(poster_frame.clone()),
                     dst_rect.to_float(),
                     image_rendering,
-                    ImageBlend::NORMAL,
+                    Blend::NORMAL,
                     ForceDarkRole::Foreground,
                 );
             }

@@ -346,7 +346,6 @@ pub struct OptionalColor {
     pub value: Color,
     pub has_value: bool,
 }
-ffi_bytes_fields!(OptionalColor { value, has_value });
 optional_value!(OptionalColor(Color), none: Color(0));
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -505,6 +504,41 @@ pub struct Repeat {
     pub y: bool,
 }
 display_list_record_fields!(Repeat { x, y });
+
+/// How a draw blends: with what is already painted, or with an opaque color of its own.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[repr(C)]
+pub struct Blend {
+    pub compositing_and_blending_operator: CompositingAndBlendingOperator,
+    /// Transparent where the draw blends with what is already painted.
+    pub isolated_backdrop_color: Color,
+}
+display_list_record_fields!(Blend {
+    compositing_and_blending_operator,
+    isolated_backdrop_color = Color::TRANSPARENT
+});
+
+impl Blend {
+    pub const NORMAL: Self = Self::with_destination(CompositingAndBlendingOperator::Normal);
+
+    pub const fn with_destination(compositing_and_blending_operator: CompositingAndBlendingOperator) -> Self {
+        Self {
+            compositing_and_blending_operator,
+            isolated_backdrop_color: Color::TRANSPARENT,
+        }
+    }
+
+    pub fn isolated_backdrop_color(self) -> Option<Color> {
+        (self.isolated_backdrop_color.alpha() != 0).then_some(self.isolated_backdrop_color)
+    }
+
+    /// The operator the draw applies to its destination, or none where it blends with a backdrop of its own.
+    pub fn destination_operator(self) -> Option<CompositingAndBlendingOperator> {
+        self.isolated_backdrop_color()
+            .is_none()
+            .then_some(self.compositing_and_blending_operator)
+    }
+}
 
 pub trait DisplayListCommand: Copy + FfiBytes + super::record_fields::RecordFields {
     const COMMAND_TYPE: DisplayListCommandType;
@@ -698,8 +732,7 @@ pub struct DrawScaledDecodedImageFrame {
     pub src_rect: OptionalFloatRect,
     pub frame_id: ImageFrameResourceId,
     pub scaling_mode: ScalingMode,
-    pub compositing_and_blending_operator: CompositingAndBlendingOperator,
-    pub isolated_backdrop_color: OptionalColor,
+    pub blend: Blend,
     pub apply_force_dark: bool,
     /// The image is drawn as a background fill, which force-dark inverts only when it's light.
     pub force_dark_as_fill: bool,
@@ -709,8 +742,7 @@ display_list_record_fields!(DrawScaledDecodedImageFrame {
     src_rect,
     frame_id,
     scaling_mode,
-    compositing_and_blending_operator,
-    isolated_backdrop_color,
+    blend,
     apply_force_dark,
     force_dark_as_fill
 });
@@ -730,8 +762,7 @@ pub struct DrawRepeatedDecodedImageFrame {
     pub frame_id: ImageFrameResourceId,
     pub scaling_mode: ScalingMode,
     pub repeat: Repeat,
-    pub compositing_and_blending_operator: CompositingAndBlendingOperator,
-    pub isolated_backdrop_color: OptionalColor,
+    pub blend: Blend,
     pub apply_force_dark: bool,
     /// The image is drawn as a background fill, which force-dark inverts only when it's light.
     pub force_dark_as_fill: bool,
@@ -742,8 +773,7 @@ display_list_record_fields!(DrawRepeatedDecodedImageFrame {
     frame_id,
     scaling_mode,
     repeat,
-    compositing_and_blending_operator,
-    isolated_backdrop_color,
+    blend,
     apply_force_dark,
     force_dark_as_fill
 });
@@ -765,8 +795,7 @@ pub struct DrawRepeatedTile {
     // Tile records paint into a raster of tile_size, with its origin at (0, 0).
     pub tile: DisplayListDataSpan,
     pub scaling_mode: ScalingMode,
-    pub compositing_and_blending_operator: CompositingAndBlendingOperator,
-    pub isolated_backdrop_color: OptionalColor,
+    pub blend: Blend,
     pub repeat: Repeat,
 }
 display_list_record_fields!(DrawRepeatedTile {
@@ -776,8 +805,7 @@ display_list_record_fields!(DrawRepeatedTile {
     tile_step,
     tile,
     scaling_mode,
-    compositing_and_blending_operator,
-    isolated_backdrop_color,
+    blend,
     repeat
 });
 
@@ -891,8 +919,7 @@ pub struct PaintLinearGradient {
     pub first_stop_position: f32,
     pub repeat_length: f32,
     pub interpolation_method: GradientInterpolationMethod,
-    pub compositing_and_blending_operator: CompositingAndBlendingOperator,
-    pub isolated_backdrop_color: OptionalColor,
+    pub blend: Blend,
 }
 display_list_record_fields!(PaintLinearGradient {
     gradient_rect,
@@ -901,8 +928,7 @@ display_list_record_fields!(PaintLinearGradient {
     first_stop_position,
     repeat_length,
     interpolation_method,
-    compositing_and_blending_operator,
-    isolated_backdrop_color
+    blend
 });
 
 impl DisplayListCommand for PaintLinearGradient {
@@ -1334,8 +1360,7 @@ pub struct PaintRadialGradient {
     pub interpolation_method: GradientInterpolationMethod,
     pub center: FloatPoint,
     pub size: FloatSize,
-    pub compositing_and_blending_operator: CompositingAndBlendingOperator,
-    pub isolated_backdrop_color: OptionalColor,
+    pub blend: Blend,
 }
 display_list_record_fields!(PaintRadialGradient {
     start_radius,
@@ -1345,8 +1370,7 @@ display_list_record_fields!(PaintRadialGradient {
     interpolation_method,
     center,
     size,
-    compositing_and_blending_operator,
-    isolated_backdrop_color
+    blend
 });
 
 impl DisplayListCommand for PaintRadialGradient {
@@ -1366,8 +1390,7 @@ pub struct PaintConicGradient {
     pub repeat_length: f32,
     pub interpolation_method: GradientInterpolationMethod,
     pub position: FloatPoint,
-    pub compositing_and_blending_operator: CompositingAndBlendingOperator,
-    pub isolated_backdrop_color: OptionalColor,
+    pub blend: Blend,
 }
 display_list_record_fields!(PaintConicGradient {
     rect,
@@ -1377,8 +1400,7 @@ display_list_record_fields!(PaintConicGradient {
     repeat_length,
     interpolation_method,
     position,
-    compositing_and_blending_operator,
-    isolated_backdrop_color
+    blend
 });
 
 impl DisplayListCommand for PaintConicGradient {

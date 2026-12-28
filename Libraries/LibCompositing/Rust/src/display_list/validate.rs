@@ -231,6 +231,10 @@ fn validate_interpolation_method(payload: Payload, offset: usize) -> Result<(), 
         .enum_at::<HueInterpolationMethod>(offset + offset_of!(GradientInterpolationMethod, hue_interpolation_method))
 }
 
+fn validate_blend(payload: Payload, offset: usize) -> Result<(), ValidationError> {
+    payload.enum_at::<CompositingAndBlendingOperator>(offset + offset_of!(Blend, compositing_and_blending_operator))
+}
+
 fn validate_optional_at(payload: Payload, offset: usize, has_value_offset: usize) -> Result<(), ValidationError> {
     payload.bool_at(offset + has_value_offset)
 }
@@ -371,15 +375,7 @@ fn validate_command_fields(
                 offset_of!(OptionalFloatRect, has_value),
             )?;
             p.enum_at::<ScalingMode>(offset_of!(DrawScaledDecodedImageFrame, scaling_mode))?;
-            p.enum_at::<CompositingAndBlendingOperator>(offset_of!(
-                DrawScaledDecodedImageFrame,
-                compositing_and_blending_operator
-            ))?;
-            validate_optional_at(
-                p,
-                offset_of!(DrawScaledDecodedImageFrame, isolated_backdrop_color),
-                offset_of!(OptionalColor, has_value),
-            )?;
+            validate_blend(p, offset_of!(DrawScaledDecodedImageFrame, blend))?;
             p.bool_at(offset_of!(DrawScaledDecodedImageFrame, apply_force_dark))?;
             p.bool_at(offset_of!(DrawScaledDecodedImageFrame, force_dark_as_fill))?;
         }
@@ -388,30 +384,14 @@ fn validate_command_fields(
             let repeat = offset_of!(DrawRepeatedDecodedImageFrame, repeat);
             p.bool_at(repeat + offset_of!(Repeat, x))?;
             p.bool_at(repeat + offset_of!(Repeat, y))?;
-            p.enum_at::<CompositingAndBlendingOperator>(offset_of!(
-                DrawRepeatedDecodedImageFrame,
-                compositing_and_blending_operator
-            ))?;
-            validate_optional_at(
-                p,
-                offset_of!(DrawRepeatedDecodedImageFrame, isolated_backdrop_color),
-                offset_of!(OptionalColor, has_value),
-            )?;
+            validate_blend(p, offset_of!(DrawRepeatedDecodedImageFrame, blend))?;
             p.bool_at(offset_of!(DrawRepeatedDecodedImageFrame, apply_force_dark))?;
             p.bool_at(offset_of!(DrawRepeatedDecodedImageFrame, force_dark_as_fill))?;
         }
         T::DrawRepeatedTile => {
             nested.add(offset_of!(DrawRepeatedTile, tile))?;
             p.enum_at::<ScalingMode>(offset_of!(DrawRepeatedTile, scaling_mode))?;
-            p.enum_at::<CompositingAndBlendingOperator>(offset_of!(
-                DrawRepeatedTile,
-                compositing_and_blending_operator
-            ))?;
-            validate_optional_at(
-                p,
-                offset_of!(DrawRepeatedTile, isolated_backdrop_color),
-                offset_of!(OptionalColor, has_value),
-            )?;
+            validate_blend(p, offset_of!(DrawRepeatedTile, blend))?;
             let repeat = offset_of!(DrawRepeatedTile, repeat);
             p.bool_at(repeat + offset_of!(Repeat, x))?;
             p.bool_at(repeat + offset_of!(Repeat, y))?;
@@ -432,41 +412,17 @@ fn validate_command_fields(
         T::PaintLinearGradient => {
             validate_color_stops(p, offset_of!(PaintLinearGradient, color_stops), true)?;
             validate_interpolation_method(p, offset_of!(PaintLinearGradient, interpolation_method))?;
-            p.enum_at::<CompositingAndBlendingOperator>(offset_of!(
-                PaintLinearGradient,
-                compositing_and_blending_operator
-            ))?;
-            validate_optional_at(
-                p,
-                offset_of!(PaintLinearGradient, isolated_backdrop_color),
-                offset_of!(OptionalColor, has_value),
-            )?;
+            validate_blend(p, offset_of!(PaintLinearGradient, blend))?;
         }
         T::PaintRadialGradient => {
             validate_color_stops(p, offset_of!(PaintRadialGradient, color_stops), true)?;
             validate_interpolation_method(p, offset_of!(PaintRadialGradient, interpolation_method))?;
-            p.enum_at::<CompositingAndBlendingOperator>(offset_of!(
-                PaintRadialGradient,
-                compositing_and_blending_operator
-            ))?;
-            validate_optional_at(
-                p,
-                offset_of!(PaintRadialGradient, isolated_backdrop_color),
-                offset_of!(OptionalColor, has_value),
-            )?;
+            validate_blend(p, offset_of!(PaintRadialGradient, blend))?;
         }
         T::PaintConicGradient => {
             validate_color_stops(p, offset_of!(PaintConicGradient, color_stops), true)?;
             validate_interpolation_method(p, offset_of!(PaintConicGradient, interpolation_method))?;
-            p.enum_at::<CompositingAndBlendingOperator>(offset_of!(
-                PaintConicGradient,
-                compositing_and_blending_operator
-            ))?;
-            validate_optional_at(
-                p,
-                offset_of!(PaintConicGradient, isolated_backdrop_color),
-                offset_of!(OptionalColor, has_value),
-            )?;
+            validate_blend(p, offset_of!(PaintConicGradient, blend))?;
         }
         T::PaintTextShadow => {
             p.array_span_at::<DisplayListGlyph>(offset_of!(PaintTextShadow, glyphs))?;

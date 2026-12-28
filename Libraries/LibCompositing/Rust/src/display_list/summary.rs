@@ -349,30 +349,12 @@ fn destination_blend(command_type: DisplayListCommandType, payload: &[u8]) -> Op
     use DisplayListCommandType as T;
     match command_type {
         T::FillRect => Some(read_command::<FillRect>(payload).compositing_and_blending_operator),
-        T::DrawScaledDecodedImageFrame => {
-            let command = read_command::<DrawScaledDecodedImageFrame>(payload);
-            (!command.isolated_backdrop_color.has_value).then_some(command.compositing_and_blending_operator)
-        }
-        T::DrawRepeatedDecodedImageFrame => {
-            let command = read_command::<DrawRepeatedDecodedImageFrame>(payload);
-            (!command.isolated_backdrop_color.has_value).then_some(command.compositing_and_blending_operator)
-        }
-        T::DrawRepeatedTile => {
-            let command = read_command::<DrawRepeatedTile>(payload);
-            (!command.isolated_backdrop_color.has_value).then_some(command.compositing_and_blending_operator)
-        }
-        T::PaintLinearGradient => {
-            let command = read_command::<PaintLinearGradient>(payload);
-            (!command.isolated_backdrop_color.has_value).then_some(command.compositing_and_blending_operator)
-        }
-        T::PaintRadialGradient => {
-            let command = read_command::<PaintRadialGradient>(payload);
-            (!command.isolated_backdrop_color.has_value).then_some(command.compositing_and_blending_operator)
-        }
-        T::PaintConicGradient => {
-            let command = read_command::<PaintConicGradient>(payload);
-            (!command.isolated_backdrop_color.has_value).then_some(command.compositing_and_blending_operator)
-        }
+        T::DrawScaledDecodedImageFrame => read_command::<DrawScaledDecodedImageFrame>(payload).blend.destination_operator(),
+        T::DrawRepeatedDecodedImageFrame => read_command::<DrawRepeatedDecodedImageFrame>(payload).blend.destination_operator(),
+        T::DrawRepeatedTile => read_command::<DrawRepeatedTile>(payload).blend.destination_operator(),
+        T::PaintLinearGradient => read_command::<PaintLinearGradient>(payload).blend.destination_operator(),
+        T::PaintRadialGradient => read_command::<PaintRadialGradient>(payload).blend.destination_operator(),
+        T::PaintConicGradient => read_command::<PaintConicGradient>(payload).blend.destination_operator(),
         T::DrawIsolatedGroup => Some(read_command::<DrawIsolatedGroup>(payload).compositing_and_blending_operator),
         T::DrawGlyphRun
         | T::PaintCaret

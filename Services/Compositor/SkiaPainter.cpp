@@ -231,13 +231,18 @@ static void apply_compositing_and_blending_operator(SkPaint& paint, Gfx::Composi
         paint.setBlender(Gfx::to_skia_blender(compositing_and_blending_operator));
 }
 
-static void set_blended_shader(SkPaint& paint, sk_sp<SkShader> shader, auto const& command)
+static bool blends_with_backdrop_of_its_own(Blend const& blend)
 {
-    if (command.isolated_backdrop_color.has_value()) {
-        auto backdrop_shader = SkShaders::Color(to_skia_color(command.isolated_backdrop_color.value()));
-        shader = SkShaders::Blend(Gfx::to_skia_blender(command.compositing_and_blending_operator), move(backdrop_shader), move(shader));
+    return blend.isolated_backdrop_color.alpha() != 0;
+}
+
+static void set_blended_shader(SkPaint& paint, sk_sp<SkShader> shader, Blend const& blend)
+{
+    if (blends_with_backdrop_of_its_own(blend)) {
+        auto backdrop_shader = SkShaders::Color(to_skia_color(blend.isolated_backdrop_color));
+        shader = SkShaders::Blend(Gfx::to_skia_blender(blend.compositing_and_blending_operator), move(backdrop_shader), move(shader));
     } else {
-        apply_compositing_and_blending_operator(paint, command.compositing_and_blending_operator);
+        apply_compositing_and_blending_operator(paint, blend.compositing_and_blending_operator);
     }
     paint.setShader(move(shader));
 }
@@ -446,7 +451,7 @@ void SkiaPainter::draw_image(FoundImage const& found_image, RustFFI::ImageDraw c
     paint.setAlphaf(draw.opacity);
     if (!draw.filter_bytes.is_empty())
         paint.setImageFilter(image_filter_from_bytes(draw.filter_bytes));
-    if (draw.isolated_backdrop_color.has_value()) {
+    if (blends_with_backdrop_of_its_own(draw.blend)) {
         auto image_shader = move(gain_map_shader);
         if (!image_shader) {
             SkMatrix matrix;
@@ -458,7 +463,7 @@ void SkiaPainter::draw_image(FoundImage const& found_image, RustFFI::ImageDraw c
         // blended result would run the backdrop through the image transform on top of its own.
         if (should_force_dark)
             image_shader = image_shader->makeWithColorFilter(force_dark_image_color_filter(source.image_frame.force_dark_as_fill));
-        set_blended_shader(paint, move(image_shader), draw);
+        set_blended_shader(paint, move(image_shader), draw.blend);
         canvas.drawRect(dst_rect, paint);
         return;
     }
@@ -467,7 +472,7 @@ void SkiaPainter::draw_image(FoundImage const& found_image, RustFFI::ImageDraw c
         paint.setColorFilter(force_dark_image_color_filter(source.image_frame.force_dark_as_fill));
     if (m_single_image_filter)
         paint.setColorFilter(m_single_image_filter->makeComposed(paint.refColorFilter()));
-    apply_compositing_and_blending_operator(paint, draw.compositing_and_blending_operator);
+    apply_compositing_and_blending_operator(paint, draw.blend.compositing_and_blending_operator);
     if (gain_map_shader) {
         paint.setShader(move(gain_map_shader));
         canvas.drawRect(dst_rect, paint);
@@ -696,7 +701,7 @@ Optional<SkPaint> SkiaPainter::skia_paint_of(RustFFI::FfiPaint const& fill_paint
         break;
     }
     paint.setAlphaf(paint.getAlphaf() * fill_paint.opacity);
-    set_blended_shader(paint, move(shader), fill_paint);
+    set_blended_shader(paint, move(shader), fill_paint.blend);
     if (!fill_paint.filter_bytes.is_empty())
         paint.setImageFilter(image_filter_from_bytes(fill_paint.filter_bytes));
     return paint;

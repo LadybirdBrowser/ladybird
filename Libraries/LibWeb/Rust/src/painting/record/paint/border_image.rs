@@ -6,7 +6,6 @@
 
 use crate::css::computed_value_types::ComputedStyleValueHandle;
 use crate::css::style_value::BorderImageSlicePayload;
-use crate::painting::display_list::recorder::ImageBlend;
 use crate::painting::paint_read::PaintRead;
 use crate::painting::record::trace::Observer;
 
@@ -16,7 +15,7 @@ use crate::css::css_pixels::{CssPixelFraction, CssPixels};
 use crate::css::css_pixels::{CssPixelRect, CssPixelSize};
 use crate::css::style_value::StyleValueData;
 use crate::layout::node_data::NodeSlotId;
-use crate::painting::display_list::commands::Repeat;
+use crate::painting::display_list::commands::{Blend, Repeat};
 use crate::painting::drawn_image::DrawnImage;
 use crate::painting::force_dark::ForceDarkRole;
 use crate::painting::host::FfiLayerImageList;
@@ -349,7 +348,7 @@ fn paint_vector_border_image_slice<O: Observer>(
             (tile_width, tile_height),
             tile_size_for_scaling(&tiling),
         ),
-        ImageBlend::NORMAL,
+        Blend::NORMAL,
         // NB: The clip to the piece's destination stops a repeat at either end of it.
         tiling.repeat,
     );
@@ -418,7 +417,7 @@ fn paint_gradient_border_image_slice<O: Observer>(
         recorder.converter,
         gradient,
         FloatRect::new(0.0, 0.0, image_size.width.ceil(), image_size.height.ceil()),
-        ImageBlend::NORMAL,
+        Blend::NORMAL,
         ForceDarkRole::Border,
     );
     recorder.recorder.set_ambient_inline_transform(previous_transform);
@@ -433,7 +432,7 @@ fn paint_gradient_border_image_slice<O: Observer>(
             (tile_size.width, tile_size.height),
             tile_size_for_scaling(&tiling),
         ),
-        ImageBlend::NORMAL,
+        Blend::NORMAL,
         tiling.repeat,
     );
 }

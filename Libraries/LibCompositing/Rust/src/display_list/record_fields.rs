@@ -192,7 +192,7 @@ macro_rules! record_field_optional {
     };
 }
 
-record_field_optional!(OptionalFloatRect, OptionalColor);
+record_field_optional!(OptionalFloatRect);
 
 impl RecordField for DisplayListGradientColorStops {
     fn record_field_value(&self) -> RecordFieldValue<'_> {
@@ -229,6 +229,7 @@ record_field_with_fields!(
     DisplayListPaintStyle,
     Repeat,
     TextShadowLayer,
+    Blend,
     Canvas2DPaint,
     Canvas2DShadow,
     Canvas2DCompositing,
