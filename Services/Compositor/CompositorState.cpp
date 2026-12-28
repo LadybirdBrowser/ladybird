@@ -135,7 +135,7 @@ static Compositing::RustFFI::CanvasAtStart canvas_at_start_of(RustFFI::TargetSta
     matrix[1, 1] = state.scale_y;
     matrix[0, 3] = state.translate_x;
     matrix[1, 3] = state.translate_y;
-    return { .matrix = matrix, .clip_bounds = state.device_clip, .allows_lcd_text = false };
+    return { .matrix = matrix, .clip_bounds = state.device_clip, .shown_rect = state.shown_rect, .allows_lcd_text = false };
 }
 
 Compositing::RustFFI::FfiRasterPainter CompositorState::begin_painting(Web::CompositorContextId context_id, Gfx::PaintingSurface& surface, RustFFI::TargetState const& target_state, RustFFI::PaintingResources resources, bool allows_lcd_text, float gain_map_headroom)
@@ -215,7 +215,7 @@ public:
 
     Rasterization(Gfx::PaintingSurface& surface, DrawnResources const& resources)
         : painter_resources(surface.skia_backend_context(), resources, raster_cache)
-        , painter(surface, { .matrix = Gfx::FloatMatrix4x4::identity(), .clip_bounds = surface.rect(), .allows_lcd_text = false }, painter_resources, {})
+        , painter(surface, { .matrix = Gfx::FloatMatrix4x4::identity(), .clip_bounds = surface.rect(), .shown_rect = surface.rect(), .allows_lcd_text = false }, painter_resources, {})
     {
     }
 

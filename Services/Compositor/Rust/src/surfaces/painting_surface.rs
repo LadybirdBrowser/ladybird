@@ -22,7 +22,8 @@ pub enum PixelRange {
     Extended,
 }
 
-/// What is drawn into a surface starts with: a scale and then a translation, and a clip in pixels of the surface.
+/// What is drawn into a surface starts with: a scale and then a translation, and a clip in pixels of the surface. Of
+/// those pixels, only the ones in `shown_rect` can come to be seen as they are.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct TargetState {
@@ -31,6 +32,7 @@ pub struct TargetState {
     pub translate_x: f32,
     pub translate_y: f32,
     pub device_clip: IntRect,
+    pub shown_rect: IntRect,
 }
 
 impl TargetState {
@@ -41,6 +43,7 @@ impl TargetState {
             translate_x: 0.0,
             translate_y: 0.0,
             device_clip: IntRect::new(0, 0, size.width, size.height),
+            shown_rect: IntRect::new(0, 0, size.width, size.height),
         }
     }
 
@@ -87,6 +90,17 @@ impl TargetState {
             })
             .to_int_rect();
         self
+    }
+
+    /// Cuts what can come to be seen to `rect`, which is mapped as that of a clip is.
+    pub fn showing_only(self, rect: IntRect) -> Self {
+        let shown_rect = Self {
+            device_clip: self.shown_rect,
+            ..self
+        }
+        .clipped(rect)
+        .device_clip;
+        Self { shown_rect, ..self }
     }
 }
 
@@ -271,6 +285,18 @@ mod tests {
         // SAFETY: The reference taken above is given up.
         unsafe { compositor_painting_surface_release(pointer) };
         assert_eq!(DESTROYED_SKIA_SURFACES.with(|count| count.get()), before + 1);
+    }
+
+    #[test]
+    fn shown_part_is_mapped_into_pixels_of_the_surface_and_leaves_the_clip() {
+        let size = IntSize { width: 12, height: 12 };
+        let state = TargetState::new(size)
+            .translated(1.0, 1.0)
+            .showing_only(IntRect::new(0, 0, 10, 20));
+        assert_eq!(state.shown_rect, IntRect::new(1, 1, 10, 11));
+        assert_eq!(state.device_clip, IntRect::new(0, 0, 12, 12));
+        let clipped = state.clipped(IntRect::new(2, 2, 3, 3));
+        assert_eq!(clipped.shown_rect, state.shown_rect);
     }
 
     #[test]
