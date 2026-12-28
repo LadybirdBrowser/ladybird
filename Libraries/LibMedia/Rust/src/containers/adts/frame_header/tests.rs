@@ -5,6 +5,7 @@
  */
 
 use super::*;
+use crate::containers::audio_frames::FrameHeader as _;
 
 #[test]
 fn frame_header_describes_an_mpeg_4_low_complexity_frame() {

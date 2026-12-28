@@ -5,6 +5,8 @@
  */
 
 use super::*;
+use crate::containers::adts::frame_header::FrameHeader;
+use crate::containers::audio_frames::FrameHeader as _;
 use crate::readonly_bytes_cursor::ReadonlyBytesCursor;
 use crate::test_support::read_test_file;
 
@@ -34,8 +36,8 @@ fn create_cursor(bytes: &[u8]) -> ReadonlyBytesCursor<'_> {
     ReadonlyBytesCursor::new(bytes)
 }
 
-fn read(bytes: &[u8]) -> Option<Reader> {
-    Reader::from_stream(&mut create_cursor(bytes)).unwrap()
+fn read(bytes: &[u8]) -> Option<Reader<FrameHeader>> {
+    Reader::<FrameHeader>::from_stream(&mut create_cursor(bytes)).unwrap()
 }
 
 #[test]
@@ -46,7 +48,7 @@ fn reader_describes_the_stream_its_first_frame_announces() {
     let reader = read(&bytes);
     assert!(reader.is_some());
     let reader = reader.unwrap();
-    assert_eq!(reader.first_frame_position(), 0);
+    assert_eq!(reader.first_audio_frame_position(), 0);
     assert_eq!(reader.frame_header().sample_rate, 44100);
     assert_eq!(reader.frame_header().channel_count, 2);
     assert_eq!(reader.frame_header().audio_object_type, 2);
@@ -73,7 +75,7 @@ fn frame_iterator_walks_every_frame_of_a_stream() {
     append_frames(&mut bytes, 12);
 
     let mut cursor = create_cursor(&bytes);
-    let mut iterator = FrameIterator::new(&mut cursor, 0, Resynchronize::No);
+    let mut iterator = FrameIterator::<FrameHeader, _>::new(&mut cursor, 0, Resynchronize::No);
 
     let mut frame_count: usize = 0;
     let mut expected_position: usize = 0;
@@ -91,7 +93,7 @@ fn frame_iterator_reads_the_audio_without_the_framing_around_it() {
     append_frames(&mut bytes, 2);
 
     let mut cursor = create_cursor(&bytes);
-    let mut iterator = FrameIterator::new(&mut cursor, 0, Resynchronize::No);
+    let mut iterator = FrameIterator::<FrameHeader, _>::new(&mut cursor, 0, Resynchronize::No);
     let frame = iterator.read_next_frame().unwrap();
     assert!(frame.is_some());
 
@@ -108,7 +110,7 @@ fn frame_iterator_resumes_at_the_frames_that_follow_damage() {
     append_frames(&mut bytes, 3);
 
     let mut cursor = create_cursor(&bytes);
-    let mut iterator = FrameIterator::new(&mut cursor, 0, Resynchronize::Yes);
+    let mut iterator = FrameIterator::<FrameHeader, _>::new(&mut cursor, 0, Resynchronize::Yes);
 
     let mut frame_count: usize = 0;
     while iterator.next().unwrap().is_some() {
@@ -124,7 +126,7 @@ fn frame_iterator_stops_where_a_frame_header_can_no_longer_be_read() {
     bytes.truncate(bytes.len() - (FRAME_BYTE_SIZE - 2));
 
     let mut cursor = create_cursor(&bytes);
-    let mut iterator = FrameIterator::new(&mut cursor, 0, Resynchronize::No);
+    let mut iterator = FrameIterator::<FrameHeader, _>::new(&mut cursor, 0, Resynchronize::No);
 
     let mut frame_count: usize = 0;
     while iterator.next().unwrap().is_some() {
@@ -142,7 +144,7 @@ fn frame_iterator_reports_a_frame_whose_audio_has_not_all_arrived() {
     bytes.truncate(bytes.len() - 4);
 
     let mut cursor = create_cursor(&bytes);
-    let mut iterator = FrameIterator::new(&mut cursor, 0, Resynchronize::No);
+    let mut iterator = FrameIterator::<FrameHeader, _>::new(&mut cursor, 0, Resynchronize::No);
     assert!(iterator.next().unwrap().is_some());
 
     let truncated_frame_position = iterator.position();
@@ -152,7 +154,8 @@ fn frame_iterator_reports_a_frame_whose_audio_has_not_all_arrived() {
 
     // Its data cannot be read in full, so reading it leaves the iterator at the frame.
     let mut data_cursor = create_cursor(&bytes);
-    let mut data_iterator = FrameIterator::new(&mut data_cursor, truncated_frame_position, Resynchronize::No);
+    let mut data_iterator =
+        FrameIterator::<FrameHeader, _>::new(&mut data_cursor, truncated_frame_position, Resynchronize::No);
     assert!(data_iterator.read_next_frame().is_err());
     assert_eq!(data_iterator.position(), truncated_frame_position);
 }
@@ -164,7 +167,7 @@ fn reader_searches_past_bytes_that_precede_the_audio() {
 
     let reader = read(&bytes);
     assert!(reader.is_some());
-    assert_eq!(reader.unwrap().first_frame_position(), 1000);
+    assert_eq!(reader.unwrap().first_audio_frame_position(), 1000);
 }
 
 #[test]
@@ -179,7 +182,7 @@ fn reader_skips_an_identification_tag_that_precedes_the_audio() {
 
     let reader = read(&bytes);
     assert!(reader.is_some());
-    assert_eq!(reader.unwrap().first_frame_position(), 110);
+    assert_eq!(reader.unwrap().first_audio_frame_position(), 110);
 }
 
 #[test]
@@ -197,7 +200,7 @@ fn reader_needs_a_run_of_frames_wherever_it_has_to_search_for_them() {
 
     let reader = read(&bytes);
     assert!(reader.is_some());
-    assert_eq!(reader.unwrap().first_frame_position(), 1000);
+    assert_eq!(reader.unwrap().first_audio_frame_position(), 1000);
 }
 
 #[test]
@@ -214,7 +217,8 @@ fn backward_search_reads_back_through_bytes_holding_no_frames() {
     bytes.resize(bytes.len() + 2000, 0);
 
     let mut cursor = create_cursor(&bytes);
-    let boundary = Reader::find_frame_boundary_at_or_before(&mut cursor, bytes.len() - 1, 0, bytes.len()).unwrap();
+    let boundary =
+        Reader::<FrameHeader>::find_frame_boundary_at_or_before(&mut cursor, bytes.len() - 1, 0, bytes.len()).unwrap();
     assert!(boundary.is_some());
 
     // The last frame that a run of frames reaches, not the bytes trailing them.
@@ -224,15 +228,16 @@ fn backward_search_reads_back_through_bytes_holding_no_frames() {
 #[test]
 fn reader_reads_a_stream_that_an_encoder_produced() {
     let data = read_test_file("bbb.adts");
-    let reader = Reader::from_stream(&mut create_cursor(&data)).unwrap();
+    let reader = Reader::<FrameHeader>::from_stream(&mut create_cursor(&data)).unwrap();
     assert!(reader.is_some());
     let reader = reader.unwrap();
-    assert_eq!(reader.first_frame_position(), 0);
+    assert_eq!(reader.first_audio_frame_position(), 0);
     assert_eq!(reader.frame_header().sample_rate, 44100);
     assert_eq!(reader.frame_header().channel_count, 2);
 
     let mut cursor = create_cursor(&data);
-    let mut iterator = FrameIterator::new(&mut cursor, reader.first_frame_position(), Resynchronize::No);
+    let mut iterator =
+        FrameIterator::<FrameHeader, _>::new(&mut cursor, reader.first_audio_frame_position(), Resynchronize::No);
     let mut frame_count: usize = 0;
     let mut sample_count: u64 = 0;
     let mut byte_count: usize = 0;

@@ -5,6 +5,7 @@
  */
 
 use crate::codecs::bit_reader::BitReader;
+use crate::containers::audio_frames::FrameHeader as _;
 use crate::containers::mp3::frame_header::{FrameHeader, MPEGVersion};
 
 // The Xing, Info and VBRI tags that encoders place in the first frame to describe the whole stream.
@@ -155,10 +156,10 @@ impl StreamInfo {
         parse_vbri_tag(frame)
     }
 
-    pub fn total_sample_count(&self, header: &FrameHeader) -> Option<u64> {
+    pub fn total_sample_count(&self, samples_per_frame: u16) -> Option<u64> {
         let frame_count = self.frame_count?;
 
-        Some(u64::from(frame_count).wrapping_mul(u64::from(header.sample_count)))
+        Some(u64::from(frame_count).wrapping_mul(u64::from(samples_per_frame)))
     }
 }
 

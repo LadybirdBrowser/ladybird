@@ -4,6 +4,8 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-pub mod adts_demuxer;
+use crate::containers::audio_frames::demuxer::AudioFrameDemuxer;
+
 pub mod frame_header;
-pub mod reader;
+
+pub type ADTSDemuxer = AudioFrameDemuxer<frame_header::FrameHeader>;

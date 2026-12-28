@@ -6,11 +6,11 @@
 
 use crate::codec_id::{CodecID, track_type_from_codec_id};
 use crate::container_id::{ContainerID, ContainerMediaType, ContainerMimeType};
-use crate::containers::adts::adts_demuxer::ADTSDemuxer;
+use crate::containers::adts::ADTSDemuxer;
 use crate::containers::flac::flac_demuxer::FLACDemuxer;
 use crate::containers::isobmff::isobmff_demuxer::ISOBMFFDemuxer;
 use crate::containers::matroska::matroska_demuxer::MatroskaDemuxer;
-use crate::containers::mp3::mp3_demuxer::MP3Demuxer;
+use crate::containers::mp3::MP3Demuxer;
 use crate::containers::ogg::ogg_demuxer::OggDemuxer;
 use crate::containers::wav::wav_demuxer::WAVDemuxer;
 use crate::decoder_error::{DecoderError, DecoderErrorCategory, DecoderErrorOr};
