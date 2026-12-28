@@ -90,6 +90,10 @@
                 display: contents;
             }
 
+            .shortcut-form input {
+                min-width: 0;
+            }
+
             .shortcut-error {
                 grid-column: 1 / -1;
                 color: var(--error);
@@ -260,14 +264,30 @@
                 ["_execute_sidebar_action", "Toggle the sidebar"],
             ]);
 
+            function shortcutText(input) {
+                return input.value
+                    .split("+")
+                    .map(part => part.trim())
+                    .join("+");
+            }
+
             function setCommand(form, command) {
                 const input = form.querySelector("input");
                 form.querySelector("span").textContent =
                     command.description || actionNames.get(command.name) || command.name;
-                // Keep an edit in progress when another command changes.
-                if (input.defaultValue === command.shortcut && !form.hasAttribute("data-saving")) return;
-                delete form.dataset.saving;
-                input.defaultValue = input.value = command.shortcut;
+                // Every save reports all the commands. A different save may still be pending,
+                // or the user may have started another edit before this reply arrived.
+                const saved = form.pendingShortcut === command.shortcut;
+                if (!saved && input.defaultValue === command.shortcut) return;
+                const editing = form.pendingShortcut !== undefined || input.value !== input.defaultValue;
+                const draft = shortcutText(input);
+                if (saved) delete form.pendingShortcut;
+                input.defaultValue = command.shortcut;
+                if (editing && draft !== command.shortcut) {
+                    form.querySelector("button").disabled = draft === form.pendingShortcut;
+                    return;
+                }
+                input.value = command.shortcut;
                 input.removeAttribute("aria-invalid");
                 form.querySelector("button").disabled = true;
                 form.querySelector(".shortcut-error").textContent = "";
@@ -291,21 +311,21 @@
                     const input = form.querySelector("input");
                     const button = form.querySelector("button");
                     input.addEventListener("input", () => {
-                        delete form.dataset.saving;
                         input.removeAttribute("aria-invalid");
                         form.querySelector(".shortcut-error").textContent = "";
-                        button.disabled = input.value.trim() === input.defaultValue;
+                        const draft = shortcutText(input);
+                        button.disabled = draft === input.defaultValue || draft === form.pendingShortcut;
                     });
                     form.addEventListener("submit", event => {
                         event.preventDefault();
                         if (button.disabled) return;
-                        form.dataset.saving = "";
+                        form.pendingShortcut = shortcutText(input);
                         button.disabled = true;
                         ladybird.sendMessage("setShortcut", {
                             id: extension.id,
                             loadSerial: extension.loadSerial,
                             name: command.name,
-                            shortcut: input.value.trim(),
+                            shortcut: form.pendingShortcut,
                         });
                     });
                     details.append(form);
@@ -498,12 +518,13 @@
                     const form = row.shortcutForms.get(data.name);
                     if (!form) return;
                     const input = form.querySelector("input");
-                    if (input.value.trim() !== data.shortcut) return;
-                    delete form.dataset.saving;
+                    if (form.pendingShortcut !== data.shortcut) return;
+                    delete form.pendingShortcut;
+                    if (shortcutText(input) !== data.shortcut) return;
                     form.querySelector(".shortcut-error").textContent = data.message;
                     form.querySelector("button").disabled = false;
                     input.setAttribute("aria-invalid", "true");
-                    input.focus();
+                    if (form.contains(document.activeElement)) input.focus();
                 }
             });
 

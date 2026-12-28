@@ -1,0 +1,106 @@
+#!/usr/bin/env python3
+#
+# Copyright (c) 2026-present, the Ladybird developers.
+#
+# SPDX-License-Identifier: BSD-2-Clause
+
+import importlib
+import sys
+import tempfile
+
+from pathlib import Path
+from urllib.parse import quote
+
+extensions = importlib.import_module("test-webdriver-user-scripts")
+
+
+def check_shortcuts(driver, profile):
+    manifest = {
+        "manifest_version": 3,
+        "name": "Shortcuts",
+        "version": "1",
+        "browser_specific_settings": {"gecko": {"id": "shortcuts@extensions.tests.ladybird.org"}},
+        "commands": {"first": {"description": "First"}, "second": {"description": "Second"}},
+    }
+    with extensions.install_extension(profile, manifest):
+        pass
+    with extensions.browser(driver, profile) as command:
+        identifier = manifest["browser_specific_settings"]["gecko"]["id"]
+        command("url", url=f"about:extensions#shortcuts/{quote(identifier)}")
+        result = command(
+            "execute/async",
+            script="""
+                const done = arguments[0];
+                function edit(input, value) {
+                    input.focus();
+                    input.value = value;
+                    input.dispatchEvent(new Event("input"));
+                }
+                function start() {
+                    const shortcuts = document.querySelector(".extension-shortcuts");
+                    if (!shortcuts || !shortcuts.querySelector("input")) return requestAnimationFrame(start);
+                    const first = shortcuts.querySelector('form[data-name="first"] input');
+                    const second = shortcuts.querySelector('form[data-name="second"] input');
+                    if (!shortcuts.open || document.activeElement !== first) return done("Shortcut field not focused");
+                    function state(input) {
+                        return [input.value, input.defaultValue, input.form.querySelector("button").disabled,
+                                input.getAttribute("aria-invalid"), !!input.form.querySelector(".shortcut-error").textContent];
+                    }
+
+                    // Submit both commands in one turn. The first reply lists both commands, but
+                    // must neither overwrite the next edit nor hide the second command's error.
+                    const replies = [];
+                    document.addEventListener("WebUIMessage", function changed({ detail }) {
+                        if (detail.name !== "commandsChanged" && detail.name !== "shortcutError") return;
+                        replies.push(detail.name);
+                        if (replies.length !== 2) return;
+                        document.removeEventListener("WebUIMessage", changed);
+                        done([replies, state(first), state(second),
+                              document.activeElement === first, first.selectionStart, first.selectionEnd]);
+                    });
+                    edit(first, "Alt + Shift + Y");
+                    first.form.requestSubmit();
+                    edit(second, "Alt+Shift+Y");
+                    second.form.requestSubmit();
+                    edit(first, "Alt+Shift+K");
+                    first.setSelectionRange(4, 9);
+                }
+                start();
+            """,
+            args=[],
+        )
+        assert result == [
+            ["commandsChanged", "shortcutError"],
+            ["Alt+Shift+K", "Alt+Shift+Y", False, None, False],
+            ["Alt+Shift+Y", "", False, "true", True],
+            True,
+            4,
+            9,
+        ], result
+
+        result = command(
+            "execute/async",
+            script="""
+                const done = arguments[0];
+                const input = document.querySelector('form[data-name="first"] input');
+                const save = input.form.querySelector("button");
+                input.value = "Alt + Shift + Y";
+                input.dispatchEvent(new Event("input"));
+                const unchanged = save.disabled;
+                input.value = "";
+                input.dispatchEvent(new Event("input"));
+                document.addEventListener("WebUIMessage", function changed({ detail }) {
+                    if (detail.name !== "commandsChanged") return;
+                    document.removeEventListener("WebUIMessage", changed);
+                    done([unchanged, input.value, input.defaultValue, save.disabled]);
+                });
+                input.form.requestSubmit();
+            """,
+            args=[],
+        )
+        assert result == [True, "", "", True], result
+
+
+if __name__ == "__main__":
+    with tempfile.TemporaryDirectory() as directory:
+        check_shortcuts(sys.argv[1], Path(directory))
