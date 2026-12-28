@@ -157,7 +157,7 @@ pub struct RadialGradientData {
 #[derive(Clone, Debug, PartialEq)]
 pub enum PaintStyle {
     LinearGradient {
-        gradient_transform: OptionalAffineTransform,
+        gradient_transform: AffineTransform,
         spread_method: DisplayListGradientSpreadMethod,
         color_space: InterpolationColorSpace,
         color_stops: ColorStops,
@@ -165,7 +165,7 @@ pub enum PaintStyle {
         end_point: FloatPoint,
     },
     RadialGradient {
-        gradient_transform: OptionalAffineTransform,
+        gradient_transform: AffineTransform,
         spread_method: DisplayListGradientSpreadMethod,
         color_space: InterpolationColorSpace,
         color_stops: ColorStops,
@@ -178,7 +178,7 @@ pub enum PaintStyle {
         tile_records: std::sync::Arc<Vec<u8>>,
         tile_rect: FloatRect,
         content_scale: FloatSize,
-        pattern_transform: OptionalAffineTransform,
+        pattern_transform: AffineTransform,
     },
 }
 

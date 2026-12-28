@@ -24,7 +24,6 @@ use crate::html::presentational_hints::{attribute, attribute_in_no_namespace};
 use crate::layout::node_data::{NodeKind, NodeSlotId};
 use crate::layout::row_reads::RowSnapshot;
 use crate::layout::svg_formatting_context::{FfiSvgNumberPercentage, SvgAttributeFacts};
-use crate::painting::display_list::commands::OptionalAffineTransform;
 use crate::painting::host::{
     FfiSvgGradientDescription, FfiSvgGradientKind, FfiSvgGradientSpreadMethod, FfiSvgPatternDescription,
 };
@@ -242,11 +241,10 @@ fn push_gradient_paint_server(main_thread: &mut MainThread<'_>, gradient: NodeRe
             _ => InterpolationColorSpace::SRGB,
         },
         // https://svgwg.org/svg2-draft/pservers.html#LinearGradientElementGradientTransformAttribute
-        gradient_transform: OptionalAffineTransform::from(inherited_common_attribute(
-            main_thread,
-            &chain,
-            |gradient| transform_attribute(gradient, ak::fly_string_raw!("gradientTransform")),
-        )),
+        gradient_transform: inherited_common_attribute(main_thread, &chain, |gradient| {
+            transform_attribute(gradient, ak::fly_string_raw!("gradientTransform"))
+        })
+        .unwrap_or_default(),
         x1: FfiSvgNumberPercentage::default(),
         y1: FfiSvgNumberPercentage::default(),
         x2: FfiSvgNumberPercentage::default(),
@@ -415,11 +413,9 @@ fn push_pattern_paint_server(
         width: number_percentage(ak::fly_string_raw!("width")),
         height: number_percentage(ak::fly_string_raw!("height")),
         // https://svgwg.org/svg2-draft/pservers.html#PatternElementPatternTransformAttribute
-        pattern_transform_attribute: OptionalAffineTransform::from(inherited_common_attribute(
-            main_thread,
-            &chain,
-            |pattern| transform_attribute(pattern, ak::fly_string_raw!("patternTransform")),
-        )),
+        pattern_transform_attribute: inherited_common_attribute(main_thread, &chain, |pattern| {
+            transform_attribute(pattern, ak::fly_string_raw!("patternTransform"))
+        }),
     };
     let css_transform = element.installed_style().map_or_else(Vec::new, |style| {
         let resolved_transforms = &style.computed_values().transform().resolved_transforms;

@@ -38,7 +38,6 @@ fn expose_shared_abi_types_as_cpp_types(config: &mut cbindgen::Config) {
         [
             "OptionalFloatRect",
             "OptionalColor",
-            "OptionalAffineTransform",
             "OptionalCssPixels",
             "OptionalCssPixelRect",
             "OptionalIntRect",
@@ -76,7 +75,6 @@ fn expose_shared_abi_types_as_cpp_types(config: &mut cbindgen::Config) {
         ("InterpolationColorSpace", "Gfx::InterpolationColorSpace"),
         ("OptionalFloatRect", "Optional<Gfx::FloatRect>"),
         ("OptionalColor", "Optional<Gfx::Color>"),
-        ("OptionalAffineTransform", "Optional<Gfx::AffineTransform>"),
         ("OptionalCssPixels", "Optional<Web::CSSPixels>"),
         ("OptionalCssPixelRect", "Optional<Web::CSSPixelRect>"),
         ("OptionalIntRect", "Optional<Gfx::IntRect>"),

@@ -5,8 +5,8 @@
  */
 
 use crate::display_list::commands::{
-    ClipMode, DisplayListGlyph, DisplayListGradientSpreadMethod, FontResourceId, ImageFrameResourceId,
-    OptionalAffineTransform, OptionalColor, OptionalFloatRect, Repeat, ReplayClip, ReplayLayer, VideoSinkHandle,
+    ClipMode, DisplayListGlyph, DisplayListGradientSpreadMethod, FontResourceId, ImageFrameResourceId, OptionalColor,
+    OptionalFloatRect, Repeat, ReplayClip, ReplayLayer, VideoSinkHandle,
 };
 use crate::display_list::replay::{ImageSource, Paint, PaintRaster, PaintSource, ReplayPainter, Shape, UseImage};
 use ak::Span;
@@ -62,7 +62,7 @@ pub struct Gradient<'a> {
     pub end_radius: f32,
     pub start_angle: f32,
     pub end_angle: f32,
-    pub transform: OptionalAffineTransform,
+    pub transform: AffineTransform,
     pub colors: Span<'a, Color>,
     pub positions: Span<'a, f32>,
     pub spread_method: DisplayListGradientSpreadMethod,
@@ -81,7 +81,7 @@ pub struct ImagePattern {
     /// Whether each tile is the whole picture at its own size, from the origin, in place of what the rects say.
     pub tiles_at_picture_size: bool,
     pub repeat: Repeat,
-    pub transform: OptionalAffineTransform,
+    pub transform: AffineTransform,
     pub scaling_mode: ScalingMode,
     pub apply_force_dark: bool,
     pub force_dark_as_fill: bool,

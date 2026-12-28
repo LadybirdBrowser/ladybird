@@ -50,7 +50,7 @@ pub enum Paint<'a> {
     Pattern {
         image: Option<ImageFrameResourceId>,
         repetition: Canvas2DPatternRepetition,
-        transform: Option<AffineTransform>,
+        transform: AffineTransform,
         smoothing_enabled: bool,
     },
 }
@@ -220,7 +220,7 @@ impl InlineData<'_> {
                 record.pattern_smoothing_disabled = !smoothing_enabled;
                 record.pattern_image_id = image.unwrap_or_default();
                 record.pattern_repetition = repetition;
-                record.pattern_transform = transform.into();
+                record.pattern_transform = transform;
             }
         }
         record
@@ -880,7 +880,7 @@ mod tests {
         let pattern = Paint::Pattern {
             image: Some(ImageFrameResourceId(9)),
             repetition: Canvas2DPatternRepetition::Repeat,
-            transform: None,
+            transform: AffineTransform::identity(),
             smoothing_enabled: true,
         };
         let rect = FloatRect::new(0.0, 0.0, 4.0, 4.0);
@@ -1037,9 +1037,9 @@ mod tests {
             &Paint::Pattern {
                 image: None,
                 repetition: Canvas2DPatternRepetition::RepeatY,
-                transform: Some(AffineTransform {
+                transform: AffineTransform {
                     values: [1.0, 0.0, 0.0, 1.0, 3.0, 4.0],
-                }),
+                },
                 smoothing_enabled: true,
             },
             &Stroke {
@@ -1057,7 +1057,7 @@ mod tests {
         let command = read_command::<Canvas2DStrokePath>(&records[0].1);
         assert!(!command.paint.pattern_has_image);
         assert_eq!(command.paint.pattern_repetition, Canvas2DPatternRepetition::RepeatY);
-        assert_eq!(command.paint.pattern_transform.get().unwrap().values[4], 3.0);
+        assert_eq!(command.paint.pattern_transform.values[4], 3.0);
         assert_eq!(command.dash_array.size, 8);
     }
 

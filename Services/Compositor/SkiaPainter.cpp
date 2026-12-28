@@ -610,9 +610,7 @@ static sk_sp<SkShader> gradient_shader(RustFFI::Gradient const& gradient, sk_sp<
     auto colors = to_skia_gradient_colors(gradient.colors);
     auto interpolation = gradient.interpolates_with_method ? to_skia_interpolation(gradient.interpolation_method) : SkGradient::Interpolation {};
     SkGradient skia_gradient { SkGradient::Colors { { colors.data(), colors.size() }, { gradient.positions.data(), gradient.positions.size() }, to_skia_tile_mode(gradient.spread_method), move(color_space) }, interpolation };
-    SkMatrix matrix;
-    if (gradient.transform.has_value())
-        matrix = to_skia_matrix(gradient.transform.value());
+    auto matrix = to_skia_matrix(gradient.transform);
     auto start = to_skia_point(gradient.start_point);
     auto end = to_skia_point(gradient.end_point);
     switch (gradient.kind) {
@@ -640,8 +638,7 @@ static sk_sp<SkShader> image_pattern_shader(SkImage& image, RustFFI::ImagePatter
     SkMatrix matrix;
     matrix.setTranslate(tile_rect.x(), tile_rect.y());
     matrix.preScale(scale_x, scale_y);
-    if (pattern.transform.has_value())
-        matrix.postConcat(to_skia_matrix(pattern.transform.value()));
+    matrix.postConcat(to_skia_matrix(pattern.transform));
     auto tile_mode_x = pattern.repeat.x ? SkTileMode::kRepeat : SkTileMode::kDecal;
     auto tile_mode_y = pattern.repeat.y ? SkTileMode::kRepeat : SkTileMode::kDecal;
     auto scaling_mode = image_frame.has_value() ? scaling_mode_for_frame(*image_frame, pattern.scaling_mode, source_rect.size(), tile_rect.size()) : pattern.scaling_mode;
