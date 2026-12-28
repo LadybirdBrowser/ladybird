@@ -289,11 +289,7 @@ impl HtmlName {
     pub fn from_code_units(name: Utf16View<'_>) -> Self {
         #[cfg(not(test))]
         {
-            match name.as_ascii() {
-                // SAFETY: ASCII is valid UTF-8.
-                Some(name) => Self(ak::Utf16FlyString::from_utf8(unsafe { str::from_utf8_unchecked(name) })),
-                None => Self(ak::Utf16FlyString::from_utf16(&name.to_utf16())),
-            }
+            Self(name.into())
         }
         #[cfg(test)]
         {

@@ -968,17 +968,10 @@ fn set_classes(main_thread: &mut MainThread<'_>, element: NodeRef, value: Option
     let mut filter_bits = 0u64;
     let mut parsed_classes = SmallVec::<[ak::Utf16FlyString; 8]>::new();
     let append_class = |start: usize, end: usize| {
-        let class = match units {
-            _ if start == 0 && end == length => fly_string_of(value),
-            Utf16StringUnits::Ascii(units) | Utf16StringUnits::Latin1(units) if units[start..end].is_ascii() => {
-                // SAFETY: ASCII is UTF-8.
-                ak::Utf16FlyString::from_utf8(unsafe { core::str::from_utf8_unchecked(&units[start..end]) })
-            }
-            Utf16StringUnits::Ascii(units) | Utf16StringUnits::Latin1(units) => {
-                let code_units: Vec<u16> = units[start..end].iter().map(|&unit| u16::from(unit)).collect();
-                ak::Utf16FlyString::from_utf16(&code_units)
-            }
-            Utf16StringUnits::Utf16(units) => ak::Utf16FlyString::from_utf16(&units[start..end]),
+        let class = if start == 0 && end == length {
+            fly_string_of(value)
+        } else {
+            ak::Utf16View::from(units).slice(start..end).into()
         };
         // SAFETY: The class is a live string.
         filter_bits |= unsafe { name_filter_bit(class.raw_identity()) };

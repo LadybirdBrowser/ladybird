@@ -635,8 +635,7 @@ pub(crate) const XMLNS_NAMESPACE: &str = "http://www.w3.org/2000/xmlns/";
 
 /// The interned string of the code units at `range` of `units`.
 fn interned_substring(units: &Utf16StringUnits<'_>, range: core::ops::Range<usize>) -> ak::Utf16FlyString {
-    let code_units: Vec<u16> = code_units(*units).1.skip(range.start).take(range.len()).collect();
-    ak::Utf16FlyString::from_utf16(&code_units)
+    ak::Utf16View::from(*units).slice(range).into()
 }
 
 /// https://dom.spec.whatwg.org/#validate-and-extract
@@ -673,10 +672,10 @@ pub(crate) unsafe fn validate_and_extract(
     let mut prefix = None;
 
     // 3. Let localName be qualifiedName.
-    let mut local_name_range = 0..code_units(qualified_name_units()).1.count();
+    let mut local_name_range = 0..qualified_name_units().len();
 
     // 4. If qualifiedName contains a U+003A (:):
-    if let Some(colon) = code_units(qualified_name_units()).1.position(|unit| unit == 0x3A) {
+    if let Some(colon) = ak::Utf16View::from(qualified_name_units()).find_code_unit(0x3A) {
         // 1. Set prefix to the part of qualifiedName before the first U+003A (:).
         let prefix_string = interned_substring(&qualified_name_units(), 0..colon);
 

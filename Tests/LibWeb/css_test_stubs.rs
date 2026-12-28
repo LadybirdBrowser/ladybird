@@ -37,9 +37,15 @@ extern "C" fn ladybird_utf16_string_create_uninitialized(length: usize, has_lati
 }
 
 #[unsafe(no_mangle)]
-unsafe extern "C" fn ladybird_utf16_fly_string_from_utf8(data: *const u8, length: usize) -> usize {
+unsafe extern "C" fn ladybird_utf16_string_from_utf8(data: *const u8, length: usize) -> usize {
+    let text = str::from_utf8(unsafe { ak::slice_from_raw_parts(data, length) }).unwrap();
+    ak::Utf16String::from_utf16(&text.encode_utf16().collect::<Vec<_>>()).into_raw()
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ladybird_utf16_fly_string_from_latin1(data: *const u8, length: usize) -> usize {
     let bytes = unsafe { ak::slice_from_raw_parts(data, length) };
-    let units = std::str::from_utf8(bytes).unwrap().encode_utf16().collect::<Vec<_>>();
+    let units: Vec<_> = bytes.iter().copied().map(u16::from).collect();
     unsafe { ladybird_utf16_fly_string_from_utf16(units.as_ptr(), units.len()) }
 }
 

@@ -88,7 +88,7 @@ impl<'a> Utf16View<'a> {
         match self {
             Self::Ascii(_) => true,
             // NB: A substring of Latin-1 storage that is not ASCII may still be ASCII itself.
-            Self::Latin1(units) => units.is_ascii(),
+            Self::Latin1(units) => ak::is_ascii(units),
             Self::Utf16(units) => units.iter().all(|&code_unit| code_unit < 0x80),
         }
     }
@@ -146,18 +146,15 @@ impl<'a> Utf16View<'a> {
 
     pub fn to_utf16_string(self) -> Utf16String {
         match self {
-            Self::Ascii(units) => Utf16String::from_utf8(ascii_as_str(units)),
+            Self::Ascii(units) => Utf16String::from_ascii(units),
             Self::Latin1(units) => Utf16String::from_latin1(units),
             Self::Utf16(units) => Utf16String::from_utf16(units),
         }
     }
 
+    #[inline]
     pub fn to_utf16_fly_string(self) -> Utf16FlyString {
-        match self {
-            Self::Ascii(units) => Utf16FlyString::from_utf8(ascii_as_str(units)),
-            Self::Latin1(_) => self.with_utf16_code_units(Utf16FlyString::from_utf16),
-            Self::Utf16(units) => Utf16FlyString::from_utf16(units),
-        }
+        self.as_ak_view().into()
     }
 
     /// Converts to UTF-8, replacing unpaired surrogates with U+FFFD like AK::Utf16View::to_utf8.
@@ -1120,7 +1117,7 @@ impl Utf16StringBuilder {
     }
 
     pub fn append_utf8(&mut self, utf8: &str) {
-        if utf8.is_ascii() {
+        if ak::is_ascii(utf8.as_bytes()) {
             self.append_ascii(utf8);
             return;
         }
@@ -1333,7 +1330,7 @@ impl Iterator for CodeUnits<'_> {
 impl ExactSizeIterator for CodeUnits<'_> {}
 
 fn ascii_as_str(units: &[u8]) -> &str {
-    assert!(units.is_ascii(), "ASCII storage holds ASCII");
+    assert!(ak::is_ascii(units), "ASCII storage holds ASCII");
     // SAFETY: ASCII is UTF-8, and checking for it is cheaper than validating UTF-8 in general.
     unsafe { core::str::from_utf8_unchecked(units) }
 }
@@ -1404,7 +1401,7 @@ pub fn concatenate(views: &[Utf16View<'_>]) -> Utf16String {
 pub fn utf16_from_wtf8(bytes: &[u8]) -> Option<Vec<u16>> {
     // OPTIMIZATION: Source code is mostly ASCII, whose bytes widen to their code units without decoding.
     fn extend_with_utf16(code_units: &mut Vec<u16>, text: &str) {
-        let ascii_length = if text.is_ascii() {
+        let ascii_length = if ak::is_ascii(text.as_bytes()) {
             text.len()
         } else {
             text.bytes().position(|byte| !byte.is_ascii()).unwrap_or(text.len())

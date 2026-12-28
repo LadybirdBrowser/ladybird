@@ -8,7 +8,7 @@
 
 use core::hash::{Hash, Hasher};
 
-use crate::{Utf16String, Utf16StringUnits};
+use crate::{Utf16FlyString, Utf16String, Utf16StringUnits};
 
 /// A borrowed string of code units, in either of the two forms `AK::Utf16String` stores them in: one byte per code
 /// unit, all of them below U+0100, or UTF-16.
@@ -138,10 +138,10 @@ impl PartialEq<str> for Utf16View<'_> {
             return false;
         }
         match *self {
-            Self::Latin1(bytes) if bytes.len() == other.len() => bytes == other.as_bytes() && other.is_ascii(),
+            Self::Latin1(bytes) if bytes.len() == other.len() => bytes == other.as_bytes() && crate::is_ascii(bytes),
             Self::Latin1(bytes) => bytes.iter().copied().map(char::from).eq(other.chars()),
             Self::Utf16(units) if units.len() == other.len() => {
-                other.is_ascii() && mixed_equal(other.as_bytes(), units)
+                crate::is_ascii(other.as_bytes()) && mixed_equal(other.as_bytes(), units)
             }
             Self::Utf16(units) => utf16_equals_utf8(units, other),
         }
@@ -193,6 +193,16 @@ impl From<Utf16View<'_>> for Utf16String {
     }
 }
 
+impl From<Utf16View<'_>> for Utf16FlyString {
+    #[inline]
+    fn from(view: Utf16View<'_>) -> Self {
+        match view {
+            Utf16View::Latin1(units) => Self::from_latin1(units),
+            Utf16View::Utf16(units) => Self::from_utf16(units),
+        }
+    }
+}
+
 #[inline]
 pub(super) fn any_unit<T: Copy>(units: &[T], predicate: impl Fn(T) -> bool) -> bool {
     match units.len() {
@@ -202,6 +212,7 @@ pub(super) fn any_unit<T: Copy>(units: &[T], predicate: impl Fn(T) -> bool) -> b
         _ => find_matching_block::<_, _, false, 128>(units, units, |unit, _| predicate(unit)).is_some(),
     }
 }
+
 impl<'a> Utf16View<'a> {
     /// Whether a one-byte representation can hold all the code units in the view.
     #[inline]
@@ -212,8 +223,9 @@ impl<'a> Utf16View<'a> {
         }
     }
 
+    /// Borrows a range of code units in the same storage width.
     #[inline]
-    pub(super) fn slice(self, range: core::ops::Range<usize>) -> Self {
+    pub fn slice(self, range: core::ops::Range<usize>) -> Self {
         match self {
             Self::Latin1(units) => Self::Latin1(&units[range]),
             Self::Utf16(units) => Self::Utf16(&units[range]),
@@ -267,7 +279,7 @@ impl<'a> Utf16View<'a> {
     /// The code units as ASCII bytes, if that is all they are.
     pub fn as_ascii(self) -> Option<&'a [u8]> {
         match self {
-            Self::Latin1(code_units) if code_units.is_ascii() => Some(code_units),
+            Self::Latin1(code_units) if crate::is_ascii(code_units) => Some(code_units),
             _ => None,
         }
     }
