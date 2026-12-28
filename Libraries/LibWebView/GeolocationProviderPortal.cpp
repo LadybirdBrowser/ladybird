@@ -47,6 +47,8 @@ GeolocationProviderPortal::~GeolocationProviderPortal()
     for (auto& watcher : m_watchers)
         watcher.value->awaits_last_position = false;
     close_session();
+    m_start_requests_being_closed.clear();
+    report_system_prompt();
     // The event loop can still hold the connection, and none of its replies may come to this object after now.
     if (m_event_loop_connection)
         m_event_loop_connection->close();
@@ -101,6 +103,8 @@ void GeolocationProviderPortal::drop_connection()
     });
     m_connection = nullptr;
     m_portal_unique_name = {};
+    m_start_requests_being_closed.clear();
+    report_system_prompt();
 }
 
 static void append_string_option(DBusMessageIter& options, char const* key, ByteString const& value)
@@ -128,8 +132,32 @@ static Optional<ByteString> object_path_from_reply(DBusMessage& reply)
 
 void GeolocationProviderPortal::set_may_be_asking_user(bool may_be_asking_user)
 {
-    if (exchange(m_may_be_asking_user, may_be_asking_user) != may_be_asking_user && on_system_prompt_change)
-        on_system_prompt_change(may_be_asking_user);
+    m_may_be_asking_user = may_be_asking_user;
+    report_system_prompt();
+}
+
+void GeolocationProviderPortal::report_system_prompt()
+{
+    auto may_be_open = m_may_be_asking_user || !m_start_requests_being_closed.is_empty();
+    if (exchange(m_has_reported_system_prompt, may_be_open) != may_be_open && on_system_prompt_change)
+        on_system_prompt_change(may_be_open);
+}
+
+void GeolocationProviderPortal::close_start_request(ByteString const& request_handle, bool may_be_asking_user)
+{
+    auto* message = dbus_message_new_method_call(portal_bus_name, request_handle.characters(), request_interface, "Close");
+    // A portal that went away took the request with it, so the bus needn't start another one for this.
+    dbus_message_set_auto_start(message, false);
+    auto was_sent = m_event_loop_connection->send_with_reply(
+        message, [this, request_handle](DBusMessage&) {
+            m_start_requests_being_closed.remove(request_handle);
+            report_system_prompt();
+        },
+        DBusEventLoopConnection::ReplyTimeLimit::None);
+    dbus_message_unref(message);
+    if (was_sent && may_be_asking_user)
+        m_start_requests_being_closed.set(request_handle);
+    report_system_prompt();
 }
 
 bool GeolocationProviderPortal::start_session()
@@ -196,27 +224,31 @@ void GeolocationProviderPortal::did_create_session(u64 session_generation, DBusM
     append_string_option(options, "handle_token", request_token);
     dbus_message_iter_close_container(&arguments, &options);
 
-    auto was_sent = m_event_loop_connection->send_with_reply(message, [this, session_generation = m_session_generation, predicted_request_handle = m_start_request_handle](DBusMessage& reply) {
-        did_start_session(session_generation, predicted_request_handle, reply);
-    });
+    if (!m_has_answer_of_user)
+        set_may_be_asking_user(true);
+    m_start_has_reply = false;
+    // A portal that takes long can still show its dialog, and only its reply says which request to close.
+    auto was_sent = m_event_loop_connection->send_with_reply(message, [this, session_generation = m_session_generation, predicted_request_handle = m_start_request_handle](DBusMessage& reply) { did_start_session(session_generation, predicted_request_handle, reply); }, DBusEventLoopConnection::ReplyTimeLimit::None);
     dbus_message_unref(message);
-    if (!was_sent)
+    if (!was_sent) {
+        m_start_request_handle = {};
         fail(position_unavailable("The location portal couldn't be reached"sv));
+    }
 }
 
 void GeolocationProviderPortal::did_start_session(u64 session_generation, ByteString const& predicted_request_handle, DBusMessage& reply)
 {
     if (session_generation != m_session_generation) {
         // A request that outlived its session leaves any dialog it shows open until it's closed, and closing the
-        // session closed the one at the predicted path already.
-        if (auto request_handle = object_path_from_reply(reply); request_handle.has_value() && *request_handle != predicted_request_handle && m_connection) {
-            auto* message = dbus_message_new_method_call(portal_bus_name, request_handle->characters(), request_interface, "Close");
-            dbus_connection_send(m_connection, message, nullptr);
-            dbus_message_unref(message);
-        }
+        // session left that to this reply.
+        auto may_be_asking_user = m_start_requests_being_closed.remove(predicted_request_handle);
+        if (auto request_handle = object_path_from_reply(reply); request_handle.has_value() && m_connection)
+            close_start_request(*request_handle, may_be_asking_user);
+        report_system_prompt();
         return;
     }
 
+    m_start_has_reply = true;
     if (dbus_message_is_error(&reply, "org.freedesktop.portal.Error.NotAllowed")) {
         m_start_request_handle = {};
         fail({ Core::GeolocationError::Type::PermissionDenied, "Location access is turned off on this desktop"_string });
@@ -230,8 +262,6 @@ void GeolocationProviderPortal::did_start_session(u64 session_generation, ByteSt
     }
     // A portal older than handle tokens makes up its own name for the request.
     m_start_request_handle = request_handle.release_value();
-    if (m_session_state == SessionState::Starting && !m_has_answer_of_user)
-        set_may_be_asking_user(true);
 }
 
 void GeolocationProviderPortal::did_receive_signal(DBusMessage& message)
@@ -241,6 +271,7 @@ void GeolocationProviderPortal::did_receive_signal(DBusMessage& message)
     if (dbus_message_is_signal(&message, DBUS_INTERFACE_LOCAL, "Disconnected")) {
         m_session_handle = {};
         m_start_request_handle = {};
+        m_has_answer_of_user = false;
         drop_connection();
         fail(position_unavailable("The session bus went away"sv));
         return;
@@ -274,7 +305,6 @@ void GeolocationProviderPortal::did_receive_signal(DBusMessage& message)
 void GeolocationProviderPortal::did_close_session_from_portal()
 {
     m_session_handle = {};
-    m_start_request_handle = {};
     // A session that never gave a position is only started again after a delay, so a portal that ends every session
     // doesn't get asked again and again.
     auto had_a_position = m_last_coordinates.has_value();
@@ -289,6 +319,9 @@ void GeolocationProviderPortal::did_change_portal_owner(PortalOwnerChange const&
         m_session_handle = {};
         m_start_request_handle = {};
         m_portal_unique_name = {};
+        m_has_answer_of_user = false;
+        m_start_requests_being_closed.clear();
+        report_system_prompt();
         fail(position_unavailable("The location portal went away"sv));
     }
     if (!change.new_owner.is_empty())
@@ -520,9 +553,10 @@ void GeolocationProviderPortal::close_session()
         return;
     // Closing the session leaves a request it started open, along with any dialog the request shows.
     if (m_connection && m_session_state == SessionState::Starting && !m_start_request_handle.is_empty()) {
-        auto* message = dbus_message_new_method_call(portal_bus_name, m_start_request_handle.characters(), request_interface, "Close");
-        dbus_connection_send(m_connection, message, nullptr);
-        dbus_message_unref(message);
+        if (m_start_has_reply)
+            close_start_request(m_start_request_handle, m_may_be_asking_user);
+        else if (m_may_be_asking_user)
+            m_start_requests_being_closed.set(m_start_request_handle);
     }
     if (m_connection && !m_session_handle.is_empty()) {
         auto* message = dbus_message_new_method_call(portal_bus_name, m_session_handle.characters(), session_interface, "Close");

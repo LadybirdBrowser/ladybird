@@ -8,6 +8,7 @@
 
 #include <AK/ByteString.h>
 #include <AK/HashMap.h>
+#include <AK/HashTable.h>
 #include <AK/NonnullOwnPtr.h>
 #include <AK/Optional.h>
 #include <AK/RefCounted.h>
@@ -91,9 +92,16 @@ private:
         Started,
     };
     SessionState m_session_state { SessionState::Closed };
-    // The portal keeps the user's answer, so only the first session to start can show its dialog.
+    // A portal keeps the user's answer, so it doesn't ask again for each session that it starts.
     void set_may_be_asking_user(bool);
+    void close_start_request(ByteString const& request_handle, bool may_be_asking_user);
+    void report_system_prompt();
     bool m_may_be_asking_user { false };
+    // The requests that were given up while the portal may be asking the user. The portal can only close a request that
+    // it has replied to, and can keep the dialog open until it replies to that as well.
+    HashTable<ByteString> m_start_requests_being_closed;
+    bool m_start_has_reply { false };
+    bool m_has_reported_system_prompt { false };
     bool m_has_answer_of_user { false };
     // Bumped whenever the session closes, so the replies about a session closed since are told apart.
     u64 m_session_generation { 0 };
