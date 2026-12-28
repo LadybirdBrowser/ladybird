@@ -16,8 +16,8 @@
 #include <AK/Time.h>
 #include <Compositor/Forward.h>
 #include <Compositor/VideoFrameView.h>
-#include <LibCompositing/DisplayList/DisplayListResourceIds.h>
 #include <LibCompositing/Forward.h>
+#include <LibCompositing/ResourceIds.h>
 #include <LibGfx/Forward.h>
 #include <LibGfx/Rect.h>
 #include <LibGfx/Size.h>

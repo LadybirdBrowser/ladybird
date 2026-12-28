@@ -23,8 +23,8 @@
 #include <Compositor/OpenGLContext.h>
 #include <Compositor/SkiaPainter.h>
 #include <Compositor/VideoFrameView.h>
-#include <LibCompositing/DisplayList/DisplayListResourceIds.h>
 #include <LibCompositing/Forward.h>
+#include <LibCompositing/ResourceIds.h>
 #include <LibCompositing/Types.h>
 #include <LibCompositing/WebGL/Types.h>
 #include <LibCore/AnonymousBuffer.h>
