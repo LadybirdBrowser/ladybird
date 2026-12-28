@@ -71,9 +71,9 @@ pub enum NestedContextRegions {
 #[derive(Clone, Copy)]
 pub struct NestedContextHit {
     pub child_context_id: CompositorContextId,
-    // Relative to the origin of the nested context's content box, in the device pixels of the containing context.
-    pub position_in_content_box: FloatPoint,
-    pub content_box_size: FloatSize,
+    // Relative to where the viewport of the nested context is drawn, in the device pixels of the containing context.
+    pub position_in_viewport_rect: FloatPoint,
+    pub viewport_rect_size: FloatSize,
     // Where the nested context's content is painted among the other things in the containing context that take
     // pointer input.
     pub paint_order_index: u32,
@@ -706,6 +706,7 @@ impl AsyncScrollTree {
             );
             if let Some(point) = position_in_context
                 && rounded_rect_contains_point(region.rect, region.corner_radii, point)
+                && region.viewport_rect.contains_point(point)
             {
                 return Some(NestedContextWheelRegionHit {
                     region,
@@ -723,14 +724,14 @@ fn nested_context_hit_in_region(
 ) -> NestedContextHit {
     NestedContextHit {
         child_context_id: region.child_context_id,
-        position_in_content_box: position_in_context
+        position_in_viewport_rect: position_in_context
             - FloatPoint {
-                x: region.rect.x,
-                y: region.rect.y,
+                x: region.viewport_rect.x,
+                y: region.viewport_rect.y,
             },
-        content_box_size: FloatSize {
-            width: region.rect.width,
-            height: region.rect.height,
+        viewport_rect_size: FloatSize {
+            width: region.viewport_rect.width,
+            height: region.viewport_rect.height,
         },
         paint_order_index: region.paint_order_index,
     }
@@ -828,15 +829,15 @@ impl AsyncScrollTree {
             if !visual_context_tree.context_is_valid(region.context) {
                 return None;
             }
-            // The content box of a nested context is drawn scaled to the size of its viewport.
-            let position_in_content_box = FloatPoint {
-                x: position_in_nested_context.x * region.rect.width / nested_context_viewport_size.width,
-                y: position_in_nested_context.y * region.rect.height / nested_context_viewport_size.height,
+            // The viewport of a nested context is drawn scaled to the size of its rect here.
+            let position_in_viewport_rect = FloatPoint {
+                x: position_in_nested_context.x * region.viewport_rect.width / nested_context_viewport_size.width,
+                y: position_in_nested_context.y * region.viewport_rect.height / nested_context_viewport_size.height,
             };
             let location = FloatPoint {
-                x: region.rect.x,
-                y: region.rect.y,
-            } + position_in_content_box;
+                x: region.viewport_rect.x,
+                y: region.viewport_rect.y,
+            } + position_in_viewport_rect;
             let point_in_context = FloatRect::new(location.x, location.y, 0.0, 0.0);
             let result = scroll_state_snapshot.transform_rect_to_viewport(
                 visual_context_tree,

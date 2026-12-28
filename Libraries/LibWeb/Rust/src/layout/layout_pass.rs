@@ -197,6 +197,7 @@ impl<'arena> LayoutPass<'arena> {
                 viewport_block_size: CssPixels::default(),
                 document_in_quirks_mode: false,
                 document_in_limited_quirks_mode: false,
+                document_svg_fills_viewport: false,
             },
         )
     }

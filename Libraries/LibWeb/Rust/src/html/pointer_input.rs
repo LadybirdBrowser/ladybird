@@ -15,7 +15,9 @@ use crate::css::style::arrival_walk::record_hover;
 use crate::css::style::style_nodes::node_for_style_node;
 use crate::css::style::tree::StyleNodeID;
 use crate::dom::bindings::{OnMainThread, main_thread_and_node};
-use crate::dom::cssom_view::{MouseEventGeometry, document_and_host, forced_read, layout_node};
+use crate::dom::cssom_view::{
+    ContentNavigablePointer, MouseEventGeometry, document_and_host, forced_read, layout_node,
+};
 use crate::dom::document::{self, UpdateLayoutReason};
 use crate::dom::node::NodeCell;
 use crate::dom::node_ref::NodeRef;
@@ -317,16 +319,18 @@ pub fn box_of_viewport(cx: impl OnMainThread, document: &NodeCell) -> Option<Nod
 }
 
 /// The position in the viewport of the content navigable that the box in `slot` of the layout of `document` shows, of
-/// `position` in the visual viewport of the document, or none if that box shows no content navigable.
+/// `position` in the visual viewport of the document, or none if that box shows no content navigable, or `pointer` hits
+/// the container itself there.
 pub fn position_in_content_navigable(
     cx: impl OnMainThread,
     document: &NodeCell,
     slot: NodeSlotId,
     position: CssPixelPoint,
+    pointer: ContentNavigablePointer,
 ) -> Option<CssPixelPoint> {
     let (main_thread, document) = main_thread_and_node(cx, document);
     let geometry = MouseEventGeometry::of_document(&main_thread, document);
-    geometry.position_in_content_navigable(slot, position)
+    geometry.position_in_content_navigable(slot, position, pointer)
 }
 
 /// Whether the mouse event with the id `input_event_id` is older than the newest pointer move that `document` heard of,

@@ -299,13 +299,18 @@ void report_content_navigable_viewport_rect(NavigableContainer& container, Layou
         return;
     }
 
-    // The content navigable's viewport is the container's content box, which keeps its size under the transforms
-    // above the container. Those place its origin in the viewport of the local root through the viewports of the
-    // documents between them, each of which shows only part of it.
+    // The content navigable's viewport is the container's content box, or a rect that object-fit places in relation to
+    // that, which keeps its size under the transforms above the container. Those place its origin in the viewport of
+    // the local root through the viewports of the documents between them, each of which shows only part of it.
     auto content_box = Painting::absolute_rect(*layout_node);
-    auto origin = Painting::rect_to_viewport(*layout_node, { content_box.location(), {} }, Layout::RustFFI::ViewportSpace::VisualViewport).location();
+    auto viewport_rect = content_navigable_viewport_rect(container, *layout_node);
+    auto origin = Painting::rect_to_viewport(*layout_node, { viewport_rect.location(), {} }, Layout::RustFFI::ViewportSpace::VisualViewport).location();
     auto visible = visible_part_in_document_viewport(*layout_node, Painting::rect_to_viewport(*layout_node, content_box, Layout::RustFFI::ViewportSpace::VisualViewport));
-    Vector<Layout::Node const*> containers { layout_node };
+    struct ContainerBox {
+        Layout::Node const* layout_node;
+        CSSPixelPoint content_origin;
+    };
+    Vector<ContainerBox> containers { { layout_node, viewport_rect.location() } };
     auto navigable = container.document().navigable();
     for (; navigable && !navigable->is_local_root();) {
         auto ancestor_container = navigable->container();
@@ -319,14 +324,13 @@ void report_content_navigable_viewport_rect(NavigableContainer& container, Layou
                 report_stats_displayed(container, false);
             return;
         }
-        // The content box's origin is the origin of the child's viewport, and the transforms above the container
-        // apply to the child as they do to the container.
-        auto container_position = Painting::absolute_position(*container_layout_node);
+        // The transforms above the container apply to the child's viewport as they do to the container.
+        auto container_position = content_navigable_viewport_rect(*ancestor_container, *container_layout_node).location();
         origin = Painting::rect_to_viewport(*container_layout_node, { origin.translated(container_position), {} }, Layout::RustFFI::ViewportSpace::VisualViewport).location();
         visible = Painting::rect_to_viewport(*container_layout_node, visible.translated(container_position), Layout::RustFFI::ViewportSpace::VisualViewport);
         auto container_rect = Painting::rect_to_viewport(*container_layout_node, Painting::absolute_rect(*container_layout_node), Layout::RustFFI::ViewportSpace::VisualViewport);
         visible.intersect(visible_part_in_document_viewport(*container_layout_node, container_rect));
-        containers.append(container_layout_node);
+        containers.append({ container_layout_node, container_position });
         navigable = ancestor_container->document().navigable();
     }
     if (!navigable)
@@ -336,10 +340,10 @@ void report_content_navigable_viewport_rect(NavigableContainer& container, Layou
     if (auto intersection = navigable->viewport_intersection(); intersection.has_value())
         visible.intersect(*intersection);
 
-    // The visible part is the content's to intersect with, so it goes back through the transforms into the content box.
-    for (auto const* container_layout_node : containers.in_reverse())
-        visible = transform_rect_to_local(*container_layout_node, visible).translated(-Painting::absolute_position(*container_layout_node));
-    visible.intersect({ {}, content_box.size() });
+    // The visible part is the content's to intersect with, so it goes back through the transforms into its viewport.
+    for (auto const& container_box : containers.in_reverse())
+        visible = transform_rect_to_local(*container_box.layout_node, visible).translated(-container_box.content_origin);
+    visible.intersect({ {}, viewport_rect.size() });
     if (Core::StatsLog::the()) {
         bool displayed = !visible.is_empty() && !container.document().navigable()->has_inclusive_ancestor_with_visibility_hidden();
         if (auto const* values = container.style_inherited_set_values())
@@ -349,7 +353,7 @@ void report_content_navigable_viewport_rect(NavigableContainer& container, Layou
 
     // The report is in the device pixels the content is laid out in, so a change of zoom level reports again.
     auto& page = container.document().page();
-    auto rect = page.css_to_device_rect({ origin, content_box.size() });
+    auto rect = page.css_to_device_rect({ origin, viewport_rect.size() });
     auto intersection = page.css_to_device_rect(visible);
     DOM::RustFFI::ReportedContentNavigableViewport reported {
         .rect = { rect.x().value(), rect.y().value(), rect.width().value(), rect.height().value() },
@@ -378,6 +382,15 @@ Optional<CSS::SizeWithAspectRatio> natural_size_of_shown_content_document(Naviga
     if (natural_size.has_aspect_ratio)
         size.aspect_ratio = CSSPixelFraction { natural_size.aspect_ratio_numerator, natural_size.aspect_ratio_denominator };
     return size;
+}
+
+CSSPixelRect content_navigable_viewport_rect(NavigableContainer const& container, Layout::Node const& layout_node)
+{
+    Layout::RustFFI::FfiNaturalSize natural_size {};
+    DOM::RustFFI::rust_html_navigable_container_natural_size_of_shown_content_document(&container, &natural_size);
+    CSSPixelRect rect;
+    Layout::RustFFI::layout_script_content_navigable_rect(layout_node.document_host(), Layout::Node::slot_id(&layout_node), &natural_size, &rect);
+    return rect;
 }
 
 void set_natural_size_of_content_document(NavigableContainer& container, CSS::SizeWithAspectRatio const& size)

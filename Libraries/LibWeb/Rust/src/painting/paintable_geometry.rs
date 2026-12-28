@@ -4,12 +4,16 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-use crate::css::css_pixels::CssPixelRect;
+use crate::css::computed_value_views::ComputedValuesView;
+use crate::css::css_enums::object_fit;
+use crate::css::css_pixels::{CssPixelRect, CssPixelSize, CssPixels};
 use crate::layout::node_data::NodeSlotId;
+use crate::layout::replaced_sizing::{Fraction, SizeWithAspectRatio, run_default_sizing_algorithm};
 use crate::layout::{
     RenderedText, formatting_context, grid_formatting_context, svg_formatting_context, table_formatting_context,
     used_values,
 };
+use crate::painting::host::FfiNaturalSize;
 use crate::painting::node_painting;
 use crate::painting::paint_read::{GeometryRead, PaintRead};
 use crate::painting::paintable_data::*;
@@ -415,6 +419,127 @@ pub(crate) fn page_rect(arena: &impl GeometryRead, slot: NodeSlotId) -> PageRect
     }
     arena.memoize_page_rect(slot, rect);
     rect
+}
+
+/// Where the content of a replaced box, whose concrete object size is `object_size`, lies in relation to its content box
+/// `content_rect`, as `object_fit` and the object-position in `style` place it.
+/// https://drafts.csswg.org/css-images/#the-object-fit
+pub(crate) fn fitted_object_rect(
+    style: Option<ComputedValuesView<'_>>,
+    content_rect: CssPixelRect,
+    object_fit: u8,
+    object_size: CssPixelSize,
+) -> CssPixelRect {
+    let object_fit = match object_fit {
+        object_fit::SCALE_DOWN
+            if object_size.width > content_rect.width || object_size.height > content_rect.height =>
+        {
+            object_fit::CONTAIN
+        }
+        object_fit::SCALE_DOWN => object_fit::NONE,
+        object_fit => object_fit,
+    };
+
+    let object_is_narrower =
+        Fraction::of(object_size.height, object_size.width).ge(Fraction::of(content_rect.height, content_rect.width));
+    let horizontal_scale = || Fraction::of(content_rect.width, object_size.width);
+    let vertical_scale = || Fraction::of(content_rect.height, object_size.height);
+    let (scale_x, scale_y) = match object_fit {
+        object_fit::FILL => (horizontal_scale(), vertical_scale()),
+        object_fit::CONTAIN if object_is_narrower => (vertical_scale(), vertical_scale()),
+        object_fit::CONTAIN => (horizontal_scale(), horizontal_scale()),
+        object_fit::COVER if object_is_narrower => (horizontal_scale(), horizontal_scale()),
+        object_fit::COVER => (vertical_scale(), vertical_scale()),
+        _ => (Fraction::one(), Fraction::one()),
+    };
+    let width = scale_x.multiply(object_size.width);
+    let height = scale_y.multiply(object_size.height);
+
+    // https://drafts.csswg.org/css-images/#the-object-position
+    // The computed object-position stores offsets normalized to the left/top edges.
+    let (offset_x, offset_y) = style.map_or_else(Default::default, |style| {
+        let misc = style.misc_layout();
+        (
+            misc.object_position_x
+                .length_percentage()
+                .map_or_else(CssPixels::default, |offset| offset.to_px(content_rect.width - width)),
+            misc.object_position_y
+                .length_percentage()
+                .map_or_else(CssPixels::default, |offset| offset.to_px(content_rect.height - height)),
+        )
+    });
+    CssPixelRect::new(content_rect.x + offset_x, content_rect.y + offset_y, width, height)
+}
+
+/// Where the viewport of the document that the navigable container in `slot` shows lies in relation to the content box
+/// `content_rect` of the container, if object-fit and object-position place it other than over the whole of that. Only
+/// a document with a natural size, the `<svg>` in an embed or object element, is fitted like an image is.
+pub(crate) fn fitted_content_navigable_rect(
+    arena: &impl PaintRead,
+    slot: NodeSlotId,
+    content_rect: CssPixelRect,
+    natural_size: &FfiNaturalSize,
+) -> Option<CssPixelRect> {
+    if !natural_size.width.has_value && !natural_size.height.has_value && !natural_size.has_aspect_ratio {
+        return None;
+    }
+    let style = arena.node_style_if_live(slot)?;
+    let mut natural_size = SizeWithAspectRatio::from_ffi(natural_size);
+    // NB: The document knows nothing of the zoom of its container, which the content box includes.
+    let zoom = f64::from(style.effective_zoom());
+    natural_size.width = natural_size.width.map(|width| width.scaled(zoom));
+    natural_size.height = natural_size.height.map(|height| height.scaled(zoom));
+    let object_fit = style.misc_layout().object_fit;
+    // NB: `fill` stretches the document over the content box even where its natural size is zero.
+    let object_size = if object_fit == object_fit::FILL {
+        content_rect.size()
+    } else {
+        run_default_sizing_algorithm(None, None, &natural_size, content_rect.size())
+    };
+    if object_size.is_empty() || content_rect.is_empty() {
+        return Some(CssPixelRect::from_location_and_size(
+            content_rect.location(),
+            CssPixelSize::default(),
+        ));
+    }
+    let rect = fitted_object_rect(Some(style), content_rect, object_fit, object_size);
+    if rect == content_rect {
+        return None;
+    }
+    // NB: The size is rounded so that the document isn't laid out for a part of a pixel. It doesn't depend on where the
+    //     document lies, and that is rounded in relation to the content box, so every space `content_rect` may be in
+    //     gives the same answer.
+    Some(CssPixelRect::new(
+        content_rect.x + (rect.x - content_rect.x).round(),
+        content_rect.y + (rect.y - content_rect.y).round(),
+        rect.width.round(),
+        rect.height.round(),
+    ))
+}
+
+/// Whether `point` hits the navigable container with the content box `content_box` itself rather than the document it
+/// shows, whose viewport lies at `content_navigable_rect`: object-fit may leave a part of the content box empty, or have
+/// the document reach out of the content box, which clips it.
+pub(crate) fn point_misses_fitted_content_navigable(
+    point: PagePoint,
+    content_box: PageRect,
+    content_navigable_rect: PageRect,
+) -> bool {
+    content_navigable_rect != content_box && !(point.lies_in(content_box) && point.lies_in(content_navigable_rect))
+}
+
+/// Where the viewport of the document that the navigable container in `slot` shows lies on the page.
+pub(crate) fn content_navigable_rect_or_default(
+    arena: &impl PaintRead,
+    slot: NodeSlotId,
+    natural_size: &FfiNaturalSize,
+) -> PageRect {
+    if !arena.paintable_row_is_populated(slot) {
+        return PageRect::default();
+    }
+    page_rect(arena, slot).map(|content_rect| {
+        fitted_content_navigable_rect(arena, slot, content_rect, natural_size).unwrap_or(content_rect)
+    })
 }
 
 fn containing_block_fragment(arena: &impl GeometryRead, slot: NodeSlotId, data: &PaintableData) -> u32 {

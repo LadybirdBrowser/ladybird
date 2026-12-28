@@ -1592,16 +1592,20 @@ display_list_record_fields!(CompositorWheelHitTestTargetWithCornerRadii {
 display_list_command_drawing_no_known_rect!(CompositorWheelHitTestTargetWithCornerRadii);
 
 /// Where a nested context is painted: its content box, clipped to the rounded padding edge. The compositor can hand a
-/// wheel inside `rect` that nothing painted later covers to the nested context's own scroll nodes.
+/// wheel inside both `rect` and `viewport_rect` that nothing painted later covers to the nested context's own scroll
+/// nodes. The viewport of the nested context is drawn over `viewport_rect`, which may be smaller than `rect` or reach
+/// out of it.
 #[derive(Clone, Copy, Debug, PartialEq, Immutable, IntoBytes, TryFromBytes)]
 #[repr(C, packed)]
 pub struct CompositorNestedContextWheelRegion {
     pub rect: FloatRect,
+    pub viewport_rect: FloatRect,
     pub corner_radii: CornerRadii,
     pub child_context_id: CompositorContextId,
 }
 display_list_record_fields!(CompositorNestedContextWheelRegion {
     rect,
+    viewport_rect,
     corner_radii,
     child_context_id
 });

@@ -24,6 +24,17 @@
 
 namespace Web::DOM {
 
+// Whether the container of a navigable, which another process may host, is an embed or object element.
+static bool is_shown_by_embed_or_object(HTML::LocalNavigable const& navigable)
+{
+    if (auto container = navigable.container())
+        return is<HTML::HTMLObjectElement>(*container) || is<HTML::HTMLEmbedElement>(*container);
+    if (!navigable.is_local_root() || !navigable.parent())
+        return false;
+    auto const& local_name = navigable.container_state().element.local_name;
+    return local_name == HTML::TagNames::embed || local_name == HTML::TagNames::object;
+}
+
 // The document-side steps of the layout update, which the Rust loop drives through this table.
 Layout::RustFFI::FfiLayoutUpdateHostCallbacks Document::layout_update_host_callbacks()
 {
@@ -44,6 +55,7 @@ Layout::RustFFI::FfiLayoutUpdateHostCallbacks Document::layout_update_host_callb
                 .should_collect_devtools_layout_data = document.page().client().has_active_devtools_client(),
                 .document_in_quirks_mode = document.in_quirks_mode(),
                 .document_in_limited_quirks_mode = document.in_limited_quirks_mode(),
+                .document_svg_fills_viewport = document.is_decoded_svg() || (document_is_active && is_shown_by_embed_or_object(*navigable)),
                 .suppresses_viewport_scrolling = document_is_active && navigable->container_suppresses_viewport_scrolling(),
                 .viewport_inline_size_raw = viewport_rect.width().raw_value(),
                 .viewport_block_size_raw = viewport_rect.height().raw_value(),
@@ -304,13 +316,7 @@ void Document::hand_svg_root_natural_size_to_container(Layout::BegunRead const& 
         return;
     auto& arena = *m_layout_node_arena;
     auto container = navigable->container();
-    auto is_embed_or_object = [](Optional<Utf16FlyString> const& local_name) {
-        return local_name == HTML::TagNames::embed || local_name == HTML::TagNames::object;
-    };
-    bool is_shown_by_embed_or_object = container
-        ? is<HTML::HTMLObjectElement>(*container) || is<HTML::HTMLEmbedElement>(*container)
-        : navigable->is_local_root() && navigable->parent() && is_embed_or_object(navigable->container_state().element.local_name);
-    if (is_shown_by_embed_or_object) {
+    if (is_shown_by_embed_or_object(*navigable)) {
         Layout::RustFFI::FfiNaturalSize natural_size {};
         if (Layout::RustFFI::render_state_take_changed_document_svg_root_natural_size(arena.host(), &read, &natural_size)) {
             CSS::SizeWithAspectRatio size { natural_size.width, natural_size.height, {} };

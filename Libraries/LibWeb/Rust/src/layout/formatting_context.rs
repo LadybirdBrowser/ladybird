@@ -4437,6 +4437,7 @@ pub(crate) struct LayoutStageFacts {
     pub(crate) viewport_block_size: CssPixels,
     pub(crate) document_in_quirks_mode: bool,
     pub(crate) document_in_limited_quirks_mode: bool,
+    pub(crate) document_svg_fills_viewport: bool,
 }
 
 /// What a layout stage computes from: the arena and the layout stage's scratch, borrowed for the
@@ -4557,7 +4558,7 @@ fn compute_root_layout(
             root_cells.set_content_inline_size(viewport_inline_size);
             root_cells.set_content_block_size(viewport_block_size);
             root_cells.has_definite_block_size = true;
-            if root_for_layout != root {
+            if root_for_layout != root && !stage.document_svg_fills_viewport {
                 svg_formatting_context::size_document_element_svg_from_its_width_and_height(
                     &pass,
                     root_for_layout,
@@ -4903,6 +4904,7 @@ mod baseline_tests {
                 viewport_block_size: CssPixels::from_integer(600),
                 document_in_quirks_mode: false,
                 document_in_limited_quirks_mode: false,
+                document_svg_fills_viewport: false,
             },
         );
         RunState::with_root(pass, parent, Node::INVALID, None, |_, pass| {

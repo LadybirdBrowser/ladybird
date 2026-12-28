@@ -113,6 +113,7 @@ bool reconcile_navigable_container_paint_facts(Layout::BegunRead const& read, DO
         if (!layout_node || !is_navigable_container_viewport_paintable(*layout_node))
             continue;
         Layout::RustFFI::FfiNavigableContainerPaintFacts facts {};
+        DOM::RustFFI::rust_html_navigable_container_natural_size_of_shown_content_document(navigable_container.ptr(), &facts.natural_size);
         if (auto context_id = composited_context_id_for_navigable_container(*navigable_container); context_id.has_value()) {
             facts.has_composited_context = true;
             facts.composited_context_id = *context_id;

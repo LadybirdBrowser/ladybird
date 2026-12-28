@@ -4634,15 +4634,13 @@ pub(crate) fn svg_root_natural_size(
 }
 
 /// Overwrites the content size of the document element's `<svg>`, which the layout entry sized as the viewport in
-/// `cells`, with its styled width and height (from <svg width height ...>) where they are lengths. A decoded SVG image
-/// keeps the size of the viewport it is drawn into.
+/// `cells`, with its styled width and height (from <svg width height ...>) where they are lengths.
 pub(crate) fn size_document_element_svg_from_its_width_and_height(
     pass: &LayoutPass<'_>,
     svg: Node,
     cells: &mut used_values::RootInputCells,
 ) {
-    if !node_facts::has_flag(pass.node_data(svg), NodeFlag::IsDocumentElement) || pass.arena().document_is_decoded_svg()
-    {
+    if !node_facts::has_flag(pass.node_data(svg), NodeFlag::IsDocumentElement) {
         return;
     }
     // NOTE: If a height had not been provided by the svg element, it was set to the height of the container

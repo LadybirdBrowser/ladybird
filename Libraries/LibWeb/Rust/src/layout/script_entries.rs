@@ -367,6 +367,21 @@ pub extern "C" fn layout_script_caret(
     });
 }
 
+/// Where the viewport of the document that the navigable container in `slot` shows lies, which has `natural_size`.
+#[unsafe(no_mangle)]
+pub extern "C" fn layout_script_content_navigable_rect(
+    host: &DocumentHost,
+    slot: NodeSlotId,
+    natural_size: &crate::painting::host::FfiNaturalSize,
+    out: &mut FfiCssPixelRect,
+) {
+    *out = read_rows(host, |arena| {
+        crate::painting::paintable_geometry::content_navigable_rect_or_default(arena, slot, natural_size)
+            .on_page()
+            .into()
+    });
+}
+
 #[unsafe(no_mangle)]
 pub extern "C" fn layout_script_paintable_absolute_rect(
     host: &DocumentHost,

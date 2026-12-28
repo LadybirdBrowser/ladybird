@@ -16,5 +16,5 @@ L0 CompositorWheelHitTestTarget@s1/e0 target_scroll_node_index=s0 rect=[0,0 800x
 L0 CompositorWheelHitTestTarget@s1/e0 target_scroll_node_index=s0 rect=[0,0 800x83] owner=BlockContainer(anonymous) phase=scroll-metadata
 L0 CompositorWheelHitTestTarget@s1/e0 target_scroll_node_index=s0 rect=[0,0 120x80] owner=NavigableContainerViewport<IFRAME>#frame phase=scroll-metadata
 L1 DrawCompositedContext@s1/e0 dst_rect=[0,0 120x80] child_context_id=context1 scaling_mode=NearestNeighbor spatial_node_index=s1 snap_origin_if_untransformed=true inline_clips=[clip=[0,0 120x80]] owner=NavigableContainerViewport<IFRAME>#frame phase=foreground
-L0 CompositorNestedContextWheelRegion@s1/e0 rect=[0,0 120x80] child_context_id=context1 owner=NavigableContainerViewport<IFRAME>#frame phase=foreground
+L0 CompositorNestedContextWheelRegion@s1/e0 rect=[0,0 120x80] viewport_rect=[0,0 120x80] child_context_id=context1 owner=NavigableContainerViewport<IFRAME>#frame phase=foreground
 

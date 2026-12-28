@@ -216,18 +216,18 @@ impl CompositorCore {
     }
 }
 
-// The content box of a nested context is drawn scaled to the size of its viewport.
+// The viewport of a nested context is drawn scaled to the size of its rect in the context around it.
 pub(super) fn position_in_nested_context(
     hit: &NestedContextHit,
     nested_context: &RefCell<ContextState>,
 ) -> Option<FloatPoint> {
     let viewport_size = nested_context.borrow().viewport_size();
-    if hit.content_box_size.is_empty() || viewport_size.width <= 0 || viewport_size.height <= 0 {
+    if hit.viewport_rect_size.is_empty() || viewport_size.width <= 0 || viewport_size.height <= 0 {
         return None;
     }
     Some(FloatPoint {
-        x: hit.position_in_content_box.x * viewport_size.width as f32 / hit.content_box_size.width,
-        y: hit.position_in_content_box.y * viewport_size.height as f32 / hit.content_box_size.height,
+        x: hit.position_in_viewport_rect.x * viewport_size.width as f32 / hit.viewport_rect_size.width,
+        y: hit.position_in_viewport_rect.y * viewport_size.height as f32 / hit.viewport_rect_size.height,
     })
 }
 

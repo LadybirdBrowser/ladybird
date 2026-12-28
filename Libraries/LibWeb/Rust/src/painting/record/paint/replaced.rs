@@ -6,13 +6,14 @@
 
 use crate::painting::display_list::device_pixels::rounded_device_position;
 use crate::painting::paint_read::{GeometryRead, PaintRead};
+use crate::painting::paintable_geometry;
 use crate::painting::record::trace::Observer;
 
 use crate::css::css_enums::{image_rendering, object_fit};
+use crate::css::css_pixels::CssPixelSize;
 use crate::css::css_pixels::CssPixels;
-use crate::css::css_pixels::{CssPixelRect, CssPixelSize};
 use crate::layout::node_data::{NodeKind, NodeSlotId};
-use crate::layout::replaced_sizing::{Fraction, run_default_sizing_algorithm};
+use crate::layout::replaced_sizing::run_default_sizing_algorithm;
 use crate::painting::border_radii::border_radii;
 use crate::painting::display_list::builder::PendingInlineClip;
 use crate::painting::display_list::commands::{
@@ -89,7 +90,7 @@ fn replaced_content_clip_geometry<O: Observer>(
 pub(crate) fn get_replaced_box_painting_area<O: Observer>(
     recorder: &mut PaintRecorder<'_, O>,
     paintable: NodeSlotId,
-    mut object_fit: u8,
+    object_fit: u8,
     content_size: CssPixelSize,
 ) -> IntRect {
     if content_size.is_empty() {
@@ -101,76 +102,11 @@ pub(crate) fn get_replaced_box_painting_area<O: Observer>(
     }
     let converter = recorder.converter;
 
-    let bitmap_aspect_ratio = Fraction::of(content_size.height, content_size.width);
-    let image_aspect_ratio = Fraction::of(paintable_rect.height, paintable_rect.width);
-
-    let mut scale_x = Fraction::one();
-    let mut scale_y = Fraction::one();
-
-    if object_fit == object_fit::SCALE_DOWN {
-        if content_size.width > paintable_rect.width || content_size.height > paintable_rect.height {
-            object_fit = object_fit::CONTAIN;
-        } else {
-            object_fit = object_fit::NONE;
-        }
-    }
-
-    match object_fit {
-        object_fit::FILL => {
-            scale_x = Fraction::of(paintable_rect.width, content_size.width);
-            scale_y = Fraction::of(paintable_rect.height, content_size.height);
-        }
-        object_fit::CONTAIN => {
-            if bitmap_aspect_ratio.ge(image_aspect_ratio) {
-                scale_x = Fraction::of(paintable_rect.height, content_size.height);
-            } else {
-                scale_x = Fraction::of(paintable_rect.width, content_size.width);
-            }
-            scale_y = scale_x;
-        }
-        object_fit::COVER => {
-            if bitmap_aspect_ratio.ge(image_aspect_ratio) {
-                scale_x = Fraction::of(paintable_rect.width, content_size.width);
-            } else {
-                scale_x = Fraction::of(paintable_rect.height, content_size.height);
-            }
-            scale_y = scale_x;
-        }
-        _ => {}
-    }
-
-    let scaled_bitmap_width = scale_x.multiply(content_size.width);
-    let scaled_bitmap_height = scale_y.multiply(content_size.height);
-
-    let residual_horizontal = paintable_rect.width - scaled_bitmap_width;
-    let residual_vertical = paintable_rect.height - scaled_bitmap_height;
-
-    // https://drafts.csswg.org/css-images/#the-object-position
-    // The computed object-position stores offsets normalized to the left/top edges.
-    let (offset_x, offset_y) = {
-        let style = recorder.source.node_style_if_live(paintable);
-        let zero = crate::css::css_pixels::CssPixels::from_raw(0);
-        match style {
-            Some(style) => {
-                let misc = style.misc_layout();
-                (
-                    misc.object_position_x
-                        .length_percentage()
-                        .map_or(zero, |offset| offset.to_px(residual_horizontal)),
-                    misc.object_position_y
-                        .length_percentage()
-                        .map_or(zero, |offset| offset.to_px(residual_vertical)),
-                )
-            }
-            None => (zero, zero),
-        }
-    };
-
-    let css_draw_rect = CssPixelRect::new(
-        paintable_rect.x + offset_x,
-        paintable_rect.y + offset_y,
-        scaled_bitmap_width,
-        scaled_bitmap_height,
+    let css_draw_rect = paintable_geometry::fitted_object_rect(
+        recorder.source.node_style_if_live(paintable),
+        paintable_rect,
+        object_fit,
+        content_size,
     );
     // NB: Each edge of the content that reaches an edge of the content box moves with that edge as
     //     replaced_content_device_rect() snaps it — so content that fills the content box fills the snapped rect,
@@ -502,7 +438,14 @@ pub(crate) fn paint_navigable_container_foreground<O: Observer>(
     if !facts.has_composited_context {
         return;
     }
-    let absolute_rect = recorder.content_box_rect(paintable);
+    let content_box_rect = recorder.content_box_rect(paintable);
+    let absolute_rect = paintable_geometry::fitted_content_navigable_rect(
+        recorder.source,
+        paintable,
+        content_box_rect,
+        &facts.natural_size,
+    )
+    .unwrap_or(content_box_rect);
     let (content_rect, corner_radii) = replaced_content_clip_geometry(recorder, paintable);
     let mut inline_clips = vec![PendingInlineClip::intersecting_float_rect(content_rect)];
     if let Some(corner_radii) = corner_radii {
@@ -533,7 +476,8 @@ pub(crate) fn paint_navigable_container_foreground<O: Observer>(
     recorder
         .recorder
         .compositor_nested_context_wheel_region(CompositorNestedContextWheelRegion {
-            rect: destination_rect,
+            rect: content_rect,
+            viewport_rect: destination_rect,
             corner_radii: corner_radii.unwrap_or_default(),
             child_context_id,
         });

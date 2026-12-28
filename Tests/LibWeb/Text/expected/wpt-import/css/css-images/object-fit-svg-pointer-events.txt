@@ -1,0 +1,7 @@
+Harness status: OK
+
+Found 2 tests
+
+2 Pass
+Pass	A pointer event over the fitted SVG document targets it, with client coordinates relative to it
+Pass	A pointer event where the fitted SVG document does not cover the content box targets the object

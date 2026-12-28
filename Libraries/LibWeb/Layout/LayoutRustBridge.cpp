@@ -43,7 +43,6 @@ void register_layout_host(NodeArena& arena, DOM::Document& document)
                 Painting::take_built_scroll_container(*read, document, scroll_container.slot, scroll_container.is_scroll_snap_container); },
     };
     RustFFI::document_host_set_layout_host_callbacks(arena.host(), callbacks);
-    RustFFI::render_state_set_document_is_decoded_svg(arena.host(), document.is_decoded_svg());
 }
 
 }
