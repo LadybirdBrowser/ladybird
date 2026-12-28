@@ -9,6 +9,7 @@
 #include <LibCore/File.h>
 #include <LibFileSystem/FileSystem.h>
 #include <LibWebView/ServiceWorkerStoredFiles.h>
+#include <LibWebView/ServiceWorkerStoredValues.h>
 
 namespace WebView {
 
@@ -69,11 +70,27 @@ ErrorOr<ByteBuffer> ServiceWorkerStoredFiles::read(FileId id) const
 
 void ServiceWorkerStoredFiles::remove(FileId id)
 {
+    (void)try_remove(id);
+}
+
+ErrorOr<void> ServiceWorkerStoredFiles::try_remove(FileId id)
+{
     if (!m_directory.has_value()) {
         m_bytes_in_memory.remove(id);
-        return;
+        return {};
     }
-    (void)FileSystem::remove(path_of(id), FileSystem::RecursionMode::Disallowed);
+    return FileSystem::remove(path_of(id), FileSystem::RecursionMode::Disallowed);
+}
+
+ErrorOr<void> ServiceWorkerStoredFiles::remove_pending_files(Database::Database& database, PendingFileRemovals const& pending, UnixDateTime since, Function<bool(URL::Origin const&)> const& matches)
+{
+    auto matches_key = [&](String const& key) {
+        if (!matches)
+            return true;
+        auto origin = ServiceWorkerStoredValues::storage_key_origin_from_stored(key);
+        return origin.has_value() && matches(*origin);
+    };
+    return pending.remove_files(database, since, move(matches_key), [&](i64 id) { return try_remove(static_cast<FileId>(id)); });
 }
 
 ServiceWorkerStoredFiles::FileId ServiceWorkerStoredFiles::remove_all_but(HashTable<FileId> const& named)

@@ -108,7 +108,9 @@ ErrorOr<Database::MigrationOutcome> ServiceWorkerStore::migrate_schema(Database:
         },
     });
 
-    return database.migrate("ServiceWorkers"sv, migrations, mode);
+    if (TRY(database.migrate("ServiceWorkers"sv, migrations, mode)) != Database::MigrationOutcome::Success)
+        return Database::MigrationOutcome::DatabaseTooNew;
+    return PendingFileRemovals::migrate_schema(database, mode);
 }
 
 ErrorOr<NonnullOwnPtr<ServiceWorkerStore>> ServiceWorkerStore::create(Database::Database& database, Optional<ByteString> directory)
@@ -118,6 +120,7 @@ ErrorOr<NonnullOwnPtr<ServiceWorkerStore>> ServiceWorkerStore::create(Database::
         : ServiceWorkerStoredFiles::create_in_memory();
 
     Statements statements {};
+    statements.pending_file_removals = TRY(PendingFileRemovals::prepare(database, PendingFileRemovals::Store::ServiceWorkerScripts, "SELECT body_file FROM ServiceWorkerScriptResources"sv));
 
     statements.select_storage_keys_in_range = TRY(database.prepare_statement("SELECT storage_key FROM ServiceWorkerRegistrations WHERE storage_key >= ?1 AND storage_key < ?2 UNION SELECT storage_key FROM ServiceWorkerCaches WHERE storage_key >= ?1 AND storage_key < ?2;"sv));
     statements.select_registrations = TRY(database.prepare_statement("SELECT id, storage_key, top_level_site, has_cross_site_ancestor, scope_url, update_via_cache, last_write, navigation_preload_enabled, navigation_preload_header_value, last_update_check_time IS NOT NULL, COALESCE(last_update_check_time, 0) FROM ServiceWorkerRegistrations ORDER BY id;"sv));
@@ -148,6 +151,8 @@ ErrorOr<NonnullOwnPtr<ServiceWorkerStore>> ServiceWorkerStore::create(Database::
 
     auto store = adopt_own(*new ServiceWorkerStore { database, statements, move(script_files) });
     TRY(store->remove_script_files_that_no_row_names());
+    if (auto result = store->remove_pending_files(UnixDateTime::earliest()); result.is_error())
+        warnln("Unable to remove the scripts of cleared service workers: {}", result.error());
     return store;
 }
 
@@ -573,32 +578,28 @@ ErrorOr<void> ServiceWorkerStore::put_registration(Registration const& registrat
     return result;
 }
 
-ErrorOr<void> ServiceWorkerStore::delete_registration(ServiceWorkerRegistrationId registration_id)
+ErrorOr<void> ServiceWorkerStore::delete_registrations(ReadonlySpan<RegistrationToRemove> registrations)
 {
-    return delete_registrations({ &registration_id, 1 });
-}
-
-ErrorOr<void> ServiceWorkerStore::delete_registrations(ReadonlySpan<ServiceWorkerRegistrationId> registration_ids)
-{
-    Vector<ServiceWorkerStoredFiles::FileId> files_to_remove;
-    TRY(m_database->transaction([&]() -> ErrorOr<void> {
-        for (auto registration_id : registration_ids) {
+    return m_database->transaction([&]() -> ErrorOr<void> {
+        for (auto const& registration : registrations) {
             TRY(m_database->try_execute_statement(
                 m_statements.select_script_files_of_registration,
                 [&](auto statement_id) -> ErrorOr<void> {
-                    files_to_remove.append(static_cast<u64>(m_database->result_column<i64>(statement_id, 0)));
-                    return {};
+                    auto id = m_database->result_column<i64>(statement_id, 0);
+                    return m_statements.pending_file_removals.add(*m_database, id, registration.storage_key, registration.last_write);
                 },
-                row_id(registration_id)));
-            TRY(m_database->try_execute_statement(m_statements.delete_script_resources_of_registration, {}, row_id(registration_id)));
-            TRY(m_database->try_execute_statement(m_statements.delete_workers_of_registration, {}, row_id(registration_id)));
-            TRY(m_database->try_execute_statement(m_statements.delete_registration, {}, row_id(registration_id)));
+                row_id(registration.id)));
+            TRY(m_database->try_execute_statement(m_statements.delete_script_resources_of_registration, {}, row_id(registration.id)));
+            TRY(m_database->try_execute_statement(m_statements.delete_workers_of_registration, {}, row_id(registration.id)));
+            TRY(m_database->try_execute_statement(m_statements.delete_registration, {}, row_id(registration.id)));
         }
         return {};
-    }));
-    for (auto file : files_to_remove)
-        m_script_files->remove(file);
-    return {};
+    });
+}
+
+ErrorOr<void> ServiceWorkerStore::remove_pending_files(UnixDateTime since, Function<bool(URL::Origin const&)> const& matches)
+{
+    return m_script_files->remove_pending_files(*m_database, m_statements.pending_file_removals, since, matches);
 }
 
 Requests::CacheSizes ServiceWorkerStore::estimate_size_written_since(UnixDateTime since) const

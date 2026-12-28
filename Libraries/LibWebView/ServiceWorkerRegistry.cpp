@@ -782,6 +782,12 @@ void ServiceWorkerRegistry::schedule_job(ServiceWorkerClientEnvironment const& c
         return;
     }
 
+    // Do not assign new IDs until we know which registrations and workers are on disk.
+    if (!ensure_stored_registrations_loaded()) {
+        reply(ServiceWorkerJobError::TypeError);
+        return;
+    }
+
     // https://w3c.github.io/ServiceWorker/#create-job-algorithm
     // 1. Let job be a new job.
     // 2. Set job's job type to jobType.
@@ -2047,12 +2053,7 @@ void ServiceWorkerRegistry::activate(Registration& registration)
     //    3. If readyPromise is pending, resolve readyPromise with the result of getting the service worker registration
     //       object that represents registration in readyPromise's relevant settings object.
     // NB: The clients whose ready promises are pending have asked for the registration to resolve them with.
-    m_ready_requests.remove_all_matching([&](ReadyRequest const& ready_request) {
-        if (match_service_worker_registration(ready_request.partition, ready_request.creation_url) != &registration)
-            return false;
-        ready_request.reply(snapshot_of(registration));
-        return true;
-    });
+    resolve_ready_requests();
 
     // 8. For each service worker client client who is using registration:
     auto active_worker_descriptor = *descriptor_of(active_worker.id);
@@ -3549,6 +3550,17 @@ void ServiceWorkerRegistry::get_registrations(ServiceWorkerClientEnvironment con
     reply(snapshots);
 }
 
+void ServiceWorkerRegistry::resolve_ready_requests()
+{
+    m_ready_requests.remove_all_matching([&](ReadyRequest const& request) {
+        auto const* registration = match_service_worker_registration(request.partition, request.creation_url);
+        if (!registration || !registration->active_worker.has_value())
+            return false;
+        request.reply(snapshot_of(*registration));
+        return true;
+    });
+}
+
 // https://w3c.github.io/ServiceWorker/#navigator-service-worker-ready
 void ServiceWorkerRegistry::get_ready_registration(ServiceWorkerClientEnvironment const& client, URL::URL creation_url, IPC::Reply<Web::ServiceWorker::ServiceWorkerRegistrationSnapshot> reply)
 {
@@ -3615,6 +3627,10 @@ void ServiceWorkerRegistry::clear_registrations_for_testing(URL::Origin const& t
 
     if (auto result = clear_registrations_matching([&](Partition const& partition, UnixDateTime) { return is_of_test(partition); }); result.is_error())
         warnln("Unable to clear service worker registrations: {}", result.error());
+    if (auto& store = m_session.service_worker_store) {
+        if (auto result = store->remove_pending_files(UnixDateTime::earliest()); result.is_error())
+            warnln("Unable to remove the scripts of cleared service workers: {}", result.error());
+    }
     m_cache_storage.remove_caches_of_partitions_matching([&](Partition const& partition) { return is_of_test(partition); });
 }
 
@@ -3628,7 +3644,12 @@ ErrorOr<void> ServiceWorkerRegistry::delete_pending_registrations(Function<bool(
     if (stored_ids.is_empty())
         return {};
     auto remove = [&](ReadonlySpan<ServiceWorkerRegistrationId> ids) -> ErrorOr<void> {
-        TRY(m_session.service_worker_store->delete_registrations(ids));
+        Vector<ServiceWorkerStore::RegistrationToRemove> registrations;
+        for (auto id : ids) {
+            auto const& deletion = m_pending_registration_deletions.find(id)->value;
+            registrations.append({ id, deletion.key.partition.storage_key.origin.serialize(), deletion.last_write });
+        }
+        TRY(m_session.service_worker_store->delete_registrations(registrations));
         for (auto id : ids)
             m_pending_registration_deletions.remove(id);
         return {};
@@ -3655,11 +3676,23 @@ ErrorOr<void> ServiceWorkerRegistry::delete_pending_registrations(Function<bool(
 
 ErrorOr<void> ServiceWorkerRegistry::delete_pending_registrations_for(RegistrationKey const& key)
 {
-    return delete_pending_registrations([&](RegistrationKey const& pending_key) { return pending_key == key; });
+    if (m_pending_registration_deletions.is_empty())
+        return {};
+    TRY(delete_pending_registrations([&](RegistrationKey const& pending_key) { return pending_key == key; }));
+
+    // Once the rows are gone, an orphaned script cannot bring the old registration back.
+    // Keep retrying the file separately without holding up a new registration.
+    auto result = m_session.service_worker_store->remove_pending_files(UnixDateTime::earliest(), [&](auto const& origin) { return origin == key.partition.storage_key.origin; });
+    if (result.is_error())
+        warnln("Unable to remove the scripts of an unregistered service worker: {}", result.error());
+    return {};
 }
 
 ErrorOr<void> ServiceWorkerRegistry::clear_registrations_matching(Function<bool(Partition const&, UnixDateTime)> const& matches)
 {
+    if (!ensure_stored_registrations_loaded())
+        return Error::from_string_literal("Could not load stored service worker registrations");
+
     Vector<NonnullOwnPtr<Registration>> registrations_to_clear;
     auto take_matching = [&](NonnullOwnPtr<Registration>& registration) {
         if (!matches(registration->key.partition, registration->last_write))
@@ -3705,9 +3738,12 @@ ErrorOr<void> ServiceWorkerRegistry::clear_registrations_since(UnixDateTime sinc
 {
     // A registration that changed is written, with the time of the change, once what changed it is done.
     store_changed_registrations();
-    return clear_registrations_matching([&](Partition const& partition, UnixDateTime last_write) {
+    auto result = clear_registrations_matching([&](Partition const& partition, UnixDateTime last_write) {
         return last_write >= since && (!matches || matches(partition.storage_key.origin));
     });
+    if (auto& store = m_session.service_worker_store)
+        TRY(store->remove_pending_files(since, matches));
+    return result;
 }
 
 ErrorOr<void> ServiceWorkerRegistry::clear_caches_since(UnixDateTime since, Function<bool(URL::Origin const&)> const& matches)
@@ -3719,6 +3755,10 @@ void ServiceWorkerRegistry::clear_site_data_of(Web::StorageAPI::StorageKey const
 {
     if (auto result = clear_registrations_matching([&](Partition const& partition, UnixDateTime) { return partition.storage_key == storage_key; }); result.is_error())
         warnln("Unable to clear service worker registrations: {}", result.error());
+    if (auto& store = m_session.service_worker_store) {
+        if (auto result = store->remove_pending_files(UnixDateTime::earliest(), [&](auto const& origin) { return origin == storage_key.origin; }); result.is_error())
+            warnln("Unable to remove the scripts of cleared service workers: {}", result.error());
+    }
     m_cache_storage.remove_caches_of_partitions_matching([&](ServiceWorkerPartition const& partition) { return partition.storage_key == storage_key; });
 }
 
@@ -3749,7 +3789,13 @@ void ServiceWorkerRegistry::store_changed_registrations()
 // https://w3c.github.io/ServiceWorker/#user-agent-shutdown
 void ServiceWorkerRegistry::store_registration(Registration& registration)
 {
-    registration.last_write = UnixDateTime::now();
+    // A stored registration's time is the last successful write. Advancing
+    // it on a failed save would give a time filter different answers before
+    // and after restart. A clock rollback must not move a registration
+    // out of a pending timed clear either.
+    auto last_write = max(registration.last_write, UnixDateTime::now());
+    if (!registration.is_stored)
+        registration.last_write = last_write;
     auto* store = m_session.service_worker_store.ptr();
     if (!store)
         return;
@@ -3794,7 +3840,7 @@ void ServiceWorkerRegistry::store_registration(Registration& registration)
         .navigation_preload_enabled = registration.navigation_preload_enabled,
         .navigation_preload_header_value = registration.navigation_preload_header_value,
         .last_update_check_time = registration.last_update_check_time,
-        .last_write = registration.last_write,
+        .last_write = last_write,
         .waiting_worker = stored_worker(registration.waiting_worker, false),
         .active_worker = stored_worker(registration.active_worker, true),
     };
@@ -3812,10 +3858,11 @@ void ServiceWorkerRegistry::store_registration(Registration& registration)
     for (auto const* worker : workers_whose_script_resources_are_new)
         new_script_resources.append({ .worker_id = worker->id, .script_resources = worker->script_resources.span() });
     if (auto result = store->put_registration(stored_registration, new_script_resources); result.is_error()) {
-        warnln("Unable to store the service worker registration for the scope {}, which goes when the browser exits: {}", registration.scope_url, result.error());
+        warnln("Unable to save changes to the service worker registration for the scope {}: {}", registration.scope_url, result.error());
         return;
     }
     registration.is_stored = true;
+    registration.last_write = last_write;
 
     // NB: The store holds the script resource maps from here on.
     for (auto* worker : workers_whose_script_resources_are_new) {
@@ -3870,6 +3917,13 @@ void ServiceWorkerRegistry::load_stored_caches()
         m_cache_storage.load_stored_caches(*store);
 }
 
+bool ServiceWorkerRegistry::ensure_stored_registrations_loaded()
+{
+    if (m_registration_load_failed)
+        load_stored_registrations();
+    return !m_registration_load_failed;
+}
+
 void ServiceWorkerRegistry::load_stored_registrations()
 {
     load_stored_registrations([](Partition const&) { return true; });
@@ -3881,6 +3935,7 @@ void ServiceWorkerRegistry::load_stored_registrations(Function<bool(Partition co
     if (!store)
         return;
     auto stored = store->load_registrations();
+    m_registration_load_failed = stored.is_error();
     if (stored.is_error()) {
         warnln("Unable to load the stored service worker registrations: {}", stored.error());
         return;
@@ -3993,6 +4048,10 @@ void ServiceWorkerRegistry::continue_activation_of_loaded_registrations(Vector<S
         if (registration->waiting_worker.has_value())
             activate(*registration);
     }
+
+    // A client may have asked for ready while the store was unavailable. A worker that was
+    // already active on disk won't go through activate() again when the load succeeds.
+    resolve_ready_requests();
 }
 
 void ServiceWorkerRegistry::discard_service_worker(ServiceWorkerId worker_id)
@@ -4011,6 +4070,8 @@ void ServiceWorkerRegistry::discard_service_worker(ServiceWorkerId worker_id)
 
 void ServiceWorkerRegistry::reload_stored_registrations_for_testing(URL::Origin const& top_level_origin)
 {
+    if (!ensure_stored_registrations_loaded())
+        return;
     auto is_of_test = is_partition_of_test(top_level_origin);
     store_changed_registrations();
 

@@ -8,6 +8,7 @@
 #include <AK/JsonArray.h>
 #include <AK/JsonValue.h>
 #include <LibURL/Parser.h>
+#include <LibWebCommon/StorageAPI/StorageKey.h>
 #include <LibWebView/ServiceWorkerStoredValues.h>
 
 namespace WebView::ServiceWorkerStoredValues {
@@ -28,6 +29,17 @@ Optional<URL::Origin> origin_from_stored(StringView serialized_origin)
     if (origin.is_opaque())
         return {};
     return origin;
+}
+
+Optional<URL::Origin> storage_key_origin_from_stored(StringView serialized_key)
+{
+    auto url = URL::Parser::basic_parse(serialized_key);
+    if (!url.has_value())
+        return {};
+    auto key = Web::StorageAPI::obtain_a_storage_key(url->origin());
+    if (!key.has_value())
+        return {};
+    return move(key->origin);
 }
 
 static ErrorOr<void> append_byte_string(ByteBuffer& bytes, ByteString const& byte_string)

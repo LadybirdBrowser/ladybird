@@ -11,6 +11,7 @@
 #include <AK/Noncopyable.h>
 #include <AK/NonnullOwnPtr.h>
 #include <AK/NonnullRefPtr.h>
+#include <AK/NumericLimits.h>
 #include <AK/OwnPtr.h>
 #include <AK/String.h>
 #include <AK/Time.h>
@@ -21,6 +22,7 @@
 #include <LibWebCommon/FileSystem/FileSystemRequest.h>
 #include <LibWebCommon/HTML/Scripting/EnvironmentId.h>
 #include <LibWebView/Forward.h>
+#include <LibWebView/PendingFileRemovals.h>
 
 namespace WebView {
 
@@ -66,6 +68,7 @@ private:
     static constexpr EntryID ROOT = 0;
 
     struct Statements {
+        PendingFileRemovals pending_file_removals;
         Database::StatementID find_child { 0 };
         Database::StatementID insert_child { 0 };
         Database::StatementID first_child { 0 };
@@ -125,6 +128,8 @@ private:
     // Removes the files that no entry has, and the file entries that have no file, which a process that did not get
     // to finish what it was doing leaves behind.
     void remove_orphans();
+    bool remove_entries_of_storage_key(String const&, UnixDateTime last_write);
+    bool remove_pending_files(UnixDateTime since, Function<bool(String const&)> const& matches = {});
     Web::FileSystem::Response close(Owner, Web::FileSystem::Request const&);
     Web::FileSystem::Response remove_entry(String const& storage_key, Web::FileSystem::Request const&);
     Web::FileSystem::Response move_entry(String const& storage_key, Web::FileSystem::Request const&);
@@ -140,6 +145,8 @@ private:
 
     struct StorageKeySizes {
         u64 size { 0 };
+        EntryID oldest_file_id { NumericLimits<EntryID>::max() };
+        EntryID newest_file_id { ROOT };
         Optional<UnixDateTime> last_modified;
     };
     HashMap<String, StorageKeySizes> sizes_of_storage_keys();
@@ -162,6 +169,12 @@ private:
 
     // The file whose lock this process holds while it has a store that is kept, which no two processes have at once.
     OwnPtr<Core::File> m_lock_file;
+
+    struct FailedClear {
+        EntryID newest_file_id;
+        UnixDateTime last_modified;
+    };
+    HashMap<String, FailedClear> m_failed_clears;
 
     HashMap<EntryID, Lock> m_locks;
     HashMap<u64, OpenHandle> m_handles;

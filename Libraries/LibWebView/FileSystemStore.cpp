@@ -164,10 +164,12 @@ ErrorOr<NonnullOwnPtr<FileSystemStore>> FileSystemStore::create(ByteString direc
             )#"sv,
         },
     });
-    if (TRY(database->migrate("FileSystem"sv, migrations)) != Database::MigrationOutcome::Success)
+    if (TRY(database->migrate("FileSystem"sv, migrations)) != Database::MigrationOutcome::Success
+        || TRY(PendingFileRemovals::migrate_schema(*database)) != Database::MigrationOutcome::Success)
         return AK::Error::from_string_literal("The file system index was created by a newer version");
 
     Statements statements {};
+    statements.pending_file_removals = TRY(PendingFileRemovals::prepare(*database, PendingFileRemovals::Store::FileSystem, "SELECT id FROM FileSystemEntries"sv));
     statements.find_child = TRY(database->prepare_statement("SELECT id, kind FROM FileSystemEntries WHERE storage_key = ? AND parent = ? AND name = ?;"sv));
     statements.insert_child = TRY(database->prepare_statement("INSERT INTO FileSystemEntries (storage_key, parent, name, kind) VALUES (?, ?, ?, ?) RETURNING id;"sv));
     statements.first_child = TRY(database->prepare_statement("SELECT name, kind FROM FileSystemEntries WHERE storage_key = ? AND parent = ? ORDER BY name LIMIT 1;"sv));
@@ -196,6 +198,7 @@ ErrorOr<NonnullOwnPtr<FileSystemStore>> FileSystemStore::create(ByteString direc
 
     auto store = adopt_own(*new FileSystemStore { move(directory), move(database), statements, is_temporary });
     store->remove_orphans();
+    store->remove_pending_files(UnixDateTime::earliest());
     return store;
 }
 
@@ -873,6 +876,13 @@ u64 FileSystemStore::usage(String const& storage_key, HashMap<EntryID, u64> cons
 
 bool FileSystemStore::clear_storage_key(String const& storage_key)
 {
+    if (!remove_entries_of_storage_key(storage_key, UnixDateTime::latest()))
+        return false;
+    return remove_pending_files(UnixDateTime::earliest(), [&](String const& key) { return key == storage_key; });
+}
+
+bool FileSystemStore::remove_entries_of_storage_key(String const& storage_key, UnixDateTime last_write)
+{
     Vector<u64> handle_ids;
     for (auto const& [handle_id, handle] : m_handles) {
         if (handle.storage_key == storage_key)
@@ -881,15 +891,12 @@ bool FileSystemStore::clear_storage_key(String const& storage_key)
     for (auto handle_id : handle_ids)
         release(handle_id, false);
 
-    // NB: The files go only once their entries have, so that no entry is left without its file. A file whose entry is
-    //     gone but that could not be removed here is removed by remove_orphans() at the next start.
-    Vector<EntryID> files;
     auto removal = m_database->transaction([&]() -> ErrorOr<void> {
         TRY(m_database->try_execute_statement(
             m_statements.files_of_storage_key,
             [&](auto statement_id) -> ErrorOr<void> {
-                files.append(m_database->result_column<i64>(statement_id, 0));
-                return {};
+                auto id = m_database->result_column<i64>(statement_id, 0);
+                return m_statements.pending_file_removals.add(*m_database, id, storage_key, last_write);
             },
             storage_key));
         return m_database->try_execute_statement(m_statements.remove_storage_key, {}, storage_key);
@@ -899,8 +906,19 @@ bool FileSystemStore::clear_storage_key(String const& storage_key)
         warnln("Unable to clear the file system of {}: {}", storage_key, removal.error());
         return false;
     }
-    for (auto id : files)
-        (void)FileSystem::remove(file_path(id), FileSystem::RecursionMode::Disallowed);
+    m_failed_clears.remove(storage_key);
+    return true;
+}
+
+bool FileSystemStore::remove_pending_files(UnixDateTime since, Function<bool(String const&)> const& matches)
+{
+    auto result = m_statements.pending_file_removals.remove_files(*m_database, since, matches, [&](auto id) {
+        return FileSystem::remove(file_path(id), FileSystem::RecursionMode::Disallowed);
+    });
+    if (result.is_error()) {
+        warnln("Unable to remove a file of a cleared file system: {}", result.error());
+        return false;
+    }
     return true;
 }
 
@@ -913,7 +931,10 @@ HashMap<String, FileSystemStore::StorageKeySizes> FileSystemStore::sizes_of_stor
             auto& sizes_of_storage_key = sizes.ensure(m_database->result_column<String>(statement_id, 0));
             if (m_database->result_column<i64>(statement_id, 2) != 0)
                 return {};
-            auto path = file_path(m_database->result_column<i64>(statement_id, 1));
+            auto id = m_database->result_column<i64>(statement_id, 1);
+            sizes_of_storage_key.oldest_file_id = min(sizes_of_storage_key.oldest_file_id, id);
+            sizes_of_storage_key.newest_file_id = max(sizes_of_storage_key.newest_file_id, id);
+            auto path = file_path(id);
             auto stat = Core::File::stat(path);
             if (stat.is_error())
                 return {};
@@ -923,6 +944,16 @@ HashMap<String, FileSystemStore::StorageKeySizes> FileSystemStore::sizes_of_stor
                 sizes_of_storage_key.last_modified = modified;
             return {};
         });
+    // A write after a clock rollback can move a file out of range between a failed clear and its retry.
+    // File IDs increase on insertion. Keep the key selected only while it still has a file from that clear.
+    m_failed_clears.remove_all_matching([&](auto const& storage_key, auto const& failed) {
+        auto current = sizes.get(storage_key);
+        if (!current.has_value() || current->oldest_file_id > failed.newest_file_id)
+            return true;
+        if (!current->last_modified.has_value() || *current->last_modified < failed.last_modified)
+            current->last_modified = failed.last_modified;
+        return false;
+    });
     return sizes;
 }
 
@@ -933,9 +964,14 @@ bool FileSystemStore::remove_storage_keys_modified_since(UnixDateTime since)
     for (auto const& [storage_key, sizes] : sizes_of_storage_keys()) {
         if (sizes.last_modified.has_value() && *sizes.last_modified < since)
             continue;
-        if (!clear_storage_key(storage_key))
+        if (!remove_entries_of_storage_key(storage_key, sizes.last_modified.value_or(UnixDateTime::latest()))) {
+            if (sizes.last_modified.has_value())
+                m_failed_clears.set(storage_key, { sizes.newest_file_id, *sizes.last_modified });
             success = false;
+        }
     }
+    if (!remove_pending_files(since))
+        success = false;
     return success;
 }
 

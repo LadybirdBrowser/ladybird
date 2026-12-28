@@ -224,16 +224,22 @@ def run_test(webdriver_binary):
                     db.execute(
                         f"CREATE TRIGGER refuse_clear BEFORE DELETE ON {table} BEGIN SELECT RAISE(ABORT, 'test'); END"
                     )
+                    path = None
                     if reconnect_url:
-                        # Set the access time and the first clear two hours ahead of the page's clock.
-                        with db:
-                            later = time.time_ns() // 1_000_000 + 7_200_000
-                            db.execute("UPDATE WebStorage SET last_access_time = ?", (later,))
+                        # Set the stored time and the first clear two hours ahead of the page's clock.
+                        later = time.time_ns() // 1_000_000 + 7_200_000
+                        if table == "WebStorage":
+                            with db:
+                                db.execute("UPDATE WebStorage SET last_access_time = ?", (later,))
+                        else:
+                            file_id = db.execute("SELECT id FROM FileSystemEntries WHERE kind = 0").fetchone()[0]
+                            path = Path(directory) / "data" / "FileSystem" / "files" / str(file_id)
+                            os.utime(path, (later / 1000, later / 1000))
                         script("""
                             const later = Temporal.Now.zonedDateTimeISO().add({hours: 2});
                             Temporal.Now.zonedDateTimeISO = () => later;
                         """)
-                    if table in ("HSTSPolicies", "WebStorage"):
+                    if table == "HSTSPolicies" or reconnect_url:
                         script("""
                             const range = document.querySelector('#clear-browsing-data-time-range');
                             range.value = 'lastHour';
@@ -250,12 +256,26 @@ def run_test(webdriver_binary):
                         tab = command("window/new", {"type": "tab"})["handle"]
                         command("window", {"handle": tab})
                         command("url", {"url": reconnect_url})
-                        assert script("return localStorage.getItem('key')") == "value"
-                        script("""
-                            localStorage.setItem('same', 'value');
-                            localStorage.setItem('changed', 'updated');
-                            localStorage.setItem('new', 'earlier');
-                        """)
+                        if table == "WebStorage":
+                            assert script("return localStorage.getItem('key')") == "value"
+                            script("""
+                                localStorage.setItem('same', 'value');
+                                localStorage.setItem('changed', 'updated');
+                                localStorage.setItem('new', 'earlier');
+                            """)
+                        else:
+                            assert path is not None
+                            contents = script("""
+                                return (async () => {
+                                    const root = await navigator.storage.getDirectory();
+                                    const file = await root.getFileHandle('file');
+                                    const stream = await file.createWritable({keepExistingData: true});
+                                    await stream.close();
+                                    return (await file.getFile()).text();
+                                })();
+                            """)
+                            assert contents == "saved"
+                            assert path.stat().st_mtime < time.time() + 3600
                         helpers["request"](port, "DELETE", f"/session/{session}/window")
                         command("window", {"handle": payload["value"]})
                     if table == "HSTSPolicies":
@@ -273,15 +293,33 @@ def run_test(webdriver_binary):
                             Temporal.Now.zonedDateTimeISO = () => later;
                             return !document.querySelector('#clear-browsing-data-retry').hidden;
                         """)
+                    if path is not None:
+                        # The same cutoff must still select the key with its new modification time.
+                        assert clear_data("site-data") == failure
+                        assert stored_items() == initial, table
                     db.execute("DROP TRIGGER refuse_clear")
+                    if path is not None:
+                        # Block unlink even when the tests run with elevated privileges.
+                        saved = path.rename(path.with_suffix(".saved"))
+                        path.mkdir()
+                        try:
+                            for _ in range(2):
+                                failed = clear_data("site-data", "cached-files")
+                                assert failed == failure, (table, failed)
+                                assert stored_items() == 0, table
+                        finally:
+                            path.rmdir()
+                            saved.rename(path)
                     retried = clear_data("site-data", "cached-files")
                     assert retried == success, (table, retried)
-                    if reconnect_url:
+                    if table == "WebStorage":
                         # Only the key first written at the earlier time is outside the range.
                         items = db.execute("SELECT bottle_key, bottle_value FROM WebStorage").fetchall()
                         assert items == [("new", "earlier")], items
                     else:
                         assert stored_items() == 0, table
+                    if path is not None:
+                        assert not path.exists()
                     assert script("return document.querySelector('#clear-browsing-data-retry').hidden")
 
             with helpers["LocalHTTPServer"](("127.0.0.1", 0), Handler) as server:
@@ -295,10 +333,16 @@ def run_test(webdriver_binary):
                     """)
                     check_site_data("Ladybird.db", "WebStorage", reconnect_url=url)
                     command("url", {"url": url})
-                    script(
-                        "return navigator.storage.getDirectory().then(d => d.getFileHandle('file', {create: true})).then(() => true)"
-                    )
-                    check_site_data("FileSystem/Index.db", "FileSystemEntries")
+                    script("""
+                        return (async () => {
+                            const root = await navigator.storage.getDirectory();
+                            const file = await root.getFileHandle('file', {create: true});
+                            const stream = await file.createWritable();
+                            await stream.write('saved');
+                            await stream.close();
+                        })();
+                    """)
+                    check_site_data("FileSystem/Index.db", "FileSystemEntries", reconnect_url=url)
                 finally:
                     server.shutdown()
 
