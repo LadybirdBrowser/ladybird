@@ -2190,3 +2190,72 @@ TEST_CASE(back_in_a_frame_during_a_slow_back_in_another)
     EXPECT_EQ(test.displayed(), "/page /f1 /g1"sv);
     EXPECT_EQ(test.controls(), "/page 1/3 forward"sv);
 }
+
+// The user does something else during a slow reload.
+
+TEST_CASE(back_during_a_slow_reload)
+{
+    for (auto host_of_a : hosts) {
+        for (auto by_script : { false, true }) {
+            HistoryTest test;
+            test.load("/a"sv, host_of_a);
+            test.load("/b"sv);
+            test.hold("/b");
+            auto requests = test.requests_for("/b"sv);
+            if (by_script)
+                test.run("location.reload()"sv);
+            else
+                test.view().reload();
+            test.wait_for_request("/b"sv, requests);
+            test.press(-1);
+            // The server hasn't answered for /b.
+            test.settle();
+            EXPECT_EQ(test.displayed(), "/a"sv);
+            EXPECT_EQ(test.controls(), "/a 1/2 forward"sv);
+            test.release();
+            test.settle();
+            EXPECT_EQ(test.displayed(), "/a"sv);
+            test.traverse(1);
+            EXPECT_EQ(test.displayed(), "/b"sv);
+        }
+    }
+}
+
+TEST_CASE(back_during_a_slow_reload_of_a_frame)
+{
+    HistoryTest test;
+    load_page_with_two_frames(test);
+    test.hold("/f2");
+    auto requests = test.requests_for("/f2"sv);
+    test.run("frame(0).location.reload()"sv);
+    test.wait_for_request("/f2"sv, requests);
+    test.press(-1);
+    // The server hasn't answered for /f2.
+    test.settle();
+    EXPECT_EQ(test.displayed(), "/page /f2 /g1"sv);
+    EXPECT_EQ(test.controls(), "/page 2/3 back forward"sv);
+    test.release();
+    test.settle();
+    EXPECT_EQ(test.displayed(), "/page /f2 /g1"sv);
+}
+
+TEST_CASE(stop_during_a_slow_reload)
+{
+    HistoryTest test;
+    test.load("/a"sv);
+    test.load("/b"sv);
+    test.hold("/b");
+    auto requests = test.requests_for("/b"sv);
+    test.run("window.stays = true"sv);
+    test.view().reload();
+    test.wait_for_request("/b"sv, requests);
+    test.view().stop_loading();
+    // The server hasn't answered for /b.
+    test.flush_queue();
+    EXPECT(!test.view().is_loading());
+    test.release();
+    test.settle();
+    EXPECT_EQ(test.evaluate("window.stays"sv), "true"sv);
+    test.traverse(-1);
+    EXPECT_EQ(test.displayed(), "/a"sv);
+}
