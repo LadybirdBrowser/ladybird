@@ -26,7 +26,7 @@ use crate::bindings::interface::InterfaceCell;
 use crate::bindings::lent_string::LentUtf16String;
 use crate::bindings::promise::{
     ReactionSteps, WebIdlPromise, create_promise, create_resolved_promise, mark_promise_as_handled, promise_from_abi,
-    promise_object, promise_realm, react_to_promise, reject_promise, resolve_promise, upon_fulfillment,
+    promise_object, promise_realm, react_to_promise, reject_promise, resolve_promise,
 };
 use crate::bindings::world::BrandedCallContext;
 use crate::bindings::world::with_call_context;
@@ -240,47 +240,6 @@ pub extern "C" fn web_webidl_reject_promise_with_simple_exception(
     let realm = settings.map_or_else(|| promise_realm(promise), realm_of_settings);
     let reason = simple_exception_value(vm, realm, r#type, message);
     reject_promise(vm, promise, reason);
-}
-
-fn fulfill_with_undefined(_: &BrandedCallContext<'_>, (): (), _: Value) -> WebIdlResult<Value> {
-    Ok(Value::UNDEFINED)
-}
-
-fn run_fulfillment_steps(
-    _: &BrandedCallContext<'_>,
-    steps: Gc<EmbedderCell<CppFulfillmentSteps>>,
-    _: Value,
-) -> WebIdlResult<Value> {
-    // SAFETY: The steps are a live GC::Function<void()>.
-    unsafe { web_webidl_run_fulfillment_steps(steps.0.as_ptr()) };
-    Ok(Value::UNDEFINED)
-}
-
-/// The GC::Function<void()> of C++ that a reaction performs upon fulfillment of a promise.
-#[derive(Trace)]
-struct CppFulfillmentSteps(CppCell);
-
-static CPP_FULFILLMENT_STEPS_CLASS: EmbedderClass<CppFulfillmentSteps> =
-    EmbedderClass::new("WebIDLCppFulfillmentSteps");
-
-impl EmbedderValue for CppFulfillmentSteps {
-    const CLASS: &'static EmbedderClass<Self> = &CPP_FULFILLMENT_STEPS_CLASS;
-}
-
-/// upon_fulfillment(), for C++, with steps that are a GC::Function<void()>, or none if they are null, which take
-/// neither the value nor return one, so that the promise that this returns is fulfilled with undefined:
-/// https://webidl.spec.whatwg.org/#upon-fulfillment
-#[unsafe(no_mangle)]
-pub extern "C" fn web_webidl_upon_fulfillment_with_undefined(promise: *mut c_void, steps: *mut c_void) -> *mut c_void {
-    let vm = Vm::of_this_thread();
-    // SAFETY: C++ lends a live promise.
-    let promise = unsafe { promise_from_abi(promise) };
-    if steps.is_null() {
-        return promise_into_abi(upon_fulfillment(vm, promise, (), fulfill_with_undefined));
-    }
-    // SAFETY: C++ lends live steps.
-    let steps = CPP_FULFILLMENT_STEPS_CLASS.allocate(vm, |_| CppFulfillmentSteps(unsafe { CppCell::from_raw(steps) }));
-    promise_into_abi(upon_fulfillment(vm, promise, steps, run_fulfillment_steps))
 }
 
 /// The GC::Function<void()>s of C++ that a reaction performs upon fulfillment and upon rejection of a promise.

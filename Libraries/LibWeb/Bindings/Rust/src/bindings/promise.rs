@@ -379,19 +379,6 @@ pub(crate) fn react_to_promise<C: Trace + Copy + 'static>(
     new_capability
 }
 
-/// Performs the steps upon fulfillment of the promise, https://webidl.spec.whatwg.org/#upon-fulfillment
-pub(crate) fn upon_fulfillment<C: Trace + Copy + 'static>(
-    vm: &Vm,
-    promise: WebIdlPromise,
-    captures: C,
-    steps: ReactionSteps<C>,
-) -> WebIdlPromise {
-    // 1. Return the result of reacting to promise:
-    //    - If promise was fulfilled with value v, then:
-    //      1. Perform steps with v.
-    react_to_promise(vm, promise, captures, Some(steps), None)
-}
-
 /// Performs the steps upon rejection of the promise, https://webidl.spec.whatwg.org/#upon-rejection
 pub(crate) fn upon_rejection<C: Trace + Copy + 'static>(
     vm: &Vm,
