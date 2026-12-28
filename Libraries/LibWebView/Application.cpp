@@ -4327,7 +4327,7 @@ void Application::process_did_exit(Process&& process, Optional<int> exit_status)
         if (auto client = process.client<WebContentClient>()) {
             if (m_spare_web_content_process == client)
                 m_spare_web_content_process = nullptr;
-            client->did_lose_process();
+            client->process_did_exit({});
             if (!report_name.is_empty())
                 client->did_save_crash_report(report_name);
             m_web_content_clients.remove(client.release_nonnull());

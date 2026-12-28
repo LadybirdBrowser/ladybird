@@ -241,7 +241,8 @@ public:
     Vector<u64> performance_owners() const;
     Optional<u64> exclusive_performance_owner() const;
 
-    void did_lose_process();
+    void process_did_exit(Badge<Application>);
+    void wait_for_exit(Function<void(bool exited)>);
     void did_save_crash_report(ByteString const& report_name);
     ErrorOr<void> reconnect_to_compositor_process(Badge<Application>);
     ErrorOr<void> recreate_compositor_contexts(Badge<Application>);
@@ -310,6 +311,8 @@ private:
     virtual WebContentClientPageStub* page_stub(Web::PageId const& page_id) override { return page(page_id); }
 
     virtual void die() override;
+    void did_lose_process();
+    void finish_waiting_for_exit(bool exited);
 
     virtual Messages::WebContentClient::AllocateCompositorContextIdResponse allocate_compositor_context_id(Web::PageId page_id, Web::PagePresentationRegistration) override;
     virtual void did_destroy_compositor_context(Web::CompositorContextId) override;
@@ -496,6 +499,8 @@ private:
     // what it captures, and it rules on nothing itself.
     RefPtr<ScreenCaptureServerControlClient> m_screen_capture_server_client;
     RefPtr<Core::Timer> m_detached_page_close_timer;
+    RefPtr<Core::Timer> m_exit_wait_timer;
+    Vector<Function<void(bool exited)>> m_exit_waiters;
 
     bool all_tabs_are_hidden() const;
     void release_memory_of_hidden_tabs();

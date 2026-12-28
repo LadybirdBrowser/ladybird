@@ -396,6 +396,35 @@ void WebContentClient::die()
     did_lose_process();
 }
 
+void WebContentClient::process_did_exit(Badge<Application>)
+{
+    did_lose_process();
+    finish_waiting_for_exit(true);
+}
+
+void WebContentClient::wait_for_exit(Function<void(bool exited)> on_finish)
+{
+    // The process monitor can have reaped the child before a pending IPC request reports its failure.
+    if (!Application::process_manager().find_child(child_id()).has_value())
+        return on_finish(true);
+
+    // The deadline bounds one wait for this process to exit. Overlapping cache clears
+    // share its result and the time left on the first timer. A retry after a timeout
+    // starts a new wait if the process is still alive.
+    m_exit_waiters.append(move(on_finish));
+    if (!m_exit_wait_timer) {
+        m_exit_wait_timer = Core::Timer::create_single_shot(helper_response_timeout, [this] { finish_waiting_for_exit(false); });
+        m_exit_wait_timer->start();
+    }
+}
+
+void WebContentClient::finish_waiting_for_exit(bool exited)
+{
+    m_exit_wait_timer = nullptr;
+    for (auto& waiter : exchange(m_exit_waiters, {}))
+        waiter(exited);
+}
+
 // A tab the user left is likely to stay in the background for long, and its process keeps much that only makes it
 // faster: compiled code, decoded images, caches. Once every tab of a process was hidden for this long, the process is
 // asked to let go of all that. The wait keeps a user who switches back and forth between tabs from paying for it.
