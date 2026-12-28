@@ -578,7 +578,7 @@ void UpdateChecker::download_did_update(FileDownloader::Download const& download
         if (download.status != FileDownloader::DownloadStatus::Paused)
             m_download.clear();
         if (on_download_finished)
-            on_download_finished(version, {});
+            on_download_finished(version, UpdateDownloadResult::Failed, {});
         return;
     case FileDownloader::DownloadStatus::Completed:
         break;
@@ -611,7 +611,7 @@ void UpdateChecker::finish_download(String const& version, ErrorOr<ByteString> p
     if (path.is_error())
         warnln("Unable to download the update: {}", path.error());
     if (on_download_finished)
-        on_download_finished(version, path.is_error() ? Optional<ByteString> {} : path.release_value());
+        on_download_finished(version, path.is_error() ? UpdateDownloadResult::Failed : UpdateDownloadResult::Ready, path.is_error() ? ByteString {} : path.release_value());
 }
 
 #endif

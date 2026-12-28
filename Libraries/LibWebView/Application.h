@@ -531,7 +531,7 @@ public:
     virtual void did_close_system_prompt() { }
 #if defined(LADYBIRD_HAS_UPDATE_CHECK)
     virtual void display_update_check_result(UpdateCheckResult const&, UpdateCheckTrigger) { }
-    virtual void finish_update_download(String const&, Optional<ByteString>) { }
+    virtual void finish_update_download(String const&, UpdateDownloadResult, ByteString) { }
 
     UpdateChecker* update_checker() { return m_update_checker.ptr(); }
 #endif

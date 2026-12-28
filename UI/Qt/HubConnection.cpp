@@ -479,10 +479,10 @@ void HubConnection::app_display_update_check_result([[maybe_unused]] WebView::Up
 #endif
 }
 
-void HubConnection::app_finish_update_download([[maybe_unused]] String version, [[maybe_unused]] Optional<ByteString> path)
+void HubConnection::app_finish_update_download([[maybe_unused]] String version, [[maybe_unused]] WebView::UpdateDownloadResult result, [[maybe_unused]] ByteString path)
 {
 #if defined(LADYBIRD_HAS_UPDATE_CHECK)
-    Application::the().finish_update_download(version, move(path));
+    Application::the().finish_update_download(version, result, move(path));
 #endif
 }
 
