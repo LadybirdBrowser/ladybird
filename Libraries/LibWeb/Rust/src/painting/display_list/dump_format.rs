@@ -9,7 +9,8 @@
 
 use super::builder::read_command;
 use super::commands::{
-    ClipNodeIndex, DisplayListDataSpan, DisplayListGlyph, EffectNodeIndex, SpatialNodeIndex, TextShadowLayer,
+    ClipNodeIndex, DisplayListDataSpan, DisplayListGlyph, EffectNodeIndex, PathPaintStyle, SpatialNodeIndex,
+    TextShadowLayer,
 };
 use super::nested_records::span_bytes;
 use super::record_fields::{RecordFieldValue, RecordFields, ResourceKind};
@@ -148,7 +149,7 @@ fn is_time_of_this_process(name: &str) -> bool {
 }
 
 fn is_span_of_nested_records(name: &str) -> bool {
-    matches!(name, "content" | "mask" | "tile" | "records" | "pattern_tile")
+    matches!(name, "content" | "mask" | "tile" | "records")
 }
 
 pub(crate) fn dumped_record_field(
@@ -196,6 +197,18 @@ pub(crate) fn dumped_record_field(
                 .collect();
             let name = if stops.repeating { "repeating_color_stops" } else { name };
             return Some((name, DumpValue::List(stops_list)));
+        }
+        RecordFieldValue::PathPaint(paint) => {
+            return Some(match paint.read_style(payload) {
+                PathPaintStyle::Color(color) => ("color", DumpValue::Color(color)),
+                PathPaintStyle::LinearGradient(gradient) => {
+                    ("linear_gradient", DumpValue::Fields(dumped_fields(&gradient, payload)))
+                }
+                PathPaintStyle::RadialGradient(gradient) => {
+                    ("radial_gradient", DumpValue::Fields(dumped_fields(&gradient, payload)))
+                }
+                PathPaintStyle::Pattern(pattern) => ("pattern", DumpValue::Fields(dumped_fields(&pattern, payload))),
+            });
         }
         RecordFieldValue::Fields(fields) => DumpValue::Fields(dumped_fields(fields, payload)),
     };

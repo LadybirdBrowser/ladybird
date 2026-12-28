@@ -140,26 +140,39 @@ pub struct RadialGradientData {
     pub interpolation_method: GradientInterpolationMethod,
 }
 
+/// A gradient that paints a path: between two circles if it is radial, and between their centers if it is linear.
+#[derive(Clone, Debug, PartialEq)]
+pub struct PathGradientData {
+    pub transform: AffineTransform,
+    pub start_point: FloatPoint,
+    pub start_radius: f32,
+    pub end_point: FloatPoint,
+    pub end_radius: f32,
+    pub color_stops: ColorStops,
+    pub spread_method: DisplayListGradientSpreadMethod,
+    pub color_space: InterpolationColorSpace,
+}
+
+impl PathGradientData {
+    fn append_to(&self, payload: &mut CommandPayloadBuilder) -> DisplayListDataSpan {
+        let gradient = PathGradient {
+            transform: self.transform,
+            start_point: self.start_point,
+            start_radius: self.start_radius,
+            end_point: self.end_point,
+            end_radius: self.end_radius,
+            color_stops: self.color_stops.append_to(payload),
+            spread_method: self.spread_method,
+            color_space: self.color_space,
+        };
+        payload.append_objects([gradient])
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub enum PaintStyle {
-    LinearGradient {
-        gradient_transform: AffineTransform,
-        spread_method: DisplayListGradientSpreadMethod,
-        color_space: InterpolationColorSpace,
-        color_stops: ColorStops,
-        start_point: FloatPoint,
-        end_point: FloatPoint,
-    },
-    RadialGradient {
-        gradient_transform: AffineTransform,
-        spread_method: DisplayListGradientSpreadMethod,
-        color_space: InterpolationColorSpace,
-        color_stops: ColorStops,
-        start_center: FloatPoint,
-        start_radius: f32,
-        end_center: FloatPoint,
-        end_radius: f32,
-    },
+    LinearGradient(PathGradientData),
+    RadialGradient(PathGradientData),
     Pattern {
         tile_records: std::sync::Arc<Vec<u8>>,
         tile_rect: FloatRect,
@@ -168,71 +181,43 @@ pub enum PaintStyle {
     },
 }
 
-impl PaintStyle {
-    fn append_to(&self, payload: &mut CommandPayloadBuilder) -> DisplayListPaintStyle {
-        let mut style = DisplayListPaintStyle::default();
-        match self {
-            PaintStyle::LinearGradient {
-                gradient_transform,
-                spread_method,
-                color_space,
-                color_stops,
-                start_point,
-                end_point,
-            } => {
-                style.paint_style_type = DisplayListPaintStyleType::LinearGradient;
-                style.gradient = DisplayListGradientPaintStyle {
-                    gradient_transform: *gradient_transform,
-                    spread_method: *spread_method,
-                    color_space: *color_space,
-                    color_stops: color_stops.append_to(payload),
-                };
-                style.linear_gradient_start_point = *start_point;
-                style.linear_gradient_end_point = *end_point;
-            }
-            PaintStyle::RadialGradient {
-                gradient_transform,
-                spread_method,
-                color_space,
-                color_stops,
-                start_center,
-                start_radius,
-                end_center,
-                end_radius,
-            } => {
-                style.paint_style_type = DisplayListPaintStyleType::RadialGradient;
-                style.gradient = DisplayListGradientPaintStyle {
-                    gradient_transform: *gradient_transform,
-                    spread_method: *spread_method,
-                    color_space: *color_space,
-                    color_stops: color_stops.append_to(payload),
-                };
-                style.radial_gradient_start_center = *start_center;
-                style.radial_gradient_start_radius = *start_radius;
-                style.radial_gradient_end_center = *end_center;
-                style.radial_gradient_end_radius = *end_radius;
-            }
-            PaintStyle::Pattern {
-                tile_records,
-                tile_rect,
-                content_scale,
-                pattern_transform,
-            } => {
-                style.paint_style_type = DisplayListPaintStyleType::Pattern;
-                style.pattern_tile = payload.append_data(tile_records, super::builder::COMMAND_ALIGNMENT);
-                style.pattern_tile_rect = *tile_rect;
-                style.pattern_content_scale = *content_scale;
-                style.pattern_transform = *pattern_transform;
-            }
-        }
-        style
-    }
-}
-
 #[derive(Clone, Debug, PartialEq)]
 pub enum PaintStyleOrColor {
     Color(Color),
     PaintStyle(PaintStyle),
+}
+
+impl PaintStyleOrColor {
+    fn append_to(&self, payload: &mut CommandPayloadBuilder) -> PathPaint {
+        let (kind, style) = match self {
+            Self::Color(color) => return PathPaint::with_color(*color),
+            Self::PaintStyle(PaintStyle::LinearGradient(gradient)) => {
+                (PathPaintKind::LinearGradient, gradient.append_to(payload))
+            }
+            Self::PaintStyle(PaintStyle::RadialGradient(gradient)) => {
+                (PathPaintKind::RadialGradient, gradient.append_to(payload))
+            }
+            Self::PaintStyle(PaintStyle::Pattern {
+                tile_records,
+                tile_rect,
+                content_scale,
+                pattern_transform,
+            }) => {
+                let pattern = PathPattern {
+                    tile: payload.append_data(tile_records, super::builder::COMMAND_ALIGNMENT),
+                    tile_rect: *tile_rect,
+                    content_scale: *content_scale,
+                    transform: *pattern_transform,
+                };
+                (PathPaintKind::Pattern, payload.append_objects([pattern]))
+            }
+        };
+        PathPaint {
+            kind,
+            style,
+            ..PathPaint::default()
+        }
+    }
 }
 
 pub struct FillPathParams<'a> {
@@ -516,41 +501,15 @@ impl DisplayListRecorder {
     /// A gradient paint style resolves stop by stop, like a gradient-painted rectangle; a pattern's colors live in
     /// its tile records, which were already filtered when they were recorded.
     fn resolve_paint_style(&mut self, style: &PaintStyle, force_dark_role: ForceDarkRole) -> Option<PaintStyle> {
+        let mut resolve_gradient = |gradient: &PathGradientData| {
+            Some(PathGradientData {
+                color_stops: self.resolve_color_stops(&gradient.color_stops, force_dark_role)?,
+                ..gradient.clone()
+            })
+        };
         match style {
-            PaintStyle::LinearGradient {
-                gradient_transform,
-                spread_method,
-                color_space,
-                color_stops,
-                start_point,
-                end_point,
-            } => Some(PaintStyle::LinearGradient {
-                gradient_transform: *gradient_transform,
-                spread_method: *spread_method,
-                color_space: *color_space,
-                color_stops: self.resolve_color_stops(color_stops, force_dark_role)?,
-                start_point: *start_point,
-                end_point: *end_point,
-            }),
-            PaintStyle::RadialGradient {
-                gradient_transform,
-                spread_method,
-                color_space,
-                color_stops,
-                start_center,
-                start_radius,
-                end_center,
-                end_radius,
-            } => Some(PaintStyle::RadialGradient {
-                gradient_transform: *gradient_transform,
-                spread_method: *spread_method,
-                color_space: *color_space,
-                color_stops: self.resolve_color_stops(color_stops, force_dark_role)?,
-                start_center: *start_center,
-                start_radius: *start_radius,
-                end_center: *end_center,
-                end_radius: *end_radius,
-            }),
+            PaintStyle::LinearGradient(gradient) => resolve_gradient(gradient).map(PaintStyle::LinearGradient),
+            PaintStyle::RadialGradient(gradient) => resolve_gradient(gradient).map(PaintStyle::RadialGradient),
             PaintStyle::Pattern { .. } => None,
         }
     }
@@ -679,18 +638,6 @@ impl DisplayListRecorder {
         );
     }
 
-    fn resolve_paint(
-        payload: &mut CommandPayloadBuilder,
-        paint: &PaintStyleOrColor,
-    ) -> (PathPaintKind, Color, DisplayListPaintStyle) {
-        match paint {
-            PaintStyleOrColor::Color(color) => (PathPaintKind::Color, *color, DisplayListPaintStyle::default()),
-            PaintStyleOrColor::PaintStyle(style) => {
-                (PathPaintKind::PaintStyle, Color::default(), style.append_to(payload))
-            }
-        }
-    }
-
     pub fn fill_path(&mut self, params: FillPathParams<'_>) {
         if let PaintStyleOrColor::Color(color) = &params.paint_style_or_color
             && color.alpha() == 0
@@ -705,14 +652,12 @@ impl DisplayListRecorder {
         let resolved_paint = resolved.as_ref().unwrap_or(&params.paint_style_or_color);
         let mut payload = CommandPayloadBuilder::new::<FillPath>(&self.builder);
         let path_data = payload.append_path(params.path);
-        let (paint_kind, color, paint_style) = Self::resolve_paint(&mut payload, resolved_paint);
+        let paint = resolved_paint.append_to(&mut payload);
         let command = FillPath {
             path_bounding_rect,
             path_data,
             opacity: params.opacity,
-            paint_kind,
-            color,
-            paint_style,
+            paint,
             winding_rule: params.winding_rule,
             should_anti_alias: params.should_anti_alias,
         };
@@ -741,7 +686,7 @@ impl DisplayListRecorder {
         let mut payload = CommandPayloadBuilder::new::<StrokePath>(&self.builder);
         let path_data = payload.append_path(params.path);
         let dash_array = payload.append_f32s(&params.dash_array);
-        let (paint_kind, color, paint_style) = Self::resolve_paint(&mut payload, resolved_paint);
+        let paint = resolved_paint.append_to(&mut payload);
         let command = StrokePath {
             cap_style: params.cap_style,
             join_style: params.join_style,
@@ -751,9 +696,7 @@ impl DisplayListRecorder {
             path_bounding_rect,
             path_data,
             opacity: params.opacity,
-            paint_kind,
-            color,
-            paint_style,
+            paint,
             thickness: params.thickness,
             should_anti_alias: params.should_anti_alias,
         };

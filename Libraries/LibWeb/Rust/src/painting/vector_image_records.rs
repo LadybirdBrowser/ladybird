@@ -13,9 +13,9 @@ use crate::painting::display_list::builder::{
 use crate::painting::display_list::chunks::{Chunk, DisplayListChunk};
 use crate::painting::display_list::commands::{
     Blend, DeclareMaskContent, DisplayListCommandHeader, DisplayListCommandRun, DisplayListCommandType,
-    DisplayListDataSpan, DisplayListGradientColorStops, DisplayListGradientPaintStyle, DisplayListInlineClip,
-    DisplayListPaintStyle, DrawIsolatedGroup, DrawRepeatedTile, EffectNodeIndex, FillPath, FillRect,
-    FillRectWithRoundedCorners, INLINE_CLIP_ENTRY_SIZE, ImageFrameResourceId, PaintVectorImage, StrokePath,
+    DisplayListDataSpan, DisplayListInlineClip, DrawIsolatedGroup, DrawRepeatedTile, EffectNodeIndex, FillPath,
+    FillRect, FillRectWithRoundedCorners, INLINE_CLIP_ENTRY_SIZE, ImageFrameResourceId, PaintVectorImage, PathPaint,
+    PathPaintKind, PathPattern, StrokePath,
 };
 use crate::painting::display_list::ffi_bytes::FfiBytes;
 use crate::painting::display_list::ids::allocate_display_list_id;
@@ -181,18 +181,17 @@ fn offset_after_growth(offset: u32, growths: &[PayloadGrowth]) -> u32 {
             .sum::<u32>()
 }
 
-// The offsets, in the payload of a command that can hold nested records, of every span its command struct holds.
-fn span_field_offsets_of(command_type: DisplayListCommandType) -> SmallVec<[usize; 6]> {
-    fn paint_style_span_field_offsets(paint_style: usize) -> [usize; 3] {
-        let color_stops = paint_style
-            + offset_of!(DisplayListPaintStyle, gradient)
-            + offset_of!(DisplayListGradientPaintStyle, color_stops);
+// The offsets, in the payload of a command that holds nested records, of every span the payload holds outside them.
+fn span_field_offsets_of(command_type: DisplayListCommandType, payload: &[u8]) -> SmallVec<[usize; 6]> {
+    // NB: Of the paints of a path, only a pattern holds nested records.
+    let path_paint_span_field_offsets = |paint_offset: usize| {
+        let paint = read_command::<PathPaint>(&payload[paint_offset..]);
+        debug_assert_eq!(paint.kind, PathPaintKind::Pattern);
         [
-            color_stops + offset_of!(DisplayListGradientColorStops, colors),
-            color_stops + offset_of!(DisplayListGradientColorStops, positions),
-            paint_style + offset_of!(DisplayListPaintStyle, pattern_tile),
+            paint_offset + offset_of!(PathPaint, style),
+            paint.style.offset as usize + offset_of!(PathPattern, tile),
         ]
-    }
+    };
     let mut offsets = SmallVec::new();
     match command_type {
         DisplayListCommandType::DrawIsolatedGroup => offsets.extend([
@@ -205,11 +204,11 @@ fn span_field_offsets_of(command_type: DisplayListCommandType) -> SmallVec<[usiz
         DisplayListCommandType::PaintVectorImage => offsets.push(offset_of!(PaintVectorImage, records)),
         DisplayListCommandType::FillPath => {
             offsets.push(offset_of!(FillPath, path_data));
-            offsets.extend(paint_style_span_field_offsets(offset_of!(FillPath, paint_style)));
+            offsets.extend(path_paint_span_field_offsets(offset_of!(FillPath, paint)));
         }
         DisplayListCommandType::StrokePath => {
             offsets.extend([offset_of!(StrokePath, dash_array), offset_of!(StrokePath, path_data)]);
-            offsets.extend(paint_style_span_field_offsets(offset_of!(StrokePath, paint_style)));
+            offsets.extend(path_paint_span_field_offsets(offset_of!(StrokePath, paint)));
         }
         _ => {}
     }
@@ -297,14 +296,14 @@ fn append_record_holding_vector_image_records(
         let total_growth: u32 = growths.iter().map(|growth| growth.growth).sum();
         grown_header.payload_size += total_growth;
         let grown_payload = &mut out[payload_start..];
-        let mut span_field_offsets = span_field_offsets_of(header.command_type);
+        let mut span_field_offsets = span_field_offsets_of(header.command_type, payload);
         // The paths of the inline clips sit after everything else the payload holds but the entries that name them.
-        let clip_entries_start =
-            payload.len() + total_growth as usize - usize::from(header.inline_clip_count) * INLINE_CLIP_ENTRY_SIZE;
+        let clip_entries_start = payload.len() - usize::from(header.inline_clip_count) * INLINE_CLIP_ENTRY_SIZE;
         span_field_offsets.extend((0..usize::from(header.inline_clip_count)).map(|index| {
             clip_entries_start + index * INLINE_CLIP_ENTRY_SIZE + offset_of!(DisplayListInlineClip, path_data)
         }));
         for field_offset in span_field_offsets {
+            let field_offset = offset_after_growth(field_offset as u32, &growths) as usize;
             let mut span = read_span(grown_payload, field_offset);
             if let Some(&(_, grown_size)) = grown_span_sizes.iter().find(|(offset, _)| *offset == span.offset)
                 && !span.is_empty()

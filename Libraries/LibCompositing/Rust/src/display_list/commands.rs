@@ -5,6 +5,7 @@
  */
 
 use super::builder::read_command;
+use super::nested_records::span_bytes;
 use crate::display_list::ffi_bytes::FfiBytes;
 use crate::display_list_record_fields;
 use crate::ffi_bytes_fields;
@@ -400,20 +401,11 @@ impl From<text_layout::PlacedGlyph> for DisplayListGlyph {
 pub enum PathPaintKind {
     #[default]
     Color,
-    PaintStyle,
-}
-ffi_enum_bytes!(PathPaintKind as u8);
-
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-#[repr(u8)]
-pub enum DisplayListPaintStyleType {
-    #[default]
-    None,
     LinearGradient,
     RadialGradient,
     Pattern,
 }
-ffi_enum_bytes!(DisplayListPaintStyleType as u8);
+ffi_enum_bytes!(PathPaintKind as u8);
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[repr(u8)]
@@ -427,71 +419,79 @@ ffi_enum_bytes!(DisplayListGradientSpreadMethod as u8);
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 #[repr(C)]
-pub struct DisplayListGradientPaintStyle {
-    pub gradient_transform: AffineTransform,
+pub struct PathGradient {
+    pub transform: AffineTransform,
+    pub start_point: FloatPoint,
+    pub start_radius: f32,
+    pub end_point: FloatPoint,
+    pub end_radius: f32,
+    pub color_stops: DisplayListGradientColorStops,
     pub spread_method: DisplayListGradientSpreadMethod,
     pub color_space: InterpolationColorSpace,
-    pub color_stops: DisplayListGradientColorStops,
 }
-display_list_record_fields!(DisplayListGradientPaintStyle {
-    gradient_transform,
+display_list_record_fields!(PathGradient {
+    transform,
+    start_point,
+    start_radius,
+    end_point,
+    end_radius,
+    color_stops,
     spread_method,
-    color_space,
-    color_stops
+    color_space
 });
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 #[repr(C)]
-pub struct DisplayListPaintStyle {
-    pub paint_style_type: DisplayListPaintStyleType,
-    pub gradient: DisplayListGradientPaintStyle,
-    pub linear_gradient_start_point: FloatPoint,
-    pub linear_gradient_end_point: FloatPoint,
-    pub radial_gradient_start_center: FloatPoint,
-    pub radial_gradient_start_radius: f32,
-    pub radial_gradient_end_center: FloatPoint,
-    pub radial_gradient_end_radius: f32,
-    pub pattern_tile: DisplayListDataSpan,
-    pub pattern_tile_rect: FloatRect,
-    pub pattern_content_scale: FloatSize,
-    pub pattern_transform: AffineTransform,
+pub struct PathPattern {
+    pub tile: DisplayListDataSpan,
+    pub tile_rect: FloatRect,
+    pub content_scale: FloatSize,
+    pub transform: AffineTransform,
 }
-display_list_record_fields!(DisplayListPaintStyle {
-    paint_style_type,
-    gradient,
-    linear_gradient_start_point,
-    linear_gradient_end_point,
-    radial_gradient_start_center,
-    radial_gradient_start_radius,
-    radial_gradient_end_center,
-    radial_gradient_end_radius,
-    pattern_tile,
-    pattern_tile_rect,
-    pattern_content_scale = FloatSize {
+display_list_record_fields!(PathPattern {
+    tile,
+    tile_rect,
+    content_scale = FloatSize {
         width: 1.0,
         height: 1.0
     },
-    pattern_transform
+    transform
 });
 
-impl Default for DisplayListPaintStyle {
-    fn default() -> Self {
+/// What paints a path: a color, or the gradient or pattern that follows the command in its payload.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[repr(C)]
+pub struct PathPaint {
+    pub kind: PathPaintKind,
+    pub color: Color,
+    /// A `PathGradient` or a `PathPattern`, as `kind` says. Empty for a color.
+    pub style: DisplayListDataSpan,
+}
+ffi_bytes_fields!(PathPaint { kind, color, style });
+
+pub enum PathPaintStyle {
+    Color(Color),
+    LinearGradient(PathGradient),
+    RadialGradient(PathGradient),
+    Pattern(PathPattern),
+}
+
+impl PathPaint {
+    pub fn with_color(color: Color) -> Self {
         Self {
-            paint_style_type: DisplayListPaintStyleType::None,
-            gradient: DisplayListGradientPaintStyle::default(),
-            linear_gradient_start_point: FloatPoint::default(),
-            linear_gradient_end_point: FloatPoint::default(),
-            radial_gradient_start_center: FloatPoint::default(),
-            radial_gradient_start_radius: 0.0,
-            radial_gradient_end_center: FloatPoint::default(),
-            radial_gradient_end_radius: 0.0,
-            pattern_tile: DisplayListDataSpan::default(),
-            pattern_tile_rect: FloatRect::default(),
-            pattern_content_scale: FloatSize {
-                width: 1.0,
-                height: 1.0,
-            },
-            pattern_transform: AffineTransform::identity(),
+            color,
+            ..Self::default()
+        }
+    }
+
+    /// Reads the paint out of the payload of the command that holds it.
+    pub fn read_style(self, payload: &[u8]) -> PathPaintStyle {
+        let style = span_bytes(payload, self.style);
+        match self.kind {
+            PathPaintKind::Color => PathPaintStyle::Color(self.color),
+            PathPaintKind::LinearGradient => PathPaintStyle::LinearGradient(read_command(style)),
+            PathPaintKind::RadialGradient => PathPaintStyle::RadialGradient(read_command(style)),
+            PathPaintKind::Pattern => PathPaintStyle::Pattern(read_command(style)),
         }
     }
 }
@@ -1197,9 +1197,7 @@ pub struct FillPath {
     pub path_bounding_rect: FloatRect,
     pub path_data: DisplayListDataSpan,
     pub opacity: f32,
-    pub paint_kind: PathPaintKind,
-    pub color: Color,
-    pub paint_style: DisplayListPaintStyle,
+    pub paint: PathPaint,
     pub winding_rule: WindingRule,
     pub should_anti_alias: ShouldAntiAlias,
 }
@@ -1207,9 +1205,7 @@ display_list_record_fields!(FillPath {
     path_bounding_rect,
     path_data,
     opacity = 1.0,
-    paint_kind,
-    color,
-    paint_style,
+    paint,
     winding_rule,
     should_anti_alias
 });
@@ -1232,9 +1228,7 @@ pub struct StrokePath {
     pub path_bounding_rect: FloatRect,
     pub path_data: DisplayListDataSpan,
     pub opacity: f32,
-    pub paint_kind: PathPaintKind,
-    pub color: Color,
-    pub paint_style: DisplayListPaintStyle,
+    pub paint: PathPaint,
     pub thickness: f32,
     pub should_anti_alias: ShouldAntiAlias,
 }
@@ -1247,9 +1241,7 @@ display_list_record_fields!(StrokePath {
     path_bounding_rect,
     path_data,
     opacity = 1.0,
-    paint_kind,
-    color,
-    paint_style,
+    paint,
     thickness,
     should_anti_alias
 });

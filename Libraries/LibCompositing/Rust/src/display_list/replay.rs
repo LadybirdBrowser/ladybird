@@ -10,14 +10,14 @@ use crate::display_list::builder::{
 };
 use crate::display_list::commands::{
     Blend, CanvasId, ClipMode, ClipNodeIndex, DisplayListCommandHeader, DisplayListCommandRun, DisplayListCommandType,
-    DisplayListDataSpan, DisplayListGlyph, DisplayListGradientColorStops, DisplayListGradientSpreadMethod,
-    DisplayListPaintStyle, DisplayListPaintStyleType, DrawCanvas, DrawCompositedContext, DrawEllipse, DrawGlyphRun,
-    DrawIsolatedGroup, DrawLine, DrawRect, DrawRepeatedDecodedImageFrame, DrawRepeatedTile,
-    DrawScaledDecodedImageFrame, DrawTiledDecodedImageFrame, DrawVideoFrame, EffectNodeIndex, FillPath, FillRect,
-    FillRectWithRoundedCorners, FillRoundedRectRing, ImageFrameResourceId, InlineClipKind, LayerColorFilter,
-    OptionalFloatRect, PaintCaret, PaintConicGradient, PaintInnerBoxShadow, PaintLinearGradient, PaintOuterBoxShadow,
-    PaintPathBoxShadow, PaintRadialGradient, PaintScrollBar, PaintTextShadow, PaintVectorImage, PathPaintKind, Repeat,
-    ReplayClip, ReplayLayer, SpatialNodeIndex, StrokePath, TextShadowLayer, VideoSinkHandle,
+    DisplayListDataSpan, DisplayListGlyph, DisplayListGradientColorStops, DisplayListGradientSpreadMethod, DrawCanvas,
+    DrawCompositedContext, DrawEllipse, DrawGlyphRun, DrawIsolatedGroup, DrawLine, DrawRect,
+    DrawRepeatedDecodedImageFrame, DrawRepeatedTile, DrawScaledDecodedImageFrame, DrawTiledDecodedImageFrame,
+    DrawVideoFrame, EffectNodeIndex, FillPath, FillRect, FillRectWithRoundedCorners, FillRoundedRectRing,
+    ImageFrameResourceId, InlineClipKind, LayerColorFilter, OptionalFloatRect, PaintCaret, PaintConicGradient,
+    PaintInnerBoxShadow, PaintLinearGradient, PaintOuterBoxShadow, PaintPathBoxShadow, PaintRadialGradient,
+    PaintScrollBar, PaintTextShadow, PaintVectorImage, PathGradient, PathPaint, PathPaintStyle, Repeat, ReplayClip,
+    ReplayLayer, SpatialNodeIndex, StrokePath, TextShadowLayer, VideoSinkHandle,
 };
 use crate::display_list::depth_sorted_plan::{
     DepthSortedReplayPlan, DepthSortedReplayStep, build_depth_sorted_replay_plan,
@@ -1386,49 +1386,45 @@ fn fill_or_stroke<Painter: ReplayPainter + ?Sized>(
     }
 }
 
+fn path_gradient<'t>(kind: GradientKind, gradient: &PathGradient, payload: &'t [u8]) -> Gradient<'t> {
+    Gradient {
+        kind,
+        start_point: gradient.start_point,
+        start_radius: gradient.start_radius,
+        end_point: gradient.end_point,
+        end_radius: gradient.end_radius,
+        transform: gradient.transform,
+        colors: span_of_validated_values(payload, gradient.color_stops.colors),
+        positions: span_of_validated_values(payload, gradient.color_stops.positions),
+        spread_method: gradient.spread_method,
+        converts_linear_rgb_to_srgb: gradient.color_space == InterpolationColorSpace::LinearRGB,
+        ..Default::default()
+    }
+}
+
 fn paint_path<'t, Painter: ReplayPainter + ?Sized>(
     shape: &Shape<'t>,
     stroke: Option<&Stroke<'t>>,
-    paint_style: Option<&DisplayListPaintStyle>,
+    path_paint: PathPaint,
     paint: Paint<'t, Painter::Raster>,
     payload: &'t [u8],
     context: &RecordsContext<'_, 't>,
     canvas: &mut ReplayCanvas<'_, Painter>,
 ) {
-    let Some(paint_style) = paint_style else {
-        return fill_or_stroke(canvas.painter, shape, stroke, &paint);
-    };
-    let svg_gradient = &paint_style.gradient;
-    let gradient = || Gradient {
-        transform: svg_gradient.gradient_transform,
-        colors: span_of_validated_values(payload, svg_gradient.color_stops.colors),
-        positions: span_of_validated_values(payload, svg_gradient.color_stops.positions),
-        spread_method: svg_gradient.spread_method,
-        converts_linear_rgb_to_srgb: svg_gradient.color_space == InterpolationColorSpace::LinearRGB,
-        ..Default::default()
-    };
     let raster;
-    let source = match paint_style.paint_style_type {
-        DisplayListPaintStyleType::None => return,
-        DisplayListPaintStyleType::LinearGradient => PaintSource::Gradient(Gradient {
-            start_point: paint_style.linear_gradient_start_point,
-            end_point: paint_style.linear_gradient_end_point,
-            ..gradient()
-        }),
-        DisplayListPaintStyleType::RadialGradient => PaintSource::Gradient(Gradient {
-            kind: GradientKind::TwoCircleRadial,
-            start_point: paint_style.radial_gradient_start_center,
-            start_radius: paint_style.radial_gradient_start_radius,
-            end_point: paint_style.radial_gradient_end_center,
-            end_radius: paint_style.radial_gradient_end_radius,
-            ..gradient()
-        }),
-        DisplayListPaintStyleType::Pattern => {
-            let tile_rect = paint_style.pattern_tile_rect;
-            let content_scale = paint_style.pattern_content_scale;
+    let source = match path_paint.read_style(payload) {
+        PathPaintStyle::Color(color) => PaintSource::Color(color),
+        PathPaintStyle::LinearGradient(gradient) => {
+            PaintSource::Gradient(path_gradient(GradientKind::Linear, &gradient, payload))
+        }
+        PathPaintStyle::RadialGradient(gradient) => {
+            PaintSource::Gradient(path_gradient(GradientKind::TwoCircleRadial, &gradient, payload))
+        }
+        PathPaintStyle::Pattern(pattern) => {
+            let tile_rect = pattern.tile_rect;
             let tile_size = IntSize {
-                width: (tile_rect.width * content_scale.width).ceil() as i32,
-                height: (tile_rect.height * content_scale.height).ceil() as i32,
+                width: (tile_rect.width * pattern.content_scale.width).ceil() as i32,
+                height: (tile_rect.height * pattern.content_scale.height).ceil() as i32,
             };
             if tile_size.is_empty() {
                 return;
@@ -1438,22 +1434,22 @@ fn paint_path<'t, Painter: ReplayPainter + ?Sized>(
                 size: tile_size,
                 raster_scale: 1,
             };
-            raster = raster_of_tile(&tile, span_bytes(payload, paint_style.pattern_tile), context, canvas);
+            raster = raster_of_tile(&tile, span_bytes(payload, pattern.tile), context, canvas);
             let Some(raster) = raster.as_deref() else {
                 return;
             };
-            let pattern = ImagePattern {
+            let image_pattern = ImagePattern {
                 tile_rect,
                 tile_step: FloatSize {
                     width: tile_rect.width,
                     height: tile_rect.height,
                 },
                 repeat: Repeat { x: true, y: true },
-                transform: paint_style.pattern_transform,
+                transform: pattern.transform,
                 scaling_mode: ScalingMode::Bilinear,
                 ..Default::default()
             };
-            PaintSource::RasterPattern(raster, pattern)
+            PaintSource::RasterPattern(raster, image_pattern)
         }
     };
     fill_or_stroke(canvas.painter, shape, stroke, &Paint { source, ..paint });
@@ -1893,9 +1889,8 @@ fn play_record_resolving_frame_state<'t, Painter: ReplayPainter + ?Sized>(
                 bytes: span_bytes(payload, command.path_data),
                 winding_rule: command.winding_rule,
             };
-            let paint_style = (command.paint_kind == PathPaintKind::PaintStyle).then_some(&command.paint_style);
-            let paint = color_paint(command.color, command.opacity, command.should_anti_alias);
-            paint_path(&shape, None, paint_style, paint, payload, context, canvas);
+            let paint = color_paint(command.paint.color, command.opacity, command.should_anti_alias);
+            paint_path(&shape, None, command.paint, paint, payload, context, canvas);
         }
         DisplayListCommandType::StrokePath => {
             let command = read_command::<StrokePath>(payload);
@@ -1911,9 +1906,8 @@ fn play_record_resolving_frame_state<'t, Painter: ReplayPainter + ?Sized>(
                 bytes: span_bytes(payload, command.path_data),
                 winding_rule: WindingRule::Nonzero,
             };
-            let paint_style = (command.paint_kind == PathPaintKind::PaintStyle).then_some(&command.paint_style);
-            let paint = color_paint(command.color, command.opacity, command.should_anti_alias);
-            paint_path(&shape, Some(&stroke), paint_style, paint, payload, context, canvas);
+            let paint = color_paint(command.paint.color, command.opacity, command.should_anti_alias);
+            paint_path(&shape, Some(&stroke), command.paint, paint, payload, context, canvas);
         }
         DisplayListCommandType::DrawLine => draw_line(canvas.painter, &read_command::<DrawLine>(payload)),
         DisplayListCommandType::FillRoundedRectRing => {

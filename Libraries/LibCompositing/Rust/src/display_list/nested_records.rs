@@ -28,10 +28,9 @@ pub fn for_each_nested_record_span(
     payload: &[u8],
     mut visit: impl FnMut(NestedRecordsRole, DisplayListDataSpan),
 ) {
-    let mut visit_pattern_tile = |paint_kind: PathPaintKind, paint_style: DisplayListPaintStyle| {
-        if paint_kind == PathPaintKind::PaintStyle && paint_style.paint_style_type == DisplayListPaintStyleType::Pattern
-        {
-            visit(NestedRecordsRole::PatternTile, paint_style.pattern_tile);
+    let mut visit_pattern_tile = |paint: PathPaint| {
+        if let PathPaintStyle::Pattern(pattern) = paint.read_style(payload) {
+            visit(NestedRecordsRole::PatternTile, pattern.tile);
         }
     };
     match command_type {
@@ -60,14 +59,8 @@ pub fn for_each_nested_record_span(
                 read_command::<PaintVectorImage>(payload).records,
             );
         }
-        DisplayListCommandType::FillPath => {
-            let command = read_command::<FillPath>(payload);
-            visit_pattern_tile(command.paint_kind, command.paint_style);
-        }
-        DisplayListCommandType::StrokePath => {
-            let command = read_command::<StrokePath>(payload);
-            visit_pattern_tile(command.paint_kind, command.paint_style);
-        }
+        DisplayListCommandType::FillPath => visit_pattern_tile(read_command::<FillPath>(payload).paint),
+        DisplayListCommandType::StrokePath => visit_pattern_tile(read_command::<StrokePath>(payload).paint),
         _ => {}
     }
 }
