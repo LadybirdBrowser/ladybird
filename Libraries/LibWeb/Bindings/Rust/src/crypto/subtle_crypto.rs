@@ -26,11 +26,11 @@ use crate::bindings::world::with_call_context;
 use crate::bindings::world::{self, BrandedCallContext, StoredPromise, StoredValue};
 use crate::bindings::{Exception, MustNotThrow, WebIdlResult};
 use crate::crypto::crypto_algorithms::{
-    AesCbc, AesCtr, AesGcm, AesKw, AesOcb, AesParameterType, AlgorithmMethods, AlgorithmParams, Argon2, Argon2Params,
-    Bytes, CShakeParams, ChaCha20Poly1305, EcParameterType, Ecdh, Ecdsa, Ed448, Ed25519, EncapsulatedKeyData,
-    ExportKeyResult, GeneratedKey, Hkdf, HkdfParams, Hmac, HmacImportParams, HmacKeyGenParams, HybridKem,
-    ImportKeyData, Kmac, KmacImportParams, KmacKeyGenParams, KmacParams, MlDsa, MlKem, Pbkdf2, Pbkdf2Params, RsaOaep,
-    RsaParameterType, RsaPss, RsassaPkcs1, Sha, X448, X25519, normalized_key_usages, public_key_for_private_key,
+    Aes, AesMode, AesParameterType, AlgorithmMethods, AlgorithmParams, Argon2, Argon2Params, Bytes, CShakeParams,
+    ChaCha20Poly1305, EcParameterType, Ecdh, Ecdsa, Ed448, Ed25519, EncapsulatedKeyData, ExportKeyResult, GeneratedKey,
+    Hkdf, HkdfParams, Hmac, HmacImportParams, HmacKeyGenParams, HybridKem, ImportKeyData, Kmac, KmacImportParams,
+    KmacKeyGenParams, KmacParams, MlDsa, MlKem, Pbkdf2, Pbkdf2Params, RsaOaep, RsaParameterType, RsaPss, RsassaPkcs1,
+    Sha, X448, X25519, normalized_key_usages, public_key_for_private_key,
 };
 #[allow(
     unused_imports,
@@ -99,11 +99,7 @@ enum RegisteredAlgorithm {
     Pbkdf2Params,
     Argon2,
     Argon2Params,
-    AesCbc(AesParameterType),
-    AesCtr(AesParameterType),
-    AesGcm(AesParameterType),
-    AesKw(AesParameterType),
-    AesOcb(AesParameterType),
+    Aes(AesMode, AesParameterType),
     ChaCha20Poly1305,
     ChaCha20Poly1305Aead,
     RsaOaep(RsaParameterType),
@@ -140,11 +136,7 @@ enum AlgorithmImplementation {
     Pbkdf2Params(Pbkdf2Params),
     Argon2(Argon2),
     Argon2Params(Argon2Params),
-    AesCbc(AesCbc),
-    AesCtr(AesCtr),
-    AesGcm(AesGcm),
-    AesKw(AesKw),
-    AesOcb(AesOcb),
+    Aes(Aes),
     ChaCha20Poly1305(ChaCha20Poly1305),
     RsaOaep(RsaOaep),
     RsaPss(RsaPss),
@@ -180,11 +172,7 @@ impl Deref for AlgorithmImplementation {
             Self::Pbkdf2Params(algorithm) => algorithm,
             Self::Argon2(algorithm) => algorithm,
             Self::Argon2Params(algorithm) => algorithm,
-            Self::AesCbc(algorithm) => algorithm,
-            Self::AesCtr(algorithm) => algorithm,
-            Self::AesGcm(algorithm) => algorithm,
-            Self::AesKw(algorithm) => algorithm,
-            Self::AesOcb(algorithm) => algorithm,
+            Self::Aes(algorithm) => algorithm,
             Self::ChaCha20Poly1305(algorithm) => algorithm,
             Self::RsaOaep(algorithm) => algorithm,
             Self::RsaPss(algorithm) => algorithm,
@@ -429,20 +417,8 @@ pub(crate) fn normalize_an_algorithm(
         RegisteredAlgorithm::Argon2Params => {
             AlgorithmImplementation::Argon2Params(Argon2Params::from_value(vm, algorithm)?)
         }
-        RegisteredAlgorithm::AesCbc(parameter_type) => {
-            AlgorithmImplementation::AesCbc(AesCbc::from_value(vm, algorithm, parameter_type)?)
-        }
-        RegisteredAlgorithm::AesCtr(parameter_type) => {
-            AlgorithmImplementation::AesCtr(AesCtr::from_value(vm, algorithm, parameter_type)?)
-        }
-        RegisteredAlgorithm::AesGcm(parameter_type) => {
-            AlgorithmImplementation::AesGcm(AesGcm::from_value(vm, algorithm, parameter_type)?)
-        }
-        RegisteredAlgorithm::AesKw(parameter_type) => {
-            AlgorithmImplementation::AesKw(AesKw::from_value(vm, algorithm, parameter_type)?)
-        }
-        RegisteredAlgorithm::AesOcb(parameter_type) => {
-            AlgorithmImplementation::AesOcb(AesOcb::from_value(vm, algorithm, parameter_type)?)
+        RegisteredAlgorithm::Aes(mode, parameter_type) => {
+            AlgorithmImplementation::Aes(Aes::from_value(vm, algorithm, mode, parameter_type)?)
         }
         RegisteredAlgorithm::ChaCha20Poly1305 => {
             AlgorithmImplementation::ChaCha20Poly1305(ChaCha20Poly1305::from_value(vm, algorithm, false)?)
@@ -3067,14 +3043,23 @@ fn supported_algorithms() -> &'static SupportedAlgorithmsMap {
 
         // https://w3c.github.io/webcrypto/#aes-ctr-registration
         for (operation, registered_algorithm) in [
-            ("encrypt", RegisteredAlgorithm::AesCtr(AesParameterType::Ctr)),
-            ("decrypt", RegisteredAlgorithm::AesCtr(AesParameterType::Ctr)),
-            ("generateKey", RegisteredAlgorithm::AesCtr(AesParameterType::KeyGen)),
-            ("importKey", RegisteredAlgorithm::AesCtr(AesParameterType::Base)),
-            ("exportKey", RegisteredAlgorithm::AesCtr(AesParameterType::Base)),
+            ("encrypt", RegisteredAlgorithm::Aes(AesMode::Ctr, AesParameterType::Ctr)),
+            ("decrypt", RegisteredAlgorithm::Aes(AesMode::Ctr, AesParameterType::Ctr)),
+            (
+                "generateKey",
+                RegisteredAlgorithm::Aes(AesMode::Ctr, AesParameterType::KeyGen),
+            ),
+            (
+                "importKey",
+                RegisteredAlgorithm::Aes(AesMode::Ctr, AesParameterType::Base),
+            ),
+            (
+                "exportKey",
+                RegisteredAlgorithm::Aes(AesMode::Ctr, AesParameterType::Base),
+            ),
             (
                 "get key length",
-                RegisteredAlgorithm::AesCtr(AesParameterType::DerivedKey),
+                RegisteredAlgorithm::Aes(AesMode::Ctr, AesParameterType::DerivedKey),
             ),
         ] {
             define_an_algorithm(&mut internal_object, operation, "AES-CTR", registered_algorithm);
@@ -3082,14 +3067,23 @@ fn supported_algorithms() -> &'static SupportedAlgorithmsMap {
 
         // https://w3c.github.io/webcrypto/#aes-cbc-registration
         for (operation, registered_algorithm) in [
-            ("encrypt", RegisteredAlgorithm::AesCbc(AesParameterType::Cbc)),
-            ("decrypt", RegisteredAlgorithm::AesCbc(AesParameterType::Cbc)),
-            ("generateKey", RegisteredAlgorithm::AesCbc(AesParameterType::KeyGen)),
-            ("importKey", RegisteredAlgorithm::AesCbc(AesParameterType::Base)),
-            ("exportKey", RegisteredAlgorithm::AesCbc(AesParameterType::Base)),
+            ("encrypt", RegisteredAlgorithm::Aes(AesMode::Cbc, AesParameterType::Cbc)),
+            ("decrypt", RegisteredAlgorithm::Aes(AesMode::Cbc, AesParameterType::Cbc)),
+            (
+                "generateKey",
+                RegisteredAlgorithm::Aes(AesMode::Cbc, AesParameterType::KeyGen),
+            ),
+            (
+                "importKey",
+                RegisteredAlgorithm::Aes(AesMode::Cbc, AesParameterType::Base),
+            ),
+            (
+                "exportKey",
+                RegisteredAlgorithm::Aes(AesMode::Cbc, AesParameterType::Base),
+            ),
             (
                 "get key length",
-                RegisteredAlgorithm::AesCbc(AesParameterType::DerivedKey),
+                RegisteredAlgorithm::Aes(AesMode::Cbc, AesParameterType::DerivedKey),
             ),
         ] {
             define_an_algorithm(&mut internal_object, operation, "AES-CBC", registered_algorithm);
@@ -3097,14 +3091,23 @@ fn supported_algorithms() -> &'static SupportedAlgorithmsMap {
 
         // https://w3c.github.io/webcrypto/#aes-gcm-registration
         for (operation, registered_algorithm) in [
-            ("encrypt", RegisteredAlgorithm::AesGcm(AesParameterType::Gcm)),
-            ("decrypt", RegisteredAlgorithm::AesGcm(AesParameterType::Gcm)),
-            ("generateKey", RegisteredAlgorithm::AesGcm(AesParameterType::KeyGen)),
-            ("importKey", RegisteredAlgorithm::AesGcm(AesParameterType::Base)),
-            ("exportKey", RegisteredAlgorithm::AesGcm(AesParameterType::Base)),
+            ("encrypt", RegisteredAlgorithm::Aes(AesMode::Gcm, AesParameterType::Gcm)),
+            ("decrypt", RegisteredAlgorithm::Aes(AesMode::Gcm, AesParameterType::Gcm)),
+            (
+                "generateKey",
+                RegisteredAlgorithm::Aes(AesMode::Gcm, AesParameterType::KeyGen),
+            ),
+            (
+                "importKey",
+                RegisteredAlgorithm::Aes(AesMode::Gcm, AesParameterType::Base),
+            ),
+            (
+                "exportKey",
+                RegisteredAlgorithm::Aes(AesMode::Gcm, AesParameterType::Base),
+            ),
             (
                 "get key length",
-                RegisteredAlgorithm::AesGcm(AesParameterType::DerivedKey),
+                RegisteredAlgorithm::Aes(AesMode::Gcm, AesParameterType::DerivedKey),
             ),
         ] {
             define_an_algorithm(&mut internal_object, operation, "AES-GCM", registered_algorithm);
@@ -3112,14 +3115,26 @@ fn supported_algorithms() -> &'static SupportedAlgorithmsMap {
 
         // https://w3c.github.io/webcrypto/#aes-kw-registration
         for (operation, registered_algorithm) in [
-            ("wrapKey", RegisteredAlgorithm::AesKw(AesParameterType::Base)),
-            ("unwrapKey", RegisteredAlgorithm::AesKw(AesParameterType::Base)),
-            ("generateKey", RegisteredAlgorithm::AesKw(AesParameterType::KeyGen)),
-            ("importKey", RegisteredAlgorithm::AesKw(AesParameterType::Base)),
-            ("exportKey", RegisteredAlgorithm::AesKw(AesParameterType::Base)),
+            ("wrapKey", RegisteredAlgorithm::Aes(AesMode::Kw, AesParameterType::Base)),
+            (
+                "unwrapKey",
+                RegisteredAlgorithm::Aes(AesMode::Kw, AesParameterType::Base),
+            ),
+            (
+                "generateKey",
+                RegisteredAlgorithm::Aes(AesMode::Kw, AesParameterType::KeyGen),
+            ),
+            (
+                "importKey",
+                RegisteredAlgorithm::Aes(AesMode::Kw, AesParameterType::Base),
+            ),
+            (
+                "exportKey",
+                RegisteredAlgorithm::Aes(AesMode::Kw, AesParameterType::Base),
+            ),
             (
                 "get key length",
-                RegisteredAlgorithm::AesKw(AesParameterType::DerivedKey),
+                RegisteredAlgorithm::Aes(AesMode::Kw, AesParameterType::DerivedKey),
             ),
         ] {
             define_an_algorithm(&mut internal_object, operation, "AES-KW", registered_algorithm);
@@ -3283,14 +3298,23 @@ fn supported_algorithms() -> &'static SupportedAlgorithmsMap {
 
         // https://wicg.github.io/webcrypto-modern-algos/#aes-ocb-registration
         for (operation, registered_algorithm) in [
-            ("encrypt", RegisteredAlgorithm::AesOcb(AesParameterType::Aead)),
-            ("decrypt", RegisteredAlgorithm::AesOcb(AesParameterType::Aead)),
-            ("generateKey", RegisteredAlgorithm::AesOcb(AesParameterType::KeyGen)),
-            ("importKey", RegisteredAlgorithm::AesOcb(AesParameterType::Base)),
-            ("exportKey", RegisteredAlgorithm::AesOcb(AesParameterType::Base)),
+            ("encrypt", RegisteredAlgorithm::Aes(AesMode::Ocb, AesParameterType::Ocb)),
+            ("decrypt", RegisteredAlgorithm::Aes(AesMode::Ocb, AesParameterType::Ocb)),
+            (
+                "generateKey",
+                RegisteredAlgorithm::Aes(AesMode::Ocb, AesParameterType::KeyGen),
+            ),
+            (
+                "importKey",
+                RegisteredAlgorithm::Aes(AesMode::Ocb, AesParameterType::Base),
+            ),
+            (
+                "exportKey",
+                RegisteredAlgorithm::Aes(AesMode::Ocb, AesParameterType::Base),
+            ),
             (
                 "get key length",
-                RegisteredAlgorithm::AesOcb(AesParameterType::DerivedKey),
+                RegisteredAlgorithm::Aes(AesMode::Ocb, AesParameterType::DerivedKey),
             ),
         ] {
             define_an_algorithm(&mut internal_object, operation, "AES-OCB", registered_algorithm);

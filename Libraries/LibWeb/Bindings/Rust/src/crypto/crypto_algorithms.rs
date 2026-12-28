@@ -2616,7 +2616,7 @@ pub(crate) enum AesParameterType {
     Gcm,
     KeyGen,
     DerivedKey,
-    Aead,
+    Ocb,
 }
 
 #[derive(Clone, Trace)]
@@ -2627,7 +2627,7 @@ enum AesParameters {
     Gcm(AeadParams),
     KeyGen(AesKeyGenParams),
     DerivedKey(AesDerivedKeyParams),
-    Aead(AeadParams),
+    Ocb(AeadParams),
 }
 
 impl AesParameters {
@@ -2639,935 +2639,510 @@ impl AesParameters {
             AesParameterType::Gcm => Self::Gcm(AeadParams::from_value(vm, object)?),
             AesParameterType::KeyGen => Self::KeyGen(AesKeyGenParams::from_value(vm, object)?),
             AesParameterType::DerivedKey => Self::DerivedKey(AesDerivedKeyParams::from_value(vm, object)?),
-            AesParameterType::Aead => Self::Aead(AeadParams::from_value(vm, object)?),
+            AesParameterType::Ocb => Self::Ocb(AeadParams::from_value(vm, object)?),
         })
     }
 }
 
-#[derive(Clone, Trace)]
-pub(crate) struct AesCbc {
-    parameters: AesParameters,
+// https://w3c.github.io/webcrypto/#aes-cbc-operations-encrypt
+// https://w3c.github.io/webcrypto/#aes-cbc-operations-decrypt
+fn validate_aes_cbc_parameters(normalized_algorithm: &AesCbcParams) -> WebIdlResult<()> {
+    // 1. If the iv member of normalizedAlgorithm does not have a length of 16 bytes, then throw an OperationError.
+    if normalized_algorithm.iv.as_slice().len() != 16 {
+        return Err(dom_error("OperationError", b"IV to AES-CBC must be exactly 16 bytes"));
+    }
+
+    Ok(())
 }
 
-impl AesCbc {
-    pub(crate) fn from_value(vm: &Vm, object: Gc<Object>, parameter_type: AesParameterType) -> WebIdlResult<Self> {
-        Ok(Self {
-            parameters: AesParameters::from_value(vm, object, parameter_type)?,
-        })
-    }
+// https://w3c.github.io/webcrypto/#aes-cbc-operations-encrypt
+fn aes_cbc_encrypt(normalized_algorithm: &AesCbcParams, key: Ref<CryptoKey>, plaintext: &Bytes) -> WebIdlResult<Bytes> {
+    // NB: Step 1 is performed by validate_aes_cbc_parameters().
+    validate_aes_cbc_parameters(normalized_algorithm)?;
+
+    // 2. Let paddedPlaintext be the result of adding padding octets to plaintext according to the procedure defined
+    //    in Section 10.3 of [RFC2315], step 2, with a value of k of 16.
+    // 3. Let ciphertext be the result of performing the CBC Encryption operation described in Section 6.2 of
+    //    [NIST-SP800-38A] using AES as the block cipher, the iv member of normalizedAlgorithm as the IV input
+    //    parameter and paddedPlaintext as the input plaintext.
+    let ciphertext = libcrypto_rust::aes_cbc_cipher(
+        true,
+        key.byte_handle_bytes(),
+        plaintext.as_slice(),
+        normalized_algorithm.iv.as_slice(),
+    )
+    .map(Bytes::new);
+    let Ok(ciphertext) = ciphertext else {
+        return Err(dom_error("OperationError", b"Failed to encrypt"));
+    };
+
+    // 4. Return ciphertext.
+    Ok(ciphertext)
 }
 
-impl AlgorithmMethods for AesCbc {
-    // https://w3c.github.io/webcrypto/#aes-cbc-operations-encrypt
-    fn validate_encrypt_parameters(&self, _: Gc<Realm>) -> WebIdlResult<()> {
-        let AesParameters::Cbc(normalized_algorithm) = &self.parameters else {
-            unreachable!("the operation uses Cbc parameters")
-        };
+// https://w3c.github.io/webcrypto/#aes-cbc-operations-decrypt
+fn aes_cbc_decrypt(
+    normalized_algorithm: &AesCbcParams,
+    key: Ref<CryptoKey>,
+    ciphertext: &Bytes,
+) -> WebIdlResult<Bytes> {
+    // NB: Step 1 is performed by validate_aes_cbc_parameters().
+    validate_aes_cbc_parameters(normalized_algorithm)?;
 
-        // 1. If the iv member of normalizedAlgorithm does not have a length of 16 bytes, then throw an OperationError.
-        if normalized_algorithm.iv.as_slice().len() != 16 {
-            return Err(dom_error("OperationError", b"IV to AES-CBC must be exactly 16 bytes"));
-        }
-
-        Ok(())
+    // 2. If the length of ciphertext is zero or is not a multiple of 16 bytes, then throw an OperationError.
+    if ciphertext.as_slice().is_empty() || !ciphertext.as_slice().len().is_multiple_of(16) {
+        return Err(dom_error(
+            "OperationError",
+            b"Ciphertext length must be a multiple of 16 bytes",
+        ));
     }
 
-    // https://w3c.github.io/webcrypto/#aes-cbc-operations-encrypt
-    fn encrypt(&self, cx: &BrandedCallContext<'_>, key: Ref<CryptoKey>, plaintext: &Bytes) -> WebIdlResult<Bytes> {
-        let AesParameters::Cbc(normalized_algorithm) = &self.parameters else {
-            unreachable!("the operation uses Cbc parameters")
-        };
+    // 3. Let paddedPlaintext be the result of performing the CBC Decryption operation described in Section 6.2 of [NIST-SP800-38A] using AES as the block cipher, the iv member of normalizedAlgorithm as the IV input parameter and ciphertext as the input ciphertext.
+    // 4. Let p be the value of the last octet of paddedPlaintext.
+    // 5. If p is zero or greater than 16, or if any of the last p octets of paddedPlaintext have a value which is not p, then throw an OperationError.
+    // 6. Let plaintext be the result of removing p octets from the end of paddedPlaintext.
+    let plaintext = libcrypto_rust::aes_cbc_cipher(
+        false,
+        key.byte_handle_bytes(),
+        ciphertext.as_slice(),
+        normalized_algorithm.iv.as_slice(),
+    )
+    .map(Bytes::new);
+    let Ok(plaintext) = plaintext else {
+        return Err(dom_error("OperationError", b"Failed to decrypt"));
+    };
 
-        // NB: Step 1 is performed by validate_encrypt_parameters().
-        self.validate_encrypt_parameters(cx.realm())?;
+    // 7. Return plaintext.
+    Ok(plaintext)
+}
 
-        // 2. Let paddedPlaintext be the result of adding padding octets to plaintext according to the procedure defined
-        //    in Section 10.3 of [RFC2315], step 2, with a value of k of 16.
-        // 3. Let ciphertext be the result of performing the CBC Encryption operation described in Section 6.2 of
-        //    [NIST-SP800-38A] using AES as the block cipher, the iv member of normalizedAlgorithm as the IV input
-        //    parameter and paddedPlaintext as the input plaintext.
-        let ciphertext = libcrypto_rust::aes_cbc_cipher(
-            true,
-            key.byte_handle_bytes(),
-            plaintext.as_slice(),
-            normalized_algorithm.iv.as_slice(),
+// https://w3c.github.io/webcrypto/#aes-ctr-operations-encrypt
+// https://w3c.github.io/webcrypto/#aes-ctr-operations-decrypt
+fn validate_aes_ctr_parameters(normalized_algorithm: &AesCtrParams) -> WebIdlResult<()> {
+    // 1. If the counter member of normalizedAlgorithm does not have a length of 16 bytes, then throw an
+    //    OperationError.
+    if normalized_algorithm.counter.as_slice().len() != 16 {
+        return Err(dom_error("OperationError", b"Invalid counter length"));
+    }
+
+    // 2. If the length member of normalizedAlgorithm is zero or is greater than 128, then throw an OperationError.
+    if normalized_algorithm.length == 0 || normalized_algorithm.length > 128 {
+        return Err(dom_error("OperationError", b"Invalid length"));
+    }
+
+    Ok(())
+}
+
+// https://w3c.github.io/webcrypto/#aes-ctr-operations-encrypt
+fn aes_ctr_encrypt(normalized_algorithm: &AesCtrParams, key: Ref<CryptoKey>, plaintext: &Bytes) -> WebIdlResult<Bytes> {
+    // NB: Steps 1 and 2 are performed by validate_aes_ctr_parameters().
+    validate_aes_ctr_parameters(normalized_algorithm)?;
+    let counter = &normalized_algorithm.counter;
+
+    // 3. Let ciphertext be the result of performing the CTR Encryption operation described in Section 6.5 of
+    //    [NIST-SP800-38A] using AES as the block cipher, the counter member of normalizedAlgorithm as the initial
+    //    value of the counter block, the length member of normalizedAlgorithm as the input parameter m to the
+    //    standard counter block incrementing function defined in Appendix B.1 of [NIST-SP800-38A] and plaintext as
+    //    the input plaintext.
+    let ciphertext = libcrypto_rust::aes_ctr_cipher(
+        true,
+        key.byte_handle_bytes(),
+        plaintext.as_slice(),
+        counter.as_slice(),
+        normalized_algorithm.length,
+    )
+    .map(Bytes::new);
+    let Ok(ciphertext) = ciphertext else {
+        return Err(dom_error("OperationError", b"Encryption failed"));
+    };
+
+    // 4. Return ciphertext.
+    Ok(ciphertext)
+}
+
+// https://w3c.github.io/webcrypto/#aes-ctr-operations-decrypt
+fn aes_ctr_decrypt(
+    normalized_algorithm: &AesCtrParams,
+    key: Ref<CryptoKey>,
+    ciphertext: &Bytes,
+) -> WebIdlResult<Bytes> {
+    // NB: Steps 1 and 2 are performed by validate_aes_ctr_parameters().
+    validate_aes_ctr_parameters(normalized_algorithm)?;
+    let counter = &normalized_algorithm.counter;
+
+    // 3. Let plaintext be the result of performing the CTR Decryption operation described in Section 6.5 of
+    //    [NIST-SP800-38A] using AES as the block cipher, the counter member of normalizedAlgorithm as the initial
+    //    value of the counter block, the length member of normalizedAlgorithm as the input parameter m to the
+    //    standard counter block incrementing function defined in Appendix B.1 of [NIST-SP800-38A] and ciphertext as
+    //    the input ciphertext.
+    let plaintext = libcrypto_rust::aes_ctr_cipher(
+        false,
+        key.byte_handle_bytes(),
+        ciphertext.as_slice(),
+        counter.as_slice(),
+        normalized_algorithm.length,
+    )
+    .map(Bytes::new);
+    let Ok(plaintext) = plaintext else {
+        return Err(dom_error("OperationError", b"Decryption failed"));
+    };
+
+    // 4. Return plaintext.
+    Ok(plaintext)
+}
+
+// https://w3c.github.io/webcrypto/#aes-gcm-operations-encrypt
+// https://w3c.github.io/webcrypto/#aes-gcm-operations-decrypt
+// NB: The steps quoted here are those to encrypt. Those to decrypt make the same checks in another order.
+fn validate_aes_gcm_parameters(normalized_algorithm: &AeadParams) -> WebIdlResult<()> {
+    // NB: Our AES-GCM rejects an empty IV.
+    if normalized_algorithm.iv.as_slice().is_empty() {
+        return Err(dom_error("OperationError", b"IV must not be empty"));
+    }
+
+    // 1. If the iv member of normalizedAlgorithm has a length greater than 2^64 - 1 bytes, then throw an OperationError.
+    // NOTE: This is not possible
+
+    // 2. If the additionalData member of normalizedAlgorithm is present and has a length greater than 2^64 - 1 bytes, then throw an OperationError.
+    // NOTE: This is not possible
+
+    // 3. If the tagLength member of normalizedAlgorithm is not present: Let tagLength be 128.
+    //    If the tagLength member of normalizedAlgorithm is one of 32, 64, 96, 104, 112, 120 or 128: Let tagLength be equal to the tagLength member of normalizedAlgorithm
+    //    Otherwise: throw an OperationError.
+    let valid_tag_lengths = [32, 64, 96, 104, 112, 120, 128];
+    if normalized_algorithm
+        .tag_length
+        .is_some_and(|length| !valid_tag_lengths.contains(&length))
+    {
+        return Err(dom_error("OperationError", b"Invalid tag length"));
+    }
+
+    Ok(())
+}
+
+// https://w3c.github.io/webcrypto/#aes-gcm-operations-encrypt
+fn aes_gcm_encrypt(normalized_algorithm: &AeadParams, key: Ref<CryptoKey>, plaintext: &Bytes) -> WebIdlResult<Bytes> {
+    // NB: Steps 1 to 3 are performed by validate_aes_gcm_parameters(), which leaves tagLength as the tagLength member
+    //     of normalizedAlgorithm if present, or 128 otherwise.
+    validate_aes_gcm_parameters(normalized_algorithm)?;
+    let tag_length = usize::from(normalized_algorithm.tag_length.unwrap_or(128));
+
+    // 4. If plaintext has a length greater than 2^39 - 256 bytes, then throw an OperationError.
+    if (plaintext.as_slice().len() as u64) > (1u64 << 39) - 256 {
+        return Err(dom_error("OperationError", b"Invalid plaintext length"));
+    }
+
+    // 5. Let additionalData be the additionalData member of normalizedAlgorithm if present or an empty byte
+    //    sequence otherwise.
+    let additional_data = normalized_algorithm
+        .additional_data
+        .as_ref()
+        .map_or(&[][..], Bytes::as_slice);
+
+    // 6. Let C and T be the outputs that result from performing the Authenticated Encryption Function described in
+    //    Section 7.1 of [NIST-SP800-38D] using AES as the block cipher, the iv member of normalizedAlgorithm as the
+    //    IV input parameter, additionalData as the A input parameter, tagLength as the t pre-requisite and
+    //    plaintext as the input plaintext.
+    // 7. Let ciphertext be equal to C | T, where '|' denotes concatenation.
+    // NB: LibCrypto gives C | T.
+    let ciphertext = libcrypto_rust::aes_gcm_cipher(
+        true,
+        key.byte_handle_bytes(),
+        plaintext.as_slice(),
+        normalized_algorithm.iv.as_slice(),
+        additional_data,
+        tag_length / 8,
+    );
+    let Ok(ciphertext) = ciphertext else {
+        return Err(dom_error("OperationError", b"Encryption failed"));
+    };
+
+    // 8. Return ciphertext.
+    Ok(Bytes::new(ciphertext))
+}
+
+// https://w3c.github.io/webcrypto/#aes-gcm-operations-decrypt
+fn aes_gcm_decrypt(normalized_algorithm: &AeadParams, key: Ref<CryptoKey>, ciphertext: &Bytes) -> WebIdlResult<Bytes> {
+    // NB: Steps 1 to 3 are performed by validate_aes_gcm_parameters(), which leaves tagLength as the tagLength member
+    //     of normalizedAlgorithm if present, or 128 otherwise.
+    validate_aes_gcm_parameters(normalized_algorithm)?;
+    let tag_length = usize::from(normalized_algorithm.tag_length.unwrap_or(128));
+
+    // 4. If ciphertext has a length in bits less than tagLength, then throw an OperationError.
+    if ciphertext.as_slice().len() < tag_length / 8 {
+        return Err(dom_error("OperationError", b"Invalid ciphertext length"));
+    }
+
+    // 5. Let tag be the last tagLength bits of ciphertext.
+    // 6. Let actualCiphertext be the result of removing the last tagLength bits from ciphertext.
+    // NB: LibCrypto splits the tag from the ciphertext.
+    // 7. Let additionalData be the additionalData member of normalizedAlgorithm if present or an empty byte
+    //    sequence otherwise.
+    let additional_data = normalized_algorithm
+        .additional_data
+        .as_ref()
+        .map_or(&[][..], Bytes::as_slice);
+
+    // 8. Perform the Authenticated Decryption Function described in Section 7.2 of [NIST-SP800-38D] using AES as
+    //    the block cipher, the iv member of normalizedAlgorithm as the IV input parameter, additionalData as the A
+    //    input parameter, tagLength as the t pre-requisite, actualCiphertext as the input ciphertext, C and tag as
+    //    the authentication tag, T.
+    // If the result of the algorithm is the indication of inauthenticity, "FAIL": throw an OperationError
+    let plaintext = libcrypto_rust::aes_gcm_cipher(
+        false,
+        key.byte_handle_bytes(),
+        ciphertext.as_slice(),
+        normalized_algorithm.iv.as_slice(),
+        additional_data,
+        tag_length / 8,
+    )
+    .map(Bytes::new);
+
+    let Ok(plaintext) = plaintext else {
+        return Err(dom_error("OperationError", b"Decryption failed"));
+    };
+
+    // Otherwise: Let plaintext be the output P of the Authenticated Decryption Function.
+    // 9. Return plaintext.
+    Ok(plaintext)
+}
+
+// https://wicg.github.io/webcrypto-modern-algos/#aes-ocb-operations-encrypt
+// https://wicg.github.io/webcrypto-modern-algos/#aes-ocb-operations-decrypt
+fn validate_aes_ocb_parameters(normalized_algorithm: &AeadParams) -> WebIdlResult<()> {
+    // 1. If the iv member of normalizedAlgorithm has a length greater than 15 bytes, then throw an OperationError.
+    if normalized_algorithm.iv.as_slice().len() > 15 {
+        return Err(dom_error("OperationError", b"IV must have a length of 15 bytes"));
+    }
+
+    // NB: Our AES-OCB rejects an empty IV.
+    if normalized_algorithm.iv.as_slice().is_empty() {
+        return Err(dom_error("OperationError", b"IV must not be empty"));
+    }
+
+    // 2. If the tagLength member of normalizedAlgorithm is not present: Let tagLength be 128.
+    //    If the tagLength member of normalizedAlgorithm is one of 64, 96 or 128: Let tagLength be equal to the tagLength member of normalizedAlgorithm
+    //    Otherwise: throw an OperationError.
+    let valid_tag_lengths = [64, 96, 128];
+    if normalized_algorithm
+        .tag_length
+        .is_some_and(|length| !valid_tag_lengths.contains(&length))
+    {
+        return Err(dom_error("OperationError", b"Invalid tag length"));
+    }
+
+    Ok(())
+}
+
+// https://wicg.github.io/webcrypto-modern-algos/#aes-ocb-operations-encrypt
+fn aes_ocb_encrypt(normalized_algorithm: &AeadParams, key: Ref<CryptoKey>, plaintext: &Bytes) -> WebIdlResult<Bytes> {
+    // NB: Steps 1 and 2 are performed by validate_aes_ocb_parameters(), which leaves tagLength as the tagLength member
+    //     of normalizedAlgorithm if present, or 128 otherwise.
+    validate_aes_ocb_parameters(normalized_algorithm)?;
+    let tag_length = usize::from(normalized_algorithm.tag_length.unwrap_or(128));
+
+    // 3. Let additionalData be the additionalData member of normalizedAlgorithm if present or the empty octet string otherwise.
+    let additional_data = normalized_algorithm
+        .additional_data
+        .as_ref()
+        .map_or(&[][..], Bytes::as_slice);
+
+    // 4. Let C be the output that results from performing the OCB-ENCRYPT function described in Section 4.2
+    //    of [RFC7253] using AES as the block cipher,
+    //    using the key represented by [[handle]] internal slot of key as the K input parameter,
+    //    the iv member of normalizedAlgorithm as the N input parameter,
+    //    additionalData as the A input parameter,
+    //    plaintext as the P input parameter,
+    //    and tagLength as the TAGLEN global parameter.
+    let ciphertext = libcrypto_rust::aes_ocb_cipher(
+        true,
+        key.byte_handle_bytes(),
+        plaintext.as_slice(),
+        normalized_algorithm.iv.as_slice(),
+        additional_data,
+        tag_length,
+    )
+    .map(Bytes::new);
+
+    let ciphertext = ciphertext.map_err(|detail| {
+        Exception::Dom(
+            "OperationError",
+            libjs_rust::api::utf16_formatted("Encryption failed: {}", &[&detail.message()]),
         )
-        .map(Bytes::new);
-        let Ok(ciphertext) = ciphertext else {
-            return Err(dom_error("OperationError", b"Failed to encrypt"));
-        };
+    })?;
 
-        // 4. Return ciphertext.
-        Ok(ciphertext)
+    // 5. Return C.
+    Ok(ciphertext)
+}
+
+// https://wicg.github.io/webcrypto-modern-algos/#aes-ocb-operations-decrypt
+fn aes_ocb_decrypt(normalized_algorithm: &AeadParams, key: Ref<CryptoKey>, ciphertext: &Bytes) -> WebIdlResult<Bytes> {
+    // NB: Steps 1 and 2 are performed by validate_aes_ocb_parameters(), which leaves tagLength as the tagLength member
+    //     of normalizedAlgorithm if present, or 128 otherwise.
+    validate_aes_ocb_parameters(normalized_algorithm)?;
+    let tag_length = usize::from(normalized_algorithm.tag_length.unwrap_or(128));
+
+    // 3. If ciphertext has a length less than tagLength bits, then throw an OperationError.
+    if ciphertext.as_slice().len() < tag_length / 8 {
+        return Err(dom_error("OperationError", b"Ciphertext is less than tagLength bits"));
     }
 
-    // https://w3c.github.io/webcrypto/#aes-cbc-operations-decrypt
-    fn validate_decrypt_parameters(&self, _: Gc<Realm>) -> WebIdlResult<()> {
-        let AesParameters::Cbc(normalized_algorithm) = &self.parameters else {
-            unreachable!("the operation uses Cbc parameters")
-        };
+    // 4. Let additionalData be the additionalData member of normalizedAlgorithm if present or the empty octet string otherwise.
+    let additional_data = normalized_algorithm
+        .additional_data
+        .as_ref()
+        .map_or(&[][..], Bytes::as_slice);
 
-        // 1. If the iv member of normalizedAlgorithm does not have a length of 16 bytes, then throw an OperationError.
-        if normalized_algorithm.iv.as_slice().len() != 16 {
-            return Err(dom_error("OperationError", b"IV to AES-CBC must be exactly 16 bytes"));
-        }
+    // 5. Perform the OCB-DECRYPT function described in Section 4.3 of [RFC7253]
+    //    using AES as the block cipher,
+    //    using the key represented by [[handle]] internal slot of key as the K input parameter,
+    //    the iv member of normalizedAlgorithm as the N input parameter,
+    //    additionalData as the A input parameter,
+    //    ciphertext as the C input parameter,
+    //    and tagLength as the TAGLEN global parameter.
+    let plaintext = libcrypto_rust::aes_ocb_cipher(
+        false,
+        key.byte_handle_bytes(),
+        ciphertext.as_slice(),
+        normalized_algorithm.iv.as_slice(),
+        additional_data,
+        tag_length,
+    )
+    .map(Bytes::new);
 
-        Ok(())
-    }
-
-    // https://w3c.github.io/webcrypto/#aes-cbc-operations-decrypt
-    fn decrypt(&self, cx: &BrandedCallContext<'_>, key: Ref<CryptoKey>, ciphertext: &Bytes) -> WebIdlResult<Bytes> {
-        let AesParameters::Cbc(normalized_algorithm) = &self.parameters else {
-            unreachable!("the operation uses Cbc parameters")
-        };
-
-        // NB: Step 1 is performed by validate_decrypt_parameters().
-        self.validate_decrypt_parameters(cx.realm())?;
-
-        // 2. If the length of ciphertext is zero or is not a multiple of 16 bytes, then throw an OperationError.
-        if ciphertext.as_slice().is_empty() || !ciphertext.as_slice().len().is_multiple_of(16) {
-            return Err(dom_error(
-                "OperationError",
-                b"Ciphertext length must be a multiple of 16 bytes",
-            ));
-        }
-
-        // 3. Let paddedPlaintext be the result of performing the CBC Decryption operation described in Section 6.2 of [NIST-SP800-38A] using AES as the block cipher, the iv member of normalizedAlgorithm as the IV input parameter and ciphertext as the input ciphertext.
-        // 4. Let p be the value of the last octet of paddedPlaintext.
-        // 5. If p is zero or greater than 16, or if any of the last p octets of paddedPlaintext have a value which is not p, then throw an OperationError.
-        // 6. Let plaintext be the result of removing p octets from the end of paddedPlaintext.
-        let plaintext = libcrypto_rust::aes_cbc_cipher(
-            false,
-            key.byte_handle_bytes(),
-            ciphertext.as_slice(),
-            normalized_algorithm.iv.as_slice(),
+    // 5. Perform the OCB-DECRYPT function described in Section 4.3 of [RFC7253] using AES as the block cipher,
+    //    using the key represented by [[handle]] internal slot of key as the K input parameter, the iv member of
+    //    normalizedAlgorithm as the N input parameter, additionalData as the A input parameter, ciphertext as the C
+    //    input parameter, and tagLength as the TAGLEN global parameter.
+    //    If the result of the algorithm is the indication of authentication failure, "INVALID":
+    //       throw an OperationError
+    //    Otherwise:
+    //       Let plaintext be the output P of OCB-DECRYPT.
+    let plaintext = plaintext.map_err(|detail| {
+        Exception::Dom(
+            "OperationError",
+            libjs_rust::api::utf16_formatted("Decryption failed: {}", &[&detail.message()]),
         )
-        .map(Bytes::new);
-        let Ok(plaintext) = plaintext else {
-            return Err(dom_error("OperationError", b"Failed to decrypt"));
-        };
+    })?;
 
-        // 7. Return plaintext.
-        Ok(plaintext)
+    // 6. Return plaintext.
+    Ok(plaintext)
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Trace)]
+pub(crate) enum AesMode {
+    Cbc,
+    Ctr,
+    Gcm,
+    Kw,
+    Ocb,
+}
+
+impl AesMode {
+    /// The name of the algorithm.
+    fn name(self) -> &'static str {
+        match self {
+            Self::Cbc => "AES-CBC",
+            Self::Ctr => "AES-CTR",
+            Self::Gcm => "AES-GCM",
+            Self::Kw => "AES-KW",
+            Self::Ocb => "AES-OCB",
+        }
     }
 
-    // https://w3c.github.io/webcrypto/#aes-cbc-operations-import-key
-    #[allow(
-        clippy::collapsible_if,
-        reason = "the spec checks the JWK algorithm after matching the key length"
-    )]
-    fn import_key(
-        &self,
-        cx: &BrandedCallContext<'_>,
-        _: &AlgorithmParams,
-        format: KeyFormat,
-        key_data: ImportKeyData,
-        extractable: bool,
-        key_usages: &[KeyUsage],
-    ) -> WebIdlResult<Ref<CryptoKey>> {
-        // 1. If usages contains an entry which is not one of "encrypt", "decrypt", "wrapKey" or "unwrapKey", then throw a SyntaxError.
-        reject_usages_other_than(
-            &[
+    /// The alg field of a JsonWebKey with a key of `key_bits` bits, such as "A128CBC".
+    fn jwk_algorithm(self, key_bits: usize) -> Utf16String {
+        let mode = self
+            .name()
+            .strip_prefix("AES-")
+            .expect("the name of every mode has the prefix");
+        Utf16String::from_utf8(&format!("A{key_bits}{mode}"))
+    }
+
+    /// The usages that a key can have.
+    fn usages(self) -> &'static [KeyUsage] {
+        match self {
+            Self::Kw => &[KeyUsage::WrapKey, KeyUsage::UnwrapKey],
+            _ => &[
                 KeyUsage::Encrypt,
                 KeyUsage::Decrypt,
                 KeyUsage::WrapKey,
                 KeyUsage::UnwrapKey,
             ],
-            key_usages,
-        )?;
-
-        // 2.
-        let data;
-        if format == KeyFormat::Raw || format == KeyFormat::RawSecret {
-            // -> If format is "raw":
-            // 1. Let data be keyData.
-            //    2. If the length in bits of data is not 128, 192 or 256 then throw a DataError.
-            let ImportKeyData::Bytes(bytes) = key_data else {
-                unreachable!("raw key data contains bytes")
-            };
-            data = bytes;
-            let length_in_bits = data.as_slice().len() * 8;
-            if length_in_bits != 128 && length_in_bits != 192 && length_in_bits != 256 {
-                return Err(Exception::Dom(
-                    "DataError",
-                    libjs_rust::api::utf16_formatted(
-                        "Invalid key length '{}' bits (must be either 128, 192, or 256 bits)",
-                        &[&length_in_bits],
-                    ),
-                ));
-            }
-        } else if format == KeyFormat::Jwk {
-            // -> If format is "jwk":
-            //    1. ->   If keyData is a JsonWebKey dictionary:
-            //                Let jwk equal keyData.
-            //       ->   Otherwise:
-            //                Throw a DataError.
-            let ImportKeyData::JsonWebKey(jwk) = key_data else {
-                return Err(dom_error("DataError", b"keyData is not a JsonWebKey dictionary"));
-            };
-
-            //    2. If the kty field of jwk is not "oct", then throw a DataError.
-            if jwk.kty.as_ref() != Some(&Utf16String::from_ascii(b"oct")) {
-                return Err(dom_error("DataError", b"Invalid key type"));
-            }
-
-            //    3. If jwk does not meet the requirements of Section 6.4 of JSON Web Algorithms [JWA], then throw a DataError.
-            // Specifically, those requirements are:
-            // - ".k" is a valid bas64url encoded octet stream, which we do by just parsing it, in step 4.
-            // - ".alg" is checked only in step 5.
-
-            // 4. Let data be the byte sequence obtained by decoding the k field of jwk.
-            data = parse_jwk_symmetric_key(&jwk)?;
-
-            // 5. If the length in bits of data is 128:
-            //    If the alg field of jwk is present, and is not "A128CBC", then throw a DataError.
-            // 5. If the length in bits of data is 192:
-            //    If the alg field of jwk is present, and is not "A192CBC", then throw a DataError.
-            // 5. If the length in bits of data is 256:
-            //    If the alg field of jwk is present, and is not "A256CBC", then throw a DataError.
-            // 5. Otherwise:
-            //    throw a DataError.
-            let data_bits = data.as_slice().len() * 8;
-            let alg = &jwk.alg;
-            if data_bits == 128 {
-                if alg
-                    .as_ref()
-                    .is_some_and(|alg| *alg != Utf16String::from_ascii(b"A128CBC"))
-                {
-                    return Err(dom_error(
-                        "DataError",
-                        b"Contradictory key size: key has 128 bits, but alg specifies non-128-bit algorithm",
-                    ));
-                }
-            } else if data_bits == 192 {
-                if alg
-                    .as_ref()
-                    .is_some_and(|alg| *alg != Utf16String::from_ascii(b"A192CBC"))
-                {
-                    return Err(dom_error(
-                        "DataError",
-                        b"Contradictory key size: key has 192 bits, but alg specifies non-192-bit algorithm",
-                    ));
-                }
-            } else if data_bits == 256 {
-                if alg
-                    .as_ref()
-                    .is_some_and(|alg| *alg != Utf16String::from_ascii(b"A256CBC"))
-                {
-                    return Err(dom_error(
-                        "DataError",
-                        b"Contradictory key size: key has 256 bits, but alg specifies non-256-bit algorithm",
-                    ));
-                }
-            } else {
-                return Err(Exception::Dom(
-                    "DataError",
-                    libjs_rust::api::utf16_formatted("Invalid key size: {} bits", &[&data_bits]),
-                ));
-            }
-
-            //    6. If usages is non-empty and the use field of jwk is present and is not "enc", then throw a DataError.
-            if !key_usages.is_empty()
-                && jwk
-                    .r#use
-                    .as_ref()
-                    .is_some_and(|key_use| *key_use != Utf16String::from_ascii(b"enc"))
-            {
-                return Err(dom_error("DataError", b"Invalid use field"));
-            }
-
-            //    7. If the key_ops field of jwk is present, and is invalid according to the
-            //       requirements of JSON Web Key [JWK] or does not contain all of the specified usages
-            //       values, then throw a DataError.
-            validate_jwk_key_ops(&jwk, key_usages)?;
-
-            //    8. If the ext field of jwk is present and has the value false and extractable is true, then throw a DataError.
-            if jwk.ext == Some(false) && extractable {
-                return Err(dom_error("DataError", b"Invalid ext field"));
-            }
-        } else {
-            //    Otherwise:
-            //        throw a NotSupportedError
-            return Err(dom_error(
-                "NotSupportedError",
-                b"Only raw and jwk formats are supported",
-            ));
         }
-
-        // 3. Let key be a new CryptoKey object representing an AES key with value data.
-        let data_bits = data.as_slice().len() * 8;
-        let key = CryptoKey::from_byte_handle(cx.vm(), data.as_slice());
-
-        // 4. Set the [[type]] internal slot of key to "secret".
-        key.set_type(KeyType::Secret);
-
-        // 5. Let algorithm be a new AesKeyAlgorithm.
-        // 6. Set the name attribute of algorithm to "AES-CBC".
-        // 7. Set the length attribute of algorithm to the length, in bits, of data.
-        // 8. Set the [[algorithm]] internal slot of key to algorithm.
-        key.set_algorithm(InternalAlgorithmData::Aes {
-            name: Utf16String::from_ascii(b"AES-CBC"),
-            length: u16::try_from(data_bits).expect("AES key length was validated"),
-        });
-
-        // 9. Return key.
-        Ok(key)
     }
 
-    // https://w3c.github.io/webcrypto/#aes-cbc-operations-generate-key
-    fn validate_generate_key_parameters(&self, _: Gc<Realm>) -> WebIdlResult<()> {
-        // 2. If the length member of normalizedAlgorithm is not equal to one of 128, 192 or 256, then throw an OperationError.
-        let AesParameters::KeyGen(length) = &self.parameters else {
-            unreachable!("the operation uses KeyGen parameters")
-        };
-        let bits = length.length;
-        if bits != 128 && bits != 192 && bits != 256 {
-            return Err(Exception::Dom(
-                "OperationError",
-                libjs_rust::api::utf16_formatted("Cannot create AES-CBC key with unusual amount of {} bits", &[&bits]),
-            ));
-        }
-
-        Ok(())
-    }
-
-    // https://w3c.github.io/webcrypto/#aes-cbc-operations-generate-key
-    fn generate_key(
-        &self,
-        cx: &BrandedCallContext<'_>,
-        _: &AlgorithmParams,
-        extractable: bool,
-        key_usages: &[KeyUsage],
-    ) -> WebIdlResult<GeneratedKey> {
-        // 1. If usages contains an entry which is not one of "encrypt", "decrypt", "wrapKey" or "unwrapKey", then throw a SyntaxError.
-        reject_usages_other_than(
-            &[
-                KeyUsage::Encrypt,
-                KeyUsage::Decrypt,
-                KeyUsage::WrapKey,
-                KeyUsage::UnwrapKey,
-            ],
-            key_usages,
-        )?;
-
-        let AesParameters::KeyGen(normalized_algorithm) = &self.parameters else {
-            unreachable!("the operation uses KeyGen parameters")
-        };
-
-        // NB: Step 2 is performed by validate_generate_key_parameters().
-        self.validate_generate_key_parameters(cx.realm())?;
-        let bits = normalized_algorithm.length;
-
-        // 3. Generate an AES key of length equal to the length member of normalizedAlgorithm.
-        let key_buffer = generate_random_key(cx.vm(), u32::from(bits))?;
-
-        // 4. If the key generation step fails, then throw an OperationError.
-        // Note: Cannot happen in our implementation; and if we OOM, then allocating the Exception is probably going to crash anyway.
-
-        // 5. Let key be a new CryptoKey object representing the generated AES key.
-        let key = CryptoKey::from_byte_handle(cx.vm(), &key_buffer);
-
-        // 9. Set the [[type]] internal slot of key to "secret".
-        key.set_type(KeyType::Secret);
-
-        // 6. Let algorithm be a new AesKeyAlgorithm.
-        // 7. Set the name attribute of algorithm to "AES-CBC".
-        // 8. Set the length attribute of algorithm to equal the length member of normalizedAlgorithm.
-        // 10. Set the [[algorithm]] internal slot of key to algorithm.
-        key.set_algorithm(InternalAlgorithmData::Aes {
-            name: Utf16String::from_ascii(b"AES-CBC"),
-            length: bits,
-        });
-
-        // 11. Set the [[extractable]] internal slot of key to be extractable.
-        key.set_extractable(extractable);
-
-        // 12. Set the [[usages]] internal slot of key to be the normalized value of usages.
-        key.set_usages(normalized_key_usages(key_usages));
-
-        // 13. Return key.
-        Ok(GeneratedKey::Key(key))
-    }
-
-    // https://w3c.github.io/webcrypto/#aes-cbc-operations-export-key
-    #[allow(
-        clippy::field_reassign_with_default,
-        reason = "the algorithm sets JWK members in separate steps"
-    )]
-    fn export_key(
-        &self,
-        _cx: &BrandedCallContext<'_>,
-        format: KeyFormat,
-        key: Ref<CryptoKey>,
-    ) -> WebIdlResult<ExportKeyResult> {
-        // 1. If the underlying cryptographic key material represented by the [[handle]] internal slot of key cannot be accessed, then throw an OperationError.
-        // NB: The key handle is always accessible.
-
-        // 2. -> If format is "raw":
+    /// Whether `format` is a raw key format of the algorithm.
+    fn is_raw_format(self, format: KeyFormat) -> bool {
         // https://wicg.github.io/webcrypto-modern-algos/#subtlecrypto-interface-keyformat
         // For all existing symmetric algorithms in WebCrypto, "raw-secret" acts as an alias of "raw".
-        let result = if format == KeyFormat::Raw || format == KeyFormat::RawSecret {
-            // 1. Let data be a byte sequence containing the raw octets of the key represented by the [[handle]]
-            //    internal slot of key.
-            let data = key.byte_handle_bytes();
-
-            // 2. Let result be data.
-            ExportKeyResult::Bytes(Bytes::new(data.to_vec()))
-        }
-        //    -> If format is "jwk":
-        else if format == KeyFormat::Jwk {
-            // 1. Let jwk be a new JsonWebKey dictionary.
-            let mut jwk = JsonWebKey::default();
-
-            // 2. Set the kty attribute of jwk to the string "oct".
-            jwk.kty = Some(Utf16String::from_ascii(b"oct"));
-
-            // 3. Set the k attribute of jwk to be a string containing the raw octets of the key represented by the
-            //    [[handle]] internal slot of key, encoded according to Section 6.4 of JSON Web Algorithms [JWA].
-            let key_bytes = key.byte_handle_bytes();
-            jwk.k = Some(base64_url_bytes_encode(key_bytes));
-
-            // 4. If the length attribute of key is 128:
-            //    Set the alg attribute of jwk to the string "A128CBC".
-            // 4. If the length attribute of key is 192:
-            //    Set the alg attribute of jwk to the string "A192CBC".
-            // 4. If the length attribute of key is 256:
-            //    Set the alg attribute of jwk to the string "A256CBC".
-            let key_bits = key_bytes.len() * 8;
-            if key_bits == 128 {
-                jwk.alg = Some(Utf16String::from_ascii(b"A128CBC"));
-            } else if key_bits == 192 {
-                jwk.alg = Some(Utf16String::from_ascii(b"A192CBC"));
-            } else if key_bits == 256 {
-                jwk.alg = Some(Utf16String::from_ascii(b"A256CBC"));
-            } else {
-                return Err(dom_error("OperationError", b"unclear key size"));
-            }
-
-            // 5. Set the key_ops attribute of jwk to equal the usages attribute of key.
-            jwk.key_ops = Some(
-                key.internal_usages()
-                    .iter()
-                    .map(|usage| Utf16String::from_ascii(KEY_USAGES[*usage as usize]))
-                    .collect(),
-            );
-
-            // 6. Set the ext attribute of jwk to equal the [[extractable]] internal slot of key.
-            jwk.ext = Some(key.is_extractable());
-
-            // 7. Let result be jwk.
-            ExportKeyResult::JsonWebKey(jwk)
-        }
-        //    -> Otherwise:
-        else {
-            //        throw a NotSupportedError.
-            return Err(dom_error("NotSupportedError", b"Cannot export to unsupported format"));
-        };
-
-        // 3. Return result.
-        Ok(result)
-    }
-
-    // https://w3c.github.io/webcrypto/#aes-cbc-operations-get-key-length
-    fn get_key_length(&self, _: Gc<Realm>, _: &AlgorithmParams) -> WebIdlResult<Option<u32>> {
-        // 1. If the length member of normalizedDerivedKeyAlgorithm is not 128, 192 or 256, then throw an OperationError.
-        let AesParameters::DerivedKey(normalized_algorithm) = &self.parameters else {
-            unreachable!("the operation uses DerivedKey parameters")
-        };
-        let length = normalized_algorithm.length;
-        if length != 128 && length != 192 && length != 256 {
-            return Err(dom_error("OperationError", b"Invalid key length"));
-        }
-
-        // 2. Return the length member of normalizedDerivedKeyAlgorithm.
-        Ok(Some(u32::from(length)))
+        // NB: AES-OCB is not one of them.
+        format == KeyFormat::RawSecret || (format == KeyFormat::Raw && self != Self::Ocb)
     }
 }
 
+/// The AES algorithms. They import, generate and export keys in the same way, except for what AesMode says. The steps
+/// quoted here are those of AES-GCM.
 #[derive(Clone, Trace)]
-pub(crate) struct AesCtr {
+pub(crate) struct Aes {
+    mode: AesMode,
     parameters: AesParameters,
 }
 
-impl AesCtr {
-    pub(crate) fn from_value(vm: &Vm, object: Gc<Object>, parameter_type: AesParameterType) -> WebIdlResult<Self> {
+impl Aes {
+    pub(crate) fn from_value(
+        vm: &Vm,
+        object: Gc<Object>,
+        mode: AesMode,
+        parameter_type: AesParameterType,
+    ) -> WebIdlResult<Self> {
         Ok(Self {
+            mode,
             parameters: AesParameters::from_value(vm, object, parameter_type)?,
         })
     }
+
+    fn validate_cipher_parameters(&self) -> WebIdlResult<()> {
+        match &self.parameters {
+            AesParameters::Cbc(normalized_algorithm) => validate_aes_cbc_parameters(normalized_algorithm),
+            AesParameters::Ctr(normalized_algorithm) => validate_aes_ctr_parameters(normalized_algorithm),
+            AesParameters::Gcm(normalized_algorithm) => validate_aes_gcm_parameters(normalized_algorithm),
+            AesParameters::Ocb(normalized_algorithm) => validate_aes_ocb_parameters(normalized_algorithm),
+            _ => unreachable!("the operation uses the parameters of a mode"),
+        }
+    }
 }
 
-impl AlgorithmMethods for AesCtr {
-    // https://w3c.github.io/webcrypto/#aes-ctr-operations-import-key
-    #[allow(
-        clippy::collapsible_if,
-        reason = "the spec checks the JWK algorithm after matching the key length"
-    )]
-    fn import_key(
-        &self,
-        cx: &BrandedCallContext<'_>,
-        _: &AlgorithmParams,
-        format: KeyFormat,
-        key_data: ImportKeyData,
-        extractable: bool,
-        key_usages: &[KeyUsage],
-    ) -> WebIdlResult<Ref<CryptoKey>> {
-        // 1. If usages contains an entry which is not one of "encrypt", "decrypt", "wrapKey" or "unwrapKey", then throw a SyntaxError.
-        reject_usages_other_than(
-            &[
-                KeyUsage::Encrypt,
-                KeyUsage::Decrypt,
-                KeyUsage::WrapKey,
-                KeyUsage::UnwrapKey,
-            ],
-            key_usages,
-        )?;
-
-        let data;
-
-        // 2. If format is "raw":
-        if format == KeyFormat::Raw || format == KeyFormat::RawSecret {
-            // 1. Let data be keyData.
-            let ImportKeyData::Bytes(bytes) = key_data else {
-                unreachable!("raw key data contains bytes")
-            };
-            data = bytes;
-
-            // 2. If the length in bits of data is not 128, 192 or 256 then throw a DataError.
-            let length_in_bits = data.as_slice().len() * 8;
-            if length_in_bits != 128 && length_in_bits != 192 && length_in_bits != 256 {
-                return Err(Exception::Dom(
-                    "DataError",
-                    libjs_rust::api::utf16_formatted(
-                        "Invalid key length '{}' bits (must be either 128, 192, or 256 bits)",
-                        &[&length_in_bits],
-                    ),
-                ));
-            }
-        }
-        // 2. If format is "jwk":
-        else if format == KeyFormat::Jwk {
-            // 1. If keyData is a JsonWebKey dictionary:
-            //    Let jwk equal keyData.
-            // 1. Otherwise:
-            //    Throw a DataError.
-            let ImportKeyData::JsonWebKey(jwk) = key_data else {
-                return Err(dom_error("DataError", b"keyData is not a JsonWebKey dictionary"));
-            };
-
-            // 2. If the kty field of jwk is not "oct", then throw a DataError.
-            if jwk.kty.as_ref() != Some(&Utf16String::from_ascii(b"oct")) {
-                return Err(dom_error("DataError", b"Invalid key type"));
-            }
-
-            // 3. If jwk does not meet the requirements of Section 6.4 of JSON Web Algorithms [JWA], then throw a DataError.
-            // Specifically, those requirements are:
-            // * the member "k" is used to represent a symmetric key (or another key whose value is a single octet sequence).
-            // * An "alg" member SHOULD also be present to identify the algorithm intended to be used with the key,
-            //   unless the application uses another means or convention to determine the algorithm used.
-            if jwk.k.is_none() {
-                return Err(dom_error("DataError", b"Missing 'k' field"));
-            }
-
-            // 4. Let data be the byte sequence obtained by decoding the k field of jwk.
-            data = parse_jwk_symmetric_key(&jwk)?;
-
-            // 5. If the length in bits of data is 128:
-            //    If the alg field of jwk is present, and is not "A128CTR", then throw a DataError.
-            // 5. If the length in bits of data is 192:
-            //    If the alg field of jwk is present, and is not "A192CTR", then throw a DataError.
-            // 5. If the length in bits of data is 256:
-            //    If the alg field of jwk is present, and is not "A256CTR", then throw a DataError.
-            // 5. Otherwise:
-            //    throw a DataError.
-            let data_bits = data.as_slice().len() * 8;
-            let alg = &jwk.alg;
-            if data_bits == 128 {
-                if alg
-                    .as_ref()
-                    .is_some_and(|alg| *alg != Utf16String::from_ascii(b"A128CTR"))
-                {
-                    return Err(dom_error(
-                        "DataError",
-                        b"Contradictory key size: key has 128 bits, but alg specifies non-128-bit algorithm",
-                    ));
-                }
-            } else if data_bits == 192 {
-                if alg
-                    .as_ref()
-                    .is_some_and(|alg| *alg != Utf16String::from_ascii(b"A192CTR"))
-                {
-                    return Err(dom_error(
-                        "DataError",
-                        b"Contradictory key size: key has 192 bits, but alg specifies non-192-bit algorithm",
-                    ));
-                }
-            } else if data_bits == 256 {
-                if alg
-                    .as_ref()
-                    .is_some_and(|alg| *alg != Utf16String::from_ascii(b"A256CTR"))
-                {
-                    return Err(dom_error(
-                        "DataError",
-                        b"Contradictory key size: key has 256 bits, but alg specifies non-256-bit algorithm",
-                    ));
-                }
-            } else {
-                return Err(Exception::Dom(
-                    "DataError",
-                    libjs_rust::api::utf16_formatted("Invalid key size: {} bits", &[&data_bits]),
-                ));
-            }
-
-            // 6. If usages is non-empty and the use field of jwk is present and is not "enc", then throw a DataError.
-            if !key_usages.is_empty()
-                && jwk
-                    .r#use
-                    .as_ref()
-                    .is_some_and(|key_use| *key_use != Utf16String::from_ascii(b"enc"))
-            {
-                return Err(dom_error("DataError", b"Invalid use field"));
-            }
-
-            // 7. If the key_ops field of jwk is present, and is invalid according to the requirements of JSON Web Key [JWK]
-            //    or does not contain all of the specified usages values, then throw a DataError.
-            validate_jwk_key_ops(&jwk, key_usages)?;
-
-            // 8. If the ext field of jwk is present and has the value false and extractable is true, then throw a DataError.
-            if jwk.ext == Some(false) && extractable {
-                return Err(dom_error("DataError", b"Invalid ext field"));
-            }
-        }
-        // 2. Otherwise:
-        else {
-            // throw a NotSupportedError.
-            return Err(dom_error(
-                "NotSupportedError",
-                b"Only raw and jwk formats are supported",
-            ));
-        }
-
-        let data_bits = data.as_slice().len() * 8;
-
-        // 3. Let key be a new CryptoKey object representing an AES key with value data.
-        let key = CryptoKey::from_byte_handle(cx.vm(), data.as_slice());
-
-        // 4. Set the [[type]] internal slot of key to "secret".
-        key.set_type(KeyType::Secret);
-
-        // 5. Let algorithm be a new AesKeyAlgorithm.
-        // 6. Set the name attribute of algorithm to "AES-CTR".
-        // 7. Set the length attribute of algorithm to the length, in bits, of data.
-        // 8. Set the [[algorithm]] internal slot of key to algorithm.
-        key.set_algorithm(InternalAlgorithmData::Aes {
-            name: Utf16String::from_ascii(b"AES-CTR"),
-            length: u16::try_from(data_bits).expect("AES key length was validated"),
-        });
-
-        // 9. Return key.
-        Ok(key)
-    }
-
-    // https://w3c.github.io/webcrypto/#aes-ctr-operations-export-key
-    #[allow(
-        clippy::field_reassign_with_default,
-        reason = "the algorithm sets JWK members in separate steps"
-    )]
-    fn export_key(
-        &self,
-        _cx: &BrandedCallContext<'_>,
-        format: KeyFormat,
-        key: Ref<CryptoKey>,
-    ) -> WebIdlResult<ExportKeyResult> {
-        // 1. If the underlying cryptographic key material represented by the [[handle]] internal slot of key cannot be accessed, then throw an OperationError.
-        // NB: The key handle is always accessible.
-
-        // 2. If format is "raw":
-        // https://wicg.github.io/webcrypto-modern-algos/#subtlecrypto-interface-keyformat
-        // For all existing symmetric algorithms in WebCrypto, "raw-secret" acts as an alias of "raw".
-        let result = if format == KeyFormat::Raw || format == KeyFormat::RawSecret {
-            // 1. Let data be a byte sequence containing the raw octets of the key represented by the [[handle]]
-            //    internal slot of key.
-            let data = key.byte_handle_bytes();
-
-            // 2. Let result be data.
-            ExportKeyResult::Bytes(Bytes::new(data.to_vec()))
-        }
-        // 2. If format is "jwk":
-        else if format == KeyFormat::Jwk {
-            // 1. Let jwk be a new JsonWebKey dictionary.
-            let mut jwk = JsonWebKey::default();
-
-            // 2. Set the kty attribute of jwk to the string "oct".
-            jwk.kty = Some(Utf16String::from_ascii(b"oct"));
-
-            // 3. Set the k attribute of jwk to be a string containing the raw octets of the key represented by the
-            //    [[handle]] internal slot of key, encoded according to Section 6.4 of JSON Web Algorithms [JWA].
-            let key_bytes = key.byte_handle_bytes();
-            jwk.k = Some(base64_url_bytes_encode(key_bytes));
-
-            // 4. If the length attribute of key is 128:
-            //    Set the alg attribute of jwk to the string "A128CTR".
-            // 4. If the length attribute of key is 192:
-            //    Set the alg attribute of jwk to the string "A192CTR".
-            // 4. If the length attribute of key is 256:
-            //    Set the alg attribute of jwk to the string "A256CTR".
-            let key_bits = key_bytes.len() * 8;
-            if key_bits == 128 {
-                jwk.alg = Some(Utf16String::from_ascii(b"A128CTR"));
-            } else if key_bits == 192 {
-                jwk.alg = Some(Utf16String::from_ascii(b"A192CTR"));
-            } else if key_bits == 256 {
-                jwk.alg = Some(Utf16String::from_ascii(b"A256CTR"));
-            }
-
-            // 5. Set the key_ops attribute of jwk to equal the [[usages]] internal slot of key.
-            jwk.key_ops = Some(
-                key.internal_usages()
-                    .iter()
-                    .map(|usage| Utf16String::from_ascii(KEY_USAGES[*usage as usize]))
-                    .collect(),
-            );
-
-            // 6. Set the ext attribute of jwk to equal the [[extractable]] internal slot of key.
-            jwk.ext = Some(key.is_extractable());
-
-            // 7. Let result be jwk.
-            ExportKeyResult::JsonWebKey(jwk)
-        }
-        // 2. Otherwise:
-        else {
-            // throw a NotSupportedError.
-            return Err(dom_error("NotSupportedError", b"Cannot export to unsupported format"));
-        };
-
-        // 3. Return result.
-        Ok(result)
-    }
-
-    // https://w3c.github.io/webcrypto/#aes-ctr-operations-get-key-length
-    fn get_key_length(&self, _: Gc<Realm>, _: &AlgorithmParams) -> WebIdlResult<Option<u32>> {
-        // 1. If the length member of normalizedDerivedKeyAlgorithm is not 128, 192 or 256, then throw a OperationError.
-        let AesParameters::DerivedKey(normalized_algorithm) = &self.parameters else {
-            unreachable!("the operation uses DerivedKey parameters")
-        };
-        let length = normalized_algorithm.length;
-        if length != 128 && length != 192 && length != 256 {
-            return Err(dom_error("OperationError", b"Invalid key length"));
-        }
-
-        // 2. Return the length member of normalizedDerivedKeyAlgorithm.
-        Ok(Some(u32::from(length)))
-    }
-
-    // https://w3c.github.io/webcrypto/#aes-ctr-operations-generate-key
-    fn validate_generate_key_parameters(&self, _: Gc<Realm>) -> WebIdlResult<()> {
-        // 2. If the length member of normalizedAlgorithm is not equal to one of 128, 192 or 256, then throw an OperationError.
-        let AesParameters::KeyGen(length) = &self.parameters else {
-            unreachable!("the operation uses KeyGen parameters")
-        };
-        let bits = length.length;
-        if bits != 128 && bits != 192 && bits != 256 {
-            return Err(Exception::Dom(
-                "OperationError",
-                libjs_rust::api::utf16_formatted("Cannot create AES-CTR key with unusual amount of {} bits", &[&bits]),
-            ));
-        }
-
-        Ok(())
-    }
-
-    // https://w3c.github.io/webcrypto/#aes-ctr-operations-generate-key
-    fn generate_key(
-        &self,
-        cx: &BrandedCallContext<'_>,
-        _: &AlgorithmParams,
-        extractable: bool,
-        key_usages: &[KeyUsage],
-    ) -> WebIdlResult<GeneratedKey> {
-        // 1. If usages contains an entry which is not one of "encrypt", "decrypt", "wrapKey" or "unwrapKey", then throw a SyntaxError.
-        reject_usages_other_than(
-            &[
-                KeyUsage::Encrypt,
-                KeyUsage::Decrypt,
-                KeyUsage::WrapKey,
-                KeyUsage::UnwrapKey,
-            ],
-            key_usages,
-        )?;
-
-        // NB: Step 2 is performed by validate_generate_key_parameters().
-        self.validate_generate_key_parameters(cx.realm())?;
-        let AesParameters::KeyGen(normalized_algorithm) = &self.parameters else {
-            unreachable!("the operation uses KeyGen parameters")
-        };
-        let bits = normalized_algorithm.length;
-
-        // 3. Generate an AES key of length equal to the length member of normalizedAlgorithm.
-        // 4. If the key generation step fails, then throw an OperationError.
-        let key_buffer = generate_random_key(cx.vm(), u32::from(bits))?;
-
-        // 5. Let key be a new CryptoKey object representing the generated AES key.
-        let key = CryptoKey::from_byte_handle(cx.vm(), &key_buffer);
-
-        // 9. Set the [[type]] internal slot of key to "secret".
-        key.set_type(KeyType::Secret);
-
-        // 6. Let algorithm be a new AesKeyAlgorithm.
-        // 7. Set the name attribute of algorithm to "AES-CTR".
-        // 8. Set the length attribute of algorithm to equal the length member of normalizedAlgorithm.
-        // 10. Set the [[algorithm]] internal slot of key to algorithm.
-        key.set_algorithm(InternalAlgorithmData::Aes {
-            name: Utf16String::from_ascii(b"AES-CTR"),
-            length: bits,
-        });
-
-        // 11. Set the [[extractable]] internal slot of key to be extractable.
-        key.set_extractable(extractable);
-
-        // 12. Set the [[usages]] internal slot of key to be the normalized value of usages.
-        key.set_usages(normalized_key_usages(key_usages));
-
-        // 13. Return key.
-        Ok(GeneratedKey::Key(key))
-    }
-
-    // https://w3c.github.io/webcrypto/#aes-ctr-operations-encrypt
+impl AlgorithmMethods for Aes {
     fn validate_encrypt_parameters(&self, _: Gc<Realm>) -> WebIdlResult<()> {
-        let AesParameters::Ctr(normalized_algorithm) = &self.parameters else {
-            unreachable!("the operation uses Ctr parameters")
-        };
-
-        // 1. If the counter member of normalizedAlgorithm does not have a length of 16 bytes, then throw an
-        //    OperationError.
-        if normalized_algorithm.counter.as_slice().len() != 16 {
-            return Err(dom_error("OperationError", b"Invalid counter length"));
-        }
-
-        // 2. If the length member of normalizedAlgorithm is zero or is greater than 128, then throw an OperationError.
-        if normalized_algorithm.length == 0 || normalized_algorithm.length > 128 {
-            return Err(dom_error("OperationError", b"Invalid length"));
-        }
-
-        Ok(())
+        self.validate_cipher_parameters()
     }
 
-    // https://w3c.github.io/webcrypto/#aes-ctr-operations-encrypt
-    fn encrypt(&self, cx: &BrandedCallContext<'_>, key: Ref<CryptoKey>, plaintext: &Bytes) -> WebIdlResult<Bytes> {
-        // NB: Steps 1 and 2 are performed by validate_encrypt_parameters().
-        self.validate_encrypt_parameters(cx.realm())?;
-        let AesParameters::Ctr(normalized_algorithm) = &self.parameters else {
-            unreachable!("the operation uses Ctr parameters")
-        };
-        let counter = &normalized_algorithm.counter;
-
-        // 3. Let ciphertext be the result of performing the CTR Encryption operation described in Section 6.5 of
-        //    [NIST-SP800-38A] using AES as the block cipher, the counter member of normalizedAlgorithm as the initial
-        //    value of the counter block, the length member of normalizedAlgorithm as the input parameter m to the
-        //    standard counter block incrementing function defined in Appendix B.1 of [NIST-SP800-38A] and plaintext as
-        //    the input plaintext.
-        let ciphertext = libcrypto_rust::aes_ctr_cipher(
-            true,
-            key.byte_handle_bytes(),
-            plaintext.as_slice(),
-            counter.as_slice(),
-            normalized_algorithm.length,
-        )
-        .map(Bytes::new);
-        let Ok(ciphertext) = ciphertext else {
-            return Err(dom_error("OperationError", b"Encryption failed"));
-        };
-
-        // 4. Return ciphertext.
-        Ok(ciphertext)
-    }
-
-    // https://w3c.github.io/webcrypto/#aes-ctr-operations-decrypt
     fn validate_decrypt_parameters(&self, _: Gc<Realm>) -> WebIdlResult<()> {
-        let AesParameters::Ctr(normalized_algorithm) = &self.parameters else {
-            unreachable!("the operation uses Ctr parameters")
-        };
-
-        // 1. If the counter member of normalizedAlgorithm does not have a length of 16 bytes, then throw an
-        //    OperationError.
-        if normalized_algorithm.counter.as_slice().len() != 16 {
-            return Err(dom_error("OperationError", b"Invalid counter length"));
-        }
-
-        // 2. If the length member of normalizedAlgorithm is zero or is greater than 128, then throw an OperationError.
-        if normalized_algorithm.length == 0 || normalized_algorithm.length > 128 {
-            return Err(dom_error("OperationError", b"Invalid length"));
-        }
-
-        Ok(())
+        self.validate_cipher_parameters()
     }
 
-    // https://w3c.github.io/webcrypto/#aes-ctr-operations-decrypt
-    fn decrypt(&self, cx: &BrandedCallContext<'_>, key: Ref<CryptoKey>, ciphertext: &Bytes) -> WebIdlResult<Bytes> {
-        // NB: Steps 1 and 2 are performed by validate_decrypt_parameters().
-        self.validate_decrypt_parameters(cx.realm())?;
-        let AesParameters::Ctr(normalized_algorithm) = &self.parameters else {
-            unreachable!("the operation uses Ctr parameters")
-        };
-        let counter = &normalized_algorithm.counter;
-
-        // 3. Let plaintext be the result of performing the CTR Decryption operation described in Section 6.5 of
-        //    [NIST-SP800-38A] using AES as the block cipher, the counter member of normalizedAlgorithm as the initial
-        //    value of the counter block, the length member of normalizedAlgorithm as the input parameter m to the
-        //    standard counter block incrementing function defined in Appendix B.1 of [NIST-SP800-38A] and ciphertext as
-        //    the input ciphertext.
-        let plaintext = libcrypto_rust::aes_ctr_cipher(
-            false,
-            key.byte_handle_bytes(),
-            ciphertext.as_slice(),
-            counter.as_slice(),
-            normalized_algorithm.length,
-        )
-        .map(Bytes::new);
-        let Ok(plaintext) = plaintext else {
-            return Err(dom_error("OperationError", b"Decryption failed"));
-        };
-
-        // 4. Return plaintext.
-        Ok(plaintext)
-    }
-}
-
-#[derive(Clone, Trace)]
-pub(crate) struct AesGcm {
-    parameters: AesParameters,
-}
-
-impl AesGcm {
-    pub(crate) fn from_value(vm: &Vm, object: Gc<Object>, parameter_type: AesParameterType) -> WebIdlResult<Self> {
-        Ok(Self {
-            parameters: AesParameters::from_value(vm, object, parameter_type)?,
-        })
-    }
-}
-
-impl AlgorithmMethods for AesGcm {
-    // https://w3c.github.io/webcrypto/#aes-gcm-operations-get-key-length
-    fn get_key_length(&self, _: Gc<Realm>, _: &AlgorithmParams) -> WebIdlResult<Option<u32>> {
-        // 1. If the length member of normalizedDerivedKeyAlgorithm is not 128, 192 or 256, then throw an
-        //    OperationError.
-        let AesParameters::DerivedKey(normalized_algorithm) = &self.parameters else {
-            unreachable!("the operation uses DerivedKey parameters")
-        };
-        let length = normalized_algorithm.length;
-        if length != 128 && length != 192 && length != 256 {
-            return Err(dom_error("OperationError", b"Invalid key length"));
+    fn encrypt(&self, _: &BrandedCallContext<'_>, key: Ref<CryptoKey>, plaintext: &Bytes) -> WebIdlResult<Bytes> {
+        match &self.parameters {
+            AesParameters::Cbc(normalized_algorithm) => aes_cbc_encrypt(normalized_algorithm, key, plaintext),
+            AesParameters::Ctr(normalized_algorithm) => aes_ctr_encrypt(normalized_algorithm, key, plaintext),
+            AesParameters::Gcm(normalized_algorithm) => aes_gcm_encrypt(normalized_algorithm, key, plaintext),
+            AesParameters::Ocb(normalized_algorithm) => aes_ocb_encrypt(normalized_algorithm, key, plaintext),
+            _ => unreachable!("the operation uses the parameters of a mode"),
         }
+    }
 
-        // 2. Return the length member of normalizedDerivedKeyAlgorithm.
-        Ok(Some(u32::from(length)))
+    fn decrypt(&self, _: &BrandedCallContext<'_>, key: Ref<CryptoKey>, ciphertext: &Bytes) -> WebIdlResult<Bytes> {
+        match &self.parameters {
+            AesParameters::Cbc(normalized_algorithm) => aes_cbc_decrypt(normalized_algorithm, key, ciphertext),
+            AesParameters::Ctr(normalized_algorithm) => aes_ctr_decrypt(normalized_algorithm, key, ciphertext),
+            AesParameters::Gcm(normalized_algorithm) => aes_gcm_decrypt(normalized_algorithm, key, ciphertext),
+            AesParameters::Ocb(normalized_algorithm) => aes_ocb_decrypt(normalized_algorithm, key, ciphertext),
+            _ => unreachable!("the operation uses the parameters of a mode"),
+        }
     }
 
     // https://w3c.github.io/webcrypto/#aes-gcm-operations-import-key
-    #[allow(
-        clippy::collapsible_if,
-        reason = "the spec checks the JWK algorithm after matching the key length"
-    )]
     fn import_key(
         &self,
         cx: &BrandedCallContext<'_>,
@@ -3578,20 +3153,12 @@ impl AlgorithmMethods for AesGcm {
         key_usages: &[KeyUsage],
     ) -> WebIdlResult<Ref<CryptoKey>> {
         // 1. If usages contains an entry which is not one of "encrypt", "decrypt", "wrapKey" or "unwrapKey", then throw a SyntaxError.
-        reject_usages_other_than(
-            &[
-                KeyUsage::Encrypt,
-                KeyUsage::Decrypt,
-                KeyUsage::WrapKey,
-                KeyUsage::UnwrapKey,
-            ],
-            key_usages,
-        )?;
+        reject_usages_other_than(self.mode.usages(), key_usages)?;
 
         let data;
 
         // 2. If format is "raw":
-        if format == KeyFormat::Raw || format == KeyFormat::RawSecret {
+        if self.mode.is_raw_format(format) {
             // 1. Let data be keyData.
             let ImportKeyData::Bytes(bytes) = key_data else {
                 unreachable!("raw key data contains bytes")
@@ -3630,9 +3197,7 @@ impl AlgorithmMethods for AesGcm {
             // * the member "k" is used to represent a symmetric key (or another key whose value is a single octet sequence).
             // * An "alg" member SHOULD also be present to identify the algorithm intended to be used with the key,
             //   unless the application uses another means or convention to determine the algorithm used.
-            if jwk.k.is_none() {
-                return Err(dom_error("DataError", b"Missing 'k' field"));
-            }
+            // NB: Decoding the k field in step 4 checks that it is there.
 
             // 4. Let data be the byte sequence obtained by decoding the k field of jwk.
             data = parse_jwk_symmetric_key(&jwk)?;
@@ -3646,41 +3211,23 @@ impl AlgorithmMethods for AesGcm {
             // 5. Otherwise:
             //    throw a DataError.
             let data_bits = data.as_slice().len() * 8;
-            let alg = &jwk.alg;
-            if data_bits == 128 {
-                if alg
-                    .as_ref()
-                    .is_some_and(|alg| *alg != Utf16String::from_ascii(b"A128GCM"))
-                {
-                    return Err(dom_error(
-                        "DataError",
-                        b"Contradictory key size: key has 128 bits, but alg specifies non-128-bit algorithm",
-                    ));
-                }
-            } else if data_bits == 192 {
-                if alg
-                    .as_ref()
-                    .is_some_and(|alg| *alg != Utf16String::from_ascii(b"A192GCM"))
-                {
-                    return Err(dom_error(
-                        "DataError",
-                        b"Contradictory key size: key has 192 bits, but alg specifies non-192-bit algorithm",
-                    ));
-                }
-            } else if data_bits == 256 {
-                if alg
-                    .as_ref()
-                    .is_some_and(|alg| *alg != Utf16String::from_ascii(b"A256GCM"))
-                {
-                    return Err(dom_error(
-                        "DataError",
-                        b"Contradictory key size: key has 256 bits, but alg specifies non-256-bit algorithm",
-                    ));
-                }
-            } else {
+            if !matches!(data_bits, 128 | 192 | 256) {
                 return Err(Exception::Dom(
                     "DataError",
                     libjs_rust::api::utf16_formatted("Invalid key size: {} bits", &[&data_bits]),
+                ));
+            }
+            if jwk
+                .alg
+                .as_ref()
+                .is_some_and(|alg| *alg != self.mode.jwk_algorithm(data_bits))
+            {
+                return Err(Exception::Dom(
+                    "DataError",
+                    libjs_rust::api::utf16_formatted(
+                        "Contradictory key size: key has {} bits, but alg specifies non-{}-bit algorithm",
+                        &[&data_bits, &data_bits],
+                    ),
                 ));
             }
 
@@ -3706,10 +3253,7 @@ impl AlgorithmMethods for AesGcm {
         // 2. Otherwise:
         else {
             // throw a NotSupportedError.
-            return Err(dom_error(
-                "NotSupportedError",
-                b"Only raw and jwk formats are supported",
-            ));
+            return Err(dom_error("NotSupportedError", b"Invalid key format"));
         }
 
         let data_bits = data.as_slice().len() * 8;
@@ -3725,12 +3269,79 @@ impl AlgorithmMethods for AesGcm {
         // 7. Set the length attribute of algorithm to the length, in bits, of data.
         // 8. Set the [[algorithm]] internal slot of key to algorithm.
         key.set_algorithm(InternalAlgorithmData::Aes {
-            name: Utf16String::from_ascii(b"AES-GCM"),
+            name: Utf16String::from_ascii(self.mode.name().as_bytes()),
             length: u16::try_from(data_bits).expect("AES key length was validated"),
         });
 
         // 9. Return key.
         Ok(key)
+    }
+
+    // https://w3c.github.io/webcrypto/#aes-gcm-operations-generate-key
+    fn validate_generate_key_parameters(&self, _: Gc<Realm>) -> WebIdlResult<()> {
+        // 2. If the length member of normalizedAlgorithm is not equal to one of 128, 192 or 256, then throw an OperationError.
+        let AesParameters::KeyGen(length) = &self.parameters else {
+            unreachable!("the operation uses KeyGen parameters")
+        };
+        let bits = length.length;
+        if bits != 128 && bits != 192 && bits != 256 {
+            return Err(Exception::Dom(
+                "OperationError",
+                libjs_rust::api::utf16_formatted(
+                    "Cannot create {} key with unusual amount of {} bits",
+                    &[&self.mode.name(), &bits],
+                ),
+            ));
+        }
+
+        Ok(())
+    }
+
+    // https://w3c.github.io/webcrypto/#aes-gcm-operations-generate-key
+    fn generate_key(
+        &self,
+        cx: &BrandedCallContext<'_>,
+        _: &AlgorithmParams,
+        extractable: bool,
+        key_usages: &[KeyUsage],
+    ) -> WebIdlResult<GeneratedKey> {
+        // 1. If usages contains an entry which is not one of "encrypt", "decrypt", "wrapKey" or "unwrapKey", then throw a SyntaxError.
+        reject_usages_other_than(self.mode.usages(), key_usages)?;
+
+        // NB: Step 2 is performed by validate_generate_key_parameters().
+        self.validate_generate_key_parameters(cx.realm())?;
+        let AesParameters::KeyGen(normalized_algorithm) = &self.parameters else {
+            unreachable!("the operation uses KeyGen parameters")
+        };
+        let bits = normalized_algorithm.length;
+
+        // 3. Generate an AES key of length equal to the length member of normalizedAlgorithm.
+        // 4. If the key generation step fails, then throw an OperationError.
+        let key_buffer = generate_random_key(cx.vm(), u32::from(bits))?;
+
+        // 5. Let key be a new CryptoKey object representing the generated AES key.
+        let key = CryptoKey::from_byte_handle(cx.vm(), &key_buffer);
+
+        // 9. Set the [[type]] internal slot of key to "secret".
+        key.set_type(KeyType::Secret);
+
+        // 6. Let algorithm be a new AesKeyAlgorithm.
+        // 7. Set the name attribute of algorithm to "AES-GCM".
+        // 8. Set the length attribute of algorithm to equal the length member of normalizedAlgorithm.
+        // 10. Set the [[algorithm]] internal slot of key to algorithm.
+        key.set_algorithm(InternalAlgorithmData::Aes {
+            name: Utf16String::from_ascii(self.mode.name().as_bytes()),
+            length: bits,
+        });
+
+        // 11. Set the [[extractable]] internal slot of key to be extractable.
+        key.set_extractable(extractable);
+
+        // 12. Set the [[usages]] internal slot of key to be the normalized value of usages.
+        key.set_usages(normalized_key_usages(key_usages));
+
+        // 13. Return key.
+        Ok(GeneratedKey::Key(key))
     }
 
     // https://w3c.github.io/webcrypto/#aes-gcm-operations-export-key
@@ -3750,7 +3361,7 @@ impl AlgorithmMethods for AesGcm {
         // 2. If format is "raw":
         // https://wicg.github.io/webcrypto-modern-algos/#subtlecrypto-interface-keyformat
         // For all existing symmetric algorithms in WebCrypto, "raw-secret" acts as an alias of "raw".
-        let result = if format == KeyFormat::Raw || format == KeyFormat::RawSecret {
+        let result = if self.mode.is_raw_format(format) {
             // 1. Let data be a byte sequence containing the raw octets of the key represented by the [[handle]]
             //    internal slot of key.
             let data = key.byte_handle_bytes();
@@ -3778,13 +3389,7 @@ impl AlgorithmMethods for AesGcm {
             // 4. If the length attribute of key is 256:
             //    Set the alg attribute of jwk to the string "A256GCM".
             let key_bits = key_bytes.len() * 8;
-            if key_bits == 128 {
-                jwk.alg = Some(Utf16String::from_ascii(b"A128GCM"));
-            } else if key_bits == 192 {
-                jwk.alg = Some(Utf16String::from_ascii(b"A192GCM"));
-            } else if key_bits == 256 {
-                jwk.alg = Some(Utf16String::from_ascii(b"A256GCM"));
-            }
+            jwk.alg = Some(self.mode.jwk_algorithm(key_bits));
 
             // 5. Set the key_ops attribute of jwk to equal the usages attribute of key.
             jwk.key_ops = Some(
@@ -3810,489 +3415,10 @@ impl AlgorithmMethods for AesGcm {
         Ok(result)
     }
 
-    // https://w3c.github.io/webcrypto/#aes-gcm-operations-encrypt
-    fn validate_encrypt_parameters(&self, _: Gc<Realm>) -> WebIdlResult<()> {
-        let AesParameters::Gcm(normalized_algorithm) = &self.parameters else {
-            unreachable!("the operation uses Gcm parameters")
-        };
-
-        // NB: Our AES-GCM rejects an empty IV.
-        if normalized_algorithm.iv.as_slice().is_empty() {
-            return Err(dom_error("OperationError", b"IV must not be empty"));
-        }
-
-        // 1. If the iv member of normalizedAlgorithm has a length greater than 2^64 - 1 bytes, then throw an OperationError.
-        // NOTE: This is not possible
-
-        // 2. If the additionalData member of normalizedAlgorithm is present and has a length greater than 2^64 - 1 bytes, then throw an OperationError.
-        // NOTE: This is not possible
-
-        // 3. If the tagLength member of normalizedAlgorithm is not present: Let tagLength be 128.
-        //    If the tagLength member of normalizedAlgorithm is one of 32, 64, 96, 104, 112, 120 or 128: Let tagLength be equal to the tagLength member of normalizedAlgorithm
-        //    Otherwise: throw an OperationError.
-        let valid_tag_lengths = [32, 64, 96, 104, 112, 120, 128];
-        if normalized_algorithm
-            .tag_length
-            .is_some_and(|length| !valid_tag_lengths.contains(&length))
-        {
-            return Err(dom_error("OperationError", b"Invalid tag length"));
-        }
-
-        Ok(())
-    }
-
-    // https://w3c.github.io/webcrypto/#aes-gcm-operations-encrypt
-    fn encrypt(&self, cx: &BrandedCallContext<'_>, key: Ref<CryptoKey>, plaintext: &Bytes) -> WebIdlResult<Bytes> {
-        let AesParameters::Gcm(normalized_algorithm) = &self.parameters else {
-            unreachable!("the operation uses Gcm parameters")
-        };
-
-        // NB: Steps 1 to 3 are performed by validate_encrypt_parameters(), which leaves tagLength as the tagLength member
-        //     of normalizedAlgorithm if present, or 128 otherwise.
-        self.validate_encrypt_parameters(cx.realm())?;
-        let tag_length = usize::from(normalized_algorithm.tag_length.unwrap_or(128));
-
-        // 4. If plaintext has a length greater than 2^39 - 256 bytes, then throw an OperationError.
-        if (plaintext.as_slice().len() as u64) > (1u64 << 39) - 256 {
-            return Err(dom_error("OperationError", b"Invalid plaintext length"));
-        }
-
-        // 5. Let additionalData be the additionalData member of normalizedAlgorithm if present or an empty byte
-        //    sequence otherwise.
-        let additional_data = normalized_algorithm
-            .additional_data
-            .as_ref()
-            .map_or(&[][..], Bytes::as_slice);
-
-        // 6. Let C and T be the outputs that result from performing the Authenticated Encryption Function described in
-        //    Section 7.1 of [NIST-SP800-38D] using AES as the block cipher, the iv member of normalizedAlgorithm as the
-        //    IV input parameter, additionalData as the A input parameter, tagLength as the t pre-requisite and
-        //    plaintext as the input plaintext.
-        // 7. Let ciphertext be equal to C | T, where '|' denotes concatenation.
-        // NB: LibCrypto gives C | T.
-        let ciphertext = libcrypto_rust::aes_gcm_cipher(
-            true,
-            key.byte_handle_bytes(),
-            plaintext.as_slice(),
-            normalized_algorithm.iv.as_slice(),
-            additional_data,
-            tag_length / 8,
-        );
-        let Ok(ciphertext) = ciphertext else {
-            return Err(dom_error("OperationError", b"Encryption failed"));
-        };
-
-        // 8. Return ciphertext.
-        Ok(Bytes::new(ciphertext))
-    }
-
-    // https://w3c.github.io/webcrypto/#aes-gcm-operations-decrypt
-    fn validate_decrypt_parameters(&self, _: Gc<Realm>) -> WebIdlResult<()> {
-        let AesParameters::Gcm(normalized_algorithm) = &self.parameters else {
-            unreachable!("the operation uses Gcm parameters")
-        };
-
-        // NB: Our AES-GCM rejects an empty IV.
-        if normalized_algorithm.iv.as_slice().is_empty() {
-            return Err(dom_error("OperationError", b"IV must not be empty"));
-        }
-
-        // 1. If the tagLength member of normalizedAlgorithm is not present: Let tagLength be 128.
-        //    If the tagLength member of normalizedAlgorithm is one of 32, 64, 96, 104, 112, 120 or 128: Let tagLength be equal to the tagLength member of normalizedAlgorithm
-        //    Otherwise: throw an OperationError.
-        let valid_tag_lengths = [32, 64, 96, 104, 112, 120, 128];
-        if normalized_algorithm
-            .tag_length
-            .is_some_and(|length| !valid_tag_lengths.contains(&length))
-        {
-            return Err(dom_error("OperationError", b"Invalid tag length"));
-        }
-
-        // 2. If the iv member of normalizedAlgorithm has a length greater than 2^64 - 1 bytes, then throw an OperationError.
-        // NOTE: This is not possible
-
-        // 3. If the additionalData member of normalizedAlgorithm is present and has a length greater than 2^64 - 1 bytes, then throw an OperationError.
-        // NOTE: This is not possible
-
-        Ok(())
-    }
-
-    // https://w3c.github.io/webcrypto/#aes-gcm-operations-decrypt
-    fn decrypt(&self, cx: &BrandedCallContext<'_>, key: Ref<CryptoKey>, ciphertext: &Bytes) -> WebIdlResult<Bytes> {
-        let AesParameters::Gcm(normalized_algorithm) = &self.parameters else {
-            unreachable!("the operation uses Gcm parameters")
-        };
-
-        // NB: Steps 1 to 3 are performed by validate_decrypt_parameters(), which leaves tagLength as the tagLength member
-        //     of normalizedAlgorithm if present, or 128 otherwise.
-        self.validate_decrypt_parameters(cx.realm())?;
-        let tag_length = usize::from(normalized_algorithm.tag_length.unwrap_or(128));
-
-        // 4. If ciphertext has a length in bits less than tagLength, then throw an OperationError.
-        if ciphertext.as_slice().len() < tag_length / 8 {
-            return Err(dom_error("OperationError", b"Invalid ciphertext length"));
-        }
-
-        // 5. Let tag be the last tagLength bits of ciphertext.
-        // 6. Let actualCiphertext be the result of removing the last tagLength bits from ciphertext.
-        // NB: LibCrypto splits the tag from the ciphertext.
-        // 7. Let additionalData be the additionalData member of normalizedAlgorithm if present or an empty byte
-        //    sequence otherwise.
-        let additional_data = normalized_algorithm
-            .additional_data
-            .as_ref()
-            .map_or(&[][..], Bytes::as_slice);
-
-        // 8. Perform the Authenticated Decryption Function described in Section 7.2 of [NIST-SP800-38D] using AES as
-        //    the block cipher, the iv member of normalizedAlgorithm as the IV input parameter, additionalData as the A
-        //    input parameter, tagLength as the t pre-requisite, actualCiphertext as the input ciphertext, C and tag as
-        //    the authentication tag, T.
-        // If the result of the algorithm is the indication of inauthenticity, "FAIL": throw an OperationError
-        let plaintext = libcrypto_rust::aes_gcm_cipher(
-            false,
-            key.byte_handle_bytes(),
-            ciphertext.as_slice(),
-            normalized_algorithm.iv.as_slice(),
-            additional_data,
-            tag_length / 8,
-        )
-        .map(Bytes::new);
-
-        let Ok(plaintext) = plaintext else {
-            return Err(dom_error("OperationError", b"Decryption failed"));
-        };
-
-        // Otherwise: Let plaintext be the output P of the Authenticated Decryption Function.
-        // 9. Return plaintext.
-        Ok(plaintext)
-    }
-
-    // https://w3c.github.io/webcrypto/#aes-gcm-operations-generate-key
-    fn validate_generate_key_parameters(&self, _: Gc<Realm>) -> WebIdlResult<()> {
-        // 2. If the length member of normalizedAlgorithm is not equal to one of 128, 192 or 256, then throw an OperationError.
-        let AesParameters::KeyGen(length) = &self.parameters else {
-            unreachable!("the operation uses KeyGen parameters")
-        };
-        let bits = length.length;
-        if bits != 128 && bits != 192 && bits != 256 {
-            return Err(Exception::Dom(
-                "OperationError",
-                libjs_rust::api::utf16_formatted("Cannot create AES-GCM key with unusual amount of {} bits", &[&bits]),
-            ));
-        }
-
-        Ok(())
-    }
-
-    // https://w3c.github.io/webcrypto/#aes-gcm-operations-generate-key
-    fn generate_key(
-        &self,
-        cx: &BrandedCallContext<'_>,
-        _: &AlgorithmParams,
-        extractable: bool,
-        key_usages: &[KeyUsage],
-    ) -> WebIdlResult<GeneratedKey> {
-        // 1. If usages contains an entry which is not one of "encrypt", "decrypt", "wrapKey" or "unwrapKey", then throw a SyntaxError.
-        reject_usages_other_than(
-            &[
-                KeyUsage::Encrypt,
-                KeyUsage::Decrypt,
-                KeyUsage::WrapKey,
-                KeyUsage::UnwrapKey,
-            ],
-            key_usages,
-        )?;
-
-        // NB: Step 2 is performed by validate_generate_key_parameters().
-        self.validate_generate_key_parameters(cx.realm())?;
-        let AesParameters::KeyGen(normalized_algorithm) = &self.parameters else {
-            unreachable!("the operation uses KeyGen parameters")
-        };
-        let bits = normalized_algorithm.length;
-
-        // 3. Generate an AES key of length equal to the length member of normalizedAlgorithm.
-        // 4. If the key generation step fails, then throw an OperationError.
-        let key_buffer = generate_random_key(cx.vm(), u32::from(bits))?;
-
-        // 5. Let key be a new CryptoKey object representing the generated AES key.
-        let key = CryptoKey::from_byte_handle(cx.vm(), &key_buffer);
-
-        // 9. Set the [[type]] internal slot of key to "secret".
-        key.set_type(KeyType::Secret);
-
-        // 6. Let algorithm be a new AesKeyAlgorithm.
-        // 7. Set the name attribute of algorithm to "AES-GCM".
-        // 8. Set the length attribute of algorithm to equal the length member of normalizedAlgorithm.
-        // 10. Set the [[algorithm]] internal slot of key to algorithm.
-        key.set_algorithm(InternalAlgorithmData::Aes {
-            name: Utf16String::from_ascii(b"AES-GCM"),
-            length: bits,
-        });
-
-        // 11. Set the [[extractable]] internal slot of key to be extractable.
-        key.set_extractable(extractable);
-
-        // 12. Set the [[usages]] internal slot of key to be the normalized value of usages.
-        key.set_usages(normalized_key_usages(key_usages));
-
-        // 13. Return key.
-        Ok(GeneratedKey::Key(key))
-    }
-}
-
-#[derive(Clone, Trace)]
-pub(crate) struct AesKw {
-    parameters: AesParameters,
-}
-
-impl AesKw {
-    pub(crate) fn from_value(vm: &Vm, object: Gc<Object>, parameter_type: AesParameterType) -> WebIdlResult<Self> {
-        Ok(Self {
-            parameters: AesParameters::from_value(vm, object, parameter_type)?,
-        })
-    }
-}
-
-impl AlgorithmMethods for AesKw {
-    // https://w3c.github.io/webcrypto/#aes-kw-operations-import-key
-    #[allow(
-        clippy::collapsible_if,
-        reason = "the spec checks the JWK algorithm after matching the key length"
-    )]
-    fn import_key(
-        &self,
-        cx: &BrandedCallContext<'_>,
-        _: &AlgorithmParams,
-        format: KeyFormat,
-        key_data: ImportKeyData,
-        extractable: bool,
-        key_usages: &[KeyUsage],
-    ) -> WebIdlResult<Ref<CryptoKey>> {
-        // 1. If usages contains an entry which is not one of "wrapKey" or "unwrapKey", then throw a SyntaxError.
-        reject_usages_other_than(&[KeyUsage::WrapKey, KeyUsage::UnwrapKey], key_usages)?;
-
-        let data;
-
-        // 2. If format is "raw":
-        if format == KeyFormat::Raw || format == KeyFormat::RawSecret {
-            // 1. Let data be keyData.
-            let ImportKeyData::Bytes(bytes) = key_data else {
-                unreachable!("raw key data contains bytes")
-            };
-            data = bytes;
-
-            // 2. If the length in bits of data is not 128, 192 or 256 then throw a DataError.
-            let length_in_bits = data.as_slice().len() * 8;
-            if length_in_bits != 128 && length_in_bits != 192 && length_in_bits != 256 {
-                return Err(Exception::Dom(
-                    "DataError",
-                    libjs_rust::api::utf16_formatted(
-                        "Invalid key length '{}' bits (must be either 128, 192, or 256 bits)",
-                        &[&length_in_bits],
-                    ),
-                ));
-            }
-        }
-        // 2. If format is "jwk":
-        else if format == KeyFormat::Jwk {
-            // 1. If keyData is a JsonWebKey dictionary:
-            //    Let jwk equal keyData.
-            // 1. Otherwise:
-            //    Throw a DataError.
-            let ImportKeyData::JsonWebKey(jwk) = key_data else {
-                return Err(dom_error("DataError", b"keyData is not a JsonWebKey dictionary"));
-            };
-
-            // 2. If the kty field of jwk is not "oct", then throw a DataError.
-            if jwk.kty.as_ref() != Some(&Utf16String::from_ascii(b"oct")) {
-                return Err(dom_error("DataError", b"Invalid key type"));
-            }
-
-            // 3. If jwk does not meet the requirements of Section 6.4 of JSON Web Algorithms [JWA], then throw a DataError.
-            // Specifically, those requirements are:
-            // * the member "k" is used to represent a symmetric key (or another key whose value is a single octet sequence).
-            // * An "alg" member SHOULD also be present to identify the algorithm intended to be used with the key,
-            //   unless the application uses another means or convention to determine the algorithm used.
-            // NOTE: "k" is already checked in step 4.
-            // 4. Let data be the byte sequence obtained by decoding the k field of jwk.
-            data = parse_jwk_symmetric_key(&jwk)?;
-
-            // 5. If the length in bits of data is 128:
-            //    If the alg field of jwk is present, and is not "A128KW", then throw a DataError.
-            // 5. If the length in bits of data is 192:
-            //    If the alg field of jwk is present, and is not "A192KW", then throw a DataError.
-            // 5. If the length in bits of data is 256:
-            //    If the alg field of jwk is present, and is not "A256KW", then throw a DataError.
-            // 5. Otherwise:
-            //    throw a DataError.
-            let data_bits = data.as_slice().len() * 8;
-            let alg = &jwk.alg;
-            if data_bits == 128 {
-                if alg
-                    .as_ref()
-                    .is_some_and(|alg| *alg != Utf16String::from_ascii(b"A128KW"))
-                {
-                    return Err(dom_error(
-                        "DataError",
-                        b"Contradictory key size: key has 128 bits, but alg specifies non-128-bit algorithm",
-                    ));
-                }
-            } else if data_bits == 192 {
-                if alg
-                    .as_ref()
-                    .is_some_and(|alg| *alg != Utf16String::from_ascii(b"A192KW"))
-                {
-                    return Err(dom_error(
-                        "DataError",
-                        b"Contradictory key size: key has 192 bits, but alg specifies non-192-bit algorithm",
-                    ));
-                }
-            } else if data_bits == 256 {
-                if alg
-                    .as_ref()
-                    .is_some_and(|alg| *alg != Utf16String::from_ascii(b"A256KW"))
-                {
-                    return Err(dom_error(
-                        "DataError",
-                        b"Contradictory key size: key has 256 bits, but alg specifies non-256-bit algorithm",
-                    ));
-                }
-            } else {
-                return Err(Exception::Dom(
-                    "DataError",
-                    libjs_rust::api::utf16_formatted("Invalid key size: {} bits", &[&data_bits]),
-                ));
-            }
-
-            // 6. If usages is non-empty and the use field of jwk is present and is not "enc", then throw a DataError.
-            if !key_usages.is_empty()
-                && jwk
-                    .r#use
-                    .as_ref()
-                    .is_some_and(|key_use| *key_use != Utf16String::from_ascii(b"enc"))
-            {
-                return Err(dom_error("DataError", b"Invalid use field"));
-            }
-
-            // 7. If the key_ops field of jwk is present, and is invalid according to the requirements of JSON Web Key [JWK]
-            //    or does not contain all of the specified usages values, then throw a DataError.
-            validate_jwk_key_ops(&jwk, key_usages)?;
-
-            // 8. If the ext field of jwk is present and has the value false and extractable is true, then throw a DataError.
-            if jwk.ext == Some(false) && extractable {
-                return Err(dom_error("DataError", b"Invalid ext field"));
-            }
-        }
-        // 2. Otherwise:
-        else {
-            // throw a NotSupportedError.
-            return Err(dom_error(
-                "NotSupportedError",
-                b"Only raw and jwk formats are supported",
-            ));
-        }
-
-        let data_bits = data.as_slice().len() * 8;
-
-        // 3. Let key be a new CryptoKey representing an AES key with value data.
-        let key = CryptoKey::from_byte_handle(cx.vm(), data.as_slice());
-
-        // 4. Set the [[type]] internal slot of key to "secret".
-        key.set_type(KeyType::Secret);
-
-        // 5. Let algorithm be a new AesKeyAlgorithm.
-        // 6. Set the name attribute of algorithm to "AES-KW".
-        // 7. Set the length attribute of algorithm to the length, in bits, of data.
-        // 8. Set the [[algorithm]] internal slot of key to algorithm.
-        key.set_algorithm(InternalAlgorithmData::Aes {
-            name: Utf16String::from_ascii(b"AES-KW"),
-            length: u16::try_from(data_bits).expect("AES key length was validated"),
-        });
-
-        // 9. Return key.
-        Ok(key)
-    }
-
-    // https://w3c.github.io/webcrypto/#aes-kw-operations-export-key
-    #[allow(
-        clippy::field_reassign_with_default,
-        reason = "the algorithm sets JWK members in separate steps"
-    )]
-    fn export_key(
-        &self,
-        _cx: &BrandedCallContext<'_>,
-        format: KeyFormat,
-        key: Ref<CryptoKey>,
-    ) -> WebIdlResult<ExportKeyResult> {
-        // 1. If the underlying cryptographic key material represented by the [[handle]] internal slot of key cannot be accessed, then throw an OperationError.
-        // NB: The key handle is always accessible.
-
-        // 2. If format is "raw":
-        // https://wicg.github.io/webcrypto-modern-algos/#subtlecrypto-interface-keyformat
-        // For all existing symmetric algorithms in WebCrypto, "raw-secret" acts as an alias of "raw".
-        let result = if format == KeyFormat::Raw || format == KeyFormat::RawSecret {
-            // 1. Let data be a byte sequence containing the raw octets of the key represented by the [[handle]]
-            //    internal slot of key.
-            let data = key.byte_handle_bytes();
-
-            // 2. Let result be data.
-            ExportKeyResult::Bytes(Bytes::new(data.to_vec()))
-        }
-        // 2. If format is "jwk":
-        else if format == KeyFormat::Jwk {
-            // 1. Let jwk be a new JsonWebKey dictionary.
-            let mut jwk = JsonWebKey::default();
-
-            // 2. Set the kty attribute of jwk to the string "oct".
-            jwk.kty = Some(Utf16String::from_ascii(b"oct"));
-
-            // 3. Set the k attribute of jwk to be a string containing the raw octets of the key represented by the
-            //    [[handle]] internal slot of key, encoded according to Section 6.4 of JSON Web Algorithms [JWA].
-            let key_bytes = key.byte_handle_bytes();
-            jwk.k = Some(base64_url_bytes_encode(key_bytes));
-
-            // 4. If the length attribute of key is 128:
-            //    Set the alg attribute of jwk to the string "A128KW".
-            // 4. If the length attribute of key is 192:
-            //    Set the alg attribute of jwk to the string "A192KW".
-            // 4. If the length attribute of key is 256:
-            //    Set the alg attribute of jwk to the string "A256KW".
-            let key_bits = key_bytes.len() * 8;
-            if key_bits == 128 {
-                jwk.alg = Some(Utf16String::from_ascii(b"A128KW"));
-            } else if key_bits == 192 {
-                jwk.alg = Some(Utf16String::from_ascii(b"A192KW"));
-            } else if key_bits == 256 {
-                jwk.alg = Some(Utf16String::from_ascii(b"A256KW"));
-            }
-
-            // 5. Set the key_ops attribute of jwk to equal the usages attribute of key.
-            jwk.key_ops = Some(
-                key.internal_usages()
-                    .iter()
-                    .map(|usage| Utf16String::from_ascii(KEY_USAGES[*usage as usize]))
-                    .collect(),
-            );
-
-            // 6. Set the ext attribute of jwk to equal the [[extractable]] internal slot of key.
-            jwk.ext = Some(key.is_extractable());
-
-            // 7. Let result be jwk.
-            ExportKeyResult::JsonWebKey(jwk)
-        }
-        // 2. Otherwise:
-        else {
-            // throw a NotSupportedError.
-            return Err(dom_error("NotSupportedError", b"Cannot export to unsupported format"));
-        };
-
-        // 3. Return result.
-        Ok(result)
-    }
-
-    // https://w3c.github.io/webcrypto/#aes-kw-operations-get-key-length
+    // https://w3c.github.io/webcrypto/#aes-gcm-operations-get-key-length
     fn get_key_length(&self, _: Gc<Realm>, _: &AlgorithmParams) -> WebIdlResult<Option<u32>> {
-        // 1. If the length member of normalizedDerivedKeyAlgorithm is not 128, 192 or 256, then throw an OperationError.
+        // 1. If the length member of normalizedDerivedKeyAlgorithm is not 128, 192 or 256, then throw an
+        //    OperationError.
         let AesParameters::DerivedKey(normalized_algorithm) = &self.parameters else {
             unreachable!("the operation uses DerivedKey parameters")
         };
@@ -4303,70 +3429,6 @@ impl AlgorithmMethods for AesKw {
 
         // 2. Return the length member of normalizedDerivedKeyAlgorithm.
         Ok(Some(u32::from(length)))
-    }
-
-    // https://w3c.github.io/webcrypto/#aes-kw-operations-generate-key
-    fn validate_generate_key_parameters(&self, _: Gc<Realm>) -> WebIdlResult<()> {
-        // 2. If the length property of normalizedAlgorithm is not equal to one of 128, 192 or 256, then throw an OperationError.
-        let AesParameters::KeyGen(length) = &self.parameters else {
-            unreachable!("the operation uses KeyGen parameters")
-        };
-        let bits = length.length;
-        if bits != 128 && bits != 192 && bits != 256 {
-            return Err(Exception::Dom(
-                "OperationError",
-                libjs_rust::api::utf16_formatted("Cannot create AES-KW key with unusual amount of {} bits", &[&bits]),
-            ));
-        }
-
-        Ok(())
-    }
-
-    // https://w3c.github.io/webcrypto/#aes-kw-operations-generate-key
-    fn generate_key(
-        &self,
-        cx: &BrandedCallContext<'_>,
-        _: &AlgorithmParams,
-        extractable: bool,
-        key_usages: &[KeyUsage],
-    ) -> WebIdlResult<GeneratedKey> {
-        // 1. If usages contains an entry which is not one of "wrapKey" or "unwrapKey", then throw a SyntaxError.
-        reject_usages_other_than(&[KeyUsage::WrapKey, KeyUsage::UnwrapKey], key_usages)?;
-
-        // NB: Step 2 is performed by validate_generate_key_parameters().
-        self.validate_generate_key_parameters(cx.realm())?;
-        let AesParameters::KeyGen(normalized_algorithm) = &self.parameters else {
-            unreachable!("the operation uses KeyGen parameters")
-        };
-        let bits = normalized_algorithm.length;
-
-        // 3. Generate an AES key of length equal to the length member of normalizedAlgorithm.
-        // 4. If the key generation step fails, then throw an OperationError.
-        let key_buffer = generate_random_key(cx.vm(), u32::from(bits))?;
-
-        // 5. Let key be a new CryptoKey object representing the generated AES key.
-        let key = CryptoKey::from_byte_handle(cx.vm(), &key_buffer);
-
-        // 9. Set the [[type]] internal slot of key to "secret".
-        key.set_type(KeyType::Secret);
-
-        // 6. Let algorithm be a new AesKeyAlgorithm.
-        // 7. Set the name attribute of algorithm to "AES-KW".
-        // 8. Set the length attribute of algorithm to equal the length property of normalizedAlgorithm.
-        // 10. Set the [[algorithm]] internal slot of key to algorithm.
-        key.set_algorithm(InternalAlgorithmData::Aes {
-            name: Utf16String::from_ascii(b"AES-KW"),
-            length: bits,
-        });
-
-        // 11. Set the [[extractable]] internal slot of key to be extractable.
-        key.set_extractable(extractable);
-
-        // 12. Set the [[usages]] internal slot of key to be the normalized value of usages.
-        key.set_usages(normalized_key_usages(key_usages));
-
-        // 13. Return key.
-        Ok(GeneratedKey::Key(key))
     }
 
     // https://w3c.github.io/webcrypto/#aes-kw-operations-wrap-key
@@ -4407,516 +3469,6 @@ impl AlgorithmMethods for AesKw {
 
         // 3. Return plaintext.
         Ok(plaintext)
-    }
-}
-
-#[derive(Clone, Trace)]
-pub(crate) struct AesOcb {
-    parameters: AesParameters,
-}
-
-impl AesOcb {
-    pub(crate) fn from_value(vm: &Vm, object: Gc<Object>, parameter_type: AesParameterType) -> WebIdlResult<Self> {
-        Ok(Self {
-            parameters: AesParameters::from_value(vm, object, parameter_type)?,
-        })
-    }
-}
-
-impl AlgorithmMethods for AesOcb {
-    // https://wicg.github.io/webcrypto-modern-algos/#aes-ocb-operations-encrypt
-    fn validate_encrypt_parameters(&self, _: Gc<Realm>) -> WebIdlResult<()> {
-        let AesParameters::Aead(normalized_algorithm) = &self.parameters else {
-            unreachable!("the operation uses Aead parameters")
-        };
-
-        // 1. If the iv member of normalizedAlgorithm has a length greater than 15 bytes, then throw an OperationError.
-        if normalized_algorithm.iv.as_slice().len() > 15 {
-            return Err(dom_error("OperationError", b"IV must have a length of 15 bytes"));
-        }
-
-        // NB: Our AES-OCB rejects an empty IV.
-        if normalized_algorithm.iv.as_slice().is_empty() {
-            return Err(dom_error("OperationError", b"IV must not be empty"));
-        }
-
-        // 2. If the tagLength member of normalizedAlgorithm is not present: Let tagLength be 128.
-        //    If the tagLength member of normalizedAlgorithm is one of 64, 96 or 128: Let tagLength be equal to the tagLength member of normalizedAlgorithm
-        //    Otherwise: throw an OperationError.
-        let valid_tag_lengths = [64, 96, 128];
-        if normalized_algorithm
-            .tag_length
-            .is_some_and(|length| !valid_tag_lengths.contains(&length))
-        {
-            return Err(dom_error("OperationError", b"Invalid tag length"));
-        }
-
-        Ok(())
-    }
-
-    // https://wicg.github.io/webcrypto-modern-algos/#aes-ocb-operations-encrypt
-    fn encrypt(&self, cx: &BrandedCallContext<'_>, key: Ref<CryptoKey>, plaintext: &Bytes) -> WebIdlResult<Bytes> {
-        let AesParameters::Aead(normalized_algorithm) = &self.parameters else {
-            unreachable!("the operation uses Aead parameters")
-        };
-
-        // NB: Steps 1 and 2 are performed by validate_encrypt_parameters(), which leaves tagLength as the tagLength member
-        //     of normalizedAlgorithm if present, or 128 otherwise.
-        self.validate_encrypt_parameters(cx.realm())?;
-        let tag_length = usize::from(normalized_algorithm.tag_length.unwrap_or(128));
-
-        // 3. Let additionalData be the additionalData member of normalizedAlgorithm if present or the empty octet string otherwise.
-        let additional_data = normalized_algorithm
-            .additional_data
-            .as_ref()
-            .map_or(&[][..], Bytes::as_slice);
-
-        // 4. Let C be the output that results from performing the OCB-ENCRYPT function described in Section 4.2
-        //    of [RFC7253] using AES as the block cipher,
-        //    using the key represented by [[handle]] internal slot of key as the K input parameter,
-        //    the iv member of normalizedAlgorithm as the N input parameter,
-        //    additionalData as the A input parameter,
-        //    plaintext as the P input parameter,
-        //    and tagLength as the TAGLEN global parameter.
-        let ciphertext = libcrypto_rust::aes_ocb_cipher(
-            true,
-            key.byte_handle_bytes(),
-            plaintext.as_slice(),
-            normalized_algorithm.iv.as_slice(),
-            additional_data,
-            tag_length,
-        )
-        .map(Bytes::new);
-
-        let ciphertext = ciphertext.map_err(|detail| {
-            Exception::Dom(
-                "OperationError",
-                libjs_rust::api::utf16_formatted("Encryption failed: {}", &[&detail.message()]),
-            )
-        })?;
-
-        // 5. Return C.
-        Ok(ciphertext)
-    }
-
-    // https://wicg.github.io/webcrypto-modern-algos/#aes-ocb-operations-decrypt
-    fn validate_decrypt_parameters(&self, _: Gc<Realm>) -> WebIdlResult<()> {
-        let AesParameters::Aead(normalized_algorithm) = &self.parameters else {
-            unreachable!("the operation uses Aead parameters")
-        };
-
-        // 1. If the iv member of normalizedAlgorithm has a length greater than 15 bytes, then throw an OperationError.
-        if normalized_algorithm.iv.as_slice().len() > 15 {
-            return Err(dom_error("OperationError", b"IV must have a length of 15 bytes"));
-        }
-
-        // NB: Our AES-OCB rejects an empty IV.
-        if normalized_algorithm.iv.as_slice().is_empty() {
-            return Err(dom_error("OperationError", b"IV must not be empty"));
-        }
-
-        // 2. If the tagLength member of normalizedAlgorithm is not present: Let tagLength be 128.
-        //    If the tagLength member of normalizedAlgorithm is one of 64, 96 or 128: Let tagLength be equal to the tagLength member of normalizedAlgorithm
-        //    Otherwise: throw an OperationError.
-        let valid_tag_lengths = [64, 96, 128];
-        if normalized_algorithm
-            .tag_length
-            .is_some_and(|length| !valid_tag_lengths.contains(&length))
-        {
-            return Err(dom_error("OperationError", b"Invalid tag length"));
-        }
-
-        Ok(())
-    }
-
-    // https://wicg.github.io/webcrypto-modern-algos/#aes-ocb-operations-decrypt
-    fn decrypt(&self, cx: &BrandedCallContext<'_>, key: Ref<CryptoKey>, ciphertext: &Bytes) -> WebIdlResult<Bytes> {
-        let AesParameters::Aead(normalized_algorithm) = &self.parameters else {
-            unreachable!("the operation uses Aead parameters")
-        };
-
-        // NB: Steps 1 and 2 are performed by validate_decrypt_parameters(), which leaves tagLength as the tagLength member
-        //     of normalizedAlgorithm if present, or 128 otherwise.
-        self.validate_decrypt_parameters(cx.realm())?;
-        let tag_length = usize::from(normalized_algorithm.tag_length.unwrap_or(128));
-
-        // 3. If ciphertext has a length less than tagLength bits, then throw an OperationError.
-        if ciphertext.as_slice().len() < tag_length / 8 {
-            return Err(dom_error("OperationError", b"Ciphertext is less than tagLength bits"));
-        }
-
-        // 4. Let additionalData be the additionalData member of normalizedAlgorithm if present or the empty octet string otherwise.
-        let additional_data = normalized_algorithm
-            .additional_data
-            .as_ref()
-            .map_or(&[][..], Bytes::as_slice);
-
-        // 5. Perform the OCB-DECRYPT function described in Section 4.3 of [RFC7253]
-        //    using AES as the block cipher,
-        //    using the key represented by [[handle]] internal slot of key as the K input parameter,
-        //    the iv member of normalizedAlgorithm as the N input parameter,
-        //    additionalData as the A input parameter,
-        //    ciphertext as the C input parameter,
-        //    and tagLength as the TAGLEN global parameter.
-        let plaintext = libcrypto_rust::aes_ocb_cipher(
-            false,
-            key.byte_handle_bytes(),
-            ciphertext.as_slice(),
-            normalized_algorithm.iv.as_slice(),
-            additional_data,
-            tag_length,
-        )
-        .map(Bytes::new);
-
-        // 5. Perform the OCB-DECRYPT function described in Section 4.3 of [RFC7253] using AES as the block cipher,
-        //    using the key represented by [[handle]] internal slot of key as the K input parameter, the iv member of
-        //    normalizedAlgorithm as the N input parameter, additionalData as the A input parameter, ciphertext as the C
-        //    input parameter, and tagLength as the TAGLEN global parameter.
-        //    If the result of the algorithm is the indication of authentication failure, "INVALID":
-        //       throw an OperationError
-        //    Otherwise:
-        //       Let plaintext be the output P of OCB-DECRYPT.
-        let plaintext = plaintext.map_err(|detail| {
-            Exception::Dom(
-                "OperationError",
-                libjs_rust::api::utf16_formatted("Decryption failed: {}", &[&detail.message()]),
-            )
-        })?;
-
-        // 6. Return plaintext.
-        Ok(plaintext)
-    }
-
-    // https://wicg.github.io/webcrypto-modern-algos/#aes-ocb-operations-generate-key
-    fn validate_generate_key_parameters(&self, _: Gc<Realm>) -> WebIdlResult<()> {
-        // 2. If the length member of normalizedAlgorithm is not equal to one of 128, 192 or 256, then throw an OperationError.
-        let AesParameters::KeyGen(length) = &self.parameters else {
-            unreachable!("the operation uses KeyGen parameters")
-        };
-        let bits = length.length;
-        if bits != 128 && bits != 192 && bits != 256 {
-            return Err(Exception::Dom(
-                "OperationError",
-                libjs_rust::api::utf16_formatted("Cannot create AES-OCB key with unusual amount of {} bits", &[&bits]),
-            ));
-        }
-
-        Ok(())
-    }
-
-    // https://wicg.github.io/webcrypto-modern-algos/#aes-ocb-operations-generate-key
-    fn generate_key(
-        &self,
-        cx: &BrandedCallContext<'_>,
-        _: &AlgorithmParams,
-        extractable: bool,
-        key_usages: &[KeyUsage],
-    ) -> WebIdlResult<GeneratedKey> {
-        // 1. If usages contains an entry which is not one of "encrypt", "decrypt", "wrapKey" or "unwrapKey", then throw a SyntaxError.
-        reject_usages_other_than(
-            &[
-                KeyUsage::Encrypt,
-                KeyUsage::Decrypt,
-                KeyUsage::WrapKey,
-                KeyUsage::UnwrapKey,
-            ],
-            key_usages,
-        )?;
-
-        // NB: Step 2 is performed by validate_generate_key_parameters().
-        self.validate_generate_key_parameters(cx.realm())?;
-        let AesParameters::KeyGen(normalized_algorithm) = &self.parameters else {
-            unreachable!("the operation uses KeyGen parameters")
-        };
-        let bits = normalized_algorithm.length;
-
-        // 3. Generate an AES key of length equal to the length member of normalizedAlgorithm.
-        // 4. If the key generation step fails, then throw an OperationError.
-        let key_buffer = generate_random_key(cx.vm(), u32::from(bits))?;
-
-        // 5. Let key be a new CryptoKey object representing the generated AES key.
-        let key = CryptoKey::from_byte_handle(cx.vm(), &key_buffer);
-
-        // 6. Set the [[type]] internal slot of key to "secret".
-        key.set_type(KeyType::Secret);
-
-        // 7. Let algorithm be a new AesKeyAlgorithm.
-        // 8. Set the name attribute of algorithm to "AES-OCB".
-        // 9. Set the length attribute of algorithm to equal the length member of normalizedAlgorithm.
-        // 10. Set the [[algorithm]] internal slot of key to algorithm.
-        key.set_algorithm(InternalAlgorithmData::Aes {
-            name: Utf16String::from_ascii(b"AES-OCB"),
-            length: bits,
-        });
-
-        // 11. Set the [[extractable]] internal slot of key to be extractable.
-        key.set_extractable(extractable);
-
-        // 12. Set the [[usages]] internal slot of key to be the normalized value of usages.
-        key.set_usages(normalized_key_usages(key_usages));
-
-        // 13. Return key.
-        Ok(GeneratedKey::Key(key))
-    }
-
-    // https://wicg.github.io/webcrypto-modern-algos/#aes-ocb-operations-import-key
-    #[allow(
-        clippy::collapsible_if,
-        reason = "the spec checks the JWK algorithm after matching the key length"
-    )]
-    fn import_key(
-        &self,
-        cx: &BrandedCallContext<'_>,
-        _: &AlgorithmParams,
-        format: KeyFormat,
-        key_data: ImportKeyData,
-        extractable: bool,
-        usages: &[KeyUsage],
-    ) -> WebIdlResult<Ref<CryptoKey>> {
-        // 1. Let keyData be the key data to be imported.
-
-        // 2. If usages contains an entry which is not one of "encrypt", "decrypt", "wrapKey" or "unwrapKey", then throw a SyntaxError.
-        reject_usages_other_than(
-            &[
-                KeyUsage::Encrypt,
-                KeyUsage::Decrypt,
-                KeyUsage::WrapKey,
-                KeyUsage::UnwrapKey,
-            ],
-            usages,
-        )?;
-
-        let data;
-
-        // 3. If format is "raw-secret":
-        if format == KeyFormat::RawSecret {
-            // 1. Let data be keyData.
-            let ImportKeyData::Bytes(bytes) = key_data else {
-                unreachable!("raw key data contains bytes")
-            };
-            data = bytes;
-
-            // 2. If the length in bits of data is not 128, 192 or 256 then throw a DataError.
-            let length_in_bits = data.as_slice().len() * 8;
-            if length_in_bits != 128 && length_in_bits != 192 && length_in_bits != 256 {
-                return Err(Exception::Dom(
-                    "DataError",
-                    libjs_rust::api::utf16_formatted(
-                        "Invalid key length '{}' bits (must be either 128, 192, or 256 bits)",
-                        &[&length_in_bits],
-                    ),
-                ));
-            }
-        }
-        // 3. If format is "jwk":
-        else if format == KeyFormat::Jwk {
-            // 1. If keyData is a JsonWebKey dictionary:
-            //        Let jwk equal keyData.
-            //    Otherwise:
-            //        Throw a DataError.
-            let ImportKeyData::JsonWebKey(jwk) = key_data else {
-                return Err(dom_error("DataError", b"Invalid JWK key data"));
-            };
-
-            // 2. If the kty field of jwk is not "oct", then throw a DataError.
-            if jwk.kty.as_ref() != Some(&Utf16String::from_ascii(b"oct")) {
-                return Err(dom_error("DataError", b"Invalid key type"));
-            }
-
-            // 3. If jwk does not meet the requirements of Section 6.4 of JSON Web Algorithms [JWA], then throw a DataError.
-            // NOTE: "k" is already checked in step 4.
-            // 4. Let data be the byte sequence obtained by decoding the k field of jwk.
-            data = parse_jwk_symmetric_key(&jwk)?;
-
-            // 5. If data has length 128 bits:
-            //    If the alg field of jwk is present, and is not "A128OCB", then throw a DataError.
-            // 5. If data has length 192 bits:
-            //    If the alg field of jwk is present, and is not "A192OCB", then throw a DataError.
-            // 5. If data has length 256 bits:
-            //    If the alg field of jwk is present, and is not "A256OCB", then throw a DataError.
-            // 5. Otherwise:
-            //    throw a DataError.
-            let data_bits = data.as_slice().len() * 8;
-            let alg = &jwk.alg;
-            if data_bits == 128 {
-                if alg
-                    .as_ref()
-                    .is_some_and(|alg| *alg != Utf16String::from_ascii(b"A128OCB"))
-                {
-                    return Err(dom_error(
-                        "DataError",
-                        b"Contradictory key size: key has 128 bits, but alg specifies non-128-bit algorithm",
-                    ));
-                }
-            } else if data_bits == 192 {
-                if alg
-                    .as_ref()
-                    .is_some_and(|alg| *alg != Utf16String::from_ascii(b"A192OCB"))
-                {
-                    return Err(dom_error(
-                        "DataError",
-                        b"Contradictory key size: key has 192 bits, but alg specifies non-192-bit algorithm",
-                    ));
-                }
-            } else if data_bits == 256 {
-                if alg
-                    .as_ref()
-                    .is_some_and(|alg| *alg != Utf16String::from_ascii(b"A256OCB"))
-                {
-                    return Err(dom_error(
-                        "DataError",
-                        b"Contradictory key size: key has 256 bits, but alg specifies non-256-bit algorithm",
-                    ));
-                }
-            } else {
-                return Err(Exception::Dom(
-                    "DataError",
-                    libjs_rust::api::utf16_formatted("Invalid key size: {} bits", &[&data_bits]),
-                ));
-            }
-
-            // 6. If usages is non-empty and the use field of jwk is present and is not "enc", then throw a DataError.
-            if !usages.is_empty()
-                && jwk
-                    .r#use
-                    .as_ref()
-                    .is_some_and(|key_use| *key_use != Utf16String::from_ascii(b"enc"))
-            {
-                return Err(dom_error("DataError", b"Invalid use field"));
-            }
-
-            // 7. If the key_ops field of jwk is present, and is invalid according to the requirements of JSON Web Key [JWK]
-            //    or does not contain all of the specified usages values, then throw a DataError.
-            validate_jwk_key_ops(&jwk, usages)?;
-
-            // 8. If the ext field of jwk is present and has the value false and extractable is true, then throw a DataError.
-            if jwk.ext == Some(false) && extractable {
-                return Err(dom_error("DataError", b"Invalid ext field"));
-            }
-        }
-        // 3. Otherwise:
-        //    throw a NotSupportedError.
-        else {
-            // throw a NotSupportedError.
-            return Err(dom_error(
-                "NotSupportedError",
-                b"Only raw-secret and jwk formats are supported",
-            ));
-        }
-
-        let data_bits = data.as_slice().len() * 8;
-
-        // 4. Let key be a new CryptoKey object representing an AES key with value data.
-        let key = CryptoKey::from_byte_handle(cx.vm(), data.as_slice());
-
-        // 5. Set the [[type]] internal slot of key to "secret".
-        key.set_type(KeyType::Secret);
-
-        // 6. Let algorithm be a new AesKeyAlgorithm.
-        // 7. Set the name attribute of algorithm to "AES-OCB".
-        // 8. Set the length attribute of algorithm to the length, in bits, of data.
-        // 9. Set the [[algorithm]] internal slot of key to algorithm.
-        key.set_algorithm(InternalAlgorithmData::Aes {
-            name: Utf16String::from_ascii(b"AES-OCB"),
-            length: u16::try_from(data_bits).expect("AES key length was validated"),
-        });
-
-        // 10. Return key.
-        Ok(key)
-    }
-
-    // https://wicg.github.io/webcrypto-modern-algos/#aes-ocb-operations-export-key
-    #[allow(
-        clippy::field_reassign_with_default,
-        reason = "the algorithm sets JWK members in separate steps"
-    )]
-    fn export_key(
-        &self,
-        _cx: &BrandedCallContext<'_>,
-        format: KeyFormat,
-        key: Ref<CryptoKey>,
-    ) -> WebIdlResult<ExportKeyResult> {
-        // 1. If the underlying cryptographic key material represented by the [[handle]] internal slot of key cannot be accessed, then throw an OperationError.
-        // NB: The key handle is always accessible.
-
-        // 2. If format is "raw-secret":
-        let result = if format == KeyFormat::RawSecret {
-            // 1. Let data be a byte sequence containing the raw octets of the key represented by [[handle]] internal
-            //    slot of key.
-            let data = key.byte_handle_bytes();
-
-            // 2. Let result be data.
-            ExportKeyResult::Bytes(Bytes::new(data.to_vec()))
-        }
-        // 2. If format is "jwk":
-        else if format == KeyFormat::Jwk {
-            // 1. Let jwk be a new JsonWebKey dictionary.
-            let mut jwk = JsonWebKey::default();
-
-            // 2. Set the kty attribute of jwk to the string "oct".
-            jwk.kty = Some(Utf16String::from_ascii(b"oct"));
-
-            // 3. Set the k attribute of jwk to be a string containing the raw octets of the key represented by [[handle]] internal slot of key,
-            //    encoded according to Section 6.4 of JSON Web Algorithms [JWA].
-            let key_bytes = key.byte_handle_bytes();
-            jwk.k = Some(base64_url_bytes_encode(key_bytes));
-
-            // 4. If the length attribute of key is 128:
-            //    Set the alg attribute of jwk to the string "A128OCB".
-            // 4. If the length attribute of key is 192:
-            //    Set the alg attribute of jwk to the string "A192OCB".
-            // 4. If the length attribute of key is 256:
-            //    Set the alg attribute of jwk to the string "A256OCB".
-            let key_bits = key_bytes.len() * 8;
-            if key_bits == 128 {
-                jwk.alg = Some(Utf16String::from_ascii(b"A128OCB"));
-            } else if key_bits == 192 {
-                jwk.alg = Some(Utf16String::from_ascii(b"A192OCB"));
-            } else if key_bits == 256 {
-                jwk.alg = Some(Utf16String::from_ascii(b"A256OCB"));
-            }
-
-            // 5. Set the key_ops attribute of jwk to equal the usages attribute of key.
-            jwk.key_ops = Some(
-                key.internal_usages()
-                    .iter()
-                    .map(|usage| Utf16String::from_ascii(KEY_USAGES[*usage as usize]))
-                    .collect(),
-            );
-
-            // 6. Set the ext attribute of jwk to equal the [[extractable]] internal slot of key.
-            jwk.ext = Some(key.is_extractable());
-
-            // 7. Let result be jwk.
-            return Ok(ExportKeyResult::JsonWebKey(jwk));
-        }
-        // 2. Otherwise:
-        else {
-            // throw a NotSupportedError.
-            return Err(dom_error("NotSupportedError", b"Cannot export to unsupported format"));
-        };
-
-        // 3. Return result.
-        Ok(result)
-    }
-
-    // https://wicg.github.io/webcrypto-modern-algos/#aes-ocb-operations-get-key-length
-    fn get_key_length(&self, _: Gc<Realm>, _: &AlgorithmParams) -> WebIdlResult<Option<u32>> {
-        let AesParameters::DerivedKey(normalized_algorithm) = &self.parameters else {
-            unreachable!("the operation uses DerivedKey parameters")
-        };
-
-        // 1. If the length member of normalizedDerivedKeyAlgorithm is not 128, 192 or 256, then throw an OperationError.
-        let length = normalized_algorithm.length;
-        if length != 128 && length != 192 && length != 256 {
-            return Err(Exception::Dom(
-                "OperationError",
-                libjs_rust::api::utf16_formatted("Invalid key length: {}", &[&length]),
-            ));
-        }
-
-        // 2. Return the length member of normalizedDerivedKeyAlgorithm.
-        Ok(Some(u32::from(length)))
     }
 }
 
