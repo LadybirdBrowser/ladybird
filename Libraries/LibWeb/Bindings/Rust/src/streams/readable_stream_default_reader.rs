@@ -193,7 +193,6 @@ impl ReadableStreamDefaultReader {
         //    NOTE: The items are the steps of ReadLoop.
         let read_request = READ_LOOP_CLASS.allocate(vm, |_| ReadLoop {
             realm,
-            reader,
             bytes: core::cell::RefCell::new(Vec::new()),
             steps,
         });
@@ -278,7 +277,6 @@ impl ReadAllBytesSteps {
 #[derive(Trace)]
 pub(crate) struct ReadLoop {
     realm: Gc<Realm>,
-    reader: Ref<ReadableStreamDefaultReader>,
     #[gc(untraced)]
     bytes: core::cell::RefCell<Vec<u8>>,
     steps: ReadAllBytesSteps,
@@ -292,7 +290,8 @@ impl EmbedderValue for ReadLoop {
 
 impl ReadLoop {
     // chunk steps, given chunk
-    pub(crate) fn chunk_steps(this: Gc<EmbedderCell<Self>>, vm: &Vm, chunk: Value) {
+    #[must_use]
+    pub(crate) fn chunk_steps(this: Gc<EmbedderCell<Self>>, vm: &Vm, chunk: Value) -> Option<ReadRequest> {
         // 1. If chunk is not a Uint8Array object, call failureSteps with a TypeError and abort these steps.
         let typed_array = if chunk.is_object() {
             chunk.as_object().downcast::<TypedArrayBase>()
@@ -302,7 +301,7 @@ impl ReadLoop {
         let Some(array) = typed_array.filter(|typed_array| typed_array.kind() == TypedArrayKind::Uint8Array) else {
             let error = exception_value(vm, this.realm, Exception::type_error("Chunk data is not Uint8Array"));
             this.steps.call_failure_steps(vm, error);
-            return;
+            return None;
         };
 
         // 2. Append the bytes represented by chunk to bytes.
@@ -312,12 +311,8 @@ impl ReadLoop {
         // SAFETY: Appending the bytes to bytes neither runs script nor allocates a cell.
         unsafe { BufferSource::TypedArray(array).with_bytes(|bytes| this.bytes.borrow_mut().extend_from_slice(bytes)) };
 
-        // FIXME: As the spec suggests, implement this non-recursively - instead of directly. It is not too big of a
-        //        deal currently as we enqueue the entire blob buffer in one go, meaning that we only recurse a single
-        //        time. Once we begin queuing up more than one chunk at a time, we may run into stack overflow problems.
-        //
         // 3. Read-loop given reader, bytes, successSteps, and failureSteps.
-        readable_stream_default_reader_read(vm, this.reader, ReadRequest::ReadLoop(this));
+        Some(ReadRequest::ReadLoop(this))
     }
 
     // close steps
@@ -354,12 +349,20 @@ pub(crate) fn readable_stream_default_reader_error_read_requests(
     }
 }
 
-// https://streams.spec.whatwg.org/#readable-stream-default-reader-read
 pub(crate) fn readable_stream_default_reader_read(
     vm: &Vm,
     reader: Ref<ReadableStreamDefaultReader>,
-    read_request: ReadRequest,
+    mut read_request: ReadRequest,
 ) {
+    // A read request hands back the read it starts next, so that reading the chunks already queued doesn't recurse.
+    while let Some(next_request) = read_once(vm, reader, read_request) {
+        read_request = next_request;
+    }
+}
+
+// https://streams.spec.whatwg.org/#readable-stream-default-reader-read
+#[must_use]
+fn read_once(vm: &Vm, reader: Ref<ReadableStreamDefaultReader>, read_request: ReadRequest) -> Option<ReadRequest> {
     // 1. Let stream be reader.[[stream]].
     // 2. Assert: stream is not undefined.
     let stream = reader.generic.stream().expect("a reader that reads has a stream");
@@ -377,18 +380,19 @@ pub(crate) fn readable_stream_default_reader_read(
         ReadableStreamState::Readable => {
             // 1. Assert: stream.[[state]] is "readable".
             // 2. Perform ! stream.[[controller]].[[PullSteps]](readRequest).
-            match stream.controller().expect("a stream that is set up has a controller") {
+            return match stream.controller().expect("a stream that is set up has a controller") {
                 ReadableStreamController::ReadableStreamDefaultController(controller) => {
-                    ReadableStreamDefaultController::pull_steps(controller, vm, read_request);
+                    ReadableStreamDefaultController::pull_steps(controller, vm, read_request)
                 }
                 ReadableStreamController::ReadableByteStreamController(controller) => {
                     reader.generic.with_context(vm, |cx| {
-                        ReadableByteStreamController::pull_steps(controller, cx, read_request);
-                    });
+                        ReadableByteStreamController::pull_steps(controller, cx, read_request)
+                    })
                 }
-            }
+            };
         }
     }
+    None
 }
 
 // https://streams.spec.whatwg.org/#abstract-opdef-readablestreamdefaultreaderrelease

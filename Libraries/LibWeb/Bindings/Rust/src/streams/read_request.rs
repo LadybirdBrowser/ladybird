@@ -53,7 +53,8 @@ pub(crate) enum ReadRequest {
 
 impl ReadRequest {
     // chunk steps, given chunk
-    pub(crate) fn chunk_steps(&self, vm: &Vm, chunk: Value) {
+    #[must_use]
+    pub(crate) fn chunk_steps(&self, vm: &Vm, chunk: Value) -> Option<Self> {
         match self {
             // Resolve promise with «[ "value" → chunk, "done" → false ]».
             Self::DefaultReaderRead(promise) => promise.resolve(
@@ -63,7 +64,7 @@ impl ReadRequest {
                     done: false,
                 },
             ),
-            Self::ReadLoop(read_loop) => ReadLoop::chunk_steps(*read_loop, vm, chunk),
+            Self::ReadLoop(read_loop) => return ReadLoop::chunk_steps(*read_loop, vm, chunk),
             Self::AsyncIterator { reader, promise } => {
                 async_iterator_read_request_steps::chunk_steps(vm, *reader, *promise, chunk);
             }
@@ -76,6 +77,7 @@ impl ReadRequest {
                 forwarding.read_request_chunk_steps(vm, *promise, chunk);
             }
         }
+        None
     }
 
     // close steps

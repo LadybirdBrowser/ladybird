@@ -1434,8 +1434,8 @@ pub(crate) fn readable_stream_fulfill_read_request(vm: &Vm, stream: Ref<Readable
         read_request.close_steps(vm);
     }
     // 7. Otherwise, perform readRequest’s chunk steps, given chunk.
-    else {
-        read_request.chunk_steps(vm, chunk);
+    else if let Some(next_request) = read_request.chunk_steps(vm, chunk) {
+        readable_stream_default_reader_read(vm, reader, next_request);
     }
 }
 
