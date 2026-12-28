@@ -11,7 +11,8 @@ use core::ffi::c_void;
 
 use ak::Utf16String;
 use libjs_rust::api::{
-    ErrorKind, ErrorType, INLINE_STRING_CAPACITY, PrimitiveString, RecordedCell, Trace, Value, Vm, max_js_string_length,
+    ErrorKind, ErrorType, Gc, INLINE_STRING_CAPACITY, PrimitiveString, RecordedCell, Trace, Value, Vm,
+    max_js_string_length,
 };
 use liburl_rust::origin::Origin;
 use liburl_rust::url::{State, UrlInput, UrlPart, UrlStorage, basic_parse_cow};
@@ -53,6 +54,9 @@ pub(crate) struct URL {
     // https://url.spec.whatwg.org/#concept-url-url
     #[gc(untraced)]
     url: RefCell<UrlStorage>,
+    // The string returned by href, toString and toJSON is immutable and shared
+    // until the URL is changed, including changes made through searchParams.
+    serialized: RecordedCell<Option<Gc<PrimitiveString>>>,
     // https://url.spec.whatwg.org/#concept-url-query-object
     query: RecordedCell<Option<Ref<URLSearchParams>>>,
 }
@@ -107,6 +111,7 @@ impl URL {
         // 2. Set url's URL to urlRecord.
         Self {
             url: RefCell::new(url_record),
+            serialized: RecordedCell::new(None),
             query: RecordedCell::new(None),
         }
     }
@@ -195,6 +200,7 @@ impl URL {
     }
 
     fn url_mut(&self) -> RefMut<'_, Url<String, ()>> {
+        self.serialized.set(None);
         RefMut::map(self.url.borrow_mut(), UrlStorage::make_mut)
     }
 
@@ -205,6 +211,9 @@ impl URL {
     // https://url.spec.whatwg.org/#dom-url-href
     pub(crate) fn href(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<Value> {
         // The href getter steps and the toJSON() method steps are to return the serialization of this's URL.
+        if let Some(serialized) = self.serialized.get() {
+            return Ok(Value::from_string(serialized));
+        }
         let mut url = self.url.borrow_mut();
         let bytes = url.serialize_bytes();
         check_string_length(cx.vm(), bytes.len())?;
@@ -213,6 +222,7 @@ impl URL {
         } else {
             PrimitiveString::create(cx.vm(), url.share())
         };
+        self.serialized.set(Some(serialized));
         Ok(Value::from_string(serialized))
     }
 
@@ -230,6 +240,7 @@ impl URL {
             parse_api_url(value, None).ok_or_else(|| Exception::TypeError(Utf16String::from_utf8("Invalid URL")))?;
 
         // 3. Set this's URL to parsedURL.
+        self.serialized.set(None);
         *self.url.borrow_mut() = parsed_url;
 
         if let Some(query_object) = self.query.get() {

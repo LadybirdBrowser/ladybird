@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const input = "https://user:pass@[::1]:8000/path?key=a+b#before";
+        const url = new URL(input);
+        const params = url.searchParams;
+        const saved = url.href;
+        println(url.toJSON());
+        println(url.origin);
+        println([url.protocol, url.username, url.password, url.host, url.hostname, url.port, url.pathname, url.search, url.hash].join(" "));
+
+        params.set("key", "c d");
+        const changed = url.href;
+        url.hash = "#after";
+        url.port = "443";
+        println(url.toJSON());
+        println(saved);
+        println(changed);
+        println(input);
+
+        url.href = " https://EXAMPLE.com/café?other=one# ";
+        println(url.href);
+        println(params === url.searchParams);
+        println(params.get("other"));
+        params.append("k", "two");
+        println(url.href);
+
+        url.href = "https://example.com/?#";
+        println(url.href);
+        println(JSON.stringify([url.search, url.hash, params.size]));
+        url.search = "?a=b";
+        println(url.href);
+        url.pathname = "/\uD800";
+        println(url.href);
+        println(params.get("a"));
+
+        url.href = "https://example.com/??a=%2B+b&&";
+        println(params.get("?a"));
+        url.search = "??a=é&b=%EF%BB%BF";
+        println(params.toString());
+        println(new URLSearchParams("??a=é&b=⭐").toString());
+        println(new URLSearchParams("??a=%ff%2b+").toString());
+    });
+</script>

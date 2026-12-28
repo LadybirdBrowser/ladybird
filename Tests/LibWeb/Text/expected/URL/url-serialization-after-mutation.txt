@@ -1,0 +1,20 @@
+https://user:pass@[::1]:8000/path?key=a+b#before
+https://[::1]:8000
+https: user pass [::1]:8000 [::1] 8000 /path ?key=a+b #before
+https://user:pass@[::1]/path?key=c+d#after
+https://user:pass@[::1]:8000/path?key=a+b#before
+https://user:pass@[::1]:8000/path?key=c+d#before
+https://user:pass@[::1]:8000/path?key=a+b#before
+https://example.com/caf%C3%A9?other=one#
+true
+one
+https://example.com/caf%C3%A9?other=one&k=two#
+https://example.com/?#
+["","",0]
+https://example.com/?a=b#
+https://example.com/%EF%BF%BD?a=b#
+b
++ b
+%3Fa=%C3%A9&b=%EF%BB%BF
+%3Fa=%C3%A9&b=%E2%AD%90
+%3Fa=%EF%BF%BD%2B+
