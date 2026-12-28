@@ -7,7 +7,7 @@
 //! Encode one or two groups of four units with a byte shuffle. The
 //! AVX2 encoder shares the packing tables and uses this for its tail.
 
-use super::pack::{THREE, TWO};
+use crate::utf16_pack::{THREE, TWO};
 use core::mem::MaybeUninit;
 use std::arch::x86_64::*;
 

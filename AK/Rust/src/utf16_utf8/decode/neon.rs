@@ -6,8 +6,8 @@
 
 //! Decode UTF-8 by keeping the last byte for each UTF-16 code unit.
 
-use super::super::neon::mask8;
 use super::{PACK, Shape, UNITS_PER_BYTE};
+use crate::utf16_pack::mask8;
 use core::arch::aarch64::*;
 use core::mem::MaybeUninit;
 

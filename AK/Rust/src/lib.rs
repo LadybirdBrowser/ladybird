@@ -40,6 +40,11 @@ pub mod unicode_utils;
 mod utf16_builder;
 mod utf16_case;
 mod utf16_copy;
+#[cfg(any(
+    target_arch = "x86_64",
+    all(target_arch = "aarch64", target_endian = "little", target_feature = "neon")
+))]
+mod utf16_pack;
 mod utf16_search;
 mod utf16_storage;
 mod utf16_utf8;
