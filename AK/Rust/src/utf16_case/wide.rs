@@ -157,8 +157,9 @@ fn map_cased<const UPPERCASE: bool>(string: &Utf16String, units: &[u16], limit: 
         }
     } else if units.len() > MAX_SHORT_UTF16_LENGTH
         && !any_unit(units, |u| (u > 0x7f) & (u.wrapping_sub(0xd800) >= 2048))
+        && let Some(mapped) = map_ascii_and_surrogates::<UPPERCASE>(string, units)
     {
-        return Some(map_ascii_and_surrogates::<UPPERCASE>(string, units));
+        return Some(mapped);
     }
     map_blocks::<UPPERCASE>(string, units, table, limit)
 }
@@ -386,23 +387,31 @@ fn other_context(code_point: u32) -> u32 {
     (CONTEXTS[index - 1] & 3) << CONTEXT_SHIFT
 }
 
+/// Return None for a pair whose mapping changes more than the low surrogate.
 #[inline]
-fn map_low_surrogate<const UPPERCASE: bool>(previous: u16, unit: u16) -> u16 {
-    if UPPERCASE {
-        upper_supplementary(previous, unit)
-    } else {
-        lower_supplementary(previous, unit)
+fn map_low_surrogate<const UPPERCASE: bool>(previous: u16, unit: u16) -> Option<u16> {
+    // Only some versions of Unicode have such a pair, so test with U+1E922.
+    #[cfg(test)]
+    if (previous, unit) == (0xd83a, 0xdd22) {
+        return None;
     }
+    let (mapped, others) = if UPPERCASE {
+        (upper_supplementary(previous, unit), &UPPER_SUPPLEMENTARY_OTHERS[..])
+    } else {
+        (lower_supplementary(previous, unit), &LOWER_SUPPLEMENTARY_OTHERS[..])
+    };
+    (!others.contains(&(previous, unit))).then_some(mapped)
 }
 
-// Mapping supplementary letters changes only the low surrogate. An
-// unpaired low surrogate cannot match any of the generated pairs.
-fn map_ascii_and_surrogates<const UPPERCASE: bool>(string: &Utf16String, units: &[u16]) -> Utf16String {
+// Mapping most supplementary letters changes only the low surrogate.
+// Return None at the first other one. An unpaired low surrogate cannot
+// match any of the generated pairs.
+fn map_ascii_and_surrogates<const UPPERCASE: bool>(string: &Utf16String, units: &[u16]) -> Option<Utf16String> {
     let output = Utf16String::create_uninitialized(units.len(), StorageKind::Utf16);
     let mut previous = 0;
     for (index, &unit) in units.iter().enumerate() {
         let mapped = if is_utf16_low_surrogate(unit) {
-            map_low_surrogate::<UPPERCASE>(previous, unit)
+            map_low_surrogate::<UPPERCASE>(previous, unit)?
         } else {
             let first = if UPPERCASE { b'a' } else { b'A' };
             unit ^ (u16::from(unit.wrapping_sub(u16::from(first)) < 26) << 5)
@@ -413,7 +422,20 @@ fn map_ascii_and_surrogates<const UPPERCASE: bool>(string: &Utf16String, units: 
             output.long_storage().cast::<u16>().add(index).write(mapped);
         }
     }
-    if output == *string { string.clone() } else { output }
+    Some(if output == *string { string.clone() } else { output })
+}
+
+// Write the mapping of any character, and return its length.
+fn map_character<const UPPERCASE: bool>(code_point: u32, output: &mut [u16]) -> usize {
+    let character = char::from_u32(code_point).unwrap();
+    let mut length = 0;
+    let mut append = |c: char| length += c.encode_utf16(&mut output[length..]).len();
+    if UPPERCASE {
+        character.to_uppercase().for_each(&mut append);
+    } else {
+        character.to_lowercase().for_each(&mut append);
+    }
+    length
 }
 
 // Keep small results on the stack. For mixed scripts, defer allocation
@@ -427,7 +449,14 @@ fn map_blocks<const UPPERCASE: bool>(
     const BLOCK: usize = 64;
     let mut builder = Utf16StringBuilder::new();
     let mut previous = 0;
-    for (block_index, block) in units.chunks(BLOCK).enumerate() {
+    let mut start = 0;
+    while start < units.len() {
+        let mut end = units.len().min(start + BLOCK);
+        // Keep pairs whole, since a mapping can replace both surrogates.
+        if end < units.len() && is_utf16_high_surrogate(units[end - 1]) && is_utf16_low_surrogate(units[end]) {
+            end -= 1;
+        }
+        let block = &units[start..end];
         // Full case mapping can expand one unit into as many as three.
         let mut buffer = [0; 3 * BLOCK];
         let mut filled = 0;
@@ -436,7 +465,7 @@ fn map_blocks<const UPPERCASE: bool>(
                 if value & NEEDS_FIXUP == 0 {
                     value as u16
                 } else if value & CAPITAL_SIGMA != 0 {
-                    sigma(units, block_index * BLOCK + index)
+                    sigma(units, start + index)
                 } else {
                     let count = (value >> EXTRA_SHIFT) as usize;
                     let tail = suffix(value);
@@ -449,17 +478,20 @@ fn map_blocks<const UPPERCASE: bool>(
                     tail[count - 1]
                 }
             } else if is_utf16_low_surrogate(unit) {
-                map_low_surrogate::<UPPERCASE>(previous, unit)
+                if let Some(low) = map_low_surrogate::<UPPERCASE>(previous, unit) {
+                    low
+                } else {
+                    // Replace the high surrogate too.
+                    filled -= 1;
+                    let code_point = decode_utf16_surrogate_pair(previous, unit);
+                    filled += map_character::<UPPERCASE>(code_point, &mut buffer[filled..]);
+                    previous = unit;
+                    continue;
+                }
             } else if CHANGED_BLOCKS[unit as usize >> 10] & (1 << ((unit >> 5) & 31)) == 0 {
                 unit
             } else {
-                let character = char::from_u32(u32::from(unit)).unwrap();
-                let mut append = |c: char| filled += c.encode_utf16(&mut buffer[filled..]).len();
-                if UPPERCASE {
-                    character.to_uppercase().for_each(&mut append);
-                } else {
-                    character.to_lowercase().for_each(&mut append);
-                }
+                filled += map_character::<UPPERCASE>(u32::from(unit), &mut buffer[filled..]);
                 previous = unit;
                 continue;
             };
@@ -470,6 +502,7 @@ fn map_blocks<const UPPERCASE: bool>(
         let mapped = &buffer[..filled];
         if builder.is_empty() {
             if mapped == block {
+                start = end;
                 continue;
             }
             let capacity = units.len() - block.len() + filled;
@@ -480,12 +513,13 @@ fn map_blocks<const UPPERCASE: bool>(
                 return Some(Utf16String::from_utf16(mapped));
             }
             builder = Utf16StringBuilder::with_utf16_capacity(capacity);
-            builder.append_utf16(&units[..block_index * BLOCK]);
+            builder.append_utf16(&units[..start]);
         }
         if filled > limit - builder.len() {
             return None;
         }
         builder.append_utf16(mapped);
+        start = end;
     }
     if builder.is_empty() {
         Some(string.clone())

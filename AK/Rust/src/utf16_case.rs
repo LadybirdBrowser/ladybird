@@ -551,13 +551,22 @@ mod tests {
     #[test]
     fn context_expansion_and_narrowing_across_blocks() {
         check_root_case("");
-        for text in ["A", "AΣ", "ΣΣ", "𐐀𐐨", "ıß", "ıſ", "Ÿ", "İ", "Σ\u{301}"] {
+        for text in ["A", "AΣ", "ΣΣ", "𐐀𐐨", "ıß", "ıſ", "Ÿ", "İ", "Σ\u{301}", "\u{1df95}"] {
             check_root_case(text);
         }
         for length in 0..=96 {
             let prefix = "A".repeat(length);
             let marks = "\u{301}".repeat(length);
-            for text in ["İΐΣΣ", "ΣΑ Σ\u{200d}Σ", "𐐨Σ𐐀", "ﬃΣß", "Ա日Σİ", "ΜῷΣ"] {
+            for text in [
+                "İΐΣΣ",
+                "ΣΑ Σ\u{200d}Σ",
+                "𐐨Σ𐐀",
+                "ﬃΣß",
+                "Ա日Σİ",
+                "ΜῷΣ",
+                "\u{1e922}𐐨\u{1e922}",
+                "\u{1df95}𐐨",
+            ] {
                 check_root_case(&format!("{prefix}{text}{prefix}"));
             }
             check_root_case(&format!("Α{marks}Σ{marks}"));
