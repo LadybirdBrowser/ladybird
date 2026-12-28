@@ -180,16 +180,3 @@ fn load_copy(size: usize, ttc_index: u32, fill: impl FnOnce(&mut [u8]) -> bool) 
         })
     }
 }
-
-/// The typeface that another process makes of what this one sends of it, whose reference the caller gets.
-#[unsafe(no_mangle)]
-pub extern "C" fn typeface_rust_round_trip_through_ipc_for_testing(typeface: &Typeface) -> *const Typeface {
-    let mut encoder = libipc_rust::Encoder::new();
-    encoder
-        .encode(&TypefaceSource::of(typeface))
-        .expect("a typeface encodes");
-    let (bytes, attachments) = encoder.finish();
-    let source = libipc_rust::Decoder::new(&bytes, attachments).decode::<TypefaceSource>();
-    let typeface = source.expect("what was encoded decodes").load();
-    typeface.map_or(ptr::null(), Arc::into_raw)
-}

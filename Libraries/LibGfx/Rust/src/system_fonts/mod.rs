@@ -40,9 +40,7 @@ mod shared_font_provider;
 #[cfg(test)]
 pub(crate) mod test_support;
 
-use crate::face::FfiFaceStyle;
 use crate::font_database::{FontDatabase, SystemFontProvider};
-use crate::typeface::{SystemUiFontKind, Typeface};
 use ak::{Span, Utf16FlyString};
 use client::FontServiceClient;
 use hashbrown::HashMap;
@@ -52,8 +50,7 @@ use libipc_rust::transport_handle_ffi::{FfiTransportHandle, transport_from_ffi};
 use path_font_provider::PathFontProvider;
 use shared_font_provider::SharedFontProvider;
 use std::ffi::c_void;
-use std::ptr;
-use std::sync::{Arc, Mutex};
+use std::sync::Mutex;
 
 unsafe extern "C" {
     // The process-wide state this crate is not allowed to hold; see `LibGfx/RustProcessState.cpp`.
@@ -144,18 +141,4 @@ pub unsafe extern "C" fn font_database_rust_install_font_service(
     let client = FontServiceClient::new(transport);
     install(SharedFontProvider::new(catalog, catalog_size, generation, client));
     true
-}
-
-fn into_raw_or_null(typeface: Option<Arc<Typeface>>) -> *const Typeface {
-    typeface.map_or(ptr::null(), Arc::into_raw)
-}
-
-/// The system UI font of a design, whose reference the caller gets, or null. The process may not have installed fonts
-/// yet.
-#[unsafe(no_mangle)]
-pub extern "C" fn system_fonts_rust_system_ui_typeface(
-    kind: SystemUiFontKind,
-    style: &FfiFaceStyle,
-) -> *const Typeface {
-    into_raw_or_null(matcher::system_ui_typeface(kind, *style))
 }
