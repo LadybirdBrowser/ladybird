@@ -684,7 +684,7 @@ private:
         initStyleOption(&option);
 
         QStylePainter painter(this);
-        if (auto background = Theme::chrome(*this).tab_background; background.isValid()) {
+        if (auto background = Theme::chrome(*this).header_button_background; background.isValid()) {
             painter.save();
             painter.setRenderHint(QPainter::Antialiasing, true);
             painter.setPen(Qt::NoPen);
@@ -5494,6 +5494,14 @@ void TabWidget::paint_vertical_tabs_column()
     auto const& chrome = Theme::chrome(*this);
     auto column_rect = m_vertical_tab_bar_column->rect();
     auto page_edge_x = vertical_tabs_are_on_right() ? column_rect.left() : column_rect.right();
+
+    // A theme can put a different color behind vertical tabs. Keep the toolbar's own
+    // background under its buttons when the top row and footer move into that column.
+    if (chrome.sidebar.isValid() && toolbar_is_in_sidebar() && m_toolbar) {
+        painter.fillRect(0, 0, column_rect.width(), m_toolbar->geometry().bottom() + 1, chrome.toolbar);
+        auto footer_top = m_toolbar->sidebar_footer().y();
+        painter.fillRect(0, footer_top, column_rect.width(), column_rect.height() - footer_top, chrome.toolbar);
+    }
 
     // Clear the stylesheet border where the open sidebar meets the toolbar.
     auto divider_top = 0;

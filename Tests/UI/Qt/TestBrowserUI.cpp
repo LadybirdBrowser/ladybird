@@ -597,6 +597,21 @@ TEST_CASE(vertical_tabs_share_the_toolbar_background)
                 EXPECT_EQ(sidebar.pixelColor(12, y), toolbar_color);
         }
     }
+
+    if (Theme::has_increased_contrast())
+        return;
+
+    // With everything in the sidebar, the toolbar buttons still need the background their icons were drawn for.
+    auto colors = R"({"toolbar":[255,255,255,255],"sidebar":[0,0,0,255]})"sv;
+    VERIFY(Theme::set_extension_colors(window, colors));
+    SystemAppearance::notify_widgets_of_palette_change(&window);
+    auto themed = background(*column);
+    EXPECT_EQ(themed.pixelColor(12, column->height() / 2), QColor(Qt::black));
+    for (auto* name : { "LadybirdNavigationButtons", "LadybirdSidebarFooter" }) {
+        auto* row = column->findChild<QWidget*>(name);
+        VERIFY(row);
+        EXPECT_EQ(themed.pixelColor(row->mapTo(column, row->rect().center())), QColor(Qt::white));
+    }
 }
 
 TEST_CASE(ladybird_button_keeps_its_place_as_the_sidebar_toggles)

@@ -59,6 +59,7 @@ struct ChromeColors {
     QColor tab_text {};
     QColor tab_background {};
     QColor tab_background_text {};
+    QColor header_button_background {};
     QColor toolbar_button_hover { hover };
 };
 
