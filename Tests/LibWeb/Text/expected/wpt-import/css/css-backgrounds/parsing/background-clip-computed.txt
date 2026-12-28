@@ -1,0 +1,17 @@
+Harness status: OK
+
+Found 11 tests
+
+7 Pass
+4 Fail
+Pass	Property background-clip value 'border-box'
+Pass	Property background-clip value 'padding-box'
+Pass	Property background-clip value 'content-box'
+Fail	Property background-clip value 'border-area'
+Fail	Property background-clip value 'border-box, padding-box, content-box, border-area'
+Pass	Property background-clip value 'text'
+Fail	Property background-clip value 'border-area text'
+Fail	Property background-clip value 'text border-area'
+Pass	Property background-clip value 'border-box' multiple base values
+Pass	Property background-clip value 'border-box, padding-box' multiple base values
+Pass	Property background-clip value 'border-box, padding-box, content-box' multiple base values

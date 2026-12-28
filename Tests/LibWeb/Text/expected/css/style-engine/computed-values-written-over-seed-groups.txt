@@ -152,7 +152,7 @@ interaction-misc overscroll-behavior-x: contain
 interaction-misc overscroll-behavior-y: auto
 background-clip background-image: linear-gradient(rgb(255, 0, 0), rgb(0, 0, 255)), none
 background-clip background-clip: content-box, padding-box
-background-clip background-origin: padding-box, padding-box
+background-clip background-origin: padding-box
 background-clip-only background-image: none
 background-clip-only background-clip: content-box
 background-image-only background-image: none, linear-gradient(rgb(255, 0, 0), rgb(0, 0, 255))

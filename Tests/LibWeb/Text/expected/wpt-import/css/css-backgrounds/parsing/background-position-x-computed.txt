@@ -1,8 +1,8 @@
 Harness status: OK
 
-Found 16 tests
+Found 19 tests
 
-13 Pass
+16 Pass
 3 Fail
 Pass	Property background-position-x value 'center'
 Pass	Property background-position-x value 'left'
@@ -20,3 +20,6 @@ Pass	Property background-position-x value 'center, left, right'
 Fail	Property background-position-x value '0.5em, x-start, x-end'
 Pass	Property background-position-x value 'calc(10px - 0.5em), -20%, 10px'
 Pass	Property background-position-x value 'calc(10px - 0.5em), left -20%, right 10px'
+Pass	Property background-position-x value 'center' multiple base values
+Pass	Property background-position-x value 'center, left' multiple base values
+Pass	Property background-position-x value 'center, left, right' multiple base values

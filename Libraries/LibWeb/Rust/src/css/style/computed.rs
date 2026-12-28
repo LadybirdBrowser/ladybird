@@ -411,10 +411,6 @@ impl<'a> ViewLonghands<'a> {
             .map(|entry| (entry.property, entry.clone_value()))
     }
 
-    pub(crate) fn uncoordinated_background_value(self, property: u16) -> Option<&'a RetainedStyleValueData> {
-        self.0.rare().value_facts.uncoordinated_background_value(property)
-    }
-
     /// The groups the base style resolved against the element's color, excluding values
     /// that hold plain `currentcolor` for their readers to resolve.
     pub(super) fn current_color_groups(self) -> u32 {

@@ -36,5 +36,23 @@
 
         println(`partial background-position-x: ${computedStyle.getPropertyValue("background-position-x")}`);
         println(`partial background-position-y: ${computedStyle.getPropertyValue("background-position-y")}`);
+
+        // The shorthand has as many layers as there are images, even when another list is longer.
+        target.style.cssText = "background-image: none; background-size: 10px, 20px";
+        println(`one layer: ${computedStyle.background}`);
+
+        // Positions whose lists have different lengths have no shorthand.
+        target.style.cssText = "background-position-x: 10px, 20px; background-position-y: 30px, 40px, 50px";
+        println(`different lengths: "${computedStyle.backgroundPosition}"`);
+
+        // Lists that would repeat to an enormous length replace the underlying value instead.
+        target.style.cssText = `background-position-x: ${Array(5000).fill("1px").join()}`;
+        const animation = target.animate(
+            { backgroundPositionX: [Array(5001).fill("2px").join(), Array(5001).fill("2px").join()] },
+            { duration: 1000, composite: "add" }
+        );
+        animation.pause();
+        const positions = computedStyle.backgroundPositionX.split(", ");
+        println(`long lists: ${positions.length} of ${positions[0]}`);
     });
 </script>

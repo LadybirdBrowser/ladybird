@@ -1126,13 +1126,6 @@ pub fn property_has_dedicated_compute_rule(property_id: u16) -> bool {
     matches!(
         property_id,
         prop::_WEBKIT_TEXT_STROKE_WIDTH
-            | prop::BACKGROUND_ATTACHMENT
-            | prop::BACKGROUND_CLIP
-            | prop::BACKGROUND_ORIGIN
-            | prop::BACKGROUND_POSITION_X
-            | prop::BACKGROUND_POSITION_Y
-            | prop::BACKGROUND_REPEAT
-            | prop::BACKGROUND_SIZE
             | prop::BORDER_BOTTOM_WIDTH
             | prop::BORDER_LEFT_WIDTH
             | prop::BORDER_RIGHT_WIDTH
@@ -1180,20 +1173,6 @@ pub fn table_row_bits(property_id: u16) -> u8 {
     }
 }
 
-/// The background longhands whose lists are coordinated with the number of background-image layers when they compute.
-pub const BACKGROUND_LAYER_LONGHANDS: [u16; 7] = {
-    use crate::css::property_metadata::property_id as prop;
-    [
-        prop::BACKGROUND_ATTACHMENT,
-        prop::BACKGROUND_CLIP,
-        prop::BACKGROUND_ORIGIN,
-        prop::BACKGROUND_POSITION_X,
-        prop::BACKGROUND_POSITION_Y,
-        prop::BACKGROUND_REPEAT,
-        prop::BACKGROUND_SIZE,
-    ]
-};
-
 /// Whether the engine computes a declared longhand's value directly: the longhand computes directly,
 /// and the value reads nothing beyond the element's own font and the document's metrics.
 pub fn value_computes_directly(
@@ -1203,13 +1182,6 @@ pub fn value_computes_directly(
 ) -> bool {
     use crate::css::property_metadata::property_id as prop;
     if !computes_directly(property_id) || computes_in_font_phases(property_id) {
-        return false;
-    }
-    // The background layer longhands coordinate with the number of background-image layers,
-    // which is the identity only where every one of them holds a single layer.
-    if matches!(data, StyleValueData::ValueList { values, .. } if values.as_slice().len() != 1)
-        && (property_id == prop::BACKGROUND_IMAGE || BACKGROUND_LAYER_LONGHANDS.contains(&property_id))
-    {
         return false;
     }
     let Some(dependencies) = prepared_dependencies.or_else(|| try_external_value_dependencies(data)) else {
@@ -1266,11 +1238,6 @@ pub(crate) fn computes_directly(property_id: u16) -> bool {
 pub fn longhand_computes_directly(property_id: u16) -> bool {
     use crate::css::property_metadata::property_id as prop;
     let property_id = map_logical_alias_to_physical(property_id, 0, 0);
-    // The background layer longhands coordinate with the number of background-image layers, which
-    // the direct computation checks for itself.
-    if property_id == prop::BACKGROUND_IMAGE || BACKGROUND_LAYER_LONGHANDS.contains(&property_id) {
-        return true;
-    }
     // Direct computation snaps line widths and normalizes transform-origin keywords
     // after resolving lengths.
     if is_line_width(property_id) || property_id == prop::TRANSFORM_ORIGIN {

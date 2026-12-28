@@ -8425,7 +8425,10 @@ pub(crate) fn interpolate_value(
         while b != 0 {
             (a, b) = (b, a % b);
         }
-        let Some(list_size) = (from_length / a).checked_mul(to_length) else {
+        let Some(list_size) = (from_length / a)
+            .checked_mul(to_length)
+            .filter(|size| *size <= from_length.max(to_length).max(MAX_REPEATED_LIST_LENGTH))
+        else {
             return discrete_value(context, from, to, delta);
         };
 
@@ -8660,6 +8663,59 @@ impl BatchAnimationValue<'_> {
     }
 }
 
+/// The most items two lists of different lengths are repeated to. Without a limit, lists of a few thousand items each
+/// would take gigabytes. Lists that would get longer than this, and than both already are, don't combine.
+const MAX_REPEATED_LIST_LENGTH: usize = 65536;
+
+// https://drafts.csswg.org/web-animations-1/#repeatable-list
+// "if the two lists have differing numbers of items, they are first repeated to the least common multiple number of items"
+/// Both lists with as many items as each other, or none where they already have, or aren't both lists with items.
+fn repeat_lists_to_same_length(
+    first: &StyleValueData,
+    second: &StyleValueData,
+) -> Option<(StyleValueData, StyleValueData)> {
+    let (
+        StyleValueData::ValueList {
+            values: first_items, ..
+        },
+        StyleValueData::ValueList {
+            values: second_items, ..
+        },
+    ) = (first, second)
+    else {
+        return None;
+    };
+    let (first_length, second_length) = (first_items.as_slice().len(), second_items.as_slice().len());
+    if first_length == second_length || first_length == 0 || second_length == 0 {
+        return None;
+    }
+    let (mut a, mut b) = (first_length, second_length);
+    while b != 0 {
+        (a, b) = (b, a % b);
+    }
+    let length = (first_length / a)
+        .checked_mul(second_length)
+        .filter(|length| *length <= first_length.max(second_length).max(MAX_REPEATED_LIST_LENGTH))?;
+    let repeated = |list: &StyleValueData| {
+        let StyleValueData::ValueList {
+            values,
+            separator,
+            collapsible,
+        } = list
+        else {
+            unreachable!("both values are lists");
+        };
+        StyleValueData::ValueList {
+            values: RetainedStyleValueDataList::from_retained_values(
+                values.as_slice().iter().cycle().take(length).cloned().collect(),
+            ),
+            separator: *separator,
+            collapsible: *collapsible,
+        }
+    };
+    Some((repeated(first), repeated(second)))
+}
+
 fn composite_batch_value<'a>(
     context: &FfiAnimationContext,
     property_id: u16,
@@ -8728,6 +8784,11 @@ fn composite_batch_value<'a>(
             crate::css::calc::add_calc_size_calculations,
         )
         .map_or_else(|| composite_scalar_value(underlying, animated, operation), owned)
+    } else if property_id != crate::css::property_metadata::property_id::CUSTOM
+        && property_animation_type(property_id) == ANIMATION_TYPE_REPEATABLE_LIST
+        && let Some((underlying, animated)) = repeat_lists_to_same_length(underlying, animated)
+    {
+        composite_scalar_value(&underlying, &animated, operation)
     } else {
         composite_scalar_value(underlying, animated, operation)
     };
