@@ -481,21 +481,6 @@ constexpr Web::DevicePixels abs(Web::DevicePixels const& value)
     return AK::abs(value.value());
 }
 
-constexpr Web::CSSPixels square_distance_between(Web::CSSPixelPoint const& a, Web::CSSPixelPoint const& b)
-{
-    auto delta_x = abs(a.x() - b.x());
-    auto delta_y = abs(a.y() - b.y());
-    return delta_x * delta_x + delta_y * delta_y;
-}
-
-constexpr Web::CSSPixelPoint constrained(Web::CSSPixelPoint const& point, Web::CSSPixelRect const& rect)
-{
-    return {
-        clamp(point.x(), rect.left(), rect.right() - 1),
-        clamp(point.y(), rect.top(), rect.bottom() - 1),
-    };
-}
-
 template<>
 template<>
 [[nodiscard]] ALWAYS_INLINE Web::CSSPixelRect Web::CSSPixelRect::to_rounded<Web::CSSPixels>() const
