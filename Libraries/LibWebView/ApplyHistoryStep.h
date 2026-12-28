@@ -14,6 +14,7 @@
 #include <AK/RefPtr.h>
 #include <AK/Vector.h>
 #include <AK/WeakPtr.h>
+#include <AK/Weakable.h>
 #include <LibCore/Promise.h>
 #include <LibWebCommon/Bindings/NavigationType.h>
 #include <LibWebCommon/HTML/ApplyHistoryStep.h>
@@ -123,7 +124,7 @@ struct TraversableApplyHistoryStepState {
 // variables live on this object; the traversable runs the per-navigable jobs in the processes hosting the documents,
 // and their completions resume the algorithm at the phase that dispatched them. Each job reports to the run exactly
 // once, including after its process is lost.
-class WEBVIEW_API ApplyHistoryStep {
+class WEBVIEW_API ApplyHistoryStep : public Weakable<ApplyHistoryStep> {
     AK_MAKE_NONCOPYABLE(ApplyHistoryStep);
     AK_MAKE_NONMOVABLE(ApplyHistoryStep);
 

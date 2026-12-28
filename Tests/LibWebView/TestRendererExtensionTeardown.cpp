@@ -5,6 +5,7 @@
  */
 
 #include "HeadlessTest.h"
+#include "PageServer.h"
 #include <LibCore/Directory.h>
 #include <LibCore/File.h>
 #include <LibIPC/ThreadSafeMessagePoster.h>
@@ -178,4 +179,65 @@ TEST_CASE(extension_messages_require_the_sending_world_in_the_hosted_document)
     EXPECT(!request_error(page, content).has_value());
     TRY_OR_FAIL(app->extension_registry().change_granted_permissions(*extension, permissions, true));
     EXPECT(request_error(page, user).has_value());
+}
+
+TEST_CASE(page_held_for_an_extension_goes_on_if_its_history_step_ends_early)
+{
+    Test::HeadlessTestEnvironment environment { "TestRendererExtensionTeardown"sv };
+    auto app = TRY_OR_FAIL(environment.create_application());
+    auto directory = ByteString::formatted("{}/extension", environment.directory());
+    TRY_OR_FAIL(Core::Directory::create(directory, Core::Directory::CreateDirectories::Yes));
+    auto write_file = [&](StringView name, StringView contents) -> ErrorOr<void> {
+        auto file = TRY(Core::File::open(ByteString::formatted("{}/{}", directory, name), Core::File::OpenMode::Write));
+        return file->write_until_depleted(contents.bytes());
+    };
+    TRY_OR_FAIL(write_file("manifest.json"sv, R"({
+        "manifest_version": 2, "name": "Test", "version": "1.0",
+        "permissions": ["tabs", "webNavigation", "<all_urls>"]
+    })"sv));
+    TRY_OR_FAIL(write_file("page.html"sv, R"(<script src="page.js"></script>)"sv));
+    TRY_OR_FAIL(write_file("page.js"sv, R"js(
+        browser.webNavigation.onCommitted.addListener(() => {});
+        browser.tabs.query({}).then(() => (document.title = "listening"));
+    )js"sv));
+    auto extension = TRY_OR_FAIL(app->load_extension(directory));
+    auto extension_view = Test::create_view();
+    Utf16String title;
+    extension_view->on_title_change = [&](Utf16String const& new_title) { title = new_title; };
+    extension_view->load_from_browser_ui(extension->base_url().complete_url("page.html"sv).release_value());
+    VERIFY(Test::spin_until([&] { return title == "listening"sv; }));
+
+    Test::PageServer server { [](StringView path) {
+        return Test::PageResponse { .body = path == "/next"sv ? "<script>console.log('next page runs');</script>"sv : R"(<script>
+            addEventListener("unload", () => {
+                console.log("unloading");
+                const end = performance.now() + 1000;
+                while (performance.now() < end) {}
+            });
+        </script>)"sv };
+    } };
+    auto view = Test::create_view();
+    bool page_is_unloading = false;
+    bool next_page_runs = false;
+    view->on_console_message = [&](WebView::ConsoleOutput output) {
+        auto const* log = output.output.get_pointer<WebView::ConsoleLog>();
+        if (!log || log->arguments.is_empty() || !log->arguments[0].is_string())
+            return;
+        page_is_unloading |= log->arguments[0].as_string() == "unloading"sv;
+        next_page_runs |= log->arguments[0].as_string() == "next page runs"sv;
+    };
+    bool page_has_loaded = false;
+    auto url = server.url("localhost"sv, "/"sv);
+    view->on_load_finish = [&](URL::URL const& loaded_url) { page_has_loaded |= loaded_url == url; };
+    view->load_from_browser_ui(url);
+    VERIFY(Test::spin_until([&] { return page_has_loaded; }));
+    view->start_sending_console_output(true, false);
+
+    // The page has the last part of the step, and has yet to answer it.
+    view->load_from_browser_ui(server.url("localhost"sv, "/next"sv));
+    VERIFY(Test::spin_until([&] { return page_is_unloading; }));
+    view->traversable().abandon_history_operations();
+    EXPECT(!view->traversable().has_pending_history_steps());
+    EXPECT(Test::spin_until([&] { return next_page_runs; }));
+    view->on_console_message = nullptr;
 }

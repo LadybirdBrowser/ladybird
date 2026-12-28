@@ -5,6 +5,7 @@
  */
 
 #include "HeadlessTest.h"
+#include "PageServer.h"
 #include <AK/LexicalPath.h>
 #include <AK/Random.h>
 #include <LibCore/AnonymousBuffer.h>
@@ -733,6 +734,70 @@ TEST_CASE(renderer_same_document_navigation_of_a_document_about_to_be_active)
     wait_for_queued_history_steps(traversable);
     EXPECT_EQ(traversable.active_document().id(), next_document->id());
     EXPECT_EQ(traversable.active_session_history_entry()->url, reported_url);
+}
+
+TEST_CASE(renderer_reuses_the_id_of_a_finished_history_operation)
+{
+    Test::HeadlessTestEnvironment environment { "TestRendererReusedOperationID"sv };
+    auto app = TRY_OR_FAIL(environment.create_application());
+    String parent;
+    Test::PageServer server { [&](StringView path) {
+        return Test::PageResponse { .body = path == "/parent"sv ? parent.bytes_as_string_view() : R"(<script>
+            addEventListener("unload", () => { const end = performance.now() + 1500; while (performance.now() < end) {} });
+        </script>)"sv };
+    } };
+    parent = MUST(String::formatted("<iframe src=\"{}\"></iframe>", server.url("localhost"sv, "/child"sv)));
+    auto view = Test::create_view();
+    auto& traversable = view->traversable();
+    auto url = server.url("127.0.0.1"sv, "/parent"sv);
+    bool page_has_loaded = false;
+    view->on_load_finish = [&](URL::URL const& loaded_url) { page_has_loaded |= loaded_url == url; };
+    view->load_from_browser_ui(url);
+    VERIFY(Test::spin_until([&] { return page_has_loaded && !traversable.has_pending_history_steps(); }));
+    VERIFY(traversable.children().size() == 1);
+
+    auto& page = view->page();
+    auto& client = static_cast<WebContentClientStub&>(page.client());
+    auto operation_id = new_renderer_id(*view);
+    auto const& entry = *traversable.active_session_history_entry();
+    client.request_history_operation(page.id(), operation_id, Web::ReloadHistoryOperationParameters {
+                                                                  .navigable_id = traversable.id(),
+                                                                  .entry = entry.identity(),
+                                                                  .navigation_api_state = {},
+                                                                  .user_involvement = Web::HTML::UserNavigationInvolvement::None,
+                                                              });
+    VERIFY(Test::spin_until([&] { return traversable.active_document().unload_counter() > 0; }));
+
+    // The frame unloads for the reload until after the next operation, which has the same ID, waits for the page.
+    traversable.abandon_history_operations();
+    view->run_javascript("{ const end = performance.now() + 3000; while (performance.now() < end) {} }"_string);
+    auto pushed_url = url;
+    pushed_url.set_fragment("pushed"sv);
+    client.request_history_operation(page.id(), operation_id, Web::FinalizeSameDocumentNavigationHistoryOperationParameters {
+                                                                  .navigable_id = traversable.id(),
+                                                                  .document_id = traversable.active_document().id(),
+                                                                  .target_entry = {
+                                                                      .url = pushed_url,
+                                                                      .document_state_id = entry.document_state->id,
+                                                                      .classic_history_api_state = {},
+                                                                      .navigation_api_state = {},
+                                                                      .navigation_api_key = new_navigation_id(),
+                                                                      .navigation_api_id = new_navigation_id(),
+                                                                      .scroll_restoration_mode = Web::HTML::ScrollRestorationMode::Auto,
+                                                                      .scroll_position_data = {},
+                                                                      .directive_state_id = entry.directive_state_id,
+                                                                      .directive_state_value = {},
+                                                                  },
+                                                                  .entry_to_replace = {},
+                                                                  .previous_entry_persisted_state = {},
+                                                                  .history_handling = Web::HTML::HistoryHandlingBehavior::Push,
+                                                                  .user_involvement = Web::HTML::UserNavigationInvolvement::None,
+                                                                  .kind = Web::SameDocumentNavigationKind::URLAndHistoryUpdate,
+                                                              });
+    EXPECT(traversable.has_pending_history_steps());
+    EXPECT(Test::spin_until([&] { return !traversable.has_pending_history_steps(); }));
+    EXPECT_EQ(traversable.active_document().unload_counter(), 0u);
+    EXPECT_EQ(traversable.active_session_history_entry()->url, pushed_url);
 }
 
 TEST_CASE(renderer_blob_url_token_claims)
