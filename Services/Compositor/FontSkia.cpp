@@ -10,7 +10,7 @@
 #include <AK/ScopeGuard.h>
 #include <AK/TypeCasts.h>
 #include <Compositor/FontSkia.h>
-#include <LibCompositing/DisplayList/PainterTypesRustFFI.h>
+#include <LibCompositing/PainterTypesRustFFI.h>
 #include <LibGfx/RasterizerData.h>
 #include <LibGfx/RustFFI.h>
 

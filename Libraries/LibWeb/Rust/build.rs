@@ -100,7 +100,7 @@ fn expose_shared_abi_types_as_cpp_types(config: &mut cbindgen::Config) {
             "LibGfx/WindingRule.h",
             "LibWeb/Forward.h",
             "LibWeb/Painting/ChromeMetrics.h",
-            "LibCompositing/DisplayList/PainterTypesRustFFI.h",
+            "LibCompositing/PainterTypesRustFFI.h",
         ]
         .map(String::from),
     );

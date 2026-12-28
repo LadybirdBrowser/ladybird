@@ -5,7 +5,7 @@
  */
 
 #include <AK/StdLibExtras.h>
-#include <LibCompositing/DisplayList/PainterTypesRustFFI.h>
+#include <LibCompositing/PainterTypesRustFFI.h>
 #include <LibCompositing/ResourceIds.h>
 #include <LibCompositing/RustFFI.h>
 #include <LibCompositing/Types.h>
