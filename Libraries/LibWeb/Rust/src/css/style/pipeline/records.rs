@@ -1712,6 +1712,17 @@ impl RetainedRecords {
         // elements do, one per record and set of pseudo-elements, which elements sharing a style
         // share.
         let mut with_pseudo_element_styles: HashMap<(usize, PseudoElementStyles), Arc<Record>> = HashMap::default();
+        // OPTIMIZATION: Elements sharing a new record mostly shared the one it replaces too, so each two records are
+        //               compared once.
+        // NB: This holds the new record, and the old one stays held here or in `replaced`, so that no other record
+        //     takes the place of either in the meantime.
+        let mut compared: HashMap<[*const Record; 2], (Arc<Record>, bool)> = HashMap::default();
+        let mut hold_the_same = |new: &Arc<Record>, old: &Arc<Record>| {
+            compared
+                .entry([Arc::as_ptr(new), Arc::as_ptr(old)])
+                .or_insert_with(|| (new.clone(), new.holds_the_same_as(old)))
+                .1
+        };
         let styled = styled.into_iter();
         let mut ahead = styled.clone().skip(RECORDS_AHEAD);
         for node in styled {
@@ -1746,7 +1757,7 @@ impl RetainedRecords {
                         if new.0 != old.0 {
                             same_pseudo_element_records = false;
                         } else if !Arc::ptr_eq(&new.1, &old.1) {
-                            match new.1.holds_the_same_as(&old.1) {
+                            match hold_the_same(&new.1, &old.1) {
                                 true => new.1 = old.1.clone(),
                                 false => same_pseudo_element_records = false,
                             }
@@ -1754,7 +1765,7 @@ impl RetainedRecords {
                     }
                     let same_record = match &retained.held {
                         Some(old) if Arc::ptr_eq(&old.record, &held.record) => true,
-                        Some(old) if held.record.holds_the_same_as(&old.record) => {
+                        Some(old) if hold_the_same(&held.record, &old.record) => {
                             held.record = old.record.clone();
                             true
                         }
