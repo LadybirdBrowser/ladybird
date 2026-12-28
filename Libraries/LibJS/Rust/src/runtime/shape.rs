@@ -1907,6 +1907,7 @@ impl Shape {
 
     /// OPTIMIZATION: lookup() of keys that are likely the first ones of the shape, in that order. Returns `None` where
     ///               they are not, or where the shape is a dictionary.
+    #[inline(always)]
     pub fn lookup_first_properties<const N: usize>(
         &self,
         property_keys: [&PropertyKey; N],
