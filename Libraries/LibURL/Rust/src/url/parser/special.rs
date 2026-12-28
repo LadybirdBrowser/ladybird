@@ -124,6 +124,39 @@ impl Parser {
         }
     }
 
+    #[cfg(all(target_feature = "avx512vbmi", not(feature = "debug-validation-errors")))]
+    #[inline(never)]
+    pub(super) fn special_url(self, text: &str, start: usize, scheme_type: SchemeType) -> Option<ParsedUrl<'_>> {
+        #[cfg(all(target_feature = "avx512vbmi", not(feature = "debug-validation-errors")))]
+        if let Some(components) = self.canonical_special(text.as_bytes(), start, scheme_type) {
+            return Some(ParsedUrl {
+                serialization: Cow::Borrowed(text),
+                components,
+                blob_url_entry: (),
+            });
+        }
+        self.special_url_full(text, start, scheme_type)
+    }
+
+    #[cfg(all(target_feature = "avx512vbmi", not(feature = "debug-validation-errors")))]
+    #[inline(always)]
+    fn canonical_special(self, input: &[u8], start: usize, scheme_type: SchemeType) -> Option<UrlComponents> {
+        let bytes = &input[start..];
+        if !(16..128).contains(&bytes.len()) {
+            return None;
+        }
+        let (length, query, fragment) = scan::clean_special(bytes, start as u32)?;
+        if crate::url::host::may_be_numeric(bytes[length - 1])
+            && crate::url::host::last_label_is_numeric(&bytes[..length])
+        {
+            return None;
+        }
+        let mut components = authority_components(scheme_type, start, HostKind::Domain, start + length);
+        components.query_start = query;
+        components.fragment_start = fragment;
+        Some(components)
+    }
+
     pub(super) fn special_url_full(self, text: &str, start: usize, scheme_type: SchemeType) -> Option<ParsedUrl<'_>> {
         let scanned = self.scan_special_url(text.as_bytes(), start, scheme_type);
         self.finish_special(text, start, scheme_type, scanned)

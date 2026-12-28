@@ -340,6 +340,12 @@ impl Parser {
             }
         }
         if let Some((start, scheme)) = special_scheme(text.as_bytes()) {
+            #[cfg(all(target_feature = "avx512vbmi", not(feature = "debug-validation-errors")))]
+            if (16..128).contains(&(text.len() - start))
+                && !super::scan::LOWERCASE_HOST.contains(text.as_bytes()[start])
+            {
+                return parser.special_url(text, start, scheme);
+            }
             return parser.special_url_full(text, start, scheme);
         }
         parser.parse_other_schemes(text, base)
