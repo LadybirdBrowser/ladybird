@@ -128,15 +128,20 @@ TEST_CASE(hide_ladybird_only_removes_ladybird_products)
     EXPECT_EQ(rule.apply_user_agent_transformations("Mozilla/5.0 MyLadybird/1.0"sv), "Mozilla/5.0 MyLadybird/1.0"_string);
 }
 
-TEST_CASE(hide_chromium_only_removes_chrome_products)
+TEST_CASE(hide_chromium_only_removes_chromium_products)
 {
     auto rule = MUST(Web::SiteCompatibilityRule::create(
         { "https://example.com"_string },
         { Web::UserAgentTransformation::HideLadybird, Web::UserAgentTransformation::HideChromium }));
 
     EXPECT_EQ(rule.apply_user_agent_transformations("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) Ladybird/1.0 AppleWebKit/537.36 (KHTML, like Gecko) Chrome/153.0.0.0 Safari/537.36"sv),
-        "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Safari/537.36"_string);
+        "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)"_string);
+    EXPECT_EQ(rule.apply_user_agent_transformations("Mozilla/5.0 (X11; Linux x86_64) Ladybird/1.0 AppleWebKit/537.36 (KHTML, like Gecko) Chrome/153.0.0.0 Safari/537.36 Other/1.0 (a comment)"sv),
+        "Mozilla/5.0 (X11; Linux x86_64) Other/1.0 (a comment)"_string);
     EXPECT_EQ(rule.apply_user_agent_transformations("Mozilla/5.0 Chrome Mobile/1.0 MyChrome/1.0"sv), "Mozilla/5.0 Chrome Mobile/1.0 MyChrome/1.0"_string);
+    EXPECT_EQ(rule.apply_user_agent_transformations("Mozilla/5.0 WebKit/1.0 AppleWebKitten/1.0 Chrome/1.0"sv), "Mozilla/5.0 WebKit/1.0 AppleWebKitten/1.0"_string);
+    auto safari = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.3 Safari/605.1.15"sv;
+    EXPECT_EQ(rule.apply_user_agent_transformations(safari), MUST(String::from_utf8(safari)));
 }
 
 TEST_CASE(data_parses_rule_array)
@@ -152,7 +157,7 @@ TEST_CASE(data_parses_rule_array)
     )"sv))));
 
     EXPECT_EQ(data.rules().size(), 2u);
-    EXPECT_EQ(data.user_agent_for(origin("https://example.org"sv), origin("https://example.org"sv), default_user_agent), "Mozilla/5.0 Safari/537.36"_string);
+    EXPECT_EQ(data.user_agent_for(origin("https://example.org"sv), origin("https://example.org"sv), default_user_agent), "Mozilla/5.0"_string);
     EXPECT_EQ(data.user_agent_for(origin("https://www.example.com"sv), origin("https://www.example.com"sv), default_user_agent), "Mozilla/5.0 Chrome/146.0.0.0 Safari/537.36"_string);
 }
 
@@ -163,7 +168,7 @@ TEST_CASE(rule_matches_an_exact_origin)
     ])"sv))));
     auto target = origin("https://video.example.com"sv);
     auto sibling = origin("https://accounts.example.com"sv);
-    auto expected = "Mozilla/5.0 Ladybird/1.0 Safari/537.36"_string;
+    auto expected = "Mozilla/5.0 Ladybird/1.0"_string;
     EXPECT_EQ(data.user_agent_for(target, target, default_user_agent), expected);
     EXPECT_EQ(data.user_agent_for(sibling, target, default_user_agent), expected);
     EXPECT_EQ(data.user_agent_for(target, sibling, default_user_agent), default_user_agent);
