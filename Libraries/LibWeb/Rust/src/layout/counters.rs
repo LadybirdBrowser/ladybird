@@ -149,15 +149,20 @@ impl Counter {
     }
 }
 
-/// Whether the siblings after `creator` do not inherit the counter named `name` it created, as their parent's set has a
-/// counter of that name, and style containment did not scope it, see Counter::scoped.
+/// Whether the siblings after `creator` do not inherit the counter named `name` it created: a `list-item` counter, where
+/// their parent's set has one as well, and style containment did not scope it, see Counter::scoped.
+// INTEROP: The specification has them inherit it like any other counter. Other engines number a list item after a list
+//          that is a child of the item's own list, which pages have, by its own list.
+//          https://github.com/w3c/csswg-drafts/issues/5477
 pub(crate) fn sibling_counter_is_shadowed<'a>(
     mut parent_counters: impl Iterator<Item = (&'a CssString, CounterOwner)>,
     name: &CssString,
     creator: CounterOwner,
     scoped: bool,
 ) -> bool {
-    parent_counters.any(|(parent_name, parent_creator)| parent_name == name && (!scoped || parent_creator == creator))
+    parent_counters.any(|(parent_name, parent_creator)| {
+        parent_name == name && (parent_creator == creator || (!scoped && is_list_item_counter_name(name.units())))
+    })
 }
 
 // A list item often has just the list-item counter.
@@ -873,20 +878,13 @@ fn inherited_sets_in_tree<'a>(
 // https://drafts.csswg.org/css-lists-3/#inherit-counters
 // NB: The tree is the flat element tree, pseudo-elements included, as in the rest of the algorithm. An element or
 //     pseudo-element that generates no box, and is not a `display: contents` element, is passed over. The caller
-//     returns for the root of its document tree (step 1), and finds the sets steps 2 to 4 read.
+//     returns for the root of its document tree (step 2), and finds the sets steps 3 and 4 read.
 fn inherit_counters(inherited: InheritedSets<impl FnOnce() -> Option<CountersSet>>) -> Option<CountersSet> {
-    // 1. If element is the root of its document tree, the element has an initially-empty CSS counters set.
-    //    Return.
-
-    // 2. Let element counters, representing element’s own CSS counters set, be a copy of the CSS counters
-    //    set of element’s parent element.
+    // 3. Let counter source be the CSS counters set of element’s preceding sibling, if it has one, or else of
+    //    element’s parent if it does not.
+    // NB: The preceding sibling's set holds every counter of the parent's, so those of the parent go first here, and
+    //     the ones the siblings created follow. See sibling_counter_is_shadowed() for those that are left out.
     let mut element_counters = inherited.parent;
-
-    // 3. Let sibling counters be the CSS counters set of element’s preceding sibling (if it has one),
-    //    or an empty CSS counters set otherwise.
-    //    For each counter of sibling counters, if element counters does not already contain a counter with
-    //    the same name, append a copy of counter to element counters.
-    // NB: A counter style containment scoped is inherited anyway, see Counter::scoped.
     if let Some(sibling_counters) = inherited.sibling {
         let element_counters = element_counters.get_or_insert_with(Default::default);
         for counter in sibling_counters.iter() {
@@ -900,8 +898,8 @@ fn inherit_counters(inherited: InheritedSets<impl FnOnce() -> Option<CountersSet
     }
 
     // 4. Let value source be the CSS counters set of the element immediately preceding element in tree order.
-    //    For each source counter of value source, if element counters contains a counter with the same name
-    //    and creator, then set the value of that counter to source counter’s value.
+    // 5. For each (name, originating element, value) of value source: If counter source also contains a counter with
+    //    the same name and originating element, then append a copy of value source’s counter to element counters.
     // NB: If element counters is empty then we can skip this since nothing will match.
     if let Some(element_counters) = element_counters.as_mut()
         && let Some(value_source) = (inherited.value_source)()

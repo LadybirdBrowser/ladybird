@@ -252,7 +252,7 @@ pub(crate) struct ResolvedCounters {
 struct Level {
     /// The set of the owner.
     set: WalkSet,
-    /// The counters the siblings before the next child instantiated, whose names `set` lacks.
+    /// The counters the siblings before the next child instantiated which `set` does not hide from it.
     layer: Vec<WalkCounter>,
     /// The set including the siblings' counters, cached only for a nonempty layer.
     inherited: WalkSet,
