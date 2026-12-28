@@ -987,9 +987,6 @@ TEST_CASE(push_in_the_task_that_goes_back)
     EXPECT_EQ(test.evaluate("navigation.currentEntry.url === location.href"sv), "true"sv);
 }
 
-// FIXME: Disabled, as the page crashes: applying the traversal panics in LibWeb/Bindings/Rust/src/html/navigation.rs,
-//        as the navigation API's current entry isn't in its list.
-#if 0
 TEST_CASE(push_right_after_script_goes_back)
 {
     // https://github.com/LadybirdBrowser/ladybird/issues/20562
@@ -1007,7 +1004,95 @@ TEST_CASE(push_right_after_script_goes_back)
     test.settle();
     EXPECT_EQ(test.evaluate("navigation.currentEntry.url === location.href"sv), "true"sv);
 }
-#endif
+
+// The page and the browser agree on the history of a page without frames, before and after another write.
+static void expect_the_page_and_its_history_to_agree(HistoryTest& test)
+{
+    auto expect_agreement = [&] {
+        EXPECT(test.displays_current_step());
+        auto steps = test.traversable().session_history().used_steps().size();
+        auto index = test.traversable().session_history().current_used_step_index();
+        EXPECT_EQ(test.evaluate("[history.length, navigation.entries().length, navigation.currentEntry.index, navigation.currentEntry.url === location.href].join()"sv), ByteString::formatted("{0},{0},{1},true", steps, index));
+    };
+    expect_agreement();
+    test.run_and_wait("history.pushState(null, '', '#next')"sv);
+    test.settle();
+    expect_agreement();
+    test.traverse(-1);
+    expect_agreement();
+}
+
+// Keeps the page busy for a number of tasks after it asks for a traversal, so that in one of them, the browser's word to
+// switch to the entry arrives while the page is still at the one before. Then the page writes to its history.
+static void write_while_a_switch_is_on_its_way(HistoryTest& test, StringView traversal, int tasks, StringView writes)
+{
+    test.run_and_wait(ByteString::formatted(R"~~~(
+        const channel = new MessageChannel();
+        {};
+        for (let i = 0; i < {}; ++i) {{
+            await new Promise(resolve => {{ channel.port1.onmessage = resolve; channel.port2.postMessage(0); }});
+            for (const start = performance.now(); performance.now() - start < 10;);
+        }}
+        {};
+    )~~~",
+        traversal, tasks, writes));
+    test.settle();
+}
+
+static constexpr Array writes_and_the_fragments_they_add {
+    "history.pushState(null, '', '#x')"sv,
+    "location.hash = 'x'"sv,
+    "history.pushState(null, '', '#w'); history.pushState(null, '', '#x')"sv,
+    "history.pushState(null, '', '#w'); history.replaceState(null, '', '#x')"sv,
+};
+
+TEST_CASE(push_while_a_switch_to_the_entry_before_is_on_its_way)
+{
+    // https://github.com/LadybirdBrowser/ladybird/issues/20562
+    // If the page pushes before it switches, the entry is ahead of the one that it switches to.
+    for (auto writes : writes_and_the_fragments_they_add) {
+        HistoryTest test;
+        for (int tasks = 0; tasks < 6; ++tasks) {
+            test.load("/a"sv);
+            test.run_and_wait("history.pushState(null, '', '#1')"sv);
+            test.settle();
+            write_while_a_switch_is_on_its_way(test, "history.back()"sv, tasks, writes);
+            EXPECT(test.visits().ends_with("/a#x"sv));
+            expect_the_page_and_its_history_to_agree(test);
+        }
+    }
+}
+
+TEST_CASE(push_while_a_switch_to_the_entry_after_is_on_its_way)
+{
+    // If the page pushes before it switches, that clears the entry to switch to.
+    for (auto writes : writes_and_the_fragments_they_add) {
+        HistoryTest test;
+        for (int tasks = 0; tasks < 6; ++tasks) {
+            test.load("/a"sv);
+            test.run_and_wait("history.pushState(null, '', '#1')"sv);
+            test.settle();
+            test.traverse(-1);
+            write_while_a_switch_is_on_its_way(test, "history.forward()"sv, tasks, writes);
+            EXPECT_EQ(test.displayed(), "/a#x"sv);
+            EXPECT(test.visits().ends_with("/a#x"sv));
+            expect_the_page_and_its_history_to_agree(test);
+        }
+    }
+}
+
+TEST_CASE(replace_state_while_a_switch_is_on_its_way)
+{
+    HistoryTest test;
+    for (int tasks = 0; tasks < 6; ++tasks) {
+        test.load("/a"sv);
+        test.run_and_wait("history.pushState(null, '', '#1')"sv);
+        test.settle();
+        write_while_a_switch_is_on_its_way(test, "history.back()"sv, tasks, "history.replaceState(null, '', '#x')"sv);
+        EXPECT(test.visits().ends_with("/a | /a#x"sv) || test.visits().ends_with("/a#x | /a#1"sv));
+        expect_the_page_and_its_history_to_agree(test);
+    }
+}
 
 // Frames that display an entry the history has no more.
 

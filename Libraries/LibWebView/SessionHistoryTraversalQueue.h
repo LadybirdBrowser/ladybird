@@ -54,6 +54,9 @@ public:
     Optional<Item> take_first_synchronous_navigation_steps_not_targeting(HashTable<Web::HTML::CrossProcessId> const& excluded_navigables);
     Optional<Item> take_first_synchronous_navigation_steps_not_targeting(HashTable<Web::HTML::CrossProcessId> const& excluded_navigables, u64 maximum_sequence_number);
 
+    // Takes the synchronous navigation steps of a navigable that end with those that finalize the given entry, if any do.
+    Vector<Item> take_synchronous_navigation_steps_through(Web::HTML::CrossProcessId target_navigable, Web::HTML::SessionHistoryEntryIdentity const& last_target_entry);
+
     u64 last_enqueued_sequence_number() const { return m_last_enqueued_sequence_number; }
 
     bool current_item_is_synchronous_navigation_steps() const { return m_current_item_is_synchronous_navigation_steps; }

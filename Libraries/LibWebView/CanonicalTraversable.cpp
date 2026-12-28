@@ -2731,6 +2731,15 @@ void CanonicalTraversable::finalize_a_same_document_navigation(HistoryOperation&
             request.kind == Web::SameDocumentNavigationKind::Fragment ? ExtensionWebNavigation::Commit::Fragment : ExtensionWebNavigation::Commit::URLAndHistoryUpdate);
     }
 
+    // AD-HOC: Not if the page has gone on to the entry of a traversal since this navigation. Applying the step would take
+    //         it back. The navigation is only recorded then, and the traversal updates the page.
+    if (any_of(m_history_operations, [&](auto const& entry) { return entry.value->algorithm && entry.value->algorithm->is_switching(*target_navigable); })) {
+        target_navigable->set_current_session_history_entry(target_entry);
+        m_session_history.set_current_session_history_step(*target_step);
+        finish_history_operation(operation.operation_id);
+        return;
+    }
+
     // 6. Apply the push/replace history step targetStep to traversable given historyHandling and userInvolvement.
     apply_the_push_or_replace_history_step(operation, *target_step, request.history_handling, request.user_involvement);
 }
@@ -3570,6 +3579,8 @@ void CanonicalTraversable::did_receive_changing_navigable_continuation_applied(W
     auto* operation = find_history_operation(operation_id);
     if (auto* changing_navigable = operation ? operation->pending_changing_job(navigable_id) : nullptr) {
         auto& navigable = changing_navigable->navigable();
+        if (activated_navigable_state.has_value() && previous_entry_persisted_state.has_value())
+            operation->algorithm->record_writes_before_switch(*changing_navigable, previous_entry_persisted_state->entry_identity);
         auto document = move(changing_navigable->populated_document);
         // Ending the job clears its loader. Retain the transition details for reloads and history loads.
         auto population_loader = changing_navigable->population_loader();
@@ -3578,7 +3589,9 @@ void CanonicalTraversable::did_receive_changing_navigable_continuation_applied(W
         auto extensions_saw_load_start = activated_navigable_state.has_value() && exchange(changing_navigable->extensions_saw_load_start, false);
         operation->algorithm->end_changing_navigable_job(*changing_navigable);
         changing_navigable->extensions_saw_load_start = extensions_saw_load_start;
-        operation->algorithm->did_switch_navigable(*changing_navigable);
+        // NB: A page stays at its entry if it no longer has the one to switch to.
+        if (activated_navigable_state.has_value() || operation->algorithm->navigation_type() != Web::Bindings::NavigationType::Traverse)
+            operation->algorithm->did_switch_navigable(*changing_navigable);
         if (activated_navigable_state.has_value())
             did_activate_history_entry(*operation, *changing_navigable, source_page, activated_navigable_state.release_value(), move(population_loader));
         else if (document)
