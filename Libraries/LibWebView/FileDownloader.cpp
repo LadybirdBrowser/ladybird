@@ -101,7 +101,7 @@ FileDownloader::FileDownloader()
 {
     m_rust = FFI::webview_downloads_create({
         .context = this,
-        .perform = [](void* context, FFI::DownloadAction const* action) { static_cast<FileDownloader*>(context)->perform(*action); },
+        .perform = [](void* context, FFI::DownloadAction const* action) { return static_cast<FileDownloader*>(context)->perform(*action); },
         .options = [](void*) { return download_options(); },
         .should_upgrade_to_https = [](void* context, u64 id, URL::FFI::RustUrl const* raw_url) {
             URL::URL url;
@@ -110,6 +110,7 @@ FileDownloader::FileDownloader()
             return transfer.request_session->should_upgrade_to_https(url); },
         .move_file = move_downloaded_file,
         .mark_as_downloaded = mark_as_downloaded,
+        .try_remove_record = [](void* context, i64 id) { return static_cast<FileDownloader*>(context)->m_download_store->remove_download(id); },
     });
 }
 
@@ -256,7 +257,7 @@ u64 FileDownloader::adopt_download(BrowsingSession& session, URL::URL const& url
     return id;
 }
 
-void FileDownloader::perform(FFI::DownloadAction const& action)
+bool FileDownloader::perform(FFI::DownloadAction const& action)
 {
     using Tag = FFI::DownloadAction::Tag;
 
@@ -323,13 +324,12 @@ void FileDownloader::perform(FFI::DownloadAction const& action)
     case Tag::SaveRecord: {
         // NB: Only a download that can make requests of its own is recorded.
         auto const& record = action.save_record._0;
-        m_download_store->save_download(record, m_transfers.get(record.id)->request_context->save());
-        break;
+        return m_download_store->save_download(record, m_transfers.get(record.id)->request_context->save());
     }
     case Tag::RemoveRecord:
-        m_download_store->remove_download(action.remove_record._0);
-        break;
+        return m_download_store->remove_download(action.remove_record._0);
     }
+    return true;
 }
 
 void FileDownloader::start_request(FFI::DownloadAction const& action)
@@ -509,13 +509,24 @@ void FileDownloader::discard_private_downloads(BrowsingSession* session)
 
 void FileDownloader::prune_inactive_downloads(IsPrivate is_private)
 {
-    remove_inactive_downloads_created_since(UnixDateTime::earliest(), is_private);
+    using Tag = FFI::DownloadHistoryScope::Tag;
+    FFI::DownloadHistoryScope downloads {};
+    downloads.tag = is_private == IsPrivate::Yes ? Tag::Private : Tag::Regular;
+    if (!FFI::webview_downloads_remove_inactive_created_since(m_rust, UnixDateTime::earliest().nanoseconds_since_epoch(), downloads))
+        Application::the().display_error_dialog("Could not clear all finished downloads from the list."sv);
 }
 
-void FileDownloader::remove_inactive_downloads_created_since(UnixDateTime since, Optional<IsPrivate> only_of_session)
+bool FileDownloader::remove_inactive_downloads_created_since(UnixDateTime since, BrowsingDataScope scope)
 {
-    auto only_private = only_of_session.map([](auto is_private) { return is_private == IsPrivate::Yes; });
-    FFI::webview_downloads_remove_inactive_created_since(m_rust, since.nanoseconds_since_epoch(), to_nullable(only_private));
+    using Tag = FFI::DownloadHistoryScope::Tag;
+    FFI::DownloadHistoryScope downloads {};
+    if (scope.all_private_sessions)
+        downloads.tag = Tag::All;
+    else if (auto session = Application::private_session_if_open(); session && scope.includes(*session))
+        downloads = { .tag = Tag::RegularAndPrivateSession, .regular_and_private_session = { .id = session->id() } };
+    else
+        downloads.tag = Tag::Regular;
+    return FFI::webview_downloads_remove_inactive_created_since(m_rust, since.nanoseconds_since_epoch(), downloads);
 }
 
 void FileDownloader::adopt_download_store(Badge<Application>, DownloadStore& download_store)
