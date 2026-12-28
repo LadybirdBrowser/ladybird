@@ -714,7 +714,9 @@ fn flatten_curve(
     point_at: &dyn Fn(f32) -> (f32, f32),
 ) {
     const TOLERANCE: f32 = 1.0 / 16.0;
-    const MAXIMUM_DEPTH: u32 = 16;
+    // NB: This is deep enough for circles with a radius of millions of pixels. The coordinates of larger curves can be too
+    //     coarse to ever get within the tolerance, so all of their pieces are split this often.
+    const MAXIMUM_DEPTH: u32 = 10;
     // NB: This is the distance from the chord itself, not the line through it, so a piece of a curve that turns back
     //     beyond an end of its chord is split.
     fn distance_from_chord(point: (f32, f32), start: (f32, f32), end: (f32, f32)) -> f32 {
@@ -838,4 +840,30 @@ fn flattened_contours(path: &Path) -> Vec<Vec<(f32, f32)>> {
         }
     }
     contours
+}
+
+#[cfg(test)]
+mod tests {
+    use super::flatten_curve;
+
+    #[test]
+    fn flattening_a_very_large_circle_takes_few_points() {
+        let radius = 10_000_000.0;
+        let mut contour = Vec::new();
+        flatten_curve(&mut contour, (radius, 0.0), (0.0, radius), &|t| {
+            let (sin, cos) = (t * std::f32::consts::FRAC_PI_2).sin_cos();
+            (radius * cos, radius * sin)
+        });
+        assert!(contour.len() < 10_000, "{} points", contour.len());
+    }
+
+    #[test]
+    fn flattening_a_curve_that_ends_far_away_keeps_its_shape_near_the_start() {
+        let mut contour = vec![(0.0, 0.0)];
+        flatten_curve(&mut contour, (0.0, 0.0), (1e5, 1e12), &|t| (1e5 * t, 1e12 * t * t * t));
+        let after = contour.iter().position(|point| point.1 >= 1000.0).unwrap();
+        let (start, end) = (contour[after - 1], contour[after]);
+        let x = start.0 + (end.0 - start.0) * (1000.0 - start.1) / (end.1 - start.1);
+        assert!((x - 100.0).abs() < 1.0, "{x}");
+    }
 }
