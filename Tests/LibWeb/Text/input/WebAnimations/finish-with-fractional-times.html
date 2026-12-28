@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<div id="target"></div>
+<script src="../include.js"></script>
+<script>
+    // The start time that an animation gets from a seek is rounded, so its current time may come out a bit short.
+    promiseTest(async () => {
+        const start = duration => {
+            const animation = target.animate({ opacity: [0, 1] }, duration);
+            animation.startTime = document.timeline.currentTime;
+            return animation;
+        };
+        const seeks = {
+            "finish()": animation => animation.finish(),
+            "currentTime": animation => (animation.currentTime = animation.effect.getComputedTiming().endTime),
+            "finish(), then a new easing": animation => {
+                animation.finish();
+                animation.effect.updateTiming({ easing: "ease-in" });
+            },
+        };
+        for (const [name, seek] of Object.entries(seeks)) {
+            let running = 0;
+            let otherTime = 0;
+            for (let frame = 0; frame < 4; ++frame) {
+                await new Promise(requestAnimationFrame);
+                for (let i = 1; i <= 100; ++i) {
+                    const animation = start(i / 7 + 1 / 3);
+                    seek(animation);
+                    running += animation.playState !== "finished";
+                    otherTime += animation.currentTime !== animation.effect.getComputedTiming().endTime;
+                    animation.cancel();
+                }
+            }
+            println(`${name}: ${running} still running, ${otherTime} not at the end`);
+        }
+
+        const animation = start(10);
+        animation.currentTime = 9.999;
+        println(`a microsecond before the end: ${animation.playState}`);
+        animation.cancel();
+    });
+</script>

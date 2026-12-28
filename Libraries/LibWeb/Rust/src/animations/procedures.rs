@@ -535,6 +535,9 @@ impl Procedures<'_> {
             DidSeek::No => self.current_time_without_hold_time(),
             DidSeek::Yes => self.current_time(),
         });
+        // NB: The start time that a seek gives an animation is rounded, so the current time that follows from it may
+        //     miss the boundary that was sought by a bit, and the animation would go on.
+        let unconstrained_current_time = unconstrained_current_time.map(|time| self.snapped_to_finished_boundary(time));
 
         // 2. If all three of the following conditions are true,
         //    - the unconstrained current time is resolved, and
@@ -599,6 +602,21 @@ impl Procedures<'_> {
             Invalidate::Yes => self.invalidate_effect(),
             Invalidate::PlanOnly => self.emit(HostEffectKind::InvalidateEffectPlan),
         }
+    }
+
+    /// `time`, or the current time at which the animation finishes, if that is less than half a microsecond away.
+    /// https://www.w3.org/TR/web-animations-1/#precision-of-time-values
+    fn snapped_to_finished_boundary(&self, time: TimeValue) -> TimeValue {
+        const TOLERANCE_IN_MILLISECONDS: f64 = 0.0005;
+        let boundary = if self.playback_rate() < 0.0 {
+            self.zero()
+        } else {
+            self.associated_effect_end()
+        };
+        let is_at_boundary = time.r#type == TimeValueType::Milliseconds
+            && boundary.r#type == TimeValueType::Milliseconds
+            && (time.value - boundary.value).abs() < TOLERANCE_IN_MILLISECONDS;
+        if is_at_boundary { boundary } else { time }
     }
 
     /// Step 2 of https://www.w3.org/TR/web-animations-1/#update-an-animations-finished-state
