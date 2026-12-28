@@ -9,6 +9,7 @@
 //! and resolving a base URL require constructing a new string.
 
 mod authority;
+mod native;
 mod network;
 mod path;
 mod preprocess;
@@ -49,6 +50,11 @@ pub(super) fn report_validation_error(state: State, pointer: usize, code_point: 
             "URL validation error: state={state:?} pointer={pointer} code_point={rendered_code_point} message={message}"
         );
     }
+}
+
+// https://infra.spec.whatwg.org/#c0-control-or-space
+pub(super) fn is_ascii_c0_control_or_space(code_point: char) -> bool {
+    code_point <= ' '
 }
 
 // https://url.spec.whatwg.org/#url-code-points
@@ -221,7 +227,7 @@ pub(super) fn basic_parse<'a>(
     let base_url = base_url.as_ref();
     let url = match input {
         UrlInput::Utf8(input) => parser.parse(input, base_url),
-        _ => parser.parse_buffer(input.to_utf8()?, base_url),
+        _ => parser.parse_converted(input, base_url),
     };
     #[cfg(debug_assertions)]
     if let Some(url) = &url {
@@ -300,20 +306,6 @@ impl Parser {
             input_length: 0,
             encoding: output_encoding(encoding),
         }
-    }
-
-    fn parse_buffer<'a>(self, text: String, base: Option<&UrlRef<'_>>) -> Option<ParsedUrl<'a>> {
-        let url = self.parse(&text, base)?;
-        let components = url.components;
-        let text = match url.serialization {
-            Cow::Borrowed(_) => text,
-            Cow::Owned(output) => output,
-        };
-        Some(ParsedUrl {
-            serialization: Cow::Owned(text),
-            components,
-            blob_url_entry: (),
-        })
     }
 
     #[inline]

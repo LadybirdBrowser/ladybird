@@ -253,6 +253,15 @@ fn map_domain<const LONG: bool>(
 }
 
 #[inline(never)]
+pub(super) fn mapped_native(ascii: &[u8], domain: UrlInput<'_>, output: &mut AsciiDomain) -> Result<(), MappingError> {
+    let mut mapped = ['\0'; 128];
+    for (c, &byte) in mapped.iter_mut().zip(ascii) {
+        *c = char::from(byte.to_ascii_lowercase());
+    }
+    map_chars::<false>(domain.chars(), ascii.len(), &mut mapped, output)
+}
+
+#[inline(never)]
 fn grow_mapping(mapped: &[char], n: usize) -> Vec<char> {
     let new_size = (mapped.len() * 2).max(n);
     let mut storage = Vec::with_capacity(new_size);
