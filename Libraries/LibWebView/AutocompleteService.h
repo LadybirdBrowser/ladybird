@@ -49,7 +49,7 @@ public:
 
     // Finds the pages of the history that extensions search for, see ExtensionPlaces.h, and calls on_complete with them
     // on the main thread, or with no value when this service has no connection to the history database.
-    using OnHistorySearchComplete = Function<void(Optional<Vector<HistoryEntry>>)>;
+    using OnHistorySearchComplete = Function<void(Optional<ErrorOr<Vector<HistoryEntry>>>)>;
     void search_history(ExtensionHistorySearch, OnHistorySearchComplete on_complete);
 
 private:

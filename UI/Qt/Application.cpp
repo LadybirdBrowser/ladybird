@@ -1630,15 +1630,15 @@ SessionStore& Application::session_store(WebView::IsPrivate is_private)
 
 bool Application::clear_history_since(UnixDateTime since)
 {
-    // NB: Extensions hear which pages went, or for too many, that all did.
-    auto removed = m_history_store->list_entries({}, 0, WebView::ExtensionPlaces::max_removed_history_urls + 1, { .visited_since = since, .with_favicons = false });
+    // If we cannot enumerate the URLs or there are too many, ask extensions to refresh the entire list.
+    auto removed = m_history_store->try_list_entries({}, 0, WebView::ExtensionPlaces::max_removed_history_urls + 1, { .visited_since = since, .with_favicons = false });
     bool success = m_history_store->remove_entries_accessed_since(since);
-    if (success && removed.size() > WebView::ExtensionPlaces::max_removed_history_urls) {
+    if (success && (removed.is_error() || removed.value().size() > WebView::ExtensionPlaces::max_removed_history_urls)) {
         HubConnection::the().async_history_pages_removed(true, {});
-    } else if (success && !removed.is_empty()) {
+    } else if (success && !removed.value().is_empty()) {
         Vector<String> removed_urls;
-        removed_urls.ensure_capacity(removed.size());
-        for (auto& entry : removed)
+        removed_urls.ensure_capacity(removed.value().size());
+        for (auto& entry : removed.value())
             removed_urls.unchecked_append(move(entry.url));
         HubConnection::the().async_history_pages_removed(false, removed_urls);
     }

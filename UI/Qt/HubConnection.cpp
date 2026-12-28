@@ -395,20 +395,13 @@ void HubConnection::extension_idle_time(IPC::Reply<u64> reply)
     query_system_idle_seconds([reply = move(reply)](u64 seconds) { reply(seconds); });
 }
 
-void HubConnection::extension_history_search(WebView::ExtensionHistorySearch search, IPC::Reply<Vector<WebView::ExtensionHistoryPage>> reply)
+void HubConnection::extension_history_search(WebView::ExtensionHistorySearch search, IPC::Reply<Optional<Vector<WebView::ExtensionHistoryPage>>> reply)
 {
-    auto answer = [reply = move(reply), with_favicons = search.with_favicons](Vector<WebView::HistoryEntry> entries) {
-        Vector<WebView::ExtensionHistoryPage> pages;
-        pages.ensure_capacity(entries.size());
-        for (auto const& entry : entries)
-            pages.unchecked_append(WebView::ExtensionPlaces::history_page(entry, with_favicons));
-        reply(pages);
-    };
     // NB: Without a database connection of its own, the omnibox thread does not see the history of the UI's store.
-    Application::the().autocomplete_service().search_history(search, [search = search, answer = move(answer)](auto entries) mutable {
+    Application::the().autocomplete_service().search_history(search, [search, reply = move(reply)](auto entries) {
         if (!entries.has_value())
             entries = search.find_in(Application::history_store());
-        answer(entries.release_value());
+        reply(search.pages_from(entries.release_value()));
     });
 }
 

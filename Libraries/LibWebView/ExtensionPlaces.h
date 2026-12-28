@@ -54,7 +54,8 @@ struct ExtensionHistorySearch {
     Order order { Order::LastVisit };
     bool with_favicons { false };
 
-    WEBVIEW_API Vector<HistoryEntry> find_in(HistoryStore&) const;
+    WEBVIEW_API ErrorOr<Vector<HistoryEntry>> find_in(HistoryStore&) const;
+    WEBVIEW_API Optional<Vector<ExtensionHistoryPage>> pages_from(ErrorOr<Vector<HistoryEntry>>) const;
 };
 
 }
@@ -74,7 +75,7 @@ void handle_request(Extension const&, CanonicalNavigable const& sender, Extensio
 void clear_history(Extension const&, ExtensionAPIReply, Function<void(ExtensionAPIReply)> on_success = {});
 
 struct UI {
-    Function<void(ExtensionHistorySearch const&, Function<void(IPC::ReplyOr<Vector<ExtensionHistoryPage>>)>)> search_history;
+    Function<void(ExtensionHistorySearch const&, Function<void(IPC::ReplyOr<Optional<Vector<ExtensionHistoryPage>>>)>)> search_history;
     Function<void(ExtensionHistoryVisit const&, Function<void(IPC::ReplyOr<bool>)>)> add_history_visit;
     Function<void(URL::URL const&, Function<void(IPC::ReplyOr<bool>)>)> remove_history_entry;
     Function<void(Function<void(IPC::ReplyOr<bool>)>)> clear_history;

@@ -535,7 +535,7 @@ endpoint HubClient
     // A request of extensions for the UI's tabs and windows. See LibWebView/ExtensionTabs.h.
     window_request(WebView::WindowRequest request) => async (Optional<String> error, Optional<u64> window_key)
     extension_idle_time() => async (u64 seconds)
-    extension_history_search(WebView::ExtensionHistorySearch search) => async (Vector<WebView::ExtensionHistoryPage> pages)
+    extension_history_search(WebView::ExtensionHistorySearch search) => async (Optional<Vector<WebView::ExtensionHistoryPage>> pages)
     extension_add_history_visit(WebView::ExtensionHistoryVisit visit) => async (bool recorded)
     extension_remove_history_entry(URL::URL url) => async (bool success)
     extension_clear_history() => async (bool success)
