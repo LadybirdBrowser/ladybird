@@ -60,6 +60,24 @@ pub(super) fn windows_family_for_generic_family(family: &Utf16FlyString) -> Cow<
     windows_family.map_or(family, |(_, name)| name.encode_utf16().collect())
 }
 
+/// The outline family that takes the place of a bitmap family of old Windows versions, which DirectWrite does not have.
+pub(super) fn outline_family_for_bitmap_family(family: &[u16]) -> Option<Vec<u16>> {
+    [
+        ("Courier", "Courier New"),
+        ("MS Sans Serif", "Microsoft Sans Serif"),
+        ("MS Serif", "Times New Roman"),
+    ]
+    .into_iter()
+    .find(|(bitmap_family, _)| ak::Utf16View::Utf16(family).eq_ignore_ascii_case(bitmap_family))
+    .map(|(_, name)| name.encode_utf16().collect())
+}
+
+/// The family that an entry of the font substitutes of Windows names, which a character set can follow: "Arial,178".
+pub(super) fn family_of_font_substitute(substitute: &[u16]) -> Option<Vec<u16>> {
+    let family = substitute.split(|&unit| unit == 0 || unit == u16::from(b',')).next()?;
+    (!family.is_empty()).then(|| family.to_vec())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -88,6 +106,31 @@ mod tests {
         assert_eq!(resolve("math"), "Cambria Math");
         assert_eq!(resolve("Serif"), "Serif");
         assert_eq!(resolve("Segoe UI"), "Segoe UI");
+    }
+
+    #[test]
+    fn bitmap_families_have_outline_families() {
+        let outline_family = |name: &str| {
+            outline_family_for_bitmap_family(&name.encode_utf16().collect::<Vec<_>>())
+                .map(|name| String::from_utf16(&name).unwrap())
+        };
+        assert_eq!(outline_family("Courier").as_deref(), Some("Courier New"));
+        assert_eq!(outline_family("ms sans serif").as_deref(), Some("Microsoft Sans Serif"));
+        assert_eq!(outline_family("MS Serif").as_deref(), Some("Times New Roman"));
+        assert_eq!(outline_family("Courier New"), None);
+    }
+
+    #[test]
+    fn font_substitutes_name_a_family_before_their_character_set() {
+        let family = |substitute: &str| {
+            family_of_font_substitute(&substitute.encode_utf16().collect::<Vec<_>>())
+                .map(|name| String::from_utf16(&name).unwrap())
+        };
+        assert_eq!(family("Arial").as_deref(), Some("Arial"));
+        assert_eq!(family("Arial,178").as_deref(), Some("Arial"));
+        assert_eq!(family("Arial\0").as_deref(), Some("Arial"));
+        assert_eq!(family(""), None);
+        assert_eq!(family(",178"), None);
     }
 
     #[test]
