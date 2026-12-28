@@ -81,8 +81,6 @@ WEB_API GC::Ref<Promise> react_to_promise(Promise const&, GC::Ref<GC::Function<v
 WEB_API GC::Ref<Promise> upon_fulfillment(Promise const&, GC::Ptr<GC::Function<void()>>);
 WEB_API void mark_promise_as_handled(Promise const&);
 WEB_API PromiseState promise_state(Promise const&);
-// NB: The success steps and the failure steps of C++ take neither the results nor the reason.
-WEB_API void wait_for_all(HTML::EnvironmentSettingsObject&, ReadonlySpan<GC::Ref<Promise>> promises, GC::Ref<GC::Function<void()>> success_steps, GC::Ref<GC::Function<void()>> failure_steps);
 
 // Non-spec, convenience methods.
 WEB_API GC::Ref<Promise> create_rejected_promise_from_exception(HTML::EnvironmentSettingsObject&, Exception);
