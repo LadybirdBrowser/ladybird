@@ -8,6 +8,14 @@
 
 use super::percent_encoding::PercentEncodeSet;
 
+pub(super) const TAB_OR_NEWLINE: Delimiters = Delimiters::new({
+    let mut table = [false; 256];
+    table[b'\t' as usize] = true;
+    table[b'\n' as usize] = true;
+    table[b'\r' as usize] = true;
+    table
+});
+
 const NON_SPECIAL_PATH: Delimiters<true> = Delimiters::new(PercentEncodeSet::Path.table());
 pub(super) const PATH: Delimiters<true> = Delimiters::new({
     let mut table = PercentEncodeSet::Path.table();
@@ -383,7 +391,7 @@ mod tests {
     fn delimiter_masks_match_scalar_tables() {
         // Exercise both halves of every lookup table, the scalar tail and
         // the overlap of the final vector with the preceding one.
-        for delimiters in [&USERINFO, &OPAQUE_PATH, &QUERY, &FRAGMENT] {
+        for delimiters in [&TAB_OR_NEWLINE, &USERINFO, &OPAQUE_PATH, &QUERY, &FRAGMENT] {
             for length in [1, 7, 8, 9, 12, 14, 15, 16, 17, 31, 32, 33, 63, 64, 65, 93, 128, 137] {
                 let mut bytes = vec![b'a'; length];
                 for index in [0, length / 2, length - 1] {

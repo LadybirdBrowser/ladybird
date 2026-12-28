@@ -55,6 +55,16 @@ impl<'a> UrlInput<'a> {
         self.len() == 0
     }
 
+    /// Drop one leading ASCII delimiter without copying or transcoding.
+    pub fn without_leading_ascii(self, delimiter: u8) -> Self {
+        if delimiter.is_ascii() && self.first_code_point() == Some(char::from(delimiter)) {
+            self.suffix(1)
+        } else {
+            self
+        }
+    }
+
+    #[inline]
     pub(crate) fn slice(self, range: std::ops::Range<usize>) -> Self {
         match self {
             Self::Utf8(text) => Self::Utf8(&text[range]),
@@ -63,6 +73,7 @@ impl<'a> UrlInput<'a> {
         }
     }
 
+    #[inline]
     pub(crate) fn suffix(self, offset: usize) -> Self {
         self.slice(offset..self.len())
     }
@@ -75,6 +86,7 @@ impl<'a> UrlInput<'a> {
         }
     }
 
+    #[inline]
     pub(crate) fn first_code_point(self) -> Option<char> {
         match self {
             Self::Utf8(text) => match text.as_bytes().first() {
@@ -104,6 +116,7 @@ impl<'a> UrlInput<'a> {
         }
     }
 
+    #[inline]
     pub(crate) fn starts_with(self, prefix: &str) -> bool {
         match self {
             Self::Utf8(text) => text.starts_with(prefix),
@@ -124,12 +137,14 @@ impl<'a> UrlInput<'a> {
         }
     }
 
+    #[inline]
     pub(crate) fn find(self, character: char) -> Option<usize> {
         match self {
+            Self::Utf8(text) if character.is_ascii() => memchr::memchr(character as u8, text.as_bytes()),
             Self::Utf8(text) => text.find(character),
             Self::Latin1(text) => {
                 let byte = u8::try_from(u32::from(character)).ok()?;
-                text.iter().position(|unit| *unit == byte)
+                memchr::memchr(byte, text)
             }
             Self::Utf16(text) if character.is_ascii() => text.iter().position(|unit| *unit == character as u16),
             Self::Utf16(_) => self
@@ -138,7 +153,16 @@ impl<'a> UrlInput<'a> {
         }
     }
 
-    pub(crate) fn find_ascii(self, predicate: impl Fn(u8) -> bool) -> Option<usize> {
+    pub(crate) fn contains_tab_or_newline(self) -> bool {
+        match self {
+            Self::Utf8(input) => super::scan::TAB_OR_NEWLINE.find(input.as_bytes()) != input.len(),
+            Self::Latin1(input) => super::scan::TAB_OR_NEWLINE.find(input) != input.len(),
+            Self::Utf16(input) => input.iter().any(|unit| matches!(unit, 9 | 10 | 13)),
+        }
+    }
+
+    #[inline]
+    pub(crate) fn find_ascii(self, mut predicate: impl FnMut(u8) -> bool) -> Option<usize> {
         match self {
             Self::Utf8(text) => text.bytes().position(|byte| byte.is_ascii() && predicate(byte)),
             Self::Latin1(text) => text.iter().position(|byte| byte.is_ascii() && predicate(*byte)),
@@ -146,6 +170,7 @@ impl<'a> UrlInput<'a> {
         }
     }
 
+    #[inline]
     pub(crate) fn ascii_prefix_length(self, predicate: impl Fn(u8) -> bool) -> usize {
         match self {
             Self::Utf8(text) => text
@@ -164,15 +189,16 @@ impl<'a> UrlInput<'a> {
         }
     }
 
+    #[inline]
     pub(crate) fn append_ascii_to(self, output: &mut String) {
         match self {
             Self::Utf8(text) => {
-                assert!(text.is_ascii());
+                debug_assert!(text.is_ascii());
                 output.push_str(text);
             }
             Self::Latin1(bytes) => {
-                assert!(bytes.is_ascii());
-                output.extend(bytes.iter().map(|&byte| char::from(byte)));
+                debug_assert!(bytes.is_ascii());
+                output.push_str(validated_str(bytes));
             }
             Self::Utf16(units) => {
                 output.reserve(units.len());

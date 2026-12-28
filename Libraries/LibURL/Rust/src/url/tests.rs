@@ -200,3 +200,14 @@ fn remove_dot_segments_across_block_boundaries() {
         assert_eq!(parse(&input).as_str(), "x://a/end/");
     }
 }
+
+#[test]
+fn state_overrides_append_to_existing_components() {
+    let mut url = parse("https://example.org/a?b#c");
+    assert!(basic_parse_with_state_override("d?#", &mut url, State::PathStart, None));
+    assert_eq!(url.as_str(), "https://example.org/a/d%3F%23?b#c");
+    assert!(basic_parse_with_state_override("e#f", &mut url, State::Query, None));
+    assert_eq!(url.as_str(), "https://example.org/a/d%3F%23?be%23f#c");
+    assert!(basic_parse_with_state_override("g h", &mut url, State::Fragment, None));
+    assert_eq!(url.as_str(), "https://example.org/a/d%3F%23?be%23f#cg%20h");
+}
