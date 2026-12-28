@@ -174,12 +174,12 @@ impl Utf16View<'_> {
         output
     }
 
-    #[inline]
+    #[inline(always)]
     fn encode_into(self, output: &mut Vec<u8>, policy: UnpairedSurrogate) -> Option<()> {
         match self {
             Self::Latin1(bytes) => {
                 if crate::is_ascii(bytes) {
-                    output.extend_from_slice(bytes);
+                    append_bytes(output, bytes);
                 } else {
                     append_latin1(output, bytes);
                 }
@@ -190,8 +190,29 @@ impl Utf16View<'_> {
     }
 }
 
+#[inline]
+fn append_bytes(output: &mut Vec<u8>, bytes: &[u8]) {
+    if output.capacity() == 0 {
+        *output = bytes.to_vec();
+    } else {
+        output.extend_from_slice(bytes);
+    }
+}
+
+// An empty output can use an exact allocation, skipping the vector
+// growth policy on the common path that returns a new string.
+#[inline]
+fn reserve_bytes(output: &mut Vec<u8>, length: usize) {
+    if output.capacity() == 0 {
+        *output = Vec::with_capacity(length);
+    } else {
+        output.reserve(length);
+    }
+}
+
+#[inline(always)]
 fn append_latin1(output: &mut Vec<u8>, bytes: &[u8]) {
-    output.reserve(utf8_length_from_latin1(bytes));
+    reserve_bytes(output, utf8_length_from_latin1(bytes));
     // SAFETY: There is room for the encoding, and the converter initializes exactly the bytes it reports.
     unsafe {
         let written = convert_latin1_to_utf8(bytes, output.spare_capacity_mut());
@@ -199,11 +220,15 @@ fn append_latin1(output: &mut Vec<u8>, bytes: &[u8]) {
     }
 }
 
+#[inline]
 fn append_utf16(output: &mut Vec<u8>, units: &[u16], policy: UnpairedSurrogate) -> Option<()> {
     if units.len() < 4 {
-        output.reserve(units.len() * 3);
         return append_scalar(output, units, policy);
     }
+    append_bulk_utf16(output, units, policy)
+}
+
+fn append_bulk_utf16(output: &mut Vec<u8>, units: &[u16], policy: UnpairedSurrogate) -> Option<()> {
     #[cfg(target_arch = "x86_64")]
     if has_avx512_encoder() {
         // SAFETY: All target features used by the encoder are present.
@@ -217,7 +242,7 @@ fn append_utf16(output: &mut Vec<u8>, units: &[u16], policy: UnpairedSurrogate) 
     if policy == UnpairedSurrogate::Reject {
         return None;
     }
-    output.reserve(utf8_length_with_unpaired_surrogates(units));
+    reserve_bytes(output, utf8_length_with_unpaired_surrogates(units));
     append_mixed(output, units, policy)
 }
 
@@ -343,7 +368,7 @@ pub fn append_utf16_as_utf8_up_to_unpaired_surrogate(output: &mut Vec<u8>, units
 /// `units` must be well-formed UTF-16.
 unsafe fn append_valid_utf16(output: &mut Vec<u8>, units: &[u16]) {
     if output.spare_capacity_mut().len() < 3 * units.len() {
-        output.reserve(utf8_length_from_valid_utf16(units));
+        reserve_bytes(output, utf8_length_from_valid_utf16(units));
     }
     // SAFETY: Each validated code unit takes at most three bytes. If that
     // much space wasn't available we reserved the exact size above.
@@ -353,9 +378,11 @@ unsafe fn append_valid_utf16(output: &mut Vec<u8>, units: &[u16]) {
     }
 }
 
+const SCALAR_BLOCK_UNITS: usize = 32;
+
 fn append_mixed(output: &mut Vec<u8>, units: &[u16], policy: UnpairedSurrogate) -> Option<()> {
     let mut units = units;
-    while units.len() >= 32 {
+    while units.len() >= SCALAR_BLOCK_UNITS {
         // Keep long well-formed runs on the bulk path. Limit retries on dense
         // malformed input by decoding a chunk at a time around each failure.
         let valid = append_utf16_as_utf8_up_to_unpaired_surrogate(output, units);
@@ -363,7 +390,7 @@ fn append_mixed(output: &mut Vec<u8>, units: &[u16], policy: UnpairedSurrogate) 
         if units.is_empty() {
             break;
         }
-        let mut count = units.len().min(32);
+        let mut count = units.len().min(SCALAR_BLOCK_UNITS);
         if count < units.len() && crate::unicode_utils::is_utf16_high_surrogate(units[count - 1]) {
             count -= 1;
         }
@@ -374,29 +401,38 @@ fn append_mixed(output: &mut Vec<u8>, units: &[u16], policy: UnpairedSurrogate) 
 }
 
 fn append_scalar(output: &mut Vec<u8>, units: &[u16], policy: UnpairedSurrogate) -> Option<()> {
+    if let &[unit] = units
+        && let Some(character) = char::from_u32(u32::from(unit))
+    {
+        append_bytes(output, character.encode_utf8(&mut [0; 3]).as_bytes());
+        return Some(());
+    }
+
+    // Encode the whole block before growing the vector. A single code
+    // unit needs at most three bytes and a surrogate pair needs four.
+    let mut buffer = [0; 3 * SCALAR_BLOCK_UNITS];
+    let mut written = 0;
     for result in char::decode_utf16(units.iter().copied()) {
         let character = match result {
-            Ok(character) if character.is_ascii() => {
-                output.push(character as u8);
-                continue;
-            }
             Ok(character) => character,
             Err(error) => match policy {
                 UnpairedSurrogate::Reject => return None,
                 UnpairedSurrogate::Replace => char::REPLACEMENT_CHARACTER,
                 UnpairedSurrogate::Preserve => {
                     let surrogate = error.unpaired_surrogate();
-                    output.extend_from_slice(&[
+                    buffer[written..written + 3].copy_from_slice(&[
                         0xed,
                         0x80 | ((surrogate >> 6) & 0x3f) as u8,
                         0x80 | (surrogate & 0x3f) as u8,
                     ]);
+                    written += 3;
                     continue;
                 }
             },
         };
-        output.extend_from_slice(character.encode_utf8(&mut [0; 4]).as_bytes());
+        written += character.encode_utf8(&mut buffer[written..]).len();
     }
+    append_bytes(output, &buffer[..written]);
     Some(())
 }
 
@@ -540,6 +576,34 @@ mod tests {
                 .collect();
             check_utf16(&units[usize::from(mask % 32)..]);
         }
+    }
+
+    #[test]
+    fn wtf8_appends_reuse_spare_capacity_and_keep_existing_bytes() {
+        let views = [
+            Utf16View::Latin1(b"ab\0"),
+            Utf16View::Latin1(b"\xe9"),
+            Utf16View::Utf16(&[0x65e5]),
+            Utf16View::Utf16(&[0xd83d, 0xde00, 0xdc00]),
+            Utf16View::Utf16(&[0x800; 65]),
+        ];
+        let mut expected = "ab\0é日😀".as_bytes().to_vec();
+        expected.extend_from_slice(&[0xed, 0xb0, 0x80]);
+        expected.extend_from_slice("\u{800}".repeat(65).as_bytes());
+
+        let mut output = Vec::new();
+        for view in views {
+            view.append_as_wtf8_to(&mut output);
+        }
+        assert_eq!(output, expected);
+
+        let allocation = output.as_ptr();
+        output.clear();
+        for view in views {
+            view.append_as_wtf8_to(&mut output);
+        }
+        assert_eq!(output.as_ptr(), allocation);
+        assert_eq!(output, expected);
     }
 
     #[test]
