@@ -128,6 +128,128 @@ pub(super) fn append_percent_encoded_byte(output: &mut String, byte: u8) {
     output.push_str(&TEXT[index..index + 3]);
 }
 
+#[cfg(any(target_feature = "ssse3", target_feature = "neon"))]
+#[inline(never)]
+fn append_escaped_blocks<const STRUCTURAL: bool>(
+    output: &mut String,
+    mut bytes: &[u8],
+    set: PercentEncodeSet,
+) -> usize {
+    use wide::u8x16;
+    // For each four-byte group, emit one literal byte or three escaped bytes.
+    // The mask selects indices in three tables: the literal/% byte, and both
+    // ASCII digits of the hex representation of each byte.
+    const EXPAND: [[u8; 16]; 16] = {
+        let mut table = [[0; 16]; 16];
+        let mut mask = 0;
+        while mask < 16 {
+            let mut index = 0;
+            let mut lane = 0;
+            while lane < 4 {
+                table[mask][index] = lane * 4;
+                index += 1;
+                if mask & (1 << lane) != 0 {
+                    table[mask][index] = lane * 4 + 1;
+                    table[mask][index + 1] = lane * 4 + 2;
+                    index += 2;
+                }
+                lane += 1;
+            }
+            mask += 1;
+        }
+        table
+    };
+    let escapes = set.delimiters();
+    let count = bytes.len();
+    let mut buffer = [0; 272];
+    let mut written = 0;
+    while let Some(chunk) = bytes.first_chunk::<16>() {
+        let input = u8x16::from_array(*chunk);
+        let high = input.to_bitmask();
+        let mut stop = 0;
+        let escaped = if high == 65535 {
+            u8x16::splat(255)
+        } else {
+            if STRUCTURAL {
+                stop = match set {
+                    PercentEncodeSet::Path => {
+                        let next = u32::from(matches!(bytes.get(16), Some(b'.' | b'%')));
+                        let dot_or_percent = (input.simd_eq(b'.') | input.simd_eq(b'%')).to_bitmask() | (next << 16);
+                        let slash = input.simd_eq(b'/').to_bitmask();
+                        (input.simd_eq(b'?') | input.simd_eq(b'#') | input.simd_eq(b'\\')).to_bitmask()
+                            | (slash & (dot_or_percent >> 1))
+                    }
+                    PercentEncodeSet::C0Control => (input.simd_eq(b'?') | input.simd_eq(b'#')).to_bitmask(),
+                    PercentEncodeSet::Query | PercentEncodeSet::SpecialQuery => input.simd_eq(b'#').to_bitmask(),
+                    _ => 0,
+                };
+            }
+            escapes.matches16(input)
+        };
+        let mask = escaped.to_bitmask();
+        let hex = u8x16::from_array(*b"0123456789ABCDEF");
+        if mask == 0 {
+            buffer[written..written + 16].copy_from_slice(chunk);
+            written += 16;
+        } else {
+            let x = escaped.select(u8x16::splat(b'%'), input);
+            let y = hex.shuffle(input >> 4u32);
+            let z = hex.shuffle(input & u8x16::splat(15));
+            let a = x.interleave_low(z);
+            let b = x.interleave_high(z);
+            let c = y.interleave_low(y);
+            let d = y.interleave_high(y);
+            let words = [
+                a.interleave_low(c),
+                a.interleave_high(c),
+                b.interleave_low(d),
+                b.interleave_high(d),
+            ];
+            if mask == 65535 {
+                let out = &mut buffer[written..written + 52];
+                for (lane, bytes) in words.iter().enumerate() {
+                    let start = lane * 12;
+                    out[start..start + 16].copy_from_slice(&bytes.shuffle(u8x16::from_array(EXPAND[15])).to_array());
+                }
+                written += 48;
+            } else {
+                for (lane, bytes) in words.iter().enumerate() {
+                    let bits = (mask >> (lane * 4)) & 15;
+                    let indices = u8x16::from_array(EXPAND[bits as usize]);
+                    buffer[written..written + 16].copy_from_slice(&bytes.shuffle(indices).to_array());
+                    written += 4 + 2 * bits.count_ones() as usize;
+                }
+            }
+        }
+        if stop != 0 {
+            // Drop bytes at and beyond the first delimiter. That delimiter
+            // is ASCII, so the remaining prefix ends at a character boundary.
+            let keep = stop.trailing_zeros();
+            written -= (16 - keep + 2 * (mask >> keep).count_ones()) as usize;
+            bytes = &bytes[keep as usize..];
+            break;
+        }
+        bytes = &bytes[16..];
+        if written >= 208 {
+            output.push_str(&super::input::validated_str(&buffer[..256])[..written]);
+            written = 0;
+        }
+    }
+    if written == 0 && bytes.len() == count {
+        return 0;
+    }
+    if written > 0 {
+        output.push_str(super::input::scratch_str(&buffer, written));
+    }
+    while let Some((&byte, rest)) = bytes.split_first()
+        && !byte.is_ascii()
+    {
+        append_percent_encoded_byte(output, byte);
+        bytes = rest;
+    }
+    count - bytes.len()
+}
+
 #[inline]
 fn append_percent_encoded(output: &mut String, code_point: char) {
     for &byte in code_point.encode_utf8(&mut [0; 4]).as_bytes() {
@@ -151,6 +273,12 @@ pub(super) fn percent_encode_str_into(text: &str, set: PercentEncodeSet, space_a
         }
         return;
     }
+    #[cfg(any(target_feature = "ssse3", target_feature = "neon"))]
+    let text = if !space_as_plus && text.len() >= 32 {
+        &text[append_escaped_blocks::<false>(output, text.as_bytes(), set)..]
+    } else {
+        text
+    };
     let mut start = 0;
     for (index, byte) in text.bytes().enumerate() {
         if !table[byte as usize] && !(space_as_plus && byte == b' ') {
