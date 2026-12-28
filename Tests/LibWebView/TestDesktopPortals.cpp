@@ -115,6 +115,8 @@ struct StandInPortal {
     DBusMessage* unanswered_start { nullptr };
     bool replies_to_close { true };
     DBusMessage* unanswered_close { nullptr };
+    char const* close_error { nullptr };
+    bool still_has_the_request { false };
     u32 start_response { 0 };
     ByteString client_name;
     ByteString start_request_handle;
@@ -362,7 +364,25 @@ struct StandInPortal {
                 unanswered_close = dbus_message_ref(&message);
                 return DBUS_HANDLER_RESULT_HANDLED;
             }
+            if (close_error) {
+                auto* error = dbus_message_new_error(&message, close_error, "The request isn't closed");
+                dbus_connection_send(connection, error, nullptr);
+                dbus_message_unref(error);
+                return DBUS_HANDLER_RESULT_HANDLED;
+            }
             auto* reply = dbus_message_new_method_return(&message);
+            dbus_connection_send(connection, reply, nullptr);
+            dbus_message_unref(reply);
+            return DBUS_HANDLER_RESULT_HANDLED;
+        }
+        // Without an answer here, libdbus replies that there is no such object.
+        if (still_has_the_request && dbus_message_is_method_call(&message, DBUS_INTERFACE_PROPERTIES, "GetAll")) {
+            auto* reply = dbus_message_new_method_return(&message);
+            DBusMessageIter arguments;
+            DBusMessageIter properties;
+            dbus_message_iter_init_append(reply, &arguments);
+            dbus_message_iter_open_container(&arguments, DBUS_TYPE_ARRAY, "{sv}", &properties);
+            dbus_message_iter_close_container(&arguments, &properties);
             dbus_connection_send(connection, reply, nullptr);
             dbus_message_unref(reply);
             return DBUS_HANDLER_RESULT_HANDLED;
@@ -426,9 +446,8 @@ TEST_CASE(a_portal_that_responds_before_it_replies_still_asked_the_user)
     Core::EventLoop loop;
     StandInPortal portal;
     portal.responds_to_start_before_it_replies = true;
-    auto provider = MUST(WebView::GeolocationProviderPortal::create());
-
     Vector<bool> prompt_changes;
+    auto provider = MUST(WebView::GeolocationProviderPortal::create());
     provider->on_system_prompt_change = [&](bool is_asking_user) { prompt_changes.append(is_asking_user); };
     Optional<double> latitude;
     EXPECT(!provider->request_current_position([&](auto position) { latitude = position.latitude; }, [](auto) { FAIL("unexpected error"); }).is_error());
@@ -566,9 +585,8 @@ TEST_CASE(a_session_the_portal_ends_reports_an_error_and_its_watchers_get_the_ne
         return;
     Core::EventLoop loop;
     StandInPortal portal;
-    auto provider = MUST(WebView::GeolocationProviderPortal::create());
-
     Vector<bool> prompt_changes;
+    auto provider = MUST(WebView::GeolocationProviderPortal::create());
     provider->on_system_prompt_change = [&](bool is_asking_user) { prompt_changes.append(is_asking_user); };
     size_t positions = 0;
     Optional<Core::GeolocationError> error;
@@ -637,9 +655,8 @@ TEST_CASE(a_portal_that_goes_away_reports_an_error_and_its_watchers_get_a_sessio
     Core::EventLoop loop;
     Optional<StandInPortal> portal;
     portal.emplace();
-    auto provider = MUST(WebView::GeolocationProviderPortal::create());
-
     Vector<bool> prompt_changes;
+    auto provider = MUST(WebView::GeolocationProviderPortal::create());
     provider->on_system_prompt_change = [&](bool is_asking_user) { prompt_changes.append(is_asking_user); };
     Vector<double> latitudes;
     Optional<Core::GeolocationError> error;
@@ -689,9 +706,8 @@ TEST_CASE(giving_up_while_the_portal_asks_the_user_closes_the_request)
     Core::EventLoop loop;
     StandInPortal portal;
     portal.answers_start = false;
-    auto provider = MUST(WebView::GeolocationProviderPortal::create());
-
     Optional<bool> is_asking_user;
+    auto provider = MUST(WebView::GeolocationProviderPortal::create());
     provider->on_system_prompt_change = [&](bool is_asking) { is_asking_user = is_asking; };
     auto request = provider->request_current_position([](auto) { FAIL("unexpected position"); }, [](auto) { FAIL("unexpected error"); });
     EXPECT(!request.is_error());
@@ -710,9 +726,8 @@ TEST_CASE(a_dialog_that_the_portal_keeps_open_after_a_request_is_given_up_still_
     StandInPortal portal;
     portal.answers_start = false;
     portal.replies_to_close = false;
-    auto provider = MUST(WebView::GeolocationProviderPortal::create());
-
     Vector<bool> prompt_changes;
+    auto provider = MUST(WebView::GeolocationProviderPortal::create());
     provider->on_system_prompt_change = [&](bool is_asking_user) { prompt_changes.append(is_asking_user); };
     auto request = provider->request_current_position([](auto) { FAIL("unexpected position"); }, [](auto) { FAIL("unexpected error"); });
     EXPECT(!request.is_error());
@@ -736,9 +751,8 @@ TEST_CASE(a_request_given_up_before_the_portal_replies_is_closed_once_it_does)
     StandInPortal portal;
     portal.answers_start = false;
     portal.replies_to_start = false;
-    auto provider = MUST(WebView::GeolocationProviderPortal::create());
-
     Vector<bool> prompt_changes;
+    auto provider = MUST(WebView::GeolocationProviderPortal::create());
     provider->on_system_prompt_change = [&](bool is_asking_user) { prompt_changes.append(is_asking_user); };
     auto request = provider->request_current_position([](auto) { FAIL("unexpected position"); }, [](auto) { FAIL("unexpected error"); });
     EXPECT(!request.is_error());
@@ -755,6 +769,76 @@ TEST_CASE(a_request_given_up_before_the_portal_replies_is_closed_once_it_does)
     EXPECT_EQ(prompt_changes, (Vector { true, false }));
 }
 
+TEST_CASE(a_location_dialog_that_the_portal_fails_to_close_asks_the_user_until_the_response)
+{
+    if (!start_a_session_bus())
+        return;
+    Core::EventLoop loop;
+    for (auto const* close_error : { DBUS_ERROR_TIMEOUT, DBUS_ERROR_UNKNOWN_METHOD }) {
+        StandInPortal portal;
+        portal.answers_start = false;
+        portal.close_error = close_error;
+        portal.still_has_the_request = true;
+        Vector<bool> prompt_changes;
+        auto provider = MUST(WebView::GeolocationProviderPortal::create());
+
+        provider->on_system_prompt_change = [&](bool is_asking_user) { prompt_changes.append(is_asking_user); };
+        auto request = provider->request_current_position([](auto) { FAIL("unexpected position"); }, [](auto) { FAIL("unexpected error"); });
+        EXPECT(!request.is_error());
+        EXPECT(spin_until([&] { return !portal.start_request_handle.is_empty(); }));
+        provider->cancel_current_position_request(request.value());
+        EXPECT(spin_until([&] { return portal.requests_closed == 1; }));
+        EXPECT(!spin_until([&] { return prompt_changes.size() > 1; }, AK::Duration::from_milliseconds(200)));
+
+        portal.send_response(portal.start_request_handle, 1);
+        EXPECT(spin_until([&] { return prompt_changes.size() == 2; }));
+        EXPECT_EQ(prompt_changes, (Vector { true, false }));
+    }
+}
+
+TEST_CASE(a_location_request_that_the_portal_no_longer_knows_asks_nobody)
+{
+    if (!start_a_session_bus())
+        return;
+    Core::EventLoop loop;
+    StandInPortal portal;
+    portal.answers_start = false;
+    portal.close_error = DBUS_ERROR_UNKNOWN_METHOD;
+    Vector<bool> prompt_changes;
+    auto provider = MUST(WebView::GeolocationProviderPortal::create());
+
+    provider->on_system_prompt_change = [&](bool is_asking_user) { prompt_changes.append(is_asking_user); };
+    auto request = provider->request_current_position([](auto) { FAIL("unexpected position"); }, [](auto) { FAIL("unexpected error"); });
+    EXPECT(!request.is_error());
+    EXPECT(spin_until([&] { return !portal.start_request_handle.is_empty(); }));
+    provider->cancel_current_position_request(request.value());
+    EXPECT(spin_until([&] { return prompt_changes.size() == 2; }));
+    EXPECT_EQ(prompt_changes, (Vector { true, false }));
+}
+
+TEST_CASE(a_request_given_up_before_the_portal_replies_asks_nobody_once_it_responds)
+{
+    if (!start_a_session_bus())
+        return;
+    Core::EventLoop loop;
+    StandInPortal portal;
+    portal.replies_to_start = false;
+    Vector<bool> prompt_changes;
+    auto provider = MUST(WebView::GeolocationProviderPortal::create());
+
+    provider->on_system_prompt_change = [&](bool is_asking_user) { prompt_changes.append(is_asking_user); };
+    auto request = provider->request_current_position([](auto) { FAIL("unexpected position"); }, [](auto) { FAIL("unexpected error"); });
+    EXPECT(!request.is_error());
+    EXPECT(spin_until([&] { return portal.unanswered_start != nullptr; }));
+    provider->cancel_current_position_request(request.value());
+
+    portal.send_response(portal.start_request_handle, 0);
+    EXPECT(spin_until([&] { return prompt_changes.size() == 2; }));
+    portal.reply_to_start();
+    EXPECT(spin_until([&] { return portal.requests_closed == 1; }));
+    EXPECT_EQ(prompt_changes, (Vector { true, false }));
+}
+
 TEST_CASE(a_start_that_the_portal_refuses_after_the_request_is_given_up_asks_nobody)
 {
     if (!start_a_session_bus())
@@ -762,9 +846,8 @@ TEST_CASE(a_start_that_the_portal_refuses_after_the_request_is_given_up_asks_nob
     Core::EventLoop loop;
     StandInPortal portal;
     portal.replies_to_start = false;
-    auto provider = MUST(WebView::GeolocationProviderPortal::create());
-
     Vector<bool> prompt_changes;
+    auto provider = MUST(WebView::GeolocationProviderPortal::create());
     provider->on_system_prompt_change = [&](bool is_asking_user) { prompt_changes.append(is_asking_user); };
     auto request = provider->request_current_position([](auto) { FAIL("unexpected position"); }, [](auto) { FAIL("unexpected error"); });
     EXPECT(!request.is_error());
@@ -787,9 +870,8 @@ TEST_CASE(a_session_that_the_portal_ends_while_it_asks_the_user_still_asks_until
     StandInPortal portal;
     portal.answers_start = false;
     portal.replies_to_close = false;
-    auto provider = MUST(WebView::GeolocationProviderPortal::create());
-
     Vector<bool> prompt_changes;
+    auto provider = MUST(WebView::GeolocationProviderPortal::create());
     provider->on_system_prompt_change = [&](bool is_asking_user) { prompt_changes.append(is_asking_user); };
     Optional<Core::GeolocationError> error;
     EXPECT(!provider->request_current_position([](auto) { FAIL("unexpected position"); }, [&](auto failure) { error = failure; }).is_error());
@@ -812,9 +894,8 @@ TEST_CASE(an_answer_to_a_later_request_says_nothing_about_one_that_was_given_up)
     StandInPortal portal;
     portal.replies_to_start = false;
     portal.replies_to_close = false;
-    auto provider = MUST(WebView::GeolocationProviderPortal::create());
-
     Vector<bool> prompt_changes;
+    auto provider = MUST(WebView::GeolocationProviderPortal::create());
     provider->on_system_prompt_change = [&](bool is_asking_user) { prompt_changes.append(is_asking_user); };
     auto given_up = provider->request_current_position([](auto) { FAIL("unexpected position"); }, [](auto) { FAIL("unexpected error"); });
     EXPECT(!given_up.is_error());
@@ -847,9 +928,8 @@ TEST_CASE(a_portal_that_goes_away_takes_the_requests_being_closed_with_it)
     Optional<StandInPortal> portal;
     portal.emplace();
     portal->replies_to_start = false;
-    auto provider = MUST(WebView::GeolocationProviderPortal::create());
-
     Vector<bool> prompt_changes;
+    auto provider = MUST(WebView::GeolocationProviderPortal::create());
     provider->on_system_prompt_change = [&](bool is_asking_user) { prompt_changes.append(is_asking_user); };
     auto request = provider->request_current_position([](auto) { FAIL("unexpected position"); }, [](auto) { FAIL("unexpected error"); });
     EXPECT(!request.is_error());
@@ -916,6 +996,46 @@ TEST_CASE(a_choice_of_application_that_nobody_makes_is_closed)
     EXPECT(!taken.has_value());
     EXPECT(spin_until([&] { return taken.has_value() && portal.open_uri_requests_closed == 1; }));
     EXPECT_EQ(taken, true);
+}
+
+TEST_CASE(a_choice_of_application_stays_open_until_the_portal_has_closed_it)
+{
+    if (!start_a_session_bus())
+        return;
+    Core::EventLoop loop;
+    for (auto const* close_error : { static_cast<char const*>(nullptr), DBUS_ERROR_TIMEOUT, DBUS_ERROR_UNKNOWN_METHOD }) {
+        StandInPortal portal;
+        portal.answers_open_uri = false;
+        portal.replies_to_close = close_error != nullptr;
+        portal.close_error = close_error;
+        portal.still_has_the_request = true;
+
+        Optional<bool> taken;
+        WebView::open_uri_through_portal(URL::Parser::basic_parse("mailto:someone@example.com"sv).release_value(), {}, [&](bool result) { taken = result; }, AK::Duration::from_milliseconds(300));
+        EXPECT(spin_until([&] { return portal.open_uri_requests_closed == 1; }));
+        EXPECT(!spin_until([&] { return taken.has_value(); }, AK::Duration::from_milliseconds(200)));
+
+        portal.send_response(portal.open_uri_request_handle, 0);
+        EXPECT(spin_until([&] { return taken.has_value(); }));
+        EXPECT_EQ(taken, true);
+        Core::EventLoop::current().pump(Core::EventLoop::WaitMode::PollForEvents);
+    }
+}
+
+TEST_CASE(a_choice_of_application_that_the_portal_no_longer_knows_is_over)
+{
+    if (!start_a_session_bus())
+        return;
+    Core::EventLoop loop;
+    StandInPortal portal;
+    portal.answers_open_uri = false;
+    portal.close_error = DBUS_ERROR_UNKNOWN_METHOD;
+
+    Optional<bool> taken;
+    WebView::open_uri_through_portal(URL::Parser::basic_parse("mailto:someone@example.com"sv).release_value(), {}, [&](bool result) { taken = result; }, AK::Duration::from_milliseconds(300));
+    EXPECT(spin_until([&] { return taken.has_value(); }));
+    EXPECT_EQ(taken, true);
+    Core::EventLoop::current().pump(Core::EventLoop::WaitMode::PollForEvents);
 }
 
 TEST_CASE(an_external_url_the_desktop_cant_open_is_not_taken)
