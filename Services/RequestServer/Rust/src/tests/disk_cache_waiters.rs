@@ -180,6 +180,7 @@ fn stalled_background_revalidation_is_abandoned_and_releases_waiting_requests() 
         // Served from the cache, and kicks off the background revalidation that will stall.
         start(&client, 2, &url);
         expect_finished_without_error(&mut client, 2, "read-from-cache").await;
+        http_server.wait_for_connections(2).await;
 
         // Waits on the entry held by the stalled revalidation. Abandoning a revalidation discards the entry, so once
         // that happens this request fetches the resource anew, long before the 60 second wait limit could have let it
