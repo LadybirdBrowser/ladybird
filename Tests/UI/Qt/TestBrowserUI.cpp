@@ -3466,8 +3466,11 @@ TEST_CASE(close_check_of_an_extension_window_approves_only_the_page_that_it_aske
     window->request_close_preflight([&](bool is_approved) { approved = is_approved; });
     VERIFY(QTest::qWaitFor([&] { return approved == true; }));
     EXPECT(window->is_window_close_approved());
-    load_html(window->view(), "Next page"sv);
-    EXPECT(QTest::qWaitFor([&] { return !window->is_window_close_approved(); }));
+
+    // The Hub can report a different document before Qt handles the navigation commit and withdraws the approval.
+    load_html(window->view(), "<title>Next</title>"sv);
+    VERIFY(QTest::qWaitFor([&] { return window->windowTitle() == "Next - Extension"; }));
+    EXPECT(!window->is_window_close_approved());
 
     window->close();
     EXPECT(QTest::qWaitFor([&] { return !window; }));
