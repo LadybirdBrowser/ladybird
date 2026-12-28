@@ -1329,10 +1329,10 @@ TEST_CASE(windows_update_offer_downloads_before_it_restarts)
     click("Install update");
     EXPECT_EQ(application.update_button_label(), "Downloading update");
 
-    ui.app_finish_update_download("1.2.2"_string, "other.exe"sv);
+    ui.app_finish_update_download("1.2.2"_string, WebView::UpdateDownloadResult::Ready, "other.exe"sv);
     EXPECT_EQ(application.update_button_label(), "Downloading update");
 
-    ui.app_finish_update_download("1.2.3"_string, {});
+    ui.app_finish_update_download("1.2.3"_string, WebView::UpdateDownloadResult::Failed, {});
     EXPECT_EQ(application.update_button_label(), "Update");
     EXPECT(has_button("Go to downloads"));
     click("Try again");
@@ -1342,7 +1342,7 @@ TEST_CASE(windows_update_offer_downloads_before_it_restarts)
     EXPECT_EQ(application.update_button_label(), "Downloading update");
     EXPECT(!QApplication::activePopupWidget());
 
-    ui.app_finish_update_download("1.2.3"_string, "installer.exe"sv);
+    ui.app_finish_update_download("1.2.3"_string, WebView::UpdateDownloadResult::Ready, "installer.exe"sv);
     EXPECT_EQ(application.update_button_label(), "Restart to update");
     click("Not now");
 
@@ -1351,7 +1351,7 @@ TEST_CASE(windows_update_offer_downloads_before_it_restarts)
     EXPECT(has_button("Download"));
     check_finds("1.2.3"_string, WebView::UpdateCheckTrigger::UserInitiated);
     click("Install update");
-    ui.app_finish_update_download("1.2.3"_string, "installer.exe"sv);
+    ui.app_finish_update_download("1.2.3"_string, WebView::UpdateDownloadResult::Ready, "installer.exe"sv);
     click("Not now");
 
     check_finds("1.2.3"_string, WebView::UpdateCheckTrigger::UserInitiated);
@@ -1379,7 +1379,7 @@ TEST_CASE(windows_update_offer_downloads_before_it_restarts)
     });
     check_finds("1.2.3"_string, WebView::UpdateCheckTrigger::UserInitiated);
     click("Install update");
-    ui.app_finish_update_download("1.2.3"_string, "installer.exe"sv);
+    ui.app_finish_update_download("1.2.3"_string, WebView::UpdateDownloadResult::Ready, "installer.exe"sv);
     check_finds("1.2.3"_string, WebView::UpdateCheckTrigger::UserInitiated);
     click("Restart");
     VERIFY(QTest::qWaitFor([&] { return was_ready && !application.is_quit_in_progress(); }));
@@ -4270,7 +4270,7 @@ TEST_CASE(a_page_loaded_while_the_update_installer_starts_is_asked_before_the_wi
     };
     ui.app_display_update_check_result(WebView::UpdateCheckResult::Kind::UpdateAvailable, "1.2.3"_string, {}, WebView::InstallMethod::Installer, true, WebView::UpdateCheckTrigger::UserInitiated);
     click("Install update");
-    ui.app_finish_update_download("1.2.3"_string, "installer.exe"sv);
+    ui.app_finish_update_download("1.2.3"_string, WebView::UpdateDownloadResult::Ready, "installer.exe"sv);
     ui.app_display_update_check_result(WebView::UpdateCheckResult::Kind::UpdateAvailable, "1.2.3"_string, {}, WebView::InstallMethod::Installer, true, WebView::UpdateCheckTrigger::UserInitiated);
     click("Restart");
     VERIFY(QTest::qWaitFor([&] { return is_starting.load(); }));
