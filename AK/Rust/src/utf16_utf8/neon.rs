@@ -12,7 +12,7 @@ use core::mem::MaybeUninit;
 
 #[inline]
 #[target_feature(enable = "neon")]
-fn mask8(mask: uint8x8_t) -> u8 {
+pub(super) fn mask8(mask: uint8x8_t) -> u8 {
     // Each true lane is 0xff. The sum places the corresponding bit in the result.
     let bits = vcreate_u8(0x8040_2010_0804_0201);
     vaddv_u8(vand_u8(mask, bits))
