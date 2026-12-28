@@ -11,6 +11,9 @@ function compiled(source, warmUp) {
     return f;
 }
 
+const wide = {};
+for (let i = 0; i < 20; ++i) wide["wide" + i] = i;
+
 const plain = i => [{}, { x: i, y: 2 }, { z: 3 }, undefined];
 const copyOne = () => compiled("return Object.assign({}, a);", plain);
 const assignOne = () => compiled("return Object.assign(target, a);", plain);
@@ -345,6 +348,27 @@ test("index keys, primitives, arrays and the target itself", () => {
     expect(assign(5, { a: 1 }).a).toBe(1);
     expect(() => assign(undefined, {})).toThrow(TypeError);
     expectFastPathKept(assign);
+});
+
+test("object literals have room for the properties that objects like them got", () => {
+    const extend = compiled("const o = Object.assign({ roomA: b, roomB: c }, a); o.last = 1; return o;", i => [
+        {},
+        { x: i, y: 1, z: 2 },
+        i,
+        { i },
+    ]);
+    for (let count = 0; count < 24; ++count) {
+        const source = {};
+        for (let i = 0; i < count; ++i) source["p" + i] = { i };
+        const result = extend(undefined, source, count, source);
+        expect(Object.keys(result)).toEqual(["roomA", "roomB", ...Object.keys(source), "last"]);
+        expect(Object.values(result)).toEqual([count, source, ...Object.values(source), 1]);
+    }
+    expectFastPathKept(extend);
+    const many = compiled("return Object.assign({ manyA: b, manyB: 1 }, a);", i => [{}, Object.assign({}, wide), i]);
+    const result = many(undefined, wide, 5);
+    expect(Object.keys(result).length).toBe(22);
+    expect(Object.values(result)).toEqual([5, 1, ...Object.values(wide)]);
 });
 
 test("sources with many or deleted properties", () => {

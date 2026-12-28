@@ -2345,6 +2345,11 @@ impl<'a> GraphBuilder<'a, '_> {
             }
             HelperCallee::Known => {}
         }
+        if intrinsic == Intrinsic::ObjectAssign
+            && let [target, _, ..] = arguments
+        {
+            self.reserve_for_copy(*target)?;
+        }
         let mut slow_paths = self.start_slow_paths(Some(Repr::Tagged))?;
         let mut inputs = self.node_list();
         let operands =

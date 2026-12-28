@@ -75,7 +75,7 @@ pub enum ValKind {
         callee: Operand,
         this_value: Operand,
     },
-    /// An object literal whose members are all plain properties.
+    /// An object literal that is getting the plain properties at its start.
     ObjectLiteral {
         object: Operand,
         shape_cache: u32,
@@ -3225,13 +3225,13 @@ impl Generator<'_> {
         true
     }
 
-    /// An object literal starts, with the number of its members if they are all plain properties, and 0 otherwise.
-    pub(super) fn object_begin(&mut self, simple_property_count: u32) {
+    /// An object literal starts, with the number of plain properties in front of its first other member, or 0.
+    pub(super) fn object_begin(&mut self, plain_property_count: u32) {
         // NB: InitObjectLiteralProperty has one byte for the offset.
         const _: () = assert!(MAX_TRANSITIONS_BEFORE_CONVERTING_TO_DICTIONARY <= u8::MAX as u32 + 1);
         let first_temporary = self.next_temporary();
         let dst = self.temporary();
-        let can_cache_shape = (1..=MAX_TRANSITIONS_BEFORE_CONVERTING_TO_DICTIONARY).contains(&simple_property_count)
+        let can_cache_shape = (1..=MAX_TRANSITIONS_BEFORE_CONVERTING_TO_DICTIONARY).contains(&plain_property_count)
             && self.cache_counts.object_shape < UNCACHED_SITE;
         let (cache, kind) = if can_cache_shape {
             let shape_cache = self.next_object_shape_cache();
@@ -3239,7 +3239,7 @@ impl Generator<'_> {
                 object: dst,
                 shape_cache,
                 first_key: u32_from_usize(self.context.stream.object_literal_keys.len()),
-                properties_left: simple_property_count,
+                properties_left: plain_property_count,
             };
             (shape_cache, kind)
         } else {
@@ -3277,6 +3277,7 @@ impl Generator<'_> {
                 });
             if is_last {
                 keys.truncate(first_key);
+                object.kind = ValKind::Value(dst);
             }
             self.put(op::InitObjectLiteralProperty {
                 object: dst,

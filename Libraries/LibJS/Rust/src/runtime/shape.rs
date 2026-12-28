@@ -1676,6 +1676,22 @@ impl Shape {
         }
     }
 
+    /// How many properties the objects of this shape end up with, or `limit`, as far as shapes tell: while a shape has
+    /// had one transition only, all of its objects that got another property went the same way.
+    pub fn property_count_after_only_transitions(&self, limit: u32) -> u32 {
+        let only_transition = |shape: &Shape| match shape.storage.state() {
+            ShapeStorageState::PutTransition(target) => target,
+            _ => None,
+        };
+        let mut property_count = self.property_count();
+        let mut next = only_transition(self);
+        while let Some(shape) = next.filter(|_| property_count < limit) {
+            property_count = shape.property_count();
+            next = only_transition(&shape);
+        }
+        property_count
+    }
+
     /// Notes that an object of the shape got one more property than its storage had room for.
     pub fn note_object_outgrew_storage(&self) {
         self.flags.set(self.flags.get() | shape_flag::OBJECTS_OUTGROW_STORAGE);
