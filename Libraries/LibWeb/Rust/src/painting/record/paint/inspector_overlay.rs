@@ -103,9 +103,7 @@ fn paint_box_model_highlight<O: Observer>(
         recorder
             .recorder
             .fill_rect(device_rect, color.with_alpha(100), ForceDarkRole::None);
-        recorder
-            .recorder
-            .draw_rect(device_rect, color, false, ForceDarkRole::None);
+        recorder.recorder.draw_rect(device_rect, color, ForceDarkRole::None);
     };
     paint_inspector_rect(recorder, margin_rect, Color::from_rgb(255, 255, 0));
     paint_inspector_rect(recorder, padding_rect, Color::from_rgb(0, 255, 255));
@@ -126,7 +124,7 @@ fn paint_box_model_highlight<O: Observer>(
         .fill_rect(device_rect, inputs.tooltip_color, ForceDarkRole::None);
     recorder
         .recorder
-        .draw_rect(device_rect, inputs.tooltip_border_color, false, ForceDarkRole::None);
+        .draw_rect(device_rect, inputs.tooltip_border_color, ForceDarkRole::None);
     draw_label(recorder, &label, device_rect, inputs.tooltip_text_color);
 }
 
@@ -177,7 +175,6 @@ fn paint_flex_overlay<O: Observer>(
         recorder.recorder.draw_rect(
             converter.enclosing_device_rect(visible_rect),
             rect_color,
-            false,
             ForceDarkRole::None,
         );
     };
@@ -314,7 +311,7 @@ fn paint_grid_overlay<O: Observer>(
             .fill_rect(label_device_rect, label_background, ForceDarkRole::None);
         recorder
             .recorder
-            .draw_rect(label_device_rect, color.with_alpha(255), false, ForceDarkRole::None);
+            .draw_rect(label_device_rect, color.with_alpha(255), ForceDarkRole::None);
         draw_label(recorder, &label, label_device_rect, input.label_foreground_color);
     };
     let paint_centered_label = |recorder: &mut PaintRecorder<'_, O>, rect: CssPixelRect, text: &[u16]| {
@@ -572,15 +569,9 @@ fn paint_caret_debug_marker<O: Observer>(recorder: &mut PaintRecorder<'_, O>, cs
     let marker_color = Color::from_rgb(255, 0, 255);
 
     let mut draw_marker_line = |from: IntPoint, to: IntPoint| {
-        recorder.recorder.draw_line(
-            from,
-            to,
-            marker_color,
-            2,
-            LineStyle::Solid,
-            Color::TRANSPARENT,
-            ForceDarkRole::None,
-        );
+        recorder
+            .recorder
+            .draw_line(from, to, marker_color, 2, LineStyle::Solid, ForceDarkRole::None);
     };
     draw_marker_line(
         IntPoint {

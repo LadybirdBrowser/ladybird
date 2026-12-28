@@ -1405,7 +1405,6 @@ fn paint_text_fragment<O: Observer>(
         recorder.recorder.draw_rect(
             fragment_absolute_device_rect,
             Color::from_rgb(0, 255, 0),
-            false,
             ForceDarkRole::None,
         );
         let one = crate::css::css_pixels::CssPixels::from_integer(1);
@@ -1424,7 +1423,6 @@ fn paint_text_fragment<O: Observer>(
             Color::from_rgb(255, 0, 0),
             1,
             libgfx_rust::LineStyle::Solid,
-            Color::TRANSPARENT,
             ForceDarkRole::None,
         );
     }
