@@ -20,7 +20,7 @@ use core::sync::atomic::{AtomicU32, Ordering};
 
 use crate::column::Column;
 
-/// A block has no room for a list, or cannot hold lists at all (see `RowBlock::can_hold_lists()`).
+/// A block has no room for a list, or all block numbers have been used.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct RowBlockFull;
 
@@ -114,12 +114,6 @@ impl RowBlock {
             words: Column::new((limit / size_of::<u64>()).min(u32::MAX as usize), name),
             number: new_block_number(),
         }
-    }
-
-    /// Whether lists can be added. A process can make or clear a block about four thousand million times. After
-    /// that, blocks hold no lists.
-    pub fn can_hold_lists(&self) -> bool {
-        self.number != 0
     }
 
     /// How many bytes of memory the block has taken from the system.
