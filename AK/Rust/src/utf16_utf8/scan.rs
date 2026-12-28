@@ -1,0 +1,240 @@
+/*
+ * Copyright (c) 2026-present, the Ladybird developers.
+ *
+ * SPDX-License-Identifier: BSD-2-Clause
+ */
+
+//! Count and validate surrogate pairs without treating lone surrogates as pairs.
+
+use super::Utf16View;
+use core::mem::MaybeUninit;
+
+// Most text has no surrogates. Skip whole blocks before tracking pairs.
+// No pair can straddle the skipped prefix since it contains no high surrogate.
+#[inline]
+pub(super) fn skip_surrogate_free_prefix(units: &[u16]) -> &[u16] {
+    if units.len() < 128 || units[0].wrapping_sub(0xd800) < 0x800 {
+        return units;
+    }
+    let (blocks, tail) = units.as_chunks::<128>();
+    for (i, block) in blocks.iter().enumerate() {
+        if (0..32).fold(false, |found, lane| {
+            let [a, b, c, d] = [block[lane], block[lane + 32], block[lane + 64], block[lane + 96]]
+                .map(|unit| unit.wrapping_sub(0xd800));
+            found | (a.min(b).min(c.min(d)) < 0x800)
+        }) {
+            return &units[i * 128..];
+        }
+    }
+    tail
+}
+
+/// Whether every surrogate belongs to a high-low pair.
+pub fn validate_utf16(units: &[u16]) -> bool {
+    if units.len() < 2 {
+        return units
+            .first()
+            .is_none_or(|&unit| !crate::character_types::is_unicode_surrogate(u32::from(unit)));
+    }
+    valid_prefix(units) == units.len()
+}
+
+#[inline(always)]
+fn visit_surrogates(units: &[u16], mut visit: impl FnMut(usize, u32, u32) -> bool) {
+    debug_assert!(units.len() >= 4);
+    #[inline(always)]
+    fn masks16(units: &[u16; 16]) -> (u32, u32) {
+        {
+            let mut highs = 0;
+            let mut lows = 0;
+            for (i, &unit) in units.iter().enumerate() {
+                highs |= u32::from((unit & 0xfc00) == 0xd800) << i;
+                lows |= u32::from((unit & 0xfc00) == 0xdc00) << i;
+            }
+            (highs, lows)
+        }
+    }
+    #[inline(always)]
+    fn masks(units: &[u16; 32]) -> (u32, u32) {
+        {
+            let (a, b) = masks16(units.first_chunk().unwrap());
+            let (c, d) = masks16(units.last_chunk().unwrap());
+            (a | (c << 16), b | (d << 16))
+        }
+    }
+    let (blocks, tail) = units.as_chunks::<32>();
+    for (i, block) in blocks.iter().enumerate() {
+        let (highs, lows) = masks(block);
+        if !visit(i * 32, highs, lows) {
+            return;
+        }
+    }
+    // Use overlapping loads for the final partial block, then place
+    // both masks at their original offsets. The overlap is identical.
+    if !tail.is_empty() {
+        let (highs, lows) = if let Some(last) = units.last_chunk::<32>() {
+            let (highs, lows) = masks(last);
+            let shift = 32 - tail.len();
+            (highs >> shift, lows >> shift)
+        } else if let Some(first) = tail.first_chunk::<16>() {
+            let (a, b) = masks16(first);
+            if tail.len() == 16 {
+                (a, b)
+            } else {
+                let (c, d) = masks16(tail.last_chunk().unwrap());
+                let shift = tail.len() - 16;
+                (a | (c << shift), b | (d << shift))
+            }
+        } else if let Some(first) = tail.first_chunk::<8>() {
+            let mut block = [0u16; 16];
+            block[..8].copy_from_slice(first);
+            block[8..].copy_from_slice(tail.last_chunk::<8>().unwrap());
+            let (highs, lows) = masks16(&block);
+            let shift = 16 - tail.len();
+            let join = |mask: u32| (mask & 0xff) | ((mask & 0xff00) >> shift);
+            (join(highs), join(lows))
+        } else {
+            let first = tail.first_chunk::<4>().unwrap();
+            let mut block = [0; 16];
+            block[..4].copy_from_slice(first);
+            block[4..8].copy_from_slice(tail.last_chunk::<4>().unwrap());
+            let (highs, lows) = masks16(&block);
+            let join = |mask: u32| (mask & 15) | ((mask & 240) >> (8 - tail.len()));
+            (join(highs), join(lows))
+        };
+        visit(blocks.len() * 32, highs, lows);
+    }
+}
+
+pub(super) fn valid_prefix(units: &[u16]) -> usize {
+    let suffix = skip_surrogate_free_prefix(units);
+    if suffix.len() < 4 {
+        let mut pending = false;
+        for (i, &unit) in suffix.iter().enumerate() {
+            if pending != ((unit & 0xfc00) == 0xdc00) {
+                return units.len() - suffix.len() + i - usize::from(pending);
+            }
+            pending = (unit & 0xfc00) == 0xd800;
+        }
+        return units.len() - usize::from(pending);
+    }
+    let mut pending = 0u32;
+    // Each high surrogate requires a low surrogate one lane later. The
+    // first mismatch identifies either a lone low, or the position after
+    // a lone high. Carry lane 31 to the next block.
+    let mut length = units.len();
+    visit_surrogates(suffix, |base, highs, lows| {
+        let expected = (highs << 1) | pending;
+        let mismatch = expected ^ lows;
+        if mismatch != 0 {
+            let index = mismatch.trailing_zeros();
+            length = units.len() - suffix.len() + base + index as usize - ((expected >> index) & 1) as usize;
+            pending = 0;
+            return false;
+        }
+        pending = highs >> 31;
+        true
+    });
+    length - pending as usize
+}
+
+#[inline]
+pub(super) fn repair(units: &[u16], dest: &mut [MaybeUninit<u16>]) {
+    assert!(dest.len() >= units.len());
+    portable_repair(units, dest);
+}
+
+#[inline]
+pub(super) fn portable_repair(units: &[u16], dest: &mut [MaybeUninit<u16>]) {
+    let dest = &mut dest[..units.len()];
+    if units.len() < 8 {
+        for (index, (&unit, slot)) in units.iter().zip(dest).enumerate() {
+            let pair = match unit >> 10 {
+                0x36 => index + 1 < units.len() && units[index + 1] >> 10 == 0x37,
+                0x37 => index > 0 && units[index - 1] >> 10 == 0x36,
+                _ => true,
+            };
+            slot.write(if pair { unit } else { 0xfffd });
+        }
+        return;
+    }
+    if units.len() < 16 {
+        let start = units.len() - 8;
+        dest[..8].write_copy_of_slice(&units[..8]);
+        dest[start..].write_copy_of_slice(&units[start..]);
+    } else {
+        dest.write_copy_of_slice(units);
+    }
+    let mut pending = 0u32;
+    visit_surrogates(units, |base, highs, lows| {
+        let expected = (highs << 1) | pending;
+        let mut diff = expected ^ lows;
+        while diff != 0 {
+            let at = diff.trailing_zeros();
+            let index = base + at as usize - ((expected >> at) & 1) as usize;
+            dest[index].write(0xfffd);
+            diff &= diff - 1;
+        }
+        pending = highs >> 31;
+        true
+    });
+    if pending != 0 {
+        dest[units.len() - 1].write(0xfffd);
+    }
+}
+
+#[inline]
+pub(crate) fn count_surrogate_pairs(units: &[u16]) -> usize {
+    match units {
+        [] | [_] => 0,
+        [first, second] => usize::from(
+            crate::unicode_utils::is_utf16_high_surrogate(*first)
+                & crate::unicode_utils::is_utf16_low_surrogate(*second),
+        ),
+        _ => count_pairs_in_slice(units),
+    }
+}
+
+fn count_pairs_in_slice(units: &[u16]) -> usize {
+    let units = skip_surrogate_free_prefix(units);
+    if units.len() < 4 {
+        let mut count = 0;
+        for pair in units.windows(2) {
+            count += usize::from(((pair[0] & 0xfc00) == 0xd800) & ((pair[1] & 0xfc00) == 0xdc00));
+        }
+        return count;
+    }
+    let mut pending = 0u32;
+    let mut pairs = 0;
+    visit_surrogates(units, |_, highs, lows| {
+        pairs += (((highs << 1) | pending) & lows).count_ones() as usize;
+        pending = highs >> 31;
+        true
+    });
+    pairs
+}
+
+impl crate::Utf16String {
+    /// Copy the units, replacing unpaired surrogates with U+FFFD.
+    pub fn well_formed_from_utf16(units: &[u16]) -> Self {
+        if units.is_empty() {
+            return Self::default();
+        }
+        let result = Self::create_uninitialized(units.len(), crate::StorageKind::Utf16);
+        // SAFETY: This fresh allocation has room for exactly units.len()
+        // wide code units. repair initializes all of them before publication.
+        let dest = unsafe { crate::slice_from_raw_parts_mut(result.long_storage().cast(), units.len()) };
+        repair(units, dest);
+        result
+    }
+}
+
+impl Utf16View<'_> {
+    /// Return a replacement only if the caller needs to change the string.
+    pub fn replace_unpaired_surrogates(self) -> Option<crate::Utf16String> {
+        match self {
+            Self::Utf16(units) if !validate_utf16(units) => Some(crate::Utf16String::well_formed_from_utf16(units)),
+            _ => None,
+        }
+    }
+}

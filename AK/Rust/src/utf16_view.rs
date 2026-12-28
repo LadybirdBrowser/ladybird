@@ -213,19 +213,6 @@ pub(super) fn any_unit<T: Copy>(units: &[T], predicate: impl Fn(T) -> bool) -> b
     }
 }
 
-// A high surrogate followed by a low surrogate is the only case where two
-// code units count as one. Check adjacent lanes independently so the reduction
-// vectorizes, including for ill-formed UTF-16.
-pub(super) fn count_surrogate_pairs(units: &[u16]) -> usize {
-    units
-        .windows(2)
-        .filter(|pair| {
-            crate::unicode_utils::is_utf16_high_surrogate(pair[0])
-                & crate::unicode_utils::is_utf16_low_surrogate(pair[1])
-        })
-        .count()
-}
-
 impl<'a> Utf16View<'a> {
     /// Whether a one-byte representation can hold all the code units in the view.
     #[inline]
@@ -352,7 +339,7 @@ impl<'a> Utf16View<'a> {
     pub fn length_in_code_points(self) -> usize {
         match self {
             Self::Latin1(bytes) => bytes.len(),
-            Self::Utf16(units) => units.len() - count_surrogate_pairs(units),
+            Self::Utf16(units) => units.len() - crate::utf16_utf8::count_surrogate_pairs(units),
         }
     }
 

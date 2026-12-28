@@ -19,8 +19,6 @@
 #include <AK/Utf16View.h>
 #include <AK/kmalloc.h>
 
-#include <simdutf.h>
-
 namespace AK {
 
 String ffi_string(u8 const* ptr, size_t len)
@@ -77,38 +75,9 @@ extern "C" void ladybird_utf16_string_unref(FlatPtr raw)
     AK::Utf16String::unref_raw(raw);
 }
 
-extern "C" bool ladybird_utf16_validate(u16 const* data, size_t length)
-{
-    VERIFY(data != nullptr);
-    return AK::Utf16View { reinterpret_cast<char16_t const*>(data), length }.validate();
-}
-
-extern "C" bool ladybird_utf16_validate_prefix(u16 const* data, size_t length, size_t* valid_code_units)
-{
-    VERIFY(data != nullptr);
-    return AK::Utf16View { reinterpret_cast<char16_t const*>(data), length }.validate(*valid_code_units);
-}
-
-extern "C" size_t ladybird_utf8_length_from_valid_utf16(u16 const* data, size_t length)
-{
-    return simdutf::utf8_length_from_utf16(reinterpret_cast<char16_t const*>(data), length);
-}
-
-extern "C" size_t ladybird_convert_valid_utf16_to_utf8(u16 const* data, size_t length, u8* output)
-{
-    return simdutf::convert_valid_utf16_to_utf8(reinterpret_cast<char16_t const*>(data), length, reinterpret_cast<char*>(output));
-}
-
 extern "C" FlatPtr ladybird_utf16_string_from_utf8(u8 const* data, size_t length)
 {
     return AK::Utf16String::from_utf8_without_validation(AK::ffi_string_view(data, length)).into_raw();
-}
-
-extern "C" FlatPtr ladybird_utf16_string_to_well_formed(u16 const* data, size_t length)
-{
-    VERIFY(data != nullptr);
-    auto string = AK::Detail::Utf16StringData::to_well_formed({ reinterpret_cast<char16_t const*>(data), length });
-    return reinterpret_cast<FlatPtr>(&string.leak_ref());
 }
 
 extern "C" size_t ladybird_size_required_to_decode_base64(void const* data, size_t length, bool has_latin1_storage)

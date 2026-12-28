@@ -39,6 +39,7 @@ pub mod time;
 pub mod unicode_utils;
 mod utf16_case;
 mod utf16_search;
+mod utf16_utf8;
 mod utf16_view;
 pub mod waiter_list;
 #[cfg(all(windows, target_arch = "x86_64"))]
@@ -57,6 +58,10 @@ pub use scope_guard::ScopeGuard;
 pub use slice::{Span, SpanMut, slice_from_raw_parts, slice_from_raw_parts_mut};
 pub use string_conversions::{UnsignedInteger, parse_ascii_digits};
 pub use utf16_case::ascii_lowercase_short_raw;
+pub use utf16_utf8::{
+    append_utf16_as_utf8_up_to_unpaired_surrogate, convert_latin1_to_utf8, convert_valid_utf16_to_utf8,
+    utf8_length_from_latin1, utf8_length_from_valid_utf16, validate_utf16,
+};
 pub use utf16_view::Utf16View;
 pub use word_chunk::WordChunk;
 pub use zone::{Zone, ZoneVec, ZoneVecIntoIter};
@@ -240,12 +245,7 @@ unsafe extern "C" {
     fn ladybird_utf16_fly_string_from_utf16(data: *const u16, length: usize) -> usize;
     fn ladybird_utf16_fly_string_from_utf16_string(raw: usize) -> usize;
     fn ladybird_utf16_string_unref(raw: usize);
-    fn ladybird_utf16_validate(data: *const u16, length: usize) -> bool;
-    fn ladybird_utf16_validate_prefix(data: *const u16, length: usize, valid_code_units: *mut usize) -> bool;
-    fn ladybird_utf8_length_from_valid_utf16(data: *const u16, length: usize) -> usize;
-    fn ladybird_convert_valid_utf16_to_utf8(data: *const u16, length: usize, output: *mut u8) -> usize;
     fn ladybird_utf16_string_from_utf8(data: *const u8, length: usize) -> usize;
-    fn ladybird_utf16_string_to_well_formed(data: *const u16, length: usize) -> usize;
     fn ladybird_size_required_to_decode_base64(data: *const u8, length: usize, has_latin1_storage: bool) -> usize;
     fn ladybird_decode_base64_into(
         data: *const u8,
@@ -465,7 +465,7 @@ macro_rules! impl_utf16_string_owner {
                 }
                 // SAFETY: The UTF-16 allocation is live and initialized for its full length.
                 let units = unsafe { crate::slice_from_raw_parts(header_data(header).cast(), length) };
-                let pairs = utf16_view::count_surrogate_pairs(units);
+                let pairs = utf16_utf8::count_surrogate_pairs(units);
                 // All readers compute the same count from immutable storage.
                 // Static strings always have their count in the generated table.
                 if pairs < (u32::MAX >> PAIR_COUNT_SHIFT) as usize {
@@ -998,15 +998,6 @@ impl Utf16String {
     }
 }
 
-impl Utf16String {
-    pub fn well_formed_from_utf16(string: &[u16]) -> Self {
-        // SAFETY: The slice remains alive for the duration of the call.
-        let raw = unsafe { ladybird_utf16_string_to_well_formed(string.as_ptr(), string.len()) };
-        // SAFETY: The constructor transfers one ownership reference.
-        unsafe { Self::from_raw_owned(raw) }
-    }
-}
-
 /// Gives the memory the calling thread freed back to the system. The allocator otherwise keeps it until the thread
 /// allocates again, so a thread that made large transient allocations calls this once it goes idle.
 pub fn release_unused_allocator_memory() {
@@ -1075,51 +1066,6 @@ pub fn populate_room_for_write<T>(vector: &mut Vec<T>, additional: usize) {
     }
     #[cfg(not(target_os = "linux"))]
     let _ = (vector, additional);
-}
-
-pub fn validate_utf16(string: &[u16]) -> bool {
-    // SAFETY: The slice remains alive for the duration of the call.
-    unsafe { ladybird_utf16_validate(string.as_ptr(), string.len()) }
-}
-
-/// The number of bytes of the UTF-8 encoding of a well-formed UTF-16 string.
-pub fn utf8_length_from_valid_utf16(string: &[u16]) -> usize {
-    // SAFETY: The slice remains alive for the duration of the call.
-    unsafe { ladybird_utf8_length_from_valid_utf16(string.as_ptr(), string.len()) }
-}
-
-/// Writes the UTF-8 encoding of a well-formed UTF-16 string to the start of `output`, which need not be initialized,
-/// and returns the number of bytes it wrote, which are initialized afterwards.
-///
-/// # Safety
-///
-/// `string` must be well-formed UTF-16, and `output` must have room for its UTF-8 encoding, which is
-/// utf8_length_from_valid_utf16(string) bytes.
-pub unsafe fn convert_valid_utf16_to_utf8(string: &[u16], output: &mut [MaybeUninit<u8>]) -> usize {
-    debug_assert!(validate_utf16(string));
-    debug_assert!(output.len() >= utf8_length_from_valid_utf16(string));
-    // SAFETY: The caller guarantees that the string is well-formed and that the output has room for its encoding.
-    unsafe { ladybird_convert_valid_utf16_to_utf8(string.as_ptr(), string.len(), output.as_mut_ptr().cast::<u8>()) }
-}
-
-pub fn append_utf16_as_utf8_up_to_unpaired_surrogate(output: &mut Vec<u8>, string: &[u16]) -> usize {
-    let mut valid_code_units = 0;
-    // SAFETY: The slice remains alive for the duration of the call.
-    unsafe { ladybird_utf16_validate_prefix(string.as_ptr(), string.len(), &raw mut valid_code_units) };
-    assert!(valid_code_units <= string.len());
-
-    output.reserve(3 * valid_code_units);
-    // SAFETY: The first `valid_code_units` code units are well-formed UTF-16, of which every code unit becomes at most
-    // three bytes of UTF-8, and the output has room for them past its length.
-    unsafe {
-        let written = ladybird_convert_valid_utf16_to_utf8(
-            string.as_ptr(),
-            valid_code_units,
-            output.as_mut_ptr().add(output.len()),
-        );
-        output.set_len(output.len() + written);
-    }
-    valid_code_units
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1626,12 +1572,7 @@ impl PartialEq<&str> for Utf16String {
 
 impl std::fmt::Debug for Utf16String {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        let string = match self.as_units() {
-            Utf16StringUnits::Ascii(units) | Utf16StringUnits::Latin1(units) => {
-                units.iter().map(|&unit| char::from(unit)).collect::<String>()
-            }
-            Utf16StringUnits::Utf16(units) => String::from_utf16_lossy(units),
-        };
+        let string = Utf16View::from(self.as_units()).to_utf8();
         std::fmt::Debug::fmt(&string, formatter)
     }
 }
