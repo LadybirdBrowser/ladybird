@@ -8,26 +8,10 @@
 
 use ak::Utf16FlyString;
 
-use crate::utf16::Utf16View;
-
-/// AK::string_hash over a sequence of characters.
-fn string_hash(characters: impl Iterator<Item = u32>) -> u32 {
-    let mut hash: u32 = 0;
-    for character in characters {
-        hash = hash.wrapping_add(character);
-        hash = hash.wrapping_add(hash << 10);
-        hash ^= hash >> 6;
-    }
-    hash = hash.wrapping_add(hash << 3);
-    hash ^= hash >> 11;
-    hash = hash.wrapping_add(hash << 15);
-    hash
-}
-
-/// AK::string_hash over the code units of a string, which is what Utf16FlyString::hash() computes for ASCII and
-/// UTF-16 storage alike.
+/// The same deterministic hash as AK::Utf16FlyString::hash().
+#[inline]
 pub fn utf16_fly_string_hash(string: &Utf16FlyString) -> u32 {
-    string_hash(Utf16View::of_fly_string(string).code_units().map(u32::from))
+    string.string_hash()
 }
 
 /// AK::Traits<T>::hash() of the values a HashTable holds.
@@ -44,7 +28,7 @@ impl HashTableTraits for Utf16FlyString {
 /// The bytes of a ByteString, which AK hashes with string_hash.
 impl HashTableTraits for Vec<u8> {
     fn hash(&self) -> u32 {
-        string_hash(self.iter().map(|&byte| u32::from(byte)))
+        ak::Utf16View::Latin1(self).string_hash()
     }
 }
 
