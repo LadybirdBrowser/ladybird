@@ -121,7 +121,7 @@ if (TARGET Qt6::QOffscreenIntegrationPlugin)
     # FIXME: On Windows, UBSan stops browser startup when Qt stores a captureless action callback.
     if (APPLE OR LINUX)
         foreach(target IN ITEMS TestBrowserUI TestBrowserPermissions)
-            ladybird_test("${target}.cpp" UI/Qt CUSTOM_MAIN LibMain LIBS ladybird_impl)
+            ladybird_test("${target}.cpp" UI/Qt CUSTOM_MAIN ladybird_impl)
             ladybird_import_qt_plugin(${target} QOffscreenIntegrationPlugin)
             add_dependencies(${target} ladybird_build_resource_files ${ladybird_helper_processes})
             if (APPLE)
