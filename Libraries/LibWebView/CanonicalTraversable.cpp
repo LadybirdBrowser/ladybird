@@ -3578,6 +3578,7 @@ void CanonicalTraversable::did_receive_changing_navigable_continuation_applied(W
         auto extensions_saw_load_start = activated_navigable_state.has_value() && exchange(changing_navigable->extensions_saw_load_start, false);
         operation->algorithm->end_changing_navigable_job(*changing_navigable);
         changing_navigable->extensions_saw_load_start = extensions_saw_load_start;
+        operation->algorithm->did_switch_navigable(*changing_navigable);
         if (activated_navigable_state.has_value())
             did_activate_history_entry(*operation, *changing_navigable, source_page, activated_navigable_state.release_value(), move(population_loader));
         else if (document)
