@@ -2209,9 +2209,9 @@ impl RuleIndex {
                 self.indexed.sheets.remove(&sheet);
             }
             self.entries.placements_of_sheet.remove(&(sheet, group));
-            for rule in program.all_rules_in_sheet(sheet) {
-                self.kill_rule(rule, Some(group), died);
-            }
+            let mut rules = program.all_rules_in_sheet(sheet);
+            rules.sort_unstable();
+            self.kill_rules(&rules, Some(group), died);
         }
         Some(group)
     }
@@ -2931,21 +2931,28 @@ impl RuleIndex {
         }
     }
 
-    /// Kill the live entries of `rule`, or those deciding in `group` where it is some, noting the
-    /// number of each in `died`.
-    fn kill_rule(&mut self, rule: RuleID, group: Option<ScopeGroupID>, died: &mut Vec<u32>) {
+    /// Kill the live entries of `rules`, which are sorted, or those deciding in `group` where it is
+    /// some, noting the number of each in `died`.
+    fn kill_rules(&mut self, rules: &[RuleID], group: Option<ScopeGroupID>, died: &mut Vec<u32>) {
+        debug_assert!(rules.is_sorted());
+        if rules.is_empty() {
+            return;
+        }
         // https://drafts.csswg.org/css-conditional-3/#conditional-group-rules
         // NB: A rule of a sheet the process keeps in a segment leaves this document alone, so its
         //     entries stay in the segment's shared buckets and invalidation map, marked dead here.
+        // OPTIMIZATION: A segment does not list the entries of each rule. Go through its entries once for all rules,
+        //               as a media query can turn many of them on or off.
         for bound in &mut self.entries.segments {
             if !group.is_none_or(|group| bound.group == group) {
                 continue;
             }
-            let Some(offset) = rule.0.checked_sub(bound.first_rule.0) else {
-                continue;
-            };
-            let dying: SmallVec<[u32; 4]> = (bound.first..bound.first + bound.segment.len())
-                .filter(|&id| bound.segment.entries[(id - bound.first) as usize].rule == offset && !bound.is_dead(id))
+            let dying: SmallVec<[u32; 4]> = (bound.first..)
+                .zip(&bound.segment.entries)
+                .filter(|&(id, entry)| {
+                    rules.binary_search(&RuleID(bound.first_rule.0 + entry.rule)).is_ok() && !bound.is_dead(id)
+                })
+                .map(|(id, _)| id)
                 .collect();
             for id in dying {
                 bound.note_dead(id);
@@ -2953,21 +2960,23 @@ impl RuleIndex {
                 died.push(id);
             }
         }
-        let mut dying: SmallVec<[u32; 4]> = SmallVec::new();
-        let entries = &self.entries;
-        let left = self.indexed.entries_of_rule.retain(rule.0 as usize, |&id| {
-            let dies = group.is_none_or(|group| entries.placement(id as usize).group == group);
-            if dies {
-                dying.push(id);
+        for &rule in rules {
+            let mut dying: SmallVec<[u32; 4]> = SmallVec::new();
+            let entries = &self.entries;
+            let left = self.indexed.entries_of_rule.retain(rule.0 as usize, |&id| {
+                let dies = group.is_none_or(|group| entries.placement(id as usize).group == group);
+                if dies {
+                    dying.push(id);
+                }
+                !dies
+            });
+            if left == 0 {
+                self.indexed.entries_of_rule.remove(rule.0 as usize);
             }
-            !dies
-        });
-        if left == 0 {
-            self.indexed.entries_of_rule.remove(rule.0 as usize);
-        }
-        for id in dying {
-            self.kill(id);
-            died.push(id);
+            for id in dying {
+                self.kill(id);
+                died.push(id);
+            }
         }
     }
 
@@ -3073,8 +3082,8 @@ impl RuleIndex {
                 let_go.extend(self.drop_segments(Some(sheet), group, &mut died));
             }
         }
+        self.kill_rules(&rules, None, &mut died);
         for &rule in &rules {
-            self.kill_rule(rule, None, &mut died);
             self.indexed.gate_of_rule.remove(&rule);
         }
 
@@ -3181,10 +3190,10 @@ impl RuleIndex {
                     // NB: Where it decides next it stands where it stands then.
                     self.entries.placements_of_sheet.remove(&(sheet, group));
                 }
-                for rule in program.all_rules_in_sheet(sheet) {
-                    for &group in &leaving {
-                        self.kill_rule(rule, Some(group), &mut died);
-                    }
+                let mut rules_in_sheet = program.all_rules_in_sheet(sheet);
+                rules_in_sheet.sort_unstable();
+                for &group in &leaving {
+                    self.kill_rules(&rules_in_sheet, Some(group), &mut died);
                 }
             }
             let kept: SmallVec<[(ScopeGroupID, u64); 1]> = indexed
@@ -3861,7 +3870,7 @@ mod tests {
         // and buckets nothing itself.
         let rule = first_program.rules_in_sheet(sheet).into_iter().next().unwrap();
         let mut died = Vec::new();
-        first.kill_rule(rule, None, &mut died);
+        first.kill_rules(&[rule], None, &mut died);
         assert!(!died.is_empty());
         assert_eq!(first.entries.segments.len(), 1);
         assert_eq!(count(&first.document.own), 0);
