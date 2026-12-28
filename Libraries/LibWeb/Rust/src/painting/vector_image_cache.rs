@@ -344,20 +344,6 @@ pub unsafe extern "C" fn render_state_keep_image_frame_as_vector_image(
     );
 }
 
-/// Sets whether force dark inverts, as a whole, the rendering the SVG image document of `host` keeps for `key`.
-#[unsafe(no_mangle)]
-pub extern "C" fn render_state_set_vector_image_force_dark(
-    host: &DocumentHost,
-    key: &FfiVectorImageKey,
-    force_dark: bool,
-) {
-    if let Some(vector_image) = host.vector_image(&VectorImageKey::of(key)) {
-        vector_image
-            .force_dark
-            .store(force_dark, std::sync::atomic::Ordering::Relaxed);
-    }
-}
-
 /// Has the SVG image document of `host` forget its renderings: what it shows changed.
 #[unsafe(no_mangle)]
 pub extern "C" fn render_state_forget_vector_images(host: &DocumentHost) {

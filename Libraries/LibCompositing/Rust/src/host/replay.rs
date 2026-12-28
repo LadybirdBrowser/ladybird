@@ -10,6 +10,7 @@ use crate::display_list::commands::{
 };
 use crate::display_list::replay::{ImageSource, Paint, PaintRaster, PaintSource, ReplayPainter, Shape, UseImage};
 use ak::Span;
+use libgfx_rust::image_frame::ImageFrameHandle;
 use libgfx_rust::path::Path;
 use libgfx_rust::path::ffi::PathGeometryData;
 use libgfx_rust::{
@@ -292,6 +293,14 @@ pub struct FfiRasterPainter {
         *mut c_void,
     ) -> *mut c_void,
     pub draw_raster: unsafe extern "C" fn(*mut c_void, *mut c_void, *const RasterDraw),
+    /// Gives a `Gfx::DecodedImageFrame` allocated with `new`, or null.
+    pub paint_image_frame: unsafe extern "C" fn(
+        *mut c_void,
+        IntSize,
+        *const CanvasAtStart,
+        unsafe extern "C" fn(*mut c_void, *mut FfiRasterPainter),
+        *mut c_void,
+    ) -> *mut c_void,
     pub fill: unsafe extern "C" fn(*mut c_void, *const FfiShape, *const FfiPaint),
     pub stroke: unsafe extern "C" fn(*mut c_void, *const FfiShape, *const Stroke, *const FfiPaint),
     pub release_raster: unsafe extern "C" fn(*mut c_void),
@@ -448,6 +457,26 @@ impl ReplayPainter for FfiRasterPainter {
     fn draw_raster(&mut self, raster: &FfiRaster, draw: &RasterDraw) {
         // SAFETY: The raster is live, and the C++ painter reads the draw synchronously.
         unsafe { (self.draw_raster)(self.context, raster.raster.as_ptr(), draw) };
+    }
+
+    fn paint_image_frame(
+        &mut self,
+        size: IntSize,
+        start: CanvasAtStart,
+        mut paint: PaintRaster<'_, Self>,
+    ) -> Option<ImageFrameHandle> {
+        // SAFETY: The C++ painter reads the canvas, and has the frame painted, before it returns, and hands the frame
+        //         over.
+        unsafe {
+            let frame = (self.paint_image_frame)(
+                self.context,
+                size,
+                &raw const start,
+                paint_raster_through_its_painter,
+                (&raw mut paint).cast(),
+            );
+            (!frame.is_null()).then(|| ImageFrameHandle::adopt(frame))
+        }
     }
 
     fn fill(&mut self, shape: &Shape<'_>, paint: &Paint<'_, FfiRaster>) {
