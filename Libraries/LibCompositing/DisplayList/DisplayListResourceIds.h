@@ -13,7 +13,6 @@ namespace Compositing {
 
 AK_TYPEDEF_DISTINCT_ORDERED_ID(u64, FontResourceId);
 AK_TYPEDEF_DISTINCT_ORDERED_ID(u64, ImageFrameResourceId);
-AK_TYPEDEF_DISTINCT_ORDERED_ID(u64, DisplayListResourceId);
 AK_TYPEDEF_DISTINCT_ORDERED_ID(u64, CanvasId);
 
 }

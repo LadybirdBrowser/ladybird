@@ -7,7 +7,6 @@
 #pragma once
 
 #include <AK/Time.h>
-#include <LibCompositing/DisplayList/ContextRef.h>
 #include <LibGC/Ptr.h>
 #include <LibGfx/AffineTransform.h>
 #include <LibGfx/Forward.h>

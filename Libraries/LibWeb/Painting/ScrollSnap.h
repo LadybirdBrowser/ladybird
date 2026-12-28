@@ -20,7 +20,6 @@ namespace Web::Painting {
 using Compositing::SnapAreaIdentity;
 using Compositing::SnapDestination;
 using Compositing::SnappedAreas;
-using Compositing::SnapSelectionStrategy;
 
 enum class RegisterScrollSnapContainer : u8 {
     No,

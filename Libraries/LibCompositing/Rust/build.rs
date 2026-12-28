@@ -30,7 +30,7 @@ fn expose_css_pixel_types_as_web_types(config: &mut cbindgen::Config) {
     config.includes.push("LibWebCommon/PixelUnits.h".to_string());
 }
 
-const CPP_NAMES_OF_GFX_TYPES: [(&str, &str); 29] = [
+const CPP_NAMES_OF_GFX_TYPES: [(&str, &str); 24] = [
     ("IntPoint", "Gfx::IntPoint"),
     ("FloatPoint", "Gfx::FloatPoint"),
     ("IntSize", "Gfx::IntSize"),
@@ -50,16 +50,11 @@ const CPP_NAMES_OF_GFX_TYPES: [(&str, &str); 29] = [
     ("HueInterpolationMethod", "Gfx::HueInterpolationMethod"),
     ("InterpolationColorSpace", "Gfx::InterpolationColorSpace"),
     ("WindingRule", "Gfx::WindingRule"),
-    ("LineStyle", "Gfx::LineStyle"),
     ("CapStyle", "Gfx::CapStyle"),
     ("JoinStyle", "Gfx::JoinStyle"),
     ("ScalingMode", "Gfx::ScalingMode"),
     ("CompositingAndBlendingOperator", "Gfx::CompositingAndBlendingOperator"),
     ("ColorFilterType", "Gfx::ColorFilterType"),
-    ("Orientation", "Gfx::Orientation"),
-    ("GlyphRunOrientation", "Gfx::GlyphRunOrientation"),
-    ("MaskKind", "Gfx::MaskKind"),
-    ("ShouldAntiAlias", "Gfx::ShouldAntiAlias"),
 ];
 
 // The types the C++ side defines itself, which the generated header refers to by their C++ names.
@@ -72,10 +67,6 @@ fn expose_shared_abi_types_as_cpp_types(config: &mut cbindgen::Config) {
         ("OptionalIntRect", "Optional<Gfx::IntRect>"),
         ("Blend", "Compositing::Blend"),
         ("ClipMode", "Compositing::ClipMode"),
-        ("SpatialNodeIndex", "Compositing::SpatialNodeIndex"),
-        ("ClipNodeIndex", "Compositing::ClipNodeIndex"),
-        ("EffectNodeIndex", "Compositing::EffectNodeIndex"),
-        ("ContextRef", "Compositing::ContextRef"),
         ("ReplayClip", "Compositing::ReplayClip"),
         ("ReplayLayer", "Compositing::ReplayLayer"),
         ("CanvasId", "Compositing::CanvasId"),
@@ -108,7 +99,6 @@ fn expose_shared_abi_types_as_cpp_types(config: &mut cbindgen::Config) {
             "LibGfx/StrokeStyle.h",
             "LibGfx/Vector3.h",
             "LibGfx/WindingRule.h",
-            "LibCompositing/DisplayList/ContextRef.h",
             "LibCompositing/DisplayList/DisplayListResourceIds.h",
             "LibCompositing/DisplayList/PainterTypesRustFFI.h",
             "LibCompositing/Forward.h",
@@ -277,7 +267,6 @@ fn main() -> Result<(), Box<dyn Error>> {
         "FfiEasingDescriptor",
         "FfiEasingKind",
         "FfiLinearEasingPoint",
-        "SnapSelectionStrategyType",
     ]
     .map(String::from)
     .to_vec();
@@ -333,7 +322,6 @@ fn main() -> Result<(), Box<dyn Error>> {
             "FontResourceId",
             "ImageFrameResourceId",
             "VideoSinkHandle",
-            "DisplayListResourceId",
             "CanvasId",
             "CompositorContextId",
             "UniqueNodeId",
