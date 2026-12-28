@@ -6,20 +6,12 @@
 
 #pragma once
 
-#include <AK/Optional.h>
-#include <AK/Vector.h>
-#include <LibCompositing/Scrolling/ScrollSnapSelection.h>
 #include <LibGC/Ptr.h>
 #include <LibWeb/Export.h>
 #include <LibWeb/Forward.h>
 #include <LibWeb/Layout/NodeArena.h>
-#include <LibWebCommon/PixelUnits.h>
 
 namespace Web::Painting {
-
-using Compositing::SnapAreaIdentity;
-using Compositing::SnapDestination;
-using Compositing::SnappedAreas;
 
 enum class RegisterScrollSnapContainer : u8 {
     No,
