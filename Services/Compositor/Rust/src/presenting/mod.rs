@@ -906,12 +906,13 @@ impl ContextPresenting {
         } else {
             self.pending_stack.plan.take()
         };
-        let (list, wanted) = wanted?;
+        let wanted = wanted?;
         let had_result = completed.is_some();
-        let reuse = || scene.reuse_layer_plan(&list, &wanted);
+        let reuse = || scene.reuse_layer_plan(&wanted);
         let adopt = || {
-            let (planned_for, prepared) = completed?.take();
-            (std::rc::Weak::ptr_eq(&list, &planned_for) && wanted.matches(&prepared.plan.inputs))
+            let prepared = completed?.take();
+            wanted
+                .matches(&prepared.plan.inputs)
                 .then(|| prepared.into_plan("taken"))
         };
         let prefer_held = matches!(request, LayerPlanRequest::PaintByParent)
@@ -926,13 +927,13 @@ impl ContextPresenting {
             (None, LayerPlanRequest::Present(_)) if had_result => ContextScene::make_layer_plan(wanted),
             (None, LayerPlanRequest::PaintByParent) => ContextScene::make_layer_plan(wanted),
             (None, LayerPlanRequest::Early(submit) | LayerPlanRequest::Present(submit)) => {
-                let (pending, task) = PendingLayerPlan::new(list, wanted);
+                let (pending, task) = PendingLayerPlan::new(wanted);
                 self.pending_stack.plan = Some(pending);
                 submit(task);
                 return Some(LayerPlanForFrame::Pending);
             }
         };
-        scene.hold_layer_plan(list, plan.clone());
+        scene.hold_layer_plan(plan.clone());
         Some(LayerPlanForFrame::Held(plan))
     }
 

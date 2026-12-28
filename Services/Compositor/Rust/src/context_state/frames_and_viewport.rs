@@ -537,12 +537,12 @@ impl ContextState {
         let scrollbar_fades_changed = self.advance_scrollbar_fades(capture_time);
         let viewport = self.viewport_rect().united(rect_shown);
         let layer_plan = self.with_layer_plan_viewport(viewport, |scene, viewport, offsets| {
-            let (list, wanted) = scene
+            let wanted = scene
                 .wanted_layer_plan(viewport, offsets)
                 .expect("a scene with a display list has a tree");
             LayerPlanForFrame::Held(
                 scene
-                    .reuse_layer_plan(&list, &wanted)
+                    .reuse_layer_plan(&wanted)
                     .unwrap_or_else(|| ContextScene::make_layer_plan(wanted)),
             )
         });
