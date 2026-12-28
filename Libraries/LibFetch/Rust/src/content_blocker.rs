@@ -528,7 +528,7 @@ fn removal_resource(name: &str, alias: &str, marker: &str) -> Resource {
     }
 }
 
-fn content_blocker_resources() -> [Resource; 7] {
+fn content_blocker_resources() -> [Resource; 8] {
     fn resource(name: &str, aliases: &[&str], mime: MimeType, content: &str) -> Resource {
         Resource {
             name: name.to_owned(),
@@ -549,6 +549,7 @@ fn content_blocker_resources() -> [Resource; 7] {
             "",
         ),
         removal_resource("remove-class", "rc", "function removeClass() {}"),
+        removal_resource("remove-attr", "ra", "function removeAttr() {}"),
         resource("noop.txt", &["nooptext"], MimeType::TextPlain, ""),
         resource("noop.html", &["noopframe"], MimeType::TextHtml, ""),
         resource("noop.css", &[], MimeType::TextCss, ""),
@@ -805,7 +806,7 @@ pub extern "C" fn rust_content_blocker_removal_rules(
     engine: Option<&ContentBlockerEngine>,
     url: ak::Span<'_, u8>,
     context: *mut c_void,
-    append: extern "C" fn(*mut c_void, ak::Span<'_, u8>, ak::Span<'_, u8>, bool, bool),
+    append: extern "C" fn(*mut c_void, ak::Span<'_, u8>, ak::Span<'_, u8>, bool, bool, bool),
 ) {
     abort_on_panic(|| {
         let (Some(engine), Some(url)) = (engine, as_str(url)) else {
@@ -815,11 +816,13 @@ pub extern "C" fn rust_content_blocker_removal_rules(
         let mut lines = resources.injected_script.lines().collect::<Vec<_>>();
         lines.sort_unstable();
         for line in lines {
-            let Some(arguments) = line
-                .strip_prefix("removeClass(")
-                .and_then(|line| line.strip_suffix(')'))
-            else {
+            let Some((marker, arguments)) = line.strip_suffix(')').and_then(|line| line.split_once('(')) else {
                 continue;
+            };
+            let attribute = match marker {
+                "removeClass" => false,
+                "removeAttr" => true,
+                _ => continue,
             };
             let Ok(args) = serde_json::from_str::<Vec<String>>(&format!("[{arguments}]")) else {
                 continue;
@@ -833,6 +836,7 @@ pub extern "C" fn rust_content_blocker_removal_rules(
                 context,
                 ak::Span::new(names.as_bytes()),
                 ak::Span::new(selector.as_bytes()),
+                attribute,
                 when.split_ascii_whitespace().any(|word| word == "complete"),
                 when.split_ascii_whitespace().any(|word| word == "stay"),
             );

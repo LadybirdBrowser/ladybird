@@ -1,0 +1,13 @@
+parsed: true false
+loaded: 0
+class: false
+restored: false true
+inserted: false
+unmatched: true
+parent changed: false
+set again: false
+during a synchronous request: true
+after it: false
+turned off: false true
+adopted meanwhile: false true
+reopened: done

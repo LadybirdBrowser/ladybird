@@ -353,6 +353,20 @@ TEST_CASE(remove_class_rules)
     EXPECT(blocker.removal_rules_for_url(url("https://example.org/"sv)).is_empty());
 }
 
+TEST_CASE(remove_attr_rules_keep_security_attributes)
+{
+    auto& blocker = make_blocker({
+        "example.com##+js(ra, sandbox|Integrity|onclick, iframe)"_string,
+        "example.com##+js(ra, sandbox, iframe, stay)"_string,
+    });
+    auto rules = blocker.removal_rules_for_url(url("https://example.com/"sv));
+    EXPECT_EQ(rules.size(), 1u);
+    if (rules.size() == 1) {
+        EXPECT_EQ(rules[0].names.size(), 1u);
+        EXPECT_EQ(rules[0].names[0], "onclick"_utf16_fly_string);
+    }
+}
+
 TEST_CASE(cosmetic_rule_detection)
 {
     auto& blocker_without_cosmetics = make_blocker({ "||example.com/ad^"_string });
