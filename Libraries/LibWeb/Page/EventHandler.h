@@ -12,7 +12,6 @@
 #include <AK/NonnullRefPtr.h>
 #include <AK/OwnPtr.h>
 #include <AK/RefPtr.h>
-#include <LibCompositing/Scrolling/AsyncScrollingState.h>
 #include <LibCompositing/Types.h>
 #include <LibGC/Cell.h>
 #include <LibGC/Ptr.h>

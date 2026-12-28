@@ -128,9 +128,6 @@ fn expose_compositing_types_as_cpp_types(config: &mut cbindgen::Config) {
             .insert(name.to_string(), format!("Compositing::RustFFI::{name}"));
     }
     config.includes.push("LibCompositing/RustFFI.h".to_string());
-    config
-        .includes
-        .push("LibCompositing/Scrolling/ScrollSnapSelection.h".to_string());
 }
 
 /// Names an animation effect's identity as the animations header does, which declares it the same way.

@@ -6,9 +6,9 @@
 
 #pragma once
 
-#include <LibCompositing/Scrolling/AsyncScrollingState.h>
 #include <LibWeb/Forward.h>
 #include <LibWeb/TextAffinity.h>
+#include <LibWebCommon/Page/AsyncScrollNodeStableID.h>
 #include <LibWebCommon/PixelUnits.h>
 
 namespace Web::Painting {
