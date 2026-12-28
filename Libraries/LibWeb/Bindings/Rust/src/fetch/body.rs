@@ -868,18 +868,13 @@ fn form_data_from_bytes(vm: &Vm, mime_type: Option<MimeType>, bytes: &[u8]) -> R
         // -> "application/x-www-form-urlencoded"
         if essence.type_ == "application" && essence.subtype == "x-www-form-urlencoded" {
             // 1. Let entries be the result of parsing bytes.
-            let entries = form_urlencoded::parse(bytes);
+            let entries = form_urlencoded::parse_with(bytes, |text| UsvString::from_utf8(text.as_ref()));
 
             // 2. Return a new FormData object whose entry list is entries.
             return Ok(allocate(vm, |defer_gc| {
                 let entry_list = entries
                     .into_iter()
-                    .map(|(name, value)| {
-                        (
-                            UsvString::from_utf8(&name),
-                            FormDataEntryValue::USVString(UsvString::from_utf8(&value)),
-                        )
-                    })
+                    .map(|(name, value)| (name, FormDataEntryValue::USVString(value)))
                     .collect();
                 FormData::new(defer_gc, entry_list)
             }));

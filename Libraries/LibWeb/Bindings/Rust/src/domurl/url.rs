@@ -10,12 +10,12 @@ use core::cell::RefCell;
 use core::ffi::c_void;
 
 use ak::Utf16String;
-use libjs_rust::api::{RecordedCell, Trace, Vm};
+use libjs_rust::api::{ErrorKind, ErrorType, PrimitiveString, RecordedCell, Trace, Value, Vm, max_js_string_length};
 use liburl_rust::origin::Origin;
-use liburl_rust::url::{ExcludeFragment, State};
+use liburl_rust::url::{ExcludeFragment, State, UrlPart};
 use liburl_rust::{BasicParseOptions, Url, basic_parse, basic_parse_with_state_override};
 
-use super::url_search_params::{URLSearchParams, parse_query};
+use super::url_search_params::{URLSearchParams, parse_search};
 use crate::bindings::conversions::UsvString;
 use crate::bindings::interface::{Ref, Wrappable, allocate};
 use crate::bindings::world::BrandedCallContext;
@@ -58,6 +58,24 @@ pub(crate) struct URL {
 
 impl Wrappable for URL {}
 
+// URL components are ASCII. Create the JS string directly from the slice,
+// so short components fit in the string cell without a separate allocation.
+#[inline]
+pub(super) fn js_string(vm: &Vm, bytes: &[u8]) -> WebIdlResult<Value> {
+    check_string_length(vm, bytes.len())?;
+    Ok(Value::from_string(PrimitiveString::create_from_ascii(vm, bytes)))
+}
+
+#[inline]
+fn check_string_length(vm: &Vm, length: usize) -> WebIdlResult<()> {
+    if length > max_js_string_length() {
+        return vm
+            .throw_completion(ErrorKind::RangeError, ErrorType::InvalidLength, &[&"string"])
+            .map_err(Into::into);
+    }
+    Ok(())
+}
+
 // https://url.spec.whatwg.org/#api-url-parser
 fn parse_api_url(url: &UsvString, base: Option<&UsvString>) -> Option<Url> {
     // 1. Let parsedBase be null.
@@ -93,12 +111,12 @@ impl URL {
     fn initialize_query_object(this: &Ref<Self>, vm: &Vm) -> Ref<URLSearchParams> {
         // 1. Let query be urlRecord's query, if that is non-null; otherwise the empty string.
         let url = this.url.borrow();
-        let query = url.query().unwrap_or("");
+        let search = url.part(UrlPart::Search);
 
         // 3. Set url's query object to a new URLSearchParams object.
         // 4. Initialize url's query object with query.
         // 5. Set url's query object's URL object to url.
-        let query_object = allocate(vm, |_| URLSearchParams::new(parse_query(query), Some(*this)));
+        let query_object = allocate(vm, |_| URLSearchParams::new(parse_search(search), Some(*this)));
         this.query.set(Some(query_object));
         query_object
     }
@@ -202,7 +220,7 @@ impl URL {
             // 4. Empty this's query object's list.
             // 5. Let query be this's URL's query.
             // 6. If query is non-null, then set this's query object's list to the result of parsing query.
-            query_object.set_list(self.url.borrow().query().map(parse_query).unwrap_or_default());
+            query_object.set_list(parse_search(self.url.borrow().part(UrlPart::Search)));
         }
         Ok(())
     }
@@ -424,7 +442,7 @@ impl URL {
 
         // 6. Set this's query object's list to the result of parsing url's query.
         if let Some(query_object) = self.query.get() {
-            query_object.set_list(url.query().map(parse_query).unwrap_or_default());
+            query_object.set_list(parse_search(url.part(UrlPart::Search)));
         }
         Ok(())
     }
