@@ -50,7 +50,7 @@ QIcon load_icon_from_uri(StringView uri)
     return QIcon { pixmap };
 }
 
-QImage image_borrowing_bitmap(Gfx::Bitmap const& bitmap)
+QImage image_from_bitmap(Gfx::Bitmap const& bitmap)
 {
     auto is_premultiplied = bitmap.alpha_type() == Gfx::AlphaType::Premultiplied;
     // NB: The bytes of BGRA8888 pixels are those of ARGB32 on a little-endian machine, while the decoders of some
@@ -72,7 +72,8 @@ QImage image_borrowing_bitmap(Gfx::Bitmap const& bitmap)
     default:
         return {};
     }
-    return QImage(bitmap.scanline_u8(0), bitmap.width(), bitmap.height(), static_cast<qsizetype>(bitmap.pitch()), format);
+    // NB: A QPixmap made from an image that only borrows the bitmap's pixels can go on using them, so this copies them.
+    return QImage(bitmap.scanline_u8(0), bitmap.width(), bitmap.height(), static_cast<qsizetype>(bitmap.pitch()), format).copy();
 }
 
 // Favicons get slightly rounded corners, so that square ones sit well in the round shapes of the chrome around them.
