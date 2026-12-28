@@ -1,4 +1,5 @@
 if (NOT WIN32)
+    ladybird_python_test(test-cargo-replay.py ENVIRONMENT "RUST_CARGO=${RUST_CARGO}" "RUST_RUSTC=${RUST_RUSTC}")
     ladybird_python_test(test-flakiness-check-memory.py)
     ladybird_python_test(test-ipc-generator.py)
     ladybird_python_test(test-js-runner.py)
