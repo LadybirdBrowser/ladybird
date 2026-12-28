@@ -133,3 +133,44 @@ fn serialize_native_form_fields() {
         });
     }
 }
+
+#[test]
+fn setters_update_component_ranges() {
+    let mut url = parse("https://a:pw@host:8000/path?#");
+    assert_eq!(url.query(), Some(""));
+    assert_eq!(url.fragment(), Some(""));
+    assert_eq!(url.part(UrlPart::Search), b"");
+    assert_eq!(url.part(UrlPart::Hash), b"");
+    assert!(!basic_parse_with_state_override(
+        "newhost:99999",
+        &mut url,
+        State::Host,
+        None
+    ));
+    assert_eq!(url.part(UrlPart::Host), b"newhost:8000");
+    assert!(!basic_parse_with_state_override(
+        "invalid:123",
+        &mut url,
+        State::Hostname,
+        None
+    ));
+    assert_eq!(url.part(UrlPart::Host), b"newhost:8000");
+    assert!(basic_parse_with_state_override(
+        "443suffix",
+        &mut url,
+        State::Port,
+        None
+    ));
+    url.set_username("");
+    url.set_password("a:b");
+    url.set_query(Some("a=1"));
+    url.set_fragment(Some("frag"));
+    assert_eq!(url.as_str(), "https://:a%3Ab@newhost/path?a=1#frag");
+    assert_eq!(url.serialize_origin(), "https://newhost");
+    assert_eq!(url.part(UrlPart::Protocol), b"https:");
+    assert_eq!(url.part(UrlPart::Port), b"");
+    assert_eq!(url.part(UrlPart::Search), b"?a=1");
+    assert_eq!(url.part(UrlPart::Hash), b"#frag");
+    assert_eq!(url.serialize(ExcludeFragment::Yes), "https://:a%3Ab@newhost/path?a=1");
+    assert_eq!(url, parse(url.as_str()));
+}
