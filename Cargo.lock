@@ -2459,6 +2459,7 @@ dependencies = [
  "arrayvec",
  "encoding_rs",
  "getrandom 0.4.2",
+ "idna",
  "ladybird_allocator",
  "ladybird_build_support",
  "libregex_compiler",
