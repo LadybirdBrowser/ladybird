@@ -1,0 +1,53 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script>
+    // Nothing but the listener refers to a track while a function waits for its event. The track still gets the event.
+    promiseTest(async () => {
+        const captureDisplay = () => {
+            internals.grantTransientActivation();
+            return navigator.mediaDevices.getDisplayMedia();
+        };
+
+        const eventAfterCollection = async (eventName, getTrack, causeEvent) => {
+            let result = "no event";
+            const listening = new Promise(isListening => {
+                (async () => {
+                    const track = await getTrack();
+                    await new Promise(resolve => {
+                        track.addEventListener(eventName, resolve, { once: true });
+                        isListening();
+                    });
+                    result = `${eventName}, ${track.readyState}`;
+                    track.stop();
+                })();
+            });
+            await listening;
+            // Leave the stack that made the track before collecting.
+            await timeout(0);
+            internals.gc();
+            await timeout(0);
+            internals.gc();
+            causeEvent();
+            await waitForCondition(() => result !== "no event", 80);
+            return result;
+        };
+
+        await httpTestServer().withLock("display-capture", async () => {
+            const original = async () => (await captureDisplay()).getVideoTracks()[0];
+            const clone = async () => {
+                const track = await original();
+                const trackClone = track.clone();
+                track.stop();
+                return trackClone;
+            };
+            const mute = () => internals.setDisplayCaptureSourcesMuted(true);
+            const stopSharing = () => internals.stopDisplayCapture();
+            println(`a track of a display: ${await eventAfterCollection("ended", original, stopSharing)}`);
+            println(`a clone of one: ${await eventAfterCollection("ended", clone, stopSharing)}`);
+            println(`a track that mutes: ${await eventAfterCollection("mute", original, mute)}`);
+            println(
+                `no session is left: ${await waitForCondition(() => internals.displayCaptureSessionCount() === 0)}`
+            );
+        });
+    });
+</script>
