@@ -220,7 +220,7 @@ impl DurationFormatPrototype {
         let duration = to_temporal_duration(vm, vm.argument(0))?;
 
         // 4. Let parts be PartitionDurationFormatPattern(df, duration).
-        let parts = partition_duration_format_pattern(vm, duration_format, duration);
+        let parts = partition_duration_format_pattern(vm, duration_format, duration)?;
 
         // 5. Let result be a new empty String.
         let mut result = Utf16StringBuilder::new();
@@ -249,7 +249,7 @@ impl DurationFormatPrototype {
         let duration = to_temporal_duration(vm, vm.argument(0))?;
 
         // 4. Let parts be PartitionDurationFormatPattern(df, duration).
-        let parts = partition_duration_format_pattern(vm, duration_format, duration);
+        let parts = partition_duration_format_pattern(vm, duration_format, duration)?;
 
         // 5. Let result be ! ArrayCreate(0).
         let result = Array::create(vm, realm, 0, None).must();
