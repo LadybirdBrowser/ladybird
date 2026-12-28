@@ -107,6 +107,7 @@
 #include <LibWebView/TabDiscarder.h>
 #include <LibWebView/TabPerformanceMonitor.h>
 #include <LibWebView/Translator.h>
+#include <LibWebView/UIRequestSession.h>
 #include <LibWebView/URL.h>
 #include <LibWebView/UpdateCheck.h>
 #include <LibWebView/UserAgent.h>
@@ -1934,7 +1935,7 @@ void Application::start_content_blocker_list_update(ContentBlockerListUpdateTrig
         auto updated_at = content_blocker_list_last_updated_at(list.identifier);
         if (trigger == ContentBlockerListUpdateTrigger::Automatic && updated_at.has_value() && UnixDateTime::now() - *updated_at < AK::Duration::from_seconds(24 * 60 * 60))
             continue;
-        m_pending_content_blocker_list_updates.append({ list.identifier, list.name, *list.url, content_blocker_list_path(list.identifier), trigger });
+        m_pending_content_blocker_list_updates.append({ list.identifier, list.name, *list.url, content_blocker_list_path(list.identifier), trigger, list.url->scheme() == "http"sv });
     }
 
     if (!m_active_content_blocker_list_update.has_value())
@@ -1959,14 +1960,9 @@ void Application::start_next_content_blocker_list_update()
     auto request_headers = HTTP::HeaderList::create();
     request_headers->set({ "User-Agent"sv, Web::default_user_agent });
 
-    auto client = request_server_client();
-    if (client.is_error()) {
-        warnln("Unable to launch RequestServer: {}", client.error());
-        finish_current_content_blocker_list_update();
-        return;
-    }
-    m_content_blocker_list_update_request = client.value()->start_request(
-        "GET"sv, update.url, {}, *request_headers, {}, HTTP::CacheMode::NoStore,
+    UIRequestSession session { IsPrivate::No };
+    m_content_blocker_list_update_request = session.start_request(
+        "GET"sv, update.url, *request_headers, {}, HTTP::CacheMode::NoStore,
         HTTP::Cookie::IncludeCredentials::No);
     if (!m_content_blocker_list_update_request) {
         warnln("Unable to start update request for {}", update.name);
@@ -1998,7 +1994,10 @@ void Application::start_next_content_blocker_list_update()
                 auto update = *m_active_content_blocker_list_update;
                 auto location = headers->get("Location"sv);
                 auto url = location.has_value() ? URL::Parser::basic_parse(*location, update.url) : Optional<URL::URL> {};
-                if (url.has_value() && (url->scheme() == "https"sv || (url->scheme() == "http"sv && update.url.scheme() == "http"sv)) && update.redirect_count < 20) {
+                if (url.has_value() && (url->scheme() == "https"sv || (url->scheme() == "http"sv && update.may_redirect_to_http)) && update.redirect_count < 20) {
+                    // A relative URL has the scheme of the request, which can come from an upgrade.
+                    if (auto absolute_url = URL::Parser::basic_parse(*location); absolute_url.has_value() && absolute_url->scheme() == "https"sv)
+                        update.may_redirect_to_http = false;
                     update.url = url.release_value();
                     ++update.redirect_count;
                     m_pending_content_blocker_list_updates.prepend(move(update));
@@ -3841,11 +3840,10 @@ void Application::bring_up_compositor_process()
     WorkerAgentManager::the().notify_compositor_process_reconnected(m_compositor_generation);
 }
 
-static Function<void()> post_report_through_request_server(URL::URL const& url, Vector<HTTP::Header> headers, ByteString body, Function<void(ReportSubmission::PostResponse)> on_response)
+static Function<void()> post_report_through_request_server(URL::URL url, Vector<HTTP::Header> headers, ByteString body, Function<void(ReportSubmission::PostResponse)> on_response)
 {
-    RefPtr<Requests::Request> request;
-    if (auto client = Application::request_server_client(); !client.is_error())
-        request = client.value()->start_request("POST"sv, url, {}, *HTTP::HeaderList::create(move(headers)), body.bytes(), HTTP::CacheMode::NoStore, HTTP::Cookie::IncludeCredentials::No);
+    UIRequestSession session { IsPrivate::No };
+    auto request = session.start_request("POST"sv, url, *HTTP::HeaderList::create(move(headers)), body.bytes(), HTTP::CacheMode::NoStore, HTTP::Cookie::IncludeCredentials::No);
     if (!request) {
         on_response({ .had_network_error = true, .response_code = {}, .headers = {}, .body = {} });
         return {};

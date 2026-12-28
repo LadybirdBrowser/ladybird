@@ -13,7 +13,7 @@
         });
 
         const url = new URL(echoURL);
-        url.hostname = uniqueLocalhostHostname("hsts-upgrade");
+        url.hostname = uniqueTestHostname("hsts-upgrade");
 
         const urlWithTrailingDot = new URL(url);
         urlWithTrailingDot.hostname += ".";
