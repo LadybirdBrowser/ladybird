@@ -68,7 +68,7 @@ fieldset {
 section {
     display: flex;
     flex-direction: column;
-    gap: 10px;
+    gap: 8px;
 }
 
 .section-heading {
@@ -80,8 +80,8 @@ section {
 
 .search-engines {
     display: grid;
-    grid-template-columns: repeat(5, minmax(0, 1fr));
-    gap: 8px;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 10px;
 }
 
 .search-engine {
@@ -98,45 +98,8 @@ section {
     white-space: nowrap;
 }
 
-.switch-card,
-.switch-row {
-    display: flex;
-    align-items: center;
-    gap: 16px;
-}
-
-.switch-card {
-    --row-fill-radius: 10px;
-
-    padding: 12px 14px;
-    border-radius: var(--row-fill-radius);
-    box-shadow: inset 0 0 0 1px var(--separator);
-}
-
-.control-row > label {
-    flex: 1;
-}
-
-.control-row input[switch],
-.control-row > button {
-    flex-shrink: 0;
-}
-
-.switch-list {
-    gap: 0;
-    padding: 0 14px;
-    border-radius: 10px;
-    box-shadow: inset 0 0 0 1px var(--separator);
-}
-
-.switch-row {
-    --row-fill-inset: 4px -8px;
-
-    padding: 12px 0;
-}
-
-.switch-row + .switch-row {
-    border-top: 1px solid var(--separator);
+.card {
+    margin-bottom: 0;
 }
 
 footer {
@@ -151,10 +114,4 @@ footer .primary-button {
     height: 32px;
     padding: 0 18px;
     border-radius: 8px;
-}
-
-@media (max-width: 520px) {
-    .search-engines {
-        grid-template-columns: repeat(3, minmax(0, 1fr));
-    }
 }

@@ -56,10 +56,69 @@ header h1 {
     margin: 0 8px 16px 8px;
 }
 
-.card-group:not(.hidden) ~ .card-group:not(.hidden) {
-    margin-top: 16px;
-    padding-top: 16px;
-    border-top: 1px solid var(--border-color);
+.settings-form {
+    --settings-group: #fff;
+}
+
+@media (prefers-color-scheme: dark) {
+    .settings-form {
+        --settings-group: #27272b;
+    }
+}
+
+@media (forced-colors: active) {
+    .settings-form {
+        --settings-group: Canvas;
+    }
+}
+
+:where(.settings-form) .card,
+:where(.settings-form) .tab-option {
+    background: var(--settings-group);
+}
+
+:where(.settings-form) .card {
+    border: 1px solid var(--separator);
+    border-radius: 10px;
+}
+
+:where(.settings-form) .card-body {
+    padding: 0 16px;
+}
+
+.card-group {
+    min-height: 52px;
+    padding: 10px 0;
+    line-height: 1.5;
+}
+
+.card-group:not(.hidden, [hidden], .search-miss) ~ .card-group:not(.hidden, [hidden], .search-miss) {
+    border-top: 1px solid var(--separator-soft);
+}
+
+.inline-container {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+}
+
+.inline-container input[type="checkbox"],
+.inline-container > button {
+    flex-shrink: 0;
+}
+
+.card-group.control-row {
+    --row-fill-inset: 4px -10px;
+}
+
+.settings-form .description {
+    font-size: 12px;
+    color: var(--muted);
+}
+
+.settings-form label .description {
+    margin-top: 2px;
 }
 
 .description {
