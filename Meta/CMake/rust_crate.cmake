@@ -552,9 +552,10 @@ function(build_rust_binary)
 endfunction()
 
 # test_rust_crate(MANIFEST_PATH path/to/Cargo.toml CRATE_NAME name [IN crate] [LINKS_AK] [FEATURES feature...]
-#                 [ENVIRONMENT VARIABLE=value...] [DEPENDS target...])
+#                 [ENVIRONMENT VARIABLE=value...] [DEPENDS target...] [TESTS name...] [EXAMPLES name...])
 #
-# Builds the unit tests of the crate, and the tests and examples of its package, and has ctest run the tests. They are
+# Builds the unit tests of the crate, and the tests and examples of its package, and has ctest run the tests. TESTS and
+# EXAMPLES name the latter, which are the files of tests/ and examples/ that cargo finds, without their .rs. They are
 # built in the target directory, and with the environment and the features, that import_rust_crate() builds the crate
 # with, or the crate IN names, whose graph holds this one. cargo then builds no crate for the tests that the library
 # built already, but the test binaries themselves: a test build of the whole workspace, as `cargo test` makes, builds
@@ -570,7 +571,7 @@ endfunction()
 # with RUSTC_BOOTSTRAP for that one rustc: unwinding would build each crate below them again. They have debug
 # assertions where the libraries don't, which only the test binaries get.
 function(test_rust_crate)
-    cmake_parse_arguments(PARSE_ARGV 0 ARG "LINKS_AK" "MANIFEST_PATH;CRATE_NAME;IN" "FEATURES;ENVIRONMENT;DEPENDS")
+    cmake_parse_arguments(PARSE_ARGV 0 ARG "LINKS_AK" "MANIFEST_PATH;CRATE_NAME;IN" "FEATURES;ENVIRONMENT;DEPENDS;TESTS;EXAMPLES")
     if (ARG_LINKS_AK AND NOT RUST_TESTS_CAN_LINK_CXX_LIBRARIES)
         return()
     endif()
@@ -599,7 +600,8 @@ function(test_rust_crate)
     set_property(GLOBAL PROPERTY ${prefix}_LINKS_AK ${ARG_LINKS_AK})
     set_property(GLOBAL PROPERTY ${prefix}_ENVIRONMENT ${ARG_ENVIRONMENT})
     set_property(GLOBAL APPEND PROPERTY ${prefix}_DEPENDS ${ARG_DEPENDS})
-
+    set_property(GLOBAL PROPERTY ${prefix}_TESTS ${ARG_TESTS})
+    set_property(GLOBAL PROPERTY ${prefix}_EXAMPLES ${ARG_EXAMPLES})
 endfunction()
 
 # add_rust_test_dependencies(crate target...)
@@ -724,7 +726,7 @@ function(_rust_crate_add_tests)
 
     foreach(crate IN LISTS crates)
         set(prefix RUST_TEST_${crate})
-        foreach(field MANIFEST HOST FEATURES ENVIRONMENT DEPENDS LINKS_AK)
+        foreach(field MANIFEST HOST FEATURES ENVIRONMENT DEPENDS LINKS_AK TESTS EXAMPLES)
             get_property(${field} GLOBAL PROPERTY ${prefix}_${field})
         endforeach()
         get_property(imported GLOBAL PROPERTY RUST_TEST_HOST_${HOST}_TARGET_DIR SET)
@@ -781,20 +783,10 @@ function(_rust_crate_add_tests)
             set(workspace_dir "${parent}")
         endwhile()
 
-        # The unit tests, the tests of tests/, which cargo finds as these, and the examples, which are only built.
-        set(targets "lib:${crate}")
-        file(GLOB integration_tests LIST_DIRECTORIES false CONFIGURE_DEPENDS
-            "${package_dir}/tests/*.rs" "${package_dir}/tests/*/main.rs")
-        foreach(test IN LISTS integration_tests)
-            string(REGEX REPLACE "^.*/tests/([^/]+)(\\.rs|/main\\.rs)$" "\\1" name "${test}")
-            list(APPEND targets "test:${name}")
-        endforeach()
-        file(GLOB examples LIST_DIRECTORIES false CONFIGURE_DEPENDS
-            "${package_dir}/examples/*.rs" "${package_dir}/examples/*/main.rs")
-        foreach(example IN LISTS examples)
-            string(REGEX REPLACE "^.*/examples/([^/]+)(\\.rs|/main\\.rs)$" "\\1" name "${example}")
-            list(APPEND targets "example:${name}")
-        endforeach()
+        # The unit tests, the tests of tests/, and the examples, which are only built.
+        list(TRANSFORM TESTS PREPEND "test:")
+        list(TRANSFORM EXAMPLES PREPEND "example:")
+        set(targets "lib:${crate}" ${TESTS} ${EXAMPLES})
 
         set(binaries "")
         set(tests "")
