@@ -1676,23 +1676,31 @@ display_list_record_fields!(Canvas2DShadow {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Immutable, IntoBytes)]
 #[repr(C, packed)]
 pub struct Canvas2DCompositing {
+    /// Empty where the draw goes through no filter.
     pub filter: DisplayListDataSpan,
-    pub has_filter: bool,
     pub filter_in_bitmap_space: bool,
     pub global_alpha: f32,
     pub compositing_and_blending_operator: CompositingAndBlendingOperator,
-    pub has_shadow: bool,
+    /// Transparent where the draw casts no shadow.
     pub shadow: Canvas2DShadow,
 }
 display_list_record_fields!(Canvas2DCompositing {
     filter,
-    has_filter,
     filter_in_bitmap_space,
     global_alpha = 1.0,
     compositing_and_blending_operator,
-    has_shadow,
-    shadow
+    shadow = Canvas2DShadow::default()
 });
+
+impl Canvas2DCompositing {
+    pub fn has_filter(&self) -> bool {
+        !self.filter.is_empty()
+    }
+
+    pub fn has_shadow(&self) -> bool {
+        self.shadow.color.alpha() != 0
+    }
+}
 
 /// A solid color composited source-over, without a filter or shadow.
 #[derive(Clone, Copy, Debug, PartialEq, Immutable, IntoBytes)]

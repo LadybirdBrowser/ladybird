@@ -95,7 +95,7 @@ impl<'a, Bounds> Draw<'a, Bounds> {
         Bounds: Fn(&mut P) -> FloatRect,
     {
         let layers_need_bounds =
-            self.compositing.has_shadow || (self.compositing.has_filter && self.compositing.filter_in_bitmap_space);
+            self.compositing.has_shadow() || (self.compositing.has_filter() && self.compositing.filter_in_bitmap_space);
         layers_need_bounds.then(|| (self.bounds)(painter))
     }
 }
@@ -421,7 +421,7 @@ impl Canvas2DState {
         // 5. When shadows are drawn, render the shadow from image B, using the current shadow styles, creating image C.
         // 6. When shadows are drawn, composite C within the clipping region over the current output bitmap using the
         //    current compositing and blending operator.
-        if draw.compositing.has_shadow {
+        if draw.compositing.has_shadow() {
             self.draw_shadow(painter, draw, &paint, &mut draw_source);
         }
 
@@ -469,7 +469,7 @@ impl Canvas2DState {
             PaintSource::Color(color)
                 if (is_moved_path || is_blurred_geometry)
                     && matches!(operator, Operator::Normal | Operator::SourceOver)
-                    && !draw.compositing.has_filter =>
+                    && !draw.compositing.has_filter() =>
             {
                 let mut shadow_matrix = self.matrix;
                 shadow_matrix.values[4] += shadow.offset_x;
@@ -492,9 +492,10 @@ impl Canvas2DState {
                 //     A layer without bounds is as large as the clipping region, which makes each draw that casts a
                 //     shadow cost as much as a draw that fills the canvas. An operator that also affects the pixels that
                 //     the shadow does not cover needs the layer to span the clipping region.
-                let content_bounds = (!affects_pixels_not_covered_by_source(operator) && !draw.compositing.has_filter)
-                    .then(|| bounds_in_canvas_pixels(self.matrix, draw.bounds_for_layer(painter)))
-                    .flatten();
+                let content_bounds = (!affects_pixels_not_covered_by_source(operator)
+                    && !draw.compositing.has_filter())
+                .then(|| bounds_in_canvas_pixels(self.matrix, draw.bounds_for_layer(painter)))
+                .flatten();
                 set_matrix(painter, AffineTransform::identity());
                 painter.push_layer(&ReplayLayer {
                     blend_mode: operator,
@@ -522,7 +523,7 @@ impl Canvas2DState {
         paint: &Paint<'_, P::Raster>,
         draw_source: &mut impl FnMut(&mut P, &Paint<'_, P::Raster>),
     ) {
-        if !draw.compositing.has_filter {
+        if !draw.compositing.has_filter() {
             return draw_source(painter, paint);
         }
         // https://html.spec.whatwg.org/multipage/canvas.html#filters

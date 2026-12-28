@@ -303,9 +303,7 @@ fn validate_canvas_2d_global_alpha(global_alpha: f32) -> Result<(), ValidationEr
 }
 
 fn validate_canvas_2d_compositing(payload: Payload, offset: usize) -> Result<(), ValidationError> {
-    payload.span_at(offset + offset_of!(Canvas2DCompositing, filter))?;
-    payload.bool_at(offset + offset_of!(Canvas2DCompositing, has_filter))?;
-    if payload.u8_at(offset + offset_of!(Canvas2DCompositing, has_filter)) != 0 {
+    if payload.span_at(offset + offset_of!(Canvas2DCompositing, filter))?.1 != 0 {
         // Decoding refuses a malformed filter, or one nested too deeply. A filter may draw the images of its feImage
         // primitives: The player takes them from the frames that came with the commands, and draws any other as nothing.
         payload.filter_span_at(offset + offset_of!(Canvas2DCompositing, filter))?;
@@ -315,7 +313,6 @@ fn validate_canvas_2d_compositing(payload: Payload, offset: usize) -> Result<(),
     payload.enum_at::<CompositingAndBlendingOperator>(
         offset + offset_of!(Canvas2DCompositing, compositing_and_blending_operator),
     )?;
-    payload.bool_at(offset + offset_of!(Canvas2DCompositing, has_shadow))?;
     let shadow_offset = offset + offset_of!(Canvas2DCompositing, shadow);
     let shadow_offset_x = payload.f32_at(shadow_offset + offset_of!(Canvas2DShadow, offset_x));
     let shadow_offset_y = payload.f32_at(shadow_offset + offset_of!(Canvas2DShadow, offset_y));
