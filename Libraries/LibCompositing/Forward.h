@@ -19,7 +19,6 @@ enum class PictureInPictureControl : u8;
 struct PictureInPictureControlsState;
 struct UIOverlays;
 
-struct Canvas2DCommandStreamSegment;
 struct DisplayListGlyph;
 
 }

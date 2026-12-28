@@ -202,12 +202,12 @@ impl Decode for ChunkId {
 }
 
 include!(concat!(env!("OUT_DIR"), "/AsyncScrollNodeStableID.rs"));
-include!(concat!(env!("OUT_DIR"), "/DisplayListProperties.rs"));
 include!(concat!(env!("OUT_DIR"), "/InputEvent.rs"));
 include!(concat!(env!("OUT_DIR"), "/InputRoutingDecision.rs"));
 include!(concat!(env!("OUT_DIR"), "/InputTrace.rs"));
 include!(concat!(env!("OUT_DIR"), "/KeyCode.rs"));
 include!(concat!(env!("OUT_DIR"), "/MouseButton.rs"));
+include!(concat!(env!("OUT_DIR"), "/RustOnlyTypes.rs"));
 include!(concat!(env!("OUT_DIR"), "/TextEditingCommand.rs"));
 include!(concat!(env!("OUT_DIR"), "/Types.rs"));
 include!(concat!(env!("OUT_DIR"), "/UIOverlays.rs"));

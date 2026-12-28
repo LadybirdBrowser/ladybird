@@ -127,10 +127,7 @@ fn public_type_names(path: &Path) -> Result<Vec<String>, Box<dyn Error>> {
 fn generate_ipc_definitions(manifest_dir: &Path, out_dir: &Path) -> Result<(), Box<dyn Error>> {
     let source_dir = manifest_dir.join("../../..");
     let definitions = [
-        (
-            "Libraries/LibCompositing/DisplayList/DisplayListProperties.ipc",
-            "DisplayListProperties.rs",
-        ),
+        ("Libraries/LibCompositing/RustOnlyTypes.ipc", "RustOnlyTypes.rs"),
         ("Libraries/LibCompositing/Types.ipc", "Types.rs"),
         ("Libraries/LibCompositing/UIOverlays.ipc", "UIOverlays.rs"),
         ("Libraries/LibWebCommon/UIEvents/KeyCode.ipc", "KeyCode.rs"),
