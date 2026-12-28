@@ -140,6 +140,7 @@
 #include <QFileInfo>
 #include <QFileOpenEvent>
 #include <QFont>
+#include <QFontDatabase>
 #include <QKeyEvent>
 #include <QKeySequence>
 #include <QLocale>
@@ -1247,6 +1248,20 @@ void Application::initialize_platform_actions(PageOptions const& options)
     }
 }
 
+#if defined(AK_OS_WINDOWS)
+// Windows 11 draws its own interface with Segoe UI Variable, but still reports Segoe UI as the font for messages, which is
+// the one Qt takes. A font that the user or the language of the system chose stays.
+static void use_windows_11_interface_font()
+{
+    auto font = QApplication::font();
+    auto const family = QStringLiteral("Segoe UI Variable Text");
+    if (font.family() != QStringLiteral("Segoe UI") || !QFontDatabase::hasFamily(family))
+        return;
+    font.setFamily(family);
+    QApplication::setFont(font);
+}
+#endif
+
 void Application::will_create_event_loop(Main::Arguments& arguments)
 {
     Core::EventLoopManager::install(*new EventLoopManagerQt);
@@ -1263,6 +1278,9 @@ void Application::will_create_event_loop(Main::Arguments& arguments)
     qputenv("NO_AT_BRIDGE", "1");
 #endif
     m_application = make<LadybirdQApplication>(arguments);
+#if defined(AK_OS_WINDOWS)
+    use_windows_11_interface_font();
+#endif
     // NB: Qt names the application after its executable by default, but accessibility tools and window managers know
     //     it by this name.
     QCoreApplication::setApplicationName(QStringLiteral("Ladybird"));
