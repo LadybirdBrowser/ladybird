@@ -259,6 +259,7 @@ fn every_system_without_a_package_repository_has_an_artifact() {
         format!(
             r#"{{ "platform": "{platform}", "architecture": "{architecture}", "name": "{name}", "size": 1,
                 "url": "https://download.ladybird.org/{name}",
+                "attestation_bundle": "https://download.ladybird.org/{name}.sigstore.json",
                 "sha256": "abababababababababababababababababababababababababababababababab" }}"#
         )
     };
@@ -290,6 +291,27 @@ fn every_system_without_a_package_repository_has_an_artifact() {
     assert_eq!(artifact_name_for(AppBundle, X86_64), None);
     assert_eq!(artifact_name_for(Installer, X86_64).as_deref(), Some("ladybird.exe"));
     assert_eq!(artifact_name_for(Flatpak, X86_64), None);
+}
+
+#[test]
+fn an_appimage_is_only_an_artifact_with_its_attestation() {
+    let artifact_for = |attestation: &str| {
+        let releases = format!(
+            r#"{{ "releases": [ {{ "version": "2026.52.1", "downloads": [ {{ "platform": "Linux",
+                "architecture": "x86_64", "name": "ladybird.AppImage", "size": 1, {attestation}
+                "url": "https://download.ladybird.org/ladybird.AppImage",
+                "sha256": "abababababababababababababababababababababababababababababababab" }} ] }} ] }}"#
+        );
+        let system = system(InstallMethod::AppImage, Architecture::X86_64, "", "");
+        let update = newest_release_for_system(releases.as_bytes(), &system).unwrap();
+        update.unwrap().artifact
+    };
+
+    const URL: &str = "https://download.ladybird.org/ladybird.AppImage.sigstore.json";
+    let artifact = artifact_for(&format!(r#""attestation_bundle": "{URL}","#)).unwrap();
+    assert_eq!(artifact.attestation.unwrap().serialize(ExcludeFragment::No), URL);
+    assert!(artifact_for("").is_none());
+    assert!(artifact_for(r#""attestation_bundle": "https://example.com/ladybird.AppImage.sigstore.json","#).is_none());
 }
 
 #[test]
