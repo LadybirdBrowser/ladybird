@@ -88,7 +88,6 @@ fn allocate_uninitialized_string(length: usize, has_latin1_storage: bool) -> usi
             .write(ak::Utf16StringDataHeader {
                 reference_count: AtomicU32::new(1),
                 length_in_code_units: u32::try_from(length).expect("test strings fit in u32"),
-                length_in_code_points: AtomicU32::new(u32::MAX),
                 hash: AtomicU32::new(0),
                 flags: AtomicU32::new(if has_latin1_storage { 0 } else { ak::HAS_UTF16_STORAGE }),
             });

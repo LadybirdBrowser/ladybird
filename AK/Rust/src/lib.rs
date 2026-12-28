@@ -87,6 +87,9 @@ pub const IS_FLY_STRING: u32 = 1 << 2;
 /// Set in `Utf16StringDataHeader::flags` when Latin-1 storage holds a byte above 0x7F. Without it, Latin-1 storage is
 /// ASCII.
 pub const CONTAINS_NON_ASCII: u32 = 1 << 3;
+// UTF-16 storage does not use CONTAINS_NON_ASCII. Starting at that bit,
+// cache the number of surrogate pairs plus one, with zero for unknown.
+const PAIR_COUNT_SHIFT: u32 = 3;
 /// The most code units a string can have. Unicode libraries measure text with a signed 32-bit integer.
 pub const MAX_LENGTH_IN_CODE_UNITS: usize = i32::MAX as usize;
 
@@ -95,18 +98,16 @@ pub const MAX_LENGTH_IN_CODE_UNITS: usize = i32::MAX as usize;
 pub struct Utf16StringDataHeader {
     pub reference_count: AtomicU32,
     pub length_in_code_units: u32,
-    pub length_in_code_points: AtomicU32,
     pub hash: AtomicU32,
     pub flags: AtomicU32,
 }
 
-const _: () = assert!(size_of::<Utf16StringDataHeader>() == 24);
+const _: () = assert!(size_of::<Utf16StringDataHeader>() == 16);
 const _: () = assert!(align_of::<Utf16StringDataHeader>() == 8);
 const _: () = assert!(std::mem::offset_of!(Utf16StringDataHeader, reference_count) == 0);
 const _: () = assert!(std::mem::offset_of!(Utf16StringDataHeader, length_in_code_units) == 4);
-const _: () = assert!(std::mem::offset_of!(Utf16StringDataHeader, length_in_code_points) == 8);
-const _: () = assert!(std::mem::offset_of!(Utf16StringDataHeader, hash) == 12);
-const _: () = assert!(std::mem::offset_of!(Utf16StringDataHeader, flags) == 16);
+const _: () = assert!(std::mem::offset_of!(Utf16StringDataHeader, hash) == 8);
+const _: () = assert!(std::mem::offset_of!(Utf16StringDataHeader, flags) == 12);
 
 /// A borrowed view of an `AK::Utf16String` or `AK::Utf16FlyString`.
 #[derive(Clone, Copy)]
@@ -443,6 +444,36 @@ macro_rules! impl_utf16_string_owner {
                     }
                     Utf16StringUnits::Utf16(units) => std::borrow::Cow::Borrowed(units),
                 }
+            }
+
+            /// Count each surrogate pair once and each unpaired surrogate once.
+            #[inline]
+            pub fn length_in_code_points(&self) -> usize {
+                if has_short_ascii_storage(self.raw_identity()) {
+                    return self.length_in_code_units();
+                }
+                // SAFETY: The owner keeps the long or static string alive.
+                let header = unsafe { string_header(self.0.raw_word()) };
+                let length = header.length_in_code_units as usize;
+                let flags = header.flags.load(Ordering::Relaxed);
+                if flags & HAS_UTF16_STORAGE == 0 {
+                    return length;
+                }
+                let cached = flags >> PAIR_COUNT_SHIFT;
+                if cached != 0 {
+                    return length - (cached - 1) as usize;
+                }
+                // SAFETY: The UTF-16 allocation is live and initialized for its full length.
+                let units = unsafe { crate::slice_from_raw_parts(header_data(header).cast(), length) };
+                let pairs = utf16_view::count_surrogate_pairs(units);
+                // All readers compute the same count from immutable storage.
+                // Static strings always have their count in the generated table.
+                if pairs < (u32::MAX >> PAIR_COUNT_SHIFT) as usize {
+                    header
+                        .flags
+                        .fetch_or(((pairs as u32) + 1) << PAIR_COUNT_SHIFT, Ordering::Relaxed);
+                }
+                length - pairs
             }
 
             /// Returns whether the string has no code units.
@@ -1906,10 +1937,9 @@ mod tests {
         for (string, offset) in static_fly_strings::UTF16_STATIC_STRING_ENTRIES {
             let raw = utf16_constant_fly_string_raw(string).unwrap();
             // SAFETY: The offset is that of an entry of the table.
-            assert_eq!(
-                raw,
-                unsafe { Utf16FlyString::from_static_string_offset(offset) }.raw_identity()
-            );
+            let fly = unsafe { Utf16FlyString::from_static_string_offset(offset) };
+            assert_eq!(raw, fly.raw_identity());
+            assert_eq!(fly.length_in_code_points(), string.chars().count());
         }
     }
 
@@ -1998,6 +2028,45 @@ mod tests {
             let fly = Utf16FlyString::from_utf16(input);
             assert_eq!(fly.string_hash(), expected);
             assert_eq!(string.string_hash(), expected);
+        }
+    }
+
+    #[test]
+    fn code_point_counts_across_lane_boundaries() {
+        assert_eq!(Utf16String::default().length_in_code_points(), 0);
+        assert_eq!(fly_string!("div").length_in_code_points(), 3);
+        assert_eq!(Utf16View::Latin1(b"a\xe9\x80").length_in_code_points(), 3);
+        for prefix in 0..=128 {
+            let mut units = vec![0x400; prefix];
+            units.extend([0xd800, 0xdfff, 0xdfff, 0xd800, 0xd800, 0xdc00, 0xd800]);
+            assert_eq!(Utf16View::Utf16(&units).length_in_code_points(), prefix + 5);
+        }
+    }
+
+    #[cfg(ladybird_links_ak)]
+    #[test]
+    fn cached_pair_count_shares_the_flags_with_hash_and_interning() {
+        for input in [
+            &[0xe9, 0x80][..],
+            &[0x400, 0xdfff],
+            &[0xd800, 0xdfff, 0xdc00, 0xd800, 0xdc00],
+        ] {
+            let expected = char::decode_utf16(input.iter().copied()).count();
+            let string = Utf16String::from_utf16(input);
+            assert_eq!(string.length_in_code_points(), expected);
+            let hash = string.string_hash();
+            let fly = Utf16FlyString::from_utf16_string(&string);
+            assert_eq!(fly.length_in_code_points(), expected);
+            assert_eq!(fly.string_hash(), hash);
+            let raw = fly.raw_identity();
+            // SAFETY: Each input needs long storage, and the owner is still live.
+            let flags = unsafe { string_header(&raw) }.flags.load(Ordering::Acquire);
+            assert_eq!(flags & (IS_FLY_STRING | HAS_HASH), IS_FLY_STRING | HAS_HASH);
+            if flags & HAS_UTF16_STORAGE != 0 {
+                assert_eq!((flags >> PAIR_COUNT_SHIFT) as usize, input.len() - expected + 1);
+            } else {
+                assert_ne!(flags & CONTAINS_NON_ASCII, 0);
+            }
         }
     }
 

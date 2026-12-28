@@ -50,7 +50,6 @@ pub struct TypedArrayBaseStorage;
 pub struct Utf16StringDataHeader {
     pub reference_count: u32,
     pub length_in_code_units: u32,
-    pub length_in_code_points: u32,
     pub hash: u32,
     pub flags: u32,
 }
