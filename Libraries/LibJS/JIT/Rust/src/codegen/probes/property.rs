@@ -467,16 +467,18 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         });
 
         let base = self.input(node, 0);
-        self.extract_tag(scratch, base);
-        let snapshot = &self.snapshot.executables[executable as usize];
-        let prototypes = [
-            (value::STRING_TAG, snapshot.string_prototype),
-            (value::INT32_TAG, snapshot.number_prototype),
-            (value::BOOLEAN_TAG, snapshot.boolean_prototype),
-        ];
         let (is_object, have_object) = (self.masm.new_label(), self.masm.new_label());
-        self.branch_on_extracted_tag(Condition::Equal, scratch, value::OBJECT_TAG, is_object);
-        self.emit_primitive_prototype(object, prototypes, have_object, fail);
+        if self.graph.known_input_tag(node, 0) != Some(value::OBJECT_TAG) {
+            self.extract_tag(scratch, base);
+            let snapshot = &self.snapshot.executables[executable as usize];
+            let prototypes = [
+                (value::STRING_TAG, snapshot.string_prototype),
+                (value::INT32_TAG, snapshot.number_prototype),
+                (value::BOOLEAN_TAG, snapshot.boolean_prototype),
+            ];
+            self.branch_on_extracted_tag(Condition::Equal, scratch, value::OBJECT_TAG, is_object);
+            self.emit_primitive_prototype(object, prototypes, have_object, fail);
+        }
         self.masm.bind(is_object);
         self.emit_unbox_cell(object, base);
         self.masm.bind(have_object);

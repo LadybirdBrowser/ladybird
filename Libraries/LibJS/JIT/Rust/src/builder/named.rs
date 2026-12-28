@@ -20,6 +20,7 @@ use crate::bytecode::Instruction;
 use crate::bytecode::Operand;
 use crate::bytecode::PUT_KIND_NORMAL;
 use crate::code::Dependency;
+use crate::code::ExitKind;
 use crate::code::Repr;
 use crate::ir::AccessorPart;
 use crate::ir::BranchCondition;
@@ -30,6 +31,7 @@ use crate::ir::Op;
 use crate::snapshot::CellId;
 use crate::snapshot::DirectGetter;
 use crate::snapshot::NativeCallTarget;
+use crate::snapshot::PropertyCacheKind;
 use ak::ZoneVec;
 
 /// The raw native getters a probe of a property lookup cache dispatches (see
@@ -56,8 +58,18 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
         else {
             unreachable!("only GetById is built here");
         };
-        let mut slow_paths = self.start_slow_paths(Some(Repr::Tagged))?;
         let value = self.read(base)?;
+        // OPTIMIZATION: The gets of several properties of one object share a check that it is one, and their probes
+        //               then need no code for other values.
+        let sees_only_objects = self.snapshot[self.function.executable.property_caches]
+            .get(cache as usize)
+            .is_some_and(|cache| cache.kind == PropertyCacheKind::Megamorphic && !cache.megamorphic_for_primitives);
+        let value = if sees_only_objects && self.may_speculate(ExitKind::NotObject) {
+            self.check_object(value)
+        } else {
+            value
+        };
+        let mut slow_paths = self.start_slow_paths(Some(Repr::Tagged))?;
         let property = self.probe_property_cache(&mut slow_paths, value, cache, property.0, Some((dst, base)));
         let result = self.join_slow_paths(slow_paths, Some(property));
         self.write(dst, result.expect("GetById has a value"))?;

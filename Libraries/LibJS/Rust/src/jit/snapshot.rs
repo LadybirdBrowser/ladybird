@@ -249,7 +249,7 @@ impl PrimitivePrototypes {
         }
     }
 
-    fn have_shape(&self, shape: Gc<Shape>) -> bool {
+    fn shapes(&self) -> impl Iterator<Item = Gc<Shape>> {
         let Self {
             string,
             number,
@@ -260,7 +260,11 @@ impl PrimitivePrototypes {
         [Some(string), Some(number), boolean, bigint, symbol]
             .into_iter()
             .flatten()
-            .any(|prototype| prototype.shape() == shape)
+            .map(|prototype| prototype.shape())
+    }
+
+    fn have_shape(&self, shape: Gc<Shape>) -> bool {
+        self.shapes().any(|prototype_shape| prototype_shape == shape)
     }
 }
 
@@ -666,8 +670,14 @@ impl SnapshotBuilder<'_> {
         if sees_primitives {
             self.snapshot.drop_rows(&entries);
         }
+        let megamorphic_for_primitives = primitive_prototypes.shapes().any(|shape| {
+            cache
+                .megamorphic_entry_for_shape(shape, 0)
+                .is_some_and(|entry| !entry.base_is_object.get())
+        });
         PropertyCacheSnapshot {
             kind,
+            megamorphic_for_primitives,
             entries: self.snapshot.end(entries),
             primitive_method,
             proxy_get: List::empty(),
