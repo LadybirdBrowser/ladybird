@@ -417,6 +417,12 @@ extern "C" fn to_boolean(value: u64) -> u64 {
     u64::from(![value::UNDEFINED, value::NULL, value::EMPTY, value::CANONICAL_NAN].contains(&value))
 }
 
+/// Fake strings are ordered by their addresses.
+#[jit_abi]
+extern "C" fn string_order(lhs: u64, rhs: u64) -> i32 {
+    lhs.cmp(&rhs) as i32
+}
+
 /// A fake `asm_helper_strictly_equals`, for values that are equal only if their bits are.
 #[jit_abi]
 extern "C" fn strictly_equals(lhs: u64, rhs: u64) -> u64 {
@@ -638,6 +644,7 @@ fn runtime() -> RuntimeInfo {
         jit_exit: jit_exit as *const () as u64,
         to_boolean: to_boolean as *const () as u64,
         strictly_equals: strictly_equals as *const () as u64,
+        string_order: string_order as *const () as u64,
         create_arguments: create_arguments as *const () as u64,
         finish_direct_call: direct_calls::finish_direct_call as *const () as u64,
         heap_region_offset_mask: (1 << 48) - 1,

@@ -2124,7 +2124,8 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
             Op::StoreDataViewValue { element } => self.emit_store_data_view_value(node_id, *element),
             Op::CheckNotHole => self.emit_check_not_hole(node_id),
             Op::SameValue => self.emit_same_value(node_id),
-            Op::StrictlyEquals { equal } => self.emit_strictly_equals(node_id, *equal),
+            Op::StrictlyEquals { equal } => self.emit_comparison_call(node_id, self.runtime.strictly_equals, !equal),
+            Op::StringOrder => self.emit_comparison_call(node_id, self.runtime.string_order, false),
             Op::TaggedEquals { equal } => {
                 let (lhs, output) = (self.input(node_id, 0), self.output(node_id));
                 let condition = if *equal { Condition::Equal } else { Condition::NotEqual };

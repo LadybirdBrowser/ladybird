@@ -690,6 +690,7 @@ impl Op<'_> {
             Op::StringLength => OpInfo::pure(I::POINTER),
             Op::LoadStringCodeUnit => OpInfo::pure(I::POINTER_INT32),
             Op::SingleCharacterString => OpInfo::pure(I::INT32),
+            Op::StringOrder => OpInfo::pure(I::POINTER_2),
             Op::StringsEqual { .. } | Op::StringEqualsValue { .. } => OpInfo::pure(I::TAGGED_2),
             // NB: Where these result in the empty value, they do so until the
             //     slow path ran.

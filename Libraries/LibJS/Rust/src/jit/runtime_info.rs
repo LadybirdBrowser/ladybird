@@ -498,6 +498,7 @@ pub fn runtime_info(
         jit_exit: jit_function_address!(super::entry_exit::libjs_jit_exit),
         to_boolean: addresses.to_boolean,
         strictly_equals: addresses.strictly_equals,
+        string_order: jit_function_address!(super::calls::libjs_jit_string_order),
         primitive_to_string: jit_function_address!(super::calls::libjs_jit_primitive_to_string),
         short_string_cache_miss: jit_function_address!(super::intrinsics::libjs_jit_short_string_cache_miss),
         helper_calls: HelperCallAddresses(super::helper_calls::address),
