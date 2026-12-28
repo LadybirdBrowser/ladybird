@@ -19,3 +19,5 @@ enum class HistoryHandlingBehavior {
 using NavigationHistoryBehavior = Bindings::NavigationHistoryBehavior;
 
 }
+
+#include <LibWebCommon/HTML/HistoryHandlingBehaviorCodecs.h>

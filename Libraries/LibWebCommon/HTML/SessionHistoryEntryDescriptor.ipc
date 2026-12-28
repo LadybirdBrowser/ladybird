@@ -1,0 +1,9 @@
+// Copyright (c) 2026-present, the Ladybird developers.
+
+#include <LibWebCommon/HTML/SessionHistoryEntryDescriptor.h>
+
+[ExistingCpp]
+enum Web::HTML::ScrollRestorationMode : i32 {
+    Auto,
+    Manual,
+}

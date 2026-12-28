@@ -1,0 +1,9 @@
+// Copyright (c) 2026-present, the Ladybird developers.
+
+#include <LibWebCommon/HTML/HistoryHandlingBehavior.h>
+
+[ExistingCpp]
+enum Web::HTML::HistoryHandlingBehavior : i32 {
+    Push,
+    Replace,
+}

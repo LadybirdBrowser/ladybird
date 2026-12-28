@@ -62,3 +62,5 @@ struct HistoryObjectLengthAndIndex {
 };
 
 }
+
+#include <LibWebCommon/HTML/ApplyHistoryStepCodecs.h>

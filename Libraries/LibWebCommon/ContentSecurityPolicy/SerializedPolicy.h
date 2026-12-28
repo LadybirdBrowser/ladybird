@@ -36,3 +36,5 @@ template<>
 WEBCOMMON_API ErrorOr<Web::ContentSecurityPolicy::SerializedPolicy> decode(Decoder&);
 
 }
+
+#include <LibWebCommon/ContentSecurityPolicy/SerializedPolicyCodecs.h>

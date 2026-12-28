@@ -1,0 +1,16 @@
+// Copyright (c) 2026-present, the Ladybird developers.
+
+#include <LibWebCommon/HTML/ApplyHistoryStep.h>
+
+[ExistingCpp]
+enum Web::HTML::CheckIfUnloadingIsCanceledResult : i32 {
+    CanceledByBeforeUnload,
+    CanceledByNavigate,
+    Continue,
+}
+
+[ExistingCpp]
+enum Web::HTML::ChangingNavigableHistoryStepJobDisposition : u8 {
+    Ready,
+    Skipped,
+}

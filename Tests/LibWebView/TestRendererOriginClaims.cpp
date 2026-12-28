@@ -9,6 +9,7 @@
 #include <AK/Random.h>
 #include <LibCore/AnonymousBuffer.h>
 #include <LibCore/EventLoop.h>
+#include <LibCore/File.h>
 #include <LibCore/Timer.h>
 #include <LibGfx/SystemTheme.h>
 #include <LibTest/TestCase.h>
@@ -545,6 +546,117 @@ TEST_CASE(renderer_same_document_blob_url_claims)
     VERIFY(!has_victim_blob_url(*traversable.active_session_history_entry()));
 
     outln("PASS: renderers cannot give a document the blob URL of another origin");
+}
+
+TEST_CASE(renderer_same_document_history_handling_claims)
+{
+    Test::HeadlessTestEnvironment environment { "TestRendererSameDocumentHistoryHandlingClaims"sv };
+    auto app = TRY_OR_FAIL(environment.create_application());
+    auto theme_path = LexicalPath::join(WebView::s_ladybird_resource_root, "themes"sv, "Default.ini"sv);
+    auto theme = TRY_OR_FAIL(Gfx::load_system_theme(theme_path.string()));
+
+    auto report_entry = [&](bool names_entry_to_replace, Web::HTML::HistoryHandlingBehavior history_handling) {
+        auto view = WebView::HeadlessWebView::create(theme, { 800, 600 });
+        NonnullRefPtr client = view->page().client();
+        auto& traversable = view->traversable();
+        auto active_entry = traversable.active_session_history_entry();
+        auto operation_id = new_renderer_id();
+        static_cast<WebContentClientStub&>(*client).request_history_operation(view->page().id(), operation_id,
+            Web::FinalizeSameDocumentNavigationHistoryOperationParameters {
+                .navigable_id = traversable.id(),
+                .document_id = traversable.active_document().id(),
+                .target_entry = {
+                    .url = URL::Parser::basic_parse("about:blank#reported"sv).release_value(),
+                    .document_state_id = active_entry->document_state->id,
+                    .classic_history_api_state = {},
+                    .navigation_api_state = {},
+                    .navigation_api_key = new_navigation_id(),
+                    .navigation_api_id = new_navigation_id(),
+                    .scroll_restoration_mode = Web::HTML::ScrollRestorationMode::Auto,
+                    .scroll_position_data = {},
+                    .directive_state_id = active_entry->directive_state_id,
+                    .directive_state_value = {},
+                },
+                .entry_to_replace = names_entry_to_replace ? active_entry->identity() : Optional<Web::HTML::SessionHistoryEntryIdentity> {},
+                .previous_entry_persisted_state = {},
+                .history_handling = history_handling,
+                .user_involvement = Web::HTML::UserNavigationInvolvement::None,
+                .kind = Web::SameDocumentNavigationKind::URLAndHistoryUpdate,
+            });
+        if (client->is_open())
+            wait_for_queued_history_steps(traversable);
+        return client->is_open();
+    };
+
+    EXPECT(report_entry(true, Web::HTML::HistoryHandlingBehavior::Replace));
+    EXPECT(report_entry(false, Web::HTML::HistoryHandlingBehavior::Push));
+    EXPECT(!report_entry(true, Web::HTML::HistoryHandlingBehavior::Push));
+    EXPECT(!report_entry(false, Web::HTML::HistoryHandlingBehavior::Replace));
+}
+
+TEST_CASE(renderer_same_document_navigation_of_a_document_about_to_be_active)
+{
+    Test::HeadlessTestEnvironment environment { "TestRendererSameDocumentNavigationOfNextDocument"sv };
+    auto app = TRY_OR_FAIL(environment.create_application());
+    auto theme_path = LexicalPath::join(WebView::s_ladybird_resource_root, "themes"sv, "Default.ini"sv);
+    auto theme = TRY_OR_FAIL(Gfx::load_system_theme(theme_path.string()));
+    auto view = WebView::HeadlessWebView::create(theme, { 800, 600 });
+    auto& traversable = view->traversable();
+
+    auto write_page = [&](StringView name, StringView contents) -> ErrorOr<URL::URL> {
+        auto path = LexicalPath::join(environment.directory(), name).string();
+        auto file = TRY(Core::File::open(path, Core::File::OpenMode::Write));
+        TRY(file->write_until_depleted(contents.bytes()));
+        return URL::create_with_file_scheme(path).release_value();
+    };
+    auto slow_unload_url = TRY_OR_FAIL(write_page("slow-unload.html"sv, "<script>addEventListener('unload', () => { const end = performance.now() + 1000; while (performance.now() < end) {} });</script>"sv));
+    auto next_url = TRY_OR_FAIL(write_page("next.html"sv, "next"sv));
+    Vector<URL::URL> loads_finished;
+    view->on_load_finish = [&](URL::URL const& url) { loads_finished.append(url); };
+    view->load_from_browser_ui(slow_unload_url);
+    Core::EventLoop::current().spin_until([&] { return loads_finished.contains_slow(slow_unload_url); });
+
+    // While the active document unloads, the process hosting the next one reports entries for it.
+    view->load_from_browser_ui(next_url);
+    RefPtr<WebView::CanonicalDocument> next_document;
+    Core::EventLoop::current().spin_until([&] {
+        next_document = traversable.document_to_commit();
+        return next_document && next_document->host();
+    });
+    NonnullRefPtr host = *next_document->host();
+    auto reported_url = next_url;
+    reported_url.set_fragment("reported"sv);
+    auto report_entry = [&] {
+        Web::FinalizeSameDocumentNavigationHistoryOperationParameters parameters {
+            .navigable_id = traversable.id(),
+            .document_id = next_document->id(),
+            .target_entry = {
+                .url = reported_url,
+                .document_state_id = traversable.active_session_history_entry()->document_state->id,
+                .classic_history_api_state = {},
+                .navigation_api_state = {},
+                .navigation_api_key = new_navigation_id(),
+                .navigation_api_id = new_navigation_id(),
+                .scroll_restoration_mode = Web::HTML::ScrollRestorationMode::Auto,
+                .scroll_position_data = {},
+                .directive_state_id = traversable.active_session_history_entry()->directive_state_id,
+                .directive_state_value = {},
+            },
+            .entry_to_replace = {},
+            .previous_entry_persisted_state = {},
+            .history_handling = Web::HTML::HistoryHandlingBehavior::Push,
+            .user_involvement = Web::HTML::UserNavigationInvolvement::None,
+            .kind = Web::SameDocumentNavigationKind::URLAndHistoryUpdate,
+        };
+        static_cast<WebContentClientStub&>(host->client()).request_history_operation(host->id(), new_renderer_id(), move(parameters));
+    };
+    auto timer = Core::Timer::create_repeating(AK::Duration::from_milliseconds(50), [&] { report_entry(); });
+    timer->start();
+    Core::EventLoop::current().spin_until([&] { return &traversable.active_document() == next_document.ptr(); });
+    timer->stop();
+    wait_for_queued_history_steps(traversable);
+    EXPECT_EQ(traversable.active_document().id(), next_document->id());
+    EXPECT_EQ(traversable.active_session_history_entry()->url, reported_url);
 }
 
 TEST_CASE(renderer_blob_url_token_claims)

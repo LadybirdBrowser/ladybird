@@ -181,3 +181,5 @@ template<>
 WEBCOMMON_API ErrorOr<Web::HTML::SessionHistoryDocumentStateDescriptor> decode(Decoder&);
 
 }
+
+#include <LibWebCommon/HTML/SessionHistoryEntryDescriptorCodecs.h>

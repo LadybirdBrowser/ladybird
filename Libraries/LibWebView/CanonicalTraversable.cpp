@@ -2553,7 +2553,6 @@ void CanonicalTraversable::perform_a_navigation_api_traversal_at_queue_position(
 // https://html.spec.whatwg.org/multipage/browsing-the-web.html#finalize-a-same-document-navigation
 void CanonicalTraversable::finalize_a_same_document_navigation(HistoryOperation& operation, Web::FinalizeSameDocumentNavigationHistoryOperationParameters const& request)
 {
-    VERIFY(request.entry_to_replace.has_value() == (request.history_handling == Web::HTML::HistoryHandlingBehavior::Replace));
     auto target_navigable = find(request.navigable_id);
     if (!target_navigable.has_value()) {
         finish_history_operation(operation.operation_id);
@@ -2584,6 +2583,9 @@ void CanonicalTraversable::finalize_a_same_document_navigation(HistoryOperation&
         finish_history_operation(operation.operation_id);
         return;
     }
+
+    // NB: The document can have become active, or moved to another document state, while targetEntry was queued.
+    target_entry->document_state = target_navigable->active_session_history_entry()->document_state;
 
     // 3. Let targetStep be null.
     Optional<i32> target_step;
@@ -3389,6 +3391,12 @@ void CanonicalTraversable::did_receive_changing_navigable_continuation_applied(W
     auto* operation = find_history_operation(operation_id);
     if (auto* changing_navigable = operation ? operation->pending_changing_job(navigable_id) : nullptr) {
         auto& navigable = changing_navigable->navigable();
+        auto const& target_entry = *changing_navigable->target_entry;
+        if (activated_navigable_state.has_value() && !target_entry.document_state->populated_document && !navigable.active_document_is(target_entry)) {
+            source_page.owe_reply({ OwedReply::Kind::ContinuationApplied, operation_id, navigable_id });
+            source_page.client().did_misbehave("changing_navigable_continuation_applied"sv, "activated an entry that has no document"sv);
+            return;
+        }
         auto document = move(changing_navigable->populated_document);
         // The job ends first, so that activating its document does not end it as one for the document it replaces.
         // NB: A load whose document becomes active does not end with an error for extensions.

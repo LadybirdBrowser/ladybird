@@ -75,19 +75,6 @@ enum Web::Fetch::Infrastructure::RequestReferrer : i32 {
 }
 
 [ExistingCpp]
-enum Web::ReferrerPolicy::ReferrerPolicy : i32 {
-    EmptyString,
-    NoReferrer,
-    NoReferrerWhenDowngrade,
-    SameOrigin,
-    Origin,
-    StrictOrigin,
-    OriginWhenCrossOrigin,
-    StrictOriginWhenCrossOrigin,
-    UnsafeURL,
-}
-
-[ExistingCpp]
 enum Web::Fetch::Infrastructure::Response::Type : i32 {
     Basic,
     CORS,

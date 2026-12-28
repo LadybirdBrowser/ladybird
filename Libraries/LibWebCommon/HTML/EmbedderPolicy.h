@@ -57,3 +57,5 @@ template<>
 WEBCOMMON_API ErrorOr<Web::HTML::EmbedderPolicy> decode(Decoder&);
 
 }
+
+#include <LibWebCommon/HTML/EmbedderPolicyCodecs.h>
