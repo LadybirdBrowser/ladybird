@@ -227,3 +227,36 @@ fn replacing_a_component_preserves_the_following_components() {
     assert!(url.set_protocol("http"));
     assert_eq!(url.scheme(), "http");
 }
+
+#[test]
+fn host_validation_after_decoding() {
+    for input in [
+        "http://%ff/",
+        "http://%EF%BF%BD/",
+        "http://%2f/",
+        "http://%40/",
+        "http://[::1]:65536/",
+        "http://1.2.3.256/",
+    ] {
+        assert!(basic_parse(input, Default::default()).is_none(), "{input}");
+    }
+    assert_eq!(parse("http://%65xample.%6frg/").as_str(), "http://example.org/");
+    assert_eq!(parse("http://%30%78%37%66%2e1/").as_str(), "http://127.0.0.1/");
+}
+
+#[test]
+fn numeric_host_forms() {
+    for (input, expected) in [
+        ("127.0.0.1.", "127.0.0.1"),
+        ("0x7f.01", "127.0.0.1"),
+        ("0177.0.1", "127.0.0.1"),
+        ("4294967295", "255.255.255.255"),
+        ("0", "0.0.0.0"),
+        ("EXAMPLE.123a", "example.123a"),
+    ] {
+        assert_eq!(parse_host(input).unwrap().serialization, expected);
+    }
+    for input in ["1.2.3.4.5", "1.2.65536", "08", "0x100000000", "1..2"] {
+        assert!(parse_host(input).is_none(), "{input}");
+    }
+}

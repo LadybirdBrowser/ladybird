@@ -8,6 +8,7 @@ use std::net::Ipv4Addr;
 use std::net::Ipv6Addr;
 
 use super::UrlInput;
+
 use libunicode_rust::idna::ToAsciiOptions;
 
 fn idna_to_ascii(domain: UrlInput<'_>, options: ToAsciiOptions) -> Option<String> {
@@ -17,14 +18,14 @@ fn idna_to_ascii(domain: UrlInput<'_>, options: ToAsciiOptions) -> Option<String
 use super::HostKind;
 use super::State;
 use super::parser::report_validation_error;
-use super::percent_encoding::PercentEncodeSet;
-use super::percent_encoding::percent_decode_input;
-use super::percent_encoding::percent_encode_input_into;
+use super::percent_encoding::{
+    HEX_VALUE, PercentEncodeSet, percent_decode_input, percent_decode_into, percent_encode_input_into,
+};
 use super::serialize::serialize_ipv4_address;
 use super::serialize::serialize_ipv6_address;
 
 // https://url.spec.whatwg.org/#forbidden-host-code-point
-fn is_forbidden_host_code_point(code_point: char) -> bool {
+pub(super) const fn is_forbidden_host_code_point(code_point: char) -> bool {
     // A forbidden host code point is U+0000 NULL, U+0009 TAB, U+000A LF, U+000D CR, U+0020 SPACE, U+0023 (#), U+002F (/),
     // U+003A (:), U+003C (<), U+003E (>), U+003F (?), U+0040 (@), U+005B ([), U+005C (\), U+005D (]), U+005E (^), or U+007C (|).
     matches!(
@@ -34,7 +35,7 @@ fn is_forbidden_host_code_point(code_point: char) -> bool {
 }
 
 // https://url.spec.whatwg.org/#forbidden-domain-code-point
-pub(super) fn is_forbidden_domain_code_point(code_point: char) -> bool {
+pub(super) const fn is_forbidden_domain_code_point(code_point: char) -> bool {
     // A forbidden domain code point is a forbidden host code point, a C0 control, U+0025 (%), or U+007F DELETE.
     is_forbidden_host_code_point(code_point)
         || code_point.is_ascii_control()
@@ -43,9 +44,12 @@ pub(super) fn is_forbidden_domain_code_point(code_point: char) -> bool {
 }
 
 // https://url.spec.whatwg.org/#concept-opaque-host-parser
-fn parse_opaque_host(input: UrlInput<'_>, output: &mut String) -> Option<HostKind> {
+pub(super) fn parse_opaque_host(input: UrlInput<'_>, output: &mut String) -> Option<HostKind> {
     // 1. If input contains a forbidden host code point, host-invalid-code-point validation error, return failure.
-    if input.chars().any(is_forbidden_host_code_point) {
+    if input
+        .find_ascii(|byte| is_forbidden_host_code_point(char::from(byte)))
+        .is_some()
+    {
         report_validation_error(State::Host, 0, None, "host-invalid-code-point");
         return None;
     }
@@ -203,7 +207,8 @@ struct ParsedIpv4Number {
 }
 
 // https://url.spec.whatwg.org/#ipv4-number-parser
-fn parse_ipv4_number(mut input: &str) -> Option<ParsedIpv4Number> {
+#[inline]
+fn parse_ipv4_number(mut input: &[u8]) -> Option<ParsedIpv4Number> {
     // 1. If input is the empty string, then return failure.
     if input.is_empty() {
         return None;
@@ -216,7 +221,7 @@ fn parse_ipv4_number(mut input: &str) -> Option<ParsedIpv4Number> {
     let mut radix = 10;
 
     // 4. If input contains at least two code points and the first two code points are either "0X" or "0x", then:
-    if input.len() >= 2 && (input.starts_with("0X") || input.starts_with("0x")) {
+    if input.len() >= 2 && (input.starts_with(b"0X") || input.starts_with(b"0x")) {
         // 1. Set validationError to true.
         validation_error = true;
 
@@ -227,7 +232,7 @@ fn parse_ipv4_number(mut input: &str) -> Option<ParsedIpv4Number> {
         radix = 16;
     }
     // 5. Otherwise, if input contains at least two code points and the first code point is U+0030 (0), then:
-    else if input.len() >= 2 && input.starts_with('0') {
+    else if input.len() >= 2 && input.starts_with(b"0") {
         // 1. Set validationError to true.
         validation_error = true;
 
@@ -249,7 +254,14 @@ fn parse_ipv4_number(mut input: &str) -> Option<ParsedIpv4Number> {
     // 7. If input contains a code point that is not a radix-R digit, then return failure.
     // 8. Let output be the mathematical integer value that is represented by input in radix-R notation, using ASCII hex
     //    digits for digits with values 0 through 15.
-    let number = ak::parse_ascii_digits::<u32>(input.as_bytes(), radix)?;
+    let mut number = 0u32;
+    for &byte in input {
+        let digit = u32::from(HEX_VALUE[byte as usize]);
+        if digit >= radix {
+            return None;
+        }
+        number = number.checked_mul(radix)?.checked_add(digit)?;
+    }
 
     // 9. Return (output, validationError).
     Some(ParsedIpv4Number {
@@ -258,77 +270,149 @@ fn parse_ipv4_number(mut input: &str) -> Option<ParsedIpv4Number> {
     })
 }
 
+// A dotted decimal address is already serialized, possibly with
+// a trailing dot to omit. Only non-decimal and abbreviated forms
+// need the full address to be formatted.
+enum Ipv4Host {
+    Decimal(usize),
+    Number(Ipv4Addr),
+}
+
+#[inline]
+pub(super) fn ipv4_serialization<'a>(input: &'a str, buffer: &'a mut [u8; 16]) -> Option<&'a str> {
+    match parse_ipv4_address(input.as_bytes())? {
+        Ipv4Host::Decimal(len) => Some(&input[..len]),
+        Ipv4Host::Number(address) => Some(serialize_ipv4_address(address, buffer)),
+    }
+}
+
 // https://url.spec.whatwg.org/#concept-ipv4-parser
-fn parse_ipv4_address(input: &str) -> Option<Ipv4Addr> {
-    // 1. Let parts be the result of strictly splitting input on U+002E (.).
-    let mut parts: Vec<&str> = input.split('.').collect();
-
-    // 2. If the last item in parts is the empty string, then:
-    if parts.last().unwrap().is_empty() {
-        // 1. IPv4-empty-part validation error.
+fn parse_ipv4_address(input: &[u8]) -> Option<Ipv4Host> {
+    // 1–3. Split on dots, ignoring one trailing empty part. An address has at most four parts.
+    let input = if let Some(input) = input.strip_suffix(b".") {
         report_validation_error(State::Host, 0, None, "IPv4-empty-part");
+        input
+    } else {
+        input
+    };
 
-        // 2. If parts’s size is greater than 1, then remove the last item from parts.
-        if parts.len() > 1 {
-            parts.pop();
-        }
+    // The usual dotted decimal form is already canonical. It shares
+    // the same grammar as an IPv4 address embedded in IPv6.
+    if (7..=15).contains(&input.len()) && parse_ipv4_octets(input).is_ok() {
+        return Some(Ipv4Host::Decimal(input.len()));
     }
 
-    // 3. If parts’s size is greater than 4, IPv4-too-many-parts validation error, return failure.
-    if parts.len() > 4 {
-        report_validation_error(State::Host, 0, None, "IPv4-too-many-parts");
-        return None;
-    }
-
-    // 4. Let numbers be an empty list.
-    let mut numbers = Vec::with_capacity(parts.len());
-
-    // 5. For each part of parts:
-    for part in parts {
-        // 1. Let result be the result of parsing part.
-        // 2. If result is failure, IPv4-non-numeric-part validation error, return failure.
-        let result = parse_ipv4_number(part)?;
-
-        // 3. If result[1] is true, IPv4-non-decimal-part validation error.
+    // 4–5. Parse each number. Only the last one may occupy more than one octet.
+    let mut ipv4 = 0u32;
+    let mut shift = 32;
+    let mut input = input;
+    loop {
+        let length = input.iter().position(|&b| b == b'.').unwrap_or(input.len());
+        let result = parse_ipv4_number(&input[..length])?;
         if result.validation_error {
             report_validation_error(State::Host, 0, None, "IPv4-non-decimal-part");
         }
+        let number = result.number;
 
-        // 4. Append result[0] to numbers.
-        numbers.push(result.number);
-    }
-
-    // 6. If any item in numbers is greater than 255, IPv4-out-of-range-part validation error.
-    // 7. If any but the last item in numbers is greater than 255, then return failure.
-    for (index, number) in numbers.iter().copied().enumerate() {
+        // 6–7. If any but the last item is greater than 255, return failure.
         if number > 255 {
             report_validation_error(State::Host, 0, None, "IPv4-out-of-range-part");
-            if index != numbers.len() - 1 {
+            if length != input.len() {
                 return None;
             }
         }
+
+        // 8–10. The last number must fit in the remaining bits.
+        if length == input.len() {
+            if u64::from(number) >= 1u64 << shift {
+                return None;
+            }
+            ipv4 |= number;
+            break;
+        }
+
+        // 11–12. Pack earlier octets from most significant to least significant.
+        if shift == 8 {
+            report_validation_error(State::Host, 0, None, "IPv4-too-many-parts");
+            return None;
+        }
+        shift -= 8;
+        ipv4 |= number << shift;
+        input = &input[length + 1..];
     }
-
-    // 8. If the last item in numbers is greater than or equal to 256(5 − numbers’s size), then return failure.
-    if u64::from(numbers.last().copied()?) >= 256u64.pow(5 - numbers.len() as u32) {
-        return None;
-    }
-
-    // 9. Let ipv4 be the last item in numbers.
-    // 10. Remove the last item from numbers.
-    let mut ipv4 = numbers.pop().unwrap();
-
-    // 11. Let counter be 0.
-    // 12. For each n of numbers:
-    for (counter, number) in numbers.into_iter().enumerate() {
-        // 1. Increment ipv4 by n × 256(3 − counter).
-        ipv4 += number * 256u32.pow(3 - counter as u32);
-
-        // 2. Increment counter by 1.
-    }
-
     // 13. Return ipv4.
-    Some(Ipv4Addr::from(ipv4))
+    Some(Ipv4Host::Number(Ipv4Addr::from(ipv4)))
+}
+
+// Match exactly four decimal octets with no leading zeroes. This is the
+// canonical IPv4 form and the grammar for an embedded IPv4 address in IPv6.
+#[inline(always)]
+fn parse_ipv4_octets(input: &[u8]) -> Result<[u8; 4], &'static str> {
+    use wide::{bytemuck::cast, u8x16, u32x4};
+    const INVALID: &str = "IPv4-in-IPv6-invalid-code-point";
+    if !(7..=15).contains(&input.len()) {
+        return Err(INVALID);
+    }
+    if input.len() == 7 {
+        let [a, b'.', b, b'.', c, b'.', d] = *input else {
+            return Err(INVALID);
+        };
+        let octets = [a, b, c, d].map(|b| b.wrapping_sub(b'0'));
+        return octets.iter().all(|&b| b < 10).then_some(octets).ok_or(INVALID);
+    }
+    // Load the two overlapping halves and shuffle away the duplicate
+    // digits. The unused lanes contain zero after the shuffle.
+    let bytes = u8x16::from_array(cast([
+        *input.first_chunk::<8>().unwrap(),
+        *input.last_chunk::<8>().unwrap(),
+    ]));
+    let lanes = u8x16::from_array([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]);
+    let indices = lanes + (lanes.simd_ge(8) & u8x16::splat((16 - input.len()) as u8));
+    let digits = (bytes - u8x16::splat(b'0')).shuffle_zeroing(indices);
+    let dots = digits.simd_eq(b'.'.wrapping_sub(b'0'));
+    let mut mask = dots.to_bitmask();
+    if mask.count_ones() != 3 || !(digits.simd_lt(10) | dots).all() {
+        return Err(INVALID);
+    }
+    let starts = (mask << 1) | 1;
+    let ends = mask | (1 << input.len());
+    if starts & digits.simd_eq(0).to_bitmask() & !(ends >> 1) != 0 {
+        return Err(INVALID);
+    }
+    // Each octet must have one to three digits. Only three-digit
+    // octets can exceed 255. Check the hundreds, tens and ones in
+    // parallel so validation alone does not have to unpack the values.
+    if starts & ends != 0 {
+        return Err(INVALID);
+    }
+    let three = starts & !((ends >> 1) | (ends >> 2));
+    if three & !(ends >> 3) != 0 {
+        return Err(INVALID);
+    }
+    let above_five = digits.simd_gt(5).to_bitmask();
+    let above_55 = (above_five >> 1) | ((digits.simd_eq(5).to_bitmask() >> 1) & (above_five >> 2));
+    if three & (digits.simd_gt(2).to_bitmask() | (digits.simd_eq(2).to_bitmask() & above_55)) != 0 {
+        return Err("IPv4-in-IPv6-out-of-range-part");
+    }
+    let first = mask.trailing_zeros();
+    mask &= mask - 1;
+    let second = mask.trailing_zeros();
+    mask &= mask - 1;
+    let third = mask.trailing_zeros();
+    let end = u32x4::from_array([first, second, third, input.len() as u32]);
+    let length = end - u32x4::from_array([0, first + 1, second + 1, third + 1]);
+    // Gather the three bytes before each dot, in reverse order. A dot
+    // or padding byte contributes zero to a one-digit octet.
+    let indices = (end * u32x4::splat(0x01010101) + u32x4::splat(u32::from_ne_bytes([15, 14, 13, 16])))
+        & u32x4::splat(0x0f0f0f0f);
+    let groups: [[u8; 4]; 4] = cast((digits & !dots).shuffle(cast(indices)));
+    let packed = u32x4::from_array(groups.map(u32::from_le_bytes));
+    let mask = u32x4::splat(255);
+    let ones = packed & mask;
+    let tens = (packed >> 8u32) & mask;
+    let hundreds = (packed >> 16u32) & mask & length.simd_eq(3).select(mask, u32x4::ZERO);
+    let values = ones + tens * u32x4::splat(10) + hundreds * u32x4::splat(100);
+    Ok(values.to_array().map(|x| x as u8))
 }
 
 // https://url.spec.whatwg.org/#concept-ipv6-parser
@@ -555,37 +639,83 @@ fn parse_ipv6_address(input: &str) -> Option<Ipv6Addr> {
 }
 
 // https://url.spec.whatwg.org/#ends-in-a-number-checker
-fn ends_in_a_number_checker(input: &str) -> bool {
-    // 1. Let parts be the result of strictly splitting input on U+002E (.).
-    // NB: parts is iterated from its last item.
-    let mut parts = input.rsplit('.');
-    let mut last_part = parts.next().unwrap();
-
-    // 2. If the last item in parts is the empty string, then:
-    if last_part.is_empty() {
-        // 1. If parts’s size is 1, then return false.
-        // 2. Remove the last item from parts.
-        let Some(previous_part) = parts.next() else {
+#[inline(always)]
+pub(super) fn ends_in_a_number_checker(input: &[u8]) -> bool {
+    let Some((&last, head)) = input.split_last() else {
+        return false;
+    };
+    if !may_be_numeric(last) {
+        return false;
+    }
+    let (last, head) = if last == b'.' {
+        let Some((&last, head)) = head.split_last() else {
             return false;
         };
-        last_part = previous_part;
+        (last, head)
+    } else {
+        (last, head)
+    };
+    match head {
+        [] | [.., b'.'] => last.is_ascii_digit(),
+        [b] | [.., b'.', b] => {
+            (last.is_ascii_digit() && b.is_ascii_digit()) || (*b == b'0' && matches!(last, b'x' | b'X'))
+        }
+        [a, b] | [.., b'.', a, b] => {
+            last.is_ascii_digit() && a.is_ascii_digit() && b.is_ascii_digit()
+                || (*a == b'0' && matches!(*b, b'x' | b'X') && last.is_ascii_hexdigit())
+        }
+        [.., b] => may_be_numeric(*b) && last_label_is_numeric(input),
     }
+}
 
-    // 3. Let last be the last item in parts.
-    let last = last_part;
+#[inline(always)]
+pub(super) fn may_be_numeric(byte: u8) -> bool {
+    // Most hosts cannot end in an IPv4 number. Check the last byte
+    // before looking for a decimal or hexadecimal label.
+    const CANDIDATE: [bool; 256] = {
+        let mut table = [false; 256];
+        let mut i = 0;
+        while i < 128 {
+            table[i] = (i as u8).is_ascii_hexdigit() || matches!(i as u8, b'.' | b'x' | b'X');
+            i += 1;
+        }
+        table
+    };
+    CANDIDATE[byte as usize]
+}
 
-    // 4. If last is non-empty and contains only ASCII digits, then return true.
-    // NOTE: The erroneous input "09" will be caught by the IPv4 parser at a later stage.
-    if !last.is_empty() && last.chars().all(|code_point| code_point.is_ascii_digit()) {
-        return true;
+#[inline(never)]
+pub(super) fn last_label_is_numeric(input: &[u8]) -> bool {
+    // 1-3. Take the last part, ignoring a single trailing dot.
+    let input = input.strip_suffix(b".").unwrap_or(input);
+    // 4–5. Walk the last label once, backwards. A decimal label selects
+    // IPv4 even if it is out of range. A hexadecimal label must start with
+    // 0x (case-insensitive) and may have zero digits.
+    let mut decimal = true;
+    let mut i = input.len();
+    while let Some(block) = input[..i].last_chunk::<16>() {
+        use wide::u8x16;
+        let x = u8x16::from_array(*block);
+        let digits = (x - u8x16::splat(b'0')).simd_lt(10);
+        let letters = ((x | u8x16::splat(32)) - u8x16::splat(b'a')).simd_lt(6);
+        let count = (!(digits | letters).to_bitmask() as u16).leading_zeros();
+        decimal &= (!(digits.to_bitmask() as u16)).leading_zeros() >= count;
+        i -= count as usize;
+        if count != 16 {
+            break;
+        }
     }
-
-    // 5. If parsing last as an IPv4 number does not return failure, then return true.
-    // NOTE: This is equivalent to checking that last is "0X" or "0x", followed by zero or more ASCII hex digits.
-    // 6. Return false.
-    last.len() >= 2
-        && last[..2].eq_ignore_ascii_case("0x")
-        && last[2..].chars().all(|code_point| code_point.is_ascii_hexdigit())
+    while i != 0 {
+        i -= 1;
+        match input[i] {
+            b'0'..=b'9' => (),
+            b'a'..=b'f' | b'A'..=b'F' => decimal = false,
+            b'x' | b'X' => return i != 0 && input[i - 1] == b'0' && (i == 1 || input[i - 2] == b'.'),
+            b'.' => return decimal && i + 1 != input.len(),
+            _ => return false,
+        }
+    }
+    decimal && !input.is_empty()
 }
 
 // https://url.spec.whatwg.org/#concept-host-parser
@@ -618,23 +748,52 @@ pub(crate) fn parse_host_into(input: UrlInput<'_>, is_opaque: bool, output: &mut
         return None;
     }
 
-    // 4. Let domain be the result of running UTF-8 decode without BOM on the percent-decoding of input.
-    let decoded;
-    let domain = if input.find('%').is_some() {
-        let bytes = percent_decode_input(input);
-        let mut decoder = encoding_rs::UTF_8.new_decoder_without_bom_handling();
-        let capacity = decoder.max_utf16_buffer_length(bytes.len())?;
-        let mut units = vec![0; capacity];
-        let (result, read, written, _) = decoder.decode_to_utf16(&bytes, &mut units, true);
-        assert_eq!(result, encoding_rs::CoderResult::InputEmpty);
-        assert_eq!(read, bytes.len());
-        units.truncate(written);
-        decoded = units;
-        UrlInput::Utf16(&decoded)
-    } else {
-        input
-    };
+    if !cfg!(feature = "debug-validation-errors")
+        && let UrlInput::Utf8(text) = input
+        && super::scan::LOWERCASE_HOST.find_short(text.as_bytes()) == text.len()
+    {
+        if ends_in_a_number_checker(text.as_bytes()) {
+            output.push_str(ipv4_serialization(text, &mut [0; 16])?);
+            return Some(HostKind::Ipv4);
+        }
+        output.push_str(text);
+        return Some(HostKind::Domain);
+    }
 
+    parse_domain(input, output)
+}
+
+pub(super) fn parse_domain(input: UrlInput<'_>, output: &mut String) -> Option<HostKind> {
+    // 4. Let domain be the result of running UTF-8 decode without BOM on the percent-decoding of input.
+    if input.find('%').is_some() {
+        return parse_percent_encoded_domain(input, output);
+    }
+    parse_decoded_domain(input, output)
+}
+
+#[inline(never)]
+fn parse_percent_encoded_domain(input: UrlInput<'_>, output: &mut String) -> Option<HostKind> {
+    let mut buffer = [0; 256];
+    let owned;
+    let bytes = if let UrlInput::Utf8(input) = input
+        && input.len() <= buffer.len()
+    {
+        let length = percent_decode_into::<false>(input.as_bytes(), &mut buffer);
+        &buffer[..length]
+    } else {
+        owned = percent_decode_input(input);
+        &owned[..]
+    };
+    // The replacement character produced by decoding malformed UTF-8 is
+    // disallowed by UTS #46, so decoding errors always mean failure.
+    let Ok(decoded) = str::from_utf8(bytes) else {
+        report_validation_error(State::Host, 0, None, "domain-to-ASCII");
+        return None;
+    };
+    parse_decoded_domain(UrlInput::Utf8(decoded), output)
+}
+
+fn parse_decoded_domain(domain: UrlInput<'_>, output: &mut String) -> Option<HostKind> {
     // 5. Let asciiDomain be the result of running domain to ASCII with domain and false.
     // 6. If asciiDomain is failure, then return failure.
     let ascii_domain_start = output.len();
@@ -643,18 +802,21 @@ pub(crate) fn parse_host_into(input: UrlInput<'_>, is_opaque: bool, output: &mut
     }
     let ascii_domain = &output[ascii_domain_start..];
 
-    // 7. If asciiDomain contains a forbidden domain code point, domain-invalid-code-point validation error, return failure.
-    if ascii_domain.chars().any(is_forbidden_domain_code_point) {
-        report_validation_error(State::Host, 0, None, "domain-invalid-code-point");
-        output.truncate(ascii_domain_start);
-        return None;
-    }
+    // 7. domain_to_ascii_into already checked for forbidden domain code points in step 6.
 
     // 8. If asciiDomain ends in a number, then return the result of IPv4 parsing asciiDomain.
-    if ends_in_a_number_checker(ascii_domain) {
-        let address = parse_ipv4_address(ascii_domain);
-        output.truncate(ascii_domain_start);
-        serialize_ipv4_address(address?, output);
+    if ends_in_a_number_checker(ascii_domain.as_bytes()) {
+        match parse_ipv4_address(ascii_domain.as_bytes()) {
+            Some(Ipv4Host::Decimal(len)) => output.truncate(ascii_domain_start + len),
+            Some(Ipv4Host::Number(address)) => {
+                output.truncate(ascii_domain_start);
+                output.push_str(serialize_ipv4_address(address, &mut [0; 16]));
+            }
+            None => {
+                output.truncate(ascii_domain_start);
+                return None;
+            }
+        }
         return Some(HostKind::Ipv4);
     }
 
