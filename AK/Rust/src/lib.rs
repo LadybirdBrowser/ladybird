@@ -37,6 +37,7 @@ pub mod tearable_atomic;
 pub mod thread_qos;
 pub mod time;
 pub mod unicode_utils;
+mod utf16_builder;
 mod utf16_case;
 mod utf16_copy;
 mod utf16_search;
@@ -59,6 +60,7 @@ pub use row_block::{RowBlock, RowBlockFull, RowList};
 pub use scope_guard::ScopeGuard;
 pub use slice::{Span, SpanMut, slice_from_raw_parts, slice_from_raw_parts_mut};
 pub use string_conversions::{UnsignedInteger, parse_ascii_digits};
+pub use utf16_builder::Utf16StringBuilder;
 pub use utf16_case::ascii_lowercase_short_raw;
 pub use utf16_copy::convert_latin1_to_utf16;
 pub use utf16_storage::is_ascii;
@@ -485,7 +487,10 @@ impl Utf16String {
     /// Creates a string in AK's native representation and initializes its storage from UTF-16, with one byte per
     /// code unit if none is above U+00FF.
     pub fn from_utf16(string: &[u16]) -> Self {
-        let kind = StorageKind::for_utf16(string);
+        Self::from_utf16_with_kind(string, StorageKind::for_utf16(string))
+    }
+
+    fn from_utf16_with_kind(string: &[u16], kind: StorageKind) -> Self {
         if kind == StorageKind::Ascii && string.len() < size_of::<usize>() {
             return Self::from_short_ascii_utf16(string);
         }
@@ -863,7 +868,7 @@ impl Utf16String {
 
     #[inline]
     fn long_storage(&self) -> *mut u8 {
-        assert!(has_long_storage(self.raw_identity()));
+        debug_assert!(has_long_storage(self.raw_identity()));
         std::ptr::with_exposed_provenance_mut::<u8>(self.raw_identity())
             .wrapping_add(size_of::<Utf16StringDataHeader>())
     }
@@ -1201,7 +1206,17 @@ fn write_repeated<T: Copy>(output: &mut [MaybeUninit<T>], pattern: &[T]) {
     }
     assert!(!pattern.is_empty());
     output[..pattern.len()].write_copy_of_slice(pattern);
-    let mut written = pattern.len();
+    repeat_prefix(output, pattern.len());
+}
+
+/// Fill the rest of a buffer by repeating the first `length` elements.
+fn repeat_prefix<T: Copy>(output: &mut [T], length: usize) {
+    assert!((1..=output.len()).contains(&length));
+    if length == 1 {
+        output.fill(output[0]);
+        return;
+    }
+    let mut written = length;
     while written < output.len() {
         let (prefix, rest) = output.split_at_mut(written);
         let length = written.min(rest.len());

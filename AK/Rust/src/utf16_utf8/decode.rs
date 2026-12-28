@@ -49,8 +49,8 @@ enum Encoding {
 }
 
 #[derive(Clone, Copy)]
-struct Shape {
-    length: usize,
+pub(crate) struct Shape {
+    pub(crate) length: usize,
     encoding: Encoding,
 }
 
@@ -80,7 +80,7 @@ impl Shape {
     }
 
     #[inline]
-    fn kind(self) -> StorageKind {
+    pub(crate) fn kind(self) -> StorageKind {
         match self.encoding {
             Encoding::Latin1 => StorageKind::Latin1,
             _ => StorageKind::Utf16,
@@ -126,7 +126,7 @@ static PACK: [[u8; 16]; 256] = {
 };
 
 #[inline]
-fn analyze(text: &str) -> Shape {
+pub(crate) fn analyze(text: &str) -> Shape {
     #[cfg(target_arch = "x86_64")]
     {
         if is_x86_feature_detected!("avx512bw") && is_x86_feature_detected!("avx512vbmi") {
@@ -163,7 +163,7 @@ fn analyze(text: &str) -> Shape {
 /// All characters must fit in Latin-1 and `output` must hold one byte per
 /// character.
 #[inline]
-unsafe fn decode_latin1(text: &str, output: &mut [MaybeUninit<u8>]) -> usize {
+pub(crate) unsafe fn decode_latin1(text: &str, output: &mut [MaybeUninit<u8>]) -> usize {
     #[cfg(target_arch = "x86_64")]
     {
         // SAFETY: The caller guarantees sufficient capacity and Latin-1
@@ -264,8 +264,8 @@ fn fill_fixed(text: &str, output: &mut [MaybeUninit<u16>], shape: Shape) -> usiz
 ///
 /// `shape` must describe `text`, and `output` must hold `shape.length` units.
 #[inline]
-unsafe fn write_utf16(text: &str, output: &mut [MaybeUninit<u16>], shape: Shape) -> usize {
-    if matches!(shape.encoding, Encoding::Variable) {
+pub(crate) unsafe fn write_utf16(text: &str, output: &mut [MaybeUninit<u16>], shape: Shape) -> usize {
+    if matches!(shape.encoding, Encoding::Variable | Encoding::Latin1) {
         // SAFETY: The caller guarantees space for the entire result.
         return unsafe { decode_utf16(text, output) };
     }
@@ -273,10 +273,10 @@ unsafe fn write_utf16(text: &str, output: &mut [MaybeUninit<u16>], shape: Shape)
 }
 
 // Avoid setting up the vector decoder for very small inputs.
-const SHORT_BYTES: usize = 9;
+pub(crate) const SHORT_BYTES: usize = 9;
 
 #[inline]
-fn short_units<'a>(text: &str, output: &'a mut [u16; SHORT_BYTES]) -> &'a [u16] {
+pub(crate) fn short_units<'a>(text: &str, output: &'a mut [u16; SHORT_BYTES]) -> &'a [u16] {
     let mut length = 0;
     for unit in text.encode_utf16() {
         output[length] = unit;
