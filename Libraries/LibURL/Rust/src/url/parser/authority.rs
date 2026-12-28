@@ -131,18 +131,18 @@ struct Credentials<'a> {
 }
 
 impl<'a> Credentials<'a> {
-    fn new(mut text: &'a str) -> Self {
+    fn new(mut text: &'a str) -> Option<Self> {
         if text.len() >= 32 {
             let username_end = memchr::memchr(b':', text.as_bytes()).unwrap_or(text.len());
             if username_end + 1 == text.len() {
                 text = &text[..username_end];
             }
             let growth = scan::USERINFO.growth(text.as_bytes()) - 2 * usize::from(username_end != text.len());
-            return Self {
+            return Some(Self {
                 text,
                 username_end,
-                encoded_length: text.len() + growth,
-            };
+                encoded_length: text.len().checked_add(growth)?,
+            });
         }
         let mut escapes = 0;
         let mut separator = None;
@@ -158,11 +158,17 @@ impl<'a> Credentials<'a> {
         if username_end + 1 == text.len() {
             text = &text[..username_end];
         }
-        Self {
+        Some(Self {
             text,
             username_end,
             encoded_length: text.len() + 2 * escapes,
-        }
+        })
+    }
+
+    fn host_start(&self, start: usize) -> Option<u32> {
+        // Nonempty credentials are followed by '@'.
+        let length = self.encoded_length.checked_add(usize::from(self.encoded_length != 0))?;
+        super::checked_offset(start, length)
     }
 
     fn append(self, output: &mut String, components: &mut UrlComponents) {
@@ -409,24 +415,30 @@ impl Parser {
         let host_length = host.len();
         let localhost = file && host.eq_ignore_ascii_case("localhost");
         let mut start = scheme_end + 3;
-        let mut components = authority_components(scheme_type, start, kind, start + host_length);
+        let mut components = authority_components(scheme_type, start, kind, start);
         if matches!(credentials, Some("" | ":")) {
             unchanged = false;
             credentials = None;
         }
-        let credentials = credentials.map(|user| {
-            let credentials = Credentials::new(user);
-            let length = credentials.encoded_length;
-            let total = length + usize::from(length != 0);
-            components.username_end += credentials.username_end as u32;
-            components.host_start += total as u32;
-            components.host_end += total as u32;
-            start += total;
-            unchanged &= length == user.len();
-            credentials
-        });
+        let credentials = if let Some(user) = credentials {
+            let credentials = Credentials::new(user)?;
+            components.host_start = credentials.host_start(start)?;
+            components.username_end = super::checked_offset(start, credentials.username_end)?;
+            start = components.host_start as usize;
+            unchanged &= credentials.encoded_length == user.len();
+            Some(credentials)
+        } else {
+            None
+        };
         components.has_port = !port_digits.is_empty();
         components.port = port_value;
+        let port_length = port_digits.len() + usize::from(components.has_port);
+        // For a host that still needs mapping, check the actual length once
+        // it has been written. The input can be longer than the result.
+        if !encoded && !localhost {
+            components.host_end = super::checked_offset(start, host_length)?;
+            components.path_start = super::checked_offset(components.host_end as usize, port_length)?;
+        }
         let slash = special && !rest.starts_with('/');
         let drive = file && rest.as_bytes().get(2) == Some(&b'|');
         if let Some(text) = original
@@ -467,7 +479,6 @@ impl Parser {
             if rest.starts_with('\\') {
                 self.error(State::PathStart, rest, "invalid-reverse-solidus");
             }
-            components.path_start = (start + host.len() + port_digits.len() + usize::from(components.has_port)) as u32;
             return self.rewrite_special_authority::<true>(
                 prefix,
                 Some(host),
@@ -486,8 +497,7 @@ impl Parser {
         } else {
             0
         };
-        let port_length = port_digits.len() + usize::from(components.has_port);
-        let path_start = start + host.len() + port_length;
+        let path_start = components.path_start as usize;
         let mut tail = rest;
         let clean = if drive || localhost || encoded {
             false
@@ -537,12 +547,12 @@ impl Parser {
                 output[start..].make_ascii_lowercase();
             }
         }
-        components.host_end = output.len() as u32;
+        components.host_end = u32::try_from(output.len()).ok()?;
         if components.has_port {
             output.push(':');
             output.push_str(port_digits);
         }
-        components.path_start = output.len() as u32;
+        components.path_start = u32::try_from(output.len()).ok()?;
         if clean || rest.is_empty() || rest == "/" {
             if slash {
                 output.push('/');
@@ -630,5 +640,20 @@ impl Parser {
             components: url.components,
             blob_url_entry: (),
         })
+    }
+}
+
+#[test]
+fn encoded_credentials_must_fit_before_the_host() {
+    // Each space becomes "%20". Move the prefix up to the limit to test
+    // both sides of the boundary without a large allocation.
+    for spaces in [10, 64] {
+        let user = " ".repeat(spaces);
+        let credentials = Credentials::new(&user).unwrap();
+        let length = 3 * spaces + 1;
+        let start = u32::MAX as usize - length;
+        assert_eq!(credentials.host_start("http://".len()), Some((7 + length) as u32));
+        assert_eq!(credentials.host_start(start), Some(u32::MAX));
+        assert_eq!(credentials.host_start(start + 1), None);
     }
 }
