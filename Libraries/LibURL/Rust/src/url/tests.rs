@@ -79,3 +79,25 @@ fn percent_decoding_across_block_boundaries() {
         );
     }
 }
+
+#[test]
+fn form_fields_across_block_boundaries() {
+    for length in 0..=130 {
+        let name = "n".repeat(length);
+        let query = format!("&&{name}=one=two&&key&=+&&+=%2B&=&&a%26b=c%3Dd&&");
+        let expected = [
+            (name.as_str(), "one=two"),
+            ("key", ""),
+            ("", " "),
+            (" ", "+"),
+            ("", ""),
+            ("a&b", "c=d"),
+        ];
+        let pairs = form_urlencoded::parse(query.as_bytes());
+        let fields = pairs
+            .iter()
+            .map(|(key, value)| (key.as_str(), value.as_str()))
+            .collect::<Vec<_>>();
+        assert_eq!(fields, expected);
+    }
+}

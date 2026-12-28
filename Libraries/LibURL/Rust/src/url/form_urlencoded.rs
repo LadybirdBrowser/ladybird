@@ -4,53 +4,151 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+use std::borrow::Cow;
+
 use encoding_rs::Encoding;
 
 use super::UrlInput;
 use super::percent_encoding::{
-    PercentEncodeSet, percent_decode_bytes, percent_encode_after_encoding_into, percent_encode_input_into,
+    PercentEncodeSet, percent_decode_into, percent_encode_after_encoding_into, percent_encode_input_into,
 };
 use crate::textcodec::get_output_encoding;
 
 // https://url.spec.whatwg.org/#concept-urlencoded-parser
-// The application/x-www-form-urlencoded parser takes a byte sequence input, and then runs these steps:
 pub fn parse(input: &[u8]) -> Vec<(String, String)> {
-    // 1. Let sequences be the result of splitting input on 0x26 (&).
-    let sequences = input.split(|byte| *byte == b'&');
+    parse_with(input, |text| text.into_owned())
+}
 
-    // 2. Let output be an initially empty list of name-value tuples where both name and value hold a string.
-    let mut output = Vec::new();
-
-    // 3. For each byte sequence bytes in sequences:
-    for bytes in sequences {
-        // 1. If bytes is the empty byte sequence, then continue.
-        if bytes.is_empty() {
+/// Decode the form fields directly into the caller's string representation.
+/// Fields without escapes can borrow the input, including names with no value.
+pub fn parse_with<T>(input: &[u8], mut convert: impl FnMut(Cow<'_, str>) -> T) -> Vec<(T, T)> {
+    // 1–3. Split on '&', skipping empty sequences. Size the final list
+    // using nonempty sequences only, even for long runs of separators.
+    if input.is_empty() {
+        return Vec::new();
+    }
+    let mut output = if input.len() > 64 {
+        Vec::with_capacity(count_sequences(input))
+    } else {
+        Vec::new()
+    };
+    let mut rest = input;
+    while !rest.is_empty() {
+        use wide::u8x64;
+        let mut buffer;
+        let bytes = if let Some(block) = rest.first_chunk::<64>() {
+            u8x64::from_array(*block)
+        } else {
+            buffer = [0; 64];
+            buffer[..rest.len()].copy_from_slice(rest);
+            u8x64::from_array(buffer)
+        };
+        let amp = bytes.simd_eq(b'&').to_bitmask();
+        if rest.len() > 64 && amp == 0 {
+            // A sequence spanning a whole block: locate the remaining
+            // separators without buffering the rest of the input.
+            let end = memchr::memchr(b'&', &rest[64..]).map_or(rest.len(), |i| 64 + i);
+            let pair = &rest[..end];
+            let (name, value) = match memchr::memchr(b'=', pair) {
+                Some(index) => (&pair[..index], &pair[index + 1..]),
+                None => (pair, &[][..]),
+            };
+            output.push((decode(name, &mut convert), decode(value, &mut convert)));
+            rest = rest.get(end + 1..).unwrap_or_default();
             continue;
         }
-
-        let (name, value) = match bytes.iter().position(|byte| *byte == b'=') {
-            // 2. If bytes contains a 0x3D (=), then let name be the bytes from the start of bytes up to but excluding its first 0x3D (=), and let value be the bytes, if any, after the first 0x3D (=) up to the end of bytes. If 0x3D (=) is the first byte, then name will be the empty byte sequence. If it is the last, then value will be the empty byte sequence.
-            Some(index) => (&bytes[..index], &bytes[index + 1..]),
-            // 3. Otherwise, let name have the value of bytes and let value be the empty byte sequence.
-            None => (bytes, &[][..]),
+        // A short final block or everything up to the last separator in
+        // this block. Only names and values needing decoding are copied.
+        let length = if rest.len() > 64 {
+            64 - amp.leading_zeros() as usize
+        } else {
+            rest.len()
         };
-
-        // 4. Replace any 0x2B (+) in name and value with 0x20 (SP).
-        // 5. Let nameString and valueString be the result of running UTF-8 decode without BOM on the percent-decoding of name and value, respectively.
-        let decode = |bytes: &[u8]| {
-            let space_decoded: Vec<u8> = bytes
-                .iter()
-                .map(|byte| if *byte == b'+' { b' ' } else { *byte })
-                .collect();
-            String::from_utf8_lossy(&percent_decode_bytes(&space_decoded)).into_owned()
+        let (input, following) = rest.split_at(length);
+        rest = following;
+        let eq = bytes.simd_eq(b'=').to_bitmask();
+        let escapes = (bytes.simd_eq(b'%') | bytes.simd_eq(b'+')).to_bitmask();
+        let active = u64::MAX >> (64 - length);
+        let mut starts = ((amp << 1) | 1) & !amp & active;
+        if output.capacity() == 0 {
+            output.reserve_exact(starts.count_ones() as usize);
+        }
+        let mut field = |start: usize, end: usize| {
+            if start == end {
+                return convert(Cow::Borrowed(""));
+            }
+            let first = (escapes >> start).trailing_zeros() as usize;
+            let text = &input[start..end];
+            if first >= text.len() {
+                return convert(utf8(text));
+            }
+            decode_from(text, first, &mut convert)
         };
-
-        // 6. Append (nameString, valueString) to output.
-        output.push((decode(name), decode(value)));
+        while starts != 0 {
+            let start = starts.trailing_zeros() as usize;
+            starts &= starts - 1;
+            let end = (start + (amp >> start).trailing_zeros() as usize).min(input.len());
+            let split = (start + (eq >> start).trailing_zeros() as usize).min(end);
+            output.push((field(start, split), field((split + 1).min(end), end)));
+        }
     }
-
-    // 4. Return output.
     output
+}
+
+fn count_sequences(input: &[u8]) -> usize {
+    use wide::u8x64;
+    let (blocks, last) = input.as_chunks::<64>();
+    let mut count = 0usize;
+    let mut first = 1;
+    for block in blocks {
+        let mask = u8x64::from_array(*block).simd_eq(b'&').to_bitmask();
+        count += (((mask << 1) | first) & !mask).count_ones() as usize;
+        first = mask >> 63;
+    }
+    if !last.is_empty() {
+        let skip = 64 - last.len();
+        let mask = u8x64::from_array(*input.last_chunk().unwrap())
+            .simd_eq(b'&')
+            .to_bitmask()
+            >> skip;
+        count += (((mask << 1) | first) & !mask & (u64::MAX >> skip)).count_ones() as usize;
+    }
+    count
+}
+
+#[inline]
+fn utf8(input: &[u8]) -> Cow<'_, str> {
+    match str::from_utf8(input) {
+        Ok(value) => Cow::Borrowed(value),
+        Err(_) => String::from_utf8_lossy(input),
+    }
+}
+
+// 3.4–3.5. Replace pluses with spaces and percent-decode in one pass.
+// Then UTF-8 decode without BOM, replacing malformed sequences.
+#[inline]
+fn decode<T>(input: &[u8], convert: &mut impl FnMut(Cow<'_, str>) -> T) -> T {
+    let Some(first) = memchr::memchr2(b'+', b'%', input) else {
+        return convert(utf8(input));
+    };
+    decode_from(input, first, convert)
+}
+
+fn decode_from<T>(input: &[u8], first: usize, convert: &mut impl FnMut(Cow<'_, str>) -> T) -> T {
+    // Decoding never produces more bytes than it consumes.
+    if input.len() <= 128 {
+        let mut buffer = [0; 128];
+        buffer[..first].copy_from_slice(&input[..first]);
+        let written = percent_decode_into::<true>(&input[first..], &mut buffer[first..]);
+        return convert(utf8(&buffer[..first + written]));
+    }
+    let mut bytes = vec![0; input.len()];
+    bytes[..first].copy_from_slice(&input[..first]);
+    let written = percent_decode_into::<true>(&input[first..], &mut bytes[first..]);
+    bytes.truncate(first + written);
+    convert(Cow::Owned(
+        String::from_utf8(bytes).unwrap_or_else(|e| String::from_utf8_lossy(e.as_bytes()).into_owned()),
+    ))
 }
 
 /// Encodes one name or value in UTF-8, leaving the rest of an existing query to the caller.
