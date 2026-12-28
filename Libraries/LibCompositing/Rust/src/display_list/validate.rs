@@ -245,11 +245,6 @@ fn validate_paint_style(
     let style_type_offset = offset + offset_of!(DisplayListPaintStyle, paint_style_type);
     payload.enum_at::<DisplayListPaintStyleType>(style_type_offset)?;
     let gradient = offset + offset_of!(DisplayListPaintStyle, gradient);
-    validate_optional_at(
-        payload,
-        gradient + offset_of!(DisplayListGradientPaintStyle, gradient_transform),
-        offset_of!(OptionalAffineTransform, has_value),
-    )?;
     payload.enum_at::<DisplayListGradientSpreadMethod>(
         gradient + offset_of!(DisplayListGradientPaintStyle, spread_method),
     )?;
@@ -258,11 +253,6 @@ fn validate_paint_style(
         payload,
         gradient + offset_of!(DisplayListGradientPaintStyle, color_stops),
         false,
-    )?;
-    validate_optional_at(
-        payload,
-        offset + offset_of!(DisplayListPaintStyle, pattern_transform),
-        offset_of!(OptionalAffineTransform, has_value),
     )?;
     let pattern_tile = offset + offset_of!(DisplayListPaintStyle, pattern_tile);
     let paints_pattern = payload.u8_at(paint_kind_offset) == PathPaintKind::PaintStyle as u8
@@ -304,12 +294,7 @@ fn validate_canvas_2d_paint(payload: Payload, offset: usize) -> Result<(), Valid
     payload.enum_at::<Canvas2DPatternRepetition>(offset + offset_of!(Canvas2DPaint, pattern_repetition))?;
     payload.bool_at(offset + offset_of!(Canvas2DPaint, pattern_has_image))?;
     payload.bool_at(offset + offset_of!(Canvas2DPaint, pattern_smoothing_disabled))?;
-    validate_color_stops(payload, offset + offset_of!(Canvas2DPaint, color_stops), false)?;
-    validate_optional_at(
-        payload,
-        offset + offset_of!(Canvas2DPaint, pattern_transform),
-        offset_of!(OptionalAffineTransform, has_value),
-    )
+    validate_color_stops(payload, offset + offset_of!(Canvas2DPaint, color_stops), false)
 }
 
 fn validate_canvas_2d_global_alpha(global_alpha: f32) -> Result<(), ValidationError> {

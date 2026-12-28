@@ -349,15 +349,6 @@ pub struct OptionalColor {
 ffi_bytes_fields!(OptionalColor { value, has_value });
 optional_value!(OptionalColor(Color), none: Color(0));
 
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-#[repr(C)]
-pub struct OptionalAffineTransform {
-    pub value: AffineTransform,
-    pub has_value: bool,
-}
-ffi_bytes_fields!(OptionalAffineTransform { value, has_value });
-optional_value!(OptionalAffineTransform(AffineTransform), none: AffineTransform { values: [0.0; 6] });
-
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[repr(C)]
 pub struct DisplayListDataSpan {
@@ -439,7 +430,7 @@ ffi_enum_bytes!(DisplayListGradientSpreadMethod as u8);
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 #[repr(C)]
 pub struct DisplayListGradientPaintStyle {
-    pub gradient_transform: OptionalAffineTransform,
+    pub gradient_transform: AffineTransform,
     pub spread_method: DisplayListGradientSpreadMethod,
     pub color_space: InterpolationColorSpace,
     pub color_stops: DisplayListGradientColorStops,
@@ -465,7 +456,7 @@ pub struct DisplayListPaintStyle {
     pub pattern_tile: DisplayListDataSpan,
     pub pattern_tile_rect: FloatRect,
     pub pattern_content_scale: FloatSize,
-    pub pattern_transform: OptionalAffineTransform,
+    pub pattern_transform: AffineTransform,
 }
 display_list_record_fields!(DisplayListPaintStyle {
     paint_style_type,
@@ -502,7 +493,7 @@ impl Default for DisplayListPaintStyle {
                 width: 1.0,
                 height: 1.0,
             },
-            pattern_transform: OptionalAffineTransform::none(),
+            pattern_transform: AffineTransform::identity(),
         }
     }
 }
@@ -1647,7 +1638,7 @@ pub struct Canvas2DPaint {
     pub start_angle: f32,
     pub color_stops: DisplayListGradientColorStops,
     pub pattern_image_id: ImageFrameResourceId,
-    pub pattern_transform: OptionalAffineTransform,
+    pub pattern_transform: AffineTransform,
 }
 display_list_record_fields!(Canvas2DPaint {
     kind,

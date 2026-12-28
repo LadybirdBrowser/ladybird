@@ -6,9 +6,9 @@
 
 use crate::layout::svg_formatting_context::FfiSvgNumberPercentage;
 use crate::layout::used_values;
-use crate::painting::display_list::commands::{OptionalAffineTransform, OptionalColor};
+use crate::painting::display_list::commands::OptionalColor;
 use crate::stage::MainThread;
-use libgfx_rust::{Color, IntRect, InterpolationColorSpace};
+use libgfx_rust::{AffineTransform, Color, IntRect, InterpolationColorSpace};
 use std::ffi::c_void;
 
 #[derive(Clone, Copy, Debug)]
@@ -355,7 +355,7 @@ pub struct FfiSvgGradientDescription {
     pub units_are_object_bounding_box: bool,
     pub spread_method: FfiSvgGradientSpreadMethod,
     pub color_space: InterpolationColorSpace,
-    pub gradient_transform: OptionalAffineTransform,
+    pub gradient_transform: AffineTransform,
     pub x1: FfiSvgNumberPercentage,
     pub y1: FfiSvgNumberPercentage,
     pub x2: FfiSvgNumberPercentage,
@@ -379,7 +379,7 @@ pub struct FfiSvgPatternDescription {
     pub y: FfiSvgNumberPercentage,
     pub width: FfiSvgNumberPercentage,
     pub height: FfiSvgNumberPercentage,
-    pub pattern_transform_attribute: OptionalAffineTransform,
+    pub pattern_transform_attribute: Option<AffineTransform>,
 }
 
 #[derive(Clone, Copy, Debug, Default)]

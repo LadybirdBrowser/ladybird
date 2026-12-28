@@ -15,10 +15,9 @@ use crate::display_list::commands::{
     DrawIsolatedGroup, DrawLine, DrawRect, DrawRepeatedDecodedImageFrame, DrawRepeatedTile,
     DrawScaledDecodedImageFrame, DrawTiledDecodedImageFrame, DrawVideoFrame, EffectNodeIndex, FillPath, FillRect,
     FillRectWithRoundedCorners, FillRoundedRectRing, ImageFrameResourceId, InlineClipKind, LayerColorFilter,
-    OptionalAffineTransform, OptionalColor, OptionalFloatRect, PaintCaret, PaintConicGradient, PaintInnerBoxShadow,
-    PaintLinearGradient, PaintOuterBoxShadow, PaintPathBoxShadow, PaintRadialGradient, PaintScrollBar, PaintTextShadow,
-    PaintVectorImage, PathPaintKind, Repeat, ReplayClip, ReplayLayer, SpatialNodeIndex, StrokePath, TextShadowLayer,
-    VideoSinkHandle,
+    OptionalColor, OptionalFloatRect, PaintCaret, PaintConicGradient, PaintInnerBoxShadow, PaintLinearGradient,
+    PaintOuterBoxShadow, PaintPathBoxShadow, PaintRadialGradient, PaintScrollBar, PaintTextShadow, PaintVectorImage,
+    PathPaintKind, Repeat, ReplayClip, ReplayLayer, SpatialNodeIndex, StrokePath, TextShadowLayer, VideoSinkHandle,
 };
 use crate::display_list::depth_sorted_plan::{
     DepthSortedReplayPlan, DepthSortedReplayStep, build_depth_sorted_replay_plan,
@@ -1322,7 +1321,7 @@ fn draw_glyph_run_along_orientation<Painter: ReplayPainter + ?Sized>(
     };
     canvas.push_transform(&translated_then_multiplied(
         shift,
-        rotation_about(rect.top_left(), degrees).value,
+        rotation_about(rect.top_left(), degrees),
     ));
     canvas.painter.draw_glyph_run(draw, paint);
     canvas.pop();
@@ -1506,13 +1505,13 @@ fn radial_gradient_transform(center: FloatPoint, size: FloatSize) -> AffineTrans
     AffineTransform::new(horizontal_scale, 0.0, 0.0, 1.0, x, 0.0)
 }
 
-pub(crate) fn rotation_about(center: FloatPoint, degrees: f32) -> OptionalAffineTransform {
+pub(crate) fn rotation_about(center: FloatPoint, degrees: f32) -> AffineTransform {
     let (sin, cos) = math::sincos(degrees.to_radians());
     // NB: A right angle given in radians, such as 3.1416rad, is seldom exact.
     let [sin, cos] = [sin, cos].map(|value| if value.abs() <= 1.0 / 4096.0 { 0.0 } else { value });
     let x = sin * center.y + (1.0 - cos) * center.x;
     let y = (1.0 - cos) * center.y - sin * center.x;
-    OptionalAffineTransform::some(AffineTransform::new(cos, sin, -sin, cos, x, y))
+    AffineTransform::new(cos, sin, -sin, cos, x, y)
 }
 
 fn play_record_resolving_frame_state<'t, Painter: ReplayPainter + ?Sized>(
@@ -1857,7 +1856,7 @@ fn play_record_resolving_frame_state<'t, Painter: ReplayPainter + ?Sized>(
                 end_point: center,
                 start_radius: command.size.height * command.start_radius,
                 end_radius: command.size.height * command.end_radius,
-                transform: OptionalAffineTransform::some(radial_gradient_transform(center, command.size)),
+                transform: radial_gradient_transform(center, command.size),
                 ..css_gradient(payload, command.color_stops, command.interpolation_method)
             };
             canvas.painter.fill(

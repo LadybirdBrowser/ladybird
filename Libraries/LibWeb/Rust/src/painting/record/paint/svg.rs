@@ -155,10 +155,7 @@ fn spread_method_of(spread_method: FfiSvgGradientSpreadMethod) -> DisplayListGra
     }
 }
 
-fn gradient_paint_transform(
-    gradient: &PublishedSvgGradient,
-    paint_context: &SvgPaintContext,
-) -> crate::painting::display_list::commands::OptionalAffineTransform {
+fn gradient_paint_transform(gradient: &PublishedSvgGradient, paint_context: &SvgPaintContext) -> AffineTransform {
     use libgfx_rust::matrix::multiply_affine;
     let mut transform = paint_context.paint_transform;
     // https://svgwg.org/svg2-draft/pservers.html#LinearGradientElementGradientUnitsAttribute
@@ -179,13 +176,7 @@ fn gradient_paint_transform(
             ]),
         );
     }
-    if gradient.description.gradient_transform.has_value {
-        transform = multiply_affine(transform, gradient.description.gradient_transform.value);
-    }
-    crate::painting::display_list::commands::OptionalAffineTransform {
-        value: transform,
-        has_value: true,
-    }
+    multiply_affine(transform, gradient.description.gradient_transform)
 }
 
 fn gradient_paint_style(gradient: &PublishedSvgGradient, paint_context: &SvgPaintContext) -> Option<PaintStyle> {
@@ -326,12 +317,9 @@ fn pattern_paint_style<O: Observer>(
         recorded_to_surface = recorded_to_surface.scaled(bounding_box.width, bounding_box.height);
     }
     let tile_content_transform = affine_to_matrix(recorded_to_surface);
-    let mut pattern_transform = crate::painting::display_list::commands::OptionalAffineTransform::default();
+    let mut pattern_transform = AffineTransform::identity();
     let user_space_pattern_transform = if pattern.css_transform.is_empty() {
-        description
-            .pattern_transform_attribute
-            .has_value
-            .then_some(description.pattern_transform_attribute.value)
+        description.pattern_transform_attribute
     } else {
         let pattern_box_style = recorder.source.node_style_if_live(pattern_box)?;
         let reference_box = crate::painting::visual_context::node_values::transform_reference_box(
@@ -352,13 +340,10 @@ fn pattern_paint_style<O: Observer>(
     if let Some(user_space_pattern_transform) = user_space_pattern_transform {
         user_space_pattern_transform.inverse()?;
         if let Some(inverse) = paint_context.paint_transform.inverse() {
-            pattern_transform = crate::painting::display_list::commands::OptionalAffineTransform {
-                value: multiply_affine(
-                    multiply_affine(paint_context.paint_transform, user_space_pattern_transform),
-                    inverse,
-                ),
-                has_value: true,
-            };
+            pattern_transform = multiply_affine(
+                multiply_affine(paint_context.paint_transform, user_space_pattern_transform),
+                inverse,
+            );
         }
     }
     // The player rasterizes the tile records into a surface of this size.
