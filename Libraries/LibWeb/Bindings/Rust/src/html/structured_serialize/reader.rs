@@ -23,7 +23,7 @@ use libjs_rust::api::{
     ArrayBuffer, ArrayBufferShared, BigInt, DataBlock, DataBlockStorage, ExternalPrimitiveStorage, ForeignCellSlot,
     GC_PRIMITIVE_STORAGE_NULL_HANDLE, Gc, Realm, SharedBackingStore, Value, Vm,
 };
-use libwebcommon_rust::html::serialization_records::{DecodeError, DecodedString, RecordDecoder, SerializationType};
+use libwebcommon_rust::html::serialization_records::{DecodeError, RecordDecoder, SerializationType};
 
 use crate::bindings::WebIdlResult;
 use crate::file_api::blob::SharedBytes;
@@ -169,10 +169,7 @@ impl<'a> StructuredSerializeReader<'a> {
     }
 
     pub(crate) fn decode_utf16_string(&self) -> WebIdlResult<Utf16String> {
-        Ok(match self.decoded(self.decoder.decode_utf16_string())? {
-            DecodedString::Latin1(characters) => Utf16String::from_latin1(characters),
-            DecodedString::Utf16(code_units) => Utf16String::from_utf16(&code_units),
-        })
+        self.decoded(self.decoder.decode_utf16_string()).map(Utf16String::from)
     }
 
     pub(crate) fn decode_optional_utf16_string(&self) -> WebIdlResult<Option<Utf16String>> {
