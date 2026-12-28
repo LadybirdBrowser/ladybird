@@ -157,61 +157,35 @@ impl<'a> Utf16View<'a> {
         self.as_ak_view().into()
     }
 
-    /// Converts to UTF-8, replacing unpaired surrogates with U+FFFD like AK::Utf16View::to_utf8.
+    /// Converts to UTF-8, replacing unpaired surrogates with U+FFFD.
+    #[inline]
     pub fn to_utf8(self) -> String {
         match self {
-            Self::Ascii(units) => ascii_as_str(units).to_owned(),
-            Self::Latin1(units) => units.iter().map(|&unit| char::from(unit)).collect(),
-            Self::Utf16(units) => String::from_utf16_lossy(units),
+            Self::Ascii(bytes) => ascii_as_str(bytes).to_owned(),
+            _ => self.as_ak_view().to_utf8(),
         }
     }
 
+    #[inline]
     pub fn to_utf8_if_well_formed(self) -> Option<String> {
-        match self {
-            Self::Utf16(units) => String::from_utf16(units).ok(),
-            _ => Some(self.to_utf8()),
-        }
+        self.as_ak_view().to_utf8_if_well_formed()
     }
 
-    /// Appends the string to `output` as UTF-8 with each unpaired surrogate encoded as a three-byte sequence of its
-    /// own (WTF-8), the bytes AK::StringBuilder produces when it appends a Utf16View.
+    /// Preserves unpaired surrogates as their own three-byte sequences.
+    #[inline]
     pub fn append_as_wtf8_to(self, output: &mut Vec<u8>) {
-        let units = match self {
-            Self::Ascii(units) => {
-                output.extend_from_slice(units);
-                return;
-            }
-            Self::Latin1(units) => {
-                for &unit in units {
-                    let mut buffer = [0; 4];
-                    output.extend_from_slice(char::from(unit).encode_utf8(&mut buffer).as_bytes());
-                }
-                return;
-            }
-            Self::Utf16(units) => units,
-        };
-        for decoded in char::decode_utf16(units.iter().copied()) {
-            match decoded {
-                Ok(character) => {
-                    let mut buffer = [0; 4];
-                    output.extend_from_slice(character.encode_utf8(&mut buffer).as_bytes());
-                }
-                Err(error) => {
-                    let surrogate = error.unpaired_surrogate();
-                    output.extend_from_slice(&[
-                        0xE0 | (surrogate >> 12) as u8,
-                        0x80 | ((surrogate >> 6) & 0x3F) as u8,
-                        0x80 | (surrogate & 0x3F) as u8,
-                    ]);
-                }
-            }
+        match self {
+            Self::Ascii(bytes) => output.extend_from_slice(bytes),
+            _ => self.as_ak_view().append_as_wtf8_to(output),
         }
     }
 
+    #[inline]
     pub fn to_wtf8(self) -> Vec<u8> {
-        let mut output = Vec::with_capacity(self.length_in_code_units());
-        self.append_as_wtf8_to(&mut output);
-        output
+        match self {
+            Self::Ascii(bytes) => bytes.to_vec(),
+            _ => self.as_ak_view().to_wtf8(),
+        }
     }
 
     /// Mirrors AK::Utf16View::is_code_unit_less_than: compares the code units in order, and a proper prefix is less.
@@ -1380,10 +1354,9 @@ pub fn has_fly_string_storage(string: &Utf16String) -> bool {
 
 /// Mirrors AK::Utf16String::to_well_formed(): the string with every unpaired surrogate replaced by U+FFFD.
 pub fn to_well_formed(string: &Utf16String) -> Utf16String {
-    match string.as_units() {
-        Utf16StringUnits::Utf16(units) if !ak::validate_utf16(units) => Utf16String::well_formed_from_utf16(units),
-        _ => string.clone(),
-    }
+    ak::Utf16View::from(string.as_units())
+        .replace_unpaired_surrogates()
+        .unwrap_or_else(|| string.clone())
 }
 
 #[inline]

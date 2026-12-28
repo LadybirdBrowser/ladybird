@@ -49,7 +49,7 @@ use crate::runtime::string_object::{STRING_OBJECT_METHODS, StringObject};
 use crate::runtime::value_conversions::MAX_ARRAY_LIKE_INDEX;
 use crate::unicode::intl as unicode_intl;
 use crate::unicode::{self, NormalizationForm, normalize};
-use crate::utf16::{TrimMode, Utf16StringBuilder, Utf16View, to_well_formed};
+use crate::utf16::{TrimMode, Utf16StringBuilder, Utf16View};
 use ak::character_types::is_unicode_surrogate;
 use ak::unicode_utils::{decode_utf16_surrogate_pair, is_utf16_low_surrogate};
 
@@ -147,7 +147,6 @@ pub fn string_last_index_of(string: Utf16View<'_>, search_value: Utf16View<'_>, 
 
 // 7.2.9 Static Semantics: IsStringWellFormedUnicode ( string )
 fn is_string_well_formed_unicode(string: Utf16View<'_>) -> bool {
-    // OPTIMIZATION: simdutf can do this much faster.
     string.validate()
 }
 
@@ -2203,7 +2202,11 @@ impl StringPrototype {
         //     c. Else,
         //         i. Set result to the string-concatenation of result and UTF16EncodeCodePoint(cp.[[CodePoint]]).
         //     d. Set k to k + cp.[[CodeUnitCount]].
-        Ok(string_value(vm, to_well_formed(&string.utf16_string())))
+        // OPTIMIZATION: Keep valid strings, including deferred substrings, in place.
+        let Some(replacement) = string.utf16_string_view().as_ak_view().replace_unpaired_surrogates() else {
+            return Ok(Value::from_string(string));
+        };
+        Ok(string_value(vm, replacement))
     }
 
     // 22.1.3.32 String.prototype.trim ( ), https://tc39.es/ecma262/#sec-string.prototype.trim
