@@ -443,15 +443,8 @@ impl Decode for ByteString {
 }
 
 /// Validates bytes as `Utf8View::validate()` does, including lonely surrogates.
-pub fn validate_utf8(mut bytes: &[u8]) -> Result<(), DecodeError> {
-    while let Err(error) = std::str::from_utf8(bytes) {
-        bytes = &bytes[error.valid_up_to()..];
-        match bytes {
-            [0xed, 0xa0..=0xbf, 0x80..=0xbf, rest @ ..] => bytes = rest,
-            _ => return Err(DecodeError::InvalidUtf8),
-        }
-    }
-    Ok(())
+pub fn validate_utf8(bytes: &[u8]) -> Result<(), DecodeError> {
+    ak::validate_wtf8(bytes).then_some(()).ok_or(DecodeError::InvalidUtf8)
 }
 
 /// `Utf16String`: whether its code units are stored as Latin-1 bytes, their count, then the code units.
@@ -460,48 +453,85 @@ pub struct Utf16String(pub Vec<u16>);
 
 impl From<&str> for Utf16String {
     fn from(string: &str) -> Self {
-        Self(string.encode_utf16().collect())
+        Self(ak::utf16_from_utf8(string))
     }
 }
 
 impl Utf16String {
     pub fn to_string_lossy(&self) -> String {
-        String::from_utf16_lossy(&self.0)
+        ak::Utf16View::Utf16(&self.0).to_utf8()
     }
 }
 
 impl Encode for Utf16String {
     fn encode(&self, encoder: &mut Encoder) -> Result<(), EncodeError> {
-        let is_latin1 = self.0.iter().all(|&code_unit| code_unit <= 0xFF);
+        ak::Utf16View::Utf16(&self.0).encode(encoder)
+    }
+}
+
+impl Encode for ak::Utf16String {
+    fn encode(&self, encoder: &mut Encoder) -> Result<(), EncodeError> {
+        ak::Utf16View::from(self.as_units()).encode(encoder)
+    }
+}
+
+impl Encode for ak::Utf16View<'_> {
+    fn encode(&self, encoder: &mut Encoder) -> Result<(), EncodeError> {
+        let length = u32::try_from(self.len()).map_err(|_| EncodeError::SizeTooLarge(self.len()))?;
+        let is_latin1 = self.fits_in_latin1();
+        // Allocate for the header and payload together. Only a wide
+        // view of Latin-1 text needs a conversion.
+        let bytes = self.as_storage_bytes();
+        let size = if is_latin1 { self.len() } else { bytes.len() };
+        encoder.bytes.reserve(Utf16String::MIN_ENCODED_SIZE + size);
         is_latin1.encode(encoder)?;
-        encoder.encode_size(self.0.len())?;
-        if is_latin1 {
-            encoder.bytes.reserve(self.0.len());
-            encoder.bytes.extend(self.0.iter().map(|&code_unit| code_unit as u8));
-        } else {
-            u16::encode_slice(&self.0, encoder)?;
+        length.encode(encoder)?;
+        match self {
+            Self::Utf16(units) if is_latin1 => encoder.bytes.extend(units.iter().map(|&unit| unit as u8)),
+            _ => encoder.append_bytes(bytes),
         }
         Ok(())
     }
+}
+
+enum EncodedString<'a> {
+    Latin1(&'a [u8]),
+    Utf16(&'a [[u8; 2]]),
+}
+
+fn decode_string_units<'a>(decoder: &mut Decoder<'a>) -> Result<EncodedString<'a>, DecodeError> {
+    let is_latin1 = decoder.decode::<bool>()?;
+    let length = decoder.decode_size()?;
+    if length > ak::MAX_LENGTH_IN_CODE_UNITS {
+        return Err(DecodeError::SizeTooLarge(length));
+    }
+    if is_latin1 {
+        return Ok(EncodedString::Latin1(decoder.read_bytes(length)?));
+    }
+    let byte_count = length.checked_mul(2).ok_or(DecodeError::SizeTooLarge(length))?;
+    let bytes = decoder.read_bytes(byte_count)?;
+    Ok(EncodedString::Utf16(bytes.as_chunks::<2>().0))
 }
 
 impl Decode for Utf16String {
     const MIN_ENCODED_SIZE: usize = 5;
 
     fn decode(decoder: &mut Decoder<'_>) -> Result<Self, DecodeError> {
-        let is_latin1 = decoder.decode::<bool>()?;
-        let length = decoder.decode_size()?;
-        if length > ak::MAX_LENGTH_IN_CODE_UNITS {
-            return Err(DecodeError::SizeTooLarge(length));
-        }
-        if is_latin1 {
-            let bytes = decoder.read_bytes(length)?;
-            return Ok(Self(bytes.iter().map(|&byte| u16::from(byte)).collect()));
-        }
-        let byte_count = length.checked_mul(2).ok_or(DecodeError::SizeTooLarge(length))?;
-        let bytes = decoder.read_bytes(byte_count)?;
-        let (code_units, _) = bytes.as_chunks::<2>();
-        Ok(Self(code_units.iter().map(|&pair| u16::from_ne_bytes(pair)).collect()))
+        Ok(Self(match decode_string_units(decoder)? {
+            EncodedString::Latin1(bytes) => ak::Utf16View::Latin1(bytes).to_utf16(),
+            EncodedString::Utf16(units) => units.iter().copied().map(u16::from_ne_bytes).collect(),
+        }))
+    }
+}
+
+impl Decode for ak::Utf16String {
+    const MIN_ENCODED_SIZE: usize = Utf16String::MIN_ENCODED_SIZE;
+
+    fn decode(decoder: &mut Decoder<'_>) -> Result<Self, DecodeError> {
+        Ok(match decode_string_units(decoder)? {
+            EncodedString::Latin1(bytes) => Self::from_latin1(bytes),
+            EncodedString::Utf16(units) => Self::from_utf16_ne_bytes(units),
+        })
     }
 }
 
@@ -987,6 +1017,47 @@ mod tests {
                 }
             }
             assert_eq!(bytes, expected);
+        }
+    }
+
+    #[test]
+    fn borrowed_strings_have_the_same_wire_format_and_reject_truncation() {
+        let bytes = [0, 0x7f, 0x80, 0xff];
+        let narrow = [0, 0x7f, 0x80, 0xff];
+        let wide = [0x100, 0xd800, 0, 0xdc00, 0xd83d, 0xde00];
+        for view in [
+            ak::Utf16View::Latin1(&bytes),
+            ak::Utf16View::Utf16(&narrow),
+            ak::Utf16View::Utf16(&wide),
+        ] {
+            let mut encoder = Encoder::new();
+            encoder.encode(&view).unwrap();
+            let (encoded, attachments) = encoder.finish();
+            let (value, expected) = round_trip(&Utf16String(view.to_utf16()));
+            assert_eq!(encoded, expected);
+            assert_eq!(value.to_string_lossy(), String::from_utf16_lossy(&view.to_utf16()));
+            let mut decoder = Decoder::new(&encoded, attachments);
+            assert_eq!(decoder.decode::<Utf16String>().unwrap(), value);
+            assert!(decoder.is_at_end());
+            for end in 0..encoded.len() {
+                let mut decoder = Decoder::new(&encoded[..end], []);
+                assert_eq!(decoder.decode::<Utf16String>(), Err(DecodeError::UnexpectedEnd));
+            }
+        }
+    }
+
+    #[test]
+    fn strings_survive_conversion_at_vector_boundaries() {
+        for length in [7, 15, 16, 31, 32, 63, 64, 65, 257] {
+            let text = "a".repeat(length) + "é文📺";
+            let string = Utf16String::from(text.as_str());
+            assert_eq!(string.0, text.encode_utf16().collect::<Vec<_>>());
+            assert_eq!(string.to_string_lossy(), text);
+            let mut bytes = vec![b'a'; length];
+            bytes.extend_from_slice(b"\xed\xa0\x80");
+            assert!(validate_utf8(&bytes).is_ok());
+            bytes.push(0x80);
+            assert_eq!(validate_utf8(&bytes), Err(DecodeError::InvalidUtf8));
         }
     }
 
