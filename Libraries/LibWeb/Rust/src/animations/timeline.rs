@@ -222,7 +222,8 @@ fn along(vertical: bool, vertical_length: CssPixels, horizontal_length: CssPixel
 impl ScrollerMetrics {
     /// The scroll container whose box `arena` lays out in `scroller`, along the vertical axis where `vertical`, and
     /// along the horizontal one otherwise, reversed where `reversed`. Its scroll padding is measured only
-    /// where `with_scroll_padding`. `scroll_node` and `scroller_style_node` name it as `FollowedScroller` does.
+    /// where `with_scroll_padding`. `scroll_node` and `scroller_style_node` name it as `FollowedScroller` does. None
+    /// where the box is not laid out, as in the contents an element skips.
     pub(crate) fn measure(
         arena: &LayoutNodeArena,
         scroller: NodeSlotId,
@@ -232,6 +233,9 @@ impl ScrollerMetrics {
         reversed: bool,
         with_scroll_padding: bool,
     ) -> Option<Self> {
+        if !arena.paintable_row_is_populated(scroller) {
+            return None;
+        }
         // https://drafts.csswg.org/scroll-animations-1/#scroll-timelines
         // If the 0% position and 100% position coincide (i.e. the denominator in the current time formula is zero),
         // the timeline is inactive.

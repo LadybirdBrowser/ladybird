@@ -1,0 +1,105 @@
+<!doctype html>
+<style>
+    @keyframes fade {
+        from {
+            opacity: 0.2;
+        }
+        to {
+            opacity: 1;
+        }
+    }
+    .scroller {
+        overflow: auto;
+        width: 200px;
+        height: 200px;
+    }
+    .subject {
+        height: 100px;
+        animation: fade linear both;
+        animation-timeline: view();
+    }
+    .child {
+        height: 600px;
+        animation: fade linear both;
+        animation-timeline: scroll();
+    }
+    .auto {
+        content-visibility: auto;
+        contain-intrinsic-size: 100px 300px;
+        margin-top: 5000px;
+    }
+</style>
+<div id="container"></div>
+<div id="outside">outside</div>
+<script src="../include.js"></script>
+<script>
+    const cases = [
+        [
+            "content-visibility: hidden",
+            "<div style='content-visibility: hidden'>",
+            (box, shown) => {
+                box.style.contentVisibility = shown ? "visible" : "hidden";
+            },
+        ],
+        [
+            "closed details",
+            "<details>",
+            (box, shown) => {
+                box.open = shown;
+            },
+        ],
+        [
+            "content-visibility: auto",
+            "<div class='auto'>",
+            (box, shown) => {
+                window.scrollTo(0, shown ? box.offsetTop : 0);
+            },
+        ],
+    ];
+
+    const until = async condition => {
+        while (!condition()) await animationFrame();
+    };
+    const format = time => (time === null ? "null" : `${time.value.toFixed()}%`);
+
+    promiseTest(async () => {
+        for (const [name, tag, show] of cases) {
+            container.innerHTML = `${tag}<div class="scroller"><div class="subject"></div><div class="child"></div></div>`;
+            const box = container.firstChild;
+            const scroller = container.querySelector(".scroller");
+            const subject = container.querySelector(".subject");
+            const scrollTimeline = new ScrollTimeline({ source: scroller });
+            const viewTimeline = new ViewTimeline({ subject });
+            const animations = [scrollTimeline, viewTimeline].map(timeline =>
+                outside.animate({ opacity: [0, 1] }, { timeline, fill: "both" })
+            );
+            const report = state =>
+                println(
+                    `${name}, ${state}: scroll ${format(scrollTimeline.currentTime)}, view ${format(viewTimeline.currentTime)}`
+                );
+            await animationFrame();
+            await animationFrame();
+            report("never shown");
+
+            show(box, true);
+            await until(() => scrollTimeline.currentTime !== null);
+            scroller.scrollTop = 50;
+            await until(() => scrollTimeline.currentTime.value > 0);
+            report("shown");
+
+            show(box, false);
+            await until(() => scrollTimeline.currentTime === null);
+            report("hidden");
+
+            show(box, true);
+            await until(() => scrollTimeline.currentTime !== null);
+            await animationFrame();
+            report("shown again");
+            println(`Opacity of the subject: ${Number(getComputedStyle(subject).opacity).toFixed(2)}`);
+
+            for (const animation of animations) animation.cancel();
+            window.scrollTo(0, 0);
+        }
+        container.remove();
+    });
+</script>
