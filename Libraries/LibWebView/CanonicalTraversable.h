@@ -94,6 +94,8 @@ public:
     u64 next_sequence_number() { return m_next_sequence_number++; }
     void abandon_history_operations();
     bool has_unactivated_load() const;
+    void end_earlier_traversals();
+    void drop_queued_script_traversals() { m_last_user_action = next_sequence_number(); }
 
     RefPtr<WebContentPage> page_hosting(CanonicalNavigable const&) const;
 
@@ -298,6 +300,8 @@ private:
     SessionHistoryTraversalQueue m_history_traversal_queue;
     TraversableApplyHistoryStepState m_apply_history_step_traversable_state;
     u64 m_next_sequence_number { 1 };
+    // Traversals that script asked for before this don't run.
+    u64 m_last_user_action { 0 };
     HashMap<Web::HTML::CrossProcessId, NonnullOwnPtr<HistoryOperation>> m_history_operations;
     // NB: Navigation IDs for BiDi reloads belong to their queued history operations.
     struct ReloadNavigation {

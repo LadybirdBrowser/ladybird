@@ -1654,6 +1654,7 @@ void ViewImplementation::stop_loading()
     // not stopped, and activates its document.
     auto navigation = traversable().uncommitted_navigation();
     m_last_stopped_navigation = navigation ? navigation_to_retry_for(*navigation) : Optional<NavigationToRetry> {};
+    traversable().drop_queued_script_traversals();
     traversable().stop_loading();
 }
 

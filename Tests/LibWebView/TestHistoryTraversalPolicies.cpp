@@ -1483,6 +1483,38 @@ TEST_CASE(back_rejects_the_promises_of_a_slow_navigation_back)
     test.settle();
 }
 
+TEST_CASE(traversal_as_the_promises_of_a_dropped_navigation_back_reject)
+{
+    // The press drops the traversal that the script asked for. Asking again as its promises reject is a new traversal.
+    HistoryTest test;
+    test.load("/a"sv);
+    test.load("/b"sv);
+    test.load("/c"sv);
+    test.hold("/b");
+    auto earlier_steps = test.hold_queue();
+    test.run_and_wait(R"~~~(
+        window.fresh = null;
+        const key = navigation.entries()[navigation.currentEntry.index - 1].key;
+        const first = navigation.back();
+        first.finished.catch(() => {});
+        first.committed.catch(() => {
+            const second = navigation.traverseTo(key);
+            second.committed.catch(() => {});
+            second.finished.catch(() => {});
+            window.fresh = second.committed !== first.committed && second.finished !== first.finished;
+        });
+    )~~~"sv);
+    test.press(-1);
+    earlier_steps->resolve({});
+    // The server hasn't answered for /b.
+    test.wait_for("the promises"sv, [&] { return test.evaluate("window.fresh !== null"sv) == "true"sv; });
+    EXPECT_EQ(test.evaluate("window.fresh"sv), "true"sv);
+    test.release();
+    test.settle();
+    EXPECT_EQ(test.displayed(), "/b"sv);
+    EXPECT_EQ(test.controls(), "/b 2/3 back forward"sv);
+}
+
 TEST_CASE(forward_rejects_the_promises_of_a_slow_navigation_back)
 {
     HistoryTest test;
@@ -1574,17 +1606,104 @@ TEST_CASE(stop_drops_a_press_that_waits_for_the_page_to_unload_for_a_back_of_scr
     EXPECT_EQ(test.controls(), "/b 2/3 back forward"sv);
 }
 
-TEST_CASE(back_during_two_slow_backs_of_script)
+TEST_CASE(back_during_three_slow_backs_of_script)
 {
-    // Today: the press supersedes the first traversal only. The second counts from the step that the press reached.
+    // The press counts from the step that the first traversal was to reach, and the other two don't run.
     HistoryTest test;
     test.load("/z"sv);
-    start_slow_back_of_script(test, "127.0.0.1"sv, "history.back(); history.back()"sv);
+    start_slow_back_of_script(test, "127.0.0.1"sv, "history.back(); history.back(); history.back()"sv);
     test.press(-1);
     test.release();
     test.settle();
-    EXPECT_EQ(test.displayed(), "/z"sv);
-    EXPECT_EQ(test.controls(), "/z 1/4 forward"sv);
+    EXPECT_EQ(test.displayed(), "/a"sv);
+    EXPECT_EQ(test.controls(), "/a 2/4 back forward"sv);
+}
+
+TEST_CASE(back_after_two_queued_backs_of_script)
+{
+    // Neither traversal of the script has run by the time of the press, so it counts from the page that the user sees.
+    HistoryTest test;
+    test.load("/a"sv);
+    test.load("/b"sv);
+    test.load("/c"sv);
+    test.load("/d"sv);
+    auto earlier_steps = test.hold_queue();
+    test.run_and_wait("history.back(); history.back()"sv);
+    test.press(-1);
+    earlier_steps->resolve({});
+    test.settle();
+    EXPECT_EQ(test.displayed(), "/c"sv);
+    EXPECT_EQ(test.controls(), "/c 3/4 back forward"sv);
+}
+
+TEST_CASE(back_of_script_after_a_press)
+{
+    // What script asks for after the press still runs.
+    HistoryTest test;
+    test.load("/a"sv);
+    test.load("/b"sv);
+    test.load("/c"sv);
+    auto earlier_steps = test.hold_queue();
+    test.press(-1);
+    test.run_and_wait("history.back()"sv);
+    earlier_steps->resolve({});
+    test.settle();
+    EXPECT_EQ(test.displayed(), "/a"sv);
+    EXPECT_EQ(test.controls(), "/a 1/3 forward"sv);
+}
+
+TEST_CASE(two_slow_backs_of_script)
+{
+    HistoryTest test;
+    test.load("/z"sv);
+    start_slow_back_of_script(test, "127.0.0.1"sv, "history.back(); history.back()"sv);
+    test.release();
+    test.settle();
+    EXPECT_EQ(test.displayed(), "/a"sv);
+    EXPECT_EQ(test.controls(), "/a 2/4 back forward"sv);
+}
+
+TEST_CASE(user_action_drops_a_queued_back_of_script)
+{
+    // The first traversal is loading, and the second one waits for it. Neither runs once the user does something else.
+    static constexpr auto script = R"~~~(
+        window.outcome = [];
+        history.back();
+        const queued = navigation.back();
+        queued.committed.catch(error => outcome.push(`committed ${error.name}`));
+        queued.finished.catch(error => outcome.push(`finished ${error.name}`));
+    )~~~"sv;
+    {
+        HistoryTest test;
+        start_slow_back_of_script(test, "127.0.0.1"sv, script);
+        test.view().stop_loading();
+        test.wait_for("the promises"sv, [&] { return test.evaluate("outcome.join()"sv) == "committed AbortError,finished AbortError"sv; });
+        test.release();
+        test.settle();
+        EXPECT_EQ(test.displayed(), "/c"sv);
+        EXPECT_EQ(test.controls(), "/c 3/3 back"sv);
+    }
+    {
+        HistoryTest test;
+        start_slow_back_of_script(test, "127.0.0.1"sv, script);
+        auto requests = test.requests_for("/c"sv);
+        test.view().reload();
+        test.wait_for_request("/c"sv, requests);
+        test.release();
+        test.settle();
+        EXPECT_EQ(test.displayed(), "/c"sv);
+        EXPECT_EQ(test.controls(), "/c 3/3 back"sv);
+    }
+    {
+        HistoryTest test;
+        start_slow_back_of_script(test, "127.0.0.1"sv, script);
+        test.view().load_from_browser_ui(test.url("/d"sv));
+        test.wait_for("/d"sv, [&] { return test.displayed() == "/d"sv; });
+        test.release();
+        test.settle();
+        EXPECT_EQ(test.displayed(), "/d"sv);
+        EXPECT_EQ(test.controls(), "/d 4/4 back"sv);
+    }
 }
 
 TEST_CASE(navigation_during_a_slow_back)
@@ -1624,8 +1743,22 @@ TEST_CASE(navigation_during_a_slow_back_of_script)
     EXPECT(test.displays_current_step());
 }
 
-// FIXME: Disabled, as the reload waits until the server answers for /a.
-#if 0
+TEST_CASE(navigation_during_a_slow_back_of_a_frame)
+{
+    HistoryTest test;
+    load_page_with_two_frames(test);
+    test.hold("/g1");
+    test.press_and_wait_for_request(-1, "/g1"sv);
+    test.view().load_from_browser_ui(test.url("/c"sv));
+    // The server hasn't answered for /g1.
+    test.wait_for("/c"sv, [&] { return test.displayed() == "/c"sv; });
+    test.release();
+    test.settle();
+    EXPECT_EQ(test.controls(), "/c 4/4 back"sv);
+    test.traverse(-1);
+    EXPECT_EQ(test.displayed(), "/page /f2 /g2"sv);
+}
+
 TEST_CASE(reload_during_a_slow_back)
 {
     HistoryTest test;
@@ -1639,8 +1772,43 @@ TEST_CASE(reload_during_a_slow_back)
     EXPECT(Test::spin_until([&] { return test.requests_for("/b"sv) > requests; }));
     test.release();
     test.settle();
+    EXPECT_EQ(test.displayed(), "/b"sv);
+    EXPECT_EQ(test.controls(), "/b 2/2 back"sv);
+    test.traverse(-1);
+    EXPECT_EQ(test.displayed(), "/a"sv);
 }
-#endif
+
+TEST_CASE(reload_during_a_slow_back_of_script)
+{
+    for (auto [host_of_b, script] : script_backs) {
+        HistoryTest test;
+        start_slow_back_of_script(test, host_of_b, script);
+        auto requests = test.requests_for("/c"sv);
+        test.view().reload();
+        // The server hasn't answered for /b.
+        test.wait_for_request("/c"sv, requests);
+        test.release();
+        test.settle();
+        EXPECT_EQ(test.displayed(), "/c"sv);
+        EXPECT_EQ(test.controls(), "/c 3/3 back"sv);
+        EXPECT(!test.view().is_loading());
+    }
+}
+
+TEST_CASE(reload_while_the_page_unloads_for_a_back)
+{
+    // The page finishes the switch that it has begun, and the reload is of the page that the tab displays then.
+    HistoryTest test;
+    serve_page_that_unloads_slowly(test, "127.0.0.1"sv);
+    test.press_and_wait_for_request(-1, "/wait"sv);
+    auto requests = test.requests_for("/b"sv);
+    test.view().reload();
+    test.release();
+    test.settle();
+    EXPECT_EQ(test.displayed(), "/b"sv);
+    EXPECT_EQ(test.controls(), "/b 2/3 back forward"sv);
+    EXPECT_EQ(test.requests_for("/b"sv), requests + 1);
+}
 
 TEST_CASE(stop_during_a_slow_back_of_script)
 {

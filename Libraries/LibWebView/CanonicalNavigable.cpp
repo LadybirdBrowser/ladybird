@@ -323,6 +323,9 @@ void CanonicalNavigable::begin_navigation(Web::HTML::PreparedNavigationDescripto
         return;
     }
 
+    if (is_top_level_traversable() && user_involvement == Web::HTML::UserNavigationInvolvement::BrowserUI)
+        traversable.end_earlier_traversals();
+
     // NB: The page hosting navigable's active document, which has its container if any process does, runs steps 11,
     //     12, and 17.
 
