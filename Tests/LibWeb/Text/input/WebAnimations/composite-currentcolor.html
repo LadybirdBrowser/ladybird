@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<div id="target"><div id="child"></div></div>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        // currentcolor composites as the color it stands for.
+        const properties = ["backgroundColor", "borderTopColor", "outlineColor", "caretColor", "textDecorationColor", "fill"];
+        const read = (property, keyframes, options) => {
+            const animation = target.animate({ [property]: keyframes }, { duration: 1000, ...options });
+            animation.pause();
+            const value = () => getComputedStyle(target)[property];
+            target.style.color = "rgb(100, 0, 0)";
+            const values = [value()];
+            target.style.color = "rgb(0, 100, 0)";
+            values.push(value());
+            animation.cancel();
+            return values.join(" then ");
+        };
+        for (const property of properties) {
+            target.style[property] = "rgb(10, 20, 30)";
+            println(`${property}, add: ${read(property, ["currentcolor", "currentcolor"], { composite: "add" })}`);
+            println(`${property}, accumulate: ${read(property, ["currentcolor", "currentcolor"], { composite: "accumulate" })}`);
+            println(`${property}, iterations: ${read(property, ["rgb(1, 2, 3)", "currentcolor"], { iterationComposite: "accumulate", iterationStart: 1 })}`);
+            target.style[property] = "currentcolor";
+            println(`${property}, onto currentcolor: ${read(property, ["rgb(1, 2, 3)", "rgb(1, 2, 3)"], { composite: "add" })}`);
+            target.style[property] = "";
+        }
+
+        // A custom property passes currentcolor on, which stands for the color of the element that uses the property.
+        CSS.registerProperty({ name: "--color", syntax: "<color>", inherits: true, initialValue: "black" });
+        target.style.color = "rgb(100, 0, 0)";
+        child.style.color = "rgb(0, 100, 0)";
+        child.style.backgroundColor = "var(--color)";
+        for (const composite of ["replace", "add", "accumulate"]) {
+            const animation = target.animate({ "--color": ["currentcolor", "currentcolor"] }, { duration: 1000, composite });
+            animation.pause();
+            println(`--color, ${composite}: ${getComputedStyle(child).backgroundColor}`);
+            animation.cancel();
+        }
+    });
+</script>
