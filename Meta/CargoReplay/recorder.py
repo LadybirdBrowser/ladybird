@@ -21,12 +21,14 @@ from CargoReplay.units import outputs  # noqa: E402
 # Jobserver descriptors only mean something to the process cargo spawned, the recording's own variables to the
 # recording, and the shell's idea of the working directory to nothing: the driver runs a command where it was
 # recorded.
+# The python3 of Xcode, which may run this, adds to the MANPATH of the terminal, which no command reads.
 VOLATILE_ENV = (
     "CARGO_MAKEFLAGS",
     "MAKEFLAGS",
     "MFLAGS",
     "PWD",
     "OLDPWD",
+    "MANPATH",
     "CARGO_REPLAY_LOG",
     "CARGO_REPLAY_ROOT",
     "CARGO_REPLAY_BASE_ENV",
