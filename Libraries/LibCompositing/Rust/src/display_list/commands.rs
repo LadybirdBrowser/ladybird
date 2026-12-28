@@ -351,15 +351,6 @@ optional_value!(OptionalColor(Color), none: Color(0));
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 #[repr(C)]
-pub struct OptionalU32 {
-    pub value: u32,
-    pub has_value: bool,
-}
-ffi_bytes_fields!(OptionalU32 { value, has_value });
-optional_value!(OptionalU32(u32), none: 0);
-
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-#[repr(C)]
 pub struct OptionalAffineTransform {
     pub value: AffineTransform,
     pub has_value: bool,
@@ -810,31 +801,29 @@ impl DisplayListCommand for DrawRepeatedTile {
 #[repr(C)]
 pub struct DrawTiledDecodedImageFrame {
     pub tile_rect: FloatRect,
-    pub clip_rect: IntRect,
+    pub painted_rect: FloatRect,
     pub src_rect: FloatRect,
     pub tile_step: FloatSize,
     pub frame_id: ImageFrameResourceId,
     pub scaling_mode: ScalingMode,
-    pub tile_count_x: OptionalU32,
-    pub tile_count_y: OptionalU32,
+    pub repeat: Repeat,
     pub apply_force_dark: bool,
 }
 display_list_record_fields!(DrawTiledDecodedImageFrame {
     tile_rect,
-    clip_rect,
+    painted_rect,
     src_rect,
     tile_step,
     frame_id,
     scaling_mode,
-    tile_count_x,
-    tile_count_y,
+    repeat,
     apply_force_dark
 });
 
 impl DisplayListCommand for DrawTiledDecodedImageFrame {
     const COMMAND_TYPE: DisplayListCommandType = DisplayListCommandType::DrawTiledDecodedImageFrame;
     fn bounding_rect(&self) -> Option<IntRect> {
-        Some(self.clip_rect)
+        Some(enclosing_int_rect(self.painted_rect))
     }
 }
 
