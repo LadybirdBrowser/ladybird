@@ -26,3 +26,11 @@ test("special case folding", () => {
     expect("\u1FC7".toLowerCase()).toBe("\u1FC7");
     expect("\u1FF7".toLowerCase()).toBe("\u1FF7");
 });
+
+test("final sigma uses the original text across combining marks and surrogate pairs", () => {
+    const marks = "\u0301".repeat(65);
+    expect(("İ" + marks + "Σ" + marks).toLowerCase()).toBe("i\u0307" + marks + "ς" + marks);
+    expect(("ΟΣ" + marks + "𐐀").toLowerCase()).toBe("οσ" + marks + "𐐨");
+    expect("𐐀Σ ΣΣ".toLowerCase()).toBe("𐐨ς σς");
+    expect("A\uD801ΣAΣ\uDC00A".toLowerCase()).toBe("a\uD801σaς\uDC00a");
+});

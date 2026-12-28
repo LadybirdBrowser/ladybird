@@ -4,8 +4,10 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+mod flags;
 #[cfg(all(target_arch = "aarch64", target_endian = "little", target_feature = "neon"))]
 mod neon;
+mod wide;
 #[cfg(target_arch = "x86_64")]
 mod x86;
 
@@ -128,48 +130,62 @@ impl Utf16String {
                 }
                 result
             }
-            Utf16StringUnits::Utf16(units) => {
-                let result = Self::create_uninitialized(units.len(), StorageKind::Utf16);
-                let storage = result.long_storage().cast::<u16>();
-                for (index, &unit) in units.iter().enumerate() {
-                    let mapped = unit ^ (u16::from(unit.wrapping_sub(u16::from(FIRST)) < 26) << 5);
-                    // SAFETY: The new string has exactly one u16 for each input code unit.
-                    unsafe { storage.add(index).write(mapped) };
-                }
-                result
-            }
+            Utf16StringUnits::Utf16(units) => self.map_ascii_wide::<FIRST>(units),
         }
     }
 
-    /// Full lowercasing in the root locale where we can determine it locally.
-    /// The caller must use Unicode case mapping for other strings.
+    fn map_ascii_wide<const FIRST: u8>(&self, units: &[u16]) -> Self {
+        if has_short_storage(self.raw_identity()) {
+            let raw = change_short_case::<FIRST, 16>(self.raw_identity());
+            // SAFETY: Only ASCII letters changed, preserving length and width.
+            return unsafe { Self::from_short_word(raw) };
+        }
+        let result = Self::create_uninitialized(units.len(), StorageKind::Utf16);
+        let storage = result.long_storage().cast::<u16>();
+        for (index, &unit) in units.iter().enumerate() {
+            let mapped = unit ^ (u16::from(unit.wrapping_sub(u16::from(FIRST)) < 26) << 5);
+            // SAFETY: The new string has exactly one u16 for each code unit.
+            unsafe { storage.add(index).write(mapped) };
+        }
+        result
+    }
+
+    /// Full lowercasing in the root locale. Return None if the result
+    /// exceeds the requested limit in UTF-16 code units.
     #[inline]
-    pub fn try_to_lowercase(&self) -> Option<Self> {
+    pub fn try_to_lowercase(&self, max_length: usize) -> Option<Self> {
         if has_short_ascii_storage(self.raw_identity()) {
+            if crate::short_length(self.raw_identity()) > max_length {
+                return None;
+            }
             return Some(self.to_ascii_lowercase());
         }
-        self.lowercase_slow()
+        self.lowercase_slow(max_length)
     }
 
-    fn lowercase_slow(&self) -> Option<Self> {
+    fn lowercase_slow(&self, max_length: usize) -> Option<Self> {
         if has_short_storage(self.raw_identity()) && self.raw_identity() & SHORT_UTF16_FLAG == 0 {
+            if crate::short_length(self.raw_identity()) > max_length {
+                return None;
+            }
             return map_short_latin1::<false>(self.raw_identity());
         }
         match self.as_units() {
-            Utf16StringUnits::Ascii(_) => Some(self.to_ascii_lowercase()),
-            Utf16StringUnits::Latin1(bytes) => Some(self.map_latin1_case(bytes, lowercase)),
-            Utf16StringUnits::Utf16(units) => ascii_case_is_sufficient(units).then(|| self.to_ascii_lowercase()),
+            Utf16StringUnits::Ascii(bytes) => (bytes.len() <= max_length).then(|| self.to_ascii_lowercase()),
+            Utf16StringUnits::Latin1(bytes) => {
+                (bytes.len() <= max_length).then(|| self.map_latin1_case::<false>(bytes))
+            }
+            Utf16StringUnits::Utf16(units) => wide::map::<false>(self, units, max_length),
         }
     }
 
-    /// Full uppercasing in the root locale. Fall back to the caller's Unicode
-    /// case mapper if the input is unsupported or the result would be too long.
+    /// Full uppercasing in the root locale, with the same limit as lowercasing.
     #[inline]
     pub fn try_to_uppercase(&self, max_length: usize) -> Option<Self> {
-        if self.length_in_code_units() > max_length {
-            return None;
-        }
         if has_short_ascii_storage(self.raw_identity()) {
+            if crate::short_length(self.raw_identity()) > max_length {
+                return None;
+            }
             return Some(self.to_ascii_uppercase());
         }
         self.uppercase_slow(max_length)
@@ -177,8 +193,11 @@ impl Utf16String {
 
     fn uppercase_slow(&self, max_length: usize) -> Option<Self> {
         match self.as_units() {
-            Utf16StringUnits::Ascii(_) => Some(self.to_ascii_uppercase()),
+            Utf16StringUnits::Ascii(bytes) => (bytes.len() <= max_length).then(|| self.to_ascii_uppercase()),
             Utf16StringUnits::Latin1(bytes) => {
+                if bytes.len() > max_length {
+                    return None;
+                }
                 if has_short_storage(self.raw_identity()) {
                     return map_short_latin1::<true>(self.raw_identity())
                         .or_else(|| uppercase_short(bytes, max_length));
@@ -190,18 +209,19 @@ impl Utf16String {
                 if shape.extra != 0 || shape.wide {
                     return uppercase_extended(bytes, max_length, shape);
                 }
-                Some(self.map_latin1_case(bytes, uppercase))
+                Some(self.map_latin1_case::<true>(bytes))
             }
-            Utf16StringUnits::Utf16(units) => ascii_case_is_sufficient(units).then(|| self.to_ascii_uppercase()),
+            Utf16StringUnits::Utf16(units) => wide::map::<true>(self, units, max_length),
         }
     }
 
-    fn map_latin1_case(&self, bytes: &[u8], map: impl Fn(u8) -> u8) -> Self {
+    fn map_latin1_case<const UPPER: bool>(&self, bytes: &[u8]) -> Self {
+        let map = |byte| if UPPER { uppercase(byte) } else { lowercase(byte) };
         if bytes.len() < size_of::<usize>() {
             let output = Self::short_string_bytes(bytes).map(map);
             return Self::from_short_latin1(output, bytes.len());
         }
-        if !any_unit(bytes, |byte| map(byte) != byte) {
+        if !any_unit(bytes, changes_case::<UPPER>) {
             return self.clone();
         }
         // Every non-ASCII byte stays non-ASCII and every output fits in a byte.
@@ -215,23 +235,6 @@ impl Utf16String {
     }
 }
 
-// In strings made up of ASCII and these uncased blocks only the ASCII
-// letters can change. A low surrogate cannot introduce a cased scalar
-// because we allow only high surrogates for U+1F000..=U+1FFFF.
-fn ascii_case_is_sufficient(units: &[u16]) -> bool {
-    !any_unit(units, |unit| {
-        let uncased = (unit <= 0x7f)
-            | (0x0600..=0x0fff).contains(&unit) // Arabic through Tibetan
-            | (0x2000..=0x206f).contains(&unit) // General punctuation
-            | (0x3000..=0x9fff).contains(&unit) // CJK punctuation through unified ideographs
-            | (0xac00..=0xd7a3).contains(&unit) // Hangul syllables
-            | (0xd83c..=0xd83f).contains(&unit)
-            | (0xdc00..=0xdfff).contains(&unit)
-            | (0xfe00..=0xfe0f).contains(&unit); // Variation selectors
-        !uncased
-    })
-}
-
 const MICRO_SIGN: u8 = 0xb5;
 const SHARP_S: u8 = 0xdf;
 const Y_WITH_DIAERESIS: u8 = 0xff;
@@ -239,15 +242,19 @@ const Y_WITH_DIAERESIS: u8 = 0xff;
 // In Latin-1 the two ranges of accented letters are interrupted by the
 // multiplication and division signs. Leave both unchanged.
 #[inline]
+fn changes_case<const UPPER: bool>(byte: u8) -> bool {
+    let shift = if UPPER { 0x20 } else { 0 };
+    (byte.wrapping_sub(b'A' + shift) < 26) | ((byte.wrapping_sub(0xc0 + shift) < 31) & (byte != 0xd7 + shift))
+}
+
+#[inline]
 fn lowercase(byte: u8) -> u8 {
-    let changes = byte.is_ascii_uppercase() | ((byte.wrapping_sub(0xc0) < 31) & (byte != 0xd7));
-    byte | if changes { 0x20 } else { 0 }
+    byte | (u8::from(changes_case::<false>(byte)) << 5)
 }
 
 #[inline]
 fn uppercase(byte: u8) -> u8 {
-    let changes = byte.is_ascii_lowercase() | ((byte.wrapping_sub(0xe0) < 31) & (byte != 0xf7));
-    byte ^ if changes { 0x20 } else { 0 }
+    byte ^ (u8::from(changes_case::<true>(byte)) << 5)
 }
 
 #[inline]
@@ -486,20 +493,85 @@ mod tests {
 
     #[test]
     fn only_uncased_blocks_bypass_unicode_mapping() {
-        for scalar in (128..=0x1ffff).filter_map(char::from_u32) {
-            if ascii_case_is_sufficient(scalar.encode_utf16(&mut [0; 2])) {
+        for scalar in '\u{80}'..=char::MAX {
+            if wide::ascii_case_is_sufficient(scalar.encode_utf16(&mut [0; 2])) {
                 assert!(scalar.to_lowercase().eq([scalar]));
                 assert!(scalar.to_uppercase().eq([scalar]));
             }
         }
-
         let mixed = Utf16String::from_utf8("日a🌠Z한。");
-        assert_eq!(mixed.try_to_lowercase().unwrap(), "日a🌠z한。");
+        assert_eq!(mixed.try_to_lowercase(7).unwrap(), "日a🌠z한。");
         assert_eq!(mixed.try_to_uppercase(7).unwrap(), "日A🌠Z한。");
-        let context = Utf16String::from_utf8("AΣ");
-        assert!(context.try_to_lowercase().is_none());
-        let supplementary = Utf16String::from_utf8("𐐀𐐨");
-        assert!(supplementary.try_to_uppercase(4).is_none());
+    }
+
+    fn check_root_case(text: &str) {
+        let input = Utf16String::from_utf8(text);
+        for (map, expected) in [
+            (
+                Utf16String::try_to_lowercase as fn(&Utf16String, usize) -> Option<Utf16String>,
+                text.to_lowercase(),
+            ),
+            (Utf16String::try_to_uppercase, text.to_uppercase()),
+        ] {
+            let expected = Utf16String::from_utf8(&expected);
+            let length = expected.length_in_code_units();
+            if length != 0 {
+                assert!(map(&input, length - 1).is_none());
+            }
+            let actual = map(&input, length).unwrap();
+            assert_eq!(actual, expected);
+            assert_eq!(
+                std::mem::discriminant(&actual.as_units()),
+                std::mem::discriminant(&expected.as_units())
+            );
+            if input == expected {
+                assert_eq!(actual.raw_identity(), input.raw_identity());
+            }
+        }
+    }
+
+    #[test]
+    fn root_case_mappings_cover_every_unicode_scalar() {
+        let mut scalars = '\0'..=char::MAX;
+        while !scalars.is_empty() {
+            let text: String = scalars.by_ref().take(509).collect();
+            check_root_case(&text);
+        }
+    }
+
+    #[test]
+    fn context_expansion_and_narrowing_across_blocks() {
+        check_root_case("");
+        for text in ["A", "AΣ", "ΣΣ", "𐐀𐐨", "ıß", "ıſ", "Ÿ", "İ", "Σ\u{301}"] {
+            check_root_case(text);
+        }
+        for length in 0..=96 {
+            let prefix = "A".repeat(length);
+            let marks = "\u{301}".repeat(length);
+            for text in ["İΐΣΣ", "ΣΑ Σ\u{200d}Σ", "𐐨Σ𐐀", "ﬃΣß", "Ա日Σİ", "ΜῷΣ"] {
+                check_root_case(&format!("{prefix}{text}{prefix}"));
+            }
+            check_root_case(&format!("Α{marks}Σ{marks}"));
+            check_root_case(&format!("Α{marks}Σ{marks}𐐀"));
+            check_root_case(&format!("{prefix}İ{prefix}"));
+            check_root_case(&format!("{prefix}ſ{prefix}"));
+            check_root_case(&format!("{prefix}Ÿ{prefix}"));
+        }
+    }
+
+    #[test]
+    fn unpaired_surrogates_are_preserved_and_break_sigma_context() {
+        let input = Utf16String::from_utf16(&[0x41, 0xd801, 0x3a3, 0x41, 0x3a3, 0xdc00, 0x41]);
+        assert_eq!(
+            input.try_to_lowercase(7).unwrap().to_utf16().as_ref(),
+            [0x61, 0xd801, 0x3c3, 0x61, 0x3c2, 0xdc00, 0x61]
+        );
+        let input = Utf16String::from_utf16(&[0xd801, 0xdf, 0xdc00, 0x390]);
+        assert_eq!(
+            input.try_to_uppercase(7).unwrap().to_utf16().as_ref(),
+            [0xd801, 0x53, 0x53, 0xdc00, 0x399, 0x308, 0x301]
+        );
+        assert!(input.try_to_uppercase(6).is_none());
     }
 
     #[test]
@@ -519,7 +591,8 @@ mod tests {
             let text: String = input.iter().copied().map(char::from).collect();
             let lower = Utf16String::from_utf8(&text.to_lowercase());
             let upper = Utf16String::from_utf8(&text.to_uppercase());
-            assert_eq!(string.try_to_lowercase(), Some(lower));
+            assert_eq!(string.try_to_lowercase(input.len()), Some(lower));
+            assert!(string.try_to_lowercase(input.len() - 1).is_none());
             let length = upper.length_in_code_units();
             assert_eq!(string.try_to_uppercase(length), Some(upper));
             assert_eq!(string.try_to_uppercase(length - 1), None);

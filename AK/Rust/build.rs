@@ -4,13 +4,16 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-//! Generates the static fly strings. Then tells the crate whether what it is built into links AK, as a CMake build
-//! does, and otherwise compiles AK/MathFunctions.cpp so that unit tests link without AK. A build without the LLVM libc
-//! headers skips that, which only cargo check and clippy can use.
+//! Generates the static fly strings and Unicode case tables. Tells the crate whether its host links AK, as a
+//! CMake build does, and otherwise compiles AK/MathFunctions.cpp so the unit tests can link. A build without
+//! the LLVM libc headers skips that, which only cargo check and clippy can use.
 
 use std::env;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+
+#[path = "generate/utf16_case.rs"]
+mod case_tables;
 
 /// Runs Meta/Generators/generate_utf16_static_strings.py, which also generates the table that AK compiles, so that
 /// this crate and AK have the same static strings. A CMake build has generated the file with AK's table, and passes it.
@@ -50,6 +53,9 @@ fn generate_static_fly_strings() {
 fn main() {
     println!("cargo:rerun-if-changed=build.rs");
     generate_static_fly_strings();
+    println!("cargo:rerun-if-changed=generate/utf16_case.rs");
+    println!("cargo:rerun-if-changed=src/utf16_case/flags.rs");
+    case_tables::generate(&PathBuf::from(env::var("OUT_DIR").expect("OUT_DIR")));
     println!("cargo:rerun-if-env-changed=LADYBIRD_LINKS_AK");
     println!("cargo:rerun-if-env-changed=LADYBIRD_BUILDS_AK");
     println!("cargo:rerun-if-env-changed=LLVM_LIBC_INCLUDE_DIR");
