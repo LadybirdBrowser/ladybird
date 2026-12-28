@@ -57,7 +57,7 @@ void draw_image(Compositor::SkiaPainter& painter, Compositing::RustFFI::FfiImage
 struct CanvasPainting {
     CanvasPainting(Resources const& resources, Gfx::IntSize size)
         : surface(MUST(Gfx::PaintingSurface::try_create_with_size(size, Gfx::BitmapFormat::BGRA8888, Gfx::AlphaType::Premultiplied, resources.skia_backend_context())))
-        , painter(*surface, { .matrix = Gfx::FloatMatrix4x4::identity(), .clip_bounds = surface->rect(), .allows_lcd_text = false }, resources, { .colors_are_in_surface_color_space = true, .draws_text_unhinted_and_uncached = true })
+        , painter(*surface, { .matrix = Gfx::FloatMatrix4x4::identity(), .clip_bounds = surface->rect(), .shown_rect = surface->rect(), .allows_lcd_text = false }, resources, { .colors_are_in_surface_color_space = true, .draws_text_unhinted_and_uncached = true })
     {
     }
 

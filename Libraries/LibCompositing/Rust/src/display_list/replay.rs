@@ -244,6 +244,7 @@ pub struct ReplayCanvas<'p, Painter: ReplayPainter + ?Sized> {
     rasters: &'p mut RasterCaches<Painter::Raster>,
     level: CanvasLevel,
     saved: Vec<CanvasLevel>,
+    shown_rect: IntRect,
     opaque_text_background: IntRect,
 }
 
@@ -260,6 +261,7 @@ impl<'p, Painter: ReplayPainter + ?Sized> ReplayCanvas<'p, Painter> {
                 draws_onto_lcd_text_target: start.allows_lcd_text,
             },
             saved: Vec::new(),
+            shown_rect: start.shown_rect,
             opaque_text_background: IntRect::default(),
         }
     }
@@ -454,9 +456,11 @@ impl<'p, Painter: ReplayPainter + ?Sized> ReplayCanvas<'p, Painter> {
                 .to_float()
                 .inflated(4.0, 4.0)
                 .translated(translation.x, translation.y);
-            self.opaque_text_background
-                .to_float()
-                .contains_rect(glyphs_and_two_pixels_around)
+            // The bounds of the glyphs have room for the largest glyph of the font, so those of text near an edge of the
+            // page often reach over it, where no pixel is seen. The clip does not matter here, so that partial repaints
+            // use the same edging.
+            let shown_part = glyphs_and_two_pixels_around.intersected(self.shown_rect.to_float());
+            self.opaque_text_background.to_float().contains_rect(shown_part)
         })
     }
 
@@ -1163,6 +1167,7 @@ fn canvas_at_start_of_raster(raster_size: IntSize, scale: i32, translation: IntP
     CanvasAtStart {
         matrix,
         clip_bounds: IntRect::new(0, 0, raster_size.width, raster_size.height),
+        shown_rect: IntRect::new(0, 0, raster_size.width, raster_size.height),
         allows_lcd_text: false,
     }
 }
@@ -3393,8 +3398,8 @@ pub fn composite_inside_effects<Painter: ReplayPainter + ?Sized>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::display_list::commands::ContextRef;
     use crate::display_list::commands::VISUAL_VIEWPORT_NODE_INDEX;
+    use crate::display_list::commands::{ContextRef, FontResourceId, FontSmoothing};
     use crate::display_list::storage::ListPosition;
     use crate::display_list::test_fixtures::fill;
     use crate::node_slot_id::NodeSlotId;
@@ -3542,6 +3547,7 @@ mod tests {
             CanvasAtStart {
                 matrix: self.base_matrix,
                 clip_bounds: self.clip_bounds,
+                shown_rect: self.clip_bounds,
                 allows_lcd_text: false,
             }
         }
@@ -3627,6 +3633,47 @@ mod tests {
             canvas.painter.events.push(PainterEvent::Run(run_index));
             canvas.painter.run_record_sizes.push(records.len());
         }
+    }
+
+    #[test]
+    fn lcd_text_needs_an_opaque_background_only_where_pixels_are_shown() {
+        // As in a tile, whose border holds pixels around the page.
+        let shown_rect = IntRect::new(1, 1, 200, 100);
+        let start = CanvasAtStart {
+            matrix: FloatMatrix4x4::identity(),
+            // A partial repaint decides as a full one does.
+            clip_bounds: IntRect::new(50, 0, 10, 10),
+            shown_rect,
+            allows_lcd_text: true,
+        };
+        let draws_with_lcd = |background: IntRect, glyph_bounding_rect: IntRect| {
+            let mut painter = RecordingPainter::new();
+            let mut rasters = RasterCaches::default();
+            let mut canvas = ReplayCanvas::new(start, &mut painter, &mut rasters);
+            canvas.fill_rect_remembering_opaque_text_background(
+                background,
+                Color::from_rgb(255, 255, 255),
+                CompositingAndBlendingOperator::Normal,
+            );
+            canvas.draws_glyph_run_with_lcd_antialiasing(&DrawGlyphRun {
+                stroke_width: 0.0,
+                font_id: FontResourceId(1),
+                glyphs: DisplayListDataSpan::default(),
+                rect: glyph_bounding_rect,
+                glyph_bounding_rect,
+                translation: FloatPoint::default(),
+                scale: 1.0,
+                horizontal_scale: 1.0,
+                color: Color::from_rgb(0, 0, 0),
+                orientation: GlyphRunOrientation::Horizontal,
+                font_smoothing: FontSmoothing::Auto,
+            })
+        };
+        assert!(draws_with_lcd(shown_rect, IntRect::new(20, 20, 50, 20)));
+        assert!(draws_with_lcd(shown_rect, IntRect::new(-10, 20, 300, 20)));
+        let left_half = IntRect::new(1, 1, 100, 100);
+        assert!(draws_with_lcd(left_half, IntRect::new(-10, 20, 50, 20)));
+        assert!(!draws_with_lcd(left_half, IntRect::new(80, 20, 50, 20)));
     }
 
     fn transform(matrix: FloatMatrix4x4, sorting_context_root_index: Option<SpatialNodeIndex>) -> SpatialData {

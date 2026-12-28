@@ -252,6 +252,8 @@ impl Drop for FfiRaster {
 pub struct CanvasAtStart {
     pub matrix: FloatMatrix4x4,
     pub clip_bounds: IntRect,
+    /// The pixels of the target that can come to be seen, also the ones outside of the clip.
+    pub shown_rect: IntRect,
     pub allows_lcd_text: bool,
 }
 
