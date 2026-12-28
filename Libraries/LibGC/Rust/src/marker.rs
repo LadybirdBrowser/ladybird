@@ -618,7 +618,7 @@ impl Marker {
             if descriptor.cache_external_memory_size && size != 0 {
                 // NB: Clean old cells skip the callback altogether. Keep one total per card, even where
                 //     several markers are tracing its cells in parallel.
-                let _ = descriptor.external_bytes()[(cell.addr() & (BLOCK_SIZE - 1)) / CARD_SIZE].fetch_update(
+                let _ = descriptor.external_bytes()[(cell.addr() & (BLOCK_SIZE - 1)) / CARD_SIZE].try_update(
                     Ordering::Relaxed,
                     Ordering::Relaxed,
                     |old| Some(old.saturating_add(size)),

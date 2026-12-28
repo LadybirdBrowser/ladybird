@@ -392,7 +392,7 @@ fn compile_tab_url_filter(vm: &Vm) -> ThrowCompletionOr<Value> {
 // NB: The counter stops at its end rather than wrap around, so that no ID is given twice.
 fn next_menu_item_id(vm: &Vm, _context: &CppCell) -> ThrowCompletionOr<Value> {
     static NEXT_MENU_ITEM_ID: AtomicU32 = AtomicU32::new(1);
-    match NEXT_MENU_ITEM_ID.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |id| id.checked_add(1)) {
+    match NEXT_MENU_ITEM_ID.try_update(Ordering::Relaxed, Ordering::Relaxed, |id| id.checked_add(1)) {
         Ok(id) => Ok(Value::from_f64(f64::from(id))),
         Err(_) => vm.throw_completion_with_utf16_message(
             ErrorKind::RangeError,

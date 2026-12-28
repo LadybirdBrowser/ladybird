@@ -93,7 +93,7 @@ fn a_query_is_given_back_only_if_no_worker_can_take_it() {
         4,
         Box::new(move |worker| {
             let allowed =
-                allowed_spawn_count.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |count| count.checked_sub(1));
+                allowed_spawn_count.try_update(Ordering::Relaxed, Ordering::Relaxed, |count| count.checked_sub(1));
             if allowed.is_err() {
                 return Err(std::io::Error::other("Unable to start a worker"));
             }

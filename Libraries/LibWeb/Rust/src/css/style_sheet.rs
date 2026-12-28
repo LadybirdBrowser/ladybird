@@ -620,7 +620,7 @@ impl NativeStyleSheet {
 
     pub(crate) fn new(rules: Rc<NativeRuleList>, media: MediaList) -> Rc<Self> {
         let identity = NEXT_SHEET_IDENTITY
-            .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |value| value.checked_add(1))
+            .try_update(Ordering::Relaxed, Ordering::Relaxed, |value| value.checked_add(1))
             .expect("stylesheet identity overflow");
         Rc::new(Self {
             identity,
