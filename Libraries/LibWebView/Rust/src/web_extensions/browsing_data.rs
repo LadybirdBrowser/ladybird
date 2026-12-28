@@ -75,7 +75,7 @@ pub(super) fn request(arguments: &[Value]) -> Result<Answer, String> {
     if !clear || selected.is_empty() || hosts.as_ref().is_some_and(Vec::is_empty) {
         return Ok(Answer::Result("null".to_owned()));
     }
-    // A WebContent process can currently only clear its entire in-memory cache.
+    // HTTP cache clearing selects whole top-level site partitions in each visible session.
     if cache && (since != 0 || hosts.is_some() || store.is_some()) {
         return Err("Cannot clear part of the cache".to_owned());
     }

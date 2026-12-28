@@ -3535,7 +3535,12 @@ void evict_http_memory_cache_entries_over_limits()
 
 void clear_http_memory_cache_entries()
 {
-    RustFFI::fetch_http_cache_clear();
+    RustFFI::fetch_http_cache_clear(false);
+}
+
+void clear_website_http_memory_cache_entries()
+{
+    RustFFI::fetch_http_cache_clear(true);
 }
 
 }

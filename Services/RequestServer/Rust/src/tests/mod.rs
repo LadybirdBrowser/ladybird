@@ -14,6 +14,7 @@ mod scripted_http_server;
 mod tls_server;
 
 mod alternative_services;
+mod cache_clearing;
 mod certificate_exceptions;
 mod cookie_responses;
 mod disk_cache_waiters;

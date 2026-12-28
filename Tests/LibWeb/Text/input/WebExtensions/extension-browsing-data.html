@@ -27,8 +27,14 @@
             const { tabs: [privateTab] } = JSON.parse(
                 await internals.reportWindowForTesting(JSON.stringify({ private: true, tabs: ["private"], current: 0 }))
             );
-            await run({ privateTab });
+            // Use the same extension document under two different top-level sites.
             const server = httpTestServer();
+            const website = await server.createEcho("GET", `/site-${crypto.randomUUID()}`, {
+                status: 200,
+                body: `<iframe src="moz-extension://${uuid}/cache.html"></iframe>`,
+                headers: { "Content-Type": "text/html" },
+            });
+            await run({ cacheTab: privateTab, website });
             const make = async () => await server.createEcho("GET", `/clear-${crypto.randomUUID()}`, {
                 status: 200,
                 body: "cacheable",
@@ -45,18 +51,44 @@
                 await loadDisk(disk);
                 if ((await count(disk)) !== 1) println("disk cache miss before clearing");
                 await clear();
-                await run({ memory });
+                await run({ fetch: memory });
                 await loadDisk(disk);
                 await loadDisk(disk);
                 println(`server requests: memory ${await count(memory)}, disk ${await count(disk)}`);
             };
-            await run({ memory });
+            await run({ fetch: memory });
             await check(() => run("filtered"));
             await check(() => run("clear"));
             await check(() => run("callback"));
             await check(() => run("remove"));
             await check(async () => println(`normal windows only: ${await regular.remove("removeCache", {})}`));
+            await run({ cacheTab: privateTab });
+            const extensionMemory = await make();
+            await run({ fetch: extensionMemory });
+            const other = await loadBrowsingDataExtension(nextMessage, { allowPrivate: true });
+            try {
+                const options = { originTypes: { unprotectedWeb: true } };
+                println(`websites only: ${await other.remove("removeCache", options)}`);
+                await run({ fetch: extensionMemory });
+                await run("clear");
+                await run({ fetch: extensionMemory });
+                println(`requests under an extension: ${await count(extensionMemory)}`);
+            } finally {
+                await internals.unloadExtension(other.id);
+            }
             await run({ closeTab: privateTab });
+
+            const { tabs: [normalTab] } = JSON.parse(
+                await internals.reportWindowForTesting(JSON.stringify({ tabs: ["new"], current: 0 }))
+            );
+            await run({ cacheTab: normalTab, disk: true });
+            const extensionDisk = await make();
+            await run({ fetch: extensionDisk });
+            await run({ fetch: extensionDisk });
+            println(`cleared from another extension: ${await regular.remove("removeCache", {})}`);
+            await run({ fetch: extensionDisk });
+            println(`disk requests under an extension: ${await count(extensionDisk)}`);
+            await run({ closeTab: normalTab });
 
             // Hold the response to a conditional request across the clear. It can still
             // satisfy the fetch, but must not put the entry back in the cache.

@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+#include <AK/HashTable.h>
 #include <AK/Hex.h>
 #include <AK/LexicalPath.h>
 #include <AK/QuickSort.h>
@@ -20,6 +21,7 @@
 #include <LibIPC/ReplyPromise.h>
 #include <LibWebView/Application.h>
 #include <LibWebView/BrowsingSession.h>
+#include <LibWebView/ExtensionRegistry.h>
 #include <LibWebView/ExtensionWebRequests.h>
 #include <LibWebView/HelperProcess.h>
 #include <LibWebView/RequestServerManager.h>
@@ -831,7 +833,32 @@ NonnullRefPtr<Core::Promise<Empty>> RequestServerManager::clear_cache(UnixDateTi
     };
     auto clearing = adopt_ref(*new Clearing);
 
-    for (auto const& path : site_cache_paths(&clearing->error)) {
+    auto paths = site_cache_paths(&clearing->error);
+    HashTable<ByteString> excluded_paths;
+    if (scope.websites_only) {
+        // A dormant directory only identifies its top-level site by a digest. Look up
+        // extension bindings after listing the directories, so that another browser
+        // cannot add an extension's cache to the list after we read its bindings.
+        auto origins = Application::extension_registry().origins_for_cache_clear();
+        if (origins.is_error()) {
+            clearing->promise->reject(origins.release_error());
+            return clearing->promise;
+        }
+        for (auto const& origin : origins.value())
+            excluded_paths.set(cache_path_for_site(Utf16String::from_utf8(origin)));
+        excluded_paths.set(cache_path_for_site("resource://"_utf16));
+        for (auto const& instance : m_instances) {
+            if (!instance->site().has_value())
+                continue;
+            auto site = instance->site()->utf16_view();
+            if (!site.starts_with("http://"sv) && !site.starts_with("https://"sv) && !site.starts_with("file://"sv))
+                excluded_paths.set(instance->cache_path());
+        }
+    }
+
+    for (auto const& path : paths) {
+        if (excluded_paths.contains(path))
+            continue;
         auto result = clear_site_cache(path, since, is_live_cache_path(path));
         if (result.is_error() && !clearing->error.has_value())
             clearing->error = result.release_error();
@@ -850,8 +877,10 @@ NonnullRefPtr<Core::Promise<Empty>> RequestServerManager::clear_cache(UnixDateTi
             clearing->promise->resolve({});
     };
 
+    // At the site server limit a website can use the server with no site. Its disk cache
+    // is disabled in this mode, but it can still remember Alt-Svc mappings for the website.
     for (auto& instance : m_instances) {
-        if (!scope.includes(*instance->session()))
+        if (!scope.includes(*instance->session()) || excluded_paths.contains(instance->cache_path()))
             continue;
         auto is_private = instance->session()->is_private() == IsPrivate::Yes;
         ++clearing->pending;
@@ -883,7 +912,7 @@ NonnullRefPtr<Core::Promise<Empty>> RequestServerManager::clear_cache(UnixDateTi
         });
     };
 
-    // Clear the whole transient cache once per process, including those hosting only workers.
+    // Select partitions in each renderer and its workers. One process can cache responses under multiple sites.
     WebContentClient::for_each_client([&](WebContentClient& client) {
         if (!scope.includes(client.session()))
             return IterationDecision::Continue;
@@ -899,7 +928,7 @@ NonnullRefPtr<Core::Promise<Empty>> RequestServerManager::clear_cache(UnixDateTi
                 return wait_for_exit(*weak_client);
             settle(IPC::error_from_reply_error(reply.error()));
         };
-        client.async_clear_http_memory_cache({ move(did_clear), { .time_limit = helper_response_timeout } });
+        client.async_clear_http_memory_cache(scope.websites_only, { move(did_clear), { .time_limit = helper_response_timeout } });
         return IterationDecision::Continue;
     });
     settle();

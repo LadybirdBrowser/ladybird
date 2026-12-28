@@ -378,6 +378,23 @@ impl ExtensionUuids {
         })
     }
 
+    /// Include bindings made by other browsers of the profile since we last read the file.
+    /// Keep our own bindings as well, even if another browser just removed one.
+    pub(super) fn uuids_for_cache_clear(&self) -> Result<Vec<String>, String> {
+        let mut uuids: Vec<_> = self.entries.values().map(|entry| entry.uuid.clone()).collect();
+        uuids.extend(self.pinned_uuids.values().cloned());
+        if let Some(path) = &self.path {
+            let current = Self::load(Some(path))?;
+            // Tests with only pinned extensions never create the file.
+            let had_file = self.file_exists || !self.entries.is_empty();
+            if !current.unknown_entries.is_empty() || (had_file && !current.file_exists) {
+                return Err("Cannot determine all extension UUIDs".to_owned());
+            }
+            uuids.extend(current.entries.into_values().map(|entry| entry.uuid));
+        }
+        Ok(uuids)
+    }
+
     /// Whether the file binds any ID to the UUID, as it held it when it was last read, or the UUID is pinned.
     pub fn is_in_use(&self, uuid: &str) -> bool {
         self.pinned_uuids.values().any(|pinned| pinned == uuid) || self.entries.values().any(|entry| entry.uuid == uuid)
@@ -671,6 +688,27 @@ mod tests {
         assert!(!is_valid_uuid("0b4e6b7a6c1e4f43a8cf7a5e2f2c8a51"));
         assert!(!is_valid_uuid("{0b4e6b7a-6c1e-4f43-a8cf-7a5e2f2c8a51}"));
         assert!(!is_valid_uuid("0b4e6b7a-6c1e-4f43-a8cf-7a5e2f2c8a5g"));
+    }
+
+    #[test]
+    fn cache_clearing_keeps_bound_and_pinned_extension_sites() {
+        let directory = TemporaryDirectory::new("extension-cache-uuids");
+        let path = directory.path.join("uuids.json");
+        let mut first = ExtensionUuids::load(Some(&path)).unwrap();
+        let bound = first.uuid_for("a@example.com", Path::new("/a")).unwrap();
+        let pinned = generate_uuid();
+        first.pin("pinned@example.com", &pinned).unwrap();
+        let mut other = ExtensionUuids::load(Some(&path)).unwrap();
+        let recent = other.uuid_for("b@example.com", Path::new("/b")).unwrap();
+        let uuids = first.uuids_for_cache_clear().unwrap();
+        assert!(uuids.contains(&bound));
+        assert!(uuids.contains(&pinned));
+        assert!(uuids.contains(&recent));
+
+        std::fs::write(&path, r#"{"c@example.com": 5}"#).unwrap();
+        assert!(first.uuids_for_cache_clear().is_err());
+        std::fs::remove_file(&path).unwrap();
+        assert!(first.uuids_for_cache_clear().is_err());
     }
 
     #[test]

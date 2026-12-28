@@ -606,6 +606,25 @@ pub unsafe extern "C" fn web_extensions_registry_take_forgotten_origins(
     });
 }
 
+/// # Safety
+/// `registry` must be live, and `on_origin` must be safe to call with `ctx`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_extensions_registry_origins_for_cache_clear(
+    registry: &ExtensionRegistry,
+    ctx: *mut c_void,
+    on_origin: OnString,
+) -> bool {
+    abort_on_panic(|| {
+        let Ok(origins) = registry.origins_for_cache_clear() else {
+            return false;
+        };
+        for origin in origins {
+            report(ctx, on_origin, &origin);
+        }
+        true
+    })
+}
+
 /// Calls `on_key` with the first storage key that the origins of extensions can have, then with the first storage key
 /// after all of theirs, so that a store finds theirs in the range of its index between the two.
 ///

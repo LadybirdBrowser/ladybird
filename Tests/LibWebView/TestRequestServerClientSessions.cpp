@@ -233,9 +233,12 @@ TEST_CASE(retiring_a_private_session_settles_pending_requests)
 
     auto estimate = manager.estimate_cache_size_accessed_since(UnixDateTime::earliest());
     auto clear = manager.clear_cache(UnixDateTime::earliest(), { .private_session_id = session->id() });
+    // The only server here has no site. Website clears still have to wait for its Alt-Svc cache.
+    auto website_clear = manager.clear_cache(UnixDateTime::earliest(), { .websites_only = true, .private_session_id = session->id() });
+    EXPECT(!website_clear->is_resolved());
     session = nullptr;
     EXPECT(!instance->control_client().is_open());
-    Core::EventLoop::current().spin_until([&] { return finished && estimate->is_resolved() && clear->is_resolved(); });
+    Core::EventLoop::current().spin_until([&] { return finished && estimate->is_resolved() && clear->is_resolved() && website_clear->is_resolved(); });
     EXPECT(!instance->ui_client().is_open());
 }
 

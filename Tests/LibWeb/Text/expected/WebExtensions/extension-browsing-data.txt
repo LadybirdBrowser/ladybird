@@ -8,6 +8,11 @@ cleared with remove
 server requests: memory 4, disk 2
 normal windows only: resolved
 server requests: memory 4, disk 2
+websites only: resolved
+cleared with a promise
+requests under an extension: 1
+cleared from another extension: resolved
+disk requests under an extension: 1
 clear during revalidation of "v1": resolved
 replacement response: after
 server requests after revalidation: 3

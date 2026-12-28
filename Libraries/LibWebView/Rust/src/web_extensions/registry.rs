@@ -1629,6 +1629,16 @@ impl ExtensionRegistry {
         )
     }
 
+    /// A dormant site cache can belong to a disabled extension or to one loaded by another browser.
+    pub fn origins_for_cache_clear(&self) -> Result<Vec<String>, String> {
+        let mut uuids = self.uuids.as_ref().map_err(Clone::clone)?.uuids_for_cache_clear()?;
+        uuids.extend(self.installed.uuids_of_all_entries()?);
+        uuids.sort_unstable();
+        uuids.dedup();
+        let scheme = ExtensionFlavor::Firefox.scheme();
+        Ok(uuids.into_iter().map(|uuid| format!("{scheme}://{uuid}")).collect())
+    }
+
     /// The origins of the UUIDs that were forgotten since the last call, so that the browser deletes what pages of
     /// those origins kept, as nothing can reach it any more and an extension that gets the UUID again starts empty.
     pub fn take_forgotten_origins(&mut self) -> Vec<String> {
@@ -5021,6 +5031,7 @@ mod tests {
         std::fs::write(profile.path.join("Extensions/ExtensionUUIDs.json"), "{}").unwrap();
         owner.find_orphaned_origins(&storage_keys).unwrap();
         assert!(owner.take_forgotten_origins().is_empty());
+        assert_eq!(owner.origins_for_cache_clear().unwrap(), storage_keys);
 
         // A list with an entry that is skipped may hold the UUID in that entry.
         let list_path = profile.path.join("Extensions").join(installed::LIST_FILE_NAME);
@@ -5028,6 +5039,7 @@ mod tests {
         list["extensionsV2"][0]["id"] = Value::from(5);
         std::fs::write(&list_path, list.to_string()).unwrap();
         assert!(owner.find_orphaned_origins(&storage_keys).is_err());
+        assert!(owner.origins_for_cache_clear().is_err());
         std::fs::write(&list_path, "{").unwrap();
         assert!(owner.find_orphaned_origins(&storage_keys).is_err());
         assert!(owner.take_forgotten_origins().is_empty());

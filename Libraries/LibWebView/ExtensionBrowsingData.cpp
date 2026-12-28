@@ -18,6 +18,7 @@
 #include <LibWebView/ExtensionPlaces.h>
 #include <LibWebView/ExtensionRegistry.h>
 #include <LibWebView/IndexedDBRegistry.h>
+#include <LibWebView/RequestServerManager.h>
 #include <LibWebView/ServiceWorkerRegistry.h>
 #include <LibWebView/StorageJar.h>
 #include <LibWebView/ViewImplementation.h>
@@ -103,6 +104,9 @@ static ErrorOr<void> clear_site_data(JsonObject const& options, UnixDateTime sin
 void remove(Extension const& extension, StringView options_json, ExtensionAPIReply reply)
 {
     auto removal = MUST(JsonValue::from_string(options_json));
+    // A shared disk cache cannot tell website entries from those of extension pages.
+    if (removal.as_object().get_bool("cache"sv).value() && !RequestServerManager::the().uses_site_request_servers())
+        return reply("Cannot clear only website caches with a shared RequestServer"_string, {});
     bool clear_history = removal.as_object().get_bool("history"sv).value();
     WeakPtr<BrowsingSession> selected_private_session;
     if (extension.may_run_in(IsPrivate::Yes))
@@ -126,6 +130,7 @@ void remove(Extension const& extension, StringView options_json, ExtensionAPIRep
             .delete_cached_files = data.get_bool("cache"sv).value() ? Delete::Yes : Delete::No,
             .delete_download_history = data.get_bool("downloads"sv).value() ? Delete::Yes : Delete::No,
         };
+        options.scope.websites_only = true;
         if (private_session)
             options.scope.private_session_id = private_session->id();
         if (auto result = clear_site_data(data, options.since, private_session.ptr()); result.is_error()) {

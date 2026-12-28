@@ -105,6 +105,7 @@ private:
 // session it selected, even when a reset has left processes of an older one alive.
 struct BrowsingDataScope {
     bool all_private_sessions { false };
+    bool websites_only { false };
     Optional<u64> private_session_id {};
 
     bool includes(BrowsingSession const& session) const

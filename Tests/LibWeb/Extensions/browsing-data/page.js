@@ -3,7 +3,7 @@ addEventListener("message", async ({ data: command }) => {
     const lines = [];
     if (!browsingData) {
         lines.push("missing browsingData");
-    } else if (command.privateTab) {
+    } else if (command.cacheTab) {
         const ready = new Promise(resolve => {
             const listener = () => {
                 browser.runtime.onMessage.removeListener(listener);
@@ -11,10 +11,11 @@ addEventListener("message", async ({ data: command }) => {
             };
             browser.runtime.onMessage.addListener(listener);
         });
-        await browser.tabs.update(command.privateTab, { url: browser.runtime.getURL("private-cache.html") });
+        const url = command.website ?? browser.runtime.getURL(command.disk ? "cache.html?disk" : "cache.html");
+        await browser.tabs.update(command.cacheTab, { url });
         await ready;
-    } else if (command.memory) {
-        if ((await browser.runtime.sendMessage(command.memory)) !== "cacheable") lines.push("failed to fetch");
+    } else if (command.fetch) {
+        if ((await browser.runtime.sendMessage(command.fetch)) !== "cacheable") lines.push("failed to fetch");
     } else if (command.closeTab) {
         await browser.tabs.remove(command.closeTab);
     } else if (command.closeWhileClearing) {

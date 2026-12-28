@@ -89,6 +89,8 @@ pub struct Options {
     pub stats_log: Option<StatsLog>,
     /// Where responses are stored for later, if anywhere.
     pub disk_cache: Option<DiskCache>,
+    /// A configured cache that could not be opened can still have responses on disk.
+    pub disk_cache_initialization_failed: bool,
     /// A file of certificates to trust in place of the system's.
     pub certificate_path: Option<CString>,
     /// Whether names under the "test" top-level domain are this machine.
@@ -780,11 +782,10 @@ impl request_server_control::Handler for Rc<Server> {
         message: control::RemoveCacheEntriesAccessedSince,
         reply: Reply<control::RemoveCacheEntriesAccessedSinceResponse>,
     ) -> Result<(), Misbehavior> {
-        let success = self
-            .options
-            .disk_cache
-            .as_ref()
-            .is_none_or(|cache| cache.remove_entries_accessed_since(message.since).is_ok());
+        let success = match &self.options.disk_cache {
+            Some(cache) => cache.remove_entries_accessed_since(message.since).is_ok(),
+            None => !self.options.disk_cache_initialization_failed,
+        };
         self.alternative_services
             .borrow_mut()
             .remove_entries_received_since(message.since);

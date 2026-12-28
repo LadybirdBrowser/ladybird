@@ -3,5 +3,5 @@
     "name": "Clear browsing data",
     "version": "1",
     "permissions": ["browsingData"],
-    "web_accessible_resources": ["page.html"]
+    "web_accessible_resources": ["page.html", "cache.html"]
 }

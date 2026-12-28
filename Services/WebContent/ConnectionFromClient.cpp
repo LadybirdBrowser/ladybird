@@ -242,9 +242,15 @@ static void clear_caches(Function<void()> on_complete = {})
     WebWorker::post_to_worker_threads(Web::Fetch::Fetching::clear_http_memory_cache, move(on_complete));
 }
 
-void ConnectionFromClient::clear_http_memory_cache(IPC::Reply<> reply)
+void ConnectionFromClient::clear_http_memory_cache(bool websites_only, IPC::Reply<> reply)
 {
-    clear_caches([reply = move(reply)] { reply(); });
+    auto on_complete = [reply = move(reply)] { reply(); };
+    if (websites_only) {
+        Web::Fetch::Fetching::clear_website_http_memory_cache_entries();
+        WebWorker::post_to_worker_threads(Web::Fetch::Fetching::clear_website_http_memory_cache_entries, move(on_complete));
+        return;
+    }
+    clear_caches(move(on_complete));
 }
 
 void ConnectionFromClient::set_font_service(IPC::ChannelEnd<FontClientEndpoint> end, IPC::File catalog, u64 catalog_size, u64 generation)

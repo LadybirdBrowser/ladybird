@@ -514,6 +514,25 @@ impl<B: CachedBody> HttpCache<B> {
         size <= Self::LARGEST_BODY_IN_MEMORY
     }
 
+    pub fn clear_website_caches(&mut self) {
+        self.caches.retain(|partition, cache| {
+            // HTTP::NetworkIsolationKey::disk_cache_partition() puts the top-level site first.
+            let website = ["http://", "https://", "file://"]
+                .iter()
+                .any(|prefix| partition.iter().copied().take(prefix.len()).eq(prefix.encode_utf16()));
+            if !website {
+                return true;
+            }
+
+            // A fetch may still hold this partition. Release its entries now so that it
+            // neither counts against the remaining partitions nor accepts a late response.
+            if Rc::strong_count(cache) > 1 {
+                cache.replace(MemoryCache::new(Rc::default()));
+            }
+            false
+        });
+    }
+
     /// Evicts the least recently used responses of all partitions, once they hold more than a limit, down to three
     /// quarters of it. A response for a URL that is not fetched again would otherwise stay for as long as the agent does.
     /// NB: A response body that is a mapped file costs a mapping, while the kernel can drop its pages and read them again,
@@ -1144,6 +1163,39 @@ mod tests {
             &held
         ));
         assert!(http_cache.find(&dropped_partition).is_none());
+    }
+
+    #[test]
+    fn clearing_websites_selects_the_top_level_site_of_each_partition() {
+        let mut http_cache = HttpCache::default();
+        let website = "https://a.example moz-extension://example x";
+        let extension = "moz-extension://example https://a.example x";
+        let resource = "resource:// https://a.example x";
+        let url = "https://a.example/1";
+        let held = store_in_partition(&mut http_cache, website, url, vec![1], true);
+        let kept = store_in_partition(&mut http_cache, extension, url, vec![2], true);
+        store_in_partition(&mut http_cache, resource, url, vec![3], true);
+        store_in_partition(&mut http_cache, "file:// file:// ", url, vec![4], true);
+        store_in_partition(
+            &mut http_cache,
+            "http://a.example http://a.example ",
+            url,
+            vec![5],
+            true,
+        );
+        assert_eq!(kept.borrow().usage.borrow().mapped_bodies, 5);
+
+        http_cache.clear_website_caches();
+        assert_eq!(http_cache.partition_count(), 2);
+        assert_eq!(stored_urls(&http_cache, extension), [url.as_bytes()]);
+        assert_eq!(stored_urls(&http_cache, resource), [url.as_bytes()]);
+        assert_eq!(kept.borrow().usage.borrow().mapped_bodies, 2);
+        let replacement = store_in_partition(&mut http_cache, website, url, vec![6], true);
+        assert!(!Rc::ptr_eq(&held, &replacement));
+        assert_eq!(kept.borrow().usage.borrow().mapped_bodies, 3);
+
+        http_cache.clear_cache();
+        assert_eq!(http_cache.partition_count(), 0);
     }
 
     #[test]
