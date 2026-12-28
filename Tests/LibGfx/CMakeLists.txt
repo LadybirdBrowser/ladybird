@@ -55,5 +55,16 @@ if (FONT_MATCHER_FEATURE)
     test_rust_crate(MANIFEST_PATH Rust/Cargo.toml CRATE_NAME libgfx_font_tests IN libgfx_rust LINKS_AK
         FEATURES allocator ${FONT_MATCHER_FEATURE}
         ENVIRONMENT ${FONT_TEST_ENVIRONMENT}
-        DEPENDS LibCore LibGfx LibIPC)
+        DEPENDS LibCore LibGfx LibIPC
+        TESTS
+            font_service
+            fontconfig_fallback
+            fontconfig_fallback_cache
+            fontconfig_families
+            fontconfig_monospaced_default
+            fontconfig_rendering
+            fontconfig_rules
+            installed_fonts
+            typeface_source
+    )
 endif()

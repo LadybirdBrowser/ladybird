@@ -203,4 +203,17 @@ test_rust_crate(
     IN ak_ffi
     FEATURES ${ak_ffi_features}
 )
-test_rust_crate(MANIFEST_PATH ../Libraries/LibAllocator/Cargo.toml CRATE_NAME liballocator IN allocation_replay)
+test_rust_crate(
+    MANIFEST_PATH ../Libraries/LibAllocator/Cargo.toml
+    CRATE_NAME liballocator
+    IN allocation_replay
+    TESTS
+        address_space
+        allocator
+        classification
+        exit
+        global
+        inline_vector
+        object
+        vector
+)
