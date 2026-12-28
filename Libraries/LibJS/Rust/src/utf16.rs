@@ -10,10 +10,10 @@ use core::hash::{Hash, Hasher};
 use core::mem::MaybeUninit;
 use liballocator::Vector;
 
-pub use ak::Utf16StringBuilder;
 use ak::character_types::is_unicode_surrogate;
 use ak::unicode_utils::{is_utf16_high_surrogate, is_utf16_low_surrogate};
 use ak::{Utf16FlyString, Utf16String, Utf16StringUnits};
+pub use ak::{Utf16StringBuilder, utf16_from_wtf8};
 
 /// The longest string AK stores inline in its one-word representation, as ASCII.
 pub const MAX_SHORT_STRING_BYTE_COUNT: usize = size_of::<usize>() - 1;
@@ -902,42 +902,6 @@ pub fn to_utf16_fly_string(string: &Utf16String) -> Utf16FlyString {
 /// Concatenates views into a new string, with one byte per code unit when every code unit fits in one.
 pub fn concatenate(views: &[Utf16View<'_>]) -> Utf16String {
     Utf16String::from_units_concatenation(views.iter().map(|view| view.as_units()))
-}
-
-/// Decodes UTF-8 into UTF-16 code units the way AK's Utf16String::from_utf8() accepts it: a lone surrogate encoded as
-/// a three-byte sequence (WTF-8) becomes that surrogate code unit. Returns None if `bytes` is not valid otherwise.
-pub fn utf16_from_wtf8(bytes: &[u8]) -> Option<Vec<u16>> {
-    // OPTIMIZATION: Source code is mostly ASCII, whose bytes widen to their code units without decoding.
-    fn extend_with_utf16(code_units: &mut Vec<u16>, text: &str) {
-        let ascii_length = if ak::is_ascii(text.as_bytes()) {
-            text.len()
-        } else {
-            text.bytes().position(|byte| !byte.is_ascii()).unwrap_or(text.len())
-        };
-        code_units.extend(text.as_bytes()[..ascii_length].iter().map(|&byte| u16::from(byte)));
-        code_units.extend(text[ascii_length..].encode_utf16());
-    }
-
-    let mut code_units = Vec::with_capacity(bytes.len());
-    let mut remaining = bytes;
-    loop {
-        match core::str::from_utf8(remaining) {
-            Ok(text) => {
-                extend_with_utf16(&mut code_units, text);
-                return Some(code_units);
-            }
-            Err(error) => {
-                let (valid, rest) = remaining.split_at(error.valid_up_to());
-                // SAFETY: from_utf8 validated this prefix.
-                extend_with_utf16(&mut code_units, unsafe { core::str::from_utf8_unchecked(valid) });
-                let [0xED, second @ 0xA0..=0xBF, third @ 0x80..=0xBF, ..] = *rest else {
-                    return None;
-                };
-                code_units.push(0xD000 | (u16::from(second & 0x3F) << 6) | u16::from(third & 0x3F));
-                remaining = &rest[3..];
-            }
-        }
-    }
 }
 
 /// Decodes UTF-8 for display as AK's String::from_utf8_with_replacement_character() does: without a leading byte

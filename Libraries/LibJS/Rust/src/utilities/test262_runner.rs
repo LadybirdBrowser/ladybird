@@ -1145,9 +1145,11 @@ impl TestSource {
             with_strict.extend_from_slice(code_units);
             with_strict
         });
+        let text = String::from_utf8_lossy(contents);
         Self {
-            text: String::from_utf8_lossy(contents).into_owned(),
-            is_valid_utf8: core::str::from_utf8(contents).is_ok(),
+            // Conversion borrows valid UTF-8 and allocates only when replacing errors.
+            is_valid_utf8: matches!(text, std::borrow::Cow::Borrowed(_)),
+            text: text.into_owned(),
             code_units,
             code_units_with_strict,
         }

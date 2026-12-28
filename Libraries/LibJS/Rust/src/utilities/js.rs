@@ -800,12 +800,17 @@ fn run_debugger_prompt(
                 eprintln!("Usage: print <expression>");
                 continue;
             }
-            let Some(expression) = utf16_from_wtf8(expression) else {
+            let Some(expression) = Utf16String::from_wtf8(expression) else {
                 eprintln!("Expression is not valid UTF-8.");
                 continue;
             };
             let context = pause_info.execution_context(0);
-            match debugger.evaluate_in_frame(vm, context, Utf16View::Utf16(&expression), UpdateOriginalBindings::No) {
+            match debugger.evaluate_in_frame(
+                vm,
+                context,
+                Utf16View::of_string(&expression),
+                UpdateOriginalBindings::No,
+            ) {
                 Ok(value) => {
                     let _ = print_value(vm, value, PrintTarget::StandardOutput, PrintEnd::Newline);
                 }
@@ -863,7 +868,7 @@ fn run_debugger_prompt(
                 eprintln!("Usage: break <line>[:column] [condition] or break <file>:<line>[:column] [condition]");
                 continue;
             };
-            let Some(condition) = utf16_from_wtf8(condition_text) else {
+            let Some(condition) = Utf16String::from_wtf8(condition_text) else {
                 eprintln!("Breakpoint condition is not valid UTF-8.");
                 continue;
             };
@@ -881,9 +886,7 @@ fn run_debugger_prompt(
             if condition.is_empty() {
                 breakpoint_conditions.borrow_mut().remove(&breakpoint_id);
             } else {
-                breakpoint_conditions
-                    .borrow_mut()
-                    .insert(breakpoint_id, Utf16String::from_utf16(&condition));
+                breakpoint_conditions.borrow_mut().insert(breakpoint_id, condition);
             }
 
             let breakpoints = debugger.breakpoints();
@@ -1525,8 +1528,8 @@ mod repl {
     use crate::lexer::Lexer;
     use crate::runtime::global_environment::GlobalEnvironment;
     use crate::runtime::shape::Shape;
-    use crate::runtime::value_conversions::trim_js_whitespace;
     use crate::token::TokenType;
+    use crate::utf16::TrimMode;
 
     /// The realm and the global environment of the REPL, which complete_repl_line() completes names in.
     struct ReplRealm {
@@ -1780,13 +1783,16 @@ mod repl {
     fn repl(vm: &'static Vm, realm: Gc<Realm>, options: &Options, line_editor: &JSLineEditor) -> Result<(), String> {
         while KEEP_RUNNING_REPL.load(Ordering::Relaxed) {
             let piece = read_next_piece(line_editor)?;
-            let code = utf16_from_wtf8(&piece).expect("the lines of a piece are valid UTF-8");
-            if trim_js_whitespace(&code).is_empty() {
+            let code = Utf16String::from_wtf8(&piece).expect("the lines of a piece are valid UTF-8");
+            if Utf16View::of_string(&code)
+                .trim_js_whitespace_range(TrimMode::Both)
+                .is_empty()
+            {
                 continue;
             }
 
             REPL_STATEMENTS.with_borrow_mut(|statements| statements.push(piece));
-            parse_and_run(vm, realm, options, Utf16String::from_utf16(&code), "REPL", false, false)?;
+            parse_and_run(vm, realm, options, code, "REPL", false, false)?;
         }
         Ok(())
     }
@@ -1847,7 +1853,7 @@ fn history_path() -> Result<CString, String> {
         .unwrap_or_default();
     let mut history_path = canonicalized_path_of_bytes(&home_directory);
     history_path.extend_from_slice(b"/.js-history");
-    if utf16_from_wtf8(&history_path).is_none() {
+    if !ak::validate_wtf8(&history_path) {
         return Err(STRING_FROM_UTF8_ERROR.to_string());
     }
     Ok(CString::new(history_path).expect("a home directory has no NULs"))
@@ -1905,14 +1911,8 @@ fn read_script(path: &str) -> Result<Utf16String, ()> {
     let mut file_contents = Vec::new();
     file.read_to_end(&mut file_contents)
         .map_err(|error| report_runtime_error(&system_error_string("read", &error)))?;
-    // Validate UTF-8 directly so that checking the encoding does not require a temporary UTF-16 copy.
-    Ok(if let Ok(text) = core::str::from_utf8(&file_contents) {
-        Utf16String::from_utf8(text)
-    } else if let Some(units) = utf16_from_wtf8(&file_contents) {
-        Utf16String::from_utf16(&units)
-    } else {
-        Utf16String::from_utf8(&decode_to_utf8_with_windows_1252_fallback(&file_contents))
-    })
+    Ok(Utf16String::from_wtf8(&file_contents)
+        .unwrap_or_else(|| Utf16String::from_utf8(&decode_to_utf8_with_windows_1252_fallback(&file_contents))))
 }
 
 /// Release the file buffers before the parser needs its own work memory.

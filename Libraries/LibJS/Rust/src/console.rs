@@ -33,7 +33,7 @@ use crate::runtime::print::{PrintContext, print};
 use crate::runtime::property_key::{PropertyKey, StringMayBeNumber};
 use crate::source_code::SourceCode;
 use crate::source_range::{Position, SourceRange};
-use crate::utf16::{Utf16View, concatenate, to_utf16_fly_string, utf16_from_wtf8};
+use crate::utf16::{Utf16View, concatenate, to_utf16_fly_string};
 
 pub type LogLevel = ConsoleLogLevel;
 
@@ -1325,10 +1325,8 @@ impl ConsoleClient {
             }
             first = false;
         }
-        Ok(utf16_from_wtf8(&builder).map_or_else(
-            || Utf16String::from_utf8(&String::from_utf8_lossy(&builder)),
-            |code_units| Utf16String::from_utf16(&code_units),
-        ))
+        Ok(Utf16String::from_wtf8(&builder)
+            .unwrap_or_else(|| Utf16String::from_utf8(&String::from_utf8_lossy(&builder))))
     }
 }
 
