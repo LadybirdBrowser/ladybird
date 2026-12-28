@@ -33,7 +33,7 @@ SPDX-License-Identifier: BSD-2-Clause
                 <h1>Welcome to Ladybird</h1>
                 <p class="muted">You can change any of this later in Settings.</p>
             </header>
-            <fieldset id="setup-options" disabled>
+            <fieldset id="setup-options" class="settings-form" disabled>
                 <section aria-labelledby="search-engine-title">
                     <div class="section-heading">
                         <h2 id="search-engine-title">Search engine</h2>
@@ -45,18 +45,20 @@ SPDX-License-Identifier: BSD-2-Clause
                         role="radiogroup"
                         aria-labelledby="search-engine-title"
                     ></div>
-                    <div id="search-suggestions" class="switch-card control-row hidden">
-                        <label for="search-suggestions-enabled">
-                            <span id="search-suggestions-title">Show search suggestions</span>
-                            <p id="search-suggestions-description" class="muted small description"></p>
-                        </label>
-                        <input
-                            id="search-suggestions-enabled"
-                            type="checkbox"
-                            switch
-                            aria-labelledby="search-suggestions-title"
-                            aria-describedby="search-suggestions-description"
-                        />
+                    <div id="search-suggestions" class="card card-body hidden">
+                        <div class="card-group inline-container control-row">
+                            <label for="search-suggestions-enabled">
+                                <span id="search-suggestions-title">Show search suggestions</span>
+                                <p id="search-suggestions-description" class="muted small description"></p>
+                            </label>
+                            <input
+                                id="search-suggestions-enabled"
+                                type="checkbox"
+                                switch
+                                aria-labelledby="search-suggestions-title"
+                                aria-describedby="search-suggestions-description"
+                            />
+                        </div>
                     </div>
                 </section>
                 <section id="tab-layout-section" aria-labelledby="tab-layout-title">
@@ -125,10 +127,10 @@ SPDX-License-Identifier: BSD-2-Clause
                         </label>
                     </div>
                 </section>
-                <section class="switch-list">
-                    <div class="switch-row control-row">
+                <div class="card card-body">
+                    <div class="card-group inline-container control-row">
                         <label for="enable-content-blocking">
-                            <h2 id="ad-blocking-title">Block ads, trackers and more</h2>
+                            <span id="ad-blocking-title">Block ads, trackers and more</span>
                             <p class="muted small description">
                                 Pages load faster. If a site breaks, turn it off for that site from the address bar.
                             </p>
@@ -140,9 +142,9 @@ SPDX-License-Identifier: BSD-2-Clause
                             aria-labelledby="ad-blocking-title"
                         />
                     </div>
-                    <div class="switch-row control-row">
+                    <div class="card-group inline-container control-row">
                         <label for="enable-update-checks">
-                            <h2 id="update-checks-title">Check for updates</h2>
+                            <span id="update-checks-title">Check for updates</span>
                             <p class="muted small description">
                                 Ladybird tells you when a newer version is available. Shares your version and system
                                 type, without an identifier.
@@ -150,9 +152,9 @@ SPDX-License-Identifier: BSD-2-Clause
                         </label>
                         <input id="enable-update-checks" type="checkbox" switch aria-labelledby="update-checks-title" />
                     </div>
-                    <div id="default-browser" class="switch-row hidden">
+                    <div id="default-browser" class="card-group inline-container hidden">
                         <label id="default-browser-label">
-                            <h2>Default browser</h2>
+                            <span>Default browser</span>
                             <p id="default-browser-description" class="muted small description" role="status"></p>
                         </label>
                         <button
@@ -164,7 +166,7 @@ SPDX-License-Identifier: BSD-2-Clause
                             Make default
                         </button>
                     </div>
-                </section>
+                </div>
             </fieldset>
             <footer>
                 <p id="save-status" class="muted small" role="status"></p>

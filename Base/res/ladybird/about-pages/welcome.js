@@ -125,7 +125,7 @@ function updateDefaultBrowser() {
 function updateUpdateChecks() {
     const networkFeatures = settings.backgroundNetworking.features;
     if (Object.hasOwn(networkFeatures, "updateChecks")) enableUpdateChecks.checked = networkFeatures.updateChecks;
-    else enableUpdateChecks.closest(".switch-row").remove();
+    else enableUpdateChecks.closest(".card-group").remove();
 }
 
 function initialize() {

@@ -92,7 +92,7 @@ function applyFilter() {
     const filter = configFilter.value.trim().toLowerCase();
 
     document.querySelectorAll(".config-row").forEach(row => {
-        row.classList.toggle("hidden", filter.length !== 0 && !row.dataset.filterText.includes(filter));
+        row.classList.toggle("config-filter-miss", filter.length !== 0 && !row.dataset.filterText.includes(filter));
     });
 }
 

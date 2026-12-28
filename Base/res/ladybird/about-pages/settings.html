@@ -6,22 +6,10 @@
         <link rel="stylesheet" type="text/css" href="resource://ladybird/ladybird.css" />
         <link rel="stylesheet" type="text/css" href="resource://ladybird/about-pages/webui.css" />
         <style>
-            body {
-                font-size: 14px;
-                line-height: 1.5;
-            }
-
             hr {
                 height: 1px;
                 background-color: var(--border-color);
                 border: none;
-            }
-
-            .inline-container {
-                display: flex;
-                align-items: center;
-                justify-content: space-between;
-                gap: 10px;
             }
 
             .input-with-reset {
@@ -82,20 +70,9 @@
                 flex-shrink: 0;
             }
 
-            .inline-container input[type="checkbox"],
-            .inline-container > button {
-                flex-shrink: 0;
-            }
-
             #tab-advanced .search-container {
                 width: auto;
-                margin: 16px 0 16px 0;
-            }
-
-            #tab-layout-group {
-                display: flex;
-                flex-direction: column;
-                gap: 12px;
+                margin: 0 0 8px;
             }
 
             #tab-appearance:has(#vertical-tabs-position > option[value="right"]:checked)
@@ -107,10 +84,6 @@
             .inline-container > label {
                 max-width: 60ch;
                 margin-bottom: 0;
-            }
-
-            .card-group.control-row {
-                --row-fill-inset: 4px -10px;
             }
 
             .button-container {
@@ -166,46 +139,7 @@
             input[type="text"],
             input[type="url"],
             textarea {
-                color: var(--text);
-                background-color: var(--control);
-
                 width: 100%;
-                border: none;
-                border-radius: 7px;
-            }
-
-            input[type="number"],
-            input[type="search"],
-            input[type="text"],
-            input[type="url"] {
-                height: 28px;
-            }
-
-            textarea {
-                font: inherit;
-                line-height: inherit;
-                padding: 6px 10px;
-                resize: vertical;
-            }
-
-            input[type="number"]:focus-visible,
-            input[type="search"]:focus-visible,
-            input[type="text"]:focus-visible,
-            input[type="url"]:focus-visible,
-            textarea:focus-visible {
-                background-color: var(--page);
-                outline: none;
-                box-shadow:
-                    0 0 0 1px var(--focus-edge),
-                    0 0 0 3px var(--focus-ring);
-            }
-
-            textarea:focus {
-                outline: none;
-            }
-
-            textarea:where(:not(:disabled, :focus)):hover {
-                background-color: var(--control-hover);
             }
 
             input[type="number"].error,
@@ -357,19 +291,7 @@
                 flex-grow: 1;
             }
 
-            .tab-bar {
-                display: flex;
-                gap: 4px;
-
-                margin-bottom: 20px;
-                border-bottom: 1px solid var(--border-color);
-
-                overflow-x: auto;
-            }
-
             .crash-modes {
-                margin-top: 10px;
-
                 border-radius: 10px;
                 box-shadow: inset 0 0 0 1px var(--separator);
                 overflow: hidden;
@@ -438,31 +360,6 @@
                 visibility: visible;
             }
 
-            .tab-button {
-                background: none;
-                border: none;
-                border-bottom: 3px solid transparent;
-
-                padding: 10px 16px;
-
-                font-size: 14px;
-                font-weight: 500;
-                color: inherit;
-                opacity: 0.6;
-
-                cursor: pointer;
-                white-space: nowrap;
-            }
-
-            .tab-button:hover {
-                opacity: 0.8;
-            }
-
-            .tab-button.active {
-                border-bottom-color: var(--accent);
-                opacity: 1;
-            }
-
             .tab-panel {
                 display: none;
             }
@@ -502,108 +399,97 @@
                     align-self: flex-end;
                 }
             }
-            /* The Quiet design: a sidebar of sections, and each section's settings as rows divided by soft lines. */
+
+            :root {
+                --settings-page: #fafafc;
+                --settings-sidebar: #efeff2;
+            }
+
+            @media (prefers-color-scheme: dark) {
+                :root {
+                    --settings-page: #1c1c1f;
+                    --settings-sidebar: #232326;
+                }
+            }
+
             body {
-                display: grid;
-                grid-template-columns: 232px minmax(0, 1fr);
-                align-items: start;
+                --sidebar-width: 232px;
+                background: var(--settings-page);
+                line-height: 1.5;
                 max-width: none;
                 min-height: 100vh;
-                padding: 0;
+                padding: 0 0 0 var(--sidebar-width);
                 font-size: 13px;
             }
 
             .settings-sidebar {
-                position: sticky;
-                top: 0;
+                position: fixed;
+                inset: 0 auto 0 0;
+                width: var(--sidebar-width);
                 display: flex;
                 flex-direction: column;
-                height: 100vh;
-                box-sizing: border-box;
-                padding: 28px 12px;
-                border-right: 1px solid var(--separator-soft);
+                overscroll-behavior: none;
+                padding: 24px 12px;
+                background: var(--settings-sidebar);
+                border-right: 1px solid var(--separator);
                 overflow: auto;
             }
 
-            .search-field {
-                cursor: text;
-                display: flex;
-                align-items: center;
-                gap: 8px;
-                height: 28px;
-                margin: 0 0 14px;
-                padding: 0 10px;
-                border-radius: 7px;
-                background-color: var(--control);
-            }
-
-            .search-field:not(:focus-within):hover {
-                background-color: var(--control-hover);
-            }
-
-            .search-field:focus-within {
-                background-color: var(--page);
-                box-shadow:
-                    0 0 0 1px var(--focus-edge),
-                    0 0 0 3px var(--focus-ring);
-            }
-
-            .search-field svg {
+            .settings-sidebar .search-container {
+                width: auto;
                 flex-shrink: 0;
-                width: 14px;
-                height: 14px;
-                color: var(--muted);
+                margin: 0 0 16px;
             }
 
-            .search-field input,
-            .search-field input:focus,
-            .search-field input:hover {
-                flex: 1;
-                min-width: 0;
-                height: auto;
-                padding: 0;
-                border: none;
-                background: transparent;
-                box-shadow: none;
-            }
-
-            .visually-hidden {
-                position: absolute;
-                width: 1px;
-                height: 1px;
-                margin: -1px;
-                padding: 0;
-                overflow: hidden;
-                clip: rect(0, 0, 0, 0);
-                border: 0;
+            #section-picker {
+                display: none;
             }
 
             .tab-bar {
+                display: flex;
                 flex-direction: column;
                 gap: 2px;
-                margin: 0;
-                border-bottom: none;
             }
 
             .tab-button {
-                height: 30px;
+                display: flex;
+                flex-shrink: 0;
+                align-items: center;
+                gap: 10px;
+                background: none;
+                color: inherit;
+                cursor: pointer;
+                height: 32px;
                 padding: 0 10px;
                 border: none;
                 border-radius: 6px;
                 font-size: 13px;
                 font-weight: 400;
                 text-align: left;
-                opacity: 1;
+            }
+
+            .tab-button svg {
+                width: 16px;
+                height: 16px;
+                flex-shrink: 0;
+                fill: none;
+                stroke: var(--muted);
+                stroke-width: 1.4;
+                stroke-linecap: round;
+                stroke-linejoin: round;
+            }
+
+            body:not(.searching) .tab-button.active svg {
+                stroke: currentColor;
             }
 
             /* The chosen section's fill is deeper than the faint hover fill, so a hovered section never looks chosen. */
             .tab-button:hover {
                 background-color: var(--hover-faint);
-                opacity: 1;
             }
 
             .tab-button.active {
-                background-color: var(--control-pressed);
+                background-color: var(--control);
             }
 
             /* The focus ring appears only for keyboard focus, never after a click. */
@@ -620,6 +506,8 @@
             /* A setting's default and its overrides sit side by side. */
             .setting-controls {
                 display: flex;
+                flex-wrap: wrap;
+                max-width: 100%;
                 align-items: center;
                 gap: 12px;
             }
@@ -629,15 +517,15 @@
             .settings-content {
                 box-sizing: border-box;
                 width: 100%;
-                max-width: 824px;
+                max-width: 648px;
                 margin: 0 auto;
-                padding: 28px 56px;
+                padding: 24px;
             }
 
             .tab-panel::before {
                 content: attr(data-title);
                 display: block;
-                margin-bottom: 10px;
+                margin-bottom: 20px;
                 font-size: 22px;
                 font-weight: 600;
                 line-height: 28px;
@@ -684,17 +572,12 @@
                 align-items: baseline;
                 justify-content: space-between;
                 gap: 16px;
-                margin-bottom: 10px;
             }
 
             .list-footer {
                 display: flex;
                 justify-content: flex-end;
                 margin-top: 6px;
-            }
-
-            .search-suggestions-row {
-                border-top: 1px solid var(--separator-soft);
             }
 
             .add-filter-list:not([hidden]) {
@@ -711,36 +594,6 @@
             .add-filter-list button {
                 flex-shrink: 0;
                 white-space: nowrap;
-            }
-
-            .list-section {
-                padding: 16px 0 6px;
-            }
-
-            .tab-panel > .list-section {
-                padding-top: 40px;
-            }
-
-            button.link-button {
-                height: auto;
-                margin: 0;
-                padding: 2px 4px;
-                border: none;
-                border-radius: 5px;
-                background: transparent;
-                font-size: 12px;
-                font-weight: 500;
-                color: var(--text);
-                cursor: pointer;
-            }
-
-            button.link-button:not(:disabled):hover {
-                background-color: var(--control);
-            }
-
-            button.link-button:disabled {
-                opacity: 0.5;
-                cursor: default;
             }
 
             .engine-choice {
@@ -810,6 +663,8 @@
                 margin-top: 30px;
             }
 
+            body:not(.searching) .config-filter-miss,
+            body.searching #tab-advanced > .search-container,
             body.searching .tab-panel > .description,
             body.searching .search-miss {
                 display: none !important;
@@ -835,71 +690,136 @@
                 color: var(--error);
             }
 
-            .card-title {
-                margin: 24px 0 2px;
+            .card-title,
+            .list-heading {
+                margin: 0 0 8px;
                 font-size: 13px;
                 font-weight: 600;
                 color: var(--text);
             }
 
-            .tab-panel > .card-title:not(:first-child) {
-                margin-top: 40px;
+            .card:has(> .card-body > .hidden:only-child) {
+                display: none;
             }
 
-            .card,
-            .card.card-body {
-                background: none;
-                border: none;
-                border-radius: 0;
-                margin-bottom: 0;
+            #custom-dns-settings:not(.hidden) > .card-group:first-child {
+                border-top: 1px solid var(--separator-soft);
             }
 
-            .card-body,
-            .card.card-body {
+            #tab-layout-title {
+                display: block;
+                margin-bottom: 8px;
+            }
+
+            .color-swatches {
+                flex-shrink: 0;
+                max-width: 100%;
+                --page: var(--settings-group);
+            }
+
+            .segmented {
+                display: grid;
+                grid-template-columns: repeat(3, minmax(0, 1fr));
+                width: 220px;
+                max-width: 100%;
+            }
+
+            .segmented label {
+                justify-content: center;
                 padding: 0;
             }
 
-            .card-group,
-            .card.card-body.inline-container {
-                padding: 14px 0;
-                border-bottom: 1px solid var(--separator-soft);
+            .settings-content :is(select, button.secondary-button) {
+                max-width: 100%;
             }
 
-            .card-group:not(.hidden) ~ .card-group:not(.hidden) {
-                margin-top: 0;
-                padding-top: 14px;
-                border-top: none;
+            .inline-container > :first-child {
+                min-width: 0;
+                overflow-wrap: anywhere;
             }
 
-            @media (max-width: 720px) {
-                body {
-                    grid-template-columns: minmax(0, 1fr);
+            .settings-content .inline-container > select {
+                max-width: 55%;
+            }
+
+            .config-row > :is(input:not([type="checkbox"]), textarea) {
+                min-width: 0;
+                flex: 0 0 45%;
+            }
+
+            @media (forced-colors: active) {
+                :root {
+                    --settings-page: Canvas;
+                    --settings-sidebar: Canvas;
+                    --separator: CanvasText;
+                    --separator-soft: CanvasText;
                 }
+            }
 
+            @media (max-width: 760px) {
+                body {
+                    padding: 0;
+                }
                 .settings-sidebar {
                     position: static;
-                    height: auto;
-                    padding: 12px;
-                    border-right: none;
-                    border-bottom: 1px solid var(--separator-soft);
+                    width: auto;
+                    overscroll-behavior: auto;
+                    padding: 16px;
+                    border: none;
+                    border-bottom: 1px solid var(--separator);
+                    display: grid;
+                    grid-template-columns: auto minmax(0, 1fr);
+                    gap: 12px;
                 }
-
                 .tab-bar {
-                    flex-direction: row;
-                    overflow-x: auto;
+                    display: none;
                 }
-
+                #section-picker {
+                    display: block;
+                    grid-column: 1;
+                    grid-row: 1;
+                }
+                .settings-sidebar .search-container {
+                    margin: 0;
+                    min-width: 0;
+                }
                 .settings-content {
-                    padding: 20px;
+                    padding: 20px 16px;
+                    max-width: 632px;
+                }
+            }
+
+            @media (max-width: 520px) {
+                .settings-sidebar {
+                    grid-template-columns: minmax(0, 1fr);
+                }
+                .settings-content .card-group.inline-container,
+                .list-heading {
+                    flex-direction: column;
+                    align-items: flex-start;
+                    gap: 8px;
+                }
+                .settings-content .inline-container > :is(input:not([type="checkbox"]), textarea, .input-with-reset) {
+                    width: 100%;
+                    max-width: 100%;
+                    flex: auto;
+                }
+                .settings-content .inline-container > select {
+                    max-width: 100%;
+                }
+                .list-heading > span {
+                    display: flex;
+                    flex-wrap: wrap;
                 }
             }
         </style>
     </head>
     <body>
         <nav class="settings-sidebar">
-            <label class="search-field">
+            <label class="search-container">
                 <span class="visually-hidden">Search settings</span>
                 <svg
+                    class="search-icon"
                     viewBox="0 0 16 16"
                     fill="none"
                     stroke="currentColor"
@@ -909,32 +829,78 @@
                 >
                     <path d="M7 2.5a4.5 4.5 0 1 1 0 9a4.5 4.5 0 1 1 0-9zM10.5 10.5L14 14" />
                 </svg>
-                <input id="settings-search" type="search" placeholder="Search settings" spellcheck="false" />
+                <input
+                    class="search-input"
+                    id="settings-search"
+                    type="search"
+                    placeholder="Search settings"
+                    spellcheck="false"
+                />
             </label>
-            <div class="tab-bar" role="tablist" aria-label="Settings categories">
+            <select id="section-picker" aria-label="Settings section"></select>
+            <div class="tab-bar" role="tablist" aria-orientation="vertical" aria-label="Settings categories">
                 <button id="tab-button-appearance" class="tab-button active" data-tab="appearance" role="tab">
+                    <svg viewBox="0 0 16 16" aria-hidden="true">
+                        <path
+                            d="M2 8a6 6 0 1 1 12 0c0 2-1 2.5-3 2.5H9.5c-2 0 1 3.5-2 3.5A6 6 0 0 1 2 8ZM5 7h.2M7 5h.2M10 5h.2M11.5 7.5h.2"
+                        />
+                    </svg>
                     Appearance
                 </button>
-                <button id="tab-button-search" class="tab-button" data-tab="search" role="tab">Search</button>
+                <button id="tab-button-search" class="tab-button" data-tab="search" role="tab">
+                    <svg viewBox="0 0 16 16" aria-hidden="true">
+                        <path d="M12 7A5 5 0 1 1 2 7a5 5 0 0 1 10 0Zm-1.5 3.5L14 14" />
+                    </svg>
+                    Search
+                </button>
                 <button id="tab-button-browsing" class="tab-button" data-tab="browsing" role="tab">
+                    <svg viewBox="0 0 16 16" aria-hidden="true">
+                        <path d="M3 5h7q1 0 1 1v7q0 1-1 1H3q-1 0-1-1V6q0-1 1-1ZM5 2h8q1 0 1 1v8" />
+                    </svg>
                     Startup and browsing
                 </button>
-                <button id="tab-button-memory" class="tab-button" data-tab="memory" role="tab">Memory</button>
+                <button id="tab-button-memory" class="tab-button" data-tab="memory" role="tab">
+                    <svg viewBox="0 0 16 16" aria-hidden="true">
+                        <path d="M3 3h10v10H3ZM6 6h4v4H6ZM6 1v2m4-2v2M6 13v2m4-2v2M1 6h2m-2 4h2M13 6h2m-2 4h2" />
+                    </svg>
+                    Memory
+                </button>
                 <button id="tab-button-privacy" class="tab-button" data-tab="privacy" role="tab">
+                    <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.5 14 4v3q0 5-6 7.5Q2 12 2 7V4Z" /></svg>
                     Privacy and security
                 </button>
                 <button id="tab-button-permissions" class="tab-button" data-tab="permissions" role="tab">
+                    <svg viewBox="0 0 16 16" aria-hidden="true">
+                        <path
+                            d="M4 13V6a1 1 0 0 1 2 0v2-5a1 1 0 0 1 2 0v5-6a1 1 0 0 1 2 0v6-4a1 1 0 0 1 2 0v5l1-1a1 1 0 0 1 1.5 1.5L11 14H6Z"
+                        />
+                    </svg>
                     Permissions
                 </button>
                 <button id="tab-button-blocking" class="tab-button" data-tab="blocking" role="tab">
+                    <svg viewBox="0 0 16 16" aria-hidden="true">
+                        <path d="M14 8A6 6 0 1 1 2 8a6 6 0 1 1 12 0ZM4 4l8 8" />
+                    </svg>
                     Content blocking
                 </button>
-                <button id="tab-button-feedback" class="tab-button" data-tab="feedback" role="tab">Feedback</button>
-                <button id="tab-button-advanced" class="tab-button" data-tab="advanced" role="tab">Advanced</button>
+                <button id="tab-button-feedback" class="tab-button" data-tab="feedback" role="tab">
+                    <svg viewBox="0 0 16 16" aria-hidden="true">
+                        <path d="M4 2h8q2 0 2 2v6q0 2-2 2H7l-4 2v-2q-1 0-1-2V4q0-2 2-2ZM5 6h6M5 9h4" />
+                    </svg>
+                    Feedback
+                </button>
+                <button id="tab-button-advanced" class="tab-button" data-tab="advanced" role="tab">
+                    <svg viewBox="0 0 16 16" aria-hidden="true">
+                        <path
+                            d="M2 5h3m4 0h5M2 11h6m4 0h2M9 5a2 2 0 1 1-4 0 2 2 0 1 1 4 0Zm3 6a2 2 0 1 1-4 0 2 2 0 1 1 4 0Z"
+                        />
+                    </svg>
+                    Advanced
+                </button>
             </div>
         </nav>
 
-        <main class="settings-content">
+        <main class="settings-content settings-form">
             <p id="save-failed-note" class="save-failed-note" role="alert" hidden>
                 Ladybird couldn’t save your settings, so changes last only until you quit.
             </p>
@@ -1132,7 +1098,7 @@
             <div class="tab-panel" id="tab-search" data-title="Search">
                 <div class="card">
                     <div class="card-body">
-                        <div class="list-section">
+                        <div class="card-group list-section">
                             <div class="list-heading">
                                 <span id="search-engine-title">Search engine</span>
                             </div>
@@ -1146,7 +1112,7 @@
                                 <button id="search-settings" class="link-button">Custom search engines…</button>
                             </div>
                         </div>
-                        <div class="card-group inline-container control-row search-suggestions-row">
+                        <div class="card-group inline-container control-row">
                             <label for="search-suggestions-enabled">
                                 Show search suggestions
                                 <p id="search-suggestions-description" class="description"></p>
@@ -1839,6 +1805,10 @@
             import { tabForDeepLink } from "resource://ladybird/about-pages/settings/dialog-deep-link.js";
 
             const tabButtons = [...document.querySelectorAll(".tab-button")];
+            const sectionPicker = document.querySelector("#section-picker");
+            for (const button of tabButtons)
+                sectionPicker.add(new Option(button.textContent.trim(), button.dataset.tab));
+            sectionPicker.addEventListener("change", () => tabButtons[sectionPicker.selectedIndex].click());
             const searchInput = document.querySelector("#settings-search");
             const searchEmpty = document.querySelector("#search-empty");
 
@@ -1864,17 +1834,17 @@
                 document.querySelectorAll(".tab-panel").forEach(panel => {
                     panel.hidden = !searching && !panel.classList.contains("active");
                     const panelMatches = searching && panel.dataset.title.toLocaleLowerCase().includes(query);
-                    let panelHasMatch = panelMatches;
+                    let panelHasMatch = false;
                     panel.querySelectorAll(".card").forEach(card => {
-                        const title = card.previousElementSibling?.classList.contains("card-title")
-                            ? card.previousElementSibling
-                            : null;
+                        let title = card.previousElementSibling;
+                        if (title?.matches(".description, .search-container")) title = title.previousElementSibling;
+                        if (!title?.classList.contains("card-title")) title = null;
                         const cardMatches = panelMatches || (title && searching && matches(title, query));
-                        let cardHasMatch = cardMatches;
+                        let cardHasMatch = false;
                         searchableItems(card).forEach(item => {
                             const itemMatches = !searching || cardMatches || matches(item, query);
                             item.classList.toggle("search-miss", !itemMatches);
-                            cardHasMatch ||= itemMatches && !item.classList.contains("hidden");
+                            cardHasMatch ||= itemMatches && !item.closest(".hidden, [hidden]");
                         });
                         card.classList.toggle("search-miss", searching && !cardHasMatch);
                         title?.classList.toggle("search-miss", searching && !cardHasMatch);
@@ -1914,6 +1884,7 @@
                     tabPanel.hidden = !active;
                 });
 
+                sectionPicker.value = name;
                 button.scrollIntoView({ block: "nearest", inline: "nearest" });
             }
 
@@ -1933,9 +1904,9 @@
                 });
                 button.addEventListener("keydown", event => {
                     let targetIndex;
-                    if (event.key === "ArrowLeft") {
+                    if (event.key === "ArrowLeft" || event.key === "ArrowUp") {
                         targetIndex = (index - 1 + tabButtons.length) % tabButtons.length;
-                    } else if (event.key === "ArrowRight") {
+                    } else if (event.key === "ArrowRight" || event.key === "ArrowDown") {
                         targetIndex = (index + 1) % tabButtons.length;
                     } else if (event.key === "Home") {
                         targetIndex = 0;
@@ -2022,6 +1993,8 @@
 
             const saveFailedNote = document.querySelector("#save-failed-note");
             document.addEventListener("WebUIMessage", event => {
+                // A setting can become available while a search is open.
+                if (searchInput.value) search();
                 if (event.detail.name === "loadSettings" && Object.hasOwn(event.detail.data, "saveFailed")) {
                     saveFailedNote.hidden = !event.detail.data.saveFailed;
                 }
