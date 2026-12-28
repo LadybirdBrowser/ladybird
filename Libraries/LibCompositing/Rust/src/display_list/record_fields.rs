@@ -65,6 +65,7 @@ pub trait RecordFields {
 macro_rules! display_list_record_fields {
     ($name:ident { $($field:ident $(= $neutral:expr)?),* $(,)? }) => {
         impl $crate::display_list::record_fields::RecordFields for $name {
+            #[allow(unused_variables, reason = "a struct without fields has nothing to visit")]
             fn visit_record_fields(
                 &self,
                 visit: &mut dyn FnMut(&'static str, $crate::display_list::record_fields::RecordFieldValue<'_>, bool),
