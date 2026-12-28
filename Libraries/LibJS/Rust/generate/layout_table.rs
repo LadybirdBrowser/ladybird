@@ -629,22 +629,26 @@ pub fn generate(configuration: &LayoutConfiguration) -> LayoutWriter {
     w.constant("PRIMITIVE_STRING_DEFERRED_KIND_MASK", DEFERRED_KIND_MASK);
     w.constant("PRIMITIVE_STRING_INTERNED_FLAG", INTERNED_FLAG);
 
-    // A short AK string is stored inline in the string's word: a tag byte holding the flag and the byte count, then
-    // the bytes themselves. That puts the tag in the word's lowest byte on the little-endian targets the
-    // interpreter supports.
+    // A short AK string holds its length and width in the low byte. On our little-endian targets
+    // the first byte follows the tag directly, while UTF-16 starts at the next aligned u16.
     w.section("Utf16String layout");
     w.constant("UTF16_SHORT_STRING_FLAG", 1);
-    // The tag byte of a static string has this flag too, which no short string has: its byte count is 7 at most.
+    // Only static strings have the high bit of the tag set.
     w.constant("UTF16_STATIC_STRING_FLAG", 0x80);
     // Above its tag byte, the word of a static string holds the offset of its data in the table of static strings,
     // in 8-byte words (see ak::STATIC_STRING_OFFSET_SHIFT).
     w.constant("UTF16_STATIC_STRING_OFFSET_SHIFT", 8);
-    w.constant("UTF16_SHORT_STRING_BYTE_COUNT_SHIFT_COUNT", 2);
-    w.constant("UTF16_SHORT_STRING_BYTE_COUNT_AND_FLAG", 0);
+    w.constant("UTF16_SHORT_STRING_LENGTH_SHIFT", 2);
+    w.constant("UTF16_SHORT_STRING_LENGTH_MASK", 0x1c);
+    w.constant("UTF16_SHORT_STRING_HAS_UTF16_STORAGE", 0x40);
+    w.constant("UTF16_SHORT_STRING_TAG", 0);
     w.constant("UTF16_SHORT_STRING_STORAGE", 1);
-    w.constant("PRIMITIVE_STRING_UTF16_SHORT_STRING_BYTE_COUNT_AND_FLAG", utf16_string_offset);
+    w.constant("UTF16_SHORT_UTF16_STORAGE", 2);
+    w.constant("PRIMITIVE_STRING_UTF16_SHORT_STRING_TAG", utf16_string_offset);
     w.constant("PRIMITIVE_STRING_UTF16_SHORT_STRING_STORAGE", utf16_string_offset + 1);
-    w.line("field PrimitiveString.utf16_short_string_byte_count_and_flag u8 PRIMITIVE_STRING_UTF16_SHORT_STRING_BYTE_COUNT_AND_FLAG nullable scalar");
+    w.constant("PRIMITIVE_STRING_UTF16_SHORT_UTF16_STORAGE", utf16_string_offset + 2);
+    w.line("field PrimitiveString.utf16_short_string_tag u8 PRIMITIVE_STRING_UTF16_SHORT_STRING_TAG nullable scalar");
+    w.line("field PrimitiveString.utf16_short_utf16_storage Sequence<u16> PRIMITIVE_STRING_UTF16_SHORT_UTF16_STORAGE embedded scalar");
     w.line("field PrimitiveString.utf16_short_string_storage Sequence<u8> PRIMITIVE_STRING_UTF16_SHORT_STRING_STORAGE embedded scalar");
 
     w.section("Utf16StringData layout");

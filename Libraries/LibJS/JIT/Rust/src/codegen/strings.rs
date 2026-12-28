@@ -162,8 +162,7 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         self.masm.branch64(Condition::Equal, lhs, rhs, same);
         self.branch_on_tag(Condition::NotEqual, rhs, value::STRING_TAG, string, different);
         self.emit_unbox_cell(string, rhs);
-        // NB: The code units of short strings are bytes. Deferred strings have their length too.
-        let length = (short_string & 0xFF) >> layout.utf16_short_string_byte_count_shift;
+        let length = (short_string & ak::SHORT_STRING_LENGTH_MASK as u64) >> layout.utf16_short_string_length_shift;
         self.masm.branch32_memory_imm(
             Condition::NotEqual,
             &Address::new(string, layout.primitive_string_length as i32),
@@ -293,9 +292,9 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
     /// Loads the code unit at `index` (an int32 in bounds) of the string at
     /// `string` (a `PrimitiveString` pointer), whose characters are
     /// readable, into `code_unit`, like the interpreter's
-    /// `load_primitive_string_utf16_code_unit()`: from the bytes of an inline
-    /// or a short string, or the ASCII or UTF-16 storage of a long or a
-    /// static one.
+    /// `load_primitive_string_utf16_code_unit()`. The characters can be
+    /// inline in the cell or in the storage word, or in a long or static
+    /// allocation.
     fn emit_string_code_unit(&mut self, string: Gpr, index: Gpr, code_unit: Gpr) {
         let scratch = self.pinned.scratch;
         let layout = self.runtime.layout;
@@ -374,9 +373,16 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
             self.masm.bind(not_static);
         }
 
-        // The bytes of short strings follow their count in the storage word.
+        // A short string holds its first unit at the next aligned byte or u16 after the tag.
+        let short_wide = self.masm.new_label();
+        self.masm
+            .branch_test32(Condition::NonZero, code_unit, ak::SHORT_UTF16_FLAG as u32, short_wide);
         let unit = M::address_with_extended_index32(string, index, Scale::One, storage + 1);
         self.masm.load8(code_unit, &unit);
+        self.masm.jump(done);
+        self.masm.bind(short_wide);
+        let unit = M::address_with_extended_index32(string, index, Scale::Two, storage + 2);
+        self.masm.load16(code_unit, &unit);
         self.masm.bind(done);
     }
 

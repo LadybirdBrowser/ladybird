@@ -9,52 +9,11 @@
 // Bundle the process heap's entry points into the same archive as the table.
 use allocator_ffi as _;
 
-use ak::static_fly_strings::{STATIC_STRING_LENGTHS, STATIC_STRING_LOOKUP};
-use ak::{IS_FLY_STRING, Utf16FlyString, Utf16String, Utf16StringDataHeader, Utf16View};
+use ak::static_fly_strings::{lookup_static, view_signature};
+use ak::{IS_FLY_STRING, Utf16String, Utf16StringDataHeader, Utf16View};
 use hashbrown::{HashTable, hash_table::Entry};
 use std::hash::BuildHasher;
 use std::sync::{LazyLock, Mutex, atomic::Ordering};
-
-// Sample the same six code units in either storage width. Only equality can
-// confirm a match. Keep in sync with lookup_signature() in
-// Meta/Generators/generate_utf16_static_strings.py.
-
-#[inline]
-fn signature<T: Copy + Into<u16>>(units: &[T]) -> u32 {
-    let len = units.len();
-    let pack = |group: &[T; 2]| u32::from(group[0].into()) | u32::from(group[1].into()) << 16;
-    let Some(first) = units.first_chunk() else {
-        return u32::from(units[0].into()).wrapping_mul(0x9e37_79b9);
-    };
-    let middle = pack(units[len / 2 - 1..].first_chunk().unwrap());
-    let last = pack(units.last_chunk().unwrap());
-    let value = (pack(first) ^ (len as u32)).wrapping_mul(0x9e37_79b9).rotate_right(16) ^ last;
-    let hash = value.wrapping_mul(0x85eb_ca6b) ^ middle.wrapping_mul(0xc2b2_ae35);
-    hash ^ (hash >> 16)
-}
-
-#[inline(always)]
-fn lookup_static(view: Utf16View<'_>, signature: u32) -> Option<usize> {
-    if !STATIC_STRING_LENGTHS.contains(&view.len()) {
-        return None;
-    }
-    let mask = STATIC_STRING_LOOKUP.len() - 1;
-    let mut index = signature as usize & mask;
-    loop {
-        let entry = STATIC_STRING_LOOKUP[index];
-        if entry == 0 {
-            return None;
-        }
-        if (signature ^ entry) & 0xff00_0000 == 0 {
-            // SAFETY: The generator only emits offsets of static strings.
-            let candidate = unsafe { Utf16FlyString::from_static_string_offset((entry & 0xffffff) - 1) };
-            if Utf16View::from(candidate.as_units()) == view {
-                return Some(candidate.into_raw());
-            }
-        }
-        index = (index + 1) & mask;
-    }
-}
 
 // Keep the locks on separate cache lines. Each entry is one weak pointer.
 // After the count reaches zero, the allocation stays valid until its
@@ -81,14 +40,6 @@ static HASHER: LazyLock<foldhash::fast::RandomState> = LazyLock::new(Default::de
 #[inline]
 fn shard(hash: u64) -> &'static Mutex<Contents> {
     &SHARDS[((hash >> 32) as usize) & (SHARDS.len() - 1)].0
-}
-
-#[inline]
-fn view_signature(view: Utf16View<'_>) -> u32 {
-    match view {
-        Utf16View::Latin1(bytes) => signature(bytes),
-        Utf16View::Utf16(units) => signature(units),
-    }
 }
 
 // The word of a long string, borrowed from a live owner or protected by the
@@ -149,13 +100,8 @@ impl WeakString {
 
 #[inline(always)]
 fn intern(view: Utf16View<'_>, source: Option<&WeakString>) -> usize {
-    if view.len() < size_of::<usize>()
-        && match view {
-            Utf16View::Latin1(bytes) => bytes.is_ascii(),
-            Utf16View::Utf16(units) => units.iter().all(|&unit| unit < 0x80),
-        }
-    {
-        return Utf16String::from(view).into_raw();
+    if let Some(short) = Utf16String::try_from_short_view(view) {
+        return short.into_raw();
     }
     let signature = view_signature(view);
     if let Some(raw) = lookup_static(view, signature) {
@@ -222,6 +168,7 @@ fn make_entry(view: Utf16View<'_>, source: Option<&WeakString>) -> WeakString {
         }
         None => Utf16String::from(view).into_raw(),
     };
+    debug_assert_eq!(raw & ak::SHORT_STRING_FLAG, 0);
     let item = WeakString(raw);
     item.header().flags.fetch_or(IS_FLY_STRING, Ordering::Release);
     item

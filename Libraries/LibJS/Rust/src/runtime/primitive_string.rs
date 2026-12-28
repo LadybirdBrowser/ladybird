@@ -30,8 +30,8 @@ use crate::runtime::error_types::ErrorType;
 use crate::runtime::property_key::PropertyKey;
 use crate::runtime::value::DecimalDigits;
 use crate::utf16::{
-    Utf16Display, Utf16StringBuilder, Utf16View, concatenate, concatenate_short_ascii_strings, has_fly_string_storage,
-    has_short_ascii_storage, to_utf16_fly_string, utf16_string_external_memory_size,
+    Utf16Display, Utf16StringBuilder, Utf16View, concatenate, has_fly_string_storage, to_utf16_fly_string,
+    utf16_string_external_memory_size,
 };
 
 define_cell!(PrimitiveString, PrimitiveString, external_memory_size: external_memory_size);
@@ -130,7 +130,7 @@ pub const ROPE_STRING_RHS_OFFSET: usize =
     core::mem::offset_of!(RopeString, base.storage) + core::mem::offset_of!(RopeParts, rhs);
 
 /// Concatenations of two non-empty strings with at least this many code units together are rope strings: anything
-/// shorter may be a short ASCII string instead.
+/// shorter may fit in an AK string's storage word.
 pub const ROPE_STRING_MIN_LENGTH: u32 = crate::utf16::MAX_SHORT_STRING_BYTE_COUNT as u32 + 1;
 
 #[repr(C)]
@@ -224,33 +224,20 @@ impl PrimitiveString {
         &vm.fly_string_cache()[(hash >> FLY_STRING_HASH_SHIFT) as usize]
     }
 
-    fn short_flat_string(&self) -> Option<&Utf16String> {
-        let string = self.resolved_utf16_string()?;
-        has_short_ascii_storage(string).then_some(string)
-    }
-
-    /// The word that stores the string where it is short enough and all ASCII, whatever storage it has now: equal
-    /// strings have the same word.
-    pub(crate) fn short_ascii_word(&self) -> Option<u64> {
-        if let Some(string) = self.short_flat_string() {
-            return Some(string.raw_identity() as u64);
-        }
-        let view = self.utf16_string_view();
-        let length = view.length_in_code_units();
-        if length >= size_of::<usize>() {
+    /// Get the same inline word for equal keys, including strings whose
+    /// code units are still in a substring or a wider backing store.
+    #[inline]
+    pub(crate) fn short_string_word(&self) -> Option<u64> {
+        if self.length_in_utf16_code_units() >= size_of::<usize>() {
             return None;
         }
-        let mut characters = [0; size_of::<usize>()];
-        for (index, character) in characters[..length].iter_mut().enumerate() {
-            let code_unit = view.code_unit_at(index);
-            if !is_ascii(code_unit) {
-                return None;
-            }
-            *character = code_unit as u8;
+        if let Some(string) = self.resolved_utf16_string()
+            && ak::has_short_storage(string.raw_identity())
+        {
+            return Some(string.raw_identity() as u64);
         }
-        let string = Utf16String::from_ascii(&characters[..length]);
-        debug_assert!(has_short_ascii_storage(&string));
-        Some(string.raw_identity() as u64)
+        let string = Utf16String::try_from_short_view(self.utf16_string_view().as_ak_view())?;
+        ak::has_short_storage(string.raw_identity()).then_some(string.raw_identity() as u64)
     }
 
     fn try_create_short_flat_concatenated_string(
@@ -258,7 +245,9 @@ impl PrimitiveString {
         lhs: &PrimitiveString,
         rhs: &PrimitiveString,
     ) -> Option<Gc<PrimitiveString>> {
-        let string = concatenate_short_ascii_strings(lhs.short_flat_string()?, rhs.short_flat_string()?)?;
+        let string = lhs
+            .resolved_utf16_string()?
+            .try_concatenate_short(rhs.resolved_utf16_string()?)?;
         // Both operands are non-empty, so the result has at least two characters.
         Some(Self::create_from_nontrivial_fly_string(
             vm,
@@ -267,19 +256,19 @@ impl PrimitiveString {
     }
 
     pub fn create(vm: &Vm, string: Utf16String) -> Gc<PrimitiveString> {
-        let view = Utf16View::of_string(&string);
-        if view.is_empty() {
+        let length = string.length_in_code_units();
+        if length == 0 {
             return vm.empty_string();
         }
 
-        if view.length_in_code_units() == 1 {
-            let code_unit = view.code_unit_at(0);
+        if length == 1 {
+            let code_unit = string.as_units().code_unit_at(0);
             if is_ascii(code_unit) {
                 return vm.single_ascii_character_string(code_unit as u8);
             }
         }
 
-        if has_short_ascii_storage(&string) {
+        if ak::has_short_storage(string.raw_identity()) {
             return Self::create_from_nontrivial_fly_string(vm, &to_utf16_fly_string(&string));
         }
 
@@ -297,7 +286,7 @@ impl PrimitiveString {
 
     /// The string, or a RangeError if it is longer than a string can be.
     pub fn try_create(vm: &Vm, string: Utf16String) -> ThrowCompletionOr<Gc<PrimitiveString>> {
-        if Utf16View::of_string(&string).length_in_code_units() > max_js_string_length() {
+        if string.length_in_code_units() > max_js_string_length() {
             return vm.throw_completion(ErrorKind::RangeError, ErrorType::InvalidLength, &[&"string"]);
         }
         Ok(Self::create(vm, string))
@@ -402,13 +391,13 @@ impl PrimitiveString {
     }
 
     pub fn create_from_fly_string(vm: &Vm, string: &Utf16FlyString) -> Gc<PrimitiveString> {
-        let view = Utf16View::of_fly_string(string);
-        if view.is_empty() {
+        let length = string.length_in_code_units();
+        if length == 0 {
             return vm.empty_string();
         }
 
-        if view.length_in_code_units() == 1 {
-            let code_unit = view.code_unit_at(0);
+        if length == 1 {
+            let code_unit = string.as_units().code_unit_at(0);
             if is_ascii(code_unit) {
                 return vm.single_ascii_character_string(code_unit as u8);
             }
@@ -451,7 +440,7 @@ impl PrimitiveString {
 
     /// The string of `string`, or a RangeError if it is longer than a string can be.
     pub fn try_create_from_fly_string(vm: &Vm, string: &Utf16FlyString) -> ThrowCompletionOr<Gc<PrimitiveString>> {
-        if Utf16View::of_fly_string(string).length_in_code_units() > max_js_string_length() {
+        if string.length_in_code_units() > max_js_string_length() {
             return vm.throw_completion(ErrorKind::RangeError, ErrorType::InvalidLength, &[&"string"]);
         }
         Ok(Self::create_from_fly_string(vm, string))
@@ -459,13 +448,13 @@ impl PrimitiveString {
 
     /// The interned string with these contents, see is_interned().
     pub fn create_interned(vm: &Vm, string: &Utf16FlyString) -> Gc<PrimitiveString> {
-        let view = Utf16View::of_fly_string(string);
-        if view.is_empty() {
+        let length = string.length_in_code_units();
+        if length == 0 {
             return vm.empty_string();
         }
 
-        if view.length_in_code_units() == 1 {
-            let code_unit = view.code_unit_at(0);
+        if length == 1 {
+            let code_unit = string.as_units().code_unit_at(0);
             if is_ascii(code_unit) {
                 return vm.single_ascii_character_string(code_unit as u8);
             }
@@ -631,6 +620,16 @@ impl PrimitiveString {
         code_unit_offset: usize,
         code_unit_length: usize,
     ) -> Gc<PrimitiveString> {
+        // A Latin-1 or UTF-16 fragment can fit inline too. Copying these
+        // units lets the entire source die without flattening a rope.
+        if code_unit_length < size_of::<usize>()
+            && let Some(source) = string.resolved_utf16_string()
+            && let Some(short) = Utf16String::try_from_short_view(
+                ak::Utf16View::from(source.as_units()).slice(code_unit_offset..code_unit_offset + code_unit_length),
+            )
+        {
+            return Self::create(vm, short);
+        }
         if code_unit_length == 1 {
             let code_unit = string.utf16_string_view().code_unit_at(code_unit_offset);
             if is_ascii(code_unit) {
@@ -680,7 +679,7 @@ impl PrimitiveString {
     }
 
     pub(crate) fn new(string: Utf16String) -> Self {
-        let length_in_utf16_code_units = Utf16View::of_string(&string).length_in_code_units();
+        let length_in_utf16_code_units = string.length_in_code_units();
         // NB: Callers that need to throw a RangeError must check the length before reaching this constructor.
         assert!(length_in_utf16_code_units <= max_js_string_length());
         let length_in_utf16_code_units = length_in_utf16_code_units as u32;

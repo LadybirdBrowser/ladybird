@@ -91,6 +91,27 @@ TEST_CASE(short_string)
     EXPECT_EQ(Utf16FlyString::number_of_utf16_fly_strings(), 0u);
 }
 
+TEST_CASE(non_ascii_inline_storage_across_ffi)
+{
+    auto count = Utf16FlyString::number_of_utf16_fly_strings();
+    for (auto input : { u"é"sv, u"éabcøÿ!"sv, u"a中"sv, u"😀x"sv, u"\0λ\0"sv }) {
+        auto fly = Utf16FlyString::from_utf16(input);
+        auto string = fly.to_utf16_string();
+        EXPECT(!fly.has_short_ascii_storage());
+        EXPECT(!string.has_long_storage());
+        EXPECT(!string.has_static_storage());
+        EXPECT_EQ(fly.view(), input);
+        EXPECT_EQ(fly.hash(), input.hash());
+        EXPECT_EQ(fly.length_in_code_units(), input.length_in_code_units());
+        EXPECT_EQ(fly.length_in_code_points(), input.length_in_code_points());
+        EXPECT_EQ(fly.view().has_latin1_storage(), input.code_unit_at(0) == 0xe9);
+        auto from_utf8 = Utf16String::from_utf8(string.to_utf8());
+        EXPECT_EQ(string, from_utf8);
+        EXPECT_EQ(Utf16FlyString { from_utf8 }.raw_identity(), fly.raw_identity());
+    }
+    EXPECT_EQ(Utf16FlyString::number_of_utf16_fly_strings(), count);
+}
+
 TEST_CASE(long_string)
 {
     Utf16FlyString fly1 { "thisisdefinitelymorethan7bytes"_utf16 };

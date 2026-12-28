@@ -15,3 +15,16 @@ test("finds short string keys however they are stored", () => {
     expect(map.get(wide.slice(2, 2))).toBe("empty");
     expect(map.has("key32")).toBeFalse();
 });
+
+test("Latin-1 and UTF-16 keys keep their identity across width and length boundaries", () => {
+    for (const key of ["é\0øÿÜÀß", "é\0øÿÜÀßÿ", "中b", "😃a", "\ud83d", "\ude03", "\u0100\0", "\0\u0100"]) {
+        const source = "large string with a wide character 😀" + key + "!";
+        const map = new Map([[key, 1]]);
+        const slice = source.slice(-key.length - 1, -1);
+        expect(map.get(slice)).toBe(1);
+        map.set(slice, 2);
+        expect(map.size).toBe(1);
+        expect(map.get(String.fromCharCode(...key.split("").map(c => c.charCodeAt(0))))).toBe(2);
+        expect({ [key]: 3 }[slice]).toBe(3);
+    }
+});

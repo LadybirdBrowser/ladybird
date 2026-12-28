@@ -5,7 +5,10 @@
  */
 
 use crate::utf16_view::any_unit;
-use crate::{MAX_LENGTH_IN_CODE_UNITS, StorageKind, Utf16String, Utf16StringUnits, Utf16View, has_short_ascii_storage};
+use crate::{
+    MAX_LENGTH_IN_CODE_UNITS, MAX_SHORT_UTF16_LENGTH, SHORT_UTF16_FLAG, StorageKind, Utf16String, Utf16StringUnits,
+    Utf16View, has_short_ascii_storage, has_short_storage,
+};
 use std::mem::MaybeUninit;
 
 /// The same inline string with ASCII letters lowercased.
@@ -26,6 +29,20 @@ fn change_short_ascii_case<const FIRST: u8>(raw: usize) -> usize {
     raw ^ (letters >> 2)
 }
 
+// Clear the top bit in each lane to prevent carries across code
+// units. Exclude both the tag and any units that had that bit set.
+#[inline]
+fn change_short_case<const FIRST: u8, const BITS: usize>(raw: usize) -> usize {
+    let mask = (1 << BITS) - 1;
+    let ones = usize::MAX / mask;
+    let high_bit = 1 << (BITS - 1);
+    let low = raw & !(ones * high_bit);
+    let at_least_first = low.wrapping_add(ones * (high_bit - FIRST as usize));
+    let after_last = low.wrapping_add(ones * (high_bit - FIRST as usize - 26));
+    let letters = at_least_first & !after_last & !raw & (ones * high_bit) & !mask;
+    raw ^ (letters >> (BITS - 6))
+}
+
 impl Utf16String {
     #[inline]
     pub fn to_ascii_lowercase(&self) -> Self {
@@ -37,11 +54,26 @@ impl Utf16String {
         self.to_ascii_case::<b'a'>()
     }
 
+    #[inline]
     fn to_ascii_case<const FIRST: u8>(&self) -> Self {
         if has_short_ascii_storage(self.raw_identity()) {
             let raw = change_short_ascii_case::<FIRST>(self.raw_identity());
-            // SAFETY: Only ASCII letters changed, so the tag and length still describe a short string.
+            // SAFETY: Only ASCII letters changed, preserving length and width.
             return unsafe { Self::from_raw_owned(raw) };
+        }
+        self.to_ascii_case_slow::<FIRST>()
+    }
+
+    fn to_ascii_case_slow<const FIRST: u8>(&self) -> Self {
+        if has_short_storage(self.raw_identity()) {
+            let raw = self.raw_identity();
+            let raw = if raw & SHORT_UTF16_FLAG == 0 {
+                change_short_case::<FIRST, 8>(raw)
+            } else {
+                change_short_case::<FIRST, 16>(raw)
+            };
+            // SAFETY: Only ASCII letters changed, so the tag and length still describe a short string.
+            return unsafe { Self::from_short_word(raw) };
         }
 
         let units = self.as_units();
@@ -75,7 +107,15 @@ impl Utf16String {
 
     /// Full lowercasing in the root locale where we can determine it locally.
     /// The caller must use Unicode case mapping for other strings.
+    #[inline]
     pub fn try_to_lowercase(&self) -> Option<Self> {
+        if has_short_ascii_storage(self.raw_identity()) {
+            return Some(self.to_ascii_lowercase());
+        }
+        self.lowercase_slow()
+    }
+
+    fn lowercase_slow(&self) -> Option<Self> {
         match self.as_units() {
             Utf16StringUnits::Ascii(_) => Some(self.to_ascii_lowercase()),
             Utf16StringUnits::Latin1(bytes) => Some(self.map_latin1_case(bytes, lowercase)),
@@ -85,10 +125,18 @@ impl Utf16String {
 
     /// Full uppercasing in the root locale. Fall back to the caller's Unicode
     /// case mapper if the input is unsupported or the result would be too long.
+    #[inline]
     pub fn try_to_uppercase(&self, max_length: usize) -> Option<Self> {
         if self.length_in_code_units() > max_length {
             return None;
         }
+        if has_short_ascii_storage(self.raw_identity()) {
+            return Some(self.to_ascii_uppercase());
+        }
+        self.uppercase_slow(max_length)
+    }
+
+    fn uppercase_slow(&self, max_length: usize) -> Option<Self> {
         match self.as_units() {
             Utf16StringUnits::Ascii(_) => Some(self.to_ascii_uppercase()),
             Utf16StringUnits::Latin1(bytes) => {
@@ -104,6 +152,10 @@ impl Utf16String {
     fn map_latin1_case(&self, bytes: &[u8], map: impl Fn(u8) -> u8) -> Self {
         if !any_unit(bytes, |byte| map(byte) != byte) {
             return self.clone();
+        }
+        if bytes.len() < size_of::<usize>() {
+            let output = Self::short_string_bytes(bytes).map(map);
+            return Self::from_short_latin1(output, bytes.len());
         }
         // Every non-ASCII byte stays non-ASCII and every output fits in a byte.
         let result = Self::create_uninitialized(bytes.len(), StorageKind::Latin1);
@@ -178,24 +230,32 @@ fn uppercase_extended(bytes: &[u8], max_length: usize) -> Option<Utf16String> {
     }
 
     if any_unit(bytes, |byte| matches!(byte, MICRO_SIGN | Y_WITH_DIAERESIS)) {
-        let result = Utf16String::create_uninitialized(length, StorageKind::Utf16);
-        // SAFETY: The new allocation has room for exactly `length` aligned UTF-16 code units.
-        let output = unsafe { crate::slice_from_raw_parts_mut(result.long_storage().cast(), length) };
-        write(bytes, output, |byte| match byte {
+        let map = |byte| match byte {
             MICRO_SIGN => 0x039c,
             Y_WITH_DIAERESIS => 0x0178,
             _ => u16::from(uppercase(byte)),
-        });
+        };
+        if length <= MAX_SHORT_UTF16_LENGTH {
+            let mut output = [MaybeUninit::new(0); MAX_SHORT_UTF16_LENGTH];
+            write(bytes, &mut output[..length], map);
+            // SAFETY: Every unit was initialized to zero or overwritten by write().
+            let output = output.map(|unit| unsafe { unit.assume_init() });
+            return Some(Utf16String::from_short_wide(&output[..length]));
+        }
+        let result = Utf16String::create_uninitialized(length, StorageKind::Utf16);
+        // SAFETY: The new allocation has room for exactly `length` aligned UTF-16 code units.
+        let output = unsafe { crate::slice_from_raw_parts_mut(result.long_storage().cast(), length) };
+        write(bytes, output, map);
         return Some(result);
     }
 
     let is_ascii = !any_unit(bytes, |byte| !byte.is_ascii() & (byte != SHARP_S));
-    if is_ascii && length < size_of::<usize>() {
+    if length < size_of::<usize>() {
         let mut output = [MaybeUninit::new(0); size_of::<usize>()];
         write(bytes, &mut output[..length], uppercase);
         // SAFETY: Every byte was initialized to zero or overwritten by write().
         let output = output.map(|byte| unsafe { byte.assume_init() });
-        return Some(Utf16String::from_short_ascii(output, length));
+        return Some(Utf16String::from_short_latin1(output, length));
     }
 
     let result = Utf16String::create_uninitialized(length, StorageKind::one_byte(is_ascii));

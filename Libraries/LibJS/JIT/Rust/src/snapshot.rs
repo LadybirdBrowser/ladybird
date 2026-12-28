@@ -3130,12 +3130,10 @@ pub struct RuntimeLayout {
     /// the cell, at `primitive_string_inline_storage`.
     pub primitive_string_deferred_kind_inline: u8,
     pub primitive_string_inline_storage: u32,
-    /// Short `Utf16String`s keep their ASCII bytes in the storage word: its
-    /// lowest byte holds `utf16_short_string_flag` and the byte count,
-    /// shifted left by `utf16_short_string_byte_count_shift`, and the bytes
-    /// follow. Other storage words point at a `Utf16StringData`.
+    /// Short `Utf16String`s store a tag with their code unit count and
+    /// width, followed by aligned Latin-1 or UTF-16 code units.
     pub utf16_short_string_flag: u8,
-    pub utf16_short_string_byte_count_shift: u8,
+    pub utf16_short_string_length_shift: u8,
     /// The lowest byte of the storage word of a static `Utf16String`, which
     /// has the short string flag too. Its data is in the table of static
     /// strings, at `utf16_static_string_data + (word >> 8) * 8`, with the
