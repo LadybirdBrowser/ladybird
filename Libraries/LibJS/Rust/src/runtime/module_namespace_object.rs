@@ -32,7 +32,7 @@ use crate::runtime::property_descriptor::PropertyDescriptor;
 use crate::runtime::property_key::PropertyKey;
 use crate::runtime::realm::Realm;
 use crate::runtime::value::same_value;
-use crate::utf16::{Utf16View, to_utf16_fly_string};
+use crate::utf16::to_utf16_fly_string;
 
 /// The names of the exports, sorted, each with what it resolved to once it was read.
 struct Exports(IndexMap<Utf16FlyString, Cell<Option<ExportTarget>>, foldhash::fast::RandomState>);
@@ -101,16 +101,7 @@ impl ModuleNamespaceObject {
     ) -> Gc<ModuleNamespaceObject> {
         // Note: We just perform step 6 of 10.4.6.12 ModuleNamespaceCreate ( module, exports ), https://tc39.es/ecma262/#sec-modulenamespacecreate
         // 6. Let sortedExports be a List whose elements are the elements of exports ordered as if an Array of the same values had been sorted using %Array.prototype.sort% using undefined as comparefn.
-        exports.sort_by(|lhs, rhs| {
-            let (lhs, rhs) = (Utf16View::of_fly_string(lhs), Utf16View::of_fly_string(rhs));
-            if lhs.is_code_unit_less_than(rhs) {
-                core::cmp::Ordering::Less
-            } else if rhs.is_code_unit_less_than(lhs) {
-                core::cmp::Ordering::Greater
-            } else {
-                core::cmp::Ordering::Equal
-            }
-        });
+        exports.sort();
 
         realm.create_object(vm, |_| {
             let base = Object::new_with_prototype(

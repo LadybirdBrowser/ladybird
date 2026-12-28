@@ -22,7 +22,7 @@ use crate::runtime::abstract_operations::{
     call_function_object, checked_js_string_length_sum, construct, get_function_realm, length_of_array_like,
     max_js_string_length,
 };
-use crate::runtime::array::{ARRAY_OBJECT_METHODS, Array, Holes, compare_strings, sort_indexed_properties};
+use crate::runtime::array::{ARRAY_OBJECT_METHODS, Array, Holes, sort_indexed_properties};
 use crate::runtime::array_iterator::ArrayIterator;
 use crate::runtime::common_property_names::NAMES;
 use crate::runtime::completion::{Must, ThrowCompletionOr};
@@ -2288,7 +2288,12 @@ fn sort_packed_strings(object: Gc<Object>, length: u64) -> Option<Value> {
     // SAFETY: Comparing strings runs no code and collects no garbage, see above.
     unsafe {
         array.change_indexed_packed_elements(|elements| {
-            elements.sort_by(|x, y| compare_strings(*x, *y));
+            // The tag of every element was checked above, and sorting
+            // only rearranges those elements.
+            elements.sort_by(|x, y| {
+                x.cell::<PrimitiveString>()
+                    .compare_code_units(&y.cell::<PrimitiveString>())
+            });
         });
     }
     Some(Value::from_object(object))

@@ -781,6 +781,30 @@ impl PrimitiveString {
         self.length_in_utf16_code_units.get() as usize
     }
 
+    #[inline]
+    pub(crate) fn compare_code_units(&self, other: &Self) -> core::cmp::Ordering {
+        if core::ptr::eq(self, other) {
+            return core::cmp::Ordering::Equal;
+        }
+        match (self.deferred_kind(), other.deferred_kind()) {
+            (DeferredKind::None, DeferredKind::None) => self
+                .resolved_utf16_string()
+                .unwrap()
+                .cmp(other.resolved_utf16_string().unwrap()),
+            (DeferredKind::Inline | DeferredKind::InlineLatin1, DeferredKind::Inline | DeferredKind::InlineLatin1) => {
+                InlineString::bytes(self).cmp(InlineString::bytes(other))
+            }
+            _ => self.compare_views(other),
+        }
+    }
+
+    #[inline(never)]
+    fn compare_views(&self, other: &Self) -> core::cmp::Ordering {
+        self.utf16_string_view()
+            .as_ak_view()
+            .cmp(&other.utf16_string_view().as_ak_view())
+    }
+
     pub fn code_unit_at(&self, index: usize) -> u16 {
         self.utf16_string_view().code_unit_at(index)
     }

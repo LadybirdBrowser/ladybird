@@ -259,16 +259,6 @@ pub fn calendars_of_locale(vm: &Vm, locale_object: &Locale) -> Gc<Array> {
     create_array_from_string_list(vm, realm, &list)
 }
 
-/// Sorts a list of strings according to lexicographic code unit order.
-fn sort_in_code_unit_order(list: &mut [Utf16String]) {
-    list.sort_by_cached_key(|string| {
-        let view = Utf16View::of_string(string);
-        (0..view.length_in_code_units())
-            .map(|index| view.code_unit_at(index))
-            .collect::<Vec<u16>>()
-    });
-}
-
 // 15.5.7 CanonicalUnicodeSubdivision ( locale, key ), https://tc39.es/ecma402/#sec-canonicalunicodesubdivision
 fn canonical_unicode_subdivision(locale_id: &LocaleID, key: &str) -> Option<Utf16String> {
     // 1. Let subdivision be UnicodeExtensionValue(locale, key).
@@ -356,7 +346,7 @@ pub fn collations_of_locale(vm: &Vm, locale_object: &Locale) -> Gc<Array> {
     };
 
     // 5. Let sorted be a copy of list, sorted according to lexicographic code unit order.
-    sort_in_code_unit_order(&mut list);
+    list.sort();
 
     // 6. Return CreateArrayFromList(sorted).
     create_array_from_string_list(vm, realm, &list)
