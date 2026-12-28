@@ -38,7 +38,7 @@ pub use crate::css::computed_value_types::{
     ComputedOverflowClipMarginSide, ComputedPositionTryFallback, ComputedResolvedTransform, ComputedSize,
     ComputedSizeKind, ComputedStyleValueHandle, ComputedSvgDash, ComputedTextBoxEdge, ComputedTextIndent,
     ComputedTextUnderlineOffset, ComputedTextUnderlinePosition, ComputedVerticalAlign, ContentValues, EffectsValues,
-    FontValues, GRID_NO_INDEX, GridValues, InheritedBits, InheritedListTableValues, InheritedSVGValues,
+    FfiFontOfStyle, FontValues, GRID_NO_INDEX, GridValues, InheritedBits, InheritedListTableValues, InheritedSVGValues,
     InheritedSetValues, InheritedTextValues, InheritedUIValues, MaskValues, MiscInteractionValues, MiscLayoutValues,
     ResetBits, RetainedComputedCursorList, RetainedComputedFilterOperationList, RetainedComputedResolvedTransformList,
     RetainedComputedShadowList, RetainedComputedSvgDashList, RetainedGridAreaList, RetainedGridNameIndexList,
@@ -6398,6 +6398,31 @@ pub const GENERATED_CONTENT_SHOWS_LIST_ITEM_COUNTER: u8 = 1 << 1;
 #[unsafe(no_mangle)]
 pub extern "C" fn rust_content_group_generated_content_facts(content: &ContentValues) -> u8 {
     content.generated_content_facts()
+}
+
+/// https://drafts.csswg.org/css-fonts/#first-available-font
+/// The first available font as the document sees the cascade now. Asking for it loads no face.
+#[unsafe(no_mangle)]
+pub extern "C" fn rust_font_group_first_available_font(font: &FontValues) -> FfiFontOfStyle {
+    let fonts = font.frozen_font_list.list().expect("the style of a document has fonts");
+    FfiFontOfStyle::new(fonts.live_first_available_font())
+}
+
+/// Calls `visit` with each font of the cascade that is not a face waiting on its load.
+///
+/// # Safety
+/// `visit` must take the context.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_font_group_visit_fonts(
+    font: &FontValues,
+    context: *mut c_void,
+    visit: unsafe extern "C" fn(*mut c_void, &FfiFontOfStyle),
+) {
+    let fonts = font.frozen_font_list.list().expect("the style of a document has fonts");
+    for font in fonts.own_fonts() {
+        // SAFETY: Guaranteed by the caller.
+        unsafe { visit(context, &FfiFontOfStyle::new(font)) };
+    }
 }
 
 impl InheritedListTableValues {

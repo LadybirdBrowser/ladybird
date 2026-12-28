@@ -7,10 +7,10 @@
 #pragma once
 
 #include <LibCore/File.h>
+#include <LibGfx/EmojiPresentation.h>
 #include <LibGfx/Font/Font.h>
 #include <LibGfx/Font/FontDatabase.h>
 #include <LibGfx/Font/Typeface.h>
-#include <LibGfx/FontCascadeList.h>
 
 inline NonnullRefPtr<Gfx::Font> load_test_font()
 {

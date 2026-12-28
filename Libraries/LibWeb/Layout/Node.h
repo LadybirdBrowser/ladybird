@@ -181,7 +181,7 @@ public:
     [[nodiscard]] NodeWithStyle const* containing_block() const;
     [[nodiscard]] NodeWithStyle* containing_block();
 
-    Gfx::Font const& first_available_font() const;
+    CSS::ComputedValuesFFI::FfiFontOfStyle first_available_font() const;
 
     NodeWithStyle* parent();
     NodeWithStyle const* parent() const;
@@ -291,7 +291,6 @@ public:
     CSS::MixBlendMode mix_blend_mode() const { return style_group<CSS::ComputedValues::EffectsValues>().mix_blend_mode_value(); }
     float opacity() const { return style_group<CSS::ComputedValues::EffectsValues>().opacity; }
     Color color() const { return style_group<CSS::ComputedValues::InheritedTextValues>().color_value(); }
-    Gfx::FontCascadeList const& font_list() const { return style_group<CSS::ComputedValues::FontValues>().font_list_value(); }
 
     bool is_positioned() const;
     bool is_fixed_position() const;
@@ -302,8 +301,6 @@ public:
     // Like attach_style_resources(), where the style engine answered whether `style_record` holds image values, and the
     // caller knows the dom_node().
     void attach_style_resources(CSS::StyleRecordID style_record, Painting::StyleHoldsImageValues, DOM::Node* dom_node);
-
-    Gfx::Font const& first_available_font() const;
 
     bool is_scroll_container() const;
 
@@ -353,11 +350,11 @@ inline bool Node::has_style_or_parent_with_style() const
     return has_style() || (parent() != nullptr && parent()->has_style_or_parent_with_style());
 }
 
-inline Gfx::Font const& Node::first_available_font() const
+inline CSS::ComputedValuesFFI::FfiFontOfStyle Node::first_available_font() const
 {
     VERIFY(has_style_or_parent_with_style());
     if (has_style())
-        return static_cast<NodeWithStyle const*>(this)->first_available_font();
+        return static_cast<NodeWithStyle const*>(this)->style_group<CSS::ComputedValues::FontValues>().first_available_font();
     return parent()->first_available_font();
 }
 
@@ -369,11 +366,6 @@ inline NodeWithStyle const* Node::parent() const
 inline NodeWithStyle* Node::parent()
 {
     return static_cast<NodeWithStyle*>(parent_ptr());
-}
-
-inline Gfx::Font const& NodeWithStyle::first_available_font() const
-{
-    return font_list().first_available_font();
 }
 
 // Whether the render side installed `style_record_identity` in the row of `node` ahead of the host, with the relayout

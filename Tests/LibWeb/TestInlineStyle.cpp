@@ -4,9 +4,9 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#include "TestPageClient.h"
+#include "StyleTestSupport.h"
+#include <AK/AnyOf.h>
 #include <LibFetch/Loader/ContentBlocker.h>
-#include <LibGfx/Font/FontDatabase.h>
 #include <LibTest/TestCase.h>
 #include <LibURL/Parser.h>
 #include <LibWeb/Bindings/MainThreadVM.h>
@@ -22,21 +22,6 @@
 #include <LibWeb/HTML/Scripting/Environments.h>
 #include <LibWeb/Namespace.h>
 #include <LibWeb/Page/Page.h>
-
-static GC::Ref<Web::DOM::Document> create_document()
-{
-    install_font_plugin();
-    (void)Web::Bindings::create_a_window_for_testing();
-    auto client = GC::Heap::the().allocate<TestPageClient>();
-    auto page = Web::Page::create(client);
-    client->m_page = page.ptr();
-    auto traversable = Web::HTML::LocalTraversableNavigable::create_a_new_top_level_traversable(page, nullptr, {});
-    page->set_top_level_traversable(traversable);
-    auto document = GC::Ref { *traversable->active_document() };
-    if (!document->body())
-        document->populate_with_html_head_and_body();
-    return document;
-}
 
 TEST_CASE(replacing_custom_property_only_inline_blocks_updates_dependent_style)
 {
@@ -112,6 +97,17 @@ TEST_CASE(content_blocking_policy_isolated_between_pages)
 }
 
 #ifdef AK_OS_MACOS
+static bool is_installed(Web::DOM::Document& document, Utf16FlyString const& family)
+{
+    auto element = MUST(Web::DOM::create_element(document, "span"_utf16_fly_string, Web::Namespace::HTML));
+    MUST(document.body()->append_child(element));
+    element->style()->set_property(Web::CSS::PropertyID::FontFamily, Utf16String::formatted("'{}'", family));
+    document.update_style();
+    auto installed = family_of_first_available_font(*element->computed_style()) == family;
+    element->remove();
+    return installed;
+}
+
 TEST_CASE(generic_font_families_follow_the_content_language)
 {
     auto document = create_document();
@@ -122,10 +118,10 @@ TEST_CASE(generic_font_families_follow_the_content_language)
     MUST(child->append_child(grandchild));
     auto check = [&](Utf16View language, Utf16FlyString const& expected) {
         child->set_attribute_value(Web::HTML::AttributeNames::lang, language);
+        auto installed = is_installed(document, expected);
         document->update_style();
-        bool installed = Gfx::FontDatabase::has_typeface_with_family_name(expected);
-        auto const& actual = grandchild->computed_style()->font_list().first_available_font().family();
-        EXPECT_EQ(actual, installed ? expected : parent->computed_style()->font_list().first_available_font().family());
+        auto actual = family_of_first_available_font(*grandchild->computed_style());
+        EXPECT_EQ(actual, installed ? expected : family_of_first_available_font(*parent->computed_style()));
     };
 
     parent->style()->set_property(Web::CSS::PropertyID::FontFamily, "sans-serif, 'Songti SC'"_utf16);
@@ -149,12 +145,13 @@ TEST_CASE(generic_fonts_follow_font_feature_values_changes)
     target->style()->set_property(Web::CSS::PropertyID::FontVariantAlternates, "styleset(foo)"_utf16);
     auto has_styleset = [&] {
         document->update_style();
-        auto const& font = target->computed_style()->font_list().first_available_font();
-        return font.features().contains_slow(Gfx::ShapeFeature { { 's', 's', '0', '1' }, 1 });
+        auto features = first_available_font(*target->computed_style()).request.features;
+        return any_of(features, [](auto const& feature) {
+            return StringView { reinterpret_cast<char const*>(feature.tag), sizeof(feature.tag) } == "ss01"sv && feature.value == 1;
+        });
     };
     auto check = [&](Utf16View language, Utf16View generic, Utf16FlyString const& family) {
-        bool installed = Gfx::FontDatabase::has_typeface_with_family_name(family);
-        if (!installed)
+        if (!is_installed(document, family))
             return;
         target->set_attribute_value(Web::HTML::AttributeNames::lang, language);
         target->style()->set_property(Web::CSS::PropertyID::FontFamily, generic);

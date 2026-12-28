@@ -196,10 +196,17 @@ static_assert(to_underlying(PaintOrder::Fill) == 0);
 static_assert(to_underlying(PaintOrder::Stroke) == 1);
 static_assert(to_underlying(PaintOrder::Markers) == 2);
 
-Gfx::FontCascadeList const& ComputedValues::FontValues::font_list_value() const
+// https://drafts.csswg.org/css-fonts/#first-available-font
+ComputedValuesFFI::FfiFontOfStyle ComputedValues::FontValues::first_available_font() const
 {
-    VERIFY(frozen_font_list.pointer);
-    return *static_cast<Gfx::FontCascadeList const*>(frozen_font_list.pointer);
+    return ComputedValuesFFI::rust_font_group_first_available_font(this);
+}
+
+void ComputedValues::FontValues::for_each_font(Function<void(ComputedValuesFFI::FfiFontOfStyle const&)> const& callback) const
+{
+    ComputedValuesFFI::rust_font_group_visit_fonts(this, const_cast<Function<void(ComputedValuesFFI::FfiFontOfStyle const&)>*>(&callback), [](void* context, ComputedValuesFFI::FfiFontOfStyle const* font) {
+        (*static_cast<Function<void(ComputedValuesFFI::FfiFontOfStyle const&)> const*>(context))(*font);
+    });
 }
 
 FontStyleKeyword ComputedValues::FontValues::font_style_keyword() const

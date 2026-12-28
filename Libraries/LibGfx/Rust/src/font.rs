@@ -1453,7 +1453,7 @@ impl FrozenFontList {
     }
 
     /// The fonts of the entries that are not faces waiting on their loads, in cascade order.
-    fn own_fonts(&self) -> impl Iterator<Item = &FontHandle> {
+    pub fn own_fonts(&self) -> impl Iterator<Item = &FontHandle> {
         self.entries
             .iter()
             .filter(|entry| entry.pending.is_none())
@@ -2122,8 +2122,7 @@ impl std::fmt::Debug for FrozenFontList {
 }
 
 /// An `Arc<FrozenFontList>` the computed font payload owns, erased so the C++ mirror of that
-/// payload sees one opaque pointer, which is a `Gfx::FontCascadeList` to C++. Rust names the list
-/// through [`FrozenFontListRef::list`].
+/// payload sees one opaque pointer. Rust names the list through [`FrozenFontListRef::list`].
 #[repr(C)]
 pub struct FrozenFontListRef {
     pointer: *const c_void,
@@ -2230,49 +2229,6 @@ impl std::fmt::Debug for FrozenFontListRef {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         formatter.debug_tuple("FrozenFontListRef").field(&self.pointer).finish()
     }
-}
-
-/// # Safety
-///
-/// `frozen` must be a live `Gfx::FontCascadeList`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn ladybird_gfx_frozen_font_list_retain(frozen: *const c_void) {
-    // SAFETY: Guaranteed by the caller.
-    unsafe { Arc::increment_strong_count(frozen.cast::<FrozenFontList>()) };
-}
-
-/// # Safety
-///
-/// `frozen` must be a live `Gfx::FontCascadeList`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn ladybird_gfx_frozen_font_list_release(frozen: *const c_void) {
-    // SAFETY: Guaranteed by the caller.
-    unsafe { Arc::decrement_strong_count(frozen.cast::<FrozenFontList>()) };
-}
-
-/// # Safety
-///
-/// `frozen` must be a live `Gfx::FontCascadeList`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn ladybird_gfx_frozen_font_list_first_available_font(frozen: *const c_void) -> *const c_void {
-    // SAFETY: Guaranteed by the caller.
-    unsafe { &*frozen.cast::<FrozenFontList>() }
-        .live_first_available_font()
-        .as_raw()
-}
-
-/// The `index`th font of a cascade that is not a face waiting on its load, or null past the last.
-///
-/// # Safety
-///
-/// `frozen` must be a live `Gfx::FontCascadeList`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn ladybird_gfx_frozen_font_list_font(frozen: *const c_void, index: usize) -> *const c_void {
-    // SAFETY: Guaranteed by the caller.
-    unsafe { &*frozen.cast::<FrozenFontList>() }
-        .own_fonts()
-        .nth(index)
-        .map_or(std::ptr::null(), FontHandle::as_raw)
 }
 
 #[cfg(test)]

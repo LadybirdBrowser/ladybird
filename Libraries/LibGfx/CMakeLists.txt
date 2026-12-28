@@ -3,11 +3,11 @@ set(SOURCES
     Color.cpp
     ColorSpace.cpp
     Cursor.cpp
+    EmojiPresentation.cpp
     Font/Font.cpp
     Font/FontDatabase.cpp
     Font/FontService.cpp
     Font/Typeface.cpp
-    FontCascadeList.cpp
     GainMap.cpp
     DrmRenderNode.cpp
     GpuDeviceIdentity.cpp
