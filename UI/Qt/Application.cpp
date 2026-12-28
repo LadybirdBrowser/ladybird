@@ -3226,7 +3226,7 @@ void Application::show_update_popover(BrowserWindow& window)
         };
     };
 
-    // The release page on GitHub holds the release notes of a release that names none of its own.
+    // A release without a link to its release notes has them on its release page on GitHub.
     auto release_notes_url = offer.release_notes.has_value() ? offer.release_notes : URL::Parser::basic_parse(WebView::release_page_url(offer.version));
     Optional<MessagePopover::Action> release_notes = MessagePopover::Action { "Release notes", open_url(move(release_notes_url)) };
     // A version skipped for the debug action would also be skipped when it is offered for real.

@@ -116,7 +116,7 @@ function(create_ladybird_bundle target_name)
         endif()
 
         if (LADYBIRD_ENABLE_SPARKLE)
-            # Sparkle installs updates with programs of its own in its framework, which are signed before the app.
+            # Sparkle's framework holds the programs that install updates. They are signed before the app.
             get_target_property(sparkle_framework unofficial::sparkle::Sparkle IMPORTED_LOCATION)
             set(bundled_sparkle_framework "${bundle_dir}/Contents/Frameworks/Sparkle.framework")
             set_property(TARGET ${target_name} APPEND PROPERTY BUILD_RPATH "@executable_path/../Frameworks")

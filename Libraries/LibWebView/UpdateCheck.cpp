@@ -63,9 +63,7 @@ static constexpr auto FIRST_START_KEY = "firstStart"sv;
 static constexpr auto LAST_CHECK_KEY = "lastCheck"sv;
 static constexpr auto SKIPPED_VERSION_KEY = "skippedVersion"sv;
 
-#endif
-
-#if defined(AK_OS_WINDOWS) && defined(LADYBIRD_HAS_UPDATE_CHECK)
+#    if defined(AK_OS_WINDOWS)
 // GetVersionEx reports an older version of Windows to an application that does not declare in its manifest that it
 // supports the newer one. RtlGetVersion always reports the version that runs.
 static Optional<String> current_windows_version()
@@ -75,10 +73,10 @@ static Optional<String> current_windows_version()
     auto* ntdll = GetModuleHandleW(L"ntdll.dll");
     if (!ntdll)
         return {};
-#    pragma clang diagnostic push
-#    pragma clang diagnostic ignored "-Wcast-function-type-mismatch"
+#        pragma clang diagnostic push
+#        pragma clang diagnostic ignored "-Wcast-function-type-mismatch"
     auto rtl_get_version = reinterpret_cast<RtlGetVersionFunction>(GetProcAddress(ntdll, "RtlGetVersion"));
-#    pragma clang diagnostic pop
+#        pragma clang diagnostic pop
     if (!rtl_get_version)
         return {};
 
@@ -88,9 +86,7 @@ static Optional<String> current_windows_version()
         return {};
     return MUST(String::formatted("{}.{}.{}", info.dwMajorVersion, info.dwMinorVersion, info.dwBuildNumber));
 }
-#endif
-
-#if defined(LADYBIRD_HAS_UPDATE_CHECK)
+#    endif
 
 AK::Duration time_until_next_update_check(UnixDateTime last_check, UnixDateTime now, AK::Duration interval)
 {
@@ -359,8 +355,8 @@ void UpdateChecker::finish(ErrorOr<StringView> payload)
     // A check that failed is tried again once the interval has passed, like one that succeeded. A check took place when
     // it started, as that is when it counted the installation. Later checks wait from it alone, as a first start that the
     // clock was turned back past would otherwise make every check due at once.
+    auto state = read_state();
     if (BROWSER_IS_RELEASE_BUILD) {
-        auto state = read_state();
         state.first_start = m_first_start = {};
         state.last_check = m_last_check = m_check_started;
         write_state(state);
@@ -377,7 +373,7 @@ void UpdateChecker::finish(ErrorOr<StringView> payload)
         for (auto trigger : triggers)
             ffi_triggers.append(static_cast<FFI::UpdateCheckTrigger>(trigger));
         succeeded = FFI::webview_update_check_results(
-            ffi_bytes(payload.value()), &SystemDescriptionFacts {}.ffi(), ffi_bytes(BROWSER_VERSION ""sv), ffi_bytes(read_state().skipped_version.value_or({})),
+            ffi_bytes(payload.value()), &SystemDescriptionFacts {}.ffi(), ffi_bytes(BROWSER_VERSION ""sv), ffi_bytes(state.skipped_version.value_or({})),
             ffi_triggers.data(), ffi_triggers.size(), &reports,
             [](void* context, FFI::UpdateCheckResultKind kind, FFI::FfiAvailableUpdate const* update, FFI::UpdateCheckTrigger trigger) {
                 UpdateCheckResult result { .kind = static_cast<UpdateCheckResult::Kind>(kind), .update = {} };
