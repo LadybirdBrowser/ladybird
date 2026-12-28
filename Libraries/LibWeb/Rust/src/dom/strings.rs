@@ -352,17 +352,8 @@ pub fn is_unique_raw(raw: usize) -> bool {
 /// `a` and `b` must be the raw words of live strings, which live for the call.
 #[inline(always)]
 pub unsafe fn raw_strings_equal(a: usize, b: usize) -> bool {
-    if a == b {
-        return true;
-    }
-    // NB: A string of fewer than 8 ASCII code units that is not kept in place can only be one that AK made from wider
-    //     storage, so only two strings kept in place, or in AK's table of static strings, compare by their raw words
-    //     alone.
-    if is_unique_raw(a) && is_unique_raw(b) {
-        return false;
-    }
-    // SAFETY: Both words name live strings, see the safety section.
-    unsafe { units_equal(ak::utf16_string_units(&a), ak::utf16_string_units(&b)) }
+    // SAFETY: Both strings stay live for the comparison.
+    unsafe { ak::utf16_strings_equal(a, b) }
 }
 
 /// The code units of the view C++ passes for `latin1`, `utf16` and `length`: `length` Latin-1 code units at `latin1`

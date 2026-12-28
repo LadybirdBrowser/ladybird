@@ -454,12 +454,8 @@ macro_rules! impl_utf16_string_owner {
             /// Returns the number of UTF-16 code units, which is the number of bytes of Latin-1 storage.
             #[inline]
             pub fn length_in_code_units(&self) -> usize {
-                let raw = self.raw_identity();
-                if has_short_ascii_storage(raw) {
-                    return (raw as u8 >> SHORT_STRING_BYTE_COUNT_SHIFT) as usize;
-                }
-                // SAFETY: The owner keeps the long or static string alive.
-                unsafe { string_header(self.0.raw_word()) }.length_in_code_units as usize
+                // SAFETY: The owner keeps the string alive.
+                unsafe { utf16_string_length(self.raw_identity()) }
             }
         }
 
@@ -1423,27 +1419,74 @@ impl ReverseAsciiWriter {
 impl PartialEq for Utf16String {
     #[inline]
     fn eq(&self, other: &Self) -> bool {
-        // Mirrors AK::Utf16StringBase::operator==(): the same word is the same string, and short strings, whose
-        // characters are in the word itself, are equal only if their words are.
-        let (left, right) = (self.raw_identity(), other.raw_identity());
-        if left == right {
-            return true;
-        }
-        if left & SHORT_STRING_FLAG != 0 && right & SHORT_STRING_FLAG != 0 {
-            return false;
-        }
-        match (self.as_units(), other.as_units()) {
-            (
-                Utf16StringUnits::Ascii(left) | Utf16StringUnits::Latin1(left),
-                Utf16StringUnits::Ascii(right) | Utf16StringUnits::Latin1(right),
-            ) => left == right,
-            (Utf16StringUnits::Utf16(left), Utf16StringUnits::Utf16(right)) => left == right,
-            (Utf16StringUnits::Ascii(left) | Utf16StringUnits::Latin1(left), Utf16StringUnits::Utf16(right))
-            | (Utf16StringUnits::Utf16(right), Utf16StringUnits::Ascii(left) | Utf16StringUnits::Latin1(left)) => {
-                utf16_view::mixed_equal(left, right)
-            }
-        }
+        // SAFETY: Both owners keep their strings alive.
+        unsafe { utf16_strings_equal(self.raw_identity(), other.raw_identity()) }
     }
+}
+
+/// Compares the code units of two raw UTF-16 strings.
+///
+/// # Safety
+///
+/// Each word must be zero or a string that stays live for the call.
+#[inline(always)]
+pub unsafe fn utf16_strings_equal(left: usize, right: usize) -> bool {
+    if left == right {
+        return true;
+    }
+    // Two inline or static strings compare by identity alone.
+    if left & right & SHORT_STRING_FLAG != 0 {
+        return false;
+    }
+    if !has_long_storage(left) || !has_long_storage(right) {
+        // SAFETY: Both words stay live for the comparison.
+        return unsafe { utf16_string_length(left) == utf16_string_length(right) && equal_by_units(left, right) };
+    }
+
+    // SAFETY: Both words point to live allocations.
+    let (a, b) = unsafe { (string_header(&left), string_header(&right)) };
+    let length = a.length_in_code_units;
+    if length != b.length_in_code_units {
+        return false;
+    }
+    let a_flags = a.flags.load(Ordering::Acquire);
+    let b_flags = b.flags.load(Ordering::Acquire);
+    // Two different interned allocations cannot have the same contents.
+    if a_flags & b_flags & IS_FLY_STRING != 0 {
+        return false;
+    }
+
+    if (a_flags ^ b_flags) & HAS_UTF16_STORAGE != 0 {
+        // SAFETY: Both words stay live for the comparison.
+        return unsafe { equal_by_units(left, right) };
+    }
+    let width = if a_flags & HAS_UTF16_STORAGE == 0 { 1 } else { 2 };
+    let bytes = length as usize * width;
+    // SAFETY: The strings have the same length and the same storage width.
+    unsafe { slice_from_raw_parts(header_data(a), bytes) == slice_from_raw_parts(header_data(b), bytes) }
+}
+
+// Short strings can also occur in out-of-line storage.
+#[inline(never)]
+unsafe fn equal_by_units(left: usize, right: usize) -> bool {
+    // SAFETY: Both words stay live for the comparison.
+    let (left, right) = unsafe { (utf16_string_units(&left), utf16_string_units(&right)) };
+    Utf16View::from(left) == Utf16View::from(right)
+}
+
+#[inline]
+fn header_data(header: &Utf16StringDataHeader) -> *const u8 {
+    // SAFETY: A pointer one past the header is in bounds.
+    unsafe { std::ptr::from_ref(header).add(1).cast() }
+}
+
+#[inline]
+unsafe fn utf16_string_length(raw: usize) -> usize {
+    if has_short_ascii_storage(raw) || raw == 0 {
+        return (raw as u8 >> SHORT_STRING_BYTE_COUNT_SHIFT) as usize;
+    }
+    // SAFETY: The caller keeps this long or static string alive.
+    unsafe { string_header(&raw) }.length_in_code_units as usize
 }
 
 impl Eq for Utf16String {}
@@ -1720,11 +1763,9 @@ pub unsafe fn utf16_string_units(raw: &usize) -> Utf16StringUnits<'_> {
 
     // SAFETY: The caller guarantees that this long or static string stays alive.
     let header = unsafe { string_header(raw) };
-    let length = header.length_in_code_units as usize;
-    let storage = std::ptr::from_ref(header)
-        .cast::<u8>()
-        .wrapping_add(size_of::<Utf16StringDataHeader>());
     let flags = header.flags.load(Ordering::Acquire);
+    let length = header.length_in_code_units as usize;
+    let storage = header_data(header);
     if flags & HAS_UTF16_STORAGE == 0 {
         // SAFETY: Long Latin-1 storage starts immediately after the header and contains `length` bytes.
         let units = unsafe { crate::slice_from_raw_parts(storage, length) };
@@ -1940,6 +1981,32 @@ mod tests {
     #[should_panic(expected = "UTF-16 string length overflow")]
     fn repeating_checks_the_product() {
         Utf16String::from_ascii(b"ab").repeat(usize::MAX);
+    }
+
+    #[cfg(ladybird_links_ak)]
+    #[test]
+    fn equality_handles_mixed_storage_and_interned_strings() {
+        for text in ["", "div", "a\0b", "blockquote", "a long string", "café", "漢字", "💡"] {
+            let units: Vec<_> = text.encode_utf16().collect();
+            // The same text can arrive from a builder that already widened its buffer.
+            let wide = Utf16String::create_uninitialized(units.len(), StorageKind::Utf16);
+            // SAFETY: The new string has room for exactly these UTF-16 code units.
+            unsafe { std::ptr::copy_nonoverlapping(units.as_ptr(), wide.long_storage().cast(), units.len()) };
+            let plain = Utf16String::from_utf8(text);
+            let interned = Utf16String::from(Utf16FlyString::from_utf8(text));
+            assert_eq!(wide, plain);
+            assert_eq!(wide, interned);
+            assert_eq!(interned, wide);
+            assert_eq!(interned, plain);
+            // SAFETY: Zero represents an empty string. Both other words are live.
+            unsafe {
+                assert_eq!(utf16_strings_equal(0, wide.raw_identity()), text.is_empty());
+                assert_eq!(utf16_strings_equal(plain.raw_identity(), 0), text.is_empty());
+            }
+        }
+        let a = Utf16String::from(Utf16FlyString::from_utf8("shared long prefix 1"));
+        let b = Utf16String::from(Utf16FlyString::from_utf8("shared long prefix 2"));
+        assert_ne!(a, b);
     }
 
     #[cfg(ladybird_links_ak)]
