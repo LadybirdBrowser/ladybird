@@ -93,12 +93,10 @@ impl Parser {
         }
         let mut components = Self::root_components(base);
         let end = components.path_start as usize;
-        if end > URL_OFFSET_NONE as usize - text.len() {
-            return None;
-        }
         let prefix = &base.as_str()[..end];
         if self.scan_suffix(rest, end + 1, &mut components).is_some() {
-            let mut out = String::with_capacity(end + text.len());
+            let length = super::checked_offset(end, text.len())?;
+            let mut out = String::with_capacity(length as usize);
             out.push_str(prefix);
             out.push_str(text);
             return Some(ParsedUrl {
@@ -230,10 +228,6 @@ impl Parser {
         }
         let prefix_end = components.path_start as usize + inherited;
         let prefix = &base.as_str()[..prefix_end];
-        let len = (prefix_end + 1).checked_add(rest.len())?;
-        if len > URL_OFFSET_NONE as usize {
-            return None;
-        }
         if inherited == 0 && file && rest.as_bytes().get(1) == Some(&b'|')
             || !rest.is_empty()
                 && self
@@ -259,6 +253,7 @@ impl Parser {
             }
             return self.normalize(prefix, &tail, components, State::Path);
         }
+        let len = super::checked_offset(prefix_end + 1, rest.len())? as usize;
         let mut serialization;
         if inherited == 0 && components.host_kind == HostKind::Null && rest.starts_with('/') {
             // A path starting with two slashes needs a disambiguating "/.".

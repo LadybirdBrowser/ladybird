@@ -32,8 +32,9 @@ impl Parser {
         prefix: &str,
         scheme_end: usize,
     ) -> Option<ParsedUrl<'a>> {
-        let start = scheme_end + 3;
-        super::checked_offset(start, authority.len())?;
+        // The raw reference can lose slashes, credentials, a port or whole
+        // path segments. Only the scheme and "://" are fixed at this point.
+        let start = super::checked_offset(scheme_end, 3)? as usize;
         let special = scheme_type.is_special();
         let file = scheme_type == SchemeType::File;
         let mut authority = authority;
@@ -120,10 +121,11 @@ impl Parser {
                 } else {
                     HostKind::Domain
                 };
-                let mut components = authority_components(scheme_type, start, kind, start + host.len());
+                let end = super::checked_offset(start, host.len())? as usize;
+                let mut components = authority_components(scheme_type, start, kind, end);
                 components.has_port = !digits.is_empty();
                 components.port = value;
-                components.path_start += u32::from(components.has_port) + digits.len() as u32;
+                components.path_start = super::checked_offset(end, usize::from(components.has_port) + digits.len())?;
                 let suffix = &port[length..];
                 #[cfg(feature = "debug-validation-errors")]
                 if suffix.starts_with('\\') {
@@ -153,7 +155,8 @@ impl Parser {
             } else {
                 HostKind::Domain
             };
-            let mut components = authority_components(scheme_type, start, kind, start + host.len());
+            let end = super::checked_offset(start, host.len())? as usize;
+            let mut components = authority_components(scheme_type, start, kind, end);
             let rest = &authority[host_len..];
             if special && !file {
                 #[cfg(feature = "debug-validation-errors")]
@@ -174,19 +177,19 @@ impl Parser {
             } else {
                 rest
             };
+            let suffix_start = end + usize::from(missing_slash);
             let clean = !drive
                 && (tail.is_empty()
                     || tail == "/"
                     || self
-                        .scan_suffix(
-                            tail.as_bytes(),
-                            start + host.len() + usize::from(missing_slash),
-                            &mut components,
-                        )
+                        .scan_suffix(tail.as_bytes(), suffix_start, &mut components)
                         .is_some());
-            let extra = if clean { 0 } else { scan::escape_growth(tail.as_bytes()) };
-            let mut serialization =
-                String::with_capacity(start + host.len() + tail.len() + usize::from(missing_slash) + extra);
+            let capacity = if clean {
+                super::checked_offset(suffix_start, tail.len())? as usize
+            } else {
+                suffix_start + tail.len() + scan::escape_growth(tail.as_bytes())
+            };
+            let mut serialization = String::with_capacity(capacity);
             serialization.push_str(prefix);
             if prefix.len() != start {
                 serialization.push_str("//");
@@ -194,7 +197,7 @@ impl Parser {
             if clean && !missing_slash && std::ptr::eq(host, &authority[..host_len]) {
                 serialization.push_str(authority);
                 if uppercase {
-                    serialization[start..start + host.len()].make_ascii_lowercase();
+                    serialization[start..end].make_ascii_lowercase();
                 }
                 return Some(ParsedUrl {
                     serialization: Cow::Owned(serialization),
