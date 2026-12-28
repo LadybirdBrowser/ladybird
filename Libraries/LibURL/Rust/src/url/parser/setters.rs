@@ -109,12 +109,21 @@ fn parse_component<const REPLACE: bool, Slot>(
         encode_override(input, url, state_override, REPLACE);
         return true;
     }
-    if !REPLACE
-        && url.serialization.len() < u32::MAX as usize - 8
-        && state_override == State::Port
-        && !input.contains_tab_or_newline()
-    {
-        return parse_and_set_port(url, input);
+    if !REPLACE && url.serialization.len() < u32::MAX as usize - 8 {
+        match state_override {
+            State::Port if !input.contains_tab_or_newline() => return parse_and_set_port(url, input),
+            State::Host | State::Hostname
+                if !cfg!(feature = "debug-validation-errors")
+                    && url.is_special()
+                    && url.scheme_type() != SchemeType::File
+                    && input.len() < u32::MAX as usize - 8 - url.serialization.len()
+                    && let UrlInput::Utf8(text) = input
+                    && let Some(result) = set_domain(url, text, state_override) =>
+            {
+                return result;
+            }
+            _ => (),
+        }
     }
     if REPLACE {
         match state_override {
@@ -244,6 +253,33 @@ fn apply_override(
     result
 }
 
+// The host and hostname setters stop at a path, query or fragment delimiter.
+// For an ordinary domain the first interesting byte is also the end of the host.
+#[inline]
+fn set_domain<Slot>(url: &mut Url<String, Slot>, text: &str, state: State) -> Option<bool> {
+    let bytes = text.as_bytes();
+    let end = scan::LOWERCASE_HOST.find_short(bytes);
+    if end == 0 || crate::url::host::ends_in_a_number_checker(&bytes[..end]) {
+        return None;
+    }
+    let port = match bytes.get(end) {
+        Some(b':') => {
+            if state == State::Hostname {
+                return Some(false);
+            }
+            let port = UrlInput::Utf8(&text[end + 1..]);
+            if port.contains_tab_or_newline() {
+                return None;
+            }
+            Some(port)
+        }
+        None | Some(b'/' | b'\\' | b'?' | b'#') => None,
+        _ => return None,
+    };
+    url.set_host(HostKind::Domain, &text[..end]);
+    Some(port.is_none_or(|port| parse_and_set_port(url, port)))
+}
+
 // https://url.spec.whatwg.org/#host-state
 fn parse_host_override(url: &mut Url, input: UrlInput<'_>, state: State) -> Option<()> {
     let is_special = url.is_special();
@@ -319,6 +355,22 @@ fn parse_and_set_port<Slot>(url: &mut Url<String, Slot>, input: UrlInput<'_>) ->
 
 // Parse into scratch space because a failed parse must leave the previous host in place.
 fn parse_and_set_host(url: &mut Url, input: UrlInput<'_>) -> bool {
+    if let UrlInput::Utf8(host) = input
+        && url.is_special()
+        && !host.is_empty()
+        && scan::LOWERCASE_HOST.find_short(host.as_bytes()) == host.len()
+        && !crate::url::host::ends_in_a_number_checker(host.as_bytes())
+    {
+        #[cfg(feature = "debug-validation-errors")]
+        crate::url::idna::validate_ascii_domain(host);
+        let host = if url.scheme_type() == SchemeType::File && host == "localhost" {
+            ""
+        } else {
+            host
+        };
+        url.set_host(HostKind::Domain, host);
+        return true;
+    }
     let mut host = String::new();
     let Some(kind) = parse_host_into(input, !url.is_special(), &mut host) else {
         return false;
