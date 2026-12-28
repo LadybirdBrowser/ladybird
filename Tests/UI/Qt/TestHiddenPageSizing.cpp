@@ -55,7 +55,7 @@ TEST_CASE(hidden_page_follows_the_current_page_without_being_shown)
     EXPECT(!hidden.widget.isVisible());
     EXPECT_NE(hidden.child.size(), current.child.size());
 
-    Ladybird::size_hidden_page_like(hidden.widget, current.widget);
+    Ladybird::size_hidden_page(hidden.widget, current.widget.size());
 
     EXPECT(!hidden.widget.isVisible());
     EXPECT_EQ(hidden.widget.size(), current.widget.size());

@@ -114,7 +114,6 @@ static constexpr int HORIZONTAL_TAB_STRIP_WHEEL_SCROLL_STEP = 112;
 // After the pointer leaves the tab bar, the tabs keep their locked widths for this long.
 static constexpr int TAB_WIDTH_UNLOCK_DELAY_MS = 300;
 static constexpr qreal ATTENTION_DOT_RADIUS = 3.5;
-// A tab that hasn't loaded, such as one discarded to save memory, loads its page once it's selected.
 static constexpr qreal UNLOADED_TAB_FAVICON_OPACITY = 0.5;
 // While the strip scrolls, its ends fade into the strip over this width.
 static constexpr int HORIZONTAL_TAB_STRIP_FADE_WIDTH = 28;
@@ -3466,6 +3465,7 @@ TabWidget::TabWidget(WebView::IsPrivate is_private, QWidget* parent)
     m_toolbar->installEventFilter(this);
     m_toolbar->sidebar_footer().installEventFilter(this);
     m_stacked_widget = new QStackedWidget(this);
+    m_stacked_widget->installEventFilter(this);
     m_page_host = make<PageHost>(*m_stacked_widget);
     m_page_column = new QWidget(this);
     m_page_column->installEventFilter(this);
@@ -3747,21 +3747,41 @@ ScopeGuard<Function<void()>> TabWidget::defer_tab_updates()
     } };
 }
 
-// Sizing the hidden page's view alone doesn't hold: The page itself still has its placeholder geometry, and the next
-// pass of the page's own layout pulls the view back to it. So, give the whole page the current page's geometry, laid
-// out now — and only then push the view's viewport.
-// NB: A page that already had a real size is left alone. Sizing it would have it lay out anew, and wake its WebContent,
-//     at every step of a window resize, for a size it would never show. It takes the window's size when it is shown.
-static void size_page_like(Tab& page, Tab const& current)
+QSize TabWidget::page_size_without_new_tab_bookmarks() const
 {
-    if (page.has_had_real_size())
-        return;
-    size_hidden_page_like(page, current);
+    auto size = m_stacked_widget->contentsRect().size();
+    if (Application::settings().appearance().show_bookmarks_bar == WebView::ShowBookmarksBar::OnNewTabPage && !m_bookmarks_bar->isHidden())
+        size.rheight() += m_bookmarks_bar->height();
+
+    // While the sidebar slides, the page can extend past the window. Use the space the sidebar will leave it.
+    if (m_vertical_tabs_toggling) {
+        size.rwidth() += m_vertical_tabs_content->width() - m_page_column->width() - m_vertical_tabs_toggle_to_width;
+        if (toggle_moves_toolbar() && m_vertical_tabs_collapse_pending)
+            size.rheight() -= m_toolbar->height_in_row();
+    }
+    return size;
+}
+
+// A tab that was made before its address was known got its size for a blank page.
+void TabWidget::prepare_hidden_tab_for(Tab& tab, URL::URL const& destination)
+{
+    if (m_stacked_widget->currentWidget() != &tab)
+        size_hidden_page_of(tab, destination);
+}
+
+void TabWidget::size_hidden_page_of(Tab& page, URL::URL const& destination)
+{
+    page.set_hidden_page_destination(destination);
+    auto size = m_tab_bar_visible ? page_size_without_new_tab_bookmarks() : m_page_size_before_fullscreen;
+    if (!bookmarks_are_in_sidebar() && Application::settings().appearance().show_bookmarks_bar == WebView::ShowBookmarksBar::OnNewTabPage && page.is_new_tab_page_url(destination))
+        size.rheight() -= m_bookmarks_bar->height();
+
+    size_hidden_page(page, size);
     page.view().push_viewport_size();
 
-    // NB: The current view takes several sizes in one turn of the event loop as the chrome around it settles, so the
-    //     page has its real size only once the turn is over.
-    if (current.isVisible()) {
+    // The chrome can resize the stack several times on first show. Once it settles, keep the hidden page at that
+    // size until it's selected, so a window resize doesn't wake every tab's WebContent at every step.
+    if (m_stacked_widget->isVisible() && !page.has_had_real_size()) {
         Core::deferred_invoke([page = QPointer<Tab>(&page)] {
             if (page)
                 page->did_get_real_size();
@@ -3773,18 +3793,12 @@ void TabWidget::insert_tab(int index, Tab* widget, QString const& label)
 {
     update_all_tabs_entries_soon();
 
-    if (widget->is_loaded()) {
-        // A page inserted behind the current one stays at Qt's default geometry until it's selected, and a load can
-        // start into it long before that. Size its view like the current page's view first, so the page's first layout
-        // sees the real viewport.
-        if (auto* current = as_if<Tab>(m_stacked_widget->currentWidget()); current && current != widget && current->is_loaded())
-            size_page_like(*widget, *current);
-        did_get_view_of(*widget);
-    } else {
-        connect(widget, &Tab::loaded, this, [this, widget] { did_get_view_of(*widget); }, Qt::SingleShotConnection);
-    }
-
     m_stacked_widget->insertWidget(index, widget);
+    if (widget->is_loaded())
+        did_get_view_of(*widget);
+    else
+        connect(widget, &Tab::loaded, this, [this, widget] { did_get_view_of(*widget); }, Qt::SingleShotConnection);
+
     m_tab_bar->insertTab(index, label);
     if (!m_tab_updates_deferred)
         place_toolbar_over_page_column();
@@ -3808,13 +3822,13 @@ Tab* TabWidget::replace_tab(int index, Tab* widget)
     forget_view_of(*old_widget);
     m_toolbar->release_location_edit(*old_widget);
 
+    m_stacked_widget->insertWidget(index, widget);
+    if (m_tab_bar->currentIndex() >= 0)
+        m_stacked_widget->setCurrentIndex(m_tab_bar->currentIndex());
     if (widget->is_loaded())
         did_get_view_of(*widget);
     else
         connect(widget, &Tab::loaded, this, [this, widget] { did_get_view_of(*widget); }, Qt::SingleShotConnection);
-    m_stacked_widget->insertWidget(index, widget);
-    if (m_tab_bar->currentIndex() >= 0)
-        m_stacked_widget->setCurrentIndex(m_tab_bar->currentIndex());
     m_tab_bar->did_replace_tab(*old_widget, *widget);
     emit tab_replaced(*old_widget, *widget);
 
@@ -3859,11 +3873,25 @@ void TabWidget::set_current_tab(Tab* widget)
         set_current_index(index);
 }
 
-// A tab that hasn't loaded has no view, and gets one once it loads.
 void TabWidget::did_get_view_of(Tab& tab)
 {
-    tab.view().installEventFilter(this);
     m_page_host->add_view(tab.view());
+    if (m_stacked_widget->currentWidget() == &tab || tab.has_had_real_size())
+        return;
+
+    // Qt defers the layouts of a hidden window until show, but a restored page can load before then.
+    if (!window()->isVisible()) {
+        QList<QLayout*> layouts;
+        for (auto* parent = m_stacked_widget->parentWidget(); parent; parent = parent->parentWidget()) {
+            if (auto* layout = parent->layout())
+                layouts.prepend(layout);
+        }
+        for (auto* layout : layouts) {
+            layout->invalidate();
+            layout->activate();
+        }
+    }
+    size_hidden_page_of(tab, tab.url());
 }
 
 // NB: The view of a tab that leaves stays in the page host, which may still show its page, until it joins the page
@@ -3871,8 +3899,6 @@ void TabWidget::did_get_view_of(Tab& tab)
 void TabWidget::forget_view_of(Tab& tab)
 {
     dismiss_context_menu(*tab.context_menu());
-    if (tab.is_loaded())
-        tab.view().removeEventFilter(this);
     disconnect(&tab, &Tab::loaded, this, nullptr);
 }
 
@@ -3907,6 +3933,9 @@ void TabWidget::set_tab_bar_visible(bool visible)
     if (m_tab_bar_visible == visible)
         return;
 
+    // Selecting another tab exits page fullscreen and restores the window and its chrome.
+    if (!visible)
+        m_page_size_before_fullscreen = page_size_without_new_tab_bookmarks();
     m_tab_bar_visible = visible;
 
     if (!m_tab_bar_visible)
@@ -4507,9 +4536,12 @@ bool TabWidget::eventFilter(QObject* watched, QEvent* event)
     if (event->type() == QEvent::ContentsRectChange && watched == window() && m_new_tab_button)
         place_horizontal_new_tab_button();
 
-    if (event->type() == QEvent::Resize) {
-        if (auto* current = as_if<Tab>(m_stacked_widget->currentWidget()); current && current->is_loaded() && watched == &current->view())
-            size_hidden_pages_like_the_current_one();
+    if (watched == m_stacked_widget && event->type() == QEvent::Resize) {
+        for (int i = 0; i < m_stacked_widget->count(); ++i) {
+            auto* page = tab(i);
+            if (page != m_stacked_widget->currentWidget() && page->is_loaded() && !page->has_had_real_size())
+                size_hidden_page_of(*page, page->hidden_page_destination().value_or(page->url()));
+        }
     }
 
     if (watched == m_vertical_tabs_resize_handle) {
@@ -4637,24 +4669,6 @@ void TabWidget::resizeEvent(QResizeEvent* event)
     QWidget::resizeEvent(event);
     update_tab_layout();
     slide_page_with_toggling_sidebar();
-}
-
-// The stacked layout sizes only the current page, so the tabs behind it keep stale geometry: Qt's default 100x30 for
-// a tab that was created before the window was first shown — which is every tab but the first on a command line, and
-// every restored one. Their pages may already be loading. So, whenever the current page's view gets its size, then size
-// every hidden page's view the same, until it has had a real size. A tab that hasn't loaded is skipped: It has no view
-// yet, and it loads only once it's the current page, which the stacked layout sizes.
-// NB: This hangs off the view's own resize event, not this widget's: At the window's first show, this widget is laid
-// out before the current page's child layout has run. So at that point the current view still has its placeholder size.
-void TabWidget::size_hidden_pages_like_the_current_one()
-{
-    auto* current = as_if<Tab>(m_stacked_widget->currentWidget());
-    if (!current || !current->is_loaded())
-        return;
-    for (int i = 0; i < m_stacked_widget->count(); ++i) {
-        if (auto* page = as_if<Tab>(m_stacked_widget->widget(i)); page && page != current && page->is_loaded())
-            size_page_like(*page, *current);
-    }
 }
 
 void TabWidget::accept_tab_drag(QDragMoveEvent* event, QWidget* target)
