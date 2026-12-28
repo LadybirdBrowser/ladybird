@@ -12,7 +12,7 @@ use std::rc::Rc;
 
 use core::cmp::Ordering;
 
-use ak::{Utf16String, Utf16StringUnits};
+use ak::Utf16String;
 use libipc_rust::wire::{Decode, DecodeError, Decoder, Encode, EncodeError, Encoder};
 
 // A key has an associated type which is one of: number, date, string, binary, or array.
@@ -208,12 +208,13 @@ impl Key {
                 };
 
                 // 1. If va is code unit less than vb, then return -1.
-                if code_unit_less_than(a_value, b_value) {
+                let order = a_value.cmp(b_value);
+                if order.is_lt() {
                     return -1;
                 }
 
                 // 2. If vb is code unit less than va, then return 1.
-                if code_unit_less_than(b_value, a_value) {
+                if order.is_gt() {
                     return 1;
                 }
 
@@ -307,19 +308,6 @@ impl Key {
     }
 }
 
-// https://infra.spec.whatwg.org/#code-unit-less-than
-fn code_unit_less_than(a: &Utf16String, b: &Utf16String) -> bool {
-    code_unit_order(a, b) == Ordering::Less
-}
-
-/// https://infra.spec.whatwg.org/#code-unit-less-than, as an Ordering.
-pub fn code_unit_order(a: &Utf16String, b: &Utf16String) -> Ordering {
-    match (a.as_units(), b.as_units()) {
-        (Utf16StringUnits::Ascii(a), Utf16StringUnits::Ascii(b)) => a.cmp(b),
-        _ => a.to_utf16().cmp(&b.to_utf16()),
-    }
-}
-
 // https://infra.spec.whatwg.org/#byte-less-than
 fn is_byte_less_than(a: &[u8], b: &[u8]) -> bool {
     a < b
@@ -338,7 +326,7 @@ impl Encode for Key {
         encoder.encode(&tag)?;
         match &self.value {
             KeyValue::Double(value) => encoder.encode(value),
-            KeyValue::String(value) => encoder.encode(&libipc_rust::wire::Utf16String(value.to_utf16().into_owned())),
+            KeyValue::String(value) => encoder.encode(value),
             KeyValue::Bytes(value) => encoder.encode(value),
             KeyValue::Keys(subkeys) => {
                 encoder.encode(&subkeys.len())?;
@@ -372,9 +360,7 @@ fn decode_key(decoder: &mut Decoder<'_>, depth: usize) -> Result<Key, DecodeErro
         }
         2 => Key {
             r#type: KeyType::String,
-            value: KeyValue::String(Utf16String::from_utf16(
-                &decoder.decode::<libipc_rust::wire::Utf16String>()?.0,
-            )),
+            value: KeyValue::String(decoder.decode()?),
         },
         3 => Key {
             r#type: KeyType::Binary,
@@ -400,5 +386,47 @@ fn decode_key(decoder: &mut Decoder<'_>, depth: usize) -> Result<Key, DecodeErro
 impl Decode for Key {
     fn decode(decoder: &mut Decoder<'_>) -> Result<Self, DecodeError> {
         decode_key(decoder, 0)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn string_keys_preserve_code_unit_order_through_ipc() {
+        let inputs: &[&[u16]] = &[
+            &[],
+            &[0],
+            &[0xe9],
+            &[0xe9, 0],
+            &[0xff],
+            &[0x100],
+            &[0xd800],
+            &[0xd800, 0xdc00],
+            &[0xe000],
+        ];
+        let keys: Vec<_> = inputs
+            .iter()
+            .map(|units| {
+                let key = Key::create_string(Utf16String::from_utf16(units));
+                let mut encoder = Encoder::new();
+                encoder.encode(key.as_ref()).unwrap();
+                let (bytes, attachments) = encoder.finish();
+                let mut expected = Encoder::new();
+                let name = libipc_rust::wire::Utf16String(units.to_vec());
+                expected.encode(&name).unwrap();
+                assert_eq!(bytes[0], 2);
+                assert_eq!(bytes[1..], expected.finish().0);
+                let decoded = Decoder::new(&bytes, attachments).decode::<Key>().unwrap();
+                assert_eq!(Key::compare_two_keys(&key, &decoded), 0);
+                assert_eq!(decoded.value_as_string().to_utf16().as_ref(), *units);
+                decoded
+            })
+            .collect();
+        for pair in keys.windows(2) {
+            assert_eq!(Key::compare_two_keys(&pair[0], &pair[1]), -1);
+            assert_eq!(Key::compare_two_keys(&pair[1], &pair[0]), 1);
+        }
     }
 }

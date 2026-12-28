@@ -4,8 +4,8 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-//! The AK functions that unit tests reference without linking AK. The tests only use short ASCII strings, which live
-//! in the word itself.
+//! The AK functions that unit tests reference without linking AK. The tests only use short strings, which live in
+//! the word itself.
 //!
 //! Also the LibURL and LibUnicode functions that the URL parser references. The tests only parse URLs with ASCII
 //! hosts, which do not reach IDNA, and no blob: URL with a blob URL entry.
