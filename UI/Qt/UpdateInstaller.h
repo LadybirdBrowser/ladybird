@@ -9,6 +9,7 @@
 #include <AK/ByteString.h>
 #include <AK/Error.h>
 #include <AK/Function.h>
+#include <AK/Optional.h>
 #include <AK/StringView.h>
 
 namespace Ladybird {
@@ -18,6 +19,7 @@ struct RunningUpdateInstaller {
 
     Function<bool()> waits_for_browser_to_end;
     Function<bool()> has_ended;
+    Optional<ByteString> executable_to_start {};
 };
 
 }

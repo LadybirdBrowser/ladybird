@@ -1392,6 +1392,18 @@ TEST_CASE(windows_update_offer_downloads_before_it_restarts)
     EXPECT(has_button("Go to downloads"));
     application.run_update_installer = run_update_installer;
 
+    ui.app_display_update_check_result(WebView::UpdateCheckResult::Kind::UpdateAvailable, "1.2.4"_string, {}, WebView::InstallMethod::AppImage, true, WebView::UpdateCheckTrigger::UserInitiated);
+    click("Install update");
+    ui.app_finish_update_download("1.2.4"_string, WebView::UpdateDownloadResult::NotVerified, {});
+    EXPECT_EQ(application.update_button_label(), "Update");
+    EXPECT(has_button("Go to downloads"));
+    EXPECT(!has_button("Try again"));
+    click("Not now");
+    application.show_update_popover(*window);
+    EXPECT(has_button("Download"));
+    EXPECT(!has_button("Install update"));
+    click("Skip version");
+
     check_finds("1.2.4"_string, WebView::UpdateCheckTrigger::Automatic);
     EXPECT_EQ(application.update_button_label(), "Update");
     ui.app_display_update_check_result(WebView::UpdateCheckResult::Kind::UpToDate, {}, {}, WebView::InstallMethod::Installer, false, WebView::UpdateCheckTrigger::UserInitiated);
