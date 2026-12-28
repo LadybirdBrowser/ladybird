@@ -259,6 +259,14 @@ impl<'a> Utf16View<'a> {
         }
     }
 
+    #[inline]
+    pub fn is_ascii(self) -> bool {
+        match self {
+            Self::Latin1(bytes) => crate::is_ascii(bytes),
+            Self::Utf16(units) => !any_unit(units, |unit| unit > 0x7f),
+        }
+    }
+
     /// Borrows a range of code units in the same storage width.
     #[inline]
     pub fn slice(self, range: core::ops::Range<usize>) -> Self {
