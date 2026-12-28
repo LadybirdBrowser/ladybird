@@ -411,6 +411,16 @@ pub fn get_by_value_from_jit(
     instruction: &op::GetByValue,
     values: &mut op::GetByValueValues,
 ) -> SlowPathControl {
+    // OPTIMIZATION: try_get_indexed_property() always returns None for proxies. Call the proxy's [[Get]]
+    //               directly to skip that check and the indirect call through the object's method table.
+    if values.base.is_object()
+        && values.property.is_non_negative_int32()
+        && let Some(proxy) = values.base.as_object().downcast::<ProxyObject>()
+    {
+        let key = PropertyKey::from(values.property.as_i32() as u32);
+        values.dst = asm_try!(vm, pc, proxy.get_property(vm, &key, values.base));
+        return SlowPathControl::continue_at(pc + op::GetByValue::LENGTH);
+    }
     values.dst = match asm_try!(
         vm,
         pc,

@@ -852,7 +852,6 @@ impl ProxyObject {
         Ok(trap_result)
     }
 
-    // 10.5.8 [[Get]] ( P, Receiver ), https://tc39.es/ecma262/#sec-proxy-object-internal-methods-and-internal-slots-get-p-receiver
     fn internal_get(
         object: &Object,
         vm: &Vm,
@@ -861,28 +860,37 @@ impl ProxyObject {
         _cacheable_metadata: Option<&mut CacheableGetPropertyMetadata>,
         _phase: PropertyLookupPhase,
     ) -> ThrowCompletionOr<Value> {
-        let _recursion_depth_updater = limit_proxy_recursion_depth(vm)?;
-        let proxy = as_proxy_object(object);
-
         // NOTE: We don't return any cacheable metadata for proxy lookups.
+        as_proxy_object(object).get_property(vm, property_key, receiver)
+    }
+
+    // 10.5.8 [[Get]] ( P, Receiver ), https://tc39.es/ecma262/#sec-proxy-object-internal-methods-and-internal-slots-get-p-receiver
+    #[inline(always)]
+    pub(crate) fn get_property(
+        &self,
+        vm: &Vm,
+        property_key: &PropertyKey,
+        receiver: Value,
+    ) -> ThrowCompletionOr<Value> {
+        let _recursion_depth_updater = limit_proxy_recursion_depth(vm)?;
 
         assert!(!receiver.is_empty());
 
         // 1. Perform ? ValidateNonRevokedProxy(O).
-        proxy.validate_non_revoked_proxy(vm)?;
+        self.validate_non_revoked_proxy(vm)?;
 
         // 2. Let target be O.[[ProxyTarget]].
         // 3. Let handler be O.[[ProxyHandler]].
         // 4. Assert: handler is an Object.
-        let target = proxy.target.get();
-        let handler = proxy.handler.get();
+        let target = self.target.get();
+        let handler = self.handler.get();
 
         // NOTE: limit_proxy_recursion_depth() also protects us from a Proxy with its (or handler's) prototype set to the
         // Proxy itself, which would by default bounce between these functions indefinitely and lead to
         // a stack overflow when the Proxy's (p) or Proxy handler's (h) Object::get() is called and the
         // handler doesn't have a `get` trap:
         //
-        // 1. p -> ProxyObject::internal_get()  <- you are here
+        // 1. p -> ProxyObject::get_property()  <- you are here
         // 2. h -> Value::get_method()
         // 3. h -> Value::get()
         // 4. h -> Object::internal_get()
