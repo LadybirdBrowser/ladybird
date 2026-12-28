@@ -4,41 +4,26 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-use encoding_rs::Encoding;
-use encoding_rs::UTF_8;
-
-use super::ExcludeFragment;
-use super::HostKind;
-use super::State;
-use super::Url;
-use super::UrlInput;
-use super::UrlRef;
-use super::host::parse_host_into;
-use super::is_special_scheme;
-use super::percent_encoding::PercentEncodeSet;
-use super::percent_encoding::percent_encode_input_into;
-use super::scheme::SchemeType;
-use crate::textcodec::get_output_encoding;
+//! The basic URL parser. Find component boundaries before allocating since
+//! the input can already be the complete serialization. Only normalization
+//! and resolving a base URL require constructing a new string.
 
 mod path;
+mod preprocess;
 mod setters;
 
-pub(super) use setters::basic_parse_with_state_override;
+use std::borrow::Cow;
 
-fn preprocess_input(input: UrlInput<'_>, url_is_given: bool) -> (UrlInput<'_>, Option<Vec<u16>>) {
-    let input = if url_is_given { input } else { input.trim_ascii_c0() };
-    let cleaned = input.find_ascii(|byte| matches!(byte, b'\t' | b'\n' | b'\r')).map(|_| {
-        let mut output = Vec::new();
-        for character in input
-            .chars()
-            .filter(|character| !matches!(character, '\t' | '\n' | '\r'))
-        {
-            output.extend_from_slice(character.encode_utf16(&mut [0; 2]));
-        }
-        output
-    });
-    (input, cleaned)
-}
+use encoding_rs::{Encoding, UTF_8};
+
+use super::{ParsedUrl, SchemeType, State, URL_OFFSET_NONE, Url, UrlComponents, UrlInput, UrlRef};
+use crate::textcodec::get_output_encoding;
+
+use super::host::parse_host_into;
+use super::percent_encoding::{PercentEncodeSet, percent_encode_input_into};
+use super::{ExcludeFragment, HostKind, is_special_scheme};
+use preprocess::InputBuffer;
+pub(super) use setters::basic_parse_with_state_override;
 
 #[cfg(feature = "debug-validation-errors")]
 fn starts_with_two_ascii_hex_digits(remaining: UrlInput<'_>) -> bool {
@@ -137,85 +122,6 @@ pub fn is_double_dot_path_segment(input: &[u8]) -> bool {
         || input.eq_ignore_ascii_case(b"%2e%2e")
 }
 
-// https://url.spec.whatwg.org/#start-with-a-windows-drive-letter
-fn starts_with_windows_drive_letter(input: UrlInput<'_>) -> bool {
-    // A string starts with a Windows drive letter if all of the following are true:
-
-    // * its length is greater than or equal to 2
-    let mut code_points = input.chars();
-    let Some(first) = code_points.next() else {
-        return false;
-    };
-    let Some(second) = code_points.next() else {
-        return false;
-    };
-
-    // * its first two code points are a Windows drive letter
-    if !first.is_ascii_alphabetic() || !matches!(second, ':' | '|') {
-        return false;
-    }
-
-    // * its length is 2 or its third code point is U+002F (/), U+005C (\), U+003F (?), or U+0023 (#).
-    match code_points.next() {
-        None => true,
-        Some(third) => matches!(third, '/' | '\\' | '?' | '#'),
-    }
-}
-
-fn is_windows_drive_letter_input(input: UrlInput<'_>) -> bool {
-    // A Windows drive letter is two code points, of which the first is an ASCII alpha and the second is either U+003A (:) or U+007C (|).
-    let mut code_points = input.chars();
-    matches!(
-        (code_points.next(), code_points.next(), code_points.next()),
-        (Some(first), Some(':' | '|'), None) if first.is_ascii_alphabetic()
-    )
-}
-
-// https://url.spec.whatwg.org/#normalized-windows-drive-letter
-pub(super) fn is_normalized_windows_drive_letter(input: &str) -> bool {
-    // A normalized Windows drive letter is a Windows drive letter of which the second code point is U+003A (:).
-    let bytes = input.as_bytes();
-    bytes.len() == 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':'
-}
-
-// https://url.spec.whatwg.org/#shorten-a-urls-path
-fn shorten_urls_path(url: &mut Url) {
-    // 1. Assert: url does not have an opaque path.
-    assert!(!url.has_opaque_path());
-
-    // 2. Let path be url’s path.
-    // NB: The path being shortened is always at the end of url's serialization.
-    let path_start = url.components.path_start as usize;
-    let path = &url.serialization[path_start..];
-
-    // 3. If url’s scheme is "file", path’s size is 1, and path[0] is a normalized Windows drive letter, then return.
-    if url.scheme_type() == SchemeType::File && path.len() == 3 && is_normalized_windows_drive_letter(&path[1..]) {
-        return;
-    }
-
-    // 4. Remove path’s last item, if any.
-    if let Some(last_segment_start) = path.rfind('/') {
-        url.serialization.truncate(path_start + last_segment_start);
-    }
-}
-
-pub(super) fn basic_parse(input: UrlInput<'_>, base_url: Option<UrlRef<'_>>, encoding: Option<&str>) -> Option<Url> {
-    let capacity = input.len() + base_url.map_or(0, |base_url| base_url.as_str().len());
-    let mut url = Url {
-        serialization: String::with_capacity(capacity),
-        ..Url::default()
-    };
-    if !run_basic_url_parser(input, &mut url, base_url, encoding, None) || exceeds_maximum_length(&url) {
-        return None;
-    }
-    url.update_empty_first_segment_marker();
-
-    #[cfg(debug_assertions)]
-    url.verify_invariants();
-
-    Some(url)
-}
-
 #[inline(always)]
 fn parse_port(input: UrlInput<'_>) -> Option<(usize, u16)> {
     #[inline]
@@ -282,6 +188,33 @@ fn lookup_encoding(label: &str) -> &'static Encoding {
     get_output_encoding(Encoding::for_label(label.as_bytes()).expect("URL encoding should be a valid encoding label"))
 }
 
+#[inline(always)]
+pub(super) fn basic_parse<'a>(
+    input: UrlInput<'a>,
+    base_url: Option<UrlRef<'_>>,
+    encoding: Option<&str>,
+) -> Option<ParsedUrl<'a>> {
+    let parser = Parser::new(encoding);
+    let base_url = base_url.as_ref();
+    let url = match input {
+        UrlInput::Utf8(input) => parser.parse(input, base_url),
+        _ => parser.parse_buffer(input.to_utf8()?, base_url),
+    };
+    #[cfg(debug_assertions)]
+    if let Some(url) = &url {
+        url.verify_invariants();
+    }
+    url
+}
+
+fn owned<'a>(url: Url) -> ParsedUrl<'a> {
+    ParsedUrl {
+        serialization: Cow::Owned(url.serialization),
+        components: url.components,
+        blob_url_entry: (),
+    }
+}
+
 // AD-HOC: Component offsets are 32-bit, so longer URLs are treated as failure.
 fn exceeds_maximum_length(url: &Url) -> bool {
     url.as_str().len() > u32::MAX as usize
@@ -336,12 +269,257 @@ impl Parser {
     }
 }
 
+impl Parser {
+    #[inline]
+    pub(super) fn new(encoding: Option<&str>) -> Self {
+        Self {
+            #[cfg(feature = "debug-validation-errors")]
+            input_length: 0,
+            encoding: output_encoding(encoding),
+        }
+    }
+
+    fn parse_buffer<'a>(self, text: String, base: Option<&UrlRef<'_>>) -> Option<ParsedUrl<'a>> {
+        let url = self.parse(&text, base)?;
+        let components = url.components;
+        let text = match url.serialization {
+            Cow::Borrowed(_) => text,
+            Cow::Owned(output) => output,
+        };
+        Some(ParsedUrl {
+            serialization: Cow::Owned(text),
+            components,
+            blob_url_entry: (),
+        })
+    }
+
+    #[inline]
+    fn parse<'a>(self, text: &'a str, base: Option<&UrlRef<'_>>) -> Option<ParsedUrl<'a>> {
+        if text.len() >= URL_OFFSET_NONE as usize {
+            return None;
+        }
+        let parser = Self {
+            #[cfg(feature = "debug-validation-errors")]
+            input_length: text.len(),
+            ..self
+        };
+        if matches!(text.as_bytes().first(), Some(0..=32)) {
+            return parser.parse_trimmed(text, base);
+        }
+        if base.is_some() {
+            return self.parse_unhandled_url(text, base);
+        }
+        parser.parse_other_schemes(text, base)
+    }
+
+    fn parse_other_schemes<'a>(self, text: &'a str, base: Option<&UrlRef<'_>>) -> Option<ParsedUrl<'a>> {
+        // A nonempty reference to an opaque base needs either its own scheme
+        // or a fragment. Leading controls may still be trimmed.
+        if text
+            .as_bytes()
+            .first()
+            .is_none_or(|b| *b > b' ' && !b.is_ascii_alphabetic())
+            && base.is_none_or(|base| base.has_opaque_path())
+        {
+            return None;
+        }
+        let bytes = text.as_bytes();
+        // A reference without a scheme can stop at the first non-scheme
+        // character, unless preprocessing could remove it.
+        if bytes.first().is_some_and(u8::is_ascii_alphabetic) {
+            let (end, mixed) = super::scan::scheme_end(bytes);
+            match bytes.get(end) {
+                Some(b':') => {
+                    return self.parse_other(text, end, mixed);
+                }
+                // Recheck the scheme only if it can end with a colon.
+                Some(b'\t' | b'\n' | b'\r') => {
+                    let rest = &bytes[end + 1..];
+                    if rest.get(super::scan::RAW_SCHEME_END.find_short(rest)) == Some(&b':') {
+                        return self.preprocess(text, end, base);
+                    }
+                }
+                _ => (),
+            }
+        }
+        None
+    }
+
+    // https://url.spec.whatwg.org/#scheme-state
+    fn parse_other<'a>(self, text: &'a str, scheme_end: usize, mixed: bool) -> Option<ParsedUrl<'a>> {
+        let scheme = &text[..scheme_end];
+        let raw = &text[scheme_end + 1..];
+        let scheme_type = if mixed {
+            match scheme.len() {
+                2 if scheme.eq_ignore_ascii_case("ws") => SchemeType::Ws,
+                3 if scheme.eq_ignore_ascii_case("wss") => SchemeType::Wss,
+                3 if scheme.eq_ignore_ascii_case("ftp") => SchemeType::Ftp,
+                4 if scheme.eq_ignore_ascii_case("file") => SchemeType::File,
+                4 if scheme.eq_ignore_ascii_case("http") => SchemeType::Http,
+                5 if scheme.eq_ignore_ascii_case("https") => SchemeType::Https,
+                _ => SchemeType::NotSpecial,
+            }
+        } else {
+            SchemeType::from_scheme(scheme)
+        };
+        let mut buffer = InputBuffer::new();
+        if scheme_type == SchemeType::NotSpecial && !raw.starts_with("//") {
+            // For a non-special URL without an authority the path scan also
+            // detects all characters that preprocessing would remove.
+            let start = scheme_end + 1;
+            let raw = super::scan::trim_end_controls(raw);
+            let rooted = raw.starts_with('/');
+            let tail = if rooted { &raw[1..] } else { raw };
+            let mut components = UrlComponents {
+                scheme_end: scheme_end as u32,
+                username_end: start as u32,
+                host_start: start as u32,
+                host_end: start as u32,
+                path_start: start as u32,
+                has_opaque_path: !rooted,
+                ..UrlComponents::default()
+            };
+            if self
+                .scan_suffix(tail.as_bytes(), start + usize::from(rooted), &mut components)
+                .is_some()
+            {
+                let mut serialization = if start + raw.len() == text.len() {
+                    Cow::Borrowed(text)
+                } else {
+                    #[cfg(feature = "debug-validation-errors")]
+                    self.error(State::SchemeStart, &text[start + raw.len()..], "invalid-URL-unit");
+                    Cow::Owned(text[..start + raw.len()].to_owned())
+                };
+                if mixed {
+                    serialization.to_mut()[..scheme_end].make_ascii_lowercase();
+                }
+                return Some(ParsedUrl {
+                    serialization,
+                    components,
+                    blob_url_entry: (),
+                });
+            }
+            let cleaned = self.clean_suffix(tail, &mut buffer);
+            let rest = cleaned.as_ref();
+            // Removing a tab can expose the second slash of an authority.
+            let mut url = if rooted {
+                if rest.starts_with('/') {
+                    return self.parse_unhandled_url(text, None);
+                }
+                self.normalize(&text[..start], rest, components, State::Path)?
+            } else if let Some(path) = rest.strip_prefix('/') {
+                if path.starts_with('/') {
+                    return self.parse_unhandled_url(text, None);
+                }
+                components.has_opaque_path = false;
+                self.normalize(&text[..start], path, components, State::Path)?
+            } else {
+                self.normalize(&text[..start], rest, components, State::OpaquePath)?
+            };
+            if mixed {
+                url.serialization.to_mut()[..scheme_end].make_ascii_lowercase();
+            }
+            return Some(url);
+        }
+        self.parse_unhandled_url(text, None)
+    }
+
+    fn parse_unhandled_url<'a>(self, text: &str, base: Option<&UrlRef<'_>>) -> Option<ParsedUrl<'a>> {
+        let input = UrlInput::Utf8(text);
+        let mut url = Url {
+            serialization: String::with_capacity(text.len() + base.map_or(0, |base| base.as_str().len())),
+            ..Url::default()
+        };
+        if !run_basic_url_parser(input, &mut url, base.copied(), self.encoding, None) || exceeds_maximum_length(&url) {
+            return None;
+        }
+        url.update_empty_first_segment_marker();
+        Some(owned(url))
+    }
+}
+fn preprocess_input(input: UrlInput<'_>, url_is_given: bool) -> (UrlInput<'_>, Option<Vec<u16>>) {
+    let input = if url_is_given { input } else { input.trim_ascii_c0() };
+    let cleaned = input.find_ascii(|byte| matches!(byte, b'\t' | b'\n' | b'\r')).map(|_| {
+        let mut output = Vec::new();
+        for character in input
+            .chars()
+            .filter(|character| !matches!(character, '\t' | '\n' | '\r'))
+        {
+            output.extend_from_slice(character.encode_utf16(&mut [0; 2]));
+        }
+        output
+    });
+    (input, cleaned)
+}
+
+// https://url.spec.whatwg.org/#start-with-a-windows-drive-letter
+fn starts_with_windows_drive_letter(input: UrlInput<'_>) -> bool {
+    // A string starts with a Windows drive letter if all of the following are true:
+
+    // * its length is greater than or equal to 2
+    let mut code_points = input.chars();
+    let Some(first) = code_points.next() else {
+        return false;
+    };
+    let Some(second) = code_points.next() else {
+        return false;
+    };
+
+    // * its first two code points are a Windows drive letter
+    if !first.is_ascii_alphabetic() || !matches!(second, ':' | '|') {
+        return false;
+    }
+
+    // * its length is 2 or its third code point is U+002F (/), U+005C (\), U+003F (?), or U+0023 (#).
+    match code_points.next() {
+        None => true,
+        Some(third) => matches!(third, '/' | '\\' | '?' | '#'),
+    }
+}
+
+fn is_windows_drive_letter_input(input: UrlInput<'_>) -> bool {
+    // A Windows drive letter is two code points, of which the first is an ASCII alpha and the second is either U+003A (:) or U+007C (|).
+    let mut code_points = input.chars();
+    matches!(
+        (code_points.next(), code_points.next(), code_points.next()),
+        (Some(first), Some(':' | '|'), None) if first.is_ascii_alphabetic()
+    )
+}
+
+// https://url.spec.whatwg.org/#normalized-windows-drive-letter
+pub(super) fn is_normalized_windows_drive_letter(input: &str) -> bool {
+    // A normalized Windows drive letter is a Windows drive letter of which the second code point is U+003A (:).
+    let bytes = input.as_bytes();
+    bytes.len() == 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':'
+}
+
+// https://url.spec.whatwg.org/#shorten-a-urls-path
+fn shorten_urls_path(url: &mut Url) {
+    // 1. Assert: url does not have an opaque path.
+    assert!(!url.has_opaque_path());
+
+    // 2. Let path be url’s path.
+    // NB: The path being shortened is always at the end of url's serialization.
+    let path_start = url.components.path_start as usize;
+    let path = &url.serialization[path_start..];
+
+    // 3. If url’s scheme is "file", path’s size is 1, and path[0] is a normalized Windows drive letter, then return.
+    if url.scheme_type() == SchemeType::File && path.len() == 3 && is_normalized_windows_drive_letter(&path[1..]) {
+        return;
+    }
+
+    // 4. Remove path’s last item, if any.
+    if let Some(last_segment_start) = path.rfind('/') {
+        url.serialization.truncate(path_start + last_segment_start);
+    }
+}
+
 // https://url.spec.whatwg.org/#concept-basic-url-parser
 fn run_basic_url_parser(
     input: UrlInput<'_>,
     url: &mut Url,
     base_url: Option<UrlRef<'_>>,
-    encoding: Option<&str>,
+    encoding: &'static Encoding,
     state_override: Option<State>,
 ) -> bool {
     let url_is_given = state_override.is_some();
@@ -365,9 +543,6 @@ fn run_basic_url_parser(
 
     // 4. Let state be state override if given, or scheme start state otherwise.
     let mut state = state_override.unwrap_or(State::SchemeStart);
-
-    // 5. Set encoding to the result of getting an output encoding from encoding.
-    let encoding = output_encoding(encoding);
 
     // 6. Let buffer be the empty string.
     // NB: Only the scheme and port states use buffer. The host states borrow a range of input, and the path state

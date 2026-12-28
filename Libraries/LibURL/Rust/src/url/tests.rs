@@ -404,3 +404,15 @@ fn validate_a_labels_after_mapping() {
     assert!(parse_host("é.xn--4db.1").is_none());
     assert!(parse_host("é.xn--4db").is_some());
 }
+
+#[test]
+fn borrow_an_opaque_url() {
+    let input = "data:text/plain,Hello%20world?x#f";
+    let url = basic_parse_cow(input, BasicParseOptions::new()).unwrap();
+    assert!(url.borrows_input());
+    assert_eq!(url.as_str().as_ptr(), input.as_ptr());
+    assert_eq!(url.into_owned(), parse(input));
+    let url = basic_parse_cow("da\tta:,a b ", BasicParseOptions::new()).unwrap();
+    assert!(!url.borrows_input());
+    assert_eq!(url.as_str(), "data:,a b");
+}

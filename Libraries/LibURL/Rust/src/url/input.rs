@@ -216,6 +216,60 @@ impl<'a> UrlInput<'a> {
         output[start..].make_ascii_lowercase();
     }
 
+    #[inline]
+    pub(super) fn convert_to_utf8(self, buffer: &mut str) -> (usize, usize) {
+        match self {
+            Self::Latin1(input) => encoding_rs::mem::convert_latin1_to_str_partial(input, buffer),
+            Self::Utf16(input) => encoding_rs::mem::convert_utf16_to_str_partial(input, buffer),
+            Self::Utf8(_) => unreachable!(),
+        }
+    }
+
+    pub(super) fn utf8_space(self) -> Option<usize> {
+        // Count the extra bytes needed before allocating. A valid surrogate
+        // pair uses four bytes, so counting three bytes per surrogate is
+        // also sufficient for isolated surrogates, which become U+FFFD.
+        let extra = match self {
+            Self::Latin1(input) => {
+                let (blocks, tail) = input.as_chunks::<64>();
+                let high: usize = blocks
+                    .iter()
+                    .map(|block| wide::u8x64::from_array(*block).to_bitmask().count_ones() as usize)
+                    .sum();
+                high + tail.iter().filter(|b| !b.is_ascii()).count()
+            }
+            Self::Utf16(input) => {
+                let (blocks, tail) = input.as_chunks::<32>();
+                let high: usize = blocks
+                    .iter()
+                    .map(|block| {
+                        let units = wide::u16x32::from_array(*block);
+                        let low = units.simd_ge(0x80).to_bitmask();
+                        let high = units.simd_ge(0x800).to_bitmask();
+                        (low.count_ones() + high.count_ones()) as usize
+                    })
+                    .sum();
+                high + tail
+                    .iter()
+                    .map(|&u| usize::from(u >= 0x80) + usize::from(u >= 0x800))
+                    .sum::<usize>()
+            }
+            Self::Utf8(_) => 0,
+        };
+        self.len().checked_add(extra)
+    }
+
+    pub(super) fn to_utf8(self) -> Option<String> {
+        if let Self::Utf8(text) = self {
+            return Some(text.to_owned());
+        }
+        let mut output = "\0".repeat(self.utf8_space()?);
+        let (read, written) = self.convert_to_utf8(&mut output);
+        assert_eq!(read, self.len());
+        output.truncate(written);
+        Some(output)
+    }
+
     pub(crate) fn is_ascii(self) -> bool {
         match self {
             Self::Utf8(text) => text.is_ascii(),
