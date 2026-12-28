@@ -780,48 +780,36 @@ impl<Slot> Url<String, Slot> {
         }
     }
 
-    pub(crate) fn detach_query_and_fragment(&mut self) -> DetachedTail {
-        let fragment = self.take_fragment();
-        let query = self.take_query();
-        DetachedTail { query, fragment }
-    }
-
-    pub(crate) fn detach_fragment(&mut self) -> DetachedTail {
-        DetachedTail {
-            query: None,
-            fragment: self.take_fragment(),
+    // Only the components after the one being parsed must be saved. If both
+    // are present they already occupy one contiguous range.
+    pub(super) fn detach_tail(&mut self, include_query: bool) -> Option<DetachedTail> {
+        let fragment = self.components.fragment_start().unwrap_or(self.end_offset());
+        let start = if include_query { self.path_end() } else { fragment };
+        if start == self.end_offset() {
+            return None;
         }
-    }
-
-    fn take_query(&mut self) -> Option<String> {
-        let query_start = self.components.query_start()?;
-        self.components.set_query_start(None);
-        Some(self.serialization.split_off(query_start as usize))
-    }
-
-    fn take_fragment(&mut self) -> Option<String> {
-        let fragment_start = self.components.fragment_start()?;
         self.components.set_fragment_start(None);
-        Some(self.serialization.split_off(fragment_start as usize))
+        if include_query {
+            self.components.set_query_start(None);
+        }
+        Some(DetachedTail {
+            text: self.serialization.split_off(start as usize),
+            query_length: (fragment - start) as usize,
+        })
     }
 
-    // Restores a detached query and fragment, unless they were replaced since being detached.
-    pub(crate) fn reattach(&mut self, tail: DetachedTail) {
-        let fragment = self.take_fragment().or(tail.fragment);
-
-        if self.components.query_start().is_none()
-            && let Some(query) = tail.query
-        {
-            self.components.set_query_start(Some(self.end_offset()));
-            self.serialization.push_str(&query);
+    // The opaque path state may have already replaced a query or fragment.
+    pub(super) fn reattach(&mut self, tail: DetachedTail) {
+        let (query, fragment) = tail.text.split_at(tail.query_length);
+        if !query.is_empty() && self.components.query_start().is_none() {
+            let start = self.components.fragment_start().unwrap_or(self.end_offset());
+            self.replace_range(start..start, query, Offset::FragmentStart);
+            self.components.set_query_start(Some(start));
         }
-
-        if let Some(fragment) = fragment {
+        if !fragment.is_empty() && self.components.fragment_start().is_none() {
             self.components.set_fragment_start(Some(self.end_offset()));
-            self.serialization.push_str(&fragment);
+            self.serialization.push_str(fragment);
         }
-
-        self.update_empty_first_segment_marker();
     }
 }
 
@@ -898,8 +886,8 @@ impl<Serialization: AsRef<str> + std::fmt::Debug, Slot: std::fmt::Debug> Url<Ser
 }
 
 pub(crate) struct DetachedTail {
-    query: Option<String>,
-    fragment: Option<String>,
+    text: String,
+    query_length: usize,
 }
 
 impl Url {

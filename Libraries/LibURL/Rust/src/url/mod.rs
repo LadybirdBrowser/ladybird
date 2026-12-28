@@ -106,9 +106,9 @@ pub fn create_with_data(mime_type: &str, payload: &str, is_base64: bool) -> Url 
 }
 
 // https://url.spec.whatwg.org/#concept-basic-url-parser
-pub fn basic_parse_with_state_override<'a>(
+pub fn basic_parse_with_state_override<'a, Slot>(
     input: impl Into<UrlInput<'a>>,
-    url: &mut Url,
+    url: &mut Url<String, Slot>,
     state_override: State,
     encoding: Option<&str>,
 ) -> bool {

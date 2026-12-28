@@ -21,6 +21,9 @@ use super::scheme::SchemeType;
 use crate::textcodec::get_output_encoding;
 
 mod path;
+mod setters;
+
+pub(super) use setters::basic_parse_with_state_override;
 
 fn preprocess_input(input: UrlInput<'_>, url_is_given: bool) -> (UrlInput<'_>, Option<Vec<u16>>) {
     let input = if url_is_given { input } else { input.trim_ascii_c0() };
@@ -213,49 +216,50 @@ pub(super) fn basic_parse(input: UrlInput<'_>, base_url: Option<UrlRef<'_>>, enc
     Some(url)
 }
 
-pub(super) fn basic_parse_with_state_override(
-    input: UrlInput<'_>,
-    url: &mut Url,
-    state_override: State,
-    encoding: Option<&str>,
-) -> bool {
-    // NB: url is only updated if the parsed URL fits within the maximum length.
-    let mut parsed_url = url.clone();
-
-    // NB: States that append to url's path, query, or fragment do so at the end of url's serialization, so detach
-    //     everything that follows that component while parsing.
-    let tail = match state_override {
-        State::PathStart | State::Path | State::OpaquePath => Some(parsed_url.detach_query_and_fragment()),
-        State::Query => {
-            let tail = parsed_url.detach_fragment();
-            if parsed_url.query().is_none() {
-                parsed_url.set_query_to_empty();
+#[inline(always)]
+fn parse_port(input: UrlInput<'_>) -> Option<(usize, u16)> {
+    #[inline]
+    fn parse<T: Copy + Into<u32>>(units: &[T], mut value: u32, skip: usize) -> Option<(usize, u16)> {
+        for (i, &unit) in units.iter().enumerate() {
+            let digit = unit.into().wrapping_sub(u32::from(b'0'));
+            if digit > 9 {
+                return Some((skip + i, value as u16));
             }
-            Some(tail)
-        }
-        State::Fragment => {
-            if parsed_url.fragment().is_none() {
-                parsed_url.set_fragment_to_empty();
+            value = value * 10 + digit;
+            if value > u32::from(u16::MAX) {
+                return None;
             }
-            None
         }
-        _ => None,
+        Some((units.len() + skip, value as u16))
+    }
+    let bytes = match input {
+        UrlInput::Utf8(input) => input.as_bytes(),
+        UrlInput::Latin1(input) => input,
+        UrlInput::Utf16(input) => return parse(input, 0, 0),
     };
-
-    let result = run_basic_url_parser(input, &mut parsed_url, None, encoding, Some(state_override));
-
-    if let Some(tail) = tail {
-        parsed_url.reattach(tail);
+    if let Some((chunk, rest)) = bytes.split_first_chunk::<4>() {
+        let v = u32::from_le_bytes(*chunk);
+        let digits = v.wrapping_sub(0x30303030);
+        let invalid = (digits | v.wrapping_add(0x46464646)) & 0x80808080;
+        if invalid == 0 {
+            let pairs = ((digits & 0xff00ff) * 10) + ((digits >> 8) & 0xff00ff);
+            let mut rest = rest;
+            if digits == 0 {
+                while let Some(tail) = rest.strip_prefix(b"00000000") {
+                    rest = tail;
+                }
+            }
+            return parse(rest, (pairs & 255) * 100 + (pairs >> 16), bytes.len() - rest.len());
+        }
+        if invalid & 0xffff == 0 {
+            let pair = (digits & 255) * 10 + ((digits >> 8) & 255);
+            if invalid & 0xff0000 != 0 {
+                return Some((2, pair as u16));
+            }
+            return Some((3, (pair * 10 + ((digits >> 16) & 255)) as u16));
+        }
     }
-    if exceeds_maximum_length(&parsed_url) {
-        return false;
-    }
-
-    #[cfg(debug_assertions)]
-    parsed_url.verify_invariants();
-
-    *url = parsed_url;
-    result
+    parse(bytes, 0, 0)
 }
 
 #[derive(Clone, Copy)]
@@ -1208,11 +1212,7 @@ fn run_basic_url_parser(
                     #[cfg(feature = "debug-validation-errors")]
                     input_length: pointer + text.len(),
                 };
-                if state_override.is_some() {
-                    parser.append_tail::<true>(url, text, state);
-                } else {
-                    parser.append_final_component(url, text, state);
-                }
+                parser.append_final_component(url, text, state);
                 return true;
             }
         }
