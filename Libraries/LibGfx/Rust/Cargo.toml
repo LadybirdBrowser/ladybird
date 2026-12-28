@@ -34,7 +34,9 @@ zerocopy = { version = "0.8", features = ["derive"] }
 windows = { version = "0.62", optional = true, features = [
     "Win32_Globalization",
     "Win32_Graphics_DirectWrite",
+    "Win32_Graphics_Gdi",
     "Win32_System_Registry",
+    "Win32_UI_WindowsAndMessaging",
 ] }
 # The code that the `implement` attribute of the `windows` crate generates names this crate.
 windows-core = { version = "0.62", optional = true }

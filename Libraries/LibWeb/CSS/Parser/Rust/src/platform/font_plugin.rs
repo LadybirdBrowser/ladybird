@@ -215,6 +215,8 @@ impl GenericFonts {
             MATH => ("math", MATH_FALLBACKS),
             MONOSPACE | UI_MONOSPACE => ("monospace", MONOSPACE_FALLBACKS),
             SERIF | UI_SERIF => ("serif", SERIF_FALLBACKS),
+            // NB: Windows says itself which font its interface has, so no process has to be told.
+            SYSTEM_UI | UI_SANS_SERIF if cfg!(windows) => ("system-ui", SANS_SERIF_FALLBACKS),
             _ => ("sans-serif", SANS_SERIF_FALLBACKS),
         };
 

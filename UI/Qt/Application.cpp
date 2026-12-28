@@ -1400,10 +1400,10 @@ Vector<u64> Application::platform_presentation_drm_format_modifiers() const
 #endif
 }
 
-// On macOS, WebContent resolves system-ui with CoreText, so the system font family is not sent there.
+// On macOS and Windows, WebContent has the system resolve system-ui, so the system font family is not sent there.
 Optional<String> Application::system_font_family() const
 {
-#if defined(AK_OS_MACOS)
+#if defined(AK_OS_MACOS) || defined(AK_OS_WINDOWS)
     return {};
 #else
     return ui_font_family();

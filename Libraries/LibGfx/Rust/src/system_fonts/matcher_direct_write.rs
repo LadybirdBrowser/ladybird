@@ -19,6 +19,9 @@ use std::sync::OnceLock;
 use windows::Win32::Globalization::GetUserDefaultLocaleName;
 use windows::Win32::Graphics::DirectWrite::*;
 use windows::Win32::System::Registry::{HKEY_LOCAL_MACHINE, RRF_RT_REG_SZ, RegGetValueW};
+use windows::Win32::UI::WindowsAndMessaging::{
+    NONCLIENTMETRICSW, SPI_GETNONCLIENTMETRICS, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SystemParametersInfoW,
+};
 use windows::core::{BOOL, Interface, OutRef, PCWSTR, implement, w};
 
 /// `LOCALE_NAME_MAX_LENGTH`
@@ -254,6 +257,27 @@ pub(super) fn match_code_point(
     match_of(&font?)
 }
 
+/// The family that Windows draws its own interface with, such as "Segoe UI".
+fn system_ui_family() -> Option<Vec<u16>> {
+    let mut metrics = NONCLIENTMETRICSW {
+        cbSize: size_of::<NONCLIENTMETRICSW>() as u32,
+        ..Default::default()
+    };
+    // SAFETY: The call writes to a local of the size it is told.
+    unsafe {
+        SystemParametersInfoW(
+            SPI_GETNONCLIENTMETRICS,
+            metrics.cbSize,
+            Some((&raw mut metrics).cast()),
+            SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0),
+        )
+    }
+    .ok()?;
+    let name = metrics.lfMessageFont.lfFaceName;
+    let length = name.iter().position(|&unit| unit == 0).unwrap_or(name.len());
+    (length != 0).then(|| name[..length].to_vec())
+}
+
 /// The family that the font substitutes of Windows give for a family that is not installed, such as Arial for Helvetica.
 fn font_substitute(family: &[u16]) -> Option<Vec<u16>> {
     let family = null_terminated(family);
@@ -283,7 +307,11 @@ pub(super) fn resolve_family(family: &Utf16FlyString, weight: u16, slope: u8) ->
         slope,
     };
     let direct_write = DirectWrite::of_process()?;
-    let mut name = windows_family_for_generic_family(family).into_owned();
+    let mut name = if family.to_utf16().iter().copied().eq("system-ui".encode_utf16()) {
+        system_ui_family()?
+    } else {
+        windows_family_for_generic_family(family).into_owned()
+    };
 
     // NB: A substitute can name a bitmap family, which has an outline family in its place: Helv, MS Sans Serif, and then
     //     Microsoft Sans Serif.
