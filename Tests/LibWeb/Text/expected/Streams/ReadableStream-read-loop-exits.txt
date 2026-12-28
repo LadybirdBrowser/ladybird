@@ -1,0 +1,9 @@
+invalid: pull, queued 1, returned, reading, microtask, TypeError
+error: pull, returned, reading, microtask, SyntaxError
+throw: pull, reading, microtask, RangeError
+reader cancel: first, cancel stop, done true, handled
+reader error: first, read RangeError, handled
+reader release: first, read TypeError, handled, second
+reader throw: first, caught SyntaxError, done true
+pull 1, after 1, pull 2, after 2, pull 3, after 3, pull 4, after 4, ABCD
+AAAAB
