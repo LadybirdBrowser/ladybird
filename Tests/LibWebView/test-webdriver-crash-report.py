@@ -50,12 +50,13 @@ def crash_helper(webdriver_pid, process_name):
 def remove_directory_once_released(path):
     deadline = time.monotonic() + webdriver_helpers.EVENT_TIMEOUT_SECONDS
     while os.path.exists(path):
-        for directory, _, names in os.walk(path):
-            for name in names:
-                os.chmod(os.path.join(directory, name), stat.S_IWRITE)
         try:
+            for directory, _, names in os.walk(path):
+                for name in names:
+                    os.chmod(os.path.join(directory, name), stat.S_IWRITE)
             shutil.rmtree(path)
-        except PermissionError:
+        except (FileNotFoundError, PermissionError):
+            # The processes that are still exiting hold some files open, and remove others themselves.
             if time.monotonic() >= deadline:
                 raise
             time.sleep(0.1)
