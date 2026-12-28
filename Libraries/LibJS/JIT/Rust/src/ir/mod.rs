@@ -2135,6 +2135,21 @@ pub struct Graph<'z> {
 }
 
 impl<'z> Graph<'z> {
+    /// A graph with nothing in it, whose lists are in `zone`, with room for what most graphs of functions with
+    /// `bytecode_size` bytes of bytecode have.
+    // OPTIMIZATION: A list that grows in a zone leaves its old memory behind. Room that is not used takes no memory, as
+    //               a page becomes real when it is first written, so the estimates are on the large side. A graph of
+    //               very much bytecode grows its lists past these.
+    pub fn with_capacity_for(bytecode_size: usize, zone: &'z Zone) -> Self {
+        let bytecode_size = bytecode_size.min(64 * 1024);
+        Self {
+            nodes: ZoneVec::with_capacity_in(bytecode_size + 32, zone),
+            blocks: ZoneVec::with_capacity_in(bytecode_size / 4 + 8, zone),
+            frame_states: ZoneVec::with_capacity_in(bytecode_size / 8 + 8, zone),
+            ..Self::new_in(zone)
+        }
+    }
+
     /// A graph with nothing in it, whose lists are in `zone`.
     pub fn new_in(zone: &'z Zone) -> Self {
         Self {

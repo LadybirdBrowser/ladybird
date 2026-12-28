@@ -396,7 +396,8 @@ impl<'w> Allocation<'w> {
             // NB: Most nodes need fewer moves than they have inputs.
             moves: ZoneVec::with_capacity_in(size.inputs, work),
             locations: ZoneVec::with_capacity_in(size.inputs, work),
-            exit_values: ZoneVec::new_in(work),
+            // NB: Most graphs have fewer of these than nodes. Room that is not used takes no memory.
+            exit_values: ZoneVec::with_capacity_in(size.nodes, work),
             block_end_moves: ZoneVec::from_elem_in(Run::default(), size.blocks, work),
             spill_slot_count: 0,
             live_in: Lists::new_in(work),
