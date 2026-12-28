@@ -92,7 +92,7 @@ fn append_short_path(url: &mut Url, text: &str, special: bool, override_state: b
     let mut keep = active;
     let mut parents = 0;
     while segments != 0 {
-        let end = segments & segments.wrapping_neg();
+        let end = segments.isolate_lowest_one();
         segments &= segments - 1;
         let mut previous = slashes & keep & (end - 1);
         if double & end != 0 {
