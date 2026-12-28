@@ -214,13 +214,6 @@ DecodedImageFrame DecodedImageFrame::with_id(u64 id) const
     return frame;
 }
 
-DecodedImageFrame DecodedImageFrame::without_gain_map() const
-{
-    auto frame = *this;
-    frame.m_identity = adopt_ref(*new SharedIdentity(allocate_id()));
-    return frame;
-}
-
 DecodedImageFrame DecodedImageFrame::with_pixels_reinterpreted_in(ColorSpace color_space, Optional<AlphaType> alpha_type) const
 {
     auto frame = with_id(allocate_id());
