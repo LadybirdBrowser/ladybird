@@ -1485,19 +1485,8 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
                 else {
                     return Ok(None);
                 };
-                // NB: The code embeds the bound values as constants, so it lists the cells among them, which keeps them
-                //     where they are.
-                let bound_values = core::iter::once(forwarded.bound_this).chain(bound_arguments.iter().copied());
-                let (pattern, base, mask) = (
-                    self.runtime.shifted_is_cell_pattern,
-                    self.runtime.heap_region_base,
-                    self.runtime.heap_region_offset_mask,
-                );
-                for bits in bound_values.filter(|bits| bits & pattern == pattern) {
-                    let cell = CellId::from_address(base + (bits & mask));
-                    if !self.graph.embedded_cells.contains(&cell) {
-                        self.graph.embedded_cells.push(cell);
-                    }
+                for bits in core::iter::once(forwarded.bound_this).chain(bound_arguments.iter().copied()) {
+                    self.embed_value(bits);
                 }
                 InlinedCallSite {
                     callee: Some(*callee),
@@ -2541,7 +2530,7 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
     }
 
     /// The value of `value` for an inlined call.
-    fn inline_value(&mut self, value: InlineValue) -> Result<NodeId, CompileFailure> {
+    pub(super) fn inline_value(&mut self, value: InlineValue) -> Result<NodeId, CompileFailure> {
         match value {
             InlineValue::Operand(operand) => self.read(operand),
             InlineValue::Constant(bits) => Ok(self.constant(bits)),

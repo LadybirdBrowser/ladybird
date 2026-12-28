@@ -92,6 +92,16 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
         }
     }
 
+    /// Embeds the cell of the NaN-boxed value `bits`, if it is one, for code
+    /// that has the value as a constant, which keeps the cell where it is.
+    pub(super) fn embed_value(&mut self, bits: u64) {
+        let pattern = self.runtime.shifted_is_cell_pattern;
+        if bits & pattern == pattern {
+            let offset = bits & self.runtime.heap_region_offset_mask;
+            self.embed(CellId::from_address(self.runtime.heap_region_base + offset));
+        }
+    }
+
     /// Embeds the environment in `fields`, which the frames of calls of
     /// the function start with, for code that stores it as a constant.
     pub(super) fn embed_frame_fields(&mut self, fields: crate::snapshot::FunctionFrameFields) {

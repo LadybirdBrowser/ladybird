@@ -608,15 +608,17 @@ pub struct ForwardedCallSnapshot {
     /// The index in `Snapshot::executables` of `target`'s executable, if it
     /// is an inlining candidate.
     pub inline_executable: Option<u32>,
-    /// For bound functions that are inlining candidates: the bound `this`, as
-    /// a NaN-boxed value, and where the bound arguments start in
-    /// `FeedbackSnapshot::bound_arguments`, and how many there are.
+    /// For bound functions that are inlining candidates or have a
+    /// `native_call`: the bound `this`, as a NaN-boxed value, and where the
+    /// bound arguments start in `FeedbackSnapshot::bound_arguments`, and how
+    /// many there are.
     pub bound_this: u64,
     pub bound_arguments_start: u32,
     pub bound_argument_count: u32,
     /// `target`, if it is a raw native function, for calls forwarded through
-    /// `Function.prototype.call` and callbacks, which JIT code can make
-    /// directly if it has an `entry` (see `Op::CallNative`).
+    /// `Function.prototype.call`, functions bound to no arguments, and
+    /// callbacks, which JIT code can make directly if it has an `entry` (see
+    /// `Op::CallNative`).
     pub native_call: Option<NativeCallTarget>,
     /// For callbacks: `target`, if JIT code can call it directly.
     pub direct_call: OptionalRow<DirectCallTarget>,
