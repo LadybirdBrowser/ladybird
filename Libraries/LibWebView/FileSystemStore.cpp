@@ -871,7 +871,7 @@ u64 FileSystemStore::usage(String const& storage_key, HashMap<EntryID, u64> cons
     return usage;
 }
 
-void FileSystemStore::clear_storage_key(String const& storage_key)
+bool FileSystemStore::clear_storage_key(String const& storage_key)
 {
     Vector<u64> handle_ids;
     for (auto const& [handle_id, handle] : m_handles) {
@@ -897,10 +897,11 @@ void FileSystemStore::clear_storage_key(String const& storage_key)
     if (removal.is_error()) {
         // NB: A database that cannot be written, as a read-only file, keeps the entries and files until a later clear.
         warnln("Unable to clear the file system of {}: {}", storage_key, removal.error());
-        return;
+        return false;
     }
     for (auto id : files)
         (void)FileSystem::remove(file_path(id), FileSystem::RecursionMode::Disallowed);
+    return true;
 }
 
 HashMap<String, FileSystemStore::StorageKeySizes> FileSystemStore::sizes_of_storage_keys()
@@ -925,13 +926,17 @@ HashMap<String, FileSystemStore::StorageKeySizes> FileSystemStore::sizes_of_stor
     return sizes;
 }
 
-void FileSystemStore::remove_storage_keys_modified_since(UnixDateTime since)
+bool FileSystemStore::remove_storage_keys_modified_since(UnixDateTime since)
 {
+    bool success = true;
     // NB: A storage key whose file system has no files in it holds nothing that tells when it was last written.
     for (auto const& [storage_key, sizes] : sizes_of_storage_keys()) {
-        if (!sizes.last_modified.has_value() || *sizes.last_modified >= since)
-            clear_storage_key(storage_key);
+        if (sizes.last_modified.has_value() && *sizes.last_modified < since)
+            continue;
+        if (!clear_storage_key(storage_key))
+            success = false;
     }
+    return success;
 }
 
 Requests::CacheSizes FileSystemStore::estimate_storage_size_modified_since(UnixDateTime since)

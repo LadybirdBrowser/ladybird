@@ -187,33 +187,44 @@ def run_test(webdriver_binary):
                 def log_message(self, format, *args):
                     pass
 
+            def check_site_data(url, setup, database, table):
+                command("url", {"url": url})
+                script(setup)
+                open_settings()
+
+                # A failed site data removal must also warn when HTTP cache removal succeeds or is off.
+                with contextlib.closing(sqlite3.connect(Path(directory) / "data" / database)) as db:
+
+                    def stored_items():
+                        return db.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
+
+                    initial = stored_items()
+                    assert initial > 0
+                    db.execute(
+                        f"CREATE TRIGGER refuse_clear BEFORE DELETE ON {table} BEGIN SELECT RAISE(ABORT, 'test'); END"
+                    )
+                    for selection in [("site-data",), ("site-data", "cached-files")]:
+                        failed = clear_data(*selection)
+                        assert failed == failure, failed
+                        assert stored_items() == initial
+                    db.execute("DROP TRIGGER refuse_clear")
+                    retried = clear_data("site-data", "cached-files")
+                    assert retried == success, retried
+                    assert stored_items() == 0
+
             with helpers["LocalHTTPServer"](("127.0.0.1", 0), Handler) as server:
                 threading.Thread(target=server.serve_forever, daemon=True).start()
                 try:
-                    command("url", {"url": f"http://127.0.0.1:{server.server_port}/"})
-                    script("localStorage.setItem('key', 'value')")
-                    open_settings()
+                    url = f"http://127.0.0.1:{server.server_port}/"
+                    check_site_data(url, "localStorage.setItem('key', 'value')", "Ladybird.db", "WebStorage")
+                    check_site_data(
+                        url,
+                        "return navigator.storage.getDirectory().then(d => d.getFileHandle('file', {create: true})).then(() => true)",
+                        "FileSystem/Index.db",
+                        "FileSystemEntries",
+                    )
                 finally:
                     server.shutdown()
-
-            # A failed site data removal must also warn when HTTP cache removal succeeds or is off.
-            with contextlib.closing(sqlite3.connect(Path(directory) / "data" / "Ladybird.db")) as db:
-
-                def stored_items():
-                    return db.execute("SELECT COUNT(*) FROM WebStorage").fetchone()[0]
-
-                assert stored_items() == 1
-                db.execute(
-                    "CREATE TRIGGER refuse_clear BEFORE DELETE ON WebStorage BEGIN SELECT RAISE(ABORT, 'test'); END"
-                )
-                for selection in [("site-data",), ("site-data", "cached-files")]:
-                    failed = clear_data(*selection)
-                    assert failed == failure, failed
-                    assert stored_items() == 1
-                db.execute("DROP TRIGGER refuse_clear")
-                retried = clear_data("site-data", "cached-files")
-                assert retried == success, retried
-                assert stored_items() == 0
 
             print("PASS: the settings page warns while settings can't be saved")
         finally:

@@ -54,11 +54,11 @@ public:
     // The bytes that the storage key is charged for its entries: those of the binary data of its file entries, and a
     // cost for each entry and the bytes of its name, as the entries themselves take room.
     u64 usage(String const& storage_key);
-    void clear_storage_key(String const& storage_key);
+    bool clear_storage_key(String const& storage_key);
     Vector<String> storage_keys_in_range(String const& first, String const& end) const;
 
     // Removes the file systems of the storage keys that have a file that was written since the time.
-    void remove_storage_keys_modified_since(UnixDateTime since);
+    bool remove_storage_keys_modified_since(UnixDateTime since);
     Requests::CacheSizes estimate_storage_size_modified_since(UnixDateTime since);
 
 private:
