@@ -88,9 +88,12 @@ void TestWebView::reset_notifications()
         recording_backend->forget_page(page().id());
 }
 
-// A test that plays the UI of windows for extensions leaves its windows and its question for the next request here.
 void TestWebView::reset_extension_test_ui()
 {
+    // Tests reuse this view. A popup left open by one test belongs to its tab, even after the document is gone.
+    Application::the().close_extension_popup(view_id());
+
+    // A test that plays the UI of windows for extensions leaves its windows and its question for the next request here.
     WebView::ExtensionTabs::reset_test_ui_for_testing(*this);
 }
 
