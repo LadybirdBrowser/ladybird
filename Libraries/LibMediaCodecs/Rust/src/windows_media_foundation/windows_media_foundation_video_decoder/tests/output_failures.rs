@@ -29,7 +29,7 @@ impl FailurePlan {
         let fails = self.fails_every_output.load(Ordering::SeqCst)
             || self
                 .outputs_left_to_fail
-                .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |count| count.checked_sub(1))
+                .try_update(Ordering::SeqCst, Ordering::SeqCst, |count| count.checked_sub(1))
                 .is_ok()
             || (self.alternating_outputs_left_to_fail.load(Ordering::SeqCst) > 0
                 && self
@@ -38,7 +38,7 @@ impl FailurePlan {
                     .is_multiple_of(2)
                 && self
                     .alternating_outputs_left_to_fail
-                    .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |count| count.checked_sub(1))
+                    .try_update(Ordering::SeqCst, Ordering::SeqCst, |count| count.checked_sub(1))
                     .is_ok());
         if fails {
             self.failed_output_count.fetch_add(1, Ordering::SeqCst);
