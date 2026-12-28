@@ -819,26 +819,134 @@ TEST_CASE(navigation_after_a_back_that_got_no_document)
 
 // Entries that are cleared or replaced while a traversal to them, or away from them, is under way.
 
-TEST_CASE(push_clears_the_target_of_a_forward)
+TEST_CASE(push_during_a_slow_forward)
 {
-    // Today: the push wins, and the traversal does nothing once the server answers.
+    // The push clears what is ahead of the page. The page that the user or script asked for still loads, and comes after
+    // what the push made.
+    for (auto host_of_b : hosts) {
+        for (auto by_script : { false, true }) {
+            for (auto write : { "history.pushState(null, '', '#pushed')"sv, "location.hash = 'pushed'"sv }) {
+                HistoryTest test;
+                test.load("/x"sv);
+                test.load("/a"sv);
+                test.load("/b"sv, host_of_b);
+                test.load("/c"sv);
+                test.traverse(-2);
+                test.hold("/b");
+                auto requests = test.requests_for("/b"sv);
+                if (by_script)
+                    test.run("history.forward()"sv);
+                else
+                    test.press(1);
+                test.wait_for_request("/b"sv, requests);
+                test.run_and_wait(write);
+                test.release();
+                test.settle();
+                EXPECT_EQ(test.displayed(), "/b"sv);
+                EXPECT_EQ(test.controls(), "/b 4/4 back"sv);
+                EXPECT_EQ(test.visits(), "/x | /a | /a#pushed | /b"sv);
+                test.traverse(-1);
+                EXPECT_EQ(test.displayed(), "/a#pushed"sv);
+                test.traverse(1);
+                EXPECT_EQ(test.displayed(), "/b"sv);
+            }
+        }
+    }
+}
+
+TEST_CASE(pushes_during_a_slow_forward_by_two)
+{
+    HistoryTest test;
+    test.load("/a"sv);
+    test.load("/b"sv);
+    test.load("/c"sv);
+    test.traverse(-2);
+    test.hold("/c");
+    test.press_and_wait_for_request(2, "/c"sv);
+    test.run_and_wait("for (const fragment of ['#1', '#2', '#3']) history.pushState(null, '', fragment)"sv);
+    test.release();
+    test.settle();
+    EXPECT_EQ(test.displayed(), "/c"sv);
+    EXPECT_EQ(test.controls(), "/c 5/5 back"sv);
+    EXPECT_EQ(test.visits(), "/a | /a#1 | /a#2 | /a#3 | /c"sv);
+}
+
+TEST_CASE(pushes_during_a_slow_back_that_evict_its_target)
+{
+    // The history only keeps the newest steps. The target was behind the page, so it doesn't come after the pushes.
+    HistoryTest test;
+    test.load("/a"sv);
+    test.load("/b"sv);
+    test.hold("/a");
+    test.press_and_wait_for_request(-1, "/a"sv);
+    test.run_and_wait("for (let i = 0; i < 60; ++i) history.pushState(null, '', `#${i}`)"sv);
+    test.release();
+    test.settle();
+    EXPECT_EQ(test.displayed(), "/b#59"sv);
+    EXPECT_EQ(test.controls(), "/b#59 50/50 back"sv);
+}
+
+TEST_CASE(push_and_back_of_script_during_a_slow_forward)
+{
+    // The second traversal goes back from the page that the first one went to.
     HistoryTest test;
     test.load("/a"sv);
     test.load("/b"sv);
     test.traverse(-1);
     test.hold("/b");
-    test.press_and_wait_for_request(1, "/b"sv);
-    test.run_and_wait("history.pushState(null, '', '#pushed')"sv);
+    auto requests = test.requests_for("/b"sv);
+    test.run("history.forward(); history.pushState(null, '', '#pushed'); history.back()"sv);
+    test.wait_for_request("/b"sv, requests);
     test.release();
     test.settle();
     EXPECT_EQ(test.displayed(), "/a#pushed"sv);
-    EXPECT_EQ(test.controls(), "/a#pushed 2/2 back"sv);
-    EXPECT_EQ(test.visits(), "/a | /a#pushed"sv);
+    EXPECT_EQ(test.controls(), "/a#pushed 2/3 back forward"sv);
+    EXPECT_EQ(test.visits(), "/a | /a#pushed | /b"sv);
 }
 
-TEST_CASE(push_in_another_frame_clears_the_target_of_a_forward)
+TEST_CASE(push_in_the_task_that_goes_forward_within_the_document)
 {
-    // Today: the push of any frame cancels the traversal that way.
+    // Nothing loads, and the push clears the entry before the traversal gets there.
+    HistoryTest test;
+    test.load("/x"sv);
+    test.load("/a"sv);
+    test.run_and_wait("history.pushState(null, '', '#1'); history.pushState(null, '', '#2')"sv);
+    test.settle();
+    test.traverse(-1);
+    test.run("history.forward(); history.pushState(null, '', '#pushed')"sv);
+    test.settle();
+    EXPECT_EQ(test.displayed(), "/a#pushed"sv);
+    EXPECT_EQ(test.controls(), "/a#pushed 4/4 back"sv);
+    EXPECT_EQ(test.visits(), "/x | /a | /a#1 | /a#pushed"sv);
+}
+
+TEST_CASE(push_during_a_slow_navigation_forward)
+{
+    // The frame's document is replaced by the one that the traversal loads, as it is without a push.
+    for (auto pushes : { false, true }) {
+        HistoryTest test;
+        load_page_with_two_frames(test);
+        test.traverse(-2);
+        test.hold("/f2");
+        auto requests = test.requests_for("/f2"sv);
+        test.run(R"~~~(
+            window.outcome = [];
+            const { committed, finished } = frame(0).navigation.forward();
+            committed.then(() => outcome.push('committed'), error => outcome.push(`committed ${error.name}`));
+            finished.then(() => outcome.push('finished'), error => outcome.push(`finished ${error.name}`));
+        )~~~"sv);
+        test.wait_for_request("/f2"sv, requests);
+        if (pushes)
+            test.run_and_wait("frame(0).history.pushState(null, '', '#pushed')"sv);
+        test.release();
+        test.settle();
+        EXPECT_EQ(test.displayed(), "/page /f2 /g1"sv);
+        EXPECT_EQ(test.evaluate("outcome.join()"sv), ""sv);
+    }
+}
+
+TEST_CASE(push_in_another_frame_during_a_slow_forward)
+{
     HistoryTest test;
     load_page_with_two_frames(test);
     test.traverse(-2);
@@ -847,9 +955,9 @@ TEST_CASE(push_in_another_frame_clears_the_target_of_a_forward)
     test.run_and_wait("frame(1).history.pushState(null, '', '#pushed')"sv);
     test.release();
     test.settle();
-    EXPECT_EQ(test.displayed(), "/page /f1 /g1#pushed"sv);
-    EXPECT_EQ(test.visits(), "/page /f1 /g1 | /page /f1 /g1#pushed"sv);
-    EXPECT_EQ(test.controls(), "/page 2/2 back"sv);
+    EXPECT_EQ(test.displayed(), "/page /f2 /g1#pushed"sv);
+    EXPECT_EQ(test.visits(), "/page /f1 /g1 | /page /f1 /g1#pushed | /page /f2 /g1#pushed"sv);
+    EXPECT_EQ(test.controls(), "/page 3/3 back"sv);
 }
 
 TEST_CASE(push_during_a_back_leaves_the_controls_with_the_page)
