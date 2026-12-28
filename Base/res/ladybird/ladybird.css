@@ -75,6 +75,7 @@
         --brand: #6a39db;
         --switch-off: #bcbcc2;
         --preview-tab: #ffffff;
+        --preview-sidebar-active: #e2e2e6;
         --preview-tab-inactive: #b7b7bf;
         --preview-strip-base: #dcdce0;
         --preview-field: rgba(0, 0, 0, 0.08);
@@ -115,6 +116,7 @@
         --brand: #7a4ce6;
         --switch-off: #48484e;
         --preview-tab: #2e2e31;
+        --preview-sidebar-active: #46464a;
         --preview-tab-inactive: #56565c;
         --preview-strip-base: #141416;
         --preview-field: rgba(255, 255, 255, 0.08);
@@ -634,7 +636,7 @@ input[value="vertical"] + .vertical-preview {
     width: 29%;
     padding: 6px 6px 0;
     box-sizing: border-box;
-    background: var(--preview-strip);
+    background: var(--preview-chrome);
 }
 
 .preview-sidebar i {
@@ -644,13 +646,12 @@ input[value="vertical"] + .vertical-preview {
 }
 
 .preview-sidebar i.active {
-    background: var(--preview-chrome);
+    background: color-mix(in srgb, var(--preview-sidebar-active), var(--preview-tint, var(--preview-sidebar-active)) 9%);
 }
 
 /* With everything in the sidebar, the address field sits at the top of the sidebar, above its tabs. */
 .preview-sidebar:has(> b) {
     padding-top: 12px;
-    background: linear-gradient(var(--preview-chrome) 24px, var(--separator) 24px 25px, var(--preview-strip) 25px);
 }
 
 .preview-sidebar b {

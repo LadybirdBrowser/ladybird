@@ -130,12 +130,12 @@ All sizes are in logical pixels.
 | Element | Size |
 |---|---|
 | Sidebar width | 236 px |
-| Tab rows | 30 px tall, 6 px radius. Selected rows and rail tiles use white in light mode, `#46464A` in dark mode and `#483E5A` in private windows. The × on each row is dimmed at rest and at full opacity on the hovered and selected rows, as on a horizontal tab. |
+| Tab rows | 30 px tall, 6 px radius. Selected rows and rail tiles use `#E2E2E6` in light mode, `#46464A` in dark mode and `#483E5A` in private windows. The × on each row is dimmed at rest and at full opacity on the hovered and selected rows, as on a horizontal tab. |
 | Collapsed rail | 52 px. Tiles are 36 × 32 with the favicon centered. Badges sit on the favicon's corners, 18 px round on a toolbar-colored backing with a hairline ring: × top left (on hover only), speaker bottom right (while playing or muted), microphone bottom left and camera top right (while in use). The × and the speaker are buttons, and opposite corners keep them apart. The microphone and the camera are not buttons. The microphone sits 2 px from the speaker and touches the × while that shows on hover. The camera sits 2 px from the × and touches the speaker. |
 | Header | Traffic lights, Ladybird button, optional All Tabs button, then empty space, then the hide-sidebar toggle at the sidebar's right edge. With the sidebar collapsed, the toolbar starts the same way: traffic lights, Ladybird button, optional All Tabs, show-sidebar toggle. |
-| Background | Opaque `sidebar` fill with a 1 px `divider` against the page. Continue the toolbar fill across the header, including during collapse and expansion. |
+| Background | Use the `toolbar` fill throughout the sidebar and rail, with a 1 px `divider` against the page. |
 | Sidebar on the right | All Tabs and the toggle move to the right, before any window controls. The Ladybird button stays on the left. Rail badges keep their corners. Drag tabs toward the page to detach them. |
-| Everything in the sidebar | A third tab layout: no toolbar row; the page runs to the top of the window. The sidebar holds, top to bottom: the top row (traffic lights, Ladybird button, then back, forward and reload at the right end, 26 × 28 each so they fit), the full-width address field below it, inset 8 px on the sides and bottom (domain only while idle; the full URL when focused), pinned tabs, the tab list and new tab, and a bottom bar with the sidebar toggle and optional All Tabs and Bookmarks on the left and extensions, Downloads, Feedback and updates on the right. This is the one layout where All tabs and the toggle leave the top row. The page meets the sidebar at the `divider` line. Focus alone never grows the field: it grows into the suggestions surface (see Suggestions) once there are rows to show, and Esc, Return or a click outside shrink it back. Collapsing the sidebar falls back to the normal collapsed layout (toolbar row plus rail), except that the sidebar toggle stays at the bottom left of the rail, in the same place as in the open sidebar. On Windows and Linux, nothing holds the minimize, maximize and close buttons here, so they stay out of sight: when the pointer comes within 10 px of the window's top edge above where they go, they slide down over the page's top right corner in the `sidebar` color, with the `divider` line along their two edges on the page. The corner stays square. They slide away 300 ms after the pointer leaves them, with 16 px of leeway. A drag that ends up in the corner doesn't reveal them. |
+| Everything in the sidebar | A third tab layout: no toolbar row; the page runs to the top of the window. The sidebar holds, top to bottom: the top row (traffic lights, Ladybird button, then back, forward and reload at the right end, 26 × 28 each so they fit), the full-width address field below it, inset 8 px on the sides and bottom (domain only while idle; the full URL when focused), pinned tabs, the tab list and new tab, and a bottom bar with the sidebar toggle and optional All Tabs and Bookmarks on the left and extensions, Downloads, Feedback and updates on the right. This is the one layout where All tabs and the toggle leave the top row. The page meets the sidebar at the `divider` line. Focus alone never grows the field: it grows into the suggestions surface (see Suggestions) once there are rows to show, and Esc, Return or a click outside shrink it back. Collapsing the sidebar falls back to the normal collapsed layout (toolbar row plus rail), except that the sidebar toggle stays at the bottom left of the rail, in the same place as in the open sidebar. On Windows and Linux, nothing holds the minimize, maximize and close buttons here, so they stay out of sight: when the pointer comes within 10 px of the window's top edge above where they go, they slide down over the page's top right corner in the `toolbar` color, with the `divider` line along their two edges on the page. The corner stays square. They slide away 300 ms after the pointer leaves them, with 16 px of leeway. A drag that ends up in the corner doesn't reveal them. |
 
 ### Popovers and pages
 
@@ -176,8 +176,7 @@ Numbers that change in place (zoom, counts, sizes, times) use tabular figures.
 | Token | Use | Light | Dark | Increased contrast (light) |
 |---|---|---|---|---|
 | `strip` | Tab strip | `#DCDCE0` | `#141416` | `#CFCFD4` |
-| `toolbar` | Toolbar, active tab | `#FFFFFF` | `#2E2E31` | `#FFFFFF` |
-| `sidebar` | Vertical tabs sidebar and rail | `#E2E2E6` | `#29292C` | `#CFCFD4` |
+| `toolbar` | Toolbar, active horizontal tab, sidebar and rail | `#FFFFFF` | `#2E2E31` | `#FFFFFF` |
 | `field` | Address field | Black 8% | White 8% | White + 1 px `#6E6E73` border |
 | `text` | Titles, URL domain | `#1D1D1F` | `#F2F2F5` | `#000000` |
 | `muted` | Tab titles in inactive windows, URL path, secondary text | `#5D5D64` | `#ACACB4` | `#3A3A40` |
@@ -265,7 +264,6 @@ bluer, lighter lavender, and its dark surfaces carry less tint than other themes
 | `icon` | `#E2DCEF` |
 | `disabled` | `#5E566E` |
 | `field` | White 9% |
-| `sidebar` | `#2A1F3F` |
 | `hover` | White 7% (toolbar and sidebar) |
 | `strip-hover` | White 6% (background tabs, the + button and the All tabs button on the strip) |
 | `separator` | `#4A3D63` |
@@ -288,6 +286,7 @@ text badge in the toolbar.
 
 ### Contrast rules
 
+- In increased contrast, selected tabs in all layouts use the `toolbar` fill and a 1 px `divider` outline.
 - Body text: at least 4.5:1. Chrome text should aim for 7:1.
 - Icons and thin marks: at least 3:1, and around 5:1 for anything with fine detail.
 - Every pair in the token tables is checked in light, dark, private and increased contrast.

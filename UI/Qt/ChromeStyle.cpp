@@ -87,11 +87,6 @@ QColor chrome_tab_strip_background(QPalette const& palette)
     return Theme::chrome(palette).strip;
 }
 
-QColor chrome_sidebar_background(QPalette const& palette)
-{
-    return Theme::chrome(palette).sidebar;
-}
-
 QColor crash_reports_dot_color(QPalette const& palette)
 {
     return is_dark(palette) ? QColor(0xF2, 0xA3, 0x3A) : QColor(0xD9, 0x80, 0x0F);
@@ -1290,7 +1285,7 @@ QWidget#LadybirdVerticalTabBar[verticalTabsPosition="right"] {{
 #endif
         ,
         background, hover, pressed, control_border, text, close_hover, close_text, sidebar_separator, sidebar_separator_hover,
-        style_sheet_color(chrome_sidebar_background(palette)));
+        style_sheet_color(chrome_background(palette)));
 }
 
 QString autocomplete_popup_style_sheet(QPalette const& palette)

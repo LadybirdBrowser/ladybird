@@ -1482,7 +1482,7 @@ void TabBar::paintEvent(QPaintEvent*)
                 painter.save();
                 painter.setRenderHint(QPainter::Antialiasing);
                 painter.setPen(Qt::NoPen);
-                auto backing = is_vertical ? ChromeStyle::chrome_sidebar_background(Theme::chrome_palette(*this)) : ChromeStyle::chrome_tab_strip_background(Theme::chrome_palette(*this));
+                auto backing = is_vertical ? ChromeStyle::chrome_background(Theme::chrome_palette(*this)) : ChromeStyle::chrome_tab_strip_background(Theme::chrome_palette(*this));
                 auto hover_surface = is_vertical ? vertical_tab_hover_surface(Theme::chrome_palette(*this), 1.0) : horizontal_tab_hover_surface(Theme::chrome_palette(*this), 1.0);
                 painter.setBrush(is_hovered ? hover_surface : backing);
                 painter.drawEllipse(dot_center, ATTENTION_DOT_RADIUS + 1.5, ATTENTION_DOT_RADIUS + 1.5);
@@ -5479,14 +5479,6 @@ void TabWidget::rebuild_layout_for_vertical_tabs()
     }
 }
 
-int TabWidget::sidebar_header_height() const
-{
-    auto height = WindowToolbar::toolbar_height(should_show_window_controls_in_tab_toolbar());
-    if (toolbar_is_in_sidebar())
-        height += m_toolbar->height_in_sidebar();
-    return height;
-}
-
 // The opaque surfaces that cover the page during the animation start at the top of the header.
 void TabWidget::update_sidebar_header_background(QWidget& widget) const
 {
@@ -5507,15 +5499,11 @@ void TabWidget::paint_vertical_tabs_column()
     auto column_rect = m_vertical_tab_bar_column->rect();
     auto page_edge_x = vertical_tabs_are_on_right() ? column_rect.left() : column_rect.right();
 
-    // Continue the toolbar across the open sidebar. With the field below the navigation buttons,
-    // the header covers both rows and the divider beside the page runs all the way to the top.
+    // Clear the stylesheet border where the open sidebar meets the toolbar.
     auto divider_top = 0;
-    if (m_vertical_tabs_expanded || m_vertical_tabs_toggling) {
-        auto header_height = sidebar_header_height();
-        if (!toolbar_is_in_sidebar())
-            divider_top = header_height;
-        painter.fillRect(QRect(0, 0, column_rect.width(), header_height), chrome.toolbar);
-        painter.fillRect(QRect(0, header_height, column_rect.width(), 1), chrome.divider);
+    if ((m_vertical_tabs_expanded || m_vertical_tabs_toggling) && !toolbar_is_in_sidebar()) {
+        divider_top = WindowToolbar::toolbar_height(should_show_window_controls_in_tab_toolbar());
+        painter.fillRect(QRect(page_edge_x, 0, 1, divider_top), chrome.toolbar);
     }
     painter.fillRect(QRect(page_edge_x, divider_top, 1, column_rect.height() - divider_top), chrome.divider);
 }
@@ -5735,13 +5723,12 @@ void TabWidget::update_vertical_tabs_resize_handle()
 
 void TabWidget::update_vertical_tabs_content_separator()
 {
-    // NB: The toolbar's bottom line is only there over the page. Over the collapsed sidebar, the sidebar's color takes its
-    //     place, so that the toolbar's color doesn't show in a line along the sidebar's top.
+    // Keep the toolbar's transparent bottom border over the rail filled during layout changes.
     auto show_top_edge = m_tab_bar_visible && m_tab_bar->tab_layout() != TabLayout::Horizontal && !m_vertical_tabs_expanded;
     m_collapsed_sidebar_top_edge->setVisible(show_top_edge);
     if (show_top_edge) {
         auto palette = m_collapsed_sidebar_top_edge->palette();
-        palette.setColor(QPalette::Window, Theme::chrome(*this).sidebar);
+        palette.setColor(QPalette::Window, Theme::chrome(*this).toolbar);
         m_collapsed_sidebar_top_edge->setPalette(palette);
         auto sidebar_width = current_vertical_tabs_width();
         m_collapsed_sidebar_top_edge->setGeometry(vertical_tabs_are_on_right() ? width() - sidebar_width : 0, max(0, m_toolbar->height() - 1), sidebar_width, 1);
@@ -5952,7 +5939,7 @@ void TabWidget::update_chrome_style()
     if (m_window_controls_reveal)
         m_window_controls_reveal->setStyleSheet(style_sheet);
     auto reserved_space_palette = m_vertical_tabs_reserved_space->palette();
-    reserved_space_palette.setColor(QPalette::Window, ChromeStyle::chrome_sidebar_background(Theme::chrome_palette(*this)));
+    reserved_space_palette.setColor(QPalette::Window, ChromeStyle::chrome_background(Theme::chrome_palette(*this)));
     m_vertical_tabs_reserved_space->setPalette(reserved_space_palette);
     if (m_all_tabs_popover)
         m_all_tabs_popover->update_chrome_style(palette());
