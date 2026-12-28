@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<style>
+    body { margin: 0; }
+    .box { width: 100px; height: 100px; background: lightgray; float: left; margin: 10px; }
+    .box > div { width: 40px; height: 20px; background: blue; position: relative; left: 30px; top: 40px; }
+    .box > .contain { width: 100px; height: 50px; left: 0; top: 25px; }
+    .box > .tall { width: 50px; height: 100px; left: 25px; top: 0; }
+    .box > .fill { width: 100px; height: 100px; left: 0; top: 0; }
+    .box > .corner { left: 20px; top: 10px; }
+</style>
+<div class="box"><div></div></div>
+<div class="box"><div></div></div>
+<div class="box"><div class="contain"></div></div>
+<div class="box"><div class="corner"></div></div>
+<div class="box"><div></div></div>
+<div class="box"><div></div></div>
+<div class="box"><div class="contain"></div></div>
+<div class="box"><div class="corner"></div></div>
+<div class="box"><div class="tall"></div></div>
+<div class="box"><div class="fill"></div></div>
+<div class="box"><div></div></div>

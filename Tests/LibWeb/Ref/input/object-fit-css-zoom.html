@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<link rel="match" href="../expected/object-fit-css-zoom-ref.html">
+<style>
+    body { margin: 0; }
+    img, video { width: 50px; height: 50px; background: lightgray; float: left; margin: 5px; zoom: 2; image-rendering: pixelated; }
+    .none { object-fit: none; }
+    .scale-down { object-fit: scale-down; }
+    .contain { object-fit: contain; }
+    .corner { object-position: 10px 5px; }
+</style>
+<body></body>
+<script>
+    const canvas = document.createElement("canvas");
+    canvas.width = 20;
+    canvas.height = 10;
+    const context = canvas.getContext("2d");
+    context.fillStyle = "blue";
+    context.fillRect(0, 0, 20, 10);
+    const png = canvas.toDataURL();
+    const svg = "data:image/svg+xml," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="20" height="10"><rect width="20" height="10" fill="blue"/></svg>');
+    for (const url of [png, svg]) {
+        for (const className of ["none", "scale-down", "contain", "none corner"]) {
+            const image = document.createElement("img");
+            image.src = url;
+            image.className = className;
+            document.body.append(image);
+        }
+    }
+    // The image is still fitted where its zoomed size is less than a pixel, or rounds to nothing.
+    const tiny = document.createElement("canvas");
+    tiny.width = 1;
+    tiny.height = 2;
+    tiny.getContext("2d").fillStyle = "blue";
+    tiny.getContext("2d").fillRect(0, 0, 1, 2);
+    for (const [objectFit, zoom] of [["contain", 0.01], ["fill", 0.001]]) {
+        const image = document.createElement("img");
+        image.src = tiny.toDataURL();
+        image.className = objectFit;
+        image.style = `zoom: ${zoom}; width: ${100 / zoom}px; height: ${100 / zoom}px; margin: ${10 / zoom}px`;
+        document.body.append(image);
+    }
+    const video = document.createElement("video");
+    video.poster = png;
+    video.className = "none";
+    document.body.append(video);
+</script>

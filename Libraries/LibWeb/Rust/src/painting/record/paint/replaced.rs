@@ -163,6 +163,34 @@ fn replaced_style<O: Observer>(recorder: &PaintRecorder<'_, O>, paintable: NodeS
         })
 }
 
+/// The zoom of the content box of a replaced box, which the natural size of its content lacks.
+fn effective_zoom<O: Observer>(recorder: &PaintRecorder<'_, O>, paintable: NodeSlotId) -> f32 {
+    recorder
+        .source
+        .node_style_if_live(paintable)
+        .map_or(1.0, |style| style.effective_zoom())
+}
+
+/// Whether `object_fit` scales the content to the content box whatever its size is. The natural size is best left
+/// without the zoom then, as rounding a small zoomed size changes its aspect ratio, or makes it empty.
+fn scales_to_content_box(object_fit: u8) -> bool {
+    matches!(object_fit, object_fit::FILL | object_fit::CONTAIN | object_fit::COVER)
+}
+
+/// The natural size `size` of the content of a replaced box as `object_fit` takes it, with the zoom of the box.
+fn zoomed_size<O: Observer>(
+    recorder: &PaintRecorder<'_, O>,
+    paintable: NodeSlotId,
+    object_fit: u8,
+    size: CssPixelSize,
+) -> CssPixelSize {
+    if scales_to_content_box(object_fit) {
+        return size;
+    }
+    let zoom = f64::from(effective_zoom(recorder, paintable));
+    CssPixelSize::new(size.width.scaled(zoom), size.height.scaled(zoom))
+}
+
 /// Paints the image `facts` describes into the content box of a replaced box, as object-fit and object-position place
 /// it.
 fn paint_fitted_image<O: Observer>(
@@ -184,7 +212,12 @@ fn paint_fitted_image<O: Observer>(
         //     axis, which leaves no concrete object size to scale.
         image_rect.size()
     } else {
-        run_default_sizing_algorithm(None, None, &facts.natural, image_rect.size())
+        let natural_size = if scales_to_content_box(object_fit) && facts.natural.aspect_ratio.is_some() {
+            &facts.natural
+        } else {
+            &facts.natural.zoomed(effective_zoom(recorder, paintable))
+        };
+        run_default_sizing_algorithm(None, None, natural_size, image_rect.size())
     };
 
     let draw_rect = get_replaced_box_painting_area(recorder, paintable, object_fit, concrete_object_size);
@@ -327,14 +360,7 @@ pub(crate) fn paint_canvas_foreground<O: Observer>(recorder: &mut PaintRecorder<
     };
     let (object_fit, image_rendering) = replaced_style(recorder, paintable);
     let canvas_rect = replaced_content_device_rect(recorder, paintable);
-    let zoom = recorder
-        .source
-        .node_style_if_live(paintable)
-        .map_or(1.0, |style| style.effective_zoom());
-    let natural_size = CssPixelSize::new(
-        CssPixels::nearest_value_for(natural_size.width.to_double() * f64::from(zoom)),
-        CssPixels::nearest_value_for(natural_size.height.to_double() * f64::from(zoom)),
-    );
+    let natural_size = zoomed_size(recorder, paintable, object_fit, natural_size);
     let draw_rect = if natural_size.is_empty() {
         canvas_rect
     } else {
@@ -401,15 +427,12 @@ pub(crate) fn paint_video_foreground<O: Observer>(recorder: &mut PaintRecorder<'
     recorder.record_with_inline_clips(&inline_clips, |recorder| match &facts {
         VideoPaintFacts::VideoFrame(Some(video_frame)) => {
             let src_size = (video_frame.src_width, video_frame.src_height);
-            let dst_rect = get_replaced_box_painting_area(
-                recorder,
-                paintable,
-                object_fit,
-                CssPixelSize::new(
-                    CssPixels::from_integer(src_size.0 as i64),
-                    CssPixels::from_integer(src_size.1 as i64),
-                ),
+            let natural_size = CssPixelSize::new(
+                CssPixels::from_integer(src_size.0 as i64),
+                CssPixels::from_integer(src_size.1 as i64),
             );
+            let natural_size = zoomed_size(recorder, paintable, object_fit, natural_size);
+            let dst_rect = get_replaced_box_painting_area(recorder, paintable, object_fit, natural_size);
             if !dst_rect.is_empty() {
                 let scaling_mode = to_gfx_scaling_mode(image_rendering, src_size, (dst_rect.width, dst_rect.height));
                 recorder
