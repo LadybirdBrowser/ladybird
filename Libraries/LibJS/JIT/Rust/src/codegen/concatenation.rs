@@ -276,7 +276,7 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         let output = self.output(node);
         let storage = layout.primitive_string_storage as i32;
         let short_flag = u32::from(layout.utf16_short_string_flag);
-        let count_shift = layout.utf16_short_string_byte_count_shift;
+        let count_shift = layout.utf16_short_string_length_shift;
 
         self.emit_unbox_cell(word, lhs);
         self.branch_if_string_is_deferred(word, slow);
@@ -287,18 +287,22 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         self.masm.load64(other, &Address::new(other, storage));
         self.masm.branch_test32(Condition::Zero, other, short_flag, slow);
 
-        // The word of the concatenation, like `concatenate_short_ascii_strings()`:
-        // the count and flag in its lowest byte, then the bytes of `lhs`, then
-        // those of `rhs`. Unused bytes of short strings are 0, and adding the
-        // tags (minus a flag) adds the counts.
-        self.masm.and32_imm(amount, word, 0xFF);
-        self.masm.shr32_imm(amount, amount, count_shift);
-        self.masm.shl32_imm(amount, amount, 3);
-        self.masm.add32_imm(amount, amount, 8);
-        self.masm.and32_imm(scratch, other, 0xFF);
+        // Like Utf16String::try_concatenate_short(), merge the one-byte
+        // payloads. Static strings and UTF-16 need the runtime.
+        self.masm.or64(scratch, word, other);
+        let unsupported = (ak::SHORT_UTF16_FLAG | (ak::STATIC_STRING_TAG & !ak::SHORT_STRING_FLAG)) as u32;
+        self.masm.branch_test32(Condition::NonZero, scratch, unsupported, slow);
+
+        // Convert the left code unit count to a bit offset. Add only the
+        // length bits of the right tag and OR in its Latin-1 flag.
+        let length_mask = ak::SHORT_STRING_LENGTH_MASK as u32;
+        self.masm.and32_imm(amount, word, length_mask);
+        self.masm.shl32_imm(amount, amount, 3 - count_shift);
+        self.masm.and32_imm(scratch, other, length_mask);
         self.masm.add64(word, word, scratch);
-        self.masm.sub64_imm(word, word, i64::from(short_flag));
-        self.masm.shr64_imm(other, other, 8);
+        self.masm.and32_imm(scratch, other, ak::SHORT_LATIN1_FLAG as u32);
+        self.masm.or64(word, word, scratch);
+        self.masm.and64_imm(other, other, !0xff);
         self.masm.shl64(other, other, amount);
         self.masm.or64(word, word, other);
 

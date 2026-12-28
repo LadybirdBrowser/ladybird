@@ -290,6 +290,14 @@ pub(crate) fn from_non_ascii(text: &str) -> Utf16String {
         return Utf16String::from_utf16(short_units(text, &mut [0; SHORT_BYTES]));
     }
     let shape = analyze(text);
+    if shape.kind() == StorageKind::Latin1 && shape.length < size_of::<usize>() {
+        let mut bytes = [MaybeUninit::new(0); size_of::<usize>()];
+        // SAFETY: Analysis verified Latin-1 representability and the exact size.
+        let written = unsafe { decode_latin1(text, &mut bytes[..shape.length]) };
+        assert_eq!(written, shape.length);
+        // SAFETY: Every byte was initialized to zero or overwritten by the decoder.
+        return Utf16String::from_short_latin1(bytes.map(|byte| unsafe { byte.assume_init() }), written);
+    }
     let result = Utf16String::create_uninitialized(shape.length, shape.kind());
     let dest = result.long_storage();
     // SAFETY: This fresh allocation has the exact width and length

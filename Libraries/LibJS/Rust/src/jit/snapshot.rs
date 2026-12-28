@@ -1610,7 +1610,7 @@ impl SnapshotBuilder<'_> {
                 .all(|constant| !constant.is_string() || constant.as_string().is_interned()),
             short_string_constants: self.list(executable.constants().iter().map(|constant| {
                 if constant.is_string() {
-                    constant.as_string().short_ascii_word().unwrap_or(0)
+                    constant.as_string().short_string_word().unwrap_or(0)
                 } else {
                     0
                 }

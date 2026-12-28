@@ -1371,7 +1371,7 @@ fn fake_object_layout() -> RuntimeLayout {
         primitive_string_deferred_kind_inline: 0b110,
         primitive_string_inline_storage: 32,
         utf16_short_string_flag: 1,
-        utf16_short_string_byte_count_shift: 2,
+        utf16_short_string_length_shift: 2,
         utf16_static_string_tag: 0x81,
         utf16_static_string_data: 0,
         utf16_string_data_flags: 16,
@@ -4228,6 +4228,15 @@ fn string_character_builtin_calls() {
 
     assert_eq!(call(true, char_code_at, string, value::int32(0)), value::int32(0x61));
     assert_eq!(call(true, char_code_at, string, value::int32(1)), value::int32(0xe9));
+    let latin1 = fake_string_of_length(2, short_string_word(b"a\xe9"));
+    assert_eq!(call(true, char_code_at, latin1, value::int32(1)), value::int32(0xe9));
+    // The UTF-16 payload starts after a pad byte. Read both halves of a
+    // pair separately, with an ASCII unit in the last slot.
+    let wide = fake_string_of_length(3, 0x0062_de00_d83d_004d);
+    assert_eq!(call(true, char_code_at, wide, value::int32(0)), value::int32(0xd83d));
+    assert_eq!(call(true, char_code_at, wide, value::int32(1)), value::int32(0xde00));
+    assert_eq!(call(false, char_at, wide, value::int32(2)), character(b'b'));
+    assert_eq!(call(true, char_code_at, wide, value::int32(3)), MARKER);
     assert_eq!(call(false, char_at, string, value::int32(0)), character(b'a'));
     // Code units beyond ASCII have no string of the VM's.
     assert_eq!(call(false, char_at, string, value::int32(1)), MARKER);
@@ -4999,6 +5008,9 @@ fn fake_string_of_length(length: u32, storage: u64) -> u64 {
 fn short_string_word(bytes: &[u8]) -> u64 {
     let mut word = [0u8; 8];
     word[0] = (bytes.len() as u8) << 2 | 1;
+    if !bytes.is_ascii() {
+        word[0] |= ak::SHORT_LATIN1_FLAG as u8;
+    }
     word[1..=bytes.len()].copy_from_slice(bytes);
     u64::from_le_bytes(word)
 }
@@ -5124,6 +5136,9 @@ fn short_string_concatenations_through_the_fly_string_cache() {
     let ab = short_string_word(b"ab");
     let cached = fake_string_of_length(2, ab);
     cache[index(ab)] = cached & ((1 << 48) - 1);
+    let latin1 = short_string_word(b"\xe9\xf6");
+    let cached_latin1 = fake_string_of_length(2, latin1);
+    cache[index(latin1)] = cached_latin1 & ((1 << 48) - 1);
     let a7 = short_string_word(b"a7");
     let cached_a7 = fake_string_of_length(2, a7);
     cache[index(a7)] = cached_a7 & ((1 << 48) - 1);
@@ -5191,6 +5206,8 @@ fn short_string_concatenations_through_the_fly_string_cache() {
     };
     let short = |bytes: &[u8]| fake_string_of_length(bytes.len() as u32, short_string_word(bytes));
     assert_eq!(concatenate(short(b"a"), short(b"b")), cached);
+    assert_eq!(concatenate(short(b"\xe9"), short(b"\xf6")), cached_latin1);
+    assert_eq!(concatenate(fake_string_of_length(1, 0x0100_0045), short(b"b")), MARKER);
     let deferred = |bytes: &[u8]| {
         with_length(
             fake_string_with_storage(short_string_word(bytes), true),

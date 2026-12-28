@@ -37,6 +37,21 @@ describe("Short string concatenation in JIT code", () => {
         }
     });
 
+    test("combines width flags and preserves individual UTF-16 code units", () => {
+        for (let i = 0; i < iterations; ++i) {
+            expect(concatenate("é", "ø")).toBe("éø");
+            expect(concatenate("abcé", "øÿÜ")).toBe("abcéøÿÜ");
+            expect(concatenate("é", "\u0100")).toBe("é\u0100");
+            const pair = concatenate("\ud83d", "\ude03x");
+            expect(pair).toBe("😃x");
+            expect(pair.length).toBe(3);
+            expect(pair[0]).toBe("\ud83d");
+            expect(pair.charCodeAt(1)).toBe(0xde03);
+            expect(pair[2]).toBe("x");
+            expect(pair[3]).toBeUndefined();
+        }
+    });
+
     test("results used as property keys and compared", () => {
         const object = { onclick: 1, onfocus: 2 };
         for (let i = 0; i < iterations; ++i) {

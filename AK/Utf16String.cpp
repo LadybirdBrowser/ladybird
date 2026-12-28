@@ -148,7 +148,6 @@ ErrorOr<Utf16String> Utf16String::from_ipc_stream(Stream& stream, size_t length_
         auto bytes = buffer.span().trim(length_in_code_units);
         TRY(stream.read_until_filled(bytes));
 
-        // NB: Only ASCII is stored in a short string.
         return from_utf16(Utf16View::from_latin1(bytes, false));
     }
 

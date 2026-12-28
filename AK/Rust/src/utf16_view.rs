@@ -289,14 +289,10 @@ impl<'a> Utf16View<'a> {
         let mut hash = 0u32;
         let mut index = 0;
         while index < self.len() {
-            hash = hash.wrapping_add(self.unit(index) as u32);
-            hash = hash.wrapping_add(hash << 10);
-            hash ^= hash >> 6;
+            hash = hash_unit(hash, self.unit(index));
             index += 1;
         }
-        hash = hash.wrapping_add(hash << 3);
-        hash ^= hash >> 11;
-        hash.wrapping_add(hash << 15)
+        finish_hash(hash)
     }
 
     pub fn code_units(self) -> impl Iterator<Item = u16> + 'a {
@@ -409,11 +405,53 @@ impl<'a> Utf16View<'a> {
     }
 }
 
+#[inline(always)]
+const fn hash_unit(hash: u32, unit: u16) -> u32 {
+    let hash = hash.wrapping_add(unit as u32);
+    let hash = hash.wrapping_add(hash << 10);
+    hash ^ (hash >> 6)
+}
+
+#[inline(always)]
+const fn finish_hash(hash: u32) -> u32 {
+    let hash = hash.wrapping_add(hash << 3);
+    let hash = hash ^ (hash >> 11);
+    hash.wrapping_add(hash << 15)
+}
+
 // Hash equal views with exactly the same sequence of writes, even when
 // only one view is stored as UTF-16. The low two bits of the first word
 // distinguish the four encodings. Each one includes the full length, so
 // the input to the hasher is prefix-free.
 const HASH_BLOCK_SIZE: usize = 256;
+
+#[inline]
+pub(super) fn hash_inline(raw: usize) -> u32 {
+    // Zero padding and the tag are excluded by the length bound.
+    #[inline(always)]
+    fn hash<const WIDTH: usize>(raw: usize) -> u32 {
+        let length = crate::short_length(raw);
+        let mut hash = 0;
+        for index in 1..usize::BITS as usize / WIDTH {
+            if index > length {
+                break;
+            }
+            let shift = if cfg!(target_endian = "little") {
+                WIDTH * index
+            } else {
+                usize::BITS as usize - WIDTH * index
+            };
+            let unit = (raw >> shift) & ((1 << WIDTH) - 1);
+            hash = hash_unit(hash, unit as u16);
+        }
+        finish_hash(hash)
+    }
+    if raw & crate::SHORT_UTF16_FLAG == 0 {
+        hash::<8>(raw)
+    } else {
+        hash::<16>(raw)
+    }
+}
 
 impl Hash for Utf16View<'_> {
     #[inline]
@@ -466,7 +504,7 @@ fn hash_long(view: Utf16View<'_>, state: &mut impl Hasher) {
 // The inline tag already encodes the length in the low byte.
 #[cfg(target_endian = "little")]
 #[inline]
-pub(super) fn hash_short_ascii(raw: usize, state: &mut impl Hasher) {
+pub(super) fn hash_short_bytes(raw: usize, state: &mut impl Hasher) {
     state.write_u128(packed(widen(&(raw as u64).to_le_bytes())));
 }
 
@@ -502,7 +540,7 @@ fn hash_code_units<T: Copy + Into<u16>, H: Hasher>(units: &[T], state: &mut H, e
         }
         state.write_u128(
             (word << 16)
-                | ((units.len() as u128) << crate::SHORT_STRING_BYTE_COUNT_SHIFT)
+                | ((units.len() as u128) << crate::SHORT_STRING_LENGTH_SHIFT)
                 | crate::SHORT_STRING_FLAG as u128,
         );
         return;
@@ -555,6 +593,15 @@ mod tests {
             assert_eq!(input, hash_input(Utf16String::from_utf16(&units[..length])));
             let zeroes = hash_input(Utf16View::Latin1(&[0; 520][..length]));
             assert!(prefixes.insert(zeroes[0].clone()));
+        }
+    }
+
+    #[cfg(ladybird_links_ak)]
+    #[test]
+    fn inline_width_flags_do_not_affect_hash_input() {
+        for input in [&[0xe9; 7][..], &[0x100], &[0x100, 0x41], &[0xd83d, 0xde00, 0]] {
+            let string = Utf16String::from_utf16(input);
+            assert_eq!(hash_input(string), hash_input(Utf16View::Utf16(input)));
         }
     }
 

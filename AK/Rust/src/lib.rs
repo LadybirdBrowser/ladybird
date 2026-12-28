@@ -89,8 +89,14 @@ pub const SHORT_STRING_FLAG: usize = 1;
 /// string is a fly string, and a `Utf16String` made from one shares its word. Mirrors `AK::Detail::Utf16StringBase::STATIC_STRING_TAG`.
 pub const STATIC_STRING_TAG: usize = 0x81;
 pub const STATIC_STRING_OFFSET_SHIFT: u32 = 8;
-/// The byte count of a short string is stored in its tag byte, above the flag.
-pub const SHORT_STRING_BYTE_COUNT_SHIFT: u32 = 2;
+/// The code unit count of a short string starts immediately above the two tag bits.
+pub const SHORT_STRING_LENGTH_SHIFT: u32 = 2;
+/// Bits 2..4 hold the number of code units. The low two bits must
+/// remain 01 so a short string can be a JavaScript property key.
+pub const SHORT_STRING_LENGTH_MASK: usize = 0x1c;
+pub const SHORT_LATIN1_FLAG: usize = 0x20;
+pub const SHORT_UTF16_FLAG: usize = 0x40;
+const MAX_SHORT_UTF16_LENGTH: usize = size_of::<usize>() / size_of::<u16>() - 1;
 /// Set in `Utf16StringDataHeader::flags` when the storage holds UTF-16 code units rather than Latin-1 bytes.
 pub const HAS_UTF16_STORAGE: u32 = 1;
 /// Set in `Utf16StringDataHeader::flags` once `Utf16StringDataHeader::hash` holds the hash of the string.
@@ -289,7 +295,60 @@ pub struct Utf16FlyString(OwnedUtf16String);
 
 /// The static strings, and a constant for every string that a list in Meta/static-fly-string-sources.txt has.
 pub mod static_fly_strings {
+    use super::{Utf16FlyString, Utf16View};
+
     include!(concat!(env!("OUT_DIR"), "/utf16_static_fly_strings.rs"));
+
+    // Sample the same six code units in either storage width. Only equality can
+    // confirm a match. Keep in sync with lookup_signature() in
+    // Meta/Generators/generate_utf16_static_strings.py.
+
+    #[inline]
+    fn signature<T: Copy + Into<u16>>(units: &[T]) -> u32 {
+        let len = units.len();
+        let pack = |group: &[T; 2]| u32::from(group[0].into()) | u32::from(group[1].into()) << 16;
+        let Some(first) = units.first_chunk() else {
+            return u32::from(units.first().copied().map_or(0, Into::into)).wrapping_mul(0x9e37_79b9);
+        };
+        let middle = pack(units[len / 2 - 1..].first_chunk().unwrap());
+        let last = pack(units.last_chunk().unwrap());
+        let value = (pack(first) ^ (len as u32)).wrapping_mul(0x9e37_79b9).rotate_right(16) ^ last;
+        let hash = value.wrapping_mul(0x85eb_ca6b) ^ middle.wrapping_mul(0xc2b2_ae35);
+        hash ^ (hash >> 16)
+    }
+
+    #[inline(always)]
+    #[doc(hidden)]
+    pub fn lookup_static(view: Utf16View<'_>, signature: u32) -> Option<usize> {
+        if !STATIC_STRING_LENGTHS.contains(&view.len()) {
+            return None;
+        }
+        let mask = STATIC_STRING_LOOKUP.len() - 1;
+        let mut index = signature as usize & mask;
+        loop {
+            let entry = STATIC_STRING_LOOKUP[index];
+            if entry == 0 {
+                return None;
+            }
+            if (signature ^ entry) & 0xff00_0000 == 0 {
+                // SAFETY: The generator only emits offsets of static strings.
+                let candidate = unsafe { Utf16FlyString::from_static_string_offset((entry & 0xffffff) - 1) };
+                if Utf16View::from(candidate.as_units()) == view {
+                    return Some(candidate.into_raw());
+                }
+            }
+            index = (index + 1) & mask;
+        }
+    }
+
+    #[inline]
+    #[doc(hidden)]
+    pub fn view_signature(view: Utf16View<'_>) -> u32 {
+        match view {
+            Utf16View::Latin1(bytes) => signature(bytes),
+            Utf16View::Utf16(units) => signature(units),
+        }
+    }
 }
 
 const _: () = assert!(size_of::<OwnedUtf16String>() == size_of::<usize>());
@@ -386,8 +445,22 @@ macro_rules! impl_utf16_string_owner {
             /// Count each surrogate pair once and each unpaired surrogate once.
             #[inline]
             pub fn length_in_code_points(&self) -> usize {
-                if has_short_ascii_storage(self.raw_identity()) {
-                    return self.length_in_code_units();
+                if has_short_storage(self.raw_identity()) {
+                    let raw = self.raw_identity();
+                    let length = short_length(raw);
+                    if raw & SHORT_UTF16_FLAG == 0 {
+                        return length;
+                    }
+                    // At most three units can fit. Check both potential pairs
+                    // in the word. Zero padding cannot contain a surrogate.
+                    let pattern = if cfg!(target_endian = "little") {
+                        0xdc00_d800
+                    } else {
+                        0xd800_dc00
+                    };
+                    let pair = |units: u32| units & 0xfc00_fc00 == pattern;
+                    let raw = raw as u64;
+                    return length - usize::from(pair((raw >> 16) as u32) | pair((raw >> 32) as u32));
                 }
                 // SAFETY: The owner keeps the long or static string alive.
                 let header = unsafe { string_header(self.0.raw_word()) };
@@ -486,14 +559,18 @@ impl Utf16String {
 
     /// Creates a string in AK's native representation and initializes its storage from UTF-16, with one byte per
     /// code unit if none is above U+00FF.
+    #[inline]
     pub fn from_utf16(string: &[u16]) -> Self {
+        if string.len() < size_of::<usize>() {
+            if let Some(short) = Self::try_short_utf16(string) {
+                return short;
+            }
+            return Self::from_utf16_with_kind(string, StorageKind::Utf16);
+        }
         Self::from_utf16_with_kind(string, StorageKind::for_utf16(string))
     }
 
     fn from_utf16_with_kind(string: &[u16], kind: StorageKind) -> Self {
-        if kind == StorageKind::Ascii && string.len() < size_of::<usize>() {
-            return Self::from_short_ascii_utf16(string);
-        }
         if kind != StorageKind::Utf16 {
             let result = Self::create_uninitialized(string.len(), kind);
             // SAFETY: The fresh allocation has room for one byte per unit.
@@ -507,6 +584,55 @@ impl Utf16String {
         // exactly `string.len()` UTF-16 code units.
         unsafe { std::ptr::copy_nonoverlapping(string.as_ptr(), result.long_storage().cast(), string.len()) };
         result
+    }
+
+    /// Pack a view into a single word if it fits, without allocating or
+    /// consulting the table of heap-allocated fly strings.
+    #[inline]
+    pub fn try_from_short_view(view: Utf16View<'_>) -> Option<Self> {
+        if view.len() >= size_of::<usize>() {
+            return None;
+        }
+        match view {
+            Utf16View::Latin1(bytes) => Some(Self::from_latin1(bytes)),
+            Utf16View::Utf16(units) => Self::try_short_utf16(units),
+        }
+    }
+
+    /// Join two inline strings if the result still fits in one word.
+    #[inline]
+    pub fn try_concatenate_short(&self, other: &Self) -> Option<Self> {
+        let (left, right) = (self.raw_identity(), other.raw_identity());
+        if !has_short_storage(left) || !has_short_storage(right) {
+            return None;
+        }
+        let offset = short_length(left);
+        let length = offset + short_length(right);
+        if (left | right) & SHORT_UTF16_FLAG != 0 {
+            if length > MAX_SHORT_UTF16_LENGTH {
+                return None;
+            }
+            let mut units = [0; MAX_SHORT_UTF16_LENGTH];
+            for (piece, dest) in [(self, 0), (other, offset)] {
+                let piece = piece.as_units();
+                for index in 0..piece.len() {
+                    units[dest + index] = piece.code_unit_at(index);
+                }
+            }
+            return Some(Self::from_short_wide(&units[..length]));
+        }
+        if length >= size_of::<usize>() {
+            return None;
+        }
+        // Unused bytes are zero. Shift the second payload past the first
+        // and combine the Latin-1 flags separately from the lengths.
+        let tag = SHORT_STRING_FLAG | ((left | right) & SHORT_LATIN1_FLAG) | (length << SHORT_STRING_LENGTH_SHIFT);
+        #[cfg(target_endian = "little")]
+        let suffix = (right & !0xff) << (offset * 8);
+        #[cfg(target_endian = "big")]
+        let suffix = (right & !0xff) >> (offset * 8);
+        // SAFETY: Both payloads fit and the tag describes the combined bytes.
+        Some(unsafe { Self::from_short_word((left & !0xff) | suffix | tag) })
     }
 
     /// Creates a string in AK's native representation from ASCII bytes.
@@ -529,11 +655,11 @@ impl Utf16String {
     /// Creates a string in AK's native representation from Latin-1 bytes, one per code unit.
     #[inline]
     pub fn from_latin1(string: &[u8]) -> Self {
-        if let Some(string) = Self::try_from_ascii(string) {
-            return string;
+        if string.len() < size_of::<usize>() {
+            return Self::from_short_latin1(Self::short_string_bytes(string), string.len());
         }
 
-        let result = Self::create_uninitialized(string.len(), StorageKind::Latin1);
+        let result = Self::create_uninitialized(string.len(), StorageKind::one_byte(is_ascii(string)));
         // SAFETY: The source and destination are non-overlapping and the allocation has space for
         // exactly `string.len()` Latin-1 bytes.
         unsafe { std::ptr::copy_nonoverlapping(string.as_ptr(), result.long_storage(), string.len()) };
@@ -552,7 +678,7 @@ impl Utf16String {
         }
         let length = units.len().checked_mul(count).expect("UTF-16 string length overflow");
         match units {
-            Utf16StringUnits::Ascii(bytes) if length < size_of::<usize>() => {
+            Utf16StringUnits::Ascii(bytes) | Utf16StringUnits::Latin1(bytes) if length < size_of::<usize>() => {
                 let storage = if let [byte] = bytes {
                     first_bytes_of_word([*byte; size_of::<usize>()], length)
                 } else {
@@ -563,7 +689,7 @@ impl Utf16String {
                     }
                     word.to_le_bytes()
                 };
-                Self::from_short_ascii(storage, length)
+                Self::from_short_latin1(storage, length)
             }
             Utf16StringUnits::Ascii(bytes) | Utf16StringUnits::Latin1(bytes) => {
                 let kind = StorageKind::one_byte(matches!(units, Utf16StringUnits::Ascii(_)));
@@ -572,6 +698,10 @@ impl Utf16String {
                 let output = unsafe { crate::slice_from_raw_parts_mut(result.long_storage().cast(), length) };
                 write_repeated(output, bytes);
                 result
+            }
+            Utf16StringUnits::Utf16(units) if length <= MAX_SHORT_UTF16_LENGTH => {
+                // With count >= 2 only repetitions of a single unit fit inline.
+                Self::from_utf16(&[units[0]; MAX_SHORT_UTF16_LENGTH][..length])
             }
             Utf16StringUnits::Utf16(units) => {
                 let result = Self::create_uninitialized(length, StorageKind::Utf16);
@@ -592,7 +722,7 @@ impl Utf16String {
         is_ascii: bool,
         pieces: impl IntoIterator<Item = &'a [u8]>,
     ) -> Self {
-        if is_ascii && length < size_of::<usize>() {
+        if length < size_of::<usize>() {
             let mut bytes = [0; size_of::<usize>()];
             let mut byte_count = 0;
             for piece in pieces {
@@ -600,8 +730,8 @@ impl Utf16String {
                 byte_count += piece.len();
             }
             assert_eq!(byte_count, length, "the pieces add up to the length of the string");
-            assert!(bytes.is_ascii(), "an ASCII string holds ASCII bytes");
-            return Self::from_short_ascii(bytes, length);
+            assert_eq!(bytes.is_ascii(), is_ascii, "an ASCII string holds ASCII bytes");
+            return Self::from_short_latin1(bytes, length);
         }
 
         let result = Self::create_uninitialized(length, StorageKind::one_byte(is_ascii));
@@ -667,6 +797,18 @@ impl Utf16String {
         }
 
         if kind == StorageKind::Utf16 {
+            if length <= MAX_SHORT_UTF16_LENGTH {
+                let mut units = [0; MAX_SHORT_UTF16_LENGTH];
+                let mut offset = 0;
+                for piece in iter {
+                    for index in 0..piece.len() {
+                        units[offset] = piece.code_unit_at(index);
+                        offset += 1;
+                    }
+                }
+                assert_eq!(offset, length, "the pieces add up to the length of the string");
+                return Self::from_utf16(&units[..length]);
+            }
             let result = Self::create_uninitialized(length, StorageKind::Utf16);
             let storage = result.long_storage().cast::<u16>();
             let mut offset = 0usize;
@@ -695,7 +837,7 @@ impl Utf16String {
         }
 
         let is_ascii = kind == StorageKind::Ascii;
-        if is_ascii && length < size_of::<usize>() {
+        if length < size_of::<usize>() {
             let mut bytes = [0u8; size_of::<usize>()];
             let mut offset = 0usize;
             let mut widest_unit = 0u16;
@@ -717,10 +859,10 @@ impl Utf16String {
             assert_eq!(offset, length, "the pieces add up to the length of the string");
             // NB: The pieces are read twice, and nothing makes an iterator yield the same ones both times.
             assert!(
-                widest_unit <= 0x7f && bytes.is_ascii(),
+                widest_unit <= 0xff && bytes.is_ascii() == is_ascii,
                 "the pieces are the ones that were measured"
             );
-            return Self::from_short_ascii(bytes, length);
+            return Self::from_short_latin1(bytes, length);
         }
 
         let result = Self::create_uninitialized(length, StorageKind::one_byte(is_ascii));
@@ -780,23 +922,33 @@ impl Utf16String {
         result
     }
 
-    #[inline]
-    fn from_short_ascii_utf16(string: &[u16]) -> Self {
+    #[inline(always)]
+    fn try_short_utf16(string: &[u16]) -> Option<Self> {
         debug_assert!(string.len() < size_of::<usize>());
         let word = if let Some(first) = string.first_chunk::<4>() {
+            if StorageKind::for_utf16(string) == StorageKind::Utf16 {
+                return None;
+            }
             let last = string.last_chunk::<4>().unwrap();
-            let low = u32::from_le_bytes(first.map(|unit| unit as u8));
-            let high = u32::from_le_bytes(last.map(|unit| unit as u8));
+            let (low, high) = pack_latin1_ends(first, last);
             low as usize | ((high as usize) << ((string.len() - 4) * 8))
         } else {
-            match string {
-                [a, b, c] => *a as usize | (*b as usize) << 8 | (*c as usize) << 16,
-                [a, b] => *a as usize | (*b as usize) << 8,
-                [a] => *a as usize,
-                _ => 0,
+            let (word, bits) = match string {
+                [a, b, c] => (*a as usize | (*b as usize) << 8 | (*c as usize) << 16, a | b | c),
+                [a, b] => (*a as usize | (*b as usize) << 8, a | b),
+                [a] => (*a as usize, *a),
+                _ => return Some(Self::default()),
+            };
+            if bits > 0xff {
+                return (string.len() <= MAX_SHORT_UTF16_LENGTH).then(|| Self::from_short_wide(string));
             }
+            // Bit 7 is set in the combined units iff some byte is non-ASCII.
+            let flag = (bits as usize >> 2) & SHORT_LATIN1_FLAG;
+            // SAFETY: All code units fit in one byte and the tag records
+            // whether the string contains non-ASCII bytes.
+            return Some(unsafe { Self::from_short_word(short_string_word(word.to_le_bytes(), string.len()) | flag) });
         };
-        Self::from_short_ascii(word.to_le_bytes(), string.len())
+        Some(Self::from_short_latin1(word.to_le_bytes(), string.len()))
     }
 
     #[inline]
@@ -837,6 +989,52 @@ impl Utf16String {
             string.first().copied().unwrap_or_default() as usize
         };
         word.to_le_bytes()
+    }
+
+    /// The word is an inline string with canonical width and zero padding.
+    #[inline]
+    unsafe fn from_short_word(raw: usize) -> Self {
+        // SAFETY: The caller constructed a valid inline representation.
+        let string = unsafe { Self::from_raw_owned(raw) };
+        // Listed non-ASCII literals have a static identity. The check
+        // folds away when all listed strings are too long to fit inline.
+        if *static_fly_strings::STATIC_STRING_LENGTHS.start() < size_of::<usize>() && !has_short_ascii_storage(raw) {
+            let view = Utf16View::from(string.as_units());
+            let signature = static_fly_strings::view_signature(view);
+            if let Some(raw) = static_fly_strings::lookup_static(view, signature) {
+                // SAFETY: The lookup returned an entry of the static table.
+                return unsafe { Self::from_raw_owned(raw) };
+            }
+        }
+        string
+    }
+
+    #[inline]
+    fn from_short_wide(units: &[u16]) -> Self {
+        assert!(units.len() <= MAX_SHORT_UTF16_LENGTH);
+        let tag = SHORT_STRING_FLAG | SHORT_UTF16_FLAG | (units.len() << SHORT_STRING_LENGTH_SHIFT);
+        // Keep the first u16 aligned, leaving one padding byte next to the tag.
+        #[cfg(target_endian = "little")]
+        let characters = match units {
+            [a, b, c] => (*a as u64) << 16 | (*b as u64) << 32 | (*c as u64) << 48,
+            [a, b] => (*a as u64) << 16 | (*b as u64) << 32,
+            [a] => (*a as u64) << 16,
+            _ => unreachable!(),
+        } as usize;
+        #[cfg(target_endian = "big")]
+        let characters = units.iter().enumerate().fold(0, |word, (i, &unit)| {
+            word | ((unit as usize) << ((MAX_SHORT_UTF16_LENGTH - i) * 16))
+        });
+        // SAFETY: All units are stored inline, and the unused lanes are zero.
+        unsafe { Self::from_short_word(characters | tag) }
+    }
+
+    #[inline]
+    fn from_short_latin1(bytes: [u8; size_of::<usize>()], length: usize) -> Self {
+        debug_assert!(bytes[length..].iter().all(|&byte| byte == 0));
+        let flag = if bytes.is_ascii() { 0 } else { SHORT_LATIN1_FLAG };
+        // SAFETY: The tag records whether the inline bytes contain any non-ASCII units.
+        unsafe { Self::from_short_word(short_string_word(bytes, length) | flag) }
     }
 
     /// The first `length` bytes are ASCII and the remaining bytes are zero.
@@ -1153,10 +1351,8 @@ impl Utf16FlyString {
     /// Interns one byte per code unit, including values above U+007F.
     #[inline]
     pub fn from_latin1(string: &[u8]) -> Self {
-        if string.len() < size_of::<usize>()
-            && let Some(short) = Utf16String::try_from_ascii(string)
-        {
-            return Self(short.0);
+        if string.len() < size_of::<usize>() {
+            return Self(Utf16String::from_latin1(string).0);
         }
         Self::intern_latin1(string)
     }
@@ -1172,8 +1368,10 @@ impl Utf16FlyString {
     /// Creates a string through AK's authoritative UTF-16 fly-string table.
     #[inline]
     pub fn from_utf16(string: &[u16]) -> Self {
-        if string.len() < size_of::<usize>() && StorageKind::for_utf16(string) == StorageKind::Ascii {
-            return Self(Utf16String::from_short_ascii_utf16(string).0);
+        if string.len() < size_of::<usize>()
+            && let Some(short) = Utf16String::try_short_utf16(string)
+        {
+            return Self(short.0);
         }
 
         // SAFETY: The slice remains alive for the duration of the call.
@@ -1226,6 +1424,29 @@ fn repeat_prefix<T: Copy>(output: &mut [T], length: usize) {
 }
 
 #[inline]
+fn pack_latin1_ends(first: &[u16; 4], last: &[u16; 4]) -> (u32, u32) {
+    #[cfg(target_arch = "x86_64")]
+    {
+        use core::arch::x86_64::*;
+        // SAFETY: Each input has exactly four units, all in 0..=255.
+        // Packing pairs of overlapping blocks leaves the two ends of
+        // the string in the low 64 bits. x86-64 always has SSE2.
+        unsafe {
+            let first = _mm_loadl_epi64(first.as_ptr().cast());
+            let last = _mm_loadl_epi64(last.as_ptr().cast());
+            let units = _mm_unpacklo_epi64(first, last);
+            let bytes = _mm_cvtsi128_si64(_mm_packus_epi16(units, units));
+            (bytes as u32, (bytes >> 32) as u32)
+        }
+    }
+    #[cfg(not(target_arch = "x86_64"))]
+    {
+        let pack = |units: &[u16; 4]| u32::from_le_bytes(units.map(|unit| unit as u8));
+        (pack(first), pack(last))
+    }
+}
+
+#[inline]
 fn first_bytes_of_word(bytes: [u8; size_of::<usize>()], length: usize) -> [u8; size_of::<usize>()] {
     debug_assert!(length < size_of::<usize>());
     let mask = (1usize << (length * 8)) - 1;
@@ -1237,7 +1458,7 @@ fn first_bytes_of_word(bytes: [u8; size_of::<usize>()], length: usize) -> [u8; s
 #[inline]
 fn short_string_word(bytes: [u8; size_of::<usize>()], length: usize) -> usize {
     assert!(length < size_of::<usize>());
-    let tag = (length << SHORT_STRING_BYTE_COUNT_SHIFT) | SHORT_STRING_FLAG;
+    let tag = (length << SHORT_STRING_LENGTH_SHIFT) | SHORT_STRING_FLAG;
     let characters = usize::from_ne_bytes(bytes);
     #[cfg(target_endian = "little")]
     let characters = characters << 8;
@@ -1299,7 +1520,7 @@ pub const fn utf16_short_string_raw(string: &str) -> Option<usize> {
         return None;
     }
 
-    let mut raw = (bytes.len() << SHORT_STRING_BYTE_COUNT_SHIFT) | SHORT_STRING_FLAG;
+    let mut raw = (bytes.len() << SHORT_STRING_LENGTH_SHIFT) | SHORT_STRING_FLAG;
     let mut index = 0;
     while index < bytes.len() {
         if !bytes[index].is_ascii() {
@@ -1416,8 +1637,8 @@ fn header_data(header: &Utf16StringDataHeader) -> *const u8 {
 
 #[inline]
 unsafe fn utf16_string_length(raw: usize) -> usize {
-    if has_short_ascii_storage(raw) || raw == 0 {
-        return (raw as u8 >> SHORT_STRING_BYTE_COUNT_SHIFT) as usize;
+    if has_short_storage(raw) || raw == 0 {
+        return short_length(raw);
     }
     // SAFETY: The caller keeps this long or static string alive.
     unsafe { string_header(&raw) }.length_in_code_units as usize
@@ -1426,7 +1647,7 @@ unsafe fn utf16_string_length(raw: usize) -> usize {
 impl Eq for Utf16String {}
 
 impl PartialEq<str> for Utf16String {
-    #[inline]
+    #[inline(always)]
     fn eq(&self, other: &str) -> bool {
         if has_short_ascii_storage(self.raw_identity()) {
             return other.len() < size_of::<usize>()
@@ -1459,8 +1680,13 @@ impl std::hash::Hash for Utf16String {
     #[inline]
     fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
         #[cfg(target_endian = "little")]
-        if has_short_ascii_storage(self.raw_identity()) {
-            utf16_view::hash_short_ascii(self.raw_identity(), state);
+        if has_short_storage(self.raw_identity()) {
+            let raw = self.raw_identity();
+            if raw & SHORT_UTF16_FLAG != 0 {
+                state.write_u128((raw & !SHORT_UTF16_FLAG) as u128);
+            } else {
+                utf16_view::hash_short_bytes(raw & !SHORT_LATIN1_FLAG, state);
+            }
             return;
         }
         Utf16View::from(self.as_units()).hash(state);
@@ -1497,10 +1723,21 @@ fn has_long_storage(raw: usize) -> bool {
     raw != 0 && raw & SHORT_STRING_FLAG == 0
 }
 
+#[inline]
+fn short_length(raw: usize) -> usize {
+    (raw & SHORT_STRING_LENGTH_MASK) >> SHORT_STRING_LENGTH_SHIFT
+}
+
+/// Whether a string holds all its code units inline in its raw word.
+#[inline]
+pub const fn has_short_storage(raw: usize) -> bool {
+    raw & STATIC_STRING_TAG == SHORT_STRING_FLAG
+}
+
 /// Whether a raw string holds its ASCII bytes inline in the word. Mirrors AK::Utf16String::has_short_ascii_storage().
 #[inline]
 pub const fn has_short_ascii_storage(raw: usize) -> bool {
-    raw & STATIC_STRING_TAG == SHORT_STRING_FLAG
+    raw & (STATIC_STRING_TAG | SHORT_LATIN1_FLAG | SHORT_UTF16_FLAG) == SHORT_STRING_FLAG
 }
 
 /// The first ASCII byte of a raw string that holds its bytes inline in the word, or 0 if it is empty.
@@ -1634,9 +1871,8 @@ unsafe fn string_header(raw: &usize) -> &Utf16StringDataHeader {
 /// `raw` must be zero or the word of a string that stays live for this call.
 #[inline]
 pub unsafe fn utf16_string_hash(raw: usize) -> u32 {
-    if raw == 0 || has_short_ascii_storage(raw) {
-        // SAFETY: The bytes are in this word or the string is empty.
-        return Utf16View::from(unsafe { utf16_string_units(&raw) }).string_hash();
+    if raw == 0 || has_short_storage(raw) {
+        return utf16_view::hash_inline(raw);
     }
     // SAFETY: The caller keeps this long string live for the call.
     let header = unsafe { string_header(&raw) };
@@ -1672,23 +1908,27 @@ pub unsafe fn utf16_string_units(raw: &usize) -> Utf16StringUnits<'_> {
         return Utf16StringUnits::Ascii(&[]);
     }
 
-    if has_short_ascii_storage(*raw) {
-        let bytes = raw.to_ne_bytes();
-        #[cfg(target_endian = "little")]
-        let tag = bytes[0];
-        #[cfg(target_endian = "big")]
-        let tag = bytes[size_of::<usize>() - 1];
-        let length = usize::from(tag >> SHORT_STRING_BYTE_COUNT_SHIFT);
-        assert!(length < size_of::<usize>());
-
+    if has_short_storage(*raw) {
+        let length = short_length(*raw);
         let pointer = std::ptr::from_ref(raw).cast::<u8>();
-        #[cfg(target_endian = "little")]
-        // SAFETY: A short string stores its bytes after the tag byte.
-        let pointer = unsafe { pointer.add(1) };
-
-        // SAFETY: The short-string bytes are stored inline in `raw` and `length`
-        // is constrained to the remaining bytes in the word.
-        return Utf16StringUnits::Ascii(unsafe { crate::slice_from_raw_parts(pointer, length) });
+        if *raw & SHORT_UTF16_FLAG != 0 {
+            assert!(length <= MAX_SHORT_UTF16_LENGTH);
+            let start = usize::from(cfg!(target_endian = "little"));
+            // SAFETY: The u16 array is aligned within the word and follows
+            // the padded tag on little-endian systems.
+            return Utf16StringUnits::Utf16(unsafe {
+                crate::slice_from_raw_parts(pointer.cast::<u16>().add(start), length)
+            });
+        }
+        assert!(length < size_of::<usize>());
+        let start = usize::from(cfg!(target_endian = "little"));
+        // SAFETY: The bytes are inline and the tag is at the other end of the word.
+        let bytes = unsafe { crate::slice_from_raw_parts(pointer.add(start), length) };
+        return if *raw & SHORT_LATIN1_FLAG == 0 {
+            Utf16StringUnits::Ascii(bytes)
+        } else {
+            Utf16StringUnits::Latin1(bytes)
+        };
     }
 
     // SAFETY: The caller guarantees that this long or static string stays alive.
@@ -1739,7 +1979,7 @@ mod tests {
         assert_eq!(BLOCKQUOTE.clone(), BLOCKQUOTE);
         assert_ne!(BLOCKQUOTE, fly_string!("figcaption"));
 
-        // A string that fits a short string is never a static string, listed or not.
+        // A short ASCII string is never a static string, listed or not.
         assert!(!fly_string!("div").has_static_storage());
         assert_eq!(
             fly_string!("div").raw_identity(),
@@ -1835,11 +2075,16 @@ mod tests {
     #[cfg(ladybird_links_ak)]
     #[test]
     fn native_hash_is_cached_even_when_zero() {
-        for input in [&[0; 9][..], &[0xe9, 0xff, 0xf8], &[0xd800, 97, 0xdfff]] {
+        for input in [
+            &[0; 9][..],
+            &[0xe9, 0xff, 0xf8, 1, 2, 3, 4, 5],
+            &[0xd800, 97, 0xdfff, 0],
+        ] {
             let string = Utf16String::from_utf16(input);
             let expected = Utf16View::Utf16(input).string_hash();
             assert_eq!(string.string_hash(), expected);
             let raw = string.raw_identity();
+            assert!(has_long_storage(raw));
             // SAFETY: Each input needs long storage, and the owner is still live.
             let header = unsafe { string_header(&raw) };
             assert_ne!(header.flags.load(Ordering::Acquire) & HAS_HASH, 0);
@@ -1866,8 +2111,8 @@ mod tests {
     #[test]
     fn cached_pair_count_shares_the_flags_with_hash_and_interning() {
         for input in [
-            &[0xe9, 0x80][..],
-            &[0x400, 0xdfff],
+            &[0xe9, 0x80, 0, 0, 0, 0, 0, 0][..],
+            &[0x400, 0xdfff, 0x100, 0x100],
             &[0xd800, 0xdfff, 0xdc00, 0xd800, 0xdc00],
         ] {
             let expected = char::decode_utf16(input.iter().copied()).count();
@@ -1878,6 +2123,7 @@ mod tests {
             assert_eq!(fly.length_in_code_points(), expected);
             assert_eq!(fly.string_hash(), hash);
             let raw = fly.raw_identity();
+            assert!(has_long_storage(raw));
             // SAFETY: Each input needs long storage, and the owner is still live.
             let flags = unsafe { string_header(&raw) }.flags.load(Ordering::Acquire);
             assert_eq!(flags & (IS_FLY_STRING | HAS_HASH), IS_FLY_STRING | HAS_HASH);
@@ -2102,6 +2348,73 @@ mod tests {
         let bytes: Vec<_> = (0..=255).collect();
         let text: String = bytes.iter().copied().map(char::from).collect();
         assert_eq!(Utf16FlyString::from_latin1(&bytes), Utf16FlyString::from_utf8(&text));
+    }
+
+    #[cfg(ladybird_links_ak)]
+    #[test]
+    fn short_strings_preserve_all_code_units_and_surrogate_boundaries() {
+        for unit in 0..=u16::MAX {
+            let input = [unit];
+            let string = Utf16String::from_utf16(&input);
+            assert!(has_short_storage(string.raw_identity()));
+            assert_eq!(string.raw_identity() & 3, 1);
+            assert_eq!(has_short_ascii_storage(string.raw_identity()), unit < 128);
+            assert_eq!(string.as_units().code_unit_at(0), unit);
+            assert_eq!(string.length_in_code_points(), 1);
+            assert_eq!(string.string_hash(), Utf16View::Utf16(&input).string_hash());
+            assert_eq!(string.raw_identity(), Utf16FlyString::from_utf16(&input).raw_identity());
+        }
+
+        for input in [
+            &[0xd800, 0xdc00, 0][..],
+            &[0, 0xd800, 0xdc00],
+            &[0xd800, 0xd800, 0xdc00],
+            &[0xdc00, 0xd800, 0],
+            &[0x41, 0xff41, 0x7a],
+            &[0x80, 0x41, 0xc0, 0, 0xff, 0x61, 0x7f],
+        ] {
+            let string = Utf16String::from_utf16(input);
+            assert_eq!(
+                string.length_in_code_points(),
+                char::decode_utf16(input.iter().copied()).count()
+            );
+            assert_eq!(string.string_hash(), Utf16View::Utf16(input).string_hash());
+            assert_eq!(string.to_utf16().as_ref(), input);
+            for offset in 0..=input.len() {
+                let left = Utf16String::from_utf16(&input[..offset]);
+                let right = Utf16String::from_utf16(&input[offset..]);
+                let joined = left.try_concatenate_short(&right).unwrap();
+                assert_eq!(joined.raw_identity(), string.raw_identity());
+                assert_eq!(
+                    joined,
+                    Utf16String::from_units_concatenation([left.as_units(), right.as_units()])
+                );
+            }
+        }
+    }
+
+    #[cfg(ladybird_links_ak)]
+    #[test]
+    fn inline_width_limits_and_fly_string_identity() {
+        for text in ["café", "ééééééé", "abc你好", "😃a", "🌎", "a😊b", "Éé\0a", "éééééééé"] {
+            let units: Vec<_> = text.encode_utf16().collect();
+            let string = Utf16String::from_utf8(text);
+            let short = Utf16String::try_from_short_view(Utf16View::Utf16(&units));
+            let fits = if units.iter().all(|&unit| unit <= 255) {
+                units.len() < size_of::<usize>()
+            } else {
+                units.len() <= MAX_SHORT_UTF16_LENGTH
+            };
+            assert_eq!(short.is_some(), fits);
+            assert_eq!(has_short_storage(string.raw_identity()), fits);
+            let fly = Utf16FlyString::from_utf16(&units);
+            assert_eq!(fly, Utf16FlyString::from_utf8(text));
+            assert_eq!(fly, Utf16FlyString::from_utf16_string(&string));
+            if let Some(short) = short {
+                assert_eq!(short.raw_identity(), fly.raw_identity());
+                assert_eq!(short.raw_identity(), string.raw_identity());
+            }
+        }
     }
 
     #[test]

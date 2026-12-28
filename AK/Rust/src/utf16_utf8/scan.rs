@@ -326,8 +326,12 @@ fn count_pairs_in_slice(units: &[u16]) -> usize {
 impl crate::Utf16String {
     /// Copy the units, replacing unpaired surrogates with U+FFFD.
     pub fn well_formed_from_utf16(units: &[u16]) -> Self {
-        if units.is_empty() {
-            return Self::default();
+        if units.len() <= crate::MAX_SHORT_UTF16_LENGTH {
+            let mut output = [std::mem::MaybeUninit::new(0); crate::MAX_SHORT_UTF16_LENGTH];
+            repair(units, &mut output[..units.len()]);
+            // SAFETY: Each unit was initialized to zero or overwritten by repair().
+            let repaired = output.map(|unit| unsafe { unit.assume_init() });
+            return Self::from_utf16(&repaired[..units.len()]);
         }
         let result = Self::create_uninitialized(units.len(), crate::StorageKind::Utf16);
         // SAFETY: This fresh allocation has room for exactly units.len()
