@@ -32,12 +32,13 @@ use crate::runtime::function_object::FunctionObject;
 use crate::runtime::native_function::raw_native;
 use crate::runtime::native_javascript_backed_function::NativeJavaScriptBackedFunction;
 use crate::runtime::object::{PropertyKind, ShouldThrowExceptions, define_object_class};
+use crate::runtime::object_prototype;
 use crate::runtime::primitive_string::PrimitiveString;
 use crate::runtime::property_attributes::{Attribute, DEFAULT_ATTRIBUTES, PropertyAttributes};
 use crate::runtime::property_key::PropertyKey;
 use crate::runtime::realm::Realm;
 use crate::runtime::realm_watchpoints;
-use crate::runtime::special_property_cache;
+use crate::runtime::special_property_cache::{self, SpecialPropertyKey};
 use crate::runtime::value::{PreferredType, append_number_to_string, is_strictly_equal, same_value_zero};
 use crate::runtime::value_conversions::MAX_ARRAY_LIKE_INDEX;
 use crate::utf16::{Utf16StringBuilder, Utf16View};
@@ -69,7 +70,6 @@ fn see_object_unless_seen(object: Gc<Object>) -> Option<UnseeObjectGuard> {
 }
 
 /// Whether a join sees `object`: whether a join of it is running.
-#[cfg(feature = "jit")]
 fn is_object_seen(object: Gc<Object>) -> bool {
     let object_address = object.as_ptr().addr();
     ARRAY_JOIN_SEEN_OBJECTS.with_borrow(|seen_objects| seen_objects.contains(&object_address))
@@ -131,6 +131,8 @@ fn clamp(value: f64, min: f64, max: f64) -> f64 {
     }
     value
 }
+
+static TO_STRING_FUNCTION: RawNativeFunctionPointer = raw_native!(ArrayPrototype::to_string);
 
 /// The native functions of Array.prototype.concat, includes, indexOf, join, pop, push, reverse, shift, slice, splice
 /// and unshift, which JIT code knows.
@@ -218,7 +220,7 @@ impl ArrayPrototype {
         define_native_function(&names.toReversed, raw_native!(ArrayPrototype::to_reversed), 0);
         define_native_function(&names.toSorted, raw_native!(ArrayPrototype::to_sorted), 1);
         define_native_function(&names.toSpliced, raw_native!(ArrayPrototype::to_spliced), 2);
-        define_native_function(&names.toString, raw_native!(ArrayPrototype::to_string), 0);
+        define_native_function(&names.toString, TO_STRING_FUNCTION, 0);
         define_native_function(&names.unshift, UNSHIFT_FUNCTION, 1);
         define_native_function(&names.values, VALUES_FUNCTION, 0);
         define_native_function(&names.with, raw_native!(ArrayPrototype::with), 2);
@@ -1685,7 +1687,7 @@ impl ArrayPrototype {
         let array = vm.this_value().to_object(vm)?;
 
         // 2. Let func be ? Get(array, "join").
-        let mut func = array.get(vm, &NAMES.join)?;
+        let mut func = special_property_cache::get(vm, &array, SpecialPropertyKey::Join)?;
 
         // 3. If IsCallable(func) is false, set func to the intrinsic function %Object.prototype.toString%.
         if !func.is_function() {
@@ -2200,11 +2202,10 @@ fn join_elements_without_running_code(
                         special_property_cache::to_primitive_without_running_code(vm, &object, PreferredType::String)?;
                     let string = string.utf16_string_view();
                     // OPTIMIZATION: The objects of an array are mostly alike, and then convert to the same string.
+                    let is_alike = special_property_cache::knows_the_same_as_of(&object);
                     let alike = rest
                         .iter()
-                        .take_while(|next| {
-                            next.is_object() && special_property_cache::knows_the_same_of(&object, &next.as_object())
-                        })
+                        .take_while(|next| next.is_object() && is_alike(&next.as_object()))
                         .count();
                     rest = &rest[alike..];
                     if builder.len() as u64 + string.length_in_code_units() as u64 * (alike as u64 + 1) > max_length {
@@ -2232,7 +2233,6 @@ fn join_elements_without_running_code(
 /// `array.join(separator)` of an empty array, or of a simple packed array whose elements are strings, numbers,
 /// booleans, undefined, null or objects known to convert without running code, for an undefined or string separator,
 /// which runs no code, or `None` for other calls.
-#[cfg(feature = "jit")]
 pub(crate) fn try_join_array(vm: &Vm, object: Gc<Object>, separator: Value) -> Option<Value> {
     let length = u64::from(object.downcast::<Array>()?.indexed_array_like_size());
     let separator_string = separator.is_string().then(|| separator.as_string());
@@ -2248,6 +2248,31 @@ pub(crate) fn try_join_array(vm: &Vm, object: Gc<Object>, separator: Value) -> O
     }
     let result = join_elements_without_running_code(vm, object, length, separator)?;
     Some(Value::from_string(PrimitiveString::create(vm, result)))
+}
+
+/// What ToPrimitive of `object` gives, if it is an array that the special property cache knows to have the builtin
+/// conversion methods and `join`, and that joins without running code.
+pub(crate) fn join_if_array_converts_to_it(
+    vm: &Vm,
+    object: Gc<Object>,
+    preferred_type: PreferredType,
+) -> Option<Value> {
+    if !core::ptr::eq(object.class(), Array::CLASS) {
+        return None;
+    }
+    let is_known_to_run =
+        |key, native_function| special_property_cache::is_known_to_run(vm, &object, key, native_function);
+    // NB: ToPrimitive calls valueOf before toString unless the preferred type is string. The builtin gives the array,
+    //     so that ToPrimitive goes on to toString.
+    if !special_property_cache::known(&object, SpecialPropertyKey::ToPrimitive)?.is_nullish()
+        || (preferred_type != PreferredType::String
+            && !is_known_to_run(SpecialPropertyKey::ValueOf, object_prototype::VALUE_OF_FUNCTION))
+        || !is_known_to_run(SpecialPropertyKey::ToString, TO_STRING_FUNCTION)
+        || !is_known_to_run(SpecialPropertyKey::Join, JOIN_FUNCTION)
+    {
+        return None;
+    }
+    try_join_array(vm, object, Value::UNDEFINED)
 }
 
 /// Array.prototype.sort without a comparator of a simple packed array of `length` strings, or `None` for other

@@ -30,7 +30,6 @@ use crate::runtime::error_types::ErrorType;
 use crate::runtime::intl::abstract_operations::get_available_named_time_zone_identifier;
 use crate::runtime::object::MayInterfereWithIndexedPropertyAccess;
 use crate::runtime::realm::Realm;
-use crate::runtime::regexp_constructor::is_raw_native_function_running;
 use crate::runtime::special_property_cache::{self, SpecialPropertyKey};
 use crate::runtime::temporal::instant::{
     NANOSECONDS_PER_MICROSECOND, NANOSECONDS_PER_MILLISECOND, NANOSECONDS_PER_SECOND,
@@ -90,13 +89,10 @@ impl Date {
         if !core::ptr::eq(object.class(), Self::CLASS) {
             return None;
         }
-        let is_known_as = |key, native_function| {
-            special_property_cache::known(object, key).is_some_and(|value| {
-                value.is_function() && is_raw_native_function_running(vm, value.as_function(), native_function)
-            })
-        };
-        if !is_known_as(SpecialPropertyKey::ToPrimitive, SYMBOL_TO_PRIMITIVE_FUNCTION)
-            || !is_known_as(SpecialPropertyKey::ValueOf, GET_TIME_FUNCTION)
+        let is_known_to_run =
+            |key, native_function| special_property_cache::is_known_to_run(vm, object, key, native_function);
+        if !is_known_to_run(SpecialPropertyKey::ToPrimitive, SYMBOL_TO_PRIMITIVE_FUNCTION)
+            || !is_known_to_run(SpecialPropertyKey::ValueOf, GET_TIME_FUNCTION)
         {
             return None;
         }

@@ -25,12 +25,14 @@ use crate::layout::cell::{CellHeader, Gc};
 use crate::layout::member::RecordedCell;
 use crate::layout::object::Object;
 use crate::layout::value::Value;
+use crate::layout_forward::RawNativeFunctionPointer;
 use crate::runtime::common_property_names::NAMES;
 use crate::runtime::completion::ThrowCompletionOr;
 use crate::runtime::function_object::FunctionObject;
 use crate::runtime::object_prototype::ObjectPrototype;
 use crate::runtime::primitive_string::PrimitiveString;
 use crate::runtime::property_key::PropertyKey;
+use crate::runtime::regexp_constructor::is_raw_native_function_running;
 use crate::runtime::value::PreferredType;
 use crate::runtime::watchpoint_set::WatchpointSet;
 
@@ -48,9 +50,10 @@ pub enum SpecialPropertyKey {
     ToJson,
     Then,
     Constructor,
+    Join,
 }
 
-const SPECIAL_PROPERTY_KEY_COUNT: usize = 7;
+const SPECIAL_PROPERTY_KEY_COUNT: usize = 8;
 
 impl SpecialPropertyKey {
     fn property_key(self, vm: &Vm) -> PropertyKey {
@@ -62,6 +65,7 @@ impl SpecialPropertyKey {
             Self::ToJson => NAMES.toJSON.clone(),
             Self::Then => NAMES.then.clone(),
             Self::Constructor => NAMES.constructor.clone(),
+            Self::Join => NAMES.join.clone(),
         }
     }
 
@@ -74,6 +78,7 @@ impl SpecialPropertyKey {
             Self::ToJson => StaticPropertyLookupCacheSite::JSONSerializeToJSON,
             Self::Then => StaticPropertyLookupCacheSite::PromiseResolveFunctionThen,
             Self::Constructor => StaticPropertyLookupCacheSite::PromiseResolveConstructor,
+            Self::Join => StaticPropertyLookupCacheSite::ArrayPrototypeToStringJoin,
         }
     }
 }
@@ -197,12 +202,19 @@ fn cache_of(object: &Object) -> Option<Gc<SpecialPropertyCache>> {
     (core::ptr::eq(class, object.class()) && !object.has_unimplemented_properties()).then_some(cache)
 }
 
-/// Whether what the cache knows of `first` also holds for `second`, because they have the same shape and class.
+/// Tells for other objects whether what the cache knows of `object` also holds for them, because they have the same
+/// shape and class.
 #[inline]
-pub fn knows_the_same_of(first: &Object, second: &Object) -> bool {
-    first.shape() == second.shape()
-        && core::ptr::eq(first.class(), second.class())
-        && first.has_unimplemented_properties() == second.has_unimplemented_properties()
+pub fn knows_the_same_as_of(object: &Object) -> impl Fn(&Object) -> bool {
+    // OPTIMIZATION: Callers compare many objects with one, so only read it once.
+    let shape = object.shape();
+    let class = object.class();
+    let has_unimplemented_properties = object.has_unimplemented_properties();
+    move |other| {
+        other.shape() == shape
+            && core::ptr::eq(other.class(), class)
+            && other.has_unimplemented_properties() == has_unimplemented_properties
+    }
 }
 
 /// OPTIMIZATION: ToPrimitive(object, preferred_type) when it gives what %Object.prototype.toString% gives for the
@@ -241,6 +253,18 @@ pub fn note_object_to_string(object: &Object, to_string_tag: Value, string: Gc<P
 pub fn known(object: &Object, key: SpecialPropertyKey) -> Option<Value> {
     let value = cache_of(object)?.values[key as usize].get();
     (!value.is_empty()).then_some(value)
+}
+
+/// Whether the cache knows that Get(object, key) gives a function that runs `native_function`.
+pub fn is_known_to_run(
+    vm: &Vm,
+    object: &Object,
+    key: SpecialPropertyKey,
+    native_function: RawNativeFunctionPointer,
+) -> bool {
+    known(object, key).is_some_and(|value| {
+        value.is_function() && is_raw_native_function_running(vm, value.as_function(), native_function)
+    })
 }
 
 /// Get(object, key), from the cache if it knows what that gives.
