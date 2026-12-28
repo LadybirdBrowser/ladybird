@@ -369,7 +369,16 @@ void UpdateChecker::finish(ErrorOr<StringView> payload)
                         .version = MUST(String::from_utf8(string_view(update->version))),
                         .release_notes = URL::Parser::basic_parse(string_view(update->release_notes)),
                         .install_method = static_cast<InstallMethod>(update->install_method),
+                        .artifact = {},
                     };
+                    if (auto const* artifact = update->artifact) {
+                        result.update->artifact = ReleaseArtifact {
+                            .name = MUST(String::from_utf8(string_view(artifact->name))),
+                            .url = URL::Parser::basic_parse(string_view(artifact->url)).release_value(),
+                            .size = artifact->size,
+                            .sha256 = string_view(artifact->sha256),
+                        };
+                    }
                 }
                 static_cast<Vector<Report>*>(context)->append({ move(result), static_cast<UpdateCheckTrigger>(trigger) });
             },

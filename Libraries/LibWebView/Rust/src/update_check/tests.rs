@@ -208,11 +208,97 @@ fn a_manual_installation_takes_the_newest_source_or_windows_download() {
 }
 
 #[test]
+fn a_release_has_an_artifact_only_if_its_download_can_be_checked() {
+    const NAME: &str = "ladybird.exe";
+    const URL: &str = "https://download.ladybird.org/windows/ladybird.exe";
+    const SIZE: &str = "88000000";
+    const SHA256: &str = "ABABABABABABABABABABABABABABABABabababababababababababababababab";
+    let artifact_for = |name: &str, url: &str, size: &str, sha256: &str| {
+        let releases = format!(
+            r#"{{ "releases": [ {{ "version": "2026.46.10", "downloads": [ {{ "platform": "Windows",
+                "architecture": "x64", "name": "{name}", "url": "{url}", "size": {size}, "sha256": "{sha256}"
+            }} ] }} ] }}"#
+        );
+        let system = system(InstallMethod::Installer, Architecture::X86_64, "", "");
+        let update = newest_release_for_system(releases.as_bytes(), &system).unwrap();
+        update.unwrap().artifact
+    };
+
+    let artifact = artifact_for(NAME, URL, SIZE, SHA256).unwrap();
+    assert_eq!(artifact.name, NAME);
+    assert_eq!(artifact.url.serialize(ExcludeFragment::No), URL);
+    assert_eq!(artifact.size, 88_000_000);
+    assert_eq!(artifact.sha256, SHA256);
+
+    for (name, url, size, sha256) in [
+        ("ladybird.zip", URL, SIZE, SHA256),
+        ("../ladybird.exe", URL, SIZE, SHA256),
+        (NAME, "http://download.ladybird.org/windows/ladybird.exe", SIZE, SHA256),
+        (NAME, "https://example.com/windows/ladybird.exe", SIZE, SHA256),
+        (NAME, URL, "0", SHA256),
+        (NAME, URL, "-1", SHA256),
+        (NAME, URL, "2000000000", SHA256),
+        (NAME, URL, SIZE, "abab"),
+        (
+            NAME,
+            URL,
+            SIZE,
+            "zzababababababababababababababababababababababababababababababab",
+        ),
+    ] {
+        assert!(
+            artifact_for(name, url, size, sha256).is_none(),
+            "{name} {url} {size} {sha256}"
+        );
+    }
+}
+
+#[test]
+fn every_system_without_a_package_repository_has_an_artifact() {
+    let download = |platform: &str, architecture: &str, name: &str| {
+        format!(
+            r#"{{ "platform": "{platform}", "architecture": "{architecture}", "name": "{name}", "size": 1,
+                "url": "https://download.ladybird.org/{name}",
+                "sha256": "abababababababababababababababababababababababababababababababab" }}"#
+        )
+    };
+    let downloads = [
+        download("Linux", "x86_64", "ladybird.tar.xz"),
+        download("Linux", "x86_64", "ladybird.AppImage"),
+        download("macOS", "arm64", "ladybird.dmg"),
+        download("macOS", "x86_64", "ladybird.tar.xz"),
+        download("Windows", "x64", "ladybird.zip"),
+        download("Windows", "x64", "ladybird.exe"),
+    ];
+    let releases = format!(
+        r#"{{ "releases": [ {{ "version": "2026.51.2", "downloads": [ {} ],
+            "repositories": {{ "flatpak": {{ "architectures": ["x86_64"] }} }} }} ] }}"#,
+        downloads.join(", ")
+    );
+    let artifact_name_for = |install_method, architecture| {
+        let system = system(install_method, architecture, "", "");
+        let update = newest_release_for_system(releases.as_bytes(), &system).unwrap();
+        update.unwrap().artifact.map(|artifact| artifact.name)
+    };
+    use Architecture::{AArch64, X86_64};
+    use InstallMethod::{AppBundle, AppImage, Flatpak, Installer};
+    assert_eq!(
+        artifact_name_for(AppImage, X86_64).as_deref(),
+        Some("ladybird.AppImage")
+    );
+    assert_eq!(artifact_name_for(AppBundle, AArch64).as_deref(), Some("ladybird.dmg"));
+    assert_eq!(artifact_name_for(AppBundle, X86_64), None);
+    assert_eq!(artifact_name_for(Installer, X86_64).as_deref(), Some("ladybird.exe"));
+    assert_eq!(artifact_name_for(Flatpak, X86_64), None);
+}
+
+#[test]
 fn a_check_result_follows_from_the_newest_release_for_the_system() {
     let newest = AvailableUpdate {
         version: "2026.46.10".to_owned(),
         release_notes: None,
         install_method: InstallMethod::Installer,
+        artifact: None,
     };
     let result_for = |current_version| update_check_result_for(Some(&newest), current_version);
     assert_eq!(result_for("2026.46.9"), UpdateCheckResultKind::UpdateAvailable);
@@ -231,6 +317,7 @@ fn an_automatic_check_only_reports_an_update_that_was_not_skipped() {
         version: "2026.46.10".to_owned(),
         release_notes: None,
         install_method: InstallMethod::Manual,
+        artifact: None,
     };
     let report = |trigger, current_version, skipped_version| {
         result_to_report(trigger, Some(&newest), current_version, skipped_version)

@@ -20,11 +20,21 @@ use crate::update_check::{
 };
 
 #[repr(C)]
+pub struct FfiReleaseArtifact {
+    pub name: FfiBytes,
+    pub url: FfiBytes,
+    pub size: u64,
+    pub sha256: FfiBytes,
+}
+
+#[repr(C)]
 pub struct FfiAvailableUpdate {
     pub version: FfiBytes,
     /// Empty if the release names none.
     pub release_notes: FfiBytes,
     pub install_method: InstallMethod,
+    /// Null if the release has no artifact.
+    pub artifact: *const FfiReleaseArtifact,
 }
 
 /// # Safety
@@ -119,6 +129,13 @@ pub unsafe extern "C" fn webview_update_check_results(
             }
         };
 
+        let artifact = newest.as_ref().and_then(|newest| newest.artifact.as_ref());
+        let artifact = artifact.map(|artifact| FfiReleaseArtifact {
+            name: FfiBytes::from_slice(artifact.name.as_bytes()),
+            url: FfiBytes::from_slice(artifact.url.serialize(ExcludeFragment::No).as_bytes()),
+            size: artifact.size,
+            sha256: FfiBytes::from_slice(artifact.sha256.as_bytes()),
+        });
         let update = newest.as_ref().map(|newest: &AvailableUpdate| FfiAvailableUpdate {
             version: FfiBytes::from_slice(newest.version.as_bytes()),
             release_notes: FfiBytes::from_slice(
@@ -129,6 +146,7 @@ pub unsafe extern "C" fn webview_update_check_results(
                     .as_bytes(),
             ),
             install_method: newest.install_method,
+            artifact: artifact.as_ref().map_or(std::ptr::null(), std::ptr::from_ref),
         });
         let update = update.as_ref().map_or(std::ptr::null(), std::ptr::from_ref);
         for &trigger in triggers {
