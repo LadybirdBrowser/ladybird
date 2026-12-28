@@ -59,15 +59,6 @@ public:
             octet(SubnetClass::D));
     }
 
-    ByteString to_byte_string_reversed() const
-    {
-        return ByteString::formatted("{}.{}.{}.{}",
-            octet(SubnetClass::D),
-            octet(SubnetClass::C),
-            octet(SubnetClass::B),
-            octet(SubnetClass::A));
-    }
-
     ErrorOr<String> to_string() const
     {
         return String::formatted("{}.{}.{}.{}",
