@@ -14,6 +14,7 @@
 #include <LibWebCommon/SecureContexts/AbstractOperations.h>
 #include <LibWebView/Utilities.h>
 #include <LibWebView/WebUI.h>
+#include <UI/Qt/DialogLifetime.h>
 #include <UI/Qt/JavaScriptDialog.h>
 #include <UI/Qt/PageCover.h>
 #include <UI/Qt/PageDialogs.h>
@@ -555,9 +556,8 @@ void PageDialogs::connect_pickers()
         auto filters = accepted_file_filters.join(";;");
 
         auto allow_multiple = allow_multiple_files == Web::HTML::AllowMultipleFiles::Yes;
-        auto* dialog = new QFileDialog(&m_view, allow_multiple ? "Select files" : "Select file", QDir::homePath(), filters);
+        auto* dialog = new FileDialog(&m_view, allow_multiple ? "Select files" : "Select file", QDir::homePath(), filters);
         m_file_picker_dialog = dialog;
-        dialog->setAttribute(Qt::WA_DeleteOnClose);
         dialog->setFileMode(allow_multiple ? QFileDialog::ExistingFiles : QFileDialog::ExistingFile);
 
         QObject::connect(dialog, &QDialog::finished, this, [this, picker_id, dialog = QPointer<QFileDialog> { dialog }](int result) {
@@ -623,7 +623,7 @@ void PageDialogs::withdraw_file_picker()
     auto* dialog = m_file_picker_dialog.data();
     m_file_picker_dialog = nullptr;
     QObject::disconnect(dialog, nullptr, this, nullptr);
-    dialog->close();
+    dialog->end();
 }
 
 void PageDialogs::did_crash()

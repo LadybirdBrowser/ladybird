@@ -11,9 +11,9 @@
 #include <UI/Qt/BookmarkStore.h>
 #include <UI/Qt/Bookmarks.h>
 #include <UI/Qt/BookmarksPage.h>
+#include <UI/Qt/DialogLifetime.h>
 #include <UI/Qt/StringUtils.h>
 
-#include <QFileDialog>
 #include <QPointer>
 #include <QStandardPaths>
 
@@ -117,8 +117,7 @@ void BookmarksPage::export_bookmarks(JsonValue const& data)
     if (!data.is_string())
         return;
 
-    auto* dialog = new QFileDialog(nullptr, "Select save location", QStandardPaths::writableLocation(QStandardPaths::DownloadLocation));
-    dialog->setAttribute(Qt::WA_DeleteOnClose);
+    auto* dialog = new FileDialog(nullptr, "Select save location", QStandardPaths::writableLocation(QStandardPaths::DownloadLocation));
     dialog->setAcceptMode(QFileDialog::AcceptSave);
     dialog->selectFile("bookmarks.html");
 
