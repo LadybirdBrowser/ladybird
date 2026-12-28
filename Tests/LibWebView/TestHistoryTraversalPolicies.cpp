@@ -321,6 +321,20 @@ TEST_TEARDOWN
     s_browser = nullptr;
 }
 
+// Going back from 127.0.0.1 to a page of the other host has another process display it.
+static constexpr Array hosts { "127.0.0.1"sv, "localhost"sv };
+
+// Goes back with navigation.back(), and has window.outcome tell what becomes of its promises. A press during the load fires
+// no navigateerror event, as the traversal's navigate event is over by then.
+static constexpr auto navigation_back_with_outcome = R"~~~(
+    window.outcome = [];
+    window.key = navigation.entries()[navigation.currentEntry.index - 1].key;
+    navigation.onnavigateerror = ({ error }) => outcome.push(`navigateerror ${error.name}`);
+    window.first = navigation.back();
+    first.committed.catch(error => outcome.push(`committed ${error.name}`));
+    first.finished.catch(error => outcome.push(`finished ${error.name}`));
+)~~~"sv;
+
 // The page is /page, and its frames go from /f1 to /f2, and from /g1 to /g2.
 static void load_page_with_two_frames(HistoryTest& test)
 {
@@ -368,9 +382,6 @@ TEST_CASE(frames_go_back_and_forward)
     EXPECT_EQ(test.controls(), "/page 3/3 back"sv);
 }
 
-// FIXME: Disabled, as the page has the location /a until the push, and going back from the push traverses to /a again,
-//        which gets no document, so that the frame stays at the pushed entry.
-#if 0
 TEST_CASE(push_in_a_frame_of_a_page_that_a_back_got_no_document_for)
 {
     HistoryTest test;
@@ -384,16 +395,14 @@ TEST_CASE(push_in_a_frame_of_a_page_that_a_back_got_no_document_for)
     test.run_and_wait("frame(0).history.pushState(null, '', '#pushed')"sv);
     test.settle();
     EXPECT_EQ(test.displayed(), "/b /g#pushed"sv);
+    EXPECT_EQ(test.visits(), "/a - | /b /g | /b /g#pushed"sv);
+    EXPECT_EQ(test.controls(), "/b 3/3 back"sv);
     test.traverse(-1);
     EXPECT_EQ(test.displayed(), "/b /g"sv);
     test.traverse(1);
     EXPECT_EQ(test.displayed(), "/b /g#pushed"sv);
 }
-#endif
 
-// FIXME: Disabled, as the page has the location /a until the push, and going back from the push traverses to /a again,
-//        which gets no document, so that the frame stays at the pushed entry.
-#if 0
 TEST_CASE(fragment_navigation_in_a_frame_of_a_page_that_a_back_got_no_document_for)
 {
     HistoryTest test;
@@ -410,56 +419,7 @@ TEST_CASE(fragment_navigation_in_a_frame_of_a_page_that_a_back_got_no_document_f
     test.traverse(-1);
     EXPECT_EQ(test.displayed(), "/b /g"sv);
 }
-#endif
 
-TEST_CASE(frame_push_after_a_forward_that_got_no_document_cannot_be_undone)
-{
-    // Today: the frame's entry gets a step after /b's, which displays /a again. Going back from the push leaves the frame
-    // at it, as the step before is /b's, which gets no document.
-    HistoryTest test;
-    test.serve("/a", "<iframe src=/f></iframe>");
-    test.load("/a"sv);
-    test.load("/b"sv);
-    test.traverse(-1);
-    test.serve_no_content("/b");
-    test.traverse(1);
-    EXPECT_EQ(test.displayed(), "/a(/b) /f"sv);
-    test.run_and_wait("frame(0).history.pushState(null, '', '#pushed')"sv);
-    test.settle();
-    EXPECT_EQ(test.displayed(), "/a /f#pushed"sv);
-    EXPECT_EQ(test.visits(), "/a /f | /b /f | /a /f#pushed"sv);
-    EXPECT_EQ(test.controls(), "/a 3/3 back"sv);
-    test.traverse(-1);
-    EXPECT_EQ(test.displayed(), "/a(/b) /f#pushed"sv);
-    EXPECT_EQ(test.controls(), "/a 2/3 back forward"sv);
-}
-
-TEST_CASE(frame_push_after_a_back_that_got_no_document_cannot_be_undone)
-{
-    // Today: the frame's entry gets a step after /a's, which displays /b again. Going back from the push leaves the frame
-    // at it, as the step before is /a's, which gets no document.
-    HistoryTest test;
-    test.serve("/b", "<iframe src=/g></iframe>");
-    test.load("/a"sv);
-    test.load("/b"sv);
-    test.serve_no_content("/a");
-    test.traverse(-1);
-    EXPECT_EQ(test.displayed(), "/b(/a) /g"sv);
-    test.run_and_wait("frame(0).history.pushState(null, '', '#pushed')"sv);
-    test.settle();
-    EXPECT_EQ(test.displayed(), "/b /g#pushed"sv);
-    EXPECT_EQ(test.visits(), "/a - | /b /g#pushed"sv);
-    EXPECT_EQ(test.controls(), "/b 2/2 back"sv);
-    test.traverse(-1);
-    EXPECT_EQ(test.displayed(), "/b(/a) /g#pushed"sv);
-    EXPECT_EQ(test.controls(), "/b 1/2 forward"sv);
-    test.traverse(1);
-    EXPECT_EQ(test.displayed(), "/b /g#pushed"sv);
-}
-
-// FIXME: Disabled, as the page has the location /b until the push, and the frame's entry comes after /b's, so that going
-//        back from it traverses to /b again, which gets no document.
-#if 0
 TEST_CASE(push_in_a_frame_of_a_page_that_a_forward_got_no_document_for)
 {
     HistoryTest test;
@@ -476,29 +436,29 @@ TEST_CASE(push_in_a_frame_of_a_page_that_a_forward_got_no_document_for)
     test.settle();
     EXPECT_EQ(test.displayed(), "/a /f#pushed"sv);
     EXPECT_EQ(test.visits(), "/a /f | /a /f#pushed"sv);
+    EXPECT_EQ(test.controls(), "/a 2/2 back"sv);
     test.traverse(-1);
     EXPECT_EQ(test.displayed(), "/a /f"sv);
     test.traverse(1);
     EXPECT_EQ(test.displayed(), "/a /f#pushed"sv);
 }
-#endif
 
 // Partial failures.
 
 TEST_CASE(back_that_one_of_two_frames_gets_no_document_for)
 {
-    // Today: the frame that got no document keeps its document, but has the location of the other entry from then on. The
-    // traversal's step becomes the current one, and traversing to that entry again doesn't request it again.
+    // Today: the frame that got no document stays as it was. The traversal's step becomes the current one, and traversing
+    // to that entry again doesn't request it again.
     HistoryTest test;
     load_page_with_two_frames(test);
     test.serve_no_content("/g1");
     test.traverse(-2);
-    EXPECT_EQ(test.displayed(), "/page /f1 /g2(/g1)"sv);
+    EXPECT_EQ(test.displayed(), "/page /f1 /g2"sv);
     EXPECT_EQ(test.controls(), "/page 1/3 forward"sv);
 
     auto requests = test.requests_for("/g1"sv);
     test.traverse(1);
-    EXPECT_EQ(test.displayed(), "/page /f2 /g2(/g1)"sv);
+    EXPECT_EQ(test.displayed(), "/page /f2 /g2"sv);
     EXPECT_EQ(test.controls(), "/page 2/3 back forward"sv);
     EXPECT_EQ(test.requests_for("/g1"sv), requests);
     test.traverse(1);
@@ -508,23 +468,111 @@ TEST_CASE(back_that_one_of_two_frames_gets_no_document_for)
 
 TEST_CASE(back_that_the_page_gets_no_document_for)
 {
-    // Today: the page stays, but the traversal's step becomes the current one. The page has the location of that step's
-    // entry, and the browser shows the page's own address, with the buttons of the other entry.
+    // The next press asks for the same entry again, as the tab is still where it was.
     HistoryTest test;
     test.load("/a"sv);
     test.load("/b"sv);
     test.load("/c"sv);
     test.serve_no_content("/b");
+    for (int i = 0; i < 2; ++i) {
+        auto requests = test.requests_for("/b"sv);
+        test.traverse(-1);
+        EXPECT_EQ(test.requests_for("/b"sv), requests + 1);
+        EXPECT_EQ(test.displayed(), "/c"sv);
+        EXPECT_EQ(test.controls(), "/c 3/3 back"sv);
+    }
+    test.serve("/b", {});
     test.traverse(-1);
-    EXPECT_EQ(test.displayed(), "/c(/b)"sv);
-    EXPECT_EQ(test.controls(), "/c 2/3 back forward"sv);
-    test.traverse(-1);
-    EXPECT_EQ(test.displayed(), "/a"sv);
-    EXPECT_EQ(test.controls(), "/a 1/3 forward"sv);
+    EXPECT_EQ(test.displayed(), "/b"sv);
+    EXPECT_EQ(test.controls(), "/b 2/3 back forward"sv);
 }
 
-// FIXME: Disabled, as the page gets a popstate event and the location /a, and the browser is at step 1 of 2.
-#if 0
+TEST_CASE(forward_that_the_page_gets_no_document_for)
+{
+    HistoryTest test;
+    test.load("/a"sv);
+    test.load("/b"sv);
+    test.traverse(-1);
+    test.serve_no_content("/b");
+    test.traverse(1);
+    EXPECT_EQ(test.displayed(), "/a"sv);
+    EXPECT_EQ(test.controls(), "/a 1/2 forward"sv);
+}
+
+TEST_CASE(back_of_script_that_the_page_gets_no_document_for)
+{
+    for (auto host_of_a : hosts) {
+        HistoryTest test;
+        test.load("/a"sv, host_of_a);
+        test.load("/b"sv);
+        test.serve_no_content("/a");
+        auto requests = test.requests_for("/a"sv);
+        test.run_and_wait("window.popstates = 0; addEventListener('popstate', () => ++popstates)"sv);
+        test.run("history.back()"sv);
+        test.wait_for_request("/a"sv, requests);
+        test.settle();
+        EXPECT_EQ(test.displayed(), "/b"sv);
+        EXPECT_EQ(test.evaluate("`${popstates} ${history.length}`"sv), "0 2"sv);
+        EXPECT_EQ(test.controls(), "/b 2/2 back"sv);
+    }
+}
+
+TEST_CASE(navigation_back_that_the_page_gets_no_document_for)
+{
+    // Today: the promises stay pending. Another call gets promises of its own.
+    HistoryTest test;
+    test.load("/a"sv);
+    test.load("/b"sv);
+    test.serve_no_content("/a");
+    auto requests = test.requests_for("/a"sv);
+    test.run(navigation_back_with_outcome);
+    test.run("first.finished.then(() => outcome.push('finished'))"sv);
+    test.wait_for_request("/a"sv, requests);
+    test.settle();
+    EXPECT_EQ(test.evaluate("outcome.join()"sv), ""sv);
+    EXPECT_EQ(test.displayed(), "/b"sv);
+    EXPECT_EQ(test.controls(), "/b 2/2 back"sv);
+    test.serve("/a", {});
+    test.hold("/a");
+    EXPECT_EQ(test.evaluate("navigation.traverseTo(key).committed !== first.committed"sv), "true"sv);
+    test.release();
+    test.wait_for("/a"sv, [&] { return test.view().url().serialize_path() == "/a"sv; });
+    test.settle();
+    EXPECT_EQ(test.displayed(), "/a"sv);
+}
+
+TEST_CASE(back_that_the_only_changing_frame_gets_no_document_for)
+{
+    // Today: the tab stays at its step, as with a page that gets no document.
+    HistoryTest test;
+    load_page_with_two_frames(test);
+    test.serve_no_content("/g1");
+    test.traverse(-1);
+    EXPECT_EQ(test.displayed(), "/page /f2 /g2"sv);
+    EXPECT_EQ(test.controls(), "/page 3/3 back"sv);
+    EXPECT_EQ(test.evaluate("frame(1).history.length"sv), "3"sv);
+    test.run_and_wait("frame(1).history.pushState(null, '', '#pushed')"sv);
+    test.settle();
+    EXPECT_EQ(test.visits(), "/page /f1 /g1 | /page /f2 /g1 | /page /f2 /g2 | /page /f2 /g2#pushed"sv);
+    test.traverse(-1);
+    EXPECT_EQ(test.displayed(), "/page /f2 /g2"sv);
+}
+
+TEST_CASE(back_to_a_page_that_a_frame_gets_no_document_for)
+{
+    // Today: the page is displayed with an initial about:blank in the frame, and finishes loading.
+    HistoryTest test;
+    test.serve("/a", "<iframe src=/f></iframe>");
+    test.load("/a"sv);
+    test.load("/b"sv);
+    test.serve_no_content("/f");
+    test.traverse(-1);
+    EXPECT_EQ(test.displayed(), "/a blank"sv);
+    EXPECT_EQ(test.controls(), "/a 1/2 forward"sv);
+    test.traverse(1);
+    EXPECT_EQ(test.displayed(), "/b"sv);
+}
+
 TEST_CASE(back_that_gets_no_document_leaves_the_page_as_it_was)
 {
     HistoryTest test;
@@ -537,7 +585,6 @@ TEST_CASE(back_that_gets_no_document_leaves_the_page_as_it_was)
     EXPECT_EQ(test.evaluate("popstates"sv), "0"sv);
     EXPECT_EQ(test.controls(), "/b 2/2 back"sv);
 }
-#endif
 
 TEST_CASE(stop_while_one_of_two_frames_waits_for_a_back)
 {
@@ -583,8 +630,6 @@ static void go_back_to_no_content(HistoryTest& test)
     test.run_and_wait("document.documentElement.id = 'old'"sv);
 }
 
-// FIXME: Disabled, as nothing happens: the server gets no request, for /a or for /b.
-#if 0
 TEST_CASE(script_reload_after_a_back_that_got_no_document)
 {
     HistoryTest test;
@@ -596,10 +641,7 @@ TEST_CASE(script_reload_after_a_back_that_got_no_document)
     EXPECT_EQ(test.displayed(), "/b"sv);
     EXPECT_EQ(test.evaluate("document.documentElement.id"sv), ""sv);
 }
-#endif
 
-// FIXME: Disabled, as nothing happens: the server gets no request, for /a or for /b.
-#if 0
 TEST_CASE(browser_reload_after_a_back_that_got_no_document)
 {
     HistoryTest test;
@@ -611,10 +653,7 @@ TEST_CASE(browser_reload_after_a_back_that_got_no_document)
     EXPECT_EQ(test.displayed(), "/b"sv);
     EXPECT_EQ(test.evaluate("document.documentElement.id"sv), ""sv);
 }
-#endif
 
-// FIXME: Disabled, as nothing happens: /b stays.
-#if 0
 TEST_CASE(location_replace_after_a_back_that_got_no_document)
 {
     HistoryTest test;
@@ -624,10 +663,7 @@ TEST_CASE(location_replace_after_a_back_that_got_no_document)
     test.settle();
     EXPECT_EQ(test.view().url(), test.url("/c"sv));
 }
-#endif
 
-// FIXME: Disabled, as the frame gets no load event.
-#if 0
 TEST_CASE(new_frame_after_a_back_that_got_no_document)
 {
     HistoryTest test;
@@ -636,23 +672,7 @@ TEST_CASE(new_frame_after_a_back_that_got_no_document)
     test.settle();
     EXPECT_EQ(test.displayed(), "/b /f"sv);
 }
-#endif
 
-TEST_CASE(push_after_a_back_that_got_no_document_replaces_the_pages_entry)
-{
-    // Today: the new entry follows /a's and has its URL, although the page is /b. Nothing is left of /b's own entry.
-    HistoryTest test;
-    go_back_to_no_content(test);
-    EXPECT_EQ(test.displayed(), "/b(/a)"sv);
-    EXPECT_EQ(test.controls(), "/b 1/2 forward"sv);
-    test.run_and_wait("history.pushState(null, '', '#pushed')"sv);
-    test.settle();
-    EXPECT_EQ(test.displayed(), "/b(/a#pushed)"sv);
-    EXPECT_EQ(test.visits(), "/a | /a#pushed"sv);
-}
-
-// FIXME: Disabled, as the new entry is /a#pushed.
-#if 0
 TEST_CASE(push_after_a_back_that_got_no_document)
 {
     HistoryTest test;
@@ -660,32 +680,29 @@ TEST_CASE(push_after_a_back_that_got_no_document)
     test.run_and_wait("history.pushState(null, '', '#pushed')"sv);
     test.settle();
     EXPECT_EQ(test.displayed(), "/b#pushed"sv);
+    EXPECT_EQ(test.visits(), "/a | /b | /b#pushed"sv);
     test.traverse(-1);
     EXPECT_EQ(test.displayed(), "/b"sv);
 }
-#endif
 
 TEST_CASE(replace_state_after_a_back_that_got_no_document)
 {
-    // Today: the page's own entry, ahead of the current step, is replaced, with a URL that comes from the location /a. The
-    // browser still shows /b.
     HistoryTest test;
     go_back_to_no_content(test);
     test.run_and_wait("history.replaceState(null, '', '#replaced')"sv);
     test.settle();
-    EXPECT_EQ(test.displayed(), "/b(/a#replaced)"sv);
-    EXPECT_EQ(test.visits(), "/a | /a#replaced"sv);
-    EXPECT_EQ(test.controls(), "/b 1/2 forward"sv);
+    EXPECT_EQ(test.displayed(), "/b#replaced"sv);
+    EXPECT_EQ(test.visits(), "/a | /b#replaced"sv);
+    EXPECT_EQ(test.controls(), "/b#replaced 2/2 back"sv);
 }
 
 TEST_CASE(navigation_after_a_back_that_got_no_document)
 {
-    // Today: the new entry follows the one that isn't displayed, and takes the place of the page's.
     HistoryTest test;
     go_back_to_no_content(test);
     test.load("/c"sv);
-    EXPECT_EQ(test.visits(), "/a | /c"sv);
-    EXPECT_EQ(test.controls(), "/c 2/2 back"sv);
+    EXPECT_EQ(test.visits(), "/a | /b | /c"sv);
+    EXPECT_EQ(test.controls(), "/c 3/3 back"sv);
 }
 
 // Entries that are cleared or replaced while a traversal to them, or away from them, is under way.
@@ -849,13 +866,12 @@ TEST_CASE(push_right_after_script_goes_back)
 static void detach_the_entry_of_the_first_frame(HistoryTest& test)
 {
     load_page_with_two_frames(test);
-    test.traverse(-1);
     test.serve_no_content("/f1");
-    test.traverse(-1);
-    EXPECT_EQ(test.displayed(), "/page /f2(/f1) /g1"sv);
+    test.traverse(-2);
+    EXPECT_EQ(test.displayed(), "/page /f2 /g1"sv);
     test.run_and_wait("frame(1).history.pushState(null, '', '#pushed')"sv);
     test.settle();
-    EXPECT_EQ(test.displayed(), "/page /f2(/f1) /g1#pushed"sv);
+    EXPECT_EQ(test.displayed(), "/page /f2 /g1#pushed"sv);
     EXPECT_EQ(test.visits(), "/page /f1 /g1 | /page /f1 /g1#pushed"sv);
 }
 
@@ -866,7 +882,7 @@ TEST_CASE(push_in_a_frame_with_a_detached_entry)
     detach_the_entry_of_the_first_frame(test);
     test.run_and_wait("frame(0).history.pushState(null, '', '#lost')"sv);
     test.settle();
-    EXPECT_EQ(test.displayed(), "/page /f2(/f1#lost) /g1#pushed"sv);
+    EXPECT_EQ(test.displayed(), "/page /f2#lost /g1#pushed"sv);
     EXPECT_EQ(test.visits(), "/page /f1 /g1 | /page /f1 /g1#pushed"sv);
     EXPECT_EQ(test.controls(), "/page 2/2 back"sv);
 }
@@ -878,7 +894,7 @@ TEST_CASE(replace_state_in_a_frame_with_a_detached_entry)
     detach_the_entry_of_the_first_frame(test);
     test.run_and_wait("frame(0).history.replaceState(null, '', '#lost')"sv);
     test.settle();
-    EXPECT_EQ(test.displayed(), "/page /f2(/f1#lost) /g1#pushed"sv);
+    EXPECT_EQ(test.displayed(), "/page /f2#lost /g1#pushed"sv);
     EXPECT_EQ(test.visits(), "/page /f1 /g1 | /page /f1 /g1#pushed"sv);
 }
 
@@ -901,7 +917,7 @@ TEST_CASE(back_with_a_frame_with_a_detached_entry)
     detach_the_entry_of_the_first_frame(test);
     test.serve("/f1", {});
     test.traverse(-1);
-    EXPECT_EQ(test.displayed(), "/page /f2(/f1) /g1"sv);
+    EXPECT_EQ(test.displayed(), "/page /f2 /g1"sv);
     EXPECT_EQ(test.controls(), "/page 1/2 forward"sv);
 }
 
@@ -1156,9 +1172,6 @@ TEST_CASE(frame_navigation_between_a_loading_back_and_another_back)
 }
 #endif
 
-// Going back from 127.0.0.1 to a page of the other host has another process display it.
-static constexpr Array hosts { "127.0.0.1"sv, "localhost"sv };
-
 static void serve_page_that_unloads_slowly(HistoryTest& test, StringView host_of_b)
 {
     test.serve("/c", "<script>addEventListener('pagehide', () => { const request = new XMLHttpRequest(); request.open('GET', '/wait', false); request.send(); })</script>");
@@ -1360,8 +1373,6 @@ TEST_CASE(back_while_a_back_loads_the_frame_of_a_page)
     EXPECT_EQ(test.controls(), "/b 2/4 back forward"sv);
 }
 
-// FIXME: Disabled, as the tab displays /c with the controls of step 2 of 3, and the next press goes to /a.
-#if 0
 TEST_CASE(stopped_navigation_during_a_back)
 {
     HistoryTest test;
@@ -1381,7 +1392,6 @@ TEST_CASE(stopped_navigation_during_a_back)
     test.traverse(-1);
     EXPECT_EQ(test.displayed(), "/b"sv);
 }
-#endif
 
 struct ScriptBack {
     StringView host_of_b;
@@ -1458,17 +1468,6 @@ TEST_CASE(step_from_the_menu_during_a_slow_back_of_script)
     EXPECT_EQ(test.displayed(), "/a"sv);
     EXPECT_EQ(test.controls(), "/a 1/3 forward"sv);
 }
-
-// Goes back with navigation.back(), and has window.outcome tell what becomes of its promises. A press during the load fires
-// no navigateerror event, as the traversal's navigate event is over by then.
-static constexpr auto navigation_back_with_outcome = R"~~~(
-    window.outcome = [];
-    window.key = navigation.entries()[navigation.currentEntry.index - 1].key;
-    navigation.onnavigateerror = ({ error }) => outcome.push(`navigateerror ${error.name}`);
-    window.first = navigation.back();
-    first.committed.catch(error => outcome.push(`committed ${error.name}`));
-    first.finished.catch(error => outcome.push(`finished ${error.name}`));
-)~~~"sv;
 
 TEST_CASE(back_rejects_the_promises_of_a_slow_navigation_back)
 {
@@ -1590,8 +1589,7 @@ TEST_CASE(back_during_two_slow_backs_of_script)
 
 TEST_CASE(navigation_during_a_slow_back)
 {
-    // Today: the navigation doesn't wait for the traversal, but counts from the step that it was to reach. So the page that
-    // the user was at is gone from the history.
+    // The navigation doesn't wait for the traversal, and its entry follows that of the page that the user was at.
     HistoryTest test;
     test.load("/a"sv);
     test.load("/b"sv);
@@ -1604,8 +1602,8 @@ TEST_CASE(navigation_during_a_slow_back)
     test.release();
     test.settle();
     EXPECT_EQ(test.displayed(), "/c"sv);
-    EXPECT_EQ(test.controls(), "/c 2/2 back"sv);
-    EXPECT_EQ(test.visits(), "/a | /c"sv);
+    EXPECT_EQ(test.controls(), "/c 3/3 back"sv);
+    EXPECT_EQ(test.visits(), "/a | /b | /c"sv);
 }
 
 TEST_CASE(navigation_during_a_slow_back_of_script)

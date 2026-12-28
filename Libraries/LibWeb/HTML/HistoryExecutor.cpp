@@ -372,8 +372,12 @@ GC::Ref<HistoryExecutor::AfterDocumentPopulated> HistoryExecutor::after_document
             changing_navigable_continuation->pending_target_document = document;
 
         // 1. If targetEntry's document is null, then set changingNavigableContinuation's update-only to true.
-        if (!changing_navigable_continuation->target_document && !changing_navigable_continuation->pending_target_document)
-            changing_navigable_continuation->update_only = true;
+        // AD-HOC: Skip the navigable instead. It keeps its page, which would otherwise take on the URL and state of an
+        //         entry it isn't the document of.
+        if (!changing_navigable_continuation->target_document && !changing_navigable_continuation->pending_target_document) {
+            on_complete->function()(ChangingNavigableHistoryStepJobDisposition::Skipped, false, {});
+            return;
+        }
 
         // NB: The UI process runs steps 2 and 3.
 
@@ -507,6 +511,8 @@ void HistoryExecutor::run_ui_changing_navigable_history_job(CrossProcessId opera
             || is_same_document_push_or_replace(navigation_type, *target_entry, *changing_navigable_continuation->displayed_document)) {
             // 1. Set changingNavigableContinuation's update-only to true.
             changing_navigable_continuation->update_only = true;
+            // NB: displayedDocument is targetEntry's document.
+            changing_navigable_continuation->target_document = navigable->active_document();
 
             // 2. Enqueue changingNavigableContinuation on changingNavigableContinuations.
             self.enqueue_changing_navigable_continuation(operation_id, *changing_navigable_continuation, on_complete);
@@ -739,9 +745,7 @@ Optional<HistoryExecutor::DequeuedChangingNavigableContinuation> HistoryExecutor
         //     entry is its stand-in's, which, like an initial about:blank's, gives navigation.activation no old entry.
         auto previous_entry_document_is_initial_about_blank = displayed_document->is_initial_about_blank() || navigable->is_provisional();
 
-        // AD-HOC: targetEntry's document is null when population produced no document, which made the continuation
-        //         update-only. The spec then updates that null document. Update displayedDocument instead.
-        GC::Ref<DOM::Document> resolved_document = continuation->target_document ? GC::Ref { *continuation->target_document } : displayed_document;
+        GC::Ref<DOM::Document> resolved_document = *continuation->target_document;
 
         // 2. If changingNavigableContinuation's update-only is false, then activate history entry targetEntry for navigable.
         Optional<HostedNavigableState> activated_navigable_state;
