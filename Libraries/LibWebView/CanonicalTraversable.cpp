@@ -1326,6 +1326,15 @@ RefPtr<WebContentPage> CanonicalTraversable::page_hosting(CanonicalNavigable con
     return {};
 }
 
+// NB: A history step that was running when the display page closed can go on until crash recovery repeats it. What it
+//     sends to the closed page gets no reply.
+RefPtr<WebContentPage> CanonicalTraversable::page_hosting_or_closed_display_page(CanonicalNavigable const& navigable) const
+{
+    if (auto page = page_hosting(navigable))
+        return page;
+    return &navigable == this ? display_page() : nullptr;
+}
+
 void CanonicalTraversable::did_lose_page(WebContentPage& page, WebContentProcessLost process_lost)
 {
     // NB: A dialog goes away with the page that opened it.
@@ -1919,7 +1928,7 @@ RefPtr<WebContentPage> CanonicalTraversable::changing_job_endpoint(CanonicalNavi
 {
     if (auto const& populated_document = target_document_state.populated_document; populated_document && populated_document->host())
         return populated_document->host();
-    return page_hosting(navigable);
+    return page_hosting_or_closed_display_page(navigable);
 }
 
 // NB: A pending job's navigable is in the tree, so its document's page, or the page holding its container, is there: a
@@ -1993,7 +2002,7 @@ void CanonicalTraversable::check_if_unloading_is_canceled(ApplyHistoryStep& run,
 
 void CanonicalTraversable::queue_navigation_api_state_clear_task(ApplyHistoryStep& run, ChangingNavigable& changing_navigable)
 {
-    auto endpoint = page_hosting(changing_navigable.navigable());
+    auto endpoint = page_hosting_or_closed_display_page(changing_navigable.navigable());
     VERIFY(endpoint);
     add_history_operation_completion_endpoint(run.operation(), *endpoint);
     endpoint->async_queue_navigation_api_state_clear_task(changing_navigable.id);

@@ -247,6 +247,7 @@ private:
     void run_document_unload_task(RefPtr<WebContentPage>, Web::HTML::CrossProcessId navigable_id, UnloadReason, Web::HTML::StopHostingAfterUnload, Function<void()> after_unload);
 
     void stand_in_for_lost_document(CanonicalNavigable&);
+    RefPtr<WebContentPage> page_hosting_or_closed_display_page(CanonicalNavigable const&) const;
     RefPtr<WebContentPage> changing_job_endpoint(CanonicalNavigable const&, CanonicalDocumentState const& target_document_state) const;
     NonnullRefPtr<WebContentPage> changing_job_endpoint(ChangingNavigable const&) const;
     void enqueue_history_operation(NonnullOwnPtr<HistoryOperation>);
