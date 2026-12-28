@@ -695,7 +695,7 @@ impl RetainedState {
                 .font_family
                 .data()
         });
-        if cfg!(target_os = "macos")
+        if bridge::GenericFontLanguage::CHOOSES_FONTS
             && let Some((parent, _)) = parent
             && self.projection.facts(node).map(|facts| facts.language())
                 != self.projection.facts(parent).map(|facts| facts.language())

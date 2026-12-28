@@ -21,6 +21,9 @@ use smallvec::SmallVec;
 use std::sync::Arc;
 
 impl GenericFontLanguage {
+    /// Whether the generic families name other fonts for some languages on this platform.
+    pub(super) const CHOOSES_FONTS: bool = cfg!(any(target_os = "macos", windows));
+
     pub(super) fn from_tag(tag: &[u16]) -> Self {
         use ak::Utf16View;
 
@@ -64,7 +67,7 @@ impl GenericFontLanguage {
                 matches!(
                     value.data(),
                     StyleValueData::Keyword {
-                        keyword: keyword::SERIF | keyword::SANS_SERIF
+                        keyword: keyword::SERIF | keyword::SANS_SERIF | keyword::MONOSPACE
                     }
                 )
             })
