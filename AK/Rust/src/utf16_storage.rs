@@ -17,9 +17,8 @@ impl StorageKind {
     const NON_ASCII_BITS: u64 = 0xff80_ff80_ff80_ff80;
 
     #[inline]
-    fn word(units: &[u16; 4]) -> u64 {
-        // SAFETY: Four u16s fill exactly one u64, and the masks are independent of lane order.
-        unsafe { core::mem::transmute::<[u16; 4], u64>(*units) }
+    fn word(units: &[[u8; 2]; 4]) -> u64 {
+        u64::from_ne_bytes(units.as_flattened().try_into().unwrap())
     }
 
     #[inline]
@@ -33,11 +32,16 @@ impl StorageKind {
 
     #[inline]
     pub(crate) fn for_utf16(units: &[u16]) -> Self {
+        Self::for_utf16_ne_bytes(crate::utf16_copy::native_bytes(units))
+    }
+
+    #[inline]
+    pub(crate) fn for_utf16_ne_bytes(units: &[[u8; 2]]) -> Self {
         let Some(last) = units.last_chunk::<4>() else {
             let bits = match units {
-                [a, b, c] => a | b | c,
-                [a, b] => a | b,
-                [a] => *a,
+                [a, b, c] => u16::from_ne_bytes(*a) | u16::from_ne_bytes(*b) | u16::from_ne_bytes(*c),
+                [a, b] => u16::from_ne_bytes(*a) | u16::from_ne_bytes(*b),
+                [a] => u16::from_ne_bytes(*a),
                 _ => 0,
             };
             return Self::from_bits(u64::from(bits));
@@ -53,9 +57,9 @@ impl StorageKind {
     /// OR preserves exactly the two properties we need, whether any bits above bit 6
     /// or bit 7 are set. Reduce whole blocks at a time to allow SIMD and an early exit.
     #[inline]
-    fn scan_utf16(units: &[u16]) -> Self {
+    fn scan_utf16(units: &[[u8; 2]]) -> Self {
         #[inline(always)]
-        fn reduce<const N: usize>(units: &[u16; N]) -> u64 {
+        fn reduce<const N: usize>(units: &[[u8; 2]; N]) -> u64 {
             const { assert!(N.is_multiple_of(4)) };
             units
                 .as_chunks::<4>()
@@ -65,7 +69,7 @@ impl StorageKind {
         }
 
         #[inline(always)]
-        fn ends<const N: usize>(units: &[u16]) -> StorageKind {
+        fn ends<const N: usize>(units: &[[u8; 2]]) -> StorageKind {
             StorageKind::from_bits(reduce(units.first_chunk::<N>().unwrap()) | reduce(units.last_chunk::<N>().unwrap()))
         }
 
@@ -106,7 +110,7 @@ impl StorageKind {
 
     #[cfg(target_arch = "x86_64")]
     #[target_feature(enable = "avx512bw")]
-    fn scan_avx512(units: &[u16]) -> Self {
+    fn scan_avx512(units: &[[u8; 2]]) -> Self {
         use core::arch::x86_64::*;
 
         // Keep the OR in a vector across blocks. A mask test on each
@@ -126,7 +130,7 @@ impl StorageKind {
 
         #[inline]
         #[target_feature(enable = "avx512bw")]
-        fn reduce<const N: usize>(block: &[u16; N]) -> __m512i {
+        fn reduce<const N: usize>(block: &[[u8; 2]; N]) -> __m512i {
             const { assert!(N.is_multiple_of(32)) };
             let mut bits = _mm512_setzero_si512();
             for vector in block.as_chunks::<32>().0 {
@@ -138,7 +142,7 @@ impl StorageKind {
 
         #[inline]
         #[target_feature(enable = "avx512bw")]
-        fn ends<const N: usize>(units: &[u16]) -> __m512i {
+        fn ends<const N: usize>(units: &[[u8; 2]]) -> __m512i {
             _mm512_or_si512(
                 reduce(units.first_chunk::<N>().unwrap()),
                 reduce(units.last_chunk::<N>().unwrap()),

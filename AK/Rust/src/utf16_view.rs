@@ -267,6 +267,50 @@ impl<'a> Utf16View<'a> {
         }
     }
 
+    /// Borrow the storage as Latin-1 bytes or native-endian UTF-16 bytes.
+    #[inline]
+    pub fn as_storage_bytes(self) -> &'a [u8] {
+        match self {
+            Self::Latin1(bytes) => bytes,
+            Self::Utf16(units) => crate::utf16_copy::native_bytes(units).as_flattened(),
+        }
+    }
+
+    /// Append the entire view if it contains only ASCII. Otherwise leave
+    /// the destination untouched.
+    #[inline]
+    pub fn try_append_ascii_to(self, output: &mut String) -> bool {
+        match self {
+            Self::Latin1(bytes) => {
+                if !crate::is_ascii(bytes) {
+                    return false;
+                }
+                // SAFETY: ASCII is valid UTF-8.
+                output.push_str(unsafe { core::str::from_utf8_unchecked(bytes) });
+            }
+            Self::Utf16([unit]) => {
+                if *unit > 0x7f {
+                    return false;
+                }
+                output.push(char::from(*unit as u8));
+            }
+            Self::Utf16(units) => {
+                if crate::StorageKind::for_utf16(units) != crate::StorageKind::Ascii {
+                    return false;
+                }
+                output.reserve(units.len());
+                // SAFETY: The conversion writes exactly one ASCII byte
+                // per unit into reserved space and preserves UTF-8.
+                unsafe {
+                    let bytes = output.as_mut_vec();
+                    let written = crate::convert_utf16_to_latin1(units, bytes.spare_capacity_mut());
+                    bytes.set_len(bytes.len() + written);
+                }
+            }
+        }
+        true
+    }
+
     /// Borrows a range of code units in the same storage width.
     #[inline]
     pub fn slice(self, range: core::ops::Range<usize>) -> Self {
@@ -561,6 +605,31 @@ mod tests {
 
     fn code_units(input: &str) -> Vec<u16> {
         input.encode_utf16().collect()
+    }
+
+    #[test]
+    fn appending_ascii_leaves_the_output_intact_on_failure() {
+        for length in 0..=133 {
+            let bytes: Vec<_> = (0..=127u8).cycle().take(length).collect();
+            let units: Vec<_> = bytes.iter().copied().map(u16::from).collect();
+            for view in [Utf16View::Latin1(&bytes), Utf16View::Utf16(&units)] {
+                let mut output = String::from("π");
+                assert!(view.try_append_ascii_to(&mut output));
+                assert_eq!(&output.as_bytes()["π".len()..], bytes);
+            }
+            for special in [0x80, 0xff, 0x100, 0xd800] {
+                let mut units = units.clone();
+                units.insert(length / 2, special);
+                let mut output = String::from("π");
+                assert!(!Utf16View::Utf16(&units).try_append_ascii_to(&mut output));
+                if special <= 0xff {
+                    let mut bytes = bytes.clone();
+                    bytes.insert(length / 2, special as u8);
+                    assert!(!Utf16View::Latin1(&bytes).try_append_ascii_to(&mut output));
+                }
+                assert_eq!(output, "π");
+            }
+        }
     }
 
     // Record individual writes, as hashers may treat identical bytes split

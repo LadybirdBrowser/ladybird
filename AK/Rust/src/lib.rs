@@ -70,6 +70,7 @@ pub use utf16_case::{ascii_lowercase_short_raw, try_map_latin1_case};
 pub use utf16_copy::convert_latin1_to_utf16;
 pub use utf16_storage::is_ascii;
 pub use utf16_utf8::decode::checked::{utf16_from_wtf8, validate_utf8, validate_wtf8};
+pub use utf16_utf8::decode::utf16_from_utf8;
 pub use utf16_utf8::{
     append_utf16_as_utf8_up_to_unpaired_surrogate, convert_latin1_to_utf8, convert_valid_utf16_to_utf8,
     utf8_length_from_latin1, utf8_length_from_valid_utf16, validate_utf16,
@@ -576,12 +577,29 @@ impl Utf16String {
         Self::from_utf16_with_kind(string, StorageKind::for_utf16(string))
     }
 
+    /// Read native-endian code units, including unaligned serialized data.
+    pub fn from_utf16_ne_bytes(string: &[[u8; 2]]) -> Self {
+        if string.len() < size_of::<usize>() {
+            let mut units = [0; size_of::<usize>() - 1];
+            for (unit, &bytes) in units.iter_mut().zip(string) {
+                *unit = u16::from_ne_bytes(bytes);
+            }
+            return Self::from_utf16(&units[..string.len()]);
+        }
+        Self::from_utf16_ne_bytes_with_kind(string, StorageKind::for_utf16_ne_bytes(string))
+    }
+
+    #[inline]
     fn from_utf16_with_kind(string: &[u16], kind: StorageKind) -> Self {
+        Self::from_utf16_ne_bytes_with_kind(utf16_copy::native_bytes(string), kind)
+    }
+
+    fn from_utf16_ne_bytes_with_kind(string: &[[u8; 2]], kind: StorageKind) -> Self {
         if kind != StorageKind::Utf16 {
             let result = Self::create_uninitialized(string.len(), kind);
             // SAFETY: The fresh allocation has room for one byte per unit.
             let output = unsafe { crate::slice_from_raw_parts_mut(result.long_storage().cast(), string.len()) };
-            convert_utf16_to_latin1(string, output);
+            utf16_copy::convert_utf16_ne_bytes_to_latin1(string, output);
             return result;
         }
 
@@ -1978,6 +1996,36 @@ mod tests {
     #[unsafe(no_mangle)]
     extern "C" fn ladybird_utf16_string_unref(_raw: usize) {
         unreachable!("the tests of the ak crate make no string with a reference count");
+    }
+
+    #[cfg(ladybird_links_ak)]
+    #[test]
+    fn native_bytes_preserve_unaligned_units_and_choose_compact_storage() {
+        let mut units = vec![0x41u16; 1050];
+        let mut storage = vec![0xcc; 1 + 2 * units.len()];
+        for special in [0x7f, 0x80, 0xff, 0x100, 0xd800, 0xdc00, 0xffff] {
+            for length in (0usize..=73).chain([127, 128, 129, 255, 256, 257, 511, 512, 513, 1047]) {
+                for index in [0, length / 2, length.saturating_sub(1)] {
+                    units[index] = special;
+                    let input = &units[..length];
+                    let bytes = &mut storage[1..1 + 2 * length];
+                    for (pair, &unit) in bytes.as_chunks_mut::<2>().0.iter_mut().zip(input) {
+                        *pair = unit.to_ne_bytes();
+                    }
+                    assert_eq!(Utf16View::Utf16(input).as_storage_bytes(), bytes);
+                    let string = Utf16String::from_utf16_ne_bytes(bytes.as_chunks::<2>().0);
+                    assert_eq!(Utf16View::from(string.as_units()), Utf16View::Utf16(input));
+                    match string.as_units() {
+                        Utf16StringUnits::Ascii(_) => assert!(length == 0 || special <= 0x7f),
+                        Utf16StringUnits::Latin1(_) => assert!((0x80..=0xff).contains(&special)),
+                        Utf16StringUnits::Utf16(_) => assert!(special > 0xff),
+                    }
+                    units[index] = 0x41;
+                }
+            }
+        }
+        let bytes = b"\0a\xff";
+        assert_eq!(Utf16View::Latin1(bytes).as_storage_bytes(), bytes);
     }
 
     #[test]

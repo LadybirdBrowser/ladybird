@@ -11,6 +11,13 @@
 
 use core::mem::MaybeUninit;
 
+#[inline]
+pub(super) fn native_bytes(units: &[u16]) -> &[[u8; 2]] {
+    // SAFETY: Each initialized u16 occupies exactly two bytes. Pairs of
+    // bytes have no alignment requirement and borrow the same storage.
+    unsafe { crate::slice_from_raw_parts(units.as_ptr().cast(), units.len()) }
+}
+
 #[inline(never)]
 fn convert_units<Input: Copy, Output: Copy>(
     source: &[Input],
@@ -88,14 +95,19 @@ pub fn convert_latin1_to_utf16(bytes: &[u8], output: &mut [MaybeUninit<u16>]) ->
 /// All code units must fit in Latin-1. Store the low bytes in `output`.
 #[inline]
 pub(super) fn convert_utf16_to_latin1(units: &[u16], output: &mut [MaybeUninit<u8>]) -> usize {
-    debug_assert!(units.iter().all(|&unit| unit <= 0xff));
+    convert_utf16_ne_bytes_to_latin1(native_bytes(units), output)
+}
+
+#[inline]
+pub(super) fn convert_utf16_ne_bytes_to_latin1(units: &[[u8; 2]], output: &mut [MaybeUninit<u8>]) -> usize {
+    debug_assert!(units.iter().all(|&unit| u16::from_ne_bytes(unit) <= 0xff));
     #[cfg(target_arch = "x86_64")]
     if units.len() <= 32 && is_x86_feature_detected!("avx512bw") {
         // SAFETY: The CPU supports AVX-512BW.
         unsafe { narrow_short(units, output) };
         return units.len();
     }
-    convert_units(units, output, |unit| unit as u8);
+    convert_units(units, output, |unit| u16::from_ne_bytes(unit) as u8);
     units.len()
 }
 
@@ -116,7 +128,7 @@ fn widen_short(bytes: &[u8], output: &mut [MaybeUninit<u16>]) {
 #[cfg(target_arch = "x86_64")]
 #[target_feature(enable = "avx512bw")]
 #[inline]
-fn narrow_short(units: &[u16], output: &mut [MaybeUninit<u8>]) {
+fn narrow_short(units: &[[u8; 2]], output: &mut [MaybeUninit<u8>]) {
     use core::arch::x86_64::*;
     assert!(units.len() <= 32 && units.len() <= output.len());
     let active = ((1u64 << units.len()) - 1) as u32;
