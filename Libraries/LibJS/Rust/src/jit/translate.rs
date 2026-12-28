@@ -29,8 +29,7 @@ use libjs_jit::snapshot::CellId;
 
 use super::allocation::{clone_function, sample_in};
 use super::code::{
-    BuiltinExitSite, CompileState, EXIT_COUNT_BEFORE_DISCARD, FRUITLESS_LOOP_CHECKS_AFTER_EXIT, FrameState,
-    InlinedFunction, JitCode, Site,
+    BuiltinExitSite, CompileState, FRUITLESS_LOOP_CHECKS_AFTER_EXIT, FrameState, InlinedFunction, JitCode, Site,
 };
 use super::{executable_of, frame_of, visit_frames_above};
 use crate::bytecode::executable::Executable;
@@ -820,10 +819,10 @@ pub(super) fn exit(vm: &Vm, root: NonNull<ExecutionContext>, code: &JitCode, ind
         compiled_executable.note_learned_jit_exit_site();
     }
 
-    if kind != libjs_jit::code::ExitKind::Interrupted
-        && code.count_exit() >= EXIT_COUNT_BEFORE_DISCARD
-        && compiled_executable.jit_compile_state() == CompileState::Installed
-    {
+    if kind == libjs_jit::code::ExitKind::Interrupted {
+        return;
+    }
+    if compiled_executable.count_exit_and_check_limit(vm, code) {
         compiled_executable.discard_jit_code(vm);
     }
 }
@@ -871,10 +870,7 @@ pub(super) fn leave(vm: &Vm, root: NonNull<ExecutionContext>, code: &JitCode, in
             let running = frame_of(*running);
             executable_of(running).bytecode()[running.program_counter.get() as usize] == OpCode::Catch as u8
         });
-    if handler_of_inlined_callee_caught
-        && code.count_exit() >= EXIT_COUNT_BEFORE_DISCARD
-        && executable_of(frame_of(root)).jit_compile_state() == CompileState::Installed
-    {
+    if handler_of_inlined_callee_caught && executable_of(frame_of(root)).count_exit_and_check_limit(vm, code) {
         vm.jit.count_coverage("discard-from-inlined-catch");
         executable_of(frame_of(root)).discard_jit_code(vm);
     }

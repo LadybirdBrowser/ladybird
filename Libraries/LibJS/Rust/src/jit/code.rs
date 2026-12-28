@@ -822,10 +822,14 @@ pub(crate) struct ImportLoads {
 /// it.
 pub const EXIT_COUNT_BEFORE_DISCARD: u32 = 10;
 
-/// After this many exits, JIT code is discarded sooner, once a frame runs a loop in the interpreter from where it
-/// reaches no on-stack replacement entry of the code. Code that exits and leaves frames looping in the interpreter
-/// costs more than code that exits as often elsewhere.
-pub const EXIT_COUNT_BEFORE_DISCARD_FROM_LOOP: u32 = 5;
+/// After this many exits, JIT code is discarded even while its replacement is being compiled (see
+/// `tier_up::compile_replacement()`): code that exits at every call costs more than the interpreter.
+pub const EXIT_COUNT_BEFORE_DISCARD_WHILE_REPLACING: u32 = 2 * EXIT_COUNT_BEFORE_DISCARD;
+
+/// After this many exits, JIT code is compiled again sooner, once a frame runs a loop in the interpreter from where it
+/// reaches no on-stack replacement entry of the code (see `tier_up::compile_replacement()`). Code that exits and leaves
+/// frames looping in the interpreter costs more than code that exits as often elsewhere.
+pub const EXIT_COUNT_BEFORE_REPLACEMENT_FROM_LOOP: u32 = 5;
 
 /// After this many tier-up checks of the frame that JIT code last exited into, at back edges from where it reaches no
 /// on-stack replacement entry, the code is discarded even if it exited fewer times: a long call that exited once into
@@ -1230,10 +1234,7 @@ impl Executable {
             && !state.refused_once_detached.get()
         {
             vm.jit.count_coverage(reason.coverage_key());
-            self.set_jit_compile_state(CompileState::None);
-            self.head
-                .tier_up_budget
-                .set(super::tier_up::initial_tier_up_budget(&vm.jit));
+            self.set_state_without_jit_code(vm, super::tier_up::initial_tier_up_budget(&vm.jit));
             return;
         }
         vm.jit.count_coverage("discard");
@@ -1266,7 +1267,27 @@ impl Executable {
             super::tier_up::refuse_jit_compile(vm, self, reason);
             return;
         }
-        self.set_jit_compile_state(CompileState::None);
-        self.head.tier_up_budget.set(super::tier_up::recompile_budget(&vm.jit));
+        self.set_state_without_jit_code(vm, super::tier_up::recompile_budget(&vm.jit));
+    }
+
+    /// Counts an exit from `code`, which the executable was compiled to, and returns whether the code is installed and
+    /// exited too often to stay in use. Code whose replacement is being compiled may exit more often.
+    pub(super) fn count_exit_and_check_limit(&self, vm: &Vm, code: &JitCode) -> bool {
+        let exit_count = code.count_exit();
+        exit_count >= EXIT_COUNT_BEFORE_DISCARD
+            && self.jit_compile_state() == CompileState::Installed
+            && (exit_count >= EXIT_COUNT_BEFORE_DISCARD_WHILE_REPLACING || !vm.jit.has_compile_job_of(self))
+    }
+
+    /// Has the executable, whose JIT code was detached, wait for the code that is compiled to replace it, if any, and
+    /// compile again after `tier_up_budget` otherwise.
+    fn set_state_without_jit_code(&self, vm: &Vm, tier_up_budget: i32) {
+        if vm.jit.has_compile_job_of(self) {
+            self.set_jit_compile_state(CompileState::Queued);
+            self.head.tier_up_budget.set(super::tier_up::QUEUED_BUDGET);
+        } else {
+            self.set_jit_compile_state(CompileState::None);
+            self.head.tier_up_budget.set(tier_up_budget);
+        }
     }
 }

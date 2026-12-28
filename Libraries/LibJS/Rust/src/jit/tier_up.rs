@@ -26,7 +26,7 @@ use crate::jit::InterpreterTier;
 use crate::jit::options::Options;
 use crate::jit_hints::RefusalReason;
 use crate::layout::cell::{CellHeader, Gc};
-use crate::layout::execution_context::ScriptOrModule;
+use crate::layout::execution_context::{ExecutionContext, ScriptOrModule};
 use crate::layout::function_object::EcmascriptFunctionObject;
 use crate::runtime::ecmascript_function_object::as_ecmascript_function_object;
 use crate::runtime::native_javascript_backed_function::NativeJavaScriptBackedFunction;
@@ -102,7 +102,7 @@ pub fn recompile_budget(jit: &JitState) -> i32 {
 
 /// How much budget an executable gets while it waits for its compile job: one function entry, so that the next call
 /// or the next few loop iterations install the code if the job has finished, and run it.
-const QUEUED_BUDGET: i32 = tier_up_costs::FUNCTION_ENTRY;
+pub(super) const QUEUED_BUDGET: i32 = tier_up_costs::FUNCTION_ENTRY;
 
 /// Charges the tier-up budget of `executable`, which the interpreter is about to run from its entry for a call from
 /// compiled code, for the extra invocations the "callee-boost" option counts such a call as. Code that is hot enough
@@ -192,6 +192,7 @@ pub fn refuse_jit_compile(vm: &Vm, executable: &Executable, reason: RefusalReaso
         vm.jit.count_coverage("refuse");
         super::hints::note_refused(vm, executable, reason);
     }
+    vm.jit.abandon_compile_job_of(executable);
     executable.set_jit_compile_state(CompileState::Refused);
     executable.head.tier_up_budget.set(i32::MAX);
     if !vm.jit.options.dump_feedback {
@@ -253,11 +254,24 @@ pub fn on_budget_exhausted(vm: &Vm, pc: u32, is_loop: bool) {
     //     feedback at each check is unnecessary: a new compile's snapshot folds it before using it.
     if executable.jit_compile_state() == CompileState::Installed && !options.dump_feedback {
         install_finished_compiles(vm);
-        executable.head.tier_up_budget.set(compile_wait_budget(options));
+        renew_budget_beside_installed_code(vm, &executable);
         return;
     }
 
     tier_up(vm, executable, pc, is_loop);
+}
+
+/// Gives an executable another budget for its frames that run in the interpreter, if it still has installed code. They
+/// check for the code that replaces it as often as those of an executable that waits for its first code.
+fn renew_budget_beside_installed_code(vm: &Vm, executable: &Executable) {
+    if executable.jit_compile_state() != CompileState::Installed {
+        return;
+    }
+    let budget = match vm.jit.has_compile_job_of(executable) {
+        true => QUEUED_BUDGET,
+        false => compile_wait_budget(&vm.jit.options),
+    };
+    executable.head.tier_up_budget.set(budget);
 }
 
 /// Moves an executable that has no installed code and waits for none to its next tier, or gives it another budget.
@@ -311,7 +325,9 @@ fn tier_up(vm: &Vm, executable: Gc<Executable>, pc: u32, is_loop: bool) {
     install_finished_compiles(vm);
     match executable.jit_compile_state() {
         CompileState::None => {}
-        CompileState::Queued => unreachable!("queued executables return early"),
+        // NB: The code that a job replaces was detached just now, by a garbage collection while finished compiles were
+        //     installed.
+        CompileState::Queued => return,
         CompileState::Discarding => {
             // NB: Once no frame may still run the discarded code, the executable is compiled again.
             if !executable.detach_discarded_jit_code_if_unused(vm) {
@@ -326,7 +342,7 @@ fn tier_up(vm: &Vm, executable: Gc<Executable>, pc: u32, is_loop: bool) {
             // NB: Frames of the executable that still run in the interpreter, because they exited from its code or
             //     were already running when the code was installed, keep counting so that their loops can continue
             //     in the code at an on-stack replacement entry.
-            executable.head.tier_up_budget.set(compile_wait_budget(options));
+            renew_budget_beside_installed_code(vm, &executable);
             return;
         }
         CompileState::Refused => {
@@ -454,7 +470,20 @@ fn finish_compile(
     sample_slots: SampleSlots,
     defer_gc: &DeferGc<'_>,
 ) {
-    assert_eq!(executable.jit_compile_state(), CompileState::Queued);
+    // The code that the new code replaces, if any, goes away first (see `compile_replacement()`).
+    if executable.jit_compile_state() == CompileState::Installed {
+        executable.discard_jit_code(vm);
+    } else if executable.jit_compile_state() == CompileState::Discarding {
+        executable.detach_discarded_jit_code_if_unused(vm);
+    }
+    match executable.jit_compile_state() {
+        CompileState::Queued => {}
+        CompileState::None => executable.set_jit_compile_state(CompileState::Queued),
+        // NB: While frames still run the old code, there is no place for the new one, and a later tier-up check
+        //     compiles the executable again. Code that was discarded too often is not replaced.
+        CompileState::Discarding | CompileState::Refused => return,
+        CompileState::Installed => unreachable!("the old code was discarded"),
+    }
     let options = &vm.jit.options;
     let compiled = match result {
         Ok(compiled) => compiled,
@@ -508,9 +537,17 @@ fn finish_compile(
 /// Compiles `executable` for `target` in the running frame,
 /// right away if `sync`, otherwise on a compile thread, whose code a later tier-up check installs.
 fn compile(vm: &Vm, executable: Gc<Executable>, target: CompileTarget, osr_pc: Option<u32>, sync: bool) {
-    assert_eq!(executable.jit_compile_state(), CompileState::None);
     super::hints::note_compile_started(&executable);
-    executable.set_jit_compile_state(CompileState::Queued);
+    match executable.jit_compile_state() {
+        CompileState::None => executable.set_jit_compile_state(CompileState::Queued),
+        // NB: The code stays in use until the new code replaces it (see `compile_replacement()`).
+        CompileState::Installed => {}
+        state => unreachable!("nothing is compiled in state {state:?}"),
+    }
+
+    // NB: Nothing may collect the cells the snapshot captured before something keeps them alive, or detach installed
+    //     code before the job that replaces it is registered.
+    let defer_gc = DeferGc::new(vm);
 
     // NB: Asking the realm watches its intrinsics anew with new sets where the old ones fired, which allocates, so it
     //     happens before the snapshot captures which valid sets the realm holds.
@@ -522,8 +559,6 @@ fn compile(vm: &Vm, executable: Gc<Executable>, target: CompileTarget, osr_pc: O
     realm_watchpoints::array_iterators_have_builtin_next(vm, realm);
     realm_watchpoints::arrays_have_builtin_iterator_method(vm, realm);
 
-    // NB: Nothing may collect the cells the snapshot captured before something keeps them alive.
-    let defer_gc = DeferGc::new(vm);
     let CapturedSnapshot {
         snapshot,
         cells,
@@ -572,6 +607,34 @@ fn compile(vm: &Vm, executable: Gc<Executable>, target: CompileTarget, osr_pc: O
     vm.jit.compile_queue().submit(job_id, snapshot);
 }
 
+/// Compiles `executable` again while its installed code stays in use, until the new code replaces it. `frame` runs it
+/// in the interpreter, at the loop back edge `osr_pc`. Returns whether it does, which it only does for functions.
+pub(super) fn compile_replacement(vm: &Vm, executable: Gc<Executable>, frame: &ExecutionContext, osr_pc: u32) -> bool {
+    assert_eq!(executable.jit_compile_state(), CompileState::Installed);
+    let Some(function) = frame.function.get().and_then(as_ecmascript_function_object) else {
+        return false;
+    };
+    if let Some(feedback) = executable.feedback() {
+        feedback.update_value_feedback();
+    }
+    function.shared_data().note_jit_compile(vm);
+    compile(
+        vm,
+        executable,
+        CompileTarget::Function(function),
+        Some(osr_pc),
+        vm.jit.options.sync,
+    );
+    // NB: The frame checks at its next back edges whether it can continue in the new code.
+    if matches!(
+        executable.jit_compile_state(),
+        CompileState::Installed | CompileState::Queued
+    ) {
+        executable.head.tier_up_budget.set(QUEUED_BUDGET);
+    }
+    true
+}
+
 /// Whether the JIT compiles functions in this VM.
 pub fn compiles(vm: &Vm) -> bool {
     vm.jit.options.enabled && !vm.debugging_enabled()
@@ -591,10 +654,11 @@ pub fn compile_now(vm: &Vm, function: Gc<EcmascriptFunctionObject>) -> bool {
     let Ok(executable) = function.compiled_executable(vm) else {
         return false;
     };
-    wait_for_compile_job(vm, &executable);
+    // NB: The executable may wait for the job that replaces its discarded code once that code is detached.
     if executable.jit_compile_state() == CompileState::Discarding {
         executable.detach_discarded_jit_code_if_unused(vm);
     }
+    wait_for_compile_job(vm, &executable);
     if executable.jit_compile_state() == CompileState::None {
         executable.ensure_feedback().update_value_feedback();
         function.shared_data().note_jit_compile(vm);
