@@ -7,14 +7,18 @@
 //! Matches installed fonts by the rules of DirectWrite.
 
 use super::code_point_text::CodePointText;
-use super::direct_write_rules::{DirectWriteStyle, null_terminated, windows_family_for_generic_family};
-use super::matcher::{SystemFontMatch, loadable_file};
+use super::direct_write_rules::{
+    DirectWriteStyle, family_of_font_substitute, null_terminated, outline_family_for_bitmap_family,
+    windows_family_for_generic_family,
+};
+use super::matcher::{SystemFontMatch, load, loadable_file};
 use crate::face::FfiFaceStyle;
 use ak::Utf16FlyString;
 use std::ptr;
 use std::sync::OnceLock;
 use windows::Win32::Globalization::GetUserDefaultLocaleName;
 use windows::Win32::Graphics::DirectWrite::*;
+use windows::Win32::System::Registry::{HKEY_LOCAL_MACHINE, RRF_RT_REG_SZ, RegGetValueW};
 use windows::core::{BOOL, Interface, OutRef, PCWSTR, implement, w};
 
 /// `LOCALE_NAME_MAX_LENGTH`
@@ -250,28 +254,50 @@ pub(super) fn match_code_point(
     match_of(&font?)
 }
 
+/// The family that the font substitutes of Windows give for a family that is not installed, such as Arial for Helvetica.
+fn font_substitute(family: &[u16]) -> Option<Vec<u16>> {
+    let family = null_terminated(family);
+    let mut substitute = [0u16; 128];
+    let mut size = size_of_val(&substitute) as u32;
+    // SAFETY: The names end with null characters, and the call writes no more than the buffer has room for.
+    unsafe {
+        RegGetValueW(
+            HKEY_LOCAL_MACHINE,
+            w!(r"SOFTWARE\Microsoft\Windows NT\CurrentVersion\FontSubstitutes"),
+            PCWSTR(family.as_ptr()),
+            RRF_RT_REG_SZ,
+            None,
+            Some(substitute.as_mut_ptr().cast()),
+            Some(&raw mut size),
+        )
+    }
+    .ok()
+    .ok()?;
+    family_of_font_substitute(&substitute)
+}
+
 pub(super) fn resolve_family(family: &Utf16FlyString, weight: u16, slope: u8) -> Option<Utf16FlyString> {
     let style = FfiFaceStyle {
         weight,
         width: 5,
         slope,
     };
-    let font = DirectWrite::of_process()?.match_font_for_family(&windows_family_for_generic_family(family), style)?;
-    // SAFETY: The calls write to locals, and the buffer has room for the name and its null character.
-    unsafe {
-        let family_names = font.GetFontFamily().ok()?.GetFamilyNames().ok()?;
+    let direct_write = DirectWrite::of_process()?;
+    let mut name = windows_family_for_generic_family(family).into_owned();
 
-        // The US English name, or else the first name.
-        let mut name_index = 0;
-        let mut exists = BOOL(0);
-        let found = family_names.FindLocaleName(w!("en-us"), &raw mut name_index, &raw mut exists);
-        if found.is_err() || !exists.as_bool() {
-            name_index = 0;
+    // NB: A substitute can name a bitmap family, which has an outline family in its place: Helv, MS Sans Serif, and then
+    //     Microsoft Sans Serif.
+    const MAX_SUBSTITUTIONS: usize = 2;
+    let mut font = direct_write.match_font_for_family(&name, style);
+    for _ in 0..MAX_SUBSTITUTIONS {
+        if font.is_some() {
+            break;
         }
-
-        let name_length = family_names.GetStringLength(name_index).ok()? as usize;
-        let mut name = vec![0; name_length + 1];
-        family_names.GetString(name_index, &mut name).ok()?;
-        Some(Utf16FlyString::from_utf16(&name[..name_length]))
+        name = font_substitute(&name).or_else(|| outline_family_for_bitmap_family(&name))?;
+        font = direct_write.match_font_for_family(&name, style);
     }
+
+    // NB: DirectWrite has families that the font itself does not name, such as "Segoe UI Variable Text" for some of the
+    //     instances of "Segoe UI Variable". The catalog lists a face by the family that the font names.
+    Some(load(match_of(&font?)?)?.facts().family.clone())
 }
