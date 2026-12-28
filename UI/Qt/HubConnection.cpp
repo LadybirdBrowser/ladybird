@@ -499,7 +499,7 @@ void HubConnection::extension_read_closed_sessions(u64 max_results, IPC::Reply<S
     reply(WebView::ExtensionPlaces::serialize_closed_sessions(entries));
 }
 
-void HubConnection::extension_forget_closed_session(Optional<u64> source_window_key, u64 closed_session_id, IPC::Reply<bool> reply)
+void HubConnection::extension_forget_closed_session(Optional<u64> source_window_key, u64 closed_session_id, bool is_window, IPC::Reply<bool> reply)
 {
     Optional<SessionWindowId> source_window_id;
     if (source_window_key.has_value()) {
@@ -511,7 +511,7 @@ void HubConnection::extension_forget_closed_session(Optional<u64> source_window_
         source_window_id = window->session_window_id();
     }
     auto& session = Application::session_store(WebView::IsPrivate::No);
-    auto result = session.forget_closed_unit(source_window_id, static_cast<SessionWindowId>(closed_session_id));
+    auto result = session.forget_closed_unit(source_window_id, static_cast<SessionWindowId>(closed_session_id), is_window);
     reply(!result.is_error() && result.value());
 }
 

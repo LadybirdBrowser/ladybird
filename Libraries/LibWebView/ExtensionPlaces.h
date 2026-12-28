@@ -81,7 +81,7 @@ struct UI {
     Function<void(Function<void(IPC::ReplyOr<String>)>)> read_bookmarks;
     Function<void(String const&, Function<void(IPC::ReplyOr<String>)>)> edit_bookmarks;
     Function<void(u64 max_results, Function<void(IPC::ReplyOr<String>)>)> read_closed_sessions;
-    Function<void(Optional<u64> source_window_key, u64 closed_session_id, Function<void(IPC::ReplyOr<bool>)>)> forget_closed_session;
+    Function<void(Optional<u64> source_window_key, u64 closed_session_id, bool is_window, Function<void(IPC::ReplyOr<bool>)>)> forget_closed_session;
     Function<void(Optional<u64> closed_session_id, Function<void(Optional<String> error, u64 tab_id, Optional<u64> window_key)>)> restore_closed_session;
 };
 

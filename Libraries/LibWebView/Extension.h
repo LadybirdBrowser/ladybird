@@ -579,7 +579,7 @@ public:
         Optional<u64> closed_session_id;
     };
     struct ForgetClosedSession {
-        Optional<u64> window_id;
+        i64 window_id;
         u64 closed_session_id;
         bool is_window;
     };

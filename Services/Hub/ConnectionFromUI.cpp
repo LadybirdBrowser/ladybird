@@ -45,7 +45,7 @@ ConnectionFromUI::ConnectionFromUI(FFI::Service const& service)
         .read_bookmarks = [this](auto on_done) { FFI::async_extension_bookmarks_read(m_service, m_extension_requests.track(move(on_done))); },
         .edit_bookmarks = [this](auto const& edit, auto on_done) { FFI::async_extension_bookmarks_edit(m_service, edit, m_extension_requests.track(move(on_done))); },
         .read_closed_sessions = [this](auto max_results, auto on_done) { FFI::async_extension_read_closed_sessions(m_service, max_results, m_extension_requests.track(move(on_done))); },
-        .forget_closed_session = [this](auto source_window_key, auto closed_session_id, auto on_done) { FFI::async_extension_forget_closed_session(m_service, source_window_key, closed_session_id, m_extension_requests.track(move(on_done))); },
+        .forget_closed_session = [this](auto source_window_key, auto closed_session_id, auto is_window, auto on_done) { FFI::async_extension_forget_closed_session(m_service, source_window_key, closed_session_id, is_window, m_extension_requests.track(move(on_done))); },
         .restore_closed_session = [this](auto id, auto on_done) { FFI::async_extension_restore_closed_session(m_service, id, m_extension_requests.track([on_done = move(on_done)](IPC::ReplyOr<Messages::HubClient::ExtensionRestoreClosedSessionResponse> reply) {
                                                                       if (reply.is_error())
                                                                           return on_done("The closed sessions are not available"_string, 0, {});

@@ -24,6 +24,7 @@ object restore ID: The sessionId is not a string
 empty id: Invalid sessionId.
 restore: The closed sessions are not available
 wrong window: Could not find the closed tab in this window
+source still open: Could not find the closed tab in this window
 unknown window: Invalid window ID: 99999999
 unknown session: Could not find closed tab using sessionId missing.
 extra argument: Incorrect argument types for sessions.forgetClosedTab.
@@ -38,6 +39,7 @@ closed window: 1 result, 2500, maximized, 2 tabs
 tab 0: undefined undefined, active false, pinned true
 tab 1: https://page.seen.sessions.test/ Visible, active true, pinned false
 forget window as tab: Could not find the closed tab in this window
+window as tab without source: Could not find the closed tab in this window
 mixed: Title 2800, same window ID true
 restored window: true, tabs in order true
 entry gone: true
@@ -59,4 +61,8 @@ restored window already gone: true, undefined, undefined
 consumed ID: true
 closed tab keeps access time: true
 released tab: undefined
-gone window: undefined
+gone window: -1
+other live window: Could not find the closed tab in this window
+closed tab as window: Could not find the closed window
+forget after window closed: undefined
+forgotten session gone: true

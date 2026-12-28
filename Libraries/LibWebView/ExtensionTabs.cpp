@@ -1062,6 +1062,12 @@ Optional<u64> window_key_of(u64 window_id)
     return key ? Optional<u64> { key } : Optional<u64> {};
 }
 
+Optional<u64> window_key_for(Extension const& extension, u64 window_id)
+{
+    auto key = FFI::web_extensions_window_model_visible_key_of(&window_model(), window_id, extension.may_run_in(IsPrivate::Yes));
+    return key ? Optional<u64> { key } : Optional<u64> {};
+}
+
 Optional<u64> focused_window()
 {
     auto window_id = FFI::web_extensions_window_model_focused_window(&window_model());

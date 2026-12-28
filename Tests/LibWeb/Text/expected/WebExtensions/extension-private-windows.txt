@@ -19,6 +19,8 @@ query "firefox-private": {"normal":false,"private":true}
 query ["other","firefox-private"]: {"normal":false,"private":true}
 query ["firefox-default","firefox-private"]: {"normal":true,"private":true}
 window and tab titles: ["[1] Page","Page"]
+forget in private window: error: Could not find the closed tab in this window
+forget in private window: error: Invalid window ID: <window>
 tab in normal with firefox-default: "firefox-default"
 tab in private with firefox-private: "firefox-private"
 tab in normal with firefox-private: error: Illegal to set private cookieStoreId in a non-private window

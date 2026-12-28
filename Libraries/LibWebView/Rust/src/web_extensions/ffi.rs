@@ -3978,6 +3978,16 @@ pub extern "C" fn web_extensions_window_model_key_of(model: &WindowModel, window
     abort_on_panic(|| model.key_of(window_id).unwrap_or(0))
 }
 
+/// The UI's key for a window visible to an extension, or 0 if there is none.
+#[unsafe(no_mangle)]
+pub extern "C" fn web_extensions_window_model_visible_key_of(
+    model: &WindowModel,
+    window_id: u64,
+    private_browsing_allowed: bool,
+) -> u64 {
+    abort_on_panic(|| windows::key_of(window_id, &model.windows_for(private_browsing_allowed)).unwrap_or(0))
+}
+
 /// 0 if there is none.
 #[unsafe(no_mangle)]
 pub extern "C" fn web_extensions_window_model_window_with_key(model: &WindowModel, key: u64) -> u64 {
@@ -5674,7 +5684,7 @@ pub unsafe extern "C" fn web_extensions_extension_sessions_request(
     ctx: *mut c_void,
     on_list: unsafe extern "C" fn(ctx: *mut c_void, max_results: u64),
     on_restore: unsafe extern "C" fn(ctx: *mut c_void, closed_session_id: u64, has_closed_session_id: bool),
-    on_forget: unsafe extern "C" fn(ctx: *mut c_void, window_id: u64, closed_session_id: u64, is_window: bool),
+    on_forget: unsafe extern "C" fn(ctx: *mut c_void, window_id: i64, closed_session_id: u64, is_window: bool),
     on_error: OnString,
 ) {
     abort_on_panic(|| {
@@ -5695,7 +5705,7 @@ pub unsafe extern "C" fn web_extensions_extension_sessions_request(
             Ok(sessions::Request::ForgetClosedTab {
                 window_id,
                 closed_session_id,
-            }) => unsafe { on_forget(ctx, window_id.unwrap_or(0), closed_session_id, false) },
+            }) => unsafe { on_forget(ctx, window_id, closed_session_id, false) },
             Ok(sessions::Request::ForgetClosedWindow { closed_session_id }) => unsafe {
                 on_forget(ctx, 0, closed_session_id, true);
             },

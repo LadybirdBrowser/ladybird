@@ -988,8 +988,8 @@ ErrorOr<Extension::SessionsRequest, String> Extension::sessions_request(StringVi
         [](void* context, u64 closed_session_id, bool has_closed_session_id) {
             static_cast<Context*>(context)->request.emplace(RestoreClosedSession { has_closed_session_id ? Optional<u64> { closed_session_id } : OptionalNone {} });
         },
-        [](void* context, u64 window_id, u64 closed_session_id, bool is_window) {
-            static_cast<Context*>(context)->request.emplace(ForgetClosedSession { window_id ? Optional<u64> { window_id } : OptionalNone {}, closed_session_id, is_window });
+        [](void* context, i64 window_id, u64 closed_session_id, bool is_window) {
+            static_cast<Context*>(context)->request.emplace(ForgetClosedSession { window_id, closed_session_id, is_window });
         },
         [](void* context, FFI::FfiBytes error) { static_cast<Context*>(context)->error = string_of(error); });
     if (!context.request.has_value())

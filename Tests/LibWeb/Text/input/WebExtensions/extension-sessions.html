@@ -107,6 +107,7 @@
         const first = result[0].tab.sessionId;
         const second = result[1].tab.sessionId;
         println(`wrong window: ${(await forget(otherWindow, second)).error}`);
+        println(`source still open: ${(await forget(-1, second)).error}`);
         println(`unknown window: ${(await forget(99999999, second)).error}`);
         println(`unknown session: ${(await forget(windowId, "missing")).error}`);
         println(`extra argument: ${(await forget(windowId, second, first)).error}`);
@@ -157,6 +158,7 @@
         for (const tab of closed.tabs)
             println(`tab ${tab.index}: ${tab.url} ${tab.title}, active ${tab.active}, pinned ${tab.pinned}`);
         println(`forget window as tab: ${(await forget(windowId, closed.sessionId)).error}`);
+        println(`window as tab without source: ${(await forget(-1, closed.sessionId)).error}`);
         await close("https://newer.seen.sessions.test/", 2800);
         const mixed = (await call("getRecentlyClosed", { maxResults: 2 })).result;
         println(`mixed: ${mixed[0].tab.title}, same window ID ${mixed[1].window.sessionId === closed.sessionId}`);
@@ -246,9 +248,16 @@
         await internals.changeHistoryForTesting("sessions-release-values", JSON.stringify({ source: sourceView }));
         println(`released tab: ${(await closeIndividual()).lastAccessed}`);
 
-        await close("https://old.seen.sessions.test/", 3000, 0);
-        const [fromOldWindow] = (await call("getRecentlyClosed", { maxResults: 1 })).result;
-        println(`gone window: ${fromOldWindow.tab.windowId}`);
+        // The UI can still list a tab after its window closed. It no longer sends the window's key.
+        await close("https://old.seen.sessions.test/", 3000, null);
+        const [{ tab: orphan }] = (await call("getRecentlyClosed", { maxResults: 1 })).result;
+        println(`gone window: ${orphan.windowId}`);
+        println(`other live window: ${(await forget(windowId, orphan.sessionId)).error}`);
+        println(`closed tab as window: ${(await forgetWindow(orphan.sessionId)).error}`);
+        const removed = await forget(orphan.windowId, orphan.sessionId);
+        if (!removed.error) await nextMessage(message => message.changed);
+        println(`forget after window closed: ${removed.error ?? removed.result}`);
+        println(`forgotten session gone: ${!(await call("getRecentlyClosed")).result.some(item => item.tab?.sessionId === orphan.sessionId)}`);
         await internals.unloadExtension(extension);
     });
 </script>
