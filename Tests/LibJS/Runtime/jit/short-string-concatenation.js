@@ -52,6 +52,24 @@ describe("Short string concatenation in JIT code", () => {
         }
     });
 
+    test("Latin-1 strings stored in the cell retain their byte values", () => {
+        for (const length of [7, 8, 15, 16, 17, 31, 32, 33]) {
+            const prefix = "A".repeat(length - 5);
+            const joined = concatenate(prefix, "é\0µÿß");
+            const sliced = ("!" + prefix + "é\0µÿß!").slice(1, -1);
+            for (const text of [joined, sliced]) {
+                expect(text.charCodeAt(length - 1)).toBe(0xdf);
+                expect(text[length - 2]).toBe("ÿ");
+                expect(text.slice(-5)).toBe("é\0µÿß");
+                expect(text.slice(0, length - 5)).toBe(prefix);
+                expect(text.toLowerCase()).toBe("a".repeat(length - 5) + "é\0µÿß");
+                expect(text.toUpperCase()).toBe(prefix + "É\0ΜŸSS");
+                expect(JSON.parse(JSON.stringify(text))).toBe(sliced);
+                expect({ [text]: length }[sliced]).toBe(length);
+            }
+        }
+    });
+
     test("results used as property keys and compared", () => {
         const object = { onclick: 1, onfocus: 2 };
         for (let i = 0; i < iterations; ++i) {

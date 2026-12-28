@@ -362,7 +362,7 @@ impl StringPrototype {
     }
 
     fn map_case<const UPPERCASE: bool>(vm: &Vm, string: Gc<PrimitiveString>) -> ThrowCompletionOr<Value> {
-        if let Some(mapped) = string.try_map_inline_ascii_case::<UPPERCASE>(vm) {
+        if let Some(mapped) = string.try_map_inline_case::<UPPERCASE>(vm) {
             return Ok(Value::from_string(mapped));
         }
         let original = string.utf16_string_in_place();
