@@ -20,7 +20,7 @@ use libweb_rust::dom::hooks::HookException;
 use crate::bindings::WebIdlResult;
 use crate::bindings::callback::CallbackFunction;
 use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class};
-use crate::bindings::dom_node::{hook_exception_in_realm, wrap_wrappable};
+use crate::bindings::dom_node::hook_exception_in_realm;
 use crate::bindings::environment_settings_object::{CppEnvironmentSettingsObject, settings_object_of_realm};
 use crate::bindings::interface::InterfaceCell;
 use crate::bindings::lent_string::LentUtf16String;
@@ -134,20 +134,6 @@ pub extern "C" fn web_webidl_resolve_promise_with_promise(promise: *mut c_void, 
     resolve_promise(vm, promise, Value::from_object(value.promise()));
 }
 
-/// resolve_promise(), for C++, with the wrapper of a Bindings::Wrappable, whose cell starts at `wrappable`, in the
-/// wrapper world of the realm of the promise, as wrap_wrappable_in_realm() finds or creates it there:
-/// https://webidl.spec.whatwg.org/#resolve
-#[unsafe(no_mangle)]
-pub extern "C" fn web_webidl_resolve_promise_with_wrappable(promise: *mut c_void, wrappable: NonNull<c_void>) {
-    let vm = Vm::of_this_thread();
-    // SAFETY: C++ lends a live promise.
-    let promise = unsafe { promise_from_abi(promise) };
-    let realm = promise_realm(promise);
-    // SAFETY: C++ lends the start of the cell of a live Bindings::GCAllocatedWrappable.
-    let wrapper = unsafe { with_call_context(vm, realm, |cx| wrap_wrappable(cx, wrappable)) };
-    resolve_promise(vm, promise, Value::from_object(wrapper));
-}
-
 /// resolve_promise(), for C++, with the wrapper of an object of an interface implemented in Rust, whose
 /// Web::Bindings::InterfaceName is `interface_name`, in the wrapper world of the realm of the promise:
 /// https://webidl.spec.whatwg.org/#resolve
@@ -198,21 +184,6 @@ pub unsafe extern "C" fn web_webidl_resolve_promise_with_rust_interface_objects(
     }
     let array = Array::create_from_list(vm, realm, &wrappers);
     resolve_promise(vm, promise, Value::from_object(array.upcast::<Object>()));
-}
-
-/// create_resolved_promise(), for C++, with the wrapper of a Bindings::Wrappable, whose cell starts at `wrappable`, in
-/// the wrapper world of the realm, as wrap_wrappable_in_realm() finds or creates it there:
-/// https://webidl.spec.whatwg.org/#a-promise-resolved-with
-#[unsafe(no_mangle)]
-pub extern "C" fn web_webidl_create_promise_resolved_with_wrappable(
-    settings: &LentCppCell<cpp_class::EnvironmentSettingsObject>,
-    wrappable: NonNull<c_void>,
-) -> *mut c_void {
-    let vm = Vm::of_this_thread();
-    let realm = realm_of_settings(settings);
-    // SAFETY: C++ lends the start of the cell of a live Bindings::GCAllocatedWrappable.
-    let wrapper = unsafe { with_call_context(vm, realm, |cx| wrap_wrappable(cx, wrappable)) };
-    promise_into_abi(create_resolved_promise(vm, realm, Value::from_object(wrapper)))
 }
 
 /// reject_promise(), for C++, with the wrapper of a DOMException in the wrapper world of the realm of the settings
