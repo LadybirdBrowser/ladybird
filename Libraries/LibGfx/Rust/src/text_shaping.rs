@@ -369,7 +369,7 @@ fn cluster_takes_letter_spacing(text: &[u16], cluster_start: u32) -> bool {
     cluster_start as usize >= text.len() || !is_cursive_script(code_point_at(text, cluster_start as usize))
 }
 
-fn is_hangul_filler(code_point: u32) -> bool {
+pub(crate) fn is_hangul_filler(code_point: u32) -> bool {
     code_point == 0x115F || code_point == 0x1160 || code_point == 0x3164 || code_point == 0xFFA0
 }
 

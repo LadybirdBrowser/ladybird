@@ -555,12 +555,16 @@ impl FontHandle {
             .unwrap_or(0)
     }
 
+    /// Whether text shaped with the font has a glyph for a code point.
     pub fn contains_glyph(&self, code_point: u32) -> bool {
+        const HYPHEN: u32 = 0x2010;
+        const NON_BREAKING_HYPHEN: u32 = 0x2011;
         let ask = || self.glyph_id_for_code_point(code_point) > 0;
         if code_point == u32::from(' ') {
             return self.0.contains_space_glyph.get(ask);
         }
-        ask()
+        // NB: HarfBuzz draws a non-breaking hyphen that the font lacks as a hyphen.
+        ask() || (code_point == NON_BREAKING_HYPHEN && self.glyph_id_for_code_point(HYPHEN) > 0)
     }
 
     /// The advance of the text shaped as a whole, without any spacing.
@@ -1881,6 +1885,20 @@ impl FrozenFontList {
             author_glyph_match = author_glyph_match.or(Some(font));
         }
         let invisible = display == Some(PendingFontState::Invisible);
+
+        // NB: A default ignorable code point that the font list lacks draws nothing. Don't look for a font that has it,
+        //     whose metrics could make the line taller. A Hangul filler takes the advance of its glyph, though.
+        if selected.is_none()
+            && author_glyph_match.is_none()
+            && crate::text_shaping::ladybird_gfx_code_point_is_default_ignorable(code_point)
+            && !crate::text_shaping::is_hangul_filler(code_point)
+        {
+            selected = Some(if live {
+                self.live_first_available_font()
+            } else {
+                self.first_available_font()
+            });
+        }
 
         let mut fallback_glyph_match: Option<&FontHandle> = None;
         if selected.is_none() {

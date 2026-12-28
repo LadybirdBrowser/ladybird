@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<style>
+    @font-face { font-family: Ahem; src: url(../wpt-import/fonts/Ahem.ttf); }
+    #target { font: 20px Ahem; float: left; }
+</style>
+<div id="target"></div>
+<script src="../include.js"></script>
+<script>
+    promiseTest(async () => {
+        await document.fonts.load("20px Ahem");
+        const measure = text => {
+            target.textContent = text;
+            return `${target.offsetWidth}x${target.offsetHeight}`;
+        };
+        println(`plain: ${measure("AB")}`);
+        // Ahem has a hyphen, but no non-breaking one.
+        println(`non-breaking hyphen: ${measure("A\u2011")}`);
+        // Characters that draw nothing don't bring in the metrics of another font.
+        for (const codePoint of [0x200c, 0x200d, 0x200e, 0x200f, 0x2060, 0x2064, 0xfe0f])
+            println(`U+${codePoint.toString(16).toUpperCase()}: ${measure(`A${String.fromCodePoint(codePoint)}B`)}, alone at the start: ${measure(`${String.fromCodePoint(codePoint)}AB`)}`);
+        // A Hangul filler is invisible, but as wide as its glyph if a font has one. Ahem doesn't.
+        target.style.fontFamily = "Ahem, serif";
+        const withAhem = measure("\u3164");
+        target.style.fontFamily = "serif";
+        println(`the Hangul filler of another font is used: ${parseInt(withAhem) === parseInt(measure("\u3164"))}`);
+        target.remove();
+    });
+</script>
