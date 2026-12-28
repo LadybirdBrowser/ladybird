@@ -386,14 +386,7 @@ pub(crate) unsafe fn units_of_view<'a>(latin1: *const u8, utf16: *const u16, len
 /// Whether two strings have the same code units, however AK stores them.
 #[inline]
 pub fn units_equal(a: Utf16StringUnits<'_>, b: Utf16StringUnits<'_>) -> bool {
-    use Utf16StringUnits::*;
-    match (a, b) {
-        (Ascii(a) | Latin1(a), Ascii(b) | Latin1(b)) => a == b,
-        (Utf16(a), Utf16(b)) => a == b,
-        (Ascii(narrow) | Latin1(narrow), Utf16(wide)) | (Utf16(wide), Ascii(narrow) | Latin1(narrow)) => {
-            narrow.len() == wide.len() && narrow.iter().zip(wide).all(|(&n, &w)| u16::from(n) == w)
-        }
-    }
+    ak::Utf16View::from(a) == ak::Utf16View::from(b)
 }
 
 /// Whether `string` has the code units of `ascii`.
@@ -405,27 +398,15 @@ pub fn units_equal_ascii(string: Utf16StringUnits<'_>, ascii: &str) -> bool {
 /// Whether `string` contains the code units of `ascii`.
 #[inline]
 pub fn units_contain_ascii_string(string: Utf16StringUnits<'_>, ascii: &str) -> bool {
-    let ascii = ascii.as_bytes();
-    match string {
-        Utf16StringUnits::Ascii(units) | Utf16StringUnits::Latin1(units) => {
-            units.windows(ascii.len()).any(|window| window == ascii)
-        }
-        Utf16StringUnits::Utf16(units) => units
-            .windows(ascii.len())
-            .any(|window| window.iter().zip(ascii).all(|(&unit, &byte)| unit == u16::from(byte))),
-    }
+    ak::Utf16View::from(string)
+        .find(ak::Utf16View::Latin1(ascii.as_bytes()))
+        .is_some()
 }
 
 /// Whether `string` starts with the code units of `ascii`.
 #[inline]
 pub fn units_start_with_ascii(string: Utf16StringUnits<'_>, ascii: &str) -> bool {
-    let prefix = ascii.as_bytes();
-    match string {
-        Utf16StringUnits::Ascii(units) | Utf16StringUnits::Latin1(units) => units.starts_with(prefix),
-        Utf16StringUnits::Utf16(units) => {
-            units.len() >= prefix.len() && units.iter().zip(prefix).all(|(&unit, &byte)| unit == u16::from(byte))
-        }
-    }
+    ak::Utf16View::from(string).starts_with(ak::Utf16View::Latin1(ascii.as_bytes()))
 }
 
 /// Whether `string` has the code units of `other` in ASCII lowercase.
@@ -617,15 +598,7 @@ pub(crate) fn units_slice(units: Utf16StringUnits<'_>, start: usize, end: usize)
 /// Whether two strings are equal when ASCII letters compare without their case, as AK's equals_ignoring_ascii_case()
 /// has it.
 pub fn equals_ignoring_ascii_case(a: Utf16StringUnits<'_>, b: Utf16StringUnits<'_>) -> bool {
-    fn lowercase(code_unit: u16) -> u16 {
-        match u8::try_from(code_unit) {
-            Ok(byte) => u16::from(byte.to_ascii_lowercase()),
-            Err(_) => code_unit,
-        }
-    }
-    let (a_length, a) = code_units(a);
-    let (b_length, b) = code_units(b);
-    a_length == b_length && a.map(lowercase).eq(b.map(lowercase))
+    ak::Utf16View::from(a).equals_ignoring_ascii_case(b.into())
 }
 
 /// A field that holds the raw word of a test string, which the test leaks.

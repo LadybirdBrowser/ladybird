@@ -521,24 +521,7 @@ fn string_from_units(units: Utf16StringUnits<'_>) -> ak::Utf16String {
 
 /// The offset of the first occurrence of `needle` in `haystack`.
 fn find(haystack: Utf16StringUnits<'_>, needle: Utf16StringUnits<'_>) -> Option<usize> {
-    let haystack_length = haystack.len();
-    let needle_length = needle.len();
-    if needle_length > haystack_length {
-        return None;
-    }
-    if needle_length == 0 {
-        return Some(0);
-    }
-    // OPTIMIZATION: Only the offsets that hold the first code unit of the needle are compared in full.
-    let first_code_unit = needle.code_unit_at(0);
-    (0..=haystack_length - needle_length).find(|&offset| {
-        haystack.code_unit_at(offset) == first_code_unit
-            && units_equal(units_slice(haystack, offset, offset + needle_length), needle)
-    })
-}
-
-fn find_code_unit(haystack: Utf16StringUnits<'_>, needle: u16) -> Option<usize> {
-    (0..haystack.len()).find(|&offset| haystack.code_unit_at(offset) == needle)
+    ak::Utf16View::from(haystack).find(needle.into())
 }
 
 /// A string made of code units appended one at a time, kept one byte per code unit for as long as that holds them.
@@ -1330,7 +1313,7 @@ impl Evaluator<'_, '_> {
             function::CONTAINS => {
                 let haystack = self.string_argument(arguments, 0, context);
                 let needle = self.string_argument(arguments, 1, context);
-                Value::Boolean(needle.is_empty() || find(haystack.as_units(), needle.as_units()).is_some())
+                Value::Boolean(find(haystack.as_units(), needle.as_units()).is_some())
             }
             function::SUBSTRING_BEFORE => {
                 let haystack = self.string_argument(arguments, 0, context);
@@ -1396,7 +1379,7 @@ impl Evaluator<'_, '_> {
                 let mut builder = StringBuilder::new();
                 for index in 0..source.len() {
                     let code_unit = source.code_unit_at(index);
-                    match find_code_unit(from, code_unit) {
+                    match ak::Utf16View::from(from).find_code_unit(code_unit) {
                         None => builder.append_code_unit(code_unit),
                         Some(offset) if offset < to.len() => builder.append_code_unit(to.code_unit_at(offset)),
                         Some(_) => {}
