@@ -9,12 +9,12 @@ use super::nested_records::span_bytes;
 use crate::display_list_record_fields;
 use libgfx_rust::*;
 use libipc_rust::wire::{Decode, Encode};
-use zerocopy::{Immutable, IntoBytes};
+use zerocopy::{Immutable, IntoBytes, TryFromBytes};
 
 // The layout of records and runs on the tape, which only Rust reads.
 pub use super::tape::*;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Immutable, IntoBytes)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Immutable, IntoBytes, TryFromBytes)]
 #[repr(u8)]
 pub enum DisplayListCommandType {
     DrawGlyphRun,
@@ -74,15 +74,6 @@ pub enum DisplayListCommandType {
 pub const DISPLAY_LIST_COMMAND_TYPE_COUNT: usize = DisplayListCommandType::Canvas2DSolidStrokePath as usize + 1;
 
 impl DisplayListCommandType {
-    pub fn from_u8(value: u8) -> Option<Self> {
-        if (value as usize) < DISPLAY_LIST_COMMAND_TYPE_COUNT {
-            // SAFETY: the enum is a dense u8 range starting at zero.
-            Some(unsafe { std::mem::transmute::<u8, Self>(value) })
-        } else {
-            None
-        }
-    }
-
     pub const fn is_compositor_metadata(self) -> bool {
         matches!(
             self,
@@ -117,14 +108,30 @@ impl DisplayListCommandType {
     }
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, PartialOrd, Ord, Encode, Decode, Immutable, IntoBytes)]
+#[derive(
+    Clone,
+    Copy,
+    Debug,
+    Default,
+    PartialEq,
+    Eq,
+    Hash,
+    PartialOrd,
+    Ord,
+    Encode,
+    Decode,
+    Immutable,
+    IntoBytes,
+    TryFromBytes,
+)]
 #[repr(transparent)]
 pub struct SpatialNodeIndex(pub u32);
 
 // Indices into the clip and effect trees. `u32::MAX` is the absent node.
 macro_rules! optional_node_index {
     ($name:ident) => {
-        #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Encode, Decode, Immutable, IntoBytes)]
+        #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Encode, Decode)]
+        #[derive(Immutable, IntoBytes, TryFromBytes)]
         #[repr(transparent)]
         pub struct $name(pub u32);
 
@@ -147,7 +154,7 @@ macro_rules! optional_node_index {
 optional_node_index!(ClipNodeIndex);
 optional_node_index!(EffectNodeIndex);
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Encode, Decode, Immutable, IntoBytes)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Encode, Decode, Immutable, IntoBytes, TryFromBytes)]
 #[repr(C)]
 pub struct ContextRef {
     pub spatial: SpatialNodeIndex,
@@ -155,7 +162,7 @@ pub struct ContextRef {
     pub effect: EffectNodeIndex,
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Encode, Decode, Immutable, IntoBytes)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Encode, Decode, Immutable, IntoBytes, TryFromBytes)]
 #[repr(u8)]
 pub enum ClipMode {
     #[default]
@@ -256,27 +263,102 @@ impl ContextRef {
     }
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, PartialOrd, Ord, Encode, Decode, Immutable, IntoBytes)]
+#[derive(
+    Clone,
+    Copy,
+    Debug,
+    Default,
+    PartialEq,
+    Eq,
+    Hash,
+    PartialOrd,
+    Ord,
+    Encode,
+    Decode,
+    Immutable,
+    IntoBytes,
+    TryFromBytes,
+)]
 #[repr(transparent)]
 pub struct FontResourceId(pub u64);
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, PartialOrd, Ord, Encode, Decode, Immutable, IntoBytes)]
+#[derive(
+    Clone,
+    Copy,
+    Debug,
+    Default,
+    PartialEq,
+    Eq,
+    Hash,
+    PartialOrd,
+    Ord,
+    Encode,
+    Decode,
+    Immutable,
+    IntoBytes,
+    TryFromBytes,
+)]
 #[repr(transparent)]
 pub struct ImageFrameResourceId(pub u64);
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, PartialOrd, Ord, Encode, Decode, Immutable, IntoBytes)]
+#[derive(
+    Clone,
+    Copy,
+    Debug,
+    Default,
+    PartialEq,
+    Eq,
+    Hash,
+    PartialOrd,
+    Ord,
+    Encode,
+    Decode,
+    Immutable,
+    IntoBytes,
+    TryFromBytes,
+)]
 #[repr(transparent)]
 pub struct VideoSinkHandle(pub u64);
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, PartialOrd, Ord, Immutable, IntoBytes)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, PartialOrd, Ord, Immutable, IntoBytes, TryFromBytes)]
 #[repr(transparent)]
 pub struct DisplayListResourceId(pub u64);
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, PartialOrd, Ord, Encode, Decode, Immutable, IntoBytes)]
+#[derive(
+    Clone,
+    Copy,
+    Debug,
+    Default,
+    PartialEq,
+    Eq,
+    Hash,
+    PartialOrd,
+    Ord,
+    Encode,
+    Decode,
+    Immutable,
+    IntoBytes,
+    TryFromBytes,
+)]
 #[repr(transparent)]
 pub struct CanvasId(pub u64);
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, PartialOrd, Ord, Encode, Decode, Immutable, IntoBytes)]
+#[derive(
+    Clone,
+    Copy,
+    Debug,
+    Default,
+    PartialEq,
+    Eq,
+    Hash,
+    PartialOrd,
+    Ord,
+    Encode,
+    Decode,
+    Immutable,
+    IntoBytes,
+    TryFromBytes,
+)]
 #[repr(transparent)]
 pub struct CompositorContextId(pub u64);
 
@@ -333,7 +415,7 @@ pub struct OptionalColor {
 }
 optional_value!(OptionalColor(Color), none: Color(0));
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Immutable, IntoBytes)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Immutable, IntoBytes, TryFromBytes)]
 #[repr(C)]
 pub struct DisplayListDataSpan {
     // Offset into the command payload containing this span.
@@ -347,7 +429,7 @@ impl DisplayListDataSpan {
     }
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Immutable, IntoBytes)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Immutable, IntoBytes, TryFromBytes)]
 #[repr(C, packed)]
 pub struct DisplayListGradientColorStops {
     pub colors: DisplayListDataSpan,
@@ -355,7 +437,7 @@ pub struct DisplayListGradientColorStops {
     pub repeating: bool,
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Immutable, IntoBytes)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Immutable, IntoBytes, TryFromBytes)]
 #[repr(C)]
 pub struct DisplayListGlyph {
     pub position: FloatPoint,
@@ -375,7 +457,7 @@ impl From<text_layout::PlacedGlyph> for DisplayListGlyph {
     }
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Immutable, IntoBytes)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Immutable, IntoBytes, TryFromBytes)]
 #[repr(u8)]
 pub enum PathPaintKind {
     #[default]
@@ -385,7 +467,7 @@ pub enum PathPaintKind {
     Pattern,
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Immutable, IntoBytes)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Immutable, IntoBytes, TryFromBytes)]
 #[repr(u8)]
 pub enum DisplayListGradientSpreadMethod {
     #[default]
@@ -394,7 +476,7 @@ pub enum DisplayListGradientSpreadMethod {
     Reflect,
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Immutable, IntoBytes)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Immutable, IntoBytes, TryFromBytes)]
 #[repr(C, packed)]
 pub struct PathGradient {
     pub transform: AffineTransform,
@@ -417,7 +499,7 @@ display_list_record_fields!(PathGradient {
     color_space
 });
 
-#[derive(Clone, Copy, Debug, PartialEq, Immutable, IntoBytes)]
+#[derive(Clone, Copy, Debug, PartialEq, Immutable, IntoBytes, TryFromBytes)]
 #[repr(C, packed)]
 pub struct PathPattern {
     pub tile: DisplayListDataSpan,
@@ -436,7 +518,7 @@ display_list_record_fields!(PathPattern {
 });
 
 /// What paints a path: a color, or the gradient or pattern that follows the command in its payload.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Immutable, IntoBytes)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Immutable, IntoBytes, TryFromBytes)]
 #[repr(C, packed)]
 pub struct PathPaint {
     pub kind: PathPaintKind,
@@ -472,7 +554,7 @@ impl PathPaint {
     }
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Immutable, IntoBytes)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Immutable, IntoBytes, TryFromBytes)]
 #[repr(C)]
 pub struct Repeat {
     pub x: bool,
@@ -481,7 +563,7 @@ pub struct Repeat {
 display_list_record_fields!(Repeat { x, y });
 
 /// How a draw blends: with what is already painted, or with an opaque color of its own.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Immutable, IntoBytes)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Immutable, IntoBytes, TryFromBytes)]
 #[repr(C)]
 pub struct Blend {
     pub compositing_and_blending_operator: CompositingAndBlendingOperator,
@@ -517,7 +599,7 @@ impl Blend {
 
 /// The bytes of a command go on a tape that is hashed and sent to another process, so a command has no padding, which
 /// `IntoBytes` checks.
-pub trait DisplayListCommand: Copy + Immutable + IntoBytes + super::record_fields::RecordFields {
+pub trait DisplayListCommand: Copy + Immutable + IntoBytes + TryFromBytes + super::record_fields::RecordFields {
     const COMMAND_TYPE: DisplayListCommandType;
     // Encloses everything the command draws. Only compositor metadata, which draws nothing, and the commands of the
     // canvas 2D stream, which draw under state that only replay knows, have none.
@@ -620,7 +702,7 @@ pub fn command_bounding_rect_computed_from_payload(
     visit_command_struct(command_type, BoundingRect(payload))
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Immutable, IntoBytes)]
+#[derive(Clone, Copy, Debug, PartialEq, Immutable, IntoBytes, TryFromBytes)]
 #[repr(C, packed)]
 pub struct DrawGlyphRun {
     /// Zero fills the glyphs; a positive device-pixel width strokes their outlines.
@@ -658,7 +740,7 @@ impl DisplayListCommand for DrawGlyphRun {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Immutable, IntoBytes)]
+#[derive(Clone, Copy, Debug, PartialEq, Immutable, IntoBytes, TryFromBytes)]
 #[repr(C, packed)]
 pub struct FillRect {
     pub rect: IntRect,
@@ -680,7 +762,7 @@ impl DisplayListCommand for FillRect {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Immutable, IntoBytes)]
+#[derive(Clone, Copy, Debug, PartialEq, Immutable, IntoBytes, TryFromBytes)]
 #[repr(C, packed)]
 pub struct PaintCaret {
     pub rect: IntRect,
@@ -702,7 +784,7 @@ impl DisplayListCommand for PaintCaret {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Immutable, IntoBytes)]
+#[derive(Clone, Copy, Debug, PartialEq, Immutable, IntoBytes, TryFromBytes)]
 #[repr(C, packed)]
 pub struct DrawScaledDecodedImageFrame {
     pub dst_rect: FloatRect,
@@ -739,7 +821,7 @@ impl DisplayListCommand for DrawScaledDecodedImageFrame {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Immutable, IntoBytes)]
+#[derive(Clone, Copy, Debug, PartialEq, Immutable, IntoBytes, TryFromBytes)]
 #[repr(C, packed)]
 pub struct DrawRepeatedDecodedImageFrame {
     pub dst_rect: IntRect,
@@ -770,7 +852,7 @@ impl DisplayListCommand for DrawRepeatedDecodedImageFrame {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Immutable, IntoBytes)]
+#[derive(Clone, Copy, Debug, PartialEq, Immutable, IntoBytes, TryFromBytes)]
 #[repr(C, packed)]
 pub struct DrawRepeatedTile {
     pub dst_rect: FloatRect,
@@ -801,7 +883,7 @@ impl DisplayListCommand for DrawRepeatedTile {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Immutable, IntoBytes)]
+#[derive(Clone, Copy, Debug, PartialEq, Immutable, IntoBytes, TryFromBytes)]
 #[repr(C, packed)]
 pub struct DrawTiledDecodedImageFrame {
     pub tile_rect: FloatRect,
@@ -831,7 +913,7 @@ impl DisplayListCommand for DrawTiledDecodedImageFrame {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Immutable, IntoBytes)]
+#[derive(Clone, Copy, Debug, PartialEq, Immutable, IntoBytes, TryFromBytes)]
 #[repr(C, packed)]
 pub struct DrawCompositedContext {
     pub dst_rect: FloatRect,
@@ -855,7 +937,7 @@ impl DisplayListCommand for DrawCompositedContext {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Immutable, IntoBytes)]
+#[derive(Clone, Copy, Debug, PartialEq, Immutable, IntoBytes, TryFromBytes)]
 #[repr(C, packed)]
 pub struct DrawCanvas {
     pub dst_rect: IntRect,
@@ -875,7 +957,7 @@ impl DisplayListCommand for DrawCanvas {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Immutable, IntoBytes)]
+#[derive(Clone, Copy, Debug, PartialEq, Immutable, IntoBytes, TryFromBytes)]
 #[repr(C, packed)]
 pub struct DrawVideoFrame {
     pub dst_rect: IntRect,
@@ -895,7 +977,7 @@ impl DisplayListCommand for DrawVideoFrame {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Immutable, IntoBytes)]
+#[derive(Clone, Copy, Debug, PartialEq, Immutable, IntoBytes, TryFromBytes)]
 #[repr(C, packed)]
 pub struct PaintLinearGradient {
     pub gradient_rect: FloatRect,
@@ -923,7 +1005,7 @@ impl DisplayListCommand for PaintLinearGradient {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Immutable, IntoBytes)]
+#[derive(Clone, Copy, Debug, PartialEq, Immutable, IntoBytes, TryFromBytes)]
 #[repr(C, packed)]
 pub struct PaintOuterBoxShadow {
     pub color: Color,
@@ -956,7 +1038,7 @@ impl DisplayListCommand for PaintOuterBoxShadow {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Immutable, IntoBytes)]
+#[derive(Clone, Copy, Debug, PartialEq, Immutable, IntoBytes, TryFromBytes)]
 #[repr(C, packed)]
 pub struct PaintInnerBoxShadow {
     pub color: Color,
@@ -988,7 +1070,7 @@ impl DisplayListCommand for PaintInnerBoxShadow {
 /// it. The shadow's shape is the box's shape grown by the spread distance for an outer shadow, or what lies outside
 /// the box's shape shrunk by it for an inner one, moved by the offset. When the spread shadow shape path is not empty,
 /// it is the box's shape grown or shrunk by the spread distance, so the player does not have to compute that.
-#[derive(Clone, Copy, Debug, PartialEq, Immutable, IntoBytes)]
+#[derive(Clone, Copy, Debug, PartialEq, Immutable, IntoBytes, TryFromBytes)]
 #[repr(C, packed)]
 pub struct PaintPathBoxShadow {
     pub color: Color,
@@ -1039,7 +1121,7 @@ impl DisplayListCommand for PaintPathBoxShadow {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Immutable, IntoBytes)]
+#[derive(Clone, Copy, Debug, PartialEq, Immutable, IntoBytes, TryFromBytes)]
 #[repr(C, packed)]
 pub struct TextShadowLayer {
     // Added to the glyph run's translation.
@@ -1057,7 +1139,7 @@ display_list_record_fields!(TextShadowLayer {
 });
 
 // Every text-shadow layer of one glyph run, in painting order (the bottom-most layer first).
-#[derive(Clone, Copy, Debug, PartialEq, Immutable, IntoBytes)]
+#[derive(Clone, Copy, Debug, PartialEq, Immutable, IntoBytes, TryFromBytes)]
 #[repr(C, packed)]
 pub struct PaintTextShadow {
     pub font_id: FontResourceId,
@@ -1092,7 +1174,7 @@ impl DisplayListCommand for PaintTextShadow {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Immutable, IntoBytes)]
+#[derive(Clone, Copy, Debug, PartialEq, Immutable, IntoBytes, TryFromBytes)]
 #[repr(C, packed)]
 pub struct FillRectWithRoundedCorners {
     pub rect: IntRect,
@@ -1117,7 +1199,7 @@ impl DisplayListCommand for FillRectWithRoundedCorners {
 /// The band between a rounded rect and the same rect shrunk by an edge width on each side, with each corner
 /// of the inner outline keeping the outer radius minus the widths of its two adjacent edges (square once
 /// either reaches zero). This is the shape of a uniformly colored CSS border, painted in one draw.
-#[derive(Clone, Copy, Debug, PartialEq, Immutable, IntoBytes)]
+#[derive(Clone, Copy, Debug, PartialEq, Immutable, IntoBytes, TryFromBytes)]
 #[repr(C, packed)]
 pub struct FillRoundedRectRing {
     pub rect: IntRect,
@@ -1169,7 +1251,7 @@ impl DisplayListCommand for FillRoundedRectRing {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Immutable, IntoBytes)]
+#[derive(Clone, Copy, Debug, PartialEq, Immutable, IntoBytes, TryFromBytes)]
 #[repr(C, packed)]
 pub struct FillPath {
     pub path_bounding_rect: FloatRect,
@@ -1195,7 +1277,7 @@ impl DisplayListCommand for FillPath {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Immutable, IntoBytes)]
+#[derive(Clone, Copy, Debug, PartialEq, Immutable, IntoBytes, TryFromBytes)]
 #[repr(C, packed)]
 pub struct StrokePath {
     pub cap_style: CapStyle,
@@ -1245,7 +1327,7 @@ impl DisplayListCommand for StrokePath {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Immutable, IntoBytes)]
+#[derive(Clone, Copy, Debug, PartialEq, Immutable, IntoBytes, TryFromBytes)]
 #[repr(C, packed)]
 pub struct DrawEllipse {
     pub rect: IntRect,
@@ -1261,7 +1343,7 @@ impl DisplayListCommand for DrawEllipse {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Immutable, IntoBytes)]
+#[derive(Clone, Copy, Debug, PartialEq, Immutable, IntoBytes, TryFromBytes)]
 #[repr(C, packed)]
 pub struct DrawLine {
     pub color: Color,
@@ -1297,7 +1379,7 @@ impl DisplayListCommand for DrawLine {
 
 // The backdrop filter is applied by the effect the box records under. This command holds the box's
 // place in paint order, so the effect is entered there even when the box paints nothing else.
-#[derive(Clone, Copy, Debug, PartialEq, Immutable, IntoBytes)]
+#[derive(Clone, Copy, Debug, PartialEq, Immutable, IntoBytes, TryFromBytes)]
 #[repr(C, packed)]
 pub struct BackdropFilterRegion {
     pub rect: IntRect,
@@ -1311,7 +1393,7 @@ impl DisplayListCommand for BackdropFilterRegion {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Immutable, IntoBytes)]
+#[derive(Clone, Copy, Debug, PartialEq, Immutable, IntoBytes, TryFromBytes)]
 #[repr(C, packed)]
 pub struct DrawRect {
     pub rect: IntRect,
@@ -1327,7 +1409,7 @@ impl DisplayListCommand for DrawRect {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Immutable, IntoBytes)]
+#[derive(Clone, Copy, Debug, PartialEq, Immutable, IntoBytes, TryFromBytes)]
 #[repr(C, packed)]
 pub struct PaintRadialGradient {
     pub start_radius: f32,
@@ -1357,7 +1439,7 @@ impl DisplayListCommand for PaintRadialGradient {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Immutable, IntoBytes)]
+#[derive(Clone, Copy, Debug, PartialEq, Immutable, IntoBytes, TryFromBytes)]
 #[repr(C, packed)]
 pub struct PaintConicGradient {
     pub rect: IntRect,
@@ -1391,7 +1473,7 @@ impl DisplayListCommand for PaintConicGradient {
 // The records name no visual context of their own and sit in this command's payload. The process that records a tape
 // leaves them out and names them by `vector_image_id` until it sends the tape, so that a tape it keeps does not hold a
 // copy of the image for each place that draws it.
-#[derive(Clone, Copy, Debug, PartialEq, Immutable, IntoBytes)]
+#[derive(Clone, Copy, Debug, PartialEq, Immutable, IntoBytes, TryFromBytes)]
 #[repr(C, packed)]
 pub struct PaintVectorImage {
     pub vector_image_id: DisplayListResourceId,
@@ -1424,7 +1506,7 @@ impl DisplayListCommand for PaintVectorImage {
 // records composited with DestinationIn, so a group that must not blend with
 // the canvas needs no clips or effects. Both runs are recorded in place inside
 // this command's payload under its context.
-#[derive(Clone, Copy, Debug, PartialEq, Immutable, IntoBytes)]
+#[derive(Clone, Copy, Debug, PartialEq, Immutable, IntoBytes, TryFromBytes)]
 #[repr(C, packed)]
 pub struct DrawIsolatedGroup {
     pub clip_rect: FloatRect,
@@ -1452,7 +1534,7 @@ impl DisplayListCommand for DrawIsolatedGroup {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Immutable, IntoBytes)]
+#[derive(Clone, Copy, Debug, PartialEq, Immutable, IntoBytes, TryFromBytes)]
 #[repr(C, packed)]
 pub struct DeclareMaskContent {
     pub rect: IntRect,
@@ -1468,7 +1550,7 @@ impl DisplayListCommand for DeclareMaskContent {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Immutable, IntoBytes)]
+#[derive(Clone, Copy, Debug, PartialEq, Immutable, IntoBytes, TryFromBytes)]
 #[repr(C, packed)]
 pub struct CompositorBlockingWheelEventRegion {
     pub rect: FloatRect,
@@ -1476,7 +1558,7 @@ pub struct CompositorBlockingWheelEventRegion {
 display_list_record_fields!(CompositorBlockingWheelEventRegion { rect });
 display_list_command_drawing_no_known_rect!(CompositorBlockingWheelEventRegion);
 
-#[derive(Clone, Copy, Debug, PartialEq, Immutable, IntoBytes)]
+#[derive(Clone, Copy, Debug, PartialEq, Immutable, IntoBytes, TryFromBytes)]
 #[repr(C, packed)]
 pub struct CompositorWheelHitTestTarget {
     pub target_scroll_node_index: SpatialNodeIndex,
@@ -1488,7 +1570,7 @@ display_list_record_fields!(CompositorWheelHitTestTarget {
 });
 display_list_command_drawing_no_known_rect!(CompositorWheelHitTestTarget);
 
-#[derive(Clone, Copy, Debug, PartialEq, Immutable, IntoBytes)]
+#[derive(Clone, Copy, Debug, PartialEq, Immutable, IntoBytes, TryFromBytes)]
 #[repr(C, packed)]
 pub struct CompositorWheelHitTestTargetWithCornerRadii {
     pub target_scroll_node_index: SpatialNodeIndex,
@@ -1504,7 +1586,7 @@ display_list_command_drawing_no_known_rect!(CompositorWheelHitTestTargetWithCorn
 
 /// Where a nested context is painted: its content box, clipped to the rounded padding edge. The compositor can hand a
 /// wheel inside `rect` that nothing painted later covers to the nested context's own scroll nodes.
-#[derive(Clone, Copy, Debug, PartialEq, Immutable, IntoBytes)]
+#[derive(Clone, Copy, Debug, PartialEq, Immutable, IntoBytes, TryFromBytes)]
 #[repr(C, packed)]
 pub struct CompositorNestedContextWheelRegion {
     pub rect: FloatRect,
@@ -1518,7 +1600,7 @@ display_list_record_fields!(CompositorNestedContextWheelRegion {
 });
 display_list_command_drawing_no_known_rect!(CompositorNestedContextWheelRegion);
 
-#[derive(Clone, Copy, Debug, PartialEq, Immutable, IntoBytes)]
+#[derive(Clone, Copy, Debug, PartialEq, Immutable, IntoBytes, TryFromBytes)]
 #[repr(C, packed)]
 pub struct CompositorMainThreadWheelEventRegion {
     pub rect: FloatRect,
@@ -1526,7 +1608,7 @@ pub struct CompositorMainThreadWheelEventRegion {
 display_list_record_fields!(CompositorMainThreadWheelEventRegion { rect });
 display_list_command_drawing_no_known_rect!(CompositorMainThreadWheelEventRegion);
 
-#[derive(Clone, Copy, Debug, PartialEq, Immutable, IntoBytes)]
+#[derive(Clone, Copy, Debug, PartialEq, Immutable, IntoBytes, TryFromBytes)]
 #[repr(C, packed)]
 pub struct CompositorScrollbar {
     pub scroll_node_index: SpatialNodeIndex,
@@ -1556,7 +1638,7 @@ display_list_record_fields!(CompositorScrollbar {
 });
 display_list_command_drawing_no_known_rect!(CompositorScrollbar);
 
-#[derive(Clone, Copy, Debug, PartialEq, Immutable, IntoBytes)]
+#[derive(Clone, Copy, Debug, PartialEq, Immutable, IntoBytes, TryFromBytes)]
 #[repr(C, packed)]
 pub struct PaintScrollBar {
     pub scroll_node_index: SpatialNodeIndex,
@@ -1595,7 +1677,7 @@ impl DisplayListCommand for PaintScrollBar {
     }
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Immutable, IntoBytes)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Immutable, IntoBytes, TryFromBytes)]
 #[repr(u8)]
 pub enum Canvas2DPaintKind {
     #[default]
@@ -1606,7 +1688,7 @@ pub enum Canvas2DPaintKind {
     Pattern,
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Immutable, IntoBytes)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Immutable, IntoBytes, TryFromBytes)]
 #[repr(u8)]
 pub enum Canvas2DPatternRepetition {
     #[default]
@@ -1620,7 +1702,7 @@ pub enum Canvas2DPatternRepetition {
 /// radii of a gradient, which are in the coordinates the draw is transformed from, or the image of a pattern. A
 /// pattern without an image is one whose image was not available when script created it. A pattern samples its image
 /// with the nearest neighbor where the context has image smoothing disabled.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Immutable, IntoBytes)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Immutable, IntoBytes, TryFromBytes)]
 #[repr(C, packed)]
 pub struct Canvas2DPaint {
     pub kind: Canvas2DPaintKind,
@@ -1655,7 +1737,7 @@ display_list_record_fields!(Canvas2DPaint {
 
 /// The shadow that a 2D canvas draw casts, with its offset and blur in the coordinates of the canvas, which the
 /// current transformation matrix does not affect.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Immutable, IntoBytes)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Immutable, IntoBytes, TryFromBytes)]
 #[repr(C, packed)]
 pub struct Canvas2DShadow {
     pub color: Color,
@@ -1673,7 +1755,7 @@ display_list_record_fields!(Canvas2DShadow {
 /// How a 2D canvas draw composites onto the canvas: through the serialized filter graph of the context, if it has one,
 /// with the global alpha of the context, with its compositing and blending operator, and with the shadow that it
 /// casts, if it casts one.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Immutable, IntoBytes)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Immutable, IntoBytes, TryFromBytes)]
 #[repr(C, packed)]
 pub struct Canvas2DCompositing {
     /// Empty where the draw goes through no filter.
@@ -1703,7 +1785,7 @@ impl Canvas2DCompositing {
 }
 
 /// A solid color composited source-over, without a filter or shadow.
-#[derive(Clone, Copy, Debug, PartialEq, Immutable, IntoBytes)]
+#[derive(Clone, Copy, Debug, PartialEq, Immutable, IntoBytes, TryFromBytes)]
 #[repr(C, packed)]
 pub struct Canvas2DSolidFillPath {
     pub path_data: DisplayListDataSpan,
@@ -1719,7 +1801,7 @@ display_list_record_fields!(Canvas2DSolidFillPath {
 });
 display_list_command_drawing_no_known_rect!(Canvas2DSolidFillPath);
 
-#[derive(Clone, Copy, Debug, PartialEq, Immutable, IntoBytes)]
+#[derive(Clone, Copy, Debug, PartialEq, Immutable, IntoBytes, TryFromBytes)]
 #[repr(C, packed)]
 pub struct Canvas2DFillPath {
     pub path_data: DisplayListDataSpan,
@@ -1736,7 +1818,7 @@ display_list_record_fields!(Canvas2DFillPath {
 display_list_command_drawing_no_known_rect!(Canvas2DFillPath);
 
 /// An undashed stroke of a solid color composited source-over, without a filter or shadow.
-#[derive(Clone, Copy, Debug, PartialEq, Immutable, IntoBytes)]
+#[derive(Clone, Copy, Debug, PartialEq, Immutable, IntoBytes, TryFromBytes)]
 #[repr(C, packed)]
 pub struct Canvas2DSolidStrokePath {
     pub path_data: DisplayListDataSpan,
@@ -1758,7 +1840,7 @@ display_list_record_fields!(Canvas2DSolidStrokePath {
 });
 display_list_command_drawing_no_known_rect!(Canvas2DSolidStrokePath);
 
-#[derive(Clone, Copy, Debug, PartialEq, Immutable, IntoBytes)]
+#[derive(Clone, Copy, Debug, PartialEq, Immutable, IntoBytes, TryFromBytes)]
 #[repr(C, packed)]
 pub struct Canvas2DStrokePath {
     pub path_data: DisplayListDataSpan,
@@ -1785,7 +1867,7 @@ display_list_record_fields!(Canvas2DStrokePath {
 display_list_command_drawing_no_known_rect!(Canvas2DStrokePath);
 
 // A font and how many of the next glyphs of a Canvas2DDrawGlyphRuns it draws.
-#[derive(Clone, Copy, Debug, PartialEq, Immutable, IntoBytes)]
+#[derive(Clone, Copy, Debug, PartialEq, Immutable, IntoBytes, TryFromBytes)]
 #[repr(C)]
 pub struct Canvas2DGlyphRun {
     pub font_id: FontResourceId,
@@ -1796,7 +1878,7 @@ display_list_record_fields!(Canvas2DGlyphRun { font_id, glyph_count });
 // The glyphs of a text, positioned relative to the translation, with the top of the line box at the glyph position.
 // The text is a single draw, so that its runs of different fonts share one shadow and one composite. The horizontal
 // scale condenses the glyphs and their positions towards the translation.
-#[derive(Clone, Copy, Debug, PartialEq, Immutable, IntoBytes)]
+#[derive(Clone, Copy, Debug, PartialEq, Immutable, IntoBytes, TryFromBytes)]
 #[repr(C, packed)]
 pub struct Canvas2DDrawGlyphRuns {
     pub runs: DisplayListDataSpan,
@@ -1816,7 +1898,7 @@ display_list_record_fields!(Canvas2DDrawGlyphRuns {
 });
 display_list_command_drawing_no_known_rect!(Canvas2DDrawGlyphRuns);
 
-#[derive(Clone, Copy, Debug, PartialEq, Immutable, IntoBytes)]
+#[derive(Clone, Copy, Debug, PartialEq, Immutable, IntoBytes, TryFromBytes)]
 #[repr(C, packed)]
 pub struct Canvas2DClearRect {
     pub rect: FloatRect,
@@ -1825,7 +1907,7 @@ pub struct Canvas2DClearRect {
 display_list_record_fields!(Canvas2DClearRect { rect, color });
 display_list_command_drawing_no_known_rect!(Canvas2DClearRect);
 
-#[derive(Clone, Copy, Debug, PartialEq, Immutable, IntoBytes)]
+#[derive(Clone, Copy, Debug, PartialEq, Immutable, IntoBytes, TryFromBytes)]
 #[repr(C, packed)]
 pub struct Canvas2DDrawImageFrame {
     pub frame_id: ImageFrameResourceId,
@@ -1844,7 +1926,7 @@ display_list_record_fields!(Canvas2DDrawImageFrame {
 display_list_command_drawing_no_known_rect!(Canvas2DDrawImageFrame);
 
 // Draws what another canvas of the same connection holds at this point of the stream.
-#[derive(Clone, Copy, Debug, PartialEq, Immutable, IntoBytes)]
+#[derive(Clone, Copy, Debug, PartialEq, Immutable, IntoBytes, TryFromBytes)]
 #[repr(C, packed)]
 pub struct Canvas2DDrawCanvas {
     pub source_canvas_id: CanvasId,
@@ -1863,7 +1945,7 @@ display_list_record_fields!(Canvas2DDrawCanvas {
 display_list_command_drawing_no_known_rect!(Canvas2DDrawCanvas);
 
 // Draws a frame of a video that WebContent holds for the stream, named by the handle of its sink and its generation.
-#[derive(Clone, Copy, Debug, PartialEq, Immutable, IntoBytes)]
+#[derive(Clone, Copy, Debug, PartialEq, Immutable, IntoBytes, TryFromBytes)]
 #[repr(C, packed)]
 pub struct Canvas2DDrawVideoFrame {
     pub video_sink_handle: u64,
@@ -1883,7 +1965,7 @@ display_list_record_fields!(Canvas2DDrawVideoFrame {
 });
 display_list_command_drawing_no_known_rect!(Canvas2DDrawVideoFrame);
 
-#[derive(Clone, Copy, Debug, PartialEq, Immutable, IntoBytes)]
+#[derive(Clone, Copy, Debug, PartialEq, Immutable, IntoBytes, TryFromBytes)]
 #[repr(C, packed)]
 pub struct Canvas2DSetTransform {
     pub transform: AffineTransform,
@@ -1891,19 +1973,19 @@ pub struct Canvas2DSetTransform {
 display_list_record_fields!(Canvas2DSetTransform { transform });
 display_list_command_drawing_no_known_rect!(Canvas2DSetTransform);
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Immutable, IntoBytes)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Immutable, IntoBytes, TryFromBytes)]
 #[repr(C, packed)]
 pub struct Canvas2DSave {}
 display_list_record_fields!(Canvas2DSave {});
 display_list_command_drawing_no_known_rect!(Canvas2DSave);
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Immutable, IntoBytes)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Immutable, IntoBytes, TryFromBytes)]
 #[repr(C, packed)]
 pub struct Canvas2DRestore {}
 display_list_record_fields!(Canvas2DRestore {});
 display_list_command_drawing_no_known_rect!(Canvas2DRestore);
 
-#[derive(Clone, Copy, Debug, PartialEq, Immutable, IntoBytes)]
+#[derive(Clone, Copy, Debug, PartialEq, Immutable, IntoBytes, TryFromBytes)]
 #[repr(C, packed)]
 pub struct Canvas2DClipPath {
     pub path_data: DisplayListDataSpan,
@@ -1916,14 +1998,14 @@ display_list_record_fields!(Canvas2DClipPath {
 display_list_command_drawing_no_known_rect!(Canvas2DClipPath);
 
 // Drops every saved state and clip, back to the state the canvas was created with.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Immutable, IntoBytes)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Immutable, IntoBytes, TryFromBytes)]
 #[repr(C, packed)]
 pub struct Canvas2DReset {}
 display_list_record_fields!(Canvas2DReset {});
 display_list_command_drawing_no_known_rect!(Canvas2DReset);
 
 // Sets every pixel of the canvas to the color, outside of any transform or clip.
-#[derive(Clone, Copy, Debug, PartialEq, Immutable, IntoBytes)]
+#[derive(Clone, Copy, Debug, PartialEq, Immutable, IntoBytes, TryFromBytes)]
 #[repr(C, packed)]
 pub struct Canvas2DClearCanvas {
     pub color: Color,
@@ -1933,7 +2015,7 @@ display_list_command_drawing_no_known_rect!(Canvas2DClearCanvas);
 
 // Sets the pixels of the canvas at the position to those of the frame, regardless of the transform, the clip and the
 // compositing of the context, as putImageData() does.
-#[derive(Clone, Copy, Debug, PartialEq, Immutable, IntoBytes)]
+#[derive(Clone, Copy, Debug, PartialEq, Immutable, IntoBytes, TryFromBytes)]
 #[repr(C, packed)]
 pub struct Canvas2DPutImageFrame {
     pub frame_id: ImageFrameResourceId,
@@ -1949,7 +2031,7 @@ display_list_command_drawing_no_known_rect!(Canvas2DPutImageFrame);
 
 /// The color space that the pixels of a context, and the colors of its commands, are in: the values of
 /// Web::Bindings::PredefinedColorSpace, https://html.spec.whatwg.org/multipage/canvas.html#predefinedcolorspace
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Immutable, IntoBytes)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Immutable, IntoBytes, TryFromBytes)]
 #[repr(u8)]
 pub enum Canvas2DColorSpace {
     #[default]
@@ -1960,7 +2042,7 @@ pub enum Canvas2DColorSpace {
 }
 
 // Canvas2DPutImageFrame, for the unpremultiplied RGBA8888 pixels the record carries rather than those of a frame.
-#[derive(Clone, Copy, Debug, PartialEq, Immutable, IntoBytes)]
+#[derive(Clone, Copy, Debug, PartialEq, Immutable, IntoBytes, TryFromBytes)]
 #[repr(C, packed)]
 pub struct Canvas2DPutPixels {
     pub pixels: DisplayListDataSpan,
@@ -2017,7 +2099,7 @@ mod tests {
     fn the_commands_of_the_canvas_2d_stream_are_the_ones_whose_names_say_so() {
         // The build script sorts the commands into the C++ lists by their names.
         for value in 0..DISPLAY_LIST_COMMAND_TYPE_COUNT {
-            let command_type = DisplayListCommandType::from_u8(value as u8).unwrap();
+            let command_type = DisplayListCommandType::try_read_from_bytes(&[value as u8]).unwrap();
             let name = format!("{command_type:?}");
             assert_eq!(command_type.is_canvas_2d(), name.starts_with("Canvas2D"), "{name}");
             assert!(!(command_type.is_canvas_2d() && command_type.is_compositor_metadata()));

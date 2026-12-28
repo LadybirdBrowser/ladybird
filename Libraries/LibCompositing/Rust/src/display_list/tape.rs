@@ -9,10 +9,10 @@
 
 use super::commands::{ClipMode, ContextRef, DisplayListCommandType, DisplayListDataSpan};
 use libgfx_rust::*;
-use zerocopy::{Immutable, IntoBytes};
+use zerocopy::{Immutable, IntoBytes, TryFromBytes};
 
 // Keep command payloads aligned, including inline object arrays.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Immutable, IntoBytes)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Immutable, IntoBytes, TryFromBytes)]
 #[repr(C, align(8))]
 pub struct DisplayListCommandHeader {
     pub command_type: DisplayListCommandType,
@@ -23,7 +23,7 @@ pub struct DisplayListCommandHeader {
 }
 const _: () = assert!(std::mem::size_of::<DisplayListCommandHeader>() == 8);
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Immutable, IntoBytes)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Immutable, IntoBytes, TryFromBytes)]
 #[repr(u8)]
 pub enum InlineClipKind {
     #[default]
@@ -34,7 +34,7 @@ pub enum InlineClipKind {
 
 // A clip applied by the player around a single command dispatch, stored as a
 // fixed-size entry at the tail of the command payload.
-#[derive(Clone, Copy, Debug, PartialEq, Immutable, IntoBytes)]
+#[derive(Clone, Copy, Debug, PartialEq, Immutable, IntoBytes, TryFromBytes)]
 #[repr(C)]
 pub struct DisplayListInlineClip {
     pub clip_rect_or_path_device_bounds: FloatRect,
@@ -48,7 +48,7 @@ pub struct DisplayListInlineClip {
 pub const INLINE_CLIP_ENTRY_SIZE: usize = std::mem::size_of::<DisplayListInlineClip>();
 const _: () = assert!(INLINE_CLIP_ENTRY_SIZE == 64);
 
-#[derive(Clone, Copy, Debug, PartialEq, Immutable, IntoBytes)]
+#[derive(Clone, Copy, Debug, PartialEq, Immutable, IntoBytes, TryFromBytes)]
 #[repr(C)]
 pub struct DisplayListInlineTransform {
     pub transform: AffineTransform,
@@ -61,7 +61,7 @@ const _: () = assert!(INLINE_TRANSFORM_ENTRY_SIZE == 32);
 // that replay can enter a context, cull, and depth-sort per run. The run owns the visual context of
 // its commands, including records nested inside groups. Runs cover the whole tape, and a run ends
 // where its context does or where the chunk of the tape that holds it does.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Immutable, IntoBytes)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Immutable, IntoBytes, TryFromBytes)]
 #[repr(C)]
 pub struct DisplayListCommandRun {
     pub offset: u32,
