@@ -76,7 +76,6 @@ public:
     static u64 allocate_id();
 
     DecodedImageFrame with_pixels_reinterpreted_in(ColorSpace, Optional<AlphaType> = {}) const;
-    DecodedImageFrame without_gain_map() const;
 
     DecodedGainMap const* gain_map() const { return m_identity->gain_map(); }
     ColorSpace const& color_space() const { return m_color_space; }
