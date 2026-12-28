@@ -914,6 +914,7 @@ void BrowserWindow::on_devtools_disabled()
 Tab& BrowserWindow::new_tab_from_url(URL::URL const& url, Web::HTML::ActivateTab activate_tab, TabLocation location)
 {
     auto& tab = create_new_tab(activate_tab, location);
+    m_tabs_container->prepare_hidden_tab_for(tab, url);
     tab.navigate(url);
     return tab;
 }
@@ -952,7 +953,26 @@ void BrowserWindow::duplicate_tab(Tab& source_tab, Web::HTML::ActivateTab activa
             fallback_url = WebView::display_url_for_session_history_entry(*top_level_entry);
     }
 
+<<<<<<< HEAD
     auto& duplicate = create_new_tab(activate_tab, TabLocation::after_tab(source_tab));
+=======
+    auto batch = batch_reports_to_hub();
+    InitialTabState state;
+    if (auto source_id = source_tab.last_view_id(); !history_step.has_value() && source_id.has_value())
+        state.duplicate = Hub::TabToDuplicate { *source_id, !source_tab.is_loaded() };
+    cancel_window_close_preflight();
+    // A retry only has the source view ID. If the source closes first, the new tab
+    // would get its history without its session storage or extension values.
+    bool copying_tab_state = state.duplicate.has_value();
+    auto* tab = new Tab(this, {}, AK::move(state));
+    if (copying_tab_state && !tab->view().view_id()) {
+        delete tab;
+        show_notice_dialog(this, "Duplicate Tab", "Could not duplicate the tab", "Try duplicating the tab again.");
+        return;
+    }
+    auto& duplicate = insert_new_tab(*tab, activate_tab, TabLocation::after_tab(source_tab), {});
+    m_tabs_container->prepare_hidden_tab_for(duplicate, fallback_url);
+>>>>>>> 9878285b8 (UI/Qt: Size background tabs as soon as they get a view)
     if (!history.has_value() || duplicate.view().restore_session_history_from_snapshot(history.release_value()).is_error())
         duplicate.navigate(fallback_url);
 }
@@ -1035,6 +1055,7 @@ Tab& BrowserWindow::create_restored_tab(RestoredSessionTab const& restored, int 
         set_current_tab(tab);
     m_tabs_container->insert_tab(index, tab, "New Tab");
     initialize_tab(tab);
+    m_tabs_container->prepare_hidden_tab_for(*tab, restored.url);
 
     auto history = session().load_tab_history(restored.tab_id);
     if (!history.has_value() || tab->view().restore_session_history_from_snapshot(history.release_value()).is_error())
