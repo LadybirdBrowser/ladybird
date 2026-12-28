@@ -515,8 +515,8 @@ mod tests {
             ]
         );
         let command = read_command::<Canvas2DDrawGlyphRuns>(&payload_of(&recorder.transport.records.borrow()[0]));
-        assert_eq!(command.translation, FloatPoint { x: 1.0, y: 2.0 });
-        assert_eq!(command.horizontal_scale, 0.5);
+        assert_eq!({ command.translation }, FloatPoint { x: 1.0, y: 2.0 });
+        assert_eq!({ command.horizontal_scale }, 0.5);
     }
 
     #[test]
@@ -551,8 +551,8 @@ mod tests {
         );
         let records = recorder.transport.records.borrow();
         let image = read_command::<Canvas2DDrawImageFrame>(&payload_of(&records[0]));
-        assert_eq!(image.frame_id, ImageFrameResourceId(9));
-        assert_eq!(image.scaling_mode, ScalingMode::BilinearMipmap);
+        assert_eq!({ image.frame_id }, ImageFrameResourceId(9));
+        assert_eq!({ image.scaling_mode }, ScalingMode::BilinearMipmap);
         let video = read_command::<Canvas2DDrawVideoFrame>(&payload_of(&records[1]));
         assert_eq!((video.video_sink_handle, video.generation), (11, 12));
     }
@@ -763,8 +763,8 @@ mod tests {
         );
         let payload = payload_of(&recorder.transport.records.borrow()[0]);
         let command = read_command::<Canvas2DPutPixels>(&payload);
-        assert_eq!(command.position, position);
-        assert_eq!(command.size, IntSize { width: 2, height: 2 });
+        assert_eq!({ command.position }, position);
+        assert_eq!({ command.size }, IntSize { width: 2, height: 2 });
         assert_eq!(command.color_space, ColorSpace::DisplayP3);
         let pixels = &payload[command.pixels.offset as usize..][..command.pixels.size as usize];
         assert_eq!(pixels, [(0..8).collect::<Vec<u8>>(), (12..20).collect()].concat());

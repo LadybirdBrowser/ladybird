@@ -7,7 +7,6 @@
 use super::{SpatialData, SpatialNodeIndex, VISUAL_VIEWPORT_NODE_INDEX, VisualContextTree};
 use crate::css_pixels::{FfiCssPixelPoint, FfiCssPixelRect};
 use crate::display_list::commands::UniqueNodeId;
-use crate::ffi_enum_bytes;
 use libgfx_rust::{FloatPoint, IntRect};
 use libipc_rust::wire::{Decode, Encode};
 use std::sync::Arc;
@@ -31,7 +30,6 @@ pub enum CompositorScrollNodeKind {
     Element,
     PseudoElement,
 }
-ffi_enum_bytes!(CompositorScrollNodeKind as u8);
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Encode, Decode)]
 #[repr(C)]

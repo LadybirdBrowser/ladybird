@@ -14,7 +14,6 @@ pub mod commands;
 pub mod depth_sorted_plan;
 pub mod device_pixels;
 pub mod effect_geometry;
-pub mod ffi_bytes;
 pub mod ids;
 pub mod image_draw_scales;
 pub mod layers;
@@ -37,3 +36,5 @@ pub mod tiles;
 pub mod validate;
 pub mod window;
 pub mod window_server_placement;
+
+pub use zerocopy::{Immutable, IntoBytes};

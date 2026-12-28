@@ -2026,6 +2026,7 @@ dependencies = [
  "rustc-demangle",
  "serde_json",
  "smallvec",
+ "zerocopy",
 ]
 
 [[package]]
@@ -2158,6 +2159,7 @@ dependencies = [
  "windows 0.62.2",
  "windows-core 0.62.2",
  "yuv",
+ "zerocopy",
 ]
 
 [[package]]

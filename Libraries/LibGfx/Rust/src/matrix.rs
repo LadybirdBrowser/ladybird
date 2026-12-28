@@ -6,10 +6,11 @@
 
 use crate::geometry::{FloatPoint, FloatRect, vector_length};
 use crate::simd::Doubles as Column;
+use zerocopy::{Immutable, IntoBytes};
 
 mod columns;
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, Immutable, IntoBytes)]
 #[repr(C)]
 pub struct AffineTransform {
     pub values: [f32; 6],

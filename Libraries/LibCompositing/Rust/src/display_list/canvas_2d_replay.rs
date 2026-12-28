@@ -319,10 +319,10 @@ impl Canvas2DState {
             dash_offset: command.dash_offset,
         };
         let mut outset = command.thickness / 2.0;
-        if command.join_style == JoinStyle::Miter {
+        if matches!(command.join_style, JoinStyle::Miter) {
             outset *= command.miter_limit.max(1.0);
         }
-        if command.cap_style == CapStyle::Square {
+        if matches!(command.cap_style, CapStyle::Square) {
             outset = outset.max(command.thickness / 2.0 * std::f32::consts::SQRT_2);
         }
         let bytes = span_bytes(payload, command.path_data);
@@ -660,7 +660,7 @@ fn with_paint<R>(
         _ if colors.is_empty() => paints_nothing,
         // https://html.spec.whatwg.org/multipage/canvas.html#dom-context-2d-createlineargradient
         // If x0 = x1 and y0 = y1, then the linear gradient must paint nothing.
-        Canvas2DPaintKind::LinearGradient if style.start_point == style.end_point => paints_nothing,
+        Canvas2DPaintKind::LinearGradient if { style.start_point } == { style.end_point } => paints_nothing,
         Canvas2DPaintKind::LinearGradient => PaintSource::Gradient(Gradient {
             start_point: style.start_point,
             end_point: style.end_point,
@@ -669,7 +669,7 @@ fn with_paint<R>(
         // https://html.spec.whatwg.org/multipage/canvas.html#dom-context-2d-createradialgradient
         // 1. If x0 = x1 and y0 = y1 and r0 = r1, then the radial gradient must paint nothing. Return.
         Canvas2DPaintKind::RadialGradient
-            if style.start_point == style.end_point && style.start_radius == style.end_radius =>
+            if { style.start_point } == { style.end_point } && style.start_radius == style.end_radius =>
         {
             paints_nothing
         }

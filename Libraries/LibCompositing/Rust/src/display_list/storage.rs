@@ -13,7 +13,6 @@ use super::commands::{
     ContextRef, DeclareMaskContent, DisplayListCommandHeader, DisplayListCommandRun, DisplayListCommandType,
     EffectNodeIndex,
 };
-use super::ffi_bytes::FfiBytes;
 use super::nested_records::span_bytes;
 use super::placement::DepthSorting;
 use super::summary::{DisplayListSummary, summarize, summary_of_pieces};
@@ -24,6 +23,7 @@ use libipc_rust::wire::{Decode, Encode};
 use std::collections::HashMap;
 use std::ops::Range;
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
+use zerocopy::IntoBytes;
 
 // Room for the spaces a chunk shows in and those of a moment before, which a scroll that comes back needs again.
 const PLACEMENTS_CACHED_PER_CHUNK: usize = 4;
@@ -565,11 +565,6 @@ pub fn chunks_of_recording(
     list_chunks
 }
 
-pub(super) fn write_run_with_zeroed_padding(run: &DisplayListCommandRun, out: &mut [u8]) {
-    out.fill(0);
-    run.write_ffi_bytes(out);
-}
-
 /// The size of one chunk packed for transport: its records, and then its runs.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Encode, Decode)]
 pub struct PackedChunkSize {
@@ -598,7 +593,7 @@ impl PackedChunkSize {
 pub fn packed_size_of_chunks(chunks: &[&Chunk]) -> usize {
     chunks
         .iter()
-        .map(|chunk| chunk.records.len() + chunk.runs.len() * std::mem::size_of::<DisplayListCommandRun>())
+        .map(|chunk| chunk.records.len() + chunk.runs.as_bytes().len())
         .sum()
 }
 
@@ -610,12 +605,9 @@ pub fn write_packed_chunks(chunks: &[&Chunk], destination: &mut [u8]) {
     for chunk in chunks {
         let (records, after_records) = rest.split_at_mut(chunk.records.len());
         records.copy_from_slice(&chunk.records);
-        let (runs, after_runs) =
-            after_records.split_at_mut(chunk.runs.len() * std::mem::size_of::<DisplayListCommandRun>());
-        let (run_destinations, _) = runs.as_chunks_mut::<{ std::mem::size_of::<DisplayListCommandRun>() }>();
-        for (run, out) in chunk.runs.iter().zip(run_destinations) {
-            write_run_with_zeroed_padding(run, out);
-        }
+        let run_bytes = chunk.runs.as_bytes();
+        let (runs, after_runs) = after_records.split_at_mut(run_bytes.len());
+        runs.copy_from_slice(run_bytes);
         rest = after_runs;
     }
 }

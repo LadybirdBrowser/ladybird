@@ -772,19 +772,15 @@ pub fn validate_canvas_2d_tape(tape: &[u8]) -> Result<(), ValidationError> {
 mod tests {
     use super::*;
     use crate::display_list::builder::DisplayListBuilder;
-    use crate::display_list::storage::write_run_with_zeroed_padding;
     use crate::display_list::test_fixtures::{caret, fill, scroll_bar};
+    use zerocopy::IntoBytes;
 
     fn fill_rect() -> FillRect {
         fill(IntRect::new(0, 0, 10, 10), Color::default())
     }
 
     fn run_table_bytes(runs: &[DisplayListCommandRun]) -> Vec<u8> {
-        let mut bytes = vec![0; runs.len() * RUN_SIZE];
-        for (run, out) in runs.iter().zip(bytes.chunks_exact_mut(RUN_SIZE)) {
-            write_run_with_zeroed_padding(run, out);
-        }
-        bytes
+        runs.as_bytes().to_vec()
     }
 
     // A list from another process can hold records whose rects, clips and shadows reach past where coordinates fit.

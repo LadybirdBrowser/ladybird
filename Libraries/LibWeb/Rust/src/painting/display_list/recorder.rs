@@ -8,7 +8,7 @@ use super::builder::{DisplayListBuilder, HEADER_SIZE, OpenGroup, PendingInlineCl
 use super::chunks::Chunk;
 use super::commands::*;
 use crate::layout::node_data::NodeSlotId;
-use crate::painting::display_list::ffi_bytes::FfiBytes;
+use crate::painting::display_list::{Immutable, IntoBytes};
 use crate::painting::force_dark::{ForceDarkResolver, ForceDarkRole, ForceDarkSettings};
 use libgfx_rust::*;
 
@@ -40,15 +40,16 @@ impl CommandPayloadBuilder {
         self.data_span_from(payload_relative_offset)
     }
 
-    pub fn append_objects<T: FfiBytes>(&mut self, objects: impl IntoIterator<Item = T>) -> DisplayListDataSpan {
+    pub fn append_objects<T: Immutable + IntoBytes>(
+        &mut self,
+        objects: impl IntoIterator<Item = T>,
+    ) -> DisplayListDataSpan {
         let payload_relative_offset = self.pad_payload_to_alignment(std::mem::align_of::<T>());
-        let object_size = std::mem::size_of::<T>();
         let objects = objects.into_iter();
-        self.inline_payload.reserve(objects.size_hint().0 * object_size);
+        self.inline_payload
+            .reserve(objects.size_hint().0 * std::mem::size_of::<T>());
         for object in objects {
-            let object_start = self.inline_payload.len();
-            self.inline_payload.resize(object_start + object_size, 0);
-            object.write_ffi_bytes(&mut self.inline_payload[object_start..]);
+            self.inline_payload.extend_from_slice(object.as_bytes());
         }
         self.data_span_from(payload_relative_offset)
     }
@@ -73,20 +74,8 @@ impl CommandPayloadBuilder {
         }
     }
 
-    pub fn append_f32s(&mut self, values: &[f32]) -> DisplayListDataSpan {
-        let mut bytes = Vec::with_capacity(values.len() * 4);
-        for value in values {
-            bytes.extend_from_slice(&value.to_ne_bytes());
-        }
-        self.append_data(&bytes, std::mem::align_of::<f32>())
-    }
-
-    pub fn append_colors(&mut self, colors: &[Color]) -> DisplayListDataSpan {
-        let mut bytes = Vec::with_capacity(colors.len() * 4);
-        for color in colors {
-            bytes.extend_from_slice(&color.0.to_ne_bytes());
-        }
-        self.append_data(&bytes, std::mem::align_of::<u32>())
+    fn append_slice<T: Immutable + IntoBytes>(&mut self, values: &[T]) -> DisplayListDataSpan {
+        self.append_data(values.as_bytes(), std::mem::align_of::<T>())
     }
 
     pub fn inline_data(&self) -> &[u8] {
@@ -105,8 +94,8 @@ impl ColorStops {
     fn append_to(&self, payload: &mut CommandPayloadBuilder) -> DisplayListGradientColorStops {
         assert_eq!(self.colors.len(), self.positions.len());
         DisplayListGradientColorStops {
-            colors: payload.append_colors(&self.colors),
-            positions: payload.append_f32s(&self.positions),
+            colors: payload.append_slice(&self.colors),
+            positions: payload.append_slice(&self.positions),
             repeating: self.repeating,
         }
     }
@@ -685,7 +674,7 @@ impl DisplayListRecorder {
         let resolved_paint = resolved.as_ref().unwrap_or(&params.paint_style_or_color);
         let mut payload = CommandPayloadBuilder::new::<StrokePath>(&self.builder);
         let path_data = payload.append_path(params.path);
-        let dash_array = payload.append_f32s(&params.dash_array);
+        let dash_array = payload.append_slice(&params.dash_array);
         let paint = resolved_paint.append_to(&mut payload);
         let command = StrokePath {
             cap_style: params.cap_style,

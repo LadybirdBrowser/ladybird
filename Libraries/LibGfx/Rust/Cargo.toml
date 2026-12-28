@@ -28,6 +28,7 @@ ladybird_allocator = { path = "../../RustAllocator", optional = true }
 png = "0.18"
 rustc-demangle = "0.1"
 yuv = "0.8.20"
+zerocopy = { version = "0.8", features = ["derive"] }
 
 [target.'cfg(windows)'.dependencies]
 windows = { version = "0.62", optional = true, features = ["Win32_Globalization", "Win32_Graphics_DirectWrite"] }

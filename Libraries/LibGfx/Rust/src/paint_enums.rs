@@ -5,8 +5,9 @@
  */
 
 use libipc_rust::wire::{Decode, Encode};
+use zerocopy::{Immutable, IntoBytes};
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Encode, Decode)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Encode, Decode, Immutable, IntoBytes)]
 #[repr(i32)]
 pub enum WindingRule {
     #[default]
@@ -24,7 +25,7 @@ impl WindingRule {
     }
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Immutable, IntoBytes)]
 #[repr(u8)]
 pub enum LineStyle {
     #[default]
@@ -33,7 +34,7 @@ pub enum LineStyle {
     Dashed,
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Encode, Decode)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Encode, Decode, Immutable, IntoBytes)]
 #[repr(i32)]
 pub enum ScalingMode {
     #[default]
@@ -43,7 +44,7 @@ pub enum ScalingMode {
     NearestNeighbor,
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Encode, Decode)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Encode, Decode, Immutable, IntoBytes)]
 #[repr(i32)]
 pub enum CompositingAndBlendingOperator {
     #[default]
@@ -105,7 +106,7 @@ impl CompositingAndBlendingOperator {
     }
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Encode, Decode)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Encode, Decode, Immutable, IntoBytes)]
 #[repr(i32)]
 pub enum MaskKind {
     #[default]
@@ -113,7 +114,7 @@ pub enum MaskKind {
     Luminance,
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Immutable, IntoBytes)]
 #[repr(u8)]
 pub enum ShouldAntiAlias {
     #[default]
@@ -121,7 +122,7 @@ pub enum ShouldAntiAlias {
     No = 1,
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Encode, Decode)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Encode, Decode, Immutable, IntoBytes)]
 #[repr(i32)]
 pub enum InterpolationColorSpace {
     LinearRGB,
@@ -129,7 +130,7 @@ pub enum InterpolationColorSpace {
     SRGB,
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Immutable, IntoBytes)]
 #[repr(u8)]
 pub enum RectangularColorSpace {
     Srgb,
@@ -147,7 +148,7 @@ pub enum RectangularColorSpace {
     XyzD65,
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Immutable, IntoBytes)]
 #[repr(u8)]
 pub enum PolarColorSpace {
     Hsl,
@@ -157,7 +158,7 @@ pub enum PolarColorSpace {
     Oklch,
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Immutable, IntoBytes)]
 #[repr(u8)]
 pub enum HueInterpolationMethod {
     #[default]
@@ -167,7 +168,7 @@ pub enum HueInterpolationMethod {
     Decreasing,
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Immutable, IntoBytes)]
 #[repr(u8)]
 pub enum GradientInterpolationType {
     #[default]
@@ -175,7 +176,7 @@ pub enum GradientInterpolationType {
     Polar,
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Immutable, IntoBytes)]
 #[repr(C)]
 pub struct GradientInterpolationMethod {
     pub interpolation_type: GradientInterpolationType,
@@ -184,7 +185,7 @@ pub struct GradientInterpolationMethod {
     pub hue_interpolation_method: HueInterpolationMethod,
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Immutable, IntoBytes)]
 #[repr(i32)]
 pub enum CapStyle {
     #[default]
@@ -193,7 +194,7 @@ pub enum CapStyle {
     Square,
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Immutable, IntoBytes)]
 #[repr(i32)]
 pub enum JoinStyle {
     #[default]

@@ -7,6 +7,7 @@
 //! The records an SVG image's document was recorded as, and how a tape that names them takes them into the payloads
 //! of the commands that paint them, which is the form the compositor replays a tape in.
 
+use crate::painting::display_list::IntoBytes;
 use crate::painting::display_list::builder::{
     COMMAND_ALIGNMENT, HEADER_SIZE, RecordedDisplayList, append_record, for_each_command, read_command, read_header,
 };
@@ -17,7 +18,6 @@ use crate::painting::display_list::commands::{
     FillRect, FillRectWithRoundedCorners, INLINE_CLIP_ENTRY_SIZE, ImageFrameResourceId, PaintVectorImage, PathPaint,
     PathPaintKind, PathPattern, StrokePath,
 };
-use crate::painting::display_list::ffi_bytes::FfiBytes;
 use crate::painting::display_list::ids::allocate_display_list_id;
 use crate::painting::display_list::nested_records::for_each_nested_record_span;
 use crate::painting::display_list::recorder::DisplayListRecorder;
@@ -160,7 +160,7 @@ fn forget_visual_context_nodes_named_by(records: &mut [u8]) {
         },
     );
     for offset in effect_field_offsets {
-        EffectNodeIndex::NONE.write_ffi_bytes(&mut records[offset..offset + size_of::<EffectNodeIndex>()]);
+        records[offset..offset + size_of::<EffectNodeIndex>()].copy_from_slice(EffectNodeIndex::NONE.as_bytes());
     }
 }
 
@@ -220,7 +220,7 @@ fn read_span(bytes: &[u8], offset: usize) -> DisplayListDataSpan {
 }
 
 fn write_span(bytes: &mut [u8], offset: usize, span: DisplayListDataSpan) {
-    span.write_ffi_bytes(&mut bytes[offset..offset + size_of::<DisplayListDataSpan>()]);
+    bytes[offset..offset + size_of::<DisplayListDataSpan>()].copy_from_slice(span.as_bytes());
 }
 
 // Appends the record `header` and `payload` make to `out`, with the records of the SVG images it paints, and of those
@@ -251,11 +251,10 @@ fn append_record_holding_vector_image_records(
     if header.command_type == DisplayListCommandType::PaintVectorImage {
         let command = read_command::<PaintVectorImage>(payload);
         if command.records.is_empty()
-            && let Some(vector_image) = vector_images.get(&command.vector_image_id.0)
+            && let Some(vector_image) = vector_images.get(&{ command.vector_image_id.0 })
             && !vector_image.records.is_empty()
         {
-            const { assert!(size_of::<PaintVectorImage>().is_multiple_of(8)) };
-            let position = size_of::<PaintVectorImage>();
+            let position = size_of::<PaintVectorImage>().next_multiple_of(COMMAND_ALIGNMENT);
             out.extend_from_slice(&payload[..position]);
             out.extend_from_slice(&vector_image.records);
             copied_up_to = position;
@@ -319,7 +318,7 @@ fn append_record_holding_vector_image_records(
             grown_payload[offset_of!(PaintVectorImage, apply_force_dark)] = u8::from(apply_force_dark);
         }
     }
-    grown_header.write_ffi_bytes(&mut out[record_start..record_start + HEADER_SIZE]);
+    out[record_start..record_start + HEADER_SIZE].copy_from_slice(grown_header.as_bytes());
 }
 
 fn append_records_holding_vector_image_records(
@@ -587,9 +586,9 @@ mod tests {
             groups.push(read_command::<DrawIsolatedGroup>(payload));
         });
         assert_eq!(groups.len(), 1);
-        assert_eq!(groups[0].clip_rect, FloatRect::new(-1.0, -1.0, 12.0, 12.0));
+        assert_eq!({ groups[0].clip_rect }, FloatRect::new(-1.0, -1.0, 12.0, 12.0));
         assert_eq!(
-            groups[0].compositing_and_blending_operator,
+            { groups[0].compositing_and_blending_operator },
             CompositingAndBlendingOperator::Normal
         );
 

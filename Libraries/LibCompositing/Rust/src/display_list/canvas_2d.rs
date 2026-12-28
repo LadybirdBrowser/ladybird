@@ -10,7 +10,6 @@
 use super::builder::{HEADER_SIZE, append_record, append_record_with_inline_data, for_each_command, read_command};
 use super::canvas_2d_replay::values_of_span;
 use super::commands::*;
-use super::ffi_bytes::FfiBytes;
 use super::nested_records::span_bytes;
 use libgfx_rust::filter::Filter;
 use libgfx_rust::path::Path;
@@ -18,6 +17,7 @@ use libgfx_rust::{
     AffineTransform, CapStyle, Color, CompositingAndBlendingOperator, FloatPoint, FloatRect, IntPoint, IntSize,
     JoinStyle, ScalingMode, WindingRule,
 };
+use zerocopy::{Immutable, IntoBytes};
 
 /// The stops of a gradient, as parallel arrays of colors and positions.
 #[derive(Clone, Copy, Debug, Default)]
@@ -145,19 +145,8 @@ impl InlineData<'_> {
         Self::span(offset, data.len())
     }
 
-    fn append_objects<T: FfiBytes>(&mut self, objects: &[T]) -> DisplayListDataSpan {
-        let size = std::mem::size_of_val(objects);
-        if size == 0 {
-            return DisplayListDataSpan::default();
-        }
-        let offset = self.align_to(std::mem::align_of::<T>());
-        let start = self.bytes.len();
-        self.bytes.resize(start + size, 0);
-        let object_size = std::mem::size_of::<T>();
-        for (object, out) in objects.iter().zip(self.bytes[start..].chunks_exact_mut(object_size)) {
-            object.write_ffi_bytes(out);
-        }
-        Self::span(offset, size)
+    fn append_objects<T: Immutable + IntoBytes>(&mut self, objects: &[T]) -> DisplayListDataSpan {
+        self.append(objects.as_bytes(), std::mem::align_of::<T>())
     }
 
     fn append_paint(&mut self, paint: &Paint) -> Canvas2DPaint {
@@ -624,7 +613,6 @@ impl Canvas2DTapeSummary {
 mod tests {
     use super::*;
     use crate::display_list::builder::read_header;
-    use crate::display_list::storage::write_run_with_zeroed_padding;
     use crate::display_list::validate::validate_canvas_2d_tape;
     use crate::display_list::validate::validate_tape;
     use libgfx_rust::IntRect;
@@ -671,9 +659,9 @@ mod tests {
         let payload = &compact[0].1;
         let command = read_command::<Canvas2DSolidFillPath>(payload);
         assert_eq!(span_bytes(payload, command.path_data), path.serialize_to_bytes());
-        assert_eq!(command.color, color);
-        assert_eq!(command.global_alpha, compositing.global_alpha);
-        assert_eq!(command.winding_rule, WindingRule::EvenOdd);
+        assert_eq!({ command.color }, color);
+        assert_eq!({ command.global_alpha }, compositing.global_alpha);
+        assert_eq!({ command.winding_rule }, WindingRule::EvenOdd);
 
         assert!(Canvas2DTapeSummary::of(writer.bytes()).draws);
 
@@ -761,7 +749,7 @@ mod tests {
         assert_eq!(span_bytes(payload, command.path_data), path.serialize_to_bytes());
         assert_eq!(command.path_data.offset % 4, 0);
         assert_eq!(command.paint.kind, Canvas2DPaintKind::LinearGradient);
-        assert_eq!(command.paint.end_point, FloatPoint { x: 3.0, y: 4.0 });
+        assert_eq!({ command.paint.end_point }, FloatPoint { x: 3.0, y: 4.0 });
         let stop_colors: Vec<u32> = span_bytes(payload, command.paint.color_stops.colors)
             .as_chunks::<4>()
             .0
@@ -769,15 +757,15 @@ mod tests {
             .map(|bytes| u32::from_ne_bytes(*bytes))
             .collect();
         assert_eq!(stop_colors, [0xff00_00ff, 0xffff_0000]);
-        assert_eq!(command.paint.color_stops.positions.size, 8);
+        assert_eq!({ command.paint.color_stops.positions.size }, 8);
         assert_eq!(command.paint.color_stops.positions.offset % 4, 0);
-        assert_eq!(command.winding_rule, WindingRule::EvenOdd);
+        assert_eq!({ command.winding_rule }, WindingRule::EvenOdd);
         assert!(command.compositing.has_filter);
         assert!(command.compositing.filter_in_bitmap_space);
         assert_eq!(span_bytes(payload, command.compositing.filter), filter);
-        assert_eq!(command.compositing.global_alpha, 0.5);
+        assert_eq!({ command.compositing.global_alpha }, 0.5);
         assert_eq!(
-            command.compositing.compositing_and_blending_operator,
+            { command.compositing.compositing_and_blending_operator },
             CompositingAndBlendingOperator::Multiply
         );
     }
@@ -968,7 +956,7 @@ mod tests {
         let command = read_command::<Canvas2DDrawImageFrame>(&records[0].1);
         assert!(!command.compositing.has_filter);
         assert!(command.compositing.filter.is_empty());
-        assert_eq!(command.frame_id, ImageFrameResourceId(3));
+        assert_eq!({ command.frame_id }, ImageFrameResourceId(3));
         assert_eq!(
             records[0].1.len(),
             size_of::<Canvas2DDrawImageFrame>().next_multiple_of(8)
@@ -1002,12 +990,12 @@ mod tests {
         let mut bytes = Vec::new();
         path.serialize_for_canvas_stroke_into(&mut bytes);
         assert_eq!(span_bytes(payload, command.path_data), bytes);
-        assert_eq!(command.color, color);
-        assert_eq!(command.global_alpha, compositing.global_alpha);
-        assert_eq!(command.thickness, stroke.thickness);
-        assert_eq!(command.cap_style, stroke.cap_style);
-        assert_eq!(command.join_style, stroke.join_style);
-        assert_eq!(command.miter_limit, stroke.miter_limit);
+        assert_eq!({ command.color }, color);
+        assert_eq!({ command.global_alpha }, compositing.global_alpha);
+        assert_eq!({ command.thickness }, stroke.thickness);
+        assert_eq!({ command.cap_style }, stroke.cap_style);
+        assert_eq!({ command.join_style }, stroke.join_style);
+        assert_eq!({ command.miter_limit }, stroke.miter_limit);
         assert!(Canvas2DTapeSummary::of(writer.bytes()).draws);
         for offset in [
             std::mem::offset_of!(Canvas2DSolidStrokePath, cap_style),
@@ -1057,8 +1045,8 @@ mod tests {
         let command = read_command::<Canvas2DStrokePath>(&records[0].1);
         assert!(!command.paint.pattern_has_image);
         assert_eq!(command.paint.pattern_repetition, Canvas2DPatternRepetition::RepeatY);
-        assert_eq!(command.paint.pattern_transform.values[4], 3.0);
-        assert_eq!(command.dash_array.size, 8);
+        assert_eq!({ command.paint.pattern_transform.values[4] }, 3.0);
+        assert_eq!({ command.dash_array.size }, 8);
     }
 
     #[test]
@@ -1066,17 +1054,13 @@ mod tests {
         let mut tape = Vec::new();
         let mut writer = TapeWriter::new(&mut tape);
         writer.save();
-        let mut run_bytes = vec![0u8; size_of::<DisplayListCommandRun>()];
-        write_run_with_zeroed_padding(
-            &DisplayListCommandRun {
-                offset: 0,
-                size: u32::try_from(writer.bytes().len()).unwrap(),
-                ..Default::default()
-            },
-            &mut run_bytes,
-        );
+        let run = DisplayListCommandRun {
+            offset: 0,
+            size: u32::try_from(writer.bytes().len()).unwrap(),
+            ..Default::default()
+        };
         assert_eq!(
-            validate_tape(writer.bytes(), &run_bytes),
+            validate_tape(writer.bytes(), run.as_bytes()),
             Err("Display list holds a command of the canvas 2D stream")
         );
         let mut page_records = Vec::new();

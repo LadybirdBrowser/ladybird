@@ -11,8 +11,8 @@
 //! chunk is named by what it holds, so two tapes can be told apart chunk by chunk.
 
 use super::commands::DisplayListCommandRun;
-use super::storage::write_run_with_zeroed_padding;
 use std::hash::{BuildHasher, Hasher};
+use zerocopy::IntoBytes;
 
 /// Names a chunk by what it holds: chunks with one id hold the same records in the same runs.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -102,22 +102,16 @@ pub struct DisplayListChunk {
     pub run_end: u32,
 }
 
-const RUN_SIZE: usize = std::mem::size_of::<DisplayListCommandRun>();
-
 /// The id of the chunk that holds `bytes` in `runs`, which name the bytes by their offsets in the tape the chunk
 /// starts at `chunk_start` of.
 pub fn chunk_id(bytes: &[u8], runs: &[DisplayListCommandRun], chunk_start: u32) -> ChunkId {
     let write_runs = |hasher: &mut crate::fast_hash::FastHasher| {
-        let mut run_bytes = [0; RUN_SIZE];
         for run in runs {
-            write_run_with_zeroed_padding(
-                &DisplayListCommandRun {
-                    offset: run.offset - chunk_start,
-                    ..*run
-                },
-                &mut run_bytes,
-            );
-            hasher.write(&run_bytes);
+            let run_in_chunk = DisplayListCommandRun {
+                offset: run.offset - chunk_start,
+                ..*run
+            };
+            hasher.write(run_in_chunk.as_bytes());
         }
     };
     let mut records_then_runs_hasher = foldhash::fast::FixedState::with_seed(0x6368_756e_6b5f_6964).build_hasher();

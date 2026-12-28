@@ -6,15 +6,16 @@
 
 use libipc_rust::wire::{Decode, Encode};
 use std::ops::{Add, Mul, Neg, Sub};
+use zerocopy::{Immutable, IntoBytes};
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Encode, Decode)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Encode, Decode, Immutable, IntoBytes)]
 #[repr(C)]
 pub struct IntPoint {
     pub x: i32,
     pub y: i32,
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Encode, Decode, liballocator::Element)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Encode, Decode, liballocator::Element, Immutable, IntoBytes)]
 #[repr(C)]
 pub struct FloatPoint {
     pub x: f32,
@@ -29,7 +30,7 @@ pub struct FloatVector3 {
     pub z: f32,
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Encode, Decode)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Encode, Decode, Immutable, IntoBytes)]
 #[repr(C)]
 pub struct IntSize {
     pub width: i32,
@@ -42,7 +43,7 @@ impl IntSize {
     }
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Encode, Decode)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Encode, Decode, Immutable, IntoBytes)]
 #[repr(C)]
 pub struct FloatSize {
     pub width: f32,
@@ -55,7 +56,7 @@ impl FloatSize {
     }
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Encode, Decode)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Encode, Decode, Immutable, IntoBytes)]
 #[repr(C)]
 pub struct IntRect {
     pub x: i32,
@@ -64,7 +65,7 @@ pub struct IntRect {
     pub height: i32,
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Encode, Decode)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Encode, Decode, Immutable, IntoBytes)]
 #[repr(C)]
 pub struct FloatRect {
     pub x: f32,
@@ -83,7 +84,7 @@ pub enum Orientation {
 
 /// How a glyph run is set along its line: as horizontal text, or turned a quarter turn clockwise to run down a vertical
 /// line, or a quarter turn counterclockwise to run up one.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Immutable, IntoBytes)]
 #[repr(i32)]
 pub enum GlyphRunOrientation {
     #[default]
