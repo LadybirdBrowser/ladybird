@@ -232,6 +232,10 @@ pub enum ExitKind {
     /// A call inlined for the callee its call feedback had seen called
     /// another function.
     BadCallTarget,
+    /// A call inlined for the closures of one function that its call feedback
+    /// had seen called something else. This is not `BadCallTarget`, as a site
+    /// where one closure turned into several may still inline their function.
+    BadClosure,
     /// A value the compiled code had folded to the constant it held at
     /// compile time (a method on a prototype, the key of a keyed access)
     /// was another value.
@@ -292,11 +296,12 @@ pub enum ExitKind {
 
 impl ExitKind {
     /// Every kind, each at the index that is its discriminant.
-    pub const ALL: [Self; 18] = [
+    pub const ALL: [Self; 19] = [
         Self::NoFeedback,
         Self::NotObject,
         Self::BadShape,
         Self::BadCallTarget,
+        Self::BadClosure,
         Self::UnexpectedValue,
         Self::SlowPath,
         Self::ArgumentsIndex,
