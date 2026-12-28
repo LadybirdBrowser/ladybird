@@ -8,7 +8,6 @@
 //! exposes a string's storage, so new strings are built here by copying code units.
 
 use core::hash::{Hash, Hasher};
-use core::sync::atomic::Ordering;
 use liballocator::{Element, Vector};
 
 use ak::character_types::is_unicode_surrogate;
@@ -19,9 +18,6 @@ use ak::{Utf16FlyString, Utf16String, Utf16StringUnits};
 
 /// The longest string AK stores inline in its one-word representation, as ASCII.
 pub const MAX_SHORT_STRING_BYTE_COUNT: usize = size_of::<usize>() - 1;
-
-/// Mirrors AK::Detail::Utf16StringData::Flag::IsFlyString.
-const IS_FLY_STRING_FLAG: u32 = 1 << 2;
 
 /// Finds the first index in `candidates` equal to `target`, processing 8 code units at a time so LLVM emits SIMD
 /// word comparisons (`pcmpeqw` / `cmeq`).
@@ -1535,16 +1531,9 @@ pub fn has_short_ascii_storage(string: &Utf16String) -> bool {
     ak::has_short_ascii_storage(string.raw_identity())
 }
 
-/// Mirrors AK::Utf16String::has_fly_string_storage: whether the string is stored as a fly string already, either
-/// inline or in storage interned in AK's fly string table.
+#[inline]
 pub fn has_fly_string_storage(string: &Utf16String) -> bool {
-    // NB: A string without a pointer to its data is a short string or a static string, and both are fly strings.
-    if string.raw_identity() & ak::SHORT_STRING_FLAG != 0 {
-        return true;
-    }
-    // SAFETY: A string without short storage is the address of its live data, which starts with this header.
-    let header = unsafe { &*core::ptr::with_exposed_provenance::<ak::Utf16StringDataHeader>(string.raw_identity()) };
-    header.flags.load(Ordering::Acquire) & IS_FLY_STRING_FLAG != 0
+    string.has_fly_string_storage()
 }
 
 /// Mirrors AK::Utf16String::to_well_formed(): the string with every unpaired surrogate replaced by U+FFFD.
@@ -1555,17 +1544,8 @@ pub fn to_well_formed(string: &Utf16String) -> Utf16String {
     }
 }
 
-/// Mirrors the AK::Utf16FlyString constructor from a Utf16String: the string's own storage becomes the fly string if
-/// no equal fly string exists yet.
+#[inline]
 pub fn to_utf16_fly_string(string: &Utf16String) -> Utf16FlyString {
-    if has_fly_string_storage(string) {
-        // SAFETY: The string is live while the reference is added, and that reference moves to the fly string, which
-        // can own the storage since it is a fly string's already.
-        return unsafe {
-            ak::reference_utf16_string(string.raw_identity());
-            Utf16FlyString::from_raw_owned(string.raw_identity())
-        };
-    }
     Utf16FlyString::from_utf16_string(string)
 }
 
