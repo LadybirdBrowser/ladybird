@@ -130,3 +130,34 @@ TEST_CASE(skips_synchronous_navigation_steps_for_excluded_navigables)
 
     EXPECT(!queue.take_first_synchronous_navigation_steps_not_targeting(excluded).has_value());
 }
+
+TEST_CASE(steps_that_count_from_the_position_wait_for_a_running_traversal)
+{
+    using WaitFor = WebView::SessionHistoryTraversalQueue::WaitFor;
+
+    Core::EventLoop event_loop;
+    auto has_running_traversal = true;
+    WebView::SessionHistoryTraversalQueue queue { [&](WaitFor) { return has_running_traversal; } };
+
+    Vector<int> ran;
+    auto append = [&](int number, WaitFor wait_for) {
+        queue.append_session_history_traversal_steps([&ran, number](NonnullRefPtr<Core::Promise<Empty>> signal) {
+            ran.append(number);
+            signal->resolve({});
+        },
+            wait_for);
+    };
+    append(0, WaitFor::RunningTraversal);
+    append(1, WaitFor::Nothing);
+    append(2, WaitFor::RunningTraversal);
+    append(3, WaitFor::Nothing);
+    event_loop.pump(Core::EventLoop::WaitMode::PollForEvents);
+    EXPECT_EQ(ran, (Vector<int> { 1, 3 }));
+    EXPECT(!queue.is_empty());
+
+    has_running_traversal = false;
+    queue.schedule_processing();
+    event_loop.pump(Core::EventLoop::WaitMode::PollForEvents);
+    EXPECT_EQ(ran, (Vector<int> { 1, 3, 0, 2 }));
+    EXPECT(queue.is_empty());
+}

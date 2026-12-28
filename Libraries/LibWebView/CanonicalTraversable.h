@@ -90,7 +90,7 @@ public:
     // Appends plain algorithm steps; a requested traversal defers its target resolution to its queued position, the
     // way the specification's queued steps do, and then starts its operation at that position.
     void append_history_queue_steps(SessionHistoryTraversalSteps);
-    bool has_pending_history_steps() const { return m_history_traversal_queue.is_running_steps() || !m_history_traversal_queue.is_empty(); }
+    bool has_pending_history_steps() const { return m_running_traversal || m_history_traversal_queue.is_running_steps() || !m_history_traversal_queue.is_empty(); }
     u64 next_sequence_number() { return m_next_sequence_number++; }
     void abandon_history_operations();
     bool has_unactivated_load() const;
@@ -260,12 +260,17 @@ private:
     HistoryOperation* register_history_operation(NonnullOwnPtr<HistoryOperation>);
     void run_history_operation_at_queue_position(HistoryOperation*, NonnullRefPtr<Core::Promise<Empty>>);
     void run_history_operation(HistoryOperation&);
+    // A traversal or a reload runs in as many turns of the queue as it needs, and leaves the queue while it only loads.
+    bool has_history_queue_turn(HistoryOperation const&) const;
+    void end_history_queue_turn(HistoryOperation&);
+    void append_history_queue_turn(HistoryOperation&);
     void traverse_the_history_by_a_delta_at_queue_position(HistoryOperation&, Web::TraverseByDeltaHistoryOperationParameters const&);
     void perform_a_navigation_api_traversal_at_queue_position(HistoryOperation&, Web::NavigationAPITraverseHistoryOperationParameters const&);
     void finalize_a_same_document_navigation(HistoryOperation&, Web::FinalizeSameDocumentNavigationHistoryOperationParameters const&);
     void create_a_new_child_navigable(HistoryOperation&, Web::HTML::CrossProcessId navigable_id);
-    void enqueue_browser_history_traversal(i32 target_step, bool check_for_cancelation);
-    void run_browser_history_traversal_at_queue_position(i32 target_step, bool check_for_cancelation, u64 sequence_number, Function<void()> on_ready, NonnullRefPtr<Core::Promise<Empty>>);
+    HistoryOperation& begin_browser_history_traversal(i32 target_step, bool check_for_cancelation, Function<void()> on_ready);
+    void enqueue_browser_history_traversal(i32 target_step, bool check_for_cancelation, Function<void()> on_ready = nullptr);
+    void run_browser_history_traversal_at_queue_position(i32 target_step, bool check_for_cancelation, Function<void()> on_ready, NonnullRefPtr<Core::Promise<Empty>>);
     void did_attempt_to_populate_the_history_entry_document(WebContentPage& source_page, Web::FinalizeCrossDocumentNavigationHistoryOperationParameters const&);
     void navigate_to_a_javascript_url(WebContentPage& source_page, CanonicalNavigable&, CanonicalNavigation&, Web::FinalizeCrossDocumentNavigationHistoryOperationParameters const&);
     void finalize_a_cross_document_navigation(HistoryOperation&);
@@ -297,7 +302,7 @@ private:
     NonnullOwnPtr<StorageJar> m_session_storage;
 
     // https://html.spec.whatwg.org/multipage/document-sequences.html#tn-session-history-traversal-queue
-    SessionHistoryTraversalQueue m_history_traversal_queue;
+    SessionHistoryTraversalQueue m_history_traversal_queue { [this](auto) { return m_running_traversal != nullptr; } };
     TraversableApplyHistoryStepState m_apply_history_step_traversable_state;
     u64 m_next_sequence_number { 1 };
     // Traversals that script asked for before this don't run.
@@ -309,7 +314,8 @@ private:
         bool activated { false };
     };
     HashMap<Web::HTML::CrossProcessId, ReloadNavigation> m_reload_navigation_ids;
-    // The traversal or reload among the running operations, from the browser's UI or a script, if any.
+    // The traversal or reload under way, from the browser's UI or a script, if any. It can be loading outside the queue,
+    // and one from the browser's UI can still be waiting for its first turn.
     HistoryOperation* m_running_traversal { nullptr };
     RefPtr<WebContentPage> m_page_standing_in_for_lost_document;
 

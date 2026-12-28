@@ -10,9 +10,9 @@
 
 namespace WebView {
 
-void SessionHistoryTraversalQueue::append_session_history_traversal_steps(SessionHistoryTraversalSteps steps)
+void SessionHistoryTraversalQueue::append_session_history_traversal_steps(SessionHistoryTraversalSteps steps, WaitFor wait_for)
 {
-    m_algorithm_set.append({ {}, move(steps), ++m_last_enqueued_sequence_number, {} });
+    m_algorithm_set.append({ {}, move(steps), ++m_last_enqueued_sequence_number, {}, wait_for });
     schedule_processing();
 }
 
@@ -78,10 +78,13 @@ void SessionHistoryTraversalQueue::process_queue()
         }
 
         m_current_item_is_synchronous_navigation_steps = false;
-        if (m_algorithm_set.is_empty())
+        auto index = m_algorithm_set.find_first_index_if([&](auto const& item) {
+            return item.wait_for == WaitFor::Nothing || !m_has_to_wait_for || !m_has_to_wait_for(item.wait_for);
+        });
+        if (!index.has_value())
             return;
 
-        auto item = m_algorithm_set.take_first();
+        auto item = m_algorithm_set.take(*index);
         m_current_item_is_synchronous_navigation_steps = item.target_navigable.has_value();
         m_running_steps = Core::Promise<Empty>::construct();
         item.steps(*m_running_steps);
