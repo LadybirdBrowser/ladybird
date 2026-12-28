@@ -8,3 +8,4 @@ after: 0
 selected: resolved
 cleared: true, URLs: 0
 after selection: 0
+download after reload: complete

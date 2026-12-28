@@ -516,9 +516,11 @@ interface Internals {
     // Plays the part of the UI for the history, bookmarks and closed tabs that extensions read.
     // "history-visit" with {url, title, time, typed} records a visit. "history-title" with {url, title} changes its title.
     // "history-remove" with {url} removes the page.
+    // "history-hold-clear" with {observer, extension} holds the next reply to clearing history for the extension.
+    // "history-finish-clear" with {observer} sends the held reply.
     // "bookmarks-set" takes {extension, items}.
     // "sessions-close" records {extension, url, title?, time} or a window with tabs instead of url.
-    // An optional restoreAs gives the view ID the test UI will use for the reopened tab or window.
+    // An optional restoreAs gives the view ID of the reopened tab or the key of the reopened window.
     // "sessions-keep-values" with {source, window?} saves a tab or window's extension values before close.
     // "sessions-release-values" with {source, window?, destination?} restores or forgets those values.
     // Resolves with the empty string, or with why it could not.

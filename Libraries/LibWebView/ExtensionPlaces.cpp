@@ -107,10 +107,20 @@ static BookmarkStore& bookmarks_for_testing(Extension const& extension)
 // Each test extension has its own recently closed list, most recently closed first.
 static NeverDestroyed<HashMap<u64, Vector<JsonObject>>> s_test_closed_sessions;
 
+// A test can act as the UI and delay a history reply past a change to the requesting extension.
+// The observing extension owns the reply so it survives unloading the requester.
+struct TestHistoryClear {
+    u64 requester;
+    Function<void(IPC::ReplyOr<bool>)> reply;
+};
+static NeverDestroyed<HashMap<u64, TestHistoryClear>> s_test_history_clears;
+
 void extension_did_unload(Extension const& extension)
 {
     s_test_bookmarks->remove(extension.load_serial());
     s_test_closed_sessions->remove(extension.load_serial());
+    if (auto clear = s_test_history_clears->take(extension.load_serial()); clear.has_value() && clear->reply)
+        clear->reply(false);
 }
 
 static JsonObject page_json(ExtensionHistoryPage const& page)
@@ -300,8 +310,15 @@ void clear_history(Extension const& extension, ExtensionAPIReply reply, Function
         s_ui->clear_history(move(done));
     } else if (is_test_mode()) {
         auto success = history_store_for_testing().remove_entries_accessed_since(UnixDateTime::earliest());
-        if (success)
+        if (success) {
             history_pages_removed(true, {});
+            for (auto& entry : *s_test_history_clears) {
+                if (entry.value.requester == extension.load_serial() && !entry.value.reply) {
+                    entry.value.reply = move(done);
+                    return;
+                }
+            }
+        }
         done(success);
     } else {
         done(IPC::ReplyError::PeerDisconnected);
@@ -584,6 +601,23 @@ String play_ui_for_testing(StringView action, StringView json)
             keep_session_values(*source, is_window, is_window ? nullptr : ViewImplementation::find_view_by_id(*source).ptr());
         else
             release_session_values(*source, is_window, object.get_u64("destination"sv));
+        return {};
+    }
+    if (action.is_one_of("history-hold-clear"sv, "history-finish-clear"sv)) {
+        auto observer = Application::extension_registry().find_by_id(object.get_string("observer"sv).value_or({}));
+        if (!observer)
+            return "Unknown observer"_string;
+        if (action == "history-hold-clear"sv) {
+            auto requester = Application::extension_registry().find_by_id(object.get_string("extension"sv).value_or({}));
+            if (!requester || s_test_history_clears->contains(observer->load_serial()))
+                return "Expected a requester and a free observer"_string;
+            s_test_history_clears->set(observer->load_serial(), { requester->load_serial(), {} });
+            return {};
+        }
+        auto clear = s_test_history_clears->take(observer->load_serial());
+        if (!clear.has_value() || !clear->reply)
+            return "No pending history clear"_string;
+        clear->reply(true);
         return {};
     }
     if (action == "bookmarks-set"sv) {

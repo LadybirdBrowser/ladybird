@@ -8,6 +8,7 @@
 #include <AK/JsonArray.h>
 #include <AK/JsonObject.h>
 #include <AK/JsonValue.h>
+#include <AK/WeakPtr.h>
 #include <LibURL/Parser.h>
 #include <LibWebView/Application.h>
 #include <LibWebView/BrowsingSession.h>
@@ -15,6 +16,7 @@
 #include <LibWebView/Extension.h>
 #include <LibWebView/ExtensionBrowsingData.h>
 #include <LibWebView/ExtensionPlaces.h>
+#include <LibWebView/ExtensionRegistry.h>
 #include <LibWebView/IndexedDBRegistry.h>
 #include <LibWebView/ServiceWorkerRegistry.h>
 #include <LibWebView/StorageJar.h>
@@ -81,7 +83,7 @@ static ErrorOr<void> clear_site_data(BrowsingSession& session, JsonObject const&
     return {};
 }
 
-static ErrorOr<void> clear_site_data(JsonObject const& options, UnixDateTime since, bool include_private_data)
+static ErrorOr<void> clear_site_data(JsonObject const& options, UnixDateTime since, BrowsingSession* private_session)
 {
     Optional<HashTable<String>> hosts;
     if (auto hostnames = options.get_array("hostnames"sv); hostnames.has_value()) {
@@ -91,10 +93,8 @@ static ErrorOr<void> clear_site_data(JsonObject const& options, UnixDateTime sin
     }
     if (options.get_bool("defaultStore"sv).value())
         TRY(clear_site_data(Application::default_session(), options, since, hosts));
-    if (options.get_bool("privateStore"sv).value() && include_private_data) {
-        if (auto session = Application::private_session_if_open())
-            TRY(clear_site_data(*session, options, since, hosts));
-    }
+    if (options.get_bool("privateStore"sv).value() && private_session)
+        TRY(clear_site_data(*private_session, options, since, hosts));
     return {};
 }
 
@@ -104,7 +104,20 @@ void remove(Extension const& extension, StringView options_json, ExtensionAPIRep
 {
     auto removal = MUST(JsonValue::from_string(options_json));
     bool clear_history = removal.as_object().get_bool("history"sv).value();
-    auto clear_data = [include_private_data = extension.may_run_in(IsPrivate::Yes), removal = move(removal)](ExtensionAPIReply reply) {
+    WeakPtr<BrowsingSession> selected_private_session;
+    if (extension.may_run_in(IsPrivate::Yes))
+        selected_private_session = Application::private_session_if_open();
+    auto clear_data = [id = extension.id(), serial = extension.load_serial(), selected_private_session, removal = move(removal)](ExtensionAPIReply reply) {
+        // Qt can answer the history request after the extension was unloaded or its permissions changed.
+        auto current = Application::extension_registry().find_by_id(id);
+        if (!current || current->load_serial() != serial || !current->has_api_permission("browsingData"sv))
+            return reply("The extension can no longer clear browsing data"_string, {});
+
+        // Don't keep a private session alive for the reply or clear a session opened in the meantime.
+        auto private_session = selected_private_session.strong_ref();
+        if (private_session && (!current->may_run_in(IsPrivate::Yes) || private_session != Application::private_session_if_open()))
+            private_session = nullptr;
+
         auto const& data = removal.as_object();
         using Delete = Application::ClearBrowsingDataOptions::Delete;
         auto since = data.get_i64("since"sv).value();
@@ -112,9 +125,9 @@ void remove(Extension const& extension, StringView options_json, ExtensionAPIRep
             .since = since == 0 ? UnixDateTime::earliest() : UnixDateTime::from_milliseconds_since_epoch(since),
             .delete_cached_files = data.get_bool("cache"sv).value() ? Delete::Yes : Delete::No,
             .delete_download_history = data.get_bool("downloads"sv).value() ? Delete::Yes : Delete::No,
-            .include_private_data = include_private_data,
+            .include_private_data = private_session != nullptr,
         };
-        if (auto result = clear_site_data(data, options.since, include_private_data); result.is_error()) {
+        if (auto result = clear_site_data(data, options.since, private_session.ptr()); result.is_error()) {
             warnln("Unable to clear site data: {}", result.error());
             return reply("Could not clear site data"_string, {});
         }

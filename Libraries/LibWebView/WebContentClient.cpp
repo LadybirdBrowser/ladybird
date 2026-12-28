@@ -1305,7 +1305,7 @@ void WebContentClient::did_request_extension_change_for_testing(Web::PageId page
             ExtensionTabs::play_ui_for_testing(*view, action, argument, move(answer));
             return;
         }
-        if (action.is_one_of("history-visit"sv, "history-title"sv, "history-remove"sv, "bookmarks-set"sv, "bookmarks-edit-folder"sv, "sessions-close"sv, "sessions-keep-values"sv, "sessions-release-values"sv)) {
+        if (action.is_one_of("history-visit"sv, "history-title"sv, "history-remove"sv, "history-hold-clear"sv, "history-finish-clear"sv, "bookmarks-set"sv, "bookmarks-edit-folder"sv, "sessions-close"sv, "sessions-keep-values"sv, "sessions-release-values"sv)) {
             answer(ExtensionPlaces::play_ui_for_testing(action, argument));
             return;
         }
