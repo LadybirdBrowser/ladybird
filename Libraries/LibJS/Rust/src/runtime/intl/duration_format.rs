@@ -516,7 +516,12 @@ fn string_value(vm: &Vm, string: &str) -> Value {
     Value::from_string(PrimitiveString::create_from_utf8(vm, string))
 }
 
-fn construct_number_format(vm: &Vm, duration_format: &DurationFormat, options: Gc<Object>) -> Gc<NumberFormat> {
+// AD-HOC: The callers of this use ! Construct, but like any call, it throws when the call stack is nearly exhausted.
+fn construct_number_format(
+    vm: &Vm,
+    duration_format: &DurationFormat,
+    options: Gc<Object>,
+) -> ThrowCompletionOr<Gc<NumberFormat>> {
     let realm = vm.current_realm().expect("DurationFormat runs in a realm");
 
     let number_format = construct(
@@ -527,14 +532,18 @@ fn construct_number_format(vm: &Vm, duration_format: &DurationFormat, options: G
             Value::from_object(options),
         ],
         None,
-    )
-    .must();
-    number_format
+    )?;
+    Ok(number_format
         .downcast::<NumberFormat>()
-        .expect("the Intl.NumberFormat constructor creates an Intl.NumberFormat")
+        .expect("the Intl.NumberFormat constructor creates an Intl.NumberFormat"))
 }
 
-fn construct_list_format(vm: &Vm, duration_format: &DurationFormat, options: Gc<Object>) -> Gc<ListFormat> {
+// AD-HOC: The caller of this uses ! Construct, but like any call, it throws when the call stack is nearly exhausted.
+fn construct_list_format(
+    vm: &Vm,
+    duration_format: &DurationFormat,
+    options: Gc<Object>,
+) -> ThrowCompletionOr<Gc<ListFormat>> {
     let realm = vm.current_realm().expect("DurationFormat runs in a realm");
 
     let list_format = construct(
@@ -545,11 +554,10 @@ fn construct_list_format(vm: &Vm, duration_format: &DurationFormat, options: Gc<
             Value::from_object(options),
         ],
         None,
-    )
-    .must();
-    list_format
+    )?;
+    Ok(list_format
         .downcast::<ListFormat>()
-        .expect("the Intl.ListFormat constructor creates an Intl.ListFormat")
+        .expect("the Intl.ListFormat constructor creates an Intl.ListFormat"))
 }
 
 // 13.5.6.1 ValidateDurationUnitStyle ( unit, style, display, prevStyle ), https://tc39.es/ecma402/#sec-validatedurationunitstyle
@@ -783,7 +791,7 @@ pub fn format_numeric_hours(
     duration_format: Gc<DurationFormat>,
     hours_value: &MathematicalValue,
     sign_displayed: bool,
-) -> Vec<DurationFormatPart> {
+) -> ThrowCompletionOr<Vec<DurationFormatPart>> {
     let realm = vm.current_realm().expect("FormatNumericHours runs in a realm");
     let names = &NAMES;
 
@@ -833,7 +841,7 @@ pub fn format_numeric_hours(
         .must();
 
     // 10. Let nf be ! Construct(%Intl.NumberFormat%, « durationFormat.[[Locale]], nfOpts »).
-    let number_format = construct_number_format(vm, &duration_format, number_format_options);
+    let number_format = construct_number_format(vm, &duration_format, number_format_options)?;
 
     // 11. Let hoursParts be PartitionNumberPattern(nf, hoursValue).
     let hours_parts = partition_number_pattern(&number_format, hours_value);
@@ -851,7 +859,7 @@ pub fn format_numeric_hours(
     }
 
     // 13. Return result.
-    result
+    Ok(result)
 }
 
 // 13.5.10 FormatNumericMinutes ( durationFormat, minutesValue, hoursDisplayed, signDisplayed ), https://tc39.es/ecma402/#sec-formatnumericminutes
@@ -861,7 +869,7 @@ pub fn format_numeric_minutes(
     minutes_value: &MathematicalValue,
     hours_displayed: bool,
     sign_displayed: bool,
-) -> Vec<DurationFormatPart> {
+) -> ThrowCompletionOr<Vec<DurationFormatPart>> {
     let realm = vm.current_realm().expect("FormatNumericMinutes runs in a realm");
     let names = &NAMES;
 
@@ -924,7 +932,7 @@ pub fn format_numeric_minutes(
         .must();
 
     // 11. Let nf be ! Construct(%Intl.NumberFormat%, « durationFormat.[[Locale]], nfOpts »).
-    let number_format = construct_number_format(vm, &duration_format, number_format_options);
+    let number_format = construct_number_format(vm, &duration_format, number_format_options)?;
 
     // 12. Let minutesParts be PartitionNumberPattern(nf, minutesValue).
     let minutes_parts = partition_number_pattern(&number_format, minutes_value);
@@ -942,7 +950,7 @@ pub fn format_numeric_minutes(
     }
 
     // 14. Return result.
-    result
+    Ok(result)
 }
 
 // 13.5.11 FormatNumericSeconds ( durationFormat, secondsValue, minutesDisplayed, signDisplayed ), https://tc39.es/ecma402/#sec-formatnumericseconds
@@ -952,7 +960,7 @@ pub fn format_numeric_seconds(
     seconds_value: &MathematicalValue,
     minutes_displayed: bool,
     sign_displayed: bool,
-) -> Vec<DurationFormatPart> {
+) -> ThrowCompletionOr<Vec<DurationFormatPart>> {
     let realm = vm.current_realm().expect("FormatNumericSeconds runs in a realm");
     let names = &NAMES;
 
@@ -1056,7 +1064,7 @@ pub fn format_numeric_seconds(
         .must();
 
     // 15. Let nf be ! Construct(%Intl.NumberFormat%, « durationFormat.[[Locale]], nfOpts »).
-    let number_format = construct_number_format(vm, &duration_format, number_format_options);
+    let number_format = construct_number_format(vm, &duration_format, number_format_options)?;
 
     // 16. Let secondsParts be PartitionNumberPattern(nf, secondsValue).
     let seconds_parts = partition_number_pattern(&number_format, seconds_value);
@@ -1074,7 +1082,7 @@ pub fn format_numeric_seconds(
     }
 
     // 18. Return result.
-    result
+    Ok(result)
 }
 
 // 13.5.12 FormatNumericUnits ( durationFormat, duration, firstNumericUnit, signDisplayed ), https://tc39.es/ecma402/#sec-formatnumericunits
@@ -1085,7 +1093,7 @@ pub fn format_numeric_units(
     duration: Gc<Duration>,
     first_numeric_unit: Unit,
     mut sign_displayed: bool,
-) -> Vec<DurationFormatPart> {
+) -> ThrowCompletionOr<Vec<DurationFormatPart>> {
     // 1. Assert: firstNumericUnit is "hours", "minutes", or "seconds".
     assert!(matches!(
         first_numeric_unit,
@@ -1169,7 +1177,7 @@ pub fn format_numeric_units(
         }
 
         // b. Let hoursParts be FormatNumericHours(durationFormat, hoursValue, signDisplayed).
-        let hours_parts = format_numeric_hours(vm, duration_format, &hours_mv, sign_displayed);
+        let hours_parts = format_numeric_hours(vm, duration_format, &hours_mv, sign_displayed)?;
 
         // b. Set numericPartsList to the list-concatenation of numericPartsList and hoursParts.
         numeric_parts_list.extend(hours_parts);
@@ -1192,7 +1200,7 @@ pub fn format_numeric_units(
         }
 
         // b. Let minutesParts be FormatNumericMinutes(durationFormat, minutesValue, hoursFormatted, signDisplayed).
-        let minutes_parts = format_numeric_minutes(vm, duration_format, &minutes_mv, hours_formatted, sign_displayed);
+        let minutes_parts = format_numeric_minutes(vm, duration_format, &minutes_mv, hours_formatted, sign_displayed)?;
 
         // c. Set numericPartsList to the list-concatenation of numericPartsList and minutesParts.
         numeric_parts_list.extend(minutes_parts);
@@ -1211,14 +1219,14 @@ pub fn format_numeric_units(
             &seconds_value_mv,
             minutes_formatted,
             sign_displayed,
-        );
+        )?;
 
         // b. Set numericPartsList to the list-concatenation of numericPartsList and secondsParts.
         numeric_parts_list.extend(seconds_parts);
     }
 
     // 19. Return numericPartsList.
-    numeric_parts_list
+    Ok(numeric_parts_list)
 }
 
 // 13.5.13 IsFractionalSecondUnitName ( unit ), https://tc39.es/ecma402/#sec-isfractionalsecondunitname
@@ -1233,7 +1241,7 @@ pub fn list_format_parts(
     vm: &Vm,
     duration_format: Gc<DurationFormat>,
     partitioned_parts_list: Vec<Vec<DurationFormatPart>>,
-) -> Vec<DurationFormatPart> {
+) -> ThrowCompletionOr<Vec<DurationFormatPart>> {
     let realm = vm.current_realm().expect("ListFormatParts runs in a realm");
     let names = &NAMES;
 
@@ -1266,7 +1274,7 @@ pub fn list_format_parts(
         .must();
 
     // 6. Let lf be ! Construct(%Intl.ListFormat%, « durationFormat.[[Locale]], lfOpts »).
-    let list_format = construct_list_format(vm, &duration_format, list_format_options);
+    let list_format = construct_list_format(vm, &duration_format, list_format_options)?;
 
     // 7. Let strings be a new empty List.
     let mut strings: Vec<Utf16String> = Vec::with_capacity(partitioned_parts_list.len());
@@ -1336,7 +1344,7 @@ pub fn list_format_parts(
     }
 
     // 14. Return flattenedPartsList.
-    flattened_parts_list
+    Ok(flattened_parts_list)
 }
 
 // 13.5.15 PartitionDurationFormatPattern ( durationFormat, duration ), https://tc39.es/ecma402/#sec-partitiondurationformatpattern
@@ -1345,7 +1353,7 @@ pub fn partition_duration_format_pattern(
     vm: &Vm,
     duration_format: Gc<DurationFormat>,
     duration: Gc<Duration>,
-) -> Vec<DurationFormatPart> {
+) -> ThrowCompletionOr<Vec<DurationFormatPart>> {
     let realm = vm
         .current_realm()
         .expect("PartitionDurationFormatPattern runs in a realm");
@@ -1383,7 +1391,7 @@ pub fn partition_duration_format_pattern(
         // g. If style is "numeric" or "2-digit", then
         if style == ValueStyle::Numeric || style == ValueStyle::TwoDigit {
             // i. Let numericPartsList be FormatNumericUnits(durationFormat, duration, unit, signDisplayed).
-            let numeric_parts_list = format_numeric_units(vm, duration_format, duration, unit, sign_displayed);
+            let numeric_parts_list = format_numeric_units(vm, duration_format, duration, unit, sign_displayed)?;
 
             // ii. If numericPartsList is not empty, append numericPartsList to result.
             if !numeric_parts_list.is_empty() {
@@ -1501,7 +1509,7 @@ pub fn partition_duration_format_pattern(
                     .must();
 
                 // 6. Let nf be ! Construct(%Intl.NumberFormat%, « durationFormat.[[Locale]], nfOpts »).
-                let number_format = construct_number_format(vm, &duration_format, number_format_options);
+                let number_format = construct_number_format(vm, &duration_format, number_format_options)?;
 
                 // 7. Let parts be PartitionNumberPattern(nf, value).
                 let parts = partition_number_pattern(&number_format, &value_mv);
