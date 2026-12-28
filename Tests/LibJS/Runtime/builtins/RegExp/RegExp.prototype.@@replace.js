@@ -370,3 +370,18 @@ test("replacement function that uses the same regexp", () => {
     const result = "a-b-c".replace(regexp, match => "xaxbxcx".replace(regexp, () => match));
     expect(result).toBe("xaxaxax-xbxbxbx-xcxcxcx");
 });
+
+test("matches of a character class at every place of the input", () => {
+    for (const suffix of ["", "\u1234"]) {
+        for (let length = 1; length < 40; ++length) {
+            for (let start = 0; start < length; ++start) {
+                const before = "x".repeat(start);
+                const after = "x".repeat(length - start - 1) + suffix;
+                const mark = (match, position) => `<${position}:${match}>`;
+                expect((before + ":" + after).replace(/[=:]/g, mark)).toBe(`${before}<${start}::>${after}`);
+                expect((before + "AB" + after).replace(/[A-Z]+/g, mark)).toBe(`${before}<${start}:AB>${after}`);
+                expect((before + after).replace(/[=:]/g, mark)).toBe(before + after);
+            }
+        }
+    }
+});

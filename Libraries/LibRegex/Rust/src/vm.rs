@@ -907,9 +907,14 @@ fn find_all_in_class<I: Input>(
         Some(start)
     };
 
+    // NB: Most searches of many programs, like those for characters to escape, find nothing.
+    let Some(first_match) = input.find_in_class(start_pos, input.len(), ranges, negated) else {
+        return;
+    };
+
     // OPTIMIZATION: Look up whole blocks of code units, and only stop where a run starts or ends.
     let mut run_start = None;
-    for block_start in (start_pos..input.len()).step_by(16) {
+    for block_start in (first_match..input.len()).step_by(16) {
         let matches = input.matches_in_class(block_start, ranges, negated);
         // The code units that differ from the one before them in whether they match.
         let mut edges = matches ^ (matches << 1 | u16::from(run_start.is_some()));
