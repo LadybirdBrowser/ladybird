@@ -34,7 +34,7 @@ fn partial(bytes: &[u8]) -> __m128i {
 // bytes are non-ASCII, so the first eight units fit even for exact
 // output buffers. Overlap the two stores for prefixes of 9..15 bytes.
 #[target_feature(enable = "ssse3,sse4.1,popcnt")]
-fn decode_isolated_sequence(
+fn decode_isolated_sequence<const ALLOW_SURROGATES: bool>(
     bytes: __m128i,
     mask: i32,
     input: &[u8],
@@ -58,7 +58,7 @@ fn decode_isolated_sequence(
             _mm_storeu_si128(dest.as_mut_ptr().cast(), _mm_cvtepu8_epi16(bytes));
         }
     }
-    let (width, units) = super::checked::decode_one(&input[ascii..], &mut output[ascii..])?;
+    let (width, units) = super::checked::decode_one::<ALLOW_SURROGATES>(&input[ascii..], &mut output[ascii..])?;
     Some((ascii + width, ascii + units))
 }
 
@@ -76,17 +76,20 @@ fn widen_ascii_prefix(input: &[u8], output: &mut [MaybeUninit<u16>]) -> usize {
 }
 
 #[target_feature(enable = "ssse3,sse4.1,popcnt")]
-pub(super) fn checked_utf16(input: &[u8], output: &mut [MaybeUninit<u16>]) -> Option<usize> {
+pub(super) fn checked_utf16<const ALLOW_SURROGATES: bool>(
+    input: &[u8],
+    output: &mut [MaybeUninit<u16>],
+) -> Option<usize> {
     assert!(input.len() <= output.len());
-    let (consumed, prefix) = decode_ascii_runs(input, output);
+    let (consumed, prefix) = decode_ascii_runs::<ALLOW_SURROGATES>(input, output);
     let tail = &input[consumed..];
     if tail.is_empty() {
         return Some(prefix);
     }
     if tail.len() < 24 {
-        return Some(prefix + super::checked::scalar_checked_utf16(tail, &mut output[prefix..])?);
+        return Some(prefix + super::checked::scalar_checked_utf16::<ALLOW_SURROGATES>(tail, &mut output[prefix..])?);
     }
-    if !validate::<true>(tail) {
+    if !validate::<ALLOW_SURROGATES>(tail) {
         return None;
     }
     // SAFETY: The suffix is valid and there is room for each byte.
@@ -109,7 +112,7 @@ fn widen_block(bytes: __m128i, dest: &mut [MaybeUninit<u16>; 16]) {
 // validated and widened in a single pass. Stop on a character
 // boundary before a denser run or a malformed sequence.
 #[target_feature(enable = "ssse3,sse4.1,popcnt")]
-fn decode_ascii_runs(input: &[u8], output: &mut [MaybeUninit<u16>]) -> (usize, usize) {
+fn decode_ascii_runs<const ALLOW_SURROGATES: bool>(input: &[u8], output: &mut [MaybeUninit<u16>]) -> (usize, usize) {
     let mut prefix = widen_ascii_prefix(input, output);
     let mut tail = &input[prefix..];
     while let Some((block, rest)) = tail.split_first_chunk::<16>() {
@@ -120,7 +123,9 @@ fn decode_ascii_runs(input: &[u8], output: &mut [MaybeUninit<u16>]) -> (usize, u
             if mask.count_ones() > 4 {
                 break;
             }
-            let Some((consumed, units)) = decode_isolated_sequence(bytes, mask, tail, &mut output[prefix..]) else {
+            let Some((consumed, units)) =
+                decode_isolated_sequence::<ALLOW_SURROGATES>(bytes, mask, tail, &mut output[prefix..])
+            else {
                 break;
             };
             prefix += units;
@@ -558,14 +563,14 @@ pub(super) unsafe fn decode_utf16(text: &[u8], output: &mut [MaybeUninit<u16>]) 
     // Look past a possible four-byte sequence at the start. Dense
     // multibyte text benefits from going straight to the full decoder.
     if text.len() >= 32 && (text[0].is_ascii() || text[4].is_ascii()) {
-        let (consumed, prefix) = decode_ascii_runs(text, output);
+        let (consumed, prefix) = decode_ascii_runs::<true>(text, output);
         let tail = &text[consumed..];
         if tail.is_empty() {
             return prefix;
         }
         let output = &mut output[prefix..];
         if tail.len() <= 4 {
-            return prefix + super::checked::scalar_checked_utf16(tail, output).unwrap();
+            return prefix + super::checked::scalar_checked_utf16::<true>(tail, output).unwrap();
         }
         // SAFETY: The suffix is valid and the destination has room.
         return prefix + unsafe { decode_tail(tail, output) };
@@ -595,7 +600,7 @@ unsafe fn decode_tail(text: &[u8], output: &mut [MaybeUninit<u16>]) -> usize {
         if sign == 0 && tail.len() >= 64 {
             // An ASCII byte always starts a new character. A long
             // ASCII run can follow a dense non-ASCII prefix.
-            let (consumed, units) = decode_ascii_runs(tail, &mut output[written..]);
+            let (consumed, units) = decode_ascii_runs::<true>(tail, &mut output[written..]);
             tail = &tail[consumed..];
             written += units;
             previous = _mm_setzero_si128();
