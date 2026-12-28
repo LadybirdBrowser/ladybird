@@ -28,3 +28,9 @@ AES-OCB 12-byte IV: supports true, encrypt ok
 AES-OCB empty IV: supports false, encrypt OperationError
 Argon2id 8-byte nonce: supports true, deriveBits ok
 Argon2id 7-byte nonce: supports false, deriveBits OperationError
+X25519 length 256: supports true, deriveBits ok
+X25519 length 264: supports false, deriveBits OperationError
+X25519 private key as public: supports false, deriveBits InvalidAccessError
+X448 length 448: supports true, deriveBits ok
+X448 length 456: supports false, deriveBits OperationError
+X448 private key as public: supports false, deriveBits InvalidAccessError
