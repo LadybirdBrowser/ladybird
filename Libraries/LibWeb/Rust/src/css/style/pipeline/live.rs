@@ -1759,7 +1759,8 @@ impl Live {
 
         // What each element's own changes reach is followed apart from the others'.
         by_element.retain(|&(_, _, has_effects)| has_effects);
-        by_element.sort_unstable_by_key(|&(node, ..)| node);
+        // OPTIMIZATION: The changes were noted in runs of ascending elements, which a stable sort merges.
+        by_element.sort_by_key(|&(node, ..)| node);
         let mut start = 0;
         for run in by_element.chunk_by(|a, b| a.0 == b.0) {
             changes.push(start..start + run.len());
@@ -3096,7 +3097,8 @@ impl Hints {
     /// Sort the entries elements are restyled for by element, for `reasons`.
     fn sort_reasons(&mut self) {
         for reasons in [&mut self.reasons, &mut self.descendant_reasons] {
-            reasons.sort_unstable();
+            // OPTIMIZATION: What each change reaches was noted in order, in runs that a stable sort merges.
+            reasons.sort();
             reasons.dedup();
         }
     }
