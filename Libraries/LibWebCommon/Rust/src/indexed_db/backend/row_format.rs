@@ -6,6 +6,8 @@
 
 use std::rc::Rc;
 
+use ak::Utf16View;
+
 use super::store::KeyPath;
 use crate::indexed_db::Name;
 use crate::indexed_db::key::{Key, KeyType, KeyValue};
@@ -118,39 +120,67 @@ impl<T: Row> Row for Vec<T> {
     }
 }
 
-fn write_string(units: &[u16], bytes: &mut Vec<u8>) -> Option<()> {
-    let latin1 = units.iter().all(|unit| *unit <= 0xff);
+fn write_string(view: Utf16View<'_>, bytes: &mut Vec<u8>) -> Option<()> {
+    let count = u32::try_from(view.len()).ok()?;
+    let latin1 = view.fits_in_latin1();
+    let source = view.as_storage_bytes();
+    bytes.reserve(5 + if latin1 { view.len() } else { source.len() });
     latin1.write(bytes)?;
-    write_length(units.len(), bytes)?;
-    for unit in units {
-        if latin1 {
-            bytes.push(*unit as u8);
-        } else {
-            bytes.extend_from_slice(&unit.to_le_bytes());
-        }
+    count.write(bytes)?;
+    match view {
+        Utf16View::Utf16(units) if latin1 => bytes.extend(units.iter().map(|&unit| unit as u8)),
+        #[cfg(target_endian = "big")]
+        Utf16View::Utf16(units) => bytes.extend(units.iter().copied().flat_map(u16::to_le_bytes)),
+        _ => bytes.extend_from_slice(source),
     }
     Some(())
 }
 
+enum StringBytes<'a> {
+    Latin1(&'a [u8]),
+    Utf16(&'a [[u8; 2]]),
+}
+
+fn read_string<'a>(input: &mut &'a [u8]) -> Option<StringBytes<'a>> {
+    if bool::read(input)? {
+        let count = read_length(input, 1)?;
+        Some(StringBytes::Latin1(take(input, count)?))
+    } else {
+        let count = read_length(input, 2)?;
+        Some(StringBytes::Utf16(take(input, count * 2)?.as_chunks::<2>().0))
+    }
+}
+
 impl Row for Name {
     fn write(&self, bytes: &mut Vec<u8>) -> Option<()> {
-        write_string(&self.0, bytes)
+        write_string(Utf16View::Utf16(&self.0), bytes)
     }
 
     fn read(input: &mut &[u8]) -> Option<Self> {
-        let width = if bool::read(input)? { 1 } else { 2 };
-        let count = read_length(input, width)?;
-        let units = take(input, count * width)?
-            .chunks_exact(width)
-            .map(|unit| {
-                if width == 1 {
-                    u16::from(unit[0])
-                } else {
-                    u16::from_le_bytes([unit[0], unit[1]])
-                }
-            })
-            .collect();
-        Some(Self(units))
+        Some(Self(match read_string(input)? {
+            StringBytes::Latin1(bytes) => Utf16View::Latin1(bytes).to_utf16(),
+            StringBytes::Utf16(units) => units.iter().copied().map(u16::from_le_bytes).collect(),
+        }))
+    }
+}
+
+impl Row for ak::Utf16String {
+    fn write(&self, bytes: &mut Vec<u8>) -> Option<()> {
+        write_string(Utf16View::from(self.as_units()), bytes)
+    }
+
+    fn read(input: &mut &[u8]) -> Option<Self> {
+        match read_string(input)? {
+            StringBytes::Latin1(bytes) if bytes.len() <= ak::MAX_LENGTH_IN_CODE_UNITS => Some(Self::from_latin1(bytes)),
+            StringBytes::Utf16(units) if units.len() <= ak::MAX_LENGTH_IN_CODE_UNITS => {
+                #[cfg(target_endian = "little")]
+                let string = Self::from_utf16_ne_bytes(units);
+                #[cfg(target_endian = "big")]
+                let string = Self::from_utf16(&units.iter().copied().map(u16::from_le_bytes).collect::<Vec<_>>());
+                Some(string)
+            }
+            _ => None,
+        }
     }
 }
 
@@ -188,7 +218,7 @@ fn write_key(key: &Key, bytes: &mut Vec<u8>, depth: usize) -> Option<()> {
         }
         (KeyType::String, KeyValue::String(value)) => {
             2u8.write(bytes)?;
-            write_string(&value.to_utf16(), bytes)
+            value.write(bytes)
         }
         (KeyType::Binary, KeyValue::Bytes(value)) => {
             3u8.write(bytes)?;
@@ -224,7 +254,7 @@ fn read_key(input: &mut &[u8], depth: usize) -> Option<Key> {
                 Key::create_date(value)
             }
         }
-        2 => Key::create_string(ak::Utf16String::from_utf16(&Name::read(input)?.0)),
+        2 => Key::create_string(ak::Utf16String::read(input)?),
         3 => {
             let count = read_length(input, 1)?;
             Key::create_binary(take(input, count)?.to_vec())
@@ -388,6 +418,14 @@ mod tests {
         );
         assert_bytes(Key::create_number(-0.0).as_ref(), &[0, 0, 0, 0, 0, 0, 0, 0, 128]);
         assert_bytes(Key::create_binary(Vec::new()).as_ref(), &[3, 0, 0, 0, 0]);
+        assert_bytes(
+            Key::create_string(ak::Utf16String::from_latin1(&[0xe9, 0, 0xff])).as_ref(),
+            &[2, 1, 3, 0, 0, 0, 0xe9, 0, 0xff],
+        );
+        assert_bytes(
+            Key::create_string(ak::Utf16String::from_utf16(&[0xd800, 0, 0xdc00])).as_ref(),
+            &[2, 0, 3, 0, 0, 0, 0, 0xd8, 0, 0, 0, 0xdc],
+        );
     }
 
     #[test]

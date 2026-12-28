@@ -47,7 +47,7 @@ use crate::indexed_db::internal::function::{
     Conversion, Function, FunctionWith, NoCells, convert_result, create_function, create_function_with,
 };
 use crate::indexed_db::internal::index::IndexRef;
-use crate::indexed_db::internal::key::{Key, KeyType, code_unit_order};
+use crate::indexed_db::internal::key::{Key, KeyType};
 use crate::indexed_db::internal::object_store::ObjectStoreRef;
 use crate::indexed_db::remote;
 use crate::indexed_db::remote_ops;
@@ -872,7 +872,7 @@ pub(crate) fn is_valid_key_path(path: &KeyPath) -> bool {
 // https://w3c.github.io/IndexedDB/#create-a-sorted-name-list
 pub(crate) fn create_a_sorted_name_list(vm: &Vm, mut names: Vec<Utf16String>) -> Ref<DOMStringList> {
     // 1. Let sorted be names sorted in ascending order with the code unit less than algorithm.
-    names.sort_by(code_unit_order);
+    names.sort();
 
     // 2. Return a new DOMStringList associated with sorted.
     DOMStringList::create(vm, names)
