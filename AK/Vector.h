@@ -146,12 +146,6 @@ public:
 
     bool is_empty() const { return size() == 0; }
     ALWAYS_INLINE size_t size() const { return m_size; }
-    static constexpr size_t offset_of_size() { return offsetof(Vector, m_size); }
-    static constexpr size_t offset_of_outline_buffer()
-    requires(inline_capacity == 0)
-    {
-        return offsetof(Vector, m_metadata) + offsetof(decltype(m_metadata), outline_buffer);
-    }
     size_t capacity() const { return m_capacity; }
 
     ALWAYS_INLINE StorageType* data()
@@ -397,27 +391,6 @@ public:
     requires(!contains_reference)
     {
         MUST(try_empend(forward<Args>(args)...));
-    }
-
-    template<class... Args>
-    ALWAYS_INLINE void unchecked_empend(Args&&... args)
-    requires(!contains_reference)
-    {
-        VERIFY(m_size < capacity());
-        if constexpr (want_fast_last_access) {
-            ++m_metadata.last_slot;
-            ++m_size;
-        } else {
-            ++m_size;
-        }
-
-        StorageType* last_slot;
-        if constexpr (want_fast_last_access)
-            last_slot = m_metadata.last_slot;
-        else
-            last_slot = slot(m_size - 1);
-
-        new (last_slot) StorageType(forward<Args>(args)...);
     }
 
     template<typename U = T>
@@ -687,13 +660,6 @@ public:
             return value;
     }
 
-    T unstable_take(size_t index)
-    {
-        VERIFY(index < m_size);
-        swap(raw_at(index), raw_at(m_size - 1));
-        return take_last();
-    }
-
     template<typename U = T>
     ErrorOr<void> try_insert(size_t index, U&& value)
     requires(CanBePlacedInsideVector<U>)
@@ -924,11 +890,6 @@ public:
         return try_resize(new_size, true);
     }
 
-    void grow_capacity(size_t needed_capacity)
-    {
-        MUST(try_grow_capacity(needed_capacity));
-    }
-
     void ensure_capacity(size_t needed_capacity)
     {
         MUST(try_ensure_capacity(needed_capacity));
@@ -956,17 +917,6 @@ public:
         update_metadata(); // We have *some* space, as new_size can't be zero here.
     }
 
-    void unsafe_shrink(size_t new_size)
-    requires(want_fast_last_access)
-    {
-        if constexpr (!IsTriviallyDestructible<StorageType>) {
-            for (size_t i = new_size; i < size(); ++i)
-                at(i).~StorageType();
-        }
-        m_size = new_size;
-        update_metadata(); // We have at least an allocation, as we are not freeing anything.
-    }
-
     void resize(size_t new_size, bool keep_capacity = false)
     requires(!contains_reference)
     {
@@ -977,12 +927,6 @@ public:
     requires(!contains_reference)
     {
         MUST(try_resize_and_keep_capacity(new_size));
-    }
-
-    void resize_with_default_value_and_keep_capacity(size_t new_size, T const& default_value)
-    requires(!contains_reference)
-    {
-        MUST(try_resize_with_default_value(new_size, default_value, true));
     }
 
     void resize_with_default_value(size_t new_size, T const& default_value, bool keep_capacity = false)
