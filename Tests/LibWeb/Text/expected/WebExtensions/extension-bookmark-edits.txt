@@ -5,7 +5,16 @@ canonical URL: https://example.test/, same parent: true
 created bookmark "First" at 0, matching event: true, stored: true
 created folder "Nested" at 2, matching event: true, stored: true
 created folder "Other" at 1, matching event: true, stored: true
+getChildren callback placeholders: true, true
+extra getChildren argument: rejected
+getSubTree callback placeholders: true, true
+extra getSubTree argument: rejected
 invalid URL: rejected
+object URL: rejected
+object parent: rejected
+non-finite parent: rejected
+object type: rejected
+non-finite URL: rejected
 missing URL: rejected
 negative index: rejected
 invalid index: rejected
@@ -21,10 +30,18 @@ onChanged: {"url":"https://updated.test/path#part"}
 cleared title: "", kept URL: true
 onChanged: {"title":""}
 renamed folder: Articles, onChanged: {"title":"Articles"}
+object ID in get: rejected
+object ID in list: rejected
+object ID in getChildren: rejected
+object ID in getSubTree: rejected
+object ID in update: rejected
+extra update argument: rejected
 missing item: rejected
 root folder: rejected
 URL for folder: rejected
 bad URL: rejected
+omitted URL: rejected
+omitted title: rejected
 empty changes: rejected
 unexpected change: rejected
 unchanged after invalid updates: true
@@ -33,6 +50,7 @@ self: rejected
 into descendant: rejected
 into bookmark: rejected
 unknown target: rejected
+omitted destination: rejected
 invalid position: rejected
 unknown bookmark: rejected
 move toolbar: rejected
@@ -45,6 +63,9 @@ move from 1 to 2: old true, new true, stored true
 move from 0 to 2: old true, new true, stored true
 after moves: Other, Nested, Articles, remaining in Articles: First
 redundant move: false
+object ID in move: rejected
+object ID in remove: rejected
+object ID in removeTree: rejected
 non-empty folder: rejected
 remove toolbar: rejected
 missing folder: rejected

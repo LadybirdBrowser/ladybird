@@ -11,16 +11,24 @@ empty title uses URL: true
 1025: https://t<token>.seen.sessions.test/25 id=string active=false
 none: []
 too many: maxResults must be an integer from 0 to 25
+limit NaN: maxResults must be an integer from 0 to 25
+limit Infinity: maxResults must be an integer from 0 to 25
+limit -Infinity: maxResults must be an integer from 0 to 25
+limit 1.5: maxResults must be an integer from 0 to 25
+null limit uses default: true
 unknown filter: Type error for parameter filter (Unexpected property "limit") for sessions.getRecentlyClosed.
 extra filter: Incorrect argument types for sessions.getRecentlyClosed.
 extra restore id: Incorrect argument types for sessions.restore.
 unknown id: Could not restore object using sessionId 1.
+object restore ID: The sessionId is not a string
 empty id: Invalid sessionId.
 restore: The closed sessions are not available
 wrong window: Could not find the closed tab in this window
 unknown window: Invalid window ID: 99999999
 unknown session: Could not find closed tab using sessionId missing.
 extra argument: Incorrect argument types for sessions.forgetClosedTab.
+object session ID: Incorrect argument types for sessions.forgetClosedTab.
+object window ID: Incorrect argument types for sessions.forgetClosedTab.
 forget: undefined
 forget again: Could not find the closed tab in this window
 remaining: 24, first true, second false
@@ -39,6 +47,7 @@ tab as window: Could not find the closed window
 unknown window ID: Invalid sessionId: missing.
 invalid window ID: Incorrect argument types for sessions.forgetClosedWindow.
 extra window ID: Incorrect argument types for sessions.forgetClosedWindow.
+object window session ID: Incorrect argument types for sessions.forgetClosedWindow.
 forget window: undefined
 forget window again: Could not find the closed window
 kept individual tab: true

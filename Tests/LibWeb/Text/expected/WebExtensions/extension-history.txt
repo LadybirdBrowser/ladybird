@@ -13,6 +13,7 @@ since 2500: http://<prefix>.history.test/a "Page A again <prefix>" visits=2 type
 last day: 
 reversed: error: The startTime cannot be after the endTime
 no text: error: The text of the query is not a string
+object text: error: The text of the query is not a string
 zero results: error: maxResults must be an integer of at least 1
 wrong property: error: Type error for parameter query (Unexpected property "maxResult") for history.search.
 non-finite limit: error: maxResults must be an integer of at least 1

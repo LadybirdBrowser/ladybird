@@ -49,6 +49,9 @@
             println(`private: ${await eraser.remove("removeLocalStorage", { ...hosts, cookieStoreId: "firefox-private" })}`);
             println(`time filter: ${await eraser.remove("removeLocalStorage", { ...hosts, since: 500 })}`);
             println(`empty: ${await eraser.remove("removeLocalStorage", { hostnames: [] })}`);
+            // The filter has no scheme. Both 80 and 443 can be non-default ports.
+            println(`explicit ports: ${await eraser.remove("removeLocalStorage", { hostnames: [`${domain}:80`, `${domain}:443`, "[::1]:80"] })}`);
+            println(`invalid port: ${await eraser.remove("removeLocalStorage", { hostnames: [domain, `${domain}:65536`] })}`);
             await report("unchanged");
             println(`port: ${await eraser.remove("removeLocalStorage", { hostnames: [`${domain}:${port}`] })}`);
             await report("after host and port");

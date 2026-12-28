@@ -40,14 +40,18 @@
         println(`found "${item.title}", same id: ${item.id === id}, visits=${item.visitCount}, typed=${item.typedCount}`);
 
         const before = Date.now();
-        await call("addUrl", { url });
+        await call("addUrl", { url, title: null, transition: null });
         const { visited } = await nextMessage(message => message.visited?.url === url);
         println(`default time: ${before <= visited.lastVisitTime && visited.lastVisitTime <= Date.now()}`);
 
         for (const details of [
+            { url: { jsonValue: url } },
             { url: "not a URL" },
             { url: "about:blank" },
             { title: 42 },
+            // JSON would turn these into null, which is a valid omitted field.
+            { title: NaN },
+            { transition: new Date(NaN) },
             { transition: "generated" },
             { visitTime: new Date(NaN) },
             { visitTime: Date.now() + 60000 },
@@ -65,7 +69,7 @@
 
         const other = `https://${host}/other`;
         await call("addUrl", { url: other });
-        for (const details of [{}, { url: "invalid" }, { url, title: "Wrong" }]) {
+        for (const details of [{}, { url: "invalid" }, { url: { jsonValue: url } }, { url, title: "Wrong" }]) {
             try {
                 await call("deleteUrl", details);
                 println("unexpected deletion");

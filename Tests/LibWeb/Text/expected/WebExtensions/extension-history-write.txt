@@ -7,13 +7,17 @@ found "Second", same id: true, visits=3, typed=1
 default time: true
 rejected url
 rejected url
+rejected url
 rejected title
+rejected title
+rejected transition
 rejected transition
 rejected visitTime
 rejected visitTime
 rejected extra
 visits after invalid calls: 4
 unexpected visit: false
+invalid deletion rejected
 invalid deletion rejected
 invalid deletion rejected
 invalid deletion rejected

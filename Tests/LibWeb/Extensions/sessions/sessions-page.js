@@ -24,12 +24,35 @@ async function duplicateAndEdit(tabId, key, value) {
         browser.tabs.onCreated.removeListener(created);
     }
 }
+function setWithCustomIterator(method, target) {
+    const iterator = Array.prototype[Symbol.iterator];
+    Array.prototype[Symbol.iterator] = () => [target, "iterator", "substituted"].values();
+    try {
+        return browser.sessions[method](target, "iterator", "requested");
+    } finally {
+        Array.prototype[Symbol.iterator] = iterator;
+    }
+}
 addEventListener("message", async event => {
     const { id, name, args } = event.data;
     try {
+        if (name === "setWithCustomIterator") {
+            parent.postMessage({ id, result: await setWithCustomIterator(...args) }, "*");
+            return;
+        }
         if (name === "duplicateAndEdit") {
             parent.postMessage({ id, result: await duplicateAndEdit(...args) }, "*");
             return;
+        }
+        // postMessage cannot carry a function. Install toJSON() in the caller's realm.
+        for (const arg of args) {
+            if (arg == null || !Object.hasOwn(arg, "serializeAs")) continue;
+            let called = false;
+            arg.toJSON = () => {
+                if (called) throw new Error("Serialized twice");
+                called = true;
+                return arg.serializeAs;
+            };
         }
         const method = name.startsWith("tabs.") ? browser.tabs[name.slice(5)] : browser.sessions[name];
         parent.postMessage({ id, result: await method(...args) }, "*");

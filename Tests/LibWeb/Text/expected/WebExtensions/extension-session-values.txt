@@ -1,6 +1,17 @@
 missing: undefined
 set: undefined
 undefined value: true
+Tab custom iterator: requested
+Tab undefined JSON: true, kept [1,null]
+Tab null JSON: true
+Tab object key: true, true, true
+Tab object ID: true
+Window custom iterator: requested
+Window undefined JSON: true, kept [1,null]
+Window null JSON: true
+Window object key: true, true, true
+Window object ID: true
+JSON value: stored
 tab: {"list":[1,false]}
 window: window
 other extension: undefined

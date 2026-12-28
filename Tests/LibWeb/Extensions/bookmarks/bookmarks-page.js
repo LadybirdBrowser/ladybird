@@ -9,6 +9,14 @@ for (const name of events) {
 addEventListener("message", async event => {
     const { id, call, args } = event.data;
     try {
+        // Functions cannot cross postMessage, so install the hook in the extension.
+        for (const value of Array.isArray(args[0]) ? args[0] : [args[0]]) {
+            if (value?.serializeAs) value.toJSON = () => value.serializeAs;
+        }
+        const details = args.at(-1);
+        for (const field of ["url", "parentId", "title", "type"]) {
+            if (details?.[field]?.omitFromJSON) details[field].toJSON = () => undefined;
+        }
         parent.postMessage({ id, result: await browser.bookmarks[call](...args) }, "*");
     } catch (error) {
         parent.postMessage({ id, error: error.message }, "*");

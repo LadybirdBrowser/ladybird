@@ -88,10 +88,16 @@
         }
         println(`none: ${JSON.stringify((await call("getRecentlyClosed", { maxResults: 0 })).result)}`);
         println(`too many: ${(await call("getRecentlyClosed", { maxResults: 26 })).error}`);
+        for (const maxResults of [NaN, Infinity, -Infinity, 1.5]) {
+            println(`limit ${maxResults}: ${(await call("getRecentlyClosed", { maxResults })).error}`);
+        }
+        const unbounded = (await call("getRecentlyClosed", { maxResults: null })).result;
+        println(`null limit uses default: ${unbounded.length === result.length}`);
         println(`unknown filter: ${(await call("getRecentlyClosed", { limit: 1 })).error}`);
         println(`extra filter: ${(await call("getRecentlyClosed", {}, { maxResults: 1 })).error}`);
         println(`extra restore id: ${(await call("restore", null, result[0].tab.sessionId)).error}`);
         println(`unknown id: ${(await call("restore", "1")).error}`);
+        println(`object restore ID: ${(await call("restore", { serializeAs: result[0].tab.sessionId })).error}`);
         println(`empty id: ${(await call("restore", "")).error}`);
         println(`restore: ${(await call("restore", result[0].tab.sessionId)).error}`);
 
@@ -104,6 +110,8 @@
         println(`unknown window: ${(await forget(99999999, second)).error}`);
         println(`unknown session: ${(await forget(windowId, "missing")).error}`);
         println(`extra argument: ${(await forget(windowId, second, first)).error}`);
+        println(`object session ID: ${(await forget(windowId, { serializeAs: second })).error}`);
+        println(`object window ID: ${(await forget({ serializeAs: windowId }, second)).error}`);
         const forgotten = await forget(windowId, second);
         if (!forgotten.error) await nextMessage(message => message.changed);
         println(`forget: ${forgotten.error ?? forgotten.result}`);
@@ -181,6 +189,7 @@
         println(`unknown window ID: ${(await forgetWindow("missing")).error}`);
         println(`invalid window ID: ${(await forgetWindow(0)).error}`);
         println(`extra window ID: ${(await forgetWindow(windowSession, {})).error}`);
+        println(`object window session ID: ${(await forgetWindow({ serializeAs: windowSession })).error}`);
         const forgotWindow = await forgetWindow(windowSession);
         if (!forgotWindow.error) await nextMessage(message => message.changed);
         println(`forget window: ${forgotWindow.error ?? forgotWindow.result}`);

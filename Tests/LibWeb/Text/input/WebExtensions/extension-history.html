@@ -65,6 +65,7 @@
         println(`last day: ${await search(ownPage, { text: prefix })}`);
         println(`reversed: ${await search(ownPage, { text: prefix, startTime: 2, endTime: 1 })}`);
         println(`no text: ${await search(ownPage, { startTime: 0 })}`);
+        println(`object text: ${await search(ownPage, { text: { jsonValue: prefix }, startTime: 0 })}`);
         println(`zero results: ${await search(ownPage, { text: prefix, maxResults: 0 })}`);
 
         println(`wrong property: ${await search(ownPage, { text: prefix, maxResult: 1 })}`);

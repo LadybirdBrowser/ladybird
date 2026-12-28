@@ -12,6 +12,9 @@ addEventListener("message", async event => {
     const { id, query, method = "search", extra = [], inherited } = event.data;
     try {
         if (browser.history === undefined) throw new Error("browser.history is undefined");
+        for (const value of [query?.url, query?.text]) {
+            if (value?.jsonValue) value.toJSON = () => value.jsonValue;
+        }
         const args = query === undefined ? [] : [inherited ? Object.create(query) : query];
         parent.postMessage({ id, result: await browser.history[method](...args, ...extra) }, "*");
     } catch (error) {

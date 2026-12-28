@@ -46,6 +46,26 @@
         println(`set: ${await call("setTabValue", id, "key", { list: [1, false] })}`);
         await call("setWindowValue", windowId, "key", "window");
         println(`undefined value: ${await rejected("setTabValue", id, "key", undefined)}`);
+        for (const [type, target] of [["Tab", id], ["Window", windowId]]) {
+            await call("setWithCustomIterator", `set${type}Value`, target);
+            println(`${type} custom iterator: ${await otherPage(`get${type}Value`, target, "iterator")}`);
+            const writeValue = value => call(`set${type}Value`, target, "json", { serializeAs: value });
+            const readValue = () => otherPage(`get${type}Value`, target, "json");
+            await writeValue([1, undefined]);
+            const missing = await rejected(`set${type}Value`, target, "json", { serializeAs: undefined });
+            println(`${type} undefined JSON: ${missing}, kept ${JSON.stringify(await readValue())}`);
+            await writeValue(null);
+            println(`${type} null JSON: ${(await readValue()) === null}`);
+            const key = { serializeAs: "key" };
+            const read = await rejected(`get${type}Value`, target, key);
+            const write = await rejected(`set${type}Value`, target, key, "wrong");
+            const remove = await rejected(`remove${type}Value`, target, key);
+            println(`${type} object key: ${read}, ${write}, ${remove}`);
+            const object = { serializeAs: target };
+            println(`${type} object ID: ${await rejected(`set${type}Value`, object, "key", "wrong")}`);
+        }
+        await call("setTabValue", id, "json", { serializeAs: "stored" });
+        println(`JSON value: ${await otherPage("getTabValue", id, "json")}`);
         println(`tab: ${JSON.stringify(await otherPage("getTabValue", id, "key"))}`);
         println(`window: ${await otherPage("getWindowValue", -2, "key")}`);
         println(`other extension: ${await otherExtension("getTabValue", id, "key")}`);

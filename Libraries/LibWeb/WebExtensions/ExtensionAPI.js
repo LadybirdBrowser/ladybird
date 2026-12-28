@@ -140,13 +140,16 @@
     // Values cross to the Hub as JSON. A value that JSON cannot carry faithfully, such as a function, makes the
     // whole request fail, rather than arriving as something else. As in JSON, a property that is undefined is left
     // out, and an undefined item of an array becomes null.
-    function serialize(value) {
-        const json = JSONStringify(value, (key, item) => {
+    function stringifyArgument(value) {
+        return JSONStringify(value, (key, item) => {
             const type = typeof item;
             if (type === "function" || type === "symbol") throw new TypeErrorConstructor(`A ${type} cannot be sent`);
             return item;
         });
-        return json === undefined ? "null" : json;
+    }
+
+    function serialize(value) {
+        return stringifyArgument(value) ?? "null";
     }
 
     function serializeMessage(message, contentScriptRequest = false) {
@@ -2294,9 +2297,15 @@
         return [{ limit, onePerDomain, includeFavicon: values.includeFavicon ?? false }];
     }
 
+    function historyURL({ url }) {
+        if (typeof url !== "string") throw new TypeErrorConstructor("url must be a string");
+        return url;
+    }
+
     // The query of history.search(), with its dates in milliseconds.
     function historyQuery(query) {
         const { text, startTime, endTime, maxResults } = query;
+        if (typeof text !== "string") throw new TypeErrorConstructor("The text of the query is not a string");
         if (maxResults != null && !NumberIsInteger(maxResults))
             throw new TypeErrorConstructor("maxResults must be an integer of at least 1");
         return { text, startTime: queryTime(startTime), endTime: queryTime(endTime), maxResults };
@@ -2394,7 +2403,12 @@
             options.hostnames = checkedStrings(hostnames, invalid);
             for (let i = 0; i < options.hostnames.length; ++i) {
                 const hostname = options.hostnames[i];
-                if (new URLConstructor(`http://${hostname}`).host !== hostname) throw new TypeErrorConstructor(invalid);
+                // The filter has no scheme. HTTP drops :80 and HTTPS drops :443, so accept either spelling.
+                if (
+                    new URLConstructor(`http://${hostname}`).host !== hostname &&
+                    new URLConstructor(`https://${hostname}`).host !== hostname
+                )
+                    throw new TypeErrorConstructor(invalid);
             }
         }
         if (originTypes != null) {
@@ -4344,6 +4358,11 @@
                         ["url", "title", "transition", "visitTime"],
                         "details",
                         details => {
+                            historyURL(details);
+                            if (details.title != null && typeof details.title !== "string")
+                                throw new TypeErrorConstructor("title must be a string");
+                            if (details.transition != null && typeof details.transition !== "string")
+                                throw new TypeErrorConstructor("transition must be a string");
                             details.visitTime = queryTime(details.visitTime);
                             return details;
                         }
@@ -4353,7 +4372,7 @@
                 deleteAll: historyFunction("deleteAll", atMostArguments("history.deleteAll", 0), nothing),
                 deleteUrl: historyFunction(
                     "deleteUrl",
-                    objectArgument("history.deleteUrl", ["url"], "details", details => details.url),
+                    objectArgument("history.deleteUrl", ["url"], "details", historyURL),
                     nothing
                 ),
                 onVisited: onHistoryVisited.event,
@@ -4364,7 +4383,21 @@
         // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/bookmarks
         if (hasPermission("bookmarks")) {
             const bookmarksFunction = hubFunctions("bookmarks");
-            const checkIndex = index => {
+            // An object's toJSON() could name an existing bookmark or silently change the requested edit.
+            const checkedId = id => {
+                if (typeof id !== "string") throw new TypeErrorConstructor("The ID is not a string");
+                return id;
+            };
+            const idArgument = args => {
+                if (args.length !== 1) throw new TypeErrorConstructor("Expected a bookmark ID");
+                return [checkedId(args[0])];
+            };
+            const checkString = (value, name) => {
+                if (value != null && typeof value !== "string")
+                    throw new TypeErrorConstructor(`Invalid bookmark ${name}`);
+            };
+            const checkDestination = (parentId, index) => {
+                checkString(parentId, "parentId");
                 if (index != null && !NumberIsInteger(index)) throw new TypeErrorConstructor("Invalid bookmark index");
             };
             api.bookmarks = {
@@ -4375,10 +4408,19 @@
                         ["title", "url", "type", "parentId", "index"],
                         "bookmark"
                     );
-                    checkIndex(index);
+                    checkDestination(parentId, index);
+                    checkString(title, "title");
+                    checkString(url, "URL");
+                    checkString(type, "type");
                     return [{ title, url, type, parentId, index }];
                 }),
-                update: bookmarksFunction("update", firstTwoArguments),
+                update: bookmarksFunction("update", args => {
+                    if (args.length !== 2) throw new TypeErrorConstructor("Expected an ID and a changes object");
+                    const { title, url } = queryObject([args[1]], "bookmarks.update", ["title", "url"], "changes");
+                    checkString(title, "title");
+                    checkString(url, "URL");
+                    return [checkedId(args[0]), { title, url }];
+                }),
                 move: bookmarksFunction("move", args => {
                     if (args.length !== 2) throw new TypeErrorConstructor("Expected an ID and a destination");
                     const { parentId, index } = queryObject(
@@ -4387,15 +4429,18 @@
                         ["parentId", "index"],
                         "destination"
                     );
-                    checkIndex(index);
-                    return [args[0], { parentId, index }];
+                    checkDestination(parentId, index);
+                    return [checkedId(args[0]), { parentId, index }];
                 }),
-                remove: bookmarksFunction("remove", args => args, nothing),
-                removeTree: bookmarksFunction("removeTree", args => args, nothing),
-                get: bookmarksFunction("get"),
-                getChildren: bookmarksFunction("getChildren"),
+                remove: bookmarksFunction("remove", idArgument, nothing),
+                removeTree: bookmarksFunction("removeTree", idArgument, nothing),
+                get: bookmarksFunction("get", args => {
+                    const ids = args[0];
+                    return [ArrayIsArray(ids) ? mapArgumentArray(ids, checkedId) : checkedId(ids)];
+                }),
+                getChildren: bookmarksFunction("getChildren", atMostArguments("bookmarks.getChildren", 1, idArgument)),
                 getRecent: bookmarksFunction("getRecent"),
-                getSubTree: bookmarksFunction("getSubTree"),
+                getSubTree: bookmarksFunction("getSubTree", atMostArguments("bookmarks.getSubTree", 1, idArgument)),
                 getTree: bookmarksFunction("getTree", () => []),
                 search: bookmarksFunction("search"),
                 onCreated: onBookmarkCreated.event,
@@ -4407,40 +4452,85 @@
         // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/sessions
         if (hasPermission("sessions")) {
             const sessionsFunction = hubFunctions("sessions");
-            const allArguments = args => args;
-            const setValueArguments = args => {
-                if (args.length === 3 && args[2] === undefined)
-                    throw new ErrorConstructor("An unexpected error occurred");
+            // Only the stored value is JSON. A toJSON() method must not select a different item or key.
+            const valueArguments = args => {
+                if (!NumberIsSafeInteger(args[0]) || typeof args[1] !== "string")
+                    throw new TypeErrorConstructor("Expected an integer ID and a string key");
                 return args;
             };
+            const setValue = name =>
+                promiseFunction(takesCallbacks, args => {
+                    if (args.length === 3 && args[2] === undefined)
+                        throw new ErrorConstructor("An unexpected error occurred");
+                    valueArguments(args);
+                    const promise = requestWithJSON("sessions", name, () => {
+                        if (args.length !== 3)
+                            throw new TypeErrorConstructor(`Incorrect argument types for sessions.${name}.`);
+                        // Stringify the value on its own. In the argument array a toJSON() returning
+                        // undefined would silently overwrite the saved value with null.
+                        const json = stringifyArgument(args[2]);
+                        if (json === undefined) throw new ErrorConstructor("An unexpected error occurred");
+                        return `[${args[0]},${JSONStringify(args[1])},${json}]`;
+                    });
+                    return call(PromisePrototypeThen, promise, nothing);
+                });
             // The Hub answers with a list so that a stored null is distinct from a missing key.
             const sessionValue = items => (items.length === 0 ? undefined : items[0]);
+            const maxSessionResults = 25;
             api.sessions = {
-                MAX_SESSION_RESULTS: 25,
+                MAX_SESSION_RESULTS: maxSessionResults,
                 getRecentlyClosed: sessionsFunction(
                     "getRecentlyClosed",
                     atMostArguments("sessions.getRecentlyClosed", 1, args => {
                         if (args[0] == null) return [null];
-                        return [queryObject(args, "sessions.getRecentlyClosed", ["maxResults"], "filter")];
+                        const { maxResults } = queryObject(
+                            args,
+                            "sessions.getRecentlyClosed",
+                            ["maxResults"],
+                            "filter"
+                        );
+                        if (
+                            maxResults != null &&
+                            (!NumberIsInteger(maxResults) || maxResults < 0 || maxResults > maxSessionResults)
+                        )
+                            throw new TypeErrorConstructor(
+                                `maxResults must be an integer from 0 to ${maxSessionResults}`
+                            );
+                        return [{ maxResults }];
                     })
                 ),
-                restore: sessionsFunction("restore", atMostArguments("sessions.restore", 1, firstArgument)),
+                restore: sessionsFunction(
+                    "restore",
+                    atMostArguments("sessions.restore", 1, args => {
+                        if (args[0] != null && typeof args[0] !== "string")
+                            throw new TypeErrorConstructor("The sessionId is not a string");
+                        return firstArgument(args);
+                    })
+                ),
                 forgetClosedTab: sessionsFunction(
                     "forgetClosedTab",
-                    atMostArguments("sessions.forgetClosedTab", 2),
+                    atMostArguments("sessions.forgetClosedTab", 2, args => {
+                        if (!NumberIsSafeInteger(args[0]) || typeof args[1] !== "string")
+                            throw new TypeErrorConstructor("Incorrect argument types for sessions.forgetClosedTab.");
+                        return args;
+                    }),
                     nothing
                 ),
                 forgetClosedWindow: sessionsFunction(
                     "forgetClosedWindow",
-                    atMostArguments("sessions.forgetClosedWindow", 1),
+                    atMostArguments("sessions.forgetClosedWindow", 1, args => {
+                        if (typeof args[0] !== "string")
+                            throw new TypeErrorConstructor("Incorrect argument types for sessions.forgetClosedWindow.");
+                        return args;
+                    }),
                     nothing
                 ),
-                getTabValue: sessionsFunction("getTabValue", allArguments, sessionValue),
-                setTabValue: sessionsFunction("setTabValue", setValueArguments, nothing),
-                removeTabValue: sessionsFunction("removeTabValue", allArguments, nothing),
-                getWindowValue: sessionsFunction("getWindowValue", allArguments, sessionValue),
-                setWindowValue: sessionsFunction("setWindowValue", setValueArguments, nothing),
-                removeWindowValue: sessionsFunction("removeWindowValue", allArguments, nothing),
+                getTabValue: sessionsFunction("getTabValue", valueArguments, sessionValue),
+                setTabValue: setValue("setTabValue"),
+                removeTabValue: sessionsFunction("removeTabValue", valueArguments, nothing),
+                getWindowValue: sessionsFunction("getWindowValue", valueArguments, sessionValue),
+                setWindowValue: setValue("setWindowValue"),
+                removeWindowValue: sessionsFunction("removeWindowValue", valueArguments, nothing),
                 onChanged: onSessionsChanged.event,
             };
         }

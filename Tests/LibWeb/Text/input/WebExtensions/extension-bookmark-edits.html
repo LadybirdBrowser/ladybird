@@ -31,8 +31,21 @@
         println(`canonical URL: ${page.url}, same parent: ${page.parentId === parentId}`);
         const first = await create({ parentId, index: 0, type: "bookmark", title: "First", url: "https://example.test/first" });
         const nested = await create({ parentId, type: "folder", title: "Nested", index: 100 });
-        const other = await create({ parentId: toolbar, title: "Other" });
+        const other = await create({ parentId: null, title: "Other", url: null });
+        for (const method of ["getChildren", "getSubTree"]) {
+            const result = await call(method, parentId);
+            const withNull = await call(method, parentId, null);
+            const withUndefined = await call(method, parentId, undefined);
+            println(`${method} callback placeholders: ${same(result, withNull)}, ${same(result, withUndefined)}`);
+            await reject(`extra ${method} argument`, method, parentId, "extra");
+        }
         await reject("invalid URL", "create", { parentId, url: "invalid" });
+        const omitted = { omitFromJSON: true };
+        await reject("object URL", "create", { parentId, title: "Not a folder", url: omitted });
+        await reject("object parent", "create", { parentId: omitted, url: "https://example.test/" });
+        await reject("non-finite parent", "create", { parentId: NaN, title: "Wrong folder" });
+        await reject("object type", "create", { parentId, type: omitted });
+        await reject("non-finite URL", "create", { parentId, url: NaN });
         await reject("missing URL", "create", { parentId, type: "bookmark" });
         await reject("negative index", "create", { parentId, index: -1 });
         await reject("invalid index", "create", { parentId, index: NaN });
@@ -54,10 +67,18 @@
         await update(page, { url: renamed.url });
         const renamedFolder = await update(folder, { title: "Articles" });
         println(`renamed folder: ${renamedFolder.title}, onChanged: ${JSON.stringify(await event("onChanged", folder.id))}`);
+        await reject("object ID in get", "get", { serializeAs: page.id });
+        await reject("object ID in list", "get", [page.id, { serializeAs: parentId }]);
+        await reject("object ID in getChildren", "getChildren", { serializeAs: parentId });
+        await reject("object ID in getSubTree", "getSubTree", { serializeAs: parentId });
+        await reject("object ID in update", "update", { serializeAs: page.id }, { title: "Wrong" });
+        await reject("extra update argument", "update", page.id, { title: "Wrong" }, {});
         await reject("missing item", "update", "missing", { title: "Missing" });
         await reject("root folder", "update", toolbar, { title: "Changed" });
         await reject("URL for folder", "update", parentId, { url: "https://example.test/" });
         await reject("bad URL", "update", page.id, { url: "bad", title: "Wrong" });
+        await reject("omitted URL", "update", page.id, { url: omitted, title: "Wrong" });
+        await reject("omitted title", "update", page.id, { title: omitted, url: "https://wrong.test/" });
         await reject("empty changes", "update", page.id, {});
         await reject("unexpected change", "update", page.id, { index: 0 });
         const [stored] = await call("get", page.id);
@@ -78,6 +99,7 @@
         await reject("into descendant", "move", folder.id, { parentId: nested.id });
         await reject("into bookmark", "move", first.id, { parentId: page.id });
         await reject("unknown target", "move", first.id, { parentId: "missing" });
+        await reject("omitted destination", "move", first.id, { parentId: omitted, index: 0 });
         await reject("invalid position", "move", first.id, { index: NaN });
         await reject("unknown bookmark", "move", "missing", { index: 0 });
         await reject("move toolbar", "move", toolbar, { parentId });
@@ -92,6 +114,9 @@
         println(`after moves: ${await children(toolbar)}, remaining in Articles: ${await children(parentId)}`);
         println(`redundant move: ${messages.some(message => message.event === "onMoved" && message.id === first.id)}`);
 
+        await reject("object ID in move", "move", { serializeAs: page.id }, { parentId });
+        await reject("object ID in remove", "remove", { serializeAs: page.id });
+        await reject("object ID in removeTree", "removeTree", { serializeAs: folder.id });
         await reject("non-empty folder", "remove", folder.id);
         await reject("remove toolbar", "removeTree", toolbar);
         await reject("missing folder", "removeTree", "missing");
