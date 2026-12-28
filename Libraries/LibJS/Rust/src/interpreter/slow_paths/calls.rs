@@ -50,7 +50,7 @@ use crate::runtime::function_environment::FunctionEnvironment;
 use crate::runtime::function_object::FunctionObject;
 use crate::runtime::iterator::get_iterator_values;
 use crate::runtime::native_javascript_backed_function::NativeJavaScriptBackedFunction;
-use crate::runtime::object::{IndexedStorageKind, Object, StackFrameInfo};
+use crate::runtime::object::{IndexedStorageKind, NewElements, Object, StackFrameInfo};
 use crate::runtime::property_attributes::{Attribute, PropertyAttributes};
 use crate::runtime::property_key::PropertyKey;
 use crate::runtime::realm::Realm;
@@ -522,8 +522,9 @@ pub(crate) fn call_with_spread_of_rest_parameter(
         }
         // NB: The array that CreateRestParams did not make. This is the one instruction that reads it, and it runs
         //     once at most.
-        let array = Array::create(vm, realm, 0, None).must();
-        array.set_indexed_property_elements_from(rest_arguments);
+        let array = Array::create_with_elements(vm, realm, |defer_gc| {
+            NewElements::from_values(vm, defer_gc, rest_arguments)
+        });
         rest = Value::from_object(array);
     }
     let arguments = MarkedVec::with_capacity(vm, 0);
@@ -1131,8 +1132,9 @@ pub fn create_rest_params(
         return SlowPathControl::continue_at(pc + op::CreateRestParams::LENGTH);
     }
     let realm = vm.current_realm().expect("there is a current realm");
-    let array = Array::create(vm, realm, 0, None).must();
-    array.set_indexed_property_elements_from(rest_parameter_values(context, instruction.rest_index));
+    let array = Array::create_with_elements(vm, realm, |defer_gc| {
+        NewElements::from_values(vm, defer_gc, rest_parameter_values(context, instruction.rest_index))
+    });
     values.dst = Value::from_object(array);
     SlowPathControl::continue_at(pc + op::CreateRestParams::LENGTH)
 }

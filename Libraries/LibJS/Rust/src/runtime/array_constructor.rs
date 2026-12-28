@@ -58,9 +58,8 @@ fn array_from_array_set_or_map(
             return None;
         }
 
-        let array = Array::create(vm, realm, 0, None).must();
-        array.indexed_append_packed_elements_of(&source);
-        return Some(array);
+        let count = source.indexed_array_like_size();
+        return Some(Array::create_from_packed_range(vm, realm, &source, 0, count));
     }
     if let Some(set) = items.downcast::<Set>() {
         if !set_iteration_is_unobservable(vm, realm, using_iterator) || set.set_size() >= u32::MAX as usize {
