@@ -18,6 +18,8 @@ struct DBusMessage;
 
 namespace WebView {
 
+class DBusEventLoopConnection;
+
 WEBVIEW_API bool is_in_an_app_sandbox();
 
 struct PortalOwnerChange {
@@ -28,6 +30,10 @@ struct PortalOwnerChange {
 // The match rule for the bus's word that the portal's name changed hands, and that word read from a signal.
 ByteString portal_owner_match_rule();
 Optional<PortalOwnerChange> portal_owner_change(DBusMessage&);
+
+// Has the portal close a request that it has replied to, and calls the function once the request is gone, along with any
+// dialog that it showed. A portal that can't close the dialog keeps the request, and the function then never runs.
+void close_portal_request(DBusEventLoopConnection&, ByteString const& request_handle, Function<void()> on_gone);
 
 // Says if the desktop took the URL. A user who dismisses the desktop's choice of application has answered it. The choice
 // closes once the time limit is over, as if the user had dismissed it.
