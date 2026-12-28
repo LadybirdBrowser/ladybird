@@ -345,6 +345,9 @@ pub struct ShapeSnapshot {
     /// only allocate an object itself if they fit a size class
     /// (`ObjectAllocationInfo::size_class_for()`).
     pub property_count: u32,
+    /// How many of them objects of this shape end up with where they get
+    /// more, as far as the runtime knows.
+    pub property_count_after_additions: u32,
 }
 
 /// The function object an inlining candidate executable belongs to. Code that

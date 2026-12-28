@@ -1161,9 +1161,11 @@ impl<'a: 'k, 'k, U: Unit> Parser<'a, 'k, U> {
         }
         self.expect(T::RBrace);
         if self.marks {
-            // NB: A literal of nothing but plain properties can cache its shape. The mark says how many it has.
-            let is_simple = !has_proto
-                && self.scratch[mark..].iter().all(|&property| {
+            // NB: A literal can cache the shape that the plain properties at its start give it. The mark says how many
+            //     there are.
+            let plain_properties = self.scratch[mark..]
+                .iter()
+                .take_while(|&&property| {
                     let property = property as usize;
                     match self.ast.tag[property] {
                         tag::SHORTHAND => true,
@@ -1180,9 +1182,9 @@ impl<'a: 'k, 'k, U: Unit> Parser<'a, 'k, U> {
                         }
                         _ => false,
                     }
-                });
-            let property_count = (self.scratch.len() - mark) as u32;
-            self.ast.a[object_mark] = if is_simple { property_count } else { 0 };
+                })
+                .count();
+            self.ast.a[object_mark] = if has_proto { 0 } else { plain_properties as u32 };
         }
         let list = self.finish_list(mark);
         self.ast.push(

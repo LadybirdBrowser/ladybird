@@ -2057,6 +2057,10 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
                     return Ok(None);
                 }
             }
+            Instruction::PutBySpread { base, .. } => {
+                self.reserve_for_copy(base)?;
+                return Ok(None);
+            }
             // NB: Only plain assignments store into existing data
             //     properties like the cache says.
             Instruction::PutByValue {

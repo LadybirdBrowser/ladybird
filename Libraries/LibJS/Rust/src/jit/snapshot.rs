@@ -59,7 +59,7 @@ use crate::runtime::function_prototype::FunctionPrototype;
 use crate::runtime::module_environment::ExportTarget;
 use crate::runtime::module_namespace_object::ModuleNamespaceObject;
 use crate::runtime::native_javascript_backed_function::NativeJavaScriptBackedFunction;
-use crate::runtime::object::attributes_for;
+use crate::runtime::object::{MAX_PLAIN_OBJECT_INLINE_CAPACITY, attributes_for};
 use crate::runtime::property_attributes::{Attribute, DEFAULT_ATTRIBUTES, PropertyAttributes};
 use crate::runtime::proxy_object::ProxyObject;
 use crate::runtime::realm::Realm;
@@ -512,6 +512,9 @@ impl SnapshotBuilder<'_> {
         ShapeSnapshot {
             shape: self.cell(shape),
             property_count: shape.property_count(),
+            // NB: Code makes no room inline for more than the largest size class holds.
+            property_count_after_additions: shape
+                .property_count_after_only_transitions(u32::from(MAX_PLAIN_OBJECT_INLINE_CAPACITY) + 1),
         }
     }
 

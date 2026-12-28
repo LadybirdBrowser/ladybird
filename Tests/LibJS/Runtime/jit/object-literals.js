@@ -127,6 +127,100 @@ describe("object literals in JIT code", () => {
         }
     });
 
+    test("plain properties in front of other members", () => {
+        const key = "computed";
+        const literals = [
+            [(i, o) => ({ a: i, b: 1, ...o }), i => ({ a: i, b: 1, p: i, q: 2 })],
+            [(i, o) => ({ a: i, b: 1, ...o, c: 3 }), i => ({ a: i, b: 1, p: i, q: 2, c: 3 })],
+            [(i, o) => ({ p: 7, b: 1, ...o, b: i }), i => ({ p: i, b: i, q: 2 })],
+            [(i, o) => ({ a: 1, a: i, ...o, a: 5 }), i => ({ a: 5, p: i, q: 2 })],
+            [
+                (i, o) => ({ a: { x: i, ...o }, b: [{ y: i, ...o }], ...o }),
+                i => {
+                    const inner = { p: i, q: 2 };
+                    return { a: { x: i, ...inner }, b: [{ y: i, ...inner }], ...inner };
+                },
+            ],
+            [(i, o) => ({ a: i, b: 1, [key]: o.p, c: 2 }), i => ({ a: i, b: 1, computed: i, c: 2 })],
+            [(i, o) => ({ a: i, 1: o.q, 0: 1, c: 2 }), i => ({ 0: 1, 1: 2, a: i, c: 2 })],
+            [(i, o) => ({ a: i, ...null, ...undefined, ...o }), i => ({ a: i, p: i, q: 2 })],
+            [(i, o) => ({ a: i, b: 1, 2: o.q, ...o }), i => ({ 2: 2, a: i, b: 1, p: i, q: 2 })],
+        ];
+        for (const [make, expected] of literals) {
+            for (let i = 0; i < iterations; ++i) {
+                const object = make(i, { p: i, q: 2 });
+                expect(Object.keys(object)).toEqual(Object.keys(expected(i)));
+                expect(object).toEqual(expected(i));
+            }
+        }
+    });
+
+    test("methods, accessors and prototypes behind plain properties", () => {
+        const prototype = { inherited: 1 };
+        for (let i = 0; i < iterations; ++i) {
+            const object = {
+                a: i,
+                b: 1,
+                method() {
+                    return super.toString === Object.prototype.toString && this.a;
+                },
+                get a() {
+                    return i + 1;
+                },
+                c: 2,
+            };
+            expect(Object.keys(object)).toEqual(["a", "b", "method", "c"]);
+            expect(object.method()).toBe(i + 1);
+            const child = { a: i, __proto__: prototype, b: 2 };
+            expect(Object.getPrototypeOf(child)).toBe(prototype);
+            expect(Object.keys(child)).toEqual(["a", "b"]);
+            expect(child.a + child.b + child.inherited).toBe(i + 3);
+        }
+    });
+
+    test("members that throw or suspend the function", () => {
+        const thrower = {
+            get p() {
+                throw new RangeError("p");
+            },
+        };
+        const make = (i, o) => ({ a: i, b: 1, ...o });
+        function* suspended(o) {
+            return { a: yield 1, b: 2, ...(yield 2), c: yield 3 };
+        }
+        for (let i = 0; i < iterations; ++i) {
+            expect(() => make(i, thrower)).toThrowWithMessage(RangeError, "p");
+            expect(make(i, { p: 1 })).toEqual({ a: i, b: 1, p: 1 });
+            const generator = suspended();
+            generator.next();
+            generator.next(i);
+            generator.next({ s: i });
+            expect(generator.next(3).value).toEqual({ a: i, b: 2, s: i, c: 3 });
+        }
+    });
+
+    test("spreads of any size behind plain properties", () => {
+        for (let count = 0; count < 24; ++count) {
+            const source = {};
+            for (let i = 0; i < count; ++i) source["p" + i] = { i };
+            // NB: Each count gets a function of its own, whose literal has shapes of its own.
+            const make = new Function("i", "o", `return { first${count}: i, second: 1, ...o, last: i };`);
+            for (let i = 0; i < 30; ++i) {
+                const object = make(i, source);
+                expect(Object.keys(object)).toEqual([`first${count}`, "second", ...Object.keys(source), "last"]);
+                expect(Object.values(object)).toEqual([i, 1, ...Object.values(source), i]);
+            }
+        }
+        const names = Array.from({ length: 80 }, (_, i) => "n" + i);
+        const wide = new Function("i", "o", `return { ${names.map(name => name + ": i").join()}, ...o };`);
+        for (let i = 0; i < 30; ++i) {
+            const object = wide(i, { n3: "changed", last: 1 });
+            expect(Object.keys(object)).toEqual([...names, "last"]);
+            expect(object.n3).toBe("changed");
+            expect(object.n79).toBe(i);
+        }
+    });
+
     test("literals whose shape changes between runs", () => {
         function make(i, spread) {
             return { a: i, ...spread, b: i };

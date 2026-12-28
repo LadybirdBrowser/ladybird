@@ -53,6 +53,20 @@ impl GraphBuilder<'_, '_> {
         true
     }
 
+    /// Reserve room for the properties that a copy adds to an object literal. The copy still checks capacity as usual.
+    pub(super) fn reserve_for_copy(&mut self, target: Operand) -> Result<(), CompileFailure> {
+        let object = self.read(target)?;
+        if let Op::AllocateObject { shape: allocated, .. } = self.graph.node(object).op
+            && let Some(shape) = self.snapshot[self.function.executable.object_shape_caches]
+                .iter()
+                .flatten()
+                .find(|shape| shape.shape == allocated)
+        {
+            self.try_reserve_properties(object, shape.property_count_after_additions);
+        }
+        Ok(())
+    }
+
     /// A keyed store may add a different property on every iteration. Use the offsets
     /// seen by the cache as a size hint. The store still checks capacity as usual.
     pub(super) fn reserve_for_keyed_store(&mut self, object: NodeId, cache: u32) {

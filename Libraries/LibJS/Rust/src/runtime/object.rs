@@ -568,6 +568,10 @@ pub const PLAIN_OBJECT_INLINE_CAPACITIES: [u8; 6] = [2, 4, 6, 8, 12, 16];
 /// right away (like `this` in constructors) inline, but makes the cells of all of them larger.
 pub const EMPTY_PLAIN_OBJECT_INLINE_CAPACITY: u8 = PLAIN_OBJECT_INLINE_CAPACITIES[0];
 
+/// The most named property values that plain objects hold inline.
+pub const MAX_PLAIN_OBJECT_INLINE_CAPACITY: u8 =
+    PLAIN_OBJECT_INLINE_CAPACITIES[PLAIN_OBJECT_INLINE_CAPACITIES.len() - 1];
+
 const PLAIN_OBJECT_SIZE_CLASS_CELL_SIZES: [u32; PLAIN_OBJECT_INLINE_CAPACITIES.len()] = {
     let mut cell_sizes = [0; PLAIN_OBJECT_INLINE_CAPACITIES.len()];
     let mut index = 0;

@@ -39,7 +39,10 @@ impl GraphBuilder<'_, '_> {
     /// nothing, if the snapshot does not say which shape the object gets.
     pub(super) fn try_build_new_object(&mut self, dst: Operand, cache: u32) -> Result<bool, CompileFailure> {
         let cached = self.cached_object_shape(cache);
-        let Some(ShapeSnapshot { shape, property_count }) = cached.or(self.function.executable.new_object_shape) else {
+        let Some(ShapeSnapshot {
+            shape, property_count, ..
+        }) = cached.or(self.function.executable.new_object_shape)
+        else {
             return Ok(false);
         };
         self.embed(shape);
@@ -315,10 +318,12 @@ mod tests {
         snapshot.executables[0].object_shape_caches = snapshot.add(&[Some(ShapeSnapshot {
             shape: LITERAL_SHAPE,
             property_count: 2,
+            property_count_after_additions: 2,
         })]);
         snapshot.executables[0].new_object_shape = Some(ShapeSnapshot {
             shape: EMPTY_SHAPE,
             property_count: 0,
+            property_count_after_additions: 0,
         });
         let graph = crate::builder::build_graph(&snapshot, crate::test_zone()).unwrap();
         assert_eq!(
@@ -421,6 +426,7 @@ mod tests {
         snapshot.executables[0].new_object_shape = Some(ShapeSnapshot {
             shape: EMPTY_SHAPE,
             property_count: 0,
+            property_count_after_additions: 0,
         });
         let graph = crate::builder::build_graph(&snapshot, crate::test_zone()).unwrap();
         let ops = ops(&graph);
