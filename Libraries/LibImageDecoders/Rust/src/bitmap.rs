@@ -11,6 +11,7 @@ use crate::pixel_memory::{BYTES_PER_PIXEL, PixelMemory};
 use libimagedecoderclient_rust::frame::FramePixels;
 pub use libimagedecoderclient_rust::image::{AlphaType, BitmapFormat};
 use libimagedecoderclient_rust::image::{ColorSpace, IntSize};
+use std::ops::Range;
 use std::sync::{Arc, Mutex};
 
 pub type Pixel = [u8; BYTES_PER_PIXEL];
@@ -21,6 +22,7 @@ pub struct BitmapBuffer {
     size: IntSize,
     format: BitmapFormat,
     alpha_type: AlphaType,
+    written_rows: Option<Range<usize>>,
     _reservation: Reservation,
 }
 
@@ -37,6 +39,7 @@ impl BitmapBuffer {
             size,
             format,
             alpha_type,
+            written_rows: None,
             _reservation: reservation,
         })
     }
@@ -46,8 +49,24 @@ impl BitmapBuffer {
         self.memory.pitch()
     }
 
+    pub fn size(&self) -> IntSize {
+        self.size
+    }
+
     pub fn pixels_mut(&mut self) -> &mut [u8] {
         self.memory.pixels_mut()
+    }
+
+    pub fn set_written_rows(&mut self, rows: Range<usize>) {
+        self.written_rows = Some(rows);
+    }
+
+    fn written_rows(&self) -> Range<usize> {
+        self.written_rows.clone().unwrap_or(0..self.size.height as usize)
+    }
+
+    fn has_unwritten_rows(&self) -> bool {
+        self.written_rows().len() < self.size.height as usize
     }
 
     fn rows(&self) -> impl Iterator<Item = &[Pixel]> {
@@ -74,8 +93,23 @@ impl BitmapBuffer {
         let mut oriented = Self::new(self.format, self.alpha_type, orientation.oriented_size(self.size))?;
         let destination_pitch = oriented.pitch() / size_of::<Pixel>();
         let steps = orientation.steps(self.size, destination_pitch);
+        let written_rows = self.written_rows();
+        let height = self.size.height as usize;
+        match orientation {
+            _ if written_rows.is_empty() => oriented.set_written_rows(0..0),
+            Orientation::FlipHorizontally => oriented.set_written_rows(written_rows.clone()),
+            Orientation::Rotate180 | Orientation::FlipVertically => {
+                oriented.set_written_rows(height - written_rows.end..height - written_rows.start);
+            }
+            _ => {}
+        }
         let destination = oriented.pixels_mut().as_chunks_mut::<BYTES_PER_PIXEL>().0;
-        for (y, row) in self.rows().enumerate() {
+        for (y, row) in self
+            .rows()
+            .enumerate()
+            .skip(written_rows.start)
+            .take(written_rows.len())
+        {
             let mut position = steps.origin.wrapping_add_signed(steps.per_row * y as isize);
             for pixel in row {
                 destination[position] = *pixel;
@@ -90,7 +124,13 @@ impl BitmapBuffer {
     pub fn reduced(&self, denominator: u8) -> Result<Self, DecodeError> {
         let mut reduced = Self::new(self.format, AlphaType::Premultiplied, self.size.reduced(denominator))?;
         let rows: Vec<&[Pixel]> = self.rows().collect();
-        for (rows, output) in rows.chunks(denominator.into()).zip(reduced.rows_mut()) {
+        let written_rows = self.written_rows();
+        let written_rows = written_rows.start / usize::from(denominator)..written_rows.end.div_ceil(denominator.into());
+        if self.has_unwritten_rows() {
+            reduced.set_written_rows(written_rows.clone());
+        }
+        let cells = rows.chunks(denominator.into()).zip(reduced.rows_mut());
+        for (rows, output) in cells.skip(written_rows.start).take(written_rows.len()) {
             match denominator {
                 2 => write_averages::<2>(rows, output),
                 4 => write_averages::<4>(rows, output),
@@ -104,7 +144,11 @@ impl BitmapBuffer {
     fn premultiply(&mut self) {
         let has_alpha = matches!(self.format, BitmapFormat::BGRA8888 | BitmapFormat::RGBA8888);
         if self.alpha_type == AlphaType::Unpremultiplied && has_alpha {
-            self.rows_mut().for_each(premultiply);
+            let written_rows = self.written_rows();
+            self.rows_mut()
+                .skip(written_rows.start)
+                .take(written_rows.len())
+                .for_each(premultiply);
         }
         self.alpha_type = AlphaType::Premultiplied;
     }
@@ -123,6 +167,11 @@ impl Bitmap {
         self.0.lock().unwrap().size
     }
 
+    #[cfg(test)]
+    pub fn pixel(&self, x: usize, y: usize) -> Pixel {
+        self.0.lock().unwrap().rows().nth(y).unwrap()[x]
+    }
+
     /// The bitmap with premultiplied alpha. The clones of it have it as well.
     pub fn into_premultiplied(self) -> Self {
         self.0.lock().unwrap().premultiply();
@@ -131,12 +180,15 @@ impl Bitmap {
 
     pub fn into_unpremultiplied(self) -> Self {
         let mut bitmap = self.0.lock().unwrap();
-        if !matches!(bitmap.format, BitmapFormat::BGRA8888 | BitmapFormat::RGBA8888)
-            || bitmap.rows().flatten().all(|pixel| pixel[3] == 255)
-        {
+        let is_opaque = |bitmap: &BitmapBuffer| {
+            !bitmap.has_unwritten_rows() && bitmap.rows().flatten().all(|pixel| pixel[3] == 255)
+        };
+        if !matches!(bitmap.format, BitmapFormat::BGRA8888 | BitmapFormat::RGBA8888) || is_opaque(&bitmap) {
             bitmap.alpha_type = AlphaType::Premultiplied;
         } else if bitmap.alpha_type == AlphaType::Premultiplied {
-            for pixel in bitmap.rows_mut().flatten() {
+            let written_rows = bitmap.written_rows();
+            let rows = bitmap.rows_mut().skip(written_rows.start).take(written_rows.len());
+            for pixel in rows.flatten() {
                 let alpha = u16::from(pixel[3]);
                 if alpha != 0 && alpha != 255 {
                     for component in &mut pixel[..3] {
@@ -267,6 +319,44 @@ mod tests {
             assert_eq!(bitmap.alpha_type == AlphaType::Premultiplied, alpha == 255);
             assert_eq!(bitmap.rows().last().unwrap()[0], [200, 100, 50, alpha]);
         }
+    }
+
+    #[test]
+    fn rows_that_were_not_written_to_stay_transparent() {
+        let size = IntSize { width: 2, height: 8 };
+        let bitmap_with_rows = |alpha_type, rows: Range<usize>| {
+            let mut buffer = BitmapBuffer::new(BitmapFormat::BGRA8888, alpha_type, size).unwrap();
+            for row in buffer.rows_mut().skip(rows.start).take(rows.len()) {
+                row.fill([200, 100, 50, 128]);
+            }
+            buffer.set_written_rows(rows);
+            buffer.into_bitmap()
+        };
+
+        let premultiplied = bitmap_with_rows(AlphaType::Unpremultiplied, 3..5).into_premultiplied();
+        let unpremultiplied = bitmap_with_rows(AlphaType::Premultiplied, 3..5).into_unpremultiplied();
+        for y in 0..8 {
+            let has_pixels = (3..5).contains(&y);
+            assert_eq!(
+                premultiplied.pixel(1, y),
+                if has_pixels { [100, 50, 25, 128] } else { [0; 4] }
+            );
+            assert_eq!(
+                unpremultiplied.pixel(1, y),
+                if has_pixels { [255, 199, 100, 128] } else { [0; 4] }
+            );
+        }
+
+        let reduced = premultiplied.reduced(2).unwrap();
+        assert_eq!(reduced.0.lock().unwrap().written_rows(), 1..3);
+        let rows: Vec<_> = (0..4).map(|y| reduced.pixel(0, y)).collect();
+        assert_eq!(rows, [[0; 4], [50, 25, 13, 64], [50, 25, 13, 64], [0; 4]]);
+
+        let mut buffer = BitmapBuffer::new(BitmapFormat::BGRA8888, AlphaType::Premultiplied, size).unwrap();
+        buffer.rows_mut().next().unwrap().fill([1, 2, 3, 255]);
+        buffer.set_written_rows(0..1);
+        let bitmap = buffer.into_bitmap().into_unpremultiplied();
+        assert!(bitmap.0.lock().unwrap().alpha_type == AlphaType::Unpremultiplied);
     }
 
     #[test]

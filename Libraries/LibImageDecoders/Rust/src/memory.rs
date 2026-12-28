@@ -14,7 +14,7 @@ use crate::image_decoder::DecodeError;
 use libcore_rust::anonymous_buffer::{AnonymousBuffer, WritableSharedMemoryMapping};
 use libimagedecoderclient_rust::image::IntSize;
 use std::cell::RefCell;
-use std::ops::{Deref, DerefMut};
+use std::ops::{Deref, DerefMut, Range};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 
@@ -283,6 +283,33 @@ impl<T: Zeroable> DerefMut for Buffer<T> {
     }
 }
 
+/// The rows of a canvas that were written to. The others still hold zeros.
+#[derive(Clone, Default)]
+pub struct WrittenRows(Range<usize>);
+
+impl WrittenRows {
+    pub fn add(&mut self, rows: Range<usize>) {
+        if rows.is_empty() {
+            return;
+        }
+        self.0 = if self.0.is_empty() {
+            rows
+        } else {
+            self.0.start.min(rows.start)..self.0.end.max(rows.end)
+        };
+    }
+
+    /// The range of rows from the first to the last that were written to.
+    pub fn range(&self) -> Range<usize> {
+        self.0.clone()
+    }
+
+    /// The same range in a buffer whose rows have this many items.
+    pub fn items(&self, row_len: usize) -> Range<usize> {
+        self.0.start * row_len..self.0.end * row_len
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -425,6 +452,18 @@ mod tests {
     fn a_thread_without_a_budget_has_no_limit() {
         assert!(Reservation::new(u64::MAX).is_ok());
         assert!(can_ever_hold(u64::MAX));
+    }
+
+    #[test]
+    fn written_rows_span_what_was_added() {
+        let mut rows = WrittenRows::default();
+        assert!(rows.range().is_empty());
+        rows.add(5..5);
+        assert!(rows.range().is_empty());
+        rows.add(4..6);
+        rows.add(1..2);
+        assert_eq!(rows.range(), 1..6);
+        assert_eq!(rows.items(10), 10..60);
     }
 
     #[test]
