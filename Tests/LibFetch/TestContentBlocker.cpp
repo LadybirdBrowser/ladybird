@@ -358,6 +358,7 @@ TEST_CASE(remove_attr_rules_keep_security_attributes)
     auto& blocker = make_blocker({
         "example.com##+js(ra, sandbox|Integrity|onclick, iframe)"_string,
         "example.com##+js(ra, sandbox, iframe, stay)"_string,
+        "example.com##iframe:remove-attr(sandbox)"_string,
     });
     auto rules = blocker.removal_rules_for_url(url("https://example.com/"sv));
     EXPECT_EQ(rules.size(), 1u);
