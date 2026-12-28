@@ -1416,6 +1416,15 @@ impl DocumentHost {
             self.note_render_state_write();
         }
         self.take_frame_in(wait);
+        let (mut job, mut answer) = (Some(job), None);
+        self.run_after_queued_writes(writes, &mut |state| {
+            answer = job.take().map(|job| job(state));
+        });
+        answer.expect("the render owner runs a job once")
+    }
+
+    /// The steps of [`Self::run`] after the frame in flight, which do not depend on what `job` is.
+    fn run_after_queued_writes(&self, writes: bool, job: &mut dyn FnMut(&mut RenderState)) {
         self.publish_element_writes();
         self.take_back_streams();
         // A write of what a row is, or of the row a node is bound to, leaves no read of the rows the host holds, so the
@@ -1428,7 +1437,7 @@ impl DocumentHost {
             self.applied_writes_beside_flown_style.set(true);
         }
         let job = Waited(job);
-        let (answer, marks) = self.changes.drain(|changes| {
+        let (owed, marks) = self.changes.drain(|changes| {
             let (document, seed, marks) = (self.document, self.seed.take(), self.lend_marks());
             let in_job = self.in_job.replace(true);
             // A job that writes the state moves it on from the frame the host presented last, which a lane no longer forks.
@@ -1438,21 +1447,21 @@ impl DocumentHost {
                     .iter()
                     .any(|change| !change.keeps_the_presented_frame());
             let tree_depth = self.tree_depth_bound(changes.as_slice());
-            let answer = on_render_side(tree_depth, move || {
+            let owed = on_render_side(tree_depth, move || {
                 if moves_state {
                     super::clock::note_host_write(document);
                 }
                 owner::with_state(document, seed, |state| {
                     state.with_marks(marks, |state| {
                         state.apply(changes);
-                        Waited((job.into_inner()(state), state.take_owed()))
+                        job.into_inner()(state);
+                        Waited(state.take_owed())
                     })
                 })
             });
             self.in_job.set(in_job);
-            answer
+            owed
         });
-        let (answer, owed) = answer.into_inner();
         // A job lent the marks folded in those the streamed writes made, and brought back what they owe.
         if marks.is_some() {
             self.streamed.set(false);
@@ -1460,8 +1469,7 @@ impl DocumentHost {
         self.take_marks_back(marks);
         // A write a host callback of the job queued comes after the facts the job left, which the host's reads of them
         // learn from the queue.
-        self.pay(owed);
-        answer
+        self.pay(owed.into_inner());
     }
 
     /// How deep the document's style tree may be once a job applies `changes`: as deep as its deepest element ever was,
