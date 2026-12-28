@@ -44,9 +44,6 @@ fn validate<const ALLOW_SURROGATES: bool>(input: &[u8]) -> bool {
             return unsafe { super::avx512::validate::<ALLOW_SURROGATES>(input) };
         }
         if super::super::has_sse4_1_with_popcnt() {
-            if (64..128).contains(&input.len()) && crate::is_ascii(input) {
-                return true;
-            }
             // SAFETY: The CPU supports SSSE3, SSE4.1 and POPCNT.
             return unsafe { super::sse::validate::<ALLOW_SURROGATES>(input) };
         }
@@ -160,52 +157,70 @@ pub(super) fn scalar_checked_utf16(input: &[u8], output: &mut [MaybeUninit<u16>]
 
 #[inline]
 fn scalar<const ALLOW_SURROGATES: bool>(mut input: &[u8], mut emit: impl FnMut(u16)) -> Option<()> {
-    while let Some((&lead, rest)) = input.split_first() {
-        let unit = match lead {
-            0..=0x7f => {
-                input = rest;
-                u16::from(lead)
-            }
-            0xc2..=0xdf => {
-                let (&b, tail) = rest.split_first()?;
-                if b & 0xc0 != 0x80 {
-                    return None;
-                }
-                input = tail;
-                u16::from(lead & 31) << 6 | u16::from(b & 63)
-            }
-            0xe0..=0xef => {
-                let (&[b, c], tail) = rest.split_first_chunk()?;
-                if (b & 0xc0 != 0x80)
-                    | (c & 0xc0 != 0x80)
-                    | ((lead == 0xe0) & (b < 0xa0))
-                    | ((!ALLOW_SURROGATES) & (lead == 0xed) & (b >= 0xa0))
-                {
-                    return None;
-                }
-                input = tail;
-                u16::from(lead & 15) << 12 | u16::from(b & 63) << 6 | u16::from(c & 63)
-            }
-            0xf0..=0xf4 => {
-                let (&[b, c, d], tail) = rest.split_first_chunk()?;
-                if (b & 0xc0 != 0x80)
-                    | (c & 0xc0 != 0x80)
-                    | (d & 0xc0 != 0x80)
-                    | ((lead == 0xf0) & (b < 0x90))
-                    | ((lead == 0xf4) & (b >= 0x90))
-                {
-                    return None;
-                }
-                input = tail;
-                let top = (u16::from(lead & 7) << 8) | (u16::from(b & 63) << 2) | u16::from((c >> 4) & 3);
-                emit(0xd7c0 + top);
-                0xdc00 | u16::from(c & 15) << 6 | u16::from(d & 63)
-            }
-            _ => return None,
-        };
-        emit(unit);
+    while !input.is_empty() {
+        input = consume::<ALLOW_SURROGATES>(input, &mut emit)?;
     }
     Some(())
+}
+
+#[inline(always)]
+fn consume<const ALLOW_SURROGATES: bool>(mut input: &[u8], mut emit: impl FnMut(u16)) -> Option<&[u8]> {
+    let (&lead, rest) = input.split_first()?;
+    let unit = match lead {
+        0..=0x7f => {
+            input = rest;
+            u16::from(lead)
+        }
+        0xc2..=0xdf => {
+            let (&b, tail) = rest.split_first()?;
+            if b & 0xc0 != 0x80 {
+                return None;
+            }
+            input = tail;
+            u16::from(lead & 31) << 6 | u16::from(b & 63)
+        }
+        0xe0..=0xef => {
+            let (&[b, c], tail) = rest.split_first_chunk()?;
+            if (b & 0xc0 != 0x80)
+                | (c & 0xc0 != 0x80)
+                | ((lead == 0xe0) & (b < 0xa0))
+                | ((!ALLOW_SURROGATES) & (lead == 0xed) & (b >= 0xa0))
+            {
+                return None;
+            }
+            input = tail;
+            u16::from(lead & 15) << 12 | u16::from(b & 63) << 6 | u16::from(c & 63)
+        }
+        0xf0..=0xf4 => {
+            let (&[b, c, d], tail) = rest.split_first_chunk()?;
+            if (b & 0xc0 != 0x80)
+                | (c & 0xc0 != 0x80)
+                | (d & 0xc0 != 0x80)
+                | ((lead == 0xf0) & (b < 0x90))
+                | ((lead == 0xf4) & (b >= 0x90))
+            {
+                return None;
+            }
+            input = tail;
+            let top = (u16::from(lead & 7) << 8) | (u16::from(b & 63) << 2) | u16::from((c >> 4) & 3);
+            emit(0xd7c0 + top);
+            0xdc00 | u16::from(c & 15) << 6 | u16::from(d & 63)
+        }
+        _ => return None,
+    };
+    emit(unit);
+    Some(input)
+}
+
+#[cfg(target_arch = "x86_64")]
+#[inline(always)]
+pub(super) fn decode_one(input: &[u8], output: &mut [MaybeUninit<u16>]) -> Option<(usize, usize)> {
+    let mut written = 0;
+    let rest = consume::<true>(input, |unit| {
+        output[written].write(unit);
+        written += 1;
+    })?;
+    Some((input.len() - rest.len(), written))
 }
 
 #[cfg(any(
@@ -214,6 +229,12 @@ fn scalar<const ALLOW_SURROGATES: bool>(mut input: &[u8], mut emit: impl FnMut(u
     all(target_arch = "aarch64", target_endian = "little", target_feature = "neon")
 ))]
 pub(super) mod block {
+    // At end of input or immediately before an ASCII run, a lead byte
+    // in the last three positions may still need a continuation. A
+    // saturating subtraction leaves just these unfinished sequences.
+    #[cfg(target_arch = "x86_64")]
+    pub(crate) const MAX_COMPLETE: i32 = i32::from_le_bytes([0xff, 0xef, 0xdf, 0xbf]);
+
     #[inline]
     pub(crate) fn complete<const N: usize>(bytes: &[u8]) -> bool {
         // A masked tail has a zero after the final byte which would
@@ -349,6 +370,13 @@ mod tests {
             unsafe {
                 assert_eq!(sse::validate::<false>(input), utf8.is_ok());
                 assert_eq!(sse::validate::<true>(input), expected.is_some());
+                if let Some(expected) = &expected {
+                    // SAFETY: The scalar decoder validated the input and
+                    // determined its exact UTF-16 length.
+                    let mut exact = vec![MaybeUninit::uninit(); expected.len()];
+                    assert_eq!(sse::decode_utf16(input, &mut exact), expected.len());
+                    assert_eq!(exact.assume_init_ref(), expected);
+                }
                 let length = sse::checked_utf16(input, &mut buffer[1..=input.len()]);
                 let output = buffer.assume_init_ref();
                 assert_eq!(length.map(|n| &output[1..=n]), expected.as_deref());
@@ -358,6 +386,23 @@ mod tests {
                         .iter()
                         .all(|&unit| unit == 0xabcd)
                 );
+            }
+        }
+    }
+
+    #[test]
+    fn ascii_runs_after_non_ascii_sequences() {
+        for offset in 0..128 {
+            let mut input = "漢字".repeat(12).into_bytes();
+            input.resize(input.len() + offset, b'a');
+            for sequence in [&b"\xc3\xa9"[..], b"\xe0\xa0\x80", b"\xed\xa0\x80", b"\xf0\x90\x80\x80"] {
+                let start = input.len();
+                for length in 1..=sequence.len() {
+                    input.extend_from_slice(&sequence[..length]);
+                    input.extend([b' '; 258]);
+                    check(&input);
+                    input.truncate(start);
+                }
             }
         }
     }

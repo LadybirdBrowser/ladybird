@@ -205,9 +205,13 @@ fn valid_block<const ALLOW_SURROGATES: bool>(previous: __m512i, bytes: __m512i) 
 pub(super) fn validate<const ALLOW_SURROGATES: bool>(input: &[u8]) -> bool {
     let mut previous = _mm512_setzero_si512();
     visit(input, |bytes, _| {
-        let valid = _mm512_movepi8_mask(_mm512_or_si512(previous, bytes)) == 0
-            || valid_block::<ALLOW_SURROGATES>(previous, bytes);
-        previous = bytes;
+        // No sequence spans more than four bytes. Only retain the last
+        // eight, so a non-ASCII prefix cannot force another full check.
+        if _mm512_movepi8_mask(_mm512_or_si512(previous, bytes)) == 0 {
+            return true;
+        }
+        let valid = valid_block::<ALLOW_SURROGATES>(previous, bytes);
+        previous = _mm512_maskz_mov_epi64(0x80, bytes);
         valid
     }) && super::checked::block::complete::<64>(input)
 }
@@ -257,6 +261,11 @@ unsafe fn decode<const CHECK: bool>(input: &[u8], output: &mut [MaybeUninit<u16>
         // A pending sequence can cross the start of an ASCII block.
         let check = if CHECK { _mm512_or_si512(previous, bytes) } else { bytes };
         if _mm512_movepi8_mask(check) == 0 {
+            // The checked path already knows the saved bytes are
+            // all ASCII. No pending continuation can depend on them.
+            if !CHECK {
+                previous = _mm512_setzero_si512();
+            }
             if active == u64::MAX {
                 debug_assert!(written + 64 <= output.len());
                 // SAFETY: All 64 ASCII bytes expand to one unit apiece.
@@ -268,7 +277,6 @@ unsafe fn decode<const CHECK: bool>(input: &[u8], output: &mut [MaybeUninit<u16>
                         _mm512_cvtepu8_epi16(_mm512_extracti64x4_epi64::<1>(bytes)),
                     );
                 }
-                previous = bytes;
                 written += 64;
                 return true;
             }
@@ -291,7 +299,6 @@ unsafe fn decode<const CHECK: bool>(input: &[u8], output: &mut [MaybeUninit<u16>
                 }
             }
             written += length;
-            previous = bytes;
             return true;
         }
         if CHECK && !valid_block::<true>(previous, bytes) {
@@ -339,7 +346,7 @@ unsafe fn decode<const CHECK: bool>(input: &[u8], output: &mut [MaybeUninit<u16>
                     _mm512_mask_add_epi8(high_byte, high_surrogate, value, _mm512_set1_epi8((0xd7 - 0xf0) as i8));
             }
         }
-        previous = bytes;
+        previous = _mm512_maskz_mov_epi64(0x80, bytes);
         let length = keep.count_ones() as usize;
         debug_assert_ne!(length, 0);
         high_byte = _mm512_maskz_mov_epi8(!ascii, high_byte);
