@@ -1,0 +1,24 @@
+<!doctype html>
+<script src="../include.js"></script>
+<style>
+    .first-letter::first-letter { color: green; }
+    .block-before::before { content: "before"; display: block; }
+</style>
+<div id="fixture"></div>
+<script>
+    test(() => {
+        const fixture = document.getElementById("fixture");
+        for (const className of ["", "first-letter", "block-before"]) {
+            for (const display of ["block", "inline"]) {
+                fixture.innerHTML = `<div class="${className}" style="display: none"></div>`;
+                const element = fixture.firstChild;
+                fixture.offsetHeight;
+                element.style.display = display;
+                element.prepend("text");
+                const isShown = fixture.offsetHeight > 0 && element.getBoundingClientRect().height > 0;
+                println(`${className || "no pseudo-element"}, ${display}: ${isShown ? "PASS" : "FAIL"}`);
+            }
+        }
+        fixture.remove();
+    });
+</script>

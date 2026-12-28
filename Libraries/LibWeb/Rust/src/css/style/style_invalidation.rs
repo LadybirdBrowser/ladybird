@@ -258,8 +258,14 @@ pub(super) fn main_effects_of_damage(
 ) -> (super::bridge::MainEffects, super::bridge::LayoutTreeRebuildRoot, u32) {
     use super::bridge::{LayoutTreeRebuildRoot, MainEffects};
     let mut damage = element.map_or_else(StyleInvalidation::full, StyleInvalidation::unpack);
+    let box_appears_or_goes =
+        damage.level >= INVALIDATION_REBUILD_LAYOUT_TREE && damage.rebuild_root == REBUILD_ROOT_BOX_PRESENCE_CHANGE;
     for packed in pseudo_elements {
         damage.merge(StyleInvalidation::unpack(packed));
+    }
+    // NB: The boxes of the pseudo-elements come and go with the element's own.
+    if box_appears_or_goes {
+        damage.rebuild_root = REBUILD_ROOT_BOX_PRESENCE_CHANGE;
     }
     let rebuilds = damage.level >= INVALIDATION_REBUILD_LAYOUT_TREE;
     let effects = MainEffects::NONE

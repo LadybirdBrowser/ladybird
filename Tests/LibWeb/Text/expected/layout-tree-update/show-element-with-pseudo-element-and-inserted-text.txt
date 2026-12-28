@@ -1,0 +1,6 @@
+no pseudo-element, block: PASS
+no pseudo-element, inline: PASS
+first-letter, block: PASS
+first-letter, inline: PASS
+block-before, block: PASS
+block-before, inline: PASS
