@@ -39,6 +39,12 @@ pub(super) fn special_scheme(bytes: &[u8]) -> Option<(usize, SchemeType)> {
     }
 }
 
+#[cfg(any(target_feature = "ssse3", target_feature = "neon"))]
+#[inline]
+pub(super) fn missing_host(prefix: &[u8]) -> bool {
+    special_scheme(prefix).is_some_and(|(start, _)| matches!(prefix.get(start), Some(b'?' | b'#')))
+}
+
 impl Parser {
     // A lowercase special URL with a path, no credentials and no port can be
     // validated while finding its component boundaries. The scans reject all

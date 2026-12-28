@@ -506,3 +506,24 @@ fn credentials_and_network_references() {
         assert_eq!(parsed.components(), parse(expected).components());
     }
 }
+
+#[test]
+fn input_storage_and_transcoding_boundaries() {
+    use ak::Utf16StringUnits;
+    for length in [
+        0, 1, 15, 16, 31, 32, 63, 64, 127, 224, 238, 239, 240, 241, 242, 243, 244, 245, 255, 256, 257, 512,
+    ] {
+        let prefix = format!("https://host/{}", "a".repeat(length));
+        let expected = parse(&format!("{prefix}é?q=ñ#ÿ"));
+        let mut bytes = prefix.clone().into_bytes();
+        bytes.extend_from_slice(b"\xe9?q=\xf1#\xff");
+        assert_eq!(
+            basic_parse(Utf16StringUnits::Latin1(&bytes), Default::default()).unwrap(),
+            expected
+        );
+        let mut units: Vec<_> = prefix.encode_utf16().collect();
+        units.extend([0xd800, b'?' as u16, 0xd83d, 0xde00, b'#' as u16, 0xdc00]);
+        let actual = basic_parse(Utf16StringUnits::Utf16(&units), Default::default()).unwrap();
+        assert_eq!(actual.as_str(), format!("{prefix}%EF%BF%BD?%F0%9F%98%80#%EF%BF%BD"));
+    }
+}

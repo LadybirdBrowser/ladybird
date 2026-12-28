@@ -260,6 +260,45 @@ impl<'a> UrlInput<'a> {
         Some(output)
     }
 
+    #[inline(always)]
+    pub(super) fn narrow(self, out: &mut [u8; 64]) {
+        let n = self.len();
+        match self {
+            Self::Latin1(slice) => out[..n].copy_from_slice(slice),
+            Self::Utf16(slice) => {
+                if let Some(first) = slice.first_chunk::<32>() {
+                    out[..32].copy_from_slice(&first.map(|c| c.min(255) as u8));
+                    out[n - 32..n].copy_from_slice(&slice.last_chunk::<32>().unwrap().map(|c| c.min(255) as u8));
+                } else if let Some(first) = slice.first_chunk::<16>() {
+                    out[..16].copy_from_slice(&first.map(|c| c.min(255) as u8));
+                    out[n - 16..n].copy_from_slice(&slice.last_chunk::<16>().unwrap().map(|c| c.min(255) as u8));
+                } else {
+                    for (dst, unit) in out.iter_mut().zip(slice) {
+                        *dst = (*unit).min(255) as u8;
+                    }
+                }
+            }
+            _ => unreachable!(),
+        }
+    }
+    // Copy an ASCII prefix in blocks, narrowing UTF-16 in parallel and
+    // preserving the first non-ASCII offset in code units.
+    #[inline]
+    pub(super) fn project_ascii(self, output: &mut [u8]) -> usize {
+        let mut start = 0;
+        while start < self.len() {
+            let out = output[start..].first_chunk_mut::<64>().unwrap();
+            let end = (start + 64).min(self.len());
+            self.slice(start..end).narrow(out);
+            let mask = wide::u8x64::from_array(*out).to_bitmask();
+            if mask != 0 {
+                return start + mask.trailing_zeros() as usize;
+            }
+            start = end;
+        }
+        start
+    }
+
     pub(crate) fn is_ascii(self) -> bool {
         match self {
             Self::Utf8(text) => text.is_ascii(),
@@ -267,6 +306,189 @@ impl<'a> UrlInput<'a> {
             Self::Utf16(text) => text.iter().all(|unit| *unit <= 0x7f),
         }
     }
+}
+
+// Expand a mixed block of one- and two-byte UTF-8 sequences.
+#[cfg(any(target_feature = "ssse3", target_feature = "neon"))]
+pub(super) fn latin1_to_utf8(input: &[u8], output: &mut [u8]) -> usize {
+    use wide::u8x16;
+    static INDICES: [[u8; 16]; 256] = {
+        let mut table = [[0; 16]; 256];
+        let mut mask = 0;
+        while mask < 256 {
+            let mut j = 0;
+            let mut lane = 0;
+            while lane < 8 {
+                table[mask][j] = lane * 2;
+                j += 1;
+                if mask & (1 << lane) != 0 {
+                    table[mask][j] = lane * 2 + 1;
+                    j += 1;
+                }
+                lane += 1;
+            }
+            mask += 1;
+        }
+        table
+    };
+    let mut written = 0;
+    let (blocks, tail) = input.as_chunks::<16>();
+    for chunk in blocks {
+        let v = u8x16::from_array(*chunk);
+        let mask = v.to_bitmask();
+        let dst = &mut output[written..written + 32];
+        if mask == 0 {
+            dst[..16].copy_from_slice(chunk);
+            written += 16;
+            continue;
+        }
+        let first = v.simd_ge(128).select((v >> 6u32) | u8x16::splat(0xc0), v);
+        let second = (v & u8x16::splat(63)) | u8x16::splat(0x80);
+        let a = first.interleave_low(second);
+        let b = first.interleave_high(second);
+        if mask == 65535 {
+            dst[..16].copy_from_slice(&a.to_array());
+            dst[16..].copy_from_slice(&b.to_array());
+        } else {
+            let pos = 8 + (mask & 255).count_ones() as usize;
+            dst[..16].copy_from_slice(&a.shuffle(u8x16::from_array(INDICES[(mask & 255) as usize])).to_array());
+            dst[pos..pos + 16].copy_from_slice(&b.shuffle(u8x16::from_array(INDICES[(mask >> 8) as usize])).to_array());
+        }
+        written += 16 + mask.count_ones() as usize;
+    }
+    for &byte in tail {
+        if byte.is_ascii() {
+            output[written] = byte;
+            written += 1;
+        } else {
+            output[written] = 0xc0 | (byte >> 6);
+            output[written + 1] = 0x80 | (byte & 63);
+            written += 2;
+        }
+    }
+    written
+}
+
+#[cfg(any(target_feature = "ssse3", target_feature = "neon"))]
+pub(super) fn utf16_to_utf8(mut input: &[u16], output: &mut [u8]) -> usize {
+    use wide::{bytemuck::cast, u8x16, u16x16};
+    #[inline(always)]
+    fn narrow(v: u16x16) -> u8x16 {
+        let [a, b] = cast(v);
+        u8x16::narrow_i16x8(a, b)
+    }
+    const INDICES: [[u8; 16]; 256] = {
+        let mut table = [[0; 16]; 256];
+        let mut mask = 0;
+        while mask < 256 {
+            let mut j = 0;
+            let mut lane = 0;
+            while lane < 4 {
+                table[mask][j] = lane * 4;
+                j += 1;
+                if mask & (1 << lane) != 0 {
+                    table[mask][j] = lane * 4 + 1;
+                    j += 1;
+                }
+                if mask & (16 << lane) != 0 {
+                    table[mask][j] = lane * 4 + 2;
+                    j += 1;
+                }
+                lane += 1;
+            }
+            mask += 1;
+        }
+        table
+    };
+    let mut written = 0;
+    while let Some((chunk, rest)) = input.split_first_chunk::<16>() {
+        let v = u16x16::from_array(*chunk);
+        let non_ascii = v.simd_ge(128);
+        let two = non_ascii.to_bitmask();
+        let dst = &mut output[written..written + 52];
+        if two == 0 {
+            dst[..16].copy_from_slice(&narrow(v).to_array());
+            written += 16;
+            input = rest;
+            continue;
+        }
+        if (v & u16x16::splat(0xf800)).simd_eq(0xd800).any() {
+            // Eight surrogate pairs, each encoded in exactly four UTF-8 bytes.
+            let pairs = u16x16::from_array([
+                0xd800, 0xdc00, 0xd800, 0xdc00, 0xd800, 0xdc00, 0xd800, 0xdc00, 0xd800, 0xdc00, 0xd800, 0xdc00, 0xd800,
+                0xdc00, 0xd800, 0xdc00,
+            ]);
+            if (v & u16x16::splat(0xfc00)).simd_eq(pairs).all() {
+                use wide::u32x8;
+                let pairs: u32x8 = cast(v & u16x16::splat(1023));
+                #[cfg(target_endian = "little")]
+                let code = (((pairs & u32x8::splat(1023)) << 10u32) | (pairs >> 16u32)) + u32x8::splat(65536);
+                #[cfg(target_endian = "big")]
+                let code = ((pairs & u32x8::splat(1023)) | ((pairs >> 16u32) << 10u32)) + u32x8::splat(65536);
+                let utf8 = u32x8::splat(0x808080f0)
+                    | (code >> 18u32)
+                    | ((code >> 4u32) & u32x8::splat(0x3f00))
+                    | ((code << 10u32) & u32x8::splat(0x3f0000))
+                    | ((code << 24u32) & u32x8::splat(0x3f000000));
+                let bytes: [u8; 32] = cast(utf8.to_array().map(u32::to_le_bytes));
+                dst[..32].copy_from_slice(&bytes);
+                written += 32;
+                input = rest;
+                continue;
+            }
+            let pair = chunk[15] & 0xfc00 == 0xd800 && rest.first().is_some_and(|&n| n & 0xfc00 == 0xdc00);
+            let take = 16 + usize::from(pair);
+            let (read, count) = encoding_rs::mem::convert_utf16_to_utf8_partial(&input[..take], dst);
+            written += count;
+            input = &input[read..];
+            continue;
+        }
+        let triple = v.simd_ge(2048);
+        let three = triple.to_bitmask();
+        let end = (v & u16x16::splat(63)) | u16x16::splat(128);
+        let mid = ((v >> 6u32) & u16x16::splat(63)) | u16x16::splat(128);
+        let initial = triple.select((v >> 12u32) | u16x16::splat(224), mid | u16x16::splat(64));
+        let x = narrow(non_ascii.select(initial, v));
+        let y = narrow(triple.select(mid, end));
+        let z = narrow(end);
+        let a = x.interleave_low(z);
+        let b = x.interleave_high(z);
+        let c = y.interleave_low(y);
+        let d = y.interleave_high(y);
+        let words = [
+            a.interleave_low(c),
+            a.interleave_high(c),
+            b.interleave_low(d),
+            b.interleave_high(d),
+        ];
+        if three == 65535 {
+            for (lane, bytes) in words.iter().enumerate() {
+                let start = lane * 12;
+                dst[start..start + 16].copy_from_slice(&bytes.shuffle(u8x16::from_array(INDICES[255])).to_array());
+            }
+            written += 48;
+        } else if two == 65535 && three == 0 {
+            dst[..16].copy_from_slice(&x.interleave_low(y).to_array());
+            dst[16..32].copy_from_slice(&x.interleave_high(y).to_array());
+            written += 32;
+        } else {
+            let mut offset = 0;
+            for (lane, bytes) in words.iter().enumerate() {
+                let bits = ((two >> (lane * 4)) & 15) | (((three >> (lane * 4)) & 15) << 4);
+                let indices = u8x16::from_array(INDICES[bits as usize]);
+                dst[offset..offset + 16].copy_from_slice(&bytes.shuffle(indices).to_array());
+                offset += 4 + bits.count_ones() as usize;
+            }
+            written += offset;
+        }
+        input = rest;
+    }
+    if !input.is_empty() {
+        let (read, count) = encoding_rs::mem::convert_utf16_to_utf8_partial(input, &mut output[written..]);
+        assert_eq!(read, input.len());
+        written += count;
+    }
+    written
 }
 
 /// A short, initialized scratch buffer can be checked in complete SIMD
