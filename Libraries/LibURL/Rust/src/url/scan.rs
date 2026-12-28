@@ -8,6 +8,18 @@
 
 use super::percent_encoding::PercentEncodeSet;
 
+const NON_SPECIAL_PATH: Delimiters<true> = Delimiters::new(PercentEncodeSet::Path.table());
+pub(super) const PATH: Delimiters<true> = Delimiters::new({
+    let mut table = PercentEncodeSet::Path.table();
+    table[b'\\' as usize] = true;
+    table
+});
+pub(super) const OPAQUE_PATH: Delimiters = Delimiters::new({
+    let mut table = PercentEncodeSet::C0Control.table();
+    table[b'?' as usize] = true;
+    table[b'#' as usize] = true;
+    table
+});
 pub(super) const USERINFO: Delimiters = Delimiters::new(PercentEncodeSet::Userinfo.table());
 pub(super) const QUERY: Delimiters = Delimiters::new(PercentEncodeSet::SpecialQuery.table());
 pub(super) const FRAGMENT: Delimiters = Delimiters::new(PercentEncodeSet::Fragment.table());
@@ -237,6 +249,99 @@ impl<const PATH: bool> Delimiters<PATH> {
     }
 }
 
+// Inside a vector only consider dots and percent signs preceded
+// by a slash. Check the first segment separately so a run of percent
+// signs cannot repeatedly stop the scan at the first lane.
+#[inline(always)]
+pub(super) fn path_delimiter(input: &[u8], index: usize, special: bool) -> usize {
+    match input.get(index) {
+        Some(b'?' | b'#') | None => return index,
+        Some(b'.' | b'%') if index == 0 || input[index - 1] == b'/' || (special && input[index - 1] == b'\\') => {
+            return index;
+        }
+        _ => (),
+    }
+    let table = if special { &PATH } else { &NON_SPECIAL_PATH };
+    index + table.find(&input[index..])
+}
+
+#[inline]
+pub(super) fn dot_segment(input: &[u8], special: bool) -> Option<(usize, bool)> {
+    #[inline]
+    fn strip_dot(bytes: &[u8]) -> Option<&[u8]> {
+        match bytes {
+            [b'.', rest @ ..] | [b'%', b'2', b'e' | b'E', rest @ ..] => Some(rest),
+            _ => None,
+        }
+    }
+    let rest = strip_dot(input)?;
+    let second = strip_dot(rest);
+    let tail = second.unwrap_or(rest);
+    let separator =
+        matches!(tail.first(), None | Some(b'/' | b'?' | b'#')) || (special && tail.first() == Some(&b'\\'));
+    separator.then_some((input.len() - tail.len(), second.is_some()))
+}
+
+// Find the (parents + 1)th slash from the right. Once a block contains
+// the desired slash, discard one set bit for each intervening directory.
+pub(super) fn directory_end(mut path: &[u8], mut parents: usize) -> usize {
+    #[inline]
+    fn select(mut mask: u32, mut index: usize) -> usize {
+        while index != 0 {
+            mask ^= 0x8000_0000 >> mask.leading_zeros();
+            index -= 1;
+        }
+        31 - mask.leading_zeros() as usize
+    }
+    #[cfg(target_feature = "avx2")]
+    while let Some((head, block)) = path.split_last_chunk::<32>() {
+        let mask = wide::u8x32::from_array(*block).simd_eq(b'/').to_bitmask();
+        let count = mask.count_ones() as usize;
+        if count > parents {
+            return head.len() + select(mask, parents);
+        }
+        parents -= count;
+        path = head;
+    }
+    if cfg!(any(
+        target_feature = "sse2",
+        target_feature = "neon",
+        target_feature = "simd128"
+    )) {
+        while let Some((head, block)) = path.split_last_chunk::<16>() {
+            let mask = wide::u8x16::from_array(*block).simd_eq(b'/').to_bitmask();
+            let count = mask.count_ones() as usize;
+            if count > parents {
+                return head.len() + select(mask, parents);
+            }
+            parents -= count;
+            path = head;
+        }
+    }
+    if cfg!(any(
+        target_feature = "sse2",
+        target_feature = "neon",
+        target_feature = "simd128"
+    )) && path.len() >= 8
+    {
+        let mask = short_mask(path, |chunk| wide::u8x16::from_array(*chunk).simd_eq(b'/').to_bitmask());
+        return if mask.count_ones() as usize > parents {
+            select(mask, parents)
+        } else {
+            0
+        };
+    }
+    for (i, &byte) in path.iter().enumerate().rev() {
+        if byte == b'/' {
+            if parents == 0 {
+                return i;
+            }
+            parents -= 1;
+        }
+    }
+    0
+}
+
 // Drop marked lanes and store the retained bytes contiguously.
 // The second 8-byte write can overlap the unused part of the first.
 #[cfg(any(target_feature = "ssse3", target_feature = "neon"))]
@@ -278,7 +383,7 @@ mod tests {
     fn delimiter_masks_match_scalar_tables() {
         // Exercise both halves of every lookup table, the scalar tail and
         // the overlap of the final vector with the preceding one.
-        for delimiters in [&USERINFO, &QUERY, &FRAGMENT] {
+        for delimiters in [&USERINFO, &OPAQUE_PATH, &QUERY, &FRAGMENT] {
             for length in [1, 7, 8, 9, 12, 14, 15, 16, 17, 31, 32, 33, 63, 64, 65, 93, 128, 137] {
                 let mut bytes = vec![b'a'; length];
                 for index in [0, length / 2, length - 1] {
@@ -294,6 +399,23 @@ mod tests {
                     }
                     bytes[index] = b'a';
                 }
+            }
+        }
+    }
+
+    #[test]
+    fn directory_end_matches_reverse_search() {
+        let path = "/some/path//with/many/segments/".repeat(6);
+        for length in 0..=path.len() {
+            let bytes = &path.as_bytes()[..length];
+            let mut slashes = bytes.iter().enumerate().rev().filter(|&(_, &byte)| byte == b'/');
+            for parents in 0..=45 {
+                let expected = slashes.next().map(|(i, _)| i).unwrap_or(0);
+                assert_eq!(
+                    directory_end(bytes, parents),
+                    expected,
+                    "length {length} parents {parents}"
+                );
             }
         }
     }

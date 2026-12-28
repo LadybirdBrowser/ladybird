@@ -16,17 +16,11 @@ use super::UrlRef;
 use super::host::parse_host_into;
 use super::is_special_scheme;
 use super::percent_encoding::PercentEncodeSet;
-use super::percent_encoding::append_percent_encoded_if_necessary;
-use super::percent_encoding::percent_encode_after_encoding_into;
 use super::percent_encoding::percent_encode_input_into;
 use super::scheme::SchemeType;
 use crate::textcodec::get_output_encoding;
 
-pub(super) fn starts_with_two_ascii_hex_digits(remaining: UrlInput<'_>) -> bool {
-    let mut characters = remaining.chars().skip(1);
-    characters.next().is_some_and(|character| character.is_ascii_hexdigit())
-        && characters.next().is_some_and(|character| character.is_ascii_hexdigit())
-}
+mod path;
 
 fn preprocess_input(input: UrlInput<'_>, url_is_given: bool) -> (UrlInput<'_>, Option<Vec<u16>>) {
     let input = if url_is_given { input } else { input.trim_ascii_c0() };
@@ -41,6 +35,13 @@ fn preprocess_input(input: UrlInput<'_>, url_is_given: bool) -> (UrlInput<'_>, O
         output
     });
     (input, cleaned)
+}
+
+#[cfg(feature = "debug-validation-errors")]
+fn starts_with_two_ascii_hex_digits(remaining: UrlInput<'_>) -> bool {
+    let mut characters = remaining.chars().skip(1);
+    characters.next().is_some_and(|character| character.is_ascii_hexdigit())
+        && characters.next().is_some_and(|character| character.is_ascii_hexdigit())
 }
 
 // https://url.spec.whatwg.org/#validation-error
@@ -65,7 +66,8 @@ pub(super) fn is_ascii_c0_control_or_space(code_point: char) -> bool {
 }
 
 // https://url.spec.whatwg.org/#url-code-points
-pub(super) fn is_url_code_point(code_point: char) -> bool {
+#[cfg(feature = "debug-validation-errors")]
+fn is_url_code_point(code_point: char) -> bool {
     // The URL code points are ASCII alphanumeric, U+0021 (!), U+0024 ($), U+0026 (&),
     // U+0027 ('), U+0028 LEFT PARENTHESIS, U+0029 RIGHT PARENTHESIS, U+002A (*),
     // U+002B (+), U+002C (,), U+002D (-), U+002E (.), U+002F (/), U+003A (:),
@@ -75,6 +77,7 @@ pub(super) fn is_url_code_point(code_point: char) -> bool {
     code_point.is_ascii() && is_ascii_url_code_point_byte(code_point as u8)
 }
 
+#[cfg(feature = "debug-validation-errors")]
 #[inline]
 fn is_ascii_url_code_point_byte(byte: u8) -> bool {
     byte.is_ascii_alphanumeric()
@@ -101,28 +104,18 @@ fn is_ascii_url_code_point_byte(byte: u8) -> bool {
         )
 }
 
-#[inline]
-fn is_ascii_path_state_copyable_byte(byte: u8) -> bool {
-    byte.is_ascii_alphanumeric()
-        || matches!(
-            byte,
-            b'!' | b'$'
-                | b'&'
-                | b'\''
-                | b'('
-                | b')'
-                | b'*'
-                | b'+'
-                | b','
-                | b'-'
-                | b'.'
-                | b':'
-                | b';'
-                | b'='
-                | b'@'
-                | b'_'
-                | b'~'
-        )
+#[cfg(feature = "debug-validation-errors")]
+fn validate_url_units(input: UrlInput<'_>, state: State, pointer: usize) {
+    for (offset, character) in input.char_indices() {
+        if state == State::OpaquePath && character == ' ' {
+            continue;
+        }
+        if (!is_url_code_point(character) && character != '%')
+            || (character == '%' && !starts_with_two_ascii_hex_digits(input.suffix(offset)))
+        {
+            report_validation_error(state, pointer + offset, Some(character), "invalid-URL-unit");
+        }
+    }
 }
 
 // https://url.spec.whatwg.org/#single-dot-path-segment
@@ -142,7 +135,7 @@ pub fn is_double_dot_path_segment(input: &[u8]) -> bool {
 }
 
 // https://url.spec.whatwg.org/#start-with-a-windows-drive-letter
-pub(super) fn starts_with_windows_drive_letter(input: UrlInput<'_>) -> bool {
+fn starts_with_windows_drive_letter(input: UrlInput<'_>) -> bool {
     // A string starts with a Windows drive letter if all of the following are true:
 
     // * its length is greater than or equal to 2
@@ -164,11 +157,6 @@ pub(super) fn starts_with_windows_drive_letter(input: UrlInput<'_>) -> bool {
         None => true,
         Some(third) => matches!(third, '/' | '\\' | '?' | '#'),
     }
-}
-
-// https://url.spec.whatwg.org/#windows-drive-letter
-pub(super) fn is_windows_drive_letter(input: &str) -> bool {
-    is_windows_drive_letter_input(input.into())
 }
 
 fn is_windows_drive_letter_input(input: UrlInput<'_>) -> bool {
@@ -270,9 +258,78 @@ pub(super) fn basic_parse_with_state_override(
     result
 }
 
+#[derive(Clone, Copy)]
+pub(super) struct Parser {
+    #[cfg(feature = "debug-validation-errors")]
+    input_length: usize,
+    encoding: &'static Encoding,
+}
+
+#[inline]
+fn output_encoding(label: Option<&str>) -> &'static Encoding {
+    match label {
+        None | Some("utf-8" | "UTF-8") => UTF_8,
+        Some(label) => lookup_encoding(label),
+    }
+}
+
+#[inline(never)]
+fn lookup_encoding(label: &str) -> &'static Encoding {
+    get_output_encoding(Encoding::for_label(label.as_bytes()).expect("URL encoding should be a valid encoding label"))
+}
+
 // AD-HOC: Component offsets are 32-bit, so longer URLs are treated as failure.
 fn exceeds_maximum_length(url: &Url) -> bool {
     url.as_str().len() > u32::MAX as usize
+}
+
+#[cfg(feature = "debug-validation-errors")]
+impl Parser {
+    fn error(self, state: State, remaining: &str, message: &str) {
+        report_validation_error(
+            state,
+            self.input_length - remaining.len(),
+            remaining.chars().next(),
+            message,
+        );
+    }
+
+    fn validate_tail<const OVERRIDE: bool>(self, mut text: &str, mut state: State, special: bool) {
+        if matches!(state, State::Path | State::OpaquePath) {
+            let end = if OVERRIDE && state == State::Path {
+                text.len()
+            } else {
+                text.find(['?', '#']).unwrap_or(text.len())
+            };
+            let mut start = 0;
+            if special && state == State::Path {
+                for (i, _) in text[..end].match_indices('\\') {
+                    validate_url_units(text[start..i].into(), state, self.input_length - text.len() + start);
+                    self.error(state, &text[i..], "invalid-reverse-solidus");
+                    start = i + 1;
+                }
+            }
+            validate_url_units(text[start..end].into(), state, self.input_length - text.len() + start);
+            if end == text.len() {
+                return;
+            }
+            state = if text.as_bytes()[end] == b'?' {
+                State::Query
+            } else {
+                State::Fragment
+            };
+            text = &text[end + 1..];
+        }
+        if !OVERRIDE
+            && state == State::Query
+            && let Some((query, fragment)) = text.split_once('#')
+        {
+            validate_url_units(query.into(), state, self.input_length - text.len());
+            state = State::Fragment;
+            text = fragment;
+        }
+        validate_url_units(text.into(), state, self.input_length - text.len());
+    }
 }
 
 // https://url.spec.whatwg.org/#concept-basic-url-parser
@@ -306,17 +363,13 @@ fn run_basic_url_parser(
     let mut state = state_override.unwrap_or(State::SchemeStart);
 
     // 5. Set encoding to the result of getting an output encoding from encoding.
-    let encoding = encoding.map_or(UTF_8, |label| {
-        Encoding::for_label(label.as_bytes()).expect("URL encoding should be a valid encoding label")
-    });
-    let mut encoding = get_output_encoding(encoding);
+    let encoding = output_encoding(encoding);
 
     // 6. Let buffer be the empty string.
     // NB: Only the scheme and port states use buffer. The host states borrow a range of input, and the path state
     //     writes buffer in place, after the U+002F (/) that precedes it in url's serialization.
     let mut buffer = String::new();
     let mut buffer_start = None;
-    let mut path_segment_start = None;
     let mut host = String::new();
 
     // 7. Let atSignSeen, insideBrackets, and passwordTokenSeen be false.
@@ -1038,11 +1091,10 @@ fn run_basic_url_parser(
                             "file-invalid-Windows-drive-letter-host",
                         );
                         url.start_path();
-                        path_segment_start = Some(url.serialization.len());
-                        url.serialization.push('/');
-                        host_input.append_ascii_to(&mut url.serialization);
-                        buffer_start = None;
+                        // Reconsume the drive letter as the first path segment.
+                        pointer = start;
                         state = State::Path;
+                        continue;
                     }
                     // 2. Otherwise, if buffer is the empty string, then:
                     else if host_input.is_empty() {
@@ -1142,236 +1194,26 @@ fn run_basic_url_parser(
                     url.serialization.push('/');
                 }
             }
-            // -> path state, https://url.spec.whatwg.org/#path-state
-            State::Path => {
-                // NB: buffer is written in place, after the U+002F (/) that separates it from the rest of url's path.
-                let segment_start = *path_segment_start.get_or_insert_with(|| {
-                    url.serialization.push('/');
-                    url.serialization.len() - 1
-                });
-
-                // 1. If one of the following is true:
-                //     * c is the EOF code point or U+002F (/)
-                //     * url is special and c is U+005C (\)
-                //     * state override is not given and c is U+003F (?) or U+0023 (#)
-                // then:
-                if matches!(code_point, None | Some('/'))
-                    || (url.is_special() && code_point == Some('\\'))
-                    || (state_override.is_none() && matches!(code_point, Some('?' | '#')))
-                {
-                    // 1. If url is special and c is U+005C (\), invalid-reverse-solidus validation error.
-                    if url.is_special() && code_point == Some('\\') {
-                        report_validation_error(State::Path, pointer, code_point, "invalid-reverse-solidus");
+            State::Path | State::OpaquePath | State::Query | State::Fragment => {
+                let converted;
+                let text = match remaining {
+                    UrlInput::Utf8(text) => text,
+                    _ => {
+                        converted = remaining.chars().collect::<String>();
+                        converted.as_str()
                     }
-
-                    let is_slash = code_point == Some('/') || (url.is_special() && code_point == Some('\\'));
-                    let buffer = &url.serialization.as_bytes()[segment_start + 1..];
-                    let is_double_dot = is_double_dot_path_segment(buffer);
-                    let is_single_dot = is_single_dot_path_segment(buffer);
-
-                    // 2. If buffer is a double-dot URL path segment, then:
-                    if is_double_dot {
-                        url.serialization.truncate(segment_start);
-
-                        // 1. Shorten url’s path.
-                        shorten_urls_path(url);
-
-                        // 2. If neither c is U+002F (/), nor url is special and c is U+005C (\), append the empty string to url’s path.
-                        // NOTE: This means that for input /usr/.. the result is / and not a lack of a path.
-                        if !is_slash {
-                            url.serialization.push('/');
-                        }
-                    }
-                    // 3. Otherwise, if buffer is a single-dot URL path segment and if neither c is U+002F (/), nor url
-                    //    is special and c is U+005C (\), append the empty string to url’s path.
-                    else if is_single_dot && !is_slash {
-                        url.serialization.truncate(segment_start + 1);
-                    }
-                    // 4. Otherwise, if buffer is not a single-dot URL path segment, then:
-                    else if !is_single_dot {
-                        // 1. If url’s scheme is "file", url’s path is empty, and buffer is a Windows drive letter, then
-                        //    replace the second code point in buffer with U+003A (:).
-                        // NOTE: This is a (platform-independent) Windows drive letter quirk.
-                        if url.scheme_type() == SchemeType::File
-                            && segment_start == url.components.path_start as usize
-                            && is_windows_drive_letter(&url.serialization[segment_start + 1..])
-                        {
-                            url.serialization
-                                .replace_range(segment_start + 2..segment_start + 3, ":");
-                        }
-
-                        // 2. Append buffer to url’s path.
-                    } else {
-                        url.serialization.truncate(segment_start);
-                    }
-
-                    // 5. Set buffer to the empty string.
-                    path_segment_start = None;
-
-                    // 6. If c is U+003F (?), then set url’s query to the empty string and state to query state.
-                    if code_point == Some('?') {
-                        url.set_query_to_empty();
-                        state = State::Query;
-                    }
-                    // 7. If c is U+0023 (#), then set url’s fragment to the empty string and state to fragment state.
-                    else if code_point == Some('#') {
-                        url.set_fragment_to_empty();
-                        state = State::Fragment;
-                    }
-                }
-                // 2. Otherwise, run these steps:
-                else {
-                    // OPTIMIZATION: The spec processes one code point at a time here. Copy the prefix of ASCII
-                    // bytes that can be appended without changing parser state or requiring percent-encoding.
-                    let prefix_length = remaining.ascii_prefix_length(is_ascii_path_state_copyable_byte);
-                    if prefix_length > 0 {
-                        remaining
-                            .slice(0..prefix_length)
-                            .append_ascii_to(&mut url.serialization);
-                        pointer += prefix_length;
-                        continue;
-                    }
-
-                    // 1. If c is not a URL code point and not U+0025 (%), invalid-URL-unit validation error.
-                    if let Some(byte) = code_point {
-                        if !is_url_code_point(byte) && byte != '%' {
-                            report_validation_error(State::Path, pointer, code_point, "invalid-URL-unit");
-                        }
-
-                        // 2. If c is U+0025 (%) and remaining does not start with two ASCII hex digits, invalid-URL-unit validation error.
-                        if byte == '%' && !starts_with_two_ascii_hex_digits(remaining) {
-                            report_validation_error(State::Path, pointer, code_point, "invalid-URL-unit");
-                        }
-
-                        // 3. UTF-8 percent-encode c using the path percent-encode set and append the result to buffer.
-                        append_percent_encoded_if_necessary(&mut url.serialization, byte, PercentEncodeSet::Path);
-                    }
-                }
-            }
-            // -> opaque path state, https://url.spec.whatwg.org/#cannot-be-a-base-url-path-state
-            State::OpaquePath => {
-                // 1. If c is U+003F (?), then set url’s query to the empty string and state to query state.
-                if code_point == Some('?') {
-                    url.set_query_to_empty();
-                    state = State::Query;
-                }
-                // 2. Otherwise, if c is U+0023 (#), then set url’s fragment to the empty string and state to fragment state.
-                else if code_point == Some('#') {
-                    url.set_fragment_to_empty();
-                    state = State::Fragment;
-                }
-                // 3. Otherwise, if c is U+0020 SPACE:
-                else if code_point == Some(' ') {
-                    // 1. If remaining starts with U+003F (?) or U+003F (#), then append "%20" to url’s path.
-                    if remaining_after_code_point()
-                        .first_code_point()
-                        .is_some_and(|byte| matches!(byte, '?' | '#'))
-                    {
-                        url.serialization.push_str("%20");
-                    }
-                    // 2. Otherwise, append U+0020 SPACE to url’s path.
-                    else {
-                        url.serialization.push(' ');
-                    }
-                }
-                // 4. Otherwise, if c is not the EOF code point:
-                else if let Some(byte) = code_point {
-                    // OPTIMIZATION: Copy unchanged ASCII opaque-path units in bulk. Stop before
-                    //               spaces and state delimiters, and preserve validation reporting
-                    //               when enabled. Both input encodings stay borrowed throughout.
-                    let prefix_length = remaining.ascii_prefix_length(|byte| {
-                        (0x21..0x7f).contains(&byte)
-                            && !matches!(byte, b'?' | b'#')
-                            && (!cfg!(feature = "debug-validation-errors") || is_ascii_url_code_point_byte(byte))
-                    });
-                    if prefix_length > 0 {
-                        remaining
-                            .slice(0..prefix_length)
-                            .append_ascii_to(&mut url.serialization);
-                        pointer += prefix_length;
-                        continue;
-                    }
-                    // 1. If c is not a URL code point and not U+0025 (%), invalid-URL-unit validation error.
-                    if !is_url_code_point(byte) && byte != '%' {
-                        report_validation_error(State::OpaquePath, pointer, code_point, "invalid-URL-unit");
-                    }
-                    // 2. If c is U+0025 (%) and remaining does not start with two ASCII hex digits, invalid-URL-unit validation error.
-                    if byte == '%' && !starts_with_two_ascii_hex_digits(remaining) {
-                        report_validation_error(State::OpaquePath, pointer, code_point, "invalid-URL-unit");
-                    }
-                    // 3. UTF-8 percent-encode c using the C0 control percent-encode set and append the result to url’s path.
-                    append_percent_encoded_if_necessary(&mut url.serialization, byte, PercentEncodeSet::C0Control);
-                }
-            }
-            // -> query state, https://url.spec.whatwg.org/#query-state
-            State::Query => {
-                // 1. If encoding is not UTF-8 and one of the following is true:
-                //     * url is not special
-                //     * url’s scheme is "ws" or "wss"
-                if encoding != UTF_8
-                    && (!url.is_special() || matches!(url.scheme_type(), SchemeType::Ws | SchemeType::Wss))
-                {
-                    // then set encoding to UTF-8.
-                    encoding = UTF_8;
-                }
-
-                // OPTIMIZATION: The query is a contiguous input range. Borrow it instead of
-                //               copying its code points into a temporary encoding buffer.
-                let query_length = if state_override.is_none() {
-                    remaining.find('#').unwrap_or(remaining.len())
-                } else {
-                    remaining.len()
                 };
-                let query_input = remaining.slice(0..query_length);
-                #[cfg(feature = "debug-validation-errors")]
-                for (offset, character) in query_input.char_indices() {
-                    if (!is_url_code_point(character) && character != '%')
-                        || (character == '%' && !starts_with_two_ascii_hex_digits(query_input.suffix(offset)))
-                    {
-                        report_validation_error(State::Query, pointer + offset, Some(character), "invalid-URL-unit");
-                    }
-                }
-
-                // 1. Let queryPercentEncodeSet be the special-query percent-encode set if url is special; otherwise
-                //    the query percent-encode set.
-                let query_percent_encode_set = if url.is_special() {
-                    PercentEncodeSet::SpecialQuery
-                } else {
-                    PercentEncodeSet::Query
-                };
-                // 2. Percent-encode after encoding, with encoding, buffer, and queryPercentEncodeSet, and append the result to url’s query.
-                percent_encode_after_encoding_into(
+                let parser = Parser {
                     encoding,
-                    query_input,
-                    query_percent_encode_set,
-                    false,
-                    &mut url.serialization,
-                );
-
-                if query_length < remaining.len() {
-                    // 4. If c is U+0023 (#), then set url’s fragment to the empty string and state to fragment state.
-                    url.set_fragment_to_empty();
-                    state = State::Fragment;
-                    pointer += query_length + 1;
-                    continue;
+                    #[cfg(feature = "debug-validation-errors")]
+                    input_length: pointer + text.len(),
+                };
+                if state_override.is_some() {
+                    parser.append_tail::<true>(url, text, state);
+                } else {
+                    parser.append_final_component(url, text, state);
                 }
-                break;
-            }
-            // -> fragment state, https://url.spec.whatwg.org/#fragment-state
-            State::Fragment => {
-                // 1. If c is not the EOF code point, then:
-                if let Some(byte) = code_point {
-                    // 1. If c is not a URL code point and not U+0025 (%), invalid-URL-unit validation error.
-                    if !is_url_code_point(byte) && byte != '%' {
-                        report_validation_error(State::Fragment, pointer, code_point, "invalid-URL-unit");
-                    }
-                    // 2. If c is U+0025 (%) and remaining does not start with two ASCII hex digits, invalid-URL-unit validation error.
-                    if byte == '%' && !starts_with_two_ascii_hex_digits(remaining) {
-                        report_validation_error(State::Fragment, pointer, code_point, "invalid-URL-unit");
-                    }
-                    // 3. UTF-8 percent-encode c using the fragment percent-encode set and append the result to url’s fragment.
-                    append_percent_encoded_if_necessary(&mut url.serialization, byte, PercentEncodeSet::Fragment);
-                }
+                return true;
             }
         }
 

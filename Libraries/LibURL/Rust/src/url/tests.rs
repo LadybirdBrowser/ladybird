@@ -174,3 +174,29 @@ fn setters_update_component_ranges() {
     assert_eq!(url.serialize(ExcludeFragment::Yes), "https://:a%3Ab@newhost/path?a=1");
     assert_eq!(url, parse(url.as_str()));
 }
+
+#[test]
+fn legacy_query_encoding_only_applies_to_the_query_of_an_eligible_url() {
+    for (input, expected) in [
+        ("https://host/é?é#é", "https://host/%C3%A9?%E9#%C3%A9"),
+        ("file:///é?é#é", "file:///%C3%A9?%E9#%C3%A9"),
+        ("wss://host/é?é#é", "wss://host/%C3%A9?%C3%A9#%C3%A9"),
+        ("data:,é?é#é", "data:,%C3%A9?%C3%A9#%C3%A9"),
+        ("http://host/?😀", "http://host/?%26%23128512%3B"),
+    ] {
+        let url = basic_parse(input, BasicParseOptions::new().encoding("windows-1252")).unwrap();
+        assert_eq!(url.as_str(), expected);
+    }
+}
+
+#[test]
+fn remove_dot_segments_across_block_boundaries() {
+    for n in 0..=96 {
+        let name = "x".repeat(n);
+        let input = format!("https://example.org/{name}/./p/.../../%2E%2e/q^/..\\café /%2e?x=/../#..");
+        let expected = format!("https://example.org/{name}/caf%C3%A9%20/?x=/../#..");
+        assert_eq!(parse(&input).as_str(), expected);
+        let input = format!("x://a/{name}/../b//../.%2E/.%2ea/../end/");
+        assert_eq!(parse(&input).as_str(), "x://a/end/");
+    }
+}
