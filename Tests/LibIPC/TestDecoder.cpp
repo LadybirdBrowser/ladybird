@@ -21,6 +21,7 @@
 #include <LibIPC/Encoder.h>
 #include <LibIPC/File.h>
 #include <LibTest/TestCase.h>
+#include <LibURL/Origin.h>
 
 template<typename T>
 static ErrorOr<T> decode_bytes(ReadonlyBytes bytes)
@@ -37,6 +38,21 @@ TEST_CASE(decode_bool)
     EXPECT_EQ(MUST(decode_bytes<bool>(Array<u8, 1> { 1 })), true);
     EXPECT(decode_bytes<bool>(Array<u8, 1> { 2 }).is_error());
     EXPECT(decode_bytes<bool>(Array<u8, 1> { 0xff }).is_error());
+}
+
+TEST_CASE(decode_opaque_origin_refuses_an_unknown_type)
+{
+    using Type = URL::Origin::OpaqueData::Type;
+    auto decode_origin_of_type = [](u8 type) {
+        IPC::MessageBuffer buffer;
+        IPC::Encoder encoder { buffer };
+        MUST(encoder.encode(URL::Origin { URL::Origin::OpaqueData { {}, static_cast<Type>(type) } }));
+        return decode_bytes<URL::Origin>(buffer.data().span());
+    };
+    for (auto type : { Type::Standard, Type::File, Type::SandboxedFile })
+        EXPECT_EQ(MUST(decode_origin_of_type(to_underlying(type))).opaque_data().type, type);
+    EXPECT(decode_origin_of_type(to_underlying(Type::SandboxedFile) + 1).is_error());
+    EXPECT(decode_origin_of_type(0xff).is_error());
 }
 
 TEST_CASE(decode_vector_of_bool)

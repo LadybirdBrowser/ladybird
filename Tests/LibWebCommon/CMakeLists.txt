@@ -6,6 +6,7 @@ set(TEST_SOURCES
     TestDownloadFilename.cpp
     TestGamepadSharedState.cpp
     TestGamepadStateBuffer.cpp
+    TestHistoryMessageValues.cpp
     TestInsecureRequestsPolicy.cpp
     TestKeyEvent.cpp
     TestPermissionSnapshot.cpp

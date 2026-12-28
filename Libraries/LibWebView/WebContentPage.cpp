@@ -3287,6 +3287,11 @@ void WebContentPage::request_history_operation(Web::HTML::CrossProcessId operati
     // Only the process hosting a navigable's active document appends its synchronous navigation steps, and only for a
     // URL its document could have.
     if (auto* same_document = parameters.get_pointer<Web::FinalizeSameDocumentNavigationHistoryOperationParameters>()) {
+        auto expected_history_handling = same_document->entry_to_replace.has_value() ? Web::HTML::HistoryHandlingBehavior::Replace : Web::HTML::HistoryHandlingBehavior::Push;
+        if (same_document->history_handling != expected_history_handling) {
+            client().did_misbehave("request_history_operation"sv, "history handling does not match the entry to replace"sv);
+            return;
+        }
         client().rebind_named_blob_url_entry(same_document->target_entry.url);
         auto navigable = hosted_navigable(same_document->navigable_id);
         if (!navigable.has_value()

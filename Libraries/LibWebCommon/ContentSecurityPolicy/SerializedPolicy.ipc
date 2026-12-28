@@ -3,6 +3,18 @@
 #include <LibWebCommon/ContentSecurityPolicy/SerializedPolicy.h>
 
 [ExistingCpp]
+enum Web::ContentSecurityPolicy::PolicySource : i32 {
+    Header,
+    Meta,
+}
+
+[ExistingCpp]
+enum Web::Bindings::SecurityPolicyViolationEventDisposition : u8 {
+    Enforce,
+    Report,
+}
+
+[ExistingCpp]
 struct Web::ContentSecurityPolicy::SerializedPolicy {
     Vector<Web::ContentSecurityPolicy::Directives::SerializedDirective> directives;
     Web::Bindings::SecurityPolicyViolationEventDisposition disposition;

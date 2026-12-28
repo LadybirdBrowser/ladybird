@@ -46,11 +46,13 @@ GENERATED_HEADERS = {
     "LibWebCommon/Export.h",
     "LibWebCommon/HTML/CORSSettingAttributeCodecs.h",
     "LibWebCommon/HTML/CrossProcessIdCodecs.h",
+    "LibWebCommon/HTML/EmbedderPolicyCodecs.h",
     "LibWebCommon/HTML/NavigationParamsDescriptorCodecs.h",
     "LibWebCommon/HTML/Scripting/SerializedEnvironmentSettingsObjectCodecs.h",
     "LibWebCommon/HTML/SerializedPolicyContainerCodecs.h",
     "LibWebCommon/MixedContent/ProhibitsMixedSecurityContextsCodecs.h",
     "LibWebCommon/PermissionsPolicy/PermissionsPolicyCodecs.h",
+    "LibWebCommon/ReferrerPolicy/ReferrerPolicyCodecs.h",
     "LibWebCommon/UpgradeInsecureRequests/InsecureRequestsPolicyCodecs.h",
     "LibWebCommon/WebDriver/BiDiCodecs.h",
 }

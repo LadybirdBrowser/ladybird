@@ -159,6 +159,8 @@ ErrorOr<URL::Origin> decode(Decoder& decoder)
     if (is_opaque) {
         auto nonce = TRY(decoder.decode<URL::Origin::OpaqueData::Nonce>());
         auto type = TRY(decoder.decode<URL::Origin::OpaqueData::Type>());
+        if (type > URL::Origin::OpaqueData::Type::SandboxedFile)
+            return Error::from_string_literal("IPC decode: Invalid URL::Origin::OpaqueData::Type");
         auto precursor = TRY(decoder.decode<Optional<URL::Origin::Tuple>>());
         return URL::Origin { URL::Origin::OpaqueData { nonce, type, move(precursor) } };
     }

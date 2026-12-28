@@ -1,0 +1,10 @@
+// Copyright (c) 2026-present, the Ladybird developers.
+
+#include <LibWebCommon/HTML/EmbedderPolicy.h>
+
+[ExistingCpp]
+enum Web::HTML::EmbedderPolicyValue : u8 {
+    UnsafeNone,
+    RequireCorp,
+    Credentialless,
+}

@@ -3,6 +3,12 @@
 #include <LibWebCommon/HTML/SessionHistoryEntryDescriptor.h>
 
 [ExistingCpp]
+enum Web::HTML::ScrollRestorationMode : i32 {
+    Auto,
+    Manual,
+}
+
+[ExistingCpp]
 struct Web::HTML::SessionHistoryEntryDescriptor {
     i32 step;
     URL::URL url;
