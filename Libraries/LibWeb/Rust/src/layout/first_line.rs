@@ -531,10 +531,12 @@ impl LayoutNodeArena {
                 let collapse = node_facts::node_style_view(self.data(parent)).map(|style| style.white_space_collapse());
                 let source = self.published_text_source(child, false);
                 let text = source.data.to_utf16();
-                let is_collapsed = collapse == Some(white_space_collapse::COLLAPSE)
-                    && text
-                        .iter()
-                        .all(|&unit| u8::try_from(unit).is_ok_and(|unit| unit.is_ascii_whitespace()));
+                let preserves_breaks = collapse == Some(white_space_collapse::PRESERVE_BREAKS);
+                let is_collapsed = (preserves_breaks || collapse == Some(white_space_collapse::COLLAPSE))
+                    && text.iter().all(|&unit| {
+                        u8::try_from(unit)
+                            .is_ok_and(|unit| unit.is_ascii_whitespace() && !(preserves_breaks && unit == b'\n'))
+                    });
                 if !text.is_empty() && !is_collapsed {
                     return Some(FirstInlineContent::OnLine);
                 }
