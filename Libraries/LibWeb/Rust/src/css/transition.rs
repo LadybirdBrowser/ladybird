@@ -469,6 +469,9 @@ pub(crate) struct TransitionDecision {
     /// The target's style node, where the target is an element: only an element's own record inherits from its
     /// inheritance parent.
     pub(crate) element: Option<crate::css::style::tree::StyleNodeID>,
+    /// The style node of the element the target originates from, where the target is a pseudo-element that inherits
+    /// from it, which highlight pseudo-elements do not.
+    pub(crate) originating_element: Option<crate::css::style::tree::StyleNodeID>,
 }
 
 impl TransitionDecision {
@@ -690,7 +693,9 @@ impl TransitionDecision {
         entries: Option<&[TransitionEntry]>,
         existing: &[FfiExistingTransition],
     ) -> Vec<FfiTransitionAction> {
-        let element = self.element;
+        let inheritance_parent = self
+            .originating_element
+            .or_else(|| self.element.and_then(|element| engine.inheritance_parent(element)));
         let before = crate::css::style::StyleRecordView::of_host_record(&self.before);
         let after = crate::css::style::StyleRecordView::of_host_record(&self.after);
         let (before_longhands, before_overlay) = (before.longhands(), before.animated_overlay);
@@ -698,11 +703,11 @@ impl TransitionDecision {
         let after_overlay = after_overlay.or(after.animated_overlay);
         let context = self.animation_context(engine, reference_box, after_overlay);
         let existing_for = |property_id| existing.iter().find(|existing| existing.property_id == property_id);
-        // OPTIMIZATION: An element inherits an animated value only from an ancestor holding one, so one walk up the
+        // OPTIMIZATION: A target inherits an animated value only from an ancestor holding one, so one walk up the
         //               tree, taken for the first inherited property, answers for every property where none does.
         let ancestors_hold_animated_values = std::cell::OnceCell::new();
-        let inherits_animated_values = |element: crate::css::style::tree::StyleNodeID| {
-            *ancestors_hold_animated_values.get_or_init(|| engine.ancestors_hold_animated_values(element))
+        let inherits_animated_values = |parent: crate::css::style::tree::StyleNodeID| {
+            *ancestors_hold_animated_values.get_or_init(|| engine.inheritance_chain_holds_animated_values(parent))
         };
         let shared_longhands = before_longhands.shared_with(after_longhands);
         let filtered_entries;
@@ -713,7 +718,7 @@ impl TransitionDecision {
             //               discard. Keep shared values where an animation may change them or there's a
             //               transition to act on.
             filtered_entries = crate::css::style_compute::transition_entries(after_longhands, || {
-                if element.is_some_and(inherits_animated_values) {
+                if inheritance_parent.is_some_and(inherits_animated_values) {
                     return None;
                 }
                 let animated = before_overlay
@@ -745,22 +750,22 @@ impl TransitionDecision {
                     && shared_longhands.holds(property_id)
                     && before_overlay.is_none_or(|overlay| overlay.get(property_id).is_none())
                     && after_overlay.is_none_or(|overlay| overlay.get(property_id).is_none())
-                    && !element.is_some_and(|element| {
-                        after_longhands.is_inherited(property_id) && inherits_animated_values(element)
+                    && !inheritance_parent.is_some_and(|parent| {
+                        after_longhands.is_inherited(property_id) && inherits_animated_values(parent)
                     });
                 !holds_the_same_value
             })
             .filter_map(|(property_id, entry, existing)| {
                 let mut property = TransitionProperty::new(property_id, entry, existing);
-                let inherited_animation = element
-                    .filter(|&element| {
+                let inherited_animation = inheritance_parent
+                    .filter(|&parent| {
                         after_longhands.is_inherited(property_id)
                             && after_overlay
                                 .and_then(|overlay| overlay.get(property_id))
                                 .is_none_or(|entry| !entry.inherited)
-                            && inherits_animated_values(element)
+                            && inherits_animated_values(parent)
                     })
-                    .and_then(|element| engine.inherited_animated_value(element, after_longhands, property_id));
+                    .and_then(|parent| engine.inherited_animated_value(parent, after_longhands, property_id));
                 let overlay_values_originate_from_current_color = prepare_transition_values(
                     (before_longhands, before_overlay),
                     after_longhands,
@@ -1149,6 +1154,7 @@ impl RowTransitions {
             before,
             after,
             element: Some(node),
+            originating_element: None,
         };
         let actions = decision.decide_over(
             engine,
@@ -2035,6 +2041,7 @@ mod tests {
             before: std::sync::Arc::new(Record::of_test_sample(&record_with_opacity(&base), overlay)),
             after: record_with_opacity(&target),
             element: None,
+            originating_element: None,
         };
         let entry = TransitionEntry {
             property_id: OPACITY,

@@ -1307,12 +1307,14 @@ pub(crate) fn decide_transitions(
     existing: &[crate::css::transition::FfiExistingTransition],
     mut on_actions: impl FnMut(&[FfiTransitionAction]),
 ) {
+    let node = StyleNodeID::from_raw(input.target_node);
+    let is_element = input.target_pseudo_kind == u8::MAX;
     let decision = TransitionDecision {
         before: before.clone(),
         after: after.clone(),
-        element: (input.target_pseudo_kind == u8::MAX)
-            .then(|| StyleNodeID::from_raw(input.target_node))
-            .flatten(),
+        element: node.filter(|_| is_element),
+        originating_element: node
+            .filter(|_| !is_element && !super::publication::pseudo_kind::is_highlight(input.target_pseudo_kind)),
     };
     let mut on_actions =
         |actions: &[FfiTransitionAction]| on_actions(&decision.actions_for_rendering(actions, existing));
