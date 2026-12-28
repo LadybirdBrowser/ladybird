@@ -162,6 +162,9 @@ pub(in super::super) struct Live {
     /// Which records computed for `kept_hidden` still stand, so that an installation computes
     /// only those something could have moved.
     pub(super) kept_hidden_records: ForkReset<super::demand::KeptHiddenRecords>,
+    /// The facts found to be tested by rules none of which may move layout geometry, while those
+    /// rules stand.
+    pub(super) facts_keeping_geometry: ForkReset<crate::fast_hash::FastSet<super::invalidation::Trigger>>,
 }
 
 /// What passes and the invalidation of transactions work in, which holds nothing between them.
@@ -2316,6 +2319,9 @@ impl Live {
             .is_none_or(|inputs| !inputs.same_besides_viewport(&matched_declarations_inputs));
         if keyframes_moved.is_some() || base_urls_moved || inputs_besides_viewport_moved {
             self.kept_hidden_records.forget();
+        }
+        if rebuilds_index || updates_index {
+            self.facts_keeping_geometry.clear();
         }
         if rebuilds_index || updates_index || base_urls_moved || inputs_besides_viewport_moved {
             self.rules_generation += 1;
@@ -4636,6 +4642,7 @@ impl StyleEngine {
                 .filter(|&node| self.retained.keeps_style_in_display_none_subtree(node))
                 .collect(),
             kept_hidden_records: Default::default(),
+            facts_keeping_geometry: Default::default(),
         }));
         let started = Instant::now();
         self.live_pass(root, true);

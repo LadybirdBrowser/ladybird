@@ -1,0 +1,13 @@
+rule with a color: 100
+rule with a color: 100
+rule with a color: 100
+rule with a color: 100
+rule with another selector: 100
+rule with another selector: 100
+width added: 100
+rule with a width: 50
+rule with a width: 100
+width removed: 100
+width removed: 100
+rule inserted: 70
+rule inserted: 100
