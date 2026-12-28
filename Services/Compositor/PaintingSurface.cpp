@@ -198,7 +198,7 @@ static void release_d3d_texture(void* context)
     texture->unref();
 }
 
-ErrorOr<NonnullRefPtr<PaintingSurface>> PaintingSurface::create_from_d3d_texture_also_drawn_from(NonnullRefPtr<SkiaBackendContext> context, NonnullRefPtr<D3DSharedTexture> texture, Origin origin)
+ErrorOr<NonnullRefPtr<PaintingSurface>> PaintingSurface::create_from_d3d_texture_also_drawn_from(NonnullRefPtr<SkiaBackendContext> context, NonnullRefPtr<D3DSharedTexture> texture, Origin origin, TextAntialiasing text_antialiasing)
 {
     auto size = texture->size();
     GrD3DTextureResourceInfo info(nullptr, nullptr, D3D12_RESOURCE_STATE_COMMON, DXGI_FORMAT_R8G8B8A8_UNORM,
@@ -209,8 +209,9 @@ ErrorOr<NonnullRefPtr<PaintingSurface>> PaintingSurface::create_from_d3d_texture
     // Note, we're implicitly giving Skia a reference to the texture. It will eventually be released by the callback function,
     // which is guaranteed to be invoked even if wrapping fails.
     texture->ref();
+    auto properties = Compositor::skia_text_surface_properties(SkSurfaceProps::kDefault_Flag, text_antialiasing == TextAntialiasing::LCD);
     sk_sp<SkSurface> surface = SkSurfaces::WrapBackendTexture(context->sk_context(), backend_texture, origin_to_sk_origin(origin),
-        /* sampleCnt */ 1, kRGBA_8888_SkColorType, SkColorSpace::MakeSRGB(), nullptr, release_d3d_texture, texture.ptr());
+        /* sampleCnt */ 1, kRGBA_8888_SkColorType, SkColorSpace::MakeSRGB(), &properties, release_d3d_texture, texture.ptr());
     if (!surface)
         return Error::from_string_literal("Failed to wrap shared Direct3D texture in a Skia surface");
     auto impl = make<Impl>(context, surface, nullptr, true);
