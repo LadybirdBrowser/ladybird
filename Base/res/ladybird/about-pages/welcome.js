@@ -4,6 +4,8 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+import "./layout-previews.js";
+
 const form = document.querySelector("#welcome-form");
 const setupOptions = document.querySelector("#setup-options");
 const startBrowsing = document.querySelector("#start-browsing");

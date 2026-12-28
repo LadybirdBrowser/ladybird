@@ -496,6 +496,7 @@ public:
     void set_force_dark_enabled(bool);
 
     void set_preferred_color_scheme(Web::CSS::PreferredColorScheme);
+    bool websites_prefer_dark();
     // Sends the interface theme to the pages showing the browser's own pages, which follow it.
     void update_interface_color_scheme();
     void set_preferred_contrast(Web::CSS::PreferredContrast);

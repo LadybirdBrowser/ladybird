@@ -52,6 +52,7 @@ public:
 
     void default_browser_status_changed(Badge<Application>) { broadcast_settings_change(); }
     void platform_passkeys_did_change();
+    void update_website_appearance();
 
 private:
     virtual void register_interfaces() override;

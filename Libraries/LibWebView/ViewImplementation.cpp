@@ -24,6 +24,7 @@
 #include <LibFetch/HTML/PotentialCORSRequest.h>
 #include <LibFileSystem/FileSystem.h>
 #include <LibGfx/ImageFormats/PNGWriter.h>
+#include <LibGfx/Palette.h>
 #include <LibGfx/SharedImageBuffer.h>
 #include <LibHTTP/HeaderList.h>
 #include <LibIPC/BufferCopiedOnReceipt.h>
@@ -68,6 +69,7 @@
 #include <LibWebView/ViewImplementation.h>
 #include <LibWebView/WebContentClient.h>
 #include <LibWebView/WebDriverBiDi.h>
+#include <LibWebView/WebUI/SettingsUI.h>
 #include <math.h>
 
 namespace WebView {
@@ -1888,6 +1890,8 @@ void ViewImplementation::update_system_theme(Core::AnonymousBuffer const& theme)
 {
     traversable().for_each_hosting_page([&](WebContentPage& page) {
         page.async_update_system_theme(theme);
+        if (auto* settings_ui = as_if<SettingsUI>(page.web_ui().ptr()))
+            settings_ui->update_website_appearance();
     });
 }
 
@@ -2725,6 +2729,14 @@ Web::CSS::PreferredColorScheme ViewImplementation::preferred_color_scheme_for_pa
     return m_preferred_color_scheme;
 }
 
+bool ViewImplementation::websites_prefer_dark()
+{
+    if (m_preferred_color_scheme != Web::CSS::PreferredColorScheme::Auto)
+        return m_preferred_color_scheme == Web::CSS::PreferredColorScheme::Dark;
+    auto theme = system_theme();
+    return theme.is_valid() && Gfx::PaletteImpl::create_with_anonymous_buffer(move(theme))->flag(Gfx::FlagRole::IsDark);
+}
+
 void ViewImplementation::set_preferred_color_scheme(Web::CSS::PreferredColorScheme color_scheme)
 {
     m_preferred_color_scheme = color_scheme;
@@ -2732,6 +2744,8 @@ void ViewImplementation::set_preferred_color_scheme(Web::CSS::PreferredColorSche
 
     traversable().for_each_hosting_page([&](WebContentPage& page) {
         page.async_set_preferred_color_scheme(preferred_color_scheme_for_page(page));
+        if (auto* settings_ui = as_if<SettingsUI>(page.web_ui().ptr()))
+            settings_ui->update_website_appearance();
     });
 }
 
