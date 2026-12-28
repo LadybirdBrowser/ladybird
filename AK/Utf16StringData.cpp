@@ -42,7 +42,7 @@ NonnullRefPtr<Utf16StringData> Utf16StringData::create_from_code_point_iterable(
     VERIFY_UTF16_LENGTH(code_unit_length);
 
     auto string = create_uninitialized(StorageType::UTF16, code_unit_length);
-    string->m_header.length_in_code_points = static_cast<u32>(code_point_length);
+    string->m_header.flags |= string->encoded_pair_count(code_point_length);
 
     size_t code_unit_index = 0;
 
@@ -204,7 +204,7 @@ NonnullRefPtr<Utf16StringData> Utf16StringData::from_utf16(Utf16View const& utf1
         TypedTransfer<char16_t>::copy(string->utf16_data(), utf16_string.utf16_span().data(), utf16_string.length_in_code_units());
 
         if (utf16_string.m_length_in_code_points != NumericLimits<size_t>::max())
-            string->m_header.length_in_code_points = static_cast<u32>(utf16_string.m_length_in_code_points);
+            string->m_header.flags |= string->encoded_pair_count(utf16_string.m_length_in_code_points);
     }
 
     return string.release_nonnull();
@@ -235,7 +235,7 @@ NonnullRefPtr<Utf16StringData> Utf16StringData::from_string_builder(Utf16StringB
             TypedTransfer<char16_t>::copy(string->utf16_data(), view.utf16_span().data(), code_unit_length);
 
             if (view.m_length_in_code_points != NumericLimits<size_t>::max())
-                string->m_header.length_in_code_points = static_cast<u32>(view.m_length_in_code_points);
+                string->m_header.flags |= string->encoded_pair_count(view.m_length_in_code_points);
         }
     }
 

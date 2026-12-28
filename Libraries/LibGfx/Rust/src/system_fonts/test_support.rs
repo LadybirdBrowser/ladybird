@@ -229,7 +229,6 @@ extern "C" fn ladybird_utf16_string_create_uninitialized(length: usize, has_lati
         header.write(Utf16StringDataHeader {
             reference_count: AtomicU32::new(1),
             length_in_code_units: length.try_into().unwrap(),
-            length_in_code_points: AtomicU32::new(u32::MAX),
             hash: AtomicU32::new(0),
             flags: AtomicU32::new(if has_latin1_storage { 0 } else { ak::HAS_UTF16_STORAGE }),
         });

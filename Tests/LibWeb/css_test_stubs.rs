@@ -28,7 +28,6 @@ extern "C" fn ladybird_utf16_string_create_uninitialized(length: usize, has_lati
         header.write(ak::Utf16StringDataHeader {
             reference_count: std::sync::atomic::AtomicU32::new(1),
             length_in_code_units: u32::try_from(length).unwrap(),
-            length_in_code_points: std::sync::atomic::AtomicU32::new(u32::MAX),
             hash: std::sync::atomic::AtomicU32::new(0),
             flags: std::sync::atomic::AtomicU32::new(if has_latin1_storage { 0 } else { ak::HAS_UTF16_STORAGE }),
         });

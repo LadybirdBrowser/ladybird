@@ -12,16 +12,8 @@ use std::sync::{LazyLock, Mutex};
 /// `data` must hold `length` readable UTF-16 code units.
 #[cfg_attr(test, unsafe(no_mangle))]
 pub unsafe extern "C" fn ladybird_utf16_fly_string_from_utf16(data: *const u16, length: usize) -> usize {
-    #[repr(C, align(8))]
-    struct Header {
-        references: AtomicU32,
-        length: u32,
-        code_points: AtomicU32,
-        hash: AtomicU32,
-        flags: AtomicU32,
-        reserved: u32,
-    }
-    const _: () = assert!(size_of::<Header>() == 24);
+    use ak::Utf16StringDataHeader as Header;
+
     let units = unsafe { ak::slice_from_raw_parts(data, length) };
     // A short string or a static string is the same word here as in a browser process, which lets the parser tell a
     // name it knows by its word.
@@ -40,12 +32,10 @@ pub unsafe extern "C" fn ladybird_utf16_fly_string_from_utf16(data: *const u16, 
         let mut storage = vec![0_u64; bytes.div_ceil(size_of::<u64>())].into_boxed_slice();
         unsafe {
             storage.as_mut_ptr().cast::<Header>().write(Header {
-                references: AtomicU32::new(1),
-                length: u32::try_from(length).unwrap(),
-                code_points: AtomicU32::new(u32::MAX),
+                reference_count: AtomicU32::new(1),
+                length_in_code_units: u32::try_from(length).unwrap(),
                 hash: AtomicU32::new(0),
-                flags: AtomicU32::new(1),
-                reserved: 0,
+                flags: AtomicU32::new(ak::HAS_UTF16_STORAGE),
             });
             storage
                 .as_mut_ptr()

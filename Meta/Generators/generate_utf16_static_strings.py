@@ -34,7 +34,8 @@ from pathlib import Path
 from typing import TextIO
 
 # Keep these in sync with AK/Utf16StringData.h.
-HEADER_SIZE = 24
+HEADER_SIZE = 16
+PAIR_COUNT_SHIFT = 3
 FLAG_HAS_UTF16_STORAGE = 1 << 0
 FLAG_HAS_HASH = 1 << 1
 FLAG_IS_FLY_STRING = 1 << 2
@@ -162,6 +163,9 @@ class StaticString:
         flags = FLAG_HAS_HASH | FLAG_IS_FLY_STRING
         if self.has_utf16_storage:
             flags |= FLAG_HAS_UTF16_STORAGE
+            # Static storage is read-only. Prepopulate the pair count even for BMP-only text.
+            pairs = len(self.code_units) - code_point_count(self.string)
+            flags |= (pairs + 1) << PAIR_COUNT_SHIFT
         elif any(code_unit > 0x7F for code_unit in self.code_units):
             flags |= FLAG_CONTAINS_NON_ASCII
         return flags
@@ -171,8 +175,8 @@ class StaticString:
         return (HEADER_SIZE + storage_size + 7) // 8
 
     def header(self) -> list[int]:
-        """The fields of the string's Utf16StringDataHeader, and the padding that ends it."""
-        return [1, len(self.code_units), code_point_count(self.string), self.hash, self.flags(), 0]
+        """The fields of the string's Utf16StringDataHeader."""
+        return [1, len(self.code_units), self.hash, self.flags()]
 
     def storage(self) -> list[list[int]]:
         """The code units of the string, in the groups that each fill a 32-bit word of the table."""
