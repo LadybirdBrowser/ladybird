@@ -1253,9 +1253,6 @@ TEST_CASE(synchronous_request_gets_a_late_answer)
     EXPECT(Test::spin_until([&] { return test.view().title() == "sent"_utf16; }));
 }
 
-// FIXME: Disabled, as the tab stays on /c, with the controls of step 2 of 4. Both steps have the same entry of /b, so
-//        the second traversal finds no top-level entry to change to, and nothing loads the page.
-#if 0
 TEST_CASE(back_while_a_back_loads_a_page_with_a_frame_that_has_a_history)
 {
     HistoryTest test;
@@ -1272,7 +1269,6 @@ TEST_CASE(back_while_a_back_loads_a_page_with_a_frame_that_has_a_history)
     EXPECT_EQ(test.displayed(), "/b /f1"sv);
     EXPECT_EQ(test.controls(), "/b 2/4 back forward"sv);
 }
-#endif
 
 TEST_CASE(back_while_a_back_loads_the_frame_of_a_page)
 {
@@ -1411,9 +1407,6 @@ TEST_CASE(stop_during_a_slow_back_of_script)
 }
 #endif
 
-// FIXME: Disabled, as the second frame stays at /g2. The first press's traversal is dropped for the second one's,
-//        which doesn't change the second frame: its current entry is /g1 already.
-#if 0
 TEST_CASE(back_in_a_frame_during_a_slow_back_in_another)
 {
     HistoryTest test;
@@ -1428,4 +1421,3 @@ TEST_CASE(back_in_a_frame_during_a_slow_back_in_another)
     EXPECT_EQ(test.displayed(), "/page /f1 /g1"sv);
     EXPECT_EQ(test.controls(), "/page 1/3 forward"sv);
 }
-#endif
