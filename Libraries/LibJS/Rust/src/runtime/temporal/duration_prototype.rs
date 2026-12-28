@@ -1005,7 +1005,7 @@ impl DurationPrototype {
         .expect("the Intl.DurationFormat constructor creates an Intl.DurationFormat");
 
         // 4. Let parts be PartitionDurationFormatPattern(formatter, duration).
-        let parts = partition_duration_format_pattern(vm, formatter, duration);
+        let parts = partition_duration_format_pattern(vm, formatter, duration)?;
 
         // 5. Let result be the empty String.
         let mut result = Utf16StringBuilder::new();
