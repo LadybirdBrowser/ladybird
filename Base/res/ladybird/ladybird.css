@@ -55,6 +55,12 @@
         --control-hover: rgba(0, 0, 0, 0.075);
         --control-pressed: rgba(0, 0, 0, 0.09);
         --segment: #ffffff;
+        --search-fill: #e2e2e7;
+        --track: #ececf0;
+        --field-depth: inset 0 1.5px 3px rgba(23, 25, 36, 0.07), 0 1px white;
+        --track-depth: inset 0 1px 2px rgba(0, 0, 0, 0.07);
+        --highlight: inset 0 1px white;
+        --segment-shadow: 0 1px 2px rgba(21, 24, 40, 0.14);
         --hover-faint: rgba(0, 0, 0, 0.04);
         --surface: #fbfbfc;
         --tile: #f3f3f5;
@@ -94,6 +100,12 @@
         --control-hover: rgba(255, 255, 255, 0.12);
         --control-pressed: rgba(255, 255, 255, 0.14);
         --segment: #48484e;
+        --search-fill: #19191c;
+        --track: #19191c;
+        --field-depth: inset 0 1.5px 3px rgba(7, 7, 9, 0.25), 0 1px rgba(255, 255, 255, 0.13);
+        --track-depth: inset 0 1px 2px rgba(0, 0, 0, 0.27);
+        --highlight: inset 0 1px rgba(255, 255, 255, 0.16);
+        --segment-shadow: 0 1px 2px rgba(0, 0, 0, 0.4);
         --hover-faint: rgba(255, 255, 255, 0.04);
         --surface: #333336;
         --tile: #2c2c2f;
@@ -202,6 +214,11 @@ button.secondary-button {
     cursor: pointer;
 }
 
+/* Raised controls lose their highlight when pressed. Focus rings replace the shading. */
+:is(button.primary-button, button.secondary-button, select):not(:active, :focus-visible, :disabled) {
+    box-shadow: var(--highlight);
+}
+
 button.primary-button {
     color: white;
     background-color: var(--primary);
@@ -216,7 +233,8 @@ button.primary-button:active {
     background-color: var(--primary-pressed);
 }
 
-button.primary-button:disabled {
+button.primary-button:disabled,
+button.secondary-button:disabled {
     color: var(--muted);
     background-color: var(--control);
     cursor: default;
@@ -227,12 +245,35 @@ button.secondary-button {
     background-color: var(--control);
 }
 
-button.secondary-button:hover {
+button.secondary-button:enabled:hover {
     background-color: var(--control-hover);
 }
 
-button.secondary-button:active {
+button.secondary-button:enabled:active {
     background-color: var(--control-pressed);
+}
+
+button.link-button {
+    height: auto;
+    margin: 0;
+    padding: 2px 4px;
+    border: none;
+    border-radius: 5px;
+    background: transparent;
+    font: inherit;
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--text);
+    cursor: pointer;
+}
+
+button.link-button:not(:disabled):hover {
+    text-decoration: underline;
+}
+
+button.link-button:disabled {
+    opacity: 0.5;
+    cursor: default;
 }
 
 button:focus-visible,
@@ -250,6 +291,7 @@ input[type="number"],
 input[type="search"],
 input[type="text"],
 input[type="url"],
+textarea,
 select {
     color: var(--text);
     background-color: var(--control);
@@ -264,10 +306,21 @@ select {
     border-radius: 7px;
 }
 
+textarea {
+    height: auto;
+    padding: 6px 10px;
+    resize: vertical;
+}
+
+:is(input[type="number"], input[type="search"], input[type="text"], input[type="url"], textarea):where(:not(:focus)) {
+    box-shadow: var(--field-depth);
+}
+
 input[type="number"]:focus,
 input[type="search"]:focus,
 input[type="text"]:focus,
 input[type="url"]:focus,
+textarea:focus,
 select:focus-visible {
     background-color: var(--page);
     outline: none;
@@ -289,6 +342,7 @@ select:not(:disabled) {
 input[type="number"]:where(:not(:disabled, :focus)):hover,
 input[type="search"]:where(:not(:disabled, :focus)):hover,
 input[type="text"]:where(:not(:disabled, :focus)):hover,
+textarea:where(:not(:disabled, :focus)):hover,
 input[type="url"]:where(:not(:disabled, :focus)):hover,
 select:where(:not(:disabled, :focus-visible)):hover {
     background-color: var(--control-hover);
@@ -404,7 +458,8 @@ input[type="checkbox"][switch]:checked::before {
     display: inline-flex;
     padding: 2px;
     border-radius: 7px;
-    background: var(--control);
+    background: var(--track);
+    box-shadow: var(--track-depth);
 }
 
 .segmented label {
@@ -432,13 +487,59 @@ input[type="checkbox"][switch]:checked::before {
 
 .segmented label:has(input:checked) {
     background: var(--segment);
-    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12);
+    box-shadow: var(--highlight), var(--segment-shadow);
 }
 
 .segmented label:has(input:focus-visible) {
     box-shadow:
         0 0 0 1px var(--focus-edge),
         0 0 0 3px var(--focus-ring);
+}
+
+@media (prefers-contrast: more), (forced-colors: active) {
+    :root {
+        --highlight: none;
+        --field-depth: none;
+        --track-depth: none;
+    }
+
+    :is(
+        button.primary-button,
+        button.secondary-button,
+        select,
+        textarea,
+        input[type="number"],
+        input[type="text"],
+        input[type="url"],
+        input[type="search"],
+        .segmented label:has(input:checked)
+    ) {
+        outline: 1px solid CanvasText;
+        outline-offset: -1px;
+    }
+
+    .segmented label:has(input:checked) {
+        box-shadow: none;
+    }
+
+    :is(button.primary-button, button.secondary-button, select, textarea, input):focus-visible,
+    .segmented label:has(input:focus-visible) {
+        box-shadow: inset 0 0 0 1px CanvasText;
+        outline: 2px solid Highlight;
+        outline-offset: 2px;
+    }
+}
+
+@media (forced-colors: active) {
+    :root {
+        --track: ButtonFace;
+        --segment: Highlight;
+        --search-fill: Field;
+    }
+
+    .segmented label:has(input:checked) {
+        color: HighlightText;
+    }
 }
 
 /* The tab layout cards share the row equally, however many there are. */

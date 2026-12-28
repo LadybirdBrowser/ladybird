@@ -108,20 +108,14 @@
             }
 
             #reject {
-                height: 36px;
-                padding: 0 32px;
-                font-size: 15px;
+                height: 32px;
+                padding: 0 18px;
+                border-radius: 8px;
             }
 
             #trust {
-                font: inherit;
-                font-size: 13px;
-                padding: 2px 4px;
                 color: var(--secondary-text-color);
-                background: none;
-                border: none;
                 text-decoration: underline;
-                cursor: pointer;
             }
 
             #trust:hover {
@@ -171,7 +165,7 @@
             </details>
             <div class="buttons">
                 <button id="reject" class="primary-button">Don't trust</button>
-                <button id="trust">Trust anyway</button>
+                <button id="trust" class="link-button">Trust anyway</button>
             </div>
         </main>
         <main id="nothing" hidden>

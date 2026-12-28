@@ -141,8 +141,21 @@ header h1 {
         0 0 0 3px var(--focus-ring);
 }
 
+.visually-hidden {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    padding: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+    border: 0;
+}
+
 .search-container {
-    background-color: var(--control);
+    background-color: var(--search-fill);
+    box-shadow: var(--field-depth);
 
     display: flex;
     align-items: center;
@@ -160,11 +173,15 @@ header h1 {
 }
 
 .search-container:not(:focus-within):hover {
-    background-color: var(--control-hover);
+    background-color: color-mix(in srgb, var(--search-fill), black 3%);
 }
 
 .search-container:focus-within {
     background-color: var(--page);
+    box-shadow: none;
+}
+
+.search-container:has(:focus-visible) {
     box-shadow:
         0 0 0 1px var(--focus-edge),
         0 0 0 3px var(--focus-ring);
@@ -324,4 +341,17 @@ dialog .dialog-footer {
 dialog .dialog-title {
     font-size: 15px;
     font-weight: 600;
+}
+
+@media (prefers-contrast: more), (forced-colors: active) {
+    .search-container {
+        outline: 1px solid CanvasText;
+        outline-offset: -1px;
+    }
+
+    .search-container:has(:focus-visible) {
+        box-shadow: inset 0 0 0 1px CanvasText;
+        outline: 2px solid Highlight;
+        outline-offset: 2px;
+    }
 }
