@@ -125,7 +125,7 @@ pub(crate) trait Wrappable {
     }
 
     /// The steps that set up a new wrapper after it has its unforgeable members.
-    fn initialize_wrapper(_vm: &Vm, _wrapper: Gc<Object>) {}
+    const INITIALIZE_WRAPPER: Option<fn(&Vm, Gc<Object>)> = None;
 }
 
 /// The value of the cell of an object of an interface: its implementation, and its wrapper in the main world.
@@ -545,18 +545,66 @@ impl InterfaceWrapper {
 /// The wrapper of the object in the wrapper world of the realm of the call context, which the first call for that
 /// world creates, as wrap_wrappable_in_realm() does for a C++ implementation object.
 pub(crate) fn wrap<T: Interface>(cx: &BrandedCallContext<'_>, object: Ref<T>) -> Gc<Object> {
-    let vm = cx.vm();
-    let realm = cx.realm();
-    let main_world_wrapper = object.main_world_wrapper.get();
-    if let Some(wrapper) = main_world_wrapper
-        && wrapper.shape().realm() == realm
+    // A wrapper in this realm belongs to its world. Otherwise find_or_create_wrapper checks which world it is.
+    if let Some(wrapper) = object.main_world_wrapper.get()
+        && wrapper.shape().realm() == cx.realm()
     {
         return wrapper.upcast();
     }
+    find_or_create_wrapper(
+        cx.vm(),
+        cx.realm(),
+        object.relevant_realm(),
+        &ObjectToWrap::new(&object),
+    )
+}
 
+/// What creating the wrapper of an object of an interface reads of the object, so that all interfaces share the code
+/// that does so.
+struct ObjectToWrap<'a> {
+    /// The cell of the object, as the map of a wrapper world keys it.
+    cell: Gc<CellHeader>,
+    main_world_wrapper: &'a RecordedCell<Option<Gc<HostObject>>>,
+    cpp_parent: Option<NonNull<c_void>>,
+    interface_name: u16,
+    unforgeable_members_interface: Option<u16>,
+    wrapper_class: &'static JSHostClass,
+    initialize_wrapper: Option<fn(&Vm, Gc<Object>)>,
+}
+
+impl<'a> ObjectToWrap<'a> {
+    fn new<T: Interface>(object: &'a Ref<T>) -> Self {
+        Self {
+            // SAFETY: The object is a live cell.
+            cell: unsafe { Gc::from_non_null(object.as_non_null().cast()) },
+            main_world_wrapper: &object.main_world_wrapper,
+            cpp_parent: object.cpp_parent(),
+            interface_name: T::INTERFACE_NAME,
+            unforgeable_members_interface: T::UNFORGEABLE_MEMBERS_INTERFACE,
+            wrapper_class: T::wrapper_class(),
+            initialize_wrapper: T::INITIALIZE_WRAPPER,
+        }
+    }
+
+    /// Makes the world remember the new wrapper as that of the object.
+    fn remember_wrapper(&self, vm: &Vm, wrapper_world: WrapperWorld, wrapper: Gc<HostObject>) {
+        if wrapper_world.is_main_world() {
+            self.main_world_wrapper.set(Some(wrapper));
+        } else {
+            wrapper_world.wrappers().set_wrapper(vm, self.cell, wrapper.upcast());
+        }
+    }
+}
+
+fn find_or_create_wrapper(
+    vm: &Vm,
+    realm: Gc<Realm>,
+    relevant_realm: Option<Gc<Realm>>,
+    object: &ObjectToWrap<'_>,
+) -> Gc<Object> {
     let wrapper_world = wrapper_world_of(vm, realm);
-    if wrapper_world.is_main_world() {
-        if let Some(wrapper) = main_world_wrapper {
+    let wrapper_realm = if wrapper_world.is_main_world() {
+        if let Some(wrapper) = object.main_world_wrapper.get() {
             // NB: An agent has one main world, which the realms of the agent share, and objects do not cross agents.
             assert!(
                 wrapper_world_of(vm, wrapper.shape().realm()) == wrapper_world,
@@ -564,35 +612,32 @@ pub(crate) fn wrap<T: Interface>(cx: &BrandedCallContext<'_>, object: Ref<T>) ->
             );
             return wrapper.upcast();
         }
-        let wrapper_realm = object
-            .relevant_realm()
+        relevant_realm
             .filter(|relevant_realm| wrapper_world_of(vm, *relevant_realm) == wrapper_world)
-            .unwrap_or(realm);
-        let wrapper = create_wrapper(vm, wrapper_realm, object);
-        object.main_world_wrapper.set(Some(wrapper));
-        return wrapper.upcast();
-    }
-
-    if let Some(wrapper) = wrapper_world.wrappers().wrapper_for(cell_header_of(object)) {
-        return wrapper;
-    }
-    // NB: The wrapper is in the realm that the relevant global object of the object, if that is a Window, has in the
-    //     world, so that it is the same whichever realm of the world asks for it first.
-    let wrapper_realm = object
-        .relevant_realm()
-        .and_then(window_of_realm)
-        // SAFETY: The relevant realm keeps its global object and the Window that it wraps alive.
-        .map_or(realm, |window| unsafe {
-            realm_of_world_for_window(vm, wrapper_world, window)
-        });
-    // NB: Creating the realm of the Window in the world sets up its web interfaces, which may have wrapped the object.
-    if wrapper_realm != realm
-        && let Some(wrapper) = wrapper_world.wrappers().wrapper_for(cell_header_of(object))
-    {
-        return wrapper;
-    }
+            .unwrap_or(realm)
+    } else {
+        if let Some(wrapper) = wrapper_world.wrappers().wrapper_for(object.cell) {
+            return wrapper;
+        }
+        // NB: The wrapper is in the realm that the relevant global object of the object, if that is a Window, has in
+        //     the world, so that it is the same whichever realm of the world asks for it first.
+        let wrapper_realm = relevant_realm
+            .and_then(window_of_realm)
+            // SAFETY: The relevant realm keeps its global object and the Window that it wraps alive.
+            .map_or(realm, |window| unsafe {
+                realm_of_world_for_window(vm, wrapper_world, window)
+            });
+        // NB: Creating the realm of the Window in the world sets up its web interfaces, which may have wrapped the
+        //     object.
+        if wrapper_realm != realm
+            && let Some(wrapper) = wrapper_world.wrappers().wrapper_for(object.cell)
+        {
+            return wrapper;
+        }
+        wrapper_realm
+    };
     let wrapper = create_wrapper(vm, wrapper_realm, object);
-    register_wrapper_outside_main_world(vm, wrapper_world, object, wrapper);
+    object.remember_wrapper(vm, wrapper_world, wrapper);
     wrapper.upcast()
 }
 
@@ -619,14 +664,10 @@ pub(crate) fn construct_wrapper<T: Interface>(
         object.main_world_wrapper.get().is_none(),
         "the constructor steps create no wrapper of the new object"
     );
-    let wrapper = create_wrapper(vm, realm, object);
+    let object = ObjectToWrap::new(&object);
+    let wrapper = create_wrapper(vm, realm, &object);
     wrapper.set_prototype(vm, Some(prototype));
-    let wrapper_world = wrapper_world_of(vm, realm);
-    if wrapper_world.is_main_world() {
-        object.main_world_wrapper.set(Some(wrapper));
-    } else {
-        register_wrapper_outside_main_world(vm, wrapper_world, object, wrapper);
-    }
+    object.remember_wrapper(vm, wrapper_world_of(vm, realm), wrapper);
     wrapper
 }
 
@@ -688,46 +729,31 @@ pub(crate) fn set_prototype_from_new_target(
     set_prototype_of_new_cpp_wrapper(vm, wrapper, prototype, interface_name)
 }
 
-/// The cell of the object, as the map of a wrapper world keys it.
-fn cell_header_of<T: Interface>(object: Ref<T>) -> Gc<CellHeader> {
-    // SAFETY: The object is a live cell.
-    unsafe { Gc::from_non_null(object.as_non_null().cast()) }
-}
-
-fn register_wrapper_outside_main_world<T: Interface>(
-    vm: &Vm,
-    wrapper_world: WrapperWorld,
-    object: Ref<T>,
-    wrapper: Gc<HostObject>,
-) {
-    wrapper_world
-        .wrappers()
-        .set_wrapper(vm, cell_header_of(object), wrapper.upcast());
-}
-
 /// A new wrapper of the object, which always starts from the interface's own prototype. Shapes do not know the class of
 /// their objects, so a wrapper created directly with the prototype of another interface would share the shape of that
 /// interface's wrappers, and a direct getter validated on those would read a field of the other interface out of this
 /// wrapper's implementation.
-fn create_wrapper<T: Interface>(vm: &Vm, realm: Gc<Realm>, object: Ref<T>) -> Gc<HostObject> {
-    let prototype = interface_prototype_object(realm, T::INTERFACE_NAME);
+fn create_wrapper(vm: &Vm, realm: Gc<Realm>, object: &ObjectToWrap<'_>) -> Gc<HostObject> {
+    let interface_name = object.interface_name;
     // SAFETY: The wrapper class's hooks expect a wrappable exactly for an interface that inherits from an interface
     //         implemented in C++, whose objects own one, and the wrappable and the host data are live cells.
     let wrapper = unsafe {
         create_wrapper_with_kept_shape(
             vm,
             realm,
-            T::INTERFACE_NAME,
-            T::wrapper_class(),
-            prototype,
-            object.cpp_parent(),
-            Some(object.as_non_null().cast()),
+            interface_name,
+            object.wrapper_class,
+            object.cpp_parent,
+            Some(object.cell.as_non_null().cast()),
         )
     };
-    if let Some(interface_name) = T::UNFORGEABLE_MEMBERS_INTERFACE {
-        define_unforgeable_members_of_new_wrapper(vm, realm, wrapper.upcast(), T::INTERFACE_NAME, interface_name);
+    if let Some(unforgeable_members_interface) = object.unforgeable_members_interface {
+        let wrapper = wrapper.upcast();
+        define_unforgeable_members_of_new_wrapper(vm, realm, wrapper, interface_name, unforgeable_members_interface);
     }
-    T::initialize_wrapper(vm, wrapper.upcast());
+    if let Some(initialize_wrapper) = object.initialize_wrapper {
+        initialize_wrapper(vm, wrapper.upcast());
+    }
     wrapper
 }
 
