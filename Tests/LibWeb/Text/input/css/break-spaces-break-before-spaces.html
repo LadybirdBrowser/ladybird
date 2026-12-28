@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<style>
+    @font-face { font-family: Ahem; src: url(../wpt-import/fonts/Ahem.ttf); }
+    .t { font: 10px/1 Ahem; white-space: break-spaces; width: 40px; }
+    .t.min { width: min-content; }
+</style>
+<div id="container"></div>
+<script src="../include.js"></script>
+<script>
+    // Every character is as wide as the font size, so the lines are what the positions of the characters say.
+    const linesOf = element => {
+        const lines = [];
+        const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+        let last = null;
+        while (walker.nextNode()) {
+            const text = walker.currentNode;
+            for (let i = 0; i < text.length; ++i) {
+                const range = document.createRange();
+                range.setStart(text, i);
+                range.setEnd(text, i + 1);
+                const rects = range.getClientRects();
+                const top = rects[rects.length - 1].top;
+                if (top !== last)
+                    lines.push("");
+                last = top;
+                lines[lines.length - 1] += text.data[i];
+            }
+        }
+        return JSON.stringify(lines);
+    };
+    const STYLES = ["", "line-break: anywhere", "overflow-wrap: anywhere", "overflow-wrap: break-word", "word-break: break-word"];
+    const run = () => {
+        for (const style of STYLES) {
+            println(`== ${style || "initial"}`);
+            for (const html of ["XXXX XX", "X XX X", " XXXX XXX", "XX XXX X", "XXXX   X", "XXXXXX X", "XX<b> </b>XX XXXX<i> </i>X", "XX-X XX"]) {
+                container.innerHTML = `<div class="t" style="${style}">${html}</div><div class="t min" style="${style}">${html}</div>`;
+                const [fixed, min] = container.children;
+                println(`${html}: ${linesOf(fixed)}, min-content ${min.getBoundingClientRect().width / 10}`);
+            }
+        }
+        println("== nowrap around the boundary");
+        for (const style of ["line-break: anywhere", "overflow-wrap: anywhere", "overflow-wrap: break-word"]) {
+            // The nearest common ancestor of the characters around a boundary decides whether it can break.
+            for (const whiteSpace of ["nowrap", "break-spaces"]) {
+                const html = `XXXX<span style="white-space: break-spaces; ${style}"> XX</span>`;
+                container.innerHTML = `<div class="t" style="white-space: ${whiteSpace}; ${style}">${html}</div>`;
+                println(`${style} in ${whiteSpace}: ${linesOf(container.firstChild)}`);
+            }
+        }
+        println("== empty inline box");
+        for (const html of ["XXXX <b></b>X", "XXXX<b></b> X", "XXX <b></b>X", "XXX  <b></b>X"]) {
+            container.innerHTML = `<div class="t" style="line-break: anywhere">${html}</div>`;
+            const line = container.firstChild.getBoundingClientRect();
+            const box = container.querySelector("b").getBoundingClientRect();
+            println(`${html}: at ${(box.left - line.left) / 10} on line ${(box.top - line.top) / 10 + 1}`);
+        }
+        // An empty text node offers no place to break at.
+        container.innerHTML = `<div class="t" style="line-break: anywhere; width: 10px">X<span contenteditable style="padding-left: 10px"></span></div>`;
+        container.querySelector("span").append("");
+        println(`empty text in an editing host: height ${container.firstChild.offsetHeight / 10}`);
+        container.remove();
+    };
+    promiseTest(async () => {
+        await document.fonts.load("10px Ahem");
+        run();
+    });
+</script>
