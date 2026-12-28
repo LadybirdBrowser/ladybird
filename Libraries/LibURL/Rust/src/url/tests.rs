@@ -494,6 +494,9 @@ fn relative_references_inherit_the_right_prefix() {
 fn credentials_and_network_references() {
     let base = parse("https://a:b@old:82/a?b#c");
     for (input, expected) in [
+        ("//////////host/path", "https://host/path"),
+        ("//////////@host:00443/a/../b", "https://host/b"),
+        ("//////////127.1:00444/a", "https://127.0.0.1:444/a"),
         ("//u@v:p@host/a", "https://u%40v:p@host/a"),
         ("//u @v:@host", "https://u%20%40v@host/"),
         ("//:p:q@127.1:00443", "https://:p%3Aq@127.0.0.1/"),
