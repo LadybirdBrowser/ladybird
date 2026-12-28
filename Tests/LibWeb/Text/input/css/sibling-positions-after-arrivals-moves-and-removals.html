@@ -1,0 +1,80 @@
+<!doctype html>
+<style>
+    #parent > :nth-child(odd) {
+        --from-start: odd;
+    }
+    #parent > :nth-last-child(3n + 1) {
+        --from-end: third;
+    }
+    #parent > p:nth-of-type(odd) {
+        --type-from-start: odd;
+    }
+    #parent > p:nth-last-of-type(3n + 1) {
+        --type-from-end: third;
+    }
+</style>
+<div id="parent"></div>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const create = (name, id) => {
+            const element = document.createElement(name);
+            element.id = id;
+            return element;
+        };
+        const styleOf = element => {
+            const style = getComputedStyle(element);
+            return ["--from-start", "--from-end", "--type-from-start", "--type-from-end"]
+                .map(name => style.getPropertyValue(name) || "-")
+                .join(" ");
+        };
+        const expectedStyleOf = element => {
+            const children = [...parent.children];
+            const sameType = children.filter(child => child.localName === element.localName);
+            const isParagraph = element.localName === "p";
+            const isOdd = list => list.indexOf(element) % 2 === 0;
+            const isThirdFromEnd = list => (list.length - 1 - list.indexOf(element)) % 3 === 0;
+            return [
+                isOdd(children) ? "odd" : "-",
+                isThirdFromEnd(children) ? "third" : "-",
+                isParagraph && isOdd(sameType) ? "odd" : "-",
+                isParagraph && isThirdFromEnd(sameType) ? "third" : "-",
+            ].join(" ");
+        };
+        const check = (label, change) => {
+            change();
+            const wrong = [...parent.children].filter(child => styleOf(child) !== expectedStyleOf(child));
+            const order = [...parent.children].map(child => child.id).join(" ");
+            println(`${label}: ${order}: ${wrong.length ? `wrong: ${wrong.map(child => child.id)}` : "PASS"}`);
+        };
+        const parent = document.getElementById("parent");
+        const child = id => document.getElementById(id);
+
+        check("first children", () => {
+            for (let i = 0; i < 9; ++i) parent.append(create(i % 3 === 1 ? "b" : "p", `c${i}`));
+        });
+        check("one at the start", () => parent.prepend(create("p", "start")));
+        check("one in the middle", () => child("c4").before(create("p", "middle")));
+        check("one at the end", () => parent.append(create("b", "end")));
+        check("removed in the middle", () => child("c5").remove());
+        check("removed at both ends", () => {
+            child("start").remove();
+            child("end").remove();
+        });
+        check("moved to the start", () => parent.prepend(child("c6")));
+        check("moved to the end", () => parent.append(child("c1")));
+        check("two swapped", () => {
+            const next = child("c7").nextSibling;
+            child("c2").before(child("c7"));
+            next.before(child("c2"));
+        });
+        check("reversed", () => parent.append(...[...parent.children].reverse()));
+        check("replaced by another type", () => child("c4").replaceWith(create("p", "other")));
+        check("moved, removed and added", () => {
+            child("c0").remove();
+            parent.prepend(child("c3"));
+            child("c8").after(create("p", "last"));
+        });
+        check("all but one removed", () => parent.replaceChildren(child("c8")));
+    });
+</script>

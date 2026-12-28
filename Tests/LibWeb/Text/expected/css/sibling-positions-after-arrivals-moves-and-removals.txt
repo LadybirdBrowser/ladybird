@@ -1,0 +1,13 @@
+first children: c0 c1 c2 c3 c4 c5 c6 c7 c8: PASS
+one at the start: start c0 c1 c2 c3 c4 c5 c6 c7 c8: PASS
+one in the middle: start c0 c1 c2 c3 middle c4 c5 c6 c7 c8: PASS
+one at the end: start c0 c1 c2 c3 middle c4 c5 c6 c7 c8 end: PASS
+removed in the middle: start c0 c1 c2 c3 middle c4 c6 c7 c8 end: PASS
+removed at both ends: c0 c1 c2 c3 middle c4 c6 c7 c8: PASS
+moved to the start: c6 c0 c1 c2 c3 middle c4 c7 c8: PASS
+moved to the end: c6 c0 c2 c3 middle c4 c7 c8 c1: PASS
+two swapped: c6 c0 c7 c3 middle c4 c2 c8 c1: PASS
+reversed: c1 c8 c2 c4 middle c3 c7 c0 c6: PASS
+replaced by another type: c1 c8 c2 other middle c3 c7 c0 c6: PASS
+moved, removed and added: c3 c1 c8 last c2 other middle c7 c6: PASS
+all but one removed: c8: PASS
