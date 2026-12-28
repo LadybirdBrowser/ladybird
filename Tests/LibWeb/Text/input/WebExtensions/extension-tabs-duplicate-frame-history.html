@@ -1,0 +1,41 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script>
+    // A tab that an extension duplicates keeps the session history of its frames.
+    promiseTest(async () => {
+        const server = httpTestServer();
+        const page = async (name, body) => {
+            const url = new URL(
+                await server.createEcho("GET", `/duplicate-${name}-${crypto.randomUUID()}`, {
+                    status: 200,
+                    headers: { "Content-Type": "text/html" },
+                    body,
+                })
+            );
+            url.hostname = "a.webrequest.localhost";
+            return url.href;
+        };
+        const frame = await page(
+            "frame",
+            `<title>frame</title>
+            <script>
+                addEventListener("message", async () => {
+                    history.pushState(null, "", "#one");
+                    history.pushState(null, "", "#two");
+                    await internals.flushSessionHistoryTraversalQueue();
+                    document.title = "pushed";
+                });
+            <\/script>`
+        );
+        const url = await page("page", `<iframe src="${frame}"></iframe>`);
+
+        const report = new Promise(resolve =>
+            addEventListener("message", event => resolve(event.data), { once: true })
+        );
+        const iframe = document.createElement("iframe");
+        iframe.src = "moz-extension://c0ffee00-0000-4000-8000-000000000001/war/duplicate-frame-history.html";
+        iframe.onload = () => iframe.contentWindow.postMessage(url, "*");
+        document.body.appendChild(iframe);
+        for (const line of await report) println(line);
+    });
+</script>

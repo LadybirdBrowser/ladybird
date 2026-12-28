@@ -17,7 +17,8 @@ bool history_debug_enabled()
     return enabled;
 }
 
-static void append_history_log_entry(StringBuilder& builder, Web::HTML::SessionHistoryEntryDescriptor const& entry);
+static void append_history_log_entry(StringBuilder& builder, CanonicalSessionHistoryEntry const& entry);
+static JsonObject history_json_entry(CanonicalSessionHistoryEntry const& entry, bool current = false);
 
 static StringView document_state_resource_type(Web::HTML::DocumentResource const& resource)
 {
@@ -28,7 +29,7 @@ static StringView document_state_resource_type(Web::HTML::DocumentResource const
     return "none"sv;
 }
 
-static void append_history_log_nested_histories(StringBuilder& builder, Vector<Web::HTML::SessionHistoryNestedHistoryDescriptor> const& nested_histories)
+static void append_history_log_nested_histories(StringBuilder& builder, Vector<CanonicalNestedHistory> const& nested_histories)
 {
     if (nested_histories.is_empty())
         return;
@@ -42,7 +43,7 @@ static void append_history_log_nested_histories(StringBuilder& builder, Vector<W
         for (size_t j = 0; j < nested_histories[i].entries.size(); ++j) {
             if (j != 0)
                 builder.append(", "sv);
-            append_history_log_entry(builder, nested_histories[i].entries[j]);
+            append_history_log_entry(builder, *nested_histories[i].entries[j]);
         }
         builder.append(']');
     }
@@ -69,7 +70,12 @@ static void append_history_log_entry(StringBuilder& builder, Web::HTML::SessionH
         auto const& viewport_scroll_position = *entry.scroll_position_data.viewport_scroll_position;
         builder.appendff(" scroll={{viewport=({}, {})}}", viewport_scroll_position.x(), viewport_scroll_position.y());
     }
-    append_history_log_nested_histories(builder, entry.document_state.nested_histories);
+}
+
+static void append_history_log_entry(StringBuilder& builder, CanonicalSessionHistoryEntry const& entry)
+{
+    append_history_log_entry(builder, entry.descriptor());
+    append_history_log_nested_histories(builder, entry.document_state->nested_histories);
 }
 
 static StringView scroll_restoration_mode_to_string(Web::HTML::ScrollRestorationMode mode)
@@ -96,7 +102,7 @@ static JsonObject history_json_scroll_position_data(Web::HTML::SessionHistoryEnt
     return serialized;
 }
 
-static JsonArray history_json_nested_histories(Vector<Web::HTML::SessionHistoryNestedHistoryDescriptor> const& nested_histories)
+static JsonArray history_json_nested_histories(Vector<CanonicalNestedHistory> const& nested_histories)
 {
     JsonArray serialized_nested_histories;
     serialized_nested_histories.ensure_capacity(nested_histories.size());
@@ -104,7 +110,7 @@ static JsonArray history_json_nested_histories(Vector<Web::HTML::SessionHistoryN
         JsonArray serialized_entries;
         serialized_entries.ensure_capacity(nested_history.entries.size());
         for (auto const& entry : nested_history.entries)
-            serialized_entries.must_append(history_json_entry(entry));
+            serialized_entries.must_append(history_json_entry(*entry));
 
         JsonObject serialized_nested_history;
         serialized_nested_history.set("id"sv, MUST(String::formatted("{}", nested_history.id)));
@@ -126,14 +132,25 @@ JsonObject history_json_entry(Web::HTML::SessionHistoryEntryDescriptor const& en
     serialized.set("scrollRestoration"sv, scroll_restoration_mode_to_string(entry.scroll_restoration_mode));
     serialized.set("navigationApiStateByteCount"sv, entry.navigation_api_state.data.size());
     serialized.set("scrollPosition"sv, history_json_scroll_position_data(entry.scroll_position_data));
-    serialized.set("nestedHistories"sv, history_json_nested_histories(entry.document_state.nested_histories));
+    serialized.set("nestedHistories"sv, JsonArray {});
     serialized.set("current"sv, current);
+    return serialized;
+}
+
+static JsonObject history_json_entry(CanonicalSessionHistoryEntry const& entry, bool current)
+{
+    auto serialized = history_json_entry(entry.descriptor(), current);
+    serialized.set("nestedHistories"sv, history_json_nested_histories(entry.document_state->nested_histories));
     return serialized;
 }
 
 JsonArray history_json_entries(TraversableSessionHistory const& history)
 {
-    return history_json_entries(history.entries(), history.current_top_level_entry_index());
+    JsonArray serialized_entries;
+    serialized_entries.ensure_capacity(history.size());
+    for (size_t i = 0; i < history.size(); ++i)
+        serialized_entries.must_append(history_json_entry(*history.entry_at(i), i == history.current_top_level_entry_index()));
+    return serialized_entries;
 }
 
 JsonArray history_json_entries(Vector<Web::HTML::SessionHistoryEntryDescriptor> const& entries, Optional<size_t> current_entry_index)
@@ -176,7 +193,7 @@ ByteString history_log_entries(TraversableSessionHistory const& history)
         if (&history.current_entry() == entry)
             builder.append("*"sv);
         builder.appendff("{}:", i);
-        append_history_log_entry(builder, entry->descriptor());
+        append_history_log_entry(builder, *entry);
     }
     builder.append("] used_steps="sv);
     builder.append(history_log_steps(history.used_steps(), history.current_used_step_index()));

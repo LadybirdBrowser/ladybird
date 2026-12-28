@@ -2156,7 +2156,7 @@ static void handle_request(WebContentPage& page, Extension const& extension, Can
         if (function_name == "duplicate"sv) {
             auto& source = *view_of_tab(action.tab_id);
             if (!source.deferred_first_load().has_value())
-                restored_history = !view->restore_session_history_from_snapshot(source.session_history_snapshot()).is_error();
+                restored_history = view->copy_session_history_from(source);
         }
         if (action.discarded_title.has_value()) {
             view->defer_first_load(*action.url, *action.discarded_title);

@@ -1,0 +1,5 @@
+loaded: 2 frames, frame at no fragment, length 1, title "frame"
+pushed: 2 frames, frame at #two, length 3, title "pushed"
+copy: 2 frames, frame at #two, length 3, title "frame"
+copy after going back: 2 frames, frame at #one, length 3, title "frame"
+original: 2 frames, frame at #two, length 3, title "pushed"

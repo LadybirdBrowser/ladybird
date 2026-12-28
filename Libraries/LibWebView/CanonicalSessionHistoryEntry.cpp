@@ -29,16 +29,6 @@ CanonicalDocumentState::~CanonicalDocumentState() = default;
 
 Web::HTML::SessionHistoryDocumentStateDescriptor CanonicalDocumentState::descriptor() const
 {
-    Vector<Web::HTML::SessionHistoryNestedHistoryDescriptor> nested_history_descriptors;
-    nested_history_descriptors.ensure_capacity(nested_histories.size());
-    for (auto const& nested_history : nested_histories) {
-        Vector<Web::HTML::SessionHistoryEntryDescriptor> entries;
-        entries.ensure_capacity(nested_history.entries.size());
-        for (auto const& entry : nested_history.entries)
-            entries.unchecked_append(entry->descriptor());
-        nested_history_descriptors.unchecked_append({ .id = nested_history.id, .entries = move(entries) });
-    }
-
     return {
         .id = id,
         .history_policy_container = history_policy_container,
@@ -54,8 +44,30 @@ Web::HTML::SessionHistoryDocumentStateDescriptor CanonicalDocumentState::descrip
         .ever_populated = ever_populated,
         .user_agent_initiated = user_agent_initiated,
         .navigable_target_name = navigable_target_name,
-        .nested_histories = move(nested_history_descriptors),
+        .nested_histories = {},
     };
+}
+
+NonnullRefPtr<CanonicalDocumentState> CanonicalDocumentState::copy_without_nested_histories(Web::HTML::CrossProcessId id) const
+{
+    auto copy = create(id);
+    copy->history_policy_container = history_policy_container;
+    copy->request_referrer = request_referrer;
+    copy->request_referrer_policy = request_referrer_policy;
+    copy->initiator_origin = initiator_origin;
+    copy->initiator_content_script_precursor = initiator_content_script_precursor;
+    copy->origin = origin;
+    copy->about_base_url = about_base_url;
+    copy->resource = resource;
+    copy->navigation_same_site_status = navigation_same_site_status;
+    copy->reload_pending = reload_pending;
+    copy->reload_bypasses_cache = reload_bypasses_cache;
+    copy->ever_populated = ever_populated;
+    copy->user_agent_initiated = user_agent_initiated;
+    copy->navigable_target_name = navigable_target_name;
+    copy->held_local_file_content = held_local_file_content;
+    copy->held_extension_uuid = held_extension_uuid;
+    return copy;
 }
 
 static NonnullRefPtr<CanonicalSessionHistoryEntry> create_entry_from_descriptor(Web::HTML::SessionHistoryEntryDescriptor const&, CanonicalSessionHistoryEntry::DocumentStates&, CanonicalSessionHistoryEntry::UpdateDocumentState);
@@ -189,6 +201,22 @@ Web::HTML::SessionHistoryEntryDescriptor CanonicalSessionHistoryEntry::descripto
         .directive_state_id = directive_state_id,
         .directive_state_value = directive_state_value,
     };
+}
+
+NonnullRefPtr<CanonicalSessionHistoryEntry> CanonicalSessionHistoryEntry::copy_with_document_state(NonnullRefPtr<CanonicalDocumentState> document_state) const
+{
+    auto copy = create(move(document_state));
+    copy->step = step;
+    copy->url = url;
+    copy->classic_history_api_state = classic_history_api_state;
+    copy->navigation_api_state = navigation_api_state;
+    copy->navigation_api_key = navigation_api_key;
+    copy->navigation_api_id = navigation_api_id;
+    copy->scroll_restoration_mode = scroll_restoration_mode;
+    copy->scroll_position_data = scroll_position_data;
+    copy->directive_state_id = directive_state_id;
+    copy->directive_state_value = directive_state_value;
+    return copy;
 }
 
 }

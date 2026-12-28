@@ -5955,6 +5955,17 @@ ErrorOr<void> ViewImplementation::restore_session_history_from_snapshot(SessionH
     return {};
 }
 
+bool ViewImplementation::copy_session_history_from(ViewImplementation const& source)
+{
+    if (!source.traversable().session_history().current_entry().document_state->ever_populated)
+        return false;
+
+    traversable().copy_session_history_from(source.traversable());
+    reconstruct_current_session_history_entry_with_history_operation("copied-session-history-of-another-tab"sv);
+    update_navigation_action_state();
+    return true;
+}
+
 namespace {
 
 struct DiscardedTabState {
