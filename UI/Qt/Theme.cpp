@@ -488,6 +488,12 @@ bool set_extension_colors(QWidget& window, StringView colors_json)
     colors.tab_background_text = readable(color("tab_background_text"sv, colors.toolbar_text), colors.strip);
     if (contrast_ratio(colors.tab_background_text, colors.sidebar) < 4.5f)
         colors.tab_background = colors.strip;
+
+    // The tab strip's buttons can also appear on the toolbar, including in the sidebar's footer.
+    colors.header_button_background = colors.tab_background;
+    if (!colors.header_button_background.isValid() && contrast_ratio(colors.tab_background_text, colors.toolbar) < 3.0f)
+        colors.header_button_background = colors.strip;
+
     colors.icon = readable(color("icons"sv, colors.toolbar_text), colors.toolbar, 3.0f);
     // The general hover fill is also drawn behind the URL and vertical tab titles.
     // Only toolbar buttons should take the theme's button background.

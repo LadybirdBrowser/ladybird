@@ -136,8 +136,8 @@ void WindowControlButton::paintEvent(QPaintEvent* event)
 {
     auto const& chrome = Theme::chrome(*this);
     if (!m_is_round) {
-        if (chrome.tab_background.isValid())
-            QPainter(this).fillRect(rect(), chrome.tab_background);
+        if (chrome.header_button_background.isValid())
+            QPainter(this).fillRect(rect(), chrome.header_button_background);
         QToolButton::paintEvent(event);
         return;
     }
