@@ -34,25 +34,6 @@ pub(crate) fn with_part_names<R>(element: NodeRef, callback: impl FnOnce(&[ak::U
     }
 }
 
-fn code_unit_at(units: Utf16StringUnits<'_>, index: usize) -> u16 {
-    match units {
-        Utf16StringUnits::Ascii(units) | Utf16StringUnits::Latin1(units) => u16::from(units[index]),
-        Utf16StringUnits::Utf16(units) => units[index],
-    }
-}
-
-fn fly_string_of(units: Utf16StringUnits<'_>) -> ak::Utf16FlyString {
-    match units {
-        Utf16StringUnits::Ascii(units) => {
-            ak::Utf16FlyString::from_utf8(std::str::from_utf8(units).expect("the units are ASCII"))
-        }
-        Utf16StringUnits::Latin1(units) => {
-            ak::Utf16FlyString::from_utf16(&units.iter().map(|&unit| u16::from(unit)).collect::<Vec<_>>())
-        }
-        Utf16StringUnits::Utf16(units) => ak::Utf16FlyString::from_utf16(units),
-    }
-}
-
 /// Parses the element's part names from `value`, the new value of its `part` attribute in no namespace: its tokens,
 /// each once.
 pub(crate) fn update_part_names(
@@ -70,13 +51,13 @@ pub(crate) fn update_part_names(
     let length = value.len();
     let mut start = 0;
     for i in 0..=length {
-        if i != length && !is_ascii_whitespace(u32::from(code_unit_at(value, i))) {
+        if i != length && !is_ascii_whitespace(u32::from(value.code_unit_at(i))) {
             continue;
         }
         if i > start {
             let part = units_slice(value, start, i);
             if !parts.iter().any(|existing| units_equal(existing.as_units(), part)) {
-                parts.push(fly_string_of(part));
+                parts.push(ak::Utf16View::from(part).into());
             }
         }
         start = i + 1;
@@ -89,7 +70,7 @@ pub(crate) fn update_part_names(
 }
 
 fn trim_ascii_whitespace(units: Utf16StringUnits<'_>) -> Utf16StringUnits<'_> {
-    let is_space = |index: usize| matches!(code_unit_at(units, index), 0x20 | 0x0A | 0x09 | 0x0B | 0x0C | 0x0D);
+    let is_space = |index: usize| matches!(units.code_unit_at(index), 0x20 | 0x0A | 0x09 | 0x0B | 0x0C | 0x0D);
     let length = units.len();
     let start = (0..length).find(|&index| !is_space(index)).unwrap_or(length);
     let end = (start..length)
@@ -104,7 +85,7 @@ fn split_units(units: Utf16StringUnits<'_>, separator: u8) -> impl Iterator<Item
     let length = units.len();
     let mut start = 0;
     (0..=length).filter_map(move |i| {
-        if i != length && code_unit_at(units, i) != u16::from(separator) {
+        if i != length && units.code_unit_at(i) != u16::from(separator) {
             return None;
         }
         let piece = units_slice(units, start, i);
@@ -173,7 +154,7 @@ fn collect_part_exposure(
                 return;
             }
             if !forwarded.iter().any(|name| units_equal(name.as_units(), outer)) {
-                forwarded.push(fly_string_of(outer));
+                forwarded.push(ak::Utf16View::from(outer).into());
             }
         });
         names = forwarded;

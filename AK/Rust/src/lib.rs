@@ -145,7 +145,7 @@ impl<'a> Utf16StringUnits<'a> {
             Self::Ascii(units) => Self::Ascii(&units[range]),
             Self::Latin1(units) => {
                 let units = &units[range];
-                if units.is_ascii() {
+                if is_ascii(units) {
                     Self::Ascii(units)
                 } else {
                     Self::Latin1(units)
@@ -235,7 +235,7 @@ impl StorageKind {
 
 unsafe extern "C" {
     fn ladybird_utf16_string_create_uninitialized(length: usize, has_latin1_storage: bool) -> usize;
-    fn ladybird_utf16_fly_string_from_utf8(data: *const u8, length: usize) -> usize;
+    fn ladybird_utf16_fly_string_from_latin1(data: *const u8, length: usize) -> usize;
     fn ladybird_utf16_fly_string_from_utf16(data: *const u16, length: usize) -> usize;
     fn ladybird_utf16_fly_string_from_utf16_string(raw: usize) -> usize;
     fn ladybird_utf16_string_unref(raw: usize);
@@ -494,6 +494,48 @@ impl Utf16String {
     }
 }
 
+/// Checks whether every byte is ASCII. The first and last words cover short slices
+/// in full, and the last word also covers any trailing partial word.
+#[inline]
+pub fn is_ascii(bytes: &[u8]) -> bool {
+    let Some(first) = bytes.first_chunk::<8>() else {
+        return bytes.is_ascii();
+    };
+    let ends = u64::from_ne_bytes(*first) | u64::from_ne_bytes(*bytes.last_chunk().unwrap());
+    ends.to_ne_bytes().is_ascii() && (bytes.len() <= 16 || all_ascii_words(bytes))
+}
+
+fn all_ascii_words(bytes: &[u8]) -> bool {
+    // Reduce a fixed-size block without short-circuiting so LLVM can use vector masks.
+    fn ascii_blocks<const N: usize>(blocks: &[[u8; N]]) -> bool {
+        blocks
+            .iter()
+            .all(|block| block.iter().fold(true, |ascii, byte| ascii & byte.is_ascii()))
+    }
+    let (blocks, tail) = bytes.as_chunks::<512>();
+    let (small, tail) = tail.as_chunks::<128>();
+    ascii_blocks(blocks)
+        && ascii_blocks(small)
+        && tail
+            .as_chunks::<8>()
+            .0
+            .iter()
+            .fold(0, |all, word| all | u64::from_ne_bytes(*word))
+            .to_ne_bytes()
+            .is_ascii()
+}
+
+#[inline]
+fn short_utf16<'a>(string: &str, buffer: &'a mut [u16]) -> &'a [u16] {
+    // Every code point takes at most as many UTF-16 code units as UTF-8 bytes.
+    let mut length = 0;
+    for unit in string.encode_utf16() {
+        buffer[length] = unit;
+        length += 1;
+    }
+    &buffer[..length]
+}
+
 impl Utf16String {
     /// Short and static strings are always fly strings. Long strings may have been interned since construction.
     #[inline]
@@ -511,6 +553,16 @@ impl Utf16String {
     pub fn from_utf8(string: &str) -> Self {
         if let Some(string) = Self::try_from_ascii(string.as_bytes()) {
             return string;
+        }
+
+        Self::from_non_ascii_utf8(string)
+    }
+
+    fn from_non_ascii_utf8(string: &str) -> Self {
+        // Avoid the setup cost of the bulk converter for short inputs.
+        const STACK_CAPACITY: usize = 16;
+        if string.len() <= STACK_CAPACITY {
+            return Self::from_utf16(short_utf16(string, &mut [0; STACK_CAPACITY]));
         }
 
         // SAFETY: The string remains alive for the duration of the call.
@@ -688,7 +740,7 @@ impl Utf16String {
             length = length.checked_add(piece.len()).expect("UTF-16 string length overflow");
             match piece {
                 Utf16StringUnits::Latin1(units) if kind == StorageKind::Ascii => {
-                    kind = StorageKind::one_byte(units.is_ascii());
+                    kind = StorageKind::one_byte(is_ascii(units));
                 }
                 Utf16StringUnits::Utf16(units) if kind != StorageKind::Utf16 => {
                     let piece_kind = StorageKind::for_utf16(units);
@@ -847,7 +899,7 @@ impl Utf16String {
             let bytes = Self::short_string_bytes(string);
             return bytes.is_ascii().then(|| Self::from_short_ascii(bytes, string.len()));
         }
-        string.is_ascii().then(|| Self::from_ascii_without_validation(string))
+        is_ascii(string).then(|| Self::from_ascii_without_validation(string))
     }
 
     #[inline]
@@ -1225,7 +1277,7 @@ impl Utf16FlyString {
             .then(|| Self(Utf16String::from_short_ascii(bytes, length).0))
     }
 
-    /// Creates a string through AK's authoritative UTF-8 fly-string table.
+    /// Interns UTF-8 text without a temporary string for ASCII and short non-ASCII inputs.
     #[inline]
     pub fn from_utf8(string: &str) -> Self {
         if let [byte] = string.as_bytes() {
@@ -1239,8 +1291,36 @@ impl Utf16FlyString {
             return Self(short.0);
         }
 
-        // SAFETY: The string's storage remains alive for the duration of the call.
-        let raw = unsafe { ladybird_utf16_fly_string_from_utf8(string.as_ptr(), string.len()) };
+        if string.len() >= size_of::<usize>() && is_ascii(string.as_bytes()) {
+            return Self::intern_latin1(string.as_bytes());
+        }
+        Self::from_non_ascii_utf8(string)
+    }
+
+    fn from_non_ascii_utf8(string: &str) -> Self {
+        // On a hit this avoids both allocating and copying the converted text.
+        const STACK_CAPACITY: usize = 64;
+        if string.len() <= STACK_CAPACITY {
+            return Self::from_utf16(short_utf16(string, &mut [0; STACK_CAPACITY]));
+        }
+        Self::from_utf16_string(&Utf16String::from_non_ascii_utf8(string))
+    }
+
+    /// Interns one byte per code unit, including values above U+007F.
+    #[inline]
+    pub fn from_latin1(string: &[u8]) -> Self {
+        if string.len() < size_of::<usize>()
+            && let Some(short) = Utf16String::try_from_ascii(string)
+        {
+            return Self(short.0);
+        }
+        Self::intern_latin1(string)
+    }
+
+    #[inline]
+    fn intern_latin1(string: &[u8]) -> Self {
+        // SAFETY: The slice remains alive for the duration of the call.
+        let raw = unsafe { ladybird_utf16_fly_string_from_latin1(string.as_ptr(), string.len()) };
         // SAFETY: The constructor transfers one ownership reference.
         unsafe { Self::from_raw_owned(raw) }
     }
@@ -2134,6 +2214,41 @@ mod tests {
             assert!(interned.has_fly_string_storage());
             assert_eq!(fly, Utf16FlyString::from_utf16_string(&interned));
         }
+    }
+
+    #[test]
+    fn ascii_detection_covers_unaligned_blocks_and_tails() {
+        let mut bytes = [0x7f; 1040];
+        for length in [0, 1, 7, 8, 9, 15, 16, 17, 127, 128, 129, 511, 512, 513, 641, 1023, 1029] {
+            let input = &mut bytes[3..][..length];
+            assert!(is_ascii(input));
+            for index in 0..length {
+                input[index] = 0x80;
+                assert!(!is_ascii(input));
+                input[index] = 0x7f;
+            }
+        }
+    }
+
+    #[cfg(ladybird_links_ak)]
+    #[test]
+    fn utf8_and_latin1_constructors_intern_the_same_code_units() {
+        for prefix_length in 0..=65 {
+            let prefix = "A".repeat(prefix_length);
+            for suffix in ["\0", "é", "Ā", "語", "💡", "ß\0💡"] {
+                let text = format!("{prefix}{suffix}");
+                let units: Vec<_> = text.encode_utf16().collect();
+                let expected = Utf16FlyString::from_utf16(&units);
+                assert_eq!(Utf16String::from_utf8(&text).to_utf16().as_ref(), units);
+                assert_eq!(Utf16FlyString::from_utf8(&text), expected);
+                if let Ok(bytes) = units.iter().copied().map(u8::try_from).collect::<Result<Vec<_>, _>>() {
+                    assert_eq!(Utf16FlyString::from_latin1(&bytes), expected);
+                }
+            }
+        }
+        let bytes: Vec<_> = (0..=255).collect();
+        let text: String = bytes.iter().copied().map(char::from).collect();
+        assert_eq!(Utf16FlyString::from_latin1(&bytes), Utf16FlyString::from_utf8(&text));
     }
 
     #[test]
