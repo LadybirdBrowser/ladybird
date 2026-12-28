@@ -1458,7 +1458,7 @@ impl PartialEq for Utf16String {
             (Utf16StringUnits::Utf16(left), Utf16StringUnits::Utf16(right)) => left == right,
             (Utf16StringUnits::Ascii(left) | Utf16StringUnits::Latin1(left), Utf16StringUnits::Utf16(right))
             | (Utf16StringUnits::Utf16(right), Utf16StringUnits::Ascii(left) | Utf16StringUnits::Latin1(left)) => {
-                left.len() == right.len() && left.iter().zip(right).all(|(left, right)| u16::from(*left) == *right)
+                utf16_view::mixed_equal(left, right)
             }
         }
     }
@@ -1467,12 +1467,17 @@ impl PartialEq for Utf16String {
 impl Eq for Utf16String {}
 
 impl PartialEq<str> for Utf16String {
+    #[inline]
     fn eq(&self, other: &str) -> bool {
+        if has_short_ascii_storage(self.raw_identity()) {
+            return other.len() < size_of::<usize>()
+                && self.raw_identity() == short_string_word(Self::short_string_bytes(other.as_bytes()), other.len());
+        }
         match self.as_units() {
             // NB: The UTF-8 of an ASCII string is its ASCII bytes.
             Utf16StringUnits::Ascii(units) => units == other.as_bytes(),
-            Utf16StringUnits::Latin1(units) => units.iter().map(|&unit| u16::from(unit)).eq(other.encode_utf16()),
-            Utf16StringUnits::Utf16(units) => units.iter().copied().eq(other.encode_utf16()),
+            Utf16StringUnits::Latin1(units) => Utf16View::Latin1(units) == other,
+            Utf16StringUnits::Utf16(units) => Utf16View::Utf16(units) == other,
         }
     }
 }
