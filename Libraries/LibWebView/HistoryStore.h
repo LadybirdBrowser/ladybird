@@ -110,6 +110,7 @@ private:
         Database::StatementID get_favicon_for_urls_in_range { 0 };
         Database::StatementID search_entries { 0 };
         Database::StatementID list_entries { 0 };
+        Database::StatementID most_visited_candidates { 0 };
         Database::StatementID most_visited_pages { 0 };
         Database::StatementID referenced_favicon_hashes { 0 };
         Database::StatementID delete_entry { 0 };

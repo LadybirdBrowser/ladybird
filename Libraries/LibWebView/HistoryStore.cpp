@@ -477,12 +477,13 @@ ErrorOr<NonnullOwnPtr<HistoryStore>> HistoryStore::create(Database::Database& da
         LEFT JOIN Favicons AS f ON ?7 AND f.hash = h.favicon_hash
         ORDER BY h.last_visited_time DESC, h.url ASC;
     )#"sv));
-    statements.most_visited_pages = TRY(database.prepare_statement(R"#(
+    constexpr auto most_visited_pages = R"#(
         SELECT url FROM History
         WHERE visit_count > 0 AND (url LIKE 'http://%' OR url LIKE 'https://%')
         ORDER BY visit_count DESC, last_visited_time DESC, url ASC
-        LIMIT ? OFFSET ?;
-    )#"sv));
+    )#"sv;
+    statements.most_visited_candidates = TRY(database.prepare_statement(TRY(String::formatted("{} LIMIT ?;", most_visited_pages))));
+    statements.most_visited_pages = TRY(database.prepare_statement(most_visited_pages));
     statements.referenced_favicon_hashes = TRY(database.prepare_statement(R"#(
         SELECT DISTINCT favicon_hash
         FROM History
@@ -1458,16 +1459,16 @@ Vector<HistoryEntry> HistoryStore::PersistedStorage::list_entries(StringView tit
 
 void HistoryStore::PersistedStorage::find_most_visited_pages(MostVisitedPages& pages)
 {
-    // Pick the URLs before fetching titles and icons. A single host can have more entries
-    // than the requested number of sites, so keep looking until we have enough distinct hosts.
+    // A small LIMIT lets SQLite keep just the highest-ranked candidates in the common case.
+    // If too many of them share a host, scan one ordered result instead of sorting the
+    // history again for each successive batch.
     Vector<String> urls;
-    size_t offset = 0;
-    for (size_t batch_size = pages.limit * 2; urls.size() < pages.limit; batch_size *= 2) {
-        auto start = offset;
+    size_t examined = 0;
+    auto scan = [&](Database::StatementID statement, auto... arguments) {
         auto outcome = m_database->execute_interruptible_statement(
-            m_statements.most_visited_pages,
+            statement,
             [&](auto statement_id) -> ErrorOr<void> {
-                ++offset;
+                ++examined;
                 if (urls.size() < pages.limit) {
                     auto url = m_database->result_column<String>(statement_id, 0);
                     if (pages.accepts(url))
@@ -1475,12 +1476,21 @@ void HistoryStore::PersistedStorage::find_most_visited_pages(MostVisitedPages& p
                 }
                 return {};
             },
-            static_cast<i64>(batch_size), static_cast<i64>(offset));
-        if (outcome == Database::Database::StatementExecutionOutcome::Interrupted)
+            arguments...);
+        return outcome == Database::Database::StatementExecutionOutcome::Completed;
+    };
+
+    auto candidate_limit = pages.limit * 2;
+    if (!scan(m_statements.most_visited_candidates, static_cast<i64>(candidate_limit)))
+        return;
+    if (examined == candidate_limit && urls.size() < pages.limit) {
+        // The history can change between statements. Start over with the new ranking.
+        urls.clear();
+        pages.hosts.clear();
+        if (!scan(m_statements.most_visited_pages))
             return;
-        if (offset - start < batch_size)
-            break;
     }
+
     for (auto const& url : urls) {
         if (auto entry = read_entry(url, pages.with_favicons && pages.remaining_favicon_bytes > 0); entry.has_value())
             pages.append(entry.release_value());

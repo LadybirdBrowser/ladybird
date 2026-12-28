@@ -10,6 +10,9 @@
         const grouped = ours(await get({ limit: 100 }));
         for (const { url, title, type, favicon } of grouped)
             report(`${new URL(url).pathname}: ${title}, ${type}, ${favicon}`);
+        // The four most visited pages all count as one site.
+        const pair = ours(await get({ limit: 2 }));
+        report(`next site after repeated hosts: ${pair.map(site => new URL(site.url).pathname).join(", ")}`);
         const newTab = await get({ newtab: true, onePerDomain: false, includePinned: true, limit: 100 });
         report(`new tab groups by host: ${ours(newTab).length === grouped.length}`);
         const all = await new Promise(resolve =>

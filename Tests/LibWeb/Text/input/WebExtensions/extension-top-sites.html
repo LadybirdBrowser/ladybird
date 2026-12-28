@@ -8,9 +8,10 @@
         const token = uniqueID();
         const host = `sites-${token}.example`;
         const pages = [
-            [`https://${host}/first`, "Frequent", 5],
-            [`http://${host}/second`, "Another page", 4],
-            [`https://www.${host}/alias`, "With www", 2],
+            [`https://${host}/first`, "Frequent", 8],
+            [`http://${host}/second`, "Another page", 7],
+            [`https://www.${host}/alias`, "With www", 6],
+            [`https://${host}:8443/extra`, "Another port", 5],
             [`https://other.${host}/third`, "Most recent", 3],
             [`https://elsewhere.${host}/fourth`, "Earlier", 3],
             [`file:///tmp/${token}/local`, "Local", 6],

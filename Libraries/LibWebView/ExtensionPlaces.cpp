@@ -10,6 +10,7 @@
 #include <AK/JsonObject.h>
 #include <AK/JsonValue.h>
 #include <AK/NeverDestroyed.h>
+#include <LibDatabase/Database.h>
 #include <LibURL/Parser.h>
 #include <LibWebView/Application.h>
 #include <LibWebView/BookmarkStore.h>
@@ -70,8 +71,13 @@ static HistoryStore& history_store_for_testing()
 {
     VERIFY(is_test_mode());
     static NeverDestroyed<OwnPtr<HistoryStore>> store;
-    if (!*store)
-        *store = HistoryStore::create();
+    if (!*store) {
+        // Exercise the same history queries as the UI without touching a profile.
+        auto database = MUST(Database::Database::create_memory_backed());
+        VERIFY(MUST(FaviconStore::migrate_schema(*database)) == Database::MigrationOutcome::Success);
+        VERIFY(MUST(HistoryStore::migrate_schema(*database)) == Database::MigrationOutcome::Success);
+        *store = MUST(HistoryStore::create(*database));
+    }
     return **store;
 }
 
