@@ -11,8 +11,10 @@ use super::font_data::open_file;
 use super::font_files::{for_each_font_file_in_uri, installed_font_paths};
 use super::ipc_types::{BrokeredFont, BrokeredFontFile, BrokeredFontSource};
 use super::matcher::{self, PlatformFontName, SystemFontMatch};
+use super::{folded_unit, folded_units};
 use crate::face::FfiFaceStyle;
 use crate::font_database::FallbackQuery;
+use crate::harfbuzz::OT_NAME_ID_FONT_FAMILY;
 use ak::{Span, Utf16FlyString, Utf16String};
 use libcore_rust::anonymous_buffer::{AnonymousBuffer, duplicate_anonymous_buffer};
 use libipc_rust::wire;
@@ -127,7 +129,28 @@ impl ServedFonts {
                         is_symbol_font: facts.is_symbol_font,
                     });
                     self.face_ids.insert(SystemFontMatch::File(file.clone()), face_id);
-                    self.fonts.insert(face_id, SystemFontMatch::File(file));
+                    self.fonts.insert(face_id, SystemFontMatch::File(file.clone()));
+
+                    // Windows also knows a face by the family name that GDI groups at most four styles under, such as
+                    // "Segoe UI Semibold" for a face of "Segoe UI", or "Arial Black" for one of "Arial".
+                    if cfg!(windows)
+                        && let Some(name) = typeface.face().name(OT_NAME_ID_FONT_FAMILY)
+                        && !name.is_empty()
+                        && !folded_units(&facts.family).eq(name.iter().copied().map(folded_unit))
+                    {
+                        let alias_id = FaceId(collected_faces.len() as u64 + 1);
+                        collected_faces.push(CollectedFace {
+                            family: Utf16FlyString::from_utf16(&name),
+                            face: FontCatalogFace {
+                                face_id: alias_id,
+                                ttc_index: file.ttc_index,
+                                style: facts.style,
+                                format: file.format,
+                            },
+                            is_symbol_font: facts.is_symbol_font,
+                        });
+                        self.fonts.insert(alias_id, SystemFontMatch::File(file));
+                    }
                 }
             });
         }
