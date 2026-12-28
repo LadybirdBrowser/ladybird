@@ -243,9 +243,6 @@ private:
     {
     }
 
-    template<typename ViewType>
-    static Optional<Utf16FlyString> create_fly_string_from_cache(ViewType const&);
-
     Detail::Utf16StringBase m_data;
 };
 

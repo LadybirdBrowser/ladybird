@@ -129,6 +129,21 @@ def string_hash(code_units: list[int]) -> int:
     return value
 
 
+def lookup_signature(units: list[int]) -> int:
+    """Keep in sync with signature() in AK/Rust/FFI."""
+    length = len(units)
+    if length == 1:
+        return (units[0] * 0x9E3779B9) & 0xFFFFFFFF
+
+    def pair(index: int) -> int:
+        return units[index] | (units[index + 1] << 16)
+
+    value = ((pair(0) ^ length) * 0x9E3779B9) & 0xFFFFFFFF
+    value = ((value >> 16) | (value << 16)) ^ pair(length - 2)
+    result = ((value * 0x85EBCA6B) ^ (pair(length // 2 - 1) * 0xC2B2AE35)) & 0xFFFFFFFF
+    return result ^ (result >> 16)
+
+
 def code_point_count(string: str) -> int:
     # NB: Python strings hold a lone surrogate as one code point, as AK counts it.
     return len(string)
@@ -193,17 +208,19 @@ class Table:
         ]
 
     def lookup_table(self) -> list[int]:
-        """An open-addressed hash table of the static strings. An entry holds the hash of a string above the offset
-        of its data plus one, and 0 is an empty entry."""
+        """Each nonempty slot holds eight bits of the signature and the offset plus one."""
         size = 16
-        while size < len(self.static_strings) * 4:
+        while size < len(self.static_strings) * 2:
             size *= 2
         entries = [0] * size
-        for static_string in self.static_strings:
-            index = static_string.hash & (size - 1)
+        for string in self.static_strings:
+            signature = lookup_signature(string.code_units)
+            index = signature & (size - 1)
             while entries[index]:
                 index = (index + 1) & (size - 1)
-            entries[index] = (static_string.hash << 32) | (static_string.offset + 1)
+            if string.offset + 1 > 0xFFFFFF:
+                raise ValueError("Static string data exceeds the 24-bit offset range")
+            entries[index] = (signature & 0xFF000000) | (string.offset + 1)
         return entries
 
 
@@ -234,9 +251,6 @@ namespace AK::Detail {{
 // The size of the data of all static strings, in 8-byte words.
 inline constexpr size_t UTF16_STATIC_STRING_DATA_SIZE_IN_WORDS = {table.size_in_words};
 inline constexpr size_t UTF16_STATIC_STRING_COUNT = {len(table.static_strings)};
-inline constexpr size_t UTF16_STATIC_STRING_LOOKUP_TABLE_SIZE = {len(table.lookup_table())};
-inline constexpr size_t UTF16_STATIC_STRING_MIN_LENGTH_IN_CODE_UNITS = {min(len(s.code_units) for s in table.static_strings)};
-inline constexpr size_t UTF16_STATIC_STRING_MAX_LENGTH_IN_CODE_UNITS = {max(len(s.code_units) for s in table.static_strings)};
 
 }}
 """)
@@ -310,17 +324,6 @@ alignas(8) extern constinit u32 const g_utf16_static_string_data[] = {{
 
 static_assert(sizeof(g_utf16_static_string_data) == UTF16_STATIC_STRING_DATA_SIZE_IN_WORDS * 8);
 
-constinit u64 const g_utf16_static_string_lookup_table[] = {
-""")
-    entries = table.lookup_table()
-    out.writelines(
-        "    " + " ".join(f"{entry:#x}," for entry in entries[index : index + 4]) + "\n"
-        for index in range(0, len(entries), 4)
-    )
-    out.write("""};
-
-static_assert(sizeof(g_utf16_static_string_lookup_table) == UTF16_STATIC_STRING_LOOKUP_TABLE_SIZE * sizeof(u64));
-
 }
 """)
 
@@ -381,6 +384,22 @@ pub(crate) static UTF16_STATIC_STRING_DATA: Utf16StaticStringData = Utf16StaticS
         "    " + " ".join(f"{word}," for word in words[index : index + 6]) + "\n" for index in range(0, len(words), 6)
     )
     out.write("]);\n\n")
+
+    entries = table.lookup_table()
+    lengths = [len(string.code_units) for string in table.static_strings]
+    out.write(f"""/// The read-only index used by AK's shared intern table.
+#[doc(hidden)]
+pub const STATIC_STRING_LENGTHS: std::ops::RangeInclusive<usize> = {min(lengths)}..={max(lengths)};
+
+#[doc(hidden)]
+#[rustfmt::skip]
+pub static STATIC_STRING_LOOKUP: [u32; {len(entries)}] = [
+""")
+    out.writelines(
+        "    " + " ".join(f"{entry:#x}," for entry in entries[index : index + 8]) + "\n"
+        for index in range(0, len(entries), 8)
+    )
+    out.write("];\n\n")
 
     out.write(
         "/// Every static string with the offset of its data, in the order of its UTF-8 bytes, for a lookup at compile time.\n"

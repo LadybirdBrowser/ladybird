@@ -25,7 +25,7 @@ class Utf16String;
 
 namespace AK::Detail {
 
-void did_destroy_utf16_fly_string_data(Badge<Detail::Utf16StringData>, Detail::Utf16StringData const&);
+void will_destroy_utf16_fly_string_data(Badge<Detail::Utf16StringData>, Detail::Utf16StringData const&);
 
 // The most code units a string can have. Unicode libraries measure text with a signed 32-bit integer.
 static constexpr size_t MAX_LENGTH_IN_CODE_UNITS = NumericLimits<i32>::max();
@@ -96,8 +96,6 @@ public:
     ~Utf16StringData()
     {
         VERIFY(ref_count() == 0);
-        if (is_fly_string())
-            did_destroy_utf16_fly_string_data({}, *this);
     }
 
     ALWAYS_INLINE void ref() const
@@ -105,18 +103,6 @@ public:
         auto old_reference_count = atomic_fetch_add(&m_header.reference_count, 1u, memory_order_relaxed);
         VERIFY(old_reference_count > 0);
         VERIFY(!Checked<RefCountType>::addition_would_overflow(old_reference_count, 1));
-    }
-
-    [[nodiscard]] bool try_ref() const
-    {
-        auto expected = atomic_load(&m_header.reference_count, memory_order_relaxed);
-        for (;;) {
-            if (expected == 0)
-                return false;
-            VERIFY(!Checked<RefCountType>::addition_would_overflow(expected, 1));
-            if (atomic_compare_exchange_strong(&m_header.reference_count, expected, expected + 1, memory_order_acquire))
-                return true;
-        }
     }
 
     ALWAYS_INLINE bool unref() const
@@ -129,6 +115,10 @@ public:
         // NB: Every decrement before ours is in one release sequence, so this load synchronizes with all of them, as an
         //     acquire fence would. ThreadSanitizer sees a load, but it does not model fences.
         (void)atomic_load(&m_header.reference_count, memory_order_acquire);
+        // The intern table may still be comparing this string under its lock.
+        // Remove the weak entry before the lifetime of the storage ends.
+        if (is_fly_string())
+            will_destroy_utf16_fly_string_data({}, *this);
         delete this;
         return true;
     }
@@ -216,7 +206,6 @@ public:
         return view;
     }
 
-    ALWAYS_INLINE void mark_as_fly_string(Badge<Utf16FlyString>) const { atomic_fetch_or(&m_header.flags, static_cast<u32>(IsFlyString), memory_order_release); }
     [[nodiscard]] ALWAYS_INLINE bool is_fly_string() const { return has_flag(IsFlyString); }
 
 private:
@@ -294,7 +283,6 @@ static_assert(alignof(Utf16StringData) == alignof(Utf16StringDataHeader));
 extern "C" u32 const g_utf16_static_string_data[];
 [[nodiscard]] ALWAYS_INLINE u32 const* utf16_static_string_data_table() { return g_utf16_static_string_data; }
 #endif
-extern u64 const g_utf16_static_string_lookup_table[];
 
 [[nodiscard]] ALWAYS_INLINE Utf16StringData const* utf16_static_string_data(u32 offset_in_words)
 {

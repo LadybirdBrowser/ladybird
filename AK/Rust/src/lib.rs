@@ -83,7 +83,7 @@ pub const HAS_UTF16_STORAGE: u32 = 1;
 /// Set in `Utf16StringDataHeader::flags` once `Utf16StringDataHeader::hash` holds the hash of the string.
 pub const HAS_HASH: u32 = 1 << 1;
 /// Set when the data has been interned in the fly-string table.
-const IS_FLY_STRING: u32 = 1 << 2;
+pub const IS_FLY_STRING: u32 = 1 << 2;
 /// Set in `Utf16StringDataHeader::flags` when Latin-1 storage holds a byte above 0x7F. Without it, Latin-1 storage is
 /// ASCII.
 pub const CONTAINS_NON_ASCII: u32 = 1 << 3;
@@ -2007,6 +2007,78 @@ mod tests {
         let a = Utf16String::from(Utf16FlyString::from_utf8("shared long prefix 1"));
         let b = Utf16String::from(Utf16FlyString::from_utf8("shared long prefix 2"));
         assert_ne!(a, b);
+    }
+
+    #[cfg(ladybird_links_ak)]
+    #[test]
+    fn interning_handles_collisions_even_after_the_first_string_is_released() {
+        // Only vary code units outside the three sampled pairs. Include both
+        // storage widths, embedded nulls and unpaired surrogates.
+        let make_units = |value| {
+            let mut units = [u16::from(b'x'); 16];
+            units[3] = value;
+            units
+        };
+        let first = Utf16FlyString::from_utf16(&make_units(0));
+        let others: Vec<_> = (1..=128)
+            .chain([0xff, 0x100, 0xd800, 0xdc00, 0xffff])
+            .map(|value| {
+                let units = make_units(value);
+                let string = Utf16FlyString::from_utf16(&units);
+                assert_ne!(string, first);
+                assert_eq!(string.to_utf16().as_ref(), units);
+                (units, string)
+            })
+            .collect();
+        drop(first);
+
+        for (units, expected) in &others {
+            let source = Utf16String::from_utf16(units);
+            assert_eq!(Utf16FlyString::from_utf16_string(&source), *expected);
+        }
+        let replacement = Utf16FlyString::from_utf16(&make_units(0));
+        for (units, expected) in others {
+            assert_ne!(expected, replacement);
+            assert_eq!(Utf16FlyString::from_utf16(&units), expected);
+        }
+    }
+
+    #[cfg(ladybird_links_ak)]
+    #[test]
+    fn interning_shares_live_strings_across_threads() {
+        const THREADS: usize = 4;
+        let barrier = std::sync::Barrier::new(THREADS);
+        let text = "an interned name shared across threads 💡";
+        let units: Vec<_> = text.encode_utf16().collect();
+        let identities = std::thread::scope(|scope| {
+            let handles: Vec<_> = (0..THREADS)
+                .map(|thread| {
+                    let (barrier, units) = (&barrier, &units);
+                    scope.spawn(move || {
+                        let mut identities = Vec::new();
+                        for _ in 0..128 {
+                            let string = match thread {
+                                0 => Utf16FlyString::from_utf8(text),
+                                1 => Utf16FlyString::from_utf16_string(&Utf16String::from_utf16(units)),
+                                _ => Utf16FlyString::from_utf16(units),
+                            };
+                            identities.push(string.raw_identity());
+                            // Each round's strings must all be live together. Let the
+                            // last release race with the next round of lookups.
+                            barrier.wait();
+                        }
+                        identities
+                    })
+                })
+                .collect();
+            handles
+                .into_iter()
+                .map(|handle| handle.join().unwrap())
+                .collect::<Vec<_>>()
+        });
+        for other in &identities[1..] {
+            assert_eq!(*other, identities[0]);
+        }
     }
 
     #[cfg(ladybird_links_ak)]

@@ -53,19 +53,23 @@ extern "C" FlatPtr ladybird_utf16_fly_string_from_utf8(u8 const* data, size_t le
     return AK::Utf16FlyString::from_utf8(AK::ffi_string_view(data, length)).into_raw();
 }
 
+extern "C" FlatPtr ak_intern_latin1(u8 const*, size_t);
+extern "C" FlatPtr ak_intern_utf16(u16 const*, size_t);
+extern "C" FlatPtr ak_intern_string(FlatPtr);
+
+extern "C" FlatPtr ladybird_utf16_fly_string_from_latin1(u8 const* data, size_t length)
+{
+    return ak_intern_latin1(data, length);
+}
+
 extern "C" FlatPtr ladybird_utf16_fly_string_from_utf16(u16 const* data, size_t length)
 {
-    if (data == nullptr) {
-        VERIFY(length == 0);
-        return AK::Utf16FlyString {}.into_raw();
-    }
-    return AK::Utf16FlyString::from_utf16({ reinterpret_cast<char16_t const*>(data), length }).into_raw();
+    return ak_intern_utf16(data, length);
 }
 
 extern "C" FlatPtr ladybird_utf16_fly_string_from_utf16_string(FlatPtr raw)
 {
-    // NB: The string's own storage becomes the fly string if no equal fly string exists yet.
-    return AK::Utf16FlyString { AK::Utf16String::from_raw(raw) }.into_raw();
+    return ak_intern_string(raw);
 }
 
 extern "C" void ladybird_utf16_string_unref(FlatPtr raw)
