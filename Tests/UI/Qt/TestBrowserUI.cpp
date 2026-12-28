@@ -1276,7 +1276,7 @@ TEST_CASE(background_focus_update_offers)
 #if defined(LADYBIRD_HAS_UPDATE_CHECK)
     check_offer([] {
         HubClientStub& ui = HubConnection::the();
-        ui.app_display_update_check_result(WebView::UpdateCheckResult::Kind::UpdateAvailable, "1.2.3"_string, {}, WebView::InstallMethod::Source, WebView::UpdateCheckTrigger::Automatic);
+        ui.app_display_update_check_result(WebView::UpdateCheckResult::Kind::UpdateAvailable, "1.2.3"_string, {}, WebView::InstallMethod::Manual, WebView::UpdateCheckTrigger::Automatic);
     });
 #endif
     check_offer([&] { application.offer_restart_after_update(WebView::UpdateCheckTrigger::Automatic); });
@@ -2731,7 +2731,7 @@ TEST_CASE(background_focus_user_initiated_update_offers)
 #if defined(LADYBIRD_HAS_UPDATE_CHECK)
     check_offer([] {
         HubClientStub& ui = HubConnection::the();
-        ui.app_display_update_check_result(WebView::UpdateCheckResult::Kind::UpdateAvailable, "1.2.3"_string, {}, WebView::InstallMethod::Source, WebView::UpdateCheckTrigger::UserInitiated);
+        ui.app_display_update_check_result(WebView::UpdateCheckResult::Kind::UpdateAvailable, "1.2.3"_string, {}, WebView::InstallMethod::Manual, WebView::UpdateCheckTrigger::UserInitiated);
     });
 #endif
     check_offer(user_request);

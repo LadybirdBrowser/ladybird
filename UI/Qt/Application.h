@@ -560,11 +560,12 @@ private:
         Kind kind { Kind::UpdateAvailable };
         String version;
         Optional<URL::URL> release_notes;
-        WebView::InstallMethod install_method { WebView::InstallMethod::Source };
+        WebView::InstallMethod install_method { WebView::InstallMethod::Manual };
         bool is_debug { false };
     };
     void set_update_offer(Optional<UpdateOffer>);
     void show_automatic_update_offer();
+    static MessagePopover::Action go_to_downloads_action();
     Optional<UpdateOffer> m_update_offer;
     bool m_profile_is_temporary { false };
     RestartCommand m_restart_command;

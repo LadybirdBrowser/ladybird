@@ -14,16 +14,23 @@
 #    include <sys/sysctl.h>
 #endif
 
-#if !defined(AK_OS_WINDOWS)
+#if defined(AK_OS_WINDOWS)
+#    include <AK/LexicalPath.h>
+#    include <AK/Utf16View.h>
+#    include <AK/Vector.h>
+#    include <AK/Windows.h>
+#else
 #    include <sys/utsname.h>
 #endif
 
 namespace WebView {
 
+static_assert(to_underlying(InstallMethod::AppBundle) == to_underlying(FFI::InstallMethod::AppBundle));
 static_assert(to_underlying(InstallMethod::DEB) == to_underlying(FFI::InstallMethod::Deb));
-static_assert(to_underlying(InstallMethod::MacOSApp) == to_underlying(FFI::InstallMethod::MacOSApp));
+static_assert(to_underlying(InstallMethod::Manual) == to_underlying(FFI::InstallMethod::Manual));
 static_assert(to_underlying(InstallMethod::RPM) == to_underlying(FFI::InstallMethod::Rpm));
-static_assert(to_underlying(InstallMethod::Windows) == to_underlying(FFI::InstallMethod::Windows));
+static_assert(to_underlying(InstallationScope::AllUsers) == to_underlying(FFI::InstallationScope::AllUsers));
+static_assert(to_underlying(InstallationScope::CurrentUser) == to_underlying(FFI::InstallationScope::CurrentUser));
 
 static NeverDestroyed<String> s_ui_toolkit;
 static NeverDestroyed<String> s_ui_toolkit_version;
@@ -61,13 +68,58 @@ static ByteString kernel_release()
     return {};
 }
 
+#if defined(AK_OS_WINDOWS)
+// The installer writes the directory of its installation to the registry. It has one entry for all users and one for
+// the current user.
+static Optional<LexicalPath> directory_installed_for(HKEY users)
+{
+    static constexpr auto record = L"Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\{A8076A70-8E51-44D8-8A1C-20BA42933599}_is1";
+    static constexpr auto directory_of_record = L"Inno Setup: App Path";
+
+    DWORD size = 0;
+    if (RegGetValueW(users, record, directory_of_record, RRF_RT_REG_SZ, nullptr, nullptr, &size) != ERROR_SUCCESS)
+        return {};
+    Vector<wchar_t> directory;
+    directory.resize(size / sizeof(wchar_t));
+    if (RegGetValueW(users, record, directory_of_record, RRF_RT_REG_SZ, nullptr, directory.data(), &size) != ERROR_SUCCESS)
+        return {};
+
+    auto utf8 = Utf16View { reinterpret_cast<char16_t const*>(directory.data()), wcslen(directory.data()) }.to_utf8();
+    if (utf8.is_error())
+        return {};
+    return LexicalPath { utf8.value().to_byte_string() };
+}
+#endif
+
+Optional<InstallationScope> scope_of_installation()
+{
+#if defined(AK_OS_WINDOWS)
+    auto executable = Core::System::current_executable_path();
+    if (executable.is_error())
+        return {};
+    auto directory = LexicalPath { executable.release_value() }.parent().parent();
+
+    auto is_installed_for = [&](HKEY users) {
+        auto installed = directory_installed_for(users);
+        return installed.has_value() && installed->string().equals_ignoring_ascii_case(directory.string());
+    };
+    if (is_installed_for(HKEY_LOCAL_MACHINE))
+        return InstallationScope::AllUsers;
+    if (is_installed_for(HKEY_CURRENT_USER))
+        return InstallationScope::CurrentUser;
+#endif
+    return {};
+}
+
 SystemDescriptionFacts::SystemDescriptionFacts()
     : m_kernel_release(kernel_release())
 #if defined(AK_OS_MACOS)
     , m_macos_version(system_string("kern.osproductversion"))
 #endif
+    , m_installation_scope(scope_of_installation().map([](auto scope) { return static_cast<FFI::InstallationScope>(scope); }))
     , m_facts {
         .resource_root = ffi_bytes(s_ladybird_resource_root),
+        .installation_scope = m_installation_scope.has_value() ? &m_installation_scope.value() : nullptr,
         .kernel_release = ffi_bytes(m_kernel_release),
         .macos_version = ffi_bytes(m_macos_version),
 #if defined(AK_OS_MACOS)

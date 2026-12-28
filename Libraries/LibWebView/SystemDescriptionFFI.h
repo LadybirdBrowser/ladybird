@@ -25,6 +25,7 @@ public:
 private:
     ByteString m_kernel_release;
     ByteString m_macos_version;
+    Optional<FFI::InstallationScope> m_installation_scope;
     FFI::FfiSystemFacts m_facts;
 };
 

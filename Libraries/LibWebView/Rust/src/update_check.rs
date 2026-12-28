@@ -101,51 +101,57 @@ fn runs_on_macos_version(download: &Map<String, Value>, macos_version: Option<&s
     }
 }
 
-fn release_installs_on(release: &Map<String, Value>, system: &SystemDescription) -> bool {
+// releases.json names architectures the way that each kind of package does.
+fn architecture_name(system: &SystemDescription) -> Option<&'static str> {
     let install_method = system.install_method.traits();
-    let has_download = |matches: &dyn Fn(&Map<String, Value>) -> bool| {
-        release
-            .get("downloads")
-            .and_then(Value::as_array)
-            .is_some_and(|downloads| downloads.iter().filter_map(Value::as_object).any(matches))
-    };
-    if system.install_method == InstallMethod::Source {
-        return has_download(&|download| string_member(download, "platform") == Some("source"));
-    }
-
-    // releases.json names architectures the way that each kind of package does.
-    let architecture = match system.architecture {
+    match system.architecture {
         Architecture::X86_64 => install_method.x86_64_name,
         Architecture::AArch64 => install_method.aarch64_name,
         Architecture::Other => None,
+    }
+}
+
+fn downloads_of(release: &Map<String, Value>) -> impl Iterator<Item = &Map<String, Value>> {
+    let downloads = release.get("downloads").and_then(Value::as_array);
+    downloads.into_iter().flatten().filter_map(Value::as_object)
+}
+
+fn name_ends_with(download: &Map<String, Value>, extension: &str) -> bool {
+    string_member(download, "name").is_some_and(|name| name.ends_with(extension))
+}
+
+/// Whether a system without a package repository can use a download of a release.
+fn is_download_for_system(download: &Map<String, Value>, system: &SystemDescription) -> bool {
+    let is_for = |platform: &str| {
+        let architecture = architecture_name(system);
+        architecture.is_some()
+            && string_member(download, "platform") == Some(platform)
+            && string_member(download, "architecture") == architecture
     };
-    let Some(architecture) = architecture else {
-        return false;
-    };
-    let is_download_for = |download: &Map<String, Value>, platform: &str| {
-        string_member(download, "platform") == Some(platform)
-            && string_member(download, "architecture") == Some(architecture)
-    };
+    match system.install_method {
+        InstallMethod::AppImage => is_for("Linux") && name_ends_with(download, ".AppImage"),
+        InstallMethod::AppBundle => is_for("macOS") && runs_on_macos_version(download, system.macos_version.as_deref()),
+        InstallMethod::Manual if !cfg!(windows) => string_member(download, "platform") == Some("source"),
+        InstallMethod::Installer | InstallMethod::Manual => is_for("Windows"),
+        InstallMethod::Deb | InstallMethod::Flatpak | InstallMethod::Pacman | InstallMethod::Rpm => false,
+    }
+}
+
+fn release_installs_on(release: &Map<String, Value>, system: &SystemDescription) -> bool {
+    let install_method = system.install_method.traits();
     let repository = install_method
         .repository
         .and_then(|repository| release.get("repositories")?.as_object()?.get(repository)?.as_object());
+    let repository_and_architecture = repository.zip(architecture_name(system));
 
     match system.install_method {
-        InstallMethod::AppImage => has_download(&|download| {
-            is_download_for(download, "Linux")
-                && string_member(download, "name").is_some_and(|name| name.ends_with(".AppImage"))
-        }),
-        InstallMethod::Deb | InstallMethod::Pacman | InstallMethod::Rpm => {
-            repository.is_some_and(|repository| repository_installs_on(repository, system, architecture))
+        InstallMethod::AppBundle | InstallMethod::AppImage | InstallMethod::Installer | InstallMethod::Manual => {
+            downloads_of(release).any(|download| is_download_for_system(download, system))
         }
-        InstallMethod::Flatpak => {
-            repository.is_some_and(|repository| contains_string(repository.get("architectures"), architecture))
-        }
-        InstallMethod::MacOSApp => has_download(&|download| {
-            is_download_for(download, "macOS") && runs_on_macos_version(download, system.macos_version.as_deref())
-        }),
-        InstallMethod::Windows => has_download(&|download| is_download_for(download, "Windows")),
-        InstallMethod::Source => unreachable!("handled above"),
+        InstallMethod::Deb | InstallMethod::Pacman | InstallMethod::Rpm => repository_and_architecture
+            .is_some_and(|(repository, architecture)| repository_installs_on(repository, system, architecture)),
+        InstallMethod::Flatpak => repository_and_architecture
+            .is_some_and(|(repository, architecture)| contains_string(repository.get("architectures"), architecture)),
     }
 }
 

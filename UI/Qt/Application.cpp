@@ -2845,6 +2845,17 @@ void Application::show_openssl_mismatch_card(BrowserWindow& window)
     window.show_page_card(BrowserWindow::PageCardSlot::RebuildNeeded, "This build of " BROWSER_NAME " is out of date", text, move(buttons));
 }
 
+static constexpr auto download_page_url = "https://ladybird.org/download"sv;
+
+// The downloads page has every release, for when Ladybird cannot install one by itself.
+MessagePopover::Action Application::go_to_downloads_action()
+{
+    return { "Go to downloads", [] {
+                if (auto url = URL::Parser::basic_parse(download_page_url); url.has_value())
+                    Application::the().open_url_in_new_tab(*url, Web::HTML::ActivateTab::Yes, {}, WebView::IsPrivate::No);
+            } };
+}
+
 #if defined(LADYBIRD_HAS_UPDATE_CHECK)
 void Application::display_update_check_result(WebView::UpdateCheckResult::Kind kind, Optional<String> const& version, Optional<URL::URL> const& release_notes, WebView::InstallMethod install_method, WebView::UpdateCheckTrigger trigger)
 {
@@ -2864,11 +2875,7 @@ void Application::display_update_check_result(WebView::UpdateCheckResult::Kind k
             set_update_offer({});
     };
     auto show_result_with_downloads = [&](QString const& title, QString const& text) {
-        MessagePopover::Action downloads { "Go to downloads", [] {
-                                              if (auto url = URL::Parser::basic_parse("https://ladybird.org/download"sv); url.has_value())
-                                                  Application::the().open_url_in_new_tab(*url, Web::HTML::ActivateTab::Yes, {}, WebView::IsPrivate::No);
-                                          } };
-        window_for_result().toolbar().show_update_check_result_popover(title, text, MessagePopover::Action { "Close", {} }, move(downloads));
+        window_for_result().toolbar().show_update_check_result_popover(title, text, MessagePopover::Action { "Close", {} }, go_to_downloads_action());
     };
 
     switch (kind) {
@@ -3019,9 +3026,9 @@ void Application::show_update_popover(BrowserWindow& window)
         };
     };
 
-    // The release page on GitHub holds the downloads of a release, and the release notes of one that names none of its own.
-    auto release_page = URL::Parser::basic_parse(WebView::release_page_url(offer.version));
-    Optional<MessagePopover::Action> release_notes = MessagePopover::Action { "Release notes", open_url(offer.release_notes.has_value() ? offer.release_notes : release_page) };
+    // The release page on GitHub holds the release notes of a release that names none of its own.
+    auto release_notes_url = offer.release_notes.has_value() ? offer.release_notes : URL::Parser::basic_parse(WebView::release_page_url(offer.version));
+    Optional<MessagePopover::Action> release_notes = MessagePopover::Action { "Release notes", open_url(move(release_notes_url)) };
     // A version skipped for the debug action would also be skipped when it is offered for real.
     MessagePopover::Action skip { "Skip version", [version = offer.version, is_debug = offer.is_debug] {
                                      if (!is_debug)
@@ -3030,13 +3037,13 @@ void Application::show_update_popover(BrowserWindow& window)
                                  } };
 
     auto text = qformatted("You're on {}.", current_version);
-    MessagePopover::Action primary { "Download", open_url(move(release_page)) };
+    MessagePopover::Action primary { "Download", open_url(URL::Parser::basic_parse(download_page_url)) };
     if (WebView::updates_from_repository(offer.install_method)) {
         text = qformatted("You're on {}. Your system's software updater installs it.", current_version);
         primary = release_notes.release_value();
     }
 #    if defined(LADYBIRD_HAS_SPARKLE)
-    if (offer.install_method == WebView::InstallMethod::MacOSApp) {
+    if (offer.install_method == WebView::InstallMethod::AppBundle) {
         primary = { "Install update", [is_debug = offer.is_debug] {
                        Application::the().set_update_offer({});
                        auto* software_updater = Application::the().software_updater();
