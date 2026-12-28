@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<script src="include.js"></script>
+<base href="https://example.com/">
+<body>
+<script>
+    promiseTest(async () => {
+        const frame = document.createElement("iframe");
+        async function load(markup) {
+            const loaded = new Promise(resolve => frame.onload = resolve);
+            frame.srcdoc = markup;
+            if (!frame.isConnected)
+                document.body.append(frame);
+            await loaded;
+            return frame.contentDocument;
+        }
+        try {
+            internals.setContentBlockers([
+                "example.com##.welcome",
+                "example.com##+js(rc, show-intro, html, stay)",
+                "example.com##+js(rc, frozen, body, stay)",
+                "example.com##+js(rc, pinned, , stay)",
+                "example.com##+js(rc, first|second)",
+                "example.com##+js(rc, leading, p:first-child, stay)",
+                "example.com##+js(rc, inside, section > p, stay)",
+                "example.com##+js(rc, emptied, p:empty, stay)",
+                "example.com##+js(remove-class, open-panel, body, stay)",
+                "example.com##+js(rc, preserved, body, stay)",
+                "example.com#@#+js(rc, preserved, body, stay)",
+                "example.com##+js(rc, odd, body, later)",
+                "example.com##+js(rc, invalid, [)",
+                "example.com##+js(rc, , body)",
+                "example.com##+js(rc, a.b|/^promo-/)",
+                "example.com##+js(rc, late, body, complete)",
+                "example.com##+js(rc, lasting, body, complete stay)",
+            ].join("\n"));
+            const doc = await load(`
+                <style>.has-intro.show-intro #main:not(:has(.intro)) { visibility: hidden }</style>
+                <body class="frozen open-panel preserved odd invalid late lasting">
+                <section class="welcome"></section>
+                <main id="main" class="first second pinned a.b promo-item"></main>
+                <div class="pinned"></div>
+                <script>
+                    document.documentElement.className = "has-intro show-intro";
+                    document.querySelector("div").attachShadow({ mode: "open" }).innerHTML = '<b class="pinned"></b>';
+                    document.addEventListener("DOMContentLoaded", () => {
+                        document.body.dataset.parsed = document.body.className;
+                    });
+                <\/script>`);
+            const body = doc.body;
+            const main = doc.querySelector("main");
+            println("parsed: " + body.dataset.parsed);
+            println("loaded: " + body.className);
+            println("panel: " + getComputedStyle(doc.querySelector("section")).display);
+            println("main: " + getComputedStyle(main).visibility + " " + main.className);
+            const host = doc.querySelector("div");
+            println("empty: " + (host.getAttribute("class") === ""));
+            println("shadow: " + host.shadowRoot.firstChild.className);
+            body.classList.add("late", "odd", "lasting", "frozen");
+            const wrapper = doc.createElement("div");
+            wrapper.innerHTML = '<span class="pinned frozen"></span>';
+            body.append(wrapper);
+            await waitForCondition(() => !body.classList.contains("lasting") && !wrapper.firstChild.classList.contains("pinned"), 100);
+            println("restored: " + body.className);
+            println("inserted: " + wrapper.firstChild.className);
+            wrapper.innerHTML = '<i></i><p class="leading inside"></p>';
+            const paragraph = wrapper.lastChild;
+            await timeout(100);
+            println("unmatched: " + paragraph.className);
+            wrapper.firstChild.remove();
+            await waitForCondition(() => !paragraph.classList.contains("leading"), 100);
+            println("sibling removed: " + paragraph.className);
+            doc.querySelector("section").moveBefore(paragraph, null);
+            await waitForCondition(() => !paragraph.classList.contains("inside"), 100);
+            println("moved: " + (paragraph.className === ""));
+            paragraph.textContent = "text";
+            paragraph.className = "emptied";
+            await timeout(100);
+            println("not empty: " + paragraph.className);
+            body.moveBefore(paragraph.firstChild, null);
+            await waitForCondition(() => paragraph.className === "", 100);
+            println("text moved: " + (paragraph.className === ""));
+            let removals = 0;
+            const observer = new MutationObserver(() => {
+                if (!body.classList.contains("frozen") && ++removals < 4)
+                    body.classList.add("frozen");
+            });
+            observer.observe(body, { attributes: true, attributeFilter: ["class"] });
+            const start = performance.now();
+            body.classList.add("frozen");
+            await waitForCondition(() => removals >= 4, 100);
+            observer.disconnect();
+            println("bounded: " + (removals === 4 && performance.now() - start >= 80));
+            internals.setContentBlockers("example.com##+js(rc, preserved, body, stay)");
+            await waitForCondition(() => !body.classList.contains("preserved"), 100);
+            println("replacement: " + body.className);
+            internals.setContentBlockingEnabled(false);
+            body.classList.add("preserved");
+            await timeout(100);
+            println("disabled: " + body.classList.contains("preserved"));
+            internals.setContentBlockingEnabled(true);
+            await waitForCondition(() => !body.classList.contains("preserved"), 100);
+            println("enabled: " + body.classList.contains("preserved"));
+            const strict = await load(`<meta http-equiv="Content-Security-Policy" content="script-src 'none'">
+                <body class="preserved allowed">`);
+            println("CSP: " + strict.body.className);
+            frame.sandbox = "allow-same-origin";
+            const sandboxed = await load('<body class="preserved allowed"><script>document.body.className = "ran"<\/script>');
+            println("scripts disabled: " + sandboxed.body.className);
+            frame.remove();
+            const blank = document.createElement("iframe");
+            document.body.append(blank);
+            blank.contentDocument.body.className = "preserved allowed";
+            await waitForCondition(() => blank.contentDocument.body.className === "allowed", 100);
+            println("blank: " + blank.contentDocument.body.className);
+            internals.setContentBlockers("");
+            blank.contentDocument.body.className = "preserved";
+            await timeout(100);
+            println("no rule: " + blank.contentDocument.body.className);
+        } finally {
+            internals.setContentBlockingEnabled(true);
+            internals.setContentBlockers("");
+        }
+    });
+</script>

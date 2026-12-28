@@ -131,6 +131,7 @@ unsafe extern "C" {
     );
 
     fn web_dom_element_invalidate_content_blocker_style_if_needed(element: RawNodeRef);
+    fn web_dom_document_queue_content_blocker_removals(document: RawNodeRef);
 
     fn web_layout_restamp_table_spans(element: RawNodeRef);
 
@@ -505,6 +506,14 @@ pub(super) fn run_attribute_change_steps(
     if local_name == ak::fly_string_raw!("id") || local_name == ak::fly_string_raw!("class") {
         // SAFETY: The element is live.
         unsafe { web_dom_element_invalidate_content_blocker_style_if_needed(element) };
+    }
+}
+
+pub(super) fn queue_content_blocker_removals_if_observed(changed_node: NodeRef) {
+    let document = changed_node.document();
+    if document.document_core().observes_removals.get() && changed_node.is_connected() {
+        // SAFETY: The document is live.
+        unsafe { web_dom_document_queue_content_blocker_removals(document) };
     }
 }
 
@@ -1076,6 +1085,14 @@ pub(super) fn sync_custom_highlight_styles(element: NodeRef) {
             style_records,
         },
     );
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn rust_dom_element_matches_removal_selector(element: EntryNode<'_>, selector: usize) -> bool {
+    let (mut main_thread, element) = element.enter();
+    // SAFETY: The caller holds a reference to the selector.
+    let selector = unsafe { ak::Utf16String::from_raw_borrowed(selector) };
+    super::selector_query::matches(&mut main_thread, element, &selector).unwrap_or(false)
 }
 
 #[unsafe(no_mangle)]

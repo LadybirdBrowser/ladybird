@@ -332,6 +332,27 @@ TEST_CASE(generic_cosmetic_selector_lists_match_later_selectors)
     EXPECT(style_sheet_without_class_or_id_hints.contains(".class-keyed-arm, div.sponsor { display: none !important; }"sv));
 }
 
+TEST_CASE(remove_class_rules)
+{
+    auto& blocker = make_blocker({
+        "example.com##+js(rc, lock|pin, body, complete stay)"_string,
+        "news.example.com#@#+js(rc, lock|pin, body, complete stay)"_string,
+        "example.com##+js(unknown, other)"_string,
+        "example.com##+js(remove-class, , body)"_string,
+    });
+    EXPECT(blocker.has_cosmetic_rules());
+    auto rules = blocker.removal_rules_for_url(url("https://example.com/"sv));
+    EXPECT_EQ(rules.size(), 1u);
+    if (rules.size() == 1) {
+        EXPECT_EQ(rules[0].names.size(), 2u);
+        EXPECT_EQ(rules[0].selector, "body"_utf16);
+        EXPECT(rules[0].complete);
+        EXPECT(rules[0].stay);
+    }
+    EXPECT(blocker.removal_rules_for_url(url("https://news.example.com/"sv)).is_empty());
+    EXPECT(blocker.removal_rules_for_url(url("https://example.org/"sv)).is_empty());
+}
+
 TEST_CASE(cosmetic_rule_detection)
 {
     auto& blocker_without_cosmetics = make_blocker({ "||example.com/ad^"_string });

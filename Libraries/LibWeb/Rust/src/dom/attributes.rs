@@ -773,6 +773,10 @@ fn handle_attribute_changes_of(
         );
     }
 
+    if value_changed {
+        element::queue_content_blocker_removals_if_observed(element);
+    }
+
     if !has_namespace
         && name_facts & LOCAL_NAME_HAS_HTML_ELEMENT_STEPS != 0
         && element.class_id().is_a(NodeClassId::HTMLElement)

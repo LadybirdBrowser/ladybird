@@ -512,7 +512,11 @@ public:
 
     Optional<Utf16String> const& user_style() const { return m_user_style_sheet_source; }
     void set_user_style(Utf16String source);
-    void invalidate_user_style();
+    enum class RefreshRemovalRules : u8 {
+        No,
+        Yes,
+    };
+    void invalidate_user_style(RefreshRemovalRules = RefreshRemovalRules::Yes);
     void invalidate_style_for_preference_change();
 
     // Whether force-dark applies to the local roots of a page that embeds out-of-process iframes of a tab, which takes it

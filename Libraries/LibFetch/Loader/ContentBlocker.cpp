@@ -213,6 +213,27 @@ ContentBlocker::Result ContentBlocker::check_request(URL::URL const& url, URL::U
     return { result.blocked, take_url(result.rewritten_url), take_url(result.redirect) };
 }
 
+Vector<ContentBlocker::RemovalRule> ContentBlocker::removal_rules_for_url(URL::URL const& url) const
+{
+    if (!has_cosmetic_rules())
+        return {};
+
+    Vector<RemovalRule> rules;
+    auto url_string = serialized_url(url);
+    MutexLocker locker(m_mutex);
+    ContentBlocking::FFI::rust_content_blocker_removal_rules(m_engine.load(), url_string.bytes(), &rules,
+        [](void* context, ReadonlyBytes names, ReadonlyBytes selector, bool complete, bool stay) {
+            Vector<Utf16FlyString> tokens;
+            for (auto token : StringView { names }.split_view('|')) {
+                if (!token.is_empty() && !token.find_any_of(" \t\n\f\r"sv).has_value())
+                    tokens.append(Utf16FlyString::from_utf8(token));
+            }
+            if (!tokens.is_empty())
+                static_cast<Vector<RemovalRule>*>(context)->append(RemovalRule { move(tokens), Utf16String::from_utf8(StringView { selector }), complete, stay });
+        });
+    return rules;
+}
+
 Utf16String ContentBlocker::cosmetic_style_sheet_for_url(URL::URL const& url) const
 {
     return cosmetic_style_sheet_for_url(url, {}, {});

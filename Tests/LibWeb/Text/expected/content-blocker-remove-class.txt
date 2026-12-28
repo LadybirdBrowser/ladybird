@@ -1,0 +1,21 @@
+parsed: preserved invalid late lasting
+loaded: preserved invalid
+panel: none
+main: visible promo-item
+empty: true
+shadow: pinned
+restored: preserved invalid late odd
+inserted: frozen
+unmatched: leading inside
+sibling removed: inside
+moved: true
+not empty: emptied
+text moved: true
+bounded: true
+replacement: invalid late odd
+disabled: true
+enabled: false
+CSP: allowed
+scripts disabled: allowed
+blank: allowed
+no rule: preserved

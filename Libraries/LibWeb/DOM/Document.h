@@ -1175,6 +1175,9 @@ public:
     bool content_blocking_enabled() const;
     Utf16String const& content_blocker_style_sheet();
     void invalidate_content_blocker_style_sheet();
+    void refresh_content_blocker_removals();
+    void queue_content_blocker_removals();
+    bool observes_content_blocker_removals() const { return m_document_core.observes_removals; }
     bool content_blocker_style_sheet_may_need_refresh_for_class_or_id(Utf16FlyString const* id, ReadonlySpan<Utf16FlyString> class_names);
 
     GC::Ptr<HTML::CustomElementRegistry> custom_element_registry() const;
@@ -1522,6 +1525,9 @@ private:
     Vector<GC::Ref<Element>> m_elements_whose_assigned_slot_changed;
     Vector<GC::Ref<Element>> m_elements_whose_assigned_slot_change_flew_past;
 
+    struct ContentBlockerRemovals;
+    OwnPtr<ContentBlockerRemovals> m_content_blocker_removals;
+    void apply_content_blocker_removals();
     Optional<Utf16String> m_content_blocker_style_sheet;
     // Class/id tokens already covered by the cached content blocker stylesheet.
     HashTable<Utf16FlyString> m_content_blocker_style_sheet_checked_classes;

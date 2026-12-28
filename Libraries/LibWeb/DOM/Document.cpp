@@ -64,6 +64,7 @@
 #include <LibWeb/DOM/AbstractElement.h>
 #include <LibWeb/DOM/CommitMessages.h>
 #include <LibWeb/DOM/CustomEvent.h>
+#include <LibWeb/DOM/DOMTokenList.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/DocumentFragment.h>
 #include <LibWeb/DOM/DocumentObserver.h>
@@ -472,6 +473,14 @@ GC::Ref<Document> Document::create_for_fragment_parsing(Page& page, GC::Ref<Even
     return document;
 }
 
+struct Document::ContentBlockerRemovals {
+    AK_ALLOC_WITH_KMALLOC;
+
+    Vector<ContentBlocker::RemovalRule> rules;
+    Vector<size_t> pending_rules;
+    RefPtr<Core::Timer> timer;
+};
+
 // NB: libweb_rust made the prefix of the document, which is connected, and is its own node document.
 Document::Document(RustMadePrefix prefix, Page& page, GC::Ref<EventTarget> relevant_global_event_target, TemporaryDocumentForFragmentParsing temporary_document_for_fragment_parsing)
     : ParentNode(prefix)
@@ -734,6 +743,102 @@ Utf16String const& Document::content_blocker_style_sheet()
     }
 
     return m_content_blocker_style_sheet.value();
+}
+
+void Document::refresh_content_blocker_removals()
+{
+    if (is_decoded_svg() || (!m_content_blocker_removals && !ContentBlocker::the().has_cosmetic_rules()))
+        return;
+
+    Vector<ContentBlocker::RemovalRule> rules;
+    if (readiness() != HTML::DocumentReadyState::Loading && is_active() && content_blocking_enabled())
+        rules = ContentBlocker::the().removal_rules_for_url(fallback_base_url());
+
+    if (rules.is_empty()) {
+        m_document_core.observes_removals = false;
+        m_content_blocker_removals = nullptr;
+        return;
+    }
+    if (m_content_blocker_removals && m_content_blocker_removals->rules == rules)
+        return;
+
+    m_document_core.observes_removals = false;
+    auto state = make<ContentBlockerRemovals>();
+    state->rules = move(rules);
+    for (size_t i = 0; i < state->rules.size(); ++i) {
+        auto const& rule = state->rules[i];
+        auto* previous = m_content_blocker_removals.ptr();
+        auto previous_index = previous ? previous->rules.find_first_index(rule) : Optional<size_t> {};
+        if (previous_index.has_value() && !previous->pending_rules.contains_slow(*previous_index)) {
+            if (rule.stay)
+                m_document_core.observes_removals = true;
+            continue;
+        }
+        state->pending_rules.append(i);
+    }
+    state->timer = Core::Timer::create_single_shot(AK::Duration::from_milliseconds(40), GC::weak_callback(*this, [](auto& document) {
+        // Script can be on the stack here, waiting for a synchronous request.
+        HTML::queue_global_task(HTML::Task::Source::DOMManipulation, HTML::relevant_settings_object(document), GC::create_function(document.heap(), GC::captures(document), [](auto& document) {
+            document.apply_content_blocker_removals();
+        }));
+    }));
+    m_content_blocker_removals = move(state);
+    m_content_blocker_removals->timer->start();
+}
+
+void Document::queue_content_blocker_removals()
+{
+    if (!m_content_blocker_removals->timer->is_active())
+        m_content_blocker_removals->timer->start();
+}
+
+void Document::apply_content_blocker_removals()
+{
+    if (!m_content_blocker_removals || !is_active())
+        return;
+
+    // Removing an attribute can run script, which can replace the rules and change the tree. So, the loops below work on
+    // copies of both.
+    Vector<ContentBlocker::RemovalRule> rules;
+    {
+        auto& state = *m_content_blocker_removals;
+        state.timer->stop();
+        for (size_t i = 0; i < state.rules.size(); ++i) {
+            auto const& rule = state.rules[i];
+            if (rule.complete && readiness() != HTML::DocumentReadyState::Complete)
+                continue;
+            auto is_pending = state.pending_rules.remove_first_matching([&](auto index) { return index == i; });
+            if (rule.stay)
+                m_document_core.observes_removals = true;
+            if (is_pending || rule.stay)
+                rules.append(rule);
+        }
+    }
+
+    auto matches = [](Element& element, ContentBlocker::RemovalRule const& rule) {
+        return any_of(rule.names, [&](auto const& name) { return element.has_class(name); })
+            && (rule.selector.is_empty() || RustFFI::rust_dom_element_matches_removal_selector(&element, rule.selector.raw_identity()));
+    };
+    auto still_applies = [&](ContentBlocker::RemovalRule const& rule) {
+        return is_active() && m_content_blocker_removals && m_content_blocker_removals->rules.contains_slow(rule);
+    };
+    for (auto const& rule : rules) {
+        if (!still_applies(rule))
+            continue;
+        GC::RootVector<GC::Ref<Element>> elements;
+        for (auto* node = first_child(); node; node = node->next_in_pre_order(this)) {
+            if (auto* element = as_if<Element>(*node); element && matches(*element, rule))
+                elements.append(*element);
+        }
+        for (auto& element : elements) {
+            for (auto const& name : rule.names) {
+                if (!still_applies(rule) || !element->is_connected() || &element->document() != this)
+                    break;
+                if (element->has_class(name))
+                    element->class_list()->remove(name.view());
+            }
+        }
+    }
 }
 
 void Document::invalidate_content_blocker_style_sheet()
@@ -2505,10 +2610,15 @@ void Document::report_finished_loading()
 
 void Document::notify_of_readiness()
 {
+    if (readiness() != HTML::DocumentReadyState::Complete)
+        refresh_content_blocker_removals();
+
     notify_each_document_observer([&](auto const& document_observer) {
         return document_observer.document_readiness_observer();
     },
         readiness());
+
+    apply_content_blocker_removals();
 
     // AD-HOC: The content scripts of extensions that run once the document is interactive, or complete, run now.
     WebExtensions::run_content_scripts_whose_time_came(*this);
@@ -4618,6 +4728,7 @@ GC::Ptr<HTML::LocalNavigable> Document::navigable() const
 void Document::set_navigable(GC::Ptr<HTML::LocalNavigable> navigable)
 {
     RustFFI::rust_dom_document_set_node_navigable(this, navigable.ptr());
+    refresh_content_blocker_removals();
 }
 
 void Document::node_navigable_did_change(GC::Ptr<HTML::Navigable> previous_navigable, GC::Ptr<HTML::Navigable> navigable)
