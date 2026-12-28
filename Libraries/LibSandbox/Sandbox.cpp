@@ -399,12 +399,11 @@ static ErrorOr<void> append_allowed_mach_services(StringBuilder& builder, Seatbe
 )~~~"sv);
     }
 
-    // Two frameworks ask for the path behind a descriptor they hold: ANGLE for its own descriptors while it sets up an
-    // EGL display, and AudioToolbox's code-signing workaround checks while it creates its first AudioConverter — which
-    // crash with SIGBUS rather than fail when the command is denied. F_GETPATH also reveals the path of a descriptor
-    // that was handed over without one, so the Audio service alone doesn't grant it: The renderer plays WebAudio, but
-    // it also receives files from the Browser. MediaServer decodes, and receives nothing but sockets.
-    if (has_flag(options.system_services, SystemService::GPU) || has_flag(options.system_services, SystemService::AudioDecoding)) {
+    // Two frameworks ask for the path behind a descriptor they hold: ANGLE while it sets up an EGL display, and
+    // AudioToolbox while it opens an audio unit or creates its first AudioConverter — which fails or crashes with SIGBUS
+    // when the command is denied. F_GETPATH also reveals the path of a descriptor that was handed over without one, so
+    // only services whose helpers never receive files from the Browser grant it.
+    if (has_flag(options.system_services, SystemService::GPU) || has_flag(options.system_services, SystemService::Audio) || has_flag(options.system_services, SystemService::AudioDecoding)) {
         builder.append(R"~~~(
 (allow system-fcntl
     (fcntl-command F_GETPATH))
