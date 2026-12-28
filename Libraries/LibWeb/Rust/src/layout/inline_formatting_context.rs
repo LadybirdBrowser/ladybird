@@ -5255,10 +5255,7 @@ impl<'context> InlineFormattingContext<'context> {
                 ))
             });
             if let Some((x, y, after_content)) = position {
-                if self
-                    .facts(box_)
-                    .display_before_box_type_transformation_is_block_outside()
-                {
+                if !self.facts(box_).would_be_inline_level_in_flow() {
                     let inline_size = self.input.containing_block_constraints.inline_basis();
                     static_position.rect.offset.inline_offset = CssPixels::default();
                     static_position.rect.offset.block_offset = after_content.unwrap_or(y);

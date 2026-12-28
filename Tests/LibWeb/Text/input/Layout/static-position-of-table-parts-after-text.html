@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<div id="fixture" style="line-height: 20px"></div>
+<script>
+    test(() => {
+        const fixture = document.getElementById("fixture");
+        const displays = ["block", "inline", "table", "inline-table", "table-cell", "table-row", "table-row-group", "table-column", "table-caption"];
+        const place = () => {
+            const box = fixture.firstChild.getBoundingClientRect();
+            const rect = document.getElementById("target").getBoundingClientRect();
+            return `${rect.left > box.left ? "after the text" : "at the start"}, ${rect.top > box.top ? "below it" : "in its line"}`;
+        };
+        for (const display of displays) {
+            const markup = display => `<div>text<div id="target" style="position: absolute; display: ${display}">target</div></div>`;
+            fixture.innerHTML = markup(display);
+            const fresh = place();
+            const matches = displays.every(from => {
+                fixture.innerHTML = markup(from);
+                place();
+                document.getElementById("target").style.display = display;
+                return place() === fresh;
+            });
+            println(`${display}: ${fresh}, same after a change of display: ${matches}`);
+        }
+        fixture.remove();
+    });
+</script>

@@ -1584,9 +1584,15 @@ impl<'pass> NodeFacts<'pass> {
             && !self.is_svg_clip_box()
     }
 
-    pub(crate) fn display_before_box_type_transformation_is_block_outside(&self) -> bool {
-        self.computed_values_view_if_styled()
-            .is_some_and(|style| style.display_before_box_type_transformation().is_block_outside())
+    /// Whether the box, which is absolutely positioned, would be inline-level in flow. A part of a table would be in an
+    /// anonymous table, which is block-level, but a replaced element with such a display type is an inline one.
+    pub(crate) fn would_be_inline_level_in_flow(&self) -> bool {
+        self.computed_values_view_if_styled().is_some_and(|style| {
+            let display = style.display_before_box_type_transformation();
+            display.is_inline_outside()
+                || (has_flag(self.data(), NodeFlag::IsReplacedElement)
+                    && (display.is_internal_table() || display.is_table_caption()))
+        })
     }
 
     pub(crate) fn inline_axis_is_reverse(&self) -> bool {
