@@ -37,6 +37,7 @@ pub mod tearable_atomic;
 pub mod thread_qos;
 pub mod time;
 pub mod unicode_utils;
+mod utf16_case;
 mod utf16_search;
 mod utf16_view;
 pub mod waiter_list;
@@ -55,6 +56,7 @@ pub use row_block::{RowBlock, RowBlockFull, RowList};
 pub use scope_guard::ScopeGuard;
 pub use slice::{Span, SpanMut, slice_from_raw_parts, slice_from_raw_parts_mut};
 pub use string_conversions::{UnsignedInteger, parse_ascii_digits};
+pub use utf16_case::ascii_lowercase_short_raw;
 pub use utf16_view::{Utf16View, hash_code_units};
 pub use word_chunk::WordChunk;
 pub use zone::{Zone, ZoneVec, ZoneVecIntoIter};
@@ -609,34 +611,6 @@ impl Utf16String {
                 write_repeated(output, units);
                 result
             }
-        }
-    }
-
-    pub fn to_ascii_lowercase(&self) -> Self {
-        match self.as_units() {
-            Utf16StringUnits::Ascii(units) | Utf16StringUnits::Latin1(units)
-                if !units.iter().any(u8::is_ascii_uppercase) =>
-            {
-                self.clone()
-            }
-            Utf16StringUnits::Ascii(units) if units.len() < size_of::<usize>() => {
-                let mut bytes = [0; size_of::<usize>()];
-                let characters = &mut bytes[..units.len()];
-                characters.copy_from_slice(units);
-                characters.make_ascii_lowercase();
-                Self::from_short_ascii(bytes, units.len())
-            }
-            Utf16StringUnits::Ascii(units) => Self::from_ascii(&units.to_ascii_lowercase()),
-            Utf16StringUnits::Latin1(units) => Self::from_latin1(&units.to_ascii_lowercase()),
-            Utf16StringUnits::Utf16(units) => Self::from_utf16(
-                &units
-                    .iter()
-                    .map(|&code_unit| match u8::try_from(code_unit) {
-                        Ok(byte) => u16::from(byte.to_ascii_lowercase()),
-                        Err(_) => code_unit,
-                    })
-                    .collect::<Vec<u16>>(),
-            ),
         }
     }
 
