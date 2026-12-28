@@ -165,14 +165,6 @@ protected:
         Yes,
     };
 
-    template<typename MessageType>
-    OwnPtr<MessageType> wait_for_specific_endpoint_message(MayCancel may_cancel = MayCancel::No)
-    {
-        if (auto message = wait_for_specific_endpoint_message_impl(MessageType::ENDPOINT_MAGIC, MessageType::static_message_id(), may_cancel))
-            return message.template release_nonnull<MessageType>();
-        return {};
-    }
-
     template<typename ResponseType>
     OwnPtr<ResponseType> wait_for_response(u64 request_id, MayCancel may_cancel, Optional<MonotonicTime> deadline = {})
     {
