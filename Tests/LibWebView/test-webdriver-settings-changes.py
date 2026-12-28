@@ -224,6 +224,13 @@ def run_test(webdriver_binary):
                     && document.documentElement.scrollWidth <= innerWidth;
             """), "Clearing a search should return to Memory"
 
+            # Extensions is a separate page accessible even when the sidebar is collapsed.
+            link = script("""return document.querySelector('.settings-sidebar a[href="about:extensions"]');""")
+            command(f"element/{next(iter(link.values()))}/click", {})
+            assert script("return location.href") == "about:extensions"
+            command("back", {})
+            assert script("return location.href") == "about:settings#memory"
+
             # A website following the system keeps its preference when the browser takes the opposite theme.
             change(
                 "setAppearance", {"interfaceTheme": "light" if system_dark else "dark", "websiteColorScheme": "system"}

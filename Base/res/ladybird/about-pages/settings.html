@@ -440,12 +440,20 @@
             }
 
             .tab-bar {
+                margin-bottom: 8px;
+                padding-bottom: 8px;
+                border-bottom: 1px solid var(--separator);
                 display: flex;
                 flex-direction: column;
                 gap: 2px;
             }
 
-            .tab-button {
+            .extensions-link {
+                text-decoration: none;
+            }
+
+            .tab-button,
+            .extensions-link {
                 display: flex;
                 flex-shrink: 0;
                 align-items: center;
@@ -462,7 +470,8 @@
                 text-align: left;
             }
 
-            .tab-button svg {
+            .tab-button svg,
+            .extensions-link svg {
                 width: 16px;
                 height: 16px;
                 flex-shrink: 0;
@@ -478,7 +487,8 @@
             }
 
             /* The chosen section's fill is deeper than the faint hover fill, so a hovered section never looks chosen. */
-            .tab-button:hover {
+            .tab-button:hover,
+            .extensions-link:hover {
                 background-color: var(--hover-faint);
             }
 
@@ -487,11 +497,13 @@
             }
 
             /* The focus ring appears only for keyboard focus, never after a click. */
-            .tab-button:focus {
+            .tab-button:focus,
+            .extensions-link:focus {
                 outline: none;
             }
 
-            .tab-button:focus-visible {
+            .tab-button:focus-visible,
+            .extensions-link:focus-visible {
                 box-shadow:
                     0 0 0 1px var(--focus-edge),
                     0 0 0 3px var(--focus-ring);
@@ -762,7 +774,8 @@
                     border: none;
                     border-bottom: 1px solid var(--separator);
                     display: grid;
-                    grid-template-columns: auto minmax(0, 1fr);
+                    grid-template-columns: auto minmax(0, 1fr) auto;
+                    align-items: center;
                     gap: 12px;
                 }
                 .tab-bar {
@@ -785,7 +798,11 @@
 
             @media (max-width: 520px) {
                 .settings-sidebar {
-                    grid-template-columns: minmax(0, 1fr);
+                    grid-template-columns: minmax(0, 1fr) auto;
+                }
+                .settings-sidebar .search-container {
+                    grid-column: 1 / -1;
+                    grid-row: 2;
                 }
                 .settings-content .card-group.inline-container,
                 .list-heading {
@@ -892,6 +909,15 @@
                     Advanced
                 </button>
             </div>
+            <a class="extensions-link" href="about:extensions">
+                <svg viewBox="0 0 18 18" aria-hidden="true">
+                    <path
+                        transform="rotate(45 9 9)"
+                        d="M 5 3.25 H 6.7 C 7.1 3.25 7.24 2.95 7.15 2.6 A 1.9 1.9 0 1 1 10.85 2.6 C 10.76 2.95 10.9 3.25 11.3 3.25 H 13 A 1.75 1.75 0 0 1 14.75 5 V 6.7 C 14.75 7.1 14.45 7.24 14.1 7.15 A 1.9 1.9 0 1 0 14.1 10.85 C 14.45 10.76 14.75 10.9 14.75 11.3 V 13 A 1.75 1.75 0 0 1 13 14.75 H 11.3 C 10.9 14.75 10.76 15.05 10.85 15.4 A 1.9 1.9 0 1 1 7.15 15.4 C 7.24 15.05 7.1 14.75 6.7 14.75 H 5 A 1.75 1.75 0 0 1 3.25 13 V 11.3 C 3.25 10.9 3.55 10.76 3.9 10.85 A 1.9 1.9 0 1 0 3.9 7.15 C 3.55 7.24 3.25 7.1 3.25 6.7 V 5 A 1.75 1.75 0 0 1 5 3.25 Z"
+                    />
+                </svg>
+                Extensions
+            </a>
         </nav>
 
         <main class="settings-content settings-form">
