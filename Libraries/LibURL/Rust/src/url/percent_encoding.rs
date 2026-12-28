@@ -10,7 +10,6 @@ use encoding_rs::UTF_8;
 use crate::textcodec::EncodeItem;
 use crate::textcodec::encode_into as textcodec_encode_into;
 
-#[allow(dead_code)]
 #[repr(u8)]
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) enum PercentEncodeSet {
@@ -24,79 +23,122 @@ pub(super) enum PercentEncodeSet {
     ApplicationXWWWFormUrlencoded,
 }
 
-fn code_point_is_in_percent_encode_set(code_point: char, set: PercentEncodeSet) -> bool {
-    let code_point_u32 = code_point as u32;
-    match set {
-        // https://url.spec.whatwg.org/#c0-control-percent-encode-set
-        // The C0 control percent-encode set are the C0 controls and all code points greater than U+007E (~).
-        PercentEncodeSet::C0Control => !(0x20..=0x7e).contains(&code_point_u32),
-        // https://url.spec.whatwg.org/#fragment-percent-encode-set
-        // The query percent-encode set is the C0 control percent-encode set and U+0020 SPACE, U+0022 ("), U+0023 (#), U+003C (<), and U+003E (>).
-        PercentEncodeSet::Fragment => {
-            code_point_is_in_percent_encode_set(code_point, PercentEncodeSet::C0Control)
-                || [' ', '"', '<', '>', '`'].contains(&code_point)
+impl PercentEncodeSet {
+    const fn contains(self, byte: u8) -> bool {
+        use PercentEncodeSet::*;
+        match self {
+            // https://url.spec.whatwg.org/#c0-control-percent-encode-set
+            C0Control => byte < 0x20 || byte > 0x7e,
+            // https://url.spec.whatwg.org/#fragment-percent-encode-set
+            Fragment => C0Control.contains(byte) || matches!(byte, b' ' | b'"' | b'<' | b'>' | b'`'),
+            // https://url.spec.whatwg.org/#query-percent-encode-set
+            Query => C0Control.contains(byte) || matches!(byte, b' ' | b'"' | b'#' | b'<' | b'>'),
+            // https://url.spec.whatwg.org/#special-query-percent-encode-set
+            SpecialQuery => Query.contains(byte) || byte == b'\'',
+            // https://url.spec.whatwg.org/#path-percent-encode-set
+            Path => Query.contains(byte) || matches!(byte, b'?' | b'^' | b'`' | b'{' | b'}'),
+            // https://url.spec.whatwg.org/#userinfo-percent-encode-set
+            Userinfo => Path.contains(byte) || matches!(byte, b'/' | b':' | b';' | b'=' | b'@' | b'['..=b']' | b'|'),
+            // https://url.spec.whatwg.org/#component-percent-encode-set
+            Component => Userinfo.contains(byte) || matches!(byte, b'$'..=b'&' | b'+' | b','),
+            // https://url.spec.whatwg.org/#application-x-www-form-urlencoded-percent-encode-set
+            ApplicationXWWWFormUrlencoded => Component.contains(byte) || matches!(byte, b'!' | b'\''..=b')' | b'~'),
         }
-        // https://url.spec.whatwg.org/#query-percent-encode-set
-        // The query percent-encode set is the C0 control percent-encode set and U+0020 SPACE, U+0022 ("), U+0023 (#), U+003C (<), and U+003E (>).
-        // NOTE: The query percent-encode set cannot be defined in terms of the fragment percent-encode set due to the omission of U+0060 (`).
-        PercentEncodeSet::Query => {
-            code_point_is_in_percent_encode_set(code_point, PercentEncodeSet::C0Control)
-                || [' ', '"', '#', '<', '>'].contains(&code_point)
+    }
+
+    pub(super) const fn table(self) -> [bool; 256] {
+        let mut table = [false; 256];
+        let mut i = 0;
+        while i < 256 {
+            table[i] = self.contains(i as u8);
+            i += 1;
         }
-        // https://url.spec.whatwg.org/#special-query-percent-encode-set
-        // The special-query percent-encode set is the query percent-encode set and U+0027 (').
-        PercentEncodeSet::SpecialQuery => {
-            code_point_is_in_percent_encode_set(code_point, PercentEncodeSet::Query) || code_point == '\''
-        }
-        // https://url.spec.whatwg.org/#path-percent-encode-set
-        // The path percent-encode set is the query percent-encode set and U+003F (?), U+005E (^), U+0060 (`), U+007B ({), and U+007D (}).
-        PercentEncodeSet::Path => {
-            code_point_is_in_percent_encode_set(code_point, PercentEncodeSet::Query)
-                || ['?', '^', '`', '{', '}'].contains(&code_point)
-        }
-        // https://url.spec.whatwg.org/#userinfo-percent-encode-set
-        // The userinfo percent-encode set is the path percent-encode set and U+002F (/), U+003A (:), U+003B (;),
-        // U+003D (=), U+0040 (@), U+005B ([) to U+005D (]), inclusive, and U+007C (|).
-        PercentEncodeSet::Userinfo => {
-            code_point_is_in_percent_encode_set(code_point, PercentEncodeSet::Path)
-                || ['/', ':', ';', '=', '@', '[', '\\', ']', '|'].contains(&code_point)
-        }
-        // https://url.spec.whatwg.org/#component-percent-encode-set
-        // The component percent-encode set is the userinfo percent-encode set and U+0024 ($) to U+0026 (&), inclusive, U+002B (+), and U+002C (,).
-        // NOTE: This is used by HTML for registerProtocolHandler(), and could also be used by other standards to
-        //       percent-encode data that can then be embedded in a URL’s path, query, or fragment; or in an opaque host.
-        //       Using it with UTF-8 percent-encode gives identical results to JavaScript’s encodeURIComponent() [sic]. [HTML] [ECMA-262]
-        PercentEncodeSet::Component => {
-            code_point_is_in_percent_encode_set(code_point, PercentEncodeSet::Userinfo)
-                || ['$', '%', '&', '+', ','].contains(&code_point)
-        }
-        // https://url.spec.whatwg.org/#application-x-www-form-urlencoded-percent-encode-set
-        // The application/x-www-form-urlencoded percent-encode set is the component percent-encode set and U+0021 (!),
-        // U+0027 (') to U+0029 RIGHT PARENTHESIS, inclusive, and U+007E (~).
-        PercentEncodeSet::ApplicationXWWWFormUrlencoded => {
-            code_point_is_in_percent_encode_set(code_point, PercentEncodeSet::Component)
-                || ['!', '\'', '(', ')', '~'].contains(&code_point)
-        }
+        table
+    }
+
+    #[inline]
+    fn lookup(self) -> &'static [bool; 256] {
+        use PercentEncodeSet::*;
+        static TABLES: [[bool; 256]; 8] = [
+            C0Control.table(),
+            Fragment.table(),
+            Query.table(),
+            SpecialQuery.table(),
+            Path.table(),
+            Userinfo.table(),
+            Component.table(),
+            ApplicationXWWWFormUrlencoded.table(),
+        ];
+        &TABLES[self as usize]
     }
 }
 
-fn append_percent_encoded(builder: &mut String, code_point: char) {
-    const HEX: &[u8; 16] = b"0123456789ABCDEF";
+pub(super) const ESCAPES: &[u8; 3 * 256] = &{
+    let hex = b"0123456789ABCDEF";
+    let mut escapes = [b'%'; 3 * 256];
+    let mut i = 0;
+    while i < 256 {
+        escapes[i * 3 + 1] = hex[i >> 4];
+        escapes[i * 3 + 2] = hex[i & 15];
+        i += 1;
+    }
+    escapes
+};
 
-    let mut utf8 = [0u8; 4];
-    for byte in code_point.encode_utf8(&mut utf8).as_bytes() {
-        builder.push('%');
-        builder.push(HEX[(byte >> 4) as usize] as char);
-        builder.push(HEX[(byte & 0x0f) as usize] as char);
+#[inline]
+pub(super) fn append_percent_encoded_byte(output: &mut String, byte: u8) {
+    // All percent-encode sets include non-ASCII bytes. Each UTF-8 byte is escaped individually.
+    const TEXT: &str = match str::from_utf8(ESCAPES) {
+        Ok(text) => text,
+        Err(_) => panic!("percent escapes are ASCII"),
+    };
+    let index = 3 * usize::from(byte);
+    output.push_str(&TEXT[index..index + 3]);
+}
+
+#[inline]
+fn append_percent_encoded(output: &mut String, code_point: char) {
+    for &byte in code_point.encode_utf8(&mut [0; 4]).as_bytes() {
+        append_percent_encoded_byte(output, byte);
     }
 }
 
-fn append_percent_encoded_byte(builder: &mut String, byte: u8) {
-    const HEX: &[u8; 16] = b"0123456789ABCDEF";
-
-    builder.push('%');
-    builder.push(HEX[(byte >> 4) as usize] as char);
-    builder.push(HEX[(byte & 0x0f) as usize] as char);
+// The caller has already reserved space for the result.
+#[inline(always)]
+pub(super) fn percent_encode_str_into(text: &str, set: PercentEncodeSet, space_as_plus: bool, output: &mut String) {
+    let table = set.lookup();
+    if text.len() < 8 {
+        for byte in text.bytes() {
+            if space_as_plus && byte == b' ' {
+                output.push('+');
+            } else if byte.is_ascii() && !table[byte as usize] {
+                output.push(char::from(byte));
+            } else {
+                append_percent_encoded_byte(output, byte);
+            }
+        }
+        return;
+    }
+    let mut start = 0;
+    for (index, byte) in text.bytes().enumerate() {
+        if !table[byte as usize] && !(space_as_plus && byte == b' ') {
+            continue;
+        }
+        // Only slice runs of ASCII bytes. Consecutive escaped bytes can be part
+        // of a single multi-byte character, so never slice between them.
+        if start < index {
+            output.push_str(&text[start..index]);
+        }
+        if space_as_plus && byte == b' ' {
+            output.push('+');
+        } else {
+            append_percent_encoded_byte(output, byte);
+        }
+        start = index + 1;
+    }
+    if start < text.len() {
+        output.push_str(&text[start..]);
+    }
 }
 
 pub(super) fn percent_encode_input_into(
@@ -105,13 +147,22 @@ pub(super) fn percent_encode_input_into(
     space_as_plus: bool,
     output: &mut String,
 ) {
-    for code_point in input.chars() {
-        if space_as_plus && code_point == ' ' {
-            output.push('+');
-        } else if code_point_is_in_percent_encode_set(code_point, set) {
-            append_percent_encoded(output, code_point);
-        } else {
-            output.push(code_point);
+    let table = set.lookup();
+    output.reserve(input.len());
+    match input {
+        super::UrlInput::Utf8(text) => {
+            percent_encode_str_into(text, set, space_as_plus, output);
+        }
+        super::UrlInput::Latin1(_) | super::UrlInput::Utf16(_) => {
+            for code_point in input.chars() {
+                if space_as_plus && code_point == ' ' {
+                    output.push('+');
+                } else if !code_point.is_ascii() || table[code_point as usize] {
+                    append_percent_encoded(output, code_point);
+                } else {
+                    output.push(code_point);
+                }
+            }
         }
     }
 }
@@ -120,15 +171,8 @@ pub(super) fn percent_encode_input_into(
 /// which an unpaired surrogate encodes as U+FFFD.
 /// https://url.spec.whatwg.org/#string-utf-8-percent-encode
 pub fn utf8_percent_encode_utf16_with_component_set(input: &[u16]) -> String {
-    let mut output = String::with_capacity(input.len());
-    for code_point in char::decode_utf16(input.iter().copied()) {
-        let code_point = code_point.unwrap_or(char::REPLACEMENT_CHARACTER);
-        if code_point_is_in_percent_encode_set(code_point, PercentEncodeSet::Component) {
-            append_percent_encoded(&mut output, code_point);
-        } else {
-            output.push(code_point);
-        }
-    }
+    let mut output = String::new();
+    percent_encode_input_into(input.into(), PercentEncodeSet::Component, false, &mut output);
     output
 }
 
@@ -299,8 +343,11 @@ pub(super) fn percent_encode_after_encoding_into(
     // 2. Let inputQueue be input converted to an I/O queue.
     // 3. Let output be the empty string.
 
-    let is_appended_unchanged =
-        |byte: u8| !(space_as_plus && byte == b' ') && !code_point_is_in_percent_encode_set(char::from(byte), set);
+    // Every non-ASCII byte must be escaped, so UTF-8 needs no intermediate encoded buffer.
+    if encoding == UTF_8 {
+        return percent_encode_input_into(input, set, space_as_plus, output);
+    }
+
     let append_byte = |output: &mut String, byte: u8| {
         // 1. If spaceAsPlus is true and byte is 0x20 (SP), then append U+002B (+) to output and continue.
         if space_as_plus && byte == b' ' {
@@ -312,33 +359,12 @@ pub(super) fn percent_encode_after_encoding_into(
         let code_point = char::from(byte);
 
         // 4. If isomorphic is not in percentEncodeSet, then append isomorph to output.
-        if !code_point_is_in_percent_encode_set(code_point, set) {
+        if !set.lookup()[byte as usize] {
             output.push(code_point);
         } else {
             append_percent_encoded_byte(output, byte);
         }
     };
-
-    // OPTIMIZATION: The UTF-8 encoder turns each code point into its UTF-8 bytes and never reports an error, so skip
-    //               encoding_rs and copy the run of ASCII bytes that are appended unchanged in bulk.
-    if encoding == UTF_8 {
-        let mut remaining = input;
-        while let Some(code_point) = remaining.first_code_point() {
-            let unchanged_length = remaining.ascii_prefix_length(is_appended_unchanged);
-            if unchanged_length > 0 {
-                remaining.slice(0..unchanged_length).append_ascii_to(output);
-                remaining = remaining.suffix(unchanged_length);
-                continue;
-            }
-            for &byte in code_point.encode_utf8(&mut [0; 4]).as_bytes() {
-                append_byte(output, byte);
-            }
-            remaining = remaining.suffix(remaining.char_length(code_point));
-        }
-
-        // 6. Return output.
-        return;
-    }
 
     let on_item = |item| match item {
         EncodeItem::Byte(byte) => append_byte(output, byte),
@@ -363,7 +389,7 @@ pub(super) fn percent_encode_after_encoding_into(
 }
 
 pub(super) fn append_percent_encoded_if_necessary(buffer: &mut String, code_point: char, set: PercentEncodeSet) {
-    if code_point_is_in_percent_encode_set(code_point, set) {
+    if !code_point.is_ascii() || set.lookup()[code_point as usize] {
         append_percent_encoded(buffer, code_point);
     } else {
         buffer.push(code_point);
