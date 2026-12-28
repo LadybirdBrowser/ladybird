@@ -90,7 +90,7 @@ public:
     // Appends plain algorithm steps; a requested traversal defers its target resolution to its queued position, the
     // way the specification's queued steps do, and then starts its operation at that position.
     void append_history_queue_steps(SessionHistoryTraversalSteps);
-    bool has_pending_history_steps() const { return m_running_traversal || m_history_traversal_queue.is_running_steps() || !m_history_traversal_queue.is_empty(); }
+    bool has_pending_history_steps() const { return m_running_traversal || has_run_outside_the_queue() || m_history_traversal_queue.is_running_steps() || !m_history_traversal_queue.is_empty(); }
     u64 next_sequence_number() { return m_next_sequence_number++; }
     void abandon_history_operations();
     bool has_unactivated_load() const;
@@ -264,6 +264,7 @@ private:
     bool has_history_queue_turn(HistoryOperation const&) const;
     void end_history_queue_turn(HistoryOperation&);
     void append_history_queue_turn(HistoryOperation&);
+    bool has_run_outside_the_queue() const;
     void traverse_the_history_by_a_delta_at_queue_position(HistoryOperation&, Web::TraverseByDeltaHistoryOperationParameters const&);
     void perform_a_navigation_api_traversal_at_queue_position(HistoryOperation&, Web::NavigationAPITraverseHistoryOperationParameters const&);
     void finalize_a_same_document_navigation(HistoryOperation&, Web::FinalizeSameDocumentNavigationHistoryOperationParameters const&);
@@ -302,7 +303,9 @@ private:
     NonnullOwnPtr<StorageJar> m_session_storage;
 
     // https://html.spec.whatwg.org/multipage/document-sequences.html#tn-session-history-traversal-queue
-    SessionHistoryTraversalQueue m_history_traversal_queue { [this](auto) { return m_running_traversal != nullptr; } };
+    SessionHistoryTraversalQueue m_history_traversal_queue { [this](auto wait_for) {
+        return m_running_traversal || (wait_for == SessionHistoryTraversalQueue::WaitFor::AllLoads && has_run_outside_the_queue());
+    } };
     TraversableApplyHistoryStepState m_apply_history_step_traversable_state;
     u64 m_next_sequence_number { 1 };
     // Traversals that script asked for before this don't run.

@@ -2131,6 +2131,11 @@ bool CanonicalTraversable::has_history_queue_turn(HistoryOperation const& operat
     return operation.queue_promise;
 }
 
+bool CanonicalTraversable::has_run_outside_the_queue() const
+{
+    return any_of(m_history_operations, [](auto const& entry) { return entry.value->algorithm && !entry.value->queue_promise; });
+}
+
 // The operation has only loads left to wait for. Writes and navigations that are ready don't wait for them.
 void CanonicalTraversable::end_history_queue_turn(HistoryOperation& operation)
 {
@@ -2179,7 +2184,7 @@ void CanonicalTraversable::run_browser_history_traversal_at_queue_position(i32 t
 
 void CanonicalTraversable::append_history_queue_steps(SessionHistoryTraversalSteps steps)
 {
-    m_history_traversal_queue.append_session_history_traversal_steps(move(steps), SessionHistoryTraversalQueue::WaitFor::RunningTraversal);
+    m_history_traversal_queue.append_session_history_traversal_steps(move(steps), SessionHistoryTraversalQueue::WaitFor::AllLoads);
 }
 
 // https://html.spec.whatwg.org/multipage/browsing-the-web.html#url-and-history-update-steps
@@ -2480,7 +2485,7 @@ void CanonicalTraversable::enqueue_history_operation(NonnullOwnPtr<HistoryOperat
 
     auto wait_for = SessionHistoryTraversalQueue::WaitFor::Nothing;
     if (operation.is_script_traversal() || operation.is_reload() || operation.parameters.has<Web::FlushSessionHistoryTraversalQueueOperationParameters>())
-        wait_for = SessionHistoryTraversalQueue::WaitFor::RunningTraversal;
+        wait_for = operation.requesting_page ? SessionHistoryTraversalQueue::WaitFor::AllLoads : SessionHistoryTraversalQueue::WaitFor::RunningTraversal;
     m_history_traversal_queue.append_session_history_traversal_steps(move(steps), wait_for);
 }
 
@@ -2884,9 +2889,11 @@ void CanonicalTraversable::run_history_operation(HistoryOperation& operation)
             // https://html.spec.whatwg.org/multipage/document-sequences.html#definitely-close-a-top-level-traversable
             // 3.1. Let afterAllUnloads be an algorithm step which destroys traversable.
             // 3.2. Unload a document and its descendants given traversable's active document, null, and afterAllUnloads.
-            // NB: What a traversal is still loading doesn't replace a document that is unloading.
-            if (m_running_traversal)
-                finish_history_operation(m_running_traversal->operation_id, Web::HistoryTraversalAborted {});
+            // NB: What is still loading doesn't replace a document that is unloading.
+            for (auto operation_id : m_history_operations.keys()) {
+                if (auto* other = find_history_operation(operation_id); other && (other->algorithm || other == m_running_traversal))
+                    finish_history_operation(operation_id, Web::HistoryTraversalAborted {});
+            }
             operation.close().steps_started = true;
             operation.close().responsiveness_watch = nullptr;
             unload_a_document_and_its_descendants(*this, display_page(), UnloadReason::TraversableClose, [this, operation_id = operation.operation_id] {
@@ -3261,7 +3268,7 @@ bool CanonicalTraversable::finish_a_running_history_operation()
         finish_history_operation(m_running_traversal->operation_id);
         return true;
     }
-    auto running = find_value(m_history_operations, [](auto const& entry) { return entry.value->queue_promise != nullptr; });
+    auto running = find_value(m_history_operations, [](auto const& entry) { return entry.value->queue_promise || entry.value->algorithm; });
     if (!running.has_value())
         return false;
     finish_history_operation(running->key);

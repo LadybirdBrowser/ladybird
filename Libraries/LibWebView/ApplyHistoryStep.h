@@ -145,8 +145,13 @@ public:
     HistoryOperation& operation() const { return m_operation; }
     // NB: The visit that step names now. Removing a child navigable or a synchronous navigation that jumps the queue can
     //     change which one that is. A traversal that has made its step the current one goes on for whichever is current,
-    //     as a push may have followed it since. So does a reload, which is of the page and not of a step.
-    i32 target_step() const { return m_session_history.get_the_used_step(m_committed_step.has_value() || m_navigation_type == Web::Bindings::NavigationType::Reload ? m_session_history.current_step() : m_step); }
+    //     as a push may have followed it since. So does a reload, and an update for a navigable's creation or
+    //     destruction, which aren't about a step.
+    i32 target_step() const
+    {
+        auto follows_current_step = m_committed_step.has_value() || !m_navigation_type.has_value() || m_navigation_type == Web::Bindings::NavigationType::Reload;
+        return m_session_history.get_the_used_step(follows_current_step ? m_session_history.current_step() : m_step);
+    }
     Web::HTML::UserNavigationInvolvement user_involvement() const { return m_user_involvement; }
     Optional<Web::Bindings::NavigationType> navigation_type() const { return m_navigation_type; }
     Optional<Web::HTML::NavigationSourceSnapshot> const& source_snapshot_params() const { return m_source_snapshot_params; }
@@ -180,6 +185,7 @@ private:
 
     void set_ongoing_navigation_to_traversal(CanonicalNavigable&, CanonicalSessionHistoryEntry const&);
     ApplyHistoryStep* other_run_loading_for(CanonicalNavigable const&) const;
+    bool leave_to_other_run(CanonicalNavigable const&, CanonicalSessionHistoryEntry const& target_entry);
     bool is_in_claimed_slot(ChangingNavigable const&, CanonicalSessionHistoryEntry const& target_entry) const;
     void return_result(Web::HTML::HistoryStepResult);
 

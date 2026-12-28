@@ -128,13 +128,16 @@ void ApplyHistoryStep::continue_after_unload_check()
     // AD-HOC: Unconditionally populating a document here could unload and re-navigate a frame because an unrelated
     //         navigable was created or destroyed, which no other engine does. So an update for a navigable's creation
     //         or destruction leaves a navigable alone if a navigation has claimed it, or if the update would change its
-    //         document. A navigable its creation marked as traversing is the exception: it populates the entry its
-    //         nested history kept. See https://github.com/whatwg/html/issues/12724.
+    //         document. The navigable that this creation marked as traversing is the exception: it populates the entry
+    //         its nested history kept. Each of a document's navigables does so in its own run, which leaves the queue
+    //         to load, so they load at the same time. See https://github.com/whatwg/html/issues/12724.
     if (!m_navigation_type.has_value()) {
         changing_navigables.remove_all_matching([&](CanonicalNavigable const& navigable) {
             auto const& target_entry = *m_session_history.get_the_target_history_entry(navigable, target_step());
+            auto const* traversal = navigable.ongoing_navigation().get_pointer<OngoingTraversal>();
+            auto marked_by_this_run = traversal && traversal->operation_id == m_operation_id;
             auto crosses_documents = !navigable.active_document_is(target_entry) || target_entry.document_state->reload_pending;
-            return navigable.ongoing_navigation_id().has_value() || (crosses_documents && (!navigable.ongoing_navigation().has<OngoingTraversal>() || other_run_loading_for(navigable)));
+            return navigable.ongoing_navigation_id().has_value() || (crosses_documents && !marked_by_this_run);
         });
     }
 
@@ -154,6 +157,12 @@ void ApplyHistoryStep::continue_after_unload_check()
                 return false;
             m_nonchanging_navigables_that_still_need_updates.append(navigable.id());
             return true;
+        });
+    }
+
+    if (m_navigation_type == Web::Bindings::NavigationType::Traverse) {
+        changing_navigables.remove_all_matching([&](CanonicalNavigable const& navigable) {
+            return leave_to_other_run(navigable, *m_session_history.get_the_target_history_entry(navigable, target_step()));
         });
     }
 
@@ -399,7 +408,7 @@ void ApplyHistoryStep::process_changing_navigable_continuations()
                 }
                 for (auto& navigable : navigables) {
                     auto& target_entry = *m_session_history.get_the_target_history_entry(navigable, target_step());
-                    if (this->changing_navigable(navigable.id()))
+                    if (this->changing_navigable(navigable.id()) || leave_to_other_run(navigable, target_entry))
                         continue;
                     m_changing_navigables.append(make<ChangingNavigable>(navigable, target_entry));
                     auto& changing_navigable = *m_changing_navigables.last();
@@ -422,7 +431,7 @@ void ApplyHistoryStep::process_changing_navigable_continuations()
             auto is_loading_only = all_of(m_changing_navigables, [](auto const& changing_navigable) {
                 return !changing_navigable->has_pending_job() || changing_navigable->population.template has<ChangingNavigable::Populating>();
             });
-            if (is_loading_only && (m_navigation_type == Web::Bindings::NavigationType::Traverse || m_navigation_type == Web::Bindings::NavigationType::Reload))
+            if (is_loading_only && m_navigation_type != Web::Bindings::NavigationType::Push && m_navigation_type != Web::Bindings::NavigationType::Replace)
                 m_traversable.end_history_queue_turn(m_operation);
             return;
         }
@@ -473,7 +482,7 @@ void ApplyHistoryStep::process_changing_navigable_continuations()
                 continue;
             } else if (m_navigation_type == Web::Bindings::NavigationType::Push || (m_is_forward_traversal && !navigable.active_document_is(*claimed_target_entry))) {
                 append_the_claimed_target_entry_again(navigable, *claimed_target_entry);
-            } else if (m_navigation_type == Web::Bindings::NavigationType::Traverse || m_navigation_type == Web::Bindings::NavigationType::Reload) {
+            } else if (!m_navigation_type.has_value() || m_navigation_type == Web::Bindings::NavigationType::Traverse || m_navigation_type == Web::Bindings::NavigationType::Reload) {
                 return_result(Web::HTML::HistoryStepResult::Applied);
                 return;
             }
@@ -703,6 +712,19 @@ ApplyHistoryStep* ApplyHistoryStep::other_run_loading_for(CanonicalNavigable con
 {
     auto const* traversal = navigable.ongoing_navigation().get_pointer<OngoingTraversal>();
     return traversal && traversal->operation_id != m_operation_id ? m_traversable.find_history_step_run(traversal->operation_id) : nullptr;
+}
+
+// A frame that a traversal restored can still be loading. It goes on if this run is to a step with the same entry for it.
+// The run that loads another entry ends.
+bool ApplyHistoryStep::leave_to_other_run(CanonicalNavigable const& navigable, CanonicalSessionHistoryEntry const& target_entry)
+{
+    auto* run = other_run_loading_for(navigable);
+    if (!run)
+        return false;
+    if (auto const* job = run->changing_navigable(navigable.id()); job && job->target_entry.ptr() == &target_entry)
+        return true;
+    m_traversable.finish_history_operation(run->m_operation_id);
+    return false;
 }
 
 ChangingNavigable* ApplyHistoryStep::changing_navigable(Web::HTML::CrossProcessId navigable_id) const
