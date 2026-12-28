@@ -72,6 +72,16 @@ impl SizeWithAspectRatio {
             )),
         }
     }
+
+    /// The natural size for an element with the effective zoom `zoom`, which the natural size of what it shows lacks.
+    pub(crate) fn zoomed(&self, zoom: f32) -> Self {
+        let zoomed = |length: CssPixels| length.scaled(f64::from(zoom));
+        Self {
+            width: self.width.map(zoomed),
+            height: self.height.map(zoomed),
+            aspect_ratio: self.aspect_ratio,
+        }
+    }
 }
 
 pub(crate) fn run_default_sizing_algorithm(

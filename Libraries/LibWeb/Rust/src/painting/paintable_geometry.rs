@@ -484,11 +484,7 @@ pub(crate) fn fitted_content_navigable_rect(
         return None;
     }
     let style = arena.node_style_if_live(slot)?;
-    let mut natural_size = SizeWithAspectRatio::from_ffi(natural_size);
-    // NB: The document knows nothing of the zoom of its container, which the content box includes.
-    let zoom = f64::from(style.effective_zoom());
-    natural_size.width = natural_size.width.map(|width| width.scaled(zoom));
-    natural_size.height = natural_size.height.map(|height| height.scaled(zoom));
+    let natural_size = SizeWithAspectRatio::from_ffi(natural_size).zoomed(style.effective_zoom());
     let object_fit = style.misc_layout().object_fit;
     // NB: `fill` stretches the document over the content box even where its natural size is zero.
     let object_size = if object_fit == object_fit::FILL {
