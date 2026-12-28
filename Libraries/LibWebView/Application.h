@@ -515,6 +515,7 @@ public:
     virtual void display_openssl_mismatch(PlatformFeatures::OpenSSLFacts const&) { }
 #if defined(LADYBIRD_HAS_UPDATE_CHECK)
     virtual void display_update_check_result(UpdateCheckResult const&, UpdateCheckTrigger) { }
+    virtual void finish_update_download(String const&, Optional<ByteString>) { }
 
     UpdateChecker* update_checker() { return m_update_checker.ptr(); }
 #endif
