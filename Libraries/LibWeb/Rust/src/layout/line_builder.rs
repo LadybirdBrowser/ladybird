@@ -2106,6 +2106,12 @@ impl<'builder, 'context> LineBuilder<'builder, 'context> {
         if !self.ruby_columns.is_empty() && self.line(line_index).fragments[fragment_index].is_ruby_annotation {
             return false;
         }
+        // https://drafts.csswg.org/css-overflow-4/#block-ellipsis
+        // "Setting the block overflow ellipsis's line-height to 0 makes sure that inserting it cannot cause the line's
+        // height to grow"
+        if self.line(line_index).fragments[fragment_index].is_block_ellipsis {
+            return false;
+        }
         // https://quirks.spec.whatwg.org/#the-line-height-calculation-quirk
         // NB: The collapsible whitespace that a line starts or ends with isn't text the line keeps, so in quirks mode,
         //     it has no line height to bring to it either.
@@ -2115,10 +2121,6 @@ impl<'builder, 'context> LineBuilder<'builder, 'context> {
         let fragment = &self.line(line_index).fragments[fragment_index];
         if fragment_index >= text.strut_fragment_start {
             return self.strut_brings_line_height(line_index, Some(text), fragment.style_source);
-        }
-        // NB: A block ellipsis has the line height of the block container, which only the line's strut brings.
-        if fragment.is_block_ellipsis {
-            return false;
         }
         text.kept_fragments.contains(&fragment_index) || !Self::is_collapsible_whitespace(fragment)
     }
@@ -2333,6 +2335,7 @@ impl<'builder, 'context> LineBuilder<'builder, 'context> {
 
         let current_line_block_size = if line.inline_length_before_block_ellipsis.is_some() {
             line.visible_fragments()
+                .filter(|fragment| !fragment.is_block_ellipsis)
                 .map(|fragment| {
                     if fragment.is_atomic_inline {
                         fragment.box_cells().margin_box_block_size(false)

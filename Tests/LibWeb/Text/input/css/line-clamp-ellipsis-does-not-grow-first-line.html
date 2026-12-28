@@ -1,0 +1,15 @@
+<!DOCTYPE html>
+<style>
+div {
+    width: 200px;
+    font-size: 64px;
+    line-height: 20px;
+    line-clamp: 1;
+}
+div::first-line { font-size: 16px; }
+</style>
+<div>This text wraps onto a second line, which the clamp hides.</div>
+<script src="../include.js"></script>
+<script>
+    test(() => println(`Height: ${document.querySelector("div").getBoundingClientRect().height}`));
+</script>
