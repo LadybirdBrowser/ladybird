@@ -14,6 +14,8 @@
 
 namespace HTTP::Cookie {
 
+static constexpr auto LAX_ALLOWING_UNSAFE_MAXIMUM_COOKIE_AGE = AK::Duration::from_seconds(120);
+
 static String time_to_string(UnixDateTime const& time)
 {
     return MUST(time.to_string("%Y-%m-%d %H:%M:%S %Z"sv));
@@ -103,6 +105,12 @@ bool denotes_secure_connection(URL::URL const& url)
     return url.host().has_value() && url.host()->is_loopback_or_localhost();
 }
 
+static bool was_created_recently(Cookie const& cookie)
+{
+    auto age = UnixDateTime::now() - cookie.creation_time;
+    return age >= AK::Duration::zero() && age <= LAX_ALLOWING_UNSAFE_MAXIMUM_COOKIE_AGE;
+}
+
 bool cookie_matches_url(Cookie const& cookie, URL::URL const& url, String const& retrieval_host_canonical, Source source, SameSiteContext same_site_context)
 {
     // * Either:
@@ -142,8 +150,12 @@ bool cookie_matches_url(Cookie const& cookie, URL::URL const& url, String const&
         if (cookie.same_site != SameSite::Lax && cookie.same_site != SameSite::Default)
             return false;
 
-        // * The HTTP request associated with the retrieval uses a "safe" method.
-        if (!same_site_context.is_safe_method)
+        // https://datatracker.ietf.org/doc/html/draft-ietf-httpbis-rfc6265bis-22#section-5.6.7.2
+        // * At least one of the following is true:
+        //     1. The HTTP request associated with the retrieval uses a "safe" method.
+        //     2. The cookie's same-site-flag is "Default" and the amount of time elapsed since the cookie's
+        //        creation-time is at most a duration of the user agent's choosing.
+        if (!same_site_context.is_safe_method && !(cookie.same_site == SameSite::Default && was_created_recently(cookie)))
             return false;
 
         // * The target browsing context of the HTTP request associated with the retrieval is the active browsing

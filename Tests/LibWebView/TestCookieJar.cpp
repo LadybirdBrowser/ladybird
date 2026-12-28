@@ -174,7 +174,11 @@ TEST_CASE(same_site_cookie_storage_and_retrieval)
     EXPECT_EQ(jar->get_all_cookies().size(), 4uz);
 
     EXPECT_EQ(jar->get_cookie(url, Source::Http, {}, cross_site_fetch), "none=1"_string);
-    EXPECT_EQ(jar->get_cookie(url, Source::Http, {}, cross_site_post), "none=1"_string);
+    auto post_cookies = jar->get_cookie(url, Source::Http, {}, cross_site_post);
+    EXPECT(post_cookies.contains("none=1"sv));
+    EXPECT(post_cookies.contains("default=1"sv));
+    EXPECT(!post_cookies.contains("lax=1"sv));
+    EXPECT(!post_cookies.contains("strict=1"sv));
     auto navigation_cookies = jar->get_cookie(url, Source::Http, {}, cross_site_get);
     EXPECT(navigation_cookies.contains("none=1"sv));
     EXPECT(navigation_cookies.contains("lax=1"sv));
@@ -182,6 +186,19 @@ TEST_CASE(same_site_cookie_storage_and_retrieval)
     EXPECT(!navigation_cookies.contains("strict=1"sv));
     EXPECT_EQ(jar->get_cookie(url, Source::NonHttp, {}, cross_site_get), "none=1"_string);
     EXPECT(jar->get_cookie(url, Source::Http, {}, same_site_fetch).contains("strict=1"sv));
+
+    auto future_default_cookie = *jar->get_named_cookie(url, "default"sv);
+    future_default_cookie.name = "future-default"_string;
+    future_default_cookie.creation_time += AK::Duration::from_seconds(60);
+    jar->update_cookie(future_default_cookie);
+    EXPECT(!jar->get_cookie(url, Source::Http, {}, cross_site_post).contains("future-default=1"sv));
+
+    auto old_default_cookie = *jar->get_named_cookie(url, "default"sv);
+    old_default_cookie.name = "old-default"_string;
+    old_default_cookie.creation_time -= AK::Duration::from_seconds(121);
+    jar->update_cookie(old_default_cookie);
+    EXPECT(!jar->get_cookie(url, Source::Http, {}, cross_site_post).contains("old-default=1"sv));
+    EXPECT(jar->get_cookie(url, Source::Http, {}, cross_site_get).contains("old-default=1"sv));
 }
 
 TEST_CASE(http_cookie_prefixes_require_secure_http_provenance)
