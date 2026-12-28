@@ -4065,105 +4065,357 @@ fn key_format_to_string(format: KeyFormat) -> &'static str {
         KeyFormat::Jwk => "jwk",
     }
 }
+// https://w3c.github.io/webcrypto/#rsa-oaep-operations-encrypt
+fn rsa_oaep_encrypt(
+    normalized_algorithm: &RsaOaepParams,
+    key: Ref<CryptoKey>,
+    plaintext: &Bytes,
+) -> WebIdlResult<Bytes> {
+    // 1. If the [[type]] internal slot of key is not "public", then throw an InvalidAccessError.
+    if key.key_type() != KeyType::Public {
+        return Err(dom_error("InvalidAccessError", b"Key is not a public key"));
+    }
+
+    // 2. Let label be the label member of normalizedAlgorithm or the empty byte sequence if the label member of
+    //    normalizedAlgorithm is not present.
+    let label = &normalized_algorithm.label;
+
+    let algorithm = key.internal_algorithm();
+    let InternalAlgorithmData::RsaHashed { hash, .. } = &*algorithm else {
+        unreachable!("the key has an RSA algorithm")
+    };
+
+    // 3. Perform the encryption operation defined in Section 7.1 of [RFC3447] with the key represented by key as
+    //    the recipient's RSA public key, plaintext as the message to be encrypted, M and label as the label, L, and
+    //    with the hash function specified by the hash attribute of the [[algorithm]] internal slot of key as the
+    //    Hash option and MGF1 (defined in Section B.2.1 of [RFC3447]) as the MGF option.
+    let hash_kind = sha_hash_kind(hash);
+
+    // 4. If performing the operation results in an error, then throw an OperationError.
+    let hash_kind = hash_kind.map_err(|message| Exception::Dom("OperationError", message))?;
+
+    // 5. Let ciphertext be the value C that results from performing the operation.
+    let ciphertext =
+        libcrypto_rust::rsa_oaep_cipher(true, hash_kind, key.handle(), label.as_slice(), plaintext.as_slice())
+            .map(Bytes::new);
+    let Ok(ciphertext) = ciphertext else {
+        return Err(dom_error("OperationError", b"Failed to encrypt"));
+    };
+
+    // 6. Return ciphertext.
+    Ok(ciphertext)
+}
+
+// https://w3c.github.io/webcrypto/#rsa-oaep-operations-decrypt
+fn rsa_oaep_decrypt(
+    normalized_algorithm: &RsaOaepParams,
+    key: Ref<CryptoKey>,
+    ciphertext: &Bytes,
+) -> WebIdlResult<Bytes> {
+    // 1. If the [[type]] internal slot of key is not "private", then throw an InvalidAccessError.
+    if key.key_type() != KeyType::Private {
+        return Err(dom_error("InvalidAccessError", b"Key is not a private key"));
+    }
+
+    // 2. Let label be the label member of normalizedAlgorithm or the empty byte sequence if the label member of
+    //    normalizedAlgorithm is not present.
+    let label = &normalized_algorithm.label;
+
+    let algorithm = key.internal_algorithm();
+    let InternalAlgorithmData::RsaHashed { hash, .. } = &*algorithm else {
+        unreachable!("the key has an RSA algorithm")
+    };
+
+    // 3. Perform the decryption operation defined in Section 7.1 of [RFC3447] with the key represented by key as
+    //    the recipient's RSA private key, ciphertext as the ciphertext to be decrypted, C, and label as the label,
+    //    L, and with the hash function specified by the hash attribute of the [[algorithm]] internal slot of key as
+    //    the Hash option and MGF1 (defined in Section B.2.1 of [RFC3447]) as the MGF option.
+    let hash_kind = sha_hash_kind(hash);
+
+    // 4. If performing the operation results in an error, then throw an OperationError.
+    let hash_kind = hash_kind.map_err(|message| Exception::Dom("OperationError", message))?;
+
+    // 5. Let plaintext the value M that results from performing the operation.
+    let plaintext =
+        libcrypto_rust::rsa_oaep_cipher(false, hash_kind, key.handle(), label.as_slice(), ciphertext.as_slice())
+            .map(Bytes::new);
+    let Ok(plaintext) = plaintext else {
+        return Err(dom_error("OperationError", b"Failed to encrypt"));
+    };
+
+    // 6. Return plaintext.
+    Ok(plaintext)
+}
+
+// https://w3c.github.io/webcrypto/#rsa-pss-operations-sign
+fn rsa_pss_sign(pss_params: &RsaPssParams, key: Ref<CryptoKey>, message: &Bytes) -> WebIdlResult<Bytes> {
+    // 1. If the [[type]] internal slot of key is not "private", then throw an InvalidAccessError.
+    if key.key_type() != KeyType::Private {
+        return Err(dom_error("InvalidAccessError", b"Key is not a private key"));
+    }
+
+    let algorithm = key.internal_algorithm();
+    let InternalAlgorithmData::RsaHashed { hash, .. } = &*algorithm else {
+        unreachable!("the key has an RSA algorithm")
+    };
+
+    // 2. Perform the signature generation operation defined in Section 8.1 of [RFC3447] with the key represented by
+    //    the [[handle]] internal slot of key as the signer's private key, K, and message as the message to be
+    //    signed, M, and using the hash function specified by the hash attribute of the [[algorithm]] internal slot
+    //    of key as the Hash option, MGF1 (defined in Section B.2.1 of [RFC3447]) as the MGF option and the
+    //    saltLength member of normalizedAlgorithm as the salt length option for the EMSA-PSS-ENCODE operation.
+    let hash_kind = sha_hash_kind(hash);
+
+    // 3. If performing the operation results in an error, then throw an OperationError.
+    let hash_kind = hash_kind.map_err(|message| Exception::Dom("OperationError", message))?;
+
+    // 4. Let signature be the signature, S, that results from performing the operation.
+    let signature = libcrypto_rust::rsa_sign(
+        hash_kind,
+        key.handle(),
+        RsaSignaturePadding::Pss {
+            salt_length: pss_params.salt_length,
+        },
+        message.as_slice(),
+    )
+    .map(Bytes::new);
+    let Ok(signature) = signature else {
+        return Err(dom_error("OperationError", b"Failed to sign message"));
+    };
+
+    // 5. Return signature.
+    Ok(signature)
+}
+
+// https://w3c.github.io/webcrypto/#rsa-pss-operations-verify
+fn rsa_pss_verify(
+    pss_params: &RsaPssParams,
+    key: Ref<CryptoKey>,
+    signature: &Bytes,
+    message: &Bytes,
+) -> WebIdlResult<bool> {
+    // 1. If the [[type]] internal slot of key is not "public", then throw an InvalidAccessError.
+    if key.key_type() != KeyType::Public {
+        return Err(dom_error("InvalidAccessError", b"Key is not a public key"));
+    }
+
+    let algorithm = key.internal_algorithm();
+    let InternalAlgorithmData::RsaHashed { hash, .. } = &*algorithm else {
+        unreachable!("the key has an RSA algorithm")
+    };
+
+    // 2. Perform the signature verification operation defined in Section 8.1 of [RFC3447] with the key represented
+    //    by the [[handle]] internal slot of key as the signer's RSA public key and message as M and signature as S
+    //    and using the hash function specified by the hash attribute of the [[algorithm]] internal slot of key as
+    //    the Hash option, MGF1 (defined in Section B.2.1 of [RFC3447]) as the MGF option and the saltLength member
+    //    of normalizedAlgorithm as the salt length option for the EMSA-PSS-VERIFY operation.
+    let hash_kind = sha_hash_kind(hash);
+
+    let hash_kind = hash_kind.map_err(|message| Exception::Dom("OperationError", message))?;
+
+    // 3. Let result be a boolean with the value true if the result of the operation was "valid signature" and the value false otherwise.
+    let verified = libcrypto_rust::rsa_verify(
+        hash_kind,
+        key.handle(),
+        RsaSignaturePadding::Pss {
+            salt_length: pss_params.salt_length,
+        },
+        message.as_slice(),
+        signature.as_slice(),
+    );
+    let Ok(verified) = verified else {
+        return Err(dom_error("OperationError", b"Failed to verify message"));
+    };
+
+    Ok(verified)
+}
+
+// https://w3c.github.io/webcrypto/#rsassa-pkcs1-operations-sign
+fn rsassa_pkcs1_sign(key: Ref<CryptoKey>, message: &Bytes) -> WebIdlResult<Bytes> {
+    // 1. If the [[type]] internal slot of key is not "private", then throw an InvalidAccessError.
+    if key.key_type() != KeyType::Private {
+        return Err(dom_error("InvalidAccessError", b"Key is not a private key"));
+    }
+
+    let algorithm = key.internal_algorithm();
+    let InternalAlgorithmData::RsaHashed { hash, .. } = &*algorithm else {
+        unreachable!("the key has an RSA algorithm")
+    };
+
+    // 2. Perform the signature generation operation defined in Section 8.2 of [RFC3447] with the key represented by
+    //    the [[handle]] internal slot of key as the signer's private key and message as M and using the hash
+    //    function specified in the hash attribute of the [[algorithm]] internal slot of key as the Hash option for
+    //    the EMSA-PKCS1-v1_5 encoding method.
+    let hash_kind = sha_hash_kind(hash);
+
+    // 3. If performing the operation results in an error, then throw an OperationError.
+    let hash_kind = hash_kind.map_err(|message| Exception::Dom("OperationError", message))?;
+
+    // 4. Let signature be the value S that results from performing the operation.
+    let signature = libcrypto_rust::rsa_sign(hash_kind, key.handle(), RsaSignaturePadding::Pkcs1, message.as_slice())
+        .map(Bytes::new);
+    let Ok(signature) = signature else {
+        return Err(dom_error("OperationError", b"Failed to sign message"));
+    };
+
+    // 5. Return signature.
+    Ok(signature)
+}
+
+// https://w3c.github.io/webcrypto/#rsassa-pkcs1-operations-verify
+fn rsassa_pkcs1_verify(key: Ref<CryptoKey>, signature: &Bytes, message: &Bytes) -> WebIdlResult<bool> {
+    // 1. If the [[type]] internal slot of key is not "public", then throw an InvalidAccessError.
+    if key.key_type() != KeyType::Public {
+        return Err(dom_error("InvalidAccessError", b"Key is not a public key"));
+    }
+
+    let algorithm = key.internal_algorithm();
+    let InternalAlgorithmData::RsaHashed { hash, .. } = &*algorithm else {
+        unreachable!("the key has an RSA algorithm")
+    };
+
+    // 2. Perform the signature verification operation defined in Section 8.2 of [RFC3447] with the key represented
+    //    by the [[handle]] internal slot of key as the signer's RSA public key and message as M and signature as S
+    //    and using the hash function specified in the hash attribute of the [[algorithm]] internal slot of key as
+    //    the Hash option for the EMSA-PKCS1-v1_5 encoding method.
+    let hash_kind = sha_hash_kind(hash);
+
+    let hash_kind = hash_kind.map_err(|message| Exception::Dom("OperationError", message))?;
+
+    // 3. Let result be a boolean with value true if the result of the operation was "valid signature" and the value
+    //    false otherwise.
+    let verified = libcrypto_rust::rsa_verify(
+        hash_kind,
+        key.handle(),
+        RsaSignaturePadding::Pkcs1,
+        message.as_slice(),
+        signature.as_slice(),
+    );
+    let Ok(verified) = verified else {
+        return Err(dom_error("OperationError", b"Failed to verify message"));
+    };
+
+    // 4. Return result.
+    Ok(verified)
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Trace)]
+pub(crate) enum RsaAlgorithm {
+    Oaep,
+    Pss,
+    Pkcs1,
+}
+
+impl RsaAlgorithm {
+    fn name(self) -> &'static str {
+        match self {
+            Self::Oaep => "RSA-OAEP",
+            Self::Pss => "RSA-PSS",
+            Self::Pkcs1 => "RSASSA-PKCS1-v1_5",
+        }
+    }
+
+    fn public_key_usages(self) -> &'static [KeyUsage] {
+        match self {
+            Self::Oaep => &[KeyUsage::Encrypt, KeyUsage::WrapKey],
+            Self::Pss | Self::Pkcs1 => &[KeyUsage::Verify],
+        }
+    }
+
+    fn private_key_usages(self) -> &'static [KeyUsage] {
+        match self {
+            Self::Oaep => &[KeyUsage::Decrypt, KeyUsage::UnwrapKey],
+            Self::Pss | Self::Pkcs1 => &[KeyUsage::Sign],
+        }
+    }
+
+    /// The use field of a JsonWebKey for the algorithm.
+    fn jwk_use(self) -> &'static str {
+        match self {
+            Self::Oaep => "enc",
+            Self::Pss | Self::Pkcs1 => "sig",
+        }
+    }
+
+    /// The alg fields of a JsonWebKey for the algorithm, each with the hash it stands for.
+    fn jwk_algorithms_and_hashes(self) -> [(&'static str, &'static str); 4] {
+        let [sha1, sha256, sha384, sha512] = match self {
+            Self::Oaep => ["RSA-OAEP", "RSA-OAEP-256", "RSA-OAEP-384", "RSA-OAEP-512"],
+            Self::Pss => ["PS1", "PS256", "PS384", "PS512"],
+            Self::Pkcs1 => ["RS1", "RS256", "RS384", "RS512"],
+        };
+        [
+            (sha1, "SHA-1"),
+            (sha256, "SHA-256"),
+            (sha384, "SHA-384"),
+            (sha512, "SHA-512"),
+        ]
+    }
+}
+
+/// The RSA algorithms. They import, generate and export keys in the same way, except for what RsaAlgorithm says. The
+/// steps quoted here are those of RSA-OAEP.
 #[derive(Clone, Trace)]
-pub(crate) struct RsaOaep {
+pub(crate) struct Rsa {
+    algorithm: RsaAlgorithm,
     parameters: RsaParameters,
 }
 
-impl RsaOaep {
+impl Rsa {
     pub(crate) fn from_value(
         vm: &Vm,
         realm: Gc<Realm>,
         object: Gc<Object>,
+        algorithm: RsaAlgorithm,
         parameter_type: RsaParameterType,
     ) -> WebIdlResult<Self> {
         Ok(Self {
+            algorithm,
             parameters: RsaParameters::from_value(vm, realm, object, parameter_type)?,
         })
     }
 }
 
-impl AlgorithmMethods for RsaOaep {
-    // https://w3c.github.io/webcrypto/#rsa-oaep-operations-encrypt
+impl AlgorithmMethods for Rsa {
     fn encrypt(&self, _: &BrandedCallContext<'_>, key: Ref<CryptoKey>, plaintext: &Bytes) -> WebIdlResult<Bytes> {
         let RsaParameters::Oaep(normalized_algorithm) = &self.parameters else {
-            unreachable!("the operation uses RSA-OAEP parameters")
+            unreachable!("only RSA-OAEP encrypts")
         };
-
-        // 1. If the [[type]] internal slot of key is not "public", then throw an InvalidAccessError.
-        if key.key_type() != KeyType::Public {
-            return Err(dom_error("InvalidAccessError", b"Key is not a public key"));
-        }
-
-        // 2. Let label be the label member of normalizedAlgorithm or the empty byte sequence if the label member of
-        //    normalizedAlgorithm is not present.
-        let label = &normalized_algorithm.label;
-
-        let algorithm = key.internal_algorithm();
-        let InternalAlgorithmData::RsaHashed { hash, .. } = &*algorithm else {
-            unreachable!("the key has an RSA algorithm")
-        };
-
-        // 3. Perform the encryption operation defined in Section 7.1 of [RFC3447] with the key represented by key as
-        //    the recipient's RSA public key, plaintext as the message to be encrypted, M and label as the label, L, and
-        //    with the hash function specified by the hash attribute of the [[algorithm]] internal slot of key as the
-        //    Hash option and MGF1 (defined in Section B.2.1 of [RFC3447]) as the MGF option.
-        let hash_kind = sha_hash_kind(hash);
-
-        // 4. If performing the operation results in an error, then throw an OperationError.
-        let hash_kind = hash_kind.map_err(|message| Exception::Dom("OperationError", message))?;
-
-        // 5. Let ciphertext be the value C that results from performing the operation.
-        let ciphertext =
-            libcrypto_rust::rsa_oaep_cipher(true, hash_kind, key.handle(), label.as_slice(), plaintext.as_slice())
-                .map(Bytes::new);
-        let Ok(ciphertext) = ciphertext else {
-            return Err(dom_error("OperationError", b"Failed to encrypt"));
-        };
-
-        // 6. Return ciphertext.
-        Ok(ciphertext)
+        rsa_oaep_encrypt(normalized_algorithm, key, plaintext)
     }
 
-    // https://w3c.github.io/webcrypto/#rsa-oaep-operations-decrypt
     fn decrypt(&self, _: &BrandedCallContext<'_>, key: Ref<CryptoKey>, ciphertext: &Bytes) -> WebIdlResult<Bytes> {
         let RsaParameters::Oaep(normalized_algorithm) = &self.parameters else {
-            unreachable!("the operation uses RSA-OAEP parameters")
+            unreachable!("only RSA-OAEP decrypts")
         };
+        rsa_oaep_decrypt(normalized_algorithm, key, ciphertext)
+    }
 
-        // 1. If the [[type]] internal slot of key is not "private", then throw an InvalidAccessError.
-        if key.key_type() != KeyType::Private {
-            return Err(dom_error("InvalidAccessError", b"Key is not a private key"));
+    fn sign(
+        &self,
+        _: &BrandedCallContext<'_>,
+        _: &AlgorithmParams,
+        key: Ref<CryptoKey>,
+        message: &Bytes,
+    ) -> WebIdlResult<Bytes> {
+        match &self.parameters {
+            RsaParameters::Pss(pss_params) => rsa_pss_sign(pss_params, key, message),
+            _ => rsassa_pkcs1_sign(key, message),
         }
+    }
 
-        // 2. Let label be the label member of normalizedAlgorithm or the empty byte sequence if the label member of
-        //    normalizedAlgorithm is not present.
-        let label = &normalized_algorithm.label;
-
-        let algorithm = key.internal_algorithm();
-        let InternalAlgorithmData::RsaHashed { hash, .. } = &*algorithm else {
-            unreachable!("the key has an RSA algorithm")
-        };
-
-        // 3. Perform the decryption operation defined in Section 7.1 of [RFC3447] with the key represented by key as
-        //    the recipient's RSA private key, ciphertext as the ciphertext to be decrypted, C, and label as the label,
-        //    L, and with the hash function specified by the hash attribute of the [[algorithm]] internal slot of key as
-        //    the Hash option and MGF1 (defined in Section B.2.1 of [RFC3447]) as the MGF option.
-        let hash_kind = sha_hash_kind(hash);
-
-        // 4. If performing the operation results in an error, then throw an OperationError.
-        let hash_kind = hash_kind.map_err(|message| Exception::Dom("OperationError", message))?;
-
-        // 5. Let plaintext the value M that results from performing the operation.
-        let plaintext =
-            libcrypto_rust::rsa_oaep_cipher(false, hash_kind, key.handle(), label.as_slice(), ciphertext.as_slice())
-                .map(Bytes::new);
-        let Ok(plaintext) = plaintext else {
-            return Err(dom_error("OperationError", b"Failed to encrypt"));
-        };
-
-        // 6. Return plaintext.
-        Ok(plaintext)
+    fn verify(
+        &self,
+        _: &BrandedCallContext<'_>,
+        _: &AlgorithmParams,
+        key: Ref<CryptoKey>,
+        signature: &Bytes,
+        message: &Bytes,
+    ) -> WebIdlResult<bool> {
+        match &self.parameters {
+            RsaParameters::Pss(pss_params) => rsa_pss_verify(pss_params, key, signature, message),
+            _ => rsassa_pkcs1_verify(key, signature, message),
+        }
     }
 
     // https://w3c.github.io/webcrypto/#rsa-oaep-operations-generate-key
@@ -4184,15 +4436,9 @@ impl AlgorithmMethods for RsaOaep {
         key_usages: &[KeyUsage],
     ) -> WebIdlResult<GeneratedKey> {
         // 1. If usages contains an entry which is not "encrypt", "decrypt", "wrapKey" or "unwrapKey", then throw a SyntaxError.
-        reject_usages_other_than(
-            &[
-                KeyUsage::Encrypt,
-                KeyUsage::Decrypt,
-                KeyUsage::WrapKey,
-                KeyUsage::UnwrapKey,
-            ],
-            key_usages,
-        )?;
+        let (public_key_usages, private_key_usages) =
+            (self.algorithm.public_key_usages(), self.algorithm.private_key_usages());
+        reject_usages_other_than(&[public_key_usages, private_key_usages].concat(), key_usages)?;
 
         let RsaParameters::KeyGen(normalized_algorithm) = &self.parameters else {
             unreachable!("the operation uses RSA key generation parameters")
@@ -4229,7 +4475,7 @@ impl AlgorithmMethods for RsaOaep {
         // 9. Set the hash attribute of algorithm to equal the hash member of normalizedAlgorithm.
         // 12. Set the [[algorithm]] internal slot of publicKey to algorithm.
         public_key.set_algorithm(InternalAlgorithmData::RsaHashed {
-            name: Utf16String::from_ascii(b"RSA-OAEP"),
+            name: Utf16String::from_ascii(self.algorithm.name().as_bytes()),
             modulus_length: normalized_algorithm.key_gen.modulus_length,
             public_exponent: {
                 let mut exponent_copy = Vec::new();
@@ -4249,7 +4495,7 @@ impl AlgorithmMethods for RsaOaep {
         public_key.set_extractable(true);
 
         // 14. Set the [[usages]] internal slot of publicKey to be the usage intersection of usages and [ "encrypt", "wrapKey" ].
-        public_key.set_usages(usage_intersection(key_usages, &[KeyUsage::Encrypt, KeyUsage::WrapKey]));
+        public_key.set_usages(usage_intersection(key_usages, public_key_usages));
 
         // 15. Let privateKey be a new CryptoKey representing the private key of the generated key pair.
         let private_key = CryptoKey::create(cx.vm(), key_pair.private_key);
@@ -4259,7 +4505,7 @@ impl AlgorithmMethods for RsaOaep {
 
         // 17. Set the [[algorithm]] internal slot of privateKey to algorithm.
         private_key.set_algorithm(InternalAlgorithmData::RsaHashed {
-            name: Utf16String::from_ascii(b"RSA-OAEP"),
+            name: Utf16String::from_ascii(self.algorithm.name().as_bytes()),
             modulus_length: normalized_algorithm.key_gen.modulus_length,
             public_exponent,
             hash: hash_name,
@@ -4269,10 +4515,7 @@ impl AlgorithmMethods for RsaOaep {
         private_key.set_extractable(extractable);
 
         // 19. Set the [[usages]] internal slot of privateKey to be the usage intersection of usages and [ "decrypt", "unwrapKey" ].
-        private_key.set_usages(usage_intersection(
-            key_usages,
-            &[KeyUsage::Decrypt, KeyUsage::UnwrapKey],
-        ));
+        private_key.set_usages(usage_intersection(key_usages, private_key_usages));
 
         // 20. Let result be a new CryptoKeyPair dictionary.
         // 21. Set the publicKey attribute of result to be publicKey.
@@ -4304,7 +4547,7 @@ impl AlgorithmMethods for RsaOaep {
         // 2. If format is "spki":
         if key_format == KeyFormat::Spki {
             // 1. If usages contains an entry which is not "encrypt" or "wrapKey", then throw a SyntaxError.
-            reject_usages_other_than(&[KeyUsage::Encrypt, KeyUsage::WrapKey], usages)?;
+            reject_usages_other_than(self.algorithm.public_key_usages(), usages)?;
 
             let ImportKeyData::Bytes(key_data) = key_data else {
                 unreachable!("DER key data contains bytes")
@@ -4350,7 +4593,7 @@ impl AlgorithmMethods for RsaOaep {
         // 2. If format is "pkcs8":
         else if key_format == KeyFormat::Pkcs8 {
             // 1. If usages contains an entry which is not "decrypt" or "unwrapKey", then throw a SyntaxError.
-            reject_usages_other_than(&[KeyUsage::Decrypt, KeyUsage::UnwrapKey], usages)?;
+            reject_usages_other_than(self.algorithm.private_key_usages(), usages)?;
 
             let ImportKeyData::Bytes(key_data) = key_data else {
                 unreachable!("DER key data contains bytes")
@@ -4405,12 +4648,12 @@ impl AlgorithmMethods for RsaOaep {
 
             // 2. If the d field of jwk is present and usages contains an entry which is not "decrypt" or "unwrapKey", then throw a SyntaxError.
             if jwk.d.is_some() {
-                reject_usages_other_than(&[KeyUsage::Decrypt, KeyUsage::UnwrapKey], usages)?;
+                reject_usages_other_than(self.algorithm.private_key_usages(), usages)?;
             }
 
             // 3. If the d field of jwk is not present and usages contains an entry which is not "encrypt" or "wrapKey", then throw a SyntaxError.
             if jwk.d.is_none() {
-                reject_usages_other_than(&[KeyUsage::Encrypt, KeyUsage::WrapKey], usages)?;
+                reject_usages_other_than(self.algorithm.public_key_usages(), usages)?;
             }
 
             // 4. If the kty field of jwk is not a case-sensitive string match to "RSA", then throw a DataError.
@@ -4423,7 +4666,7 @@ impl AlgorithmMethods for RsaOaep {
                 && jwk
                     .r#use
                     .as_ref()
-                    .is_some_and(|key_use| *key_use != Utf16String::from_ascii(b"enc"))
+                    .is_some_and(|key_use| *key_use != Utf16String::from_ascii(self.algorithm.jwk_use().as_bytes()))
             {
                 return Err(dom_error("DataError", b"Invalid use field"));
             }
@@ -4437,37 +4680,31 @@ impl AlgorithmMethods for RsaOaep {
                 return Err(dom_error("DataError", b"Invalid ext field"));
             }
 
-            let mut hash = None;
             // 8. -> If the alg field of jwk is not present:
-            if jwk.alg.is_none() {
-                //     Let hash be undefined.
-            }
-            //    ->  If the alg field of jwk is equal to "RSA-OAEP":
-            else if jwk.alg.as_ref() == Some(&Utf16String::from_ascii(b"RSA-OAEP")) {
-                //     Let hash be the string "SHA-1".
-                hash = Some(Utf16String::from_ascii(b"SHA-1"));
-            }
+            //        Let hash be undefined.
+            //    -> If the alg field of jwk is equal to "RSA-OAEP":
+            //        Let hash be the string "SHA-1".
             //    -> If the alg field of jwk is equal to "RSA-OAEP-256":
-            else if jwk.alg.as_ref() == Some(&Utf16String::from_ascii(b"RSA-OAEP-256")) {
-                //     Let hash be the string "SHA-256".
-                hash = Some(Utf16String::from_ascii(b"SHA-256"));
-            }
+            //        Let hash be the string "SHA-256".
             //    -> If the alg field of jwk is equal to "RSA-OAEP-384":
-            else if jwk.alg.as_ref() == Some(&Utf16String::from_ascii(b"RSA-OAEP-384")) {
-                //     Let hash be the string "SHA-384".
-                hash = Some(Utf16String::from_ascii(b"SHA-384"));
-            }
+            //        Let hash be the string "SHA-384".
             //    -> If the alg field of jwk is equal to "RSA-OAEP-512":
-            else if jwk.alg.as_ref() == Some(&Utf16String::from_ascii(b"RSA-OAEP-512")) {
-                //     Let hash be the string "SHA-512".
-                hash = Some(Utf16String::from_ascii(b"SHA-512"));
-            }
+            //        Let hash be the string "SHA-512".
             //    -> Otherwise:
-            else {
-                // 1. Perform any key import steps defined by other applicable specifications, passing format, jwk and obtaining hash.
-                // 2. If an error occurred or there are no applicable specifications, throw a DataError.
-                return Err(dom_error("DataError", b"Invalid algorithm"));
-            }
+            //        1. Perform any key import steps defined by other applicable specifications, passing format, jwk and obtaining hash.
+            //        2. If an error occurred or there are no applicable specifications, throw a DataError.
+            let hash = jwk
+                .alg
+                .as_ref()
+                .map(|alg| {
+                    self.algorithm
+                        .jwk_algorithms_and_hashes()
+                        .into_iter()
+                        .find(|(name, _)| *alg == Utf16String::from_ascii(name.as_bytes()))
+                        .map(|(_, hash)| Utf16String::from_ascii(hash.as_bytes()))
+                        .ok_or_else(|| dom_error("DataError", b"Invalid algorithm"))
+                })
+                .transpose()?;
 
             // 9.  If hash is not undefined:
             if let Some(hash) = hash {
@@ -4560,7 +4797,7 @@ impl AlgorithmMethods for RsaOaep {
         // 4. Set the name attribute of algorithm to "RSA-OAEP"
         // 8. Set the [[algorithm]] internal slot of key to algorithm
         key.set_algorithm(InternalAlgorithmData::RsaHashed {
-            name: Utf16String::from_ascii(b"RSA-OAEP"),
+            name: Utf16String::from_ascii(self.algorithm.name().as_bytes()),
             modulus_length,
             public_exponent,
             hash: hash_name,
@@ -4647,30 +4884,24 @@ impl AlgorithmMethods for RsaOaep {
 
             // 4. If hash is "SHA-1":
             //    Set the alg attribute of jwk to the string "RSA-OAEP".
-            if matches!(hash.as_units(), Utf16StringUnits::Ascii(b"SHA-1")) {
-                jwk.alg = Some(Utf16String::from_ascii(b"RSA-OAEP"));
-            }
             //    If hash is "SHA-256":
             //      - Set the alg attribute of jwk to the string "RSA-OAEP-256".
-            else if matches!(hash.as_units(), Utf16StringUnits::Ascii(b"SHA-256")) {
-                jwk.alg = Some(Utf16String::from_ascii(b"RSA-OAEP-256"));
-            }
             //    If hash is "SHA-384":
             //      - Set the alg attribute of jwk to the string "RSA-OAEP-384".
-            else if matches!(hash.as_units(), Utf16StringUnits::Ascii(b"SHA-384")) {
-                jwk.alg = Some(Utf16String::from_ascii(b"RSA-OAEP-384"));
-            }
             //    If hash is "SHA-512":
             //      - Set the alg attribute of jwk to the string "RSA-OAEP-512".
-            else if matches!(hash.as_units(), Utf16StringUnits::Ascii(b"SHA-512")) {
-                jwk.alg = Some(Utf16String::from_ascii(b"RSA-OAEP-512"));
-            } else {
-                // 4. Otherwise:
-                // FIXME: 1. Perform any key export steps defined by other applicable specifications, passing format and
-                //           the hash attribute of the [[algorithm]] internal slot of key and obtaining alg.
-                // FIXME: 2. Set the alg attribute of jwk to alg.
-                return Err(dom_error("DataError", b"Invalid algorithm"));
-            }
+            // 4. Otherwise:
+            // FIXME: 1. Perform any key export steps defined by other applicable specifications, passing format and
+            //           the hash attribute of the [[algorithm]] internal slot of key and obtaining alg.
+            // FIXME: 2. Set the alg attribute of jwk to alg.
+            // FIXME: RSASSA-PKCS1-v1_5 throws a NotSupportedError if there are no applicable specifications.
+            let (alg, _) = self
+                .algorithm
+                .jwk_algorithms_and_hashes()
+                .into_iter()
+                .find(|(_, name)| *hash == Utf16String::from_ascii(name.as_bytes()))
+                .ok_or_else(|| dom_error("DataError", b"Invalid algorithm"))?;
+            jwk.alg = Some(Utf16String::from_ascii(alg.as_bytes()));
 
             // 5. Set the attributes n and e of jwk according to the corresponding definitions in JSON Web Algorithms
             //    [JWA], Section 6.3.1.
@@ -4723,1326 +4954,7 @@ impl AlgorithmMethods for RsaOaep {
     }
 
     fn public_key_usages(&self) -> Option<Vec<KeyUsage>> {
-        Some(vec![KeyUsage::Encrypt, KeyUsage::WrapKey])
-    }
-}
-
-#[derive(Clone, Trace)]
-pub(crate) struct RsaPss {
-    parameters: RsaParameters,
-}
-
-impl RsaPss {
-    pub(crate) fn from_value(
-        vm: &Vm,
-        realm: Gc<Realm>,
-        object: Gc<Object>,
-        parameter_type: RsaParameterType,
-    ) -> WebIdlResult<Self> {
-        Ok(Self {
-            parameters: RsaParameters::from_value(vm, realm, object, parameter_type)?,
-        })
-    }
-}
-
-impl AlgorithmMethods for RsaPss {
-    // https://w3c.github.io/webcrypto/#rsa-pss-operations-generate-key
-    fn validate_generate_key_parameters(&self, _: Gc<Realm>) -> WebIdlResult<()> {
-        // 2. Perform the validate RSA key generation parameters algorithm with normalizedAlgorithm.
-        let RsaParameters::KeyGen(normalized_algorithm) = &self.parameters else {
-            unreachable!("the operation uses RSA key generation parameters")
-        };
-        validate_rsa_key_generation_parameters(&normalized_algorithm.key_gen)
-    }
-
-    // https://w3c.github.io/webcrypto/#rsa-pss-operations-generate-key
-    fn generate_key(
-        &self,
-        cx: &BrandedCallContext<'_>,
-        _: &AlgorithmParams,
-        extractable: bool,
-        key_usages: &[KeyUsage],
-    ) -> WebIdlResult<GeneratedKey> {
-        // 1. If usages contains an entry which is not "sign" or "verify", then throw a SyntaxError.
-        reject_usages_other_than(&[KeyUsage::Sign, KeyUsage::Verify], key_usages)?;
-
-        let RsaParameters::KeyGen(normalized_algorithm) = &self.parameters else {
-            unreachable!("the operation uses RSA key generation parameters")
-        };
-
-        // 2. Perform the validate RSA key generation parameters algorithm with normalizedAlgorithm.
-        validate_rsa_key_generation_parameters(&normalized_algorithm.key_gen)?;
-
-        // 3. Generate an RSA key pair, as defined in [RFC3447], with RSA modulus length equal to the modulusLength member of normalizedAlgorithm
-        //    and RSA public exponent equal to the publicExponent member of normalizedAlgorithm.
-        // 4. If performing the operation results in an error, then throw an OperationError.
-        let maybe_key_pair = libcrypto_rust::rsa_generate_key_pair(
-            normalized_algorithm.key_gen.modulus_length,
-            normalized_algorithm.key_gen.public_exponent.as_slice(),
-        );
-        let Ok(key_pair) = maybe_key_pair else {
-            return Err(dom_error("OperationError", b"Failed to generate RSA key pair"));
-        };
-
-        let public_exponent =
-            libcrypto_rust::rsa_export_public_exponent(normalized_algorithm.key_gen.public_exponent.as_slice());
-        let hash_name = normalized_algorithm.hash.name.clone();
-
-        // 10. Let publicKey be a new CryptoKey representing the public key of the generated key pair.
-        let public_key = CryptoKey::create(cx.vm(), key_pair.public_key);
-
-        // 11. Set the [[type]] internal slot of publicKey to "public"
-        public_key.set_type(KeyType::Public);
-
-        // 5. Let algorithm be a new RsaHashedKeyAlgorithm dictionary.
-        // 6. Set the name attribute of algorithm to "RSA-PSS".
-        // 7. Set the modulusLength attribute of algorithm to equal the modulusLength member of normalizedAlgorithm.
-        // 8. Set the publicExponent attribute of algorithm to equal the publicExponent member of normalizedAlgorithm.
-        // 9. Set the hash attribute of algorithm to equal the hash member of normalizedAlgorithm.
-        // 12. Set the [[algorithm]] internal slot of publicKey to algorithm.
-        public_key.set_algorithm(InternalAlgorithmData::RsaHashed {
-            name: Utf16String::from_ascii(b"RSA-PSS"),
-            modulus_length: normalized_algorithm.key_gen.modulus_length,
-            public_exponent: {
-                let mut exponent_copy = Vec::new();
-                if exponent_copy.try_reserve_exact(public_exponent.len()).is_err() {
-                    return cx
-                        .vm()
-                        .throw_completion(ErrorKind::InternalError, ErrorType::OutOfMemory, &[])
-                        .map_err(Into::into);
-                }
-                exponent_copy.extend_from_slice(&public_exponent);
-                exponent_copy
-            },
-            hash: hash_name.clone(),
-        });
-
-        // 13. Set the [[extractable]] internal slot of publicKey to true.
-        public_key.set_extractable(true);
-
-        // 14. Set the [[usages]] internal slot of publicKey to be the usage intersection of usages and [ "verify" ].
-        public_key.set_usages(usage_intersection(key_usages, &[KeyUsage::Verify]));
-
-        // 15. Let privateKey be a new CryptoKey representing the private key of the generated key pair.
-        let private_key = CryptoKey::create(cx.vm(), key_pair.private_key);
-
-        // 16. Set the [[type]] internal slot of privateKey to "private"
-        private_key.set_type(KeyType::Private);
-
-        // 17. Set the [[algorithm]] internal slot of privateKey to algorithm.
-        private_key.set_algorithm(InternalAlgorithmData::RsaHashed {
-            name: Utf16String::from_ascii(b"RSA-PSS"),
-            modulus_length: normalized_algorithm.key_gen.modulus_length,
-            public_exponent,
-            hash: hash_name,
-        });
-
-        // 18. Set the [[extractable]] internal slot of privateKey to extractable.
-        private_key.set_extractable(extractable);
-
-        // 19. Set the [[usages]] internal slot of privateKey to be the usage intersection of usages and [ "sign" ].
-        private_key.set_usages(usage_intersection(key_usages, &[KeyUsage::Sign]));
-
-        // 20. Let result be a new CryptoKeyPair dictionary.
-        // 21. Set the publicKey attribute of result to publicKey.
-        // 22. Set the privateKey attribute of result to privateKey.
-        // 23. Return result.
-        Ok(GeneratedKey::Pair {
-            public_key,
-            private_key,
-        })
-    }
-
-    // https://w3c.github.io/webcrypto/#rsa-pss-operations-sign
-    fn sign(
-        &self,
-        _: &BrandedCallContext<'_>,
-        _: &AlgorithmParams,
-        key: Ref<CryptoKey>,
-        message: &Bytes,
-    ) -> WebIdlResult<Bytes> {
-        // 1. If the [[type]] internal slot of key is not "private", then throw an InvalidAccessError.
-        if key.key_type() != KeyType::Private {
-            return Err(dom_error("InvalidAccessError", b"Key is not a private key"));
-        }
-
-        let RsaParameters::Pss(pss_params) = &self.parameters else {
-            unreachable!("the operation uses RSA-PSS parameters")
-        };
-        let algorithm = key.internal_algorithm();
-        let InternalAlgorithmData::RsaHashed { hash, .. } = &*algorithm else {
-            unreachable!("the key has an RSA algorithm")
-        };
-
-        // 2. Perform the signature generation operation defined in Section 8.1 of [RFC3447] with the key represented by
-        //    the [[handle]] internal slot of key as the signer's private key, K, and message as the message to be
-        //    signed, M, and using the hash function specified by the hash attribute of the [[algorithm]] internal slot
-        //    of key as the Hash option, MGF1 (defined in Section B.2.1 of [RFC3447]) as the MGF option and the
-        //    saltLength member of normalizedAlgorithm as the salt length option for the EMSA-PSS-ENCODE operation.
-        let hash_kind = sha_hash_kind(hash);
-
-        // 3. If performing the operation results in an error, then throw an OperationError.
-        let hash_kind = hash_kind.map_err(|message| Exception::Dom("OperationError", message))?;
-
-        // 4. Let signature be the signature, S, that results from performing the operation.
-        let signature = libcrypto_rust::rsa_sign(
-            hash_kind,
-            key.handle(),
-            RsaSignaturePadding::Pss {
-                salt_length: pss_params.salt_length,
-            },
-            message.as_slice(),
-        )
-        .map(Bytes::new);
-        let Ok(signature) = signature else {
-            return Err(dom_error("OperationError", b"Failed to sign message"));
-        };
-
-        // 5. Return signature.
-        Ok(signature)
-    }
-
-    // https://w3c.github.io/webcrypto/#rsa-pss-operations-verify
-    fn verify(
-        &self,
-        _: &BrandedCallContext<'_>,
-        _: &AlgorithmParams,
-        key: Ref<CryptoKey>,
-        signature: &Bytes,
-        message: &Bytes,
-    ) -> WebIdlResult<bool> {
-        // 1. If the [[type]] internal slot of key is not "public", then throw an InvalidAccessError.
-        if key.key_type() != KeyType::Public {
-            return Err(dom_error("InvalidAccessError", b"Key is not a public key"));
-        }
-
-        let RsaParameters::Pss(pss_params) = &self.parameters else {
-            unreachable!("the operation uses RSA-PSS parameters")
-        };
-        let algorithm = key.internal_algorithm();
-        let InternalAlgorithmData::RsaHashed { hash, .. } = &*algorithm else {
-            unreachable!("the key has an RSA algorithm")
-        };
-
-        // 2. Perform the signature verification operation defined in Section 8.1 of [RFC3447] with the key represented
-        //    by the [[handle]] internal slot of key as the signer's RSA public key and message as M and signature as S
-        //    and using the hash function specified by the hash attribute of the [[algorithm]] internal slot of key as
-        //    the Hash option, MGF1 (defined in Section B.2.1 of [RFC3447]) as the MGF option and the saltLength member
-        //    of normalizedAlgorithm as the salt length option for the EMSA-PSS-VERIFY operation.
-        let hash_kind = sha_hash_kind(hash);
-
-        let hash_kind = hash_kind.map_err(|message| Exception::Dom("OperationError", message))?;
-
-        // 3. Let result be a boolean with the value true if the result of the operation was "valid signature" and the value false otherwise.
-        let verified = libcrypto_rust::rsa_verify(
-            hash_kind,
-            key.handle(),
-            RsaSignaturePadding::Pss {
-                salt_length: pss_params.salt_length,
-            },
-            message.as_slice(),
-            signature.as_slice(),
-        );
-        let Ok(verified) = verified else {
-            return Err(dom_error("OperationError", b"Failed to verify message"));
-        };
-
-        Ok(verified)
-    }
-
-    // https://w3c.github.io/webcrypto/#rsa-pss-operations-import-key
-    fn import_key(
-        &self,
-        cx: &BrandedCallContext<'_>,
-        _: &AlgorithmParams,
-        key_format: KeyFormat,
-        key_data: ImportKeyData,
-        extractable: bool,
-        usages: &[KeyUsage],
-    ) -> WebIdlResult<Ref<CryptoKey>> {
-        // 1. Let keyData be the key data to be imported.
-
-        let key;
-        let RsaParameters::Import(normalized_algorithm) = &self.parameters else {
-            unreachable!("the operation uses RSA import parameters")
-        };
-
-        // 2. If format is "spki":
-        if key_format == KeyFormat::Spki {
-            // 1. If usages contains an entry which is not "verify" then throw a SyntaxError.
-            reject_usages_other_than(&[KeyUsage::Verify], usages)?;
-
-            let ImportKeyData::Bytes(key_data) = key_data else {
-                unreachable!("DER key data contains bytes")
-            };
-
-            // 2. Let spki be the result of running the parse a subjectPublicKeyInfo algorithm over keyData.
-            // 3. If an error occurred while parsing, then throw a DataError.
-            let spki = parse_a_subject_public_key_info(key_data.as_slice())?;
-
-            // 4. If the algorithm object identifier field of the algorithm AlgorithmIdentifier field of spki
-            //    is not equal to the rsaEncryption object identifier defined in [RFC3447], then throw a DataError.
-            if spki.algorithm() != Some(KeyAlgorithm::Rsa) {
-                return Err(dom_error(
-                    "DataError",
-                    b"Algorithm object identifier is not the rsaEncryption object identifier",
-                ));
-            }
-
-            // 5. Let publicKey be the result of performing the parse an ASN.1 structure algorithm,
-            //    with data as the subjectPublicKeyInfo field of spki, structure as the RSAPublicKey structure
-            //    specified in Section A.1.1 of [RFC3447], and exactData set to true.
-            // NOTE: We already did this in parse_a_subject_public_key_info
-            let KeyMaterial::Key(public_key) = spki.into_material() else {
-                unreachable!("the structure holds the key material of its algorithm")
-            };
-
-            // 6. If an error occurred while parsing, or it can be determined that publicKey is not
-            //    a valid public key according to [RFC3447], then throw a DataError.
-            let maybe_valid = libcrypto_rust::rsa_key_is_valid(&public_key);
-            let Ok(maybe_valid) = maybe_valid else {
-                return Err(dom_error("DataError", b"Failed to verify key"));
-            };
-            if !maybe_valid {
-                return Err(dom_error("DataError", b"Invalid key"));
-            }
-
-            // 7. Let key be a new CryptoKey that represents the RSA public key identified by publicKey.
-            key = CryptoKey::create(cx.vm(), public_key);
-
-            // 8. Set the [[type]] internal slot of key to "public"
-            key.set_type(KeyType::Public);
-        }
-        // 2. If format is "pkcs8":
-        else if key_format == KeyFormat::Pkcs8 {
-            // 1. If usages contains an entry which is not "sign" then throw a SyntaxError.
-            reject_usages_other_than(&[KeyUsage::Sign], usages)?;
-
-            let ImportKeyData::Bytes(key_data) = key_data else {
-                unreachable!("DER key data contains bytes")
-            };
-
-            // 2. Let privateKeyInfo be the result of running the parse a privateKeyInfo algorithm over keyData.
-            // 3. If an error occurred while parsing, then throw a DataError.
-            let private_key_info = parse_a_private_key_info(key_data.as_slice())?;
-
-            // 4. If the algorithm object identifier field of the privateKeyAlgorithm PrivateKeyAlgorithm field of privateKeyInfo
-            //    is not equal to the rsaEncryption object identifier defined in [RFC3447], then throw a DataError.
-            if private_key_info.algorithm() != Some(KeyAlgorithm::Rsa) {
-                return Err(dom_error(
-                    "DataError",
-                    b"Algorithm object identifier is not the rsaEncryption object identifier",
-                ));
-            }
-
-            // 5. Let rsaPrivateKey be the result of performing the parse an ASN.1 structure algorithm,
-            //    with data as the privateKey field of privateKeyInfo, structure as the RSAPrivateKey structure
-            //    specified in Section A.1.2 of [RFC3447], and exactData set to true.
-            // NOTE: We already did this in parse_a_private_key_info
-            let KeyMaterial::Key(rsa_private_key) = private_key_info.into_material() else {
-                unreachable!("the structure holds the key material of its algorithm")
-            };
-
-            // 6. If an error occurred while parsing, or if rsaPrivateKey is not
-            //    a valid RSA private key according to [RFC3447], then throw a DataError.
-            let maybe_valid = libcrypto_rust::rsa_key_is_valid(&rsa_private_key);
-            let Ok(maybe_valid) = maybe_valid else {
-                return Err(dom_error("DataError", b"Failed to verify key"));
-            };
-            if !maybe_valid {
-                return Err(dom_error("DataError", b"Invalid key"));
-            }
-
-            // 7. Let key be a new CryptoKey that represents the RSA private key identified by rsaPrivateKey.
-            key = CryptoKey::create(cx.vm(), rsa_private_key);
-
-            // 8. Set the [[type]] internal slot of key to "private"
-            key.set_type(KeyType::Private);
-        }
-        // 2. If format is "jwk":
-        else if key_format == KeyFormat::Jwk {
-            // 1. If keyData is a JsonWebKey dictionary:
-            //    Let jwk equal keyData.
-            // 1. Otherwise:
-            //    throw a DataError.
-            let ImportKeyData::JsonWebKey(jwk) = key_data else {
-                return Err(dom_error("DataError", b"keyData is not a JsonWebKey dictionary"));
-            };
-
-            // 2. If the d field of jwk is present and usages contains an entry which is not "sign", or,
-            //    if the d field of jwk is not present and usages contains an entry which is not "verify"
-            //    then throw a SyntaxError.
-            if jwk.d.is_some() {
-                reject_usages_other_than(&[KeyUsage::Sign], usages)?;
-            } else {
-                reject_usages_other_than(&[KeyUsage::Verify], usages)?;
-            }
-
-            // 3. If the kty field of jwk is not a case-sensitive string match to "RSA", then throw a DataError.
-            if jwk.kty.as_ref() != Some(&Utf16String::from_ascii(b"RSA")) {
-                return Err(dom_error("DataError", b"Invalid key type"));
-            }
-
-            // 4. If usages is non-empty and the use field of jwk is present and is not a case-sensitive string match to "sig", then throw a DataError.
-            if !usages.is_empty()
-                && jwk
-                    .r#use
-                    .as_ref()
-                    .is_some_and(|key_use| *key_use != Utf16String::from_ascii(b"sig"))
-            {
-                return Err(dom_error("DataError", b"Invalid use field"));
-            }
-
-            // 5. If the key_ops field of jwk is present, and is invalid according to the requirements of JSON Web Key [JWK]
-            //    or does not contain all of the specified usages values, then throw a DataError.
-            validate_jwk_key_ops(&jwk, usages)?;
-
-            // 6. If the ext field of jwk is present and has the value false and extractable is true, then throw a DataError.
-            if jwk.ext == Some(false) && extractable {
-                return Err(dom_error("DataError", b"Invalid ext field"));
-            }
-
-            let mut hash = None;
-            // 7. -> If the alg field of jwk is not present:
-            if jwk.alg.is_none() {
-                //     Let hash be undefined.
-            }
-            // 7. If the alg field is equal to the string "PS1":
-            else if jwk.alg.as_ref() == Some(&Utf16String::from_ascii(b"PS1")) {
-                //     Let hash be the string "SHA-1".
-                hash = Some(Utf16String::from_ascii(b"SHA-1"));
-            }
-            // 7. If the alg field is equal to the string "PS256":
-            else if jwk.alg.as_ref() == Some(&Utf16String::from_ascii(b"PS256")) {
-                //     Let hash be the string "SHA-256".
-                hash = Some(Utf16String::from_ascii(b"SHA-256"));
-            }
-            // 7. If the alg field is equal to the string "PS384":
-            else if jwk.alg.as_ref() == Some(&Utf16String::from_ascii(b"PS384")) {
-                //     Let hash be the string "SHA-384".
-                hash = Some(Utf16String::from_ascii(b"SHA-384"));
-            }
-            // 7. If the alg field is equal to the string "PS512":
-            else if jwk.alg.as_ref() == Some(&Utf16String::from_ascii(b"PS512")) {
-                //     Let hash be the string "SHA-512".
-                hash = Some(Utf16String::from_ascii(b"SHA-512"));
-            }
-            //    -> Otherwise:
-            else {
-                // 1. Perform any key import steps defined by other applicable specifications, passing format, jwk and obtaining hash.
-                // 2. If an error occurred or there are no applicable specifications, throw a DataError.
-                return Err(dom_error("DataError", b"Invalid algorithm"));
-            }
-
-            // 8. If hash is not undefined:
-            if let Some(hash) = hash {
-                // 1. Let normalizedHash be the result of normalize an algorithm with alg set to hash and op set to digest.
-                let normalized_hash =
-                    hash_algorithm_identifier_from_value(cx.vm(), cx.realm(), Value::UNDEFINED, Some(hash))?;
-
-                // 2. If normalizedHash is not equal to the hash member of normalizedAlgorithm, throw a DataError.
-                if normalized_hash.name != normalized_algorithm.hash.name {
-                    return Err(dom_error("DataError", b"Invalid hash"));
-                }
-            }
-
-            // 9. -> If the d field of jwk is present:
-            if jwk.d.is_some() {
-                // 1. If jwk does not meet the requirements of Section 6.3.2 of JSON Web Algorithms [JWA], then throw a DataError.
-                let mut meets_requirements = jwk.e.is_some() && jwk.n.is_some() && jwk.d.is_some();
-                if jwk.p.is_some() || jwk.q.is_some() || jwk.dp.is_some() || jwk.dq.is_some() || jwk.qi.is_some() {
-                    meets_requirements &=
-                        jwk.p.is_some() && jwk.q.is_some() && jwk.dp.is_some() && jwk.dq.is_some() && jwk.qi.is_some();
-                }
-
-                if jwk.oth.is_some() {
-                    // FIXME: We don't support > 2 primes in RSA keys
-                    meets_requirements = false;
-                }
-
-                if !meets_requirements {
-                    return Err(dom_error("DataError", b"Invalid JWK private key"));
-                }
-
-                // 2. Let privateKey represent the RSA private key identified by interpreting jwk according to Section 6.3.2 of JSON Web Algorithms [JWA].
-                let private_key = parse_jwk_rsa_key(&jwk, true)?;
-
-                // 3. If privateKey can be determined to not be a valid RSA private key according to [RFC3447], then throw a DataError.
-                let maybe_valid = libcrypto_rust::rsa_key_is_valid(&private_key);
-                let Ok(maybe_valid) = maybe_valid else {
-                    return Err(dom_error("DataError", b"Failed to verify key"));
-                };
-                if !maybe_valid {
-                    return Err(dom_error("DataError", b"Invalid key"));
-                }
-
-                // 4. Let key be a new CryptoKey representing privateKey.
-                key = CryptoKey::create(cx.vm(), private_key);
-
-                // 5. Set the [[type]] internal slot of key to "private"
-                key.set_type(KeyType::Private);
-            }
-            //     -> Otherwise:
-            else {
-                // 1. If jwk does not meet the requirements of Section 6.3.1 of JSON Web Algorithms [JWA], then throw a DataError.
-                if jwk.e.is_none() || jwk.n.is_none() {
-                    return Err(dom_error("DataError", b"Invalid JWK public key"));
-                }
-
-                // 2. Let publicKey represent the RSA public key identified by interpreting jwk according to Section 6.3.1 of JSON Web Algorithms [JWA].
-                let public_key = parse_jwk_rsa_key(&jwk, false)?;
-
-                // 3. If publicKey can be determined to not be a valid RSA public key according to [RFC3447], then throw a DataError.
-                let maybe_valid = libcrypto_rust::rsa_key_is_valid(&public_key);
-                let Ok(maybe_valid) = maybe_valid else {
-                    return Err(dom_error("DataError", b"Failed to verify key"));
-                };
-                if !maybe_valid {
-                    return Err(dom_error("DataError", b"Invalid key"));
-                }
-
-                // 4. Let key be a new CryptoKey representing publicKey.
-                key = CryptoKey::create(cx.vm(), public_key);
-
-                // 5. Set the [[type]] internal slot of key to "public"
-                key.set_type(KeyType::Public);
-            }
-        }
-        // -> Otherwise: throw a NotSupportedError.
-        else {
-            return Err(dom_error("NotSupportedError", b"Unsupported key format"));
-        }
-
-        // 5. Set the modulusLength attribute of algorithm to the length, in bits, of the RSA public modulus.
-        // 6. Set the publicExponent attribute of algorithm to the BigInteger representation of the RSA public exponent.
-        let (modulus_length, public_exponent) =
-            libcrypto_rust::rsa_read_key_metadata(key.handle()).map_err(operation_error)?;
-
-        // 7. Set the hash attribute of algorithm to the hash member of normalizedAlgorithm.
-        let hash_name = normalized_algorithm.hash.name.clone();
-
-        // 3. Let algorithm be a new RsaHashedKeyAlgorithm dictionary.
-        // 4. Set the name attribute of algorithm to "RSA-PSS"
-        // 8. Set the [[algorithm]] internal slot of key to algorithm
-        key.set_algorithm(InternalAlgorithmData::RsaHashed {
-            name: Utf16String::from_ascii(b"RSA-PSS"),
-            modulus_length,
-            public_exponent,
-            hash: hash_name,
-        });
-
-        // 9. Return key.
-        Ok(key)
-    }
-
-    // https://w3c.github.io/webcrypto/#rsa-pss-operations-export-key
-    #[allow(
-        clippy::field_reassign_with_default,
-        reason = "the algorithm sets JWK members in separate steps"
-    )]
-    fn export_key(
-        &self,
-        _: &BrandedCallContext<'_>,
-        format: KeyFormat,
-        key: Ref<CryptoKey>,
-    ) -> WebIdlResult<ExportKeyResult> {
-        // 1. Let key be the key to be exported.
-
-        // 2. If the underlying cryptographic key material represented by the [[handle]] internal slot of key cannot be accessed, then throw an OperationError.
-        // NB: The key handle is always accessible.
-
-        // 3. If format is "spki"
-        let result = if format == KeyFormat::Spki {
-            // 1. If the [[type]] internal slot of key is not "public", then throw an InvalidAccessError.
-            if key.key_type() != KeyType::Public {
-                return Err(dom_error("InvalidAccessError", b"Key is not public"));
-            }
-
-            // 2. Let data be an instance of the SubjectPublicKeyInfo ASN.1 structure defined in [RFC5280] with the
-            //    following properties:
-            //    * Set the algorithm field to an AlgorithmIdentifier ASN.1 type with the following properties:
-            //       * Set the algorithm field to the OID rsaEncryption defined in [RFC3447].
-            //       * Set the params field to the ASN.1 type NULL.
-            //    * Set the subjectPublicKey field to the result of DER-encoding an RSAPublicKey ASN.1 type, as defined
-            //      in [RFC3447], Appendix A.1.1, that represents the RSA public key represented by the [[handle]]
-            //      internal slot of key
-            let data = rsa_export_der(key)?;
-
-            // 3. Let result be the result of DER-encoding data.
-            ExportKeyResult::Bytes(data)
-        }
-        // 3. If format is "pkcs8":
-        else if format == KeyFormat::Pkcs8 {
-            // 1. If the [[type]] internal slot of key is not "private", then throw an InvalidAccessError.
-            if key.key_type() != KeyType::Private {
-                return Err(dom_error("InvalidAccessError", b"Key is not private"));
-            }
-
-            // 2. Let data be an instance of the PrivateKeyInfo ASN.1 structure defined in [RFC5208] with the following
-            //    properties:
-            //    * Set the version field to 0.
-            //    * Set the privateKeyAlgorithm field to a PrivateKeyAlgorithmIdentifier ASN.1 type with the following
-            //      properties:
-            //       * Set the algorithm field to the OID rsaEncryption defined in [RFC3447].
-            //       * Set the params field to the ASN.1 type NULL.
-            //    * Set the privateKey field to the result of DER-encoding an RSAPrivateKey ASN.1 type, as defined in
-            //      [RFC3447], Appendix A.1.2, that represents the RSA private key represented by the [[handle]]
-            //      internal slot of key
-            // Note: [RFC5208] specifies that the encoding of this field should be BER encoded in Section 5 (as a "for
-            //       example"). However, to avoid requiring WebCrypto implementations support BER-encoding and
-            //       BER-decoding, only DER encodings are produced or accepted.
-            let data = rsa_export_der(key)?;
-
-            // 3. Let result be the result of DER-encoding data.
-            ExportKeyResult::Bytes(data)
-        }
-        // 3. If format is "jwk":
-        else if format == KeyFormat::Jwk {
-            // 1. Let jwk be a new JsonWebKey dictionary.
-            let mut jwk = JsonWebKey::default();
-
-            // 2. Set the kty attribute of jwk to the string "RSA".
-            jwk.kty = Some(Utf16String::from_ascii(b"RSA"));
-
-            // 3. Let hash be the name attribute of the hash attribute of the [[algorithm]] internal slot of key.
-            let algorithm = key.internal_algorithm();
-            let InternalAlgorithmData::RsaHashed { hash, .. } = &*algorithm else {
-                unreachable!("the key has an RSA algorithm")
-            };
-
-            // 4. If hash is "SHA-1":
-            //    Set the alg attribute of jwk to the string "PS1".
-            if matches!(hash.as_units(), Utf16StringUnits::Ascii(b"SHA-1")) {
-                jwk.alg = Some(Utf16String::from_ascii(b"PS1"));
-            }
-            //    If hash is "SHA-256":
-            //      - Set the alg attribute of jwk to the string "PS256".
-            else if matches!(hash.as_units(), Utf16StringUnits::Ascii(b"SHA-256")) {
-                jwk.alg = Some(Utf16String::from_ascii(b"PS256"));
-            }
-            //    If hash is "SHA-384":
-            //      - Set the alg attribute of jwk to the string "PS384".
-            else if matches!(hash.as_units(), Utf16StringUnits::Ascii(b"SHA-384")) {
-                jwk.alg = Some(Utf16String::from_ascii(b"PS384"));
-            }
-            //    If hash is "SHA-512":
-            //      - Set the alg attribute of jwk to the string "PS512".
-            else if matches!(hash.as_units(), Utf16StringUnits::Ascii(b"SHA-512")) {
-                jwk.alg = Some(Utf16String::from_ascii(b"PS512"));
-            } else {
-                // 4. Otherwise:
-                // FIXME: 1. Perform any key export steps defined by other applicable specifications, passing format and
-                //           the hash attribute of the [[algorithm]] internal slot of key and obtaining alg.
-                // FIXME: 2. Set the alg attribute of jwk to alg.
-                return Err(dom_error("DataError", b"Invalid algorithm"));
-            }
-
-            // 5. Set the attributes n and e of jwk according to the corresponding definitions in JSON Web Algorithms [JWA], Section 6.3.1.
-            jwk.n = rsa_export_jwk_integer(key, RsaJwkInteger::Modulus)?;
-            jwk.e = rsa_export_jwk_integer(key, RsaJwkInteger::PublicExponent)?;
-
-            // 6. If the [[type]] internal slot of key is "private":
-            if key.key_type() == KeyType::Private {
-                // 1. Set the attributes named d, p, q, dp, dq, and qi of jwk according to the corresponding definitions
-                //    in JSON Web Algorithms [JWA], Section 6.3.2.
-                jwk.d = rsa_export_jwk_integer(key, RsaJwkInteger::PrivateExponent)?;
-                jwk.p = rsa_export_jwk_integer(key, RsaJwkInteger::Prime1)?;
-                jwk.q = rsa_export_jwk_integer(key, RsaJwkInteger::Prime2)?;
-                jwk.dp = rsa_export_jwk_integer(key, RsaJwkInteger::Exponent1)?;
-                jwk.dq = rsa_export_jwk_integer(key, RsaJwkInteger::Exponent2)?;
-                jwk.qi = rsa_export_jwk_integer(key, RsaJwkInteger::Coefficient)?;
-
-                // 2. If the underlying RSA private key represented by the [[handle]] internal slot of key is represented by more than two primes,
-                //    set the attribute named oth of jwk according to the corresponding definition in JSON Web Algorithms [JWA], Section 6.3.2.7
-                // FIXME: We don't support more than 2 primes on RSA keys
-            }
-
-            // 7. Set the key_ops attribute of jwk to the usages attribute of key.
-            jwk.key_ops = Some(
-                key.internal_usages()
-                    .iter()
-                    .map(|usage| Utf16String::from_ascii(KEY_USAGES[*usage as usize]))
-                    .collect(),
-            );
-
-            // 8. Set the ext attribute of jwk to the [[extractable]] internal slot of key.
-            jwk.ext = Some(key.is_extractable());
-
-            // 9. Let result be jwk.
-            ExportKeyResult::JsonWebKey(jwk)
-        }
-        // Otherwise throw a NotSupportedError.
-        else {
-            return Err(Exception::Dom(
-                "NotSupportedError",
-                libjs_rust::api::utf16_formatted(
-                    "Exporting to format {} is not supported",
-                    &[&key_format_to_string(format)],
-                ),
-            ));
-        };
-
-        // 4. Return result.
-        Ok(result)
-    }
-
-    fn public_key_usages(&self) -> Option<Vec<KeyUsage>> {
-        Some(vec![KeyUsage::Verify])
-    }
-}
-
-#[derive(Clone, Trace)]
-pub(crate) struct RsassaPkcs1 {
-    parameters: RsaParameters,
-}
-
-impl RsassaPkcs1 {
-    pub(crate) fn from_value(
-        vm: &Vm,
-        realm: Gc<Realm>,
-        object: Gc<Object>,
-        parameter_type: RsaParameterType,
-    ) -> WebIdlResult<Self> {
-        Ok(Self {
-            parameters: RsaParameters::from_value(vm, realm, object, parameter_type)?,
-        })
-    }
-}
-
-impl AlgorithmMethods for RsassaPkcs1 {
-    // https://w3c.github.io/webcrypto/#rsassa-pkcs1-operations-generate-key
-    fn validate_generate_key_parameters(&self, _: Gc<Realm>) -> WebIdlResult<()> {
-        // 2. Perform the validate RSA key generation parameters algorithm with normalizedAlgorithm.
-        let RsaParameters::KeyGen(normalized_algorithm) = &self.parameters else {
-            unreachable!("the operation uses RSA key generation parameters")
-        };
-        validate_rsa_key_generation_parameters(&normalized_algorithm.key_gen)
-    }
-
-    // https://w3c.github.io/webcrypto/#rsassa-pkcs1-operations-generate-key
-    fn generate_key(
-        &self,
-        cx: &BrandedCallContext<'_>,
-        _: &AlgorithmParams,
-        extractable: bool,
-        key_usages: &[KeyUsage],
-    ) -> WebIdlResult<GeneratedKey> {
-        // 1. If usages contains an entry which is not "sign" or "verify", then throw a SyntaxError.
-        reject_usages_other_than(&[KeyUsage::Sign, KeyUsage::Verify], key_usages)?;
-
-        let RsaParameters::KeyGen(normalized_algorithm) = &self.parameters else {
-            unreachable!("the operation uses RSA key generation parameters")
-        };
-
-        // 2. Perform the validate RSA key generation parameters algorithm with normalizedAlgorithm.
-        validate_rsa_key_generation_parameters(&normalized_algorithm.key_gen)?;
-
-        // 3. Generate an RSA key pair, as defined in [RFC3447], with RSA modulus length equal to the modulusLength
-        //    attribute of normalizedAlgorithm and RSA public exponent equal to the publicExponent attribute of
-        //    normalizedAlgorithm.
-        // 4. If generation of the key pair fails, then throw an OperationError.
-        let maybe_key_pair = libcrypto_rust::rsa_generate_key_pair(
-            normalized_algorithm.key_gen.modulus_length,
-            normalized_algorithm.key_gen.public_exponent.as_slice(),
-        );
-        let Ok(key_pair) = maybe_key_pair else {
-            return Err(dom_error("OperationError", b"Failed to generate RSA key pair"));
-        };
-
-        let public_exponent =
-            libcrypto_rust::rsa_export_public_exponent(normalized_algorithm.key_gen.public_exponent.as_slice());
-        let hash_name = normalized_algorithm.hash.name.clone();
-
-        // 10. Let publicKey be a new CryptoKey representing the public key of the generated key pair.
-        let public_key = CryptoKey::create(cx.vm(), key_pair.public_key);
-
-        // 11. Set the [[type]] internal slot of publicKey to "public"
-        public_key.set_type(KeyType::Public);
-
-        // 5. Let algorithm be a new RsaHashedKeyAlgorithm dictionary.
-        // 6. Set the name attribute of algorithm to "RSASSA-PKCS1-v1_5".
-        // 7. Set the modulusLength attribute of algorithm to equal the modulusLength attribute of normalizedAlgorithm.
-        // 8. Set the publicExponent attribute of algorithm to equal the publicExponent attribute of
-        //    normalizedAlgorithm.
-        // 9. Set the hash attribute of algorithm to equal the hash member of normalizedAlgorithm.
-        // 12. Set the [[algorithm]] internal slot of publicKey to algorithm.
-        public_key.set_algorithm(InternalAlgorithmData::RsaHashed {
-            name: Utf16String::from_ascii(b"RSASSA-PKCS1-v1_5"),
-            modulus_length: normalized_algorithm.key_gen.modulus_length,
-            public_exponent: {
-                let mut exponent_copy = Vec::new();
-                if exponent_copy.try_reserve_exact(public_exponent.len()).is_err() {
-                    return cx
-                        .vm()
-                        .throw_completion(ErrorKind::InternalError, ErrorType::OutOfMemory, &[])
-                        .map_err(Into::into);
-                }
-                exponent_copy.extend_from_slice(&public_exponent);
-                exponent_copy
-            },
-            hash: hash_name.clone(),
-        });
-
-        // 13. Set the [[extractable]] internal slot of publicKey to true.
-        public_key.set_extractable(true);
-
-        // 14. Set the [[usages]] internal slot of publicKey to be the usage intersection of usages and [ "verify" ].
-        public_key.set_usages(usage_intersection(key_usages, &[KeyUsage::Verify]));
-
-        // 15. Let privateKey be a new CryptoKey representing the private key of the generated key pair.
-        let private_key = CryptoKey::create(cx.vm(), key_pair.private_key);
-
-        // 16. Set the [[type]] internal slot of privateKey to "private"
-        private_key.set_type(KeyType::Private);
-
-        // 17. Set the [[algorithm]] internal slot of privateKey to algorithm.
-        private_key.set_algorithm(InternalAlgorithmData::RsaHashed {
-            name: Utf16String::from_ascii(b"RSASSA-PKCS1-v1_5"),
-            modulus_length: normalized_algorithm.key_gen.modulus_length,
-            public_exponent,
-            hash: hash_name,
-        });
-
-        // 18. Set the [[extractable]] internal slot of privateKey to extractable.
-        private_key.set_extractable(extractable);
-
-        // 19. Set the [[usages]] internal slot of privateKey to be the usage intersection of usages and [ "sign" ].
-        private_key.set_usages(usage_intersection(key_usages, &[KeyUsage::Sign]));
-
-        // 20. Let result be a new CryptoKeyPair dictionary.
-        // 21. Set the publicKey attribute of result to be publicKey.
-        // 22. Set the privateKey attribute of result to be privateKey.
-        // 23. Return result.
-        Ok(GeneratedKey::Pair {
-            public_key,
-            private_key,
-        })
-    }
-
-    // https://w3c.github.io/webcrypto/#rsassa-pkcs1-operations-sign
-    fn sign(
-        &self,
-        _: &BrandedCallContext<'_>,
-        _: &AlgorithmParams,
-        key: Ref<CryptoKey>,
-        message: &Bytes,
-    ) -> WebIdlResult<Bytes> {
-        // 1. If the [[type]] internal slot of key is not "private", then throw an InvalidAccessError.
-        if key.key_type() != KeyType::Private {
-            return Err(dom_error("InvalidAccessError", b"Key is not a private key"));
-        }
-
-        let algorithm = key.internal_algorithm();
-        let InternalAlgorithmData::RsaHashed { hash, .. } = &*algorithm else {
-            unreachable!("the key has an RSA algorithm")
-        };
-
-        // 2. Perform the signature generation operation defined in Section 8.2 of [RFC3447] with the key represented by
-        //    the [[handle]] internal slot of key as the signer's private key and message as M and using the hash
-        //    function specified in the hash attribute of the [[algorithm]] internal slot of key as the Hash option for
-        //    the EMSA-PKCS1-v1_5 encoding method.
-        let hash_kind = sha_hash_kind(hash);
-
-        // 3. If performing the operation results in an error, then throw an OperationError.
-        let hash_kind = hash_kind.map_err(|message| Exception::Dom("OperationError", message))?;
-
-        // 4. Let signature be the value S that results from performing the operation.
-        let signature =
-            libcrypto_rust::rsa_sign(hash_kind, key.handle(), RsaSignaturePadding::Pkcs1, message.as_slice())
-                .map(Bytes::new);
-        let Ok(signature) = signature else {
-            return Err(dom_error("OperationError", b"Failed to sign message"));
-        };
-
-        // 5. Return signature.
-        Ok(signature)
-    }
-
-    // https://w3c.github.io/webcrypto/#rsassa-pkcs1-operations-verify
-    fn verify(
-        &self,
-        _: &BrandedCallContext<'_>,
-        _: &AlgorithmParams,
-        key: Ref<CryptoKey>,
-        signature: &Bytes,
-        message: &Bytes,
-    ) -> WebIdlResult<bool> {
-        // 1. If the [[type]] internal slot of key is not "public", then throw an InvalidAccessError.
-        if key.key_type() != KeyType::Public {
-            return Err(dom_error("InvalidAccessError", b"Key is not a public key"));
-        }
-
-        let algorithm = key.internal_algorithm();
-        let InternalAlgorithmData::RsaHashed { hash, .. } = &*algorithm else {
-            unreachable!("the key has an RSA algorithm")
-        };
-
-        // 2. Perform the signature verification operation defined in Section 8.2 of [RFC3447] with the key represented
-        //    by the [[handle]] internal slot of key as the signer's RSA public key and message as M and signature as S
-        //    and using the hash function specified in the hash attribute of the [[algorithm]] internal slot of key as
-        //    the Hash option for the EMSA-PKCS1-v1_5 encoding method.
-        let hash_kind = sha_hash_kind(hash);
-
-        let hash_kind = hash_kind.map_err(|message| Exception::Dom("OperationError", message))?;
-
-        // 3. Let result be a boolean with value true if the result of the operation was "valid signature" and the value
-        //    false otherwise.
-        let verified = libcrypto_rust::rsa_verify(
-            hash_kind,
-            key.handle(),
-            RsaSignaturePadding::Pkcs1,
-            message.as_slice(),
-            signature.as_slice(),
-        );
-        let Ok(verified) = verified else {
-            return Err(dom_error("OperationError", b"Failed to verify message"));
-        };
-
-        // 4. Return result.
-        Ok(verified)
-    }
-
-    // https://w3c.github.io/webcrypto/#rsassa-pkcs1-operations-import-key
-    fn import_key(
-        &self,
-        cx: &BrandedCallContext<'_>,
-        _: &AlgorithmParams,
-        key_format: KeyFormat,
-        key_data: ImportKeyData,
-        extractable: bool,
-        usages: &[KeyUsage],
-    ) -> WebIdlResult<Ref<CryptoKey>> {
-        // 1. Let keyData be the key data to be imported.
-
-        let key;
-        let RsaParameters::Import(normalized_algorithm) = &self.parameters else {
-            unreachable!("the operation uses RSA import parameters")
-        };
-
-        // 2. If format is "spki":
-        if key_format == KeyFormat::Spki {
-            // 1. If usages contains an entry which is not "verify", then throw a SyntaxError.
-            reject_usages_other_than(&[KeyUsage::Verify], usages)?;
-
-            let ImportKeyData::Bytes(key_data) = key_data else {
-                unreachable!("DER key data contains bytes")
-            };
-
-            // 2. Let spki be the result of running the parse a subjectPublicKeyInfo algorithm over keyData.
-            // 3. If an error occurred while parsing, then throw a DataError.
-            let spki = parse_a_subject_public_key_info(key_data.as_slice())?;
-
-            // 4. If the algorithm object identifier field of the algorithm AlgorithmIdentifier field of spki
-            //    is not equal to the rsaEncryption object identifier defined in [RFC3447], then throw a DataError.
-            if spki.algorithm() != Some(KeyAlgorithm::Rsa) {
-                return Err(dom_error(
-                    "DataError",
-                    b"Algorithm object identifier is not the rsaEncryption object identifier",
-                ));
-            }
-
-            // 5. Let publicKey be the result of performing the parse an ASN.1 structure algorithm,
-            //    with data as the subjectPublicKeyInfo field of spki, structure as the RSAPublicKey structure
-            //    specified in Section A.1.1 of [RFC3447], and exactData set to true.
-            // NOTE: We already did this in parse_a_subject_public_key_info
-            let KeyMaterial::Key(public_key) = spki.into_material() else {
-                unreachable!("the structure holds the key material of its algorithm")
-            };
-
-            // 6. If an error occurred while parsing, or it can be determined that publicKey is not
-            //    a valid public key according to [RFC3447], then throw a DataError.
-            let maybe_valid = libcrypto_rust::rsa_key_is_valid(&public_key);
-            let Ok(maybe_valid) = maybe_valid else {
-                return Err(dom_error("DataError", b"Failed to verify key"));
-            };
-            if !maybe_valid {
-                return Err(dom_error("DataError", b"Invalid key"));
-            }
-
-            // 7. Let key be a new CryptoKey that represents the RSA public key identified by publicKey.
-            key = CryptoKey::create(cx.vm(), public_key);
-
-            // 8. Set the [[type]] internal slot of key to "public"
-            key.set_type(KeyType::Public);
-        }
-        // 2. If format is "pkcs8":
-        else if key_format == KeyFormat::Pkcs8 {
-            // 1. If usages contains an entry which is not "sign" then throw a SyntaxError.
-            reject_usages_other_than(&[KeyUsage::Sign], usages)?;
-
-            let ImportKeyData::Bytes(key_data) = key_data else {
-                unreachable!("DER key data contains bytes")
-            };
-
-            // 2. Let privateKeyInfo be the result of running the parse a privateKeyInfo algorithm over keyData.
-            // 3. If an error occurred while parsing, then throw a DataError.
-            let private_key_info = parse_a_private_key_info(key_data.as_slice())?;
-
-            // 4. If the algorithm object identifier field of the privateKeyAlgorithm PrivateKeyAlgorithm field of privateKeyInfo
-            //    is not equal to the rsaEncryption object identifier defined in [RFC3447], then throw a DataError.
-            if private_key_info.algorithm() != Some(KeyAlgorithm::Rsa) {
-                return Err(dom_error(
-                    "DataError",
-                    b"Algorithm object identifier is not the rsaEncryption object identifier",
-                ));
-            }
-
-            // 5. Let rsaPrivateKey be the result of performing the parse an ASN.1 structure algorithm,
-            //    with data as the privateKey field of privateKeyInfo, structure as the RSAPrivateKey structure
-            //    specified in Section A.1.2 of [RFC3447], and exactData set to true.
-            // NOTE: We already did this in parse_a_private_key_info
-            let KeyMaterial::Key(rsa_private_key) = private_key_info.into_material() else {
-                unreachable!("the structure holds the key material of its algorithm")
-            };
-
-            // 6. If an error occurred while parsing, or if rsaPrivateKey is not
-            //    a valid RSA private key according to [RFC3447], then throw a DataError.
-            let maybe_valid = libcrypto_rust::rsa_key_is_valid(&rsa_private_key);
-            let Ok(maybe_valid) = maybe_valid else {
-                return Err(dom_error("DataError", b"Failed to verify key"));
-            };
-            if !maybe_valid {
-                return Err(dom_error("DataError", b"Invalid key"));
-            }
-
-            // 7. Let key be a new CryptoKey that represents the RSA private key identified by rsaPrivateKey.
-            key = CryptoKey::create(cx.vm(), rsa_private_key);
-
-            // 8. Set the [[type]] internal slot of key to "private"
-            key.set_type(KeyType::Private);
-        }
-        // 2. If format is "jwk":
-        else if key_format == KeyFormat::Jwk {
-            // 1. If keyData is a JsonWebKey dictionary:
-            //    Let jwk equal keyData.
-            // 1. Otherwise:
-            //    Throw a DataError.
-            let ImportKeyData::JsonWebKey(jwk) = key_data else {
-                return Err(dom_error("DataError", b"keyData is not a JsonWebKey dictionary"));
-            };
-
-            // 2. If the d field of jwk is present and usages contains an entry which is not "sign", or,
-            //    if the d field of jwk is not present and usages contains an entry which is not "verify"
-            //    then throw a SyntaxError.
-            if jwk.d.is_some() {
-                reject_usages_other_than(&[KeyUsage::Sign], usages)?;
-            } else {
-                reject_usages_other_than(&[KeyUsage::Verify], usages)?;
-            }
-
-            // 3. If the kty field of jwk is not a case-sensitive string match to "RSA", then throw a DataError.
-            if jwk.kty.as_ref() != Some(&Utf16String::from_ascii(b"RSA")) {
-                return Err(dom_error("DataError", b"Invalid key type"));
-            }
-
-            // 4. If usages is non-empty and the use field of jwk is present and is not a case-sensitive string match to "sig", then throw a DataError.
-            if !usages.is_empty()
-                && jwk
-                    .r#use
-                    .as_ref()
-                    .is_some_and(|key_use| *key_use != Utf16String::from_ascii(b"sig"))
-            {
-                return Err(dom_error("DataError", b"Invalid use field"));
-            }
-
-            // 5. If the key_ops field of jwk is present, and is invalid according to the requirements of JSON Web Key [JWK]
-            //    or does not contain all of the specified usages values, then throw a DataError.
-            validate_jwk_key_ops(&jwk, usages)?;
-
-            // 6. If the ext field of jwk is present and has the value false and extractable is true, then throw a DataError.
-            if jwk.ext == Some(false) && extractable {
-                return Err(dom_error("DataError", b"Invalid ext field"));
-            }
-
-            // 7. Let hash be a be a string whose initial value is undefined.
-            let mut hash = None;
-            // 8. -> If the alg field of jwk is not present:
-            if jwk.alg.is_none() {
-                //     Let hash be undefined.
-            }
-            // 8. If the alg field is equal to the string "RS1":
-            else if jwk.alg.as_ref() == Some(&Utf16String::from_ascii(b"RS1")) {
-                //     Let hash be the string "SHA-1".
-                hash = Some(Utf16String::from_ascii(b"SHA-1"));
-            }
-            // 8. If the alg field is equal to the string "RS256":
-            else if jwk.alg.as_ref() == Some(&Utf16String::from_ascii(b"RS256")) {
-                //     Let hash be the string "SHA-256".
-                hash = Some(Utf16String::from_ascii(b"SHA-256"));
-            }
-            // 8. If the alg field is equal to the string "RS384":
-            else if jwk.alg.as_ref() == Some(&Utf16String::from_ascii(b"RS384")) {
-                //     Let hash be the string "SHA-384".
-                hash = Some(Utf16String::from_ascii(b"SHA-384"));
-            }
-            // 8. If the alg field is equal to the string "RS512":
-            else if jwk.alg.as_ref() == Some(&Utf16String::from_ascii(b"RS512")) {
-                //     Let hash be the string "SHA-512".
-                hash = Some(Utf16String::from_ascii(b"SHA-512"));
-            }
-            //    -> Otherwise:
-            else {
-                // 1. Perform any key import steps defined by other applicable specifications, passing format, jwk and obtaining hash.
-                // 2. If an error occurred or there are no applicable specifications, throw a DataError.
-                return Err(dom_error("DataError", b"Invalid algorithm"));
-            }
-
-            // 9. If hash is not undefined:
-            if let Some(hash) = hash {
-                // 1. Let normalizedHash be the result of normalize an algorithm with alg set to hash and op set to digest.
-                let normalized_hash =
-                    hash_algorithm_identifier_from_value(cx.vm(), cx.realm(), Value::UNDEFINED, Some(hash))?;
-
-                // 2. If normalizedHash is not equal to the hash member of normalizedAlgorithm, throw a DataError.
-                if normalized_hash.name != normalized_algorithm.hash.name {
-                    return Err(dom_error("DataError", b"Invalid hash"));
-                }
-            }
-
-            // 10. If the d field of jwk is present:
-            if jwk.d.is_some() {
-                // 1. If jwk does not meet the requirements of Section 6.3.2 of JSON Web Algorithms [JWA], then throw a DataError.
-                let mut meets_requirements = jwk.e.is_some() && jwk.n.is_some() && jwk.d.is_some();
-                if jwk.p.is_some() || jwk.q.is_some() || jwk.dp.is_some() || jwk.dq.is_some() || jwk.qi.is_some() {
-                    meets_requirements &=
-                        jwk.p.is_some() && jwk.q.is_some() && jwk.dp.is_some() && jwk.dq.is_some() && jwk.qi.is_some();
-                }
-
-                if jwk.oth.is_some() {
-                    // FIXME: We don't support > 2 primes in RSA keys
-                    meets_requirements = false;
-                }
-
-                if !meets_requirements {
-                    return Err(dom_error("DataError", b"Invalid JWK private key"));
-                }
-
-                // 2. Let privateKey represents the RSA private key identified by interpreting jwk according to Section
-                //    6.3.2 of JSON Web Algorithms [JWA].
-                let private_key = parse_jwk_rsa_key(&jwk, true)?;
-
-                // 3. If privateKey is not a valid RSA private key according to [RFC3447], then throw a DataError.
-                let maybe_valid = libcrypto_rust::rsa_key_is_valid(&private_key);
-                let Ok(maybe_valid) = maybe_valid else {
-                    return Err(dom_error("DataError", b"Failed to verify key"));
-                };
-                if !maybe_valid {
-                    return Err(dom_error("DataError", b"Invalid key"));
-                }
-
-                // 4. Let key be a new CryptoKey object that represents privateKey.
-                key = CryptoKey::create(cx.vm(), private_key);
-
-                // 5. Set the [[type]] internal slot of key to "private"
-                key.set_type(KeyType::Private);
-            }
-            //     -> Otherwise:
-            else {
-                // 1. If jwk does not meet the requirements of Section 6.3.1 of JSON Web Algorithms [JWA], then throw a DataError.
-                if jwk.e.is_none() || jwk.n.is_none() {
-                    return Err(dom_error("DataError", b"Invalid JWK public key"));
-                }
-
-                // 2. Let publicKey represent the RSA public key identified by interpreting jwk according to Section 6.3.1 of JSON Web Algorithms [JWA].
-                let public_key = parse_jwk_rsa_key(&jwk, false)?;
-
-                // 3. If publicKey can be determined to not be a valid RSA public key according to [RFC3447], then throw a DataError.
-                let maybe_valid = libcrypto_rust::rsa_key_is_valid(&public_key);
-                let Ok(maybe_valid) = maybe_valid else {
-                    return Err(dom_error("DataError", b"Failed to verify key"));
-                };
-                if !maybe_valid {
-                    return Err(dom_error("DataError", b"Invalid key"));
-                }
-
-                // 4. Let key be a new CryptoKey representing publicKey.
-                key = CryptoKey::create(cx.vm(), public_key);
-
-                // 5. Set the [[type]] internal slot of key to "public"
-                key.set_type(KeyType::Public);
-            }
-        }
-        // -> Otherwise: throw a NotSupportedError.
-        else {
-            return Err(dom_error("NotSupportedError", b"Unsupported key format"));
-        }
-
-        // 5. Set the modulusLength attribute of algorithm to the length, in bits, of the RSA public modulus.
-        // 6. Set the publicExponent attribute of algorithm to the BigInteger representation of the RSA public exponent.
-        let (modulus_length, public_exponent) =
-            libcrypto_rust::rsa_read_key_metadata(key.handle()).map_err(operation_error)?;
-
-        // 7. Set the hash attribute of algorithm to the hash member of normalizedAlgorithm.
-        let hash_name = normalized_algorithm.hash.name.clone();
-
-        // 3. Let algorithm be a new RsaHashedKeyAlgorithm dictionary.
-        // 4. Set the name attribute of algorithm to "RSASSA-PKCS1-v1_5"
-        // 8. Set the [[algorithm]] internal slot of key to algorithm.
-        key.set_algorithm(InternalAlgorithmData::RsaHashed {
-            name: Utf16String::from_ascii(b"RSASSA-PKCS1-v1_5"),
-            modulus_length,
-            public_exponent,
-            hash: hash_name,
-        });
-
-        // 9. Return key.
-        Ok(key)
-    }
-
-    // https://w3c.github.io/webcrypto/#rsassa-pkcs1-operations-export-key
-    #[allow(
-        clippy::field_reassign_with_default,
-        reason = "the algorithm sets JWK members in separate steps"
-    )]
-    fn export_key(
-        &self,
-        _: &BrandedCallContext<'_>,
-        format: KeyFormat,
-        key: Ref<CryptoKey>,
-    ) -> WebIdlResult<ExportKeyResult> {
-        // 1. Let key be the key to be exported.
-
-        // 2. If the underlying cryptographic key material represented by the [[handle]] internal slot of key cannot be accessed, then throw an OperationError.
-        // NB: The key handle is always accessible.
-
-        // 3. If format is "spki"
-        let result = if format == KeyFormat::Spki {
-            // 1. If the [[type]] internal slot of key is not "public", then throw an InvalidAccessError.
-            if key.key_type() != KeyType::Public {
-                return Err(dom_error("InvalidAccessError", b"Key is not public"));
-            }
-
-            // 2. Let data be an instance of the SubjectPublicKeyInfo ASN.1 structure defined in [RFC5280] with the
-            //    following properties:
-            //    * Set the algorithm field to an AlgorithmIdentifier ASN.1 type with the following properties:
-            //       * Set the algorithm field to the OID rsaEncryption defined in [RFC3447].
-            //       * Set the params field to the ASN.1 type NULL.
-            //    * Set the subjectPublicKey field to the result of DER-encoding an RSAPublicKey ASN.1 type, as defined
-            //      in [RFC3447], Appendix A.1.1, that represents the RSA public key represented by the [[handle]]
-            //      internal slot of key
-            let data = rsa_export_der(key)?;
-
-            // 3. Let result be the result of DER-encoding data.
-            ExportKeyResult::Bytes(data)
-        }
-        // 3. If format is "pkcs8":
-        else if format == KeyFormat::Pkcs8 {
-            // 1. If the [[type]] internal slot of key is not "private", then throw an InvalidAccessError.
-            if key.key_type() != KeyType::Private {
-                return Err(dom_error("InvalidAccessError", b"Key is not private"));
-            }
-
-            // 2. Let data be an instance of the PrivateKeyInfo ASN.1 structure defined in [RFC5208] with the following
-            //    properties:
-            //    * Set the version field to 0.
-            //    * Set the privateKeyAlgorithm field to a PrivateKeyAlgorithmIdentifier ASN.1 type with the following
-            //      properties:
-            //       * Set the algorithm field to the OID rsaEncryption defined in [RFC3447].
-            //       * Set the params field to the ASN.1 type NULL.
-            //    * Set the privateKey field to the result of DER-encoding an RSAPrivateKey ASN.1 type, as defined in
-            //      [RFC3447], Appendix A.1.2, that represents the RSA private key represented by the [[handle]]
-            //      internal slot of key
-            // Note: [RFC5208] specifies that the encoding of this field should be BER encoded in Section 5 (as a "for
-            //       example"). However, to avoid requiring WebCrypto implementations support BER-encoding and
-            //       BER-decoding, only DER encodings are produced or accepted.
-            let data = rsa_export_der(key)?;
-
-            // 3. Let result be the result of DER-encoding data.
-            ExportKeyResult::Bytes(data)
-        }
-        // 3. If format is "jwk":
-        else if format == KeyFormat::Jwk {
-            // 1. Let jwk be a new JsonWebKey dictionary.
-            let mut jwk = JsonWebKey::default();
-
-            // 2. Set the kty attribute of jwk to the string "RSA".
-            jwk.kty = Some(Utf16String::from_ascii(b"RSA"));
-
-            // 3. Let hash be the name attribute of the hash attribute of the [[algorithm]] internal slot of key.
-            let algorithm = key.internal_algorithm();
-            let InternalAlgorithmData::RsaHashed { hash, .. } = &*algorithm else {
-                unreachable!("the key has an RSA algorithm")
-            };
-
-            // 4. If hash is "SHA-1":
-            //    Set the alg attribute of jwk to the string "RS1".
-            if matches!(hash.as_units(), Utf16StringUnits::Ascii(b"SHA-1")) {
-                jwk.alg = Some(Utf16String::from_ascii(b"RS1"));
-            }
-            //    If hash is "SHA-256":
-            //      - Set the alg attribute of jwk to the string "RS256".
-            else if matches!(hash.as_units(), Utf16StringUnits::Ascii(b"SHA-256")) {
-                jwk.alg = Some(Utf16String::from_ascii(b"RS256"));
-            }
-            //    If hash is "SHA-384":
-            //      - Set the alg attribute of jwk to the string "RS384".
-            else if matches!(hash.as_units(), Utf16StringUnits::Ascii(b"SHA-384")) {
-                jwk.alg = Some(Utf16String::from_ascii(b"RS384"));
-            }
-            //    If hash is "SHA-512":
-            //      - Set the alg attribute of jwk to the string "RS512".
-            else if matches!(hash.as_units(), Utf16StringUnits::Ascii(b"SHA-512")) {
-                jwk.alg = Some(Utf16String::from_ascii(b"RS512"));
-            } else {
-                // 4. Otherwise:
-                // FIXME: 1. Perform any key export steps defined by other applicable specifications, passing format,
-                //           key and obtaining alg.
-                // FIXME: 2. If an error occurred or there are no applicable specifications, throw a NotSupportedError.
-                // FIXME: 3. Set the alg attribute of jwk to alg.
-                return Err(dom_error("DataError", b"Invalid algorithm"));
-            }
-
-            // 5. Set the attributes n and e of jwk according to the corresponding definitions in JSON Web Algorithms [JWA], Section 6.3.1.
-            jwk.n = rsa_export_jwk_integer(key, RsaJwkInteger::Modulus)?;
-            jwk.e = rsa_export_jwk_integer(key, RsaJwkInteger::PublicExponent)?;
-
-            // 6. If the [[type]] internal slot of key is "private":
-            if key.key_type() == KeyType::Private {
-                // 1. Set the attributes named d, p, q, dp, dq, and qi of jwk according to the corresponding definitions
-                //    in JSON Web Algorithms [JWA], Section 6.3.2.
-                jwk.d = rsa_export_jwk_integer(key, RsaJwkInteger::PrivateExponent)?;
-                jwk.p = rsa_export_jwk_integer(key, RsaJwkInteger::Prime1)?;
-                jwk.q = rsa_export_jwk_integer(key, RsaJwkInteger::Prime2)?;
-                jwk.dp = rsa_export_jwk_integer(key, RsaJwkInteger::Exponent1)?;
-                jwk.dq = rsa_export_jwk_integer(key, RsaJwkInteger::Exponent2)?;
-                jwk.qi = rsa_export_jwk_integer(key, RsaJwkInteger::Coefficient)?;
-
-                // 2. If the underlying RSA private key represented by the [[handle]] internal slot of key is represented by more than two primes,
-                //    set the attribute named oth of jwk according to the corresponding definition in JSON Web Algorithms [JWA], Section 6.3.2.7
-                // FIXME: We don't support more than 2 primes on RSA keys
-            }
-
-            // 7. Set the key_ops attribute of jwk to the usages attribute of key.
-            jwk.key_ops = Some(
-                key.internal_usages()
-                    .iter()
-                    .map(|usage| Utf16String::from_ascii(KEY_USAGES[*usage as usize]))
-                    .collect(),
-            );
-
-            // 8. Set the ext attribute of jwk to the [[extractable]] internal slot of key.
-            jwk.ext = Some(key.is_extractable());
-
-            // 9. Let result be jwk.
-            ExportKeyResult::JsonWebKey(jwk)
-        }
-        // Otherwise throw a NotSupportedError.
-        else {
-            return Err(Exception::Dom(
-                "NotSupportedError",
-                libjs_rust::api::utf16_formatted(
-                    "Exporting to format {} is not supported",
-                    &[&key_format_to_string(format)],
-                ),
-            ));
-        };
-
-        // 4. Return result.
-        Ok(result)
-    }
-
-    fn public_key_usages(&self) -> Option<Vec<KeyUsage>> {
-        Some(vec![KeyUsage::Verify])
+        Some(self.algorithm.public_key_usages().to_vec())
     }
 }
 

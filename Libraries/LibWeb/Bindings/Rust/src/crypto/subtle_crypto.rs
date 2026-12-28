@@ -29,8 +29,8 @@ use crate::crypto::crypto_algorithms::{
     Aes, AesMode, AesParameterType, AlgorithmMethods, AlgorithmParams, Argon2, Argon2Params, Bytes, CShakeParams,
     ChaCha20Poly1305, EcParameterType, Ecdh, Ecdsa, Ed448, Ed25519, EncapsulatedKeyData, ExportKeyResult, GeneratedKey,
     Hkdf, HkdfParams, Hmac, HmacImportParams, HmacKeyGenParams, HybridKem, ImportKeyData, Kmac, KmacImportParams,
-    KmacKeyGenParams, KmacParams, MlDsa, MlKem, Pbkdf2, Pbkdf2Params, RsaOaep, RsaParameterType, RsaPss, RsassaPkcs1,
-    Sha, X448, X25519, normalized_key_usages, public_key_for_private_key,
+    KmacKeyGenParams, KmacParams, MlDsa, MlKem, Pbkdf2, Pbkdf2Params, Rsa, RsaAlgorithm, RsaParameterType, Sha, X448,
+    X25519, normalized_key_usages, public_key_for_private_key,
 };
 #[allow(
     unused_imports,
@@ -102,9 +102,7 @@ enum RegisteredAlgorithm {
     Aes(AesMode, AesParameterType),
     ChaCha20Poly1305,
     ChaCha20Poly1305Aead,
-    RsaOaep(RsaParameterType),
-    RsaPss(RsaParameterType),
-    RsassaPkcs1(RsaParameterType),
+    Rsa(RsaAlgorithm, RsaParameterType),
     Ecdsa(EcParameterType),
     Ecdh(EcParameterType),
     Ed25519,
@@ -138,9 +136,7 @@ enum AlgorithmImplementation {
     Argon2Params(Argon2Params),
     Aes(Aes),
     ChaCha20Poly1305(ChaCha20Poly1305),
-    RsaOaep(RsaOaep),
-    RsaPss(RsaPss),
-    RsassaPkcs1(RsassaPkcs1),
+    Rsa(Rsa),
     Ecdsa(Ecdsa),
     Ecdh(Ecdh),
     Ed25519(Ed25519),
@@ -174,9 +170,7 @@ impl Deref for AlgorithmImplementation {
             Self::Argon2Params(algorithm) => algorithm,
             Self::Aes(algorithm) => algorithm,
             Self::ChaCha20Poly1305(algorithm) => algorithm,
-            Self::RsaOaep(algorithm) => algorithm,
-            Self::RsaPss(algorithm) => algorithm,
-            Self::RsassaPkcs1(algorithm) => algorithm,
+            Self::Rsa(algorithm) => algorithm,
             Self::Ecdsa(algorithm) => algorithm,
             Self::Ecdh(algorithm) => algorithm,
             Self::Ed25519(algorithm) => algorithm,
@@ -426,14 +420,8 @@ pub(crate) fn normalize_an_algorithm(
         RegisteredAlgorithm::ChaCha20Poly1305Aead => {
             AlgorithmImplementation::ChaCha20Poly1305(ChaCha20Poly1305::from_value(vm, algorithm, true)?)
         }
-        RegisteredAlgorithm::RsaOaep(parameter_type) => {
-            AlgorithmImplementation::RsaOaep(RsaOaep::from_value(vm, realm, algorithm, parameter_type)?)
-        }
-        RegisteredAlgorithm::RsaPss(parameter_type) => {
-            AlgorithmImplementation::RsaPss(RsaPss::from_value(vm, realm, algorithm, parameter_type)?)
-        }
-        RegisteredAlgorithm::RsassaPkcs1(parameter_type) => {
-            AlgorithmImplementation::RsassaPkcs1(RsassaPkcs1::from_value(vm, realm, algorithm, parameter_type)?)
+        RegisteredAlgorithm::Rsa(rsa_algorithm, parameter_type) => {
+            AlgorithmImplementation::Rsa(Rsa::from_value(vm, realm, algorithm, rsa_algorithm, parameter_type)?)
         }
         RegisteredAlgorithm::Ecdsa(parameter_type) => {
             AlgorithmImplementation::Ecdsa(Ecdsa::from_value(vm, realm, algorithm, parameter_type)?)
@@ -2981,14 +2969,26 @@ fn supported_algorithms() -> &'static SupportedAlgorithmsMap {
 
         // https://w3c.github.io/webcrypto/#rsassa-pkcs1-registration
         for (operation, registered_algorithm) in [
-            ("sign", RegisteredAlgorithm::RsassaPkcs1(RsaParameterType::Base)),
-            ("verify", RegisteredAlgorithm::RsassaPkcs1(RsaParameterType::Base)),
+            (
+                "sign",
+                RegisteredAlgorithm::Rsa(RsaAlgorithm::Pkcs1, RsaParameterType::Base),
+            ),
+            (
+                "verify",
+                RegisteredAlgorithm::Rsa(RsaAlgorithm::Pkcs1, RsaParameterType::Base),
+            ),
             (
                 "generateKey",
-                RegisteredAlgorithm::RsassaPkcs1(RsaParameterType::KeyGen),
+                RegisteredAlgorithm::Rsa(RsaAlgorithm::Pkcs1, RsaParameterType::KeyGen),
             ),
-            ("importKey", RegisteredAlgorithm::RsassaPkcs1(RsaParameterType::Import)),
-            ("exportKey", RegisteredAlgorithm::RsassaPkcs1(RsaParameterType::Base)),
+            (
+                "importKey",
+                RegisteredAlgorithm::Rsa(RsaAlgorithm::Pkcs1, RsaParameterType::Import),
+            ),
+            (
+                "exportKey",
+                RegisteredAlgorithm::Rsa(RsaAlgorithm::Pkcs1, RsaParameterType::Base),
+            ),
         ] {
             define_an_algorithm(
                 &mut internal_object,
@@ -3000,22 +3000,52 @@ fn supported_algorithms() -> &'static SupportedAlgorithmsMap {
 
         // https://w3c.github.io/webcrypto/#rsa-pss-registration
         for (operation, registered_algorithm) in [
-            ("sign", RegisteredAlgorithm::RsaPss(RsaParameterType::Pss)),
-            ("verify", RegisteredAlgorithm::RsaPss(RsaParameterType::Pss)),
-            ("generateKey", RegisteredAlgorithm::RsaPss(RsaParameterType::KeyGen)),
-            ("importKey", RegisteredAlgorithm::RsaPss(RsaParameterType::Import)),
-            ("exportKey", RegisteredAlgorithm::RsaPss(RsaParameterType::Base)),
+            (
+                "sign",
+                RegisteredAlgorithm::Rsa(RsaAlgorithm::Pss, RsaParameterType::Pss),
+            ),
+            (
+                "verify",
+                RegisteredAlgorithm::Rsa(RsaAlgorithm::Pss, RsaParameterType::Pss),
+            ),
+            (
+                "generateKey",
+                RegisteredAlgorithm::Rsa(RsaAlgorithm::Pss, RsaParameterType::KeyGen),
+            ),
+            (
+                "importKey",
+                RegisteredAlgorithm::Rsa(RsaAlgorithm::Pss, RsaParameterType::Import),
+            ),
+            (
+                "exportKey",
+                RegisteredAlgorithm::Rsa(RsaAlgorithm::Pss, RsaParameterType::Base),
+            ),
         ] {
             define_an_algorithm(&mut internal_object, operation, "RSA-PSS", registered_algorithm);
         }
 
         // https://w3c.github.io/webcrypto/#rsa-oaep-registration
         for (operation, registered_algorithm) in [
-            ("encrypt", RegisteredAlgorithm::RsaOaep(RsaParameterType::Oaep)),
-            ("decrypt", RegisteredAlgorithm::RsaOaep(RsaParameterType::Oaep)),
-            ("generateKey", RegisteredAlgorithm::RsaOaep(RsaParameterType::KeyGen)),
-            ("importKey", RegisteredAlgorithm::RsaOaep(RsaParameterType::Import)),
-            ("exportKey", RegisteredAlgorithm::RsaOaep(RsaParameterType::Base)),
+            (
+                "encrypt",
+                RegisteredAlgorithm::Rsa(RsaAlgorithm::Oaep, RsaParameterType::Oaep),
+            ),
+            (
+                "decrypt",
+                RegisteredAlgorithm::Rsa(RsaAlgorithm::Oaep, RsaParameterType::Oaep),
+            ),
+            (
+                "generateKey",
+                RegisteredAlgorithm::Rsa(RsaAlgorithm::Oaep, RsaParameterType::KeyGen),
+            ),
+            (
+                "importKey",
+                RegisteredAlgorithm::Rsa(RsaAlgorithm::Oaep, RsaParameterType::Import),
+            ),
+            (
+                "exportKey",
+                RegisteredAlgorithm::Rsa(RsaAlgorithm::Oaep, RsaParameterType::Base),
+            ),
         ] {
             define_an_algorithm(&mut internal_object, operation, "RSA-OAEP", registered_algorithm);
         }
