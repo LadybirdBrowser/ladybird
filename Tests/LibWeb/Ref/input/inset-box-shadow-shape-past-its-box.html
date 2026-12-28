@@ -1,0 +1,15 @@
+<!doctype html>
+<link rel="match" href="../expected/inset-box-shadow-shape-past-its-box.html">
+<style>
+    .box {
+        width: 100px;
+        height: 60px;
+        margin: 10px;
+    }
+</style>
+<div class="box" style="box-shadow: inset 20px 0 0 0 green"></div>
+<div class="box" style="box-shadow: inset -20px 0 0 0 green"></div>
+<div class="box" style="box-shadow: inset 0 0 0 -10px red"></div>
+<div class="box" style="box-shadow: inset 200px 0 0 0 green"></div>
+<div class="box" style="box-shadow: inset 0 0 0 60px green"></div>
+<div class="box" style="box-shadow: inset 15px 0 0 -10px green"></div>
