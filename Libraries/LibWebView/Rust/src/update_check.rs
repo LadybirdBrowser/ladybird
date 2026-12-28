@@ -46,6 +46,8 @@ pub struct ReleaseArtifact {
     pub url: Url,
     pub size: u64,
     pub sha256: String,
+    /// The file that proves who made an AppImage. Other kinds of artifacts hold their signature themselves.
+    pub attestation: Option<Url>,
 }
 
 #[derive(Clone, Debug)]
@@ -143,9 +145,18 @@ fn is_download_for_system(download: &Map<String, Value>, system: &SystemDescript
     }
 }
 
-fn parse_artifact(download: &Map<String, Value>) -> Option<ReleaseArtifact> {
+fn parse_download_url(download: &Map<String, Value>, key: &str) -> Option<Url> {
+    basic_parse(string_member(download, key)?, BasicParseOptions::new())
+        .filter(|url| url.serialize(ExcludeFragment::No).starts_with(DOWNLOADS_URL))
+}
+
+fn parse_artifact(download: &Map<String, Value>, install_method: InstallMethod) -> Option<ReleaseArtifact> {
     let name = string_member(download, "name")?;
-    let url = basic_parse(string_member(download, "url")?, BasicParseOptions::new())?;
+    let url = parse_download_url(download, "url")?;
+    let attestation = match install_method {
+        InstallMethod::AppImage => Some(parse_download_url(download, "attestation_bundle")?),
+        _ => None,
+    };
     let size = download.get("size")?.as_u64()?;
     let sha256 = string_member(download, "sha256")?;
 
@@ -153,7 +164,6 @@ fn parse_artifact(download: &Map<String, Value>) -> Option<ReleaseArtifact> {
     let is_allowed_in_name = |byte: u8| byte.is_ascii_alphanumeric() || b"-._~+".contains(&byte);
     let is_valid = !name.is_empty()
         && name.bytes().all(is_allowed_in_name)
-        && url.serialize(ExcludeFragment::No).starts_with(DOWNLOADS_URL)
         && (1..=MAXIMUM_ARTIFACT_SIZE).contains(&size)
         && sha256.len() == 64
         && sha256.bytes().all(|byte| byte.is_ascii_hexdigit());
@@ -162,6 +172,7 @@ fn parse_artifact(download: &Map<String, Value>) -> Option<ReleaseArtifact> {
         url,
         size,
         sha256: sha256.to_owned(),
+        attestation,
     })
 }
 
@@ -175,7 +186,7 @@ fn artifact_for_system(release: &Map<String, Value>, system: &SystemDescription)
     };
     downloads_of(release)
         .find(|download| is_download_for_system(download, system) && name_ends_with(download, extension))
-        .and_then(parse_artifact)
+        .and_then(|download| parse_artifact(download, system.install_method))
 }
 
 fn release_installs_on(release: &Map<String, Value>, system: &SystemDescription) -> bool {
