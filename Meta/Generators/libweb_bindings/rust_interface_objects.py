@@ -558,23 +558,11 @@ fn create_{name}_named_properties_object(vm: &Vm, realm: Gc<Realm>) -> Gc<Object
 """
         )
 
-    def write_namespace(self, interface: Interface, interfaces: List[Interface]) -> None:
-        constant = upper(interface)
-        owned = [
-            owned_interface
-            for owned_interface in interfaces
-            if owned_interface.extended_attributes.get("LegacyNamespace") == interface.name
-        ]
-        entries = "".join(
-            f'        ("{owned_interface.name}", interface_object_accessor::<{self.value(owned_interface.name)}>),\n'
-            for owned_interface in owned
-        )
+    def write_namespace(self, interface: Interface) -> None:
         self.out.write(
             f"""
-static {constant}: NamespaceDefinition = NamespaceDefinition {{
+static {upper(interface)}: NamespaceDefinition = NamespaceDefinition {{
     initialize: {self.module_of(interface)}::initialize_namespace,
-    interfaces: &[
-{entries}    ],
 }};
 """
         )
@@ -708,7 +696,7 @@ pub(crate) mod interface_objects {{
     definitions = ["    IntrinsicDefinition::None,\n"]
     for interface in intrinsics:
         if interface.is_namespace:
-            writer.write_namespace(interface, intrinsics)
+            writer.write_namespace(interface)
             definitions.append(f"    IntrinsicDefinition::Namespace(&{upper(interface)}),\n")
         else:
             writer.write_definition(interface)

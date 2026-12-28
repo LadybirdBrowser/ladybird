@@ -84,7 +84,6 @@ use crate::runtime::module::{Module, finish_loading_imported_module};
 use crate::runtime::module_loading::{ImportedModulePayload, ImportedModuleReferrer};
 use crate::runtime::module_request::ModuleRequest;
 use crate::runtime::native_javascript_backed_function::NativeJavaScriptBackedFunction;
-use crate::runtime::object::NativeIntrinsicAccessor;
 use crate::runtime::primitive_string::PrimitiveString;
 use crate::runtime::promise::{Promise, PromiseState, RejectionOperation};
 use crate::runtime::promise_jobs::PromiseJob;
@@ -152,13 +151,6 @@ impl NativeFunctionTableMemory {
         unsafe { ak::slice_from_raw_parts_mut(self.entries.base().as_ptr().cast(), NATIVE_FUNCTION_TABLE_CAPACITY) }
     }
 }
-
-/// The intrinsic accessors of each object that still has any, by the object's address.
-pub type IntrinsicAccessorMap = HashMap<
-    Gc<Object>,
-    HashMap<Utf16FlyString, NativeIntrinsicAccessor, foldhash::fast::RandomState>,
-    foldhash::fast::RandomState,
->;
 
 /// The properties defined with Object::define_unimplemented_property, by the address of their object.
 pub type UnimplementedPropertyMap =
@@ -754,9 +746,6 @@ pub struct Vm {
     module_async_evaluation_count: Cell<u64>, // [[ModuleAsyncEvaluationCount]]
     /// The id the next PrivateEnvironment gives its names. It starts at one such that 0 can be invalid / default
     /// initialized.
-    /// The properties defined with Object::define_intrinsic_accessor that have not been read yet, by the address of
-    /// their object. The objects are weak: the sweep callback forgets the ones that die.
-    intrinsic_accessors: RefCell<IntrinsicAccessorMap>,
     /// What the native accessors of the VM make their functions from (see NativeAccessor).
     native_accessor_records: NativeAccessorRecords,
     /// The descriptor array of each static property table that the shape of an object has had, by the address of the
@@ -946,7 +935,6 @@ impl Vm {
             loaded_modules: OnceCell::new(),
             module_execution_depth: Cell::new(0),
             module_async_evaluation_count: Cell::new(0),
-            intrinsic_accessors: RefCell::new(HashMap::default()),
             native_accessor_records: NativeAccessorRecords::default(),
             static_descriptors: GcRefCell::new(StaticDescriptors::default()),
             static_property_names: RefCell::default(),
@@ -1649,18 +1637,15 @@ impl Vm {
         }
     }
 
-    /// Forgets the intrinsic accessors and unimplemented properties of objects that died in this collection. The maps
-    /// are keyed by the identity of the objects, which moves do not change, and a collection that moves an object
-    /// rewrites its key.
-    fn remove_dead_objects_from_intrinsic_accessors_and_unimplemented_properties(&self, sweep: &Sweep<'_>) {
-        let mut intrinsic_accessors = self.intrinsic_accessors.borrow_mut();
+    /// Forgets the unimplemented properties of objects that died in this collection. The map is keyed by the identity of
+    /// the objects, which moves do not change, and a collection that moves an object rewrites its key.
+    fn remove_dead_objects_from_unimplemented_properties(&self, sweep: &Sweep<'_>) {
         let mut unimplemented_properties = self.unimplemented_properties.borrow_mut();
-        intrinsic_accessors.retain(|object, _| !sweep.is_dead(*object));
         unimplemented_properties.retain(|object, _| !sweep.is_dead(*object));
         if sweep.moves_cells() {
-            for object in intrinsic_accessors.keys().chain(unimplemented_properties.keys()) {
-                // SAFETY: Only defining and reading the properties of objects changes the maps, which nothing does
-                //         until the collection is over.
+            for object in unimplemented_properties.keys() {
+                // SAFETY: Only defining the properties of objects changes the map, which nothing does until the
+                //         collection is over.
                 unsafe { sweep.record_slot(object) };
             }
         }
@@ -1677,10 +1662,6 @@ impl Vm {
                 unsafe { sweep.record_slot(function) };
             }
         }
-    }
-
-    pub fn intrinsic_accessors(&self) -> &RefCell<IntrinsicAccessorMap> {
-        &self.intrinsic_accessors
     }
 
     /// The descriptor array of `table`, which all the shapes with exactly its properties share.
@@ -2988,7 +2969,7 @@ unsafe extern "C" fn sweep(context: *mut c_void) {
     vm.remove_dead_strings_from_weak_caches(&sweep);
     vm.remove_dead_cells_from_property_lookup_caches(&sweep);
     vm.clear_idle_collection_counts_of_running_executables();
-    vm.remove_dead_objects_from_intrinsic_accessors_and_unimplemented_properties(&sweep);
+    vm.remove_dead_objects_from_unimplemented_properties(&sweep);
     vm.remove_dead_functions_from_indexed_dictionaries(&sweep);
     if let Some(debugger) = vm.debugger() {
         debugger.remove_dead_executables(&sweep);

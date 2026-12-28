@@ -24,9 +24,9 @@ use libjs_rust::api::{
     Attribute, DirectGetter, DirectGetterFunction, ErrorKind, ErrorType, FunctionObject, Gc, GcRefCell, HostFunction,
     HostObject, HostObjectAllocator, JS_HOST_CLASS_FUNCTION, JS_HOST_CLASS_HAS_CONSTRUCTOR,
     JS_HOST_CLASS_IMMUTABLE_PROTOTYPE, JS_HOST_CLASS_IS_GLOBAL_OBJECT, JS_HOST_CLASS_OBJECT, JSCompletion, JSHostClass,
-    JSHostFunctionHooks, JSObject, JSVM, NativeIntrinsicAccessor, Object, PrimitiveString, PropertyAttributes,
-    PropertyKey, RawNativeFunction, RawNativeFunctionPointer, RawNativeFunctionResult, Realm, Shape, Trace, Value,
-    Visitor, Vm, completion_into_abi, host_class_of, object_from_abi, vm_from_abi,
+    JSHostFunctionHooks, JSObject, JSVM, Object, PrimitiveString, PropertyAttributes, PropertyKey, RawNativeFunction,
+    RawNativeFunctionPointer, RawNativeFunctionResult, Realm, Shape, Trace, Value, Visitor, Vm, completion_into_abi,
+    host_class_of, object_from_abi, vm_from_abi,
 };
 
 use crate::bindings::cpp_cell::vm_of_cell;
@@ -316,9 +316,6 @@ pub(crate) struct LegacyFactoryFunctionDefinition {
 /// What the bindings generator writes for a namespace, https://webidl.spec.whatwg.org/#namespace-object
 pub(crate) struct NamespaceDefinition {
     pub(crate) initialize: InitializeObject,
-    /// The identifiers of the interfaces whose [LegacyNamespace] is the namespace, with their interface objects'
-    /// accessors.
-    pub(crate) interfaces: &'static [(&'static str, NativeIntrinsicAccessor)],
 }
 
 /// What the bindings generator writes for the iterator prototype object of an interface, whose [[Prototype]] is
@@ -534,10 +531,6 @@ pub(crate) fn ensure_namespace_object(vm: &Vm, realm: Gc<Realm>, interface_name:
     let object = Object::create(vm, realm, Some(object_prototype));
     (definition.initialize)(vm, realm, object);
     set_intrinsic(vm, realm, IntrinsicKind::Namespace, interface_name, object);
-    let attributes = PropertyAttributes::new(Attribute::WRITABLE | Attribute::CONFIGURABLE);
-    for (name, accessor) in definition.interfaces {
-        object.define_intrinsic_accessor(vm, &PropertyKey::from_utf8(name), attributes, *accessor);
-    }
     object
 }
 
