@@ -397,6 +397,8 @@ void UpdateChecker::finish(ErrorOr<StringView> payload)
                             .attestation = URL::Parser::basic_parse(string_view(artifact->attestation)),
                         };
                     }
+                    if (result.update->install_method == InstallMethod::AppImage && !path_of_replaceable_appimage().has_value())
+                        result.update->artifact.clear();
                 }
                 static_cast<Vector<Report>*>(context)->append({ move(result), static_cast<UpdateCheckTrigger>(trigger) });
             },
