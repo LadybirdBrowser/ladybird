@@ -2,7 +2,7 @@ self-hosted-runner:
   labels:
     - blacksmith-*
 paths:
-  .github/workflows/backport.yml:
+  .github/workflows/{backport,fixed-issue-comments}.yml:
     ignore:
       # FIXME: Remove once actionlint knows the concurrency `queue` key: https://github.com/rhysd/actionlint/pull/654
       - 'unexpected key "queue" for "concurrency" section'

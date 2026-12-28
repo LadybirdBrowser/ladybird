@@ -1,0 +1,48 @@
+name: Fixed issue comments
+
+# Comments on the issues fixed by a PR to master with the releases that have the fix, once its backports are done. New
+# release branches and releases recheck the recently merged PRs, since the expected versions may have changed. A manual
+# backport is recognized by "Backport of #<PR>" in its description.
+
+on:
+  pull_request_target:
+    types: [closed, labeled, unlabeled]
+  create:
+  release:
+    types: [published]
+
+jobs:
+  comment:
+    if: >-
+      github.repository == 'LadybirdBrowser/ladybird'
+      && (github.event_name == 'release'
+        || (github.event_name == 'create' && startsWith(github.event.ref, 'release/'))
+        || (github.event.action == 'closed' && startsWith(github.event.pull_request.base.ref, 'release/'))
+        || (github.event.pull_request.merged && github.event.pull_request.base.ref == 'master'
+          && (github.event.action == 'closed' || contains(github.event.label.name, 'backport'))))
+    runs-on: blacksmith-2vcpu-ubuntu-2404
+
+    concurrency:
+      group: ${{ github.workflow }}
+      cancel-in-progress: false
+      queue: max
+
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: read
+
+    steps:
+      - name: 'Checkout the script and the commit history'
+        uses: actions/checkout@v7.0.1
+        with:
+          ref: master
+          fetch-depth: 0
+          filter: tree:0
+          sparse-checkout: Meta
+
+      - name: 'Comment on the fixed issues'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: Meta/comment-on-fixed-issues.py ${PR:+"$PR"}
