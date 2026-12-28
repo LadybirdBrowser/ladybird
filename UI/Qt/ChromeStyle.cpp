@@ -218,6 +218,18 @@ QFont chrome_title_font()
     return font;
 }
 
+// The font of the address field and of the titles of its suggestions.
+QFont address_field_font()
+{
+    auto font = QApplication::font();
+#if defined(AK_OS_WINDOWS)
+    // The interface font of Windows is 12 px tall by default, which is small for an address. Other browsers use 14 px.
+    if (auto point_size = font.pointSizeF(); point_size > 0)
+        font.setPointSizeF(point_size * 14 / 12);
+#endif
+    return font;
+}
+
 QColor chrome_destructive_hover()
 {
     return QColor(196, 43, 28);
