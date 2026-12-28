@@ -602,18 +602,6 @@ impl<Slot> Url<String, Slot> {
         }
     }
 
-    pub(crate) fn set_host_to_null(&mut self) {
-        let authority_start = self.components.scheme_end + 1;
-        self.replace_range(authority_start..self.components.path_start, "", Offset::PathStart);
-        self.components.username_end = authority_start;
-        self.components.host_start = authority_start;
-        self.components.host_end = authority_start;
-        self.components.host_kind = HostKind::Null;
-        self.components.port = 0;
-        self.components.has_port = false;
-        self.update_empty_first_segment_marker();
-    }
-
     pub fn set_port(&mut self, port: Option<u16>) {
         if self.port() == port {
             return;
@@ -748,11 +736,6 @@ impl<Slot> Url<String, Slot> {
         self.components.path_start = self.end_offset();
     }
 
-    pub(crate) fn start_opaque_path(&mut self) {
-        self.start_path();
-        self.components.has_opaque_path = true;
-    }
-
     pub(crate) fn set_query_to_empty(&mut self) {
         self.components.set_query_start(Some(self.end_offset()));
         self.serialization.push('?');
@@ -761,42 +744,6 @@ impl<Slot> Url<String, Slot> {
     pub(crate) fn set_fragment_to_empty(&mut self) {
         self.components.set_fragment_start(Some(self.end_offset()));
         self.serialization.push('#');
-    }
-
-    pub(crate) fn copy_credentials_host_and_port_from(&mut self, base_url: UrlRef<'_>) {
-        if base_url.host_kind() == HostKind::Null {
-            return;
-        }
-
-        let base_components = base_url.components;
-        assert_eq!(self.components.scheme_end, base_components.scheme_end);
-        self.serialization
-            .push_str(base_url.slice(base_components.scheme_end + 1, base_components.path_start));
-        self.components.username_end = base_components.username_end;
-        self.components.host_start = base_components.host_start;
-        self.components.host_end = base_components.host_end;
-        self.components.path_start = base_components.path_start;
-        self.components.host_kind = base_components.host_kind;
-        self.components.port = base_components.port;
-        self.components.has_port = base_components.has_port;
-    }
-
-    pub(crate) fn copy_host_from(&mut self, base_url: UrlRef<'_>) {
-        match base_url.serialized_host() {
-            Some(host) => self.set_host(base_url.host_kind(), host),
-            None => self.set_host_to_null(),
-        }
-    }
-
-    pub(crate) fn copy_path_from(&mut self, base_url: UrlRef<'_>) {
-        self.serialization.push_str(base_url.serialize_path());
-    }
-
-    pub(crate) fn copy_query_from(&mut self, base_url: UrlRef<'_>) {
-        if let Some(query) = base_url.query() {
-            self.set_query_to_empty();
-            self.serialization.push_str(query);
-        }
     }
 
     #[inline]

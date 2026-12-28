@@ -4,8 +4,6 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-use super::parser::is_ascii_c0_control_or_space;
-
 /// Borrowed URL input. Offsets refer to storage units, not Unicode scalar values.
 #[derive(Clone, Copy)]
 pub enum UrlInput<'a> {
@@ -76,14 +74,6 @@ impl<'a> UrlInput<'a> {
     #[inline]
     pub(crate) fn suffix(self, offset: usize) -> Self {
         self.slice(offset..self.len())
-    }
-
-    pub(crate) fn char_length(self, character: char) -> usize {
-        match self {
-            Self::Utf8(_) => character.len_utf8(),
-            Self::Latin1(_) => 1,
-            Self::Utf16(_) => character.len_utf16(),
-        }
     }
 
     #[inline]
@@ -277,21 +267,6 @@ impl<'a> UrlInput<'a> {
             Self::Utf16(text) => text.iter().all(|unit| *unit <= 0x7f),
         }
     }
-
-    pub(crate) fn trim_ascii_c0(self) -> Self {
-        match self {
-            Self::Utf8(text) => Self::Utf8(text.trim_matches(is_ascii_c0_control_or_space)),
-            Self::Latin1(text) => Self::Latin1(trim_c0_control_or_space_code_units(text)),
-            Self::Utf16(text) => Self::Utf16(trim_c0_control_or_space_code_units(text)),
-        }
-    }
-}
-
-fn trim_c0_control_or_space_code_units<T: Copy + Into<u32>>(units: &[T]) -> &[T] {
-    let is_retained = |unit: &T| !char::from_u32((*unit).into()).is_some_and(is_ascii_c0_control_or_space);
-    let start = units.iter().position(is_retained).unwrap_or(units.len());
-    let end = units.iter().rposition(is_retained).map_or(start, |index| index + 1);
-    &units[start..end]
 }
 
 /// A short, initialized scratch buffer can be checked in complete SIMD

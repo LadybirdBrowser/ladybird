@@ -625,11 +625,3 @@ impl Parser {
         })
     }
 }
-
-impl Parser {
-    pub(super) fn special_network<'a>(self, input: &str, scheme_type: SchemeType) -> Option<ParsedUrl<'a>> {
-        let prefix = scheme_type.authority_prefix()?;
-        let scheme = &prefix[..prefix.len() - 3];
-        self.parse_authority_url(None, scheme, scheme_type, input.trim_start_matches(['/', '\\']))
-    }
-}
