@@ -34,11 +34,11 @@ fn two(units: __m128i) -> __m128i {
 
 /// # Safety
 ///
-/// `count` must be in 4..=16 and `dest` writable for that many bytes.
+/// `count` must be at most 16 and `dest` writable for that many bytes.
 #[inline]
 #[target_feature(enable = "ssse3,sse4.1,popcnt")]
-unsafe fn store_partial(dest: *mut u8, value: __m128i, count: usize) {
-    debug_assert!((4..=16).contains(&count));
+pub(super) unsafe fn store_partial(dest: *mut u8, value: __m128i, count: usize) {
+    debug_assert!(count <= 16);
     // SAFETY: Write the head and tail of the result, overlapping where
     // necessary. Neither store extends beyond the requested byte count.
     if count >= 8 {
@@ -50,7 +50,7 @@ unsafe fn store_partial(dest: *mut u8, value: __m128i, count: usize) {
             _mm_storel_epi64(dest.cast(), value);
             _mm_storel_epi64(dest.add(count - 8).cast(), _mm_shuffle_epi8(value, order));
         }
-    } else {
+    } else if count >= 4 {
         let bytes = _mm_cvtsi128_si64(value) as u64;
         unsafe {
             dest.cast::<u32>().write_unaligned(bytes as u32);
@@ -58,6 +58,18 @@ unsafe fn store_partial(dest: *mut u8, value: __m128i, count: usize) {
                 .cast::<u32>()
                 .write_unaligned((bytes >> ((count - 4) * 8)) as u32);
         }
+    } else if count >= 2 {
+        let bytes = _mm_cvtsi128_si32(value) as u32;
+        // SAFETY: As above with two-byte stores.
+        unsafe {
+            dest.cast::<u16>().write_unaligned(bytes as u16);
+            dest.add(count - 2)
+                .cast::<u16>()
+                .write_unaligned((bytes >> ((count - 2) * 8)) as u16);
+        }
+    } else if count == 1 {
+        // SAFETY: Exactly one writable byte.
+        unsafe { dest.write(_mm_cvtsi128_si32(value) as u8) };
     }
 }
 
