@@ -5,6 +5,8 @@
  */
 
 mod dense;
+#[cfg(target_arch = "x86_64")]
+mod x86;
 
 use crate::Utf16View;
 use crate::utf16_view::{differing_block, find_matching_block};
@@ -32,9 +34,9 @@ impl Utf16View<'_> {
         match self {
             Self::Latin1(bytes) => {
                 let byte = u8::try_from(unit).ok()?;
-                find_bytes::<REVERSE>(bytes, bytes, byte, byte)
+                find_bytes::<REVERSE, true>(bytes, bytes, byte, byte)
             }
-            Self::Utf16(units) => find_words::<REVERSE>(units, units, unit, unit),
+            Self::Utf16(units) => find_words::<REVERSE, true>(units, units, unit, unit),
         }
     }
 
@@ -130,9 +132,11 @@ impl Utf16View<'_> {
     ) -> Option<usize> {
         match self {
             Self::Latin1(bytes) => {
-                find_bytes::<REVERSE>(&bytes[..end], &bytes[second_at..][..end], first as u8, second as u8)
+                find_bytes::<REVERSE, false>(&bytes[..end], &bytes[second_at..][..end], first as u8, second as u8)
             }
-            Self::Utf16(units) => find_words::<REVERSE>(&units[..end], &units[second_at..][..end], first, second),
+            Self::Utf16(units) => {
+                find_words::<REVERSE, false>(&units[..end], &units[second_at..][..end], first, second)
+            }
         }
     }
 
@@ -203,7 +207,23 @@ fn mask_offset<const REVERSE: bool>(bits: u64) -> Option<usize> {
 }
 
 #[inline(always)]
-fn find_bytes<const REVERSE: bool>(heads: &[u8], tails: &[u8], first: u8, second: u8) -> Option<usize> {
+fn find_bytes<const REVERSE: bool, const SINGLE: bool>(
+    heads: &[u8],
+    tails: &[u8],
+    first: u8,
+    second: u8,
+) -> Option<usize> {
+    #[cfg(target_arch = "x86_64")]
+    if is_x86_feature_detected!("avx512bw") {
+        // SAFETY: AVX-512BW was detected above.
+        return unsafe { x86::find_bytes_avx512::<REVERSE, SINGLE>(heads, tails, first, second) };
+    }
+    #[cfg(target_arch = "x86_64")]
+    if SINGLE && heads.len() >= 32 && is_x86_feature_detected!("avx2") {
+        // SAFETY: AVX2 was detected above and the slice holds a full vector.
+        return unsafe { x86::find_byte_avx2::<REVERSE>(heads, first) };
+    }
+
     if heads.len() < 64 {
         return find_pair::<_, REVERSE, 16>(heads, tails, first, second);
     }
@@ -211,7 +231,18 @@ fn find_bytes<const REVERSE: bool>(heads: &[u8], tails: &[u8], first: u8, second
 }
 
 #[inline(always)]
-fn find_words<const REVERSE: bool>(heads: &[u16], tails: &[u16], first: u16, second: u16) -> Option<usize> {
+fn find_words<const REVERSE: bool, const SINGLE: bool>(
+    heads: &[u16],
+    tails: &[u16],
+    first: u16,
+    second: u16,
+) -> Option<usize> {
+    #[cfg(target_arch = "x86_64")]
+    if is_x86_feature_detected!("avx512bw") {
+        // SAFETY: AVX-512BW was detected above.
+        return unsafe { x86::find_words_avx512::<REVERSE, SINGLE>(heads, tails, first, second) };
+    }
+
     find_pair::<_, REVERSE, 32>(heads, tails, first, second)
 }
 
@@ -265,6 +296,7 @@ fn find_match<T: Copy, const REVERSE: bool, const LANES: usize>(
     }
 }
 
+#[cfg(not(target_arch = "x86_64"))]
 #[inline(always)]
 fn matching_lanes<const N: usize>(matches: &[u8; N]) -> u64 {
     const { assert!(N == 64 || N == 32 || N == 16) }
@@ -275,6 +307,37 @@ fn matching_lanes<const N: usize>(matches: &[u8; N]) -> u64 {
             byte += value & (1 << lane);
         }
         bits |= u64::from(byte) << (8 * index);
+    }
+    bits
+}
+
+// Each byte is either all ones or all zeroes. LLVM folds this into the
+// preceding comparisons when they already produce a mask.
+#[cfg(target_arch = "x86_64")]
+#[inline(always)]
+fn matching_lanes<const N: usize>(matches: &[u8; N]) -> u64 {
+    use core::arch::x86_64::*;
+    const { assert!(N == 64 || N == 32 || N == 16) }
+
+    #[cfg(target_feature = "avx512bw")]
+    if let Some(all) = matches.first_chunk::<64>() {
+        // SAFETY: The input array holds a complete vector, and AVX-512BW is enabled.
+        return unsafe { _mm512_movepi8_mask(_mm512_loadu_si512(all.as_ptr().cast())) };
+    }
+    let mut bits = 0;
+    #[cfg(target_feature = "avx2")]
+    if N >= 32 {
+        for (i, chunk) in matches.as_chunks::<32>().0.iter().enumerate() {
+            // SAFETY: The unaligned load reads one complete chunk, and AVX2 is enabled.
+            let lanes = unsafe { _mm256_movemask_epi8(_mm256_loadu_si256(chunk.as_ptr().cast())) };
+            bits |= u64::from(lanes as u32) << (32 * i);
+        }
+        return bits;
+    }
+    for (i, chunk) in matches.as_chunks::<16>().0.iter().enumerate() {
+        // SAFETY: The unaligned load reads one complete chunk, and x86-64 has SSE2.
+        let lanes = unsafe { _mm_movemask_epi8(_mm_loadu_si128(chunk.as_ptr().cast())) };
+        bits |= (lanes as u64) << (16 * i);
     }
     bits
 }
