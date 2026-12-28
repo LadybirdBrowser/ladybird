@@ -37,14 +37,20 @@ public:
     // Asks every page of the window if the window may close, without closing it, and reports the answer.
     virtual void request_close_preflight(Function<void(bool approved)> on_complete) = 0;
     virtual void cancel_window_close_preflight() = 0;
+    bool has_agreed_to_close() const { return m_window_close_approved; }
     virtual bool is_window_close_approved() const = 0;
+    bool is_deciding_on_downloads() const;
     // Only the caller that checked both the pages and the downloads can finish the close.
     bool close_after_checks();
     // Close just this window, asking about downloads if it is now the last one.
-    virtual void request_window_close(Function<void(bool closed)> on_complete) = 0;
+    void request_window_close(Function<void(bool closed)> on_complete);
+    bool is_closing_individually() const { return m_is_closing_individually; }
 
 protected:
     explicit HubWindow(QWidget&);
+    bool is_last_window() const;
+    bool m_window_close_approved { false };
+    virtual bool can_request_window_close() const = 0;
     bool is_closing_after_checks() const { return m_is_closing_after_checks; }
     String const& title_preface() const { return m_title_preface; }
     virtual void title_preface_changed() = 0;
@@ -53,7 +59,10 @@ protected:
     WebView::WindowReport report_without_tabs() const;
 
 private:
+    void finish_window_close(Function<void(bool)> on_complete);
+
     QWidget& m_widget;
+    bool m_is_closing_individually { false };
     bool m_is_closing_after_checks { false };
     u64 m_hub_window_key { 0 };
     String m_title_preface;
