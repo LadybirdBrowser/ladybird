@@ -18,3 +18,6 @@ b
 %3Fa=%C3%A9&b=%EF%BB%BF
 %3Fa=%C3%A9&b=%E2%AD%90
 %3Fa=%EF%BF%BD%2B+
+true
+true
+true

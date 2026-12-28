@@ -125,10 +125,14 @@ impl UrlStorage {
         url
     }
 
-    pub fn share(&mut self) -> Utf16String {
+    /// Report a new allocation while the serialization still has a single owner.
+    /// Sharing an existing string, including the original input, needs no allocation.
+    pub fn share(&mut self, did_allocate: impl FnOnce(&Utf16String)) -> Utf16String {
         if let Storage::Mutable(url) = &mut self.0 {
+            let serialization = Utf16String::from_ascii(url.as_str().as_bytes());
+            did_allocate(&serialization);
             self.0 = Storage::Shared(Url {
-                serialization: Utf16String::from_ascii(url.as_str().as_bytes()),
+                serialization,
                 components: url.components,
                 blob_url_entry: (),
             });
