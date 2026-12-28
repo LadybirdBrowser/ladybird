@@ -3999,6 +3999,7 @@ void TabWidget::set_tab_bar_visible(bool visible)
     // NB: The collapsed sidebar's buttons sit in the toolbar, which a layout built while the tab bar was hidden left
     //     without them.
     place_toolbar_sidebar_buttons();
+    update_bookmarks_bar_visibility();
 }
 
 // The notification bars stack in the order of their slots.
@@ -5682,7 +5683,7 @@ void TabWidget::set_extension_side_panel(ExtensionSidePanel* panel)
 
 void TabWidget::update_bookmarks_bar_visibility()
 {
-    m_bookmarks_bar->set_suppressed(bookmarks_are_in_sidebar());
+    m_bookmarks_bar->set_suppressed(!m_tab_bar_visible || bookmarks_are_in_sidebar());
 
     auto index = m_page_column_layout->indexOf(m_bookmarks_bar);
     if (m_bookmarks_bar->shows_over_page() && index != -1)

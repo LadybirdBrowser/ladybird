@@ -1081,6 +1081,82 @@ TEST_CASE(bookmarks_bar_on_the_extension_new_tab_page)
     EXPECT(private_window.bookmarks_bar().isVisible());
 }
 
+TEST_CASE(bookmarks_bar_follows_the_toolbar_in_full_screen)
+{
+    auto& settings = Application::settings();
+    auto appearance = settings.appearance();
+    auto tab_settings = settings.tab_settings();
+    auto configured = settings.new_tab_page_url();
+    auto delay = settings.config_variable_as_integer<int>(WebView::ConfigVariableID::VerticalTabsHoverExpandDelay);
+    ScopeGuard restore([&] {
+        QCursor::setPos(-1000, -1000);
+        settings.set_config_variable(WebView::ConfigVariableID::VerticalTabsHoverExpandDelay, delay);
+        set_new_tab_page(configured);
+        settings.set_appearance(appearance);
+        settings.set_tab_settings(tab_settings);
+    });
+    settings.set_config_variable(WebView::ConfigVariableID::VerticalTabsHoverExpandDelay, 0);
+    set_new_tab_page(URL::about_blank());
+
+    for (auto vertical_tabs : { false, true }) {
+        auto new_tab_settings = tab_settings;
+        new_tab_settings.vertical_tabs_enabled = vertical_tabs;
+        settings.set_tab_settings(new_tab_settings);
+        for (auto show : { WebView::ShowBookmarksBar::Always, WebView::ShowBookmarksBar::Never, WebView::ShowBookmarksBar::OnHover, WebView::ShowBookmarksBar::OnNewTabPage }) {
+            QCursor::setPos(-1000, -1000);
+            settings.set_appearance({ .show_bookmarks_bar = show });
+            auto& window = Application::the().new_window({ URL::about_blank(), URL::about_blank() });
+            auto close_window = delete_after_test(window);
+            window.activate_tab(0);
+            QCoreApplication::processEvents();
+
+            auto expect_bar_with_toolbar = [&] {
+                EXPECT(window.toolbar().isVisible());
+                if (show == WebView::ShowBookmarksBar::OnHover) {
+                    EXPECT(!window.bookmarks_bar().isVisible());
+                    QPointF center = window.toolbar().rect().center();
+                    QCursor::setPos(window.toolbar().mapToGlobal(center.toPoint()));
+                    QEnterEvent enter(center, center, window.toolbar().mapToGlobal(center));
+                    QApplication::sendEvent(&window.toolbar(), &enter);
+                    EXPECT(QTest::qWaitFor([&] { return window.bookmarks_bar().isVisible(); }));
+                    QCursor::setPos(-1000, -1000);
+                    EXPECT(QTest::qWaitFor([&] { return !window.bookmarks_bar().isVisible(); }));
+                    return;
+                }
+                EXPECT_EQ(window.bookmarks_bar().isVisible(), show != WebView::ShowBookmarksBar::Never);
+            };
+            auto expect_bar_across_tab_switch = [&] {
+                expect_bar_with_toolbar();
+                window.activate_tab(window.current_tab() == window.tab_at(0) ? 1 : 0);
+                expect_bar_with_toolbar();
+            };
+            auto expect_no_bar_while_page_is_full_screen = [&] {
+                window.fullscreen_mode().enter(window.current_tab());
+                EXPECT(QTest::qWaitFor([&] { return window.isFullScreen(); }));
+                EXPECT(!window.toolbar().isVisible());
+                EXPECT(!window.bookmarks_bar().isVisible());
+                window.fullscreen_mode().exit(FullscreenMode::ExitInitiatedBy::UI);
+            };
+
+            expect_bar_across_tab_switch();
+            expect_no_bar_while_page_is_full_screen();
+            EXPECT(QTest::qWaitFor([&] { return !window.isFullScreen(); }));
+            expect_bar_across_tab_switch();
+
+            window.showFullScreen();
+            EXPECT(QTest::qWaitFor([&] { return window.isFullScreen(); }));
+            expect_bar_across_tab_switch();
+            expect_no_bar_while_page_is_full_screen();
+            EXPECT(window.isFullScreen());
+            expect_bar_across_tab_switch();
+
+            window.showNormal();
+            EXPECT(QTest::qWaitFor([&] { return !window.isFullScreen(); }));
+            expect_bar_across_tab_switch();
+        }
+    }
+}
+
 TEST_CASE(middle_click_opens_a_bookmark_in_the_clicked_window)
 {
     Application::settings().set_appearance({ .show_bookmarks_bar = WebView::ShowBookmarksBar::Always });
