@@ -176,7 +176,7 @@ impl StringConstructor {
         // 3. Return result.
         Ok(Value::from_string(PrimitiveString::create(
             vm,
-            builder.to_utf16_string(),
+            builder.into_utf16_string(),
         )))
     }
 
@@ -214,7 +214,7 @@ impl StringConstructor {
         // 4. Return result.
         Ok(Value::from_string(PrimitiveString::create(
             vm,
-            builder.to_utf16_string(),
+            builder.into_utf16_string(),
         )))
     }
 
@@ -301,7 +301,7 @@ impl StringConstructor {
         }
         Ok(Value::from_string(PrimitiveString::create(
             vm,
-            builder.to_utf16_string(),
+            builder.into_utf16_string(),
         )))
     }
 }

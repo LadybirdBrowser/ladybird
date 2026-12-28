@@ -224,7 +224,7 @@ pub fn join_with_hyphens(strings: &[Utf16View<'_>]) -> Utf16String {
         }
         builder.append(*string);
     }
-    builder.to_utf16_string()
+    builder.into_utf16_string()
 }
 
 fn create_array_from_single_string(vm: &Vm, realm: Gc<Realm>, string: Utf16String) -> Gc<Array> {
@@ -311,7 +311,7 @@ fn canonical_unicode_subdivision(locale_id: &LocaleID, key: &str) -> Option<Utf1
     let mut builder = crate::utf16::Utf16StringBuilder::new();
     builder.append_ascii("und-");
     builder.append(region);
-    let region_locale = builder.to_utf16_string();
+    let region_locale = builder.into_utf16_string();
 
     // 6. Set regionLocale to CanonicalizeUnicodeLocaleId(regionLocale).
     let region_locale = unicode::canonicalize_unicode_locale_id(Utf16View::of_string(&region_locale))?;

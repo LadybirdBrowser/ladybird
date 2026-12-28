@@ -446,7 +446,7 @@ impl RegExpObject {
                 builder.append_code_unit(unit);
             }
         }
-        Some(builder.to_utf16_string())
+        Some(builder.into_utf16_string())
     }
 }
 

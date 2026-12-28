@@ -1928,7 +1928,7 @@ fn read_scripts(paths: &[String]) -> Result<Utf16String, ()> {
     for path in paths {
         builder.append(Utf16View::of_string(&read_script(path)?));
     }
-    Ok(builder.to_utf16_string())
+    Ok(builder.into_utf16_string())
 }
 
 fn ladybird_main(arguments: &[String], line_editor: Option<JSLineEditor>) -> c_int {

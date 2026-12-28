@@ -381,7 +381,7 @@ impl RegExpConstructor {
         // 5. Return escaped.
         Ok(Value::from_string(PrimitiveString::create(
             vm,
-            escaped.to_utf16_string(),
+            escaped.into_utf16_string(),
         )))
     }
 
@@ -549,7 +549,7 @@ fn encode_for_regexp_escape(code_point: u32) -> Utf16String {
         let mut builder = Utf16StringBuilder::new();
         builder.append_ascii("\\");
         builder.append_code_point(code_point);
-        return builder.to_utf16_string();
+        return builder.into_utf16_string();
     }
 
     // 2. Else if c is the code point listed in some cell of the “Code Point” column of Table 63, then
@@ -593,5 +593,5 @@ fn encode_for_regexp_escape(code_point: u32) -> Utf16String {
     // 6. Return UTF16EncodeCodePoint(c).
     let mut builder = Utf16StringBuilder::new();
     builder.append_code_point(code_point);
-    builder.to_utf16_string()
+    builder.into_utf16_string()
 }

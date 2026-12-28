@@ -1316,7 +1316,7 @@ impl RegExpPrototype {
         // 20. Return result.
         Ok(Value::from_string(PrimitiveString::create(
             vm,
-            builder.to_utf16_string(),
+            builder.into_utf16_string(),
         )))
     }
 
@@ -1548,7 +1548,7 @@ impl RegExpPrototype {
 
         // NB: The source and flags of a RegExp object are a valid pattern and flags, but compiling the pattern again
         //     throws where too little native stack is left for it. The steps throw there.
-        let Some(matcher) = regexp_create_of_strings(vm, typed_regexp.pattern(), flags.to_utf16_string()) else {
+        let Some(matcher) = regexp_create_of_strings(vm, typed_regexp.pattern(), flags.into_utf16_string()) else {
             return Err(HandOver::Steps);
         };
         let last_index = regexp_object
@@ -2005,7 +2005,7 @@ impl RegExpPrototype {
 
         Ok(Some(Value::from_string(PrimitiveString::create(
             vm,
-            accumulated_result.to_utf16_string(),
+            accumulated_result.into_utf16_string(),
         ))))
     }
 
@@ -2448,7 +2448,7 @@ impl RegExpPrototype {
         if next_source_position >= string.length_in_utf16_code_units() {
             return Ok(Value::from_string(PrimitiveString::create(
                 vm,
-                accumulated_result.to_utf16_string(),
+                accumulated_result.into_utf16_string(),
             )));
         }
 
@@ -2461,7 +2461,7 @@ impl RegExpPrototype {
 
         Ok(Value::from_string(PrimitiveString::create(
             vm,
-            accumulated_result.to_utf16_string(),
+            accumulated_result.into_utf16_string(),
         )))
     }
 

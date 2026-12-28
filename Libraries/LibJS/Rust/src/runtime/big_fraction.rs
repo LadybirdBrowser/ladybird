@@ -163,7 +163,7 @@ impl BigFraction {
             }
         }
 
-        builder.to_utf16_string()
+        builder.into_utf16_string()
     }
 
     fn reduce(&mut self) {

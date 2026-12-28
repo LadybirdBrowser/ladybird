@@ -277,7 +277,7 @@ pub fn canonical_code_for_display_names(vm: &Vm, type_: Type, code: Utf16View<'_
         let mut builder = crate::utf16::Utf16StringBuilder::new();
         builder.append(Utf16View::of_string(&first));
         builder.append(Utf16View::of_string(&rest));
-        return Ok(string_value(vm, builder.to_utf16_string()));
+        return Ok(string_value(vm, builder.into_utf16_string()));
     }
 
     // 4. If type is "calendar", then

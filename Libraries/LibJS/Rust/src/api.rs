@@ -177,8 +177,7 @@ pub use crate::token::TokenCategory;
 pub use crate::tokenize::{SourceToken, tokenize};
 pub use crate::unicode::intl::parse_unicode_locale_id;
 pub use crate::utf16::{
-    Utf16Display, Utf16StringBuilder, Utf16View, to_well_formed, utf16_formatted, utf16_from_wtf8,
-    utf16_string_external_memory_size,
+    Utf16Display, Utf16View, to_well_formed, utf16_formatted, utf16_from_wtf8, utf16_string_external_memory_size,
 };
 pub use crate::utilities::js::{error_code_to_string, system_error_string};
 pub use crate::{raw_native, raw_native_returning_result};
