@@ -4820,14 +4820,18 @@ impl Request {
 
         // Every value is measured from the start of this transfer, so they are offsets along one timeline rather than
         // durations to add up.
+        // NB: A phase that the transfer skipped is 0, like the lookup and the connect on a reused connection, and the
+        //     queue is measured from a moment earlier than the rest. So no phase ends before the one that it follows.
         let queue_end_time = get_timing_info(CURLINFO_QUEUE_TIME_T);
-        let domain_lookup_end_time = get_timing_info(CURLINFO_NAMELOOKUP_TIME_T);
-        let connect_end_time = get_timing_info(CURLINFO_CONNECT_TIME_T);
+        let domain_lookup_end_time = get_timing_info(CURLINFO_NAMELOOKUP_TIME_T).max(queue_end_time);
+        let connect_end_time = get_timing_info(CURLINFO_CONNECT_TIME_T).max(domain_lookup_end_time);
         let secure_connect_end_time = get_timing_info(CURLINFO_APPCONNECT_TIME_T);
-        let request_start_time = get_timing_info(CURLINFO_PRETRANSFER_TIME_T);
-        let request_end_time = get_timing_info(CURLINFO_POSTTRANSFER_TIME_T);
-        let response_start_time = get_timing_info(CURLINFO_STARTTRANSFER_TIME_T);
-        let response_end_time = get_timing_info(CURLINFO_TOTAL_TIME_T);
+        // APPCONNECT is 0 without a TLS handshake, in which case the connection is established once TCP connects.
+        let connection_end_time = secure_connect_end_time.max(connect_end_time);
+        let request_start_time = get_timing_info(CURLINFO_PRETRANSFER_TIME_T).max(connection_end_time);
+        let request_end_time = get_timing_info(CURLINFO_POSTTRANSFER_TIME_T).max(request_start_time);
+        let response_start_time = get_timing_info(CURLINFO_STARTTRANSFER_TIME_T).max(request_end_time);
+        let response_end_time = get_timing_info(CURLINFO_TOTAL_TIME_T).max(response_start_time);
         let encoded_body_size = get_timing_info(CURLINFO_SIZE_DOWNLOAD_T);
 
         let http_version = easy.long_info(CURLINFO_HTTP_VERSION).unwrap_or(0);
@@ -4840,19 +4844,16 @@ impl Request {
             _ => Requests_ALPNHttpVersion::None,
         };
 
-        // APPCONNECT is 0 without a TLS handshake, in which case the connection is established once TCP connects.
-        let used_tls = secure_connect_end_time != 0;
-
         Requests_RequestTimingInfo {
             domain_lookup_start_microseconds: queue_end_time,
             domain_lookup_end_microseconds: domain_lookup_end_time,
             connect_start_microseconds: domain_lookup_end_time,
-            connect_end_microseconds: if used_tls {
-                secure_connect_end_time
-            } else {
+            connect_end_microseconds: connection_end_time,
+            secure_connect_start_microseconds: if secure_connect_end_time != 0 {
                 connect_end_time
+            } else {
+                0
             },
-            secure_connect_start_microseconds: if used_tls { connect_end_time } else { 0 },
             request_start_microseconds: request_start_time,
             request_end_microseconds: request_end_time,
             response_start_microseconds: response_start_time,
