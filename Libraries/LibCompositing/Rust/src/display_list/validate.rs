@@ -235,10 +235,6 @@ fn validate_blend(payload: Payload, offset: usize) -> Result<(), ValidationError
     payload.enum_at::<CompositingAndBlendingOperator>(offset + offset_of!(Blend, compositing_and_blending_operator))
 }
 
-fn validate_optional_at(payload: Payload, offset: usize, has_value_offset: usize) -> Result<(), ValidationError> {
-    payload.bool_at(offset + has_value_offset)
-}
-
 fn validate_paint_style(
     payload: Payload,
     offset: usize,
@@ -369,11 +365,6 @@ fn validate_command_fields(
         }
         T::PaintCaret => p.bool_at(offset_of!(PaintCaret, should_blink))?,
         T::DrawScaledDecodedImageFrame => {
-            validate_optional_at(
-                p,
-                offset_of!(DrawScaledDecodedImageFrame, src_rect),
-                offset_of!(OptionalFloatRect, has_value),
-            )?;
             p.enum_at::<ScalingMode>(offset_of!(DrawScaledDecodedImageFrame, scaling_mode))?;
             validate_blend(p, offset_of!(DrawScaledDecodedImageFrame, blend))?;
             p.bool_at(offset_of!(DrawScaledDecodedImageFrame, apply_force_dark))?;

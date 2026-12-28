@@ -337,7 +337,6 @@ pub struct OptionalFloatRect {
     pub value: FloatRect,
     pub has_value: bool,
 }
-ffi_bytes_fields!(OptionalFloatRect { value, has_value });
 optional_value!(OptionalFloatRect(FloatRect), none: FloatRect::new(0.0, 0.0, 0.0, 0.0));
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -729,7 +728,8 @@ impl DisplayListCommand for PaintCaret {
 #[repr(C)]
 pub struct DrawScaledDecodedImageFrame {
     pub dst_rect: FloatRect,
-    pub src_rect: OptionalFloatRect,
+    /// Empty where the whole image is drawn.
+    pub src_rect: FloatRect,
     pub frame_id: ImageFrameResourceId,
     pub scaling_mode: ScalingMode,
     pub blend: Blend,
@@ -746,6 +746,13 @@ display_list_record_fields!(DrawScaledDecodedImageFrame {
     apply_force_dark,
     force_dark_as_fill
 });
+
+impl DrawScaledDecodedImageFrame {
+    /// The part of the image that is drawn, or none for the whole image.
+    pub fn src_rect(&self) -> Option<FloatRect> {
+        (!self.src_rect.is_empty()).then_some(self.src_rect)
+    }
+}
 
 impl DisplayListCommand for DrawScaledDecodedImageFrame {
     const COMMAND_TYPE: DisplayListCommandType = DisplayListCommandType::DrawScaledDecodedImageFrame;

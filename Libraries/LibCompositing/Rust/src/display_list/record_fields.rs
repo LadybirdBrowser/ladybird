@@ -177,23 +177,6 @@ record_field_enum!(
     Canvas2DColorSpace,
 );
 
-// The optional values hold their value or nothing, which is neutral.
-macro_rules! record_field_optional {
-    ($($type:ty),+ $(,)?) => {
-        $(impl RecordField for $type {
-            fn record_field_value(&self) -> RecordFieldValue<'_> {
-                let Self { value, has_value: _ } = self;
-                value.record_field_value()
-            }
-            fn holds_neutral_value(&self) -> bool {
-                !self.has_value
-            }
-        })+
-    };
-}
-
-record_field_optional!(OptionalFloatRect);
-
 impl RecordField for DisplayListGradientColorStops {
     fn record_field_value(&self) -> RecordFieldValue<'_> {
         let Self {

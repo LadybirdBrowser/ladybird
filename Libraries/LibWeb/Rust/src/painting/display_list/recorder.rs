@@ -946,7 +946,7 @@ impl DisplayListRecorder {
         self.append_command(
             &DrawScaledDecodedImageFrame {
                 dst_rect,
-                src_rect: OptionalFloatRect::from(src_rect),
+                src_rect: src_rect.unwrap_or_default(),
                 frame_id,
                 scaling_mode,
                 blend,
