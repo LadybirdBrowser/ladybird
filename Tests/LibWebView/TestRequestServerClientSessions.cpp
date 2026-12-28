@@ -159,6 +159,34 @@ TEST_CASE(a_request_server_uses_the_cookies_of_its_own_clients_alone)
     EXPECT_EQ(app->session_for_request_server_client(b.client->client_id()).ptr(), &session);
 }
 
+TEST_CASE(browser_requests_apply_hsts_before_selecting_a_site)
+{
+    Test::HeadlessTestEnvironment environment { "TestBrowserRequestHSTS"sv };
+    auto app = TRY_OR_FAIL(environment.create_application());
+    auto& store = *WebView::Application::default_session().hsts_store;
+    store.store_policy("example.test"_string, { AK::Duration::from_seconds(600), false });
+    store.store_policy("expired.test"_string, { AK::Duration::from_seconds(-1), false });
+    store.store_policy("localhost"_string, { AK::Duration::from_seconds(600), true });
+    store.store_policy("127.0.0.1"_string, { AK::Duration::from_seconds(600), false });
+
+    auto check = [](StringView input, StringView expected) {
+        auto url = URL::Parser::basic_parse(input).release_value();
+        WebView::Application::default_session().apply_hsts(url);
+        EXPECT_EQ(url.serialize(), expected);
+    };
+    check("http://anything.dev./"sv, "https://anything.dev./"sv);
+    check("http://example.test/"sv, "https://example.test/"sv);
+    check("http://example.test:80/"sv, "https://example.test/"sv);
+    check("http://example.test.:8080/list"sv, "https://example.test.:8080/list"sv);
+    check("http://sub.example.test/"sv, "http://sub.example.test/"sv);
+    check("http://expired.test/"sv, "http://expired.test/"sv);
+    check("http://127.0.0.1/"sv, "http://127.0.0.1/"sv);
+    check("http://localhost/"sv, "http://localhost/"sv);
+    check("http://sub.localhost/"sv, "http://sub.localhost/"sv);
+    check("http://localhost./"sv, "http://localhost./"sv);
+    check("http://sub.localhost./"sv, "http://sub.localhost./"sv);
+}
+
 TEST_CASE(only_the_visited_site_sets_an_hsts_policy)
 {
     Test::HeadlessTestEnvironment environment { "TestFirstPartyHSTS"sv };
@@ -359,6 +387,7 @@ TEST_CASE(request_server_clients_look_up_known_hsts_hosts_of_their_session)
     auto normal_client = connect_client(normal_session);
     auto private_client = connect_client(*private_session);
     EXPECT(look_up(*normal_client, "normal.test"_string));
+    EXPECT(look_up(*normal_client, "anything.dev."_string));
     EXPECT(!look_up(*normal_client, "private.test"_string));
     EXPECT(look_up(*private_client, "private.test"_string));
     EXPECT(!look_up(*private_client, "normal.test"_string));

@@ -33,7 +33,7 @@
             ["Window", connect],
             ["Worker", connectFromWorker],
         ]) {
-            const host = uniqueLocalhostHostname("hsts-websocket-upgrade");
+            const host = uniqueTestHostname("hsts-websocket-upgrade");
             const url = `ws://${host}:${internals.getHttpsEchoServerPort()}/`;
 
             println(`${name} without HSTS policy: ${await connectInContext(url)}`);

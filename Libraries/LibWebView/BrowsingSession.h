@@ -17,6 +17,7 @@
 #include <AK/Vector.h>
 #include <AK/Weakable.h>
 #include <LibRequests/CertificateError.h>
+#include <LibURL/Forward.h>
 #include <LibWebView/AuthenticationStore.h>
 #include <LibWebView/Export.h>
 #include <LibWebView/Forward.h>
@@ -44,6 +45,9 @@ public:
     ~BrowsingSession();
 
     IsPrivate is_private() const { return m_is_private; }
+
+    bool is_known_hsts_host(StringView) const;
+    bool apply_hsts(URL::URL&) const;
 
     // No two sessions of the application share an ID.
     u64 id() const { return m_id; }
