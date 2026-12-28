@@ -24,3 +24,15 @@ test("basic functionality", () => {
 
     expect(Object.getOwnPropertyDescriptor(RegExp.prototype, "flags").get.call(proxy)).toBe("dgimsuvy");
 });
+
+test("literals and their copies have the flags of the literal", () => {
+    // prettier-ignore
+    const literals = [/a/, /a/d, /a/g, /a/i, /a/m, /a/s, /a/u, /a/v, /a/y, /a/ysmigdu, /a/vgy];
+    const flags = ["", "d", "g", "i", "m", "s", "u", "v", "y", "dgimsuy", "gvy"];
+    for (let i = 0; i < literals.length; ++i) {
+        expect(literals[i].flags).toBe(flags[i]);
+        expect(new RegExp(literals[i]).flags).toBe(flags[i]);
+        expect(new RegExp(literals[i], "g").flags).toBe("g");
+        expect(/b/.compile(literals[i]).flags).toBe(flags[i]);
+    }
+});

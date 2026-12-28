@@ -4484,7 +4484,7 @@ handler NewPrimitiveArray(
 handler NewRegExp(
     dst: out Operand,
     source_index: StringTableIndex,
-    flags_index: StringTableIndex
+    flags: u8
 ) @cold = call_slow_path(new_regexp);
 
 handler NewReferenceError(

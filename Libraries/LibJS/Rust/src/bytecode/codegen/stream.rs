@@ -39,6 +39,7 @@ use crate::bytecode::source_map::SourceOffset;
 use crate::bytecode::source_map::SourceOffsetEntry;
 use crate::bytecode::source_map::encode_source_map;
 use crate::layout::shape::MAX_TRANSITIONS_BEFORE_CONVERTING_TO_DICTIONARY;
+use crate::regexp_flags::RegExpFlags;
 use crate::slice_block::SliceBlock;
 use crate::slice_block::SliceBlockBuilder;
 use crate::u32_from_usize;
@@ -3363,15 +3364,11 @@ impl Generator<'_> {
         self.push_value(dst, first_temporary);
     }
 
-    pub(super) fn value_of_regular_expression(
-        &mut self,
-        source_index: StringTableIndex,
-        flags_index: StringTableIndex,
-    ) {
+    pub(super) fn value_of_regular_expression(&mut self, source_index: StringTableIndex, flags: RegExpFlags) {
         self.push_result_of(self.next_temporary(), |dst| op::NewRegExp {
             dst,
             source_index,
-            flags_index,
+            flags: flags.bits().into(),
         });
     }
 

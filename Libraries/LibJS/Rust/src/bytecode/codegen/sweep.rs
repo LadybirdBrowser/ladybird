@@ -26,6 +26,7 @@ use crate::bytecode::operand::IdentifierTableIndex;
 use crate::bytecode::operand::Operand;
 use crate::bytecode::source_map::SourceOffset;
 use crate::parser::literals::parse_bigint_literal;
+use crate::regexp_flags::RegExpFlags;
 use libjs_parser::base::OutOfStack;
 use libjs_parser::columns::NONE;
 use libjs_parser::columns::function_flag;
@@ -241,8 +242,7 @@ impl Generator<'_> {
                     let pattern = tree.source_units(positions[row] + 1, a);
                     let flags = tree.source_units(a + 1, b);
                     let source_index = self.intern_string_text(pattern);
-                    let flags_index = self.intern_string_text(flags);
-                    self.value_of_regular_expression(source_index, flags_index);
+                    self.value_of_regular_expression(source_index, RegExpFlags::of_literal(flags));
                 }
                 tag::THIS => self.value_of_this(),
                 tag::PAREN => {}
