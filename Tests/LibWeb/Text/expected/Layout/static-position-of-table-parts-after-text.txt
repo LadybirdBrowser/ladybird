@@ -1,0 +1,9 @@
+block: at the start, below it, same after a change of display: true
+inline: after the text, in its line, same after a change of display: true
+table: at the start, below it, same after a change of display: true
+inline-table: after the text, in its line, same after a change of display: true
+table-cell: at the start, below it, same after a change of display: true
+table-row: at the start, below it, same after a change of display: true
+table-row-group: at the start, below it, same after a change of display: true
+table-column: at the start, below it, same after a change of display: true
+table-caption: at the start, below it, same after a change of display: true
