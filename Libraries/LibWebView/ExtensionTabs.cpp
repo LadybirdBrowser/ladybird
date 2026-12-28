@@ -1465,12 +1465,12 @@ static ExtensionTabsAction get_window(Extension const& extension, u64 window_id,
     return extension.handle_tabs_request("windows.get"sv, arguments, placed_tabs(), window_model(), {});
 }
 
-Optional<String> window_json_of_tab(Extension const& extension, ViewImplementation const& view)
+Optional<String> window_json_for_key(Extension const& extension, u64 window_key)
 {
-    auto id = window_id_of(view);
-    if (!id.has_value() || !is_tab_of(extension, view))
+    auto id = FFI::web_extensions_window_model_window_with_key(&window_model(), window_key);
+    if (!id)
         return {};
-    auto action = get_window(extension, *id, true);
+    auto action = get_window(extension, id, true);
     if (action.kind != ExtensionTabsAction::Kind::Result)
         return {};
     return move(action.string);

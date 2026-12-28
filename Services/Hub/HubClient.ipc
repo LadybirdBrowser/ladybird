@@ -543,7 +543,7 @@ endpoint HubClient
     extension_bookmarks_edit(String edit_json) => async (String result_json)
     extension_read_closed_sessions(u64 max_results) => async (String closed_sessions_json)
     extension_forget_closed_session(Optional<u64> source_window_key, u64 closed_session_id) => async (bool forgotten)
-    extension_restore_closed_session(Optional<u64> closed_session_id) => async (Optional<String> error, u64 tab_id, bool was_window)
+    extension_restore_closed_session(Optional<u64> closed_session_id) => async (Optional<String> error, u64 tab_id, Optional<u64> window_key)
     app_display_error_dialog(String message) =|
     app_display_openssl_mismatch(String curl_openssl_version, String linked_openssl_version) =|
     app_display_update_check_result(WebView::UpdateCheckResult::Kind kind, Optional<String> version, Optional<URL::URL> release_notes, WebView::InstallMethod install_method, bool has_artifact, WebView::UpdateCheckTrigger trigger) =|

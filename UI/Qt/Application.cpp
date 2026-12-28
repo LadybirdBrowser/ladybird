@@ -1965,16 +1965,16 @@ Tab* Application::reopen_recently_closed_tab(BrowserWindow* target_window, Optio
     return reopen_tabs(*window, unit, restoring_to_source_window);
 }
 
-Tab* Application::reopen_closed_window_for_extension(RecentlyClosedSessionUnit const& closed_window)
+Optional<u64> Application::reopen_closed_window_for_extension(RecentlyClosedSessionUnit const& closed_window)
 {
     if (!closed_window.was_window || !WebView::ExtensionPlaces::can_restore_closed_window(closed_window.tab_count))
-        return nullptr;
+        return {};
 
     // The ordinary UI can leave a failed tab in the window for the user to reload. An extension
     // needs either the entire window or the original session ID so it can try again.
     auto window = make<BrowserWindow>(Vector<URL::URL> {});
     if (!window->session_window_id().has_value())
-        return nullptr;
+        return {};
     auto& session = window->session();
     ArmedScopeGuard discard_empty_window = [&] { session.window_detached(*window->session_window_id()); };
 
@@ -1984,22 +1984,24 @@ Tab* Application::reopen_closed_window_for_extension(RecentlyClosedSessionUnit c
     for (size_t i = 0; i < closed_window.tab_count; ++i) {
         auto* tab = new Tab(window.ptr(), {}, { .wait_for_window_report = true });
         if (!tab->view().view_id())
-            return nullptr;
+            return {};
         prepared_tabs.append(tab);
     }
 
     auto result = session.take_closed_unit(closed_window.id, SessionStore::WindowRestore { *window->session_window_id(), prepared_tabs.size() });
     if (result.is_error() || !result.value().has_value())
-        return nullptr;
+        return {};
     auto unit = result.value().release_value();
     discard_empty_window.disarm();
     auto* restored_window = window.leak_ptr();
+    auto window_key = restored_window->hub_window_key();
     auto configuration = unit.geometry.has_value() ? window_configuration_for(*unit.geometry) : configuration_for_new_window();
     present_window(*restored_window, configuration, ShowWindow::Yes);
     if (unit.extension_values)
         restored_window->restore_extension_values(*unit.extension_values);
     auto batch = restored_window->batch_reports_to_hub();
-    return reopen_tabs(*restored_window, unit, false, prepared_tabs);
+    reopen_tabs(*restored_window, unit, false, prepared_tabs);
+    return window_key;
 }
 
 Tab* Application::reopen_tabs(BrowserWindow& window, ClosedSessionUnit& unit, bool restoring_to_source_window, ReadonlySpan<Tab*> prepared_tabs)

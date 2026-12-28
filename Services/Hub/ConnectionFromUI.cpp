@@ -48,8 +48,8 @@ ConnectionFromUI::ConnectionFromUI(FFI::Service const& service)
         .forget_closed_session = [this](auto source_window_key, auto closed_session_id, auto on_done) { FFI::async_extension_forget_closed_session(m_service, source_window_key, closed_session_id, m_extension_requests.track(move(on_done))); },
         .restore_closed_session = [this](auto id, auto on_done) { FFI::async_extension_restore_closed_session(m_service, id, m_extension_requests.track([on_done = move(on_done)](IPC::ReplyOr<Messages::HubClient::ExtensionRestoreClosedSessionResponse> reply) {
                                                                       if (reply.is_error())
-                                                                          return on_done("The closed sessions are not available"_string, 0, false);
-                                                                      on_done(reply.value().take_error(), reply.value().tab_id(), reply.value().was_window());
+                                                                          return on_done("The closed sessions are not available"_string, 0, {});
+                                                                      on_done(reply.value().take_error(), reply.value().tab_id(), reply.value().window_key());
                                                                   })); },
     });
 

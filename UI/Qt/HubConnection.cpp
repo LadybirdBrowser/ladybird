@@ -515,7 +515,7 @@ void HubConnection::extension_forget_closed_session(Optional<u64> source_window_
     reply(!result.is_error() && result.value());
 }
 
-void HubConnection::extension_restore_closed_session(Optional<u64> closed_session_id, IPC::Reply<Optional<String>, u64, bool> reply)
+void HubConnection::extension_restore_closed_session(Optional<u64> closed_session_id, IPC::Reply<Optional<String>, u64, Optional<u64>> reply)
 {
     auto& session = Application::session_store(WebView::IsPrivate::No);
     auto closed_sessions = session.recently_closed_units(NumericLimits<size_t>::max(), SessionStore::ClosedUnitsFor::ExtensionRestore);
@@ -523,21 +523,24 @@ void HubConnection::extension_restore_closed_session(Optional<u64> closed_sessio
         return !closed_session_id.has_value() || static_cast<u64>(unit.id) == *closed_session_id;
     });
     if (closed_session == closed_sessions.end()) {
-        reply("Could not restore object using sessionId."_string, 0, false);
+        reply("Could not restore object using sessionId."_string, 0, {});
+        return;
+    }
+    if (closed_session->was_window) {
+        if (auto key = Application::the().reopen_closed_window_for_extension(*closed_session); key.has_value())
+            reply({}, 0, key);
+        else
+            reply("The session could not be reopened"_string, 0, {});
         return;
     }
     // NB: As in other browsers, the tab opens in the window it was closed from, or else in the active window.
     auto* window = Application::the().non_private_window_if_any();
     if (auto* active_window = Application::the().active_window_if_any(); active_window && active_window->is_private() == WebView::IsPrivate::No)
         window = active_window;
-    auto* tab = closed_session->was_window
-        ? Application::the().reopen_closed_window_for_extension(*closed_session)
-        : Application::the().reopen_recently_closed_tab(window, closed_session->id);
-    if (!tab) {
-        reply("The session could not be reopened"_string, 0, false);
-        return;
-    }
-    reply({}, tab->view().view_id(), closed_session->was_window);
+    if (auto* tab = Application::the().reopen_recently_closed_tab(window, closed_session->id))
+        reply({}, tab->view().view_id(), {});
+    else
+        reply("The session could not be reopened"_string, 0, {});
 }
 
 // NB: Extensions see no favicons of bookmarks, so the items go without them.

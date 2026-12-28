@@ -114,7 +114,7 @@
         if (!current.error) await nextMessage(message => message.changed);
         println(`current window: ${current.error ?? current.result}`);
 
-        // Stand in for a UI that reports the new window and then answers restore() with its active tab.
+        // Stand in for a UI that reports the new window and then answers restore() with its key.
         const replacement = JSON.parse(
             await internals.reportWindowForTesting(
                 JSON.stringify({ window: other.window, tabs: [other.tabs[0], "new"], current: 1 })
@@ -131,7 +131,7 @@
                     extension,
                     time: 2500,
                     maximized: true,
-                    restoreAs: replacement.tabs[1],
+                    restoreAs: replacement.window,
                     tabs: [
                         { url: "https://hidden.test/", title: "Hidden", pinned: true, sourceView },
                         { url: "https://page.seen.sessions.test/", title: "Visible", active: true },
@@ -187,12 +187,33 @@
         println(`forget window again: ${(await forgetWindow(windowSession)).error}`);
         const kept = (await call("getRecentlyClosed", { maxResults: 1 })).result[0];
         println(`kept individual tab: ${kept.tab.sessionId === keep.tab.sessionId}`);
-        await call("tabs.remove", replacement.tabs[1]);
-        await call("tabs.remove", other.tabs[0]);
-        // A window that closed before the UI's reply cannot be described by a timestamp alone.
+
+        // The selected tab can move or close between the UI committing the restore and its reply.
+        const restoreAfterChange = async () => {
+            const restored = await call("restore");
+            if (restored.error) throw new Error(restored.error);
+            await nextMessage(message => message.changed);
+            return restored.result;
+        };
+        const hasOriginalTab = win => win?.id === otherWindow && win.tabs.length === 1 && win.tabs[0].id === sourceView;
+        const report = async update => JSON.parse(await internals.reportWindowForTesting(JSON.stringify(update)));
         await closeWindow();
-        println(`restored window already gone: ${(await call("restore")).error}`);
-        await nextMessage(message => message.changed);
+        await report({ window: windowKey, tabs: ["this", replacement.tabs[1]], current: 0 });
+        await report({ window: replacement.window, tabs: [sourceView], current: 0 });
+        println(`selected tab moved: ${hasOriginalTab((await restoreAfterChange()).window)}`);
+        await report({ window: replacement.window, tabs: replacement.tabs, current: 1 });
+        await report({ window: windowKey, tabs: ["this"], current: 0 });
+        await closeWindow();
+        await report({ window: replacement.window, tabs: [sourceView], current: 0, close: [replacement.tabs[1]] });
+        println(`selected tab closed: ${hasOriginalTab((await restoreAfterChange()).window)}`);
+
+        // Closing the entire window again still leaves the first restore committed.
+        await closeWindow();
+        const consumed = (await call("getRecentlyClosed", { maxResults: 1 })).result[0].window.sessionId;
+        await report({ window: replacement.window, tabs: [], closing: true, close: [sourceView] });
+        const gone = await restoreAfterChange();
+        println(`restored window already gone: ${typeof gone.lastModified === "number"}, ${gone.window}, ${gone.tab}`);
+        println(`consumed ID: ${!(await call("getRecentlyClosed")).result.some(item => item.window?.sessionId === consumed)}`);
         const closeIndividual = async () => {
             await close("https://hidden.test/", 2850, windowKey, sourceView);
             return (await call("getRecentlyClosed", { maxResults: 1 })).result[0].tab;

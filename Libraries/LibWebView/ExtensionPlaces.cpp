@@ -195,26 +195,34 @@ static void respond(Request const& request, ExtensionAPIAnswer const& answer)
         request.reply(answer.value, {});
 }
 
-static void closed_session_restored(Request request, Optional<String> const& error, u64 tab_id, bool was_window)
+static void reply_with_restored_session(Request const& request, StringView kind, Optional<String> const& json)
+{
+    auto last_modified = UnixDateTime::now().milliseconds_since_epoch();
+    // The UI committed the restore. If the user has already closed the tab or window again,
+    // the session ID is spent and there is no longer a live object to include in the result.
+    if (json.has_value())
+        request.reply({}, MUST(String::formatted("{{\"lastModified\":{},\"{}\":{}}}", last_modified, kind, *json)));
+    else
+        request.reply({}, MUST(String::formatted("{{\"lastModified\":{}}}", last_modified)));
+}
+
+static void closed_session_restored(Request request, Optional<String> const& error, u64 tab_id, Optional<u64> window_key)
 {
     request.did_receive_reply();
     if (error.has_value()) {
         request.reply(*error, {});
         return;
     }
-    // Wait until the UI has reported the tab so the answer can describe it or its entire window.
-    ExtensionTabs::when_tab_placed(tab_id, [request = move(request), was_window](ViewImplementation const* tab) {
-        auto last_modified = UnixDateTime::now().milliseconds_since_epoch();
+    if (window_key.has_value()) {
+        // As for windows.create(), the window report precedes the reply. Its selected tab
+        // could already have moved to another window or closed.
         auto extension = Application::extension_registry().find_by_id(request.extension_id);
-        Optional<String> json;
-        if (extension && tab)
-            json = was_window ? ExtensionTabs::window_json_of_tab(*extension, *tab) : ExtensionTabs::tab_json(*extension, *tab);
-        if (json.has_value())
-            request.reply({}, MUST(String::formatted("{{\"lastModified\":{},\"{}\":{}}}", last_modified, was_window ? "window"sv : "tab"sv, *json)));
-        else if (was_window)
-            request.reply("The restored window is no longer available"_string, {});
-        else
-            request.reply({}, MUST(String::formatted("{{\"lastModified\":{}}}", last_modified)));
+        reply_with_restored_session(request, "window"sv, extension ? ExtensionTabs::window_json_for_key(*extension, *window_key) : Optional<String> {});
+        return;
+    }
+    ExtensionTabs::when_tab_placed(tab_id, [request = move(request)](ViewImplementation const* tab) {
+        auto extension = Application::extension_registry().find_by_id(request.extension_id);
+        reply_with_restored_session(request, "tab"sv, extension && tab ? ExtensionTabs::tab_json(*extension, *tab) : Optional<String> {});
     });
 }
 
@@ -396,21 +404,21 @@ void handle_request(Extension const& extension, CanonicalNavigable const& sender
         }
         if (auto const* restore = value.get_pointer<Extension::RestoreClosedSession>()) {
             if (s_ui->restore_closed_session) {
-                s_ui->restore_closed_session(restore->closed_session_id, [request = begin()](auto error, u64 tab_id, bool was_window) mutable {
-                    closed_session_restored(move(request), error, tab_id, was_window);
+                s_ui->restore_closed_session(restore->closed_session_id, [request = begin()](auto error, u64 tab_id, Optional<u64> window_key) mutable {
+                    closed_session_restored(move(request), error, tab_id, window_key);
                 });
                 return;
             }
             if (is_test_mode()) {
-                // A test which acts as the UI can report a replacement tab before asking to restore an entry.
+                // A test acting as the UI can report a replacement tab or window before asking to restore an entry.
                 auto& entries = s_test_closed_sessions->ensure(extension.load_serial());
                 auto entry = entries.find_if([&](auto const& item) { return !restore->closed_session_id.has_value() || item.get_u64("id"sv) == restore->closed_session_id; });
                 if (entry != entries.end()) {
-                    if (auto tab_id = entry->get_u64("restoreAs"sv); tab_id.has_value()) {
+                    if (auto id = entry->get_u64("restoreAs"sv); id.has_value()) {
                         auto was_window = entry->has("tabs"sv);
                         entries.remove(entry.index());
                         fire_sessions_changed(extension);
-                        closed_session_restored(begin(), {}, *tab_id, was_window);
+                        closed_session_restored(begin(), {}, was_window ? 0 : *id, was_window ? id : Optional<u64> {});
                         return;
                     }
                 }
