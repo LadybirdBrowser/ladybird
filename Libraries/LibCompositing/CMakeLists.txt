@@ -27,7 +27,7 @@ import_rust_crate(
     FFI_HEADERS
         RustFFI.h
         TypesRustFFI.h
-        DisplayList/DisplayListCommandsGenerated.h
+        DisplayList/PainterTypesRustFFI.h
 )
 target_link_libraries(libcompositing_rust INTERFACE LibGfx)
 # The copy of libgfx_rust in the archive calls HarfBuzz, which it leaves to its users to link.

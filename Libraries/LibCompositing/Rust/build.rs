@@ -113,8 +113,8 @@ fn expose_shared_abi_types_as_cpp_types(config: &mut cbindgen::Config) {
             "LibGfx/Vector3.h",
             "LibGfx/WindingRule.h",
             "LibCompositing/DisplayList/ContextRef.h",
-            "LibCompositing/DisplayList/DisplayListCommandsGenerated.h",
             "LibCompositing/DisplayList/DisplayListResourceIds.h",
+            "LibCompositing/DisplayList/PainterTypesRustFFI.h",
             "LibCompositing/Forward.h",
             "LibMedia/VideoSinkHandle.h",
         ]
@@ -397,7 +397,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         painter_types_config,
         &[commands_source],
         &out_dir,
-        Path::new("DisplayList/DisplayListCommandsGenerated.h"),
+        Path::new("DisplayList/PainterTypesRustFFI.h"),
     );
 
     Ok(())
