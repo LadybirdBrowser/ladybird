@@ -22,7 +22,6 @@
 #include <LibCore/ResourceImplementationFile.h>
 #include <LibCore/StatsLog.h>
 #include <LibCore/System.h>
-#include <LibGfx/Font/Font.h>
 #include <LibGfx/GpuDeviceIdentity.h>
 #include <LibMain/Main.h>
 #include <LibPlatformFeatures/ProcessFeatures.h>

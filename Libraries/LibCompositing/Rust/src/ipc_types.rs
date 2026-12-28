@@ -44,7 +44,7 @@ pub type Media_VideoSinkHandle = crate::display_list::commands::VideoSinkHandle;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Encode, Decode)]
 pub struct Compositing_ScreenshotRequestId(pub u64);
 
-pub type Gfx_Typeface = libgfx_rust::typeface_source::TypefaceSource;
+pub type Gfx_TypefaceSource = libgfx_rust::typeface_source::TypefaceSource;
 pub type Compositing_FontDescription = crate::font_description::FontDescription;
 
 /// The pixels, which `ImageFrameHandle::receive()` maps.

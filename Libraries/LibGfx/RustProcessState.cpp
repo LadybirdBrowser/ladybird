@@ -10,8 +10,8 @@
 #include <AK/Mutex.h>
 #include <AK/NeverDestroyed.h>
 #include <AK/Types.h>
-#include <LibGfx/Font/Font.h>
-#include <LibGfx/Font/Typeface.h>
+#include <LibGfx/Font/RecentFonts.h>
+#include <LibGfx/RustFFI.h>
 
 // The process-wide state the Rust graphics crate needs exactly one copy of.
 //
@@ -131,7 +131,7 @@ extern "C" void const* ladybird_gfx_process_keep_recent_font(void const* font)
     return oldest_font;
 }
 
-void Font::release_recent_fonts()
+void release_recent_fonts()
 {
     Array<void const*, RecentFonts::capacity> fonts {};
     {
@@ -142,7 +142,7 @@ void Font::release_recent_fonts()
     // NB: Without the lock, as releasing a font can destroy it and its typeface.
     for (auto const* font : fonts) {
         if (font)
-            static_cast<Font const*>(font)->unref();
+            FFI::font_rust_unref(static_cast<FFI::FontFacts const*>(font));
     }
 }
 

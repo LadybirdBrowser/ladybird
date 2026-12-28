@@ -1025,7 +1025,6 @@ mod tests {
     use super::*;
     use crate::host::{FfiCompositorCoreHost, FfiOverlayLabel};
     use crate::raster_host::NativeHandle;
-    use crate::resources::DrawnFont;
     use libcompositing_rust::display_list::commands::{
         ClipNodeIndex, CompositorContextId, ContextRef, EffectNodeIndex, UniqueNodeId,
     };
@@ -1034,6 +1033,7 @@ mod tests {
     use libcompositing_rust::visual_context::{
         ScrollData, SpatialData, VISUAL_VIEWPORT_NODE_INDEX, VisualContextTree, scroll_state::NO_SCROLL_STATE_SLOT,
     };
+    use libgfx_rust::font::FontFacts;
     use libipc_rust::transport_handle_ffi::FfiTransportHandle;
     use libipc_rust::wire::{Decoder, EndpointMessage, decode_message_header};
     use std::ffi::c_void;
@@ -1047,7 +1047,7 @@ mod tests {
     unsafe extern "C" fn cancel_timer(_: *mut c_void, _: u64) {}
     unsafe extern "C" fn destroy_timer(_: *mut c_void, _: u64) {}
     unsafe extern "C" fn shape_overlay_label(
-        _: *const DrawnFont,
+        _: *const FontFacts,
         _: f64,
         _: ak::Span<'_, u8>,
         _: *mut c_void,

@@ -72,7 +72,7 @@ impl From<ColorSpace> for Web_Bindings_PredefinedColorSpace {
 /// The context of a canvas in the Compositor, and the stream that the commands of every canvas of WebContent share.
 /// In the product that is the CompositorTransport of Libraries/LibWeb/Bindings/Rust/src/canvas_2d/host.rs.
 pub trait Transport {
-    /// A Gfx::Font.
+    /// A `libgfx_rust::font::FontHandle`.
     type Font: ?Sized;
     /// A Gfx::DecodedImageFrame.
     type ImageFrame;

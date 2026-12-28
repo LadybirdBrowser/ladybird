@@ -14,7 +14,7 @@ void load()
     FFI::fontconfig_rust_load();
 }
 
-FFI::FontRenderingOptions rendering_options_for_font(Font const& font, float scale)
+FFI::FontRenderingOptions rendering_options_for_font(FFI::FontFacts const& font, float scale)
 {
     FFI::FontRenderingOptions options;
     FFI::fontconfig_rust_rendering_options(&font, scale, &options);

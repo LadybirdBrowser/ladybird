@@ -11,8 +11,8 @@
 #include <AK/TypeCasts.h>
 #include <Compositor/FontSkia.h>
 #include <LibCompositing/DisplayList/DisplayListResources.h>
-#include <LibGfx/Font/Font.h>
 #include <LibGfx/RasterizerData.h>
+#include <LibGfx/RustFFI.h>
 
 #include <core/SkData.h>
 #include <core/SkFont.h>
@@ -39,6 +39,8 @@
 #endif
 
 using Compositor::FontRasterizer;
+using Gfx::FFI::FontFacts;
+using Gfx::FFI::TypefaceFacts;
 
 static FontRasterizer s_font_rasterizer { FontRasterizer::Platform };
 static bool s_use_test_font_rendering { false };
@@ -73,8 +75,10 @@ static u64 encode_rendering_options(float scale, Gfx::FFI::FontRenderingOptions 
 }
 #endif
 
+namespace {
+
 // What the compositor keeps with each typeface.
-struct Gfx::TypefaceRasterizerData final : public Gfx::RasterizerData {
+struct TypefaceRasterizerData final : public Gfx::RasterizerData {
     explicit TypefaceRasterizerData(sk_sp<SkTypeface> typeface)
         : typeface(move(typeface))
     {
@@ -83,55 +87,53 @@ struct Gfx::TypefaceRasterizerData final : public Gfx::RasterizerData {
     sk_sp<SkTypeface> typeface;
 };
 
-namespace {
-
 // The Skia typeface of font data from the font manager of the platform. Null where FreeType is that font manager.
 // The typeface loaders are called directly, because a font manager also finds the system fonts when it is made.
-sk_sp<SkTypeface> make_platform_skia_typeface([[maybe_unused]] sk_sp<SkData> const& data, [[maybe_unused]] Gfx::Typeface const& typeface)
+sk_sp<SkTypeface> make_platform_skia_typeface([[maybe_unused]] sk_sp<SkData> const& data, [[maybe_unused]] TypefaceFacts const& typeface)
 {
     if (s_font_rasterizer == FontRasterizer::FreeType)
         return nullptr;
 #if defined(AK_OS_MACOS)
-    if (auto const* font = static_cast<CTFontRef>(typeface.create_core_text_font())) {
+    if (auto const* font = static_cast<CTFontRef>(Gfx::FFI::typeface_rust_create_core_text_font(&typeface))) {
         ScopeGuard release_font = [&] { CFRelease(font); };
         return SkMakeTypefaceFromCTFont(font);
     }
     // The CoreText typeface loader of Skia loads only the first face of font data.
-    if (typeface.collection_index() != 0)
+    if (typeface.ttc_index != 0)
         return nullptr;
     return SkTypeface_Mac::MakeFromStream(std::make_unique<SkMemoryStream>(data), SkFontArguments {});
 #elif defined(AK_OS_WINDOWS)
-    return DWriteFontTypeface::MakeFromStream(std::make_unique<SkMemoryStream>(data), SkFontArguments {}.setCollectionIndex(static_cast<int>(typeface.collection_index())));
+    return DWriteFontTypeface::MakeFromStream(std::make_unique<SkMemoryStream>(data), SkFontArguments {}.setCollectionIndex(static_cast<int>(typeface.ttc_index)));
 #else
     return nullptr;
 #endif
 }
 
 // The font data of a typeface, for Skia. Null for a typeface without font data.
-static sk_sp<SkData> skia_font_data(Gfx::Typeface const& typeface)
+sk_sp<SkData> skia_font_data(TypefaceFacts const& typeface)
 {
-    auto const* owner = typeface.font_data_owner();
+    auto const* owner = typeface.font_data_owner;
     if (!owner)
         return nullptr;
 
     // Skia can keep a typeface in text blobs and glyph caches after the typeface is gone, so it gets a reference of its
     // own to the font data.
     Gfx::FFI::font_data_rust_ref(owner);
-    auto bytes = typeface.font_data();
+    auto bytes = typeface.font_data;
     return SkData::MakeWithProc(
         bytes.data(), bytes.size(), [](void const*, void* font_data) { Gfx::FFI::font_data_rust_unref(font_data); }, const_cast<void*>(owner));
 }
 
-static SkFontMgr& freetype_font_manager()
+SkFontMgr& freetype_font_manager()
 {
     static NeverDestroyed<sk_sp<SkFontMgr>> font_manager { SkFontMgr_New_Custom_Empty() };
     return **font_manager;
 }
 
-sk_sp<SkTypeface> make_skia_typeface(Gfx::Typeface const& typeface)
+sk_sp<SkTypeface> make_skia_typeface(TypefaceFacts const& typeface)
 {
 #ifdef AK_OS_MACOS
-    if (auto const* core_text_font = static_cast<CTFontRef>(typeface.core_text_font()))
+    if (auto const* core_text_font = static_cast<CTFontRef>(typeface.core_text_font))
         return SkMakeTypefaceFromCTFont(core_text_font);
 #endif
     auto data = skia_font_data(typeface);
@@ -141,48 +143,48 @@ sk_sp<SkTypeface> make_skia_typeface(Gfx::Typeface const& typeface)
         return skia_typeface;
 
     // FreeType also loads some data that the font manager of the platform does not.
-    if (auto skia_typeface = freetype_font_manager().makeFromStream(std::make_unique<SkMemoryStream>(data), SkFontArguments {}.setCollectionIndex(static_cast<int>(typeface.collection_index()))))
+    if (auto skia_typeface = freetype_font_manager().makeFromStream(std::make_unique<SkMemoryStream>(data), SkFontArguments {}.setCollectionIndex(static_cast<int>(typeface.ttc_index))))
         return skia_typeface;
 
-    dbgln("Compositor: Skia does not load the typeface of family '{}'", typeface.family());
+    dbgln("Compositor: Skia does not load the typeface of family '{}'", typeface.family);
     return nullptr;
 }
 
 // The Skia typeface of a typeface. Null if Skia cannot load it.
-sk_sp<SkTypeface> const& skia_typeface(Gfx::Typeface const& typeface)
+sk_sp<SkTypeface> const& skia_typeface(TypefaceFacts const& typeface)
 {
-    return typeface.rasterizer_data([&] { return make<Gfx::TypefaceRasterizerData>(make_skia_typeface(typeface)); }).typeface;
+    return Gfx::ensure_rasterizer_data<TypefaceRasterizerData>(typeface.rasterizer_data, [&] { return make<TypefaceRasterizerData>(make_skia_typeface(typeface)); }).typeface;
 }
 
 // The typeface of the font's variations and palette. Without either, or if Skia cannot apply them, it is the typeface
 // itself.
-sk_sp<SkTypeface> typeface_with_variations(Gfx::Font const& font)
+sk_sp<SkTypeface> typeface_with_variations(FontFacts const& font)
 {
-    auto const& typeface = skia_typeface(font.typeface());
+    auto const& typeface = skia_typeface(*font.typeface);
     if (!typeface)
         return nullptr;
-    auto const& axes = font.variation_settings().axes;
-    auto const& palette = font.palette();
-    if (axes.is_empty() && palette.is_default())
+    auto const& request = font.request;
+    auto has_default_palette = request.palette_index == 0 && request.palette_overrides.is_empty();
+    if (request.variations.is_empty() && has_default_palette)
         return typeface;
 
     Vector<SkFontArguments::VariationPosition::Coordinate> coordinates;
-    coordinates.ensure_capacity(axes.size());
-    for (auto const& axis : axes)
-        coordinates.unchecked_append({ axis.tag.to_u32(), axis.value });
+    coordinates.ensure_capacity(request.variations.size());
+    for (auto const& [tag, value] : request.variations)
+        coordinates.unchecked_append({ SkSetFourByteTag(tag[0], tag[1], tag[2], tag[3]), value });
     Vector<SkFontArguments::Palette::Override> palette_overrides;
-    palette_overrides.ensure_capacity(palette.overrides.size());
-    for (auto const& override : palette.overrides)
-        palette_overrides.unchecked_append({ override.index, override.color.value() });
+    palette_overrides.ensure_capacity(request.palette_overrides.size());
+    for (auto const& [index, color] : request.palette_overrides)
+        palette_overrides.unchecked_append({ index, color });
     SkFontArguments arguments;
     arguments.setVariationDesignPosition({ coordinates.data(), static_cast<int>(coordinates.size()) });
-    arguments.setPalette({ palette.index, palette_overrides.data(), static_cast<int>(palette_overrides.size()) });
-    arguments.setCollectionIndex(static_cast<int>(font.typeface().collection_index()));
+    arguments.setPalette({ request.palette_index, palette_overrides.data(), static_cast<int>(palette_overrides.size()) });
+    arguments.setCollectionIndex(static_cast<int>(font.typeface->ttc_index));
 #ifdef AK_OS_MACOS
     // NB: The CoreText typefaces of Skia ignore the palette of their arguments, so FreeType draws a font with another
     //     palette, where the typeface has font data that it can load.
-    if (!palette.is_default()) {
-        if (auto data = skia_font_data(font.typeface())) {
+    if (!has_default_palette) {
+        if (auto data = skia_font_data(*font.typeface)) {
             if (auto freetype_typeface = freetype_font_manager().makeFromStream(std::make_unique<SkMemoryStream>(data), arguments))
                 return freetype_typeface;
         }
@@ -193,11 +195,9 @@ sk_sp<SkTypeface> typeface_with_variations(Gfx::Font const& font)
     return typeface;
 }
 
-}
-
 // What the compositor keeps with each font.
-struct Gfx::FontRasterizerData final : public Gfx::RasterizerData {
-    explicit FontRasterizerData(Font const& font)
+struct FontRasterizerData final : public Gfx::RasterizerData {
+    explicit FontRasterizerData(FontFacts const& font)
         : typeface(typeface_with_variations(font))
     {
     }
@@ -210,15 +210,13 @@ struct Gfx::FontRasterizerData final : public Gfx::RasterizerData {
 #endif
 };
 
-namespace {
-
-Gfx::FontRasterizerData& font_data(Gfx::Font const& font)
+FontRasterizerData& font_data(FontFacts const& font)
 {
-    return font.rasterizer_data([&] { return make<Gfx::FontRasterizerData>(font); });
+    return Gfx::ensure_rasterizer_data<FontRasterizerData>(font.rasterizer_data, [&] { return make<FontRasterizerData>(font); });
 }
 
 #if defined(USE_FONTCONFIG)
-Gfx::FFI::FontRenderingOptions rendering_options(Gfx::Font const& font, float scale, Gfx::FontRasterizerData& data)
+Gfx::FFI::FontRenderingOptions rendering_options(FontFacts const& font, float scale, FontRasterizerData& data)
 {
     auto& memo = data.rendering_options_memo;
     auto value = memo.load(AK::MemoryOrder::memory_order_relaxed);
@@ -287,18 +285,18 @@ SkSurfaceProps skia_text_surface_properties(u32 flags, [[maybe_unused]] bool all
     return { flags, geometry };
 }
 
-Optional<SkFont> skia_font(Gfx::Font const& font, float scale, [[maybe_unused]] bool requests_lcd_text)
+Optional<SkFont> skia_font(FontFacts const& font, float scale, [[maybe_unused]] bool requests_lcd_text)
 {
     auto& data = font_data(font);
     if (!data.typeface)
         return {};
 
-    SkFont sk_font { data.typeface, font.pixel_size() * scale };
+    SkFont sk_font { data.typeface, font.pixel_size * scale };
     sk_font.setSubpixel(true);
 
     // NB: Skia's x axis runs as text does but its y axis runs downward, so a slant that tips the glyphs' tops toward
     //     the end of the line is a negative skew.
-    auto synthesis = font.synthesis();
+    auto const& synthesis = font.request.synthesis;
     sk_font.setEmbolden(synthesis.bold);
     if (synthesis.oblique_angle != 0)
         sk_font.setSkewX(-AK::tan(AK::to_radians(synthesis.oblique_angle)));

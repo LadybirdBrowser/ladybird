@@ -42,7 +42,7 @@ class PainterResources {
 public:
     // The GPU the painter makes images and rasters for, which is none for a painting on the CPU.
     virtual RefPtr<Gfx::SkiaBackendContext> const& skia_backend_context() const = 0;
-    virtual Gfx::Font const* font(Compositing::FontResourceId) const = 0;
+    virtual Gfx::FFI::FontFacts const* font(Compositing::FontResourceId) const = 0;
     virtual Optional<DrawnImageFrame> image_frame(Compositing::ImageFrameResourceId) const = 0;
     virtual sk_sp<SkImage> image_of_image_frame(Gfx::DecodedImageFrame const&, Compositing::ImageFrameResourceId) const = 0;
     virtual sk_sp<SkImage> image_of_canvas(Gfx::PaintingSurface const&) const = 0;
@@ -59,7 +59,7 @@ public:
     DisplayListPainterResources(RefPtr<Gfx::SkiaBackendContext>, DrawnResources const&, DisplayListRasterCache&);
 
     RefPtr<Gfx::SkiaBackendContext> const& skia_backend_context() const override { return m_skia_backend_context; }
-    Gfx::Font const* font(Compositing::FontResourceId) const override;
+    Gfx::FFI::FontFacts const* font(Compositing::FontResourceId) const override;
     Optional<DrawnImageFrame> image_frame(Compositing::ImageFrameResourceId) const override;
     sk_sp<SkImage> image_of_image_frame(Gfx::DecodedImageFrame const&, Compositing::ImageFrameResourceId) const override;
     sk_sp<SkImage> image_of_canvas(Gfx::PaintingSurface const&) const override;

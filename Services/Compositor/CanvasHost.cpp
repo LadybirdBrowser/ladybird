@@ -44,7 +44,7 @@ sk_sp<SkImage> image_of_canvas_image_frame(Gfx::DecodedImageFrame const& frame, 
     return cached_image;
 }
 
-Gfx::Font const* CanvasHost::Canvas2DPainterResources::font(Compositing::FontResourceId id) const
+Gfx::FFI::FontFacts const* CanvasHost::Canvas2DPainterResources::font(Compositing::FontResourceId id) const
 {
     return m_host.m_canvas_2d_resources ? m_host.m_canvas_2d_resources->font(id) : nullptr;
 }

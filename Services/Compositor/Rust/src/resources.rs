@@ -13,7 +13,7 @@ use libcompositing_rust::display_list::commands::CompositorContextId;
 use libcompositing_rust::font_description::FontDescription;
 use libcompositing_rust::force_dark::ImageVerdict;
 use libgfx_rust::IntSize;
-use libgfx_rust::font::FontHandle;
+use libgfx_rust::font::{FontFacts, FontHandle};
 use libgfx_rust::image_frame::ImageFrameHandle;
 use libgfx_rust::typeface::Typeface;
 use libipc_rust::Misbehavior;
@@ -328,11 +328,6 @@ impl Resources {
     }
 }
 
-/// A `Gfx::Font`.
-/// cbindgen:no-export
-#[repr(C)]
-pub struct DrawnFont([u8; 0]);
-
 /// A `Gfx::DecodedImageFrame`.
 /// cbindgen:no-export
 #[repr(C)]
@@ -349,7 +344,7 @@ pub struct FfiDrawnImageFrame {
 
 /// The font, or null for one that the painting does not hold. It lives for as long as the painting that asks.
 #[unsafe(no_mangle)]
-pub extern "C" fn compositor_drawn_font(resources: &DrawnResources, id: u64) -> *const DrawnFont {
+pub extern "C" fn compositor_drawn_font(resources: &DrawnResources, id: u64) -> *const FontFacts<'_> {
     let fonts = resources.fonts.borrow();
     fonts.get(&id).map_or(std::ptr::null(), |font| font.as_raw().cast())
 }

@@ -83,7 +83,7 @@ private:
         }
 
         RefPtr<Gfx::SkiaBackendContext> const& skia_backend_context() const override { return m_skia_backend_context; }
-        Gfx::Font const* font(Compositing::FontResourceId) const override;
+        Gfx::FFI::FontFacts const* font(Compositing::FontResourceId) const override;
         Optional<DrawnImageFrame> image_frame(Compositing::ImageFrameResourceId) const override;
         sk_sp<SkImage> image_of_image_frame(Gfx::DecodedImageFrame const&, Compositing::ImageFrameResourceId) const override;
         sk_sp<SkImage> image_of_canvas(Gfx::PaintingSurface const&) const override;

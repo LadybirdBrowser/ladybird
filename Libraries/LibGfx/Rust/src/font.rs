@@ -12,7 +12,7 @@ use crate::font_metrics::{self, FfiFontPixelMetrics};
 use crate::harfbuzz::{HarfBuzzFont, HbFont};
 use crate::math_table::MathData;
 use crate::text_shaping::TEXT_SHAPING_RESOLUTION;
-use crate::typeface::{FontSynthesisRequest, RasterizerData, Typeface};
+use crate::typeface::{FontSynthesisRequest, RasterizerData, Typeface, TypefaceFacts};
 use ak::unicode_utils::{code_point_at, code_unit_length_for_code_point};
 use ak::{FastHasher, Span};
 use std::borrow::Cow;
@@ -49,15 +49,15 @@ impl BoundingBoxInFontUnits {
     }
 }
 
-/// A `Gfx::FontSynthesis`.
+/// What a font synthesizes that its face lacks.
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub struct FfiFontSynthesis {
     pub bold: bool,
     pub oblique_angle: f32,
-    /// A `Gfx::SmallCapsVariant`: the case mapping the font shapes text with, as a [`CaseMapping`].
+    /// The case mapping the font shapes text with, as a [`CaseMapping`].
     pub small_caps: u8,
-    /// A `Gfx::CaseLanguage`: the language of that case mapping, as a [`CaseLanguage`].
+    /// The language of that case mapping, as a [`CaseLanguage`].
     pub case_language: u8,
     /// Whether the font may synthesize small capitals that font-variant-caps asks for and its face lacks.
     pub allows_small_caps: bool,
@@ -84,7 +84,7 @@ pub struct FfiFontMetricsOverrides {
     pub line_gap: f32,
 }
 
-/// A `Gfx::FontPaletteOverride`.
+/// A color that replaces an entry of the palette of a color font.
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub struct FfiFontPaletteOverride {
@@ -190,11 +190,11 @@ impl FfiFontRequest<'_> {
 #[repr(transparent)]
 pub struct FontId(pub u64);
 
-/// What a font answers about itself, which C++ reads in place. Only the data of the rasterizer ever changes.
+/// What a font answers about itself, which is all that C++ sees of it. Only the data of the rasterizer ever changes.
 #[repr(C)]
 pub struct FontFacts<'a> {
     pub id: FontId,
-    pub typeface: *const Typeface,
+    pub(crate) typeface: *const TypefaceFacts<'a>,
     pub request: FfiFontRequest<'a>,
     pub metrics: FfiFontPixelMetrics,
     pub pixel_size: f32,
@@ -206,7 +206,7 @@ pub struct FontFacts<'a> {
     pub rasterizer_data: RasterizerData,
 }
 
-/// A font, which is always in an `Arc`. A pointer to one is a `Gfx::Font` of C++.
+/// A font, which is always in an `Arc`.
 // NB: Layout threads read every font while they count references to it. The alignment puts the reference counts in
 //     front of the font on a cache line of their own, so counting does not evict what the readers read.
 /// cbindgen:no-export
@@ -268,7 +268,7 @@ impl Font {
         Arc::new(Self {
             facts: FontFacts {
                 id: FontId(ladybird_gfx_process_next_font_id()),
-                typeface: Arc::as_ptr(&typeface),
+                typeface: Arc::as_ptr(&typeface).cast(),
                 request: FfiFontRequest {
                     variations: Span::from_box(variations.into()),
                     features: Span::from_box(features.into()),
@@ -323,19 +323,11 @@ impl Drop for Font {
 }
 
 /// # Safety
-/// `font` must be a live font.
+/// `font` must be the facts of a live font, and the caller must give up a reference to it.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn font_rust_ref(font: *const Font) {
-    // SAFETY: Guaranteed by the caller.
-    unsafe { Arc::increment_strong_count(font) };
-}
-
-/// # Safety
-/// The caller must give up a reference to the font.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn font_rust_unref(font: *const Font) {
-    // SAFETY: Guaranteed by the caller.
-    unsafe { Arc::decrement_strong_count(font) };
+pub unsafe extern "C" fn font_rust_unref(font: *const FontFacts) {
+    // SAFETY: Guaranteed by the caller. The facts are the first field of the font.
+    unsafe { Arc::decrement_strong_count(font.cast::<Font>()) };
 }
 
 /// How a font maps the case of the text it shapes.
@@ -487,34 +479,6 @@ impl FontHandle {
 
     pub fn font(&self) -> &Font {
         &self.0
-    }
-
-    /// The `Gfx::Font` with the reference of the handle, which the caller takes over.
-    pub fn into_raw(self) -> *const c_void {
-        Arc::into_raw(self.0).cast()
-    }
-
-    /// A handle with a reference of its own.
-    ///
-    /// # Safety
-    ///
-    /// `raw` must point to a live `Gfx::Font`.
-    pub unsafe fn retain(raw: *const c_void) -> Self {
-        // SAFETY: Guaranteed by the caller.
-        unsafe {
-            Arc::increment_strong_count(raw.cast::<Font>());
-            Self::adopt(raw)
-        }
-    }
-
-    /// # Safety
-    ///
-    /// `raw` must point to a live `Gfx::Font` carrying one reference the caller gives up to the
-    /// handle.
-    pub unsafe fn adopt(raw: *const c_void) -> Self {
-        assert!(!raw.is_null(), "Gfx::Font pointer must not be null");
-        // SAFETY: Guaranteed by the caller.
-        Self(unsafe { Arc::from_raw(raw.cast()) })
     }
 
     #[inline]
