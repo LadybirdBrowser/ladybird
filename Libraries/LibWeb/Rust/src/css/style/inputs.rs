@@ -1393,7 +1393,12 @@ impl RetainedState {
     pub fn set_counter_style_environment_identity(&mut self, tree_scope: TreeScopeID, identity: u64) {
         if self.counter_style_environment_identities.get(&tree_scope) != Some(&identity) {
             self.counter_style_environment_identities.insert(tree_scope, identity);
-            self.note_counter_style_environment_moved();
+            // OPTIMIZATION: The records of a shadow tree built from the document's style sheets name the registry of
+            //               the document, so none names this one. A document can have a great many such trees, as each
+            //               SVG use element has one, and looking for records to restyle visits all of its elements.
+            if !self.rules.scope_uses_document_sheets(tree_scope) {
+                self.note_counter_style_environment_moved();
+            }
         }
     }
 
