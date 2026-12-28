@@ -11,6 +11,8 @@ use crate::css::css_string::CssString;
 use crate::css::descriptor_block::{DescriptorBlockData, FfiDescriptorBlock};
 use crate::css::descriptor_metadata::descriptor_metadata;
 use crate::css::ffi_support::{FfiUtf16View, ascii_lowercase};
+use crate::css::parser::descriptor_parser::parse_counter_style_name_text;
+use crate::css::parser::value_parser::equals_ascii_case_insensitive;
 use crate::css::static_data::StaticArc;
 use crate::css::style_value::{CounterStyleSystemPayload, StyleValueData};
 use crate::css::style_value_arc::StyleValueArc;
@@ -124,38 +126,36 @@ pub(crate) fn normalized_counter_style_name(name: &[u16]) -> CssString {
     CssString::from_utf16(name)
 }
 
+/// Whether the name is one that a @counter-style rule outside of the user agent style sheet cannot define.
+/// https://drafts.csswg.org/css-counter-styles-3/#non-overridable-counter-style-names
+pub(crate) fn is_non_overridable_counter_style_name(name: &[u16]) -> bool {
+    [
+        b"decimal".as_slice(),
+        b"disc",
+        b"square",
+        b"circle",
+        b"disclosure-open",
+        b"disclosure-closed",
+    ]
+    .iter()
+    .any(|reserved| equals_ascii_case_insensitive(name, reserved))
+}
+
 pub(crate) fn counter_style_set_name(rule: &FfiCounterStyle, name: FfiUtf16View) -> bool {
-    let Some(mut name) = name.to_utf16() else {
+    // INTEROP: The specification takes any value for an identifier. Other engines parse it as the name of the rule, and
+    //          ignore one that is not a <counter-style-name>.
+    let Some(name) = name.to_utf16().and_then(|name| parse_counter_style_name_text(&name)) else {
         return false;
     };
     // https://drafts.csswg.org/css-counter-styles-3/#dom-csscounterstylerule-name
     // 1. If the value is an ASCII case-insensitive match for "none" or one of the non-overridable counter-style names, do nothing and return.
-    let keyword = keyword_from_ascii_case_insensitive(&name);
-    if keyword == Some(crate::css::css_enums::keyword::NONE)
-        || [
-            b"decimal".as_slice(),
-            b"disc",
-            b"square",
-            b"circle",
-            b"disclosure-open",
-            b"disclosure-closed",
-        ]
-        .iter()
-        .any(|reserved| {
-            name.iter()
-                .copied()
-                .map(ascii_lowercase)
-                .eq(reserved.iter().copied().map(u16::from))
-        })
-    {
+    if is_non_overridable_counter_style_name(name.units()) {
         return false;
     }
     // 2. If the value is an ASCII case-insensitive match for any of the predefined counter styles, lowercase it.
-    if keyword.and_then(keyword_to_counter_style_name_keyword).is_some() {
-        name.iter_mut().for_each(|unit| *unit = ascii_lowercase(*unit));
-    }
+    // NB: The parser did.
     // 3. Replace the associated rule’s name with an identifier equal to the value.
-    *rule.name.borrow_mut() = CssString::from_utf16(&name);
+    *rule.name.borrow_mut() = name;
     true
 }
 
@@ -192,36 +192,11 @@ fn counter_style_system_accepts_symbols(system: Option<&StyleValueData>, additiv
         .is_some_and(|(symbols, additive_symbols)| count >= if additive { additive_symbols } else { symbols })
 }
 
-/// Whether setting a rule's `system` from `current` to `new` changes the algorithm it uses: the
-/// system itself, the first symbol of a fixed one or the style an extending one extends.
+/// Whether setting a rule's `system` from `current` to `new` changes the algorithm it uses. The first symbol of a fixed
+/// one and the style an extending one extends are only aspects of it.
 fn counter_style_system_changes_algorithm(current: &StyleValueData, new: &StyleValueData) -> bool {
     let (Some(current), Some(new)) = (current.as_counter_style_system(), new.as_counter_style_system()) else {
         return true;
     };
-    match (current, new) {
-        (
-            CounterStyleSystemPayload { kind: 0, system, .. },
-            CounterStyleSystemPayload {
-                kind: 0, system: new, ..
-            },
-        ) => system != new,
-        (
-            CounterStyleSystemPayload {
-                kind: 1, first_symbol, ..
-            },
-            CounterStyleSystemPayload {
-                kind: 1,
-                first_symbol: new,
-                ..
-            },
-        ) => {
-            // An omitted first symbol is 1.
-            let one = StyleValueData::Integer { value: 1 };
-            first_symbol.optional_data().unwrap_or(&one) != new.optional_data().unwrap_or(&one)
-        }
-        (CounterStyleSystemPayload { kind: 2, name, .. }, CounterStyleSystemPayload { kind: 2, name: new, .. }) => {
-            name != new
-        }
-        _ => true,
-    }
+    current.kind != new.kind || (current.kind == 0 && current.system != new.system)
 }

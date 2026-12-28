@@ -1,0 +1,9 @@
+Harness status: OK
+
+Found 4 tests
+
+4 Pass
+Pass	Setting name is reflected by the name getter
+Pass	Setting name is reflected in cssText
+Pass	Setting name repeatedly is reflected by the name getter
+Pass	Setting an invalid name leaves the name unchanged

@@ -2143,7 +2143,6 @@ iframe:fullscreen {
   system: numeric;
   symbols: '\1040' '\1041' '\1042' '\1043' '\1044' '\1045' '\1046' '\1047' '\1048' '\1049';
   /* symbols: '၀' '၁' '၂' '၃' '၄' '၅' '၆' '၇' '၈' '၉'; */
-  prefix: '('; suffix: ') ';
 }
 
 @counter-style shan {
@@ -2258,7 +2257,7 @@ iframe:fullscreen {
 
 @counter-style warang-citi {
   system: numeric;
-  symbols: '\118E90' '\118E1' '\118E2' '\118E3' '\118E4' '\118E5' '\118E6' '\118E7' '\118E8' '\118E9';
+  symbols: '\118E0' '\118E1' '\118E2' '\118E3' '\118E4' '\118E5' '\118E6' '\118E7' '\118E8' '\118E9';
   /* symbols: '𑣠' '𑣡' '𑣢' '𑣣' '𑣤' '𑣥' '𑣦' '𑣧' '𑣨' '𑣩'; */
 }
 
@@ -2303,9 +2302,8 @@ iframe:fullscreen {
 }
 
 @counter-style decimal-leading-zero {
-  system: fixed -9;
-  symbols: '\2D\30\39' '\2D\30\38' '\2D\30\37' '\2D\30\36' '\2D\30\35' '\2D\30\34' '\2D\30\33' '\2D\30\32' '\2D\30\31' '\30\30' '\30\31' '\30\32' '\30\33' '\30\34' '\30\35' '\30\36' '\30\37' '\30\38' '\30\39';
-  /* symbols: '-09' '-08' '-07' '-06' '-05' '-04' '-03' '-02' '-01' '00' '01' '02' '03' '04' '05' '06' '07' '08' '09'; */
+  system: extends decimal;
+  pad: 2 '0';
 }
 
 @counter-style dotted-decimal {

@@ -96,6 +96,14 @@ impl Definition {
             (symbols.len() >= symbols_needed).then_some(symbols)
         };
         let system = match descriptor("system").and_then(StyleValueData::as_counter_style_system) {
+            // https://drafts.csswg.org/css-counter-styles-3/#extends-system
+            // If a @counter-style uses the extends system, it must not contain a symbols or additive-symbols
+            // descriptor, or else the @counter-style does not define a counter style (but is still a valid at-rule).
+            Some(CounterStyleSystemPayload { kind: 2, .. })
+                if descriptor("symbols").is_some() || descriptor("additive-symbols").is_some() =>
+            {
+                return None;
+            }
             Some(CounterStyleSystemPayload { kind: 2, name, .. }) => System::Extends(name.units().into()),
             // https://drafts.csswg.org/css-counter-styles-3/#fixed-system
             Some(CounterStyleSystemPayload {
@@ -297,21 +305,23 @@ fn complex_predefined_definitions() -> impl Iterator<Item = (Symbol, Definition)
     ))
 }
 
-/// Whether following `extends` from `name` through a scope's own definitions comes back to a name
-/// it passed: such a style extends `decimal` instead.
+/// Whether following `extends` from `name` through a scope's own definitions comes back to it: such a style extends
+/// `decimal` instead. One that only leads to a cycle extends the style it names.
 /// https://drafts.csswg.org/css-counter-styles-3/#extends-system
-fn extends_into_a_cycle(name: &[u16], definitions: &HashMap<Symbol, Definition>) -> bool {
-    let mut visited = Vec::new();
+fn is_in_a_cycle_of_extends(name: &[u16], definitions: &HashMap<Symbol, Definition>) -> bool {
     let mut current = name;
-    while let Some(Definition {
-        system: System::Extends(extended),
-        ..
-    }) = definitions.get(current)
-    {
-        if visited.contains(&current) {
+    // NB: A chain that leads to a cycle without `name` never ends, but passes no more names than there are.
+    for _ in 0..definitions.len() {
+        let Some(Definition {
+            system: System::Extends(extended),
+            ..
+        }) = definitions.get(current)
+        else {
+            return false;
+        };
+        if **extended == *name {
             return true;
         }
-        visited.push(current);
         current = extended;
     }
     false
@@ -332,7 +342,7 @@ fn register(
         System::Algorithm(_) => definition.resolve(name, decimal()),
         System::Extends(extended) => {
             let decimal_name = &*decimal().name;
-            let extended = if extends_into_a_cycle(name, definitions) {
+            let extended = if is_in_a_cycle_of_extends(name, definitions) {
                 decimal_name
             } else {
                 extended
