@@ -140,6 +140,7 @@ endpoint HubServer
     toggle_devtools_enabled() =|
     check_for_updates(WebView::UpdateCheckTrigger trigger) =|
     skip_update_version(String version) =|
+    download_update(String version) =|
     set_preferred_contrast(Web::CSS::PreferredContrast contrast) =|
     set_preferred_motion(Web::CSS::PreferredMotion motion) =|
     set_user_agent_string(String user_agent) =|

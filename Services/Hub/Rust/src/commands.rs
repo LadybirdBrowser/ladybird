@@ -514,6 +514,7 @@ impl Handler for Rc<Service> {
         toggle_devtools_enabled => ToggleDevtoolsEnabled,
         check_for_updates => CheckForUpdates,
         skip_update_version => SkipUpdateVersion,
+        download_update => DownloadUpdate,
         set_preferred_contrast => SetPreferredContrast,
         set_preferred_motion => SetPreferredMotion,
         set_user_agent_string => SetUserAgentString,

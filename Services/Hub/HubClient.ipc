@@ -527,7 +527,8 @@ endpoint HubClient
     extension_restore_closed_tab(Optional<u64> closed_tab_id) => async (Optional<String> error, u64 tab_id)
     app_display_error_dialog(String message) =|
     app_display_openssl_mismatch(String curl_openssl_version, String linked_openssl_version) =|
-    app_display_update_check_result(WebView::UpdateCheckResult::Kind kind, Optional<String> version, Optional<URL::URL> release_notes, WebView::InstallMethod install_method, WebView::UpdateCheckTrigger trigger) =|
+    app_display_update_check_result(WebView::UpdateCheckResult::Kind kind, Optional<String> version, Optional<URL::URL> release_notes, WebView::InstallMethod install_method, bool has_artifact, WebView::UpdateCheckTrigger trigger) =|
+    app_finish_update_download(String version, Optional<ByteString> path) =|
     app_display_download_confirmation_dialog(String download_name, ByteString path) =|
     app_read_clipboard_text(WebView::Application::ClipboardType type) => async (Utf16String text)
     app_read_clipboard_item() => async (Web::Clipboard::SystemClipboardItem item)

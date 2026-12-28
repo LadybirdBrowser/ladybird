@@ -1276,13 +1276,123 @@ TEST_CASE(background_focus_update_offers)
 #if defined(LADYBIRD_HAS_UPDATE_CHECK)
     check_offer([] {
         HubClientStub& ui = HubConnection::the();
-        ui.app_display_update_check_result(WebView::UpdateCheckResult::Kind::UpdateAvailable, "1.2.3"_string, {}, WebView::InstallMethod::Manual, WebView::UpdateCheckTrigger::Automatic);
+        ui.app_display_update_check_result(WebView::UpdateCheckResult::Kind::UpdateAvailable, "1.2.3"_string, {}, WebView::InstallMethod::Manual, false, WebView::UpdateCheckTrigger::Automatic);
     });
 #endif
     check_offer([&] { application.offer_restart_after_update(WebView::UpdateCheckTrigger::Automatic); });
     window->close();
     VERIFY(QTest::qWaitFor([&] { return !window; }));
 }
+
+#if defined(LADYBIRD_HAS_UPDATE_CHECK)
+TEST_CASE(windows_update_offer_downloads_before_it_restarts)
+{
+    auto& application = Application::the();
+    QPointer window = &application.new_window({});
+    VERIFY(QTest::qWaitFor([&] { return window->isActiveWindow(); }));
+    UpdateOfferObserver observer;
+    observer.application_active = true;
+    HubClientStub& ui = HubConnection::the();
+
+    auto check_finds = [&](String version, WebView::UpdateCheckTrigger trigger, bool has_artifact = true) {
+        ui.app_display_update_check_result(WebView::UpdateCheckResult::Kind::UpdateAvailable, move(version), {}, WebView::InstallMethod::Installer, has_artifact, trigger);
+    };
+    auto has_button = [&](QString const& label) {
+        auto* popup = as_if<MessagePopover>(QApplication::activePopupWidget());
+        VERIFY(popup);
+        return any_of(popup->findChildren<QPushButton*>(), [&](auto* button) { return button->text() == label; });
+    };
+    auto click = [&](QString const& label) {
+        auto* popup = as_if<MessagePopover>(QApplication::activePopupWidget());
+        VERIFY(popup);
+        for (auto* button : popup->findChildren<QPushButton*>()) {
+            if (button->text() == label) {
+                button->click();
+                popup->close_immediately();
+                return;
+            }
+        }
+        VERIFY_NOT_REACHED();
+    };
+
+    check_finds("1.2.3"_string, WebView::UpdateCheckTrigger::Automatic, false);
+    EXPECT(has_button("Download"));
+    EXPECT(!has_button("Install update"));
+
+    check_finds("1.2.3"_string, WebView::UpdateCheckTrigger::Automatic);
+    EXPECT_EQ(application.update_button_label(), "Update");
+    click("Install update");
+    EXPECT_EQ(application.update_button_label(), "Downloading update");
+
+    ui.app_finish_update_download("1.2.2"_string, "other.exe"sv);
+    EXPECT_EQ(application.update_button_label(), "Downloading update");
+
+    ui.app_finish_update_download("1.2.3"_string, {});
+    EXPECT_EQ(application.update_button_label(), "Update");
+    EXPECT(has_button("Go to downloads"));
+    click("Try again");
+    EXPECT_EQ(application.update_button_label(), "Downloading update");
+
+    check_finds("1.2.3"_string, WebView::UpdateCheckTrigger::Automatic);
+    EXPECT_EQ(application.update_button_label(), "Downloading update");
+    EXPECT(!QApplication::activePopupWidget());
+
+    ui.app_finish_update_download("1.2.3"_string, "installer.exe"sv);
+    EXPECT_EQ(application.update_button_label(), "Restart to update");
+    click("Not now");
+
+    check_finds("1.2.3"_string, WebView::UpdateCheckTrigger::UserInitiated, false);
+    EXPECT_EQ(application.update_button_label(), "Update");
+    EXPECT(has_button("Download"));
+    check_finds("1.2.3"_string, WebView::UpdateCheckTrigger::UserInitiated);
+    click("Install update");
+    ui.app_finish_update_download("1.2.3"_string, "installer.exe"sv);
+    click("Not now");
+
+    check_finds("1.2.3"_string, WebView::UpdateCheckTrigger::UserInitiated);
+    EXPECT_EQ(application.update_button_label(), "Restart to update");
+    click("Not now");
+
+    check_finds("1.2.3"_string, WebView::UpdateCheckTrigger::UserInitiated);
+    click("Restart");
+    EXPECT(application.is_quit_in_progress());
+    auto* update_button = window->findChild<QPushButton*>("LadybirdUpdateButton");
+    VERIFY(update_button);
+    EXPECT_EQ(update_button->text(), "Starting update…");
+    EXPECT(!update_button->isEnabled());
+    VERIFY(QTest::qWaitFor([&] { return !application.is_quit_in_progress(); }));
+    EXPECT_EQ(update_button->text(), "Update");
+    EXPECT(update_button->isEnabled());
+    EXPECT(has_button("Go to downloads"));
+
+    static bool was_ready = false;
+    auto run_update_installer = exchange(application.run_update_installer, [](ByteString const&, StringView) -> ErrorOr<RunningUpdateInstaller> {
+        return RunningUpdateInstaller {
+            .waits_for_browser_to_end = [] { return was_ready = true; },
+            .has_ended = [] { return was_ready; },
+        };
+    });
+    check_finds("1.2.3"_string, WebView::UpdateCheckTrigger::UserInitiated);
+    click("Install update");
+    ui.app_finish_update_download("1.2.3"_string, "installer.exe"sv);
+    check_finds("1.2.3"_string, WebView::UpdateCheckTrigger::UserInitiated);
+    click("Restart");
+    VERIFY(QTest::qWaitFor([&] { return was_ready && !application.is_quit_in_progress(); }));
+    EXPECT(window);
+    EXPECT_EQ(application.update_button_label(), "Restart to update");
+    EXPECT(has_button("Go to downloads"));
+    application.run_update_installer = run_update_installer;
+
+    check_finds("1.2.4"_string, WebView::UpdateCheckTrigger::Automatic);
+    EXPECT_EQ(application.update_button_label(), "Update");
+    ui.app_display_update_check_result(WebView::UpdateCheckResult::Kind::UpToDate, {}, {}, WebView::InstallMethod::Installer, false, WebView::UpdateCheckTrigger::UserInitiated);
+    EXPECT(!application.update_button_label().has_value());
+    click("OK");
+
+    window->close();
+    VERIFY(QTest::qWaitFor([&] { return !window; }));
+}
+#endif
 
 TEST_CASE(unsigned_extension_install_requires_opt_in_and_confirmation)
 {
@@ -2731,7 +2841,7 @@ TEST_CASE(background_focus_user_initiated_update_offers)
 #if defined(LADYBIRD_HAS_UPDATE_CHECK)
     check_offer([] {
         HubClientStub& ui = HubConnection::the();
-        ui.app_display_update_check_result(WebView::UpdateCheckResult::Kind::UpdateAvailable, "1.2.3"_string, {}, WebView::InstallMethod::Manual, WebView::UpdateCheckTrigger::UserInitiated);
+        ui.app_display_update_check_result(WebView::UpdateCheckResult::Kind::UpdateAvailable, "1.2.3"_string, {}, WebView::InstallMethod::Manual, false, WebView::UpdateCheckTrigger::UserInitiated);
     });
 #endif
     check_offer(user_request);
