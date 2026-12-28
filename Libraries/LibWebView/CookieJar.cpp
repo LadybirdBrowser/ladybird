@@ -528,7 +528,10 @@ Optional<HTTP::Cookie::Cookie> CookieJar::set_cookie_and_return_it(URL::URL cons
             return {};
 
         // 3. Update the creation-time of the newly-created cookie to match the creation-time of the old-cookie.
-        cookie.creation_time = old_cookie->creation_time;
+        // AD-HOC: A cookie with a new value keeps its own creation-time, so that "Lax-allowing-unsafe" enforcement
+        //         treats it as recently created.
+        if (cookie.value == old_cookie->value)
+            cookie.creation_time = old_cookie->creation_time;
 
         // 4. Remove the old-cookie from the cookie store.
         // NOTE: Rather than deleting then re-inserting this cookie, we update it in-place.
