@@ -1,0 +1,58 @@
+== initial
+XXXX XX: ["XXXX ","XX"], min-content 5
+X XX X: ["X ","XX X"], min-content 3
+ XXXX XXX: [" ","XXXX ","XXX"], min-content 5
+XX XXX X: ["XX ","XXX ","X"], min-content 4
+XXXX   X: ["XXXX ","  X"], min-content 5
+XXXXXX X: ["XXXXXX ","X"], min-content 7
+XX<b> </b>XX XXXX<i> </i>X: ["XX ","XX ","XXXX ","X"], min-content 5
+XX-X XX: ["XX-","X XX"], min-content 3
+== line-break: anywhere
+XXXX XX: ["XXXX"," XX"], min-content 1
+X XX X: ["X XX"," X"], min-content 1
+ XXXX XXX: [" XXX","X XX","X"], min-content 1
+XX XXX X: ["XX X","XX X"], min-content 1
+XXXX   X: ["XXXX","   X"], min-content 1
+XXXXXX X: ["XXXX","XX X"], min-content 1
+XX<b> </b>XX XXXX<i> </i>X: ["XX X","X XX","XX X"], min-content 1
+XX-X XX: ["XX-X"," XX"], min-content 1
+== overflow-wrap: anywhere
+XXXX XX: ["XXXX"," XX"], min-content 1
+X XX X: ["X ","XX X"], min-content 1
+ XXXX XXX: [" ","XXXX"," XXX"], min-content 1
+XX XXX X: ["XX ","XXX ","X"], min-content 1
+XXXX   X: ["XXXX","   X"], min-content 1
+XXXXXX X: ["XXXX","XX X"], min-content 1
+XX<b> </b>XX XXXX<i> </i>X: ["XX ","XX ","XXXX"," X"], min-content 1
+XX-X XX: ["XX-","X XX"], min-content 1
+== overflow-wrap: break-word
+XXXX XX: ["XXXX"," XX"], min-content 5
+X XX X: ["X ","XX X"], min-content 3
+ XXXX XXX: [" ","XXXX"," XXX"], min-content 5
+XX XXX X: ["XX ","XXX ","X"], min-content 4
+XXXX   X: ["XXXX","   X"], min-content 5
+XXXXXX X: ["XXXX","XX X"], min-content 7
+XX<b> </b>XX XXXX<i> </i>X: ["XX ","XX ","XXXX"," X"], min-content 5
+XX-X XX: ["XX-","X XX"], min-content 3
+== word-break: break-word
+XXXX XX: ["XXXX"," XX"], min-content 1
+X XX X: ["X ","XX X"], min-content 1
+ XXXX XXX: [" ","XXXX"," XXX"], min-content 1
+XX XXX X: ["XX ","XXX ","X"], min-content 1
+XXXX   X: ["XXXX","   X"], min-content 1
+XXXXXX X: ["XXXX","XX X"], min-content 1
+XX<b> </b>XX XXXX<i> </i>X: ["XX ","XX ","XXXX"," X"], min-content 1
+XX-X XX: ["XX-","X XX"], min-content 1
+== nowrap around the boundary
+line-break: anywhere in nowrap: ["XXXX ","XX"]
+line-break: anywhere in break-spaces: ["XXXX"," XX"]
+overflow-wrap: anywhere in nowrap: ["XXXX ","XX"]
+overflow-wrap: anywhere in break-spaces: ["XXXX"," XX"]
+overflow-wrap: break-word in nowrap: ["XXXX ","XX"]
+overflow-wrap: break-word in break-spaces: ["XXXX"," XX"]
+== empty inline box
+XXXX <b></b>X: at 1 on line 2
+XXXX<b></b> X: at 4 on line 1
+XXX <b></b>X: at 4 on line 1
+XXX  <b></b>X: at 1 on line 2
+empty text in an editing host: height 1
