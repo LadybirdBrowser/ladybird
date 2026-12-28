@@ -39,7 +39,7 @@ AK_TYPEDEF_DISTINCT_ORDERED_ID(u64, WebContentClientId);
 
 class CompositorState final : public RefCounted<CompositorState> {
 public:
-    static NonnullRefPtr<CompositorState> create(RefPtr<Gfx::SkiaBackendContext>, bool scrollbars_always_shown = false);
+    static NonnullRefPtr<CompositorState> create(RefPtr<Gfx::SkiaBackendContext>, bool scrollbars_always_shown, bool answers_testing_messages);
     ~CompositorState();
 
     // Takes over the connection to the Browser that this process was started with, and tells the Browser of the GPU.
@@ -50,7 +50,7 @@ public:
     void presented_bitmap_ready_to_paint(Web::CompositorContextId, i32 bitmap_id);
 
 private:
-    CompositorState(RefPtr<Gfx::SkiaBackendContext>, bool scrollbars_always_shown);
+    CompositorState(RefPtr<Gfx::SkiaBackendContext>, bool scrollbars_always_shown, bool answers_testing_messages);
 
     // What the compositor keeps of a context to paint and present its frames.
     struct PresentedContext {

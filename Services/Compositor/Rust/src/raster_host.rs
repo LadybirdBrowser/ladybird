@@ -422,6 +422,85 @@ impl AsRef<[u8]> for ConvertedPixels {
     }
 }
 
+#[cfg(test)]
+impl FfiRasterHost {
+    /// A host whose entry points abort, for tests of what the core does with messages that paint nothing.
+    pub(crate) fn never_called() -> Self {
+        Self {
+            host: std::ptr::null_mut(),
+            gpu_backend_context: std::ptr::null(),
+            create_surface: entry_point_never_called(),
+            create_surface_over_pixels: entry_point_never_called(),
+            surface_clear: entry_point_never_called(),
+            surface_draw_surface: entry_point_never_called(),
+            copy_surface: entry_point_never_called(),
+            read_back_surface: entry_point_never_called(),
+            flush_surface: entry_point_never_called(),
+            submit_gpu_work_without_waiting: entry_point_never_called(),
+            create_targets_of_context: entry_point_never_called(),
+            destroy_targets_of_context: entry_point_never_called(),
+            begin_painting: entry_point_never_called(),
+            end_painting: entry_point_never_called(),
+            create_store: entry_point_never_called(),
+            create_presentable_surface: entry_point_never_called(),
+            set_iosurface_content_headroom: entry_point_never_called(),
+            submit_frame: entry_point_never_called(),
+            hand_off_once_gpu_work_is_scheduled: entry_point_never_called(),
+            window_server_gpu_device: entry_point_never_called(),
+            wrap_d3d12_resource_as_surface: entry_point_never_called(),
+            flush_surface_for_presentation: entry_point_never_called(),
+            finish_gpu_work: entry_point_never_called(),
+            purge_unused_gpu_resources_once_idle: entry_point_never_called(),
+            forget_images: entry_point_never_called(),
+            forget_images_of_image_frame: entry_point_never_called(),
+            log_presented_frame: entry_point_never_called(),
+            release_store_later: entry_point_never_called(),
+            request_vsync: entry_point_never_called(),
+            did_refresh_display: entry_point_never_called(),
+            most_recent_tick_time: entry_point_never_called(),
+            did_receive_input_that_next_frame_shows: entry_point_never_called(),
+            shared_memory_mapper: FfiSharedMemoryMapper {
+                map: entry_point_never_called(),
+                unmap: entry_point_never_called(),
+            },
+            set_drawn_resources: entry_point_never_called(),
+            begin_rasterization: entry_point_never_called(),
+            create_canvas_2d_surface: entry_point_never_called(),
+            set_canvas_2d_resources: entry_point_never_called(),
+            begin_canvas_2d_painting: entry_point_never_called(),
+            canvas_2d_took_up_video_frame_on_gpu: entry_point_never_called(),
+            write_pixels: entry_point_never_called(),
+            write_image_frame: entry_point_never_called(),
+            gl_proc_address: entry_point_never_called(),
+            create_webgl_context: entry_point_never_called(),
+            destroy_webgl_context: entry_point_never_called(),
+            make_webgl_context_current: entry_point_never_called(),
+            resolve_webgl_drawing_buffer: entry_point_never_called(),
+            set_webgl_drawing_buffer_size: entry_point_never_called(),
+            webgl_drawing_buffer_size: entry_point_never_called(),
+            present_webgl_context: entry_point_never_called(),
+            read_back_webgl_drawing_buffer: entry_point_never_called(),
+            webgl_can_copy_images_into_textures: entry_point_never_called(),
+            read_image_frame: entry_point_never_called(),
+            forget_canvas_2d_image_of_video_sink: entry_point_never_called(),
+            surface_image: entry_point_never_called(),
+            video_frame_image: entry_point_never_called(),
+            copy_image_into_bound_texture: entry_point_never_called(),
+            convert_image_source_for_webgl: entry_point_never_called(),
+        }
+    }
+}
+
+#[cfg(test)]
+fn entry_point_never_called<F: Copy>() -> F {
+    extern "C" fn abort() {
+        std::process::abort();
+    }
+    assert_eq!(size_of::<F>(), size_of::<extern "C" fn()>());
+    // SAFETY: F is a function pointer, which the tests that use this never call.
+    unsafe { std::mem::transmute_copy(&(abort as extern "C" fn())) }
+}
+
 /// Maps shared memory without the state of the compositor, so that any thread can. A mapping is used and dropped by the
 /// thread that made it.
 #[derive(Clone, Copy)]

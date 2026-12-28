@@ -15,6 +15,8 @@ mod drag_images;
 pub mod image_decoders;
 mod input;
 pub mod messages;
+#[cfg(test)]
+mod messages_tests;
 mod placeholder_canvases;
 pub mod presenting;
 mod remote_layers;
@@ -46,8 +48,7 @@ use libcompositing_rust::ipc_types::{
     Compositing_ContextVisibility as ContextVisibility, Compositing_ScreenshotRequestId as ScreenshotRequestId,
 };
 use libcompositing_rust::scrolling::{CompositorContextId, KeyboardScrollState, ScrollStateSnapshot};
-use libcore_rust::core_event_loop::CoreEventLoop;
-use libcore_rust::event_loop_handle::LoopBoundWeak;
+use libcore_rust::event_loop_handle::{EventLoopHandle, LoopBoundWeak};
 use libgfx_rust::{FloatPoint, IntSize};
 use placeholder_canvases::PlaceholderCanvases;
 use presenting::{PendingAsyncPresent, PresentationCapabilities};
@@ -91,6 +92,7 @@ pub struct CompositorCore {
     is_entered: Cell<bool>,
     wheel_gesture_id_allocator: Rc<WheelGestureIdAllocator>,
     scrollbars_always_shown: bool,
+    answers_testing_messages: bool,
     pub(crate) display_list_chunk_stores: Arc<DisplayListChunkStores>,
     client_work_queues: ClientWorkQueues<Result<PreparedWebContentMessage, libipc_rust::DecodeError>>,
     remote_layers: RefCell<RemoteLayers>,
@@ -201,12 +203,14 @@ impl CompositorCore {
         host: Rc<Host>,
         raster: RasterHost,
         video_sinks: Rc<VideoSinks>,
+        event_loop: EventLoopHandle,
         scrollbars_always_shown: bool,
+        answers_testing_messages: bool,
         has_gpu: bool,
     ) -> *mut Self {
         let worker_count = (std::thread::available_parallelism().map_or(1, usize::from) / 2).clamp(1, 4);
         let address = Rc::new(Cell::new(std::ptr::null_mut::<Self>()));
-        let on_event_loop = CoreOnEventLoop(LoopBoundWeak::new(CoreEventLoop::current(), Rc::downgrade(&address)));
+        let on_event_loop = CoreOnEventLoop(LoopBoundWeak::new(event_loop, Rc::downgrade(&address)));
         let core = on_event_loop.clone();
         let has_message_prepared = move |client| {
             core.post(move |core| {
@@ -239,6 +243,7 @@ impl CompositorCore {
             is_entered: Cell::new(false),
             wheel_gesture_id_allocator: Rc::new(WheelGestureIdAllocator::default()),
             scrollbars_always_shown,
+            answers_testing_messages,
             display_list_chunk_stores: Arc::default(),
             client_work_queues,
             remote_layers: RefCell::default(),
@@ -384,6 +389,10 @@ impl CompositorCore {
         }
 
         ContextOwnerCheckResult::OwnedByClient
+    }
+
+    pub fn answers_testing_messages(&self) -> bool {
+        self.answers_testing_messages
     }
 
     // What a client shows is rooted at the context presented to it, and no context is nested in itself.

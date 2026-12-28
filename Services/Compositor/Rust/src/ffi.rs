@@ -16,6 +16,7 @@ use ak::time::MonotonicTime;
 use libcompositing_rust::display_list::commands::CompositorContextId;
 use libcompositing_rust::ipc_types::compositor_control_client::messages::GpuDeviceReported;
 use libcompositing_rust::ipc_types::{Gfx_DrmRenderNode, Gfx_GpuDeviceIdentity};
+use libcore_rust::core_event_loop::CoreEventLoop;
 use std::rc::Rc;
 
 fn time(nanoseconds: i64) -> MonotonicTime {
@@ -31,6 +32,7 @@ pub unsafe extern "C" fn compositor_core_create(
     host: FfiCompositorCoreHost,
     raster_host: FfiRasterHost,
     scrollbars_always_shown: bool,
+    answers_testing_messages: bool,
     has_gpu: bool,
 ) -> *mut CompositorCore {
     let video_sinks = Rc::new(VideoSinks::default());
@@ -42,7 +44,15 @@ pub unsafe extern "C" fn compositor_core_create(
             RasterHost::new(raster_host, video_sinks.clone(), resources),
         )
     };
-    CompositorCore::create(host, raster_host, video_sinks, scrollbars_always_shown, has_gpu)
+    CompositorCore::create(
+        host,
+        raster_host,
+        video_sinks,
+        CoreEventLoop::current(),
+        scrollbars_always_shown,
+        answers_testing_messages,
+        has_gpu,
+    )
 }
 
 /// # Safety
