@@ -101,15 +101,9 @@ pub(crate) fn paint_overlay<O: Observer>(recorder: &mut PaintRecorder<'_, O>, pa
                 x: if bottom_left_resizer { rect.x } else { rect.right() },
                 y: rect.bottom() - step,
             };
-            recorder.recorder.draw_line(
-                from,
-                to,
-                color,
-                1,
-                LineStyle::Solid,
-                Color::TRANSPARENT,
-                ForceDarkRole::Foreground,
-            );
+            recorder
+                .recorder
+                .draw_line(from, to, color, 1, LineStyle::Solid, ForceDarkRole::Foreground);
         };
         let third = rect.width / 3;
         let mut step = third - 1;

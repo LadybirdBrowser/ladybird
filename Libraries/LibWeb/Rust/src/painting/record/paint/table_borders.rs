@@ -171,15 +171,9 @@ fn paint_edge<O: Observer>(recorder: &mut PaintRecorder<'_, O>, rect: IntRect, e
                 rect.width,
             ),
         };
-        recorder.recorder.draw_line(
-            from,
-            to,
-            edge.color,
-            thickness,
-            line_style,
-            Color::TRANSPARENT,
-            ForceDarkRole::Border,
-        );
+        recorder
+            .recorder
+            .draw_line(from, to, edge.color, thickness, line_style, ForceDarkRole::Border);
         return;
     }
     // FIXME: Support the remaining line styles instead of rendering them as solid.

@@ -1362,15 +1362,13 @@ pub struct DrawLine {
     pub to: IntPoint,
     pub thickness: i32,
     pub style: LineStyle,
-    pub alternate_color: Color,
 }
 display_list_record_fields!(DrawLine {
     color,
     from,
     to,
     thickness,
-    style,
-    alternate_color = Color::TRANSPARENT
+    style
 });
 
 impl DisplayListCommand for DrawLine {
@@ -1409,9 +1407,8 @@ impl DisplayListCommand for BackdropFilterRegion {
 pub struct DrawRect {
     pub rect: IntRect,
     pub color: Color,
-    pub rough: bool,
 }
-display_list_record_fields!(DrawRect { rect, color, rough });
+display_list_record_fields!(DrawRect { rect, color });
 
 impl DisplayListCommand for DrawRect {
     const COMMAND_TYPE: DisplayListCommandType = DisplayListCommandType::DrawRect;

@@ -803,12 +803,12 @@ impl DisplayListRecorder {
         self.append_command(&command, payload.inline_data());
     }
 
-    pub fn draw_rect(&mut self, rect: IntRect, color: Color, rough: bool, force_dark_role: ForceDarkRole) {
+    pub fn draw_rect(&mut self, rect: IntRect, color: Color, force_dark_role: ForceDarkRole) {
         if rect.is_empty() || color.alpha() == 0 {
             return;
         }
         let color = self.resolve_color(color, force_dark_role);
-        self.append_command(&DrawRect { rect, color, rough }, &[]);
+        self.append_command(&DrawRect { rect, color }, &[]);
     }
 
     pub fn draw_composited_context(
@@ -1127,7 +1127,6 @@ impl DisplayListRecorder {
         );
     }
 
-    #[allow(clippy::too_many_arguments)]
     pub fn draw_line(
         &mut self,
         from: IntPoint,
@@ -1135,14 +1134,12 @@ impl DisplayListRecorder {
         color: Color,
         thickness: i32,
         style: LineStyle,
-        alternate_color: Color,
         force_dark_role: ForceDarkRole,
     ) {
         if color.alpha() == 0 || thickness == 0 {
             return;
         }
         let color = self.resolve_color(color, force_dark_role);
-        let alternate_color = self.resolve_color(alternate_color, force_dark_role);
         self.append_command(
             &DrawLine {
                 color,
@@ -1150,7 +1147,6 @@ impl DisplayListRecorder {
                 to,
                 thickness,
                 style,
-                alternate_color,
             },
             &[],
         );
