@@ -39,6 +39,7 @@ pub mod time;
 pub mod unicode_utils;
 mod utf16_case;
 mod utf16_search;
+mod utf16_storage;
 mod utf16_utf8;
 mod utf16_view;
 pub mod waiter_list;
@@ -58,6 +59,7 @@ pub use scope_guard::ScopeGuard;
 pub use slice::{Span, SpanMut, slice_from_raw_parts, slice_from_raw_parts_mut};
 pub use string_conversions::{UnsignedInteger, parse_ascii_digits};
 pub use utf16_case::ascii_lowercase_short_raw;
+pub use utf16_storage::is_ascii;
 pub use utf16_utf8::{
     append_utf16_as_utf8_up_to_unpaired_surrogate, convert_latin1_to_utf8, convert_valid_utf16_to_utf8,
     utf8_length_from_latin1, utf8_length_from_valid_utf16, validate_utf16,
@@ -72,6 +74,7 @@ use core::mem::MaybeUninit;
 use core::ops::Range;
 use std::num::NonZeroUsize;
 use std::sync::atomic::{AtomicU32, Ordering};
+use utf16_storage::StorageKind;
 
 /// Set in the raw word of a string that is not a pointer to reference-counted data: a short string, whose bytes are
 /// stored inline in the word itself, or a static string, whose lowest byte is `STATIC_STRING_TAG`.
@@ -165,77 +168,6 @@ impl<'a> Utf16StringUnits<'a> {
     #[inline]
     pub fn eq_ignore_ascii_case(self, other: &str) -> bool {
         Utf16View::from(self).eq_ignore_ascii_case(other)
-    }
-}
-
-/// The storage of a long string: one byte per code unit, all of them ASCII or not, or two bytes per code unit.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum StorageKind {
-    Ascii,
-    Latin1,
-    Utf16,
-}
-
-impl StorageKind {
-    const WIDE_BITS: u64 = 0xff00_ff00_ff00_ff00;
-    const NON_ASCII_BITS: u64 = 0xff80_ff80_ff80_ff80;
-
-    #[inline]
-    fn word(units: &[u16; 4]) -> u64 {
-        // SAFETY: Four u16s fill exactly one u64, and the masks are independent of lane order.
-        unsafe { core::mem::transmute::<[u16; 4], u64>(*units) }
-    }
-
-    #[inline]
-    fn from_bits(bits: u64) -> Self {
-        if bits & Self::WIDE_BITS != 0 {
-            Self::Utf16
-        } else {
-            Self::one_byte(bits & Self::NON_ASCII_BITS == 0)
-        }
-    }
-
-    #[inline]
-    fn for_utf16(units: &[u16]) -> Self {
-        let Some(last) = units.last_chunk::<4>() else {
-            let bits = match units {
-                [a, b, c] => a | b | c,
-                [a, b] => a | b,
-                [a] => *a,
-                _ => 0,
-            };
-            return Self::from_bits(u64::from(bits));
-        };
-        // Include both ends up front. The final word may overlap the last full block.
-        let bits = Self::word(units.first_chunk().unwrap()) | Self::word(last);
-        if units.len() <= 8 || bits & Self::WIDE_BITS != 0 {
-            return Self::from_bits(bits);
-        }
-        Self::scan_utf16(units, bits)
-    }
-
-    /// OR preserves exactly the two properties we need, whether any bits above bit 6
-    /// or bit 7 are set. Reduce whole blocks at a time to allow SIMD and an early exit.
-    fn scan_utf16(units: &[u16], mut bits: u64) -> Self {
-        let (blocks, tail) = units.as_chunks::<128>();
-        for block in blocks {
-            bits |= block
-                .as_chunks::<4>()
-                .0
-                .iter()
-                .fold(0, |bits, units| bits | Self::word(units));
-            if bits & Self::WIDE_BITS != 0 {
-                return Self::Utf16;
-            }
-        }
-        for chunk in tail.as_chunks::<4>().0 {
-            bits |= Self::word(chunk);
-        }
-        Self::from_bits(bits)
-    }
-
-    fn one_byte(is_ascii: bool) -> Self {
-        if is_ascii { Self::Ascii } else { Self::Latin1 }
     }
 }
 
@@ -524,37 +456,6 @@ impl Utf16String {
     }
 }
 
-/// Checks whether every byte is ASCII. The first and last words cover short slices
-/// in full, and the last word also covers any trailing partial word.
-#[inline]
-pub fn is_ascii(bytes: &[u8]) -> bool {
-    let Some(first) = bytes.first_chunk::<8>() else {
-        return bytes.is_ascii();
-    };
-    let ends = u64::from_ne_bytes(*first) | u64::from_ne_bytes(*bytes.last_chunk().unwrap());
-    ends.to_ne_bytes().is_ascii() && (bytes.len() <= 16 || all_ascii_words(bytes))
-}
-
-fn all_ascii_words(bytes: &[u8]) -> bool {
-    // Reduce a fixed-size block without short-circuiting so LLVM can use vector masks.
-    fn ascii_blocks<const N: usize>(blocks: &[[u8; N]]) -> bool {
-        blocks
-            .iter()
-            .all(|block| block.iter().fold(true, |ascii, byte| ascii & byte.is_ascii()))
-    }
-    let (blocks, tail) = bytes.as_chunks::<512>();
-    let (small, tail) = tail.as_chunks::<128>();
-    ascii_blocks(blocks)
-        && ascii_blocks(small)
-        && tail
-            .as_chunks::<8>()
-            .0
-            .iter()
-            .fold(0, |all, word| all | u64::from_ne_bytes(*word))
-            .to_ne_bytes()
-            .is_ascii()
-}
-
 impl Utf16String {
     /// Short and static strings are always fly strings. Long strings may have been interned since construction.
     #[inline]
@@ -712,7 +613,7 @@ impl Utf16String {
         assert_eq!(byte_count, length, "the pieces add up to the length of the string");
         // SAFETY: Every byte of the allocation is written.
         let bytes = unsafe { crate::slice_from_raw_parts(storage.cast_const(), length) };
-        assert_eq!(bytes.is_ascii(), is_ascii, "an ASCII string holds ASCII bytes");
+        assert_eq!(crate::is_ascii(bytes), is_ascii, "an ASCII string holds ASCII bytes");
         result
     }
 
@@ -853,7 +754,7 @@ impl Utf16String {
         if is_ascii {
             // SAFETY: Every byte of the allocation is written.
             let bytes = unsafe { crate::slice_from_raw_parts(storage.cast_const(), length) };
-            assert!(bytes.is_ascii(), "the pieces are the ones that were measured");
+            assert!(crate::is_ascii(bytes), "the pieces are the ones that were measured");
         }
         result
     }
@@ -875,7 +776,7 @@ impl Utf16String {
             crate::slice_from_raw_parts_mut(result.long_storage(), length)
         };
         fill(storage);
-        assert!(storage.is_ascii(), "an ASCII string holds ASCII bytes");
+        assert!(is_ascii(storage), "an ASCII string holds ASCII bytes");
         result
     }
 
@@ -1978,27 +1879,6 @@ mod tests {
         }
     }
 
-    #[test]
-    fn storage_width_accounts_for_every_code_unit() {
-        let mut units = [0x7f; 263];
-        for length in 0..=units.len() {
-            let units = &mut units[..length];
-            assert!(StorageKind::for_utf16(units) == StorageKind::Ascii);
-            for index in 0..length {
-                for (unit, expected) in [
-                    (0x80, StorageKind::Latin1),
-                    (0xff, StorageKind::Latin1),
-                    (0x100, StorageKind::Utf16),
-                    (0xd800, StorageKind::Utf16),
-                ] {
-                    units[index] = unit;
-                    assert!(StorageKind::for_utf16(units) == expected, "{index} of {length}");
-                }
-                units[index] = 0x7f;
-            }
-        }
-    }
-
     #[cfg(ladybird_links_ak)]
     #[test]
     fn repeating_preserves_code_units_and_storage_width() {
@@ -2190,20 +2070,6 @@ mod tests {
             let interned = Utf16String::from(&fly);
             assert!(interned.has_fly_string_storage());
             assert_eq!(fly, Utf16FlyString::from_utf16_string(&interned));
-        }
-    }
-
-    #[test]
-    fn ascii_detection_covers_unaligned_blocks_and_tails() {
-        let mut bytes = [0x7f; 1040];
-        for length in [0, 1, 7, 8, 9, 15, 16, 17, 127, 128, 129, 511, 512, 513, 641, 1023, 1029] {
-            let input = &mut bytes[3..][..length];
-            assert!(is_ascii(input));
-            for index in 0..length {
-                input[index] = 0x80;
-                assert!(!is_ascii(input));
-                input[index] = 0x7f;
-            }
         }
     }
 
