@@ -6002,6 +6002,8 @@ ErrorOr<void> ViewImplementation::restore_session_history_from_snapshot(SessionH
 
 bool ViewImplementation::copy_session_history_from(ViewImplementation const& source)
 {
+    if (source.session().id() != session().id())
+        return false;
     if (!source.traversable().session_history().current_entry().document_state->ever_populated)
         return false;
 
@@ -6066,7 +6068,8 @@ void ViewImplementation::copy_tab_state_from(u64 source_id, bool discarded)
         return;
     }
     auto source = find_view_by_id(source_id);
-    if (!source.has_value() || &*source == this || source->is_private() != is_private())
+    // Resetting private browsing leaves the old views alive while the new session opens.
+    if (!source.has_value() || &*source == this || source->is_private() != is_private() || source->session().id() != session().id())
         return;
     traversable().clone_session_storage_from(source->traversable());
     copy(source->page_mute_state(), source->last_mute_extension_id());

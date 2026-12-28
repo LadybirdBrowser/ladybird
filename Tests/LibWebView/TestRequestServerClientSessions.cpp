@@ -428,14 +428,18 @@ TEST_CASE(private_views_start_with_fresh_site_data_after_the_last_one_closes)
             ++requests;
             return { .cache_control = "max-age=3600"sv, .body = "!"sv };
         }
+        if (path == "/copy"sv)
+            return { .body = "<script>document.title = 'result:' + (sessionStorage.marker || 'empty')</script>"sv };
         if (path == "/write"sv)
             return { .headers = "Set-Cookie: marker=private; HttpOnly\r\n"sv, .body = "<script>localStorage.marker = 'private'; document.title = 'result:stored'</script>"sv };
         if (request.contains("marker=private"sv))
             return { .body = "<script>document.title = 'result:cookie:' + localStorage.marker</script>"sv };
         return { .body = "<script>document.title = 'result:' + (localStorage.marker || 'empty')</script>"sv };
     });
-    auto visit = [&](StringView path) {
+    auto visit = [&](StringView path, Optional<u64> copy_from = {}) {
         auto view = WebView::HeadlessWebView::create(theme, { 800, 600 }, WebView::IsPrivate::Yes);
+        if (copy_from.has_value())
+            view->copy_tab_state_from(*copy_from, false);
         view->load_from_browser_ui(server.url("127.0.0.1"sv, path));
         Core::EventLoop::current().spin_until([&] { return view->title().starts_with("result:"_utf16); });
         return view;
@@ -458,8 +462,13 @@ TEST_CASE(private_views_start_with_fresh_site_data_after_the_last_one_closes)
         EXPECT(Test::spin_until([&] { return title != view->title(); }));
     };
     fetch(old_view);
+    old_view->run_javascript("sessionStorage.marker = 'previous'; document.title = 'ready'"_string);
+    VERIFY(Test::spin_until([&] { return old_view->title() == "ready"sv; }));
+    EXPECT_EQ(visit("/copy"sv, old_view->view_id())->title(), "result:previous"sv);
     app->reset_private_browsing_session();
     auto new_view = visit("/write"sv);
+    EXPECT_EQ(visit("/copy"sv, old_view->view_id())->title(), "result:empty"sv);
+    EXPECT(!new_view->copy_session_history_from(*old_view));
     fetch(new_view);
     fetch(old_view);
     fetch(new_view);
