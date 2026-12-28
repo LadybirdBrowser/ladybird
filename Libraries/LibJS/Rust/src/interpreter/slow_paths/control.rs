@@ -45,7 +45,7 @@ use crate::runtime::property_attributes::{Attribute, DEFAULT_ATTRIBUTES, Propert
 use crate::runtime::property_key::PropertyKey;
 use crate::runtime::realm::Realm;
 use crate::runtime::realm_watchpoints;
-use crate::runtime::regexp_object::RegExpObject;
+use crate::runtime::regexp_object::{RegExpFlags, RegExpObject};
 use crate::runtime::set::Set;
 use crate::runtime::set_iterator::set_iteration_is_unobservable;
 use crate::utf16::{Utf16Display, Utf16View};
@@ -314,7 +314,7 @@ pub fn new_regexp(vm: &Vm, pc: u32, instruction: &op::NewRegExp, values: &mut op
         vm,
         realm,
         Utf16String::from(executable.get_string(&instruction.source_index)),
-        Utf16String::from(executable.get_string(&instruction.flags_index)),
+        RegExpFlags::from_bits(instruction.flags),
     );
     regexp_object.set_realm(realm);
     regexp_object.set_legacy_features_enabled(true);

@@ -19,6 +19,8 @@ use crate::layout::cell::Gc;
 use crate::layout::member::NullableMember;
 use crate::layout::object::Object;
 use crate::layout::value::Value;
+use crate::regexp_flags::flag_for_code_unit;
+pub use crate::regexp_flags::{REGEXP_FLAGS_WITH_CHARACTERS, RegExpFlags};
 use crate::runtime::abstract_operations::ordinary_create_from_constructor_of;
 use crate::runtime::common_property_names::NAMES;
 use crate::runtime::completion::{Must, ThrowCompletionOr};
@@ -37,52 +39,6 @@ use crate::runtime::realm::Realm;
 use crate::runtime::regexp_prototype::RegexCacheKey;
 use crate::runtime::value::same_value;
 use crate::utf16::{MAX_STRING_LENGTH, Utf16StringBuilder, Utf16View};
-
-/// RegExpObject::Flags.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct RegExpFlags(u8);
-
-impl RegExpFlags {
-    pub const HAS_INDICES: Self = Self(1 << 0);
-    pub const GLOBAL: Self = Self(1 << 1);
-    pub const IGNORE_CASE: Self = Self(1 << 2);
-    pub const MULTILINE: Self = Self(1 << 3);
-    pub const DOT_ALL: Self = Self(1 << 4);
-    pub const UNICODE_SETS: Self = Self(1 << 5);
-    pub const UNICODE: Self = Self(1 << 6);
-    pub const STICKY: Self = Self(1 << 7);
-
-    pub fn has(self, flag: RegExpFlags) -> bool {
-        self.0 & flag.0 == flag.0
-    }
-
-    fn insert(&mut self, flag: RegExpFlags) {
-        self.0 |= flag.0;
-    }
-
-    pub fn bits(self) -> u8 {
-        self.0
-    }
-}
-
-/// Each flag with its flag character, in the order get RegExp.prototype.flags lists them.
-pub const REGEXP_FLAGS_WITH_CHARACTERS: [(RegExpFlags, u8); 8] = [
-    (RegExpFlags::HAS_INDICES, b'd'),
-    (RegExpFlags::GLOBAL, b'g'),
-    (RegExpFlags::IGNORE_CASE, b'i'),
-    (RegExpFlags::MULTILINE, b'm'),
-    (RegExpFlags::DOT_ALL, b's'),
-    (RegExpFlags::UNICODE, b'u'),
-    (RegExpFlags::UNICODE_SETS, b'v'),
-    (RegExpFlags::STICKY, b'y'),
-];
-
-fn flag_for_code_unit(code_unit: u16) -> Option<RegExpFlags> {
-    REGEXP_FLAGS_WITH_CHARACTERS
-        .iter()
-        .find(|(_, flag_character)| u16::from(*flag_character) == code_unit)
-        .map(|(flag, _)| *flag)
-}
 
 fn validate_flags(flags: Utf16View<'_>) -> Result<RegExpFlags, Utf16String> {
     let mut seen = [false; 128];
@@ -104,16 +60,6 @@ fn validate_flags(flags: Utf16View<'_>) -> Result<RegExpFlags, Utf16String> {
     }
 
     Ok(flag_bits)
-}
-
-fn to_flag_bits(flags: Utf16View<'_>) -> RegExpFlags {
-    let mut flag_bits = RegExpFlags::default();
-    for code_unit in flags.code_units() {
-        if let Some(flag) = flag_for_code_unit(code_unit) {
-            flag_bits.insert(flag);
-        }
-    }
-    flag_bits
 }
 
 /// The flags regex::ECMAScriptRegex::compile() takes for a pattern with `flag_bits`.
@@ -148,14 +94,12 @@ pub struct RegExpObject {
     /// OPTIMIZATION: The named property of most RegExp objects is "lastIndex".
     #[gc(untraced = "the object traces its inline named storage")]
     inline_named_storage: [Cell<Value>; 1],
-    // NB: The strings and the compiled pattern live in Cells (one word each, where a RefCell takes two): they are only
+    // NB: The string and the compiled pattern live in Cells (one word each, where a RefCell takes two): they are only
     //     ever read by cloning and written by replacing, never borrowed across a call.
     #[gc(untraced)]
     pattern: Cell<Option<Utf16String>>, // Always Some.
     #[gc(untraced)]
-    flags: Cell<Option<Utf16String>>, // Always Some.
-    #[gc(untraced)]
-    flag_bits: Cell<RegExpFlags>,
+    flag_bits: Cell<RegExpFlags>, // [[OriginalFlags]]
     #[gc(untraced)]
     legacy_features_enabled: Cell<bool>, // [[LegacyFeaturesEnabled]]
     // Note: This is initialized in RegExpAlloc, but will be non-null afterwards
@@ -165,7 +109,7 @@ pub struct RegExpObject {
     cached_regex: Cell<Option<Rc<EcmaScriptRegex>>>,
 }
 
-const _: () = assert!(size_of::<RegExpObject>() == 72);
+const _: () = assert!(size_of::<RegExpObject>() == 64);
 const _: () = assert!(core::mem::offset_of!(RegExpObject, inline_named_storage) == size_of::<Object>());
 
 static REGEXP_OBJECT_METHODS: ObjectMethods = ObjectMethods {
@@ -194,27 +138,18 @@ pub(crate) const NEW_REGEXP_OBJECT_LAST_INDEX_OFFSET: u32 = 0;
 
 impl RegExpObject {
     pub fn create(vm: &Vm, realm: Gc<Realm>) -> Gc<RegExpObject> {
-        realm.create_object(vm, |_| {
-            Self::new(
-                vm,
-                realm,
-                Utf16String::default(),
-                Utf16String::default(),
-                realm.intrinsics().regexp_prototype(vm),
-            )
-        })
+        realm.create_object(vm, |_| Self::new(vm, realm, realm.intrinsics().regexp_prototype(vm)))
     }
 
     pub fn create_with_pattern_and_flags(
         vm: &Vm,
         realm: Gc<Realm>,
         pattern: Utf16String,
-        flags: Utf16String,
+        flag_bits: RegExpFlags,
     ) -> Gc<RegExpObject> {
         // OPTIMIZATION: Regular expression literals create a new RegExp object every time they are evaluated, so start
         //               from a premade shape that already has the "lastIndex" property initialize() would define.
         let shape = realm.intrinsics().new_regexp_object_shape(vm);
-        let flag_bits = to_flag_bits(Utf16View::of_string(&flags));
         let regexp_object = allocate_object(vm, |_| RegExpObject {
             base: Self::with_inline_named_storage(Object::new_with_shape(
                 Self::CLASS,
@@ -223,7 +158,6 @@ impl RegExpObject {
             )),
             inline_named_storage: [const { Cell::new(Value::UNDEFINED) }; 1],
             pattern: Cell::new(Some(pattern)),
-            flags: Cell::new(Some(flags)),
             flag_bits: Cell::new(flag_bits),
             legacy_features_enabled: Cell::new(false),
             cached_regex: Cell::new(None),
@@ -238,8 +172,7 @@ impl RegExpObject {
         base
     }
 
-    fn new(vm: &Vm, realm: Gc<Realm>, pattern: Utf16String, flags: Utf16String, prototype: Gc<Object>) -> RegExpObject {
-        let flag_bits = to_flag_bits(Utf16View::of_string(&flags));
+    fn new(vm: &Vm, realm: Gc<Realm>, prototype: Gc<Object>) -> RegExpObject {
         RegExpObject {
             base: Self::with_inline_named_storage(Object::new_with_prototype(
                 vm,
@@ -249,9 +182,8 @@ impl RegExpObject {
                 MayInterfereWithIndexedPropertyAccess::No,
             )),
             inline_named_storage: [const { Cell::new(Value::UNDEFINED) }; 1],
-            pattern: Cell::new(Some(pattern)),
-            flags: Cell::new(Some(flags)),
-            flag_bits: Cell::new(flag_bits),
+            pattern: Cell::new(Some(Utf16String::default())),
+            flag_bits: Cell::new(RegExpFlags::default()),
             legacy_features_enabled: Cell::new(false),
             cached_regex: Cell::new(None),
             realm: NullableMember::null(),
@@ -271,8 +203,15 @@ impl RegExpObject {
         clone_cell(&self.pattern).expect("a RegExp object always has a pattern")
     }
 
+    /// The characters of the flags, in the order get RegExp.prototype.flags lists them.
     pub fn flags(&self) -> Utf16String {
-        clone_cell(&self.flags).expect("a RegExp object always has flags")
+        let mut builder = Utf16StringBuilder::with_capacity(REGEXP_FLAGS_WITH_CHARACTERS.len());
+        for (flag, flag_character) in REGEXP_FLAGS_WITH_CHARACTERS {
+            if self.flag_bits().has(flag) {
+                builder.append_code_unit(u16::from(flag_character));
+            }
+        }
+        builder.to_utf16_string()
     }
 
     pub fn flag_bits(&self) -> RegExpFlags {
@@ -397,8 +336,7 @@ impl RegExpObject {
         drop(self.pattern.replace(Some(pattern)));
 
         // 17. Set obj.[[OriginalFlags]] to F.
-        self.flag_bits.set(to_flag_bits(Utf16View::of_string(&flags)));
-        drop(self.flags.replace(Some(flags)));
+        self.flag_bits.set(flag_bits);
 
         // 18. Let capturingGroupsCount be CountLeftCapturingParensWithin(parseResult).
         // 19. Let rer be the RegExp Record { [[IgnoreCase]]: i, [[Multiline]]: m, [[DotAll]]: s, [[Unicode]]: u, [[CapturingGroupsCount]]: capturingGroupsCount }.
@@ -565,7 +503,7 @@ pub fn regexp_alloc(vm: &Vm, realm: Gc<Realm>, new_target: Gc<FunctionObject>) -
         current_realm,
         new_target,
         Intrinsics::regexp_prototype,
-        |_, prototype| RegExpObject::new(vm, realm, Utf16String::default(), Utf16String::default(), prototype),
+        |_, prototype| RegExpObject::new(vm, realm, prototype),
     )?;
 
     // 2. Let thisRealm be the current Realm Record.
