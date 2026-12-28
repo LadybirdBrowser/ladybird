@@ -84,8 +84,9 @@ class ToolbarButton : public QToolButton {
 public:
     AK_ALLOC_WITH_KMALLOC;
 
-    explicit ToolbarButton(QWidget* parent)
+    explicit ToolbarButton(QWidget* parent, ChromeStyle::ControlFrameStyle frame_style = ChromeStyle::ControlFrameStyle::ToolbarButton)
         : QToolButton(parent)
+        , m_frame_style(frame_style)
     {
         QObject::connect(&m_icon_motion_animation, &QVariantAnimation::valueChanged, this, [this] { update(); });
         QObject::connect(&m_icon_motion_animation, &QVariantAnimation::finished, this, [this] { update(); });
@@ -161,7 +162,7 @@ protected:
         if (m_icon_motion_animation.state() == QAbstractAnimation::Running) {
             QPainter painter(this);
             if (isEnabled()) {
-                ChromeStyle::paint_control_frame(painter, *this, ChromeStyle::ControlFrameStyle::ToolbarButton);
+                ChromeStyle::paint_control_frame(painter, *this, m_frame_style);
             } else if (m_icon_motion_is_hovered && underMouse()) {
                 painter.setRenderHint(QPainter::Antialiasing, true);
                 painter.setPen(Qt::NoPen);
@@ -196,7 +197,7 @@ protected:
         initStyleOption(&option);
 
         QStylePainter painter(this);
-        ChromeStyle::paint_control_frame(painter, *this, ChromeStyle::ControlFrameStyle::ToolbarButton);
+        ChromeStyle::paint_control_frame(painter, *this, m_frame_style);
 
         painter.drawComplexControl(QStyle::CC_ToolButton, option);
     }
@@ -231,6 +232,7 @@ protected:
     }
 
 private:
+    ChromeStyle::ControlFrameStyle m_frame_style;
     QSize m_size;
     static constexpr int NUDGE_DURATION_MS = 180;
     static constexpr qreal NUDGE_DISTANCE = 2;
@@ -2340,7 +2342,8 @@ public:
     AK_ALLOC_WITH_KMALLOC;
 
     explicit ExtensionButton(QWidget* parent)
-        : ToolbarButton(parent)
+        // The themed hover fill contrasts with the browser's own icons, but can hide the extension's artwork.
+        : ToolbarButton(parent, ChromeStyle::ControlFrameStyle::InteractionOnly)
     {
         QObject::connect(this, &QToolButton::clicked, this, [this] { on_click(Qt::LeftButton); });
     }
