@@ -610,6 +610,12 @@ impl PlanLeavesOut for LeavesOutNothing {
 
 const FEWEST_PAINT_CHILDREN_WORTH_KEEPING_FOR_LATER_PHASES: usize = 32;
 
+/// NB: This is not generic over `order_of`, so that the many kinds of PaintOrderBuilder share one sort.
+fn sort_items_by_order(items: &mut [PaintOrderItem], order_of: &dyn Fn(&PaintOrderItem) -> i32) {
+    // A stable sort preserves document order for items in the same ordinal group.
+    items.sort_by_key(order_of);
+}
+
 struct PaintOrderBuilder<'a, R: PaintRead, LeavesOut: PlanLeavesOut> {
     layout_arena: &'a R,
     paint_overlay: bool,
@@ -1029,11 +1035,15 @@ impl<R: PaintRead, LeavesOut: PlanLeavesOut> PaintOrderBuilder<'_, R, LeavesOut>
         }
         let display = style_queries::display(self.layout_arena, paintable);
         if display.is_flex_inside() || display.is_grid_inside() {
-            // A stable sort preserves document order for items in the same ordinal group.
-            self.items[begin..].sort_by_key(|item| match item {
-                PaintOrderItem::Scope(scope) => paint_order::order_for_painting(self.layout_arena, scope.owner),
+            let layout_arena = self.layout_arena;
+            let order_of = |item: &PaintOrderItem| match item {
+                PaintOrderItem::Scope(scope) => paint_order::order_for_painting(layout_arena, scope.owner),
                 PaintOrderItem::Producer(_) => unreachable!("only descendant scopes were appended"),
-            });
+            };
+            let items = &mut self.items[begin..];
+            if !items.is_sorted_by_key(order_of) {
+                sort_items_by_order(items, &order_of);
+            }
         }
     }
 
