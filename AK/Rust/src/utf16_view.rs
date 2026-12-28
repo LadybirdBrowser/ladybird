@@ -84,26 +84,152 @@ pub(super) fn mixed_equal(bytes: &[u8], units: &[u16]) -> bool {
 }
 
 #[inline]
-fn compare_units<T: Copy + Into<u16>, U: Copy + Into<u16>>(left: &[T], right: &[U]) -> core::cmp::Ordering {
+fn compare_units<T: Copy + Into<u16>>(left: &[T], right: &[u16]) -> core::cmp::Ordering {
     let length = left.len().min(right.len());
-    let Some(offset) = differing_block(&left[..length], &right[..length], |a, b| a.into() == b.into()) else {
+    if length < 8 {
+        if let Some(at) = left.iter().zip(right).position(|(&x, &y)| x.into() != y) {
+            return left[at].into().cmp(&right[at]);
+        }
         return left.len().cmp(&right.len());
+    }
+    // Each 16-bit lane is all ones for a difference and zero otherwise.
+    // The first set bit identifies the first differing code unit.
+    #[inline(always)]
+    fn mask<T: Copy + Into<u16>>(a: &[T; 8], b: &[u16; 8]) -> (u64, usize) {
+        let mut lanes = [0u16; 8];
+        for i in 0..8 {
+            lanes[i] = 0u16.wrapping_sub(u16::from(a[i].into() != b[i]));
+        }
+
+        #[cfg(all(target_arch = "aarch64", target_endian = "little", target_feature = "neon"))]
+        {
+            use core::arch::aarch64::*;
+            // SAFETY: NEON is enabled and there are eight lanes. Keep
+            // one byte per comparison for the trailing zero count.
+            unsafe {
+                let bytes = vmovn_u16(vld1q_u16(lanes.as_ptr()));
+                (vget_lane_u64::<0>(vreinterpret_u64_u8(bytes)), 8)
+            }
+        }
+        #[cfg(not(all(target_arch = "aarch64", target_endian = "little", target_feature = "neon")))]
+        {
+            let bytes = crate::utf16_copy::native_bytes(&lanes).as_flattened();
+            (crate::utf16_search::matching_lanes::<16>(bytes.try_into().unwrap()), 2)
+        }
+    }
+
+    let mut at = 0;
+    let (mut bits, bits_per_unit) = mask(left.first_chunk().unwrap(), right.first_chunk().unwrap());
+    if bits == 0 {
+        // For long prefixes keep the vector reductions in the loop
+        // and only extract masks in the first block that differs.
+        if length >= 32 {
+            let Some(offset) =
+                find_matching_block::<_, _, false, 32>(&left[..length], &right[..length], |a, b| a.into() != b)
+            else {
+                return left.len().cmp(&right.len());
+            };
+            at = offset;
+        } else {
+            at = 8;
+        }
+        while at < length {
+            at = at.min(length - 8);
+            bits = mask(left[at..].first_chunk().unwrap(), right[at..].first_chunk().unwrap()).0;
+            if bits != 0 {
+                break;
+            }
+            at += 8;
+        }
+    }
+    if bits == 0 {
+        return left.len().cmp(&right.len());
+    }
+    at += bits.trailing_zeros() as usize / bits_per_unit;
+    left[at].into().cmp(&right[at])
+}
+
+// The first slice must contain u8 or u16. In particular, both types
+// have no padding, and we can read all their bits as an integer.
+#[cfg(target_arch = "x86_64")]
+#[target_feature(enable = "avx512bw,avx512vl")]
+unsafe fn compare_avx512<T: Copy + Into<u16>>(left: &[T], right: &[u16]) -> core::cmp::Ordering {
+    use core::arch::x86_64::*;
+    let length = left.len().min(right.len());
+    // SAFETY: For shorter inputs, only enable lanes that are present
+    // on both sides. All other calls compare 32 units within each slice.
+    let mask = |at: usize, lanes: u32| unsafe {
+        let a = if size_of::<T>() == 1 {
+            _mm512_cvtepu8_epi16(_mm256_maskz_loadu_epi8(lanes, left.as_ptr().add(at).cast()))
+        } else {
+            _mm512_maskz_loadu_epi16(lanes, left.as_ptr().add(at).cast())
+        };
+        let b = _mm512_maskz_loadu_epi16(lanes, right.as_ptr().add(at).cast());
+        _mm512_cmpneq_epi16_mask(a, b)
     };
-    left[offset..]
-        .iter()
-        .copied()
-        .map(Into::into)
-        .cmp(right[offset..].iter().copied().map(Into::into))
+    let mut at = 0;
+    let mut bits;
+    if length < 32 {
+        bits = mask(0, (1u32 << length) - 1);
+    } else {
+        bits = mask(0, u32::MAX);
+        if bits == 0 {
+            // Most comparisons are decided in the first few units.
+            // For a long common prefix, only branch every 128 units.
+            at = 32;
+            while length - at >= 128 {
+                let first = mask(at, u32::MAX);
+                let second = mask(at + 32, u32::MAX);
+                let third = mask(at + 64, u32::MAX);
+                let fourth = mask(at + 96, u32::MAX);
+                if (first | second | third | fourth) != 0 {
+                    break;
+                }
+                at += 128;
+            }
+            while at < length {
+                at = at.min(length - 32);
+                bits = mask(at, u32::MAX);
+                if bits != 0 {
+                    break;
+                }
+                at += 32;
+            }
+        }
+    }
+    if bits == 0 {
+        return left.len().cmp(&right.len());
+    }
+    at += bits.trailing_zeros() as usize;
+    left[at].into().cmp(&right[at])
+}
+
+#[inline(always)]
+fn compare_with_utf16(left: Utf16View<'_>, right: &[u16]) -> core::cmp::Ordering {
+    #[cfg(target_arch = "x86_64")]
+    if is_x86_feature_detected!("avx512bw") && is_x86_feature_detected!("avx512vl") {
+        // SAFETY: Both AVX-512BW and VL are available and the first input
+        // is either a slice of u8 or a slice of u16.
+        return unsafe {
+            match left {
+                Utf16View::Latin1(bytes) => compare_avx512(bytes, right),
+                Utf16View::Utf16(units) => compare_avx512(units, right),
+            }
+        };
+    }
+    match left {
+        Utf16View::Latin1(bytes) => compare_units(bytes, right),
+        Utf16View::Utf16(units) => compare_units(units, right),
+    }
 }
 
 impl Ord for Utf16View<'_> {
-    #[inline]
+    #[inline(always)]
     fn cmp(&self, other: &Self) -> core::cmp::Ordering {
         match (*self, *other) {
             (Self::Latin1(a), Self::Latin1(b)) => a.cmp(b),
-            (Self::Utf16(a), Self::Utf16(b)) => compare_units(a, b),
-            (Self::Latin1(a), Self::Utf16(b)) => compare_units(a, b),
-            (Self::Utf16(a), Self::Latin1(b)) => compare_units(b, a).reverse(),
+            (a, Self::Utf16(b)) => compare_with_utf16(a, b),
+            (Self::Utf16(a), b) => compare_with_utf16(b, a).reverse(),
         }
     }
 }
@@ -713,10 +839,12 @@ mod tests {
 
     #[test]
     fn compare_code_units_at_every_lane_and_tail() {
-        let bytes = [b'B'; 99];
-        let mut wide = [u16::from(b'B'); 99];
+        let bytes = [b'B'; 193];
+        let reference = [u16::from(b'B'); 193];
+        let mut wide = reference;
         for length in 0..=bytes.len() {
             let narrow = Utf16View::Latin1(&bytes[..length]);
+            let original = Utf16View::Utf16(&reference[..length]);
             let units = &mut wide[..length];
             assert_eq!(narrow, Utf16View::Utf16(units));
             assert_eq!(narrow.cmp(&Utf16View::Utf16(units)), core::cmp::Ordering::Equal);
@@ -727,6 +855,7 @@ mod tests {
                     assert_ne!(other, narrow);
                     let order = unit.cmp(&u16::from(b'B'));
                     assert_eq!(other.cmp(&narrow), order);
+                    assert_eq!(other.cmp(&original), order);
                     assert_eq!(narrow.cmp(&other), order.reverse());
                     assert_eq!(narrow.equals_ignoring_ascii_case(other), unit == u16::from(b'b'));
                     units[index] = u16::from(b'B');
