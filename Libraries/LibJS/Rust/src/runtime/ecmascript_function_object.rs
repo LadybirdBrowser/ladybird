@@ -518,6 +518,7 @@ impl EcmascriptFunctionObject {
 
     /// The values of "length" and "name" while the function has not made them yet, which are the values making them
     /// gives them, or `None`.
+    #[inline(always)]
     pub(crate) fn lazy_length_and_name(&self, vm: &Vm) -> Option<(Value, Value)> {
         if !self.has_flag(ecmascript_function_flags::HAS_LAZY_LENGTH_AND_NAME) {
             return None;

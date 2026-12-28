@@ -1717,12 +1717,23 @@ impl Intrinsics {
     /// The shape of a bound function that Function.prototype.bind creates for a target with the given prototype: its
     /// "length" and "name" properties, in that order, which is the shape the transitions of SetFunctionLength and
     /// SetFunctionName end up at.
+    #[inline(always)]
     pub fn bound_function_shape(&self, vm: &Vm, prototype: Option<Gc<Object>>) -> Gc<Shape> {
         // OPTIMIZATION: Most functions have %Function.prototype% as their prototype, so keep the shape for that one.
         let is_function_prototype = prototype == Some(self.realm.function_prototype());
         if is_function_prototype && let Some(shape) = self.bound_function_shape.get() {
             return shape;
         }
+        self.make_bound_function_shape(vm, prototype, is_function_prototype)
+    }
+
+    #[cold]
+    fn make_bound_function_shape(
+        &self,
+        vm: &Vm,
+        prototype: Option<Gc<Object>>,
+        is_function_prototype: bool,
+    ) -> Gc<Shape> {
         let attributes = PropertyAttributes::new(Attribute::CONFIGURABLE);
         let shape = self
             .empty_object_shape()

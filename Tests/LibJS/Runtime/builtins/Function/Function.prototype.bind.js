@@ -394,3 +394,33 @@ test("bind preserves arguments across a proxy's getPrototypeOf trap", () => {
         expect(bound("last")).toEqual([...args, "last"]);
     }
 });
+
+test("bound arguments live as long as the bound function", () => {
+    function list(...args) {
+        return args.map(arg => arg.value ?? arg);
+    }
+    const bound = [];
+    for (let count = 0; count < 5; ++count) {
+        bound.push(list.bind(null, ...Array.from({ length: count }, (_, index) => ({ value: `${count}-${index}` }))));
+    }
+    bound.push(bound[1].bind(null, { value: "outer" }), bound[2].bind(null, { value: "outer" }));
+    for (let round = 0; round < 3; ++round) {
+        gc();
+        expect(bound[0]("x")).toEqual(["x"]);
+        expect(bound[1]()).toEqual(["1-0"]);
+        expect(bound[1]("x", "y")).toEqual(["1-0", "x", "y"]);
+        expect(bound[2]("x")).toEqual(["2-0", "2-1", "x"]);
+        expect(bound[4]("x")).toEqual(["4-0", "4-1", "4-2", "4-3", "x"]);
+        expect(bound[5]("x")).toEqual(["1-0", "outer", "x"]);
+        expect(bound[6]("x")).toEqual(["2-0", "2-1", "outer", "x"]);
+    }
+});
+
+test("undefined counts as a bound argument", () => {
+    function count() {
+        return arguments.length;
+    }
+    expect(count.bind(null)()).toBe(0);
+    expect(count.bind(null, undefined)()).toBe(1);
+    expect(count.bind(null, undefined, undefined)()).toBe(2);
+});
