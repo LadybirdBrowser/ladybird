@@ -214,7 +214,6 @@ header h1 {
 
 .search-container {
     background-color: var(--search-fill);
-    box-shadow: var(--field-depth);
 
     display: flex;
     align-items: center;
@@ -237,7 +236,6 @@ header h1 {
 
 .search-container:focus-within {
     background-color: var(--page);
-    box-shadow: none;
 }
 
 .search-container:has(:focus-visible) {

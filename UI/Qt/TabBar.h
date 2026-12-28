@@ -297,7 +297,6 @@ private:
     };
     Optional<ClosingTab> m_closing_tab;
     // The tab painted as if it were not selected, while a picture of it is taken as it closes.
-    bool m_rendering_drag_image { false };
     int m_tab_painted_unselected { -1 };
     QRect closing_tab_rect() const;
     HashMap<Tab const*, QRect> m_layout_animation_start_rects;
