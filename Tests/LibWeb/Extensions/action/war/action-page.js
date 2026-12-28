@@ -25,7 +25,7 @@ const commands = {
         await browser.action.enable(tabId);
         lines.push(`enabled for this tab: ${await enabled()}`);
         await browser.action.enable();
-        lines.push(`invalid disable: ${await describe(browser.action.disable({}))}`);
+        lines.push(`invalid disable rejected: ${await rejected(() => browser.action.disable({}))}`);
         lines.push(`title: ${await describe(browser.action.getTitle({}))}`);
         if (browser.pageAction) {
             await browser.pageAction.show(tabId);
@@ -78,9 +78,26 @@ const commands = {
             const extra = await rejected(() => action[name](properties, { tabId }));
             lines.push(`${name} rejected typo: ${typo}, extra argument: ${extra}`);
         }
+        // A tab or window ID can disappear in JSON and apply an edit to the default button.
+        const missing = { toJSON: () => undefined };
+        const empty = { toJSON: () => null };
+        const tab = await rejected(() => action.setTitle({ tabId: missing, title: "Wrong tab" }));
+        const badge = await rejected(() => action.setBadgeText({ windowId: empty, text: "Wrong window" }));
+        const disable = await rejected(() => action.disable(empty));
+        lines.push(`invalid IDs: tab ${tab}, window ${badge}, disable ${disable}, enabled ${await action.isEnabled()}`);
+        const title = await rejected(() => action.setTitle({ title: empty }));
+        const text = await rejected(() => action.setBadgeText({ text: missing }));
+        const popup = await rejected(() => action.setPopup({ popup: { toJSON: () => "/war/action-page.html" } }));
+        lines.push(`invalid values: title ${title}, text ${text}, popup ${popup}`);
         lines.push(
             `unchanged: ${await action.getTitle({})}, ${await action.getBadgeText({})}, popup ${JSON.stringify(await action.getPopup({}))}`
         );
+        const color = [10, 20, 30, 255];
+        color.toJSON = () => null;
+        await action.setBadgeBackgroundColor({ color });
+        const opaque = { toJSON: () => 255 };
+        const invalid = await rejected(() => action.setBadgeBackgroundColor({ color: [0, 0, 0, opaque] }));
+        lines.push(`invalid component: ${invalid}, kept color: ${await action.getBadgeBackgroundColor({})}`);
         lines.push(`invalid icon: ${await rejected(() => action.setIcon([]))}`);
         lines.push(`extra tab to disable: ${await rejected(() => action.disable(tabId, tabId))}`);
         lines.push(`extra tab to enable: ${await rejected(() => chrome.action.enable(tabId, tabId))}`);
@@ -101,6 +118,10 @@ const commands = {
             const missing = await rejected(() => action[name]());
             lines.push(`${name} rejected typo: ${typo}, extra argument: ${extra}, missing details: ${missing}`);
         }
+        const missing = { toJSON: () => undefined };
+        const getter = await rejected(() => action.getTitle({ tabId: missing }));
+        const enabled = await rejected(() => action.isEnabled({ windowId: missing }));
+        lines.push(`invalid query IDs: tab ${getter}, window ${enabled}`);
         lines.push(`invalid target: ${await rejected(() => action.isEnabled({ tabID: tabId }))}`);
         lines.push(`target for user settings: ${await rejected(() => chrome.action.getUserSettings({ tabId }))}`);
         lines.push(

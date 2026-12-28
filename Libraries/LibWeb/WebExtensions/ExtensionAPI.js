@@ -4659,6 +4659,7 @@
         if (hasPermission("sidePanel") || (isChrome && call(ArrayPrototypeIncludes, previousNames, "sidePanel"))) {
             const panel = hubFunctions("sidePanel");
             const openOptions = panelOptions("open", ["tabId", "windowId"]);
+            const closeOptions = panelOptions("close", ["tabId", "windowId"]);
             api.sidePanel = {
                 setOptions: panel("setOptions", panelOptions("setOptions", ["tabId", "path", "enabled"]), nothing),
                 getOptions: panel("getOptions", panelOptions("getOptions", ["tabId"])),
@@ -4677,7 +4678,9 @@
                         );
                     await request("sidePanel", "open", options);
                 }),
-                close: panel("close", panelOptions("close", ["tabId", "windowId"]), nothing),
+                close: promiseFunction(takesCallbacks, async args => {
+                    await request("sidePanel", "close", closeOptions(args));
+                }),
                 onOpened: onPanelOpened.event,
                 onClosed: onPanelClosed.event,
             };
@@ -4837,8 +4840,17 @@
     // the color, as a canvas does its fill style, so that the Hub parses no CSS. A string that is no color goes to the
     // Hub as it is, which refuses it.
     function badgeColorDetailsForHub(args) {
-        const details = args[0] ?? null;
-        if (details === null || typeof details !== "object" || typeof details.color !== "string") return [details];
+        const details = args[0];
+        if (details.color == null) return [details];
+        if (ArrayIsArray(details.color)) {
+            if (details.color.length !== 4) throw new TypeErrorConstructor("The color is not a color");
+            details.color = mapArgumentArray(details.color, component => {
+                if (typeof component !== "number") throw new TypeErrorConstructor("The color is not a color");
+                return component;
+            });
+            return [details];
+        }
+        if (typeof details.color !== "string") throw new TypeErrorConstructor("The color is not a color");
         const context = new OffscreenCanvasConstructor(1, 1).getContext("2d");
         context.fillStyle = "#000000";
         context.fillStyle = details.color;
@@ -4859,11 +4871,16 @@
             );
             color = [+components[0], +components[1], +components[2], MathRound(+components[3] * 255)];
         }
-        return [{ tabId: details.tabId ?? null, windowId: details.windowId ?? null, color }];
+        details.color = color;
+        return [details];
     }
 
-    // Check the target before normalizing a color or image data. Silently dropping a
-    // misspelt tabId or windowId would otherwise turn a per-tab or per-window change into a global one.
+    // A target that disappears during serialization would change the default for every tab.
+    function checkActionTarget({ tabId, windowId }) {
+        if ((tabId != null && typeof tabId !== "number") || (windowId != null && typeof windowId !== "number"))
+            throw new TypeErrorConstructor("Invalid arguments");
+    }
+
     function actionDetails(namespaceName, name, keys, normalize = firstArgument, takesCallback = true) {
         const method = `${namespaceName}.${name}`;
         call(ArrayPrototypePush, keys, "tabId");
@@ -4872,8 +4889,17 @@
             method,
             1,
             args => {
-                queryObject(args, method, keys, "details");
-                return normalize(args);
+                // Check the same values that the Hub will receive, even for getters and objects with toJSON().
+                const details = { __proto__: null, ...queryObject(args, method, keys, "details") };
+                checkActionTarget(details);
+                if (
+                    (details.title != null && typeof details.title !== "string") ||
+                    (details.text != null && typeof details.text !== "string") ||
+                    (details.popup != null && typeof details.popup !== "string") ||
+                    (details.panel != null && typeof details.panel !== "string")
+                )
+                    throw new TypeErrorConstructor(`Incorrect argument types for ${method}.`);
+                return normalize([details]);
             },
             takesCallback
         );
@@ -4898,13 +4924,15 @@
                     takesCallback
                 )
             );
-        const setter = name =>
-            checkedCall(
-                name,
-                1,
-                true,
-                hubFunction(name, atMostArguments(`${namespaceName}.${name}`, 1, firstArgument), nothing)
-            );
+        const setter = name => {
+            const method = `${namespaceName}.${name}`;
+            const argumentsForHub = atMostArguments(method, 1, args => {
+                if (args[0] != null && typeof args[0] !== "number")
+                    throw new TypeErrorConstructor(`Incorrect argument types for ${method}.`);
+                return firstArgument(args);
+            });
+            return checkedCall(name, 1, true, hubFunction(name, argumentsForHub, nothing));
+        };
         const propertySetter = (name, key, normalize, takesCallback = true) =>
             checkedCall(
                 name,
@@ -4924,8 +4952,9 @@
             namespaceName === "pageAction" ? 0 : 1,
             args => {
                 if (args[0] == null) return [null];
-                const { windowId } = queryObject(args, openMethod, ["windowId"], "options");
-                return [windowId == null ? null : { windowId }];
+                const options = { __proto__: null, ...queryObject(args, openMethod, ["windowId"], "options") };
+                checkActionTarget(options);
+                return [options.windowId == null ? null : options];
             },
             isChrome
         );
@@ -4971,9 +5000,13 @@
             enabledMethod,
             1,
             args => {
-                if (args[0] != null && typeof args[0] !== "number")
-                    queryObject(args, enabledMethod, ["tabId", "windowId"], "details");
-                return firstArgument(args);
+                if (args[0] == null || typeof args[0] === "number") return firstArgument(args);
+                const details = {
+                    __proto__: null,
+                    ...queryObject(args, enabledMethod, ["tabId", "windowId"], "details"),
+                };
+                checkActionTarget(details);
+                return [details];
             },
             isChrome
         );
@@ -5010,6 +5043,13 @@
                 const value = options[keys[i]];
                 if (value != null) result[keys[i]] = value;
             }
+            checkActionTarget(result);
+            if (
+                (result.enabled != null && typeof result.enabled !== "boolean") ||
+                (result.path != null && typeof result.path !== "string") ||
+                (result.openPanelOnActionClick != null && typeof result.openPanelOnActionClick !== "boolean")
+            )
+                throw new TypeErrorConstructor(`Incorrect argument types for ${method}.`);
             return [result];
         });
     }

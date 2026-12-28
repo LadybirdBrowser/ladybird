@@ -55,6 +55,10 @@
         } catch {}
     };
     await check("setOptions", { tabID: tabId, enabled: false });
+    await check("setOptions", { tabId: { toJSON: () => undefined }, enabled: false });
+    await check("setOptions", { path: { toJSON: () => "panel.html?wrong" } });
+    await check("setOptions", { enabled: { toJSON: () => false } });
+    await check("setPanelBehavior", { openPanelOnActionClick: { toJSON: () => true } });
     await check("setOptions", { path: "panel.html?wrong" }, { tabId });
     await check("getOptions", { windowId });
     await check("getOptions");

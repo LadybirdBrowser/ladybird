@@ -1,7 +1,7 @@
 initial toolbar state: false
 default enabled: false, false
 enabled for this tab: false, true
-invalid disable: error: Incorrect argument types for action.disable.
+invalid disable rejected: true
 title: "Action"
 page title: Page, shown: false
 invalid tab: error: A non-finite number cannot be sent
@@ -73,7 +73,10 @@ setBadgeText rejected typo: true, extra argument: true
 setBadgeBackgroundColor rejected typo: true, extra argument: true
 setBadgeTextColor rejected typo: true, extra argument: true
 setIcon rejected typo: true, extra argument: true
+invalid IDs: tab true, window true, disable true, enabled true
+invalid values: title true, text true, popup true
 unchanged: Keep, 123, popup ""
+invalid component: true, kept color: 10,20,30,255
 invalid icon: true
 extra tab to disable: true
 extra tab to enable: true
@@ -84,6 +87,7 @@ getPopup rejected typo: true, extra argument: true, missing details: true
 getBadgeText rejected typo: true, extra argument: true, missing details: true
 getBadgeBackgroundColor rejected typo: true, extra argument: true, missing details: true
 getBadgeTextColor rejected typo: true, extra argument: true, missing details: true
+invalid query IDs: tab true, window true
 invalid target: true
 target for user settings: true
 getTitle extra argument before callback: true
