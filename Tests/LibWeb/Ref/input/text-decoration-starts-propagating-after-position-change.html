@@ -1,0 +1,7 @@
+<!DOCTYPE html><html class="reftest-wait"><link rel="match" href="../expected/text-decoration-starts-propagating-after-position-change-ref.html"><body><div style="text-decoration: underline"><div id="box" style="position: absolute; width: 300px"><p style="margin: 0">text<br>text<br>text<br>text<br>text<br>text<br>text<br>text<br>text<br>text<br>text<br>text<br>text<br>text<br>text<br>text<br>text<br>text<br>text<br>text<br>text<br>text<br>text<br>text<br>text<br>text<br>text<br>text<br>text<br>text<br>text<br>text<br>text<br>text<br>text<br>text<br>text<br>text<br>text<br>text<br>text<br>text<br>text<br>text<br>text<br>text<br>text<br>text<br>text<br>text<br>text<br>text<br>text<br>text<br>text<br>text<br>text<br>text<br>text<br>text<br></p></div></div><script>
+const afterPaint = callback => requestAnimationFrame(() => requestAnimationFrame(callback));
+afterPaint(() => {
+    box.style.position = "relative";
+    afterPaint(() => document.documentElement.className = "");
+});
+</script></body></html>

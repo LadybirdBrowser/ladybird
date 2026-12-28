@@ -3201,6 +3201,7 @@ impl LayoutNodeArena {
         let mut shape = self.write_shape(id);
         let previous_payloads = shape.style.get();
         shape.install_style_record(payloads);
+        let mut ends_or_starts_propagating_text_decorations = false;
         if groups == StyleGroupChange::Possible
             && let (Some(previous), Some(new)) = (previous_payloads, payloads)
         {
@@ -3213,6 +3214,14 @@ impl LayoutNodeArena {
             {
                 self.layouts_children_were_built_for.insert(id, built_for);
             }
+            // NB: Text decorations are not propagated to the contents of a box that is out of flow or an atomic inline.
+            let data = self.data(id);
+            let propagates_text_decorations = |style| {
+                !super::node_facts::node_is_out_of_flow(data, Some(style))
+                    && !super::node_facts::node_is_atomic_inline(data, Some(style))
+            };
+            ends_or_starts_propagating_text_decorations =
+                propagates_text_decorations(previous) != propagates_text_decorations(new);
         }
         self.note_row_style(id);
         self.set_node_flag(id, NodeFlag::FollowsPrincipalStyle, false);
@@ -3245,6 +3254,9 @@ impl LayoutNodeArena {
             self.with_style_engine(|engine| engine.unpin_layout_style_record(previous));
         }
         self.enroll_node_for_replaced_content_facts_sync_if_eligible(id);
+        if ends_or_starts_propagating_text_decorations {
+            self.push_propagated_text_decoration_damage(id);
+        }
         previous != style_record
     }
 
