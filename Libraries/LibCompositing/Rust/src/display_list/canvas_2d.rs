@@ -220,11 +220,9 @@ impl InlineData<'_> {
             filter: compositing
                 .filter
                 .map_or_else(DisplayListDataSpan::default, |filter| self.append(filter, 1)),
-            has_filter: compositing.filter.is_some(),
             filter_in_bitmap_space: compositing.filter_in_bitmap_space,
             global_alpha: compositing.global_alpha,
             compositing_and_blending_operator: compositing.compositing_and_blending_operator,
-            has_shadow: compositing.shadow.is_some(),
             shadow: compositing.shadow.unwrap_or_default(),
         }
     }
@@ -600,7 +598,7 @@ impl Canvas2DTapeSummary {
     }
 
     fn note_compositing(&mut self, payload: &[u8], compositing: &Canvas2DCompositing) {
-        if !compositing.has_filter {
+        if !compositing.has_filter() {
             return;
         }
         if let Some(filter) = Filter::deserialize(span_bytes(payload, compositing.filter)) {
@@ -760,7 +758,7 @@ mod tests {
         assert_eq!({ command.paint.color_stops.positions.size }, 8);
         assert_eq!(command.paint.color_stops.positions.offset % 4, 0);
         assert_eq!({ command.winding_rule }, WindingRule::EvenOdd);
-        assert!(command.compositing.has_filter);
+        assert!(command.compositing.has_filter());
         assert!(command.compositing.filter_in_bitmap_space);
         assert_eq!(span_bytes(payload, command.compositing.filter), filter);
         assert_eq!({ command.compositing.global_alpha }, 0.5);
@@ -921,9 +919,9 @@ mod tests {
         };
         let blur = Filter::blur(2.0, 2.0, None).serialize();
         assert_eq!(validate(&blur), Ok(()));
+        assert_eq!(validate(&[]), Ok(()));
 
         let malformed = Err("Display list command has a malformed filter");
-        assert_eq!(validate(&[]), malformed);
         assert_eq!(validate(&blur[..blur.len() - 1]), malformed);
         assert_eq!(validate(&[blur.as_slice(), &[0]].concat()), malformed);
         assert_eq!(validate(&[0xff]), malformed);
@@ -954,7 +952,7 @@ mod tests {
         );
         let records = records(writer.bytes());
         let command = read_command::<Canvas2DDrawImageFrame>(&records[0].1);
-        assert!(!command.compositing.has_filter);
+        assert!(!command.compositing.has_filter());
         assert!(command.compositing.filter.is_empty());
         assert_eq!({ command.frame_id }, ImageFrameResourceId(3));
         assert_eq!(
