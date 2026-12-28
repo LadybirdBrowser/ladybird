@@ -7,7 +7,7 @@
 //! JSON, https://infra.spec.whatwg.org/#json
 
 use ak::{Span, Utf16FlyString, Utf16String};
-use libjs_rust::api::{Gc, Object, PrimitiveString, PropertyKey, Realm, Value, Vm, call, utf16_from_wtf8};
+use libjs_rust::api::{Gc, Object, PrimitiveString, PropertyKey, Realm, Value, Vm, call};
 
 use crate::bindings::interface::with_temporary_execution_context;
 use crate::bindings::{Exception, WebIdlResult};
@@ -59,12 +59,7 @@ pub(crate) enum InfraValue {
 
 /// The string whose bytes an AK string of C++ holds, which are UTF-8 with lone surrogates.
 pub(crate) fn utf16_string_of_utf8(bytes: Span<'_, u8>) -> Utf16String {
-    let bytes = bytes.as_slice();
-    match core::str::from_utf8(bytes) {
-        Ok(string) => Utf16String::from_utf8(string),
-        // NB: An AK string made from UTF-16 with a lone surrogate holds that surrogate as three bytes.
-        Err(_) => Utf16String::from_utf16(&utf16_from_wtf8(bytes).expect("AK strings are UTF-8 with lone surrogates")),
-    }
+    Utf16String::from_wtf8(bytes.as_slice()).expect("AK strings are UTF-8 with lone surrogates")
 }
 
 /// https://infra.spec.whatwg.org/#convert-an-infra-value-to-a-json-compatible-javascript-value
