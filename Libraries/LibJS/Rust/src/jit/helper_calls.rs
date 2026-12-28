@@ -698,24 +698,39 @@ extern "C" fn object_create(vm: &Vm, _receiver: u64, prototype: u64, properties:
     ValueResult(Value::from_object(Object::create(vm, realm, prototype)).0)
 }
 
-/// `Object.assign(target, source)` and `Object.assign(target)` of an object, where the source is absent (the empty
-/// value), undefined or null, or an object whose properties the target takes in one go (see
-/// `Object::copy_properties_in_one_go()`), or the empty value. Copying makes no object of a realm.
+/// `Object.assign(target, ...sources)` of an object, where each source is undefined or null, or an object whose
+/// properties the target takes in one go (see `Object::copy_properties_in_one_go()`), or the empty value. Copying makes
+/// no object of a realm.
+///
+/// # Safety
+///
+/// As for `function_bind()`.
 #[jit_abi]
-extern "C" fn object_assign(vm: &Vm, _receiver: u64, target: u64, source: u64) -> ValueResult {
-    let (target, source) = (Value::from_bits(target), Value::from_bits(source));
+unsafe extern "C" fn object_assign(
+    vm: &Vm,
+    _receiver: u64,
+    target: u64,
+    sources: *const Value,
+    source_count: u32,
+) -> ValueResult {
+    let target = Value::from_bits(target);
     // NB: The builtin converts primitive targets and sources to objects, and throws for an undefined or null target.
     if !target.is_object() {
         return ValueResult::DECLINED;
     }
-    if !(source.is_empty()
-        || source.is_nullish()
-        || (source.is_object()
-            && target
+    // SAFETY: The caller passes `source_count` values at `sources`.
+    for source in unsafe { ak::slice_from_raw_parts(sources, source_count as usize) } {
+        if source.is_nullish() {
+            continue;
+        }
+        // NB: The builtin starts over with the first source. Copying it again changes nothing, since no code ran.
+        if !source.is_object()
+            || !target
                 .as_object()
-                .copy_properties_in_one_go(vm, &source.as_object(), CopyPropertiesWith::Set)))
-    {
-        return ValueResult::DECLINED;
+                .copy_properties_in_one_go(vm, &source.as_object(), CopyPropertiesWith::Set)
+        {
+            return ValueResult::DECLINED;
+        }
     }
     ValueResult(target.0)
 }

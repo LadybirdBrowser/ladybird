@@ -1132,17 +1132,18 @@ intrinsics! {
     ObjectCreate: helper(
         Value; [Value, OptionalValue] => Value, reads(SHAPES), writes(SHAPES), facts(extra_arguments_are_observable)
     );
-    /// `Object.assign` with at most one source.
-    // NB: The helper declines, before it copies anything, where the
-    //     target does not take all properties of the source in one
-    //     go (see `ObjectCreate`). Copying changes the shape of the
-    //     target without a transition, and keeps a copy plan, with
-    //     the shapes it makes, on the shape of the source.
+    /// `Object.assign`.
+    // NB: The helper declines where the target does not take all
+    //     properties of a source in one go. The builtin then copies
+    //     the sources before that one again, which nothing can
+    //     observe: no code ran since. Copying changes the shape of
+    //     the target without a transition, and keeps a copy plan,
+    //     with the shapes it makes, on the shape of the source.
     ObjectAssign: helper(
-        Value; [Value, OptionalValue] => Value,
+        Value; [Value, Values] => Value,
         reads(NAMED | ELEMENT_COUNTS),
         writes(NAMED),
-        facts(extra_arguments_are_observable, declines_for_whole_kinds),
+        facts(declines_for_whole_kinds),
     );
     /// `Object.getOwnPropertyNames`.
     // NB: Like `ObjectKeys`, whose shape the helper reads the keys
