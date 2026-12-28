@@ -99,14 +99,15 @@ fn encode_web_custom_data(items: &[(Utf16FlyString, Utf16String)]) -> Vec<u8> {
 // NB: A platform can hand clipboard data over with bytes after its end, so what follows the last item is ignored.
 fn decode_web_custom_data(bytes: &[u8]) -> Result<Vec<(Utf16FlyString, Utf16String)>, DecodeError> {
     let decoder = RecordDecoder::new(SerializationType::Storage, bytes)?;
-    let decode_string = || -> Result<Utf16String, DecodeError> {
-        Ok(match decoder.decode_utf16_string()? {
-            DecodedString::Latin1(characters) => Utf16String::from_latin1(characters),
-            DecodedString::Utf16(code_units) => Utf16String::from_utf16(&code_units),
-        })
-    };
     (0..decoder.decode_u64()?)
-        .map(|_| Ok((Utf16FlyString::from_utf16_string(&decode_string()?), decode_string()?)))
+        .map(|_| {
+            let type_string = match decoder.decode_utf16_string()? {
+                DecodedString::Latin1(bytes) => Utf16FlyString::from_latin1(bytes),
+                string => Utf16FlyString::from_utf16_string(&Utf16String::from(string)),
+            };
+            let data = Utf16String::from(decoder.decode_utf16_string()?);
+            Ok((type_string, data))
+        })
         .collect()
 }
 

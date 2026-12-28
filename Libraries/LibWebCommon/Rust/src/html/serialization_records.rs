@@ -17,6 +17,7 @@
 //! format, and holds integers as LEB128 varints and everything else in little-endian byte order.
 
 use core::cell::Cell;
+use std::borrow::Cow;
 
 use ak::Utf16StringUnits;
 
@@ -234,32 +235,28 @@ impl RecordEncoder {
     /// A string, whose Latin-1 storage the record keeps: an IPC record holds whether the string has it and the length of
     /// the string, and a storage record holds both in one varint, the length shifted left by one.
     pub fn encode_utf16_string(&mut self, string: Utf16StringUnits<'_>) {
-        let (has_latin1_storage, length) = match string {
-            Utf16StringUnits::Ascii(characters) | Utf16StringUnits::Latin1(characters) => (true, characters.len()),
-            Utf16StringUnits::Utf16(code_units) => (false, code_units.len()),
-        };
+        let view = ak::Utf16View::from(string);
+        let has_latin1_storage = matches!(view, ak::Utf16View::Latin1(_));
+        let bytes = view.as_storage_bytes();
         match self.serialization_type {
             SerializationType::Ipc => {
+                self.data.reserve(5 + bytes.len());
                 self.encode_bool(has_latin1_storage);
-                self.encode_ipc_size(length);
+                self.encode_ipc_size(view.len());
             }
             SerializationType::Storage => {
-                append_unsigned_leb128(&mut self.data, ((length as u64) << 1) | u64::from(has_latin1_storage));
-            }
-        }
-        match string {
-            Utf16StringUnits::Ascii(characters) | Utf16StringUnits::Latin1(characters) => {
-                self.data.extend_from_slice(characters);
-            }
-            Utf16StringUnits::Utf16(code_units) => {
-                for &code_unit in code_units {
-                    match self.serialization_type {
-                        SerializationType::Ipc => self.data.extend_from_slice(&code_unit.to_ne_bytes()),
-                        SerializationType::Storage => self.data.extend_from_slice(&code_unit.to_le_bytes()),
-                    }
+                let header = ((view.len() as u64) << 1) | u64::from(has_latin1_storage);
+                let header_size = (header | 1).ilog2() as usize / 7 + 1;
+                self.data.reserve(header_size + bytes.len());
+                append_unsigned_leb128(&mut self.data, header);
+                #[cfg(target_endian = "big")]
+                if let ak::Utf16View::Utf16(units) = view {
+                    self.data.extend(units.iter().copied().flat_map(u16::to_le_bytes));
+                    return;
                 }
             }
         }
+        self.data.extend_from_slice(bytes);
     }
 
     pub fn encode_bytes(&mut self, bytes: &[u8]) {
@@ -292,7 +289,18 @@ pub struct DecodeError(pub &'static str);
 #[derive(Debug, PartialEq, Eq)]
 pub enum DecodedString<'a> {
     Latin1(&'a [u8]),
-    Utf16(Vec<u16>),
+    /// Unaligned pairs in native byte order, borrowed unless the storage
+    /// record needs its byte order changed.
+    Utf16(Cow<'a, [[u8; 2]]>),
+}
+
+impl From<DecodedString<'_>> for ak::Utf16String {
+    fn from(string: DecodedString<'_>) -> Self {
+        match string {
+            DecodedString::Latin1(bytes) => Self::from_latin1(bytes),
+            DecodedString::Utf16(units) => Self::from_utf16_ne_bytes(&units),
+        }
+    }
 }
 
 /// The bytes of a record, from which the decode functions read what the encode functions of RecordEncoder wrote. They
@@ -477,25 +485,23 @@ impl<'a> RecordDecoder<'a> {
                 (header & 1 != 0, storage_size(header >> 1)?)
             }
         };
+        if length > ak::MAX_LENGTH_IN_CODE_UNITS {
+            return Err(DecodeError("Structured serialization string is too long"));
+        }
         if has_latin1_storage {
             return Ok(DecodedString::Latin1(self.read_bytes(length)?));
         }
         let byte_count = length
             .checked_mul(2)
             .ok_or(DecodeError("Truncated structured serialization record"))?;
-        let bytes = self.read_bytes(byte_count)?;
-        let code_unit_from_bytes = match self.serialization_type {
-            SerializationType::Ipc => u16::from_ne_bytes,
-            SerializationType::Storage => u16::from_le_bytes,
-        };
-        Ok(DecodedString::Utf16(
-            bytes
-                .as_chunks::<2>()
-                .0
-                .iter()
-                .map(|&bytes| code_unit_from_bytes(bytes))
-                .collect(),
-        ))
+        let pairs = self.read_bytes(byte_count)?.as_chunks::<2>().0;
+        #[cfg(target_endian = "big")]
+        if self.serialization_type == SerializationType::Storage {
+            return Ok(DecodedString::Utf16(Cow::Owned(
+                pairs.iter().map(|&[a, b]| [b, a]).collect(),
+            )));
+        }
+        Ok(DecodedString::Utf16(Cow::Borrowed(pairs)))
     }
 
     pub fn decode_bytes(&self) -> Result<&'a [u8], DecodeError> {
@@ -613,6 +619,26 @@ mod tests {
             storage(|encoder| encoder.encode_utf16_string(Utf16StringUnits::Utf16(&[0x41, 0xd800, 0x42]))),
             [0x06, 0x41, 0x00, 0x00, 0xd8, 0x42, 0x00]
         );
+    }
+
+    #[test]
+    fn the_record_preserves_wide_storage_even_for_latin1_text() {
+        assert_eq!(
+            storage(|encoder| encoder.encode_utf16_string(Utf16StringUnits::Utf16(&[0, 0xe9, 0xff]))),
+            [6, 0, 0, 0xe9, 0, 0xff, 0]
+        );
+        for format in [SerializationType::Ipc, SerializationType::Storage] {
+            for units in [&[0, 0xe9, 0xff], &[0xd800, 0, 0xdc00]] {
+                round_trip(
+                    format,
+                    |encoder| encoder.encode_utf16_string(Utf16StringUnits::Utf16(units)),
+                    |decoder| {
+                        let string = ak::Utf16String::from(decoder.decode_utf16_string().unwrap());
+                        assert_eq!(string.to_utf16().as_ref(), units);
+                    },
+                );
+            }
+        }
     }
 
     #[test]
@@ -744,7 +770,9 @@ mod tests {
                     );
                     assert_eq!(
                         decoder.decode_utf16_string(),
-                        Ok(DecodedString::Utf16(vec![0x68, 0xe9, 0xd83e, 0xdeac]))
+                        Ok(DecodedString::Utf16(Cow::Borrowed(
+                            &[0x68, 0xe9, 0xd83e, 0xdeac].map(u16::to_ne_bytes)
+                        )))
                     );
                     assert_eq!(decoder.decode_utf16_string(), Ok(DecodedString::Latin1(b"")));
                     assert_eq!(decoder.decode_bytes(), Ok(&[0xde, 0xad, 0xbe, 0xef][..]));
