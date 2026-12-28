@@ -20,49 +20,12 @@
 #include <LibGfx/Forward.h>
 #include <LibGfx/RasterizerData.h>
 #include <LibGfx/RustFFI.h>
-#include <LibGfx/ShapeFeature.h>
 #include <LibIPC/Forward.h>
-
-#define POINTS_PER_INCH 72.0f
-#define DEFAULT_DPI 96
-
-struct hb_font_t;
 
 namespace Gfx {
 
 class Font;
 struct TypefaceRasterizerData;
-
-// The weight and the width use the scales of the OS/2 table. The slope is 0 for upright, 1 for italic and 2 for oblique.
-struct FaceStyle {
-    u16 weight { 400 };
-    u16 width { 5 };
-    u8 slope { 0 };
-
-    bool operator==(FaceStyle const&) const = default;
-};
-
-struct SystemFontIdentifier {
-    u64 generation { 0 };
-    u64 face_id { 0 };
-
-    bool operator==(SystemFontIdentifier const&) const = default;
-};
-
-// The designs of the system UI font that CSS can name.
-enum class SystemUIFontKind : u8 {
-    System,
-    Serif,
-    Monospace,
-    Rounded,
-};
-
-struct SystemUIFontStyle {
-    SystemUIFontKind kind;
-    u16 weight;
-    u16 width;
-    u8 slope;
-};
 
 // The small capitals that a font draws for the font that hands it its letters. Rust reads the value as the case mapping
 // the font shapes text with.
@@ -98,18 +61,7 @@ struct FontSynthesis {
     bool operator==(FontSynthesis const&) const = default;
 };
 
-// https://drafts.csswg.org/css-fonts-4/#font-metrics-override-desc
-// The ascent, descent and line gap that an @font-face rule gives its face, as fractions of the font's size.
-struct FontMetricsOverrides {
-    Optional<float> ascent;
-    Optional<float> descent;
-    Optional<float> line_gap;
-
-    bool operator==(FontMetricsOverrides const&) const = default;
-};
-
-// A pointer to a typeface is the typeface of libgfx_rust itself, which counts its references. Only the functions here that
-// load a typeface make one.
+// A pointer to a typeface is the typeface of libgfx_rust itself, which counts its references and makes every one of them.
 class Typeface {
     AK_MAKE_NONCOPYABLE(Typeface);
     AK_MAKE_NONMOVABLE(Typeface);
@@ -132,16 +84,6 @@ public:
         Optional<ByteString> file_path;
     };
 
-    // The face of font data that FreeType loads as an SFNT font and that HarfBuzz reads, so that both shaping and every
-    // rasterizer have the face. The upper 16 bits of the index select a named instance of a variable face, from 1.
-    static ErrorOr<NonnullRefPtr<Typeface>> try_load_from_font_data(NonnullRefPtr<FontDataBacking>, u32 ttc_index = 0, Optional<SystemFontIdentifier> = {});
-    static ErrorOr<NonnullRefPtr<Typeface>> try_load_from_anonymous_buffer(Core::AnonymousBuffer, u32 ttc_index = 0, Optional<SystemFontIdentifier> = {});
-    // The face of a font file, which may be a WOFF or a WOFF2 file.
-    static ErrorOr<NonnullRefPtr<Typeface>> try_load_from_temporary_memory(ReadonlyBytes bytes, u32 ttc_index = 0, Optional<SystemFontIdentifier> = {});
-
-    // The SFNT font that a WOFF or a WOFF2 file packages, or a copy of any other font file.
-    static ErrorOr<Core::AnonymousBuffer> unpack_font_file(ReadonlyBytes);
-
     void ref() const;
     void unref() const;
 
@@ -154,7 +96,6 @@ public:
     // monotonic identity.
     u64 id() const { return facts().id; }
 
-    u32 glyph_count() const { return facts().glyph_count; }
     Utf16FlyString const& family() const { return facts().family; }
     u16 weight() const { return facts().style.weight; }
     u16 width() const { return facts().style.width; }
@@ -164,19 +105,6 @@ public:
     // What keeps the font data alive. Null for a typeface without font data of its own.
     RefPtr<FontDataBacking> font_data_backing() const;
     u32 collection_index() const { return facts().ttc_index; }
-
-    [[nodiscard]] NonnullRefPtr<Font> font(float point_size, FontVariationSettings const& variations = {}, Gfx::ShapeFeatures const& shape_features = {}, FontSynthesis synthesis = {}, FontMetricsOverrides const& metrics_overrides = {}, FontPalette const& palette = {}) const;
-    // A font that measures and shapes text like font() but draws nothing. Each call makes a new font.
-    [[nodiscard]] NonnullRefPtr<Font> invisible_font(float point_size, FontVariationSettings const& variations = {}, Gfx::ShapeFeatures const& shape_features = {}, FontSynthesis synthesis = {}, FontMetricsOverrides const& metrics_overrides = {}, FontPalette const& palette = {}) const;
-
-    Optional<SystemFontIdentifier> system_font_identifier() const;
-
-    // The typeface that another process makes of what this one sends of it.
-    NonnullRefPtr<Typeface const> round_trip_through_ipc_for_testing() const;
-
-    // Whether the face has a cmap subtable of the Windows symbol encoding, which marks a font of symbols rather than of
-    // text, even where its other subtables map letters (to ornaments, e.g.).
-    bool is_symbol_font() const { return facts().is_symbol_font; }
 
     // What a rasterizer keeps with this typeface. The first call makes it.
     template<typename Callback>

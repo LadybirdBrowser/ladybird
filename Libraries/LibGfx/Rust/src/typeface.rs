@@ -16,7 +16,6 @@ use hashbrown::HashTable;
 use libipc_rust::wire::{Decode, Encode};
 use std::cell::UnsafeCell;
 use std::ffi::c_void;
-use std::mem::ManuallyDrop;
 use std::ptr::{self, NonNull};
 use std::sync::{Arc, Mutex, Weak};
 
@@ -487,26 +486,6 @@ impl Typeface {
     }
 }
 
-/// Makes a typeface, whose reference the caller gets. Returns null if the font data has no face that loads, and then
-/// writes why to `error`.
-///
-/// # Safety
-/// The request must keep the contract of `Typeface::load`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn typeface_rust_load(
-    request: &FfiTypefaceRequest,
-    error: &mut Span<'static, u8>,
-) -> *const Typeface {
-    // SAFETY: Guaranteed by the caller.
-    match unsafe { Typeface::load(request) } {
-        Ok(typeface) => Arc::into_raw(typeface),
-        Err(reason) => {
-            *error = Span::new(reason.as_bytes());
-            ptr::null()
-        }
-    }
-}
-
 /// # Safety
 /// `typeface` must be a live typeface.
 #[unsafe(no_mangle)]
@@ -521,17 +500,6 @@ pub unsafe extern "C" fn typeface_rust_ref(typeface: *const Typeface) {
 pub unsafe extern "C" fn typeface_rust_unref(typeface: *const Typeface) {
     // SAFETY: Guaranteed by the caller.
     unsafe { Arc::decrement_strong_count(typeface) };
-}
-
-/// The font of the typeface that the request asks for, whose reference the caller gets.
-///
-/// # Safety
-/// `typeface` must be a live typeface.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn typeface_rust_font(typeface: *const Typeface, request: &FfiFontRequest) -> *const Font {
-    // SAFETY: Guaranteed by the caller, whose reference this does not release.
-    let typeface = ManuallyDrop::new(unsafe { Arc::from_raw(typeface) });
-    Arc::into_raw(typeface.font(request))
 }
 
 #[cfg(test)]

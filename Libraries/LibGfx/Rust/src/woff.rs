@@ -8,10 +8,8 @@
 //!
 //! https://www.w3.org/TR/WOFF/
 
-use std::ffi::c_void;
 use std::num::NonZeroU16;
 
-use ak::Span;
 use libcompress_rust::{Decompressor, Format};
 
 use crate::sfnt::{self, Reader, TABLE_DIRECTORY_HEADER_SIZE, TABLE_RECORD_SIZE};
@@ -227,33 +225,4 @@ pub(crate) fn unpack<'a>(
             .map(|sfnt| sfnt.copy_from_slice(file))
             .ok_or("Failed to allocate the font data"),
     }
-}
-
-/// Gives the buffer that font data goes into: `size` bytes of initialized memory to write, or null when it cannot.
-pub type SfntAllocator = unsafe extern "C" fn(context: *mut c_void, size: usize) -> *mut u8;
-
-/// As `unpack()`. Returns false if the file is not valid, and then writes why to `error`.
-///
-/// # Safety
-/// `allocate` is called once at most. It must return null, or `size` bytes of initialized memory that stay valid and are
-/// not accessed otherwise until this function returns.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn font_file_rust_unpack(
-    file: Span<u8>,
-    context: *mut c_void,
-    allocate: SfntAllocator,
-    error: &mut Span<'static, u8>,
-) -> bool {
-    let file = file.as_slice();
-    let allocate = |size| {
-        // SAFETY: Guaranteed by the caller.
-        let data = unsafe { allocate(context, size) };
-        // SAFETY: The allocator gives `size` bytes of initialized memory, or null.
-        (!data.is_null()).then(|| unsafe { ak::slice_from_raw_parts_mut(data, size) })
-    };
-    let result = unpack(file, allocate);
-    if let Err(reason) = result {
-        *error = Span::new(reason.as_bytes());
-    }
-    result.is_ok()
 }

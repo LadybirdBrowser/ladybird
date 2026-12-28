@@ -195,8 +195,6 @@ pub struct FontId(pub u64);
 pub struct FontFacts<'a> {
     pub id: FontId,
     pub typeface: *const Typeface,
-    /// The immutable `hb_font_t`, which the font owns.
-    pub harfbuzz_font: *mut c_void,
     pub request: FfiFontRequest<'a>,
     pub metrics: FfiFontPixelMetrics,
     pub pixel_size: f32,
@@ -271,7 +269,6 @@ impl Font {
             facts: FontFacts {
                 id: FontId(ladybird_gfx_process_next_font_id()),
                 typeface: Arc::as_ptr(&typeface),
-                harfbuzz_font: harfbuzz_font.as_ptr().cast(),
                 request: FfiFontRequest {
                     variations: Span::from_box(variations.into()),
                     features: Span::from_box(features.into()),
@@ -325,12 +322,6 @@ impl Drop for Font {
     }
 }
 
-/// Whether the font is an emoji font.
-#[unsafe(no_mangle)]
-pub extern "C" fn font_rust_is_emoji_font(font: &Font) -> bool {
-    font.is_emoji_font()
-}
-
 /// # Safety
 /// `font` must be a live font.
 #[unsafe(no_mangle)]
@@ -347,7 +338,7 @@ pub unsafe extern "C" fn font_rust_unref(font: *const Font) {
     unsafe { Arc::decrement_strong_count(font) };
 }
 
-/// Mirrors `Gfx::SmallCapsVariant`: how a font maps the case of the text it shapes.
+/// How a font maps the case of the text it shapes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum CaseMapping {
     None,
@@ -365,8 +356,7 @@ impl CaseMapping {
     }
 }
 
-/// Mirrors `Gfx::CaseLanguage`: the languages whose case mapping differs from that of other text, for the small
-/// capitals of text in them.
+/// The languages whose case mapping differs from that of other text, for the small capitals of text in them.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum CaseLanguage {
     #[default]
@@ -493,10 +483,6 @@ pub struct FontHandle(Arc<Font>);
 impl FontHandle {
     pub(crate) fn new(font: Arc<Font>) -> Self {
         Self(font)
-    }
-
-    pub(crate) fn into_arc(self) -> Arc<Font> {
-        self.0
     }
 
     pub fn font(&self) -> &Font {
@@ -762,7 +748,7 @@ pub struct FfiVariationAxis {
     pub value: f32,
 }
 
-/// A `Gfx::ShapeFeature`: an OpenType feature tag, its value, whether font-feature-settings set it, and whether
+/// An OpenType feature tag, its value, whether font-feature-settings set it, and whether
 /// font-variant-caps asks for it.
 #[repr(C)]
 #[derive(Clone, Copy, Default, Debug, PartialEq)]

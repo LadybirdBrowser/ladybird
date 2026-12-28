@@ -29,13 +29,6 @@ static intptr_t release_handle(Core::Handle handle)
 #endif
 }
 
-static RefPtr<Typeface> adopt_typeface_or_null(Typeface const* typeface)
-{
-    if (!typeface)
-        return nullptr;
-    return adopt_ref(*const_cast<Typeface*>(typeface));
-}
-
 ErrorOr<void> install_font_service(IPC::ChannelEnd<FontClientEndpoint> const& end, IPC::File catalog, u64 catalog_size, u64 generation)
 {
     bool connected = false;
@@ -56,45 +49,6 @@ void install_fonts_of_this_process(Optional<StringView> uri)
 bool is_installed()
 {
     return ladybird_gfx_process_font_database() != nullptr;
-}
-
-RefPtr<Font> get(Utf16FlyString const& family, float point_size, u16 weight, u16 width, u8 slope)
-{
-    FFI::FfiFaceStyle style { .weight = weight, .width = width, .slope = slope };
-    auto const* font = FFI::font_database_rust_font(&family, &style, point_size);
-    if (!font)
-        return nullptr;
-    return adopt_ref(*const_cast<Font*>(font));
-}
-
-RefPtr<Typeface> get_typeface_by_local_name(Utf16FlyString const& name)
-{
-    return adopt_typeface_or_null(FFI::font_database_rust_typeface_by_local_name(&name));
-}
-
-Optional<Utf16FlyString> resolve_family(Utf16FlyString const& family_name, u16 weight, u8 slope)
-{
-    auto resolved_family = FFI::font_database_rust_resolve_family(&family_name, weight, slope);
-    if (resolved_family == 0)
-        return {};
-    return Utf16FlyString::adopt_raw(resolved_family);
-}
-
-bool has_typeface_with_family_name(Utf16FlyString const& family_name)
-{
-    return FFI::font_database_rust_has_family(&family_name);
-}
-
-RefPtr<Typeface> fallback_typeface(u32 code_point, Font const& base_font, FaceStyle style, bool prefer_color_emoji)
-{
-    FFI::FfiFaceStyle ffi_style { .weight = style.weight, .width = style.width, .slope = style.slope };
-    return adopt_typeface_or_null(FFI::font_database_rust_fallback_typeface(code_point, &base_font, &ffi_style, prefer_color_emoji));
-}
-
-RefPtr<Typeface> system_ui_typeface(SystemUIFontStyle style)
-{
-    FFI::FfiFaceStyle ffi_style { .weight = style.weight, .width = style.width, .slope = style.slope };
-    return adopt_typeface_or_null(FFI::system_fonts_rust_system_ui_typeface(static_cast<FFI::SystemUiFontKind>(style.kind), &ffi_style));
 }
 
 size_t fallback_typeface_count()

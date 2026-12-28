@@ -13,7 +13,6 @@ use ak::{FastHasher, Span, Utf16FlyString};
 use hashbrown::HashMap;
 use std::ffi::c_void;
 use std::hash::BuildHasherDefault;
-use std::ptr;
 use std::sync::{Arc, Mutex, MutexGuard};
 
 unsafe extern "C" {
@@ -158,54 +157,6 @@ fn default_variations(point_size: f32, style: FfiFaceStyle) -> [FfiVariationAxis
         axis(b"wdth", width),
         axis(b"wght", style.weight.into()),
     ]
-}
-
-/// The font that [`FontDatabase::font`] gives, whose reference the caller gets, or null.
-#[unsafe(no_mangle)]
-pub extern "C" fn font_database_rust_font(
-    family: &Utf16FlyString,
-    style: &FfiFaceStyle,
-    point_size: f32,
-) -> *const Font {
-    FontDatabase::of_process()
-        .font(family, *style, point_size)
-        .map_or(ptr::null(), |font| Arc::into_raw(font.into_arc()))
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn font_database_rust_has_family(family: &Utf16FlyString) -> bool {
-    FontDatabase::of_process().provider.has_family(family)
-}
-
-fn into_raw_or_null(typeface: Option<Arc<Typeface>>) -> *const Typeface {
-    typeface.map_or(ptr::null(), Arc::into_raw)
-}
-
-/// The typeface that has this full name or PostScript name, whose reference the caller gets, or null.
-#[unsafe(no_mangle)]
-pub extern "C" fn font_database_rust_typeface_by_local_name(name: &Utf16FlyString) -> *const Typeface {
-    into_raw_or_null(FontDatabase::of_process().provider.typeface_by_local_name(name))
-}
-
-/// The installed family that the platform matches for a family name, as the word of an `AK::Utf16FlyString` that the
-/// caller takes over, or zero.
-#[unsafe(no_mangle)]
-pub extern "C" fn font_database_rust_resolve_family(family: &Utf16FlyString, weight: u16, slope: u8) -> usize {
-    FontDatabase::of_process()
-        .provider
-        .resolve_family(family, weight, slope)
-        .map_or(0, Utf16FlyString::into_raw)
-}
-
-/// The typeface that text in `base_font` falls back to for a code point, whose reference the caller gets, or null.
-#[unsafe(no_mangle)]
-pub extern "C" fn font_database_rust_fallback_typeface(
-    code_point: u32,
-    base_font: &Font,
-    style: &FfiFaceStyle,
-    prefer_color_emoji: bool,
-) -> *const Typeface {
-    into_raw_or_null(FontDatabase::of_process().fallback_typeface(code_point, base_font, *style, prefer_color_emoji))
 }
 
 /// How many answers the memo of fallback fonts has, which is none before the process installs its fonts.
