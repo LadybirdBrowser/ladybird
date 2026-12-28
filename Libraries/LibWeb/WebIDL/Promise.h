@@ -30,10 +30,6 @@ namespace Web::WebIDL {
 class Promise final : public GC::ForeignCell {
 };
 
-// NB: The reaction steps of C++ take neither the value nor the reason. They return a promise, whose [[Promise]] the
-//     promise that react_to_promise() returns is resolved with, or throw, which rejects that promise.
-using ReactionSteps = GC::Function<WebIDL::ExceptionOr<GC::Ref<Promise>>()>;
-
 // NB: The [[PromiseState]] of the [[Promise]] of a promise.
 enum class PromiseState : u8 {
     Pending,
@@ -59,7 +55,6 @@ WEB_API void resolve_promise(Promise const&, Bindings::InterfaceName, Bindings::
 //     in the realm of the promise.
 WEB_API void reject_promise(Promise const&, GC::Ref<DOMException>);
 WEB_API void reject_promise(Promise const&, SimpleException);
-WEB_API GC::Ref<Promise> react_to_promise(Promise const&, GC::Ptr<ReactionSteps> on_fulfilled_callback, GC::Ptr<ReactionSteps> on_rejected_callback);
 // NB: The steps take neither the value nor the reason, and return nothing, so the promise this returns is fulfilled
 //     with undefined.
 WEB_API GC::Ref<Promise> react_to_promise(Promise const&, GC::Ref<GC::Function<void()>> on_fulfilled_steps, GC::Ref<GC::Function<void()>> on_rejected_steps);
