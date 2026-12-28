@@ -15,6 +15,8 @@
         "inline block": `<div id="target" style="writing-mode: vertical-rl; display: inline-block">${text}</div>`,
         "flex item": `<main style="display: flex"><div id="target" style="writing-mode: vertical-rl">${text}</div></main>`,
         "table cell": `<table><td id="target" style="writing-mode: vertical-rl">${text}</table>`,
+        "pseudo-element": `<style>#target::before { content: "${text}"; writing-mode: vertical-rl; display: inline-block; }</style><div id="target" style="float: left"></div>`,
+        "block that turns vertical later": `<div id="target" data-later-writing-mode="vertical-rl">${text}</div>`,
     };
 
     asyncTest(done => {
@@ -30,6 +32,16 @@
                     frame.style.height = `${height}px`;
                     body.innerHTML = "";
                     body.innerHTML = page;
+                    const target = body.querySelector("#target");
+                    if (target.dataset.laterWritingMode) {
+                        // Resize while no box of the page is vertical first.
+                        size();
+                        frame.style.height = `${height + 1}px`;
+                        size();
+                        frame.style.height = `${height}px`;
+                        size();
+                        target.style.writingMode = target.dataset.laterWritingMode;
+                    }
                     return size();
                 };
                 const freshShort = freshAt(150);

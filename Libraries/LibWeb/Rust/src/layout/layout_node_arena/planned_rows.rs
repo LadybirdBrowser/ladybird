@@ -31,6 +31,7 @@ mod planned_style_fact {
     pub(crate) const MAY_SKIP_CONTENTS: u32 = 1 << 13;
     /// The element matches rules for `::first-line`.
     pub(crate) const MATCHES_FIRST_LINE_RULES: u32 = 1 << 14;
+    pub(crate) const HAS_VERTICAL_WRITING_MODE: u32 = 1 << 15;
     /// Where the SVG paint resource kinds the row enrolls start, in the bits above the others.
     pub(crate) const SVG_PAINT_RESOURCE_KINDS_SHIFT: u32 = 16;
 }
@@ -68,6 +69,9 @@ pub(crate) fn planned_record_style_facts(style: ComputedValuesView<'_>, matches_
     }
     if style.text_box_trim() != crate::css::css_enums::text_box_trim::NONE {
         facts |= HAS_TEXT_BOX_TRIM;
+    }
+    if crate::layout::geometry::Frame::of(style.writing_mode()).is_transposed() {
+        facts |= HAS_VERTICAL_WRITING_MODE;
     }
     if super::super::node_facts::style_makes_scroll_container(style) {
         facts |= MAKES_SCROLL_CONTAINER;
@@ -178,7 +182,12 @@ pub(crate) fn planned_style_flags(style_facts: u32) -> u32 {
 /// notes once for all rows of a plan (see [`LayoutNodeArena::note_planned_style_may_have_facts`]).
 pub(crate) fn planned_style_may_have_facts(style_facts: u32) -> u32 {
     use planned_style_fact::*;
-    style_facts & (HAS_AUTO_CONTENT_VISIBILITY | HAS_SCROLL_SNAP_AREA | MAY_ISOLATE_ANCESTORS | MAY_SKIP_CONTENTS)
+    style_facts
+        & (HAS_AUTO_CONTENT_VISIBILITY
+            | HAS_SCROLL_SNAP_AREA
+            | MAY_ISOLATE_ANCESTORS
+            | MAY_SKIP_CONTENTS
+            | HAS_VERTICAL_WRITING_MODE)
 }
 
 /// Whether a row stamped completely by a plan, `row`, with a record whose facts are `style_facts` (see
@@ -286,6 +295,7 @@ impl LayoutNodeArena {
         self.may_skip_contents |= facts & MAY_SKIP_CONTENTS != 0;
         self.may_have_scroll_snap_areas |= facts & HAS_SCROLL_SNAP_AREA != 0;
         self.may_have_blending_or_backdrop_filters |= facts & MAY_ISOLATE_ANCESTORS != 0;
+        self.may_have_vertical_writing_modes |= facts & HAS_VERTICAL_WRITING_MODE != 0;
     }
 
     /// Binds the rows of `rows`, each a row a build stamped completely for the element or text node it is listed with,

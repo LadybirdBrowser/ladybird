@@ -1661,6 +1661,8 @@ pub(crate) struct LayoutNodeArena {
     /// Whether a row has ever been given a style with `content-visibility: auto`.
     may_have_auto_content_visibility: bool,
     may_skip_contents: bool,
+    /// Whether some box may have a vertical writing mode.
+    may_have_vertical_writing_modes: bool,
     /// Whether a row has ever been given a style with a scroll snap type.
     may_have_scroll_snap_areas: bool,
     /// Whether this arena has ever held an SVG mask, clip path, marker or pattern.
@@ -1860,6 +1862,7 @@ impl LayoutNodeArena {
             may_have_blending_or_backdrop_filters: false,
             may_have_auto_content_visibility: false,
             may_skip_contents: false,
+            may_have_vertical_writing_modes: false,
             may_have_scroll_snap_areas: false,
             may_have_svg_resource_boxes: false,
             pending_text_box_trim: CowSet::default(),
@@ -4257,22 +4260,31 @@ impl LayoutNodeArena {
         {
             return;
         }
+        // OPTIMIZATION: Few documents have a box with a vertical writing mode, without which no flow is orthogonal to
+        //               another.
+        if !self.may_have_vertical_writing_modes {
+            return;
+        }
         let frame_of = |node: NodeSlotId| {
             self.style_view(node)
                 .map(|style| super::geometry::Frame::of(style.writing_mode()))
         };
+        let mut has_vertical_writing_modes = false;
         let orthogonal_flows: Vec<NodeSlotId> = (0..self.slot_metadata.len() as u32)
             .filter_map(|index| self.live_slot_at(index))
             .filter(|&node| {
+                let Some(own) = frame_of(node) else {
+                    return false;
+                };
+                has_vertical_writing_modes |= own.is_transposed();
                 let data = self.data(node);
                 let parent = data.parent.get();
                 super::node_facts::kind_is_box(data.kind.get())
                     && !parent.is_invalid()
-                    && frame_of(node)
-                        .zip(frame_of(parent))
-                        .is_some_and(|(own, around)| own.is_orthogonal_to(around))
+                    && frame_of(parent).is_some_and(|around| own.is_orthogonal_to(around))
             })
             .collect();
+        self.may_have_vertical_writing_modes = has_vertical_writing_modes;
         for node in orthogonal_flows {
             self.set_needs_layout_update(node, true);
         }
@@ -7167,6 +7179,8 @@ impl LayoutNodeArena {
         let has_scroll_snap_area = style.is_some_and(|style| {
             style.misc_interaction().scroll_snap_strictness != crate::css::css_enums::scroll_snap_strictness::NONE
         });
+        let has_vertical_writing_mode =
+            style.is_some_and(|style| super::geometry::Frame::of(style.writing_mode()).is_transposed());
         let auto_axes = style.map(contain_intrinsic_size_auto_axes);
         let remembers_its_size = auto_axes.is_some_and(|(inline, block)| inline || block);
         if style.is_some_and(|style| style.text_box_trim() != crate::css::css_enums::text_box_trim::NONE)
@@ -7177,6 +7191,7 @@ impl LayoutNodeArena {
         self.may_have_blending_or_backdrop_filters |= may_isolate_ancestors;
         self.may_have_auto_content_visibility |= has_auto_content_visibility;
         self.may_skip_contents |= may_skip_contents;
+        self.may_have_vertical_writing_modes |= has_vertical_writing_mode;
         self.may_have_scroll_snap_areas |= has_scroll_snap_area;
         if remembers_its_size != self.rows_remembering_their_size.contains(&slot) {
             if remembers_its_size {
