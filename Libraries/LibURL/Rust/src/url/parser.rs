@@ -14,6 +14,7 @@ mod path;
 mod preprocess;
 mod relative;
 mod setters;
+mod special;
 
 use std::borrow::Cow;
 
@@ -25,6 +26,7 @@ use crate::textcodec::get_output_encoding;
 use authority::file_url;
 use preprocess::InputBuffer;
 pub(super) use setters::basic_parse_with_state_override;
+use special::special_scheme;
 
 #[cfg(feature = "debug-validation-errors")]
 fn starts_with_two_ascii_hex_digits(remaining: UrlInput<'_>) -> bool {
@@ -336,6 +338,9 @@ impl Parser {
                 [] | [b'?', ..] if !base.has_opaque_path() => return parser.inherit_path(text, base),
                 _ => (),
             }
+        }
+        if let Some((start, scheme)) = special_scheme(text.as_bytes()) {
+            return parser.special_url_full(text, start, scheme);
         }
         parser.parse_other_schemes(text, base)
     }
