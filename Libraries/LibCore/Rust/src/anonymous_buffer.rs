@@ -305,9 +305,11 @@ mod platform {
     }
 
     pub fn map(file: &OwnedFd, size: usize, access: Access) -> io::Result<NonNull<u8>> {
+        #[cfg(not(target_os = "linux"))]
+        let flags = libc::MAP_SHARED;
         // Sealed first, or the holder could shrink it after the check.
         #[cfg(target_os = "linux")]
-        {
+        let flags = {
             // SAFETY: F_GET_SEALS only reads the seals of the open file.
             let seals = unsafe { libc::fcntl(file.as_raw_fd(), libc::F_GET_SEALS) };
             if seals < 0 {
@@ -319,7 +321,14 @@ mod platform {
             {
                 return Err(io::Error::last_os_error());
             }
-        }
+            // Older kernels refuse to share a mapping of a file that is sealed against writing, even a read-only one.
+            // Nothing can change such a file, so a private mapping shows the same pages.
+            if seals & libc::F_SEAL_WRITE != 0 && matches!(access, Access::ReadOnly) {
+                libc::MAP_PRIVATE
+            } else {
+                libc::MAP_SHARED
+            }
+        };
         // fstat() rather than the standard library's metadata(), which tries statx() first, and the sandboxes of
         // the helper processes allow only the former.
         // SAFETY: A zeroed stat is a valid one for the call to overwrite.
@@ -348,16 +357,7 @@ mod platform {
             Access::ReadWrite => libc::PROT_READ | libc::PROT_WRITE,
         };
         // SAFETY: This maps an open file wherever the system chooses.
-        let address = unsafe {
-            libc::mmap(
-                std::ptr::null_mut(),
-                size,
-                protection,
-                libc::MAP_SHARED,
-                file.as_raw_fd(),
-                0,
-            )
-        };
+        let address = unsafe { libc::mmap(std::ptr::null_mut(), size, protection, flags, file.as_raw_fd(), 0) };
         if address == libc::MAP_FAILED {
             return Err(io::Error::last_os_error());
         }
@@ -550,6 +550,21 @@ mod tests {
         let duplicate = duplicate_anonymous_buffer(&buffer).unwrap();
         assert_eq!(duplicate.map_read_only().unwrap().to_vec(), b"hello");
         assert!(duplicate.map_read_write().is_err());
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn only_an_immutable_buffer_is_mapped_private() {
+        for (buffer, permissions) in [
+            (AnonymousBuffer::create_immutable(b"hello").unwrap(), "r--p"),
+            (AnonymousBuffer::create_with_bytes(b"hello").unwrap(), "r--s"),
+        ] {
+            let mapping = buffer.map_read_only().unwrap();
+            let start = format!("{:x}-", mapping.as_ptr() as usize);
+            let maps = std::fs::read_to_string("/proc/self/maps").unwrap();
+            let line = maps.lines().find(|line| line.starts_with(&start)).unwrap();
+            assert_eq!(line.split(' ').nth(1), Some(permissions));
+        }
     }
 
     #[test]

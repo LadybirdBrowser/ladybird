@@ -10,8 +10,10 @@
 #include <LibCore/File.h>
 #include <LibCore/ImmutableBytes.h>
 #include <LibCore/MappedFile.h>
+#include <LibCore/System.h>
 #include <LibTest/TemporaryDirectory.h>
 #include <LibTest/TestCase.h>
+#include <fcntl.h>
 
 TEST_CASE(mapped_file_open)
 {
@@ -251,3 +253,29 @@ TEST_CASE(mapped_file_tell_and_seek)
         EXPECT_EQ(current_offset, 13ul);
     }
 }
+
+#if defined(AK_OS_LINUX)
+TEST_CASE(mapped_file_of_write_sealed_shared_memory)
+{
+    auto expect_permissions = [](int additional_seals, StringView permissions) {
+        constexpr auto text = "sealed"sv;
+        auto fd = TRY_OR_FAIL(Core::System::anon_create(text.length(), O_CLOEXEC, Core::System::AllowSealing::Yes));
+        EXPECT_EQ(TRY_OR_FAIL(Core::System::write(fd, text.bytes())), text.length());
+        TRY_OR_FAIL(Core::System::fcntl(fd, F_ADD_SEALS, F_SEAL_GROW | F_SEAL_SHRINK | additional_seals));
+
+        auto file = TRY_OR_FAIL(Core::MappedFile::map_from_shared_memory(Core::Handle::adopt(fd), "sealed"sv, text.length()));
+        EXPECT_EQ(file->bytes(), text.bytes());
+
+        auto maps_file = TRY_OR_FAIL(Core::File::open("/proc/self/maps"sv, Core::File::OpenMode::Read));
+        auto maps = TRY_OR_FAIL(maps_file->read_until_eof());
+        auto start = ByteString::formatted("{:x}-", bit_cast<FlatPtr>(file->data()));
+        auto lines = StringView { maps }.split_view('\n');
+        auto line = lines.first_matching([&](auto line) { return line.starts_with(start); });
+        EXPECT(line.has_value());
+        EXPECT_EQ(line->split_view(' ')[1], permissions);
+    };
+
+    expect_permissions(F_SEAL_WRITE, "r--p"sv);
+    expect_permissions(0, "r--s"sv);
+}
+#endif
