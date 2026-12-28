@@ -1,2 +1,2 @@
-204: popstate at the entry's URL: true
-attachment: popstate at the entry's URL: true
+204: popstate events: 0, at its own URL: true
+attachment: popstate events: 0, at its own URL: true

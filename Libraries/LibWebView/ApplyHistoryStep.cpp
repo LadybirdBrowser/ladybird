@@ -175,11 +175,10 @@ void ApplyHistoryStep::continue_after_unload_check()
 
 // https://html.spec.whatwg.org/multipage/browsing-the-web.html#apply-the-history-step
 // 12.8. In both cases, let afterDocumentPopulated be the following steps:
-// NB: The process running the job reports whether changingNavigableContinuation is update-only: Step 4 of the job made
-//     it so, or populating targetEntry's document created none.
+// NB: The process running the job reports whether step 4 of the job made changingNavigableContinuation update-only. It
+//     skips the navigable instead of running step 1.
 void ApplyHistoryStep::after_document_populated(ChangingNavigable& changing_navigable_continuation, bool update_only)
 {
-    // 1. If targetEntry's document is null, then set changingNavigableContinuation's update-only to true.
     changing_navigable_continuation.update_only = update_only;
 
     if (!update_only && changing_navigable_continuation.populated_document) {
@@ -419,6 +418,15 @@ void ApplyHistoryStep::process_changing_navigable_continuations()
             //    afterPotentialUnloads.
             m_traversable.deactivate_a_document_for_cross_document_navigation(m_operation, changing_navigable_continuation);
         }
+        return;
+    }
+
+    // A traversal that no navigable had a document for goes nowhere. The tab stays at its step, so that the history goes
+    // on from the page that the user sees.
+    // NB: A job that ends without a document never gets a continuation to apply.
+    auto was_skipped = [](auto const& changing_navigable) { return !changing_navigable->continuation.has_value(); };
+    if (m_navigation_type == Web::Bindings::NavigationType::Traverse && !m_changing_navigables.is_empty() && all_of(m_changing_navigables, was_skipped)) {
+        m_traversable.finish_history_operation(m_operation_id);
         return;
     }
 

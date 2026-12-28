@@ -1,8 +1,8 @@
 <!DOCTYPE html>
 <script src="../include.js"></script>
 <script>
-    // Traverses a frame back to an entry whose response creates no document, which the document the frame still
-    // displays then takes as its own.
+    // Traverses a frame back to an entry whose response creates no document, which leaves the document the frame still
+    // displays as it was.
     async function traverseBackTo(server, what, response) {
         const id = uniqueID();
         const target = await server.createEcho("GET", `/traversal-without-document-target-${id}`, response);
@@ -10,8 +10,13 @@
             status: 200,
             headers: { "Cache-Control": "no-store", "Content-Type": "text/html" },
             body: `<!DOCTYPE html><script>
-                addEventListener("message", event => history.back());
-                addEventListener("popstate", () => parent.postMessage({ popstate: location.href }, "*"));
+                let popstates = 0;
+                addEventListener("popstate", () => ++popstates);
+                addEventListener("message", event => {
+                    if (event.data === "back")
+                        history.back();
+                    parent.postMessage({ popstates, url: location.href }, "*");
+                });
                 parent.postMessage("second", "*");
             <\/script>`,
         });
@@ -39,14 +44,15 @@
         document.body.append(frame);
         await secondLoaded;
 
-        const popstate = nextMessage();
+        const wentBack = nextMessage();
         frame.contentWindow.postMessage("back", "*");
-        const timeout = new Promise(resolve => setTimeout(() => resolve(null), 10000));
-        const data = await Promise.race([popstate, timeout]);
-        if (!data)
-            println(`${what}: no popstate`);
-        else
-            println(`${what}: popstate at the entry's URL: ${data.popstate === target}`);
+        await wentBack;
+        await internals.flushSessionHistoryTraversalQueue();
+
+        const report = nextMessage();
+        frame.contentWindow.postMessage("report", "*");
+        const { popstates, url } = await report;
+        println(`${what}: popstate events: ${popstates}, at its own URL: ${url === second}`);
         frame.remove();
     }
 
