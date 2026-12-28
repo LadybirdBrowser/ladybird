@@ -4,6 +4,7 @@
     span { color: blue }
     span:read-write { color: green }
 </style>
+<dialog id="dialog"></dialog>
 <div id="outer">
     <div id="host" contenteditable>
         <span id="subject"></span>
@@ -12,7 +13,7 @@
 <script>
     test(() => {
         const subject = document.getElementById("subject");
-        const report = label => println(label + ": matches " + subject.matches(":read-write") + ", " + getComputedStyle(subject).color);
+        const report = label => println(`${label}: matches ${subject.matches(":read-write")}, ${getComputedStyle(subject).color}, editable ${subject.isContentEditable}`);
         report("editable");
 
         outer.inert = true;
@@ -20,6 +21,10 @@
 
         outer.inert = false;
         report("no longer inert");
+
+        dialog.showModal();
+        report("blocked by a modal dialog");
+        dialog.close();
 
         subject.remove();
         host.inert = true;

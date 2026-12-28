@@ -9,9 +9,6 @@
 
 use std::collections::HashSet;
 
-use crate::css::element_states::element_matches_state;
-use crate::css::state_invalidation::invalidate_after_read_write_state_change;
-use crate::css::style::input_types::StateFact;
 use crate::dom::document_highlights;
 use crate::dom::element::as_element;
 use crate::dom::element_core::ELEMENT_IS_INERT;
@@ -153,64 +150,49 @@ fn update_inertness_where_stale(
 }
 
 fn update_inertness(main_thread: &mut MainThread<'_>, root: NodeRef, blocking_modal_dialog: Option<NodeRef>) {
-    with_rooted_nodes(main_thread, |main_thread, elements| {
-        // NB: An inert element behaves as if it were not editable, which :read-write and :read-only tell.
-        let mut previous_read_write_states = Vec::new();
+    // NB: The nodes assigned to a slot in the walk are in the flat tree below it, but outside the walk where the
+    //     walk starts in the shadow tree, so they are updated once the slot is. The walk visits them itself where it
+    //     visits the slot's host.
+    with_rooted_nodes(main_thread, |main_thread, hosts_outside_walk| {
+        let mut any_changed = false;
+        let mut walked_slots = HashSet::new();
+        let mut seen_shadow_roots = HashSet::new();
         for_each_shadow_including_inclusive_descendant(root, &mut |node| {
-            if node.is_element() {
-                elements.push(node);
-                previous_read_write_states.push(element_matches_state(main_thread, node, StateFact::ReadWrite));
+            if !is_html_element(node) {
+                hooks::inertness_step(main_thread, node, InertnessStep::PublishDomPaintFacts);
+                return;
+            }
+            if node.class_id().is_a(NodeClassId::HTMLSlotElement) {
+                walked_slots.insert(node);
+                let shadow_root = node.root();
+                if shadow_root.is_shadow_root()
+                    && let Some(host) = shadow_root.host()
+                    && seen_shadow_roots.insert(shadow_root)
+                    && !is_shadow_including_inclusive_descendant_of(host, root)
+                {
+                    hosts_outside_walk.push(host);
+                }
+            }
+            let is_inert_now = should_be_inert(main_thread, node, blocking_modal_dialog);
+            if is_inert(node) != is_inert_now {
+                node.element_core()
+                    .expect("an HTML element is an element")
+                    .set_flag(ELEMENT_IS_INERT, is_inert_now);
+                any_changed = true;
+                hooks::inertness_step(main_thread, node, InertnessStep::PublishDomPaintFacts);
             }
         });
-
-        // NB: The nodes assigned to a slot in the walk are in the flat tree below it, but outside the walk where the
-        //     walk starts in the shadow tree, so they are updated once the slot is. The walk visits them itself where it
-        //     visits the slot's host.
-        with_rooted_nodes(main_thread, |main_thread, hosts_outside_walk| {
-            let mut any_changed = false;
-            let mut walked_slots = HashSet::new();
-            let mut seen_shadow_roots = HashSet::new();
-            for_each_shadow_including_inclusive_descendant(root, &mut |node| {
-                if !is_html_element(node) {
-                    hooks::inertness_step(main_thread, node, InertnessStep::PublishDomPaintFacts);
-                    return;
+        if any_changed {
+            document_highlights::inertness_changed(main_thread, root.document());
+        }
+        for index in 0..hosts_outside_walk.len() {
+            let mut child = hosts_outside_walk.get(index).first_child();
+            while let Some(current) = child {
+                if current.assigned_slot().is_some_and(|slot| walked_slots.contains(&slot)) {
+                    update_inertness_where_stale(main_thread, current, blocking_modal_dialog);
                 }
-                if node.class_id().is_a(NodeClassId::HTMLSlotElement) {
-                    walked_slots.insert(node);
-                    let shadow_root = node.root();
-                    if shadow_root.is_shadow_root()
-                        && let Some(host) = shadow_root.host()
-                        && seen_shadow_roots.insert(shadow_root)
-                        && !is_shadow_including_inclusive_descendant_of(host, root)
-                    {
-                        hosts_outside_walk.push(host);
-                    }
-                }
-                let is_inert_now = should_be_inert(main_thread, node, blocking_modal_dialog);
-                if is_inert(node) != is_inert_now {
-                    node.element_core()
-                        .expect("an HTML element is an element")
-                        .set_flag(ELEMENT_IS_INERT, is_inert_now);
-                    any_changed = true;
-                    hooks::inertness_step(main_thread, node, InertnessStep::PublishDomPaintFacts);
-                }
-            });
-            if any_changed {
-                document_highlights::inertness_changed(main_thread, root.document());
+                child = current.next_sibling();
             }
-            for index in 0..hosts_outside_walk.len() {
-                let mut child = hosts_outside_walk.get(index).first_child();
-                while let Some(current) = child {
-                    if current.assigned_slot().is_some_and(|slot| walked_slots.contains(&slot)) {
-                        update_inertness_where_stale(main_thread, current, blocking_modal_dialog);
-                    }
-                    child = current.next_sibling();
-                }
-            }
-        });
-
-        for (&element, &was_read_write) in elements.as_slice().iter().zip(&previous_read_write_states) {
-            invalidate_after_read_write_state_change(main_thread, element, was_read_write);
         }
     });
     let document = root.document();

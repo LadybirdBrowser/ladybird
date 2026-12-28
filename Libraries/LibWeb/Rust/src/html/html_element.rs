@@ -734,7 +734,7 @@ pub(crate) fn set_content_editable(
 pub(crate) fn is_content_editable(main_thread: &mut MainThread<'_>, this: NodeRef) -> bool {
     // The isContentEditable IDL attribute, on getting, must return true if the element is either an editing host or
     // editable, and false otherwise.
-    editability::is_editable_or_editing_host(main_thread, this)
+    editability::is_editable_or_editing_host_even_if_inert(main_thread, this)
 }
 
 /// Whether `units` are more than one code point long, as AK's length_in_code_points() counts them.

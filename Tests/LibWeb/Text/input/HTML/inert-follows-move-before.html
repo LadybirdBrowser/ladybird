@@ -28,27 +28,31 @@
         moveTo(plain);
         report("moved out");
 
-        const readWrite = (label, editor) => println(`${label}: read-write ${editor.firstChild.matches(":read-write")}`);
+        const reportEditor = (label, editor) => {
+            editor.focus();
+            println(`${label}: focusable ${editor.getRootNode().activeElement === editor}`);
+            editor.blur();
+        };
         const shadowRoot = document.getElementById("inert-host").attachShadow({ mode: "open" });
         const fromInert = document.getElementById("from-inert");
         const fromPlain = document.getElementById("from-plain");
         shadowRoot.moveBefore(fromInert, null);
-        readWrite("moved from an inert element into the shadow tree of an inert host", fromInert);
+        reportEditor("moved from an inert element into the shadow tree of an inert host", fromInert);
         shadowRoot.moveBefore(fromPlain, null);
-        readWrite("moved into the shadow tree of an inert host", fromPlain);
+        reportEditor("moved into the shadow tree of an inert host", fromPlain);
 
         const inserted = document.createElement("div");
         inserted.setAttribute("contenteditable", "");
         inserted.append(document.createElement("span"));
         shadowRoot.append(inserted);
-        readWrite("inserted into the shadow tree of an inert host", inserted);
+        reportEditor("inserted into the shadow tree of an inert host", inserted);
 
         const host = document.getElementById("host");
         host.attachShadow({ mode: "open" }).append(inserted);
-        readWrite("inserted into the shadow tree of a host", inserted);
+        reportEditor("inserted into the shadow tree of a host", inserted);
         host.setAttribute("inert", "");
-        readWrite("host made inert", inserted);
+        reportEditor("host made inert", inserted);
         host.removeAttribute("inert");
-        readWrite("host no longer inert", inserted);
+        reportEditor("host no longer inert", inserted);
     });
 </script>

@@ -48,6 +48,14 @@ pub(crate) fn may_be_editable_or_editing_host(main_thread: &MainThread<'_>, node
 
 /// https://w3c.github.io/editing/docs/execCommand/#editable
 pub(crate) fn is_editable(main_thread: &MainThread<'_>, node: NodeRef) -> bool {
+    // https://html.spec.whatwg.org/multipage/interaction.html#inert-subtrees
+    // When a node is inert:
+    // - If it is editable, the node behaves as if it were non-editable.
+    is_editable_even_if_inert(main_thread, node) && !is_inert(node)
+}
+
+/// https://w3c.github.io/editing/docs/execCommand/#editable
+fn is_editable_even_if_inert(main_thread: &MainThread<'_>, node: NodeRef) -> bool {
     // OPTIMIZATION: Nothing below an unedited parent is editable, which answers for nearly every node without asking
     //               what kind of node it is.
     let Some(parent) = node.parent() else {
@@ -70,13 +78,6 @@ pub(crate) fn is_editable(main_thread: &MainThread<'_>, node: NodeRef) -> bool {
 
     // its parent is an editing host or editable;
     // NB: Checked first, above.
-
-    // https://html.spec.whatwg.org/multipage/interaction.html#inert-subtrees
-    // When a node is inert:
-    // - If it is editable, the node behaves as if it were non-editable.
-    if is_inert(node) {
-        return false;
-    }
 
     // and either it is an HTML element,
     if html_element.is_some() {
@@ -134,6 +135,12 @@ fn is_select_optgroup_or_option(node: NodeRef) -> bool {
 /// Whether `node` is editable or an editing host.
 pub(crate) fn is_editable_or_editing_host(main_thread: &MainThread<'_>, node: NodeRef) -> bool {
     is_editable(main_thread, node) || is_editing_host(main_thread, node)
+}
+
+/// Whether `node` is editable or an editing host, where an inert node can be editable. Inertness keeps the user from
+/// editing the node, but what a page can ask about it stays the same.
+pub(crate) fn is_editable_or_editing_host_even_if_inert(main_thread: &MainThread<'_>, node: NodeRef) -> bool {
+    is_editable_even_if_inert(main_thread, node) || is_editing_host(main_thread, node)
 }
 
 /// https://w3c.github.io/editing/docs/execCommand/#editing-host-of

@@ -10,7 +10,7 @@ use crate::css::style::arrival_walk::{ARRIVAL_ASKS_LOCAL_LINK, ARRIVAL_ASKS_MEDI
 use crate::css::style::bridge::FfiStateFact;
 use crate::css::style::dom_inputs::record_element_state_changed;
 use crate::css::style::input_types::StateFact;
-use crate::dom::editability::{is_editable_or_editing_host, may_be_editable_or_editing_host};
+use crate::dom::editability::{is_editable_or_editing_host_even_if_inert, may_be_editable_or_editing_host};
 use crate::dom::element::{as_element, custom_element_state};
 use crate::dom::element_core::{
     ELEMENT_EXTRA_FULLSCREEN, ELEMENT_STATE_BEING_ACTIVATED, ELEMENT_STATE_MARKED_ON_FOCUS_WITHIN_CHAIN,
@@ -130,7 +130,7 @@ fn matches_read_write(main_thread: &MainThread<'_>, element: NodeRef, disabled: 
         return !has(main_thread, element, ak::fly_string_raw!("readonly")) && !disabled();
     }
     // - elements that are editing hosts or editable and are neither input elements nor textarea elements
-    is_editable_or_editing_host(main_thread, element)
+    is_editable_or_editing_host_even_if_inert(main_thread, element)
 }
 
 /// https://drafts.csswg.org/selectors-4/#open-state

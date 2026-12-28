@@ -1,0 +1,7 @@
+editable: matches true, rgb(0, 128, 0), editable true
+under an inert ancestor: matches true, rgb(0, 128, 0), editable true
+no longer inert: matches true, rgb(0, 128, 0), editable true
+blocked by a modal dialog: matches true, rgb(0, 128, 0), editable true
+inserted under an inert parent: matches true, rgb(0, 128, 0), editable true
+inserted again: matches true, rgb(0, 128, 0), editable true
+removed while inert and inserted again: matches true, rgb(0, 128, 0), editable true
