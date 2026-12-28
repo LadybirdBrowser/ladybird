@@ -17,8 +17,8 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use ak::Utf16String;
 
 use libjs_rust::api::{
-    EmbedderCell, EmbedderClass, EmbedderValue, ExecutionContext, Gc, GcRefCell, Must, Object, OwnedExecutionContext,
-    Realm, ScriptOrModule, SharedArrayBufferBinding, Trace, Vm, wrappable_of,
+    DefaultGlobalBindings, EmbedderCell, EmbedderClass, EmbedderValue, ExecutionContext, Gc, GcRefCell, Must, Object,
+    OwnedExecutionContext, Realm, ScriptOrModule, SharedArrayBufferBinding, Trace, Vm, wrappable_of,
 };
 use liburl_rust::{FfiOrigin, RustUrl, Url};
 use libweb_rust::html::environments::EnvironmentSettingsObjectCore;
@@ -598,8 +598,10 @@ pub(crate) unsafe fn create_a_new_javascript_realm(
     // 1. Perform InitializeHostDefinedRealm() with the provided customizations for creating the global object and the
     //    global this binding.
     // 2. Let realm execution context be the running JavaScript execution context.
-    // OPTIMIZATION: Fold step 5 into SetDefaultGlobalBindings. Deleting SharedArrayBuffer afterwards would shift
-    //               the slots of subsequent global properties and make the JIT treat untouched globals as assigned.
+    // OPTIMIZATION: Leave step 5 to initialize_window_global_object() and initialize_global_object(), which give the
+    //               global object the default bindings together with its other properties. Deleting SharedArrayBuffer
+    //               afterwards would shift the slots of subsequent global properties and make the JIT treat untouched
+    //               globals as assigned.
     let shared_array_buffer = if cross_origin_isolation_mode_is_none {
         SharedArrayBufferBinding::Hidden
     } else {
@@ -612,7 +614,7 @@ pub(crate) unsafe fn create_a_new_javascript_realm(
         window_proxy
             .is_some()
             .then_some(&create_global_this_value as &dyn Fn(Gc<Realm>) -> Gc<Object>),
-        shared_array_buffer,
+        DefaultGlobalBindings::LeftToEmbedder(shared_array_buffer),
     )
     .must();
 

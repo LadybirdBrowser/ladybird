@@ -49,9 +49,7 @@ class StaticProperties:
         if self.properties or self.is_global_object:
             properties = "".join(f"        {definition},\n" for definition in self.properties)
             if self.is_global_object:
-                shared_array_buffer = self.condition_number(
-                    f"global_object_exposes_shared_array_buffer({self.object_name})"
-                )
+                shared_array_buffer = self.condition_number("realm.exposes_shared_array_buffer()")
                 macro = f"global_property_table!(shared_array_buffer: {shared_array_buffer}, ["
             else:
                 macro = "static_property_table!(["

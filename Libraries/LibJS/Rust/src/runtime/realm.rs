@@ -38,12 +38,24 @@ pub enum SharedArrayBufferBinding {
     Hidden,
 }
 
+/// Who gives the global object of a new realm the properties that SetDefaultGlobalBindings defines.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum DefaultGlobalBindings {
+    /// The creation of the realm does, all of them.
+    DefinedWithRealm,
+    /// The embedder does before any script runs in the realm, with a table that global_property_table!() makes. The
+    /// global object then gets all of its properties at once.
+    LeftToEmbedder(SharedArrayBufferBinding),
+}
+
 /// The parts of a realm the interpreter does not read.
 #[derive(Default)]
 pub struct RealmStorage {
     /// The cell that an embedder written in Rust keeps its data of the realm in, next to [[HostDefined]], which an
     /// embedder written in C++ sets.
     embedder_data: ForeignCellSlot,
+    /// Whether the global object has no SharedArrayBuffer (see SharedArrayBufferBinding).
+    hides_shared_array_buffer: Cell<bool>,
     /// Whether %RegExp.prototype% and %RegExp% have the properties the fast paths of RegExp skip reading as the realm
     /// made them (see `runtime::realm_watchpoints`).
     pub(crate) regexp_primordial_properties: WatchedCondition,
@@ -101,7 +113,7 @@ libgc_api::trace_fields!(unsafe Realm {
     random_number_generator_state,
 });
 
-// SAFETY: Whether the realm is empty is no cell.
+// SAFETY: Whether the realm is empty and whether it hides SharedArrayBuffer are no cells.
 libgc_api::trace_fields!(unsafe RealmStorage {
     embedder_data,
     regexp_primordial_properties,
@@ -118,7 +130,7 @@ libgc_api::trace_fields!(unsafe RealmStorage {
     array_iterator_builtin_next,
     default_array_prototype_chain,
     stack_strings_of_objects_with_shared_error_data;
-    untraced: empty,
+    untraced: empty, hides_shared_array_buffer,
 });
 
 /// Accessors for the intrinsics CreateIntrinsics creates up front, which the object model asks the realm for.
@@ -237,7 +249,7 @@ impl Realm {
             &new_context,
             create_global_object,
             create_global_this_value,
-            SharedArrayBufferBinding::Exposed,
+            DefaultGlobalBindings::DefinedWithRealm,
         )?;
         Ok(new_context)
     }
@@ -250,7 +262,7 @@ impl Realm {
         new_context: &ExecutionContext,
         create_global_object: Option<&dyn Fn(Gc<Realm>) -> Gc<Object>>,
         create_global_this_value: Option<&dyn Fn(Gc<Realm>) -> Gc<Object>>,
-        shared_array_buffer: SharedArrayBufferBinding,
+        default_global_bindings: DefaultGlobalBindings,
     ) -> ThrowCompletionOr<Gc<Realm>> {
         // 1. Let realm be a new Realm Record
         let realm = Realm::create(vm);
@@ -312,7 +324,14 @@ impl Realm {
         realm.set_global_environment(GlobalEnvironment::create(vm, global, this_value));
 
         // 18. Perform ? SetDefaultGlobalBindings(realm).
-        set_default_global_bindings(vm, realm, shared_array_buffer);
+        match default_global_bindings {
+            DefaultGlobalBindings::DefinedWithRealm => set_default_global_bindings(vm, realm),
+            // NB: The embedder performs it, see DefaultGlobalBindings.
+            DefaultGlobalBindings::LeftToEmbedder(shared_array_buffer) => {
+                let hides_shared_array_buffer = shared_array_buffer == SharedArrayBufferBinding::Hidden;
+                realm.storage.hides_shared_array_buffer.set(hides_shared_array_buffer);
+            }
+        }
 
         // 19. Create any host-defined global object properties on global.
         global.initialize(vm, realm);
@@ -331,6 +350,11 @@ impl Realm {
 
     fn as_gc(&self) -> Gc<Realm> {
         Gc::from_ref(self)
+    }
+
+    /// Whether the global object has the SharedArrayBuffer constructor.
+    pub fn exposes_shared_array_buffer(&self) -> bool {
+        !self.storage.hides_shared_array_buffer.get()
     }
 
     pub fn intrinsics(&self) -> Gc<Intrinsics> {

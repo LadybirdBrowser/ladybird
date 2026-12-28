@@ -156,9 +156,3 @@ pub(crate) fn unscopables(vm: &Vm, realm: Gc<Realm>, names: &[&str]) -> Value {
     }
     Value::from_object(unscopable_object)
 }
-
-/// Whether the global object has the SharedArrayBuffer constructor, which the runtime decides when it gives the global
-/// object of a new realm the properties of ECMAScript.
-pub(crate) fn global_object_exposes_shared_array_buffer(global: Gc<Object>) -> bool {
-    global.storage_has(const { &PropertyKey::from_constant_string("SharedArrayBuffer") })
-}

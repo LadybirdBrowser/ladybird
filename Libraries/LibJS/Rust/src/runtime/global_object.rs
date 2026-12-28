@@ -22,7 +22,8 @@ use crate::runtime::completion::ThrowCompletionOr;
 use crate::runtime::error::ErrorKind;
 use crate::runtime::error_types::ErrorType;
 use crate::runtime::object::MayInterfereWithIndexedPropertyAccess;
-use crate::runtime::realm::{Realm, SharedArrayBufferBinding};
+use crate::runtime::realm::Realm;
+use crate::runtime::static_properties::ALWAYS;
 use crate::runtime::string_conversions::parse_first_number_f64;
 use crate::utf16::{TrimMode, Utf16View};
 
@@ -152,7 +153,7 @@ macro_rules! global_property_table {
 pub use crate::global_property_table;
 
 // 9.3.3 SetDefaultGlobalBindings ( realmRec ), https://tc39.es/ecma262/#sec-setdefaultglobalbindings
-pub fn set_default_global_bindings(vm: &Vm, realm: Gc<Realm>, shared_array_buffer: SharedArrayBufferBinding) {
+pub fn set_default_global_bindings(vm: &Vm, realm: Gc<Realm>) {
     // 1. Let global be realmRec.[[GlobalObject]].
     let global = realm.global_object();
 
@@ -163,11 +164,7 @@ pub fn set_default_global_bindings(vm: &Vm, realm: Gc<Realm>, shared_array_buffe
     //     c. Perform ? DefinePropertyOrThrow(global, name, desc).
     //     NOTE: This function is infallible as we set properties directly; property clashes in global object construction are not expected.
 
-    let table = global_property_table!(shared_array_buffer: 1, []);
-    global.define_static_properties(
-        vm,
-        table.variant(|_| shared_array_buffer == SharedArrayBufferBinding::Exposed),
-    );
+    global.define_static_properties(vm, global_property_table!(shared_array_buffer: ALWAYS, []));
 
     // 3. Return unused.
 }

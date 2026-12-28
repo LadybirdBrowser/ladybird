@@ -147,7 +147,7 @@ pub use crate::runtime::property_attributes::{Attribute, DEFAULT_ATTRIBUTES, Pro
 pub use crate::runtime::property_descriptor::{PropertyDescriptor, from_property_descriptor, to_property_descriptor};
 pub use crate::runtime::property_key::{NonSymbolPropertyKey, PropertyKey};
 pub use crate::runtime::proxy_object::ProxyObject;
-pub use crate::runtime::realm::{Realm, SharedArrayBufferBinding};
+pub use crate::runtime::realm::{DefaultGlobalBindings, Realm, SharedArrayBufferBinding};
 pub use crate::runtime::regexp_object::{RegExpObject, regexp_create};
 pub use crate::runtime::set::Set;
 pub use crate::runtime::set_iterator::SetIterator;

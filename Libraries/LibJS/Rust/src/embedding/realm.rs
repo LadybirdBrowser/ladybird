@@ -70,7 +70,8 @@ pub(crate) unsafe fn host_defined_slot_of(cell: *mut c_void) -> ForeignCellSlot 
 /// # Safety
 ///
 /// `vm` must be the live VM, `new_context` must be storage as described, and each callback must return a live object
-/// of the VM.
+/// of the VM. The object that create_global_object returns must not have any properties yet, as the realm gives it the
+/// default global bindings all at once.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn js_realm_initialize_host_defined_realm(
     vm: *mut JSVM,
@@ -113,7 +114,7 @@ pub unsafe extern "C" fn js_realm_initialize_host_defined_realm(
         create_global_this_value
             .as_ref()
             .map(|callback| callback as &dyn Fn(Gc<Realm>) -> Gc<Object>),
-        crate::runtime::realm::SharedArrayBufferBinding::Exposed,
+        crate::runtime::realm::DefaultGlobalBindings::DefinedWithRealm,
     );
     completion_into_abi(result.map(|_| ()))
 }
