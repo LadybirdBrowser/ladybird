@@ -28,7 +28,7 @@ use super::projection::{ElementChange, FactListsIdentity, Projection, Projection
 use super::records::{
     BoxlessPseudoReads, ChildImpact, Record, RecordCells, Records, Replaced, RetainedRecords, are_displayed,
 };
-use super::rule_changes::Restyled;
+use super::rule_changes::{EntrySet, Restyled};
 use super::rule_store::RuleChanges;
 use super::rules::{IndexChanges, RuleIndex};
 use super::traversal::{
@@ -2368,15 +2368,9 @@ impl Live {
                     self.records.renumber_matches(&numbering);
                     self.hints.renumber_reasons(&numbering);
                 } else {
-                    let died = changes.died();
-                    if let Some(&max_dead) = died.iter().max() {
-                        let mut is_dead = vec![false; max_dead as usize + 1];
-                        for &entry in died {
-                            is_dead[entry as usize] = true;
-                        }
-                        self.records.drop_dead_matches(&is_dead);
-                        self.hints.drop_dead_reasons(&is_dead);
-                    }
+                    let dead = EntrySet::of(changes.died().iter().copied());
+                    self.records.drop_dead_matches(&dead);
+                    self.hints.drop_dead_reasons(&dead);
                 }
             }
             // The entries that died leave the invalidation map, and those that arrived are added
@@ -3059,10 +3053,10 @@ impl Hints {
         self.topmost.clear();
     }
 
-    /// Drop any hint reasons referencing an entry flagged in `is_dead`.
-    fn drop_dead_reasons(&mut self, is_dead: &[bool]) {
+    /// Drop any hint reasons referencing an entry of `dead`.
+    fn drop_dead_reasons(&mut self, dead: &EntrySet) {
         for reasons in [&mut self.reasons, &mut self.descendant_reasons] {
-            reasons.retain(|&(_, entry)| !is_dead.get(entry as usize).copied().unwrap_or(false));
+            reasons.retain(|&(_, entry)| !dead.contains(entry));
         }
     }
 

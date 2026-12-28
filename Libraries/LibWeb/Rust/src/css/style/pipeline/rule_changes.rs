@@ -23,12 +23,56 @@ use crate::css::style_value::StyleValueData;
 use smallvec::SmallVec;
 use std::collections::hash_map::Entry;
 
+/// A set of rule index entries, by their number.
+#[derive(Default)]
+pub(super) struct EntrySet {
+    holds: Vec<bool>,
+    first: usize,
+}
+
+impl EntrySet {
+    pub(super) fn of(entries: impl Iterator<Item = u32> + Clone) -> Self {
+        let Some(last) = entries.clone().max() else {
+            return Self::default();
+        };
+        let mut holds = vec![false; last as usize + 1];
+        let mut first = last as usize;
+        for entry in entries {
+            holds[entry as usize] = true;
+            first = first.min(entry as usize);
+        }
+        Self { holds, first }
+    }
+
+    pub(super) fn contains(&self, entry: u32) -> bool {
+        self.holds.get(entry as usize).copied().unwrap_or(false)
+    }
+
+    /// Whether the set starts after every entry of `matched`, which is in index order.
+    pub(super) fn starts_after(&self, matched: &[u32]) -> bool {
+        matched.last().is_none_or(|&entry| (entry as usize) < self.first)
+    }
+
+    /// Whether the set holds any entry of `matched`, which is in index order.
+    ///
+    /// OPTIMIZATION: Rules that arrive are indexed last, so those a script or a media query keeps changing are at the
+    ///               end. Only the entries from the first one of the set on are looked up.
+    pub(super) fn contains_any(&self, matched: &[u32]) -> bool {
+        debug_assert!(matched.is_sorted());
+        matched
+            .iter()
+            .rev()
+            .take_while(|&&entry| entry as usize >= self.first)
+            .any(|&entry| self.contains(entry))
+    }
+}
+
 /// The entries of the rule index an update changed.
 #[derive(Default)]
 pub(super) struct RuleIndexChanges {
-    /// By their number, whether each entry died or moved against another in the cascade order: an
-    /// element that matched one is restyled.
-    before: Vec<bool>,
+    /// The entries that died or moved against another in the cascade order: an element that matched
+    /// one is restyled.
+    before: EntrySet,
     /// Whether `before` holds any entry.
     left_any: bool,
     /// The entries that arrived, in the buckets the index holds them in: an element that matches
@@ -133,7 +177,7 @@ impl<'a> RestyleWalk<'a> {
         let Some(facts) = self.state.projection.facts(node) else {
             return true;
         };
-        if changes.left_any && matched.iter().any(|&entry| changes.before[entry as usize]) {
+        if changes.left_any && changes.before.contains_any(matched) {
             return true;
         }
         if changes.arrived_entries == 0 || facts.dispatch_bloom(true) & self.reaching_bits == 0 {
@@ -160,7 +204,7 @@ impl<'a> RestyleWalk<'a> {
             matched_one = match (held, self.last_list) {
                 (Some(matched), Some((list, answer))) if std::sync::Arc::ptr_eq(matched, list) => answer,
                 (Some(matched), _) => {
-                    let answer = matched.iter().any(|&entry| changes.before[entry as usize]);
+                    let answer = changes.before.contains_any(matched);
                     self.last_list = Some((matched, answer));
                     answer
                 }
@@ -289,11 +333,7 @@ impl RuleIndexChanges {
         regrouped: Vec<Regrouped>,
         conditions_moved_alone: bool,
     ) -> Self {
-        let mut before = vec![false; index.entries.len()];
         let mut scopes: Vec<TreeScopeID> = Vec::new();
-        for &id in died.iter().chain(moved) {
-            before[id as usize] = true;
-        }
         let mut groups: Vec<ScopeGroupID> = Vec::new();
         for &id in died.iter().chain(moved).chain(added) {
             // NB: A user agent entry that died may have no entry of its number any more.
@@ -317,7 +357,7 @@ impl RuleIndexChanges {
         }
         Self {
             left_any: !died.is_empty() || !moved.is_empty(),
-            before,
+            before: EntrySet::of(died.iter().chain(moved).copied()),
             arrived: match added.is_empty() {
                 true => RuleIndex::default(),
                 false => index.buckets_of(added),
@@ -350,7 +390,7 @@ impl RuleIndexChanges {
 
     /// Whether `entry` died or moved against another in the cascade order.
     pub(super) fn entry_left(&self, entry: u32) -> bool {
-        self.before[entry as usize]
+        self.before.contains(entry)
     }
 
     /// The entries that died.
@@ -426,7 +466,7 @@ impl RuleIndexChanges {
                     };
                     let key = std::sync::Arc::as_ptr(matched) as *const () as usize;
                     let outcome = by_list.entry(key).or_insert_with(|| {
-                        if !matched.iter().any(|&entry| self.before[entry as usize]) {
+                        if !self.before.contains_any(matched) {
                             return LeftOutcome::Unchanged;
                         }
                         if keeps_styles && let Some(kept) = self.matches_keeping_style(state, index, matched, &[]) {
@@ -509,9 +549,9 @@ impl RuleIndexChanges {
         let stayed: SmallVec<[u32; 16]> = matched
             .iter()
             .copied()
-            .filter(|&entry| !self.before[entry as usize])
+            .filter(|&entry| !self.before.contains(entry))
             .collect();
-        let left = matched.iter().copied().filter(|&entry| self.before[entry as usize]);
+        let left = matched.iter().copied().filter(|&entry| self.before.contains(entry));
         if !all_lose_every_longhand(state, index, &self.let_go, left.chain(arrived.iter().copied()), &stayed) {
             return None;
         }
