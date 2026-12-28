@@ -146,7 +146,8 @@ pub(in super::super) struct Live {
     /// composition the children inherit. The records computed on demand are those of one
     /// generation.
     pub(super) generation: u64,
-    /// What moves whenever the rules do, or what every computation may read of the document.
+    /// What moves whenever the rules do, or what every computation may read of the document besides the size of its
+    /// viewport, which the records reading it name.
     pub(super) rules_generation: u64,
     /// The records computed on demand in the current generation.
     pub(super) demanded: ForkReset<super::demand::DemandOverlay>,
@@ -2309,20 +2310,14 @@ impl Live {
             .style_sheet_resource_contexts_version;
         let base_urls_moved =
             std::mem::replace(&mut self.scratch.base_urls_version, base_urls_version) != base_urls_version;
-        if keyframes_moved.is_some()
-            || base_urls_moved
-            || self
-                .scratch
-                .matched_declarations_inputs
-                .is_none_or(|inputs| !inputs.same_besides_viewport(&matched_declarations_inputs))
-        {
+        let inputs_besides_viewport_moved = self
+            .scratch
+            .matched_declarations_inputs
+            .is_none_or(|inputs| !inputs.same_besides_viewport(&matched_declarations_inputs));
+        if keyframes_moved.is_some() || base_urls_moved || inputs_besides_viewport_moved {
             self.kept_hidden_records.forget();
         }
-        if rebuilds_index
-            || updates_index
-            || base_urls_moved
-            || self.scratch.matched_declarations_inputs != Some(matched_declarations_inputs)
-        {
+        if rebuilds_index || updates_index || base_urls_moved || inputs_besides_viewport_moved {
             self.rules_generation += 1;
         }
         if self.scratch.matched_declarations_inputs != Some(matched_declarations_inputs) {

@@ -31,6 +31,8 @@ pub(crate) struct FirstLineStyle {
     /// The style of the `::first-line` pseudo-element, for the block container the line is in.
     pseudo_element: Option<HeldLayoutStyle>,
     inputs: Option<FirstLineStyleInputs>,
+    /// The size of the viewport that the style was computed from, where it may have read it.
+    viewport: Option<[u64; 2]>,
 }
 
 impl FirstLineStyle {
@@ -42,9 +44,10 @@ impl FirstLineStyle {
         self.pseudo_element.as_ref().map(HeldLayoutStyle::view)
     }
 
-    /// Whether the style was computed from `inputs`, so that it is the one they give.
-    fn is_from(&self, inputs: Option<&FirstLineStyleInputs>) -> bool {
-        inputs.is_some() && self.inputs.as_ref() == inputs
+    /// Whether the style was computed from `inputs`, and from a viewport of the size `viewport` if it read that, so
+    /// that it is the one they give.
+    fn is_from(&self, inputs: Option<&FirstLineStyleInputs>, viewport: [u64; 2]) -> bool {
+        inputs.is_some() && self.inputs.as_ref() == inputs && self.viewport.is_none_or(|read| read == viewport)
     }
 
     fn records(&self) -> [Option<u64>; 2] {
@@ -191,12 +194,15 @@ impl LayoutNodeArena {
         };
         let line_block_record = self.node_style_record(line_block);
         let block_record = self.node_style_record(block);
-        let inputs = self.with_style_engine(|engine| {
-            engine.first_line_style_inputs(Some(block_node), block_record, line_block_record)
+        let (inputs, viewport) = self.with_style_engine(|engine| {
+            (
+                engine.first_line_style_inputs(Some(block_node), block_record, line_block_record),
+                engine.viewport_size(),
+            )
         });
         // OPTIMIZATION: Computing a style takes far longer than telling that nothing it was computed from moved.
         if let Some(style) = self.first_line.styles.get(&line_block)
-            && style.is_from(inputs.as_ref())
+            && style.is_from(inputs.as_ref(), viewport)
             && let Some(record) = style.pseudo_element.as_ref().map(HeldLayoutStyle::record)
         {
             styles.insert(line_block, style.clone());
@@ -213,6 +219,7 @@ impl LayoutNodeArena {
                     style: HeldLayoutStyle::adopt(engine, derived),
                     pseudo_element: Some(pseudo_element),
                     inputs,
+                    viewport: engine.viewport_size_read_by(record),
                 },
             ))
         });
@@ -271,20 +278,35 @@ impl LayoutNodeArena {
                 .and_then(|node| self.with_style_store(|engine| engine.inheritance_parent(node))),
             _ => style_node,
         };
-        let parent_record = self.record_inherited_on_first_line(inherits_from, parent_record);
-        let inputs =
-            self.with_style_engine(|engine| engine.first_line_style_inputs(style_node, own_record, parent_record));
+        let box_record = parent_record;
+        let parent_record = self.record_inherited_on_first_line(inherits_from, box_record);
+        let (inputs, viewport) = self.with_style_engine(|engine| {
+            (
+                engine.first_line_style_inputs(style_node, own_record, parent_record),
+                engine.viewport_size(),
+            )
+        });
         if let Some(style) = self.first_line.styles.get(&inline)
-            && style.is_from(inputs.as_ref())
+            && style.is_from(inputs.as_ref(), viewport)
         {
             return style.clone();
         }
-        let style = self.with_style_engine(|engine| {
+        let (style, viewport) = self.with_style_engine(|engine| {
             let record = style_node.and_then(|node| match generated_for {
                 0 => engine.first_line_record_of_inline(node, parent_record),
                 _ => engine.first_line_record_of_pseudo_element(node, pseudo_kind_of(generated_for), parent_record),
             });
-            match record {
+            let viewport = match record {
+                Some(record) => engine.viewport_size_read_by(record),
+                None => style_node.map(|_| engine.viewport_size()),
+            };
+            // NB: The styles of elements that generate no box are noted here, as no other box has them.
+            let viewport = viewport.or_else(|| {
+                (parent_record != box_record)
+                    .then(|| engine.viewport_size_read_by(parent_record))
+                    .flatten()
+            });
+            let style = match record {
                 // FIXME: Inherited values that an animation sets, such as a color, don't animate on the line.
                 // NB: The record the inline holds shows its running animations, which the one for the line does not, so
                 //     only what it inherits differs on the line.
@@ -296,12 +318,14 @@ impl LayoutNodeArena {
                     let derived = engine.reinherited_anonymous_style_record(own_record, parent, None);
                     HeldLayoutStyle::adopt(engine, derived)
                 }
-            }
+            };
+            (style, viewport)
         });
         Arc::new(FirstLineStyle {
             style,
             pseudo_element: None,
             inputs,
+            viewport,
         })
     }
 

@@ -1346,6 +1346,19 @@ impl StyleEngine {
         })
     }
 
+    /// The width and height of the viewport, as bits.
+    pub(crate) fn viewport_size(&self) -> [u64; 2] {
+        let inputs = &self.retained.document_style_computation_inputs;
+        [inputs.viewport_width.to_bits(), inputs.viewport_height.to_bits()]
+    }
+
+    /// The size of the viewport, where `record` may have been computed from it.
+    pub(crate) fn viewport_size_read_by(&self, record: u64) -> Option<[u64; 2]> {
+        self.host_record(record)
+            .is_none_or(|record| record.may_read_viewport())
+            .then(|| self.viewport_size())
+    }
+
     /// The record of the `::first-line` of `block` for the first formatted line of `line_block`, which is `block` or a
     /// block in it that starts with that line, or none where no rule styles it. The pseudo-element's box is nested in
     /// `line_block`, so it inherits from that.

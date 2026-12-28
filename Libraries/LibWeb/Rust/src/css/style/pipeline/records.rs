@@ -815,6 +815,17 @@ impl Record {
         self.value_groups().value(longhand.property())
     }
 
+    /// Whether a value may resolve against the size of the viewport: as a length, through a font that does, or in a
+    /// media feature that it tests.
+    pub(super) fn may_read_viewport(&self) -> bool {
+        use crate::css::style::input_types::StyleEnvironment;
+
+        let environment_reads = self.rare().reads.environment_reads;
+        self.facts().dependency_flags() & crate::css::computed_longhand_table::DEPENDS_ON_VIEWPORT_METRICS != 0
+            || environment_reads.intersects(StyleEnvironment::VIEWPORT)
+            || environment_reads.intersects(StyleEnvironment::MEDIA_FEATURES)
+    }
+
     /// The value a group build reads for `property`: its recorded currentcolor-dependent specified
     /// value where a drive did not evaluate it, else its computed value.
     pub(in super::super) fn effective_value(&self, property: u16) -> &RetainedStyleValueData {
