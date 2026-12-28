@@ -25,5 +25,8 @@ default = []
 allocator = ["dep:ladybird_allocator"]
 debug-validation-errors = []
 
+[dev-dependencies]
+idna = "1.1"
+
 [build-dependencies]
 ladybird_build_support = { path = "../../../Meta/RustBuildSupport" }
