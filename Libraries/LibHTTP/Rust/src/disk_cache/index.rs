@@ -5,13 +5,13 @@
  */
 
 use std::collections::{HashMap, HashSet};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
-use super::sqlite::{Database, Migration, MigrationMode, MigrationOutcome, Row, Statement, Value};
-use super::{CACHE_VERSION, CacheAccessBucket, CacheSizes, Error};
+use super::sqlite::{Database, Migration, MigrationMode, MigrationOutcome, Row, Statement, Transaction, Value};
+use super::{CACHE_VERSION, CacheAccessBucket, CacheSizes, Error, remove_entry_file};
 use crate::cache::{
-    CacheDigest, DEFAULT_MAXIMUM_DISK_CACHE_SIZE, MAXIMUM_CACHE_ENTRY_VARIANT_COUNT,
+    CacheDigest, DEFAULT_MAXIMUM_DISK_CACHE_SIZE, MAXIMUM_CACHE_ENTRY_VARIANT_COUNT, cache_entry_file_name,
     compute_maximum_disk_cache_entry_size, compute_maximum_disk_cache_size, create_vary_key,
     is_header_exempted_from_storage, path_for_cache_entry,
 };
@@ -48,6 +48,15 @@ fn serialize_headers(headers: &HeaderList) -> Vec<u8> {
     }
 
     serialized_headers
+}
+
+// A row with an empty URL retains only the keys and access time needed to retry an unlink.
+// Older versions also enumerate it when clearing the cache. They will try to match the
+// response, so give it a Vary header that never matches.
+fn invalidated_response_headers() -> Vec<u8> {
+    let mut headers = HeaderList::new();
+    headers.append(Header::new("Vary", "*"));
+    serialize_headers(&headers)
 }
 
 fn deserialize_headers(serialized_headers: &[u8]) -> HeaderList {
@@ -167,8 +176,10 @@ pub struct Entry {
 struct Statements {
     insert_entry: Rc<Statement>,
     remove_entry: Rc<Statement>,
+    invalidate_entry: Rc<Statement>,
     remove_entries_exceeding_cache_limit: Rc<Statement>,
-    entries_accessed_since: Rc<Statement>,
+    entries_for_clear: Rc<Statement>,
+    remember_evicted_file: Rc<Statement>,
     remove_entries_accessed_since: Rc<Statement>,
     remove_entries_accessed_before: Rc<Statement>,
     remove_all_entries: Rc<Statement>,
@@ -200,11 +211,17 @@ pub type OnEntryRemoved<'a> = &'a mut dyn FnMut(&CacheDigest, &CacheDigest);
 /// The cache index is a SQL database containing metadata about each cache entry. An entry in the index is created once
 /// the entire cache entry has been successfully written to disk.
 pub struct CacheIndex {
+    database: Database,
+    cache_directory: PathBuf,
     statements: Statements,
 
     /// The entries of the cache keys used last.
     loaded_entries: HashMap<CacheDigest, LoadedEntries>,
     last_use: u64,
+
+    /// Responses invalidated while both their files and the index were unwritable,
+    /// with the size still counted until we can change the row.
+    invalidated_entries: HashMap<(CacheDigest, CacheDigest), u64>,
 
     /// The cache key and the vary key of each entry that this session stored with credentials and that was unloaded
     /// since, which the database does not tell from one of an earlier session.
@@ -256,29 +273,42 @@ impl CacheIndex {
                 r"
                 DELETE FROM CacheIndex
                 WHERE cache_key = ? AND vary_key = ?
-                RETURNING MAX(data_size, 0) + OCTET_LENGTH(request_headers) + OCTET_LENGTH(response_headers);
+                RETURNING iif(url = '', 0, MAX(data_size, 0) + OCTET_LENGTH(request_headers) + OCTET_LENGTH(response_headers));
                 ",
             )?,
-            entries_accessed_since: prepare_statement(
-                "SELECT cache_key, vary_key FROM CacheIndex WHERE ?1 OR last_access_time >= ?2;",
+            invalidate_entry: prepare_statement(
+                r"
+                UPDATE CacheIndex SET url = '', request_headers = X'', response_headers = ?, data_size = 0,
+                    request_time = 0, response_time = 0, sent_authorization = 0
+                WHERE cache_key = ? AND vary_key = ?;
+                ",
+            )?,
+            entries_for_clear: prepare_statement(
+                "SELECT cache_key, vary_key, ?1 OR last_access_time >= ?2 FROM CacheIndex;",
+            )?,
+            remember_evicted_file: prepare_statement(
+                r"
+                INSERT INTO CacheIndex (cache_key, vary_key, url, request_headers, response_headers, data_size, request_time, response_time, last_access_time)
+                VALUES (?, ?, '', X'', ?, 0, 0, 0, ?);
+                ",
             )?,
             remove_entries_accessed_since: prepare_statement(
                 r"
                 DELETE FROM CacheIndex
                 WHERE last_access_time >= ?
-                RETURNING cache_key, vary_key, MAX(data_size, 0) + OCTET_LENGTH(request_headers) + OCTET_LENGTH(response_headers);
+                RETURNING cache_key, vary_key, iif(url = '', 0, MAX(data_size, 0) + OCTET_LENGTH(request_headers) + OCTET_LENGTH(response_headers));
                 ",
             )?,
             remove_entries_accessed_before: prepare_statement(
                 r"
                 DELETE FROM CacheIndex
-                WHERE last_access_time < ?
-                RETURNING cache_key, vary_key, MAX(data_size, 0) + OCTET_LENGTH(request_headers) + OCTET_LENGTH(response_headers);
+                WHERE url != '' AND last_access_time < ?
+                RETURNING cache_key, vary_key, MAX(data_size, 0) + OCTET_LENGTH(request_headers) + OCTET_LENGTH(response_headers), last_access_time;
                 ",
             )?,
             remove_all_entries: prepare_statement("DELETE FROM CacheIndex;")?,
             select_entries: prepare_statement(
-                "SELECT vary_key, url, request_headers, response_headers, data_size, request_time, response_time, last_access_time, sent_authorization FROM CacheIndex WHERE cache_key = ?;",
+                "SELECT vary_key, url, request_headers, response_headers, data_size, request_time, response_time, last_access_time, sent_authorization FROM CacheIndex WHERE cache_key = ? AND url != '';",
             )?,
             update_response_headers: prepare_statement(
                 "UPDATE CacheIndex SET response_headers = ?, request_time = ?, response_time = ?, last_access_time = ?, sent_authorization = ? WHERE cache_key = ? AND vary_key = ?;",
@@ -298,7 +328,7 @@ impl CacheIndex {
                                 ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW
                             )
                             AS cumulative_estimated_size
-                    FROM CacheIndex
+                    FROM CacheIndex WHERE url != ''
                 )
                 DELETE FROM CacheIndex
                 WHERE (cache_key, vary_key) IN (
@@ -306,20 +336,20 @@ impl CacheIndex {
                     FROM RankedCacheIndex
                     WHERE cumulative_estimated_size > ?
                 )
-                RETURNING cache_key, vary_key, MAX(data_size, 0) + OCTET_LENGTH(request_headers) + OCTET_LENGTH(response_headers);
+                RETURNING cache_key, vary_key, MAX(data_size, 0) + OCTET_LENGTH(request_headers) + OCTET_LENGTH(response_headers), last_access_time;
                 ",
             )?,
             estimate_cache_size_accessed_since: prepare_statement(
                 r"
                 SELECT COALESCE(SUM(MAX(data_size, 0) + OCTET_LENGTH(request_headers) + OCTET_LENGTH(response_headers)), 0)
                 FROM CacheIndex
-                WHERE last_access_time >= ?;
+                WHERE url != '' AND last_access_time >= ?;
                 ",
             )?,
             select_access_profile: prepare_statement(
                 r"
                 SELECT last_access_time / ?1 * ?1 AS bucket, SUM(MAX(data_size, 0) + OCTET_LENGTH(request_headers) + OCTET_LENGTH(response_headers))
-                FROM CacheIndex
+                FROM CacheIndex WHERE url != ''
                 GROUP BY bucket
                 ORDER BY bucket DESC;
                 ",
@@ -329,7 +359,7 @@ impl CacheIndex {
         let select_total_estimated_size = prepare_statement(
             r"
             SELECT COALESCE(SUM(MAX(data_size, 0) + OCTET_LENGTH(request_headers) + OCTET_LENGTH(response_headers)), 0)
-            FROM CacheIndex;
+            FROM CacheIndex WHERE url != '';
             ",
         )?;
 
@@ -398,9 +428,12 @@ impl CacheIndex {
         }
 
         Ok(Self {
+            database: database.clone(),
+            cache_directory: cache_directory.to_owned(),
             statements,
             loaded_entries: HashMap::new(),
             last_use: 0,
+            invalidated_entries: HashMap::new(),
             unloaded_entries_with_credentials_of_this_session: HashSet::new(),
             limits,
             total_estimated_size,
@@ -459,6 +492,7 @@ impl CacheIndex {
             self.adjust_total_estimated_size(removed_size.saturating_neg());
         })?;
 
+        self.invalidated_entries.remove(&(*cache_key, *vary_key));
         // NB: This reads the entries of the cache key, if they were not read yet, now that the row is gone.
         self.entries_for_cache_key(cache_key);
 
@@ -497,14 +531,39 @@ impl CacheIndex {
     }
 
     pub fn remove_entry(&mut self, cache_key: &CacheDigest, vary_key: &CacheDigest) {
-        let remove_entry = Rc::clone(&self.statements.remove_entry);
-        // NB: An entry whose row could not be removed is no longer in the index all the same.
-        let _ = remove_entry.execute(&[Value::Blob(&cache_key.bytes), Value::Blob(&vary_key.bytes)], |row| {
-            let removed_size = row.integer(0);
-            self.adjust_total_estimated_size(removed_size.saturating_neg());
-        });
+        let keys = [Value::Blob(&cache_key.bytes), Value::Blob(&vary_key.bytes)];
+        if remove_entry_file(&self.cache_directory, cache_key, vary_key).is_ok() {
+            let remove_entry = Rc::clone(&self.statements.remove_entry);
+            let _ = remove_entry.execute(&keys, |row| {
+                self.adjust_total_estimated_size(row.integer(0).saturating_neg());
+            });
+            self.delete_entry(cache_key, vary_key);
+            return;
+        }
 
+        // If the file cannot be removed, shrink its row in place so a clear can find it
+        // without keeping the invalidated response or counting it towards the size limit.
+        let key = (*cache_key, *vary_key);
+        let previous_size = self.invalidated_entries.get(&key).copied().unwrap_or_else(|| {
+            self.get_entry(cache_key, vary_key).map_or(0, |entry| {
+                entry.data_size + entry.serialized_request_headers_size + entry.serialized_response_headers_size
+            })
+        });
         self.delete_entry(cache_key, vary_key);
+        if self
+            .statements
+            .invalidate_entry
+            .execute(
+                &[Value::Blob(&invalidated_response_headers()), keys[0], keys[1]],
+                |_| {},
+            )
+            .is_err()
+        {
+            // Even when no write is possible, reloading the row must not revive the invalidated response.
+            self.invalidated_entries.insert(key, previous_size);
+        } else if previous_size != 0 {
+            self.adjust_total_estimated_size(-i64::try_from(previous_size).unwrap_or(i64::MAX));
+        }
     }
 
     pub fn remove_entries_exceeding_cache_limit(&mut self, on_entry_removed: OnEntryRemoved<'_>) {
@@ -514,7 +573,7 @@ impl CacheIndex {
 
         let statement = Rc::clone(&self.statements.remove_entries_exceeding_cache_limit);
         let maximum_disk_cache_size = self.limits.maximum_disk_cache_size;
-        let _ = self.remove_entries_with_statement(&statement, maximum_disk_cache_size, on_entry_removed);
+        let _ = self.evict_entries(&statement, maximum_disk_cache_size, on_entry_removed);
     }
 
     pub fn remove_variants_exceeding_limit(
@@ -548,70 +607,105 @@ impl CacheIndex {
         &mut self,
         since: UnixDateTime,
         mut remove_file: impl FnMut(&CacheDigest, &CacheDigest) -> Result<(), Error>,
-    ) -> Result<(), Error> {
-        // Keep the index rows until the files have been removed. Otherwise a file we couldn't
-        // delete would be invisible to the next attempt to clear the cache.
+    ) -> Result<HashSet<String>, Error> {
+        // Keep the index rows until every selected file is gone. Invalidation and
+        // eviction also leave a row for each file they cannot remove.
         let all = since == UnixDateTime::earliest();
         let cutoff = if all {
             i64::MIN
         } else {
             since.milliseconds_since_epoch()
         };
+        let selection = [Value::Integer(i64::from(all)), Value::Integer(cutoff)];
         let mut result = Ok(());
-        self.statements.entries_accessed_since.execute(
-            &[Value::Integer(i64::from(all)), Value::Integer(cutoff)],
-            |row| {
-                if let (Some(cache_key), Some(vary_key)) = removed_keys(row)
-                    && let Err(error) = remove_file(&cache_key, &vary_key)
-                {
-                    result = Err(error);
-                }
-            },
-        )?;
+        // A timed clear has to distinguish the files of older entries from abandoned
+        // responses that never made it into the index.
+        let mut retained_files = HashSet::new();
+        self.statements.entries_for_clear.execute(&selection, |row| {
+            let (Some(cache_key), Some(vary_key)) = removed_keys(row) else {
+                return;
+            };
+            if row.integer(2) == 0 {
+                retained_files.insert(cache_entry_file_name(&cache_key, &vary_key));
+            } else if let Err(error) = remove_file(&cache_key, &vary_key) {
+                result = Err(error);
+            }
+        })?;
         result?;
 
         // Removing every entry must not depend on what their rows contain.
         if all {
             self.statements.remove_all_entries.execute(&[], |_| {})?;
             self.loaded_entries.clear();
+            self.invalidated_entries.clear();
             self.unloaded_entries_with_credentials_of_this_session.clear();
             self.total_estimated_size = 0;
             if let Some(on_total_estimated_size_change) = &mut self.on_total_estimated_size_change {
                 on_total_estimated_size_change();
             }
-            return Ok(());
+            return Ok(retained_files);
         }
 
         let statement = Rc::clone(&self.statements.remove_entries_accessed_since);
-        self.remove_entries_with_statement(&statement, cutoff, &mut |_, _| {})
+        statement.execute(&[Value::Integer(cutoff)], |row| {
+            self.adjust_total_estimated_size(row.integer(2).saturating_neg());
+            if let (Some(cache_key), Some(vary_key)) = removed_keys(row) {
+                self.delete_entry(&cache_key, &vary_key);
+            }
+        })?;
+        Ok(retained_files)
     }
 
     pub fn remove_entries_accessed_before(&mut self, before: UnixDateTime, on_entry_removed: OnEntryRemoved<'_>) {
         let statement = Rc::clone(&self.statements.remove_entries_accessed_before);
-        let _ = self.remove_entries_with_statement(&statement, before.milliseconds_since_epoch(), on_entry_removed);
+        let _ = self.evict_entries(&statement, before.milliseconds_since_epoch(), on_entry_removed);
     }
 
-    /// Runs a statement that removes entries and gives the keys and the size of each, with the value of its one
-    /// placeholder. Entries that could not be removed stay, as their rows do.
-    fn remove_entries_with_statement(
+    // An eviction can run before a failed clear is retried. Commit the keys of any
+    // files we could not unlink in the same transaction that removes the index rows.
+    fn evict_entries(
         &mut self,
         statement: &Statement,
         placeholder_value: i64,
         on_entry_removed: OnEntryRemoved<'_>,
     ) -> Result<(), Error> {
+        let transaction = Transaction::begin(&self.database)?;
+        let mut removed = Vec::new();
+        let mut failed = Vec::new();
         statement.execute(&[Value::Integer(placeholder_value)], |row| {
-            let removed_size = row.integer(2);
-            self.adjust_total_estimated_size(removed_size.saturating_neg());
-            let (Some(cache_key), Some(vary_key)) = removed_keys(row) else {
-                return;
-            };
-            self.delete_entry(&cache_key, &vary_key);
+            let (cache_key, vary_key) = removed_keys(row);
+            let keys = cache_key.zip(vary_key);
+            if let Some((cache_key, vary_key)) = keys
+                && remove_entry_file(&self.cache_directory, &cache_key, &vary_key).is_err()
+            {
+                failed.push((cache_key, vary_key, row.integer(3)));
+            }
+            removed.push((keys, row.integer(2)));
+        })?;
+        for (cache_key, vary_key, last_access_time) in failed {
+            self.statements.remember_evicted_file.execute(
+                &[
+                    Value::Blob(&cache_key.bytes),
+                    Value::Blob(&vary_key.bytes),
+                    Value::Blob(&invalidated_response_headers()),
+                    Value::Integer(last_access_time),
+                ],
+                |_| {},
+            )?;
+        }
+        transaction.commit()?;
 
-            on_entry_removed(&cache_key, &vary_key);
-        })
+        for (keys, size) in removed {
+            self.adjust_total_estimated_size(size.saturating_neg());
+            if let Some((cache_key, vary_key)) = keys {
+                self.delete_entry(&cache_key, &vary_key);
+                on_entry_removed(&cache_key, &vary_key);
+            }
+        }
+        Ok(())
     }
 
-    pub fn remove_entries_for_cache_key(&mut self, cache_key: &CacheDigest, on_entry_removed: OnEntryRemoved<'_>) {
+    pub fn remove_entries_for_cache_key(&mut self, cache_key: &CacheDigest) {
         let vary_keys: Vec<CacheDigest> = self
             .entries_for_cache_key(cache_key)
             .iter()
@@ -620,8 +714,6 @@ impl CacheIndex {
 
         for vary_key in &vary_keys {
             self.remove_entry(cache_key, vary_key);
-
-            on_entry_removed(cache_key, vary_key);
         }
     }
 
@@ -670,7 +762,8 @@ impl CacheIndex {
             .filter(|&entry_size| entry_size <= maximum_disk_cache_entry_size)
             .ok_or(Error::Message("Cache entry size exceeds allowed maximum"))?;
 
-        let now = UnixDateTime::now();
+        // Revalidation keeps the same response body and its latest access.
+        let last_access_time = UnixDateTime::now().max(entry.last_access_time);
         let previous_serialized_response_headers_size = entry.serialized_response_headers_size;
         let sent_authorization = entry.sent_authorization || request_sent_authorization;
 
@@ -679,7 +772,7 @@ impl CacheIndex {
                 Value::Blob(&serialized_response_headers),
                 Value::Integer(request_time.milliseconds_since_epoch()),
                 Value::Integer(response_time.milliseconds_since_epoch()),
-                Value::Integer(now.milliseconds_since_epoch()),
+                Value::Integer(last_access_time.milliseconds_since_epoch()),
                 Value::Integer(i64::from(sent_authorization)),
                 Value::Blob(&cache_key.bytes),
                 Value::Blob(&vary_key.bytes),
@@ -695,7 +788,7 @@ impl CacheIndex {
             entry.serialized_response_headers_size = serialized_response_headers_size;
             entry.request_time = request_time;
             entry.response_time = response_time;
-            entry.last_access_time = now;
+            entry.last_access_time = last_access_time;
             entry.sent_authorization = sent_authorization;
             entry.is_of_an_earlier_session = false;
         }
@@ -703,11 +796,15 @@ impl CacheIndex {
     }
 
     pub fn update_last_access_time(&mut self, cache_key: &CacheDigest, vary_key: &CacheDigest) {
-        if self.get_entry(cache_key, vary_key).is_none() {
+        let Some(entry) = self.get_entry(cache_key, vary_key) else {
+            return;
+        };
+
+        // If the clock moved back, an earlier access can still select this file for a clear.
+        let now = UnixDateTime::now();
+        if now <= entry.last_access_time {
             return;
         }
-
-        let now = UnixDateTime::now();
 
         if self
             .statements
@@ -765,6 +862,7 @@ impl CacheIndex {
 
         let select_entries = &self.statements.select_entries;
         let entries_of_this_session = &self.unloaded_entries_with_credentials_of_this_session;
+        let invalidated = &self.invalidated_entries;
 
         let loaded = self.loaded_entries.entry(*cache_key).or_insert_with(|| {
             let mut entries = Vec::new();
@@ -783,6 +881,10 @@ impl CacheIndex {
                 let (Some(vary_key), Ok(data_size)) = (vary_key, u64::try_from(data_size)) else {
                     return;
                 };
+
+                if invalidated.contains_key(&(*cache_key, vary_key)) {
+                    return;
+                }
 
                 // An entry of an older version that could not be removed is not used.
                 let deserialized_request_headers = deserialize_headers(&request_headers);
@@ -862,6 +964,7 @@ impl CacheIndex {
     }
 
     fn delete_entry(&mut self, cache_key: &CacheDigest, vary_key: &CacheDigest) {
+        self.invalidated_entries.remove(&(*cache_key, *vary_key));
         self.unloaded_entries_with_credentials_of_this_session
             .remove(&(*cache_key, *vary_key));
 

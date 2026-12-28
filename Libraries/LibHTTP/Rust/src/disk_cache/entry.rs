@@ -4,7 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::fs::File;
 use std::io::{self, BufWriter, Read, Seek, SeekFrom, Write};
 use std::path::PathBuf;
@@ -181,6 +181,18 @@ pub(super) struct OpenEntryState {
     pub(super) is_writer: bool,
     pub(super) is_open: Cell<bool>,
     pub(super) marked_for_deletion: Cell<bool>,
+    // A clear must be able to close the file even if the transfer never makes progress again.
+    file_being_written: RefCell<Option<BufWriter<File>>>,
+}
+
+impl OpenEntryState {
+    pub(super) fn cancel_write(&self) {
+        self.marked_for_deletion.set(true);
+        if let Some(file) = self.file_being_written.take() {
+            // Discard any bytes still buffered instead of flushing them on drop.
+            drop(file.into_parts());
+        }
+    }
 }
 
 // A cache entry is an amalgamation of all information needed to reconstruct HTTP responses. It is created once we have
@@ -220,6 +232,7 @@ impl CacheEntry {
                 is_writer,
                 is_open: Cell::new(false),
                 marked_for_deletion: Cell::new(false),
+                file_being_written: RefCell::new(None),
             }),
             cache_key: *cache_key,
             vary_key: *vary_key,
@@ -244,11 +257,9 @@ impl CacheEntry {
         if self.is_marked_for_deletion() {
             return;
         }
-        let Some(path) = &self.path else {
+        if self.path.is_none() {
             return;
-        };
-
-        let _ = std::fs::remove_file(path);
+        }
         self.disk_cache
             .with_state(|state| state.index.remove_entry(&self.cache_key, &self.vary_key));
     }
@@ -267,7 +278,6 @@ const ENTRY_HAS_BEEN_DELETED: Error = Error::Message("Cache entry has been delet
 pub struct CacheEntryWriter {
     entry: CacheEntry,
 
-    file: Option<BufWriter<File>>,
     temporary_path: Option<PathBuf>,
     response_headers: Option<HeaderList>,
     data_offset: u64,
@@ -304,7 +314,6 @@ impl CacheEntryWriter {
                 None,
                 cache_header,
             ),
-            file: None,
             temporary_path: None,
             response_headers: None,
             data_offset: 0,
@@ -401,9 +410,7 @@ impl CacheEntryWriter {
 
         let cache_directory = self.entry.disk_cache.cache_directory();
         let path = path_for_cache_entry(cache_directory, &self.entry.cache_key, &self.entry.vary_key);
-        let mut temporary_name = path.file_name().unwrap_or_default().to_owned();
-        temporary_name.push(".tmp");
-        let temporary_path = cache_directory.join(temporary_name);
+        let temporary_path = path.with_extension("tmp");
 
         self.entry.path = Some(path);
         self.temporary_path = Some(temporary_path.clone());
@@ -429,7 +436,7 @@ impl CacheEntryWriter {
         self.data_offset = CacheHeader::STORED_SIZE
             + u64::from(self.entry.cache_header.url_size)
             + u64::from(self.entry.cache_header.reason_phrase_size);
-        self.file = Some(file);
+        self.entry.open_state.file_being_written.replace(Some(file));
 
         Ok(())
     }
@@ -455,7 +462,7 @@ impl CacheEntryWriter {
             return Err(Error::Message("Cache entry size exceeds allowed maximum"));
         }
 
-        let result = match &mut self.file {
+        let result = match &mut *self.entry.open_state.file_being_written.borrow_mut() {
             Some(file) => file.write_all(data).map_err(Error::from),
             None => Err(Error::Message("Cache entry has no status")),
         };
@@ -505,7 +512,7 @@ impl CacheEntryWriter {
         let (Some(path), Some(temporary_path), Some(mut file), Some(response_headers)) = (
             self.entry.path.clone(),
             self.temporary_path.clone(),
-            self.file.take(),
+            self.entry.open_state.file_being_written.take(),
             self.response_headers.take(),
         ) else {
             self.remove_incomplete_temporary_file();

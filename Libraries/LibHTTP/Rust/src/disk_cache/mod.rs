@@ -7,7 +7,7 @@
 //! The HTTP cache that is kept on disk: a file for each stored response, and an index of them in a SQL database.
 
 use std::cell::{Cell, RefCell};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fmt;
 use std::path::{Path, PathBuf};
 use std::rc::{Rc, Weak};
@@ -196,8 +196,36 @@ fn is_cache_only_request(cache_mode: CacheMode, request_headers: &HeaderList) ->
             .is_some_and(|cache_control| contains_cache_control_directive(&cache_control, b"only-if-cached"))
 }
 
-fn remove_entry_files(cache_directory: &Path, cache_key: &CacheDigest, vary_key: &CacheDigest) {
-    let _ = std::fs::remove_file(path_for_cache_entry(cache_directory, cache_key, vary_key));
+fn remove_entry_file(cache_directory: &Path, cache_key: &CacheDigest, vary_key: &CacheDigest) -> Result<(), Error> {
+    remove_file_if_present(&path_for_cache_entry(cache_directory, cache_key, vary_key))
+}
+
+fn remove_file_if_present(path: &Path) -> Result<(), Error> {
+    match std::fs::remove_file(path) {
+        Err(error) if error.kind() != std::io::ErrorKind::NotFound => Err(error.into()),
+        _ => Ok(()),
+    }
+}
+
+// A process can exit before indexing a response, even after renaming its temporary
+// file. A subsequent clear must find both kinds of unfinished writes.
+fn remove_unindexed_responses(cache_directory: &Path, retained_files: &HashSet<String>) -> Result<(), Error> {
+    let mut result = Ok(());
+    for entry in std::fs::read_dir(cache_directory)? {
+        let entry = entry?;
+        let name = entry.file_name();
+        let Some(name) = name.to_str() else { continue };
+        // Cache entry names are 32 lowercase hexadecimal digits, optionally followed by ".tmp".
+        let stem = name.strip_suffix(".tmp").unwrap_or(name);
+        if stem.len() == 32
+            && stem.bytes().all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
+            && !retained_files.contains(name)
+            && let Err(error) = remove_file_if_present(&entry.path())
+        {
+            result = Err(error);
+        }
+    }
+    result
 }
 
 fn mark_open_entries_for_deletion(
@@ -207,16 +235,6 @@ fn mark_open_entries_for_deletion(
     for open_entry in open_cache_entries.get(cache_key).into_iter().flatten() {
         open_entry.entry.marked_for_deletion.set(true);
     }
-}
-
-fn delete_entry(
-    open_cache_entries: &HashMap<CacheDigest, Vec<OpenCacheEntry>>,
-    cache_directory: &Path,
-    cache_key: &CacheDigest,
-    vary_key: &CacheDigest,
-) {
-    mark_open_entries_for_deletion(open_cache_entries, cache_key);
-    remove_entry_files(cache_directory, cache_key, vary_key);
 }
 
 impl DiskCache {
@@ -397,6 +415,10 @@ impl DiskCache {
         Ok(Some(cache_entry))
     }
 
+    fn discard_unreadable_entry(&self, cache_key: &CacheDigest, vary_key: &CacheDigest) {
+        self.with_state(|state| state.index.remove_entry(cache_key, vary_key));
+    }
+
     /// Gives the stored response that the request may use, or nothing if there is none. The URL is serialized without
     /// its fragment.
     #[allow(clippy::too_many_arguments)]
@@ -474,18 +496,14 @@ impl DiskCache {
             data_size,
             sent_authorization,
         ) else {
-            self.with_state(|state| state.index.remove_entry(&cache_key, &vary_key));
-            remove_entry_files(&self.shared.cache_directory, &cache_key, &vary_key);
-
+            self.discard_unreadable_entry(&cache_key, &vary_key);
             return Ok(None);
         };
 
         // Older versions stored responses that ask for credentials.
         if matches!(cache_entry.status_code(), 401 | 407) {
             drop(cache_entry);
-            self.with_state(|state| state.index.remove_entry(&cache_key, &vary_key));
-            remove_entry_files(&self.shared.cache_directory, &cache_key, &vary_key);
-
+            self.discard_unreadable_entry(&cache_key, &vary_key);
             return Ok(None);
         }
 
@@ -658,8 +676,8 @@ impl DiskCache {
                 ..
             } = state;
 
-            index.remove_entries_exceeding_cache_limit(&mut |cache_key, vary_key| {
-                delete_entry(open_cache_entries, &self.shared.cache_directory, cache_key, vary_key);
+            index.remove_entries_exceeding_cache_limit(&mut |cache_key, _| {
+                mark_open_entries_for_deletion(open_cache_entries, cache_key);
             });
         });
     }
@@ -672,8 +690,8 @@ impl DiskCache {
                 ..
             } = state;
 
-            index.remove_variants_exceeding_limit(cache_key, vary_key_to_keep, &mut |cache_key, vary_key| {
-                delete_entry(open_cache_entries, &self.shared.cache_directory, cache_key, vary_key);
+            index.remove_variants_exceeding_limit(cache_key, vary_key_to_keep, &mut |cache_key, _| {
+                mark_open_entries_for_deletion(open_cache_entries, cache_key);
             });
         });
     }
@@ -694,21 +712,18 @@ impl DiskCache {
                 ..
             } = state;
 
-            // Entries being written have no index row yet.
+            // A clear cancels all in-flight writers. Only finished entries have an access time.
             for open_entry in open_cache_entries.values().flatten() {
                 if open_entry.entry.is_writer {
-                    open_entry.entry.marked_for_deletion.set(true);
+                    open_entry.entry.cancel_write();
                 }
             }
 
-            index.remove_entries_accessed_since(since, |cache_key, vary_key| {
+            let retained_files = index.remove_entries_accessed_since(since, |cache_key, vary_key| {
                 mark_open_entries_for_deletion(open_cache_entries, cache_key);
-                let path = path_for_cache_entry(&self.shared.cache_directory, cache_key, vary_key);
-                match std::fs::remove_file(path) {
-                    Err(error) if error.kind() != std::io::ErrorKind::NotFound => Err(error.into()),
-                    _ => Ok(()),
-                }
-            })
+                remove_entry_file(&self.shared.cache_directory, cache_key, vary_key)
+            })?;
+            remove_unindexed_responses(&self.shared.cache_directory, &retained_files)
         })
     }
 
@@ -725,8 +740,8 @@ impl DiskCache {
                 ..
             } = state;
 
-            index.remove_entries_accessed_before(before, &mut |cache_key, vary_key| {
-                delete_entry(open_cache_entries, &self.shared.cache_directory, cache_key, vary_key);
+            index.remove_entries_accessed_before(before, &mut |cache_key, _| {
+                mark_open_entries_for_deletion(open_cache_entries, cache_key);
             });
         });
     }
@@ -758,10 +773,7 @@ impl DiskCache {
                 let cache_key = create_cache_key(partition, url.as_bytes(), method);
 
                 mark_open_entries_for_deletion(open_cache_entries, &cache_key);
-
-                index.remove_entries_for_cache_key(&cache_key, &mut |cache_key, vary_key| {
-                    delete_entry(open_cache_entries, &self.shared.cache_directory, cache_key, vary_key);
-                });
+                index.remove_entries_for_cache_key(&cache_key);
             }
         });
     }
@@ -774,8 +786,8 @@ impl DiskCache {
                 ..
             } = state;
 
-            index.remove_entries_selected_by(cache_key, request_headers, &mut |cache_key, vary_key| {
-                delete_entry(open_cache_entries, &self.shared.cache_directory, cache_key, vary_key);
+            index.remove_entries_selected_by(cache_key, request_headers, &mut |cache_key, _| {
+                mark_open_entries_for_deletion(open_cache_entries, cache_key);
             });
         });
     }
