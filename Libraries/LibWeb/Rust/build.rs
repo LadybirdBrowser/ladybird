@@ -43,10 +43,6 @@ fn expose_shared_abi_types_as_cpp_types(config: &mut cbindgen::Config) {
             "OptionalIntRect",
             "ClipMode",
             "FfiChromeMetrics",
-            "SpatialNodeIndex",
-            "ClipNodeIndex",
-            "EffectNodeIndex",
-            "ContextRef",
             "ReplayClip",
             "ReplayLayer",
         ]
@@ -68,7 +64,6 @@ fn expose_shared_abi_types_as_cpp_types(config: &mut cbindgen::Config) {
         ("CornerRadii", "Gfx::CornerRadii"),
         ("GradientInterpolationMethod", "Gfx::GradientInterpolationMethod"),
         ("WindingRule", "Gfx::WindingRule"),
-        ("MaskKind", "Gfx::MaskKind"),
         ("CompositingAndBlendingOperator", "Gfx::CompositingAndBlendingOperator"),
         ("ColorFilterType", "Gfx::ColorFilterType"),
         ("ScalingMode", "Gfx::ScalingMode"),
@@ -80,10 +75,6 @@ fn expose_shared_abi_types_as_cpp_types(config: &mut cbindgen::Config) {
         ("OptionalIntRect", "Optional<Gfx::IntRect>"),
         ("ClipMode", "Compositing::ClipMode"),
         ("FfiChromeMetrics", "Web::ChromeMetrics"),
-        ("SpatialNodeIndex", "Compositing::SpatialNodeIndex"),
-        ("ClipNodeIndex", "Compositing::ClipNodeIndex"),
-        ("EffectNodeIndex", "Compositing::EffectNodeIndex"),
-        ("ContextRef", "Compositing::ContextRef"),
         ("ReplayClip", "Compositing::ReplayClip"),
         ("ReplayLayer", "Compositing::ReplayLayer"),
     ] {
@@ -108,7 +99,6 @@ fn expose_shared_abi_types_as_cpp_types(config: &mut cbindgen::Config) {
             "LibGfx/Vector3.h",
             "LibGfx/WindingRule.h",
             "LibWeb/Forward.h",
-            "LibCompositing/DisplayList/ContextRef.h",
             "LibWeb/Painting/ChromeMetrics.h",
             "LibCompositing/DisplayList/PainterTypesRustFFI.h",
         ]

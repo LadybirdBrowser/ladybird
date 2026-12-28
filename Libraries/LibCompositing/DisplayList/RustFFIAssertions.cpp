@@ -5,7 +5,6 @@
  */
 
 #include <AK/StdLibExtras.h>
-#include <LibCompositing/DisplayList/ContextRef.h>
 #include <LibCompositing/DisplayList/DisplayListResourceIds.h>
 #include <LibCompositing/DisplayList/PainterTypesRustFFI.h>
 #include <LibCompositing/RustFFI.h>
@@ -13,15 +12,12 @@
 #include <LibCompositing/TypesRustFFI.h>
 #include <LibCompositing/Video/VideoSinkHandle.h>
 #include <LibGfx/AffineTransform.h>
-#include <LibGfx/AntiAliasing.h>
 #include <LibGfx/Color.h>
 #include <LibGfx/ColorFilterType.h>
 #include <LibGfx/CompositingAndBlendingOperator.h>
 #include <LibGfx/CornerRadii.h>
 #include <LibGfx/GradientInterpolation.h>
-#include <LibGfx/LineStyle.h>
 #include <LibGfx/Matrix4x4.h>
-#include <LibGfx/Orientation.h>
 #include <LibGfx/Point.h>
 #include <LibGfx/Rect.h>
 #include <LibGfx/ScalingMode.h>
@@ -69,19 +65,11 @@ static_assert(offsetof(Compositing::RustFFI::GradientInterpolationMethod, hue_in
 static_assert(sizeof(Compositing::RustFFI::WindingRule) == sizeof(Gfx::WindingRule));
 static_assert(to_underlying(Compositing::RustFFI::WindingRule::Nonzero) == to_underlying(Gfx::WindingRule::Nonzero));
 static_assert(to_underlying(Compositing::RustFFI::WindingRule::EvenOdd) == to_underlying(Gfx::WindingRule::EvenOdd));
-static_assert(sizeof(Compositing::RustFFI::LineStyle) == sizeof(Gfx::LineStyle));
-static_assert(to_underlying(Compositing::RustFFI::LineStyle::Solid) == to_underlying(Gfx::LineStyle::Solid));
-static_assert(to_underlying(Compositing::RustFFI::LineStyle::Dotted) == to_underlying(Gfx::LineStyle::Dotted));
-static_assert(to_underlying(Compositing::RustFFI::LineStyle::Dashed) == to_underlying(Gfx::LineStyle::Dashed));
 static_assert(sizeof(Compositing::RustFFI::ScalingMode) == sizeof(Gfx::ScalingMode));
 static_assert(to_underlying(Compositing::RustFFI::ScalingMode::None) == to_underlying(Gfx::ScalingMode::None));
 static_assert(to_underlying(Compositing::RustFFI::ScalingMode::Bilinear) == to_underlying(Gfx::ScalingMode::Bilinear));
 static_assert(to_underlying(Compositing::RustFFI::ScalingMode::BilinearMipmap) == to_underlying(Gfx::ScalingMode::BilinearMipmap));
 static_assert(to_underlying(Compositing::RustFFI::ScalingMode::NearestNeighbor) == to_underlying(Gfx::ScalingMode::NearestNeighbor));
-static_assert(sizeof(Compositing::RustFFI::SnapSelectionStrategyType) == sizeof(Compositing::SnapSelectionStrategy::Type));
-static_assert(to_underlying(Compositing::RustFFI::SnapSelectionStrategyType::EndPosition) == to_underlying(Compositing::SnapSelectionStrategy::Type::EndPosition));
-static_assert(to_underlying(Compositing::RustFFI::SnapSelectionStrategyType::Direction) == to_underlying(Compositing::SnapSelectionStrategy::Type::Direction));
-static_assert(to_underlying(Compositing::RustFFI::SnapSelectionStrategyType::EndPositionAndDirection) == to_underlying(Compositing::SnapSelectionStrategy::Type::EndPositionAndDirection));
 static_assert(sizeof(Compositing::RustFFI::CompositingAndBlendingOperator) == sizeof(Gfx::CompositingAndBlendingOperator));
 static_assert(to_underlying(Compositing::RustFFI::CompositingAndBlendingOperator::Normal) == to_underlying(Gfx::CompositingAndBlendingOperator::Normal));
 static_assert(to_underlying(Compositing::RustFFI::CompositingAndBlendingOperator::Multiply) == to_underlying(Gfx::CompositingAndBlendingOperator::Multiply));
@@ -113,15 +101,6 @@ static_assert(to_underlying(Compositing::RustFFI::CompositingAndBlendingOperator
 static_assert(to_underlying(Compositing::RustFFI::CompositingAndBlendingOperator::Lighter) == to_underlying(Gfx::CompositingAndBlendingOperator::Lighter));
 static_assert(to_underlying(Compositing::RustFFI::CompositingAndBlendingOperator::PlusDarker) == to_underlying(Gfx::CompositingAndBlendingOperator::PlusDarker));
 static_assert(to_underlying(Compositing::RustFFI::CompositingAndBlendingOperator::PlusLighter) == to_underlying(Gfx::CompositingAndBlendingOperator::PlusLighter));
-static_assert(sizeof(Compositing::RustFFI::MaskKind) == sizeof(Gfx::MaskKind));
-static_assert(to_underlying(Compositing::RustFFI::MaskKind::Alpha) == to_underlying(Gfx::MaskKind::Alpha));
-static_assert(to_underlying(Compositing::RustFFI::MaskKind::Luminance) == to_underlying(Gfx::MaskKind::Luminance));
-static_assert(sizeof(Compositing::RustFFI::Orientation) == sizeof(Gfx::Orientation));
-static_assert(to_underlying(Compositing::RustFFI::Orientation::Horizontal) == to_underlying(Gfx::Orientation::Horizontal));
-static_assert(to_underlying(Compositing::RustFFI::Orientation::Vertical) == to_underlying(Gfx::Orientation::Vertical));
-static_assert(sizeof(Compositing::RustFFI::ShouldAntiAlias) == sizeof(Gfx::ShouldAntiAlias));
-static_assert(to_underlying(Compositing::RustFFI::ShouldAntiAlias::Yes) == to_underlying(Gfx::ShouldAntiAlias::Yes));
-static_assert(to_underlying(Compositing::RustFFI::ShouldAntiAlias::No) == to_underlying(Gfx::ShouldAntiAlias::No));
 static_assert(sizeof(Compositing::RustFFI::InterpolationColorSpace) == sizeof(Gfx::InterpolationColorSpace));
 static_assert(to_underlying(Compositing::RustFFI::InterpolationColorSpace::LinearRGB) == to_underlying(Gfx::InterpolationColorSpace::LinearRGB));
 static_assert(to_underlying(Compositing::RustFFI::InterpolationColorSpace::SRGB) == to_underlying(Gfx::InterpolationColorSpace::SRGB));
@@ -170,7 +149,6 @@ static_assert(to_underlying(Compositing::RustFFI::ColorFilterType::Sepia) == to_
 static_assert(sizeof(Compositing::RustFFI::FontResourceId) == sizeof(FontResourceId));
 static_assert(sizeof(Compositing::RustFFI::ImageFrameResourceId) == sizeof(ImageFrameResourceId));
 static_assert(sizeof(Compositing::RustFFI::VideoSinkHandle) == sizeof(Compositing::VideoSinkHandle));
-static_assert(sizeof(Compositing::RustFFI::DisplayListResourceId) == sizeof(DisplayListResourceId));
 static_assert(sizeof(Compositing::RustFFI::CanvasId) == sizeof(CanvasId));
 static_assert(sizeof(Compositing::RustFFI::CompositorContextId) == sizeof(Web::CompositorContextId));
 static_assert(sizeof(Compositing::RustFFI::UniqueNodeId) == sizeof(Web::UniqueNodeID));

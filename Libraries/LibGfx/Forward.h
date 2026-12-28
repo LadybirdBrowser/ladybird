@@ -53,11 +53,6 @@ struct FontFacts;
 enum class BitmapFormat;
 enum class ColorRole;
 
-enum class MaskKind {
-    Alpha,
-    Luminance
-};
-
 }
 
 using Gfx::Color;

@@ -86,7 +86,6 @@ VERIFY_SHARED_FFI_TYPE(Gfx::CornerRadius);
 VERIFY_SHARED_FFI_TYPE(Gfx::CornerRadii);
 VERIFY_SHARED_FFI_TYPE(Gfx::GradientInterpolationMethod);
 VERIFY_SHARED_FFI_TYPE(Gfx::WindingRule);
-VERIFY_SHARED_FFI_TYPE(Gfx::MaskKind);
 VERIFY_SHARED_FFI_TYPE(Gfx::CompositingAndBlendingOperator);
 VERIFY_SHARED_FFI_TYPE(Gfx::ScalingMode);
 VERIFY_SHARED_FFI_TYPE(Gfx::InterpolationColorSpace);
