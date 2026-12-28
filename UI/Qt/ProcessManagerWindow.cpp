@@ -637,32 +637,12 @@ QLabel#LadybirdTaskManagerTitle {{
     color: {3};
     font-weight: 600;
 }}
-QLineEdit#LadybirdTaskManagerFilter {{
-    color: {3};
-    background: {4};
-    border: none;
-    border-radius: 7px;
-    padding: 0 8px;
-}}
 QWidget#LadybirdTaskManagerFooter {{
     background: {0};
     border-top: 1px solid {2};
 }}
 QLabel#LadybirdTaskManagerSummary {{
-    color: {5};
-}}
-QPushButton#LadybirdTaskManagerEndButton {{
-    color: {3};
-    background: {4};
-    border: none;
-    border-radius: 7px;
-    padding: 0 14px;
-}}
-QPushButton#LadybirdTaskManagerEndButton:pressed {{
-    background: {6};
-}}
-QPushButton#LadybirdTaskManagerEndButton:disabled {{
-    color: {5};
+    color: {4};
 }}
 QTreeWidget {{
     background: {0};
@@ -674,8 +654,9 @@ QTreeWidget::item {{
     padding: 0px 4px;
 }}
 )",
-                               color(panel.page), color(Theme::chrome().toolbar), color(panel.separator), color(panel.text), color(panel.control),
-                               color(panel.muted), color(panel.pressed))
+                               color(panel.page), color(Theme::chrome().toolbar), color(panel.separator), color(panel.text), color(panel.muted))
+        + ChromeStyle::panel_button_style_sheet("QPushButton#LadybirdTaskManagerEndButton")
+        + ChromeStyle::panel_field_style_sheet("QLineEdit#LadybirdTaskManagerFilter")
         + ChromeStyle::panel_text_selection_style_sheet({ "QLineEdit#LadybirdTaskManagerFilter" }, panel.text));
 
     // NB: The tree draws the selected row's fill itself, so the style's highlight under the branch area is left clear.
@@ -1145,8 +1126,11 @@ void ProcessManagerWindow::end_selection()
 
     // NB: The message runs an event loop of its own, in which refresh() replaces every item.
     for (auto const& [pid, child_id] : processes) {
-        if (!m_source.end_process(child_id))
-            QMessageBox::warning(this, tr("Unable to end process"), qformatted("Could not end process {}", pid));
+        if (!m_source.end_process(child_id)) {
+            QMessageBox dialog(QMessageBox::Warning, tr("Unable to end process"), qformatted("Could not end process {}", pid), QMessageBox::Ok, this);
+            dialog.setStyleSheet(ChromeStyle::panel_button_style_sheet("QPushButton", ":default"));
+            dialog.exec();
+        }
     }
     m_processes->clearSelection();
     refresh();

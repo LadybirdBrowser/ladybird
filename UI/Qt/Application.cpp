@@ -69,6 +69,7 @@
 #include <UI/Qt/BookmarkDialog.h>
 #include <UI/Qt/Bookmarks.h>
 #include <UI/Qt/ChromeLayout.h>
+#include <UI/Qt/ChromeStyle.h>
 #include <UI/Qt/CompositorLayersWindow.h>
 #include <UI/Qt/DialogLifetime.h>
 #include <UI/Qt/DownloadsPage.h>
@@ -632,6 +633,7 @@ Hub::UIInfo Application::current_ui_info() const
     SystemAppearance::the();
 
     QMessageBox dialog;
+    dialog.setStyleSheet(ChromeStyle::panel_button_style_sheet("QPushButton", ":default"));
     dialog.setIcon(QMessageBox::Warning);
     dialog.setText(QObject::tr(BROWSER_NAME " is already running, but it is not responding."));
     dialog.setInformativeText(QObject::tr("To open " BROWSER_NAME " with this profile, the " BROWSER_NAME " that is running must be closed first. What its pages have not saved will be lost."));
@@ -2184,6 +2186,7 @@ Function<void()> Application::prepare_to_stop_active_downloads(QWidget* parent)
         QPointer<QMessageBox> dialog = new QMessageBox(parent);
         if (parent)
             close_dialog_with_parent(*dialog);
+        dialog->setStyleSheet(ChromeStyle::panel_button_style_sheet("QPushButton", ":default"));
         dialog->setWindowTitle(BROWSER_NAME);
         dialog->setIcon(QMessageBox::Warning);
         dialog->setText("Downloads are still in progress.");
@@ -2791,6 +2794,7 @@ void Application::ask_user_for_download_path(ByteString const& file, IPC::Reply<
 static QMessageBox* create_message_box(QMessageBox::Icon icon, StringView text, QWidget* parent)
 {
     auto* dialog = new QMessageBox(parent);
+    dialog->setStyleSheet(ChromeStyle::panel_button_style_sheet("QPushButton", ":default"));
     dialog->setAttribute(Qt::WA_DeleteOnClose);
     dialog->setWindowTitle(BROWSER_NAME);
     dialog->setIcon(icon);
