@@ -19,6 +19,7 @@ set(SOURCES
     Point.cpp
     RasterizerData.cpp
     Rect.cpp
+    RustFFIAssertions.cpp
     SharedImage.cpp
     SharedImageBuffer.cpp
     ShareableBitmap.cpp
