@@ -175,7 +175,7 @@ void HSTSStore::TransientStorage::set_policies(Policies policies)
     purge_expired_policies();
 
     // Lookups go by the canonical name of a domain, so a policy saved under a name with a trailing dot would never
-    // match. If there's an unexpired policy under the canonical name already, that one stays.
+    // match.
     Vector<String> names_with_trailing_dot;
     for (auto const& [domain, policy] : m_policies) {
         if (domain.bytes_as_string_view().ends_with('.'))
@@ -183,8 +183,14 @@ void HSTSStore::TransientStorage::set_policies(Policies policies)
     }
     for (auto const& domain : names_with_trailing_dot) {
         auto policy = m_policies.take(domain).release_value();
-        if (auto canonical = HTTP::HSTS::canonicalize_domain_name(domain); !m_policies.contains(canonical))
-            set_policy(canonical, policy);
+        auto canonical = HTTP::HSTS::canonicalize_domain_name(domain);
+        if (auto other = get_policy(canonical); other.has_value()) {
+            auto last_observed_time = max(policy.last_observed_time, other->last_observed_time);
+            if (other->expiry > policy.expiry || (other->expiry == policy.expiry && other->include_sub_domains))
+                policy = *other;
+            policy.last_observed_time = last_observed_time;
+        }
+        set_policy(canonical, policy);
 
         // Saving the policy as expired has the next synchronization delete it from the database.
         policy.expiry = UnixDateTime::earliest();
