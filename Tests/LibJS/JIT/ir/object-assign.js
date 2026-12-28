@@ -1,6 +1,5 @@
 // REQUIRES: inline-allocation
-// Object.assign of the realm of the code calls its runtime helper, without a native frame, for at most one source. An
-// absent source is the empty value.
+// Object.assign of the realm of the code calls its runtime helper, without a native frame, for any number of sources.
 
 const defaults = { a: 1, b: 2 };
 function assignOne(i) {
@@ -27,7 +26,7 @@ if (assignOne(1) !== 3 || Object.keys(assignTarget()).length !== 0) throw new Er
 // CHECK-FUNCTION: assignTarget
 // CHECK-PASS: frame initialization
 // CHECK: [[T:v[0-9]+]] = AllocateObject
-// CHECK: CallIntrinsic ObjectAssign ({{[^,]+}}, [[T]], #empty)
+// CHECK: CallIntrinsic ObjectAssign ({{[^,]+}}, [[T]])
 // CHECK-COUNT-0: CallNative
 
 // Copying adds properties and changes the shape of the new object, so a read after the call loads the property from
@@ -41,10 +40,11 @@ function assignAndRead(source) {
 function assignExisting(target) {
     return Object.assign(target, defaults);
 }
-// Calls with more sources than the helper takes, and without a target, call the builtin.
+// The helper takes all sources of a call.
 function assignTwo() {
     return Object.assign({}, defaults, defaults);
 }
+// Calls without a target call the builtin.
 function assignNothing() {
     try {
         return Object.assign();
@@ -81,8 +81,8 @@ if (assignAndRead({ m: 2 }) !== 2 || assignNothing() !== null) throw new Error("
 
 // CHECK-FUNCTION: assignTwo
 // CHECK-PASS: frame initialization
-// CHECK-NOT: CallIntrinsic ObjectAssign
-// CHECK: CallNative
+// CHECK: CallIntrinsic ObjectAssign ({{[^,]+}}, {{v[0-9]+}}, {{[^,]+}}, {{[^,]+}})
+// CHECK-COUNT-0: CallNative
 
 // CHECK-FUNCTION: assignNothing
 // CHECK-PASS: frame initialization

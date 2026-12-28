@@ -1,7 +1,7 @@
-// Compiled code calls Object.assign with at most one source without a native frame, through a helper that copies the
-// properties of an ordinary source onto the target in one go like the builtin does, and calls the builtin for
-// everything else. More sources take the native call. Every case must give what the builtin gives, in the same order of
-// observable steps, and the compiled code must keep its fast path after such a call.
+// Compiled code calls Object.assign without a native frame, through a helper that copies the properties of ordinary
+// sources onto the target in one go like the builtin does, and calls the builtin for everything else. Every case must
+// give what the builtin gives, in the same order of observable steps, and the compiled code must keep its fast path
+// after such a call.
 
 function compiled(source, warmUp) {
     const f = new Function("target", "a", "b", "c", source);
@@ -234,7 +234,7 @@ test("calls getters of sources and setters of targets in order", () => {
     assign(child, { q: 2, r: 3 });
     expect(log.slice(3)).toEqual(["set q 2"]);
     expect(Object.keys(child)).toEqual(["p", "r"]);
-    expectFastPathKept(assign);
+    expectOnlyDeclinesExited(assign);
 });
 
 test("a later source with a getter is copied after the earlier ones", () => {
@@ -274,7 +274,7 @@ test("throws for targets that cannot take the properties", () => {
     const inheritedReadOnly = Object.create(Object.freeze({ a: 1 }));
     expect(() => assign(inheritedReadOnly, { a: 2 })).toThrow(TypeError);
     expect(Object.keys(inheritedReadOnly)).toEqual([]);
-    expectFastPathKept(assign);
+    expectOnlyDeclinesExited(assign);
 });
 
 test("proxies run their traps in order", () => {
@@ -347,7 +347,7 @@ test("index keys, primitives, arrays and the target itself", () => {
     expectOnlyDeclinesExited(one);
     expect(assign(5, { a: 1 }).a).toBe(1);
     expect(() => assign(undefined, {})).toThrow(TypeError);
-    expectFastPathKept(assign);
+    expectOnlyDeclinesExited(assign);
 });
 
 test("object literals have room for the properties that objects like them got", () => {
@@ -369,6 +369,28 @@ test("object literals have room for the properties that objects like them got", 
     const result = many(undefined, wide, 5);
     expect(Object.keys(result).length).toBe(22);
     expect(Object.values(result)).toEqual([5, 1, ...Object.values(wide)]);
+});
+
+test("several sources that change and add properties", () => {
+    const merge = compiled(
+        "return Object.assign({ type: 1, step: 2, min: b }, a, { value: b, type: c, on: a });",
+        i => [{}, { type: "t", id: i, on: 1 }, i, { i }]
+    );
+    const source = { type: "t", id: { n: 1 }, on: 1 };
+    const last = { last: true };
+    const result = merge(undefined, source, 1.5, last);
+    expect(Object.entries(result)).toEqual([
+        ["type", last],
+        ["step", 2],
+        ["min", 1.5],
+        ["id", source.id],
+        ["on", source],
+        ["value", 1.5],
+    ]);
+    expect(result.id).toBe(source.id);
+    expect(result.type).toBe(last);
+    expect(source).toEqual({ type: "t", id: { n: 1 }, on: 1 });
+    expectFastPathKept(merge);
 });
 
 test("sources with many or deleted properties", () => {
