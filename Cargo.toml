@@ -58,6 +58,7 @@ members = [
     "Libraries/RustObjectiveC",
     "Meta/AllocationReplay",
     "Meta/Fuzzers/MatroskaReader",
+    "Meta/Fuzzers/WOFF",
     "Meta/Fuzzers/WasmParser",
     "Meta/RustBuildSupport",
     "Meta/RustTestLinks",
