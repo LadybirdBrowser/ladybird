@@ -326,6 +326,16 @@ mod tests {
 
     #[cfg(target_os = "linux")]
     #[test]
+    fn payload_files_are_mapped_private() {
+        let payload = payload_from_file(copy_payload_to_file(b"payload").unwrap().into(), 7).unwrap();
+        let start = format!("{:x}-", payload.bytes().as_ptr() as usize);
+        let maps = std::fs::read_to_string("/proc/self/maps").unwrap();
+        let line = maps.lines().find(|line| line.starts_with(&start)).unwrap();
+        assert_eq!(line.split(' ').nth(1), Some("r--p"));
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
     fn large_payload_files_are_mapped_unless_in_hugetlbfs() {
         // NB: Where shared memory is in transparent huge pages, a file this large reports blocks of 2 MiB.
         let bytes = vec![7; 3 * 1024 * 1024];

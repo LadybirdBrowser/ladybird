@@ -98,13 +98,15 @@ impl MappedPayload {
         if (first_hole as u64) < size as u64 {
             return Err(io::Error::new(io::ErrorKind::InvalidData, "payload file with holes"));
         }
+        // NB: Older kernels refuse to share a mapping of a file that is sealed against writing, even a read-only one. A
+        //     private mapping shows the same pages, as nothing can change them.
         // NB: The call maps the owned file read-only, and the mapping keeps the file once the descriptor is closed.
         let address = unsafe {
             libc::mmap(
                 std::ptr::null_mut(),
                 size,
                 libc::PROT_READ,
-                libc::MAP_SHARED,
+                libc::MAP_PRIVATE,
                 file.as_raw_fd(),
                 0,
             )
