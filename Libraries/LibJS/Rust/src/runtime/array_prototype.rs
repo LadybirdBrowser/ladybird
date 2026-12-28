@@ -31,7 +31,7 @@ use crate::runtime::error_types::{AkDouble, ErrorType};
 use crate::runtime::function_object::FunctionObject;
 use crate::runtime::native_function::raw_native;
 use crate::runtime::native_javascript_backed_function::NativeJavaScriptBackedFunction;
-use crate::runtime::object::{PropertyKind, ShouldThrowExceptions, define_object_class};
+use crate::runtime::object::{NewElements, PropertyKind, ShouldThrowExceptions, define_object_class};
 use crate::runtime::object_prototype;
 use crate::runtime::primitive_string::PrimitiveString;
 use crate::runtime::property_attributes::{Attribute, DEFAULT_ATTRIBUTES, PropertyAttributes};
@@ -1969,9 +1969,9 @@ pub(crate) fn try_slice_packed_array(
     let start = slice_index(f64::from(start), f64::from(length)) as u32;
     let end = slice_index(f64::from(end), f64::from(length)) as u32;
     let count = end.saturating_sub(start);
-    let result = Array::create(vm, realm, u64::from(count), None).ok()?;
-    result.set_packed_slice(&array, start, count);
-    Some(Value::from_object(result))
+    Some(Value::from_object(Array::create_from_packed_range(
+        vm, realm, &array, start, count,
+    )))
 }
 
 fn can_use_packed_array_fast_path(array: &Array) -> bool {
@@ -2027,8 +2027,8 @@ pub(crate) fn try_concat_arrays(vm: &Vm, receiver: Value, argument: Value) -> Op
     let packed = |array: &Gc<Array>| array.shape() == shape && is_simple_packed_or_empty_array(array);
     let left = receiver.as_object().downcast::<Array>().filter(packed)?;
     let right = argument.as_object().downcast::<Array>().filter(packed)?;
-    let total_length = left
-        .indexed_array_like_size()
+    // NB: The builtin makes the arrays that are too long.
+    left.indexed_array_like_size()
         .checked_add(right.indexed_array_like_size())?;
     if !realm_watchpoints::array_species_is_unchanged(vm, realm)
         || !realm_watchpoints::array_prototypes_have_no_is_concat_spreadable(vm, realm)
@@ -2036,13 +2036,12 @@ pub(crate) fn try_concat_arrays(vm: &Vm, receiver: Value, argument: Value) -> Op
         return None;
     }
 
-    let result = Array::create(vm, realm, 0, None).must();
-    result.reserve_packed_elements(total_length);
-    for source in [left, right] {
-        if source.indexed_storage_kind() == IndexedStorageKind::Packed {
-            result.indexed_append_packed_elements_of(&source);
-        }
-    }
+    // SAFETY: Only the elements of the new array are written.
+    let result = Array::create_with_elements(vm, realm, |defer_gc| unsafe {
+        left.with_packed_or_no_elements(|left| {
+            right.with_packed_or_no_elements(|right| NewElements::packed(vm, defer_gc, &[left, right]))
+        })
+    });
     Some(Value::from_object(result))
 }
 

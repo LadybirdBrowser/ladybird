@@ -19,7 +19,6 @@ use crate::layout::object::Object;
 use crate::layout::value::Value;
 use crate::runtime::array::Array;
 use crate::runtime::array_prototype::has_unobservable_element_writes;
-use crate::runtime::completion::Must;
 use crate::runtime::ecmascript_function_object::as_ecmascript_function_object;
 use crate::runtime::module_namespace_object::ModuleNamespaceObject;
 use crate::runtime::property_key::{PropertyKey, StringMayBeNumber};
@@ -120,16 +119,7 @@ unsafe fn splice_packed_array<const RETURNS_REMOVED: bool>(
         return Value::EMPTY.0;
     }
     let result = if RETURNS_REMOVED {
-        let removed = Array::create(vm, realm, 0, None).must();
-        removed.set_indexed_property_elements_to_undefined(delete_count);
-        for index in 0..delete_count {
-            let value = array
-                .indexed_get(start + index)
-                .expect("packed arrays have every element")
-                .value;
-            removed.set_packed_indexed_element(index, value);
-        }
-        Value::from_object(removed)
+        Value::from_object(Array::create_from_packed_range(vm, realm, &array, start, delete_count))
     } else {
         Value::UNDEFINED
     };

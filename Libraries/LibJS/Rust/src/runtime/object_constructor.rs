@@ -29,7 +29,7 @@ use crate::runtime::intrinsics::Intrinsics;
 use crate::runtime::iterator::get_iterator_values;
 use crate::runtime::native_function::{NativeFunction, define_native_function_class, raw_native};
 use crate::runtime::object::{
-    CopyPropertiesWith, IndexedStorageKind, IntegrityLevel, PropertyKind, ShouldThrowExceptions,
+    CopyPropertiesWith, IndexedStorageKind, IntegrityLevel, NewElements, PropertyKind, ShouldThrowExceptions,
 };
 use crate::runtime::primitive_string::PrimitiveString;
 use crate::runtime::property_attributes::{Attribute, PropertyAttributes};
@@ -761,9 +761,8 @@ pub(crate) fn try_own_property_keys_without_running_code(
     } else if types != OwnPropertyKeyTypes::Symbol && object.indexed_storage_kind() != IndexedStorageKind::None {
         return Some(own_property_keys_with_index_keys(vm, realm, object, types));
     }
-    let array = Array::create(vm, realm, 0, None).must();
-    with_own_shape_keys(vm, object, types, |parts| {
-        array.set_packed_indexed_property_elements_from_parts(parts);
+    let array = Array::create_with_elements(vm, realm, |defer_gc| {
+        with_own_shape_keys(vm, object, types, |parts| NewElements::packed(vm, defer_gc, parts))
     });
     Some(Value::from_object(array))
 }
@@ -808,9 +807,7 @@ fn own_property_keys_with_index_keys(
             keys.extend_from_slice(part);
         }
     });
-    let array = Array::create(vm, realm, 0, None).must();
-    array.set_packed_indexed_property_elements(&keys.values());
-    Value::from_object(array)
+    Value::from_object(Array::create_from_list(vm, realm, &keys))
 }
 
 /// Calls `callback` with the keys of the types `types` of the shape of `object`, as lists one after the other. The
@@ -902,9 +899,10 @@ pub(crate) fn try_keys_from_shape(vm: &Vm, realm: Gc<Realm>, object: Gc<Object>)
     if !object.own_property_keys_are_those_of_its_shape() {
         return None;
     }
-    let array = Array::create(vm, realm, 0, None).must();
-    object.shape().with_own_keys(vm, |_, enumerable_keys, _| {
-        array.set_packed_indexed_property_elements(enumerable_keys);
+    let array = Array::create_with_elements(vm, realm, |defer_gc| {
+        object.shape().with_own_keys(vm, |_, enumerable_keys, _| {
+            NewElements::packed(vm, defer_gc, &[enumerable_keys])
+        })
     });
     Some(Value::from_object(array))
 }

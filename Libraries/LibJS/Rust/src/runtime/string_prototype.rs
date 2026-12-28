@@ -31,7 +31,7 @@ use crate::runtime::intl::abstract_operations::{canonicalize_locale_list, lookup
 use crate::runtime::intl::collator::Collator;
 use crate::runtime::intl::collator_compare_function::compare_strings;
 use crate::runtime::native_function::raw_native;
-use crate::runtime::object::define_object_class;
+use crate::runtime::object::{NewElements, define_object_class};
 use crate::runtime::primitive_string::PrimitiveString;
 use crate::runtime::property_attributes::{Attribute, PropertyAttributes};
 use crate::runtime::property_key::PropertyKey;
@@ -2793,9 +2793,9 @@ impl<'vm> SubstringList<'vm> {
 
     // 7.3.16 CreateArrayFromList ( elements ), https://tc39.es/ecma262/#sec-createarrayfromlist
     pub(super) fn into_array(self, vm: &Vm, realm: Gc<Realm>) -> Value {
-        let array = Array::create(vm, realm, 0, None).must();
         let last_substrings = &self.last_substrings[..self.last_substring_count];
-        array.set_packed_indexed_property_elements_from_parts(&[&self.earlier_substrings.values(), last_substrings]);
-        Value::from_object(array.upcast::<Object>())
+        Value::from_object(Array::create_with_elements(vm, realm, |defer_gc| {
+            NewElements::packed(vm, defer_gc, &[&self.earlier_substrings.values(), last_substrings])
+        }))
     }
 }

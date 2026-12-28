@@ -39,7 +39,7 @@ use crate::runtime::iterator::{
 };
 use crate::runtime::map::Map;
 use crate::runtime::map_iterator::map_iteration_is_unobservable;
-use crate::runtime::object::{IndexedStorageKind, IntegrityLevel, PropertyKind};
+use crate::runtime::object::{IndexedStorageKind, IntegrityLevel, NewElements, PropertyKind};
 use crate::runtime::primitive_string::PrimitiveString;
 use crate::runtime::property_attributes::{Attribute, DEFAULT_ATTRIBUTES, PropertyAttributes};
 use crate::runtime::property_key::PropertyKey;
@@ -116,8 +116,7 @@ pub fn new_array(
     values: &mut op::NewArrayValues,
     elements: &[Value],
 ) -> SlowPathControl {
-    let array = Array::create(vm, current_realm(vm), 0, None).must();
-    array.set_indexed_property_elements(elements);
+    let array = Array::create_from(vm, current_realm(vm), elements);
     values.dst = Value::from_object(array);
     SlowPathControl::continue_at(pc + instruction.length())
 }
@@ -128,8 +127,9 @@ pub fn new_primitive_array(
     instruction: &op::NewPrimitiveArray,
     values: &mut op::NewPrimitiveArrayValues,
 ) -> SlowPathControl {
-    let array = Array::create(vm, current_realm(vm), 0, None).must();
-    array.set_indexed_property_elements_from(instruction.elements());
+    let array = Array::create_with_elements(vm, current_realm(vm), |defer_gc| {
+        NewElements::from_values(vm, defer_gc, instruction.elements())
+    });
     values.dst = Value::from_object(array);
     SlowPathControl::continue_at(pc + instruction.length())
 }
