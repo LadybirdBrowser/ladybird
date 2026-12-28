@@ -4,17 +4,14 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-//! The data of a font file, in the `Gfx::Typeface::FontDataBacking` that the rasterizers and the typeface codec of C++
-//! read it through.
+//! Reads the data of font files.
 
 use super::into_raw_file;
-use crate::typeface::{FfiSystemFontIdentifier, FfiTypefaceRequest, FontDataBacking, Typeface};
-use crate::woff;
+use crate::font_data::FontData;
+use crate::typeface::FontDataBacking;
 use ak::Span;
 use std::ffi::c_void;
-use std::mem::ManuallyDrop;
-use std::ptr::{self, NonNull};
-use std::sync::Arc;
+use std::ptr::NonNull;
 
 unsafe extern "C" {
     /// Calls `visit` with the path of each file at or under the URI, and the `Core::Resource` that has it mapped.
@@ -31,20 +28,6 @@ unsafe extern "C" {
     ) -> *const c_void;
     /// Maps a file by its descriptor or handle, which it takes over. Gives null if the file cannot be mapped.
     fn ladybird_gfx_font_data_of_file(file: isize, bytes: &mut Span<'static, u8>) -> *const c_void;
-    /// Makes shared memory of `size` zeros, and writes where it is to `data`. Gives null if there is no memory.
-    fn ladybird_gfx_allocate_font_data(size: usize, data: &mut *mut u8) -> *const c_void;
-}
-
-#[derive(Clone)]
-pub(crate) struct FontData {
-    backing: FontDataBacking,
-    /// The backing keeps the bytes alive.
-    bytes: Span<'static, u8>,
-}
-
-/// The backing whose reference C++ gave, or None if it gave null.
-fn adopt_backing(backing: *const c_void) -> Option<FontDataBacking> {
-    NonNull::new(backing.cast_mut()).map(FontDataBacking)
 }
 
 /// A file that `visit_font_files()` found.
@@ -56,14 +39,14 @@ pub(crate) struct FoundFontFile<'a> {
 impl FoundFontFile<'_> {
     pub(crate) fn into_data(self, canonical_path: &[u8]) -> FontData {
         let mut bytes = Span::default();
-        // SAFETY: The resource is live while the file is visited, and this is the only use of its mapped file.
-        let backing = unsafe {
-            ladybird_gfx_font_data_of_resource(self.resource.as_ptr(), Span::new(canonical_path), &mut bytes)
-        };
-        FontData {
-            backing: adopt_backing(backing).expect("a visited file is mapped"),
-            bytes,
+        // SAFETY: The resource is live while the file is visited, and this is the only use of its mapped file. The
+        //         backing keeps the file mapped.
+        unsafe {
+            let backing =
+                ladybird_gfx_font_data_of_resource(self.resource.as_ptr(), Span::new(canonical_path), &mut bytes);
+            FontData::adopt(backing, bytes)
         }
+        .expect("a visited file is mapped")
     }
 }
 
@@ -82,6 +65,15 @@ pub(crate) fn visit_font_files<Visit: FnMut(FoundFontFile)>(uri: &[u8], mut visi
 }
 
 impl FontData {
+    /// The font data in a backing whose reference C++ gave, or None if it gave null.
+    ///
+    /// # Safety
+    /// The backing must keep the bytes alive and unchanged.
+    unsafe fn adopt(backing: *const c_void, bytes: Span<'static, u8>) -> Option<Self> {
+        let backing = FontDataBacking(NonNull::new(backing.cast_mut())?);
+        Some(Self { backing, bytes })
+    }
+
     /// The data of the file at a canonical path.
     pub(crate) fn of_installed_file(path: &[u8]) -> Option<Self> {
         let mut data = None;
@@ -93,53 +85,10 @@ impl FontData {
     pub(crate) fn of_file(file: libipc_rust::wire::File) -> Option<Self> {
         let file = into_raw_file(std::fs::File::from(file.0).into());
         let mut bytes = Span::default();
-        // SAFETY: C++ takes over the file.
-        let backing = adopt_backing(unsafe { ladybird_gfx_font_data_of_file(file, &mut bytes) })?;
-        Some(Self { backing, bytes })
-    }
-
-    /// The SFNT font that a WOFF file packages.
-    pub(crate) fn unpacked(&self) -> Result<Self, &'static str> {
-        let mut unpacked = None;
-        woff::unpack(self.bytes.as_slice(), |size| {
-            let mut data = ptr::null_mut();
-            // SAFETY: The caller gets the reference to the backing.
-            let backing = adopt_backing(unsafe { ladybird_gfx_allocate_font_data(size, &mut data) })?;
-            unpacked = Some((backing, data.cast_const(), size));
-            // SAFETY: The backing keeps the zeros alive, and nothing reads them until the font is unpacked.
-            Some(unsafe { ak::slice_from_raw_parts_mut(data, size) })
-        })?;
-        let (backing, data, size) = unpacked.ok_or("Failed to allocate the font data")?;
-        // SAFETY: The backing keeps the font alive, and nothing changes it any more.
-        let bytes = Span::new(unsafe { ak::slice_from_raw_parts(data, size) });
-        Ok(Self { backing, bytes })
-    }
-
-    #[cfg(all(feature = "core-text", not(test)))]
-    pub(super) fn backing(&self) -> &FontDataBacking {
-        &self.backing
-    }
-
-    pub(crate) fn bytes(&self) -> &[u8] {
-        self.bytes.as_slice()
-    }
-
-    /// The face with an index, or why it does not load.
-    pub(crate) fn typeface(
-        &self,
-        ttc_index: u32,
-        system_font_identifier: Option<FfiSystemFontIdentifier>,
-    ) -> Result<Arc<Typeface>, &'static str> {
-        let backing = ManuallyDrop::new(self.backing.clone());
-        // SAFETY: The typeface takes over the reference to the backing, which keeps the font data alive.
+        // SAFETY: C++ takes over the file, and the backing that it gives keeps the file mapped.
         unsafe {
-            Typeface::load(&FfiTypefaceRequest {
-                backing: backing.0.as_ptr(),
-                font_data: self.bytes,
-                ttc_index,
-
-                system_font_identifier: system_font_identifier.as_ref(),
-            })
+            let backing = ladybird_gfx_font_data_of_file(file, &mut bytes);
+            Self::adopt(backing, bytes)
         }
     }
 }

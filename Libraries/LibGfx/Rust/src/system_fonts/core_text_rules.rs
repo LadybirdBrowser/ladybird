@@ -273,7 +273,7 @@ mod tests {
 
     mod with_faces {
         use super::*;
-        use crate::system_fonts::font_data::FontData;
+        use crate::font_data::FontData;
         use crate::system_fonts::test_support::font_path;
 
         fn utf16(text: &str) -> Vec<u16> {

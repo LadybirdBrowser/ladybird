@@ -13,6 +13,7 @@ use core::ptr::{NonNull, null, null_mut};
 use std::rc::Rc;
 use std::sync::Arc;
 
+use libgfx_rust::font_data::FontData;
 use libgfx_rust::font_database::FontDatabase;
 use libgfx_rust::typeface::Typeface;
 use libjs_rust::api::{EmbedderCell, EmbedderClass, EmbedderValue, Gc, GcRefCell, MarkedVec, Trace, Vm};
@@ -39,43 +40,90 @@ unsafe extern "C" {
         source: *const c_void,
         steps: *mut c_void,
     ) -> *mut c_void;
-    /// Loads a font from `data`, and calls `on_complete` with `cell`, which it keeps alive for that long, and the
-    /// typeface, or null and an error message. Runs it before it returns, or later where it unpacks
-    /// the font on the thread pool, then with `document` as the one that its Window shows.
-    fn web_css_load_font(
-        data: ak::Span<'_, u8>,
-        document: *mut c_void,
-        cell: *mut c_void,
-        on_complete: unsafe extern "C" fn(*mut c_void, *const c_void, ak::Span<'_, u8>),
-    );
+    /// Runs web_css_font_unpacking_run() on the thread pool, and then web_css_font_unpacking_finish() with `cell` on this
+    /// thread, with `document` as the one that its Window shows. Keeps both alive for that long.
+    fn web_css_unpack_font_on_thread_pool(unpacking: *mut c_void, document: *mut c_void, cell: *mut c_void);
 }
+
+// OPTIMIZATION: Decompressing a WOFF2 font of up to 128 KiB takes about a millisecond. That is less than the main
+//               thread may take to pick up the result of a decompression on the thread pool, as that waits for whatever
+//               task is running then.
+const MAXIMUM_SIZE_OF_WOFF2_FONT_TO_DECOMPRESS_ON_MAIN_THREAD: usize = 128 * 1024;
 
 /// What waits for a font to load from its data.
 pub(crate) trait WaitsForFont: Sized + 'static {
     fn did_load_font(this: Gc<EmbedderCell<Self>>, vm: &Vm, typeface: Result<Arc<Typeface>, &str>);
 }
 
-/// Loads a font from `data` for `waiting`.
+/// A font file that is unpacked on the thread pool.
+pub struct FontUnpacking {
+    file: Vec<u8>,
+    font_data: Result<FontData, &'static str>,
+    did_load_font: unsafe fn(*mut c_void, Result<Arc<Typeface>, &'static str>),
+}
+
+/// https://drafts.csswg.org/css-fonts-4/#fetch-a-font
+/// 2. ISSUE: Load a font from stream according to its type.
+/// Loads a font from `data` for `waiting`, which hears of it before this returns, or later where the font is unpacked on
+/// the thread pool.
+// NB: The type is the one the data has, whatever the response's Content-Type says.
 pub(crate) fn load_font<T: WaitsForFont>(data: &[u8], document: Option<&CppDocument>, waiting: Gc<EmbedderCell<T>>) {
-    unsafe extern "C" fn on_complete<T: WaitsForFont>(
-        cell: *mut c_void,
-        typeface: *const c_void,
-        error: ak::Span<'_, u8>,
-    ) {
-        // SAFETY: LibWeb passes the live cell that waits.
+    /// # Safety
+    /// `cell` must be a live cell of this type.
+    unsafe fn did_load_font<T: WaitsForFont>(cell: *mut c_void, typeface: Result<Arc<Typeface>, &'static str>) {
+        // SAFETY: Guaranteed by the caller.
         let (vm, waiting) = unsafe { (vm_of_cell(cell), Gc::from_non_null(NonNull::new_unchecked(cell.cast()))) };
-        // SAFETY: LibWeb lends the typeface for the call.
-        let typeface = unsafe { Typeface::retain(typeface.cast()) };
-        T::did_load_font(
-            waiting,
-            vm,
-            typeface.ok_or_else(|| core::str::from_utf8(error.as_slice()).expect("an error message is UTF-8")),
-        );
+        T::did_load_font(waiting, vm, typeface);
     }
 
+    let cell = waiting.as_ptr().cast();
+    if !data.starts_with(b"wOF2") || data.len() <= MAXIMUM_SIZE_OF_WOFF2_FONT_TO_DECOMPRESS_ON_MAIN_THREAD {
+        let typeface = FontData::unpack(data).and_then(|font_data| font_data.typeface(0, None));
+        // SAFETY: The caller passes the live cell that waits.
+        unsafe { did_load_font::<T>(cell, typeface) };
+        return;
+    }
+
+    let unpacking = Box::new(FontUnpacking {
+        file: data.to_vec(),
+        font_data: Err("The font is not unpacked yet"),
+        did_load_font: did_load_font::<T>,
+    });
     let document = document.map_or(null_mut(), CppDocument::as_ptr);
-    // SAFETY: The document and the cell are live, and LibWeb copies the data that it needs past the call.
-    unsafe { web_css_load_font(ak::Span::new(data), document, waiting.as_ptr().cast(), on_complete::<T>) };
+    // SAFETY: The document and the cell are live, and LibWeb takes the unpacking over.
+    unsafe { web_css_unpack_font_on_thread_pool(Box::into_raw(unpacking).cast(), document, cell) };
+}
+
+/// Unpacks the font file, on a thread of the thread pool.
+#[unsafe(no_mangle)]
+pub extern "C" fn web_css_font_unpacking_run(unpacking: &mut FontUnpacking) {
+    unpacking.font_data = FontData::unpack(&unpacking.file);
+}
+
+/// Loads the font that was unpacked, and tells the cell that waits for it.
+///
+/// # Safety
+/// `unpacking` must be the unpacking that load_font() handed over with `cell`, which the caller gives up, and the cell
+/// must be live.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_css_font_unpacking_finish(unpacking: *mut FontUnpacking, cell: *mut c_void) {
+    // SAFETY: Guaranteed by the caller.
+    let unpacking = unsafe { Box::from_raw(unpacking) };
+    let typeface = unpacking.font_data.and_then(|font_data| font_data.typeface(0, None));
+    // SAFETY: The unpacking comes with the function for the type of the cell.
+    unsafe { (unpacking.did_load_font)(cell, typeface) };
+}
+
+/// Destroys an unpacking that nothing waits for any more, on any thread.
+///
+/// # Safety
+/// `unpacking` must be null or a live unpacking, which the caller gives up.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_css_font_unpacking_destroy(unpacking: *mut FontUnpacking) {
+    if !unpacking.is_null() {
+        // SAFETY: Guaranteed by the caller.
+        drop(unsafe { Box::from_raw(unpacking) });
+    }
 }
 
 #[derive(Trace)]

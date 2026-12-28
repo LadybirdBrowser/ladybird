@@ -7,8 +7,8 @@
 //! Matches installed fonts by the rules of the platform. Each face that a match gives is one that a typeface loads from.
 
 use super::catalog::FontFileFormat;
-use super::font_data::FontData;
 use super::font_files::{SystemFontFile, canonical_path, load_face};
+use crate::font_data::FontData;
 use crate::typeface::Typeface;
 use std::collections::HashMap;
 use std::sync::{Arc, LazyLock, Mutex, MutexGuard};
@@ -103,7 +103,7 @@ fn find_loadable_file(path: &[u8], ttc_index: u32) -> Option<SystemFontFile> {
     let format = format_of(data.bytes());
     let data = match format {
         FontFileFormat::OpenType => data,
-        FontFileFormat::Woff => data.unpacked().ok()?,
+        FontFileFormat::Woff => FontData::unpack(data.bytes()).ok()?,
     };
     data.typeface(ttc_index, None).ok()?;
     // The compositor draws the faces of installed fonts with CoreText, which does not load every face that HarfBuzz

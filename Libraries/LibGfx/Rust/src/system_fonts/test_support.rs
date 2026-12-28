@@ -6,10 +6,10 @@
 
 //! Stand-ins for the C++ that the tests of this module reach, and for the font matcher of the platform.
 
-use super::font_data::FontData;
 use super::font_files::canonical_path;
 use super::path_font_provider::PathFontProvider;
 use super::{NO_RAW_FILE, from_raw_file};
+use crate::font_data::FontData;
 use crate::font_database::FontDatabase;
 use crate::typeface::Typeface;
 use ak::{Span, Utf16String, Utf16StringDataHeader};
@@ -87,7 +87,7 @@ extern "C" fn ladybird_gfx_process_font_database() -> *const c_void {
 pub(super) mod matcher {
     use super::font_path;
     use crate::face::FfiFaceStyle;
-    use crate::system_fonts::font_data::FontData;
+    use crate::font_data::FontData;
     use crate::system_fonts::matcher::{PlatformFontName, SystemFontMatch, loadable_file};
     use crate::typeface::{FfiSystemFontIdentifier, Typeface};
     use ak::Utf16FlyString;

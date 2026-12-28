@@ -290,8 +290,8 @@ impl Drop for FontService {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::font_data::FontData;
     use crate::system_fonts::catalog::{FontCatalog, FontFileFormat};
-    use crate::system_fonts::font_data::FontData;
     use crate::system_fonts::font_files::{SystemFontFile, path_from_bytes};
     use crate::system_fonts::test_support::{font_directory, font_path};
 

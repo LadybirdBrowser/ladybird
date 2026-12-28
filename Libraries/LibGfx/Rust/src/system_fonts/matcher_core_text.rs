@@ -12,9 +12,9 @@ pub(super) use super::core_text_font::{open_platform_font, system_ui_typeface};
 use super::core_text_rules::{
     self, FileFaceKey, core_text_slant, core_text_weight, core_text_width, face_index_of, is_family_that_a_name_matches,
 };
-use super::font_data::FontData;
 use super::matcher::{PlatformFontName, SystemFontMatch, loadable_file};
 use crate::face::FfiFaceStyle;
+use crate::font_data::FontData;
 use ak::Utf16FlyString;
 use std::collections::HashMap;
 use std::os::unix::ffi::OsStringExt;

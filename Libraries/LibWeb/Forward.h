@@ -22,12 +22,6 @@
 #include <LibWeb/Export.h>
 #include <LibWebCommon/Forward.h>
 
-namespace Gfx {
-
-class Typeface;
-
-}
-
 namespace Web::Fetch::Engine {
 
 class FetchBodyDeliveryGate;
@@ -46,7 +40,6 @@ GC_UNTRACED_CAPTURE(Web::Fetch::Engine::FetchByteChannel);
 GC_UNTRACED_CAPTURE_WITH_ROOTED_CALLBACKS(Web::Fetch::Engine::FetchEngineRecord);
 GC_UNTRACED_CAPTURE(Web::Fetch::Engine::FetchLoad);
 GC_UNTRACED_CAPTURE_WITH_ROOTED_CALLBACKS(Web::Fetch::Engine::WholeBodyTransport);
-GC_UNTRACED_CAPTURE(Gfx::Typeface);
 GC_UNTRACED_CAPTURE(HTTP::HeaderList);
 GC_UNTRACED_CAPTURE(URL::URL);
 GC_UNTRACED_CAPTURE(URL::Origin);
