@@ -5,13 +5,21 @@
  */
 
 use crate::css::css_pixels::{CssPixelSize, CssPixels};
+use crate::dom::hooks::render_decoded_image_at_scale;
+use crate::dom::node_ref::NodeRef;
+use crate::html::decoded_image::{DecodedImageKind, facts_of};
+use crate::html::image_provider::image_data_shown_by_box;
 use crate::layout::node_data::NodeSlotId;
 use crate::painting::display_list::commands::DisplayListResourceId;
-use crate::painting::host::{FfiLayerImageList, FfiVectorImageRenderRequest};
+use crate::painting::host::FfiLayerImageList;
 use crate::painting::record::publish::VectorImagesAtNewSizes;
-use crate::painting::vector_image_cache::{FfiVectorImageKey, VectorImage};
+use crate::painting::vector_image_cache::{FfiVectorImageKey, VectorImage, VectorImageKey};
 use crate::painting::vector_image_records::VectorImageRecords;
+use crate::render_state::{BegunRead, DocumentHost};
+use crate::stage::MainThread;
 use libgfx_rust::{AffineTransform, FloatRect, FloatSize, IntSize};
+use std::ffi::c_void;
+use std::ptr::NonNull;
 use std::sync::Arc;
 
 pub(crate) const VECTOR_IMAGE_PLACEHOLDER_TAG: u64 = 1 << 63;
@@ -89,50 +97,67 @@ impl VectorImageRenderRequest {
         if self.classifies_for_force_dark {
             return None;
         }
-        let key = FfiVectorImageKey {
-            css_width: CssPixels::from_raw(self.css_width_raw),
-            css_height: CssPixels::from_raw(self.css_height_raw),
-            raster_scale: self.raster_scale(),
-            color_scheme: self.color_scheme,
-        };
-        self.image.rendering_beside_host(&key, at_new_sizes)
+        self.image.rendering_beside_host(&self.key(), at_new_sizes)
     }
 
     pub(crate) fn raster_scale(&self) -> f32 {
         f32::from_bits(self.raster_scale_bits)
     }
 
-    /// The request as the host reads it, which finds the image data of a layer's image among the style images of
-    /// `host_tables`.
-    pub(crate) fn to_ffi(&self, host_tables: Option<&crate::layout::HostTables>) -> FfiVectorImageRenderRequest {
-        let (owner, is_replaced_content, layer_image_data) = match self.source {
-            VectorImageSource::Layer {
-                owner,
-                list,
-                computed_index,
-            } => {
-                let image_data = host_tables
-                    .and_then(|tables| {
-                        let style_images = tables.style_images.borrow();
-                        style_images
-                            .get(&owner)
-                            .map(|images| images.layer_image_data(list, computed_index))
-                    })
-                    .unwrap_or(core::ptr::null_mut());
-                (owner, false, image_data)
-            }
-            VectorImageSource::ReplacedContent { owner } => (owner, true, core::ptr::null_mut()),
-        };
-        FfiVectorImageRenderRequest {
-            owner,
-            is_replaced_content,
-            layer_image_data,
+    fn key(&self) -> FfiVectorImageKey {
+        FfiVectorImageKey {
             css_width: CssPixels::from_raw(self.css_width_raw),
             css_height: CssPixels::from_raw(self.css_height_raw),
             raster_scale: self.raster_scale(),
             color_scheme: self.color_scheme,
-            classifies_for_force_dark: self.classifies_for_force_dark,
         }
+    }
+
+    /// The C++ HTML::DecodedImageData of the image in `document`, whose host is `host`, or none where the element of the
+    /// box that draws it was removed since the recording.
+    fn image_data(
+        &self,
+        main_thread: &MainThread<'_>,
+        document: NodeRef,
+        host: &DocumentHost,
+        read: &BegunRead,
+    ) -> Option<NonNull<c_void>> {
+        match self.source {
+            VectorImageSource::Layer {
+                owner,
+                list,
+                computed_index,
+            } => host
+                .host_tables()
+                .style_images
+                .borrow()
+                .get(&owner)?
+                .layer_image_data(list, computed_index),
+            VectorImageSource::ReplacedContent { owner } => {
+                image_data_shown_by_box(main_thread, document, host, read, owner)
+            }
+        }
+    }
+
+    /// Has the image's document render the image for the request, and answers its records, which that document keeps, or
+    /// none where the image has nothing to show.
+    pub(crate) fn render(
+        &self,
+        main_thread: &mut MainThread<'_>,
+        document: NodeRef,
+        host: &DocumentHost,
+        read: &BegunRead,
+    ) -> Option<Arc<VectorImageRecords>> {
+        let image_data = self.image_data(main_thread, document, host, read)?;
+        // SAFETY: What shows the image keeps its image data alive.
+        if unsafe { facts_of(image_data) }.kind != DecodedImageKind::Vector {
+            return None;
+        }
+        let key = self.key();
+        // SAFETY: As above, and the image data holds an SVG image.
+        let image_host =
+            unsafe { render_decoded_image_at_scale(main_thread, image_data, &key, self.classifies_for_force_dark) }?;
+        image_host.vector_image(&VectorImageKey::of(&key))
     }
 }
 

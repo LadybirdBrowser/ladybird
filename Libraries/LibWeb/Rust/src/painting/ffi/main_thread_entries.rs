@@ -635,19 +635,18 @@ pub(crate) unsafe fn render_state_sticky_device_offset(
     true
 }
 
-///
-/// # Safety
-///
-/// The callbacks in `publish` are called synchronously with their context while the recording's resources are live.
+/// Publishes the recording of `host`'s document `document` that has landed and stands, if any.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn render_state_publish_recording(
+pub extern "C" fn render_state_publish_recording(
+    document: &crate::dom::node::NodeCell,
     host: EntryHost<'_>,
-    publish: crate::painting::host::FfiRecordingPublishCallbacks,
+    read: &crate::render_state::BegunRead,
 ) {
-    let (main_thread, host) = host.enter();
+    let (mut main_thread, host) = host.enter();
+    let document = crate::dom::node_ref::NodeRef::from_cell(document, &main_thread);
     let mut recording = host.recording();
     if let Some(publication) = recording.take_publication() {
-        crate::painting::record::publish::publish_recording(host, publication, &main_thread, &publish);
+        crate::painting::record::publish::publish_recording(publication, &mut main_thread, document, host, read);
     }
 }
 
@@ -773,7 +772,6 @@ pub unsafe extern "C" fn render_state_snapshot_element(
     viewport: NodeSlotId,
     inputs: crate::painting::host::FfiRecordingInputs,
     subtree: NodeSlotId,
-    publish: crate::painting::host::FfiRecordingPublishCallbacks,
     maximum_size: Option<&crate::layout::used_values::FfiCssPixelSize>,
     point_in_viewport: Option<&crate::layout::used_values::FfiCssPixelPoint>,
     out_size: &mut crate::layout::used_values::FfiCssPixelSize,
@@ -843,7 +841,9 @@ pub unsafe extern "C" fn render_state_snapshot_element(
         let (pending, _) = crate::painting::recording_slot::record_frame(frame, &mut recorder, viewport, false, inputs);
         (pending, recorder)
     });
-    let output = crate::painting::record::publish::publish_to_host(pending, &recorder, &main_thread, &publish);
+    let document = crate::dom::node_ref::NodeRef::from_cell(document, &main_thread);
+    let output =
+        crate::painting::record::publish::publish_to_host(pending, &recorder, &mut main_thread, document, host, read);
     let display_list = output.display_list();
 
     let geometry = geometry_inside_context(&tree, &scroll_offsets, context);
@@ -1018,26 +1018,28 @@ pub unsafe extern "C" fn render_state_commit_unrecorded_frame(
     unsafe { commit_frame(host, read, recorder, content, false, timestamp, seal) };
 }
 
-/// Renders the SVG images of the committed frame of `host`'s document that waits for them, with the callbacks in
-/// `publish`, and hands the frame back to the Paint thread, which presents it with them. The frame flies again until the
-/// host takes it in.
-///
-/// # Safety
-///
-/// The committed frame of `host` must have landed as [`FfiRecordingLanding::NeedsVectorImages`]; the callbacks in `publish`
-/// are called synchronously with their context.
+/// Renders the SVG images of the committed frame of `host`'s document `document` that waits for them, which must have
+/// landed as [`FfiRecordingLanding::NeedsVectorImages`], and hands the frame back to the Paint thread, which presents it
+/// with them. The frame flies again until the host takes it in.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn render_state_render_vector_images(
+pub extern "C" fn render_state_render_vector_images(
+    document: &crate::dom::node::NodeCell,
     host: EntryHost<'_>,
-    publish: crate::painting::host::FfiRecordingPublishCallbacks,
+    read: &crate::render_state::BegunRead,
 ) {
-    let (main_thread, host) = host.enter();
+    let (mut main_thread, host) = host.enter();
+    let document = crate::dom::node_ref::NodeRef::from_cell(document, &main_thread);
     let (frame, recorder) = host
         .recording()
         .take_vector_image_frame()
         .expect("a committed frame waits for its SVG images");
-    let display_lists =
-        crate::painting::record::publish::render_vector_images(frame.get().requests(), &main_thread, &publish);
+    let display_lists = crate::painting::record::publish::render_vector_images(
+        frame.get().requests(),
+        &mut main_thread,
+        document,
+        host,
+        read,
+    );
     let flight = crate::paint_stage::submit_presenting(frame, move |frame, presenting| {
         frame.into_inner().present(recorder, &display_lists, presenting)
     });

@@ -18,6 +18,7 @@
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/Element.h>
 #include <LibWeb/DOM/Node.h>
+#include <LibWeb/HTML/DecodedImageData.h>
 #include <LibWeb/HTML/HTMLImageElement.h>
 #include <LibWeb/HTML/LocalNavigable.h>
 #include <LibWeb/HTML/NavigableContainer.h>
@@ -31,8 +32,6 @@
 #include <LibWeb/Painting/PaintFacts.h>
 #include <LibWeb/Painting/PaintingRustBridge.h>
 #include <LibWeb/Painting/Scrolling.h>
-#include <LibWeb/SVG/SVGDecodedImageData.h>
-#include <LibWeb/SVG/SVGImageElement.h>
 #include <LibWebCommon/CSS/SystemColor.h>
 
 namespace Web::Painting {
@@ -264,44 +263,6 @@ void dump_layout_tree(StringBuilder& builder, Layout::Node const& root, bool int
     dump_layout_tree(root, 0, interactive, &builder, append_bytes_to_string_builder);
 }
 
-namespace {
-
-// What an SVG-as-image render of a recording's publication is found from: the document's host, through which a layout
-// node of the recording is reached.
-struct RecordingPublishContext {
-    Layout::RustFFI::DocumentHost* host;
-    Layout::BegunRead const& read;
-};
-
-static Layout::RustFFI::FfiRecordingPublishCallbacks recording_publish_callbacks(RecordingPublishContext& context)
-{
-    return {
-        .context = &context,
-        .render_vector_image = [](void* context_pointer, Layout::RustFFI::FfiVectorImageRenderRequest const* request) -> Layout::RustFFI::DocumentHost const* {
-            auto& context = *static_cast<RecordingPublishContext*>(context_pointer);
-            GC::Ptr<HTML::DecodedImageData> decoded_image_data = static_cast<HTML::DecodedImageData*>(request->layer_image_data);
-            // A recording that lands after its boxes' elements were removed may draw a box whose element is gone.
-            if (request->is_replaced_content) {
-                auto const* layout_node = static_cast<Layout::Node const*>(Layout::RustFFI::render_state_node_shell_if_live(context.host, &context.read, request->owner));
-                if (!layout_node)
-                    return nullptr;
-                if (layout_node->kind() == Layout::RustFFI::NodeKind::ImageBox) {
-                    if (auto image = HTML::shown_image_of_box(*layout_node); image.has_value())
-                        decoded_image_data = image->data;
-                } else if (auto const* image = as_if<SVG::SVGImageElement>(layout_node->dom_node())) {
-                    decoded_image_data = HTML::shown_image_of(*image)->data;
-                }
-            }
-            if (!decoded_image_data || !decoded_image_data->is_vector())
-                return nullptr;
-            VectorImageKey key { { request->css_width, request->css_height }, request->raster_scale, static_cast<CSS::PreferredColorScheme>(request->color_scheme) };
-            return decoded_image_data->render_at_scale(key, request->classifies_for_force_dark ? HTML::DecodedImageData::ClassifiesForForceDark::Yes : HTML::DecodedImageData::ClassifiesForForceDark::No);
-        },
-    };
-}
-
-}
-
 // The time of the document's timeline its rendering update sampled the animations at: the frames sampled after the
 // update's never show them before it.
 static double rendering_update_timestamp(DOM::Document& document)
@@ -480,10 +441,9 @@ Optional<ElementSnapshot> snapshot_element(Layout::BegunRead const& read, DOM::D
     auto paint_config = document.navigable()->stamp_paint_config({ .records_whole_document = true });
     RecordingInputsStorage storage;
     fill_recording_inputs(storage, read, document, {}, PaintCommandCacheMode::ReadOnly, paint_config, {});
-    RecordingPublishContext publish_context { host, read };
     CSSPixelSize size;
     CSSPixelPoint point_in_raster;
-    auto snapshot = document.page().compositor_host().snapshot_element(document, *host, read, viewport_row_slot(read, document), storage.inputs, committed_row_slot(layout_node), recording_publish_callbacks(publish_context), maximum_size, point_in_viewport, size, point_in_raster);
+    auto snapshot = document.page().compositor_host().snapshot_element(document, *host, read, viewport_row_slot(read, document), storage.inputs, committed_row_slot(layout_node), maximum_size, point_in_viewport, size, point_in_raster);
     if (!snapshot.has_value())
         return {};
     return ElementSnapshot {
@@ -495,14 +455,12 @@ Optional<ElementSnapshot> snapshot_element(Layout::BegunRead const& read, DOM::D
 
 void render_vector_images(Layout::BegunRead const& read, DOM::Document& document)
 {
-    RecordingPublishContext publish_context { document_host(document), read };
-    Layout::RustFFI::render_state_render_vector_images(publish_context.host, recording_publish_callbacks(publish_context));
+    Layout::RustFFI::render_state_render_vector_images(&document, document_host(document), &read);
 }
 
 void publish_rust_display_list_recording(Layout::BegunRead const& read, DOM::Document& document)
 {
-    RecordingPublishContext publish_context { document_host(document), read };
-    Layout::RustFFI::render_state_publish_recording(publish_context.host, recording_publish_callbacks(publish_context));
+    Layout::RustFFI::render_state_publish_recording(&document, document_host(document), &read);
     Layout::RustFFI::render_state_take_recording_trace(&document, document_host(document), &read);
 }
 

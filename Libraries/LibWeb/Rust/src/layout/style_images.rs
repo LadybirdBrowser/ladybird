@@ -184,17 +184,15 @@ impl StyleImages {
             .find(|image| image.list == list && image.index == index)
     }
 
-    /// The image data of the image of the layer `computed_index` of `list`, or null.
-    pub(crate) fn layer_image_data(&self, list: FfiLayerImageList, computed_index: u32) -> *mut c_void {
+    /// The image data of the image of the layer `computed_index` of `list`, or none.
+    pub(crate) fn layer_image_data(&self, list: FfiLayerImageList, computed_index: u32) -> Option<NonNull<c_void>> {
         let list = match list {
             FfiLayerImageList::Background => StyleImageList::Background,
             FfiLayerImageList::Mask => StyleImageList::Mask,
             FfiLayerImageList::BorderImageSource => StyleImageList::BorderImageSource,
             FfiLayerImageList::MaskBorderSource => StyleImageList::MaskBorderSource,
         };
-        self.image(list, computed_index)
-            .and_then(StyleImage::image_data)
-            .map_or(core::ptr::null_mut(), NonNull::as_ptr)
+        self.image(list, computed_index).and_then(StyleImage::image_data)
     }
 }
 

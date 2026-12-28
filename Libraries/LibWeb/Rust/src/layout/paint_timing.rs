@@ -25,6 +25,7 @@ use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_core::NodeType;
 use crate::dom::node_ref::NodeRef;
+use crate::html::image_provider::image_data_shown_by_box;
 use crate::html::navigable_container::node_navigable;
 use crate::painting::host::FfiLayerImageList;
 use crate::painting::layer_image_paint_facts::LayerImagePaintFacts;
@@ -373,32 +374,17 @@ fn resolve_contentful(
     document: NodeRef,
     candidate: &Candidate,
 ) -> bool {
-    let element = |main_thread: &mut MainThread<'_>| {
-        let rows = host.fresh_rows(read);
-        dom_node_of_row(main_thread, document, &rows, candidate.row)
-            .filter(|node| node.node_type() == NodeType::ELEMENT_NODE)
-    };
     match candidate.contentful {
         Contentful::No => false,
         Contentful::Yes => true,
         Contentful::Text => text_is_non_empty(main_thread, host, read, document, candidate.row),
-        Contentful::InputValue => element(main_thread)
+        Contentful::InputValue => dom_node_of_row(main_thread, document, &host.fresh_rows(read), candidate.row)
             .filter(|input| input.class_id() == NodeClassId::HTMLInputElement)
             .is_some_and(|input| {
                 let value = crate::html::input_state::value(main_thread, input);
                 is_non_empty(value.to_utf16().iter().copied())
             }),
-        Contentful::ShownImage => {
-            if let Some(image_data) = host
-                .host_tables()
-                .with_owned_image(candidate.row, |image| image.image_data())
-            {
-                return image_data.is_some();
-            }
-            element(main_thread)
-                .and_then(crate::html::image_provider::shown_image_data)
-                .is_some_and(|(image_data, _)| image_data.is_some())
-        }
+        Contentful::ShownImage => image_data_shown_by_box(main_thread, document, host, read, candidate.row).is_some(),
     }
 }
 

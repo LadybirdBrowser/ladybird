@@ -4,12 +4,12 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+use crate::dom::node_ref::NodeRef;
 use crate::layout::LayoutNodeArena;
 use crate::painting::display_list::chunks::Chunk;
 use crate::painting::display_list::commands::{DisplayListCommandType, DisplayListResourceId, PaintVectorImage};
 use crate::painting::display_list_resources::{DisplayListResources, summary_of};
 use crate::painting::drawn_image::DrawnImage;
-use crate::painting::host::FfiRecordingPublishCallbacks;
 use crate::painting::paint_state::PendingRecording;
 use crate::painting::record::recorder_state::RecorderState;
 use crate::painting::record::resources::RecordingResourceManifest;
@@ -19,8 +19,8 @@ use crate::painting::record::vector_images::{
 use crate::painting::record::{RecordingOutput, RecordingResult};
 use crate::painting::recording_slot::Publication;
 use crate::painting::svg_paint_resources::published_filter_image_frames_in;
-use crate::painting::vector_image_cache::VectorImageKey;
 use crate::painting::vector_image_records::VectorImageRecords;
+use crate::render_state::{BegunRead, DocumentHost};
 use crate::stage::MainThread;
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -28,31 +28,33 @@ use std::sync::Arc;
 fn resolve_vector_image_placeholders(
     output: &mut RecordingOutput,
     requests: &[VectorImageRenderRequest],
-    main_thread: &MainThread,
-    publish: &FfiRecordingPublishCallbacks,
+    main_thread: &mut MainThread<'_>,
+    document: NodeRef,
+    host: &DocumentHost,
+    read: &BegunRead,
 ) -> Vec<Arc<VectorImageRecords>> {
     if requests.is_empty() {
         return Vec::new();
     }
-    let vector_images = render_vector_images(requests, main_thread, publish);
+    let vector_images = render_vector_images(requests, main_thread, document, host, read);
     patch_vector_image_placeholders(output, &vector_images);
     vector_images
 }
 
-/// Has the host render the SVG images of `requests`, and answers their records, one for each request: those the
-/// image's document keeps for the request, or none where the image has nothing to show.
+/// Renders the SVG images of `requests`, which a recording of `document` draws, and answers their records, one for each
+/// request: those the image's document keeps for the request, or none where the image has nothing to show.
 pub(crate) fn render_vector_images(
     requests: &[VectorImageRenderRequest],
-    main_thread: &MainThread,
-    publish: &FfiRecordingPublishCallbacks,
+    main_thread: &mut MainThread<'_>,
+    document: NodeRef,
+    host: &DocumentHost,
+    read: &BegunRead,
 ) -> Vec<Arc<VectorImageRecords>> {
     requests
         .iter()
         .map(|request| {
-            let request = request.to_ffi(main_thread.host_tables());
-            publish
-                .render_vector_image(main_thread, &request)
-                .and_then(|image_host| image_host.vector_image(&VectorImageKey::of_request(&request)))
+            request
+                .render(main_thread, document, host, read)
                 .unwrap_or_else(VectorImageRecords::empty)
         })
         .collect()
@@ -99,10 +101,11 @@ fn patch_vector_image_placeholders(output: &mut RecordingOutput, vector_images: 
 /// Publishes a pending recording from the document: hands its resources to the host and takes
 /// its output in.
 pub(crate) fn publish_recording(
-    host: &crate::render_state::DocumentHost,
     publication: Publication<'_>,
-    main_thread: &MainThread,
-    publish: &FfiRecordingPublishCallbacks,
+    main_thread: &mut MainThread<'_>,
+    document: NodeRef,
+    host: &DocumentHost,
+    read: &BegunRead,
 ) {
     let Publication {
         pending,
@@ -111,7 +114,7 @@ pub(crate) fn publish_recording(
         hit_test_items_on_screen,
     } = publication;
     let publishes_recording = pending.publishes_recording;
-    let output = publish_to_host(pending, recorder, main_thread, publish);
+    let output = publish_to_host(pending, recorder, main_thread, document, host, read);
     take_in_presented_output(
         recorder,
         hit_test_items_on_screen,
@@ -130,11 +133,13 @@ pub(crate) fn publish_recording(
 pub(crate) fn publish_to_host(
     pending: PendingRecording,
     recorder: &RecorderState,
-    main_thread: &MainThread,
-    publish: &FfiRecordingPublishCallbacks,
+    main_thread: &mut MainThread<'_>,
+    document: NodeRef,
+    host: &DocumentHost,
+    read: &BegunRead,
 ) -> RecordingOutput {
     publish_resources(pending, recorder, |output, requests| {
-        resolve_vector_image_placeholders(output, requests, main_thread, publish)
+        resolve_vector_image_placeholders(output, requests, main_thread, document, host, read)
     })
 }
 
