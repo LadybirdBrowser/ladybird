@@ -4,13 +4,19 @@ enum CompositeOperation { "replace", "add", "accumulate" };
 // https://drafts.csswg.org/web-animations-1/#enumdef-compositeoperationorauto
 enum CompositeOperationOrAuto { "replace", "add", "accumulate", "auto" };
 
+// https://drafts.csswg.org/web-animations-2/#the-iterationcompositeoperation-enumeration
+enum IterationCompositeOperation { "replace", "accumulate" };
+
 // https://drafts.csswg.org/web-animations-1/#the-keyframeeffectoptions-dictionary
+// https://drafts.csswg.org/web-animations-2/#the-keyframeeffectoptions-dictionary
 dictionary KeyframeEffectOptions : EffectTiming {
     CompositeOperation composite = "replace";
     CSSOMString? pseudoElement = null;
+    IterationCompositeOperation iterationComposite = "replace";
 };
 
 // https://drafts.csswg.org/web-animations-1/#the-keyframeeffect-interface
+// https://drafts.csswg.org/web-animations-2/#the-keyframeeffect-interface
 [Exposed=Window, ImplementedIn=Rust]
 interface KeyframeEffect : AnimationEffect {
     [ImplementedAs=construct] constructor(Element? target, object? keyframes, optional (unrestricted double or KeyframeEffectOptions) options = {});
@@ -19,6 +25,7 @@ interface KeyframeEffect : AnimationEffect {
     attribute Element? target;
     attribute CSSOMString? pseudoElement;
     attribute CompositeOperation composite;
+    attribute IterationCompositeOperation iterationComposite;
     sequence<object> getKeyframes();
     undefined setKeyframes(object? keyframes);
 };

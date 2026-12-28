@@ -291,6 +291,8 @@ struct AnimationKeyframeValue {
 
 struct AnimationValueInput<'a> {
     smil_additive: bool,
+    /// How many times the value of the last keyframe accumulates onto the endpoints of the interval.
+    accumulated_iterations: f64,
     property_id: u16,
     custom_name_id: u32,
     result_of_transition: bool,
@@ -884,6 +886,13 @@ pub enum FfiCompositeOperation {
     Accumulate,
 }
 
+/// https://drafts.csswg.org/web-animations-2/#iteration-composite-operation
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum IterationCompositeOperation {
+    Replace,
+    Accumulate,
+}
+
 fn accepted_range(property_id: u16, value_type: u8, range_overrides: &[NumericRangeOverride]) -> Option<(f64, f64)> {
     if let Some(range) = range_overrides.iter().find(|range| range.value_type == value_type) {
         return Some((range.min, range.max));
@@ -911,7 +920,9 @@ fn clamp_to_range(value: f64, range: Option<(f64, f64)>) -> f64 {
 }
 
 fn interpolate_f64(from: f64, to: f64, delta: f64, range: Option<(f64, f64)>) -> f64 {
-    clamp_to_range(from + (to - from) * delta, range)
+    // NB: The difference of two infinite values isn't a number.
+    let value = if from == to { from } else { from + (to - from) * delta };
+    clamp_to_range(value, range)
 }
 
 fn interpolate_i32(from: i32, to: i32, delta: f64, range: Option<(f64, f64)>) -> i32 {
@@ -8799,6 +8810,129 @@ fn composite_batch_value<'a>(
     BatchAnimationValue::Owned(value.into_arc())
 }
 
+/// `value` accumulated onto `base`, or `value` as it is where the two can't be combined.
+fn accumulate_onto<'a>(
+    context: &FfiAnimationContext,
+    property_id: u16,
+    base: &StyleValueData,
+    value: BatchAnimationValue<'a>,
+) -> BatchAnimationValue<'a> {
+    match composite_batch_value(
+        context,
+        property_id,
+        base,
+        value.data(),
+        FfiCompositeOperation::Accumulate,
+    ) {
+        BatchAnimationValue::Owned(sum) => BatchAnimationValue::Owned(sum),
+        BatchAnimationValue::Borrowed(_) => value,
+    }
+}
+
+/// The most iterations of an integer or a transform to accumulate one at a time. More of them are first combined with
+/// each other, which can lose what the value they go onto would have kept: they may add up to an integer that is out of
+/// range, or to a matrix that has no inverse.
+const MAX_ITERATIONS_ACCUMULATED_ONE_BY_ONE: f64 = 16.0;
+
+/// `last` accumulated `count` times onto `value`.
+fn accumulate_iterations<'a>(
+    context: &FfiAnimationContext,
+    property_id: u16,
+    last: &StyleValueData,
+    count: f64,
+    value: BatchAnimationValue<'a>,
+) -> BatchAnimationValue<'a> {
+    let is_transform = property_id == crate::css::property_metadata::property_id::TRANSFORM;
+    if (is_transform || matches!(last, StyleValueData::Integer { .. }))
+        && count <= MAX_ITERATIONS_ACCUMULATED_ONE_BY_ONE
+    {
+        return (0..count as u32).fold(value, |value, _| accumulate_onto(context, property_id, last, value));
+    }
+    if !is_transform {
+        return match repeatedly_accumulated_value(context, property_id, last, count) {
+            Some(accumulated) => accumulate_onto(context, property_id, accumulated.data(), value),
+            None => value,
+        };
+    }
+    let once = accumulate_onto(context, property_id, last, value);
+    // NB: Where the functions of the two lists didn't match, the rest of the list is now a matrix, and each further
+    //     iteration accumulates the matrix of what `last` holds there.
+    let collapsed = collapse_transform_list_like(context, last, once.data());
+    let last = collapsed.as_ref().unwrap_or(last);
+    match repeatedly_accumulated_value(context, property_id, last, count - 1.0) {
+        Some(rest) => accumulate_onto(context, property_id, rest.data(), once),
+        None => once,
+    }
+}
+
+/// `list` with its functions from where `accumulated` first holds a matrix that `list` doesn't as one matrix, or none
+/// where it has no such place.
+fn collapse_transform_list_like(
+    context: &FfiAnimationContext,
+    list: &StyleValueData,
+    accumulated: &StyleValueData,
+) -> Option<StyleValueData> {
+    let is_matrix = |value: &RetainedStyleValueData| {
+        matches!(value.data(), StyleValueData::Transformation(transformation)
+            if matches!(transformation.transform_function, TRANSFORM_FUNCTION_MATRIX | TRANSFORM_FUNCTION_MATRIX_3D))
+    };
+    let (values, separator, collapsible) = transform_list_values(list)?;
+    let (accumulated_values, ..) = transform_list_values(accumulated)?;
+    let index = values
+        .iter()
+        .zip(accumulated_values)
+        .position(|(value, accumulated)| is_matrix(accumulated) && !is_matrix(value))?;
+    let StyleValueData::Transformation(transformation) = values[index].data() else {
+        return None;
+    };
+    let matrix = post_multiply_transformations(Some(context), &values[index..])?;
+    let mut collapsed = values[..index].to_vec();
+    collapsed.push(RetainedStyleValueData::from_arc(StyleValueArc::new(
+        matrix_transformation(transformation.property, matrix),
+    )));
+    Some(transform_list_from_values(collapsed, separator, collapsible))
+}
+
+/// `value` accumulated onto itself until it is there `count` times.
+/// OPTIMIZATION: Doubling the value takes few steps for even the largest count, which script chooses.
+fn repeatedly_accumulated_value<'a>(
+    context: &FfiAnimationContext,
+    property_id: u16,
+    value: &'a StyleValueData,
+    count: f64,
+) -> Option<BatchAnimationValue<'a>> {
+    let mut remaining = count;
+    let mut doubled = BatchAnimationValue::Borrowed(value);
+    let mut result: Option<BatchAnimationValue<'a>> = None;
+    while remaining >= 1.0 {
+        if remaining % 2.0 == 1.0 {
+            result = Some(match result {
+                Some(result) => accumulate_onto(context, property_id, doubled.data(), result),
+                None => match &doubled {
+                    BatchAnimationValue::Borrowed(value) => BatchAnimationValue::Borrowed(value),
+                    BatchAnimationValue::Owned(value) => BatchAnimationValue::Owned(value.clone()),
+                },
+            });
+        }
+        remaining = (remaining / 2.0).floor();
+        if remaining >= 1.0 {
+            let sum = match composite_batch_value(
+                context,
+                property_id,
+                doubled.data(),
+                doubled.data(),
+                FfiCompositeOperation::Accumulate,
+            ) {
+                BatchAnimationValue::Owned(sum) => sum,
+                // NB: A value that doesn't combine with itself doesn't accumulate at all.
+                BatchAnimationValue::Borrowed(_) => return None,
+            };
+            doubled = BatchAnimationValue::Owned(sum);
+        }
+    }
+    result
+}
+
 /// The endpoint indices in a property's keyframe sequence for the current sample.
 pub(crate) fn keyframe_interval(
     keyframe_count: usize,
@@ -8923,14 +9057,60 @@ fn evaluate_animation_value(
     } else {
         composite(end, end_plan.composite)
     };
+    // https://drafts.csswg.org/web-animations-2/#the-effect-value-of-a-keyframe-animation-effect
+    // "If this keyframe effect has an iteration composite operation of accumulate, apply the following step current
+    // iteration times: replace the property value of target property on keyframe with the result of combining the
+    // property value on the final keyframe in property-specific keyframes (Va) with the property value on keyframe
+    // (Vb) using the accumulation procedure defined for target property."
+    let last = keyframes
+        .last()
+        .filter(|keyframe| !keyframe.is_implicit)
+        .and_then(|keyframe| keyframe.value.optional_data())
+        .unwrap_or(underlying);
+    let count = input.accumulated_iterations.floor();
+    let accumulates = count >= 1.0 && count.is_finite();
+    let is_replace = |plan: &AnimationKeyframePlan| matches!(plan.composite, FfiCompositeOperation::Replace);
+    // NB: Accumulating onto the interpolated value comes to the same as onto both endpoints, and doesn't clamp the
+    //     endpoints to the range of the property before they are interpolated. It doesn't come to the same for rotations,
+    //     nor where the interpolated value itself may be out of the range of the property.
+    let accumulates_endpoints = matches!(
+        input.property_id,
+        crate::css::property_metadata::property_id::TRANSFORM | crate::css::property_metadata::property_id::ROTATE
+    ) || !(0.0..=1.0).contains(&progress)
+        || !is_replace(start_plan)
+        || !is_replace(end_plan);
+    let (start, end) = if accumulates && accumulates_endpoints {
+        (
+            accumulate_iterations(context, input.property_id, last, count, start),
+            accumulate_iterations(context, input.property_id, last, count, end),
+        )
+    } else {
+        (start, end)
+    };
     let result = if smil_dashes && dash_array_lengths_differ(start.data(), end.data()) {
         discrete_value(Some(context), start.data(), end.data(), progress)
     } else {
         interpolate_value(Some(context), input.property_id, start.data(), end.data(), progress)
     };
     assert!(result.handled);
+    let value = result.value.map(|value| {
+        if !accumulates || accumulates_endpoints {
+            return value;
+        }
+        let value_to_accumulate_onto = BatchAnimationValue::Borrowed(value.data());
+        match accumulate_iterations(context, input.property_id, last, count, value_to_accumulate_onto) {
+            // NB: Interpolating the sum with itself keeps it, but for clamping it to the range of the property.
+            BatchAnimationValue::Owned(sum) if !matches!(&*sum, StyleValueData::Calculated(_)) => {
+                interpolate_value(Some(context), input.property_id, &sum, &sum, 0.0)
+                    .into_value()
+                    .unwrap_or_else(|| RetainedStyleValueData::from_arc(sum))
+            }
+            BatchAnimationValue::Owned(sum) => RetainedStyleValueData::from_arc(sum),
+            BatchAnimationValue::Borrowed(_) => value.clone(),
+        }
+    });
     AnimatedProperty {
-        value: result.value,
+        value,
         #[cfg(test)]
         start_index,
         #[cfg(test)]
@@ -9141,6 +9321,8 @@ impl KeyframeConversionCache {
 /// The endpoints selected for a custom property's current animation sample.
 pub(crate) struct CustomPropertyInterval {
     interval_span: [CustomPropertyKeyframeLookup; 2],
+    /// The final keyframe, where the effect accumulates its value with each iteration and the span doesn't hold it.
+    accumulated_keyframe: Option<CustomPropertyKeyframeLookup>,
     /// Index of the effect in the sample's composite order.
     pub(crate) effect_index: usize,
     pub(crate) custom_name_id: u32,
@@ -9371,22 +9553,37 @@ fn select_contributing_custom_property_intervals(
             }
             let interval_span = select_custom_property_interval_span(effect, &keyframe_lookups, selection.current_key);
             let interpolable = registry.name_has_interpolable_syntax(custom_properties.units(name_id));
-            let replaces_underlying = interval_span.iter().all(|lookup| {
-                let composite_replaces = !interpolable
-                    || effect.composite_of(&effect.keyframes()[lookup.keyframe_index])
-                        == FfiCompositeOperation::Replace;
-                let has_declared_value = matches!(
-                    effect.custom_declaration_at(lookup.declaration_index).value,
-                    KeyframeValue::Declared(_)
-                );
-                composite_replaces && has_declared_value
+            let accumulated_keyframe = keyframe_lookups.last().copied().filter(|lookup| {
+                interpolable
+                    && effect.description().accumulates_iterations()
+                    && lookup.declaration_index != interval_span[1].declaration_index
+                    // NB: A single selected endpoint has no value plan, and must not get one from this keyframe.
+                    && interval_span[0].keyframe_index != interval_span[1].keyframe_index
             });
+            let accumulates_underlying = accumulated_keyframe.is_some_and(|lookup| {
+                matches!(
+                    effect.custom_declaration_at(lookup.declaration_index).value,
+                    KeyframeValue::ElementValue
+                )
+            });
+            let replaces_underlying = !accumulates_underlying
+                && interval_span.iter().all(|lookup| {
+                    let composite_replaces = !interpolable
+                        || effect.composite_of(&effect.keyframes()[lookup.keyframe_index])
+                            == FfiCompositeOperation::Replace;
+                    let has_declared_value = matches!(
+                        effect.custom_declaration_at(lookup.declaration_index).value,
+                        KeyframeValue::Declared(_)
+                    );
+                    composite_replaces && has_declared_value
+                });
             // NB: A single selected endpoint has no value plan, so it cannot hide lower effects.
             if replaces_underlying && interval_span[0].keyframe_index != interval_span[1].keyframe_index {
                 replaced_names.insert(name_id);
             }
             intervals.push(CustomPropertyInterval {
                 interval_span,
+                accumulated_keyframe,
                 effect_index,
                 custom_name_id: name_id,
                 cyclic: [false; 2],
@@ -9625,23 +9822,23 @@ pub(crate) fn resolve_published_animation_declarations(
                     registry.name_has_interpolable_syntax(name),
                 );
             let has_retained_values = retained_interval_values.is_some();
-            let interval_values = match retained_interval_values {
-                Some(values) => values,
-                None => {
-                    interval.interval_span.map(|lookup| {
-                        let declaration = effect.custom_declaration_at(lookup.declaration_index);
-                        match &declaration.value {
-                            KeyframeValue::ElementValue => custom_properties.underlying_value(registry, name_id),
-                            // A custom property's value is a token stream; only the substitution functions
-                            // in it resolve against the element.
-                            KeyframeValue::Declared(value) if holds_arbitrary_substitution(value.data()) => {
-                                substitute(crate::css::property_metadata::property_id::CUSTOM, name, value)
-                            }
-                            KeyframeValue::Declared(value) => value.clone_retained(),
-                        }
-                    })
+            let mut value_of = |lookup: CustomPropertyKeyframeLookup| {
+                let declaration = effect.custom_declaration_at(lookup.declaration_index);
+                match &declaration.value {
+                    KeyframeValue::ElementValue => custom_properties.underlying_value(registry, name_id),
+                    // A custom property's value is a token stream; only the substitution functions
+                    // in it resolve against the element.
+                    KeyframeValue::Declared(value) if holds_arbitrary_substitution(value.data()) => {
+                        substitute(crate::css::property_metadata::property_id::CUSTOM, name, value)
+                    }
+                    KeyframeValue::Declared(value) => value.clone_retained(),
                 }
             };
+            let interval_values = match retained_interval_values {
+                Some(values) => values,
+                None => interval.interval_span.map(&mut value_of),
+            };
+            let accumulated_value = interval.accumulated_keyframe.map(|lookup| (lookup, value_of(lookup)));
             // SAFETY: The sample keeps the name alive while it is retained for the lookup.
             let interned_name = unsafe { ak::Utf16FlyString::from_raw_borrowed(custom_properties.name(name_id).raw()) };
             let custom_is_inherited = registry.name_inherits(&interned_name);
@@ -9650,7 +9847,12 @@ pub(crate) fn resolve_published_animation_declarations(
             if has_retained_values && !registry.is_registered(&interned_name) {
                 interval.declared_values.fill(RetainedStyleValueData::none());
             }
-            for (lookup, value) in interval.interval_span.into_iter().zip(interval_values) {
+            for (lookup, value) in interval
+                .interval_span
+                .into_iter()
+                .zip(interval_values)
+                .chain(accumulated_value)
+            {
                 let declaration = effect.custom_declaration_at(lookup.declaration_index);
                 declarations.push(AnimationDeclaration {
                     keyframe_index: first_keyframe_index + lookup.keyframe_index,
@@ -9776,7 +9978,8 @@ impl PreparedAnimationBatch {
                     continue;
                 }
                 // NB: Custom-property plans contain only the selected interval's two endpoints.
-                assert_eq!(keyframes.len(), interval.cyclic.len());
+                //     The final keyframe follows them where the effect accumulates it.
+                let keyframes = &mut keyframes[..interval.cyclic.len()];
                 // AD-HOC: Compose a registered custom property's selected interval as unset if it has a cyclic endpoint
                 //         and two explicit keyframe values, matching Chromium. Keep unset as a marker until all effects
                 //         are composed so later additive effects do not add the inherited or initial value.
@@ -10010,7 +10213,17 @@ pub(crate) fn evaluate_prepared_animations(
             };
             (underlying, crate::css::style_compute::initial_value(plan.property_id))
         };
+        let accumulates_sampled_value = sampled[plan.effect_index]
+            .description
+            .keyframe_set
+            .as_ref()
+            .is_some_and(|set| set.smil_accumulate());
         let input = AnimationValueInput {
+            accumulated_iterations: if accumulates_sampled_value {
+                0.0
+            } else {
+                sampled[plan.effect_index].accumulated_iterations
+            },
             smil_additive: sampled[plan.effect_index]
                 .description
                 .keyframe_set
@@ -10061,7 +10274,8 @@ pub(crate) fn evaluate_prepared_animations(
         }
         let mut result = evaluate_animation_value(&context, &input, previous_value);
         let count = sampled[plan.effect_index].accumulated_iterations;
-        if count > 0.0
+        if accumulates_sampled_value
+            && count > 0.0
             && let Some(value) = &result.value
             && let Some(last) = keyframes.last().and_then(|frame| frame.value.optional_data())
             && let Some(sum) = accumulate_smil_value(&context, value.data(), last, count)
@@ -10502,6 +10716,7 @@ mod tests {
             .collect::<Vec<_>>();
         let input = AnimationValueInput {
             smil_additive: false,
+            accumulated_iterations: 0.0,
             property_id: crate::css::property_metadata::property_id::FLEX_GROW,
             custom_name_id: 0,
             result_of_transition: false,
@@ -10540,6 +10755,7 @@ mod tests {
         let evaluate = |current_key| {
             let input = AnimationValueInput {
                 smil_additive: false,
+                accumulated_iterations: 0.0,
                 property_id: crate::css::property_metadata::property_id::FLEX_GROW,
                 custom_name_id: 0,
                 result_of_transition: false,
@@ -10596,6 +10812,7 @@ mod tests {
             ];
             let input = AnimationValueInput {
                 smil_additive: false,
+                accumulated_iterations: 0.0,
                 property_id: crate::css::property_metadata::property_id::FLEX_GROW,
                 custom_name_id: 0,
                 result_of_transition: false,

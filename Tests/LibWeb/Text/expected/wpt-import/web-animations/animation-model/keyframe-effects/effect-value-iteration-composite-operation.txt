@@ -1,0 +1,44 @@
+Harness status: OK
+
+Found 38 tests
+
+37 Pass
+1 Fail
+Fail	iteration composition of discrete type animation (align-content)
+Pass	iteration composition of <length> type animation
+Pass	iteration composition of <percentage> type animation
+Pass	iteration composition of <color> type animation
+Pass	iteration composition of <color> type animation that green component is decreasing
+Pass	iteration composition of <number> type animation
+Pass	iteration composition of <shape> type animation
+Pass	iteration composition of <calc()> value animation
+Pass	iteration composition of <calc()> value animation that the values can'tbe reduced
+Pass	iteration composition of opacity animation
+Pass	iteration composition of box-shadow animation
+Pass	iteration composition of filter blur animation
+Pass	iteration composition of filter brightness for different unit animation
+Pass	iteration composition of filter brightness animation
+Pass	iteration composition of filter drop-shadow animation
+Pass	iteration composition of same filter list animation
+Pass	iteration composition of discrete filter list because of mismatch of the order
+Pass	iteration composition of different length filter list animation
+Pass	iteration composition of transform(rotate) animation
+Pass	iteration composition of transform: [ scale(0), scale(1) ] animation
+Pass	iteration composition of transform: [ scale(1), scale(2) ] animation
+Pass	iteration composition of transform: scale(2) animation
+Pass	iteration composition of transform list animation
+Pass	iteration composition of transform of matrix function
+Pass	iteration composition of transform list animation whose order is mismatched
+Pass	iteration composition of transform list animation whose order is mismatched because of missing functions
+Pass	iteration composition of transform from none to translate
+Pass	iteration composition of transform of matrix3d function
+Pass	iteration composition of transform of rotate3d function
+Pass	iteration composition starts with non-zero value animation
+Pass	iteration composition with negative final value animation
+Pass	duration changes with an iteration composition operation of accumulate
+Pass	iteration composition of incompatible intrinsic size keywords (accumulation is skipped)
+Pass	iteration composition of incompatible calc-size() bases (accumulation skipped at 0%, allowed at 50%)
+Pass	iteration composition of animation non-additive units
+Pass	iteration composition of incompatible clip rects (accumulation skipped at 0%, allowed at 50%)
+Pass	iteration composition of long-to-short filter list
+Pass	iteration composition of complex math functions preserves AST left-to-right operand order

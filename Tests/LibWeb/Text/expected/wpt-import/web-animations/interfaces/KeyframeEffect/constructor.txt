@@ -2,8 +2,7 @@ Harness status: OK
 
 Found 175 tests
 
-174 Pass
-1 Fail
+175 Pass
 Pass	A KeyframeEffect can be constructed with no frames
 Pass	easing values are parsed correctly when passed to the KeyframeEffect constructor in KeyframeEffectOptions
 Pass	Invalid easing values are correctly rejected when passed to the KeyframeEffect constructor in KeyframeEffectOptions
@@ -151,7 +150,7 @@ Pass	KeyframeEffect constructor throws with a keyframe sequence with an invalid 
 Pass	KeyframeEffect constructor throws with property-indexed keyframes with an invalid composite value
 Pass	KeyframeEffect constructor throws with property-indexed keyframes with an invalid composite value as one of the array values
 Pass	KeyframeEffect constructor throws with keyframes with an invalid composite value
-Fail	A KeyframeEffect constructed without any KeyframeEffectOptions object
+Pass	A KeyframeEffect constructed without any KeyframeEffectOptions object
 Pass	A KeyframeEffect constructed by an empty KeyframeEffectOptions object
 Pass	A KeyframeEffect constructed by a normal KeyframeEffectOptions object
 Pass	A KeyframeEffect constructed by a double value

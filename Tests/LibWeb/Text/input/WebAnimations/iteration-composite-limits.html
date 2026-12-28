@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<div id="target"></div>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const at = (property, keyframes, options) => {
+            const animation = target.animate(typeof keyframes[0] == "object" ? keyframes : { [property]: keyframes }, { duration: 1000, iterationComposite: "accumulate", ...options });
+            animation.pause();
+            println(`${property}: ${getComputedStyle(target)[property]}`);
+            animation.cancel();
+        };
+
+        // The sum stays in the range of the property.
+        at("fontWeight", ["100", "400"], { iterationStart: 5 });
+        at("filter", ["sepia(0)", "sepia(1)"], { iterationStart: 2.5 });
+        at("opacity", ["0", "0.4"], { iterationStart: 2.5 });
+
+        // Values below the initial value of a filter take away with each iteration.
+        at("filter", ["brightness(3)", "brightness(0.5)"], { iterationStart: 4 });
+
+        // An interpolated value outside of the range of the property accumulates before it is clamped.
+        at("width", ["0px", "10px"], { iterationStart: 1, easing: "cubic-bezier(0, -10, 1, -10)", delay: -200 });
+
+        // Rotations accumulate onto the endpoints of an interval.
+        at("rotate", ["x 0deg", "x 360deg", "y 90deg"], { iterationStart: 1.25 });
+
+        // Only the final keyframe of a custom property accumulates.
+        CSS.registerProperty({ name: "--number", syntax: "<number>", inherits: false, initialValue: "0" });
+        CSS.registerProperty({ name: "--length", syntax: "<length-percentage>", inherits: false, initialValue: "0px" });
+        const atCustom = (property, keyframes, options) => {
+            const animation = target.animate({ [property]: keyframes }, { duration: 1000, iterationComposite: "accumulate", ...options });
+            animation.pause();
+            println(`${property}: ${getComputedStyle(target).getPropertyValue(property)}`);
+            animation.cancel();
+        };
+        atCustom("--number", ["0", "10", "100"], { iterationStart: 1.25 });
+
+        // Math functions that don't resolve stay small.
+        atCustom("--length", ["0px", "max(20px, 15%)"], { iterationStart: 2 ** 30 });
+
+        at("height", ["calc-size(auto, 0px)", "calc-size(auto, size * 0 + max(1px, 0%))"], { iterationStart: 2 ** 20 });
+
+        // A final keyframe that is left out is the underlying value, with the effects below.
+        {
+            const below = target.animate({ marginLeft: ["100px", "100px"] }, 1000);
+            below.pause();
+            at("marginLeft", [{ marginLeft: "10px", offset: 0 }, { marginLeft: "20px", offset: 0.5 }], { iterationStart: 1.25 });
+            below.cancel();
+        }
+
+        // Lists of different lengths repeat to accumulate.
+        at("backgroundPositionX", ["0px, 10px", "20px, 30px, 40px"], { iterationStart: 1.5 });
+
+        // Each iteration goes onto the ones before it, where the iterations alone would add up to an integer that is out
+        // of range, or to a matrix that has no inverse.
+        at("zIndex", ["2147483647", "-2147483647"], { iterationStart: 2 });
+        at("transform", ["matrix(3, 0, 0, 3, 0, 0)", "matrix(0.5, 0, 0, 0.5, 0, 0)"], { iterationStart: 3 });
+
+        // An infinite sum is as large as the property allows.
+        at("flexGrow", ["0", "10"], { iterationStart: 1e308 });
+
+        // Before its active interval, an effect that plays backwards holds the first frame of its first iteration.
+        {
+            const animation = target.animate({ marginLeft: ["0px", "10px"] }, { duration: 0, iterations: 3, fill: "both", iterationComposite: "accumulate" });
+            animation.playbackRate = -1;
+            animation.currentTime = 0;
+            println(`backwards: ${getComputedStyle(target).marginLeft}`);
+            animation.cancel();
+        }
+
+        // Large iteration counts don't take long.
+        at("marginLeft", ["0px", "1px"], { iterationStart: 1e6 });
+        at("letterSpacing", ["1px", "0px"], { iterationStart: 1e300 });
+        at("transform", ["scale(1) translateX(0px)", "translateX(1px) scale(1)"], { iterationStart: 1e6 });
+
+        // The last iteration holds after the end.
+        const animation = target.animate({ marginLeft: ["0px", "10px"] }, { duration: 1000, iterations: 3, fill: "forwards", iterationComposite: "accumulate" });
+        animation.finish();
+        println(`finished: ${getComputedStyle(target).marginLeft}`);
+        println(`copied: ${new KeyframeEffect(animation.effect).iterationComposite}`);
+        animation.effect.iterationComposite = "replace";
+        println(`replaced: ${getComputedStyle(target).marginLeft}`);
+    });
+</script>

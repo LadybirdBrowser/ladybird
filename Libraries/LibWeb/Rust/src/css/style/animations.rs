@@ -19,6 +19,7 @@
 //! Which `@keyframes` a definition runs is decided here too, from the keyframes each style scope
 //! publishes, so the computation never reaches into a scope's rule cache.
 
+use super::effect_descriptions::EffectDescription;
 use super::pipeline::rule_store::CascadeLayerID;
 use super::tree::{StyleNodeID, TreeScopeID};
 use crate::animations::keyframes::KeyframeSet;
@@ -512,13 +513,14 @@ struct SampledEffect {
 impl CompactEffectTiming {
     pub(crate) fn accumulated_iterations(
         &self,
-        set: Option<&KeyframeSet>,
+        effect: &EffectDescription,
         samples: AnimationTimelineSamples<'_>,
+        endpoint_inclusive: timing::EndpointInclusiveActiveInterval,
     ) -> f64 {
-        if !set.is_some_and(|set| set.smil_accumulate()) {
+        if !effect.accumulates_iterations() {
             return 0.0;
         }
-        self.resolve_at(samples, timing::EndpointInclusiveActiveInterval::No)
+        self.resolve_at(samples, endpoint_inclusive)
             .and_then(|(effect, resolved)| timing::current_iteration(&effect, &resolved))
             .unwrap_or(0.0)
     }

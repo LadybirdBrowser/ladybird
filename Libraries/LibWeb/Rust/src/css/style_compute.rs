@@ -5618,10 +5618,17 @@ pub(crate) fn sample_animation_effects_for_commit_styles(
             } else {
                 effect.timing.endpoint_inclusive_key(easing)
             }?;
+            let endpoint_inclusive = if effect.is_smil {
+                crate::animations::timing::EndpointInclusiveActiveInterval::No
+            } else {
+                crate::animations::timing::EndpointInclusiveActiveInterval::Yes
+            };
             Some(crate::css::animation::SampledAnimationEffect {
-                accumulated_iterations: effect
-                    .timing
-                    .accumulated_iterations(effect.description.keyframe_set.as_deref(), Default::default()),
+                accumulated_iterations: effect.timing.accumulated_iterations(
+                    &effect.description,
+                    Default::default(),
+                    endpoint_inclusive,
+                ),
                 description: effect.description.clone(),
                 current_key,
             })
@@ -5855,9 +5862,11 @@ fn host_sampled_effects(input: &AnimationSampleInput, engine: &mut crate::css::s
             debug_assert!(described, "the host describes every effect it samples");
             (described && effect.description.keyframes().len() >= 2).then_some(
                 crate::css::animation::SampledAnimationEffect {
-                    accumulated_iterations: effect
-                        .timing
-                        .accumulated_iterations(effect.description.keyframe_set.as_deref(), Default::default()),
+                    accumulated_iterations: effect.timing.accumulated_iterations(
+                        &effect.description,
+                        Default::default(),
+                        crate::animations::timing::EndpointInclusiveActiveInterval::No,
+                    ),
                     description: effect.description.clone(),
                     current_key: key?,
                 },

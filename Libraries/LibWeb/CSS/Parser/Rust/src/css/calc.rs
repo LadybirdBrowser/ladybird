@@ -1023,10 +1023,13 @@ pub fn add_calc_size_calculations(
     underlying: Arc<CalcNode>,
     animated: Arc<CalcNode>,
 ) -> Option<(Arc<CalcNode>, FfiNumericType)> {
-    simplify_combined_calculation(
-        shared(CalcNode::Sum(vec![underlying, animated])),
-        Some(ResolveAs::Base(0)),
-    )
+    // NB: Each side's calculation is prepared anew, so a value added to itself doesn't share one.
+    let animated = if underlying == animated {
+        underlying.clone()
+    } else {
+        animated
+    };
+    combine_calculations_keeping_zero_lengths(underlying, animated, 1.0, 1.0, Some(ResolveAs::Base(0)))
 }
 
 /// The calculation with each calc-size() size keyword in it replaced by `replacement`, or None where the
@@ -1185,6 +1188,12 @@ fn combine_calculations_keeping_zero_lengths(
     resolve_as: Option<ResolveAs>,
 ) -> Option<(Arc<CalcNode>, FfiNumericType)> {
     let number = |value| shared(CalcNode::Numeric(CalcNumericValue::Number { value, number_type: 0 }));
+    if Arc::ptr_eq(&from, &to) {
+        // NB: A calculation combined with itself is a multiple of it. Holding it once keeps one that is doubled over and
+        //     over from growing.
+        let root = shared(CalcNode::Product(vec![number(from_multiplier + to_multiplier), from]));
+        return simplify_combined_calculation(root, resolve_as);
+    }
     let from_contribution = shared(CalcNode::Product(vec![from, number(from_multiplier)]));
     let to_contribution = shared(CalcNode::Product(vec![to, number(to_multiplier)]));
     let root = shared(CalcNode::Sum(vec![from_contribution, to_contribution]));

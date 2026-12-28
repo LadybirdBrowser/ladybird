@@ -16,7 +16,7 @@ use libjs_rust::api::{
     Visitor, Vm, get_iterator_from_method_impl, is_host_instance_of, iterator_step_value,
 };
 use libweb_rust::typed_om::parse_a_numeric_value;
-pub(crate) use libweb_rust::web_animations::CompositeOperation;
+pub(crate) use libweb_rust::web_animations::{CompositeOperation, IterationCompositeOperation};
 use libweb_rust::web_animations::{
     CompositeOperationOrAuto, CssKeyframeValues, EffectRecordRef, KeyframePropertyName, KeyframeSetInput,
     KeyframeSetRef, PROPERTY_ID_CUSTOM, PROPERTY_ID_FLOAT, PROPERTY_ID_OFFSET, ParsedEasing, ParsedPseudoElement,
@@ -48,6 +48,7 @@ pub(crate) struct KeyframeEffectOptions {
     pub(crate) parent: EffectTiming,
     pub(crate) composite: CompositeOperation,
     pub(crate) pseudo_element: Option<Utf16String>,
+    pub(crate) iteration_composite: IterationCompositeOperation,
 }
 
 /// The union (unrestricted double or KeyframeEffectOptions) of the options of the KeyframeEffect constructor.
@@ -1046,6 +1047,11 @@ impl KeyframeEffect {
         self.invalidate();
     }
 
+    fn set_iteration_composite_operation(&self, iteration_composite: IterationCompositeOperation) {
+        self.effect.record().set_iteration_composite(iteration_composite);
+        self.invalidate();
+    }
+
     /// Sets the keyframes of the effect to the processed keyframes.
     pub(crate) fn set_processed_keyframes(&self, keyframes: Vec<ProcessedKeyframe>) {
         self.set_processed_keyframes_copied_from(keyframes, None);
@@ -1126,11 +1132,11 @@ impl KeyframeEffect {
         // NB: This is the default when constructed.
 
         // 4. Let timing input be the result corresponding to the first matching condition below:
-        let (timing_input, composite) = match options {
+        let (timing_input, composites) = match options {
             //     If options is a KeyframeEffectOptions object,
             //         Let timing input be options.
             UnrestrictedDoubleOrKeyframeEffectOptions::KeyframeEffectOptions(options) => {
-                (options.parent, Some(options.composite))
+                (options.parent, Some((options.composite, options.iteration_composite)))
             }
             //     Otherwise (if options is a double),
             //         Let timing input be a new EffectTiming object with all members set to their default values and
@@ -1176,8 +1182,9 @@ impl KeyframeEffect {
         //    When assigning this property, the error-handling defined for the corresponding setter on the KeyframeEffect
         //    interface is applied. If the setter requires an exception to be thrown for the value specified by options,
         //    this procedure must throw the same exception and abort all further steps.
-        if let Some(composite) = composite {
+        if let Some((composite, iteration_composite)) = composites {
             effect.set_composite_operation(composite);
+            effect.set_iteration_composite_operation(iteration_composite);
         }
 
         // 7. Initialize the set of keyframes by performing the procedure defined for setKeyframes() passing keyframes as
@@ -1227,6 +1234,7 @@ impl KeyframeEffect {
 
         //   - composite operation, and
         effect.set_composite_operation(source.effect.record().composite());
+        effect.set_iteration_composite_operation(source.effect.record().iteration_composite());
 
         //   - all specified timing properties:
 
@@ -1293,6 +1301,24 @@ impl KeyframeEffect {
 
     pub(crate) fn set_composite(&self, _cx: &BrandedCallContext<'_>, value: CompositeOperation) -> WebIdlResult<()> {
         self.set_composite_operation(value);
+        Ok(())
+    }
+
+    // https://drafts.csswg.org/web-animations-2/#dom-keyframeeffect-iterationcomposite
+    pub(crate) fn iteration_composite(
+        &self,
+        _cx: &BrandedCallContext<'_>,
+    ) -> WebIdlResult<IterationCompositeOperation> {
+        self.effect.update_style_if_needed();
+        Ok(self.effect.record().iteration_composite())
+    }
+
+    pub(crate) fn set_iteration_composite(
+        &self,
+        _cx: &BrandedCallContext<'_>,
+        value: IterationCompositeOperation,
+    ) -> WebIdlResult<()> {
+        self.set_iteration_composite_operation(value);
         Ok(())
     }
 
