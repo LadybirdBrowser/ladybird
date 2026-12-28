@@ -381,8 +381,6 @@ fn paint_background_layers<O: Observer>(
         paint_color(recorder);
     }
 
-    let clip_shrink = opaque_border_insets(recorder.source, paintable, converter);
-
     let mut painted_mask_layer = false;
 
     let source = recorder.source;
@@ -432,7 +430,8 @@ fn paint_background_layers<O: Observer>(
         let unshrunken_clip_rect = converter.rounded_device_rect(css_clip_rect);
         let mut clip_rect = unshrunken_clip_rect;
         if !is_root_element && layer.mask_composite.is_none() && layer.clip == css_enums::background_box::BORDER_BOX {
-            clip_rect = clip_rect.shrunken(clip_shrink.0, clip_shrink.1, clip_shrink.2, clip_shrink.3);
+            let (top, right, bottom, left) = opaque_border_insets(source, paintable, converter);
+            clip_rect = clip_rect.shrunken(top, right, bottom, left);
         }
 
         let mut compositing_and_blending_operator = layer.compositing_and_blending_operator;
