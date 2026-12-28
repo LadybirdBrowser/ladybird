@@ -532,6 +532,19 @@ void UpdateChecker::download_update(String const& version)
         return;
     }
 
+    // Instances of Ladybird with different profiles share the directory. The process ID keeps their files apart.
+    auto filename = ByteString::formatted("{}-{}", Core::System::getpid(), artifact.name);
+    start_download({
+        .version = version,
+        .artifact = artifact,
+        .path = LexicalPath::join(directory, filename.view()).string(),
+        .is_attestation = artifact.attestation.has_value(),
+    });
+}
+
+// The attestation comes before its artifact, so that the user does not wait for an artifact that cannot be verified.
+void UpdateChecker::start_download(UpdateDownload download)
+{
     if (!m_download_observer)
         m_download_observer = make<DownloadObserver>(*this);
     if (!m_download_timeout) {
@@ -541,12 +554,13 @@ void UpdateChecker::download_update(String const& version)
         });
     }
 
-    // Instances of Ladybird with different profiles share the directory. The process ID keeps their files apart.
-    auto filename = ByteString::formatted("{}-{}", Core::System::getpid(), artifact.name);
-    auto id = m_downloader.download_file(IsPrivate::No, artifact.url, LexicalPath::join(directory, filename.view()),
+    auto const& url = download.is_attestation ? *download.artifact.attestation : download.artifact.url;
+    auto destination = download.is_attestation ? attestation_path(download.path) : download.path;
+    auto id = m_downloader.download_file(IsPrivate::No, url, LexicalPath { move(destination) },
         FileDownloader::MayReplaceDestination::Yes, FileDownloader::HTTPResponsePolicy::Default, {},
         FileDownloader::RequestCredentials::Omit);
-    m_download = UpdateDownload { version, artifact, id };
+    download.id = id;
+    m_download = move(download);
 
     // A download can fail before download_file() returns its ID, so its first state is handled here.
     download_did_update(*m_downloader.download(id));
@@ -584,6 +598,15 @@ void UpdateChecker::download_did_update(FileDownloader::Download const& download
         break;
     }
 
+    if (m_download->is_attestation) {
+        // The downloader is still telling its observers, so the next download has to wait.
+        Core::deferred_invoke([weak_this = make_weak_ptr(), id = download.id] {
+            if (weak_this && weak_this->m_download.has_value() && weak_this->m_download->id == id)
+                weak_this->attestation_did_download();
+        });
+        return;
+    }
+
     Threading::ThreadPool::the().submit([version, path = download.destination.string(), size = m_download->artifact.size, sha256 = m_download->artifact.sha256, event_loop = Core::EventLoop::current_weak()] {
         auto result = check_downloaded_artifact(path, size, sha256);
         if (result.is_error())
@@ -604,14 +627,30 @@ void UpdateChecker::download_did_update(FileDownloader::Download const& download
     });
 }
 
-void UpdateChecker::finish_download(String const& version, ErrorOr<ByteString> path)
+void UpdateChecker::attestation_did_download()
+{
+    auto download = m_download.release_value();
+    auto is_attested = is_appimage_attested(attestation_path(download.path), download.version, download.artifact.sha256);
+    if (is_attested.is_error()) {
+        finish_download(download.version, is_attested.release_error());
+        return;
+    }
+    if (!is_attested.value()) {
+        finish_download(download.version, Error::from_string_literal("The attestation does not prove that the AppImage is a release of Ladybird"), UpdateDownloadResult::NotVerified);
+        return;
+    }
+    download.is_attestation = false;
+    start_download(move(download));
+}
+
+void UpdateChecker::finish_download(String const& version, ErrorOr<ByteString> path, UpdateDownloadResult result_of_error)
 {
     if (m_download.has_value() && m_download->version == version)
         m_download.clear();
     if (path.is_error())
         warnln("Unable to download the update: {}", path.error());
     if (on_download_finished)
-        on_download_finished(version, path.is_error() ? UpdateDownloadResult::Failed : UpdateDownloadResult::Ready, path.is_error() ? ByteString {} : path.release_value());
+        on_download_finished(version, path.is_error() ? result_of_error : UpdateDownloadResult::Ready, path.is_error() ? ByteString {} : path.release_value());
 }
 
 #endif

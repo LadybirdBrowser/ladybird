@@ -119,11 +119,15 @@ private:
     struct UpdateDownload {
         String version;
         ReleaseArtifact artifact;
+        ByteString path;
+        bool is_attestation { false };
         u64 id { 0 };
     };
+    void start_download(UpdateDownload);
     ByteString artifact_directory() const;
     void download_did_update(FileDownloader::Download const&);
-    void finish_download(String const& version, ErrorOr<ByteString> path);
+    void attestation_did_download();
+    void finish_download(String const& version, ErrorOr<ByteString> path, UpdateDownloadResult result_of_error = UpdateDownloadResult::Failed);
 
     ByteString m_state_path;
     bool m_started { false };
