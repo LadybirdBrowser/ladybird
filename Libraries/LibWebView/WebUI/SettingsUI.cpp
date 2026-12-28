@@ -65,8 +65,19 @@ void SettingsUI::received_message(String name, JsonValue data)
 {
     if (!has_client())
         return;
+    if (name == "loadFeatures"sv)
+        update_website_appearance();
     auto json = data.serialized();
     receive_event({ .tag = Event::Message, .message = { .name = ffi_bytes(name), .data = ffi_bytes(json) } });
+}
+
+// The page follows the browser theme, but its layout previews show the appearance requested of websites.
+void SettingsUI::update_website_appearance()
+{
+    if (auto* page = client().page(page_id())) {
+        if (auto* view = page->view_if_exists())
+            async_send_message("websitesPreferDark"sv, view->websites_prefer_dark());
+    }
 }
 
 void SettingsUI::broadcast_settings_change()

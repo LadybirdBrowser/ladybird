@@ -250,6 +250,19 @@ def run_test(webdriver_binary):
                 },
             )
             assert script("return matchMedia('(prefers-color-scheme: dark)').matches") != system_dark
+            assert (
+                script("return document.querySelector('.tab-options').classList.contains('dark-sample')") == system_dark
+            )
+            assert script("""
+                // Headless Ladybird hides the layout choices.
+                document.querySelector('#tab-layout-section').classList.remove('hidden');
+                const side = document.querySelector('input[value="vertical"] + .tab-preview');
+                const toolbar = side.querySelector('.preview-toolbar');
+                const sidebar = document.querySelector('input[value="sidebar"] + .tab-preview');
+                return side.clientWidth > 0 && toolbar.offsetWidth === side.clientWidth
+                    && sidebar.querySelector('.preview-sidebar').offsetHeight === sidebar.clientHeight
+                    && sidebar.querySelector('.preview-main').offsetHeight === sidebar.clientHeight;
+            """), "Only Tabs on the side should reserve space for a full-width toolbar"
             changes = change("setSearchEngineSettings", {"engine": "Google", "suggestions": True})
             assert set(changes) == {"searchEngine"}, changes
             assert script("""

@@ -75,12 +75,6 @@
                 margin: 0 0 8px;
             }
 
-            #tab-appearance:has(#vertical-tabs-position > option[value="right"]:checked)
-                input[value="vertical"]
-                + .vertical-preview {
-                flex-direction: row-reverse;
-            }
-
             .inline-container > label {
                 max-width: 60ch;
                 margin-bottom: 0;
@@ -1802,6 +1796,7 @@
         <script src="resource://ladybird/about-pages/settings/tabs.js" type="module"></script>
 
         <script type="module">
+            import "resource://ladybird/about-pages/layout-previews.js";
             import { tabForDeepLink } from "resource://ladybird/about-pages/settings/dialog-deep-link.js";
 
             const tabButtons = [...document.querySelectorAll(".tab-button")];
