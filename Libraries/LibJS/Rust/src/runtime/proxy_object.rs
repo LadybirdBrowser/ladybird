@@ -67,7 +67,9 @@ impl Drop for RecursionDepthUpdater {
 /// LIMIT_PROXY_RECURSION_DEPTH(): counts the running trap for as long as the returned updater lives.
 fn limit_proxy_recursion_depth(vm: &Vm) -> ThrowCompletionOr<RecursionDepthUpdater> {
     let recursion_depth_updater = RecursionDepthUpdater::new();
-    if RECURSION_DEPTH.with(Cell::get) >= MAX_PROXY_RECURSION_DEPTH {
+    // NB: The stack can run out before the depth reaches its limit: a proxy can be reached with little of it left, and
+    //     some internal methods take more of it than others.
+    if RECURSION_DEPTH.with(Cell::get) >= MAX_PROXY_RECURSION_DEPTH || vm.did_reach_stack_space_limit() {
         return vm.throw_completion(ErrorKind::InternalError, ErrorType::CallStackSizeExceeded, &[]);
     }
     Ok(recursion_depth_updater)
@@ -787,7 +789,7 @@ impl ProxyObject {
         let target = proxy.target.get();
         let handler = proxy.handler.get();
 
-        // NOTE: We need to protect ourselves from a Proxy with the handler's prototype set to the
+        // NOTE: limit_proxy_recursion_depth() also protects us from a Proxy with the handler's prototype set to the
         // Proxy itself, which would by default bounce between these functions indefinitely and lead to
         // a stack overflow when the Proxy's (p) or Proxy handler's (h) Object::get() is called and the
         // handler doesn't have a `has` trap:
@@ -797,9 +799,6 @@ impl ProxyObject {
         // 3. target.[[Prototype]] (which is internal_has_property) -> Object::internal_has_property()
         //
         // In JS code: `const proxy = new Proxy({}, {}); proxy.__proto__ = Object.create(proxy); "foo" in proxy;`
-        if vm.did_reach_stack_space_limit() {
-            return vm.throw_completion(ErrorKind::InternalError, ErrorType::CallStackSizeExceeded, &[]);
-        }
 
         // 5. Let trap be ? GetMethod(handler, "has").
         let trap = get_trap(vm, handler, &NAMES.has, Site::ProxyHas)?;
@@ -871,7 +870,7 @@ impl ProxyObject {
         let target = proxy.target.get();
         let handler = proxy.handler.get();
 
-        // NOTE: We need to protect ourselves from a Proxy with its (or handler's) prototype set to the
+        // NOTE: limit_proxy_recursion_depth() also protects us from a Proxy with its (or handler's) prototype set to the
         // Proxy itself, which would by default bounce between these functions indefinitely and lead to
         // a stack overflow when the Proxy's (p) or Proxy handler's (h) Object::get() is called and the
         // handler doesn't have a `get` trap:
@@ -884,9 +883,6 @@ impl ProxyObject {
         // 6. goto 1
         //
         // In JS code: `h = {}; p = new Proxy({}, h); h.__proto__ = p; p.foo // or h.foo`
-        if vm.did_reach_stack_space_limit() {
-            return vm.throw_completion(ErrorKind::InternalError, ErrorType::CallStackSizeExceeded, &[]);
-        }
 
         // 5. Let trap be ? GetMethod(handler, "get").
         let trap = get_trap(vm, handler, &NAMES.get, Site::ProxyGet)?;
@@ -939,7 +935,7 @@ impl ProxyObject {
         let target = proxy.target.get();
         let handler = proxy.handler.get();
 
-        // NOTE: We need to protect ourselves from a Proxy with its prototype set to the
+        // NOTE: limit_proxy_recursion_depth() also protects us from a Proxy with its prototype set to the
         // Proxy itself, which would by default bounce between these functions indefinitely and lead to
         // a stack overflow when the Proxy's (p) or Proxy handler's (h) Object::get() is called and the
         // handler doesn't have a `has` trap:
@@ -952,9 +948,6 @@ impl ProxyObject {
         // 6. target.[[Prototype]].[[Prototype]] (which is ProxyObject) -> Object::internal_set()
         //
         // In JS code: `const proxy = new Proxy({}, {}); proxy.__proto__ = Object.create(proxy); proxy["foo"] = "bar";`
-        if vm.did_reach_stack_space_limit() {
-            return vm.throw_completion(ErrorKind::InternalError, ErrorType::CallStackSizeExceeded, &[]);
-        }
 
         // 5. Let trap be ? GetMethod(handler, "set").
         let trap = get_trap(vm, handler, &NAMES.set, Site::ProxySet)?;
