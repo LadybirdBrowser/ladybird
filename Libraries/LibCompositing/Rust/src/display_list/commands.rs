@@ -1883,22 +1883,16 @@ pub struct Canvas2DSetTransform {
 display_list_record_fields!(Canvas2DSetTransform { transform });
 display_list_command_drawing_no_known_rect!(Canvas2DSetTransform);
 
-// NB: C++ gives a struct without fields a size of one byte, so the commands that take no arguments carry padding to
-//     be the same size on both sides.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Immutable, IntoBytes)]
 #[repr(C, packed)]
-pub struct Canvas2DSave {
-    pub padding: u32,
-}
-display_list_record_fields!(Canvas2DSave { padding });
+pub struct Canvas2DSave {}
+display_list_record_fields!(Canvas2DSave {});
 display_list_command_drawing_no_known_rect!(Canvas2DSave);
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Immutable, IntoBytes)]
 #[repr(C, packed)]
-pub struct Canvas2DRestore {
-    pub padding: u32,
-}
-display_list_record_fields!(Canvas2DRestore { padding });
+pub struct Canvas2DRestore {}
+display_list_record_fields!(Canvas2DRestore {});
 display_list_command_drawing_no_known_rect!(Canvas2DRestore);
 
 #[derive(Clone, Copy, Debug, PartialEq, Immutable, IntoBytes)]
@@ -1916,10 +1910,8 @@ display_list_command_drawing_no_known_rect!(Canvas2DClipPath);
 // Drops every saved state and clip, back to the state the canvas was created with.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Immutable, IntoBytes)]
 #[repr(C, packed)]
-pub struct Canvas2DReset {
-    pub padding: u32,
-}
-display_list_record_fields!(Canvas2DReset { padding });
+pub struct Canvas2DReset {}
+display_list_record_fields!(Canvas2DReset {});
 display_list_command_drawing_no_known_rect!(Canvas2DReset);
 
 // Sets every pixel of the canvas to the color, outside of any transform or clip.
