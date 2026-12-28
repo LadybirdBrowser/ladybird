@@ -2178,11 +2178,21 @@ impl Projection {
         let assigned_elements = assigned.iter().copied().filter(move |&assigned| {
             assigned.element_index().is_some() && self.assigned_slot_of(assigned) == Some(node)
         });
+        let own_children = self.own_style_children(node, shadow);
+        shadow_root_children.chain(assigned_elements).chain(own_children)
+    }
+
+    /// The children of `node`, whose shadow links are `shadow`, that are assigned to no slot.
+    fn own_style_children(
+        &self,
+        node: StyleNodeID,
+        shadow: Option<&ShadowLinks>,
+    ) -> impl Iterator<Item = StyleNodeID> + use<'_> {
         // A child's slot and its next sibling share a row. Its parent is
         // already known here, as is the host if that parent is a shadow root.
         let parent = shadow.and_then(|links| links.host).unwrap_or(node);
         let mut next = self.first_element_child(node);
-        let own_children = std::iter::from_fn(move || {
+        std::iter::from_fn(move || {
             while let Some(child) = next {
                 let row = self.committed.get(child.element_slot())?;
                 debug_assert_eq!(row.links.parent, Some(node));
@@ -2192,8 +2202,7 @@ impl Projection {
                 }
             }
             None
-        });
-        shadow_root_children.chain(assigned_elements).chain(own_children)
+        })
     }
 
     /// `root` and the elements a style traversal reaches from it through [`Self::style_children`],
@@ -2203,7 +2212,11 @@ impl Projection {
         std::iter::from_fn(move || {
             let node = stack.pop()?;
             let first = stack.len();
-            stack.extend(self.style_children(node));
+            // OPTIMIZATION: Few elements host a shadow tree or are slots. The others have only children of their own.
+            match self.shadow(node) {
+                None => stack.extend(self.own_style_children(node, None)),
+                Some(_) => stack.extend(self.style_children(node)),
+            }
             stack[first..].reverse();
             Some(node)
         })
