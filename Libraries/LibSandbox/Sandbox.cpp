@@ -113,7 +113,8 @@ ErrorOr<void> add_path_if_exists(Vector<PathRule>& paths, StringView path, PathR
 
     struct stat statbuf;
     if (stat(path_bytes.characters(), &statbuf) < 0) {
-        if (errno == ENOENT)
+        // NB: A rule cannot give access to a path that the process has none to.
+        if (errno == ENOENT || errno == EACCES)
             return {};
         return Error::from_syscall("stat"sv, errno);
     }

@@ -18,6 +18,7 @@
 #include <stdlib.h>
 #include <sys/prctl.h>
 #include <sys/socket.h>
+#include <sys/stat.h>
 #include <sys/syscall.h>
 #include <sys/un.h>
 #include <sys/wait.h>
@@ -265,4 +266,22 @@ TEST_CASE(gpu_driver_paths_include_no_shader_cache)
     VERIFY(unsetenv("__GL_SHADER_DISK_CACHE_PATH") == 0);
     VERIFY(unsetenv("XDG_CACHE_HOME") == 0);
     EXPECT_EQ(rmdir(directory.characters()), 0);
+}
+
+TEST_CASE(path_rules_leave_out_paths_that_cannot_be_accessed)
+{
+    // Root can look into any directory.
+    if (geteuid() == 0)
+        return;
+
+    char directory[] = "/tmp/lb-sandbox-XXXXXX";
+    VERIFY(mkdtemp(directory));
+    VERIFY(chmod(directory, 0) == 0);
+
+    Vector<Sandbox::PathRule> paths;
+    auto path = ByteString::formatted("{}/file", directory);
+    EXPECT(!Sandbox::add_path_if_exists(paths, path, Sandbox::PathRule::Access::ReadOnly).is_error());
+    EXPECT(paths.is_empty());
+
+    VERIFY(rmdir(directory) == 0);
 }
