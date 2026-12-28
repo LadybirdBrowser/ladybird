@@ -58,17 +58,8 @@ impl Vm {
         executable: Gc<Executable>,
         entry_point: u32,
     ) -> Result<Value, Value> {
-        if self.debugging_enabled() {
-            self.register_executable_with_debugger(executable);
-        }
-
         // SAFETY: The caller passes a live context.
         let context_ref = unsafe { context.as_ref() };
-        let executable_ref: &Executable = &executable;
-
-        let run_executable_depth = self.run_executable_depth().get();
-        let is_outermost_bytecode_execution = run_executable_depth == 0;
-        self.run_executable_depth().set(run_executable_depth + 1);
 
         // NOTE: This is how we "push" a new execution context onto the VM's
         //       execution context stack.
@@ -79,17 +70,44 @@ impl Vm {
         if context.as_ptr() != previous_running_execution_context {
             self.set_running_execution_context(context.as_ptr());
         }
+
+        let this_register = context_ref.register(register::THIS_VALUE);
+        if this_register.get() == Value::EMPTY {
+            this_register.set(context_ref.this_value.get());
+        }
+
+        let result = self.run_in_current_context(context_ref, executable, entry_point);
+        self.head
+            .running_execution_context
+            .set(previous_running_execution_context);
+        self.head.current_realm.set(previous_realm);
+        result
+    }
+
+    /// Runs `executable` in the current context, whose `this` register is already set up.
+    pub(crate) fn run_in_current_context(
+        &self,
+        context_ref: &ExecutionContext,
+        executable: Gc<Executable>,
+        entry_point: u32,
+    ) -> Result<Value, Value> {
+        if self.debugging_enabled() {
+            self.register_executable_with_debugger(executable);
+        }
+
+        let context = NonNull::from(context_ref);
+        let executable_ref: &Executable = &executable;
+
+        let run_executable_depth = self.run_executable_depth().get();
+        let is_outermost_bytecode_execution = run_executable_depth == 0;
+        self.run_executable_depth().set(run_executable_depth + 1);
+
         context_ref.executable.set(Some(Executable::head(executable)));
 
         assert!(
             executable_ref.head.registers_and_locals_and_constants_count.get()
                 <= context_ref.registers_and_constants_and_locals_and_arguments_count.get()
         );
-
-        let this_register = context_ref.register(register::THIS_VALUE);
-        if this_register.get() == Value::EMPTY {
-            this_register.set(context_ref.this_value.get());
-        }
 
         let result = if self.interrupt_requested() {
             Err(self.interrupt_exception())
@@ -137,10 +155,6 @@ impl Vm {
         if let Err(exception) = result {
             crate::embedding::completion::log_exception_if_enabled(self, exception);
         }
-        self.head
-            .running_execution_context
-            .set(previous_running_execution_context);
-        self.head.current_realm.set(previous_realm);
         self.run_executable_depth().set(run_executable_depth);
         result
     }
