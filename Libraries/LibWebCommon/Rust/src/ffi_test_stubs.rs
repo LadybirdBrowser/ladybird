@@ -21,11 +21,6 @@ extern "C" fn ladybird_utf16_string_create_uninitialized(_length: usize, _has_la
 }
 
 #[unsafe(no_mangle)]
-extern "C" fn ladybird_utf16_string_from_utf8(_data: *const u8, _length: usize) -> usize {
-    unreachable!("no unit test makes a string the host owns");
-}
-
-#[unsafe(no_mangle)]
 extern "C" fn url_rust_blob_url_entry_ref(_entry: *const c_void) {}
 
 #[unsafe(no_mangle)]

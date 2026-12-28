@@ -1,0 +1,362 @@
+/*
+ * Copyright (c) 2026-present, the Ladybird developers.
+ *
+ * SPDX-License-Identifier: BSD-2-Clause
+ */
+
+//! Decode a Rust str directly into AK's Latin-1 or UTF-16 storage.
+//!
+//! The input is already valid UTF-8. One scan gives both the allocation
+//! size and the storage width. Only UTF-8 leading bytes above C3 can
+//! introduce a code point outside Latin-1.
+
+use crate::{StorageKind, Utf16FlyString, Utf16String, Utf16View};
+use core::mem::MaybeUninit;
+
+const LAST_LATIN1_LEAD: u8 = 0xc3;
+const LAST_TWO_BYTE_LEAD: u8 = 0xdf;
+
+#[derive(Clone, Copy)]
+enum Encoding {
+    Latin1,
+    Variable,
+    Two,
+    Three,
+    Four,
+}
+
+#[derive(Clone, Copy)]
+struct Shape {
+    length: usize,
+    encoding: Encoding,
+}
+
+impl Shape {
+    #[inline]
+    fn new(bytes: usize, length: usize, all_pairs: bool, contains_above: impl Fn(u8) -> bool) -> Self {
+        // Three is the maximum byte count per UTF-16 unit. Four-byte
+        // scalars consume two units. A ratio of two is sufficient only
+        // when we can also exclude longer sequences or prove that every
+        // code point is supplementary.
+        let encoding = if !contains_above(LAST_LATIN1_LEAD) {
+            Encoding::Latin1
+        } else if bytes < 128 {
+            Encoding::Variable
+        } else if length.checked_mul(3) == Some(bytes) {
+            Encoding::Three
+        } else if length * 2 != bytes {
+            Encoding::Variable
+        } else if all_pairs {
+            Encoding::Four
+        } else if !contains_above(LAST_TWO_BYTE_LEAD) {
+            Encoding::Two
+        } else {
+            Encoding::Variable
+        };
+        Self { length, encoding }
+    }
+
+    #[inline]
+    fn kind(self) -> StorageKind {
+        match self.encoding {
+            Encoding::Latin1 => StorageKind::Latin1,
+            _ => StorageKind::Utf16,
+        }
+    }
+}
+
+// Use the high nibble of each byte to count 0 for a continuation, 1
+// for ASCII or a BMP lead and 2 for a four-byte lead.
+const UNITS_PER_BYTE: [u8; 16] = [1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 1, 1, 1, 2];
+
+#[inline]
+fn analyze(text: &str) -> Shape {
+    {
+        let mut length = 0;
+        let mut maximum = 0;
+        let mut widths = 0;
+        for byte in text.bytes() {
+            let units = UNITS_PER_BYTE[usize::from(byte >> 4)];
+            length += usize::from(units);
+            maximum = maximum.max(byte);
+            widths |= units;
+        }
+        Shape::new(text.len(), length, widths & 1 == 0, |limit| maximum > limit)
+    }
+}
+
+/// # Safety
+///
+/// All characters must fit in Latin-1 and `output` must hold one byte per
+/// character.
+#[inline]
+unsafe fn decode_latin1(text: &str, output: &mut [MaybeUninit<u8>]) -> usize {
+    {
+        let mut length = 0;
+        for character in text.chars() {
+            output[length].write(character as u8);
+            length += 1;
+        }
+        length
+    }
+}
+
+/// # Safety
+///
+/// `output` must have room for the UTF-16 encoding of `text`.
+#[inline]
+unsafe fn decode_utf16(text: &str, output: &mut [MaybeUninit<u16>]) -> usize {
+    {
+        let mut length = 0;
+        for unit in text.encode_utf16() {
+            output[length].write(unit);
+            length += 1;
+        }
+        length
+    }
+}
+
+// A fixed stride lets LLVM vectorize the conversion without any masks
+// for the variable number of output units. The width is known exactly.
+#[inline(never)]
+fn fill_fixed(text: &str, output: &mut [MaybeUninit<u16>], shape: Shape) -> usize {
+    let output = &mut output[..shape.length];
+    match shape.encoding {
+        Encoding::Two => {
+            let (pairs, _) = text.as_bytes().as_chunks::<2>();
+            assert_eq!(pairs.len(), output.len());
+            for ([a, b], dst) in pairs.iter().zip(output) {
+                dst.write((u16::from(a & 31) << 6) | u16::from(b & 63));
+            }
+        }
+        Encoding::Three => {
+            let (triples, _) = text.as_bytes().as_chunks::<3>();
+            assert_eq!(triples.len(), output.len());
+            for ([a, b, c], dst) in triples.iter().zip(output) {
+                dst.write((u16::from(*a) << 12) | (u16::from(b & 63) << 6) | u16::from(c & 63));
+            }
+        }
+        Encoding::Four => {
+            let (quads, _) = text.as_bytes().as_chunks::<4>();
+            assert_eq!(quads.len() * 2, output.len());
+            for ([a, b, c, d], [high, low]) in quads.iter().zip(output.as_chunks_mut::<2>().0) {
+                // Bias the upper ten bits by 0xd800 - (0x10000 >> 10).
+                high.write(0xd7c0 + ((u16::from(a & 7) << 8) | (u16::from(b & 63) << 2) | (u16::from(c & 63) >> 4)));
+                low.write(0xdc00 | (u16::from(c & 15) << 6) | u16::from(d & 63));
+            }
+        }
+        Encoding::Latin1 | Encoding::Variable => unreachable!(),
+    }
+    shape.length
+}
+
+/// # Safety
+///
+/// `shape` must describe `text`, and `output` must hold `shape.length` units.
+#[inline]
+unsafe fn write_utf16(text: &str, output: &mut [MaybeUninit<u16>], shape: Shape) -> usize {
+    if matches!(shape.encoding, Encoding::Variable) {
+        // SAFETY: The caller guarantees space for the entire result.
+        return unsafe { decode_utf16(text, output) };
+    }
+    fill_fixed(text, output, shape)
+}
+
+// Avoid setting up the vector decoder for very small inputs.
+const SHORT_BYTES: usize = 9;
+
+#[inline]
+fn short_units<'a>(text: &str, output: &'a mut [u16; SHORT_BYTES]) -> &'a [u16] {
+    let mut length = 0;
+    for unit in text.encode_utf16() {
+        output[length] = unit;
+        length += 1;
+    }
+    &output[..length]
+}
+
+pub(crate) fn from_non_ascii(text: &str) -> Utf16String {
+    if text.len() <= SHORT_BYTES {
+        return Utf16String::from_utf16(short_units(text, &mut [0; SHORT_BYTES]));
+    }
+    let shape = analyze(text);
+    let result = Utf16String::create_uninitialized(shape.length, shape.kind());
+    let dest = result.long_storage();
+    // SAFETY: This fresh allocation has the exact width and length
+    // determined by analyzing the same input. The decoder initializes
+    // the whole payload before we publish the result.
+    let written = unsafe {
+        if shape.kind() == StorageKind::Latin1 {
+            decode_latin1(text, crate::slice_from_raw_parts_mut(dest.cast(), shape.length))
+        } else {
+            write_utf16(text, crate::slice_from_raw_parts_mut(dest.cast(), shape.length), shape)
+        }
+    };
+    assert_eq!(shape.length, written);
+    result
+}
+
+// Bound stack usage both for interning and for comparing with a str.
+// Each byte contributes at most one unit to the UTF-16 output.
+const BUFFER_SIZE: usize = 512;
+
+pub(crate) fn intern_non_ascii(text: &str) -> Utf16FlyString {
+    if text.len() <= SHORT_BYTES {
+        return Utf16FlyString::from_utf16(short_units(text, &mut [0; SHORT_BYTES]));
+    }
+    if text.len() > BUFFER_SIZE {
+        return Utf16FlyString::from_utf16_string(&from_non_ascii(text));
+    }
+    // A wide lead tells us the storage kind immediately. For short
+    // strings the buffer is large enough to skip the counting pass.
+    let mut units = [MaybeUninit::uninit(); BUFFER_SIZE];
+    if text.as_bytes()[0] > LAST_LATIN1_LEAD && text.len() < 128 {
+        // SAFETY: The stack buffer holds at least text.len() code units.
+        let decoded = unsafe {
+            let length = decode_utf16(text, &mut units);
+            units[..length].assume_init_ref()
+        };
+        return Utf16FlyString::from_utf16(decoded);
+    }
+    let shape = analyze(text);
+    if shape.kind() == StorageKind::Latin1 {
+        let mut bytes = [MaybeUninit::uninit(); BUFFER_SIZE];
+        // SAFETY: All characters fit in Latin-1. The converter writes
+        // exactly the reported bytes within the stack buffer.
+        let decoded = unsafe {
+            let length = decode_latin1(text, &mut bytes);
+            bytes[..length].assume_init_ref()
+        };
+        return Utf16FlyString::from_latin1(decoded);
+    }
+    // SAFETY: The shape was calculated above for this text and the
+    // buffer holds the entire output.
+    let decoded = unsafe {
+        let length = write_utf16(text, &mut units, shape);
+        units[..length].assume_init_ref()
+    };
+    Utf16FlyString::from_utf16(decoded)
+}
+
+pub(crate) fn equal_utf8(mut view: Utf16View<'_>, mut text: &str) -> bool {
+    while !text.is_empty() {
+        let (prefix, rest) = text.split_at(text.floor_char_boundary(BUFFER_SIZE));
+        let length = match view {
+            Utf16View::Latin1(current) => {
+                if analyze(prefix).kind() != StorageKind::Latin1 {
+                    return false;
+                }
+                let mut bytes = [MaybeUninit::uninit(); BUFFER_SIZE];
+                // SAFETY: Every character fits in Latin-1, and the
+                // decoder initializes no more than prefix.len() bytes.
+                let decoded = unsafe {
+                    let length = decode_latin1(prefix, &mut bytes);
+                    bytes[..length].assume_init_ref()
+                };
+                if current.get(..decoded.len()) != Some(decoded) {
+                    return false;
+                }
+                decoded.len()
+            }
+            Utf16View::Utf16(current) => {
+                let mut units = [MaybeUninit::uninit(); BUFFER_SIZE];
+                // SAFETY: The decoder initializes the reported prefix
+                // of at most prefix.len() code units.
+                let decoded = unsafe {
+                    let length = decode_utf16(prefix, &mut units);
+                    units[..length].assume_init_ref()
+                };
+                if current.get(..decoded.len()) != Some(decoded) {
+                    return false;
+                }
+                decoded.len()
+            }
+        };
+        view = view.slice(length..view.len());
+        text = rest;
+    }
+    view.is_empty()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn check_buffer<T: Copy + Eq + core::fmt::Debug>(
+        expected: &[T],
+        sentinel: T,
+        decode: impl FnOnce(&mut [MaybeUninit<T>]) -> usize,
+    ) {
+        let mut buffer = vec![MaybeUninit::new(sentinel); expected.len() + 64];
+        assert_eq!(decode(&mut buffer[32..32 + expected.len()]), expected.len());
+        // SAFETY: All slots were initialized before the call and the
+        // decoder only writes the requested code units.
+        let buffer = unsafe { buffer.assume_init_ref() };
+        assert_eq!(&buffer[..32], &[sentinel; 32]);
+        assert_eq!(&buffer[32..32 + expected.len()], expected);
+        assert_eq!(&buffer[32 + expected.len()..], &[sentinel; 32]);
+    }
+
+    fn check(text: &str) {
+        let expected: Vec<_> = text.encode_utf16().collect();
+        let latin1 = expected.iter().all(|&unit| unit <= 0xff);
+        let shape = analyze(text);
+        assert_eq!(shape.length, expected.len());
+        assert_eq!(shape.kind() == StorageKind::Latin1, latin1);
+        // SAFETY: The buffer has the exact length of the UTF-16 result.
+        check_buffer(&expected, 0xabab, |output| unsafe { decode_utf16(text, output) });
+        if !latin1 {
+            check_buffer(&expected, 0xabab, |output| unsafe { write_utf16(text, output, shape) });
+        }
+        assert!(Utf16View::Utf16(&expected) == text);
+        if latin1 {
+            let bytes: Vec<_> = expected.iter().map(|&unit| unit as u8).collect();
+            // SAFETY: All characters fit in Latin-1. The output has one
+            // byte for every character, surrounded by initialized guards.
+            check_buffer(&bytes, 0xab, |output| unsafe { decode_latin1(text, output) });
+            assert!(Utf16View::Latin1(&bytes) == text);
+        }
+    }
+
+    #[test]
+    fn decode_all_unicode_scalars() {
+        check(&(0..=255).map(char::from).collect::<String>());
+        check(&(0..=0x10ffff).filter_map(char::from_u32).collect::<String>());
+    }
+
+    #[test]
+    fn decoding_straddles_blocks_and_matches_the_reported_length() {
+        for start in 0..=65 {
+            let prefix = "A".repeat(start);
+            for sample in ["", "é", "é\0ÿ", "Ā", "語", "𐀀", "\u{10ffff}", "ß🦆\0語"] {
+                check(&format!("{prefix}{sample}"));
+                check(&format!("{prefix}{sample}{}ÿ", "a".repeat(132 - start)));
+            }
+        }
+        for sample in ["é", "Ā", "語", "😀", "😀Ā", "a語", "😀語A", "A😀ß語\0"] {
+            let text = sample.repeat(271);
+            check(&text);
+            for end in [127, 128, 129, 254, 255, 256, 511, 512, 513] {
+                check(&text[..text.floor_char_boundary(end)]);
+            }
+        }
+    }
+
+    #[cfg(ladybird_links_ak)]
+    #[test]
+    fn interning_and_comparison_across_buffer_boundaries() {
+        for sample in ["sÿ", "çáñ", "Ā", "語", "😀", "É😀\0語"] {
+            for length in [0, 7, 9, 15, 127, 510, 511, 512, 1023] {
+                let text = format!("{}{sample}{sample}", "x".repeat(length));
+                let mut expected: Vec<_> = text.encode_utf16().collect();
+                let string = Utf16String::from_utf8(&text);
+                assert!(string == text.as_str());
+                assert_eq!(string.to_utf16().as_ref(), expected);
+                assert_eq!(Utf16FlyString::from_utf8(&text), Utf16FlyString::from_utf16(&expected));
+                assert!(string != &text[..length + sample.len()]);
+                *expected.last_mut().unwrap() ^= 1;
+                assert!(Utf16View::Utf16(&expected) != text.as_str());
+            }
+        }
+    }
+}

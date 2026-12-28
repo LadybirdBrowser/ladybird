@@ -245,7 +245,6 @@ unsafe extern "C" {
     fn ladybird_utf16_fly_string_from_utf16(data: *const u16, length: usize) -> usize;
     fn ladybird_utf16_fly_string_from_utf16_string(raw: usize) -> usize;
     fn ladybird_utf16_string_unref(raw: usize);
-    fn ladybird_utf16_string_from_utf8(data: *const u8, length: usize) -> usize;
     fn ladybird_size_required_to_decode_base64(data: *const u8, length: usize, has_latin1_storage: bool) -> usize;
     fn ladybird_decode_base64_into(
         data: *const u8,
@@ -556,17 +555,6 @@ fn all_ascii_words(bytes: &[u8]) -> bool {
             .is_ascii()
 }
 
-#[inline]
-fn short_utf16<'a>(string: &str, buffer: &'a mut [u16]) -> &'a [u16] {
-    // Every code point takes at most as many UTF-16 code units as UTF-8 bytes.
-    let mut length = 0;
-    for unit in string.encode_utf16() {
-        buffer[length] = unit;
-        length += 1;
-    }
-    &buffer[..length]
-}
-
 impl Utf16String {
     /// Short and static strings are always fly strings. Long strings may have been interned since construction.
     #[inline]
@@ -586,20 +574,7 @@ impl Utf16String {
             return string;
         }
 
-        Self::from_non_ascii_utf8(string)
-    }
-
-    fn from_non_ascii_utf8(string: &str) -> Self {
-        // Avoid the setup cost of the bulk converter for short inputs.
-        const STACK_CAPACITY: usize = 16;
-        if string.len() <= STACK_CAPACITY {
-            return Self::from_utf16(short_utf16(string, &mut [0; STACK_CAPACITY]));
-        }
-
-        // SAFETY: The string remains alive for the duration of the call.
-        let raw = unsafe { ladybird_utf16_string_from_utf8(string.as_ptr(), string.len()) };
-        // SAFETY: The constructor transfers one ownership reference.
-        unsafe { Self::from_raw_owned(raw) }
+        utf16_utf8::decode::from_non_ascii(string)
     }
 
     /// Creates a string in AK's native representation and initializes its storage from UTF-16, with one byte per
@@ -1271,16 +1246,7 @@ impl Utf16FlyString {
         if string.len() >= size_of::<usize>() && is_ascii(string.as_bytes()) {
             return Self::intern_latin1(string.as_bytes());
         }
-        Self::from_non_ascii_utf8(string)
-    }
-
-    fn from_non_ascii_utf8(string: &str) -> Self {
-        // On a hit this avoids both allocating and copying the converted text.
-        const STACK_CAPACITY: usize = 64;
-        if string.len() <= STACK_CAPACITY {
-            return Self::from_utf16(short_utf16(string, &mut [0; STACK_CAPACITY]));
-        }
-        Self::from_utf16_string(&Utf16String::from_non_ascii_utf8(string))
+        utf16_utf8::decode::intern_non_ascii(string)
     }
 
     /// Interns one byte per code unit, including values above U+007F.
@@ -1558,13 +1524,14 @@ impl PartialEq<str> for Utf16String {
         match self.as_units() {
             // NB: The UTF-8 of an ASCII string is its ASCII bytes.
             Utf16StringUnits::Ascii(units) => units == other.as_bytes(),
-            Utf16StringUnits::Latin1(units) => Utf16View::Latin1(units) == other,
-            Utf16StringUnits::Utf16(units) => Utf16View::Utf16(units) == other,
+            Utf16StringUnits::Latin1(units) => Utf16View::Latin1(units) == *other,
+            Utf16StringUnits::Utf16(units) => Utf16View::Utf16(units) == *other,
         }
     }
 }
 
 impl PartialEq<&str> for Utf16String {
+    #[inline]
     fn eq(&self, other: &&str) -> bool {
         *self == **other
     }

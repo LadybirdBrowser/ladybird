@@ -75,11 +75,6 @@ extern "C" void ladybird_utf16_string_unref(FlatPtr raw)
     AK::Utf16String::unref_raw(raw);
 }
 
-extern "C" FlatPtr ladybird_utf16_string_from_utf8(u8 const* data, size_t length)
-{
-    return AK::Utf16String::from_utf8_without_validation(AK::ffi_string_view(data, length)).into_raw();
-}
-
 extern "C" size_t ladybird_size_required_to_decode_base64(void const* data, size_t length, bool has_latin1_storage)
 {
     if (has_latin1_storage)
