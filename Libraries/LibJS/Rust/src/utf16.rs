@@ -294,26 +294,31 @@ impl<'a> Utf16View<'a> {
 
     /// The index an array-index string stands for, if it is one: the canonical decimal form of an integer below u32::MAX,
     /// which a PropertyKey stores as a number.
+    #[inline]
     pub fn as_array_index(self) -> Option<u32> {
-        let length = self.length_in_code_units();
-        if length == 0 || length > 10 {
-            return None;
-        }
-        let first_code_unit = self.code_unit_at(0);
-        let is_ascii_digit = |code_unit: u16| (u16::from(b'0')..=u16::from(b'9')).contains(&code_unit);
-        if !is_ascii_digit(first_code_unit) || (first_code_unit == u16::from(b'0') && length > 1) {
-            return None;
-        }
-        let mut index: u32 = 0;
-        for code_unit in self.code_units() {
-            if !is_ascii_digit(code_unit) {
+        #[inline]
+        fn parse<T: Copy + Into<u32>>(units: &[T]) -> Option<u32> {
+            // At most ten decimal digits fit the index range. Accumulate in
+            // u64 so only the finished value needs an overflow check.
+            let (first, rest) = units.split_first()?;
+            let first = (*first).into().wrapping_sub(u32::from(b'0'));
+            if first > 9 || units.len() > 10 || (first == 0 && !rest.is_empty()) {
                 return None;
             }
-            index = index
-                .checked_mul(10)?
-                .checked_add(u32::from(code_unit - u16::from(b'0')))?;
+            let mut index = u64::from(first);
+            for &unit in rest {
+                let digit = unit.into().wrapping_sub(u32::from(b'0'));
+                if digit > 9 {
+                    return None;
+                }
+                index = index * 10 + u64::from(digit);
+            }
+            (index < u64::from(u32::MAX)).then_some(index as u32)
         }
-        (index < u32::MAX).then_some(index)
+        match self {
+            Self::Ascii(bytes) | Self::Latin1(bytes) => parse(bytes),
+            Self::Utf16(units) => parse(units),
+        }
     }
 
     /// The text in lowercase, with ICU's full case mapping in the root locale, which no language tailors.
@@ -1516,6 +1521,35 @@ mod tests {
                 assert_eq!(view.trim_js_whitespace_range(TrimMode::Right), 0..0);
             }
         }
+    }
+
+    #[test]
+    fn array_indices_must_be_canonical_and_below_u32_max() {
+        for (text, expected) in [
+            ("", None),
+            ("0", Some(0)),
+            ("00", None),
+            ("01", None),
+            ("1", Some(1)),
+            ("-1", None),
+            ("+3", None),
+            ("123x", None),
+            ("4294967294", Some(u32::MAX - 1)),
+            ("4294967295", None),
+            ("4294967296", None),
+            ("9999999999", None),
+            ("10000000000", None),
+        ] {
+            let units: Vec<_> = text.encode_utf16().collect();
+            for view in [
+                Utf16View::Ascii(text.as_bytes()),
+                Utf16View::Latin1(text.as_bytes()),
+                Utf16View::Utf16(&units),
+            ] {
+                assert_eq!(view.as_array_index(), expected, "{text}");
+            }
+        }
+        assert_eq!(Utf16View::Utf16(&[0x131]).as_array_index(), None);
     }
 
     #[test]
