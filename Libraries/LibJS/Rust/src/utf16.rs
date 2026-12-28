@@ -255,6 +255,22 @@ impl<'a> Utf16View<'a> {
         }
     }
 
+    #[inline]
+    pub(crate) fn trim_js_whitespace_range(self, mode: TrimMode) -> core::ops::Range<usize> {
+        let view = self.as_ak_view();
+        let mut start = 0;
+        let mut end = view.len();
+        if end != 0 && mode != TrimMode::Right && is_js_whitespace(self.code_unit_at(0)) {
+            start = view.position(|unit| !is_js_whitespace(unit)).unwrap_or(end);
+        }
+        if start != end && mode != TrimMode::Left && is_js_whitespace(self.code_unit_at(end - 1)) {
+            end = view
+                .rposition(|unit| !is_js_whitespace(unit))
+                .map_or(0, |offset| offset + 1);
+        }
+        start..end
+    }
+
     /// Mirrors AK::Utf16View::trim(): the view without the leading and/or trailing code units that are in
     /// `code_units`.
     pub fn trim(self, code_units: &[u16], mode: TrimMode) -> Self {
@@ -325,6 +341,21 @@ impl<'a> Utf16View<'a> {
         }
         crate::unicode::apply_case_mapping(self, crate::unicode::CaseMapping::Uppercase, None, false)
     }
+}
+
+/// The WhiteSpace and LineTerminator code points in ECMAScript.
+#[inline]
+fn is_js_whitespace(unit: u16) -> bool {
+    // Keep comparisons independent for SIMD. U+0020 and U+00A0 differ by one bit.
+    (unit.wrapping_sub(0x09) <= 4)
+        | (unit & !0x80 == 0x20)
+        | (unit == 0x1680)
+        | (unit.wrapping_sub(0x2000) <= 10)
+        | (unit & !1 == 0x2028)
+        | (unit == 0x202f)
+        | (unit == 0x205f)
+        | (unit == 0x3000)
+        | (unit == 0xfeff)
 }
 
 /// Mirrors AK::TrimMode.
@@ -1453,6 +1484,36 @@ mod tests {
                     );
                     assert_eq!(latin1_has_json_special_code_unit(units), special);
                 }
+            }
+        }
+    }
+
+    #[test]
+    fn javascript_whitespace_includes_line_terminators_and_bom() {
+        const WHITESPACE: [u16; 25] = [
+            0x0009, 0x000A, 0x000B, 0x000C, 0x000D, 0x0020, 0x00A0, 0x1680, 0x2000, 0x2001, 0x2002, 0x2003, 0x2004,
+            0x2005, 0x2006, 0x2007, 0x2008, 0x2009, 0x200A, 0x2028, 0x2029, 0x202F, 0x205F, 0x3000, 0xFEFF,
+        ];
+        for unit in 0..=u16::MAX {
+            assert_eq!(is_js_whitespace(unit), WHITESPACE.contains(&unit), "{unit:#x}");
+        }
+        let mut units = WHITESPACE.repeat(4);
+        units.extend([0x0085, 0xd800, 0x200b]);
+        units.extend(WHITESPACE.repeat(3));
+        let view = Utf16View::Utf16(&units);
+        assert_eq!(view.trim_js_whitespace_range(TrimMode::Both), 100..103);
+        assert_eq!(view.trim_js_whitespace_range(TrimMode::Left), 100..178);
+        assert_eq!(view.trim_js_whitespace_range(TrimMode::Right), 0..103);
+
+        for length in 0..=129 {
+            for view in [
+                Utf16View::Ascii(&[b' '; 129][..length]),
+                Utf16View::Latin1(&[0xa0; 129][..length]),
+                Utf16View::Utf16(&[0x2029; 129][..length]),
+            ] {
+                assert_eq!(view.trim_js_whitespace_range(TrimMode::Both), length..length);
+                assert_eq!(view.trim_js_whitespace_range(TrimMode::Left), length..length);
+                assert_eq!(view.trim_js_whitespace_range(TrimMode::Right), 0..0);
             }
         }
     }

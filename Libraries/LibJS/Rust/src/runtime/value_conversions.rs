@@ -19,7 +19,7 @@ use crate::runtime::completion::ThrowCompletionOr;
 use crate::runtime::error::ErrorKind;
 use crate::runtime::error_types::ErrorType;
 use crate::runtime::string_conversions::parse_number_f64;
-use crate::utf16::Utf16View;
+use crate::utf16::{TrimMode, Utf16View};
 
 pub const MAX_ARRAY_LIKE_INDEX: f64 = 9007199254740991.0;
 
@@ -54,28 +54,8 @@ impl NumericOperationError {
     }
 }
 
-const JS_WHITESPACE_CODE_UNITS: [u16; 25] = [
-    0x0009, 0x000A, 0x000B, 0x000C, 0x000D, 0x0020, 0x00A0, 0x1680, 0x2000, 0x2001, 0x2002, 0x2003, 0x2004, 0x2005,
-    0x2006, 0x2007, 0x2008, 0x2009, 0x200A, 0x2028, 0x2029, 0x202F, 0x205F, 0x3000, 0xFEFF,
-];
-
-/// The code units that StringToNumber and StringToBigInt trim: WhiteSpace and LineTerminator.
-pub fn is_js_whitespace(code_unit: u16) -> bool {
-    if code_unit < 0xA0 {
-        return matches!(code_unit, 0x09..=0x0D | 0x20);
-    }
-    JS_WHITESPACE_CODE_UNITS.contains(&code_unit)
-}
-
 pub fn trim_js_whitespace(string: &[u16]) -> &[u16] {
-    let Some(start) = string.iter().position(|code_unit| !is_js_whitespace(*code_unit)) else {
-        return &[];
-    };
-    let end = string
-        .iter()
-        .rposition(|code_unit| !is_js_whitespace(*code_unit))
-        .map_or(start, |index| index + 1);
-    &string[start..end]
+    &string[Utf16View::Utf16(string).trim_js_whitespace_range(TrimMode::Both)]
 }
 
 fn is_ascii_digit(code_unit: u16) -> bool {

@@ -30,8 +30,7 @@ use crate::runtime::property_attributes::{Attribute, PropertyAttributes};
 use crate::runtime::property_key::PropertyKey;
 use crate::runtime::realm::{Realm, SharedArrayBufferBinding};
 use crate::runtime::string_conversions::parse_first_number_f64;
-use crate::runtime::value_conversions::is_js_whitespace;
-use crate::utf16::Utf16View;
+use crate::utf16::{TrimMode, Utf16View};
 
 /// The global object of a realm, which SetDefaultGlobalBindings gives the properties of clause 19. Hosts that need
 /// more extend it.
@@ -294,11 +293,8 @@ fn js_nan() -> Value {
 /// TrimString(string, start), for a string that is already a String: the string without its leading white space.
 // FIXME: Use the TrimString of the String builtins once they exist.
 fn trim_string_start(string: Utf16View<'_>) -> Utf16View<'_> {
-    let length = string.length_in_code_units();
-    let start = (0..length)
-        .find(|index| !is_js_whitespace(string.code_unit_at(*index)))
-        .unwrap_or(length);
-    string.substring_view(start, length - start)
+    let range = string.trim_js_whitespace_range(TrimMode::Left);
+    string.substring_view(range.start, range.len())
 }
 
 /// The Record CodePointAt ( string, position ) returns.

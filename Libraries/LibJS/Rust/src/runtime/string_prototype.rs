@@ -61,11 +61,6 @@ pub struct CodePoint {
     pub code_unit_count: usize,
 }
 
-pub const WHITESPACE_CHARACTER_CODE_UNITS: [u16; 25] = [
-    0x0009, 0x000A, 0x000B, 0x000C, 0x000D, 0x0020, 0x00A0, 0x1680, 0x2000, 0x2001, 0x2002, 0x2003, 0x2004, 0x2005,
-    0x2006, 0x2007, 0x2008, 0x2009, 0x200A, 0x2028, 0x2029, 0x202F, 0x205F, 0x3000, 0xFEFF,
-];
-
 /// %String.prototype%, which is a String exotic object whose [[StringData]] is the empty String.
 #[repr(C)]
 #[derive(Trace)]
@@ -2662,25 +2657,13 @@ pub fn trim_primitive_string(vm: &Vm, string: Gc<PrimitiveString>, where_: TrimM
     // a. Assert: where is start+end.
     // b. Let T be the String value that is a copy of S with both leading and trailing white space removed.
     let string_view = string.utf16_string_view();
-    let is_white_space = |index: usize| WHITESPACE_CHARACTER_CODE_UNITS.contains(&string_view.code_unit_at(index));
-    let mut start = 0;
-    let mut end = string_view.length_in_code_units();
-    if matches!(where_, TrimMode::Left | TrimMode::Both) {
-        while start < end && is_white_space(start) {
-            start += 1;
-        }
-    }
-    if matches!(where_, TrimMode::Right | TrimMode::Both) {
-        while end > start && is_white_space(end - 1) {
-            end -= 1;
-        }
-    }
+    let range = string_view.trim_js_whitespace_range(where_);
 
     // 6. Return T.
-    if end - start == string_view.length_in_code_units() {
+    if range.len() == string_view.length_in_code_units() {
         return Value::from_string(string);
     }
-    substring_value(vm, string, start, end - start)
+    substring_value(vm, string, range.start, range.len())
 }
 
 // B.2.2.2.1 CreateHTML ( string, tag, attribute, value ), https://tc39.es/ecma262/#sec-createhtml
