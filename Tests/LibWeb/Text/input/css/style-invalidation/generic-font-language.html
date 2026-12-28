@@ -4,7 +4,7 @@
 <script>
     test(() => {
         const child = document.getElementById("child");
-        const isMac = navigator.platform.startsWith("Mac");
+        const languagesHaveFonts = /^(Mac|Win)/.test(navigator.platform);
         function requests() {
             child.getBoundingClientRect();
             return internals.styleEngineCounters().fontResolutionRequests;
@@ -18,8 +18,10 @@
         child.lang = "zh-HK";
         const hongKong = requests();
 
-        println(`Japanese requests a different font on macOS: ${(japanese > before) === isMac}`);
-        println(`Traditional Chinese requests another font on macOS: ${(traditional > japanese) === isMac}`);
+        const japaneseIsRight = japanese > before === languagesHaveFonts;
+        const traditionalIsRight = traditional > japanese === languagesHaveFonts;
+        println(`Japanese requests a different font on macOS and Windows: ${japaneseIsRight}`);
+        println(`Traditional Chinese requests another font on macOS and Windows: ${traditionalIsRight}`);
         println(`Hong Kong reuses the Traditional Chinese font: ${hongKong === traditional}`);
     });
 </script>
