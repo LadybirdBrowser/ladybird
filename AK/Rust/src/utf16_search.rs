@@ -325,7 +325,10 @@ fn find_match<T: Copy, const REVERSE: bool, const LANES: usize>(
     let mut candidates = if heads.len() >= LANES {
         let start = find_matching_block::<_, _, REVERSE, LANES>(heads, tails, &pair)?;
         // Extract the first or last set bit from the vector comparison.
-        #[cfg(target_arch = "x86_64")]
+        #[cfg(any(
+            target_arch = "x86_64",
+            all(target_arch = "aarch64", target_endian = "little", target_feature = "neon")
+        ))]
         {
             let heads = heads[start..].first_chunk::<LANES>().unwrap();
             let tails = tails[start..].first_chunk::<LANES>().unwrap();
@@ -337,7 +340,10 @@ fn find_match<T: Copy, const REVERSE: bool, const LANES: usize>(
             let lane = mask_offset::<REVERSE>(bits).expect("inconsistent string search predicate");
             return Some(start + lane);
         }
-        #[cfg(not(target_arch = "x86_64"))]
+        #[cfg(not(any(
+            target_arch = "x86_64",
+            all(target_arch = "aarch64", target_endian = "little", target_feature = "neon")
+        )))]
         {
             start..start + LANES
         }
@@ -396,9 +402,34 @@ fn next_matches<T: Copy + Into<u16>, const N: usize>(
     (start, 0)
 }
 
-#[cfg(not(target_arch = "x86_64"))]
+#[cfg(all(target_arch = "aarch64", target_endian = "little", target_feature = "neon"))]
 #[inline(always)]
-fn matching_lanes<const N: usize>(matches: &[u8; N]) -> u64 {
+pub(super) fn matching_lanes<const N: usize>(matches: &[u8; N]) -> u64 {
+    use core::arch::aarch64::*;
+    const { assert!(N == 64 || N == 32 || N == 16) }
+    // SAFETY: NEON is enabled and each chunk contains a full vector.
+    // Pick a different bit from each byte, then sum adjacent pairs
+    // three times to pack each group of eight lanes into one byte.
+    unsafe {
+        let bits = vcreate_u8(0x8040_2010_0804_0201);
+        let mut blocks = [vdupq_n_u8(0); 4];
+        for (block, chunk) in blocks.iter_mut().zip(matches.as_chunks::<16>().0) {
+            *block = vandq_u8(vld1q_u8(chunk.as_ptr()), vcombine_u8(bits, bits));
+        }
+        let first = vpaddq_u8(blocks[0], blocks[1]);
+        let second = vpaddq_u8(blocks[2], blocks[3]);
+        let groups = vpaddq_u8(first, second);
+        let bytes = vpadd_u8(vget_low_u8(groups), vget_high_u8(groups));
+        vget_lane_u64::<0>(vreinterpret_u64_u8(bytes))
+    }
+}
+
+#[cfg(not(any(
+    target_arch = "x86_64",
+    all(target_arch = "aarch64", target_endian = "little", target_feature = "neon")
+)))]
+#[inline(always)]
+pub(super) fn matching_lanes<const N: usize>(matches: &[u8; N]) -> u64 {
     const { assert!(N == 64 || N == 32 || N == 16) }
     let mut bits = 0;
     for (index, group) in matches.as_chunks::<8>().0.iter().enumerate() {
@@ -415,7 +446,7 @@ fn matching_lanes<const N: usize>(matches: &[u8; N]) -> u64 {
 // preceding comparisons when they already produce a mask.
 #[cfg(target_arch = "x86_64")]
 #[inline(always)]
-fn matching_lanes<const N: usize>(matches: &[u8; N]) -> u64 {
+pub(super) fn matching_lanes<const N: usize>(matches: &[u8; N]) -> u64 {
     use core::arch::x86_64::*;
     const { assert!(N == 64 || N == 32 || N == 16) }
 
