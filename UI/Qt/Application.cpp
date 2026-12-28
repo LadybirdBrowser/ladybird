@@ -2986,24 +2986,33 @@ void Application::download_update()
     set_update_offer(move(offer));
 }
 
-void Application::finish_update_download(String const& version, Optional<ByteString> path)
+void Application::finish_update_download(String const& version, WebView::UpdateDownloadResult result, ByteString path)
 {
     if (!m_update_offer.has_value() || m_update_offer->kind != UpdateOffer::Kind::DownloadingUpdate || m_update_offer->version != version)
         return;
 
     auto offer = *m_update_offer;
-    if (path.has_value()) {
+    if (result == WebView::UpdateDownloadResult::Ready) {
         offer.kind = UpdateOffer::Kind::RestartToInstallUpdate;
-        offer.artifact_path = path.release_value();
+        offer.artifact_path = move(path);
         set_update_offer(move(offer));
         show_automatic_update_offer();
         return;
     }
 
+    // An update that cannot be verified is not tried again, because it would fail the same way.
+    auto can_try_again = result != WebView::UpdateDownloadResult::NotVerified;
     offer.kind = UpdateOffer::Kind::UpdateAvailable;
+    offer.has_artifact = can_try_again;
     set_update_offer(move(offer));
-    if (auto* window = active_window_if_any())
+
+    auto* window = active_window_if_any();
+    if (!window)
+        return;
+    if (can_try_again)
         window->toolbar().show_update_check_result_popover(BROWSER_NAME " could not download the update", "Check your internet connection, and try again.", go_to_downloads_action(), { "Try again", [] { Application::the().download_update(); } });
+    else
+        window->toolbar().show_update_check_result_popover(BROWSER_NAME " could not verify the update", "Download the new version from the " BROWSER_NAME " website instead.", MessagePopover::Action { "Not now", {} }, go_to_downloads_action());
 }
 #endif
 

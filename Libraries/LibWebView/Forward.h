@@ -128,6 +128,7 @@ enum class ProfileOwnership : u8;
 enum class ShowPendingURL : u8;
 enum class StartedInBrowserUI : u8;
 enum class UpdateCheckTrigger : u8;
+enum class UpdateDownloadResult : u8;
 
 // Names a page, worker or navigation that loads the files of extensions. An ID is never given out twice, so that one of
 // a requester that is gone never names a newer one.
