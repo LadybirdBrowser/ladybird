@@ -1,0 +1,6 @@
+Harness status: OK
+
+Found 1 tests
+
+1 Pass
+Pass	A custom property of type <transform-list> can yield a CSS Transition between different function types

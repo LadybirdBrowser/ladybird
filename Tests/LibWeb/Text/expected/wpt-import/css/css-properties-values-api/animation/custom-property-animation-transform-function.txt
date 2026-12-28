@@ -1,0 +1,10 @@
+Harness status: OK
+
+Found 5 tests
+
+5 Pass
+Pass	Animating a custom property of type <transform-function>
+Pass	Animating a custom property of type <transform-function> with a single keyframe
+Pass	Animating a custom property of type <transform-function> with additivity
+Pass	Animating a custom property of type <transform-function> with a single keyframe and additivity
+Pass	Animating a custom property of type <transform-function> with iterationComposite

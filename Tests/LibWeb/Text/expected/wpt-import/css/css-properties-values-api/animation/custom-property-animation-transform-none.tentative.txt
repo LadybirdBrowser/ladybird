@@ -1,0 +1,7 @@
+Harness status: OK
+
+Found 2 tests
+
+2 Pass
+Pass	Animating a custom property of type "<transform-list>|none" from "none" to <transform-list> value
+Pass	Animating a custom property of type "<transform-function>|none" from "none" to <transform-function> value
