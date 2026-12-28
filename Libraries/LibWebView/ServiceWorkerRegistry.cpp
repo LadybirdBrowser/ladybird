@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+#include <AK/HashTable.h>
 #include <AK/QuickSort.h>
 #include <LibCore/EventLoop.h>
 #include <LibCore/Process.h>
@@ -1070,6 +1071,15 @@ void ServiceWorkerRegistry::register_(RegistrationKey const& job_queue_key, Job&
     }
     // 6. Else:
     else {
+        // A failed clear or unregister can leave the old registration on disk.
+        // Do not let a new one hide it until restart, when the old one would return.
+        if (auto result = delete_pending_registrations_for(job_queue_key); result.is_error()) {
+            warnln("Unable to remove the previous service worker registration for {}: {}", job.scope_url, result.error());
+            reject_job_promise(job, ServiceWorkerJobError::TypeError);
+            finish_job(job_queue_key, job);
+            return;
+        }
+
         // 1. Invoke Set Registration algorithm with job's storage key, job's scope url, and job's update via cache
         //    mode.
         set_registration(job);
@@ -3603,43 +3613,80 @@ void ServiceWorkerRegistry::clear_registrations_for_testing(URL::Origin const& t
             job_queue.shrink(1);
     }
 
-    if (auto result = clear_registrations_matching([&](Registration const& registration) { return is_of_test(registration.key.partition); }); result.is_error())
+    if (auto result = clear_registrations_matching([&](Partition const& partition, UnixDateTime) { return is_of_test(partition); }); result.is_error())
         warnln("Unable to clear service worker registrations: {}", result.error());
     m_cache_storage.remove_caches_of_partitions_matching([&](Partition const& partition) { return is_of_test(partition); });
 }
 
-ErrorOr<void> ServiceWorkerRegistry::clear_registrations_matching(Function<bool(Registration const&)> const& matches)
+ErrorOr<void> ServiceWorkerRegistry::delete_pending_registrations(Function<bool(RegistrationKey const&)> const& matches)
 {
-    Vector<RegistrationKey> registration_keys;
     Vector<ServiceWorkerRegistrationId> stored_ids;
-    for (auto& [key, registration] : m_registration_map) {
-        if (!matches(*registration))
-            continue;
-        registration_keys.append(key);
-        if (registration->is_stored)
-            stored_ids.append(registration->id);
+    for (auto const& [id, deletion] : m_pending_registration_deletions) {
+        if (matches(deletion.key))
+            stored_ids.append(id);
     }
-    // Keep the registrations and their workers runnable until all stored rows have been removed.
-    if (!stored_ids.is_empty())
-        TRY(m_session.service_worker_store->delete_registrations(stored_ids));
-    for (auto const& key : registration_keys) {
-        auto registration = m_registration_map.take(key);
-        if (!registration.has_value())
-            continue;
-        (*registration)->is_stored = false;
-        clear_registration(**registration);
+    if (stored_ids.is_empty())
+        return {};
+    auto remove = [&](ReadonlySpan<ServiceWorkerRegistrationId> ids) -> ErrorOr<void> {
+        TRY(m_session.service_worker_store->delete_registrations(ids));
+        for (auto id : ids)
+            m_pending_registration_deletions.remove(id);
+        return {};
+    };
+
+    auto result = remove(stored_ids);
+    if (!result.is_error() || stored_ids.size() == 1)
+        return result;
+
+    // One row can roll back the entire transaction. Try the scopes independently so the
+    // others stay cleared after restart. A scope and its superseded rows must stay together.
+    HashMap<RegistrationKey, Vector<ServiceWorkerRegistrationId, 1>, RegistrationKeyTraits> ids_by_key;
+    for (auto id : stored_ids)
+        ids_by_key.ensure(m_pending_registration_deletions.get(id)->key).append(id);
+    if (ids_by_key.size() == 1)
+        return result;
+    ErrorOr<void> retry;
+    for (auto const& [_, ids] : ids_by_key) {
+        if (auto removed = remove(ids); removed.is_error() && !retry.is_error())
+            retry = removed.release_error();
+    }
+    return retry;
+}
+
+ErrorOr<void> ServiceWorkerRegistry::delete_pending_registrations_for(RegistrationKey const& key)
+{
+    return delete_pending_registrations([&](RegistrationKey const& pending_key) { return pending_key == key; });
+}
+
+ErrorOr<void> ServiceWorkerRegistry::clear_registrations_matching(Function<bool(Partition const&, UnixDateTime)> const& matches)
+{
+    Vector<NonnullOwnPtr<Registration>> registrations_to_clear;
+    auto take_matching = [&](NonnullOwnPtr<Registration>& registration) {
+        if (!matches(registration->key.partition, registration->last_write))
+            return false;
+        if (registration->is_stored)
+            m_pending_registration_deletions.set(registration->id, { registration->key, registration->last_write });
+        registrations_to_clear.append(move(registration));
+        return true;
+    };
+    m_registration_map.remove_all_matching([&](auto const&, auto& registration) { return take_matching(registration); });
+    m_unregistered_registrations.remove_all_matching(take_matching);
+
+    // Keep older rows of the same scope together with the one that superseded them,
+    // even on a retry after the live registration has gone away.
+    HashTable<RegistrationKey, RegistrationKeyTraits> scopes_to_clear;
+    for (auto const& [_, deletion] : m_pending_registration_deletions) {
+        if (matches(deletion.key.partition, deletion.last_write))
+            scopes_to_clear.set(deletion.key);
     }
 
-    Vector<NonnullOwnPtr<Registration>> unregistered_registrations;
-    for (size_t i = 0; i < m_unregistered_registrations.size();) {
-        if (matches(*m_unregistered_registrations[i]))
-            unregistered_registrations.append(m_unregistered_registrations.take(i));
-        else
-            ++i;
-    }
-    for (auto& registration : unregistered_registrations)
+    // A failed transaction must not keep workers running.
+    auto result = delete_pending_registrations([&](auto const& key) { return scopes_to_clear.contains(key); });
+    for (auto& registration : registrations_to_clear) {
+        registration->is_stored = false;
         clear_registration(*registration);
-    return {};
+    }
+    return result;
 }
 
 // FIXME: Clear the registrations of an origin whose response has the `Clear-Site-Data` header with "storage".
@@ -3658,8 +3705,8 @@ ErrorOr<void> ServiceWorkerRegistry::clear_registrations_since(UnixDateTime sinc
 {
     // A registration that changed is written, with the time of the change, once what changed it is done.
     store_changed_registrations();
-    return clear_registrations_matching([&](Registration const& registration) {
-        return registration.last_write >= since && (!matches || matches(registration.key.partition.storage_key.origin));
+    return clear_registrations_matching([&](Partition const& partition, UnixDateTime last_write) {
+        return last_write >= since && (!matches || matches(partition.storage_key.origin));
     });
 }
 
@@ -3670,7 +3717,7 @@ ErrorOr<void> ServiceWorkerRegistry::clear_caches_since(UnixDateTime since, Func
 
 void ServiceWorkerRegistry::clear_site_data_of(Web::StorageAPI::StorageKey const& storage_key)
 {
-    if (auto result = clear_registrations_matching([&](Registration const& registration) { return registration.key.partition.storage_key == storage_key; }); result.is_error())
+    if (auto result = clear_registrations_matching([&](Partition const& partition, UnixDateTime) { return partition.storage_key == storage_key; }); result.is_error())
         warnln("Unable to clear service worker registrations: {}", result.error());
     m_cache_storage.remove_caches_of_partitions_matching([&](ServiceWorkerPartition const& partition) { return partition.storage_key == storage_key; });
 }
@@ -3754,6 +3801,13 @@ void ServiceWorkerRegistry::store_registration(Registration& registration)
     if (!stored_registration.waiting_worker.has_value() && !stored_registration.active_worker.has_value())
         return;
 
+    // A clear may have stopped a worker without removing its row. Don't save two registrations
+    // for the same scope, or clearing one after a restart could bring the other back.
+    if (auto result = delete_pending_registrations_for(registration.key); result.is_error()) {
+        warnln("Unable to replace the stored service worker registration for the scope {}: {}", registration.scope_url, result.error());
+        return;
+    }
+
     Vector<ServiceWorkerStore::NewScriptResources> new_script_resources;
     for (auto const* worker : workers_whose_script_resources_are_new)
         new_script_resources.append({ .worker_id = worker->id, .script_resources = worker->script_resources.span() });
@@ -3774,8 +3828,6 @@ void ServiceWorkerRegistry::forget_stored_registration(Registration& registratio
 {
     if (!registration.is_stored)
         return;
-    auto* store = m_session.service_worker_store.ptr();
-    VERIFY(store);
 
     // A worker of a registration that is unregistered runs for as long as the registration is not cleared, with a
     // script resource map that the store is about to delete.
@@ -3792,7 +3844,8 @@ void ServiceWorkerRegistry::forget_stored_registration(Registration& registratio
         }
     }
 
-    if (auto result = store->delete_registration(registration.id); result.is_error())
+    m_pending_registration_deletions.set(registration.id, { registration.key, registration.last_write });
+    if (auto result = delete_pending_registrations_for(registration.key); result.is_error())
         warnln("Unable to delete the stored service worker registration for the scope {}: {}", registration.scope_url, result.error());
     registration.is_stored = false;
 }
@@ -3836,16 +3889,22 @@ void ServiceWorkerRegistry::load_stored_registrations(Function<bool(Partition co
     m_next_registration_id = max(m_next_registration_id, stored.value().greatest_registration_id);
     m_next_service_worker_id = max(m_next_service_worker_id, stored.value().greatest_service_worker_id);
 
+    // IDs increase with each new registration. A previously failed deletion can have left
+    // multiple rows for one scope. Load the newest and remove the older ones along with it.
     Vector<ServiceWorkerRegistrationId> loaded_registrations;
-    for (auto& stored_registration : stored.value().registrations) {
+    for (auto& stored_registration : stored.value().registrations.in_reverse()) {
         Partition partition {
             .storage_key = { .origin = stored_registration.storage_key_origin },
             .top_level_site = stored_registration.top_level_site,
             .has_cross_site_ancestor = stored_registration.has_cross_site_ancestor,
         };
         auto key = registration_key(partition, stored_registration.scope_url);
-        if (!is_wanted(partition) || m_registration_map.contains(key) || registration_by_id(stored_registration.id))
+        if (!is_wanted(partition) || m_pending_registration_deletions.contains(stored_registration.id) || registration_by_id(stored_registration.id))
             continue;
+        if (auto newer = m_registration_map.get(key); newer.has_value()) {
+            m_pending_registration_deletions.set(stored_registration.id, { key, (*newer)->last_write });
+            continue;
+        }
 
         auto load_worker = [&](Optional<ServiceWorkerStore::Worker>& stored_worker) -> Optional<ServiceWorkerId> {
             if (!stored_worker.has_value())

@@ -421,7 +421,9 @@ private:
     void store_registration(Registration&);
     void forget_stored_registration(Registration&, KeepWorkersRunnable);
     Optional<Vector<Web::ServiceWorker::ServiceWorkerScriptResource>> script_resource_map_of(ServiceWorkerRecord const&) const;
-    ErrorOr<void> clear_registrations_matching(Function<bool(Registration const&)> const&);
+    ErrorOr<void> clear_registrations_matching(Function<bool(Partition const&, UnixDateTime)> const&);
+    ErrorOr<void> delete_pending_registrations(Function<bool(RegistrationKey const&)> const&);
+    ErrorOr<void> delete_pending_registrations_for(RegistrationKey const&);
     void finish_clients_request_if_described(ClientsRequest&);
     void finish_clients_request(ClientsRequest&);
     void for_each_process_in_partition(Partition const&, Function<void(ServiceWorkerClientConnection const&)> const&) const;
@@ -443,6 +445,12 @@ private:
 
     HashMap<RegistrationKey, NonnullOwnPtr<Registration>, RegistrationKeyTraits> m_registration_map;
     Vector<NonnullOwnPtr<Registration>> m_unregistered_registrations;
+
+    struct PendingRegistrationDeletion {
+        RegistrationKey key;
+        UnixDateTime last_write;
+    };
+    HashMap<Web::ServiceWorker::ServiceWorkerRegistrationId, PendingRegistrationDeletion> m_pending_registration_deletions;
 
     Vector<PartitionTermination> m_partition_terminations;
 

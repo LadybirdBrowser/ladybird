@@ -87,19 +87,32 @@ TEST_CASE(clearing_site_data_clears_the_registrations_that_changed_since_a_time)
     auto owned_store = TRY_OR_FAIL(ServiceWorkerStore::create(*database));
     auto& store = *owned_store;
     store_registration(store, 1, "https://example.com/old/"sv, UnixDateTime::from_milliseconds_since_epoch(1000));
-    store_registration(store, 2, "https://example.com/new/"sv, UnixDateTime::from_milliseconds_since_epoch(5000));
+    // A failed deletion followed by a new registration for the same scope used to leave
+    // both rows. The replacement's write time determines when to remove the registration.
+    store_registration(store, 2, "https://example.com/new/"sv, UnixDateTime::from_milliseconds_since_epoch(2000));
     store_registration(store, 3, "https://example.com/newest/"sv, UnixDateTime::from_milliseconds_since_epoch(9000));
+    store_registration(store, 4, "https://example.com/new/"sv, UnixDateTime::from_milliseconds_since_epoch(5000));
 
     auto& session = WebView::Application::default_session();
     session.service_worker_store = move(owned_store);
     session.service_worker_registry->load_stored_registrations();
     Core::EventLoop::current().pump(Core::EventLoop::WaitMode::PollForEvents);
 
-    session.service_worker_registry->clear_site_data_since(UnixDateTime::from_milliseconds_since_epoch(5000));
+    // If the deletion of one scope fails, the other scopes should still be removed.
+    // Never delete just one of the two rows for the same scope.
+    auto since = UnixDateTime::from_milliseconds_since_epoch(5000);
+    TRY_OR_FAIL(database->execute_raw("CREATE TRIGGER refuse_clear BEFORE DELETE ON ServiceWorkerRegistrations WHEN OLD.id = 2 BEGIN SELECT RAISE(ABORT, 'test'); END;"sv));
+    EXPECT(!session.service_worker_registry->clear_site_data_since(since));
+    EXPECT_EQ(TRY_OR_FAIL(store.load_script_resources(2)).size(), 1u);
+    EXPECT_EQ(TRY_OR_FAIL(store.load_script_resources(3)).size(), 0u);
+    EXPECT_EQ(TRY_OR_FAIL(store.load_script_resources(4)).size(), 1u);
+    TRY_OR_FAIL(database->execute_raw("DROP TRIGGER refuse_clear;"sv));
+    EXPECT(session.service_worker_registry->clear_site_data_since(since));
     EXPECT_EQ(stored_scopes(store), Vector { "https://example.com/old/"_string });
     EXPECT_EQ(TRY_OR_FAIL(store.load_script_resources(1)).size(), 1u);
     EXPECT_EQ(TRY_OR_FAIL(store.load_script_resources(2)).size(), 0u);
     EXPECT_EQ(TRY_OR_FAIL(store.load_script_resources(3)).size(), 0u);
+    EXPECT_EQ(TRY_OR_FAIL(store.load_script_resources(4)).size(), 0u);
 
     // A registration that is no longer in memory is not written again.
     Core::EventLoop::current().pump(Core::EventLoop::WaitMode::PollForEvents);
@@ -117,7 +130,8 @@ navigator.serviceWorker.onmessage = event => {
     document.title = event.data;
 };
 navigator.serviceWorker.register("/worker.js");
-navigator.serviceWorker.ready.then(() => {
+navigator.serviceWorker.ready.then(registration => {
+    window.worker = registration.active;
     document.title = "ready";
 });
 function claim() {
@@ -276,6 +290,11 @@ private:
 
 static void worker_of_a_restarted_private_session_claims_only_clients_of_its_session(Browser& browser)
 {
+    auto session = WebView::Application::session_for_new_view(WebView::IsPrivate::Yes);
+    auto database = TRY_OR_FAIL(Database::Database::create_memory_backed());
+    EXPECT_EQ(TRY_OR_FAIL(ServiceWorkerStore::migrate_schema(*database)), Database::MigrationOutcome::Success);
+    session->service_worker_store = TRY_OR_FAIL(ServiceWorkerStore::create(*database));
+
     auto registering_tab = browser.open_registering_page();
     auto tab_of_the_same_session = browser.open_plain_page();
     WebView::Application::the().reset_private_browsing_session();
@@ -288,6 +307,82 @@ static void worker_of_a_restarted_private_session_claims_only_clients_of_its_ses
 
     EXPECT(Browser::is_controlled_after_what_was_sent_before(*tab_of_the_same_session));
     EXPECT(!Browser::is_controlled_after_what_was_sent_before(*tab_of_the_next_session));
+
+    // Clearing the old session must stop its worker even if deleting the stored registration fails.
+    auto& registry = session->service_worker_registry;
+    auto& store = *session->service_worker_store;
+    EXPECT_EQ(stored_scopes(store).size(), 1u);
+    database->execute_statement(TRY_OR_FAIL(database->prepare_statement("PRAGMA query_only = ON;"sv)), {});
+    auto since = UnixDateTime::from_milliseconds_since_epoch(0);
+    EXPECT(!registry->clear_site_data_since(since));
+    registering_tab->run_javascript(R"js(
+        navigator.serviceWorker.getRegistrations().then(registrations => {
+            document.title = worker.state + " " + registrations.length;
+        });
+    )js"_string);
+    Core::EventLoop::current().spin_until([&] { return registering_tab->title() != "claimed"sv; });
+    EXPECT_EQ(registering_tab->title(), "redundant 0"sv);
+
+    // A replacement must not hide a row that will return after restart.
+    // Other scopes in this partition can still register.
+    auto expect_replacement_to_fail = [&] {
+        auto title = registering_tab->title();
+        registering_tab->run_javascript(R"js(
+            navigator.serviceWorker.register("/worker.js").then(
+                () => document.title = "registered",
+                error => document.title = error.name
+            );
+        )js"_string);
+        Core::EventLoop::current().spin_until([&] { return registering_tab->title() != title; });
+        EXPECT_EQ(registering_tab->title(), "TypeError"sv);
+    };
+    expect_replacement_to_fail();
+    registering_tab->run_javascript(R"js(
+        navigator.serviceWorker.register("/worker.js", { scope: "/other/" })
+            .then(registration => registration.unregister())
+            .then(removed => document.title = removed ? "other" : "failed", error => document.title = "failed");
+    )js"_string);
+    Core::EventLoop::current().spin_until([&] { return registering_tab->title().is_one_of("other"sv, "failed"sv); });
+    EXPECT_EQ(registering_tab->title(), "other"sv);
+
+    // Keep retrying just the matching stored rows after the live registration is gone.
+    TRY_OR_FAIL(registry->clear_registrations_since(since, [](auto const&) { return false; }));
+    EXPECT(registry->clear_site_data_since(UnixDateTime::now() + AK::Duration::from_seconds(60)));
+    EXPECT(!registry->clear_site_data_since(since));
+    EXPECT_EQ(stored_scopes(store).size(), 1u);
+    database->execute_statement(TRY_OR_FAIL(database->prepare_statement("PRAGMA query_only = OFF;"sv)), {});
+
+    // Registering again now removes the old row and stores its replacement.
+    since = UnixDateTime::now();
+    registering_tab->reload();
+    Core::EventLoop::current().spin_until([&] { return registering_tab->title() == "ready"sv; });
+    registering_tab->run_javascript("claim();"_string);
+    Core::EventLoop::current().spin_until([&] { return registering_tab->title() == "claimed"sv; });
+    EXPECT_EQ(stored_scopes(store).size(), 1u);
+
+    // Unregister while the worker still controls a client. Its pending
+    // deletion also has to finish before the scope can be reused.
+    TRY_OR_FAIL(database->execute_raw("CREATE TRIGGER refuse_clear BEFORE DELETE ON ServiceWorkerRegistrations BEGIN SELECT RAISE(ABORT, 'test'); END;"sv));
+    registering_tab->run_javascript(R"js(
+        navigator.serviceWorker.ready.then(async registration => {
+            document.title = await registration.unregister() ? worker.state : "failed";
+        });
+    )js"_string);
+    Core::EventLoop::current().spin_until([&] { return registering_tab->title() != "claimed"sv; });
+    EXPECT_EQ(registering_tab->title(), "activated"sv);
+    expect_replacement_to_fail();
+    EXPECT(!registry->clear_site_data_since(since));
+    EXPECT_EQ(stored_scopes(store).size(), 1u);
+    TRY_OR_FAIL(database->execute_raw("DROP TRIGGER refuse_clear;"sv));
+
+    // The replacement already has the right timestamp on disk. A retry
+    // after shutdown needs no information from the first registry.
+    registry = make<WebView::ServiceWorkerRegistry>(*session);
+    registry->load_stored_registrations();
+    EXPECT(registry->clear_site_data_since(UnixDateTime::now() + AK::Duration::from_seconds(60)));
+    EXPECT_EQ(stored_scopes(store).size(), 1u);
+    EXPECT(registry->clear_site_data_since(since));
+    EXPECT(stored_scopes(store).is_empty());
 
     browser.close(move(registering_tab));
     browser.close(move(tab_of_the_same_session));
