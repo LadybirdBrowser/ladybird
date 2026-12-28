@@ -29,6 +29,7 @@ pub use self::scheme::default_port_for_scheme;
 pub(crate) use self::scheme::is_special_scheme;
 pub(crate) use self::scheme::special_schemes;
 pub use self::scheme::{ExtensionFlavor, is_extension_scheme, is_url_scheme_string};
+pub(crate) use self::serialize::serialize_port;
 pub use self::types::ExcludeFragment;
 pub use self::types::HostKind;
 pub use self::types::State;

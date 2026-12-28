@@ -8,6 +8,25 @@ use std::fmt::Write;
 use std::net::Ipv4Addr;
 use std::net::Ipv6Addr;
 
+// Include the colon so the entire port can be replaced in a single edit.
+pub(crate) fn serialize_port(port: u16, buffer: &mut [u8; 6]) -> &str {
+    let i = write_decimal(port, buffer);
+    buffer[i - 1] = b':';
+    str::from_utf8(&buffer[i - 1..]).unwrap()
+}
+
+fn write_decimal(mut value: u16, buffer: &mut [u8; 6]) -> usize {
+    let mut i = buffer.len();
+    loop {
+        i -= 1;
+        buffer[i] = b'0' + (value % 10) as u8;
+        value /= 10;
+        if value == 0 {
+            return i;
+        }
+    }
+}
+
 // https://url.spec.whatwg.org/#concept-ipv4-serializer
 pub(super) fn serialize_ipv4_address(address: Ipv4Addr, output: &mut String) {
     write!(output, "{address}").unwrap();

@@ -273,11 +273,16 @@ impl<Serialization: AsRef<str>, BlobUrlEntrySlot> Url<Serialization, BlobUrlEntr
     // FIXME: Parts of the URL other than the host should have their sequences of percent-encoded bytes replaced with code points
     //        resulting from percent-decoding those sequences converted to bytes, unless that renders those sequences invisible.
     pub fn serialize_for_display(&self) -> Cow<'_, str> {
+        self.serialize_without_credentials(self.end_offset())
+    }
+
+    #[inline]
+    pub(crate) fn serialize_without_credentials(&self, end: u32) -> Cow<'_, str> {
         if !self.includes_credentials() {
-            return Cow::Borrowed(self.as_str());
+            return Cow::Borrowed(self.slice(0, end));
         }
         let before_credentials = self.slice(0, self.components.scheme_end + 3);
-        let after_credentials = self.slice(self.components.host_start, self.end_offset());
+        let after_credentials = self.slice(self.components.host_start, end);
         Cow::Owned([before_credentials, after_credentials].concat())
     }
 

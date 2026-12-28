@@ -4,9 +4,12 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+use std::borrow::Cow;
 use std::ffi::c_void;
 
-use crate::url::{BasicParseOptions, BlobUrlEntrySlot, HostKind, Url, basic_parse, is_extension_scheme};
+use crate::url::{
+    BasicParseOptions, BlobUrlEntrySlot, HostKind, SchemeType, Url, basic_parse, is_extension_scheme, serialize_port,
+};
 
 unsafe extern "C" {
     // NB: LibWeb's library links its own copy of this crate, so process-wide state lives in LibURL's C++.
@@ -246,7 +249,10 @@ impl Origin {
             Self::Opaque { .. } => "null".to_owned(),
             Self::Tuple { scheme, host, port, .. } => {
                 // 2. Otherwise, let result be origin's scheme.
-                let mut result = scheme.clone();
+                let mut buffer = [0; 6];
+                let port = port.map_or("", |port| serialize_port(port, &mut buffer));
+                let mut result = String::with_capacity(scheme.len() + 3 + host.serialization.len() + port.len());
+                result.push_str(scheme);
 
                 // 3. Append "://" to result.
                 result.push_str("://");
@@ -256,16 +262,22 @@ impl Origin {
 
                 // 5. If origin's port is non-null, append a U+003A COLON character (:), and origin's port, serialized,
                 //    to result.
-                if let Some(port) = port {
-                    result.push(':');
-                    result.push_str(&port.to_string());
-                }
+                result.push_str(port);
 
                 // 6. Return result
                 result
             }
         }
     }
+}
+
+// Both origin algorithms use the same classification. Serializing an origin needs neither
+// a fresh nonce for opaque origins nor copies of the components of a tuple origin.
+enum UrlOrigin {
+    Tuple,
+    EmptyHost,
+    Opaque(OpaqueOriginKind),
+    Blob,
 }
 
 impl<Serialization: AsRef<str>, Slot: BlobUrlEntrySlot> Url<Serialization, Slot> {
@@ -276,53 +288,57 @@ impl<Serialization: AsRef<str>, Slot: BlobUrlEntrySlot> Url<Serialization, Slot>
         }
     }
 
-    // https://url.spec.whatwg.org/#concept-url-origin
     pub fn origin(&self) -> Origin {
-        // The origin of a URL url is the origin returned by running these steps, switching on url’s scheme:
-        match self.scheme() {
-            // -> "blob"
-            "blob" => {
-                // 1. If url’s blob URL entry is non-null, then return url’s blob URL entry’s environment’s origin.
-                if let Some(blob_url_entry) = self.blob_url_entry.entry() {
-                    return blob_url_entry.environment_origin();
-                }
+        match self.origin_kind() {
+            UrlOrigin::Tuple => Origin::new_tuple(self.scheme(), self.host(), self.port()),
+            UrlOrigin::EmptyHost => Origin::new_tuple(self.scheme(), empty_host(), None),
+            UrlOrigin::Opaque(kind) => Origin::new_opaque(kind),
+            UrlOrigin::Blob => self.blob_origin(),
+        }
+    }
 
-                // 2. Let pathURL be the result of parsing the result of URL path serializing url.
-                let Some(path_url) = basic_parse(self.serialize_path(), BasicParseOptions::new()) else {
-                    // 3. If pathURL is failure, then return a new opaque origin.
-                    return Origin::new_opaque(OpaqueOriginKind::Standard);
-                };
-
-                // 4. If pathURL’s scheme is "http", "https", or "file", then return pathURL’s origin.
-                // AD-HOC: So is the origin of a WebExtension's URL, since the extension's pages make blob: URLs too.
-                if matches!(path_url.scheme(), "http" | "https" | "file") || is_extension_scheme(path_url.scheme()) {
-                    return path_url.origin();
-                }
-
-                // 5. Return a new opaque origin.
-                Origin::new_opaque(OpaqueOriginKind::Standard)
+    /// The ASCII serialization of this URL’s origin. Most tuple origins are a prefix of the URL.
+    #[inline]
+    pub fn serialize_origin(&self) -> Cow<'_, str> {
+        match self.origin_kind() {
+            UrlOrigin::Tuple if self.host_kind() != HostKind::Null => {
+                self.serialize_without_credentials(self.components.path_start)
             }
+            UrlOrigin::Tuple | UrlOrigin::EmptyHost => Cow::Owned([self.scheme(), "://"].concat()),
+            UrlOrigin::Opaque(_) => Cow::Borrowed("null"),
+            UrlOrigin::Blob => Cow::Owned(self.blob_origin().serialize()),
+        }
+    }
+
+    // https://url.spec.whatwg.org/#concept-url-origin
+    #[inline]
+    fn origin_kind(&self) -> UrlOrigin {
+        match self.scheme_type() {
+            // -> "blob"
+            SchemeType::NotSpecial if self.scheme() == "blob" => UrlOrigin::Blob,
             // -> "ftp"
             // -> "http"
             // -> "https"
             // -> "ws"
             // -> "wss"
             // Return the tuple origin (url’s scheme, url’s host, url’s port, null).
-            "ftp" | "http" | "https" | "ws" | "wss" => Origin::new_tuple(self.scheme(), self.host(), self.port()),
+            SchemeType::Ftp | SchemeType::Http | SchemeType::Https | SchemeType::Ws | SchemeType::Wss => {
+                UrlOrigin::Tuple
+            }
             // AD-HOC: resource:// URLs are internal browser resources; give them a shared tuple origin
             // so that same-origin checks pass between any two resource:// documents or worker scripts.
-            "resource" => Origin::new_tuple("resource", empty_host(), None),
+            SchemeType::NotSpecial if self.scheme() == "resource" => UrlOrigin::EmptyHost,
             // AD-HOC: A WebExtension's URL has the tuple origin of the extension, which the host of the URL names. A URL
             //         of the scheme with no such host, or with a port, is no extension's.
-            scheme if is_extension_scheme(scheme) => {
+            SchemeType::NotSpecial if is_extension_scheme(self.scheme()) => {
                 if self.host_kind() == HostKind::Opaque && !self.has_empty_host() && self.port().is_none() {
-                    Origin::new_tuple(scheme, self.host(), None)
+                    UrlOrigin::Tuple
                 } else {
-                    Origin::new_opaque(OpaqueOriginKind::Standard)
+                    UrlOrigin::Opaque(OpaqueOriginKind::Standard)
                 }
             }
             // -> "file"
-            "file" => {
+            SchemeType::File => {
                 // Unfortunate as it is, this is left as an exercise to the reader. When in doubt, return a new opaque origin.
 
                 // Our implementation-defined behavior is to return an opaque origin for file:// URLs,
@@ -337,15 +353,37 @@ impl<Serialization: AsRef<str>, Slot: BlobUrlEntrySlot> Url<Serialization, Slot>
                 // origin (such as localStorage) need to work with file:// pages.
                 // SAFETY: LibURL defines the function, which only reads a flag.
                 if unsafe { url_rust_file_scheme_urls_have_tuple_origins() } {
-                    return Origin::new_tuple("file", empty_host(), None);
+                    return UrlOrigin::EmptyHost;
                 }
 
-                Origin::new_opaque(OpaqueOriginKind::File)
+                UrlOrigin::Opaque(OpaqueOriginKind::File)
             }
             // -> Otherwise
             // Return a new opaque origin.
-            _ => Origin::new_opaque(OpaqueOriginKind::Standard),
+            SchemeType::NotSpecial => UrlOrigin::Opaque(OpaqueOriginKind::Standard),
         }
+    }
+
+    fn blob_origin(&self) -> Origin {
+        // 1. If url’s blob URL entry is non-null, then return url’s blob URL entry’s environment’s origin.
+        if let Some(blob_url_entry) = self.blob_url_entry.entry() {
+            return blob_url_entry.environment_origin();
+        }
+
+        // 2. Let pathURL be the result of parsing the result of URL path serializing url.
+        let Some(path_url) = basic_parse(self.serialize_path(), BasicParseOptions::new()) else {
+            // 3. If pathURL is failure, then return a new opaque origin.
+            return Origin::new_opaque(OpaqueOriginKind::Standard);
+        };
+
+        // 4. If pathURL’s scheme is "http", "https", or "file", then return pathURL’s origin.
+        // AD-HOC: So is the origin of a WebExtension's URL, since the extension's pages make blob: URLs too.
+        if matches!(path_url.scheme(), "http" | "https" | "file") || is_extension_scheme(path_url.scheme()) {
+            return path_url.origin();
+        }
+
+        // 5. Return a new opaque origin.
+        Origin::new_opaque(OpaqueOriginKind::Standard)
     }
 }
 

@@ -43,3 +43,18 @@ fn serialized_url_parts() {
         }
     }
 }
+
+#[test]
+fn serialize_origin_without_constructing_a_tuple() {
+    for (input, expected) in [
+        ("https://user:pass@host:8080/a?q#f", "https://host:8080"),
+        ("http://[::1]:80/foo", "http://[::1]"),
+        ("resource://some-host/path", "resource://"),
+        ("blob:https://example.org/uuid", "https://example.org"),
+        ("data:,x", "null"),
+    ] {
+        let url = parse(input);
+        assert_eq!(url.serialize_origin(), expected);
+        assert_eq!(url.origin().serialize(), expected);
+    }
+}
