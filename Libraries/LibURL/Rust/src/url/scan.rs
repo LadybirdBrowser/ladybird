@@ -170,6 +170,89 @@ pub(super) const PATH: Delimiters<true> = Delimiters::new({
     table[b'\\' as usize] = true;
     table
 });
+// One lookup recognizes the end of a lowercase ASCII domain and the
+// characters that might require escaping in the rest of the URL.
+#[cfg(all(target_feature = "avx512vbmi", not(feature = "debug-validation-errors")))]
+#[inline(always)]
+pub(super) fn clean_special(bytes: &[u8], start: u32) -> Option<(usize, u32, u32)> {
+    use wide::{ShuffleExt, u8x64};
+    const TABLE: [[u8; 64]; 2] = {
+        let mut table = [[0; 64]; 2];
+        let mut i = 0;
+        while i < 128 {
+            let path = matches!(i as u8, b'\\') || ESCAPES.scalar[i] != 0;
+            table[i >> 6][i & 63] = (LOWERCASE_HOST.scalar[i] & 128)
+                | ((path as u8) << 6)
+                | if PATH.scalar[i] == 1 {
+                    32
+                } else if matches!(i as u8, b'?' | b'#') {
+                    16
+                } else {
+                    0
+                };
+            i += 1;
+        }
+        table
+    };
+    let table = TABLE.map(u8x64::from_array);
+    let len = bytes.len();
+    let input = if len < 32 {
+        // Put both loads at the ends of the vector. Padding in the
+        // middle is inert for both the host and the path.
+        let parts = [
+            *bytes.first_chunk::<16>().unwrap(),
+            [b'a'; 16],
+            [b'a'; 16],
+            *bytes.last_chunk::<16>().unwrap(),
+        ];
+        u8x64::from_array(wide::bytemuck::cast(parts))
+    } else if len < 64 {
+        let halves = [*bytes.first_chunk::<32>().unwrap(), *bytes.last_chunk::<32>().unwrap()];
+        u8x64::from_array(wide::bytemuck::cast(halves))
+    } else {
+        u8x64::from_array(*bytes.first_chunk::<64>().unwrap())
+    };
+    let flags = table.shuffle_wrapping(input);
+    let host = (input | flags).to_bitmask();
+    let slashes = input.simd_eq(b'/').to_bitmask();
+    if host & host.wrapping_neg() & (slashes & !1) == 0 {
+        return None;
+    }
+    let offset = 64usize.saturating_sub(len);
+    let position = |mask: u64| mask.trailing_zeros() as usize - if mask as u32 == 0 { offset } else { 0 };
+    let domain = position(host);
+    let mut dirty = input | (flags + flags);
+    let mut dots = (slashes << 1) & (flags & u8x64::splat(32)).simd_ne(0).to_bitmask();
+    let mut any = flags;
+    let mut last = input;
+    if len > 64 {
+        last = u8x64::from_array(*bytes.last_chunk::<64>().unwrap());
+        let flags = table.shuffle_wrapping(last);
+        let slashes = last.simd_eq(b'/').to_bitmask();
+        dirty |= last | (flags + flags);
+        dots |= (slashes << 1) & (flags & u8x64::splat(32)).simd_ne(0).to_bitmask();
+        any |= flags;
+    }
+    if dirty.to_bitmask() | dots != 0 {
+        return None;
+    }
+    if (any & u8x64::splat(16)).simd_ne(0).to_bitmask() == 0 {
+        return Some((domain, u32::MAX, u32::MAX));
+    }
+    let first = |mask: u64, last: u64| {
+        if mask != 0 {
+            start + position(mask) as u32
+        } else if last != 0 {
+            start + (last.trailing_zeros() as usize + len - 64) as u32
+        } else {
+            u32::MAX
+        }
+    };
+    let query = first(input.simd_eq(b'?').to_bitmask(), last.simd_eq(b'?').to_bitmask());
+    let hash = first(input.simd_eq(b'#').to_bitmask(), last.simd_eq(b'#').to_bitmask());
+    Some((domain, if query < hash { query } else { u32::MAX }, hash))
+}
+
 pub(super) const OPAQUE_PATH: Delimiters = Delimiters::new({
     let mut table = PercentEncodeSet::C0Control.table();
     table[b'?' as usize] = true;
