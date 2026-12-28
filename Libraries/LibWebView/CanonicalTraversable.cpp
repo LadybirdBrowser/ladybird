@@ -37,6 +37,8 @@ struct HistoryOperation : public Weakable<HistoryOperation> {
         i32 target_step { 0 };
         bool check_for_cancelation { false };
         Function<void()> on_ready;
+        // The operation is only finishing what it was switching. target_step and on_ready are the next traversal's.
+        bool superseded { false };
     };
 
     struct NavigableCreation {
@@ -1240,6 +1242,22 @@ void CanonicalTraversable::run_browser_ui_traversal_at_queue_position(Function<O
 void CanonicalTraversable::supersede_browser_history_traversal(HistoryOperation& operation, i32 target_step, Function<void()> on_ready)
 {
     VERIFY(operation.queue_promise);
+
+    // AD-HOC: A navigable that is switching to its target entry finishes, but loads for others are canceled.
+    if (operation.algorithm && operation.algorithm->is_switching_a_navigable()) {
+        if (has_uncommitted_navigation())
+            stop_loading();
+        operation.algorithm->end_loading_jobs();
+        auto& traversal = operation.browser_traversal();
+        traversal.target_step = target_step;
+        traversal.superseded = true;
+        if (auto replaced_on_ready = exchange(traversal.on_ready, move(on_ready)))
+            replaced_on_ready();
+        if (auto view = this->view(); view.has_value())
+            view->update_navigation_action_state();
+        return;
+    }
+
     auto promise = operation.queue_promise.release_nonnull();
     auto operation_id = operation.operation_id;
 
@@ -3023,17 +3041,27 @@ void CanonicalTraversable::finish_history_operation(Web::HTML::CrossProcessId op
     // All apply-driven mutations have settled at operation completion.
     session_history_changed();
 
+    // NB: A navigation that is newer than the press that superseded the operation goes on instead.
+    auto continues_to_next_traversal = result && operation->is_browser_traversal() && operation->browser_traversal().superseded && !has_uncommitted_navigation();
+
     // What waited for the operation's traversal to be over runs now.
     if (operation->is_browser_traversal()) {
-        if (auto callback = move(operation->browser_traversal().on_ready))
-            callback();
+        if (!continues_to_next_traversal) {
+            if (auto callback = move(operation->browser_traversal().on_ready))
+                callback();
+        }
         if (auto view = this->view(); view.has_value())
             view->did_finish_history_traversal(operation_id);
     }
 
     // NB: Resolving the queue promise can synchronously start the next queued operation.
-    if (operation->queue_promise)
+    if (continues_to_next_traversal) {
+        auto& traversal = operation->browser_traversal();
+        run_browser_ui_traversal_at_queue_position([this, step = traversal.target_step] { return m_session_history.step_at_delta_from(step, 0); },
+            move(traversal.on_ready), operation->queue_promise.release_nonnull());
+    } else if (operation->queue_promise) {
         operation->queue_promise->resolve({});
+    }
 
     run_webdriver_commands_waiting_for_a_document();
 
@@ -3045,12 +3073,18 @@ void CanonicalTraversable::finish_history_operation(Web::HTML::CrossProcessId op
 void CanonicalTraversable::abandon_browser_traversal_load()
 {
     auto* traversal = ongoing_browser_history_traversal();
-    if (!traversal || !traversal->has_unactivated_load)
+    if (!traversal)
         return;
 
-    // NB: Once the job has stopped populating, the displayed document may already be unloading.
+    if (exchange(traversal->browser_traversal().superseded, false))
+        traversal->browser_traversal().target_step = traversal->algorithm->target_step();
+
+    if (!traversal->has_unactivated_load)
+        return;
+
+    // NB: Once the job has a continuation to apply, the displayed document may already be unloading.
     auto* changing_navigable = traversal->pending_changing_job(id());
-    if (!changing_navigable || changing_navigable->population.has<Empty>())
+    if (!changing_navigable || changing_navigable->continuation.has_value())
         return;
 
     finish_history_operation(traversal->operation_id);

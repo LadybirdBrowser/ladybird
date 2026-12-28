@@ -165,6 +165,8 @@ public:
     void nonchanging_navigable_updated();
     // The run goes on once its continuations are processed again.
     void end_changing_navigable_job(ChangingNavigable&);
+    void end_loading_jobs();
+    bool is_switching_a_navigable() const { return m_continuation_being_applied; }
     void process_changing_navigable_continuations();
 
 private:

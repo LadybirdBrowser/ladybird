@@ -73,6 +73,11 @@ public:
             page.value.hold = false;
         m_server.send_held_responses();
     }
+    void release(StringView path)
+    {
+        m_pages.find(path)->value.hold = false;
+        m_server.send_held_responses(path);
+    }
 
     size_t requests_for(StringView path) const { return m_requests.get(path).value_or(0); }
     void wait_for_request(StringView path, size_t requests_before)
@@ -1176,8 +1181,6 @@ TEST_CASE(back_from_a_page_that_unloads_slowly)
     }
 }
 
-// FIXME: Disabled, as the tab hangs: the traversal queue never gets past the second press.
-#if 0
 TEST_CASE(back_while_the_page_unloads_for_a_back)
 {
     for (auto host_of_b : hosts) {
@@ -1191,10 +1194,7 @@ TEST_CASE(back_while_the_page_unloads_for_a_back)
         EXPECT_EQ(test.controls(), "/a 1/3 forward"sv);
     }
 }
-#endif
 
-// FIXME: Disabled, as the tab hangs: the traversal queue never gets past the second press.
-#if 0
 TEST_CASE(forward_while_the_page_unloads_for_a_back)
 {
     for (auto host_of_b : hosts) {
@@ -1208,10 +1208,7 @@ TEST_CASE(forward_while_the_page_unloads_for_a_back)
         EXPECT_EQ(test.controls(), "/c 3/3 back"sv);
     }
 }
-#endif
 
-// FIXME: Disabled, as the browser stays at /c, whose page has unloaded and no longer answers scripts.
-#if 0
 TEST_CASE(stop_while_the_page_unloads_for_a_back)
 {
     // The page is past the point of staying, so the traversal goes on. It only hears of the stop once it has unloaded: it
@@ -1240,7 +1237,83 @@ TEST_CASE(stop_while_the_page_unloads_for_a_back)
         EXPECT_EQ(test.controls(), "/b 2/3 back forward"sv);
     }
 }
-#endif
+
+TEST_CASE(stop_while_the_page_waits_in_its_unload_for_a_back)
+{
+    for (auto host_of_b : hosts) {
+        HistoryTest test;
+        serve_page_that_unloads_slowly(test, host_of_b);
+        test.press_and_wait_for_request(-1, "/wait"sv);
+        test.view().stop_loading();
+        test.release();
+        test.settle();
+        EXPECT_EQ(test.displayed(), "/b"sv);
+        EXPECT_EQ(test.controls(), "/b 2/3 back forward"sv);
+        EXPECT(test.displays_current_step());
+    }
+}
+
+TEST_CASE(stop_drops_a_forward_that_waits_for_the_page_to_unload)
+{
+    HistoryTest test;
+    serve_page_that_unloads_slowly(test, "127.0.0.1"sv);
+    test.press_and_wait_for_request(-1, "/wait"sv);
+    test.press(1);
+    EXPECT_EQ(test.controls(), "/c 3/3 back"sv);
+    test.view().stop_loading();
+    test.release();
+    test.settle();
+    EXPECT_EQ(test.displayed(), "/b"sv);
+    EXPECT_EQ(test.controls(), "/b 2/3 back forward"sv);
+}
+
+TEST_CASE(forward_while_a_frame_unloads_and_another_loads_for_a_back)
+{
+    // The second frame's load is canceled, so that the press doesn't wait for it. The frame keeps its page.
+    HistoryTest test;
+    test.serve("/f2", "<script>addEventListener('pagehide', () => { const request = new XMLHttpRequest(); request.open('GET', '/unloading', false); request.send(); })</script>");
+    load_page_with_two_frames(test);
+    test.hold("/g1");
+    test.hold("/unloading");
+    test.press_and_wait_for_request(-2, "/unloading"sv);
+    auto requests = test.requests_for("/f2"sv);
+    test.press(1);
+    test.release("/unloading"sv);
+    // The server hasn't answered for the second frame.
+    test.wait_for("the first frame"sv, [&] { return test.requests_for("/f2"sv) > requests; });
+    test.settle();
+    EXPECT_EQ(test.displayed(), "/page /f2 /g2"sv);
+    EXPECT_EQ(test.controls(), "/page 2/3 back forward"sv);
+}
+
+TEST_CASE(forward_while_a_frame_unloads_and_another_is_ready_for_a_back)
+{
+    // The frame that is ready hasn't begun to switch, so it keeps its page. The press goes to the step that has it.
+    static constexpr auto waits_in_its_unload = "<script>addEventListener('pagehide', () => { const request = new XMLHttpRequest(); request.open('GET', '/wait', false); request.send(); })</script>"sv;
+    HistoryTest test;
+    test.serve("/f2", waits_in_its_unload);
+    test.serve("/g2", waits_in_its_unload);
+    load_page_with_two_frames(test);
+
+    // Both frames get their documents at once, so that one is ready when the other begins to switch.
+    test.hold("/f1");
+    test.hold("/g1");
+    auto requests_for_f1 = test.requests_for("/f1"sv);
+    auto requests_for_g1 = test.requests_for("/g1"sv);
+    test.press(-2);
+    test.wait_for_request("/f1"sv, requests_for_f1);
+    test.wait_for_request("/g1"sv, requests_for_g1);
+    test.release();
+    test.hold("/wait");
+    test.wait_for_request("/wait"sv, 0);
+    test.press(2);
+    test.release();
+    test.settle();
+    EXPECT_EQ(test.displayed(), "/page /f2 /g2"sv);
+    EXPECT_EQ(test.controls(), "/page 3/3 back"sv);
+    // Only the frame that switched left its page.
+    EXPECT_EQ(test.requests_for("/wait"sv), 1u);
+}
 
 TEST_CASE(synchronous_request_gets_a_late_answer)
 {
