@@ -37,6 +37,10 @@ const calls = {
         const window = await browser.windows.get(windowId, { populate: true });
         return [window.title, window.tabs.find(tab => tab.active).title];
     },
+    forgetClosedTab: async windowId => {
+        const [session] = await browser.sessions.getRecentlyClosed();
+        await browser.sessions.forgetClosedTab(windowId, session.tab.sessionId);
+    },
     windowOf: async tabId => (await browser.tabs.get(tabId)).windowId,
     actions: async windowId => {
         const changeTitle = async action => {

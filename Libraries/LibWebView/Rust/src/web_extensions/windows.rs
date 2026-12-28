@@ -17,8 +17,8 @@ use super::tabs::{
 use super::ui_text::{MAX_TITLE_LENGTH, sanitize_ui_text};
 use super::window_model::{Event, Window, WindowState};
 
-/// windows.WINDOW_ID_NONE, which onFocusChanged tells as the focus leaves every window that extensions see.
-const WINDOW_ID_NONE: i64 = -1;
+/// windows.WINDOW_ID_NONE, used when no window has focus or a closed tab's window is gone.
+pub const WINDOW_ID_NONE: i64 = -1;
 /// windows.WINDOW_ID_CURRENT, which names the window of the caller.
 pub const WINDOW_ID_CURRENT: i64 = -2;
 

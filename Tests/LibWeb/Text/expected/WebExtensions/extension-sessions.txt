@@ -12,6 +12,7 @@ unknown id: Could not restore object using sessionId 1.
 empty id: Invalid sessionId.
 restore: The closed tabs are not available
 wrong window: Could not find the closed tab in this window
+source still open: Could not find the closed tab in this window
 unknown window: Invalid window ID: 99999999
 unknown session: Could not find closed tab using sessionId missing.
 extra argument: Incorrect argument types for sessions.forgetClosedTab.
@@ -19,4 +20,7 @@ forget: undefined
 forget again: Could not find the closed tab in this window
 remaining: 24, first true, second false
 current window: undefined
-gone window: undefined
+gone window: -1
+other live window: Could not find the closed tab in this window
+forget after window closed: undefined
+forgotten session gone: true

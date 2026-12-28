@@ -589,7 +589,7 @@ public:
         Optional<u64> closed_tab_id;
     };
     struct ForgetClosedTab {
-        Optional<u64> window_id;
+        i64 window_id;
         u64 closed_tab_id;
     };
     using SessionsRequest = Variant<GetRecentlyClosed, RestoreClosedTab, ForgetClosedTab>;

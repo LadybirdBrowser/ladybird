@@ -24,6 +24,7 @@
 #include <LibWebView/HistoryStore.h>
 #include <LibWebView/ViewImplementation.h>
 #include <LibWebView/WebContentPage.h>
+#include <RustFFI.h>
 
 namespace WebView {
 
@@ -341,17 +342,22 @@ void handle_request(Extension const& extension, CanonicalNavigable const& sender
         }
         auto const& value = sessions_request.value();
         if (auto const* forget = value.get_pointer<Extension::ForgetClosedTab>()) {
-            auto window_id = forget->window_id;
-            if (!window_id.has_value()) {
-                auto view = sender.top_level_traversable().view();
-                if (view.has_value())
-                    window_id = ExtensionTabs::window_id_of(*view);
+            Optional<u64> key;
+            if (forget->window_id != FFI::WINDOW_ID_NONE) {
+                Optional<u64> window_id;
+                if (forget->window_id == FFI::WINDOW_ID_CURRENT) {
+                    auto view = sender.top_level_traversable().view();
+                    if (view.has_value())
+                        window_id = ExtensionTabs::window_id_of(*view);
+                    if (!window_id.has_value())
+                        return reject("There is no current window"_string);
+                } else {
+                    window_id = static_cast<u64>(forget->window_id);
+                }
+                key = ExtensionTabs::window_key_for(extension, *window_id);
+                if (!key.has_value())
+                    return reject(MUST(String::formatted("Invalid window ID: {}", *window_id)));
             }
-            if (!window_id.has_value())
-                return reject("There is no current window"_string);
-            auto key = ExtensionTabs::window_key_of(*window_id);
-            if (!key.has_value())
-                return reject(MUST(String::formatted("Invalid window ID: {}", *window_id)));
             auto done = [request = begin()](IPC::ReplyOr<bool> forgotten) {
                 request.did_receive_reply();
                 if (forgotten.is_error())
@@ -361,7 +367,7 @@ void handle_request(Extension const& extension, CanonicalNavigable const& sender
                 request.reply({}, "null"_string);
             };
             if (s_ui->forget_closed_tab) {
-                s_ui->forget_closed_tab(*key, forget->closed_tab_id, move(done));
+                s_ui->forget_closed_tab(key, forget->closed_tab_id, move(done));
             } else if (is_test_mode()) {
                 bool removed = closed_tabs_for_testing(extension.id()).remove_first_matching([&](auto const& tab) {
                     return tab.id == forget->closed_tab_id && tab.window_key == key;
