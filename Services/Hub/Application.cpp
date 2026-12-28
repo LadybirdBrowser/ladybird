@@ -504,7 +504,7 @@ void Application::display_update_check_result(WebView::UpdateCheckResult const& 
 
     Optional<String> version;
     Optional<URL::URL> release_notes;
-    auto install_method = WebView::InstallMethod::Source;
+    auto install_method = WebView::InstallMethod::Manual;
     if (result.update.has_value()) {
         version = result.update->version;
         release_notes = result.update->release_notes;

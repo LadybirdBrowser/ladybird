@@ -26,7 +26,7 @@ namespace WebView {
 struct AvailableUpdate {
     String version;
     Optional<URL::URL> release_notes;
-    InstallMethod install_method { InstallMethod::Source };
+    InstallMethod install_method { InstallMethod::Manual };
 };
 
 enum class UpdateCheckTrigger : u8 {

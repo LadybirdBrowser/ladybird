@@ -14,14 +14,21 @@ use std::path::Path;
 #[repr(u8)]
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum InstallMethod {
+    AppBundle,
     AppImage,
     Deb,
     Flatpak,
-    MacOSApp,
+    Installer,
+    Manual,
     Pacman,
     Rpm,
-    Source,
-    Windows,
+}
+
+#[repr(u8)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum InstallationScope {
+    AllUsers,
+    CurrentUser,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -55,23 +62,25 @@ pub struct InstallMethodTraits {
 }
 
 const INSTALL_METHODS: [InstallMethod; 8] = [
+    InstallMethod::AppBundle,
     InstallMethod::AppImage,
     InstallMethod::Deb,
     InstallMethod::Flatpak,
-    InstallMethod::MacOSApp,
+    InstallMethod::Installer,
+    InstallMethod::Manual,
     InstallMethod::Pacman,
     InstallMethod::Rpm,
-    InstallMethod::Source,
-    InstallMethod::Windows,
 ];
 
 impl InstallMethod {
     pub const fn traits(self) -> InstallMethodTraits {
         let (name, package_format, repository, aarch64_name, x86_64_name) = match self {
+            Self::AppBundle => ("app", None, None, Some("arm64"), Some("x86_64")),
             Self::AppImage => ("appimage", Some("AppImage"), None, Some("aarch64"), Some("x86_64")),
             Self::Deb => ("deb", Some("DEB"), Some("apt"), Some("arm64"), Some("amd64")),
             Self::Flatpak => ("flatpak", None, Some("flatpak"), Some("aarch64"), Some("x86_64")),
-            Self::MacOSApp => ("app", None, None, Some("arm64"), Some("x86_64")),
+            Self::Installer => ("installer", None, None, Some("arm64"), Some("x64")),
+            Self::Manual => ("manual", None, None, Some("arm64"), Some("x64")),
             Self::Pacman => (
                 "pacman",
                 Some("pacman"),
@@ -80,8 +89,6 @@ impl InstallMethod {
                 Some("x86_64"),
             ),
             Self::Rpm => ("rpm", Some("RPM"), Some("rpm"), Some("aarch64"), Some("x86_64")),
-            Self::Source => ("source", None, None, None, None),
-            Self::Windows => ("windows", None, None, Some("arm64"), Some("x64")),
         };
         InstallMethodTraits {
             name,
@@ -112,6 +119,9 @@ pub struct SystemDescription {
 /// What only a call to the system, or the process itself, can tell. An empty string stands for what is not known.
 pub struct SystemFacts<'a> {
     pub resource_root: &'a Path,
+    /// The users that the running browser is installed for, if the system has a record of the installation. Only the
+    /// Windows installer keeps one.
+    pub installation_scope: Option<InstallationScope>,
     pub kernel_release: &'a str,
     pub macos_version: &'a str,
     /// The hypervisor on macOS, which names it through a system call.
@@ -335,12 +345,16 @@ pub fn container_kind_from(container_variable: &str) -> Option<&'static str> {
     )
 }
 
-pub fn current_install_method(resource_root: &Path) -> InstallMethod {
+pub fn current_install_method(resource_root: &Path, installation_scope: Option<InstallationScope>) -> InstallMethod {
     if cfg!(target_os = "macos") {
-        return InstallMethod::MacOSApp;
+        return InstallMethod::AppBundle;
     }
     if cfg!(windows) {
-        return InstallMethod::Windows;
+        // The Windows installer keeps a record of every copy it installs. A copy without a record is a manual one.
+        return match installation_scope {
+            Some(_) => InstallMethod::Installer,
+            None => InstallMethod::Manual,
+        };
     }
     if Path::new("/.flatpak-info").exists() {
         return InstallMethod::Flatpak;
@@ -349,12 +363,12 @@ pub fn current_install_method(resource_root: &Path) -> InstallMethod {
     // The Linux packages say which kind they are in a file of their own, which an archive of the same build lacks.
     read_text(resource_root.join("package-format"))
         .and_then(|contents| parse_package_format(&contents))
-        .unwrap_or(InstallMethod::Source)
+        .unwrap_or(InstallMethod::Manual)
 }
 
 fn current_os_release(install_method: InstallMethod) -> OsRelease {
     let paths: &[&str] = match install_method {
-        InstallMethod::MacOSApp => &[],
+        InstallMethod::AppBundle => &[],
         // A Flatpak's /etc describes its runtime. Flatpak shows the host's os-release at /run/host.
         InstallMethod::Flatpak => &["/run/host/os-release"],
         _ => &["/etc/os-release", "/usr/lib/os-release"],
@@ -367,7 +381,7 @@ fn current_os_release(install_method: InstallMethod) -> OsRelease {
 
 impl SystemDescription {
     pub fn current(facts: &SystemFacts<'_>) -> Self {
-        let install_method = current_install_method(facts.resource_root);
+        let install_method = current_install_method(facts.resource_root, facts.installation_scope);
         Self {
             install_method,
             architecture: Architecture::current(),

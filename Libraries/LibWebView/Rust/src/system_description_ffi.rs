@@ -10,12 +10,16 @@ use std::ffi::c_void;
 
 use crate::ffi_bytes::{FfiBytes, OnBytes};
 use crate::rust_panic::abort_on_panic;
-use crate::system_description::{InstallMethod, SystemFacts, current_install_method, describe_system_for_report};
+use crate::system_description::{
+    InstallMethod, InstallationScope, SystemFacts, current_install_method, describe_system_for_report,
+};
 
 /// What only LibWebView can tell of the system. Each string is empty if it is not known.
 #[repr(C)]
 pub struct FfiSystemFacts {
     pub resource_root: FfiBytes,
+    /// Null if the system has no record of the installation.
+    pub installation_scope: *const InstallationScope,
     pub kernel_release: FfiBytes,
     pub macos_version: FfiBytes,
     pub macos_virtual_machine: FfiBytes,
@@ -55,6 +59,8 @@ impl FfiSystemFacts {
         ] = &text;
         callback(&SystemFacts {
             resource_root: &resource_root,
+            // SAFETY: The caller lends the scope, if there is one.
+            installation_scope: unsafe { self.installation_scope.as_ref() }.copied(),
             kernel_release,
             macos_version,
             macos_virtual_machine,
@@ -76,7 +82,8 @@ pub unsafe extern "C" fn webview_is_installed_as_native_package(resource_root: F
     abort_on_panic(|| {
         // SAFETY: The caller lends the bytes.
         let resource_root = unsafe { resource_root.to_path() };
-        current_install_method(&resource_root).traits().is_native_package
+        // Only Linux has native packages, and it has no record of the installation.
+        current_install_method(&resource_root, None).traits().is_native_package
     })
 }
 
