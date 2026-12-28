@@ -491,10 +491,18 @@ mod tests {
 
     fn check_utf16(units: &[u16]) {
         let view = Utf16View::Utf16(units);
-        assert_eq!(
-            view.length_in_code_points(),
-            char::decode_utf16(units.iter().copied()).count()
-        );
+        let expected = char::decode_utf16(units.iter().copied()).count();
+        assert_eq!(view.length_in_code_points(), expected);
+        #[cfg(target_arch = "x86_64")]
+        if units.len() >= 16 && has_sse4_1_with_popcnt() {
+            // SAFETY: Each backend has its required features and at least
+            // one full block, even on CPUs that normally use AVX-512.
+            let pairs = units.len() - expected;
+            assert_eq!(unsafe { sse::count_surrogate_pairs(units) }, pairs);
+            if units.len() >= 32 && is_x86_feature_detected!("avx2") {
+                assert_eq!(unsafe { avx2::count_surrogate_pairs(units) }, pairs);
+            }
+        }
         let valid = String::from_utf16(units);
         assert_eq!(validate_utf16(units), valid.is_ok());
         #[cfg(ladybird_links_ak)]

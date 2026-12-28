@@ -192,17 +192,32 @@ pub(super) fn count_surrogate_pairs(units: &[u16]) -> usize {
         }
         array
     }
+    if units.len() <= 32 {
+        if units.is_empty() {
+            return 0;
+        }
+        let active = u32::MAX >> (32 - units.len());
+        // SAFETY: The mask covers exactly the remaining units.
+        let data = unsafe { _mm512_maskz_loadu_epi16(active, units.as_ptr().cast()) };
+        let (highs, lows) = surrogate_masks(data);
+        return (highs << 1 & lows).count_ones() as usize;
+    }
     let mut count = 0;
-    let mut previous = 0;
-    // SAFETY: The shuffle index array is exactly one vector wide.
+    let mut previous = _mm512_setzero_si512();
+    // SAFETY: The shuffle table contains exactly 64 bytes.
     let order = unsafe { _mm512_loadu_si512(indices().as_ptr().cast()) };
     let mut add = |first, second| {
+        // Take each unit's upper byte and compare it with its predecessor.
+        // A pair differs from D8 DC only in the low two bits of each byte.
         let high = _mm512_permutex2var_epi8(first, order, second);
-        let tags = _mm512_and_si512(high, _mm512_set1_epi8(0xfcu8 as i8));
-        let highs = _mm512_cmpeq_epi8_mask(tags, _mm512_set1_epi8(0xd8u8 as i8));
-        let lows = _mm512_cmpeq_epi8_mask(tags, _mm512_set1_epi8(0xdcu8 as i8));
-        count += (((highs << 1) | previous) & lows).count_ones() as usize;
-        previous = highs >> 63;
+        let prior = _mm512_alignr_epi8::<15>(high, _mm512_alignr_epi32::<12>(high, previous));
+        let different = _mm512_or_si512(
+            _mm512_xor_si512(prior, _mm512_set1_epi8(0xd8u8 as i8)),
+            _mm512_xor_si512(high, _mm512_set1_epi8(0xdcu8 as i8)),
+        );
+        let pairs = _mm512_testn_epi8_mask(different, _mm512_set1_epi8(0xfcu8 as i8));
+        count += pairs.count_ones() as usize;
+        previous = high;
     };
     let mut tail = units;
     while tail.len() > 64 {
@@ -215,16 +230,14 @@ pub(super) fn count_surrogate_pairs(units: &[u16]) -> usize {
         }
         tail = &tail[64..];
     }
-    if !tail.is_empty() {
-        let active = u64::MAX >> (64 - tail.len());
-        // SAFETY: The mask covers exactly the remaining units. When
-        // there are at most 32 the second load reads no memory.
-        unsafe {
-            add(
-                _mm512_maskz_loadu_epi16(active as u32, tail.as_ptr().cast()),
-                _mm512_maskz_loadu_epi16((active >> 32) as u32, tail.as_ptr().wrapping_add(32).cast()),
-            );
-        }
+    let active = u64::MAX >> (64 - tail.len());
+    // SAFETY: The mask covers exactly the remaining units. When
+    // there are at most 32 the second load reads no memory.
+    unsafe {
+        add(
+            _mm512_maskz_loadu_epi16(active as u32, tail.as_ptr().cast()),
+            _mm512_maskz_loadu_epi16((active >> 32) as u32, tail.as_ptr().wrapping_add(32).cast()),
+        );
     }
     count
 }

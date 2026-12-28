@@ -306,12 +306,62 @@ pub(super) unsafe fn encode_tail(units: &[u16], output: &mut [MaybeUninit<u8>], 
 }
 
 #[inline]
+#[target_feature(enable = "ssse3,sse4.1,popcnt")]
+pub(super) fn count_surrogate_pairs(input: &[u16]) -> usize {
+    let (blocks, tail) = input.as_chunks::<16>();
+    let masks = |block: &[u16; 16], previous| {
+        let tags = surrogate_tags(block.first_chunk().unwrap(), block.last_chunk().unwrap());
+        // A high followed by a low has tags 0x36, 0x37. Test both
+        // alignments, including the last tag of the previous vector.
+        let before = _mm_alignr_epi8::<15>(tags, previous);
+        let even = _mm_cmpeq_epi16(tags, _mm_set1_epi16(0x3736));
+        let odd = _mm_cmpeq_epi16(before, _mm_set1_epi16(0x3736));
+        (tags, even, odd)
+    };
+    let zero = _mm_setzero_si128();
+    let mut previous = zero;
+    let mut sum = zero;
+    let mut remaining = blocks;
+    while !remaining.is_empty() {
+        // Bound each byte accumulator to 255 increments before widening.
+        let (batch, rest) = remaining.split_at(remaining.len().min(u8::MAX as usize));
+        remaining = rest;
+        let mut partial = zero;
+        for block in batch {
+            let (tags, even, odd) = masks(block, previous);
+            previous = tags;
+            // Pairs can't start in adjacent lanes. OR gives exactly one
+            // all-ones word (two increments) for each pair.
+            partial = _mm_sub_epi8(partial, _mm_or_si128(even, odd));
+        }
+        sum = _mm_add_epi64(sum, _mm_sad_epu8(partial, zero));
+    }
+    // SAFETY: The horizontal sums are two 64-bit integers.
+    let counts: [u64; 2] = unsafe { core::mem::transmute(sum) };
+    let mut count = counts.iter().sum::<u64>() as usize / 2;
+    if !tail.is_empty() {
+        // Count only pairs whose low surrogate is in the new lanes.
+        let (_, even, odd) = masks(input.last_chunk().unwrap(), previous);
+        let pairs = _mm_blendv_epi8(odd, even, _mm_set1_epi16(-256));
+        let mask = _mm_movemask_epi8(pairs) as u32;
+        count += (mask >> (16 - tail.len())).count_ones() as usize;
+    }
+    count
+}
+
+#[inline]
 #[target_feature(enable = "sse2")]
-pub(super) fn surrogate_masks(first: &[u16; 8], second: &[u16; 8]) -> (u32, u32) {
+fn surrogate_tags(first: &[u16; 8], second: &[u16; 8]) -> __m128i {
     // SAFETY: Each array contains one full vector of code units.
     let first = unsafe { _mm_loadu_si128(first.as_ptr().cast()) };
     let second = unsafe { _mm_loadu_si128(second.as_ptr().cast()) };
-    let tags = _mm_packus_epi16(_mm_srli_epi16::<10>(first), _mm_srli_epi16::<10>(second));
+    _mm_packus_epi16(_mm_srli_epi16::<10>(first), _mm_srli_epi16::<10>(second))
+}
+
+#[inline]
+#[target_feature(enable = "sse2")]
+pub(super) fn surrogate_masks(first: &[u16; 8], second: &[u16; 8]) -> (u32, u32) {
+    let tags = surrogate_tags(first, second);
     let mask = |tag| _mm_movemask_epi8(_mm_cmpeq_epi8(tags, _mm_set1_epi8(tag))) as u32;
     (mask(0x36), mask(0x37))
 }
