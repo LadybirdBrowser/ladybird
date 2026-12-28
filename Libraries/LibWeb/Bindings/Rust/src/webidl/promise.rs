@@ -27,8 +27,8 @@ use crate::bindings::lent_string::LentUtf16String;
 use crate::bindings::pending_exception::take_pending_exception;
 use crate::bindings::promise::{
     ReactionSteps, WebIdlPromise, create_promise, create_rejected_promise, create_resolved_promise,
-    get_promise_for_wait_for_all, mark_promise_as_handled, promise_from_abi, promise_object, promise_realm,
-    react_to_promise, reject_promise, resolve_promise, upon_fulfillment, wait_for_all_with_cpp_steps,
+    mark_promise_as_handled, promise_from_abi, promise_object, promise_realm, react_to_promise, reject_promise,
+    resolve_promise, upon_fulfillment, wait_for_all_with_cpp_steps,
 };
 use crate::bindings::world::BrandedCallContext;
 use crate::bindings::world::with_call_context;
@@ -468,28 +468,6 @@ pub extern "C" fn web_webidl_mark_promise_as_handled(promise: *mut c_void) {
     let vm = Vm::of_this_thread();
     // SAFETY: C++ lends a live promise.
     mark_promise_as_handled(vm, unsafe { promise_from_abi(promise) });
-}
-
-/// get_promise_for_wait_for_all(), for C++: https://webidl.spec.whatwg.org/#waiting-for-all-promise
-#[unsafe(no_mangle)]
-pub extern "C" fn web_webidl_get_promise_for_wait_for_all(
-    promise_of_realm: *mut c_void,
-    promises: *const *mut c_void,
-    promise_count: usize,
-) -> *mut c_void {
-    let vm = Vm::of_this_thread();
-    // SAFETY: C++ lends the live promises for the call.
-    let promises = unsafe { ak::slice_from_raw_parts(promises, promise_count) };
-    let marked_promises = MarkedVec::with_capacity(vm, promises.len());
-    for promise in promises {
-        // SAFETY: C++ lends live promises.
-        marked_promises.push(unsafe { promise_from_abi(*promise) });
-    }
-    // NB: The promise is created in the realm of the promise that C++ names, which may be that of another world than
-    //     the main one.
-    // SAFETY: C++ lends a live promise.
-    let realm = promise_realm(unsafe { promise_from_abi(promise_of_realm) });
-    promise_into_abi(get_promise_for_wait_for_all(vm, realm, &marked_promises.values()))
 }
 
 /// wait_for_all(), for C++: https://webidl.spec.whatwg.org/#wait-for-all, with success and failure steps that are
