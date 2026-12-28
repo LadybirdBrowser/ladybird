@@ -58,3 +58,24 @@ fn serialize_origin_without_constructing_a_tuple() {
         assert_eq!(url.origin().serialize(), expected);
     }
 }
+
+#[test]
+fn percent_decoding_across_block_boundaries() {
+    // Each escape can begin in either of the last two lanes. Invalid
+    // escapes must not hide a valid escape starting at the next byte.
+    for offset in 0..=64 {
+        let prefix = "a".repeat(offset);
+        let suffix = "z".repeat(64);
+        let encoded = format!("{prefix}%2B+%%32%aF%00%2x%G9%%{suffix}%0");
+        let mut expected = prefix.as_bytes().to_vec();
+        expected.extend_from_slice(b"++%2\xaf\0%2x%G9%%");
+        expected.extend_from_slice(suffix.as_bytes());
+        expected.extend_from_slice(b"%0");
+        assert_eq!(percent_decode_bytes(encoded.as_bytes()), expected);
+        let data = format!("key={prefix}%2B+%%32%ff%2x%G9%%{suffix}%0");
+        assert_eq!(
+            form_urlencoded::parse(data.as_bytes()),
+            [("key".to_owned(), format!("{prefix}+ %2\u{fffd}%2x%G9%%{suffix}%0"))]
+        );
+    }
+}
