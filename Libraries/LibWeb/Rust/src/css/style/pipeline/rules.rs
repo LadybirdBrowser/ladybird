@@ -3062,8 +3062,13 @@ impl RuleIndex {
             if changes.sheets.contains(sheet) || !self.indexed.sheets.contains_key(sheet) {
                 return false;
             }
-            let live = program.rules_in_sheet(*sheet);
-            !live.is_empty() && live.iter().all(|rule| rules.binary_search(rule).is_ok())
+            // NB: A rule that moved brought the rules inside it, so the outermost ones tell for all.
+            let mut live = program
+                .all_top_level_rules_in_sheet(*sheet)
+                .iter()
+                .filter(|&&rule| program.rule_is_live(rule))
+                .peekable();
+            live.peek().is_some() && live.all(|rule| rules.binary_search(rule).is_ok())
         });
         let mut let_go: Vec<BoundSegment> = Vec::new();
         for &sheet in &replaced {
