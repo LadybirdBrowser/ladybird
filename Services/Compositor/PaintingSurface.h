@@ -81,7 +81,7 @@ public:
 
 #ifdef USE_DIRECTX
     // Wrap the texture so Skia can sample it directly as well as draw into it.
-    static ErrorOr<NonnullRefPtr<PaintingSurface>> create_from_d3d_texture_also_drawn_from(NonnullRefPtr<SkiaBackendContext>, NonnullRefPtr<D3DSharedTexture>, Origin = Origin::TopLeft);
+    static ErrorOr<NonnullRefPtr<PaintingSurface>> create_from_d3d_texture_also_drawn_from(NonnullRefPtr<SkiaBackendContext>, NonnullRefPtr<D3DSharedTexture>, Origin = Origin::TopLeft, TextAntialiasing = TextAntialiasing::Grayscale);
     // Over a buffer of a swap chain, an ID3D12Resource of the size in the state that presenting leaves it in.
     static ErrorOr<NonnullRefPtr<PaintingSurface>> create_over_swap_chain_buffer(NonnullRefPtr<SkiaBackendContext>, void* buffer, IntSize);
     // Flushes what was drawn into a buffer of a swap chain, and leaves it ready to be presented.

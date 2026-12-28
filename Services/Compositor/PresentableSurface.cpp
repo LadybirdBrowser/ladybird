@@ -41,7 +41,7 @@ ErrorOr<NonnullRefPtr<PresentableSurface>> PresentableSurface::try_create_for_st
 #ifdef AK_OS_MACOS
     return try_create_over_new_iosurface(size, skia_backend_context);
 #elif defined(USE_DIRECTX)
-    auto painting_surface = TRY(Gfx::PaintingSurface::try_create_with_size(size, Gfx::BitmapFormat::BGRA8888, Gfx::AlphaType::Premultiplied, skia_backend_context));
+    auto painting_surface = TRY(Gfx::PaintingSurface::try_create_with_size(size, Gfx::BitmapFormat::BGRA8888, Gfx::AlphaType::Premultiplied, skia_backend_context, {}, Gfx::PaintingSurface::TextAntialiasing::LCD));
     return create_copied_into_swap_chain(move(painting_surface), Gfx::PaintingSurface::Origin::TopLeft);
 #else
     return Error::from_string_literal("No window server shows the stores");
@@ -96,10 +96,10 @@ static ErrorOr<NonnullRefPtr<PresentableSurface>> create_surface_shown_by_window
     if (!size.is_empty() && &skia_backend_context == main_thread_context.ptr() && skia_backend_context.sk_context() && skia_backend_context.sk_context()->backend() == GrBackendApi::kDirect3D
         && RustFFI::compositor_window_server_can_show_surfaces_shared_with_it(skia_backend_context.direct3d_context().adapter())) {
         auto shared_texture = TRY(Gfx::D3DSharedTexture::create(skia_backend_context.direct3d_context(), size));
-        auto painting_surface = TRY(Gfx::PaintingSurface::create_from_d3d_texture_also_drawn_from(skia_backend_context, shared_texture));
+        auto painting_surface = TRY(Gfx::PaintingSurface::create_from_d3d_texture_also_drawn_from(skia_backend_context, shared_texture, Gfx::PaintingSurface::Origin::TopLeft, Gfx::PaintingSurface::TextAntialiasing::LCD));
         return PresentableSurface::create_over_d3d_shared_texture(move(painting_surface), Gfx::PaintingSurface::Origin::TopLeft, move(shared_texture));
     }
-    auto painting_surface = TRY(Gfx::PaintingSurface::try_create_with_size(size, Gfx::BitmapFormat::BGRA8888, Gfx::AlphaType::Premultiplied, skia_backend_context));
+    auto painting_surface = TRY(Gfx::PaintingSurface::try_create_with_size(size, Gfx::BitmapFormat::BGRA8888, Gfx::AlphaType::Premultiplied, skia_backend_context, {}, Gfx::PaintingSurface::TextAntialiasing::LCD));
     return PresentableSurface::create_copied_into_swap_chain(move(painting_surface), Gfx::PaintingSurface::Origin::TopLeft);
 }
 #endif
