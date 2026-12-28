@@ -354,7 +354,8 @@ impl Utf16StringBuilder {
             return;
         }
 
-        let shape = decode::analyze(text);
+        let text = decode::Validated::from(text);
+        let shape = text.analyze();
         if self.has_latin1_storage() && shape.kind() == StorageKind::Utf16 {
             self.grow(shape.length, StorageKind::Utf16);
         } else {
@@ -365,8 +366,8 @@ impl Utf16StringBuilder {
         // decoding this input, in Latin-1 only when every unit fits.
         let written = unsafe {
             match self.spare() {
-                Spare::Latin1(bytes) => decode::decode_latin1(text, bytes),
-                Spare::Utf16(units) => decode::write_utf16(text, units, shape),
+                Spare::Latin1(bytes) => text.decode_latin1(bytes),
+                Spare::Utf16(units) => text.write_utf16(units, shape),
             }
         };
         assert_eq!(written, shape.length);

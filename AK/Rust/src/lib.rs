@@ -64,6 +64,7 @@ pub use utf16_builder::Utf16StringBuilder;
 pub use utf16_case::ascii_lowercase_short_raw;
 pub use utf16_copy::convert_latin1_to_utf16;
 pub use utf16_storage::is_ascii;
+pub use utf16_utf8::decode::checked::{utf16_from_wtf8, validate_utf8, validate_wtf8};
 pub use utf16_utf8::{
     append_utf16_as_utf8_up_to_unpaired_surrogate, convert_latin1_to_utf8, convert_valid_utf16_to_utf8,
     utf8_length_from_latin1, utf8_length_from_valid_utf16, validate_utf16,
@@ -1336,16 +1337,15 @@ impl Utf16FlyString {
             bytes[0] = *byte;
             return Self(Utf16String::from_short_ascii(bytes, 1).0);
         }
-        if string.len() < size_of::<usize>()
-            && let Some(short) = Utf16String::try_from_ascii(string.as_bytes())
-        {
-            return Self(short.0);
-        }
+        Self::try_from_ascii(string.as_bytes()).unwrap_or_else(|| utf16_utf8::decode::intern_non_ascii(string))
+    }
 
-        if string.len() >= size_of::<usize>() && is_ascii(string.as_bytes()) {
-            return Self::intern_latin1(string.as_bytes());
+    #[inline]
+    fn try_from_ascii(string: &[u8]) -> Option<Self> {
+        if string.len() < size_of::<usize>() {
+            return Utf16String::try_from_ascii(string).map(|short| Self(short.0));
         }
-        utf16_utf8::decode::intern_non_ascii(string)
+        is_ascii(string).then(|| Self::intern_latin1(string))
     }
 
     /// Interns one byte per code unit, including values above U+007F.
