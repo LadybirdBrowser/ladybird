@@ -76,18 +76,6 @@ constexpr bool is_power_of(U x)
 }
 
 template<Unsigned T>
-constexpr T reinterpret_as_octal(T decimal)
-{
-    T result = 0;
-    T n = 0;
-    while (decimal > 0) {
-        result += pow<T>(8, n++) * (decimal % 10);
-        decimal /= 10;
-    }
-    return result;
-}
-
-template<Unsigned T>
 constexpr T gcd(T x, T y)
 {
     if (x == 0)

@@ -18,12 +18,6 @@ inline constexpr static bool HostIsLittleEndian = true;
 inline constexpr static bool HostIsLittleEndian = false;
 #endif
 
-enum class Endianness {
-    Host,
-    Big,
-    Little,
-};
-
 template<typename T>
 ALWAYS_INLINE constexpr T convert_between_host_and_little_endian(T value)
 {
