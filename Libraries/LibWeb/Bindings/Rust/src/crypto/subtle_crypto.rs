@@ -28,7 +28,7 @@ use crate::bindings::world::{self, BrandedCallContext, StoredPromise, StoredValu
 use crate::bindings::{Exception, MustNotThrow, WebIdlResult};
 use crate::crypto::crypto_algorithms::{
     Aes, AesMode, AesParameterType, AlgorithmMethods, AlgorithmParams, Argon2, Argon2Params, Bytes, CShakeParams,
-    ChaCha20Poly1305, EcParameterType, Ecdh, Ecdsa, EncapsulatedKeyData, ExportKeyResult, GeneratedKey, Hkdf,
+    ChaCha20Poly1305, Ec, EcAlgorithm, EcParameterType, EncapsulatedKeyData, ExportKeyResult, GeneratedKey, Hkdf,
     HkdfParams, Hmac, HmacImportParams, HmacKeyGenParams, HybridKem, ImportKeyData, Kmac, KmacImportParams,
     KmacKeyGenParams, KmacParams, MlDsa, MlKem, Okp, Pbkdf2, Pbkdf2Params, Rsa, RsaAlgorithm, RsaParameterType, Sha,
     normalized_key_usages, public_key_for_private_key,
@@ -104,8 +104,7 @@ enum RegisteredAlgorithm {
     ChaCha20Poly1305,
     ChaCha20Poly1305Aead,
     Rsa(RsaAlgorithm, RsaParameterType),
-    Ecdsa(EcParameterType),
-    Ecdh(EcParameterType),
+    Ec(EcAlgorithm, EcParameterType),
     Okp(OkpCurve, bool),
     MlDsa(bool),
     MlKem,
@@ -135,8 +134,7 @@ enum AlgorithmImplementation {
     Aes(Aes),
     ChaCha20Poly1305(ChaCha20Poly1305),
     Rsa(Rsa),
-    Ecdsa(Ecdsa),
-    Ecdh(Ecdh),
+    Ec(Ec),
     Okp(Okp),
     MlDsa(MlDsa),
     MlKem(MlKem),
@@ -166,8 +164,7 @@ impl Deref for AlgorithmImplementation {
             Self::Aes(algorithm) => algorithm,
             Self::ChaCha20Poly1305(algorithm) => algorithm,
             Self::Rsa(algorithm) => algorithm,
-            Self::Ecdsa(algorithm) => algorithm,
-            Self::Ecdh(algorithm) => algorithm,
+            Self::Ec(algorithm) => algorithm,
             Self::Okp(algorithm) => algorithm,
             Self::MlDsa(algorithm) => algorithm,
             Self::MlKem(algorithm) => algorithm,
@@ -415,11 +412,8 @@ pub(crate) fn normalize_an_algorithm(
         RegisteredAlgorithm::Rsa(rsa_algorithm, parameter_type) => {
             AlgorithmImplementation::Rsa(Rsa::from_value(vm, realm, algorithm, rsa_algorithm, parameter_type)?)
         }
-        RegisteredAlgorithm::Ecdsa(parameter_type) => {
-            AlgorithmImplementation::Ecdsa(Ecdsa::from_value(vm, realm, algorithm, parameter_type)?)
-        }
-        RegisteredAlgorithm::Ecdh(parameter_type) => {
-            AlgorithmImplementation::Ecdh(Ecdh::from_value(vm, realm, algorithm, parameter_type)?)
+        RegisteredAlgorithm::Ec(ec_algorithm, parameter_type) => {
+            AlgorithmImplementation::Ec(Ec::from_value(vm, realm, algorithm, ec_algorithm, parameter_type)?)
         }
         RegisteredAlgorithm::Okp(curve, has_parameters) => {
             AlgorithmImplementation::Okp(Okp::from_value(vm, algorithm, curve, has_parameters)?)
@@ -3037,21 +3031,48 @@ fn supported_algorithms() -> &'static SupportedAlgorithmsMap {
 
         // https://w3c.github.io/webcrypto/#ecdsa-registration
         for (operation, registered_algorithm) in [
-            ("sign", RegisteredAlgorithm::Ecdsa(EcParameterType::SignOrVerify)),
-            ("verify", RegisteredAlgorithm::Ecdsa(EcParameterType::SignOrVerify)),
-            ("generateKey", RegisteredAlgorithm::Ecdsa(EcParameterType::KeyGen)),
-            ("importKey", RegisteredAlgorithm::Ecdsa(EcParameterType::Import)),
-            ("exportKey", RegisteredAlgorithm::Ecdsa(EcParameterType::Base)),
+            (
+                "sign",
+                RegisteredAlgorithm::Ec(EcAlgorithm::Ecdsa, EcParameterType::SignOrVerify),
+            ),
+            (
+                "verify",
+                RegisteredAlgorithm::Ec(EcAlgorithm::Ecdsa, EcParameterType::SignOrVerify),
+            ),
+            (
+                "generateKey",
+                RegisteredAlgorithm::Ec(EcAlgorithm::Ecdsa, EcParameterType::KeyGen),
+            ),
+            (
+                "importKey",
+                RegisteredAlgorithm::Ec(EcAlgorithm::Ecdsa, EcParameterType::Import),
+            ),
+            (
+                "exportKey",
+                RegisteredAlgorithm::Ec(EcAlgorithm::Ecdsa, EcParameterType::Base),
+            ),
         ] {
             define_an_algorithm(&mut internal_object, operation, "ECDSA", registered_algorithm);
         }
 
         // https://w3c.github.io/webcrypto/#ecdh-registration
         for (operation, registered_algorithm) in [
-            ("importKey", RegisteredAlgorithm::Ecdh(EcParameterType::Import)),
-            ("exportKey", RegisteredAlgorithm::Ecdh(EcParameterType::Base)),
-            ("deriveBits", RegisteredAlgorithm::Ecdh(EcParameterType::Derive)),
-            ("generateKey", RegisteredAlgorithm::Ecdh(EcParameterType::KeyGen)),
+            (
+                "importKey",
+                RegisteredAlgorithm::Ec(EcAlgorithm::Ecdh, EcParameterType::Import),
+            ),
+            (
+                "exportKey",
+                RegisteredAlgorithm::Ec(EcAlgorithm::Ecdh, EcParameterType::Base),
+            ),
+            (
+                "deriveBits",
+                RegisteredAlgorithm::Ec(EcAlgorithm::Ecdh, EcParameterType::Derive),
+            ),
+            (
+                "generateKey",
+                RegisteredAlgorithm::Ec(EcAlgorithm::Ecdh, EcParameterType::KeyGen),
+            ),
         ] {
             define_an_algorithm(&mut internal_object, operation, "ECDH", registered_algorithm);
         }

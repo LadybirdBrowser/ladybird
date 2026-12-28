@@ -5334,124 +5334,67 @@ fn copy_bytes(vm: &Vm, bytes: &[u8]) -> WebIdlResult<Vec<u8>> {
     copy.extend_from_slice(bytes);
     Ok(copy)
 }
+#[derive(Clone, Copy, PartialEq, Eq, Trace)]
+pub(crate) enum EcAlgorithm {
+    Ecdsa,
+    Ecdh,
+}
+
+impl EcAlgorithm {
+    fn name(self) -> &'static str {
+        match self {
+            Self::Ecdsa => "ECDSA",
+            Self::Ecdh => "ECDH",
+        }
+    }
+
+    fn public_key_usages(self) -> &'static [KeyUsage] {
+        match self {
+            Self::Ecdsa => &[KeyUsage::Verify],
+            Self::Ecdh => &[],
+        }
+    }
+
+    fn private_key_usages(self) -> &'static [KeyUsage] {
+        match self {
+            Self::Ecdsa => &[KeyUsage::Sign],
+            Self::Ecdh => &[KeyUsage::DeriveKey, KeyUsage::DeriveBits],
+        }
+    }
+
+    /// The use field of a JsonWebKey for the algorithm.
+    fn jwk_use(self) -> &'static str {
+        match self {
+            Self::Ecdsa => "sig",
+            Self::Ecdh => "enc",
+        }
+    }
+}
+
+/// ECDSA and ECDH. They import, generate and export keys in the same way, except for what EcAlgorithm says. The steps
+/// quoted here for that are those of ECDSA.
 #[derive(Clone, Trace)]
-pub(crate) struct Ecdsa {
+pub(crate) struct Ec {
+    algorithm: EcAlgorithm,
     parameters: EcParameters,
 }
 
-impl Ecdsa {
+impl Ec {
     pub(crate) fn from_value(
         vm: &Vm,
         realm: Gc<Realm>,
         object: Gc<Object>,
+        algorithm: EcAlgorithm,
         parameter_type: EcParameterType,
     ) -> WebIdlResult<Self> {
         Ok(Self {
+            algorithm,
             parameters: EcParameters::from_value(vm, realm, object, parameter_type)?,
         })
     }
 }
 
-impl AlgorithmMethods for Ecdsa {
-    // https://w3c.github.io/webcrypto/#ecdsa-operations-generate-key
-    fn validate_generate_key_parameters(&self, _: Gc<Realm>) -> WebIdlResult<()> {
-        // NB: Step 2 throws a NotSupportedError when the namedCurve member of normalizedAlgorithm is not "P-256", "P-384" or
-        //     "P-521".
-        let EcParameters::KeyGen(normalized_algorithm) = &self.parameters else {
-            unreachable!("the operation uses EC KeyGen parameters")
-        };
-        if ec_curve_from_name(&normalized_algorithm.named_curve).is_none() {
-            return Err(dom_error(
-                "NotSupportedError",
-                b"Only 'P-256', 'P-384' and 'P-521' is supported",
-            ));
-        }
-
-        Ok(())
-    }
-
-    // https://w3c.github.io/webcrypto/#ecdsa-operations-generate-key
-    fn generate_key(
-        &self,
-        cx: &BrandedCallContext<'_>,
-        _: &AlgorithmParams,
-        extractable: bool,
-        key_usages: &[KeyUsage],
-    ) -> WebIdlResult<GeneratedKey> {
-        // 1. If usages contains an entry which is not one of "sign" or "verify", then throw a SyntaxError.
-        reject_usages_other_than(&[KeyUsage::Sign, KeyUsage::Verify], key_usages)?;
-
-        let EcParameters::KeyGen(normalized_algorithm) = &self.parameters else {
-            unreachable!("the operation uses EC KeyGen parameters")
-        };
-
-        // 2. If the namedCurve member of normalizedAlgorithm is "P-256", "P-384" or "P-521":
-        // Generate an Elliptic Curve key pair, as defined in [RFC6090]
-        // with domain parameters for the curve identified by the namedCurve member of normalizedAlgorithm.
-        // If the namedCurve member of normalizedAlgorithm is a value specified in an applicable specification:
-        // Perform the ECDSA generation steps specified in that specification,
-        // passing in normalizedAlgorithm and resulting in an elliptic curve key pair.
-        // Otherwise: throw a NotSupportedError
-        // 3. If performing the key generation operation results in an error, then throw an OperationError.
-        let Some(curve) = ec_curve_from_name(&normalized_algorithm.named_curve) else {
-            return Err(dom_error(
-                "NotSupportedError",
-                b"Only 'P-256', 'P-384' and 'P-521' is supported",
-            ));
-        };
-        let Ok(key_pair) = libcrypto_rust::ec_generate_key_pair(curve) else {
-            return Err(dom_error("OperationError", b"Failed to create valid crypto instance"));
-        };
-
-        // 7. Let publicKey be a new CryptoKey representing the public key of the generated key pair.
-        let public_key = CryptoKey::create(cx.vm(), key_pair.public_key);
-
-        // 8. Set the [[type]] internal slot of publicKey to "public"
-        public_key.set_type(KeyType::Public);
-
-        // 4. Let algorithm be a new EcKeyAlgorithm object.
-        // 5. Set the name attribute of algorithm to "ECDSA".
-        // 6. Set the namedCurve attribute of algorithm to equal the namedCurve member of normalizedAlgorithm.
-        // 9. Set the [[algorithm]] internal slot of publicKey to algorithm.
-        public_key.set_algorithm(InternalAlgorithmData::Ec {
-            name: Utf16String::from_ascii(b"ECDSA"),
-            named_curve: normalized_algorithm.named_curve.clone(),
-        });
-
-        // 10. Set the [[extractable]] internal slot of publicKey to true.
-        public_key.set_extractable(true);
-
-        // 11. Set the [[usages]] internal slot of publicKey to be the usage intersection of usages and [ "verify" ].
-        public_key.set_usages(usage_intersection(key_usages, &[KeyUsage::Verify]));
-
-        // 12. Let privateKey be a new CryptoKey representing the private key of the generated key pair.
-        let private_key = CryptoKey::create(cx.vm(), key_pair.private_key);
-
-        // 13. Set the [[type]] internal slot of privateKey to "private"
-        private_key.set_type(KeyType::Private);
-
-        // 14. Set the [[algorithm]] internal slot of privateKey to algorithm.
-        private_key.set_algorithm(InternalAlgorithmData::Ec {
-            name: Utf16String::from_ascii(b"ECDSA"),
-            named_curve: normalized_algorithm.named_curve.clone(),
-        });
-
-        // 15. Set the [[extractable]] internal slot of privateKey to extractable.
-        private_key.set_extractable(extractable);
-
-        // 16. Set the [[usages]] internal slot of privateKey to be the usage intersection of usages and [ "sign" ].
-        private_key.set_usages(usage_intersection(key_usages, &[KeyUsage::Sign]));
-
-        // 17. Let result be a new CryptoKeyPair dictionary.
-        // 18. Set the publicKey attribute of result to be publicKey.
-        // 19. Set the privateKey attribute of result to be privateKey.
-        // 20. Return result.
-        Ok(GeneratedKey::Pair {
-            public_key,
-            private_key,
-        })
-    }
-
+impl AlgorithmMethods for Ec {
     // https://w3c.github.io/webcrypto/#ecdsa-operations-sign
     fn validate_sign_parameters(&self, _: Gc<Realm>) -> WebIdlResult<()> {
         // NB: Step 3 fails for the hash functions that our ECDSA does not support.
@@ -5600,595 +5543,6 @@ impl AlgorithmMethods for Ecdsa {
         Ok(result)
     }
 
-    // https://w3c.github.io/webcrypto/#ecdsa-operations-import-key
-    fn validate_import_key_parameters(&self, _: Gc<Realm>) -> WebIdlResult<()> {
-        let EcParameters::Import(normalized_algorithm) = &self.parameters else {
-            unreachable!("the operation uses EC Import parameters")
-        };
-
-        // 1. If the namedCurve member of normalizedAlgorithm is not one of "P-256", "P-384" or "P-521", and is not a
-        //    value specified in an applicable specification that specifies the use of that value with ECDSA, then throw
-        //    a NotSupportedError.
-        if ec_curve_from_name(&normalized_algorithm.named_curve).is_none() {
-            return Err(Exception::Dom(
-                "NotSupportedError",
-                libjs_rust::api::utf16_formatted("Unsupported named curve '{}'", &[&normalized_algorithm.named_curve]),
-            ));
-        }
-
-        Ok(())
-    }
-
-    // https://w3c.github.io/webcrypto/#ecdsa-operations-import-key
-    #[allow(
-        clippy::collapsible_if,
-        reason = "the specification checks the JWK usage in its own step"
-    )]
-    fn import_key(
-        &self,
-        cx: &BrandedCallContext<'_>,
-        _: &AlgorithmParams,
-        key_format: KeyFormat,
-        key_data: ImportKeyData,
-        extractable: bool,
-        usages: &[KeyUsage],
-    ) -> WebIdlResult<Ref<CryptoKey>> {
-        let EcParameters::Import(normalized_algorithm) = &self.parameters else {
-            unreachable!("the operation uses EC Import parameters")
-        };
-
-        // NB: Step 1 is performed by validate_import_key_parameters().
-        self.validate_import_key_parameters(cx.realm())?;
-
-        // NB: This is a parameter to the function.
-        // 2. Let keyData be the key data to be imported.
-
-        let key;
-
-        // 3. If format is "spki":
-        if key_format == KeyFormat::Spki {
-            // 1. If usages contains an entry which is not "verify" then throw a SyntaxError.
-            reject_usages_other_than(&[KeyUsage::Verify], usages)?;
-
-            // 2. Let spki be the result of running the parse a subjectPublicKeyInfo algorithm over keyData
-            // 3. If an error occurred while parsing, then throw a DataError.
-            let ImportKeyData::Bytes(key_data) = key_data else {
-                unreachable!("DER key data contains bytes")
-            };
-            let spki = parse_a_subject_public_key_info(key_data.as_slice())?;
-
-            // 4. If the algorithm object identifier field of the algorithm AlgorithmIdentifier field of spki
-            //    is not equal to the id-ecPublicKey object identifier defined in [RFC5480], then throw a DataError.
-            if spki.algorithm() != Some(KeyAlgorithm::Ec) {
-                return Err(dom_error("DataError", b"Invalid algorithm"));
-            }
-
-            // 5. If the parameters field of the algorithm AlgorithmIdentifier field of spki is absent, then throw a DataError.
-            if !spki.has_parameters() {
-                return Err(dom_error("DataError", b"Invalid algorithm parameters"));
-            }
-
-            // 6. Let params be the parameters field of the algorithm AlgorithmIdentifier field of spki.
-            let ec_params = spki.named_curve();
-
-            // 7. If params is not an instance of the ECParameters ASN.1 type defined in [RFC5480] that specifies a namedCurve, then throw a DataError.
-            // 8. Let namedCurve be a string whose initial value is undefined.
-            let mut named_curve = Utf16String::default();
-
-            // 9. If params is equivalent to the secp256r1 object identifier defined in [RFC5480]:
-            if ec_params == Some(EcCurve::P256) {
-                // Set namedCurve "P-256".
-                named_curve = Utf16String::from_ascii(b"P-256");
-            }
-            // If params is equivalent to the secp384r1 object identifier defined in [RFC5480]:
-            else if ec_params == Some(EcCurve::P384) {
-                // Set namedCurve "P-384".
-                named_curve = Utf16String::from_ascii(b"P-384");
-            }
-            // If params is equivalent to the secp521r1 object identifier defined in [RFC5480]:
-            else if ec_params == Some(EcCurve::P521) {
-                // Set namedCurve "P-521".
-                named_curve = Utf16String::from_ascii(b"P-521");
-            }
-
-            // 10. If namedCurve is not undefined:
-            if !named_curve.is_empty() {
-                // 1. Let publicKey be the Elliptic Curve public key identified by performing the conversion steps
-                //    defined in Section 2.3.4 of [SEC1] using the subjectPublicKey field of spki. The uncompressed
-                //    point format MUST be supported.
-                // The uncompressed point format MUST be supported.
-                let KeyMaterial::Key(public_key) = spki.into_material() else {
-                    unreachable!("the structure holds the key material of its algorithm")
-                };
-
-                // 2. If the implementation does not support the compressed point format and a compressed point is provided, throw a DataError.
-                // 3. If a decode error occurs or an identity point is found, throw a DataError.
-                // 4. Let key be a new CryptoKey that represents publicKey.
-                // NOTE: We already did this in parse_a_subject_public_key_info
-                key = CryptoKey::create(cx.vm(), public_key);
-            } else {
-                // Otherwise:
-                // 1. Perform any key import steps defined by other applicable specifications, passing format, spki and obtaining namedCurve and key.
-                // 2. If an error occurred or there are no applicable specifications, throw a DataError.
-                return Err(dom_error("DataError", b"Invalid algorithm"));
-            }
-
-            // 11. If namedCurve is defined, and not equal to the namedCurve member of normalizedAlgorithm, throw a DataError.
-            if !named_curve.is_empty() && named_curve != normalized_algorithm.named_curve {
-                return Err(dom_error("DataError", b"Invalid algorithm"));
-            }
-
-            // 12. If the public key value is not a valid point on the Elliptic Curve identified
-            //     by the namedCurve member of normalizedAlgorithm throw a DataError.
-            let curve = ec_curve_from_name(&named_curve).expect("the named curve is supported");
-            if !libcrypto_rust::ec_key_is_valid(curve, key.handle()) {
-                return Err(dom_error("DataError", b"Invalid key"));
-            }
-
-            // 13. Set the [[type]] internal slot of key to "public"
-            key.set_type(KeyType::Public);
-
-            // 14. Let algorithm be a new EcKeyAlgorithm.
-            // 15. Set the name attribute of algorithm to "ECDSA".
-            // 16. Set the namedCurve attribute of algorithm to namedCurve.
-            // 17. Set the [[algorithm]] internal slot of key to algorithm.
-            key.set_algorithm(InternalAlgorithmData::Ec {
-                name: Utf16String::from_ascii(b"ECDSA"),
-                named_curve,
-            });
-        }
-        // 3. If format is "pkcs8":
-        else if key_format == KeyFormat::Pkcs8 {
-            // 1. If usages contains an entry which is not "sign" then throw a SyntaxError.
-            reject_usages_other_than(&[KeyUsage::Sign], usages)?;
-
-            // 2. Let privateKeyInfo be the result of running the parse a privateKeyInfo algorithm over keyData.
-            // 3. If an error occurs while parsing, then throw a DataError.
-            let ImportKeyData::Bytes(key_data) = key_data else {
-                unreachable!("DER key data contains bytes")
-            };
-            let private_key_info = parse_a_private_key_info(key_data.as_slice())?;
-
-            // 4. If the algorithm object identifier field of the privateKeyAlgorithm PrivateKeyAlgorithm field of privateKeyInfo
-            //    is not equal to the id-ecPublicKey object identifier defined in [RFC5480], then throw a DataError.
-            if private_key_info.algorithm() != Some(KeyAlgorithm::Ec) {
-                return Err(dom_error("DataError", b"Invalid algorithm"));
-            }
-
-            // 5. If the parameters field of the privateKeyAlgorithm PrivateKeyAlgorithmIdentifier field
-            //    of privateKeyInfo is not present, then throw a DataError.
-            if !private_key_info.has_parameters() {
-                return Err(dom_error("DataError", b"Invalid algorithm parameters"));
-            }
-
-            // 6. Let params be the parameters field of the privateKeyAlgorithm PrivateKeyAlgorithmIdentifier field of privateKeyInfo.
-            let ec_params = private_key_info.named_curve();
-
-            // 7. If params is not an instance of the ECParameters ASN.1 type defined in [RFC5480] that specifies a namedCurve, then throw a DataError.
-            // 8. Let namedCurve be a string whose initial value is undefined.
-            let mut named_curve = Utf16String::default();
-
-            // 9. If params is equivalent to the secp256r1 object identifier defined in [RFC5480]:
-            if ec_params == Some(EcCurve::P256) {
-                // Set namedCurve "P-256".
-                named_curve = Utf16String::from_ascii(b"P-256");
-            }
-            // If params is equivalent to the secp384r1 object identifier defined in [RFC5480]:
-            else if ec_params == Some(EcCurve::P384) {
-                // Set namedCurve "P-384".
-                named_curve = Utf16String::from_ascii(b"P-384");
-            }
-            // If params is equivalent to the secp521r1 object identifier defined in [RFC5480]:
-            else if ec_params == Some(EcCurve::P521) {
-                // Set namedCurve "P-521".
-                named_curve = Utf16String::from_ascii(b"P-521");
-            }
-
-            // 10. If namedCurve is not undefined:
-            if !named_curve.is_empty() {
-                // 1. Let ecPrivateKey be the result of performing the parse an ASN.1 structure algorithm,
-                //    with data as the privateKey field of privateKeyInfo, structure as the ASN.1 ECPrivateKey
-                //    structure specified in Section 3 of [RFC5915], and exactData set to true.
-                // NOTE: We already did this in parse_a_private_key_info
-                // 2. If an error occurred while parsing, then throw a DataError.
-                let KeyMaterial::Key(ec_private_key) = private_key_info.into_material() else {
-                    unreachable!("the structure holds the key material of its algorithm")
-                };
-
-                // 3. If the parameters field of ecPrivateKey is present, and is not an instance of the namedCurve ASN.1
-                //    type defined in [RFC5480], or does not contain the same object identifier as the parameters field
-                //    of the privateKeyAlgorithm PrivateKeyAlgorithmIdentifier field of privateKeyInfo, then throw a
-                //    DataError.
-                // NB: LibCrypto rejects such an ecPrivateKey while parsing.
-                // 4. Let key be a new CryptoKey that represents the Elliptic Curve private key identified
-                //    by performing the conversion steps defined in Section 3 of [RFC5915] using ecPrivateKey.
-                key = CryptoKey::create(cx.vm(), ec_private_key);
-            } else {
-                // Otherwise:
-                // 1. Perform any key import steps defined by other applicable specifications, passing format,
-                //    privateKeyInfo and obtaining namedCurve and key.
-                // 2. If an error occurred or there are no applicable specifications, throw a DataError.
-                return Err(dom_error("DataError", b"Invalid algorithm"));
-            }
-
-            // 11. If namedCurve is defined, and not equal to the namedCurve member of normalizedAlgorithm, throw a DataError.
-            if !named_curve.is_empty() && named_curve != normalized_algorithm.named_curve {
-                return Err(dom_error("DataError", b"Invalid algorithm"));
-            }
-
-            // 12. If the private key value is not a valid point on the Elliptic Curve identified by the namedCurve
-            //     member of normalizedAlgorithm throw a DataError.
-            let curve = ec_curve_from_name(&named_curve).expect("the named curve is supported");
-            if !libcrypto_rust::ec_key_is_valid(curve, key.handle()) {
-                return Err(dom_error("DataError", b"Invalid key"));
-            }
-
-            // 13. Set the [[type]] internal slot of key to "private"
-            key.set_type(KeyType::Private);
-
-            // 14. Let algorithm be a new EcKeyAlgorithm.
-            // 15. Set the name attribute of algorithm to "ECDSA".
-            // 16. Set the namedCurve attribute of algorithm to namedCurve.
-            // 17. Set the [[algorithm]] internal slot of key to algorithm.
-            key.set_algorithm(InternalAlgorithmData::Ec {
-                name: Utf16String::from_ascii(b"ECDSA"),
-                named_curve,
-            });
-        }
-        // 3. If format is "jwk":
-        else if key_format == KeyFormat::Jwk {
-            // 1. If keyData is a JsonWebKey dictionary: Let jwk equal keyData.
-            //    Otherwise: Throw a DataError.
-            let ImportKeyData::JsonWebKey(jwk) = key_data else {
-                return Err(dom_error("DataError", b"keyData is not a JsonWebKey dictionary"));
-            };
-
-            // 2. If the d field is present and usages contains a value which is not "sign", or,
-            //    if the d field is not present and usages contains a value which is not "verify" then throw a SyntaxError.
-            if jwk.d.is_some() {
-                reject_usages_other_than(&[KeyUsage::Sign], usages)?;
-            } else {
-                reject_usages_other_than(&[KeyUsage::Verify], usages)?;
-            }
-
-            // 3. If the kty field of jwk is not "EC", then throw a DataError.
-            if jwk.kty.as_ref() != Some(&Utf16String::from_ascii(b"EC")) {
-                return Err(dom_error("DataError", b"Invalid key type"));
-            }
-
-            // 4. If usages is non-empty and the use field of jwk is present and is not "sig", then throw a DataError.
-            if !usages.is_empty()
-                && jwk
-                    .r#use
-                    .as_ref()
-                    .is_some_and(|key_use| *key_use != Utf16String::from_ascii(b"sig"))
-            {
-                return Err(dom_error("DataError", b"Invalid key use"));
-            }
-
-            // 5. If the key_ops field of jwk is present, and is invalid according to the requirements of JSON Web Key [JWK],
-            //    or it does not contain all of the specified usages values, then throw a DataError.
-            validate_jwk_key_ops(&jwk, usages)?;
-
-            // 6. If the ext field of jwk is present and has the value false and extractable is true, then throw a DataError.
-            if jwk.ext == Some(false) && extractable {
-                return Err(dom_error("DataError", b"Invalid extractable"));
-            }
-
-            // 7. Let namedCurve be a string whose value is equal to the crv field of jwk.
-            // NOTE: The spec does not say what to do if crv is missing.
-            if jwk.crv.is_none() {
-                return Err(dom_error("DataError", b"Invalid key crv"));
-            }
-            let named_curve = jwk.crv.as_ref().expect("the named curve is present").clone();
-
-            // 8. If namedCurve is not equal to the namedCurve member of normalizedAlgorithm, throw a DataError.
-            if named_curve != normalized_algorithm.named_curve {
-                return Err(dom_error("DataError", b"Invalid algorithm"));
-            }
-
-            // 9. If namedCurve is equal to "P-256", "P-384" or "P-521":
-            if ec_curve_from_name(&named_curve).is_some() {
-                // 1. Let algNamedCurve be a string whose initial value is undefined.
-                let mut alg_named_curve = Utf16String::default();
-
-                // 2. If the alg field is not present:
-                //    Let algNamedCurve be undefined.
-                if jwk.alg.is_some() {
-                    // If the alg field is equal to the string "ES256":
-                    if jwk.alg.as_ref() == Some(&Utf16String::from_ascii(b"ES256")) {
-                        // Let algNamedCurve be the string "P-256".
-                        alg_named_curve = Utf16String::from_ascii(b"P-256");
-                    }
-                    // If the alg field is equal to the string "ES384":
-                    else if jwk.alg.as_ref() == Some(&Utf16String::from_ascii(b"ES384")) {
-                        // Let algNamedCurve be the string "P-384".
-                        alg_named_curve = Utf16String::from_ascii(b"P-384");
-                    }
-                    // If the alg field is equal to the string "ES512":
-                    else if jwk.alg.as_ref() == Some(&Utf16String::from_ascii(b"ES512")) {
-                        // Let algNamedCurve be the string "P-521".
-                        alg_named_curve = Utf16String::from_ascii(b"P-521");
-                    }
-                    // otherwise:
-                    else {
-                        // throw a DataError.
-                        return Err(dom_error("DataError", b"Invalid algorithm"));
-                    }
-                }
-
-                // 3. If algNamedCurve is defined, and is not equal to namedCurve, throw a DataError.
-                if !alg_named_curve.is_empty() && alg_named_curve != named_curve {
-                    return Err(dom_error("DataError", b"Invalid algorithm"));
-                }
-
-                let coord_size = match ec_curve_from_name(&named_curve).expect("the named curve is supported") {
-                    EcCurve::P256 => 32,
-                    EcCurve::P384 => 48,
-                    EcCurve::P521 => 66,
-                };
-
-                // NOTE: according to Section 6.2.1 and 6.2.2 of JSON Web Algorithms [JWA], x and y are always required
-                if jwk.x.is_none() || jwk.y.is_none() {
-                    return Err(dom_error("DataError", b"Invalid key"));
-                }
-
-                let maybe_x_bytes = base64_url_bytes_decode(jwk.x.as_ref().expect("the coordinate is present"));
-                let Ok(x_bytes) = maybe_x_bytes else {
-                    return Err(dom_error("DataError", b"Failed to decode base64"));
-                };
-                if x_bytes.as_slice().len() != coord_size {
-                    return Err(dom_error("DataError", b"Invalid key size"));
-                }
-
-                let maybe_y_bytes = base64_url_bytes_decode(jwk.y.as_ref().expect("the coordinate is present"));
-                let Ok(y_bytes) = maybe_y_bytes else {
-                    return Err(dom_error("DataError", b"Failed to decode base64"));
-                };
-                if y_bytes.as_slice().len() != coord_size {
-                    return Err(dom_error("DataError", b"Invalid key size"));
-                }
-
-                // If the d field is present:
-                if let Some(d) = &jwk.d {
-                    // 1. If jwk does not meet the requirements of Section 6.2.2 of JSON Web Algorithms [JWA], then throw a DataError.
-                    let maybe_d_bytes = base64_url_bytes_decode(d);
-                    let Ok(d_bytes) = maybe_d_bytes else {
-                        return Err(dom_error("DataError", b"Failed to decode base64"));
-                    };
-                    if d_bytes.as_slice().len() != coord_size {
-                        return Err(dom_error("DataError", b"Invalid key size"));
-                    }
-
-                    // 2. Let key be a new CryptoKey object that represents the Elliptic Curve private key identified
-                    //    by interpreting jwk according to Section 6.2.2 of JSON Web Algorithms [JWA].
-                    key = ec_key_from_coordinates(cx.vm(), &x_bytes, &y_bytes, Some(&d_bytes))?;
-
-                    // 3. Set the [[type]] internal slot of Key to "private".
-                    key.set_type(KeyType::Private);
-                } else {
-                    // Otherwise:
-                    // 1. If jwk does not meet the requirements of Section 6.2.1 of JSON Web Algorithms [JWA], then throw a DataError.
-                    // 2. Let key be a new CryptoKey object that represents the Elliptic Curve public key identified by interpreting
-                    //    jwk according to Section 6.2.1 of JSON Web Algorithms [JWA].
-                    key = ec_key_from_coordinates(cx.vm(), &x_bytes, &y_bytes, None)?;
-
-                    // 3. Set the [[type]] internal slot of Key to "public".
-                    key.set_type(KeyType::Public);
-                }
-            } else {
-                // 1. Perform any key import steps defined by other applicable specifications, passing format, jwk and obtaining key.
-                // 2. If an error occurred or there are no applicable specifications, throw a DataError.
-                return Err(dom_error("DataError", b"Invalid algorithm"));
-            }
-
-            // 10. If the key value is not a valid point on the Elliptic Curve identified
-            //     by the namedCurve member of normalizedAlgorithm throw a DataError.
-            let curve = ec_curve_from_name(&named_curve).expect("the named curve is supported");
-            if !libcrypto_rust::ec_key_is_valid(curve, key.handle()) {
-                return Err(dom_error("DataError", b"Invalid key"));
-            }
-
-            // 11. Let algorithm be a new instance of an EcKeyAlgorithm object.
-            // 12. Set the name attribute of algorithm to "ECDSA".
-            // 13. Set the namedCurve attribute of algorithm to namedCurve.
-            // 14. Set the [[algorithm]] internal slot of key to algorithm.
-            key.set_algorithm(InternalAlgorithmData::Ec {
-                name: Utf16String::from_ascii(b"ECDSA"),
-                named_curve,
-            });
-        }
-        // 3. If format is "raw":
-        // https://wicg.github.io/webcrypto-modern-algos/#subtlecrypto-interface-keyformat
-        // For all existing asymmetric algorithms in WebCrypto, "raw-public" acts as an alias of "raw".
-        else if key_format == KeyFormat::Raw || key_format == KeyFormat::RawPublic {
-            // 1. If the namedCurve member of normalizedAlgorithm is not a named curve, then throw a DataError.
-            if ec_curve_from_name(&normalized_algorithm.named_curve).is_none() {
-                return Err(dom_error("DataError", b"Invalid algorithm"));
-            }
-
-            // 2. If usages contains an entry which is not "verify" then throw a SyntaxError.
-            reject_usages_other_than(&[KeyUsage::Verify], usages)?;
-
-            // 3. If namedCurve is "P-256", "P-384" or "P-521":
-            if let Some(curve) = ec_curve_from_name(&normalized_algorithm.named_curve) {
-                // 1. Let Q be the elliptic curve point on the curve identified by the namedCurve member of
-                //    normalizedAlgorithm identified by performing the conversion steps defined in Section 2.3.4 of
-                //    [SEC1] on keyData. The uncompressed point format MUST be supported.
-                // The uncompressed point format MUST be supported.
-                // 2. If the implementation does not support the compressed point format and a compressed point is provided, throw a DataError.
-                // 3. If a decode error occurs or an identity point is found, throw a DataError.
-                // 4. Let key be a new CryptoKey that represents Q.
-                let ImportKeyData::Bytes(key_bytes) = key_data else {
-                    unreachable!("raw key data contains bytes")
-                };
-                key = ec_parse_raw_public_key(cx.vm(), curve, &key_bytes)?;
-            } else {
-                // Otherwise:
-                // 1. Perform any key import steps defined by other applicable specifications, passing format, keyData and obtaining key.
-                // 2. If an error occurred or there are no applicable specifications, throw a DataError.
-                return Err(dom_error("DataError", b"Invalid algorithm"));
-            }
-
-            // 4. Let algorithm be a new EcKeyAlgorithm object.
-            // 5. Set the name attribute of algorithm to "ECDSA".
-            // 6. Set the namedCurve attribute of algorithm to equal the namedCurve member of normalizedAlgorithm.
-            // 7. Set the [[type]] internal slot of key to "public"
-            key.set_type(KeyType::Public);
-
-            // 8. Set the [[algorithm]] internal slot of key to algorithm.
-            key.set_algorithm(InternalAlgorithmData::Ec {
-                name: Utf16String::from_ascii(b"ECDSA"),
-                named_curve: normalized_algorithm.named_curve.clone(),
-            });
-        }
-        // Otherwise:
-        else {
-            // throw a NotSupportedError.
-            return Err(dom_error("NotSupportedError", b"Invalid key format"));
-        }
-
-        // 4. Return key.
-        Ok(key)
-    }
-
-    // https://w3c.github.io/webcrypto/#ecdsa-operations-export-key
-    fn export_key(
-        &self,
-        _: &BrandedCallContext<'_>,
-        format: KeyFormat,
-        key: Ref<CryptoKey>,
-    ) -> WebIdlResult<ExportKeyResult> {
-        export_ec_key(format, key)
-    }
-
-    fn public_key_usages(&self) -> Option<Vec<KeyUsage>> {
-        Some(vec![KeyUsage::Verify])
-    }
-}
-
-#[derive(Clone, Trace)]
-pub(crate) struct Ecdh {
-    parameters: EcParameters,
-}
-
-impl Ecdh {
-    pub(crate) fn from_value(
-        vm: &Vm,
-        realm: Gc<Realm>,
-        object: Gc<Object>,
-        parameter_type: EcParameterType,
-    ) -> WebIdlResult<Self> {
-        Ok(Self {
-            parameters: EcParameters::from_value(vm, realm, object, parameter_type)?,
-        })
-    }
-}
-
-impl AlgorithmMethods for Ecdh {
-    // https://w3c.github.io/webcrypto/#ecdh-operations-generate-key
-    fn validate_generate_key_parameters(&self, _: Gc<Realm>) -> WebIdlResult<()> {
-        // NB: Step 2 throws a NotSupportedError when the namedCurve member of normalizedAlgorithm is not "P-256", "P-384" or
-        //     "P-521".
-        let EcParameters::KeyGen(normalized_algorithm) = &self.parameters else {
-            unreachable!("the operation uses EC KeyGen parameters")
-        };
-        if ec_curve_from_name(&normalized_algorithm.named_curve).is_none() {
-            return Err(dom_error(
-                "NotSupportedError",
-                b"Only 'P-256', 'P-384' and 'P-521' is supported",
-            ));
-        }
-
-        Ok(())
-    }
-
-    // https://w3c.github.io/webcrypto/#ecdh-operations-generate-key
-    fn generate_key(
-        &self,
-        cx: &BrandedCallContext<'_>,
-        _: &AlgorithmParams,
-        extractable: bool,
-        key_usages: &[KeyUsage],
-    ) -> WebIdlResult<GeneratedKey> {
-        // 1. If usages contains an entry which is not "deriveKey" or "deriveBits" then throw a SyntaxError.
-        reject_usages_other_than(&[KeyUsage::DeriveKey, KeyUsage::DeriveBits], key_usages)?;
-
-        let EcParameters::KeyGen(normalized_algorithm) = &self.parameters else {
-            unreachable!("the operation uses EC KeyGen parameters")
-        };
-
-        // 2. If the namedCurve member of normalizedAlgorithm is "P-256", "P-384" or "P-521":
-        // Generate an Elliptic Curve key pair, as defined in [RFC6090]
-        // with domain parameters for the curve identified by the namedCurve member of normalizedAlgorithm.
-        // If the namedCurve member of normalizedAlgorithm is a value specified in an applicable specification
-        // that specifies the use of that value with ECDH:
-        // Perform the ECDH generation steps specified in that specification,
-        // passing in normalizedAlgorithm and resulting in an elliptic curve key pair.
-        // Otherwise: throw a NotSupportedError
-        // 3. If performing the operation results in an error, then throw a OperationError.
-        let Some(curve) = ec_curve_from_name(&normalized_algorithm.named_curve) else {
-            return Err(dom_error(
-                "NotSupportedError",
-                b"Only 'P-256', 'P-384' and 'P-521' is supported",
-            ));
-        };
-        let Ok(key_pair) = libcrypto_rust::ec_generate_key_pair(curve) else {
-            return Err(dom_error("OperationError", b"Failed to create valid crypto instance"));
-        };
-
-        // 7. Let publicKey be a new CryptoKey representing the public key of the generated key pair.
-        let public_key = CryptoKey::create(cx.vm(), key_pair.public_key);
-
-        // 8. Set the [[type]] internal slot of publicKey to "public"
-        public_key.set_type(KeyType::Public);
-
-        // 4. Let algorithm be a new EcKeyAlgorithm object.
-        // 5. Set the name member of algorithm to "ECDH".
-        // 6. Set the namedCurve attribute of algorithm to equal the namedCurve member of normalizedAlgorithm.
-        // 9. Set the [[algorithm]] internal slot of publicKey to algorithm.
-        public_key.set_algorithm(InternalAlgorithmData::Ec {
-            name: Utf16String::from_ascii(b"ECDH"),
-            named_curve: normalized_algorithm.named_curve.clone(),
-        });
-
-        // 10. Set the [[extractable]] internal slot of publicKey to true.
-        public_key.set_extractable(true);
-
-        // 11. Set the [[usages]] internal slot of publicKey to be the empty list.
-        public_key.set_usages(Vec::new());
-
-        // 12. Let privateKey be a new CryptoKey representing the private key of the generated key pair.
-        let private_key = CryptoKey::create(cx.vm(), key_pair.private_key);
-
-        // 13. Set the [[type]] internal slot of privateKey to "private"
-        private_key.set_type(KeyType::Private);
-
-        // 14. Set the [[algorithm]] internal slot of privateKey to algorithm.
-        private_key.set_algorithm(InternalAlgorithmData::Ec {
-            name: Utf16String::from_ascii(b"ECDH"),
-            named_curve: normalized_algorithm.named_curve.clone(),
-        });
-
-        // 15. Set the [[extractable]] internal slot of privateKey to extractable.
-        private_key.set_extractable(extractable);
-
-        // 16. Set the [[usages]] internal slot of privateKey to be the usage intersection of usages and [ "deriveKey", "deriveBits" ].
-        private_key.set_usages(usage_intersection(
-            key_usages,
-            &[KeyUsage::DeriveKey, KeyUsage::DeriveBits],
-        ));
-
-        // 17. Let result be a new CryptoKeyPair dictionary.
-        // 18. Set the publicKey attribute of result to be publicKey.
-        // 19. Set the privateKey attribute of result to be privateKey.
-        // 20. Return result.
-        Ok(GeneratedKey::Pair {
-            public_key,
-            private_key,
-        })
-    }
-
     // https://w3c.github.io/webcrypto/#ecdh-operations-derive-bits
     fn validate_derive_bits_parameters(
         &self,
@@ -6317,14 +5671,115 @@ impl AlgorithmMethods for Ecdh {
         Ok(Bytes::new(secret))
     }
 
-    // https://w3c.github.io/webcrypto/#ecdh-operations-import-key
+    // https://w3c.github.io/webcrypto/#ecdsa-operations-generate-key
+    fn validate_generate_key_parameters(&self, _: Gc<Realm>) -> WebIdlResult<()> {
+        // NB: Step 2 throws a NotSupportedError when the namedCurve member of normalizedAlgorithm is not "P-256", "P-384" or
+        //     "P-521".
+        let EcParameters::KeyGen(normalized_algorithm) = &self.parameters else {
+            unreachable!("the operation uses EC KeyGen parameters")
+        };
+        if ec_curve_from_name(&normalized_algorithm.named_curve).is_none() {
+            return Err(dom_error(
+                "NotSupportedError",
+                b"Only 'P-256', 'P-384' and 'P-521' is supported",
+            ));
+        }
+
+        Ok(())
+    }
+
+    // https://w3c.github.io/webcrypto/#ecdsa-operations-generate-key
+    fn generate_key(
+        &self,
+        cx: &BrandedCallContext<'_>,
+        _: &AlgorithmParams,
+        extractable: bool,
+        key_usages: &[KeyUsage],
+    ) -> WebIdlResult<GeneratedKey> {
+        // 1. If usages contains an entry which is not one of "sign" or "verify", then throw a SyntaxError.
+        let (public_key_usages, private_key_usages) =
+            (self.algorithm.public_key_usages(), self.algorithm.private_key_usages());
+        reject_usages_other_than(&[public_key_usages, private_key_usages].concat(), key_usages)?;
+
+        let EcParameters::KeyGen(normalized_algorithm) = &self.parameters else {
+            unreachable!("the operation uses EC KeyGen parameters")
+        };
+
+        // 2. If the namedCurve member of normalizedAlgorithm is "P-256", "P-384" or "P-521":
+        // Generate an Elliptic Curve key pair, as defined in [RFC6090]
+        // with domain parameters for the curve identified by the namedCurve member of normalizedAlgorithm.
+        // If the namedCurve member of normalizedAlgorithm is a value specified in an applicable specification:
+        // Perform the ECDSA generation steps specified in that specification,
+        // passing in normalizedAlgorithm and resulting in an elliptic curve key pair.
+        // Otherwise: throw a NotSupportedError
+        // 3. If performing the key generation operation results in an error, then throw an OperationError.
+        let Some(curve) = ec_curve_from_name(&normalized_algorithm.named_curve) else {
+            return Err(dom_error(
+                "NotSupportedError",
+                b"Only 'P-256', 'P-384' and 'P-521' is supported",
+            ));
+        };
+        let Ok(key_pair) = libcrypto_rust::ec_generate_key_pair(curve) else {
+            return Err(dom_error("OperationError", b"Failed to create valid crypto instance"));
+        };
+
+        // 7. Let publicKey be a new CryptoKey representing the public key of the generated key pair.
+        let public_key = CryptoKey::create(cx.vm(), key_pair.public_key);
+
+        // 8. Set the [[type]] internal slot of publicKey to "public"
+        public_key.set_type(KeyType::Public);
+
+        // 4. Let algorithm be a new EcKeyAlgorithm object.
+        // 5. Set the name attribute of algorithm to "ECDSA".
+        // 6. Set the namedCurve attribute of algorithm to equal the namedCurve member of normalizedAlgorithm.
+        // 9. Set the [[algorithm]] internal slot of publicKey to algorithm.
+        public_key.set_algorithm(InternalAlgorithmData::Ec {
+            name: Utf16String::from_ascii(self.algorithm.name().as_bytes()),
+            named_curve: normalized_algorithm.named_curve.clone(),
+        });
+
+        // 10. Set the [[extractable]] internal slot of publicKey to true.
+        public_key.set_extractable(true);
+
+        // 11. Set the [[usages]] internal slot of publicKey to be the usage intersection of usages and [ "verify" ].
+        public_key.set_usages(usage_intersection(key_usages, public_key_usages));
+
+        // 12. Let privateKey be a new CryptoKey representing the private key of the generated key pair.
+        let private_key = CryptoKey::create(cx.vm(), key_pair.private_key);
+
+        // 13. Set the [[type]] internal slot of privateKey to "private"
+        private_key.set_type(KeyType::Private);
+
+        // 14. Set the [[algorithm]] internal slot of privateKey to algorithm.
+        private_key.set_algorithm(InternalAlgorithmData::Ec {
+            name: Utf16String::from_ascii(self.algorithm.name().as_bytes()),
+            named_curve: normalized_algorithm.named_curve.clone(),
+        });
+
+        // 15. Set the [[extractable]] internal slot of privateKey to extractable.
+        private_key.set_extractable(extractable);
+
+        // 16. Set the [[usages]] internal slot of privateKey to be the usage intersection of usages and [ "sign" ].
+        private_key.set_usages(usage_intersection(key_usages, private_key_usages));
+
+        // 17. Let result be a new CryptoKeyPair dictionary.
+        // 18. Set the publicKey attribute of result to be publicKey.
+        // 19. Set the privateKey attribute of result to be privateKey.
+        // 20. Return result.
+        Ok(GeneratedKey::Pair {
+            public_key,
+            private_key,
+        })
+    }
+
+    // https://w3c.github.io/webcrypto/#ecdsa-operations-import-key
     fn validate_import_key_parameters(&self, _: Gc<Realm>) -> WebIdlResult<()> {
         let EcParameters::Import(normalized_algorithm) = &self.parameters else {
             unreachable!("the operation uses EC Import parameters")
         };
 
         // 1. If the namedCurve member of normalizedAlgorithm is not one of "P-256", "P-384" or "P-521", and is not a
-        //    value specified in an applicable specification that specifies the use of that value with ECDH, then throw
+        //    value specified in an applicable specification that specifies the use of that value with ECDSA, then throw
         //    a NotSupportedError.
         if ec_curve_from_name(&normalized_algorithm.named_curve).is_none() {
             return Err(Exception::Dom(
@@ -6336,11 +5791,7 @@ impl AlgorithmMethods for Ecdh {
         Ok(())
     }
 
-    // https://w3c.github.io/webcrypto/#ecdh-operations-import-key
-    #[allow(
-        clippy::collapsible_if,
-        reason = "the specification checks the JWK usage in its own step"
-    )]
+    // https://w3c.github.io/webcrypto/#ecdsa-operations-import-key
     fn import_key(
         &self,
         cx: &BrandedCallContext<'_>,
@@ -6364,10 +5815,8 @@ impl AlgorithmMethods for Ecdh {
 
         // 3. If format is "spki":
         if key_format == KeyFormat::Spki {
-            // 1. If usages is not empty then throw a SyntaxError.
-            if !usages.is_empty() {
-                return Err(dom_error("SyntaxError", b"Usages must be empty"));
-            }
+            // 1. If usages contains an entry which is not "verify" then throw a SyntaxError.
+            reject_usages_other_than(self.algorithm.public_key_usages(), usages)?;
 
             // 2. Let spki be the result of running the parse a subjectPublicKeyInfo algorithm over keyData
             // 3. If an error occurred while parsing, then throw a DataError.
@@ -6413,8 +5862,8 @@ impl AlgorithmMethods for Ecdh {
             // 10. If namedCurve is not undefined:
             if !named_curve.is_empty() {
                 // 1. Let publicKey be the Elliptic Curve public key identified by performing the conversion steps
-                //    defined in Section 2.3.4 of [SEC1] to the subjectPublicKey field of spki. The uncompressed point
-                //    format MUST be supported.
+                //    defined in Section 2.3.4 of [SEC1] using the subjectPublicKey field of spki. The uncompressed
+                //    point format MUST be supported.
                 // The uncompressed point format MUST be supported.
                 let KeyMaterial::Key(public_key) = spki.into_material() else {
                     unreachable!("the structure holds the key material of its algorithm")
@@ -6437,7 +5886,7 @@ impl AlgorithmMethods for Ecdh {
                 return Err(dom_error("DataError", b"Invalid algorithm"));
             }
 
-            // 12. If the key value is not a valid point on the Elliptic Curve identified
+            // 12. If the public key value is not a valid point on the Elliptic Curve identified
             //     by the namedCurve member of normalizedAlgorithm throw a DataError.
             let curve = ec_curve_from_name(&named_curve).expect("the named curve is supported");
             if !libcrypto_rust::ec_key_is_valid(curve, key.handle()) {
@@ -6448,35 +5897,34 @@ impl AlgorithmMethods for Ecdh {
             key.set_type(KeyType::Public);
 
             // 14. Let algorithm be a new EcKeyAlgorithm.
-            // 15. Set the name attribute of algorithm to "ECDH".
+            // 15. Set the name attribute of algorithm to "ECDSA".
             // 16. Set the namedCurve attribute of algorithm to namedCurve.
             // 17. Set the [[algorithm]] internal slot of key to algorithm.
             key.set_algorithm(InternalAlgorithmData::Ec {
-                name: Utf16String::from_ascii(b"ECDH"),
+                name: Utf16String::from_ascii(self.algorithm.name().as_bytes()),
                 named_curve,
             });
         }
         // 3. If format is "pkcs8":
         else if key_format == KeyFormat::Pkcs8 {
-            // 1. If usages contains an entry which is not "deriveKey" or "deriveBits" then throw a SyntaxError.
-            reject_usages_other_than(&[KeyUsage::DeriveKey, KeyUsage::DeriveBits], usages)?;
+            // 1. If usages contains an entry which is not "sign" then throw a SyntaxError.
+            reject_usages_other_than(self.algorithm.private_key_usages(), usages)?;
 
             // 2. Let privateKeyInfo be the result of running the parse a privateKeyInfo algorithm over keyData.
-            // 3. If an error occurs while parsing, throw a DataError.
+            // 3. If an error occurs while parsing, then throw a DataError.
             let ImportKeyData::Bytes(key_data) = key_data else {
                 unreachable!("DER key data contains bytes")
             };
             let private_key_info = parse_a_private_key_info(key_data.as_slice())?;
 
-            // 4. If the algorithm object identifier field of the privateKeyAlgorithm PrivateKeyAlgorithm field of
-            //    privateKeyInfo is not equal to the id-ecPublicKey object identifier defined in [RFC5480], throw a
-            //    DataError.
+            // 4. If the algorithm object identifier field of the privateKeyAlgorithm PrivateKeyAlgorithm field of privateKeyInfo
+            //    is not equal to the id-ecPublicKey object identifier defined in [RFC5480], then throw a DataError.
             if private_key_info.algorithm() != Some(KeyAlgorithm::Ec) {
                 return Err(dom_error("DataError", b"Invalid algorithm"));
             }
 
-            // 5. If the parameters field of the privateKeyAlgorithm PrivateKeyAlgorithmIdentifier field of
-            //    privateKeyInfo is not present, throw a DataError.
+            // 5. If the parameters field of the privateKeyAlgorithm PrivateKeyAlgorithmIdentifier field
+            //    of privateKeyInfo is not present, then throw a DataError.
             if !private_key_info.has_parameters() {
                 return Err(dom_error("DataError", b"Invalid algorithm parameters"));
             }
@@ -6490,17 +5938,17 @@ impl AlgorithmMethods for Ecdh {
 
             // 9. If params is equivalent to the secp256r1 object identifier defined in [RFC5480]:
             if ec_params == Some(EcCurve::P256) {
-                // Set namedCurve to "P-256".
+                // Set namedCurve "P-256".
                 named_curve = Utf16String::from_ascii(b"P-256");
             }
             // If params is equivalent to the secp384r1 object identifier defined in [RFC5480]:
             else if ec_params == Some(EcCurve::P384) {
-                // Set namedCurve to "P-384".
+                // Set namedCurve "P-384".
                 named_curve = Utf16String::from_ascii(b"P-384");
             }
             // If params is equivalent to the secp521r1 object identifier defined in [RFC5480]:
             else if ec_params == Some(EcCurve::P521) {
-                // Set namedCurve to "P-521".
+                // Set namedCurve "P-521".
                 named_curve = Utf16String::from_ascii(b"P-521");
             }
 
@@ -6515,10 +5963,10 @@ impl AlgorithmMethods for Ecdh {
                     unreachable!("the structure holds the key material of its algorithm")
                 };
 
-                // 3. If the parameters field of ecPrivateKey is present, and is not an instance
-                //    of the namedCurve ASN.1 type defined in [RFC5480], or does not contain
-                //    the same object identifier as the parameters field of the privateKeyAlgorithm
-                //    PrivateKeyAlgorithmIdentifier field of privateKeyInfo, throw a DataError.
+                // 3. If the parameters field of ecPrivateKey is present, and is not an instance of the namedCurve ASN.1
+                //    type defined in [RFC5480], or does not contain the same object identifier as the parameters field
+                //    of the privateKeyAlgorithm PrivateKeyAlgorithmIdentifier field of privateKeyInfo, then throw a
+                //    DataError.
                 // NB: LibCrypto rejects such an ecPrivateKey while parsing.
                 // 4. Let key be a new CryptoKey that represents the Elliptic Curve private key identified
                 //    by performing the conversion steps defined in Section 3 of [RFC5915] using ecPrivateKey.
@@ -6536,22 +5984,22 @@ impl AlgorithmMethods for Ecdh {
                 return Err(dom_error("DataError", b"Invalid algorithm"));
             }
 
-            // 12. If the key value is not a valid point on the Elliptic Curve identified
-            //     by the namedCurve member of normalizedAlgorithm throw a DataError.
+            // 12. If the private key value is not a valid point on the Elliptic Curve identified by the namedCurve
+            //     member of normalizedAlgorithm throw a DataError.
             let curve = ec_curve_from_name(&named_curve).expect("the named curve is supported");
             if !libcrypto_rust::ec_key_is_valid(curve, key.handle()) {
                 return Err(dom_error("DataError", b"Invalid key"));
             }
 
-            // 13. Set the [[type]] internal slot of key to "private".
+            // 13. Set the [[type]] internal slot of key to "private"
             key.set_type(KeyType::Private);
 
             // 14. Let algorithm be a new EcKeyAlgorithm.
-            // 15. Set the name attribute of algorithm to "ECDH".
+            // 15. Set the name attribute of algorithm to "ECDSA".
             // 16. Set the namedCurve attribute of algorithm to namedCurve.
             // 17. Set the [[algorithm]] internal slot of key to algorithm.
             key.set_algorithm(InternalAlgorithmData::Ec {
-                name: Utf16String::from_ascii(b"ECDH"),
+                name: Utf16String::from_ascii(self.algorithm.name().as_bytes()),
                 named_curve,
             });
         }
@@ -6563,54 +6011,86 @@ impl AlgorithmMethods for Ecdh {
                 return Err(dom_error("DataError", b"keyData is not a JsonWebKey dictionary"));
             };
 
-            // 2. If the d field is present and if usages contains an entry which is not "deriveKey" or "deriveBits" then throw a SyntaxError.
-            if jwk.d.is_some() && !usages.is_empty() {
-                reject_usages_other_than(&[KeyUsage::DeriveKey, KeyUsage::DeriveBits], usages)?;
+            // 2. If the d field is present and usages contains a value which is not "sign", or,
+            //    if the d field is not present and usages contains a value which is not "verify" then throw a SyntaxError.
+            if jwk.d.is_some() {
+                reject_usages_other_than(self.algorithm.private_key_usages(), usages)?;
+            } else {
+                reject_usages_other_than(self.algorithm.public_key_usages(), usages)?;
             }
 
-            // 3. If the d field is not present and if usages is not empty then throw a SyntaxError.
-            if jwk.d.is_none() && !usages.is_empty() {
-                return Err(dom_error("SyntaxError", b"Usages must be empty"));
-            }
-
-            // 4. If the kty field of jwk is not "EC", then throw a DataError.
+            // 3. If the kty field of jwk is not "EC", then throw a DataError.
             if jwk.kty.as_ref() != Some(&Utf16String::from_ascii(b"EC")) {
                 return Err(dom_error("DataError", b"Invalid key type"));
             }
 
-            // 5. If usages is non-empty and the use field of jwk is present and is not equal to "enc" then throw a DataError.
+            // 4. If usages is non-empty and the use field of jwk is present and is not "sig", then throw a DataError.
             if !usages.is_empty()
                 && jwk
                     .r#use
                     .as_ref()
-                    .is_some_and(|key_use| *key_use != Utf16String::from_ascii(b"enc"))
+                    .is_some_and(|key_use| *key_use != Utf16String::from_ascii(self.algorithm.jwk_use().as_bytes()))
             {
                 return Err(dom_error("DataError", b"Invalid key use"));
             }
 
-            // 6. If the key_ops field of jwk is present, and is invalid according to the requirements of JSON Web Key [JWK],
+            // 5. If the key_ops field of jwk is present, and is invalid according to the requirements of JSON Web Key [JWK],
             //    or it does not contain all of the specified usages values, then throw a DataError.
             validate_jwk_key_ops(&jwk, usages)?;
 
-            // 7. If the ext field of jwk is present and has the value false and extractable is true, then throw a DataError.
+            // 6. If the ext field of jwk is present and has the value false and extractable is true, then throw a DataError.
             if jwk.ext == Some(false) && extractable {
                 return Err(dom_error("DataError", b"Invalid extractable"));
             }
 
-            // 8. Let namedCurve be a string whose value is equal to the crv field of jwk.
+            // 7. Let namedCurve be a string whose value is equal to the crv field of jwk.
             // NOTE: The spec does not say what to do if crv is missing.
             if jwk.crv.is_none() {
                 return Err(dom_error("DataError", b"Invalid key crv"));
             }
             let named_curve = jwk.crv.as_ref().expect("the named curve is present").clone();
 
-            // 9. If namedCurve is not equal to the namedCurve member of normalizedAlgorithm, throw a DataError.
+            // 8. If namedCurve is not equal to the namedCurve member of normalizedAlgorithm, throw a DataError.
             if named_curve != normalized_algorithm.named_curve {
                 return Err(dom_error("DataError", b"Invalid algorithm"));
             }
 
-            // 10. If namedCurve is "P-256", "P-384" or "P-521":
+            // 9. If namedCurve is equal to "P-256", "P-384" or "P-521":
             if ec_curve_from_name(&named_curve).is_some() {
+                // NB: Only ECDSA has steps 1 to 3.
+                // 1. Let algNamedCurve be a string whose initial value is undefined.
+                let mut alg_named_curve = Utf16String::default();
+
+                // 2. If the alg field is not present:
+                //    Let algNamedCurve be undefined.
+                if self.algorithm == EcAlgorithm::Ecdsa && jwk.alg.is_some() {
+                    // If the alg field is equal to the string "ES256":
+                    if jwk.alg.as_ref() == Some(&Utf16String::from_ascii(b"ES256")) {
+                        // Let algNamedCurve be the string "P-256".
+                        alg_named_curve = Utf16String::from_ascii(b"P-256");
+                    }
+                    // If the alg field is equal to the string "ES384":
+                    else if jwk.alg.as_ref() == Some(&Utf16String::from_ascii(b"ES384")) {
+                        // Let algNamedCurve be the string "P-384".
+                        alg_named_curve = Utf16String::from_ascii(b"P-384");
+                    }
+                    // If the alg field is equal to the string "ES512":
+                    else if jwk.alg.as_ref() == Some(&Utf16String::from_ascii(b"ES512")) {
+                        // Let algNamedCurve be the string "P-521".
+                        alg_named_curve = Utf16String::from_ascii(b"P-521");
+                    }
+                    // otherwise:
+                    else {
+                        // throw a DataError.
+                        return Err(dom_error("DataError", b"Invalid algorithm"));
+                    }
+                }
+
+                // 3. If algNamedCurve is defined, and is not equal to namedCurve, throw a DataError.
+                if !alg_named_curve.is_empty() && alg_named_curve != named_curve {
+                    return Err(dom_error("DataError", b"Invalid algorithm"));
+                }
+
                 let coord_size = match ec_curve_from_name(&named_curve).expect("the named curve is supported") {
                     EcCurve::P256 => 32,
                     EcCurve::P384 => 48,
@@ -6671,19 +6151,19 @@ impl AlgorithmMethods for Ecdh {
                 return Err(dom_error("DataError", b"Invalid algorithm"));
             }
 
-            // 11. If the key value is not a valid point on the Elliptic Curve identified
+            // 10. If the key value is not a valid point on the Elliptic Curve identified
             //     by the namedCurve member of normalizedAlgorithm throw a DataError.
             let curve = ec_curve_from_name(&named_curve).expect("the named curve is supported");
             if !libcrypto_rust::ec_key_is_valid(curve, key.handle()) {
                 return Err(dom_error("DataError", b"Invalid key"));
             }
 
-            // 12. Let algorithm be a new instance of an EcKeyAlgorithm object.
-            // 13. Set the name attribute of algorithm to "ECDH".
-            // 14. Set the namedCurve attribute of algorithm to namedCurve.
-            // 15. Set the [[algorithm]] internal slot of key to algorithm.
+            // 11. Let algorithm be a new instance of an EcKeyAlgorithm object.
+            // 12. Set the name attribute of algorithm to "ECDSA".
+            // 13. Set the namedCurve attribute of algorithm to namedCurve.
+            // 14. Set the [[algorithm]] internal slot of key to algorithm.
             key.set_algorithm(InternalAlgorithmData::Ec {
-                name: Utf16String::from_ascii(b"ECDH"),
+                name: Utf16String::from_ascii(self.algorithm.name().as_bytes()),
                 named_curve,
             });
         }
@@ -6696,16 +6176,14 @@ impl AlgorithmMethods for Ecdh {
                 return Err(dom_error("DataError", b"Invalid algorithm"));
             }
 
-            // 2. If usages is not the empty list, then throw a SyntaxError.
-            if !usages.is_empty() {
-                return Err(dom_error("SyntaxError", b"Usages must be empty"));
-            }
+            // 2. If usages contains an entry which is not "verify" then throw a SyntaxError.
+            reject_usages_other_than(self.algorithm.public_key_usages(), usages)?;
 
             // 3. If namedCurve is "P-256", "P-384" or "P-521":
             if let Some(curve) = ec_curve_from_name(&normalized_algorithm.named_curve) {
-                // 1. Let Q be the Elliptic Curve public key on the curve identified by the namedCurve member of
+                // 1. Let Q be the elliptic curve point on the curve identified by the namedCurve member of
                 //    normalizedAlgorithm identified by performing the conversion steps defined in Section 2.3.4 of
-                //    [SEC1] to keyData. The uncompressed point format MUST be supported.
+                //    [SEC1] on keyData. The uncompressed point format MUST be supported.
                 // The uncompressed point format MUST be supported.
                 // 2. If the implementation does not support the compressed point format and a compressed point is provided, throw a DataError.
                 // 3. If a decode error occurs or an identity point is found, throw a DataError.
@@ -6717,24 +6195,25 @@ impl AlgorithmMethods for Ecdh {
             } else {
                 // Otherwise:
                 // 1. Perform any key import steps defined by other applicable specifications, passing format, keyData and obtaining key.
-                // 2. If an error occured or there are no applicable specifications, throw a DataError.
+                // 2. If an error occurred or there are no applicable specifications, throw a DataError.
                 return Err(dom_error("DataError", b"Invalid algorithm"));
             }
 
             // 4. Let algorithm be a new EcKeyAlgorithm object.
-            // 5. Set the name attribute of algorithm to "ECDH".
+            // 5. Set the name attribute of algorithm to "ECDSA".
             // 6. Set the namedCurve attribute of algorithm to equal the namedCurve member of normalizedAlgorithm.
             // 7. Set the [[type]] internal slot of key to "public"
             key.set_type(KeyType::Public);
 
             // 8. Set the [[algorithm]] internal slot of key to algorithm.
             key.set_algorithm(InternalAlgorithmData::Ec {
-                name: Utf16String::from_ascii(b"ECDH"),
+                name: Utf16String::from_ascii(self.algorithm.name().as_bytes()),
                 named_curve: normalized_algorithm.named_curve.clone(),
             });
         }
-        // AD-HOC: The specification leaves key unset for unsupported formats.
+        // Otherwise:
         else {
+            // throw a NotSupportedError.
             return Err(dom_error("NotSupportedError", b"Invalid key format"));
         }
 
@@ -6742,7 +6221,7 @@ impl AlgorithmMethods for Ecdh {
         Ok(key)
     }
 
-    // https://w3c.github.io/webcrypto/#ecdh-operations-export-key
+    // https://w3c.github.io/webcrypto/#ecdsa-operations-export-key
     fn export_key(
         &self,
         _: &BrandedCallContext<'_>,
@@ -6753,7 +6232,7 @@ impl AlgorithmMethods for Ecdh {
     }
 
     fn public_key_usages(&self) -> Option<Vec<KeyUsage>> {
-        Some(Vec::new())
+        Some(self.algorithm.public_key_usages().to_vec())
     }
 }
 
