@@ -31,6 +31,7 @@ struct ReleaseArtifact {
     URL::URL url;
     u64 size { 0 };
     ByteString sha256;
+    Optional<URL::URL> attestation {};
 };
 
 struct AvailableUpdate {

@@ -394,6 +394,7 @@ void UpdateChecker::finish(ErrorOr<StringView> payload)
                             .url = URL::Parser::basic_parse(string_view(artifact->url)).release_value(),
                             .size = artifact->size,
                             .sha256 = string_view(artifact->sha256),
+                            .attestation = URL::Parser::basic_parse(string_view(artifact->attestation)),
                         };
                     }
                 }
