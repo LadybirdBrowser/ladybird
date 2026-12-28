@@ -19,7 +19,7 @@
 #include <LibWeb/HTML/HTMLImageElement.h>
 #include <LibWeb/HTML/HTMLObjectElement.h>
 #include <LibWeb/Layout/LayoutRustFFI.h>
-#include <LibWeb/Layout/Node.h>
+#include <LibWeb/Layout/RenderDocument.h>
 #include <LibWeb/Page/Page.h>
 #include <LibWeb/Painting/ImagePaint.h>
 #include <LibWeb/Painting/PaintFacts.h>
@@ -62,15 +62,6 @@ Optional<ShownImage> shown_image_of(DOM::Element const& element)
     Layout::RustFFI::FfiNaturalSize natural_size {};
     bool shows_image = false;
     auto* data = Layout::RustFFI::rust_html_element_shown_image(&element, &natural_size, &shows_image);
-    return shown_image_from(data, natural_size, shows_image);
-}
-
-Optional<ShownImage> shown_image_of_box(Layout::Node const& image_box)
-{
-    VERIFY(image_box.kind() == Layout::RustFFI::NodeKind::ImageBox);
-    Layout::RustFFI::FfiNaturalSize natural_size {};
-    bool shows_image = false;
-    auto* data = Layout::RustFFI::rust_layout_box_shown_image(image_box.document_host(), Layout::Node::slot_id(&image_box), as_if<DOM::Element>(image_box.dom_node()), &natural_size, &shows_image);
     return shown_image_from(data, natural_size, shows_image);
 }
 

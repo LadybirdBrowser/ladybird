@@ -573,37 +573,6 @@ pub unsafe extern "C" fn render_state_set_row_shown_image_paint_facts(
     }
 }
 
-/// The image data of the image an image box `node` shows, or null, with the natural size it shows it at in
-/// `natural_size`: that of the image of generated content it owns, if any, or else that of its element `element`, which
-/// may be null. Answers in `shows_image` whether the box shows an image.
-///
-/// # Safety
-///
-/// `host` must be a live document host, on the document's thread, and `element` null or a live element.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_layout_box_shown_image(
-    host: &DocumentHost,
-    node: NodeSlotId,
-    element: Option<&NodeCell>,
-    natural_size: &mut FfiNaturalSize,
-    shows_image: &mut bool,
-) -> *mut c_void {
-    let generated = host
-        .host_tables()
-        .with_owned_image(node, |image| (image.image_data(), image.shown_natural_size()));
-    if let Some((image_data, shown_natural_size)) = generated {
-        *shows_image = true;
-        *natural_size = shown_natural_size;
-        return image_data.map_or(core::ptr::null_mut(), NonNull::as_ptr);
-    }
-    let Some(element) = element else {
-        *shows_image = false;
-        return core::ptr::null_mut();
-    };
-    // SAFETY: Guaranteed by the caller.
-    unsafe { rust_html_element_shown_image(element, natural_size, shows_image) }
-}
-
 /// Writes the natural size of the C++ HTML::DecodedImageData `image_data` to `natural_size`: that of the option of an
 /// image-set() at `resolution` it is the image of, or its own where that is 0.
 ///
