@@ -6086,7 +6086,102 @@ fn slerp_quaternions(from: [f64; 4], to: [f64; 4], delta: f64) -> [f64; 4] {
     std::array::from_fn(|index| from[index] * from_multiplier + to[index] * weight)
 }
 
+/// Whether `matrix` has the values of the identity matrix everywhere but in the six that `matrix()` takes.
+/// https://drafts.csswg.org/css-transforms-1/#2d-matrix
+fn is_2d_matrix(matrix: &Matrix4) -> bool {
+    let identity = identity_matrix();
+    matrix[2] == identity[2] && matrix[3] == identity[3] && matrix[0][2] == 0.0 && matrix[1][2] == 0.0
+}
+
+/// The parts of a matrix that is the product of a translation, a rotation, a skew along the x-axis and a scale.
+struct Decomposed2dMatrix {
+    translation: [f64; 2],
+    /// In degrees.
+    angle: f64,
+    skew: f64,
+    scale: [f64; 2],
+}
+
+/// https://drafts.csswg.org/css-transforms-1/#decomposing-a-2d-matrix
+// INTEROP: Take a skew out of the matrix before the scale of the y-axis, as WPT expects. The spec takes the scale
+//          first, and interpolates the components of the matrix that remains.
+fn decompose_2d_matrix(matrix: &Matrix4) -> Option<Decomposed2dMatrix> {
+    let x_axis = [matrix[0][0], matrix[1][0]];
+    let y_axis = [matrix[0][1], matrix[1][1]];
+    let determinant = x_axis[0] * y_axis[1] - x_axis[1] * y_axis[0];
+    if determinant == 0.0 || !determinant.is_finite() {
+        return None;
+    }
+
+    // If determinant is negative, one axis was flipped.
+    // Flip axis with minimum unit vector dot product.
+    let mut x_scale = math::hypot(x_axis[0], x_axis[1]);
+    if determinant < 0.0 && x_axis[0] < y_axis[1] {
+        x_scale = -x_scale;
+    }
+    let y_scale = determinant / x_scale;
+
+    let [cosine, sine] = x_axis.map(|component| component / x_scale);
+    Some(Decomposed2dMatrix {
+        translation: [matrix[0][3], matrix[1][3]],
+        angle: math::atan2(sine, cosine).to_degrees(),
+        skew: (cosine * y_axis[0] + sine * y_axis[1]) / y_scale,
+        scale: [x_scale, y_scale],
+    })
+}
+
+/// https://drafts.csswg.org/css-transforms-1/#interpolation-of-2d-matrices
+fn interpolate_2d_matrices(from: &Matrix4, to: &Matrix4, delta: f64) -> Option<Matrix4> {
+    let mut from = decompose_2d_matrix(from)?;
+    let mut to = decompose_2d_matrix(to)?;
+
+    // https://drafts.csswg.org/css-transforms-1/#interpolation-of-decomposed-2d-matrix-values
+    // If x-axis of one is flipped, and y-axis of the other, convert to an unflipped rotation.
+    if (from.scale[0] < 0.0 && to.scale[1] < 0.0) || (from.scale[1] < 0.0 && to.scale[0] < 0.0) {
+        from.scale = from.scale.map(|scale| -scale);
+        from.angle += if from.angle < 0.0 { 180.0 } else { -180.0 };
+    }
+
+    // Don't rotate the long way around.
+    if from.angle == 0.0 {
+        from.angle = 360.0;
+    }
+    if to.angle == 0.0 {
+        to.angle = 360.0;
+    }
+    if (from.angle - to.angle).abs() > 180.0 {
+        if from.angle > to.angle {
+            from.angle -= 360.0;
+        } else {
+            to.angle -= 360.0;
+        }
+    }
+
+    let interpolate_pair = |from: [f64; 2], to: [f64; 2]| -> [f64; 2] {
+        std::array::from_fn(|index| interpolate_f64(from[index], to[index], delta, None))
+    };
+    let translation = interpolate_pair(from.translation, to.translation);
+    let scale = interpolate_pair(from.scale, to.scale);
+    let skew = interpolate_f64(from.skew, to.skew, delta, None);
+    // NB: Without a full turn, whose sine isn't quite zero.
+    let angle = interpolate_f64(from.angle, to.angle, delta, None) % 360.0;
+    let (sine, cosine) = trigonometry::sincos_f64(angle.to_radians());
+
+    // https://drafts.csswg.org/css-transforms-1/#recomposing-to-a-2d-matrix
+    let mut matrix = identity_matrix();
+    matrix[0][0] = cosine * scale[0];
+    matrix[1][0] = sine * scale[0];
+    matrix[0][1] = (cosine * skew - sine) * scale[1];
+    matrix[1][1] = (sine * skew + cosine) * scale[1];
+    matrix[0][3] = translation[0];
+    matrix[1][3] = translation[1];
+    Some(matrix)
+}
+
 fn interpolate_matrices(from: Matrix4, to: Matrix4, delta: f64) -> Option<Matrix4> {
+    if is_2d_matrix(&from) && is_2d_matrix(&to) {
+        return interpolate_2d_matrices(&from, &to, delta);
+    }
     let from = decompose_matrix(from)?;
     let to = decompose_matrix(to)?;
     let interpolate_array = |from: [f64; 3], to: [f64; 3]| {
