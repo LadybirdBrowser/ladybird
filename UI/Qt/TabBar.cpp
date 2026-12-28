@@ -4148,6 +4148,7 @@ void TabWidget::set_vertical_tabs_expanded(bool expanded)
 
     if (!m_vertical_tabs_toggle_animation) {
         m_vertical_tabs_toggle_animation = new QVariantAnimation(this);
+        m_vertical_tabs_toggle_animation->setObjectName("LadybirdSidebarToggleAnimation");
         m_vertical_tabs_toggle_animation->setDuration(Motion::SLOW);
         m_vertical_tabs_toggle_animation->setEasingCurve(Motion::move_easing());
         m_vertical_tabs_toggle_animation->setStartValue(0.0);
@@ -4208,6 +4209,7 @@ void TabWidget::float_sidebar_buttons_while_toggling()
 
     if (!m_floating_buttons_strip) {
         m_floating_buttons_strip = new QWidget(this);
+        m_floating_buttons_strip->setObjectName("LadybirdFloatingSidebarButtons");
         m_floating_buttons_strip->setAttribute(Qt::WA_TransparentForMouseEvents);
         m_floating_buttons_strip->setAutoFillBackground(true);
 #if defined(AK_OS_MACOS)
@@ -4217,14 +4219,7 @@ void TabWidget::float_sidebar_buttons_while_toggling()
         new FloatingSurfaceLayer(*m_floating_buttons_strip, nullptr, 0);
 #endif
     }
-    // The strip goes from the color of the open sidebar's top row to that of the toolbar beside the collapsed sidebar.
-    auto open_color = ChromeStyle::chrome_sidebar_background(Theme::chrome_palette(*this));
-    auto collapsed_color = Theme::chrome(*this).toolbar;
-    auto collapsedness = vertical_tabs_toggle_collapsedness();
-    auto mix = [&](float open, float collapsed) { return open + ((collapsed - open) * collapsedness); };
-    auto strip_palette = m_floating_buttons_strip->palette();
-    strip_palette.setColor(QPalette::Window, QColor::fromRgbF(mix(open_color.redF(), collapsed_color.redF()), mix(open_color.greenF(), collapsed_color.greenF()), mix(open_color.blueF(), collapsed_color.blueF())));
-    m_floating_buttons_strip->setPalette(strip_palette);
+    update_sidebar_header_background(*m_floating_buttons_strip);
 
     // NB: The pictures are taken once, where the buttons were in place. A toggle that is reversed midway keeps them.
     auto take_pictures = !m_floating_buttons_strip->isVisible();
@@ -4450,9 +4445,7 @@ void TabWidget::move_toolbar_with_toggling_sidebar()
         m_toolbar_row_backdrop = new QWidget(this);
         m_toolbar_row_backdrop->setAutoFillBackground(true);
     }
-    auto backdrop_palette = m_toolbar_row_backdrop->palette();
-    backdrop_palette.setColor(QPalette::Window, Theme::chrome(*this).toolbar);
-    m_toolbar_row_backdrop->setPalette(backdrop_palette);
+    update_sidebar_header_background(*m_toolbar_row_backdrop);
     m_toolbar_row_backdrop->setGeometry(0, 0, width(), row_height);
     m_toolbar_row_backdrop->show();
     m_toolbar_row_backdrop->stackUnder(m_vertical_tab_bar_column);
@@ -5563,6 +5556,23 @@ void TabWidget::rebuild_layout_for_vertical_tabs()
     }
 }
 
+int TabWidget::sidebar_header_height() const
+{
+    auto height = WindowToolbar::toolbar_height(should_show_window_controls_in_tab_toolbar());
+    if (toolbar_is_in_sidebar())
+        height += m_toolbar->height_in_sidebar();
+    return height;
+}
+
+// The opaque surfaces that cover the page during the animation start at the top of the header.
+// Use the entire header's gradient even when a surface covers only part of its first row.
+void TabWidget::update_sidebar_header_background(QWidget& widget) const
+{
+    auto palette = widget.palette();
+    palette.setBrush(QPalette::Window, ChromeStyle::sidebar_header_gradient(Theme::chrome_palette(*this), 0, sidebar_header_height()));
+    widget.setPalette(palette);
+}
+
 // A divider runs along the sidebar's edge toward the page.
 void TabWidget::paint_vertical_tabs_column()
 {
@@ -5579,10 +5589,8 @@ void TabWidget::paint_vertical_tabs_column()
     // the header covers both rows and the divider beside the page runs all the way to the top.
     auto divider_top = 0;
     if (m_vertical_tabs_expanded || m_vertical_tabs_toggling) {
-        auto header_height = WindowToolbar::toolbar_height(should_show_window_controls_in_tab_toolbar());
-        if (toolbar_is_in_sidebar())
-            header_height += m_toolbar->height_in_sidebar();
-        else
+        auto header_height = sidebar_header_height();
+        if (!toolbar_is_in_sidebar())
             divider_top = header_height;
         painter.fillRect(QRect(0, 0, column_rect.width(), header_height), ChromeStyle::sidebar_header_gradient(Theme::chrome_palette(*this), 0, header_height));
         painter.fillRect(QRect(0, header_height, column_rect.width(), 1), chrome.divider);

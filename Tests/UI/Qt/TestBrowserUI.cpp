@@ -41,12 +41,14 @@
 #include <UI/Qt/Popover.h>
 #include <UI/Qt/RemoteDownloads.h>
 #include <UI/Qt/StringUtils.h>
+#include <UI/Qt/SystemAppearance.h>
 #include <UI/Qt/Tab.h>
 #include <UI/Qt/Theme.h>
 #include <UI/Qt/VerticalTextCursor.h>
 #include <UI/Qt/WebContentView.h>
 #include <UI/Qt/WindowControlButton.h>
 
+#include <QAbstractAnimation>
 #include <QAction>
 #include <QBitmap>
 #include <QCheckBox>
@@ -536,6 +538,46 @@ TEST_CASE(extension_new_tab_page_at_startup_in_new_windows_and_on_home)
     auto& private_window = application.open_new_window(WebView::IsPrivate::Yes);
     auto close_private_window = delete_after_test(private_window);
     EXPECT(QTest::qWaitFor([&] { return private_window.view().url() == URL::about_newtab(); }));
+}
+
+TEST_CASE(floating_sidebar_buttons_keep_the_header_background)
+{
+    if (SystemAppearance::prefers_reduced_motion())
+        return;
+
+    auto& window = new_window_with_blank_tabs(1);
+    auto cleanup = delete_after_test(window);
+    auto& tabs = window.tab_widget();
+    VERIFY(QTest::qWaitFor([&] { return tabs.isVisible(); }));
+    tabs.set_vertical_tabs_enabled(true);
+    auto* column = tabs.findChild<QWidget*>("LadybirdVerticalTabBar");
+    VERIFY(column);
+
+    auto background = [](QWidget& widget) {
+        QImage image(widget.size(), QImage::Format_ARGB32_Premultiplied);
+        image.fill(Qt::transparent);
+        widget.render(&image, {}, {}, QWidget::DrawWindowBackground);
+        return image;
+    };
+
+    for (bool everything_in_sidebar : { false, true }) {
+        tabs.set_everything_in_sidebar(everything_in_sidebar);
+        for (bool expanded : { false, true }) {
+            tabs.set_vertical_tabs_expanded(expanded);
+            auto* strip = tabs.findChild<QWidget*>("LadybirdFloatingSidebarButtons");
+            VERIFY(strip && strip->isVisible());
+            auto* animation = tabs.findChild<QAbstractAnimation*>("LadybirdSidebarToggleAnimation");
+            VERIFY(animation && animation->state() == QAbstractAnimation::Running);
+            for (int step : { 1, 3 }) {
+                animation->setCurrentTime(animation->duration() * step / 4);
+                auto buttons = background(*strip);
+                auto header = background(*column);
+                for (int y : { 1, strip->height() / 2, strip->height() - 2 })
+                    EXPECT_EQ(buttons.pixel(12, y), header.pixel(12, y));
+            }
+            animation->setCurrentTime(animation->duration());
+        }
+    }
 }
 
 TEST_CASE(toolbar_buttons_have_equal_outer_margins)
