@@ -21,13 +21,11 @@ HTML::EnvironmentSettingsObject* web_webidl_promise_relevant_settings_object(Pro
 Promise* web_webidl_create_promise_resolved_with_undefined(HTML::EnvironmentSettingsObject&);
 void web_webidl_resolve_promise_with_undefined(Promise const&);
 void web_webidl_resolve_promise_with_boolean(Promise const&, bool value);
-void web_webidl_resolve_promise_with_rust_interface_objects(Promise const&, Bindings::InterfaceName, void* const* cells, size_t count);
 void web_webidl_resolve_promise_with_string(Promise const&, FlatPtr value);
 void web_webidl_reject_promise_with_string(Promise const&, FlatPtr reason);
 void web_webidl_mark_promise_as_handled(Promise const&);
 PromiseState web_webidl_promise_state(Promise const&);
 Promise* web_webidl_react_to_promise(Promise const&, ReactionSteps* on_fulfilled, ReactionSteps* on_rejected);
-void web_webidl_resolve_promise_with_promise(Promise const&, Promise const& value);
 void web_webidl_resolve_promise_with_rust_interface_object(Promise const&, Bindings::InterfaceName, Bindings::RustInterfaceCell*);
 void web_webidl_reject_promise_with_dom_exception(HTML::EnvironmentSettingsObject*, Promise const&, DOMException* exception);
 void web_webidl_reject_promise_with_simple_exception(HTML::EnvironmentSettingsObject*, Promise const&, SimpleExceptionType, FlatPtr message);
@@ -89,19 +87,9 @@ void reject_promise(Promise const& promise, Utf16String reason)
     web_webidl_reject_promise_with_string(promise, move(reason).into_raw());
 }
 
-void resolve_promise(Promise const& promise, Promise const& value)
-{
-    web_webidl_resolve_promise_with_promise(promise, value);
-}
-
 void resolve_promise(Promise const& promise, Bindings::InterfaceName interface_name, Bindings::RustInterfaceCell& object)
 {
     web_webidl_resolve_promise_with_rust_interface_object(promise, interface_name, &object);
-}
-
-void resolve_promise(Promise const& promise, Bindings::InterfaceName interface_name, ReadonlySpan<void*> cells)
-{
-    web_webidl_resolve_promise_with_rust_interface_objects(promise, interface_name, cells.data(), cells.size());
 }
 
 // https://webidl.spec.whatwg.org/#reject
