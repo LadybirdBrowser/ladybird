@@ -199,6 +199,11 @@ TEST_CASE(same_site_cookie_storage_and_retrieval)
     jar->update_cookie(old_default_cookie);
     EXPECT(!jar->get_cookie(url, Source::Http, {}, cross_site_post).contains("old-default=1"sv));
     EXPECT(jar->get_cookie(url, Source::Http, {}, cross_site_get).contains("old-default=1"sv));
+
+    jar->set_cookie(url, parse_cookie(url, "old-default=1"sv).release_value(), Source::Http, {}, same_site_fetch);
+    EXPECT(!jar->get_cookie(url, Source::Http, {}, cross_site_post).contains("old-default=1"sv));
+    jar->set_cookie(url, parse_cookie(url, "old-default=2"sv).release_value(), Source::Http, {}, same_site_fetch);
+    EXPECT(jar->get_cookie(url, Source::Http, {}, cross_site_post).contains("old-default=2"sv));
 }
 
 TEST_CASE(http_cookie_prefixes_require_secure_http_provenance)
