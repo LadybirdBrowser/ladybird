@@ -245,6 +245,11 @@ fn owned<'a>(url: Url) -> ParsedUrl<'a> {
     }
 }
 
+#[inline]
+fn checked_offset(start: usize, length: usize) -> Option<u32> {
+    u32::try_from(start.checked_add(length)?).ok()
+}
+
 // AD-HOC: Component offsets are 32-bit, so longer URLs are treated as failure.
 fn exceeds_maximum_length(url: &Url) -> bool {
     url.as_str().len() > u32::MAX as usize
@@ -496,5 +501,26 @@ impl Parser {
                 self.special_network(rest, scheme_type)
             }
         }
+    }
+}
+
+#[test]
+fn rewritten_authority_must_leave_room_for_the_suffix() {
+    // Exercise the length boundary without allocating a multi-gigabyte URL.
+    let prefix = "http://0.0.0.0/".len();
+    let remaining = u32::MAX as usize - prefix;
+    assert_eq!(checked_offset(prefix, remaining), Some(u32::MAX));
+    assert_eq!(checked_offset(prefix, remaining + 1), None);
+
+    let tail = u32::MAX as usize - 1 - "http://0/".len();
+    assert_eq!(checked_offset(prefix, tail), None);
+
+    // A delimiter after a long path must not wrap into the authority.
+    let mut components = UrlComponents::default();
+    for suffix in [b"aa?", b"aa#", b"aa?x".as_slice(), b"aa#x"] {
+        let start = u32::MAX as usize - 1;
+        assert!(Parser::new(None).scan_suffix(suffix, start, &mut components).is_none());
+        assert_eq!(components.query_start, URL_OFFSET_NONE);
+        assert_eq!(components.fragment_start, URL_OFFSET_NONE);
     }
 }
