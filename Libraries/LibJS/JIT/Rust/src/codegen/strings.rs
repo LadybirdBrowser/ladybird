@@ -156,19 +156,22 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
 
         self.masm.bind(contents);
         if lhs_is_interned {
-            // NB: Interned strings are never deferred.
             self.emit_unbox_cell(left, lhs);
-        } else {
-            self.branch_if_string_is_deferred(left, slow);
         }
-        self.branch_if_string_is_deferred(right, slow);
+        // NB: Deferred strings know their lengths too, so this comes before the calls for them.
         let length = layout.primitive_string_length as i32;
         self.masm.load32(scratch, &Address::new(left, length));
         self.masm
             .branch32_memory(Condition::NotEqual, &Address::new(right, length), scratch, different);
+        // NB: Interned strings are never deferred.
+        if !lhs_is_interned {
+            self.branch_if_string_is_deferred(left, slow);
+        }
+        self.branch_if_string_is_deferred(right, slow);
         let long = self.masm.new_label();
         let storage = layout.primitive_string_storage as i32;
         let short_flag = u32::from(layout.utf16_short_string_flag);
+        self.masm.load32(scratch, &Address::new(left, length));
         self.masm.load64(left, &Address::new(left, storage));
         self.masm.load64(right, &Address::new(right, storage));
         self.masm.branch_test32(Condition::Zero, left, short_flag, long);
