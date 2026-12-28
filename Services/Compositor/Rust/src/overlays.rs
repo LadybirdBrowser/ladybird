@@ -12,8 +12,8 @@ use crate::surfaces::painting_surface::PaintingSurface;
 use ak::time::MonotonicTime;
 use libcompositing_rust::display_list::builder::{DisplayListBuilder, HEADER_SIZE, PendingInlineClip};
 use libcompositing_rust::display_list::commands::{
-    ContextRef, DisplayListCommand, DisplayListDataSpan, DisplayListGlyph, DisplayListPaintStyle, DrawGlyphRun,
-    FillPath, FillRect, FontResourceId, OptionalFloatRect, PathPaintKind, ReplayLayer, StrokePath,
+    ContextRef, DisplayListCommand, DisplayListDataSpan, DisplayListGlyph, DrawGlyphRun, FillPath, FillRect,
+    FontResourceId, OptionalFloatRect, PathPaint, ReplayLayer, StrokePath,
 };
 use libcompositing_rust::display_list::ffi_bytes::FfiBytes;
 use libcompositing_rust::display_list::replay::{
@@ -527,9 +527,7 @@ impl OverlayRecorder<'_> {
                 path_bounding_rect,
                 path_data,
                 opacity: 1.0,
-                paint_kind: PathPaintKind::Color,
-                color,
-                paint_style: DisplayListPaintStyle::default(),
+                paint: PathPaint::with_color(color),
                 winding_rule: WindingRule::Nonzero,
                 should_anti_alias: ShouldAntiAlias::Yes,
             },
@@ -554,9 +552,7 @@ impl OverlayRecorder<'_> {
                 path_bounding_rect,
                 path_data,
                 opacity: 1.0,
-                paint_kind: PathPaintKind::Color,
-                color,
-                paint_style: DisplayListPaintStyle::default(),
+                paint: PathPaint::with_color(color),
                 thickness,
                 should_anti_alias: ShouldAntiAlias::Yes,
             },

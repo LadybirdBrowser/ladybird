@@ -44,6 +44,7 @@ pub enum RecordFieldValue<'a> {
     Resource(ResourceKind, u64),
     Span(DisplayListDataSpan),
     GradientColorStops(DisplayListGradientColorStops),
+    PathPaint(PathPaint),
     Fields(&'a dyn RecordFields),
 }
 
@@ -169,13 +170,20 @@ record_field_enum!(
     RectangularColorSpace,
     PolarColorSpace,
     HueInterpolationMethod,
-    PathPaintKind,
-    DisplayListPaintStyleType,
     DisplayListGradientSpreadMethod,
     Canvas2DPaintKind,
     Canvas2DPatternRepetition,
     Canvas2DColorSpace,
 );
+
+impl RecordField for PathPaint {
+    fn record_field_value(&self) -> RecordFieldValue<'_> {
+        RecordFieldValue::PathPaint(*self)
+    }
+    fn holds_neutral_value(&self) -> bool {
+        false
+    }
+}
 
 impl RecordField for DisplayListGradientColorStops {
     fn record_field_value(&self) -> RecordFieldValue<'_> {
@@ -208,8 +216,6 @@ macro_rules! record_field_with_fields {
 
 record_field_with_fields!(
     GradientInterpolationMethod,
-    DisplayListGradientPaintStyle,
-    DisplayListPaintStyle,
     Repeat,
     TextShadowLayer,
     Blend,

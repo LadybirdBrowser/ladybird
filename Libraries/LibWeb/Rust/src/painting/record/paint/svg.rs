@@ -16,7 +16,7 @@ use crate::layout::node_data::{NodeKind, NodeSlotId};
 use crate::painting::display_list::builder::PendingInlineClip;
 use crate::painting::display_list::commands::{DisplayListGradientSpreadMethod, TextShadowLayer};
 use crate::painting::display_list::recorder::{
-    ColorStops, FillPathParams, PaintStyle, PaintStyleOrColor, StrokePathParams,
+    ColorStops, FillPathParams, PaintStyle, PaintStyleOrColor, PathGradientData, StrokePathParams,
 };
 use crate::painting::force_dark::ForceDarkRole;
 use crate::painting::host::{FfiSvgGradientKind, FfiSvgGradientSpreadMethod};
@@ -204,9 +204,16 @@ fn gradient_paint_style(gradient: &PublishedSvgGradient, paint_context: &SvgPain
         positions: gradient.stops.iter().map(|stop| stop.position).collect(),
         repeating: false,
     };
-    let gradient_transform = gradient_paint_transform(gradient, paint_context);
-    let spread_method = spread_method_of(description.spread_method);
-    let color_space = description.color_space;
+    let gradient_between = |start_point, start_radius, end_point, end_radius| PathGradientData {
+        transform: gradient_paint_transform(gradient, paint_context),
+        start_point,
+        start_radius,
+        end_point,
+        end_radius,
+        color_stops,
+        spread_method: spread_method_of(description.spread_method),
+        color_space: description.color_space,
+    };
     match description.kind {
         FfiSvgGradientKind::Radial => {
             let (start_center, start_radius, end_center, end_radius) = if description.units_are_object_bounding_box {
@@ -224,16 +231,12 @@ fn gradient_paint_style(gradient: &PublishedSvgGradient, paint_context: &SvgPain
                     description.r.resolve_relative_to(viewport.width),
                 )
             };
-            Some(PaintStyle::RadialGradient {
-                gradient_transform,
-                spread_method,
-                color_space,
-                color_stops,
+            Some(PaintStyle::RadialGradient(gradient_between(
                 start_center,
                 start_radius,
                 end_center,
                 end_radius,
-            })
+            )))
         }
         FfiSvgGradientKind::Linear => {
             let (start_point, end_point) = if description.units_are_object_bounding_box {
@@ -247,14 +250,12 @@ fn gradient_paint_style(gradient: &PublishedSvgGradient, paint_context: &SvgPain
                     point_in_user_space(description.x2, description.y2),
                 )
             };
-            Some(PaintStyle::LinearGradient {
-                gradient_transform,
-                spread_method,
-                color_space,
-                color_stops,
+            Some(PaintStyle::LinearGradient(gradient_between(
                 start_point,
+                0.0,
                 end_point,
-            })
+                0.0,
+            )))
         }
     }
 }

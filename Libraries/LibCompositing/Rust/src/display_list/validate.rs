@@ -48,8 +48,12 @@ macro_rules! tape_enum {
 
 tape_enum!(InlineClipKind as u8 { Rect, RoundedRect, Path });
 tape_enum!(ClipMode as u8 { Intersect, Difference });
-tape_enum!(PathPaintKind as u8 { Color, PaintStyle });
-tape_enum!(DisplayListPaintStyleType as u8 { None, LinearGradient, RadialGradient, Pattern });
+tape_enum!(PathPaintKind as u8 {
+    Color,
+    LinearGradient,
+    RadialGradient,
+    Pattern,
+});
 tape_enum!(DisplayListGradientSpreadMethod as u8 { Pad, Repeat, Reflect });
 tape_enum!(Canvas2DPaintKind as u8 {
     Color,
@@ -235,32 +239,26 @@ fn validate_blend(payload: Payload, offset: usize) -> Result<(), ValidationError
     payload.enum_at::<CompositingAndBlendingOperator>(offset + offset_of!(Blend, compositing_and_blending_operator))
 }
 
-fn validate_paint_style(
-    payload: Payload,
-    offset: usize,
-    paint_kind_offset: usize,
-    nested: &mut NestedSpans,
-) -> Result<(), ValidationError> {
-    payload.enum_at::<PathPaintKind>(paint_kind_offset)?;
-    let style_type_offset = offset + offset_of!(DisplayListPaintStyle, paint_style_type);
-    payload.enum_at::<DisplayListPaintStyleType>(style_type_offset)?;
-    let gradient = offset + offset_of!(DisplayListPaintStyle, gradient);
-    payload.enum_at::<DisplayListGradientSpreadMethod>(
-        gradient + offset_of!(DisplayListGradientPaintStyle, spread_method),
-    )?;
-    payload.enum_at::<InterpolationColorSpace>(gradient + offset_of!(DisplayListGradientPaintStyle, color_space))?;
-    validate_color_stops(
-        payload,
-        gradient + offset_of!(DisplayListGradientPaintStyle, color_stops),
-        false,
-    )?;
-    let pattern_tile = offset + offset_of!(DisplayListPaintStyle, pattern_tile);
-    let paints_pattern = payload.u8_at(paint_kind_offset) == PathPaintKind::PaintStyle as u8
-        && payload.u8_at(style_type_offset) == DisplayListPaintStyleType::Pattern as u8;
-    if paints_pattern {
-        nested.add(pattern_tile)
-    } else {
-        payload.span_at(pattern_tile).map(|_| ())
+fn validate_path_paint(payload: Payload, offset: usize, nested: &mut NestedSpans) -> Result<(), ValidationError> {
+    payload.enum_at::<PathPaintKind>(offset + offset_of!(PathPaint, kind))?;
+    let (style, style_size) = payload.span_at(offset + offset_of!(PathPaint, style))?;
+    let kind = read_command::<PathPaint>(&payload.bytes[offset..]).kind;
+    let expected_style_size = match kind {
+        PathPaintKind::Color => 0,
+        PathPaintKind::LinearGradient | PathPaintKind::RadialGradient => size_of::<PathGradient>(),
+        PathPaintKind::Pattern => size_of::<PathPattern>(),
+    };
+    if style_size != expected_style_size {
+        return Err("Display list path has a paint of another size than its kind has");
+    }
+    match kind {
+        PathPaintKind::Color => Ok(()),
+        PathPaintKind::LinearGradient | PathPaintKind::RadialGradient => {
+            payload.enum_at::<DisplayListGradientSpreadMethod>(style + offset_of!(PathGradient, spread_method))?;
+            payload.enum_at::<InterpolationColorSpace>(style + offset_of!(PathGradient, color_space))?;
+            validate_color_stops(payload, style + offset_of!(PathGradient, color_stops), false)
+        }
+        PathPaintKind::Pattern => nested.add(style + offset_of!(PathPattern, tile)),
     }
 }
 
@@ -438,12 +436,7 @@ fn validate_command_fields(
         }
         T::FillPath => {
             p.span_at(offset_of!(FillPath, path_data))?;
-            validate_paint_style(
-                p,
-                offset_of!(FillPath, paint_style),
-                offset_of!(FillPath, paint_kind),
-                nested,
-            )?;
+            validate_path_paint(p, offset_of!(FillPath, paint), nested)?;
             p.enum_at::<WindingRule>(offset_of!(FillPath, winding_rule))?;
             p.enum_at::<ShouldAntiAlias>(offset_of!(FillPath, should_anti_alias))?;
         }
@@ -452,12 +445,7 @@ fn validate_command_fields(
             p.enum_at::<JoinStyle>(offset_of!(StrokePath, join_style))?;
             p.array_span_at::<f32>(offset_of!(StrokePath, dash_array))?;
             p.span_at(offset_of!(StrokePath, path_data))?;
-            validate_paint_style(
-                p,
-                offset_of!(StrokePath, paint_style),
-                offset_of!(StrokePath, paint_kind),
-                nested,
-            )?;
+            validate_path_paint(p, offset_of!(StrokePath, paint), nested)?;
             p.enum_at::<ShouldAntiAlias>(offset_of!(StrokePath, should_anti_alias))?;
         }
         T::DrawLine => p.enum_at::<LineStyle>(offset_of!(DrawLine, style))?,
