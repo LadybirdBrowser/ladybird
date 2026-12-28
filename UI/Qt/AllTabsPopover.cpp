@@ -254,7 +254,7 @@ AllTabsPopover::AllTabsPopover(QWidget* parent)
     m_tab_list->setAutoFillBackground(false);
     m_scroll_area->viewport()->setAutoFillBackground(false);
     // NB: The fade at the bottom of the list moves with the visible part, so scrolling repaints the whole list.
-    QObject::connect(m_scroll_area->verticalScrollBar(), &QScrollBar::valueChanged, m_tab_list, qOverload<>(&QWidget::update));
+    QObject::connect(m_scroll_area->verticalScrollBar(), &QScrollBar::valueChanged, m_tab_list, QOverload<>::of(&QWidget::update));
     layout->addWidget(m_scroll_area);
 
     // The tabs closed most recently, below the open ones.
@@ -295,7 +295,7 @@ void AllTabsPopover::set_recently_closed(Vector<Entry> entries)
 
 void AllTabsPopover::set_tabs(Vector<Entry> entries)
 {
-    m_search_field->setPlaceholderText(QString("Search %1 tabs").arg(entries.size()));
+    m_search_field->setPlaceholderText(entries.size() == 1 ? tr("Search 1 tab") : tr("Search %1 tabs").arg(entries.size()));
     // NB: The search and the tab picked with the keyboard stay as they were while the list is filled again for tabs that
     //     open, close or change behind it. If that tab is gone, the highlight starts over.
     QPointer<QObject> keyboard_tab = isVisible() ? m_tab_list->keyboard_tab() : nullptr;

@@ -57,6 +57,7 @@ QLabel* create_title(QString const& text, QWidget* parent)
 QPushButton* create_disclosure(QString const& text, QWidget* content, QWidget* parent)
 {
     auto* button = new QPushButton(parent);
+    button->setFlat(true);
     button->setAutoDefault(false);
     button->setStyleSheet("QPushButton { border: none; background: transparent; padding: 0; margin: 0; text-align: left; }"
                           "QPushButton:focus { color: palette(highlight); text-decoration: underline; }");

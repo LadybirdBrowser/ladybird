@@ -94,7 +94,7 @@ public:
             button->setObjectName("LadybirdZoomButton");
             button->setIcon(create_chrome_icon(icon, Theme::panel().body));
             button->setIconSize({ 16, 16 });
-            button->setFixedSize(26, 24);
+            button->setFixedSize(28, 28);
             button->setAccessibleName(name);
             button->setToolTip(name);
             QObject::connect(button, &QPushButton::clicked, this, [this, callback] {

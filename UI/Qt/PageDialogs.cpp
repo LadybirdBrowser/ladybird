@@ -14,6 +14,7 @@
 #include <LibWebView/Utilities.h>
 #include <LibWebView/WebUI.h>
 #include <UI/Qt/Application.h>
+#include <UI/Qt/ChromeStyle.h>
 #include <UI/Qt/DialogLifetime.h>
 #include <UI/Qt/JavaScriptDialog.h>
 #include <UI/Qt/PageCover.h>
@@ -328,6 +329,7 @@ void PageDialogs::connect_questions()
         auto open_button_text = handler_name.is_empty() ? "Open"_string : MUST(String::formatted("Open {}", application_name));
 
         auto* dialog = new QMessageBox(&m_view);
+        dialog->setStyleSheet(ChromeStyle::panel_button_style_sheet("QPushButton", ":default"));
         m_external_url_confirmation_dialog = dialog;
         dialog->setAttribute(Qt::WA_DeleteOnClose);
         dialog->setIcon(QMessageBox::Icon::Question);
@@ -434,6 +436,8 @@ void PageDialogs::connect_pickers()
             : picks_seconds                         ? QStringLiteral("HH:mm:ss")
                                                     : QStringLiteral("HH:mm");
         auto* dialog = new QDialog(&m_view);
+        dialog->setStyleSheet(ChromeStyle::panel_button_style_sheet("QDialogButtonBox QPushButton", ":default")
+            + ChromeStyle::panel_field_style_sheet("QTimeEdit"));
         m_date_picker_dialog = dialog;
         dialog->setWindowTitle(BROWSER_NAME);
         auto* layout = new QVBoxLayout(dialog);

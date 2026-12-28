@@ -44,6 +44,7 @@ set(TEST_SOURCES
     TestPageCover.cpp
     TestPasskeyPopover.cpp
     TestPermissionPromptPopover.cpp
+    TestPopoverControls.cpp
     TestPopoverFading.cpp
     TestPopoverScrolling.cpp
     TestProcessManagerWindow.cpp

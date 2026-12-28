@@ -87,6 +87,8 @@ QColor crash_reports_dot_color(QPalette const&);
 QFont chrome_title_font();
 
 QString style_sheet_color(QColor const&);
+QString panel_button_style_sheet(QString const& selector, QString const& primary = {}, int horizontal_padding = 15);
+QString panel_field_style_sheet(QString const& selector);
 
 // The colors of selected text in the fields the selectors match, for a field on a panel.
 QString panel_text_selection_style_sheet(QStringList const& selectors, QColor const& text);

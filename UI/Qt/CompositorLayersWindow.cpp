@@ -7,6 +7,7 @@
 #include <AK/AnyOf.h>
 #include <AK/HashTable.h>
 #include <AK/QuickSort.h>
+#include <UI/Qt/ChromeStyle.h>
 #include <UI/Qt/CompositorLayersWindow.h>
 #include <UI/Qt/StringUtils.h>
 
@@ -156,6 +157,7 @@ CompositorLayersWindow::CompositorLayersWindow(Source source)
     , m_source(AK::move(source))
 {
     setWindowTitle("Compositor Layers");
+    setStyleSheet(ChromeStyle::panel_button_style_sheet("QPushButton") + ChromeStyle::panel_field_style_sheet("QPlainTextEdit"));
     resize(1240, 560);
 
     m_pick_button = new QPushButton("Pick on Page", this);
