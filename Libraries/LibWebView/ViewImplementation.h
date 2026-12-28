@@ -408,7 +408,6 @@ public:
     Optional<u64> keep_state_for_discarding(u64 generation);
     void restore_state_of_discarded_tab(u64 discarded_tab_state_id);
     static void forget_state_of_discarded_tab(u64 discarded_tab_state_id);
-    void update_state_of_discarded_tab();
 
     // A view whose windows and tabs the application keeps tells it of each change to its session history.
     void set_reports_session_history(bool);
@@ -1168,6 +1167,7 @@ protected:
     void request_context_menu_dictionary_lookup(Function<void(Optional<DictionaryLookup> const&)> on_complete);
     NonnullRefPtr<Core::Promise<Optional<DictionaryLookup>>> request_dictionary_lookup(Optional<Web::DevicePixelPoint>);
     void finish_closing_browsing_context();
+    void unregister_view();
 
     String m_window_handle;
     NonnullOwnPtr<PageBackingStores> m_backing_stores { make<PageBackingStores>() };

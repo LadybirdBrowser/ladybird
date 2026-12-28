@@ -27,6 +27,12 @@ pub(super) enum Target {
     ClosedWindow(u64),
 }
 
+impl Target {
+    fn is_saved(self) -> bool {
+        matches!(self, Self::ClosedTab(_) | Self::ClosedWindow(_))
+    }
+}
+
 /// Charge both open and recently closed tabs and windows to the same quota, independent of storage.session.
 /// FIXME: Persist values across restarts.
 #[derive(Debug, Default)]
@@ -36,27 +42,35 @@ pub(super) struct Values {
 }
 
 impl Values {
+    // The UI can keep the values before the Hub stops reporting the tab or window.
+    // Use the saved entry for all accesses until it is restored or forgotten.
+    fn tab_target(&self, id: u64) -> Target {
+        if self.items.contains_key(&Target::ClosedTab(id)) {
+            Target::ClosedTab(id)
+        } else {
+            Target::Tab(id)
+        }
+    }
+
     pub(super) fn duplicate_tab(&mut self, source: u64, destination: u64) {
-        // The UI can also duplicate a discarded tab, whose values it saved on unloading.
-        let Some(items) = self
-            .items
-            .get(&Target::Tab(source))
-            .or_else(|| self.items.get(&Target::ClosedTab(source)))
-        else {
+        let Some(items) = self.items.get(&self.tab_target(source)) else {
             return;
         };
         // Do not partially copy an extension's values if the copy would put it over quota.
         let bytes = items.iter().map(|(key, value)| key.len() + value.len()).sum::<usize>();
-        if self.bytes + bytes <= SESSION_QUOTA_BYTES {
+        if !items.is_empty() && self.bytes + bytes <= SESSION_QUOTA_BYTES {
             self.items.insert(Target::Tab(destination), items.clone());
             self.bytes += bytes;
         }
     }
 
     pub(super) fn transfer(&mut self, from: Target, to: Target) {
-        if let Some(items) = self.items.remove(&from) {
+        if let Some(items) = self.items.remove(&from).filter(|items| !items.is_empty()) {
             self.forget(to);
             self.items.insert(to, items);
+        } else if to.is_saved() {
+            // Even the first key may be set between saving the values and closing the view.
+            self.items.entry(to).or_default();
         }
     }
 
@@ -86,10 +100,15 @@ impl Values {
                 if !tabs.iter().any(|tab| tab.id == id) {
                     return Err(tabs::invalid_tab_id(id));
                 }
-                Target::Tab(id)
+                self.tab_target(id)
             }
             "getWindowValue" | "setWindowValue" | "removeWindowValue" => {
-                Target::Window(windows::find_window(id, tabs, windows, caller)?.id)
+                let window = windows::find_window(id, tabs, windows, caller)?;
+                window
+                    .key
+                    .map(Target::ClosedWindow)
+                    .filter(|target| self.items.contains_key(target))
+                    .unwrap_or(Target::Window(window.id))
             }
             _ => return Err(invalid()),
         };
@@ -114,7 +133,7 @@ impl Values {
                     if let Some(value) = items.remove(key) {
                         self.bytes -= key.len() + value.len();
                     }
-                    if items.is_empty() {
+                    if items.is_empty() && !target.is_saved() {
                         self.items.remove(&target);
                     }
                 }
@@ -383,30 +402,34 @@ mod tests {
     fn saved_values_count_towards_the_quota_until_forgotten() {
         let mut values = Values::default();
         let tabs = [1, 2, 3].map(|id| Tab { id, ..Tab::default() });
-        let set = |values: &mut Values, id: u64, value: Value| {
+        let set = |values: &mut Values, id: u64, key: &str, value: Value| {
             values.handle(
                 "setTabValue",
-                &[json!(id), json!("k"), value],
+                &[json!(id), json!(key), value],
                 &tabs,
                 &[],
                 Caller::default(),
             )
         };
-        // The key and the quotes around the value take three bytes.
-        set(&mut values, 1, Value::String("x".repeat(SESSION_QUOTA_BYTES / 2 - 3))).unwrap();
+        // Together the two entries take exactly half the quota, including both keys and the JSON quotes.
+        let large_value = "x".repeat(SESSION_QUOTA_BYTES / 2 - 5);
+        set(&mut values, 1, "k", Value::String(large_value)).unwrap();
+        set(&mut values, 1, "z", json!(0)).unwrap();
         values.transfer(Target::Tab(1), Target::ClosedTab(1));
-        set(&mut values, 2, json!(0)).unwrap();
+        set(&mut values, 2, "k", json!(0)).unwrap();
         values.duplicate_tab(1, 3);
+        // The small value alone would fit. Copy neither and leave the source intact.
         assert!(!values.items.contains_key(&Target::Tab(3)));
+        assert_eq!(values.items[&Target::ClosedTab(1)].len(), 2);
 
         values.forget(Target::Tab(2));
         values.duplicate_tab(1, 3);
-        assert!(values.items.contains_key(&Target::Tab(3)));
-        assert!(set(&mut values, 2, json!(0)).is_err());
+        assert_eq!(values.items[&Target::Tab(3)], values.items[&Target::ClosedTab(1)]);
+        assert!(set(&mut values, 2, "k", json!(0)).is_err());
         values.transfer(Target::ClosedTab(1), Target::Tab(1));
-        assert!(set(&mut values, 2, json!(0)).is_err());
+        assert!(set(&mut values, 2, "k", json!(0)).is_err());
         values.forget(Target::Tab(1));
-        set(&mut values, 2, json!(0)).unwrap();
+        set(&mut values, 2, "k", json!(0)).unwrap();
     }
 
     #[test]

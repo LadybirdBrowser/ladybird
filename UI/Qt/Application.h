@@ -160,7 +160,11 @@ public:
     };
     // Reopens the given closed tab or window, or else the one closed most recently, and gives the tab that it activated.
     Tab* reopen_recently_closed_tab(BrowserWindow* target_window, Optional<SessionWindowId> = {}, ReopenClosedWindow = ReopenClosedWindow::InNewWindow);
-    Optional<u64> reopen_closed_window_for_extension(RecentlyClosedSessionUnit const&);
+    struct RestoredSession {
+        u64 tab_id { 0 };
+        Optional<u64> window_key;
+    };
+    Optional<RestoredSession> reopen_closed_session_for_extension(RecentlyClosedSessionUnit const&);
     void open_file();
     static void choose_file_to_open(QWidget*, WebView::IsPrivate, Function<void(URL::URL)> on_chosen);
     // A picker goes away with its parent, unanswered.

@@ -170,10 +170,12 @@ public:
         size_t current_used_step_index { 0 };
     };
 
-    // A hidden window with all its views ready, so all tabs can be registered in a single transaction.
+    // Register the prepared views in one transaction. A single tab goes into an existing
+    // window at the given index. A whole window requires an empty destination.
     struct WindowRestore {
         SessionWindowId window_id;
         size_t tab_count;
+        Optional<size_t> insertion_index {};
     };
 
     struct TabOpened {
@@ -544,7 +546,7 @@ private:
         ErrorOr<IdAllocators> create_id_allocators();
         ErrorOr<WebView::SessionHistorySnapshot> load_tab_snapshot(SessionTabId, size_t current_used_step_index);
         ErrorOr<Vector<ClosedUnit>> load_closed_units();
-        ErrorOr<Vector<ClosedSessionTab>> take_closed_unit(SessionWindowId, Optional<WindowMetadataWrite> const& destination);
+        ErrorOr<Vector<ClosedSessionTab>> take_closed_unit(SessionWindowId, Optional<WindowMetadataWrite> const& destination, Optional<size_t> insertion_index);
         ErrorOr<bool> compact_closed_unit(SessionWindowId);
 
         NonnullRefPtr<Database::Database> database;

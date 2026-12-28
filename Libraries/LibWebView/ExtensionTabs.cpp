@@ -1380,8 +1380,8 @@ void reset_test_ui_for_testing(ViewImplementation const& view)
 // NB: The tab was where extensions last heard it was, which the window model keeps for it.
 void view_will_close(ViewImplementation const& view)
 {
-    // NB: Only a tab has grants, and the views that close as the extensions unload are none.
-    if (is_tab(view) && tab_states().contains(view.view_id())) {
+    // A duplicate may already have session values even if it closes before the UI reports it.
+    if (is_tab(view) && Application::has_extension_registry()) {
         for (auto const& extension : Application::extension_registry().extensions())
             extension->tab_did_change(view.view_id(), {});
     }

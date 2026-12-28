@@ -1689,7 +1689,7 @@ void BrowserWindow::discard_tab(Tab& tab, u64 generation)
     DeferredTab deferred_tab {
         .session_tab_id = *tab.session_tab_id(),
         .url = tab.url(),
-        .title = tab.title(),
+        .title = tab.page_title(),
         .favicon = tab.favicon(),
         .history = history.release_value(),
         .discarded_tab_state_id = discarded_tab_state_id,

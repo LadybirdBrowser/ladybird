@@ -173,6 +173,7 @@ public:
     bool needs_attention() const { return m_needs_attention; }
     void clear_attention() { m_needs_attention = false; }
     void set_needs_attention(bool needs_attention) { m_needs_attention = needs_attention; }
+    QString const& page_title() const { return m_title; }
     QString title() const;
     String title_for_session() const;
 

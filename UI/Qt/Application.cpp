@@ -1929,6 +1929,18 @@ void Application::focus_location_editor()
         tab->focus_location_editor();
 }
 
+static BrowserWindow* source_window_for_closed_tab(Optional<SessionWindowId> source_window_id, WebView::IsPrivate is_private)
+{
+    if (!source_window_id.has_value())
+        return nullptr;
+    for (auto* widget : QApplication::topLevelWidgets()) {
+        auto* window = as_if<BrowserWindow>(widget);
+        if (window && window->is_private() == is_private && window->session_window_id() == source_window_id)
+            return window;
+    }
+    return nullptr;
+}
+
 Tab* Application::reopen_recently_closed_tab(BrowserWindow* target_window, Optional<SessionWindowId> unit_id, ReopenClosedWindow reopen_closed_window)
 {
     auto is_private = target_window ? target_window->is_private() : WebView::IsPrivate::No;
@@ -1943,18 +1955,8 @@ Tab* Application::reopen_recently_closed_tab(BrowserWindow* target_window, Optio
 
     auto unit = closed_unit.value().release_value();
 
-    auto* window = target_window;
-    bool restoring_to_source_window = false;
-    if (!unit.was_window && unit.source_window_id.has_value()) {
-        for (auto* widget : QApplication::topLevelWidgets()) {
-            auto* candidate = as_if<BrowserWindow>(widget);
-            if (!candidate || candidate->is_private() != is_private || candidate->session_window_id() != unit.source_window_id)
-                continue;
-            window = candidate;
-            restoring_to_source_window = true;
-            break;
-        }
-    }
+    auto* source = unit.was_window ? nullptr : source_window_for_closed_tab(unit.source_window_id, is_private);
+    auto* window = source ? source : target_window;
     if ((unit.was_window && reopen_closed_window == ReopenClosedWindow::InNewWindow) || !window) {
         auto configuration = unit.geometry.has_value() ? window_configuration_for(*unit.geometry) : configuration_for_new_window();
         window = &new_window({}, configuration, BrowserWindow::IsPopupWindow::No, is_private);
@@ -1962,46 +1964,81 @@ Tab* Application::reopen_recently_closed_tab(BrowserWindow* target_window, Optio
             window->restore_extension_values(*unit.extension_values);
     }
 
-    return reopen_tabs(*window, unit, restoring_to_source_window);
+    return reopen_tabs(*window, unit, source != nullptr);
 }
 
-Optional<u64> Application::reopen_closed_window_for_extension(RecentlyClosedSessionUnit const& closed_window)
+Optional<Application::RestoredSession> Application::reopen_closed_session_for_extension(RecentlyClosedSessionUnit const& closed)
 {
-    if (!closed_window.was_window || !WebView::ExtensionPlaces::can_restore_closed_window(closed_window.tab_count))
+    if (!WebView::ExtensionPlaces::can_restore_closed_window(closed.tab_count))
         return {};
 
-    // The ordinary UI can leave a failed tab in the window for the user to reload. An extension
-    // needs either the entire window or the original session ID so it can try again.
-    auto window = make<BrowserWindow>(Vector<URL::URL> {});
+    // A single tab goes back to its original window, or else to the active regular window.
+    auto* source = closed.was_window ? nullptr : source_window_for_closed_tab(closed.source_window_id, WebView::IsPrivate::No);
+    BrowserWindow* window = source;
+    if (!window && !closed.was_window)
+        window = non_private_window_if_any();
+    // The Hub waits for the restored tab to appear in the window report before replying.
+    if (window && static_cast<size_t>(window->tab_count()) >= WebView::WindowReport::max_view_count)
+        return {};
+
+    OwnPtr<BrowserWindow> pending_window;
+    if (!window) {
+        pending_window = make<BrowserWindow>(Vector<URL::URL> {});
+        window = pending_window.ptr();
+    }
     if (!window->session_window_id().has_value())
         return {};
-    auto& session = window->session();
-    ArmedScopeGuard discard_empty_window = [&] { session.window_detached(*window->session_window_id()); };
 
-    // The hidden window owns these tabs. Don't insert them, transfer saved values or tell
-    // extensions about them until all the views are open.
+    auto& session = window->session();
     Vector<Tab*> prepared_tabs;
-    for (size_t i = 0; i < closed_window.tab_count; ++i) {
-        auto* tab = new Tab(window.ptr(), {}, { .wait_for_window_report = true });
+    ArmedScopeGuard discard_prepared_tabs = [&] {
+        if (pending_window) {
+            session.window_detached(*window->session_window_id());
+            return;
+        }
+        for (auto* tab : prepared_tabs)
+            delete tab;
+    };
+
+    // An extension needs either the restored session or its original ID for a retry.
+    // Wait for the views and the database before transferring values or reporting tabs.
+    for (size_t i = 0; i < closed.tab_count; ++i) {
+        auto* tab = new Tab(window, {}, { .wait_for_window_report = true });
+        prepared_tabs.append(tab);
         if (!tab->view().view_id())
             return {};
-        prepared_tabs.append(tab);
     }
 
-    auto result = session.take_closed_unit(closed_window.id, SessionStore::WindowRestore { *window->session_window_id(), prepared_tabs.size() });
+    SessionStore::WindowRestore restore { *window->session_window_id(), prepared_tabs.size() };
+    if (!closed.was_window) {
+        auto index = window->tab_count();
+        if (source && closed.source_tab_index.has_value())
+            index = static_cast<int>(clamp(*closed.source_tab_index, 0, static_cast<i64>(index)));
+        restore.insertion_index = window->constrain_insertion_index(index, closed.pinned);
+    }
+    auto result = session.take_closed_unit(closed.id, restore);
     if (result.is_error() || !result.value().has_value())
         return {};
     auto unit = result.value().release_value();
-    discard_empty_window.disarm();
-    auto* restored_window = window.leak_ptr();
-    auto window_key = restored_window->hub_window_key();
-    auto configuration = unit.geometry.has_value() ? window_configuration_for(*unit.geometry) : configuration_for_new_window();
-    present_window(*restored_window, configuration, ShowWindow::Yes);
+    discard_prepared_tabs.disarm();
+
+    RestoredSession restored;
+    if (closed.was_window)
+        restored.window_key = window->hub_window_key();
+    else
+        restored.tab_id = prepared_tabs.first()->view().view_id();
+    if (pending_window) {
+        window = pending_window.leak_ptr();
+        auto configuration = unit.geometry.has_value() ? window_configuration_for(*unit.geometry) : configuration_for_new_window();
+        present_window(*window, configuration, ShowWindow::Yes);
+    } else {
+        window->cancel_window_close_preflight();
+    }
     if (unit.extension_values)
-        restored_window->restore_extension_values(*unit.extension_values);
-    auto batch = restored_window->batch_reports_to_hub();
-    reopen_tabs(*restored_window, unit, false, prepared_tabs);
-    return window_key;
+        window->restore_extension_values(*unit.extension_values);
+    auto batch = window->batch_reports_to_hub();
+    reopen_tabs(*window, unit, source != nullptr, prepared_tabs);
+    return restored;
 }
 
 Tab* Application::reopen_tabs(BrowserWindow& window, ClosedSessionUnit& unit, bool restoring_to_source_window, ReadonlySpan<Tab*> prepared_tabs)

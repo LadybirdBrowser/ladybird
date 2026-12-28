@@ -913,14 +913,14 @@ String Tab::title_for_session() const
 {
     // Keep the page title without additions such as the WebContent process ID. Allow two UTF-16 code
     // units for each of the 4096 characters of a title that extensions see.
-    return ak_string_from_qstring(m_title.left(8192));
+    return ak_string_from_qstring(page_title().left(8192));
 }
 
 QString Tab::title() const
 {
     auto title = m_fixed_title.value_or(m_title);
     // A blank page is what a new tab shows, so it is called a new tab.
-    if (!m_fixed_title.has_value() && is_loaded() && view().url() == URL::about_blank() && (title.isEmpty() || title == QStringLiteral("about:blank")))
+    if (!m_fixed_title.has_value() && (title.isEmpty() || title == QStringLiteral("about:blank")) && url() == URL::about_blank())
         title = "New Tab";
     if (!is_loaded() || !Application::settings().config_variable_as_bool(WebView::ConfigVariableID::ShowWebContentProcessIDInTabTitle))
         return title;

@@ -526,19 +526,8 @@ void HubConnection::extension_restore_closed_session(Optional<u64> closed_sessio
         reply("Could not restore object using sessionId."_string, 0, {});
         return;
     }
-    if (closed_session->was_window) {
-        if (auto key = Application::the().reopen_closed_window_for_extension(*closed_session); key.has_value())
-            reply({}, 0, key);
-        else
-            reply("The session could not be reopened"_string, 0, {});
-        return;
-    }
-    // NB: As in other browsers, the tab opens in the window it was closed from, or else in the active window.
-    auto* window = Application::the().non_private_window_if_any();
-    if (auto* active_window = Application::the().active_window_if_any(); active_window && active_window->is_private() == WebView::IsPrivate::No)
-        window = active_window;
-    if (auto* tab = Application::the().reopen_recently_closed_tab(window, closed_session->id))
-        reply({}, tab->view().view_id(), {});
+    if (auto restored = Application::the().reopen_closed_session_for_extension(*closed_session); restored.has_value())
+        reply({}, restored->tab_id, restored->window_key);
     else
         reply("The session could not be reopened"_string, 0, {});
 }

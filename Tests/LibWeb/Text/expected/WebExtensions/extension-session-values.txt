@@ -29,14 +29,17 @@ duplicate in onCreated: 123
 edited duplicate: 456
 other extension in duplicate: {"value":"other"}
 original: 123
+while saving: 123
 closed tab: true
 after closing original: 456
-reopened: 123
+removed before closing: undefined
+added before closing: last edit
 other extension after reopening: {"value":"other"}
-duplicate while saved: 123
+duplicate while saved: 234
 muted by same extension: true
-loaded again: 123
+loaded again: 234
 after forgetting: 456
+while saving window: first
 closed window: true
-reopened window: first
+reopened window: changed
 other extension in reopened window: second

@@ -24,6 +24,7 @@
 #include <LibWebView/CanonicalBrowsingContext.h>
 #include <LibWebView/CookieJar.h>
 #include <LibWebView/HeadlessWebView.h>
+#include <LibWebView/StorageJar.h>
 #include <LibWebView/Utilities.h>
 #include <LibWebView/WebContentClient.h>
 #include <LibWebView/WebContentPage.h>
@@ -115,7 +116,20 @@ TEST_CASE(browser_history_traversal)
     auto theme_path = LexicalPath::join(WebView::s_ladybird_resource_root, "themes"sv, "Default.ini"sv);
     auto theme = TRY_OR_FAIL(Gfx::load_system_theme(theme_path.string()));
 
-    auto view = WebView::HeadlessWebView::create(theme, { 800, 600 });
+    class DiscardableView final : public WebView::HeadlessWebView {
+    public:
+        explicit DiscardableView(Core::AnonymousBuffer theme)
+            : HeadlessWebView(move(theme), { 800, 600 })
+        {
+            MUST(initialize_tab(Web::HTML::VisibilityState::Visible));
+        }
+
+        virtual bool supports_discarding() const override { return true; }
+        virtual void did_request_discard(u64 generation) override { discard_generation = generation; }
+
+        Optional<u64> discard_generation;
+    };
+    OwnPtr<DiscardableView> view = make<DiscardableView>(theme);
 
     size_t loads_started = 0;
     view->on_load_start = [&] { ++loads_started; };
@@ -280,6 +294,20 @@ TEST_CASE(browser_history_traversal)
     auto closed_tab_history = view->session_history_snapshot();
     auto closed_tab_url = view->url();
 
+    // A page can still write to sessionStorage between the UI unloading the tab and the page closing.
+    constexpr auto storage = WebView::StorageEndpointType::SessionStorage;
+    view->traversable().session_storage().set_item(storage, "https://a.example"_string, "key"_utf16, "clear"_utf16);
+    view->set_reports_session_history(true);
+    view->set_current_tab_of_window(false);
+    view->set_system_visibility_state(Web::HTML::VisibilityState::Hidden);
+    view->request_discard(WebView::ViewImplementation::DiscardReason::UserRequest);
+    Core::EventLoop::current().spin_until([&] { return view->discard_generation.has_value(); });
+    auto discarded_tab = view->keep_state_for_discarding(*view->discard_generation);
+    VERIFY(discarded_tab.has_value());
+    view->traversable().session_storage().set_item(storage, "https://b.example"_string, "key"_utf16, "keep"_utf16);
+
+    view->set_system_visibility_state(Web::HTML::VisibilityState::Visible);
+
     // Closing a view may synchronously cause the UI to generate input, geometry, and visibility events while removing
     // the view from its container. Events received after the browsing context closes must be discarded.
     bool did_close = false;
@@ -294,6 +322,12 @@ TEST_CASE(browser_history_traversal)
     };
     view->request_close();
     Core::EventLoop::current().spin_until([&] { return did_close; });
+
+    // A clear after the browsing context closes but before the UI releases the view must survive restoration.
+    WebView::ViewImplementation::for_each_session_storage(view->session(), [&](WebView::StorageJar& jar) {
+        jar.clear_storage_key(storage, "https://a.example"_string);
+    });
+    view.clear();
     Core::EventLoop::current().spin_until([&] { return app->has_spare_web_content_process(); });
 
     // Take the spare, so the restored view launches a process of its own the way a private window's tab does. A
@@ -304,6 +338,10 @@ TEST_CASE(browser_history_traversal)
 
     auto restored_view = WebView::HeadlessWebView::create(restored_theme, { 800, 600 });
     VERIFY(&restored_view->page().client() != &spare_consumer->page().client());
+    restored_view->restore_state_of_discarded_tab(*discarded_tab);
+    auto& restored_storage = restored_view->traversable().session_storage();
+    EXPECT(!restored_storage.get_item(storage, "https://a.example"_string, "key"_utf16).has_value());
+    EXPECT_EQ(restored_storage.get_item(storage, "https://b.example"_string, "key"_utf16), Optional<Utf16String> { "keep"_utf16 });
 
     // The restored URL is shown before the traversal runs, so wait for the document behind it to load.
     bool restored_view_loaded = false;

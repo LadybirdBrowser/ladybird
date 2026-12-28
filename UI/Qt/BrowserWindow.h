@@ -226,6 +226,7 @@ public:
 
     // Pinned tabs always fill the start of the strip: indices [0, pinned_tab_count()).
     int pinned_tab_count() const;
+    int constrain_insertion_index(int index, bool pinned) const;
     // The tab joins the end of the pinned group, or the place in it that pinned_index gives.
     void pin_tab(Tab&, Optional<int> pinned_index = {});
     // The tab joins the start of the unpinned group.
@@ -409,7 +410,6 @@ private:
 
     void update_chrome_style();
 
-    int constrain_insertion_index(int index, bool pinned) const;
     void pinned_state_changed(Tab&);
 
     void initialize_tab_buttons(Tab*);

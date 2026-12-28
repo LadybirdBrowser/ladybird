@@ -1394,7 +1394,7 @@ ErrorOr<Vector<SessionStore::ClosedUnit>> SessionStore::PersistedStorage::load_c
     return units;
 }
 
-ErrorOr<Vector<ClosedSessionTab>> SessionStore::PersistedStorage::take_closed_unit(SessionWindowId unit_id, Optional<WindowMetadataWrite> const& destination)
+ErrorOr<Vector<ClosedSessionTab>> SessionStore::PersistedStorage::take_closed_unit(SessionWindowId unit_id, Optional<WindowMetadataWrite> const& destination, Optional<size_t> insertion_index)
 {
     Vector<ClosedSessionTab> tabs;
     TRY(database->transaction([&]() -> ErrorOr<void> {
@@ -1434,11 +1434,14 @@ ErrorOr<Vector<ClosedSessionTab>> SessionStore::PersistedStorage::take_closed_un
                 return {};
             }));
         if (destination.has_value()) {
-            if (!corrupt_tabs.is_empty() || tab_rows.size() != destination->tabs_in_order.size())
-                return Error::from_string_literal("Could not read all the tabs of the closed window");
+            auto expected_tabs = destination->tabs_in_order.span();
+            if (insertion_index.has_value())
+                expected_tabs = expected_tabs.slice(*insertion_index, 1);
+            if (!corrupt_tabs.is_empty() || tab_rows.size() != expected_tabs.size())
+                return Error::from_string_literal("Could not read all the closed tabs");
             for (size_t i = 0; i < tab_rows.size(); ++i) {
-                if (tab_rows[i].tab_id != destination->tabs_in_order[i])
-                    return Error::from_string_literal("The tabs of the closed window changed");
+                if (tab_rows[i].tab_id != expected_tabs[i])
+                    return Error::from_string_literal("The closed tabs changed");
             }
         }
         for (auto tab_id : corrupt_tabs)
@@ -2529,17 +2532,29 @@ ErrorOr<Optional<ClosedSessionUnit>> SessionStore::take_closed_unit(SessionWindo
     if (!unit.has_value())
         return Optional<ClosedSessionUnit> {};
     Optional<WindowMetadataWrite> destination;
+    Optional<size_t> insertion_index;
     if (restore.has_value()) {
-        if (unit->kind != UnitKind::ClosedWindow || unit->tabs.is_empty() || unit->tabs.size() != restore->tab_count)
-            return Error::from_string_literal("The closed window changed while reopening it");
         auto const* window = m_transient_storage.find_window(restore->window_id);
-        if (!window || !window->tabs.is_empty() || window_has_pending_tab_closes(restore->window_id))
-            return Error::from_string_literal("Expected an empty window for the restored tabs");
-        destination = window_metadata_write(restore->window_id, *window);
-        destination->active_tab_index = clamp(unit->active_tab_index, 0, index_as_i64(unit->tabs.size() - 1));
-        destination->geometry = unit->geometry;
+        if (!window || unit->tabs.is_empty() || unit->tabs.size() != restore->tab_count)
+            return Error::from_string_literal("The session changed while reopening it");
+        insertion_index = restore->insertion_index;
+        if (insertion_index.has_value()) {
+            if (unit->kind != UnitKind::ClosedTab || unit->tabs.size() != 1 || *insertion_index > window->tabs.size())
+                return Error::from_string_literal("Expected a single closed tab and a valid insertion index");
+            TRY(drain_window_metadata());
+            destination = window_metadata_write(restore->window_id, *window);
+            destination->tabs_in_order.insert(*insertion_index, unit->tabs.first().tab_id);
+            destination->active_tab_index = index_as_i64(*insertion_index);
+        } else {
+            if (unit->kind != UnitKind::ClosedWindow || !window->tabs.is_empty() || window_has_pending_tab_closes(restore->window_id))
+                return Error::from_string_literal("Expected an empty window for the restored tabs");
+            destination = window_metadata_write(restore->window_id, *window);
+            destination->active_tab_index = clamp(unit->active_tab_index, 0, index_as_i64(unit->tabs.size() - 1));
+            destination->geometry = unit->geometry;
+            for (auto const& tab : unit->tabs)
+                destination->tabs_in_order.append(tab.tab_id);
+        }
         for (auto const& tab : unit->tabs) {
-            destination->tabs_in_order.append(tab.tab_id);
             if (tab.pinned)
                 destination->pinned_tabs.set(tab.tab_id);
         }
@@ -2558,7 +2573,7 @@ ErrorOr<Optional<ClosedSessionUnit>> SessionStore::take_closed_unit(SessionWindo
     };
 
     if (m_persisted_storage.has_value()) {
-        result.tabs = TRY(m_persisted_storage->take_closed_unit(unit_id, destination));
+        result.tabs = TRY(m_persisted_storage->take_closed_unit(unit_id, destination, insertion_index));
         if (!destination.has_value() && !result.tabs.is_empty())
             m_units_being_reopened.set(unit_id, unit->closed_time);
 
@@ -2590,7 +2605,7 @@ ErrorOr<Optional<ClosedSessionUnit>> SessionStore::take_closed_unit(SessionWindo
         return Optional<ClosedSessionUnit> {};
     result.active_tab_index = clamp(result.active_tab_index, 0, index_as_i64(result.tabs.size() - 1));
     if (destination.has_value()) {
-        // The transaction has committed. Mirror the whole window before the UI starts inserting tabs.
+        // The transaction has committed. Mirror the restored tabs before the UI inserts them.
         for (auto const& tab : result.tabs) {
             OpenTab opened {
                 .window_id = destination->id,
@@ -2601,10 +2616,10 @@ ErrorOr<Optional<ClosedSessionUnit>> SessionStore::take_closed_unit(SessionWindo
             };
             if (!m_persisted_storage.has_value())
                 opened.history = tab.history;
-            (void)m_transient_storage.open_tab(destination->id, *tab.tab_id, move(opened));
+            (void)m_transient_storage.open_tab(destination->id, *tab.tab_id, move(opened), insertion_index);
         }
         m_transient_storage.set_active_tab(*result.tabs[result.active_tab_index].tab_id);
-        if (result.geometry.has_value())
+        if (result.was_window && result.geometry.has_value())
             m_transient_storage.set_geometry(destination->id, *result.geometry);
         m_transient_storage.mark_window_metadata_clean(destination->id);
     }

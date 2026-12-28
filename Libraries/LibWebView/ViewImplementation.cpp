@@ -241,14 +241,12 @@ ViewImplementation::~ViewImplementation()
     TabPerformanceMonitor::forget_view(view_id());
     // Leave the views before the permission manager hears: a one-time grant that ends with this view has it revoke
     // location in every view that shows the site, and this one is on its way out.
-    all_views().remove(m_view_id);
+    unregister_view();
     session().permission_manager->remove_view(view_id());
     // NB: The view has left the views, so the sharing that ends with the tab is not shown on its way out.
     DisplayCaptureManager::the().tab_will_close(view_id());
-    if (m_top_level_traversable) {
+    if (m_top_level_traversable)
         m_top_level_traversable->clear_ongoing_navigation();
-        update_state_of_discarded_tab();
-    }
     cancel_all_native_geolocation_requests();
 
     if (!m_window_handle.is_empty() && is_exposed_to_webdriver())
@@ -5760,7 +5758,7 @@ void ViewImplementation::finish_closing_browsing_context()
     auto window_handle = move(m_window_handle);
 
     // Both a headless parent and the UI can retain a closed view. Stop routing commands to it immediately.
-    all_views().remove(m_view_id);
+    unregister_view();
     did_unregister_view_id();
     traversable().discard_pending_host();
     traversable().discard_representing_pages();
@@ -6053,7 +6051,8 @@ void ViewImplementation::copy_tab_state_from(u64 source_id, bool discarded)
     auto copy = [&](Web::HTML::MuteState mute_state, Optional<String> const& muted_by) {
         if (mute_state == Web::HTML::MuteState::Muted)
             set_page_mute_state(mute_state, muted_by.value_or(String {}));
-        // Each extension owns its values regardless of who asked to duplicate the tab.
+        // Copy each extension's session values on a best-effort basis. If the copy would exceed
+        // its quota, the tab still opens and the other extensions still get their values.
         if (Application::has_extension_registry()) {
             for (auto const& extension : Application::extension_registry().extensions())
                 extension->duplicate_tab_values(source_id, view_id());
@@ -6156,9 +6155,13 @@ Optional<u64> ViewImplementation::commit_discard()
     return view_id();
 }
 
-// NB: The pages of the tab may still write to its sessionStorage until the view closes, which the state must keep too.
-void ViewImplementation::update_state_of_discarded_tab()
+void ViewImplementation::unregister_view()
 {
+    if (!all_views().remove(m_view_id))
+        return;
+
+    // Pages can write to sessionStorage until they close. Take the final copy while leaving the live views.
+    // A clear after that visits only the saved copy, so the destructor must not overwrite it again.
     if (auto state = discarded_tab_states().get(view_id()); state.has_value())
         state.value().session_storage->clone_from(traversable().session_storage());
 }

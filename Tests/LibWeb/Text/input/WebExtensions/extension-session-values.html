@@ -99,13 +99,19 @@
             if (error) throw new Error(error);
         };
         await change("sessions-keep-values", tab.id);
+        // The Hub still lists the tab until the UI closes the view.
+        println(`while saving: ${await otherPage("getTabValue", tab.id, "")}`);
+        await call("removeTabValue", tab.id, "");
+        await call("setTabValue", tab.id, "late", "last edit");
         await call("tabs.remove", tab.id);
         println(`closed tab: ${await rejected("getTabValue", tab.id, "")}`);
         println(`after closing original: ${await call("getTabValue", copy.id, "")}`);
 
         const reopened = await call("tabs.create", { active: false, url: "about:blank" });
         await change("sessions-release-values", tab.id, reopened.id);
-        println(`reopened: ${await otherPage("getTabValue", reopened.id, "")}`);
+        println(`removed before closing: ${await otherPage("getTabValue", reopened.id, "")}`);
+        println(`added before closing: ${await otherPage("getTabValue", reopened.id, "late")}`);
+        await call("setTabValue", reopened.id, "", 123);
         println(`other extension after reopening: ${JSON.stringify(await otherExtension("getTabValue", reopened.id, ""))}`);
 
         // When unloading a background tab, the UI can create its replacement while the old view
@@ -113,6 +119,7 @@
         const replacement = await call("tabs.create", { active: false, url: "about:blank" });
         const muted = await otherExtension("tabs.update", reopened.id, { muted: true });
         await change("sessions-keep-values", reopened.id);
+        await call("setTabValue", reopened.id, "", 234);
         // The tab menu can duplicate a tab whose values the UI has already put aside.
         const duplicate = await call("tabs.duplicate", reopened.id, { active: false });
         println(`duplicate while saved: ${await call("getTabValue", duplicate.id, "")}`);
@@ -135,9 +142,12 @@
         const source = await report({ tabs: ["new"], current: 0 });
         const oldWindow = (await call("tabs.get", source.tabs[0])).windowId;
         await call("setWindowValue", oldWindow, "key", "first");
-        await otherExtension("setWindowValue", oldWindow, "key", "second");
         await report({ window: source.window, tabs: source.tabs, closing: true });
         await change("sessions-keep-values", source.window, undefined, true);
+        println(`while saving window: ${await otherPage("getWindowValue", oldWindow, "key")}`);
+        await call("setWindowValue", oldWindow, "key", "changed");
+        // The other extension did not have a value when the UI started keeping them.
+        await otherExtension("setWindowValue", oldWindow, "key", "second");
         await call("tabs.remove", source.tabs[0]);
         println(`closed window: ${await rejected("getWindowValue", oldWindow, "key")}`);
 
