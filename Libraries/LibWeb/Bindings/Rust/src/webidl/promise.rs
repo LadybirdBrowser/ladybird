@@ -28,7 +28,7 @@ use crate::bindings::pending_exception::take_pending_exception;
 use crate::bindings::promise::{
     ReactionSteps, WebIdlPromise, create_promise, create_rejected_promise, create_resolved_promise,
     mark_promise_as_handled, promise_from_abi, promise_object, promise_realm, react_to_promise, reject_promise,
-    resolve_promise, upon_fulfillment, wait_for_all_with_cpp_steps,
+    resolve_promise, upon_fulfillment,
 };
 use crate::bindings::world::BrandedCallContext;
 use crate::bindings::world::with_call_context;
@@ -468,31 +468,6 @@ pub extern "C" fn web_webidl_mark_promise_as_handled(promise: *mut c_void) {
     let vm = Vm::of_this_thread();
     // SAFETY: C++ lends a live promise.
     mark_promise_as_handled(vm, unsafe { promise_from_abi(promise) });
-}
-
-/// wait_for_all(), for C++: https://webidl.spec.whatwg.org/#wait-for-all, with success and failure steps that are
-/// GC::Function<void()> cells.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_webidl_wait_for_all(
-    settings: &LentCppCell<cpp_class::EnvironmentSettingsObject>,
-    promises: *const *mut c_void,
-    promise_count: usize,
-    success_steps: *mut c_void,
-    failure_steps: *mut c_void,
-) {
-    let vm = Vm::of_this_thread();
-    // SAFETY: C++ lends the live promises for the call.
-    let promises = unsafe { ak::slice_from_raw_parts(promises, promise_count) };
-    let marked_promises = MarkedVec::with_capacity(vm, promises.len());
-    for promise in promises {
-        // SAFETY: C++ lends live promises.
-        marked_promises.push(unsafe { promise_from_abi(*promise) });
-    }
-    let realm = realm_of_settings(settings);
-    // SAFETY: C++ lends live steps.
-    let (success_steps, failure_steps) =
-        unsafe { (CppCell::from_raw(success_steps), CppCell::from_raw(failure_steps)) };
-    wait_for_all_with_cpp_steps(vm, realm, &marked_promises.values(), success_steps, failure_steps);
 }
 
 /// The WebIDL::ReactionSteps of C++ that a reaction to a promise performs.

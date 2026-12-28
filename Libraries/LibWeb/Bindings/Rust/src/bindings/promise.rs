@@ -18,7 +18,6 @@ use libjs_rust::api::{
     new_promise_capability, safe_promise_resolve,
 };
 
-use crate::bindings::cpp_cell::CppCell;
 use crate::bindings::dom_node::DomNode;
 use crate::bindings::environment_settings_object::{relevant_settings_object, settings_object_of_realm};
 use crate::bindings::interface::{with_temporary_execution_context, with_temporary_execution_context_and_callbacks};
@@ -34,9 +33,6 @@ pub(crate) type WebIdlPromise = Gc<PromiseCapability>;
 
 unsafe extern "C" {
     fn web_bindings_deferred_invoke(cell: *mut c_void, steps: unsafe extern "C" fn(*mut c_void));
-
-    /// Performs the steps of a wait for all, a GC::Function<void()>.
-    fn web_webidl_run_wait_for_all_steps(steps: *mut c_void);
 
     /// Queues a task on the task source, an HTML::Task::Source, that calls the steps with the cell, as
     /// HTML::queue_a_task() queues one without a document. The cell lives until then.
@@ -561,40 +557,6 @@ pub(crate) fn wait_for_all<C: Trace + Copy + 'static>(
             failure,
         });
         WaitForAllSteps::Steps(steps)
-    });
-}
-
-/// The success and failure steps of LibWeb's C++ code, GC::Function<void()> cells, which waiting for all of some
-/// promises performs.
-#[derive(Trace)]
-struct CppWaitForAllSteps {
-    success: CppCell,
-    failure: CppCell,
-}
-
-impl WaitForAllCallbacks for CppWaitForAllSteps {
-    fn success(&self, _: &Vm) {
-        // SAFETY: The steps are a live GC::Function<void()>.
-        unsafe { web_webidl_run_wait_for_all_steps(self.success.as_ptr()) };
-    }
-
-    fn failure(&self, _: &Vm, _: Value) {
-        // SAFETY: The steps are a live GC::Function<void()>.
-        unsafe { web_webidl_run_wait_for_all_steps(self.failure.as_ptr()) };
-    }
-}
-
-/// Waits for all of the promises, https://webidl.spec.whatwg.org/#wait-for-all, then performs the success steps or the
-/// failure steps of LibWeb's C++ code, which take neither the results nor the reason.
-pub(crate) fn wait_for_all_with_cpp_steps(
-    vm: &Vm,
-    realm: Gc<Realm>,
-    promises: &[WebIdlPromise],
-    success: CppCell,
-    failure: CppCell,
-) {
-    wait_for_all_with_steps(vm, realm, promises, |_| {
-        WaitForAllSteps::Steps(Box::new(CppWaitForAllSteps { success, failure }))
     });
 }
 

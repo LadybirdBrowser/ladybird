@@ -29,7 +29,6 @@ void web_webidl_resolve_promise_with_string(Promise const&, FlatPtr value);
 void web_webidl_reject_promise_with_string(Promise const&, FlatPtr reason);
 void web_webidl_mark_promise_as_handled(Promise const&);
 PromiseState web_webidl_promise_state(Promise const&);
-void web_webidl_wait_for_all(HTML::EnvironmentSettingsObject&, Promise* const* promises, size_t promise_count, GC::Function<void()>* success_steps, GC::Function<void()>* failure_steps);
 Promise* web_webidl_react_to_promise(Promise const&, ReactionSteps* on_fulfilled, ReactionSteps* on_rejected);
 void web_webidl_resolve_promise_with_promise(Promise const&, Promise const& value);
 void web_webidl_resolve_promise_with_wrappable(Promise const&, GC::Cell* wrappable);
@@ -47,9 +46,6 @@ bool web_webidl_run_reaction_steps(ReactionSteps&, Promise** result, DOM::RustFF
 
 // Called by Libraries/LibWeb/Bindings/Rust/src/webidl/promise.rs.
 void web_webidl_run_fulfillment_steps(GC::Function<void()>& steps);
-
-// Called by Libraries/LibWeb/Bindings/Rust/src/bindings/promise.rs.
-void web_webidl_run_wait_for_all_steps(GC::Function<void()>& steps);
 }
 
 // https://webidl.spec.whatwg.org/#a-new-promise
@@ -204,18 +200,6 @@ void mark_promise_as_handled(Promise const& promise)
 PromiseState promise_state(Promise const& promise)
 {
     return web_webidl_promise_state(promise);
-}
-
-// https://webidl.spec.whatwg.org/#wait-for-all
-void wait_for_all(HTML::EnvironmentSettingsObject& settings_object, ReadonlySpan<GC::Ref<Promise>> promises, GC::Ref<GC::Function<void()>> success_steps, GC::Ref<GC::Function<void()>> failure_steps)
-{
-    static_assert(sizeof(GC::Ref<Promise>) == sizeof(Promise*));
-    web_webidl_wait_for_all(settings_object, reinterpret_cast<Promise* const*>(promises.data()), promises.size(), success_steps.ptr(), failure_steps.ptr());
-}
-
-void web_webidl_run_wait_for_all_steps(GC::Function<void()>& steps)
-{
-    steps.function()();
 }
 
 GC::Ref<Promise> create_rejected_promise_from_exception(HTML::EnvironmentSettingsObject& settings_object, Exception exception)
