@@ -381,8 +381,7 @@ pub(crate) fn parse_host_into(input: UrlInput<'_>, is_opaque: bool, output: &mut
             }
         };
         match parse_ipv6_address(bytes, &mut [0; 64])? {
-            Ipv6Host::Canonical { uppercase: true } => input.append_ascii_lowercase_to(output),
-            Ipv6Host::Canonical { uppercase: false } => input.append_ascii_to(output),
+            Ipv6Host::Canonical { .. } => input.append_ascii_lowercase_to(output),
             Ipv6Host::Rewritten(text) => output.push_str(text),
         }
         return Some(HostKind::Ipv6);
@@ -412,6 +411,60 @@ pub(crate) fn parse_host_into(input: UrlInput<'_>, is_opaque: bool, output: &mut
     }
 
     parse_domain(input, output)
+}
+
+// Percent escapes can introduce arbitrary bytes, including part of a
+// UTF-8 scalar. Decode before deciding whether the host needs IDNA.
+#[inline(never)]
+pub(super) fn map_encoded_domain(
+    input: &str,
+    prefix: usize,
+    output: &mut super::idna::AsciiDomain,
+) -> Result<(), super::idna::MappingError> {
+    use super::idna::MappingError;
+    const CAPACITY: usize = 256;
+    if input.len() > CAPACITY {
+        return Err(MappingError::Fallback);
+    }
+    if input.len() < 32 {
+        let mut rest = &input.as_bytes()[prefix..];
+        output.push_str(&input[..prefix]);
+        while let Some((&byte, remaining)) = rest.split_first() {
+            if byte == b'%' {
+                let Some((pair, tail)) = remaining.split_first_chunk::<2>() else {
+                    return Err(MappingError::Invalid);
+                };
+                let Some(byte) = super::percent_encoding::decode_hex_pair(*pair) else {
+                    return Err(MappingError::Invalid);
+                };
+                if !byte.is_ascii() {
+                    return Err(MappingError::Fallback);
+                }
+                output.push(char::from(byte));
+                rest = tail;
+            } else {
+                output.push(char::from(byte));
+                rest = remaining;
+            }
+        }
+    } else {
+        let mut buffer = [0; CAPACITY];
+        let length = percent_decode_into::<false>(input.as_bytes(), &mut buffer);
+        let bytes = &buffer[..length];
+        if !bytes.is_ascii() {
+            return Err(MappingError::Fallback);
+        }
+        output.push_str(super::input::validated_str(bytes));
+    }
+    let valid = prefix + super::scan::LOWERCASE_HOST.find_short(&output.as_bytes()[prefix..]);
+    if valid != output.len() {
+        let suffix = &mut output[valid..];
+        if super::scan::HOST.find_short(suffix.as_bytes()) != suffix.len() {
+            return Err(MappingError::Invalid);
+        }
+        suffix.make_ascii_lowercase();
+    }
+    Ok(())
 }
 
 pub(super) fn parse_domain(input: UrlInput<'_>, output: &mut String) -> Option<HostKind> {

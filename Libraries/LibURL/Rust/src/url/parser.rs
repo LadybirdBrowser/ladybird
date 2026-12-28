@@ -8,6 +8,7 @@
 //! the input can already be the complete serialization. Only normalization
 //! and resolving a base URL require constructing a new string.
 
+mod authority;
 mod path;
 mod preprocess;
 mod setters;
@@ -22,6 +23,7 @@ use crate::textcodec::get_output_encoding;
 use super::host::parse_host_into;
 use super::percent_encoding::{PercentEncodeSet, percent_encode_input_into};
 use super::{ExcludeFragment, HostKind, is_special_scheme};
+use authority::file_url;
 use preprocess::InputBuffer;
 pub(super) use setters::basic_parse_with_state_override;
 
@@ -120,6 +122,22 @@ pub fn is_double_dot_path_segment(input: &[u8]) -> bool {
         || input.eq_ignore_ascii_case(b".%2e")
         || input.eq_ignore_ascii_case(b"%2e.")
         || input.eq_ignore_ascii_case(b"%2e%2e")
+}
+
+// https://url.spec.whatwg.org/#start-with-a-windows-drive-letter
+fn starts_with_windows_drive_letter(input: &str) -> bool {
+    matches!(input.as_bytes(), [first, b':' | b'|', rest @ ..]
+        if first.is_ascii_alphabetic() && matches!(rest.first(), None | Some(b'/' | b'\\' | b'?' | b'#')))
+}
+
+// Consume one path separator following a special authority.
+#[inline]
+fn strip_slash(text: &str) -> &str {
+    if matches!(text.as_bytes().first(), Some(b'/' | b'\\')) {
+        &text[1..]
+    } else {
+        text
+    }
 }
 
 #[inline(always)]
@@ -307,7 +325,7 @@ impl Parser {
             return parser.parse_trimmed(text, base);
         }
         if base.is_some() {
-            return self.parse_unhandled_url(text, base);
+            return self.parse_with_base(text, base);
         }
         parser.parse_other_schemes(text, base)
     }
@@ -403,13 +421,13 @@ impl Parser {
             let rest = cleaned.as_ref();
             // Removing a tab can expose the second slash of an authority.
             let mut url = if rooted {
-                if rest.starts_with('/') {
-                    return self.parse_unhandled_url(text, None);
+                if let Some(authority) = rest.strip_prefix('/') {
+                    return self.parse_authority_url(None, scheme, scheme_type, authority);
                 }
                 self.normalize(&text[..start], rest, components, State::Path)?
             } else if let Some(path) = rest.strip_prefix('/') {
-                if path.starts_with('/') {
-                    return self.parse_unhandled_url(text, None);
+                if let Some(authority) = path.strip_prefix('/') {
+                    return self.parse_authority_url(None, scheme, scheme_type, authority);
                 }
                 components.has_opaque_path = false;
                 self.normalize(&text[..start], path, components, State::Path)?
@@ -421,10 +439,37 @@ impl Parser {
             }
             return Some(url);
         }
-        self.parse_unhandled_url(text, None)
+        let cleaned = self.clean_suffix(raw, &mut buffer);
+        let unchanged = !mixed && cleaned.len() == raw.len();
+        let rest = cleaned.as_ref();
+        if let Some(authority) = rest.strip_prefix("//") {
+            return self.parse_authority_url(unchanged.then_some(text), scheme, scheme_type, authority);
+        }
+        #[cfg(feature = "debug-validation-errors")]
+        {
+            let state = if scheme_type == SchemeType::File {
+                State::Scheme
+            } else {
+                State::SpecialAuthoritySlashes
+            };
+            self.error(state, rest, "special-scheme-missing-following-solidus");
+        }
+        match scheme_type {
+            SchemeType::File => {
+                if rest.len() >= 2 && rest.as_bytes()[..2].iter().all(|&b| matches!(b, b'/' | b'\\')) {
+                    return self.parse_authority_url(None, "file", scheme_type, &rest[2..]);
+                }
+                let url = file_url(rest);
+                self.finish_url(url, rest)
+            }
+            _ => {
+                // https://url.spec.whatwg.org/#special-relative-or-authority-state
+                self.special_network(rest, scheme_type)
+            }
+        }
     }
 
-    fn parse_unhandled_url<'a>(self, text: &str, base: Option<&UrlRef<'_>>) -> Option<ParsedUrl<'a>> {
+    fn parse_with_base<'a>(self, text: &str, base: Option<&UrlRef<'_>>) -> Option<ParsedUrl<'a>> {
         let input = UrlInput::Utf8(text);
         let mut url = Url {
             serialization: String::with_capacity(text.len() + base.map_or(0, |base| base.as_str().len())),
@@ -453,7 +498,7 @@ fn preprocess_input(input: UrlInput<'_>, url_is_given: bool) -> (UrlInput<'_>, O
 }
 
 // https://url.spec.whatwg.org/#start-with-a-windows-drive-letter
-fn starts_with_windows_drive_letter(input: UrlInput<'_>) -> bool {
+fn starts_with_windows_drive_letter_input(input: UrlInput<'_>) -> bool {
     // A string starts with a Windows drive letter if all of the following are true:
 
     // * its length is greater than or equal to 2
@@ -1179,7 +1224,7 @@ fn run_basic_url_parser(
 
                         // 2. If the code point substring from pointer to the end of input does not start with a Windows
                         //    drive letter, then shorten url’s path.
-                        if !starts_with_windows_drive_letter(remaining) {
+                        if !starts_with_windows_drive_letter_input(remaining) {
                             shorten_urls_path(url);
                         }
                         // 3. Otherwise:
@@ -1236,7 +1281,7 @@ fn run_basic_url_parser(
                         //    path[0] to url’s path.
                         // NOTE: This is a (platform-independent) Windows drive letter quirk.
                         if let Some(base_first_segment) = base_url.path_segments().next()
-                            && !starts_with_windows_drive_letter(remaining)
+                            && !starts_with_windows_drive_letter_input(remaining)
                             && is_normalized_windows_drive_letter(base_first_segment)
                         {
                             url.serialization.push('/');

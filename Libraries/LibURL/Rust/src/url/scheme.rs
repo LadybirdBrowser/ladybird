@@ -18,6 +18,20 @@ pub enum SchemeType {
 }
 
 impl SchemeType {
+    #[inline]
+    pub(super) fn authority_prefix(self) -> Option<&'static str> {
+        match self {
+            Self::Ftp => Some("ftp://"),
+            Self::File => Some("file://"),
+            Self::Http => Some("http://"),
+            Self::Https => Some("https://"),
+            Self::Ws => Some("ws://"),
+            Self::Wss => Some("wss://"),
+            Self::NotSpecial => None,
+        }
+    }
+
+    #[inline]
     pub(crate) fn from_scheme(scheme: &str) -> Self {
         match scheme {
             "ftp" => Self::Ftp,

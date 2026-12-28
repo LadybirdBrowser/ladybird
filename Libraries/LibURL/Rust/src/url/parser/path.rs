@@ -10,7 +10,7 @@ use std::borrow::Cow;
 
 use encoding_rs::UTF_8;
 
-use super::Parser;
+use super::{Parser, exceeds_maximum_length, owned, strip_slash};
 use crate::url::percent_encoding::{self, PercentEncodeSet, percent_encode_after_encoding_into};
 use crate::url::scan::{self, FRAGMENT, OPAQUE_PATH, QUERY, scan_path};
 use crate::url::{HostKind, ParsedUrl, SchemeType, State, URL_OFFSET_NONE, Url, UrlComponents, input};
@@ -473,6 +473,65 @@ impl Parser {
         (i == input.len()).then_some(())
     }
 
+    // https://url.spec.whatwg.org/#path-start-state
+    pub(super) fn finish_url<'a>(self, mut url: Url, suffix: &str) -> Option<ParsedUrl<'a>> {
+        // A changed authority may be followed by a path or query that
+        // we have already scanned. Resume at the last known delimiter.
+        if url.components.fragment_start != URL_OFFSET_NONE || url.components.query_start != URL_OFFSET_NONE {
+            let (marker, state) = if url.components.fragment_start != URL_OFFSET_NONE {
+                (url.components.fragment_start, State::Fragment)
+            } else {
+                (url.components.query_start, State::Query)
+            };
+            let (prefix, tail) = suffix.split_at(marker as usize + 1 - url.serialization.len());
+            url.serialization.push_str(prefix);
+            self.append_final_component(&mut url, tail, state);
+            return (!exceeds_maximum_length(&url)).then(|| owned(url));
+        }
+        let special = url.is_special();
+        let suffix = if special {
+            #[cfg(feature = "debug-validation-errors")]
+            if suffix.starts_with('\\') {
+                self.error(State::PathStart, suffix, "invalid-reverse-solidus");
+            }
+            strip_slash(suffix)
+        } else {
+            suffix
+        };
+        if suffix.is_empty() {
+            if special {
+                url.serialization.push('/');
+            }
+        } else {
+            let (state, tail) = if url.has_opaque_path() {
+                (State::OpaquePath, suffix)
+            } else if let Some(input) = suffix.strip_prefix('?') {
+                if special {
+                    url.serialization.push('/');
+                }
+                url.set_query_to_empty();
+                (State::Query, input)
+            } else if let Some(input) = suffix.strip_prefix('#') {
+                if special {
+                    url.serialization.push('/');
+                }
+                url.set_fragment_to_empty();
+                (State::Fragment, input)
+            } else if special {
+                (State::Path, suffix)
+            } else {
+                (State::Path, suffix.strip_prefix('/').unwrap_or(suffix))
+            };
+            self.append_final_component(&mut url, tail, state);
+        }
+        if url.host_kind() == HostKind::Null && !url.has_opaque_path() {
+            url.update_empty_first_segment_marker();
+        }
+        if exceeds_maximum_length(&url) {
+            return None;
+        }
+        Some(owned(url))
+    }
     // The prefix and its component boundaries are already known. Normalize only the suffix.
     pub(super) fn normalize<'a>(
         self,
