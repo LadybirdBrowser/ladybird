@@ -7,6 +7,8 @@
 //! Count and validate surrogate pairs without treating lone surrogates as pairs.
 
 use super::Utf16View;
+#[cfg(target_arch = "x86_64")]
+use super::avx512;
 use core::mem::MaybeUninit;
 
 // Most text has no surrogates. Skip whole blocks before tracking pairs.
@@ -35,6 +37,11 @@ pub fn validate_utf16(units: &[u16]) -> bool {
         return units
             .first()
             .is_none_or(|&unit| !crate::character_types::is_unicode_surrogate(u32::from(unit)));
+    }
+    #[cfg(target_arch = "x86_64")]
+    if is_x86_feature_detected!("avx512bw") {
+        // SAFETY: The CPU supports AVX-512BW.
+        return unsafe { avx512::validate(units) };
     }
     valid_prefix(units) == units.len()
 }
@@ -107,6 +114,11 @@ fn visit_surrogates(units: &[u16], mut visit: impl FnMut(usize, u32, u32) -> boo
 }
 
 pub(super) fn valid_prefix(units: &[u16]) -> usize {
+    #[cfg(target_arch = "x86_64")]
+    if is_x86_feature_detected!("avx512bw") {
+        // SAFETY: The CPU supports AVX-512BW.
+        return unsafe { avx512::valid_prefix(units) };
+    }
     let suffix = skip_surrogate_free_prefix(units);
     if suffix.len() < 4 {
         let mut pending = false;
@@ -141,6 +153,12 @@ pub(super) fn valid_prefix(units: &[u16]) -> usize {
 #[inline]
 pub(super) fn repair(units: &[u16], dest: &mut [MaybeUninit<u16>]) {
     assert!(dest.len() >= units.len());
+    #[cfg(target_arch = "x86_64")]
+    if is_x86_feature_detected!("avx512bw") {
+        // SAFETY: The CPU supports AVX-512BW and there's space for every unit.
+        unsafe { avx512::repair(units, dest.as_mut_ptr().cast()) };
+        return;
+    }
     portable_repair(units, dest);
 }
 
@@ -197,6 +215,11 @@ pub(crate) fn count_surrogate_pairs(units: &[u16]) -> usize {
 
 fn count_pairs_in_slice(units: &[u16]) -> usize {
     let units = skip_surrogate_free_prefix(units);
+    #[cfg(target_arch = "x86_64")]
+    if is_x86_feature_detected!("avx512bw") && is_x86_feature_detected!("avx512vbmi") {
+        // SAFETY: The CPU supports AVX-512BW and VBMI.
+        return unsafe { avx512::count_surrogate_pairs(units) };
+    }
     if units.len() < 4 {
         let mut count = 0;
         for pair in units.windows(2) {

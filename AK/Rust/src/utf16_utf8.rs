@@ -9,14 +9,31 @@
 use crate::Utf16View;
 use std::mem::MaybeUninit;
 
+#[cfg(target_arch = "x86_64")]
+mod avx512;
 mod scan;
 
 pub(crate) use scan::count_surrogate_pairs;
 pub use scan::validate_utf16;
 
+#[cfg(target_arch = "x86_64")]
+#[inline]
+fn has_avx512_encoder() -> bool {
+    is_x86_feature_detected!("avx512vbmi2")
+        && is_x86_feature_detected!("avx512vbmi")
+        && is_x86_feature_detected!("avx512bw")
+        && is_x86_feature_detected!("avx512vl")
+        && is_x86_feature_detected!("bmi2")
+}
+
 /// The number of bytes needed to encode `bytes` as UTF-8.
 #[inline]
 pub fn utf8_length_from_latin1(bytes: &[u8]) -> usize {
+    #[cfg(target_arch = "x86_64")]
+    if is_x86_feature_detected!("avx512bw") {
+        // SAFETY: The CPU supports AVX-512BW.
+        return unsafe { avx512::latin1_length(bytes) };
+    }
     let (blocks, tail) = bytes.as_chunks::<32>();
     let high = |word: usize| (word & 0x8080_8080_8080_8080).count_ones() as usize;
     let mut length = bytes.len() + count_non_ascii(blocks);
@@ -47,6 +64,12 @@ fn count_non_ascii(blocks: &[[u8; 32]]) -> usize {
 #[inline]
 pub unsafe fn convert_latin1_to_utf8(bytes: &[u8], output: &mut [MaybeUninit<u8>]) -> usize {
     debug_assert!(output.len() >= utf8_length_from_latin1(bytes));
+    #[cfg(target_arch = "x86_64")]
+    if has_avx512_encoder() {
+        // SAFETY: The CPU supports all of the encoder's target features, and
+        // the caller guarantees space for the result.
+        return unsafe { avx512::latin1(bytes, output) };
+    }
     encode_latin1_scalar(bytes, output)
 }
 
@@ -131,6 +154,11 @@ fn append_utf16(output: &mut Vec<u8>, units: &[u16], policy: UnpairedSurrogate) 
         output.reserve(units.len() * 3);
         return append_scalar(output, units, policy);
     }
+    #[cfg(target_arch = "x86_64")]
+    if has_avx512_encoder() {
+        // SAFETY: All target features used by the encoder are present.
+        return unsafe { avx512::append(output, units, policy) };
+    }
     if validate_utf16(units) {
         // SAFETY: We just validated the entire input.
         unsafe { append_valid_utf16(output, units) };
@@ -156,6 +184,11 @@ fn utf8_length_with_unpaired_surrogates(units: &[u16]) -> usize {
 
 /// The number of bytes of the UTF-8 encoding of a well-formed UTF-16 string.
 pub fn utf8_length_from_valid_utf16(units: &[u16]) -> usize {
+    #[cfg(target_arch = "x86_64")]
+    if is_x86_feature_detected!("avx512bw") {
+        // SAFETY: The CPU supports AVX-512BW.
+        return unsafe { avx512::length(units) };
+    }
     let mut length = units.len();
     // Each unit contributes at most two extra bytes. Keep the sum in
     // u16 so the compiler can count sixteen bits at a time per lane.
@@ -182,6 +215,12 @@ pub fn utf8_length_from_valid_utf16(units: &[u16]) -> usize {
 pub unsafe fn convert_valid_utf16_to_utf8(units: &[u16], output: &mut [MaybeUninit<u8>]) -> usize {
     debug_assert!(validate_utf16(units));
     debug_assert!(output.len() >= utf8_length_from_valid_utf16(units));
+    #[cfg(target_arch = "x86_64")]
+    if has_avx512_encoder() {
+        // SAFETY: The caller guarantees valid input and sufficient output space.
+        // The CPU supports all of the encoder's target features.
+        return unsafe { avx512::encode(output, units, None) };
+    }
     encode_scalar(units, 0, output)
 }
 
