@@ -239,6 +239,11 @@ impl CacheEntry {
     }
 
     fn remove(&self) {
+        // The operation that marked the entry owns its removal. In particular, a failed
+        // clear needs the index row to find the file again, even if a reader fails too.
+        if self.is_marked_for_deletion() {
+            return;
+        }
         let Some(path) = &self.path else {
             return;
         };
@@ -756,7 +761,7 @@ impl CacheEntryReader {
         response_time: UnixDateTime,
         request_sent_authorization: bool,
     ) {
-        if !self.entry.is_open() {
+        if !self.has_response() {
             return;
         }
 
