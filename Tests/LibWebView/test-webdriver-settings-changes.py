@@ -67,6 +67,8 @@ def run_test(webdriver_binary):
                     },
                 )
 
+            command("url", {"url": "data:text/html,Site"})
+            system_dark = script("return matchMedia('(prefers-color-scheme: dark)').matches")
             command("url", {"url": "about:settings#advanced"})
             command(
                 "execute/async",
@@ -190,6 +192,13 @@ def run_test(webdriver_binary):
             assert any(item["lastUpdatedAt"] is not None for item in final_changes["contentBlockerLists"])
             assert script("return draftInput === document.getElementById(draftInput.id) && draftInput.value === '999';")
 
+            # A website following the system keeps its preference when the browser takes the opposite theme.
+            change(
+                "setAppearance", {"interfaceTheme": "light" if system_dark else "dark", "websiteColorScheme": "system"}
+            )
+            command("url", {"url": "data:text/html,Site"})
+            assert script("return matchMedia('(prefers-color-scheme: dark)').matches") == system_dark
+
             command("url", {"url": "about:welcome"})
             command(
                 "execute/async",
@@ -208,6 +217,7 @@ def run_test(webdriver_binary):
                     "args": [],
                 },
             )
+            assert script("return matchMedia('(prefers-color-scheme: dark)').matches") != system_dark
             changes = change("setSearchEngineSettings", {"engine": "Google", "suggestions": True})
             assert set(changes) == {"searchEngine"}, changes
             assert script("""

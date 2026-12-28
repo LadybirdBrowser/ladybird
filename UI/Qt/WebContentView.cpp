@@ -124,14 +124,12 @@ constexpr bool AllocatedWithSystemAllocator<QKeyEvent> = true;
 
 namespace Ladybird {
 
-// A website color scheme of its own wins over the interface theme, so pages can stay light in a dark window.
+// The system preference for websites is independent of the browser's own appearance.
 static bool websites_prefer_dark()
 {
     auto const& appearance = Application::settings().appearance();
     switch (appearance.website_color_scheme) {
     case WebView::ThemePreference::System:
-        if (appearance.interface_theme != WebView::ThemePreference::System)
-            return appearance.interface_theme == WebView::ThemePreference::Dark;
         return SystemAppearance::the().prefers_dark();
     case WebView::ThemePreference::Light:
         return false;
